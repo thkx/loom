@@ -1,5 +1,7 @@
 # Loom
 
+发布与跨平台构建说明见 [docs/RELEASING.md](docs/RELEASING.md)。
+
 一个"万物皆插件"的 Agent Harness 微内核骨架（personal profile 可运行版本，含 M3 编排能力）。
 
 设计文档见 [docs/Loom_架构重设计.md](docs/Loom_架构重设计.md)。
