@@ -659,7 +659,7 @@ selfheal 的设计落地顺序全部四步完成，但**整体仍然没有真的
 
 ## 阶段六：任务端到端验收（优先级：高）
 
-- [x] **可重复的自动化验收**：新增 `plugins/orchestrate/loop/app_acceptance_test.go` 两条集成验收：①本地 OpenAI 兼容 HTTP 服务驱动真实 Provider/Router/Agent，执行真实工作区 `read_file` 工具，再把结果交回模型，并检查 SQLite job 状态和 session event log；②驱动 Planner → DAG Executor → AgentRunner，检查 DAG 任务和步骤状态、子会话事件持久化。无需付费 API key，纳入 `go test -race ./...`。最新 CI 全部通过：[run 46993905337](https://github.com/thkx/loom/actions/runs/46993905337)。
+- [x] **可重复的自动化验收**：新增 `plugins/orchestrate/loop/app_acceptance_test.go` 三条集成验收：①本地 OpenAI 兼容 HTTP 服务驱动真实 Provider/Router/Agent，执行真实工作区 `read_file` 工具，再把结果交回模型，并检查 SQLite job 状态和 session event log；②驱动 Planner → DAG Executor → AgentRunner，检查 DAG 任务和步骤状态、子会话事件持久化；③从 SQLite 恢复已完成上游步骤和 pending 下游步骤，确认不重复执行已完成步骤并持久化恢复结果。无需付费 API key，纳入 `go test -race ./...`。最新 CI 全部通过：[run 46993905337](https://github.com/thkx/loom/actions/runs/46993905337)。
 - [x] **CLI 审批与续跑交互**：没有 `-ctl` 时把 `App.Approver` 置空，让 Confirm 工具立即拒绝而不是等待 10 分钟超时；`resume` 增加 `-ctl` 以便续跑时继续审批；`-env` 支持放在子命令前后。新增 `cmd/loom/main_test.go` 覆盖 env 参数提取和无控制端口时禁用审批。
 - [x] **DAG resume 自动验收**：新增集成测试，使用真实 SQLite 持久化一条已完成上游步骤和一条 pending 下游步骤，再调用 App.Resume；验证已完成步骤不重复执行、下游步骤收到上游结果、仅发起一次模型调用，且最终任务/步骤状态正确落库。
 - [ ] **真实模型验收**：在配置真实模型 API 的环境中跑完整任务，验证真实服务的 tool calling 兼容性、实际工具执行、审批交互与中断后恢复。模拟服务测试不能代替这一项。

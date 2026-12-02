@@ -307,7 +307,6 @@ func TestRunDAGPersistsCompletedStepAndSessionLog(t *testing.T) {
 	}
 }
 
-
 // TestResumeContinuesPendingDAGSteps verifies the persisted DAG resume path:
 // completed upstream work is reused, only pending work calls the model, and
 // the resumed result is written back to SQLite.
