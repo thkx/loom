@@ -65,7 +65,7 @@ jobs:
             (cd dist && zip -q "${archive}.zip" "loom.exe" "plugin-demo.exe")
             (cd dist && sha256sum "${archive}.zip" > "${archive}.zip.sha256")
           else
-            tar -C dist -czf "dist/${archive}.tar.gz" loom plugin-demo
+            tar -czf "dist/${archive}.tar.gz" -C dist loom plugin-demo
             (cd dist && sha256sum "${archive}.tar.gz" > "${archive}.tar.gz.sha256")
           fi
 
