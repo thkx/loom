@@ -393,12 +393,11 @@ Postgres 实现和 `IdentityProvider` 的 team 实现需要真实 Postgres + Go 
       `orchestrate/{planner,ctl}`、`store/sqlite`、`web`、
       `exec/local`、`facts`、`pack/*`——大部分依赖更重的集成环境或者是胶水代码，留给后续
       按需补充
-- [ ] **端到端验证**：没有实际跑过一次真实任务（真实模型 API 调用、真正执行工具）来验证
-      运行期行为符合预期
+- [ ] **端到端验收**：仍需在配置真实模型 API 的环境中跑一次完整任务（真实模型调用、实际工具执行、审批/恢复路径），验证运行期行为；自动化集成测试与跨平台编译不能替代这项真实环境验收
 - [x] **`go build`/`go test` 本地验证通过**：用户已经实跑并反馈，修复了两处真实编译错误；
       这一轮新加的测试文件已经过本地 `go build && go test` 验证
 
 ## 四、运维
 
-- [ ] **CI/CD**：没有 `.github/workflows` 之类的自动化流水线
+- [x] **CI/CD**：`.github/workflows/ci.yml` 已覆盖 changed-Go-file gofmt、`go vet ./...`、`go test -race ./...`、CLI 构建，以及 Linux/macOS/Windows 的 amd64/arm64 六平台交叉编译；`.github/workflows/release.yml` 按 `v*` 标签构建并发布六平台归档和 SHA-256 校验文件。CI 成功记录：[run 46992881674](https://github.com/thkx/loom/actions/runs/46992881674)
 - [ ] **部署文档**：`loom.env.example` 之外没有说明怎么打包、怎么跑在服务器上、日志怎么收集

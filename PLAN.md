@@ -648,8 +648,7 @@ selfheal 的设计落地顺序全部四步完成，但**整体仍然没有真的
 
 ## 阶段五：运维（优先级：低，按需）
 
-- [ ] **CI/CD**：`.github/workflows/ci.yml`，至少跑 `go build ./...` 和
-      `go test ./... -race`；有条件的话加 `golangci-lint`
+- [x] **CI/CD**：已落地 `.github/workflows/ci.yml`：changed-Go-file gofmt、`go vet ./...`、`go test -race ./...`、CLI 构建；独立矩阵对 Linux/macOS/Windows 的 amd64/arm64 执行 `CGO_ENABLED=0 go build`。另有 tag-driven `.github/workflows/release.yml`，通过 `v*` 标签构建六平台归档并生成 SHA-256 校验文件。首次完整验证通过：[run 46992881674](https://github.com/thkx/loom/actions/runs/46992881674)。`golangci-lint` 暂不引入，避免在现有规则尚未明确前增加额外维护负担。
 - [ ] **部署文档**：如何打包成单一二进制分发、`loom.env` 在生产环境怎么管理（不要把真实
       key 提交进配置文件）、SQLite 文件的备份策略、日志收集（当前是 `fmt.Fprintln` 到
       stderr，生产环境可能需要重定向到文件或接日志系统）
