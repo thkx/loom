@@ -649,9 +649,11 @@ selfheal 的设计落地顺序全部四步完成，但**整体仍然没有真的
 ## 阶段五：运维（优先级：低，按需）
 
 - [x] **CI/CD**：已落地 `.github/workflows/ci.yml`：changed-Go-file gofmt、`go vet ./...`、`go test -race ./...`、CLI 构建；独立矩阵对 Linux/macOS/Windows 的 amd64/arm64 执行 `CGO_ENABLED=0 go build`。另有 tag-driven `.github/workflows/release.yml`，通过 `v*` 标签构建六平台归档并生成 SHA-256 校验文件。首次完整验证通过：[run 46992881674](https://github.com/thkx/loom/actions/runs/46992881674)。`golangci-lint` 暂不引入，避免在现有规则尚未明确前增加额外维护负担。
-- [ ] **部署文档**：如何打包成单一二进制分发、`loom.env` 在生产环境怎么管理（不要把真实
-      key 提交进配置文件）、SQLite 文件的备份策略、日志收集（当前是 `fmt.Fprintln` 到
-      stderr，生产环境可能需要重定向到文件或接日志系统）
+- [x] **部署与运维文档**：新增 [docs/OPERATIONS.md](docs/OPERATIONS.md)，覆盖模型配置、
+      任务启动、审批/问答、沙箱选择、SQLite 备份/恢复、构建升级和当前生产部署限制。
+      同时修复控制 API 的网络暴露风险：personal profile 只允许 loopback 监听，空 host
+      自动规范化为 127.0.0.1，非 loopback 地址拒绝；CLI 在任务启动前同步完成 listener
+      bind，失败时不会留下可等待但不可达的审批器。
 
 ---
 
@@ -659,6 +661,7 @@ selfheal 的设计落地顺序全部四步完成，但**整体仍然没有真的
 
 - [x] **可重复的自动化验收**：新增 `plugins/orchestrate/loop/app_acceptance_test.go` 两条集成验收：①本地 OpenAI 兼容 HTTP 服务驱动真实 Provider/Router/Agent，执行真实工作区 `read_file` 工具，再把结果交回模型，并检查 SQLite job 状态和 session event log；②驱动 Planner → DAG Executor → AgentRunner，检查 DAG 任务和步骤状态、子会话事件持久化。无需付费 API key，纳入 `go test -race ./...`。最新 CI 全部通过：[run 46993905337](https://github.com/thkx/loom/actions/runs/46993905337)。
 - [x] **CLI 审批与续跑交互**：没有 `-ctl` 时把 `App.Approver` 置空，让 Confirm 工具立即拒绝而不是等待 10 分钟超时；`resume` 增加 `-ctl` 以便续跑时继续审批；`-env` 支持放在子命令前后。新增 `cmd/loom/main_test.go` 覆盖 env 参数提取和无控制端口时禁用审批。
+- [x] **DAG resume 自动验收**：新增集成测试，使用真实 SQLite 持久化一条已完成上游步骤和一条 pending 下游步骤，再调用 App.Resume；验证已完成步骤不重复执行、下游步骤收到上游结果、仅发起一次模型调用，且最终任务/步骤状态正确落库。
 - [ ] **真实模型验收**：在配置真实模型 API 的环境中跑完整任务，验证真实服务的 tool calling 兼容性、实际工具执行、审批交互与中断后恢复。模拟服务测试不能代替这一项。
 
 ---

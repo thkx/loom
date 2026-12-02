@@ -306,3 +306,106 @@ func TestRunDAGPersistsCompletedStepAndSessionLog(t *testing.T) {
 			sawInput, sawModel, events)
 	}
 }
+
+
+// TestResumeContinuesPendingDAGSteps verifies the persisted DAG resume path:
+// completed upstream work is reused, only pending work calls the model, and
+// the resumed result is written back to SQLite.
+func TestResumeContinuesPendingDAGSteps(t *testing.T) {
+	root := t.TempDir()
+	var mu sync.Mutex
+	modelCalls := 0
+	var userInput string
+
+	llm := router.New()
+	if err := llm.Apply(router.Config{
+		Providers: map[string]router.ChatFunc{
+			"resume-test": func(_ context.Context, _, model string, req api.Request) (*api.Response, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				modelCalls++
+				for _, msg := range req.Messages {
+					if msg.Role == "user" {
+						userInput = msg.Content
+					}
+				}
+				return &api.Response{Content: "Resumed report", Model: model}, nil
+			},
+		},
+		Keys: map[string][]keypool.KeyEntry{
+			"resume-test": {{ID: "resume-key", Value: "resume-key"}},
+		},
+		Models: map[string]router.ModelSpec{
+			"default": {Provider: "resume-test", Name: "resume-model"},
+		},
+		Prices: map[string]router.Price{"default": {}},
+		Routes: map[string][]string{"default": {"default"}},
+	}); err != nil {
+		t.Fatalf("configure router: %v", err)
+	}
+
+	store, err := sqlite.Open(filepath.Join(t.TempDir(), "resume-acceptance.db"))
+	if err != nil {
+		t.Fatalf("open SQLite store: %v", err)
+	}
+	defer store.Close()
+
+	const jobID = "resume-dag-acceptance"
+	if err := store.JobStart(jobID, "Continue the interrupted acceptance DAG."); err != nil {
+		t.Fatalf("create persisted job: %v", err)
+	}
+	if err := store.SaveStep(jobID, "inspect", "done", "Inspection already completed", "", nil); err != nil {
+		t.Fatalf("persist completed upstream step: %v", err)
+	}
+	if err := store.SaveStep(jobID, "report", "pending", "", "", []string{"inspect"}); err != nil {
+		t.Fatalf("persist pending downstream step: %v", err)
+	}
+
+	host := plugin.NewHost()
+	host.Register(&code.Pack{Exec: local.New(root), Root: root})
+	if err := host.Boot(); err != nil {
+		t.Fatalf("boot plugin host: %v", err)
+	}
+	defer host.Shutdown()
+
+	app := &App{
+		Host: host, Router: llm, Store: store,
+		Gate: perm.NewGate(perm.PersonalIdentity()),
+		Sess: session.NewRegistry(), EventLog: store,
+	}
+	got, err := app.Resume(context.Background(), jobID)
+	if err != nil {
+		t.Fatalf("Resume failed: %v", err)
+	}
+	if got != "Resumed report" {
+		t.Fatalf("unexpected resumed result: %q", got)
+	}
+
+	mu.Lock()
+	calls, input := modelCalls, userInput
+	mu.Unlock()
+	if calls != 1 {
+		t.Fatalf("expected only the pending report step to call the model once, got %d calls", calls)
+	}
+	if !strings.Contains(input, "Inspection already completed") {
+		t.Fatalf("resumed step did not receive the persisted upstream output: %q", input)
+	}
+
+	var status string
+	if err := store.DB.QueryRow("SELECT status FROM jobs WHERE id=?", jobID).Scan(&status); err != nil {
+		t.Fatalf("load resumed job status: %v", err)
+	}
+	if status != "done" {
+		t.Fatalf("expected resumed job status done, got %q", status)
+	}
+	steps, err := store.LoadSteps(jobID)
+	if err != nil {
+		t.Fatalf("load resumed steps: %v", err)
+	}
+	if step := steps["inspect"]; step.Status != "done" || step.Output != "Inspection already completed" {
+		t.Fatalf("completed upstream step was changed: %+v", step)
+	}
+	if step := steps["report"]; step.Status != "done" || step.Output != "Resumed report" {
+		t.Fatalf("pending downstream step was not persisted as done: %+v", step)
+	}
+}

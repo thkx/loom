@@ -540,6 +540,9 @@ func configureControlServer(app *loop.App, approver *approval.Approver, asker *a
 		app.Approver = nil
 		return nil
 	}
+	// buildApp initially wires the approver; disable it until the listener is
+	// known to be available so a failed bind cannot leave approvals waiting.
+	app.Approver = nil
 	srv := &ctl.Server{App: app, Approver: approver, Asker: asker, Addr: addr}
 	listener, err := srv.Listen()
 	if err != nil {

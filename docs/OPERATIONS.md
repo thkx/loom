@@ -34,14 +34,15 @@ LOOM_TRACE=stderr 将追踪 JSONL 写到标准错误；设置为文件路径则�
 
 ## 启动一个任务
 
-在 Loom 项目目录执行：
+在 Loom 项目目录执行。示例把数据库放在工作区目录之外，先创建该目录：
 
 ```sh
+mkdir -p ../loom-data
 go run ./cmd/loom run \
   -env loom.env \
   -task "检查当前仓库的构建和测试问题，并给出修复建议" \
   -workdir . \
-  -db ./data/loom.db \
+  -db ../loom-data/loom.db \
   -ctl :8787
 ```
 

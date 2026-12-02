@@ -43,12 +43,12 @@ func TestConfigureControlServerWithoutAddressDisablesApproval(t *testing.T) {
 
 func TestConfigureControlServerRejectsNonLoopbackBeforeTaskStarts(t *testing.T) {
 	approver := approval.New(0)
-	app := &loop.App{}
+	app := &loop.App{Approver: approver}
 	err := configureControlServer(app, approver, approval.NewAsker(0), "0.0.0.0:0")
 	if err == nil {
 		t.Fatal("expected non-loopback control address to be rejected")
 	}
 	if app.Approver != nil {
-		t.Fatal("failed control server startup must not install an approver")
+		t.Fatal("failed control server startup must leave approval disabled")
 	}
 }
