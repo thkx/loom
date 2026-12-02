@@ -629,7 +629,9 @@ func cmdResume(args []string) {
 		CPUs: *sandboxCPUs, Pids: *sandboxPids, Network: *sandboxNet}
 	app, approver, asker, closeFn := buildApp(*dbPath, *workDir, 0, nil, pluginProcs, false, sandbox, *enableSelfheal)
 	defer closeFn()
-	configureControlServer(app, approver, asker, *ctlAddr)
+	if err := configureControlServer(app, approver, asker, *ctlAddr); err != nil {
+		fatal(err)
+	}
 	if *ctlAddr == "" {
 		fmt.Fprintln(os.Stderr, "提示：没有开 -ctl，续跑时遇到需要确认的工具会被拒绝。想要能确认，加上 -ctl :8787 并在另一个终端用 loom approve 处理。")
 	}
