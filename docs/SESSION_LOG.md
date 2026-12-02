@@ -81,7 +81,7 @@ type SessionEvent struct {
 - `user_input`：`{"text": "...", "mode": "queue|steer|interrupt"}`
 - `model_call`：`{"request": api.Request, "response": api.Response}`（完整请求和响应，
   包括工具定义列表——这样回放时能知道当时模型能看到哪些工具，不只是对话文本）
-- `tool_call`：`{"name": "...", "args": "...", "result": "...", "action": "allow|confirm|deny", "approved": true}`
+- `tool_call`：`{"id": "...", "name": "...", "args": "...", "result": "...", "executed": true, "action": "allow|confirm|deny", "approved": true}`。`executed` 明确表示工具函数是否实际开始执行；即使成功结果是空字符串，也必须记录 `executed: true`。
 - `step_boundary`：`{"step": 3}`（纯粹的标记，回放 UI 用它分段显示，不影响重放逻辑）
 
 **为什么不是更细粒度的"每个字段单独一条事件"（dsh 的实际做法可能更细）**：Loom 现在的
@@ -144,8 +144,8 @@ type SessionLog interface {
 **改法**：`dag.Executor.runOne` 在开始跑一个步骤之前，先用 `Logger.Load(ctx, "job:step")`
 查这个子会话有没有历史事件；如果有（说明这个步骤之前跑过、中断了、现在在 resume），
 把 `model_call`/`tool_call` 事件重放成 `[]api.Message`，作为 `RunHistory` 的起点，而不是
-从 `{system, user}` 重新开始。`tool_call` 事件里已经记录了 `result`，重放时不需要真的
-再调一次工具——这是"回放"而不是"重新执行"，这正是会话日志这个设计要解决的核心问题。
+从 `{system, user}` 重新开始。`tool_call` 事件里记录了工具是否实际执行以及执行结果，重放时不需要真的
+再调一次已执行的工具——这是"回放"而不是"重新执行"，这正是会话日志这个设计要解决的核心问题。
 
 **这一步的真实复杂度**：`RunHistory` 目前的签名是 `(ctx, sess, msgs []api.Message)`，
 重放出来的历史可以直接作为 `msgs` 传进去，*接口层面*改动很小；真正的复杂度在于
@@ -154,9 +154,10 @@ type SessionLog interface {
 `tool_call`，说明中断发生在"模型决定调用工具，但工具还没执行完"的中间状态，这种情况
 简化处理成"从这个模型调用重新开始"（工具调用没发生过，不是"工具调用的结果丢失"，
 重新调一次不会产生重复副作用——前提是工具本身是幂等的或者还没真正执行，这个边界要在
-实现时用 `tool_call` 事件本身有没有记录 `result` 来判断：没有 `result` 说明调用没完成，
-可以安全重来；有 `result` 说明已经执行过，必须用那条记录的结果，不能重新调用一次
-产生第二次副作用）。
+实现时用 `tool_call.executed` 判断是否实际调用了工具函数：`false` 表示工具函数尚未执行，
+可以重新发起该轮；`true` 表示工具函数已经开始执行，必须使用记录的 `result`（允许为空字符串），
+不能再次调用以免产生重复副作用。旧版事件没有 `executed` 字段，回放暂时按旧规则以非空 `result`
+兼容；旧事件中空结果是否已执行无法从历史数据恢复。
 
 ## 3. 不是这次要做的事（明确排除）
 
