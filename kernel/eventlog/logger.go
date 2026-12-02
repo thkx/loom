@@ -14,9 +14,9 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"time"
-	"sync"
 	"fmt"
+	"sync"
+	"time"
 
 	"github.com/thkx/loom/kernel/api"
 )
@@ -72,16 +72,37 @@ func (l *Logger) append(ctx context.Context, kind api.SessionEventKind, payload 
 	if err != nil {
 		return err
 	}
-	return l.Log.Append(ctx, api.SessionEvent{
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	if !l.initialized {
+		events, err := l.Log.Load(ctx, l.SessionID)
+		if err != nil {
+			return fmt.Errorf("load session event sequence: %w", err)
+		}
+		for _, event := range events {
+			if event.Seq >= l.seq {
+				l.seq = event.Seq + 1
+			}
+		}
+		l.initialized = true
+	}
+
+	event := api.SessionEvent{
 		SessionID: l.SessionID,
-		Seq:       l.nextSeq(),
+		Seq:       l.seq,
 		ID:        newEventID(),
 		Kind:      kind,
 		Time:      time.Now(),
 		Payload:   json.RawMessage(b),
-	})
+	}
+	if err := l.Log.Append(ctx, event); err != nil {
+		return err
+	}
+	l.seq++
+	return nil
 }
-
 // LogUserInput 记一条用户/上游输入事件。mode 是字符串而不是 session.InputMode
 // （见包注释：避免循环 import），调用方传 "queue"/"steer"/"interrupt" 这几个值，
 // 和 kernel/session.InputMode 的三个取值对应，但这个包本身不认识 session 包的类型。
