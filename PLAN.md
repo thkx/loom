@@ -267,8 +267,8 @@
 也可以是独立文件），再动手实现，不要直接开始写代码——这些方向的设计空间比前面几项大得多。
 
 - [ ] **process/wasm 级插件隔离**（process 级设计 + 协议代码 + main.go 接入 +
-      可运行示例均已完成，wasm 级
-      仍只有设计）：产出
+      可运行示例均已完成，wasm 级设计已深化（数据怎么跨线性内存边界传递、和
+      process 级协议对应关系、wazero/Extism 分层关系））：产出
       [docs/PLUGIN_ISOLATION.md](docs/PLUGIN_ISOLATION.md)。先核实
       `api.Manifest.Kind` 的真实消费情况，发现 `pack.mcptools` 声明的 `Kind: "process"`
       是纯标签——`kernel/plugin.Host.Boot` 从不读它，插件本身也不是进程隔离的（真正
@@ -313,12 +313,25 @@
       `Manifest.Kind`，这个边界没有被突破。
       全项目 113 个 `.go` 文件括号平衡、无导入循环，**仍然没有真的跑过
       `go build`/`go test`**——这次协议代码本身不需要新依赖，理论上没有
-      Postgres/wasm 那样的 `go.sum` 验证障碍，但这个环境从始至终没有 Go 工具链，
+证障碍，但这个环境从始至终没有 Go 工具链，
       约束没有变化。
-[ ] **team profile**（设计 + 落地前三步 + `IdentityProvider` personal 实现/HTTP
+      **wasm 级深化笔记**：核实了 wazero 的公开文档确认 wasm 函数签名只能传递
+      数字类型，字符串/字节数据要通过"插件自己分配内存、宿主读写、打包
+      (ptr,len)"这套标准 host function ABI——这是 wasm 规范本身的限制，不是
+      运行时实现细节。`ToolSpec`/`setupResult`/`toolCallParams`/`toolCallResult`
+      这几个纯数据类型可以直接复用 `plugins/pluginproc/protocol.go` 已有的定义
+      （JSON 编码在线性内存里和在管道里没有区别，变的只是"怎么把字节送过去"这层）。
+      确认了 wazero（运行时）和 Extism（建在它之上的插件 SDK，封装内存分配/
+      指针打包细节）是分层关系，不是二选一——真要落地大概率直接用 Extism，不会
+      在 wazero 上重新发明内存传递协议。设想的 `plugins/wasmproc` 和
+      `plugins/pluginproc` 结构对应但不互相 import（和 process 级/MCP 不互相
+      import 是同一个理由）。明确排除：具体选哪个运行时实现（仍需要真实
+      `go get` 验证）、Extism PDK 的具体 API、能力授权模型怎么映射到 host
+      function 导入表（这是比"怎么传数据"更大的一块）。
+- [ ] **team profile**（设计 + 落地前三步 + `IdentityProvider` personal 实现/HTTP
       认证钩子已完成，见
       [docs/TEAM_PROFILE.md](docs/TEAM_PROFILE.md)；Postgres 存储后端的设计已深化，
-      team 身份认证代码仍未开始）：前三步（`JobStore` 接口提取、`JobLock`/
+      `basic` team 身份认证已用 SQLite 落地）：前三步（`JobSto
       `InProcessLock`、`IdentityScope` 真正生效）和审批流程/owner 过滤的设计
       深化在之前几轮已完成。
       **这次新增的深化**：核对 `plugins/store/sqlite` 的真实
@@ -353,6 +366,23 @@
       `authenticate` 四种路径、`handleApprove` 的 `CanApprove` 通过/拒绝两种路径、
       `Verdict.By` 填充、`toolForPendingRequest` 查找逻辑）。全项目 116 个 `.go`
       文件括号平衡、无导入循环，仍然没有真的跑过 `go build`/`go test`。
+      **`basic` team 认证实现笔记（后续追加，用户要求先接到 SQLite 验证可行性，
+      不等 Postgres）**：新增 `plugins/auth/basic`。密码哈希没有引入
+      `golang.org/x/crypto`——和 Postgres 驱动是同一类新依赖障碍，改用标准库
+      `crypto/hmac`+`crypto/sha256` 实现迭代 HMAC 派生，这正是 PBKDF2 算法本身
+      的核心逻辑（PBKDF2 的库实现本质上也只是这个逻辑的薄包装），不是简化版或者
+      发明新算法。诚实边界：这不是生产级密码哈希方案，只是比明文/不加盐哈希强
+      得多的最低合格线；`Iterations`/`Salt` 存进 `users` 表是为将来升级到真正
+      bcrypt 留的路，不强制迁移已有密码。`plugins/store/sqlite` 新增 `users`
+      表（`name` 上有 `UNIQUE` 索引，`UserByName` 的查询正确性依赖它）+
+      `CreateUser`/`UserByName`。`Authenticate` 让"用户不存在"和"密码错误"
+      返回完全相同的错误消息，防止用户名枚举（专门写了一个测试断言两条路径的
+      错误消息字符串相等）。`CanApprove` 这次只做粗粒度角色判断
+      （admin/approver 可批准，member 不可），按工具区分权限的细粒度规则
+      留给以后（见第3.3节，需要先给 `Gate.Decide` 补结构化角色要求，范围更大）。
+      新增 `plugins/auth/basic/hash_test.go`/`provider_test.go`、
+      `plugins/store/sqlite/users_test.go`。全项目 121 个 `.go` 文件括号平衡、
+      无导入循环，仍然没有真的跑过 `go build`/`go test`。
 - [x
       `dag.Executor.Run`/每个步骤、`session.Agent.RunHistory`/`execTool` 四条关键路径，
       span 带父子关系（通过 ctx 透传）、属性、耗时、成败。`LOOM_TRACE` 控制导出到
@@ -524,7 +554,19 @@ api`，全项目 103 个 `.go` 文件
       不是遗漏（加这个记录需要动 Store 的任务元数据 schema，影响面超出这次范围）。
       `cmd/loom` 包本身此前没有任何测试，`buildApp` 依赖真实文件 I/O 和环境变量，
       没有为这条新增路径补测试，仍然只经过静态审查（括号平衡 + 全项目无导入循环）。
-      selfheal 的设计落地顺序全部四步完成，但**整体仍然没有真的跑过 `go test`**。
+selfheal 的设计落地顺序全部四步完成，但**整体仍然没有真的跑过 `go test`**。
+**第7节（回滚能力/工作区快照）设计补上（后续追加，仍然只是设计）**：先确认既有
+原则——沙箱执行器只保护已存在的 `.git`，从不自动创建，延续它，不自动 `git init`。
+点出一个更根本的、原方案没提到的限制：`run_command` 的副作用（调外部 API、改
+数据库、装依赖）大多发生在工作目录之外，无论 git commit 还是 overlay 文件系统，
+工作区快照结构性地看不到这些副作用，更不可能回滚——回滚能力只覆盖"工作目录内的
+文件改动"这一个子集，这个限制要在实现里显式声明，不能让用户以为"回滚"等于撤销
+这一步发生的一切。具体实现选 `git stash create`（创建但不应用、不出现在
+`stash list` 里，只拿一个哈希句柄）而不是在当前分支打 commit（会污染用户自己的
+提交历史）；也不选 overlay 文件系统（跨平台实现复杂度远高于调用已经在 PATH 里
+的 git 命令，而且项目本来就已经假设用户装了 git）。`Snapshot` 接口怎么接进
+`dag.Executor.runOne`（每步开始前 `Capture`，Level 3 决策时 `Restore`）也设计
+清楚了，但不实现 Level 3 的决策逻辑本身（目前只接了 Level 0/1）。
 
 - [x] **会话日志设计**（设计完成，落地顺序全部五步已完成）：产出
       [docs/SESSION_LOG.md](docs/SESSION_LOG.md)。先盘点现状——核实后发现设计文档

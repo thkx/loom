@@ -100,8 +100,9 @@ Loom 是对 [agentflow](kg://entity:02f1833e5435)（`github.com/thkx/agentflow`�
 ## 二、架构待办（设计文档规划过，代码完全没涉及）
 
 - [ ] **process/wasm 级插件隔离**（process 级设计 + 协议代码 + main.go 接入 +
-      可运行示例均已完成，wasm 级
-      仍只有设计，代码未开始；见
+      可运行示例均已完成；wasm 级设计已深化（数据怎么跨线性内存边界传递、
+      和 process 级协议的对应关系、wazero/Extism 分层关系），代码仍未开始，
+      原因不变：新依赖、无法验证 `go.sum`；见
       [docs/PLUGIN_ISOLATION.md](docs/PLUGIN_ISOLATION.md)）：核实发现
       `api.Manifest.Kind` 字段确实存在，`pack.mcptools` 确实声明了 `Kind: "process"`，
       但这纯粹是字符串标签——`kernel/plugin.Host.Boot` 从来不读它，和 `Irreversible`
@@ -142,7 +143,8 @@ Loom 是对 [agentflow](kg://entity:02f1833e5435)（`github.com/thkx/agentflow`�
       和其它插件一样需要显式 `host.Register`，不是"看到 Kind 字段自动找插件"，
       这个边界没有被突破）。
 - [ ] **team profile**（设计已完成，见 [docs/TEAM_PROFILE.md](docs/TEAM_PROFILE.md)，
-      落地顺序前三步已完成）：盘点发现现状不是"personal 做好了、team 分支缺实现"，而是
+      落地顺序前三步 + `IdentityProvider` personal/`basic` team 实现已完成；
+      Postgres 存储后端仍未开始）：盘点发现现状不是"personal 做好了、team 分支缺实现"，而是
       `IdentityScope` 从未被读取、`Store` 没有接口（`sqlite.Store` 是具体类型到处用）、
       设计文档里的 `event_bus`/`job_lock` 组件在代码里根本不存在。设计把 profile 拆成
       两条独立轴（协调轴 `LOOM_COORD_PROFILE`、身份轴 `LOOM_AUTH_PROFILE`），明确排除了
@@ -171,7 +173,7 @@ Loom 是对 [agentflow](kg://entity:02f1833e5435)（`github.com/thkx/agentflow`�
 Postgres 实现和 `IdentityProvider` 的 team 实现需要真实 Postgres + Go 工具链
       才能验证，排在后面，且①②③三步目前也只做了静态审查，没有真的跑过
       `go build`/`go test`（环境没有 Go 工具链）。
-      **`IdentityProvider`（personal 实现 + HTTP 认证钩子）已落地**（见
+`IdentityProvider`（personal 实现 + HTTP 认证钩子 + `basic` team 实现）已落地**（见
       [docs/TEAM_PROFILE.md](docs/TEAM_PROFILE.md) 第3.2节；team 实现、审批流程
       角色过滤、owner 过滤仍未开始）：`kernel/api` 新增 `User`/`IdentityProvider`，
       `kernel/perm.ImplicitIdentity` 是 personal 实现（不校验凭据，永远放行）。
@@ -186,6 +188,21 @@ Postgres 实现和 `IdentityProvider` 的 team 实现需要真实 Postgres + Go 
       接口。新增 `kernel/perm/identity_test.go`、
       `plugins/frontend/ctl/server_test.go`（`ctl` 包第一次有测试覆盖）。全项目
       116 个 `.go` 文件括号平衡、无导入循环，仍然没有真的跑过 `go build`/
+      `go test`。
+      **后续追加：`basic` team 实现已落地，没有等 Postgres**：用户要求"先接到
+      已有的 `*sqlite.Store` 验证可行性"而不是继续停在设计层。新增
+      `plugins/auth/basic`：`Provider` 实现 `api.IdentityProvider`，密码哈希
+      没有引入 `golang.org/x/crypto`（bcrypt 需要新依赖，和 Postgres 是同一类
+      障碍），改用标准库 `crypto/hmac`+`crypto/sha256` 实现的迭代 HMAC 派生
+      （PBKDF2 算法本身的核心逻辑）。诚实边界：这不是生产级密码哈希算法，只是
+      比明文/不加盐哈希强得多的最低合格线；`Iterations`/`Salt` 存进去是为将来
+      升级到真正 bcrypt 留的路。`plugins/store/sqlite` 新增 `users` 表（name 上
+      有 UNIQUE 索引）+ `CreateUser`/`UserByName` 方法。`Authenticate` 让"用户
+      不存在"和"密码错误"返回完全相同的错误消息（防止用户名枚举）。`CanApprove`
+      这次只做粗粒度角色判断（admin/approver 可批准，member 不可）。新增
+      `plugins/auth/basic/hash_test.go`/`provider_test.go`、
+      `plugins/store/sqlite/users_test.go`。全项目 121 个 `.go` 文件括号平衡、
+      无导入循环，仍然没有真的跑过 `go build`/
       `go test`。
       **审批流程角色过滤、owner 过滤的设计已经深化**（代码仍未开始）：
       owner 过滤的影响面比最初设想的更分散——不是改一个 `Store` 接口，是好几个
@@ -266,7 +283,8 @@ Postgres 实现和 `IdentityProvider` 的 team 实现需要真实 Postgres + Go 
       不能替代真实运行，建议优先验证这批改动。
 - [x] **selfheal 的异常检测规则**（设计 + 落地全部四步已完成，见
       [docs/SELFHEAL.md](docs/SELFHEAL.md)：类型声明 + `Rule` 接口/三个规则 +
-      Hook 订阅者/决策层 + `cmd/loom` 的 `-selfheal` 开关，默认关闭）：
+      Hook 订阅者/决策层 + `cmd/loom` 的 `-selfheal` 开关，默认关闭；回滚能力
+      的设计已补上，见该文档第7节，仍然只是设计不写代码）：
       盘点发现设计文档第11节的落地
       方案建立在三个不成立的假设上——Hook
       总线零订阅者（selfheal 会是第一个真正消费者）；`step.after`/`tool.after` 的
@@ -318,6 +336,16 @@ Postgres 实现和 `IdentityProvider` 的 team 实现需要真实 Postgres + Go 
       没有新增测试（`cmd/loom` 包此前没有任何测试，`buildApp` 依赖真实文件 I/O
       和环境变量）。**selfheal 整体仍然没有真的跑过 `go test`**，四步全部只经过
       静态审查（括号平衡 + 全项目无导入循环）。
+      **第7节（回滚能力/工作区快照）的设计已补上**：先确认既有原则（沙箱执行器
+      只保护已存在的 `.git`，从不自动创建），延续它，selfheal 不会为了支持回滚
+      就自动 `git init`。点出一个更根本的限制：`run_command` 的副作用（调外部
+      API、改数据库）大多发生在工作目录之外，快照机制结构性地看不到、更不可能
+      回滚——回滚能力只覆盖"工作目录内的文件改动"这一个子集，不是"这一步做的
+      所有事"。具体实现方案选 `git stash create`（不创建新 commit 污染用户历史，
+      不出现在 `git stash list` 里）而不是 overlay 文件系统（跨平台实现复杂度
+      远高于调用已经在 PATH 里的 git 命令）。`Snapshot` 接口怎么接进
+      `dag.Executor.runOne`（每步开始前 `Capture`，Level 3 决策时 `Restore`）
+      也设计清楚了。**仍然只是设计，没有写任何代码**。
 - [x] **OpenTelemetry**（部分完成）——`kernel/trace` 给关键路径（模型调用、DAG 步骤、
       ReAct 循环、工具调用）加了 span/属性/父子关系/耗时记录，`LOOM_TRACE` 开启导出到
       stderr 或文件（JSON Lines）。**没做的**：没有真正接入 `go.opentelemetry.io/otel`

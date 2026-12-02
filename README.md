@@ -53,7 +53,12 @@ ctx 透传（和已验证过的 `WithJobID` 模式一致，不改一堆调用点
 
 selfheal 异常检测规则引擎的设计见 [docs/SELFHEAL.md](docs/SELFHEAL.md)——**落地顺序
 全部四步已实现**（类型声明 + Rule 接口与三个规则 + Hook 订阅者/决策层 + main.go
-的 `-selfheal` 开关，默认关闭）。
+的 `-selfheal` 开关，默认关闭）；**第7节补上了之前排除的回滚能力（工作区快照）
+设计**——先确认了既有原则（沙箱执行器只保护已存在的 `.git`，从不自动创建），
+延续它，不自动 `git init`；点出一个更根本的限制：`run_command` 的副作用大多发生
+在工作目录之外，快照机制结构性地看不到、更不可能回滚，回滚能力只覆盖文件改动这
+一个子集；具体实现方案选 `git stash create`（不污染用户提交历史，不出现在
+`stash list` 里）。这部分仍然只是设计，没有写代码。
 盘点发现设计文档第11节的落地方案建立在三个不成立的假设上：
 Hook 总线（`kernel/hook.Bus`）零订阅者（selfheal 会是第一个真正消费者）；
 `step.after`/`tool.after` 的 Hook payload 根本不携带检测规则需要的数据（`step.after`
@@ -183,12 +188,22 @@ resume 时用这份过期数据重建 DAG 会和内存里真实发生过的事�
 
 ### 未实现（见文档第 10 节迁移路线，属于 M4 之后的阶段，详见 [TODO.md](TODO.md)）
 模板 DAG 的加载器、spawn_agent（动态派生子 Agent 插入当前 DAG）、Browser/Computer Use、
-wasm 级插件隔离（设计已完成，见 [docs/PLUGIN_ISOLATION.md](docs/PLUGIN_ISOLATION.md)
-第3节，代码未开始——新依赖、无法验证 `go.sum`，和 Postgres/OpenTelemetry 同一类
-障碍）、team profile 的 Postgres 存储后端
-和 team 身份认证（`IdentityScope` 仍是未生效占位；`kernel/coord` 的 `Locker`/
-`InProcessLock` 和 `loop.JobStore` 已完成，见 [docs/TEAM_PROFILE.md](docs/TEAM_PROFILE.md)
-落地顺序前两步）。
+wasm 级插件隔离（设计已深化，见 [docs/PLUGIN_ISOLATION.md](docs/PLUGIN_ISOLATION.md)
+第3节——数据怎么跨 wasm 线性内存边界传递、和 process 级协议的对应关系、wazero/Extism
+的分层关系都已经设计清楚，代码仍未开始，原因不变：新依赖、无法验证 `go.sum`）、
+team profile 的 Postgres 存储后端（`IdentityScope` 仍是未生效占位的那部分指的是
+`AuthMode` 字段本身，不是身份认证整体——`basic` 认证已经用 SQLite 实现，见下方）。
+**team 身份认证（`basic`，用 SQLite 而不是等 Postgres）已经落地**：
+`plugins/auth/basic.Provider` 实现 `api.IdentityProvider`，密码哈希没有引入
+`golang.org/x/crypto`（bcrypt 需要新依赖，和 Postgres 是同一类障碍），改用标准库
+`crypto/hmac`+`crypto/sha256` 实现的迭代 HMAC 派生（PBKDF2 算法本身的核心逻辑，
+不是简化版）——诚实说明：这不是生产级密码哈希算法，只是比明文/不加盐哈希强得多的
+最低合格线，`Iterations`/`Salt` 存进去是为将来升级到真正 bcrypt 留的路。
+`plugins/store/sqlite` 新增 `users` 表 + `CreateUser`/`UserByName` 方法。
+`Authenticate` 故意让"用户不存在"和"密码错误"返回完全相同的错误消息（防止用户名
+枚举）。`CanApprove` 这次只做粗粒度角色判断（admin/approver 可批准，member
+不可），按工具区分权限的细粒度规则留给以后（见 docs/TEAM_PROFILE.md 第3.3节已经
+指出这需要先给 `Gate.Decide` 补结构化角色要求，范围更大）。
 process 级插件隔离已经接到 `main.go`（`-plugin name=command arg1 arg2`，格式和
 `-mcp` 一致，`run`/`resume` 都支持），并新增了可以真正跑起来的示例插件
 `cmd/plugin-demo`（两个纯函数工具：数字符数、反转文本），见

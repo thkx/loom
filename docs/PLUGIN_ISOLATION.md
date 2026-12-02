@@ -94,7 +94,7 @@ teardown          → 子进程执行 Teardown 逻辑，然后宿主杀掉子进
 机制（`RegisterOwner`/`RegisterTighten`/`ReadOnly`），process 插件声明的工具一样
 要走 `Gate.Decide`，不会因为是远程调用就绕过权限网关，这点不需要新设计，直接复用。
 
-## 3. wasm 级隔离：范围比 process 级更窄，这次设计明确排除落地细节
+## 3. wasm 级隔离：范围比 process 级更窄，这次设计明确排除落地细节（第3.1节深化）
 
 设计文档原方案点名 wazero + Extism。核实后发现这条线和 Postgres/OpenTelemetry 是
 同一类障碍：引入任何一个都是真正的新第三方依赖，需要 `go get` 解析版本、生成正确的
@@ -115,6 +115,92 @@ teardown          → 子进程执行 Teardown 逻辑，然后宿主杀掉子进
 **这次设计的结论**：process 级隔离设计到可以实现的细节（第2节），wasm 级只记录
 "为什么不展开"和"协议层面的本质区别是什么"，具体用哪个 wasm 运行时、内存传递的
 序列化格式怎么定，留给真正有 Go 工具链、能验证新依赖的时候再设计。
+
+### 3.1 深化：数据怎么跨边界传递（协议形状，不依赖选定哪个 wasm 运行时）
+
+上面说"协议形状完全不同"，这次把这句话具体化——即使不写代码、不选运行时，协议
+形状本身可以先想清楚，和"选 wazero 还是 wasmtime-go"这个真正需要新依赖才能验证的
+问题是分开的两件事。
+
+**wasm 线性内存的硬限制**：wasm 函数签名只能传递数字类型（i32/i64/f32/f64），不能
+直接传字符串或字节切片——这是 WebAssembly 规范本身的限制，不是哪个运行时的实现
+细节，核实了公开的 wazero 文档确认这一点（host function 的参数/返回值类型只能是
+这四种数字类型，读写内存要通过一个额外的 `Memory` 句柄，在 guest 暴露的线性内存
+里按地址读写）。这意味着 `api.Tool.Fn` 的 `(ctx, json.RawMessage) (string, error)`
+签名不能像 process 级那样"direct 写一个 JSON-RPC 消息发过去"，必须先解决"怎么把一段
+字节数据送进/取出 wasm 线性内存"这个更底层的问题。
+
+**标准做法**（这是 wasm host function 生态的通用惯例，不是这次发明的）：
+
+```
+调用一个工具（宿主 → 插件）：
+  1. 宿主把 JSON 参数编码成字节，调用插件导出的 alloc(len) 函数，拿到一个指针 ptr
+     （插件自己的线性内存里分配的一块空间，宿主不知道怎么分配，只能让插件自己分配
+     再告诉宿主地址）。
+  2. 宿主通过 Memory().Write(ptr, jsonBytes) 把参数字节写进插件的线性内存。
+  3. 宿主调用插件导出的 call_tool(namePtr, nameLen, argsPtr, argsLen) 函数
+     （比 process 级的 tool.call 方法更底层：没有"方法名"这个概念，一个插件
+     可能需要导出多个函数，或者用同一个函数 + 第一个参数当 opcode 区分）。
+  4. 插件执行，把结果字节写进它自己的线性内存，返回一个打包的 (ptr, len)
+     ——wasm 函数只能返回一个值，i32/i64 都不够装两个数字，常见做法是把
+     ptr 和 len 压进一个 i64（高 32 位是 ptr，低 32 位是 len）。
+  5. 宿主用 Memory().Read(ptr, len) 读出结果字节，JSON 解码。
+```
+
+这一整套"怎么分配内存、怎么打包指针和长度"就是 Extism 这类框架存在的理由——它们
+把这套样板代码封装成一层更友好的 SDK，插件作者不需要自己写 `alloc`/打包 `(ptr,len)`
+这些细节。**这也解释了为什么设计文档原方案同时提到 wazero + Extism**：wazero 是
+底层运行时（跑 wasm 字节码），Extism 是建在它之上的"插件 SDK"（封装内存传递协议），
+两者不是二选一，是分层关系——如果真的要落地，大概率是直接用 Extism（不是自己在
+wazero 上重新发明一遍内存传递协议），这次设计明确记录这个分层关系，但不展开
+Extism 自己的 PDK（Plugin Development Kit）具体怎么用，那是等真正有工具链验证
+这个依赖时才该做的事。
+
+### 3.2 和 process 级协议的对应关系（复用第2节已经验证过的分工思路）
+
+process 级协议的 `manifest`/`setup`/`tool.call`/`teardown` 四个方法在 wasm 这边
+**不是协议层面的新设计**，是同一套语义换一层传输：
+
+| process 级（已实现） | wasm 级（设计，未实现） |
+|---|---|
+| `manifest` RPC 方法，JSON 响应 | 导出函数 `manifest() -> (ptr, len)`，返回值按3.1节的内存协议读出 JSON |
+| `setup` RPC 方法，返回工具清单 | 导出函数 `setup() -> (ptr, len)`，同样返回 JSON 编码的 `ToolSpec` 列表 |
+| `tool.call` RPC 方法 | 导出函数 `call_tool(namePtr, nameLen, argsPtr, argsLen) -> packed(ptr, len)` |
+| `teardown` RPC 方法 | 导出函数 `teardown()`，可以不返回任何东西 |
+
+**`ToolSpec`/`setupResult`/`toolCallParams`/`toolCallResult` 这几个纯数据类型
+可以直接复用**（`plugins/pluginproc/protocol.go` 里已经定义好的——它们本来就是
+纯 JSON 可序列化的数据形状，和"消息怎么从 A 传到 B"这件事完全解耦，JSON 编码在
+wasm 线性内存里和在 stdio 管道里没有任何区别）。真正要新写的只是"内存分配/
+指针打包/解包"这一层，协议语义层不需要重新设计一遍——这是第2节"Hook 负责触发，
+事件日志负责数据"同一类分工原则的延伸：**传输方式变了，数据形状不用跟着变**。
+
+### 3.3 宿主侧装配：和 `pluginproc.Pack` 同构，但不是同一个类型
+
+设想中的 `plugins/wasmproc`（这次不创建，只记录形状）应该和 `plugins/pluginproc`
+结构对应：`Pack` 实现 `api.Plugin`，`Setup` 时不是 `exec.Command` 启动子进程，是
+`wazero.NewRuntime` 编译并实例化一个 `.wasm` 文件；拿到工具清单后同样给每个工具
+注册一个 `newProxyTool`，`Fn` 里调用 3.1 节的内存传递协议转发调用。**两个包不应该
+互相 import**（和 `pluginproc`/`plugins/mcp` 不互相 import 是同一个理由：两条
+隔离路径的失败模式、资源管理方式完全不同——wasm 实例的生命周期由 wazero 的
+`api.Module` 管理，子进程的生命周期由 `os/exec.Cmd` 管理，没有共同的底层原语
+值得硬抽出来共用）。`main.go` 的装配方式也应该对应：`-plugin` 之外新增一个
+`-wasm-plugin path/to/plugin.wasm` 之类的标志，各自独立注册。
+
+### 3.4 明确排除的部分（这次真正不展开的边界）
+
+- **具体选 wazero 还是 wasmtime-go**：这次调研确认了 wazero 是纯 Go 实现
+  （不需要 cgo，和 `modernc.org/sqlite` 选型的考量一致——当前项目的两个依赖
+  都是纯 Go，没有引入 cgo 工具链的要求），这是一个真实的选型依据，但依据本身
+  不等于"已经验证过能用"，仍然需要真正的 `go get`/`go build` 才能确认。
+- **Extism PDK 的具体用法**（插件作者侧怎么写一个 `.wasm` 插件）：这次只确认了
+  它存在、分层关系是什么，没有读它的 API 文档细节，等真正要实现时再查。
+- **能力授权模型**（设计文档原方案"按能力授权"，比如限制一个 wasm 插件能不能
+  读文件/发网络请求）：wasm host function 模型天然支持这个（插件代码物理上
+  不可能调用没有被宿主导入的函数），但具体怎么把 `perm.Gate` 的策略判断映射成
+  "该不该给这个插件导入哪些 host function"，这次没有设计——这是比"怎么传数据"
+  更大的一块，涉及给 wasm 插件设计一套它自己能调用的"内核能力" API 集合，不是
+  这次顺手能定下来的。
 
 ## 4. 这次设计做什么、不做什么（原计划，落地状态见第5节）
 

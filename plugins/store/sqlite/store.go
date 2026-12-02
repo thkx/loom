@@ -81,6 +81,19 @@ CREATE TABLE IF NOT EXISTS decisions (
   quality REAL, cost REAL, reward REAL
 );
 CREATE INDEX IF NOT EXISTS idx_dec_route_ts ON decisions(route, ts);
+
+-- users：team profile 的 basic 认证用户表（docs/TEAM_PROFILE.md 第3.2节）。password_hash
+-- 存的不是 bcrypt（golang.org/x/crypto，当前环境没有 Go 工具链验证不了新依赖的 go.sum，
+-- 和 Postgres/OpenTelemetry 是同一类障碍），是用标准库 crypto/hmac+crypto/sha256 实现的
+-- 迭代 HMAC 派生（plugins/auth/basic/hash.go），salt/iterations 都存下来，方便将来真的
+-- 能引入 bcrypt 时平滑升级（鉴权时先按存的算法验证，新注册的用户可以换新算法，不需要
+-- 一次性迁移全部已有密码）。
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL,
+  password_hash TEXT NOT NULL, salt TEXT NOT NULL, iterations INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_name ON users(name);
 `
 
 type Store struct{ DB *sql.DB }
@@ -258,4 +271,36 @@ func (s *Store) LoadState(name string, version int, v any) (bool, error) {
 		return false, nil
 	}
 	return true, json.Unmarshal([]byte(data), v)
+}
+
+// ---------------- users（plugins/auth/basic 消费，docs/TEAM_PROFILE.md 第3.2节） ----------------
+
+// UserRow 是 users 表一行的内存表示——不直接用 api.User（那个类型没有密码哈希字段，
+// 不应该让密码相关的字段出现在跨插件传递的通用身份类型里；plugins/auth/basic 自己
+// 把 UserRow 转成 api.User 再往外传）。
+type UserRow struct {
+	ID, Name, Role     string
+	PasswordHash, Salt string
+	Iterations         int
+}
+
+// CreateUser 插入一个新用户；ID/Name 冲突时返回 sqlite 的 UNIQUE 约束错误（调用方
+// 自己判断要不要把它转成"用户已存在"这种更友好的错误，这里不做额外包装）。
+func (s *Store) CreateUser(u UserRow) error {
+	_, err := s.DB.Exec(`INSERT INTO users(id,name,role,password_hash,salt,iterations,created_at)
+		VALUES(?,?,?,?,?,?,?)`,
+		u.ID, u.Name, u.Role, u.PasswordHash, u.Salt, u.Iterations, time.Now().Unix())
+	return err
+}
+
+// UserByName 按用户名查一行；没找到返回 (UserRow{}, sql.ErrNoRows)，调用方（通常是
+// Authenticate）用 errors.Is 判断，不是专门为这个方法定义一个新的 sentinel error——
+// sql.ErrNoRows 已经是这个代码库里"没找到就返回这个标准错误"的既有习惯
+// （LoadState 的 errors.Is(err, sql.ErrNoRows) 分支是同一个模式）。
+func (s *Store) UserByName(name string) (UserRow, error) {
+	var u UserRow
+	u.Name = name
+	err := s.DB.QueryRow(`SELECT id,role,password_hash,salt,iterations FROM users WHERE name=?`, name).
+		Scan(&u.ID, &u.Role, &u.PasswordHash, &u.Salt, &u.Iterations)
+	return u, err
 }
