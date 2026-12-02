@@ -19,8 +19,8 @@ import (
 	"github.com/thkx/loom/plugins/llm/keypool"
 	"github.com/thkx/loom/plugins/llm/router"
 	"github.com/thkx/loom/plugins/model/openai"
-	"github.com/thkx/loom/plugins/pack/code"
 	"github.com/thkx/loom/plugins/orchestrate/planner"
+	"github.com/thkx/loom/plugins/pack/code"
 	"github.com/thkx/loom/plugins/store/sqlite"
 )
 
