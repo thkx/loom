@@ -61,8 +61,12 @@ func (a *Agent) RunHistory(ctx context.Context, sess *Session, msgs []api.Messag
 	var toolDefs []api.ToolDef
 	for _, name := range a.Def.Tools {
 		if t, ok := a.Tools[name]; ok {
+			schema := strings.TrimSpace(t.Schema)
+			if schema == "" {
+				schema = "{}"
+			}
 			toolDefs = append(toolDefs, api.ToolDef{Type: "function", Function: api.FunctionDef{
-				Name: t.Name, Description: t.Description, Parameters: json.RawMessage(t.Schema)}})
+				Name: t.Name, Description: t.Description, Parameters: json.RawMessage(schema)}})
 		}
 	}
 

@@ -22,7 +22,7 @@ func HashPassword(password string, iterations int) (hash, salt string, err error
  if err := validateIterations(iterations); err != nil { return "", "", err }
  saltBytes := make([]byte, saltLen)
  if _, err := rand.Read(saltBytes); err != nil { return "", "", fmt.Errorf("generate salt: %w", err) }
- derived, err := pbkdf2.Key(sha256.New, []byte(password), saltBytes, iterations, keyLen)
+ derived, err := pbkdf2.Key(sha256.New, password, saltBytes, iterations, keyLen)
  if err != nil { return "", "", fmt.Errorf("derive password hash: %w", err) }
  return hashPrefix + base64.StdEncoding.EncodeToString(derived), base64.StdEncoding.EncodeToString(saltBytes), nil
 }
@@ -36,7 +36,7 @@ func VerifyPassword(password, hash, salt string, iterations int) (bool, error) {
  wantBytes, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(hash, hashPrefix))
  if err != nil { return false, fmt.Errorf("decode password hash: %w", err) }
  if len(wantBytes) != keyLen { return false, fmt.Errorf("invalid password hash length") }
- gotBytes, err := pbkdf2.Key(sha256.New, []byte(password), saltBytes, iterations, keyLen)
+ gotBytes, err := pbkdf2.Key(sha256.New, password, saltBytes, iterations, keyLen)
  if err != nil { return false, fmt.Errorf("derive password hash: %w", err) }
  return subtle.ConstantTimeCompare(gotBytes, wantBytes) == 1, nil
 }

@@ -60,10 +60,8 @@ func newEventID() string {
 
 // append 是四个 LogXxx 方法共用的最后一步：组装 SessionEvent 并调用底层 Append。
 // kind/payload 由各自的 LogXxx 方法负责生成；err 不做特殊处理（直接原样返回）——
-// 日志写入失败目前不应该让调用方的主流程失败（见 LogXxx 方法的调用方 kernel/session
-// 的使用方式：忽略返回的 error，日志是辅助能力，不是会话能正常运行的前提条件），
-// 但 append 本身仍然诚实地把错误返回给调用方，让需要关心的调用方（比如单元测试）
-// 能检查到。
+// 日志写入失败会原样返回给调用方；当前 kernel/session.Agent 会将关键事件日志写入失败
+// 作为本次运行错误处理，避免在无法可靠记录执行状态时继续运行。
 func (l *Logger) append(ctx context.Context, kind api.SessionEventKind, payload any) error {
 	if l == nil || l.Log == nil {
 		return nil

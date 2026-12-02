@@ -92,7 +92,7 @@ func TestVerifyPasswordRejectsMalformedHash(t *testing.T) {
 }
 
 func TestHashPasswordUsesPBKDF2Format(t *testing.T) { h,_,err:=HashPassword("password",testIterations); if err!=nil { t.Fatal(err) }; if !strings.HasPrefix(h,hashPrefix) { t.Fatalf("unexpected hash format: %q",h) } }
-func TestVerifyPasswordRejectsInvalidIterationBounds(t *testing.T) { for _,n:=range []int{0,-1,maxIterations+1} { if _,err:=HashPassword("password",n); err==nil { t.Errorf("HashPassword accepted %d",n) }; if _,err:=VerifyPassword("password",hashPrefix+"AA==",base64.StdEncoding.EncodeToString(make([]byte,saltLen)),n); err==nil { t.Errorf("VerifyPassword accepted %d",n) } } }
+func TestVerifyPasswordRejectsInvalidIterationBounds(t *testing.T) { for _,n:=range []int{0,-1,maxIterations+1} { if _, _, err := HashPassword("password", n); err == nil { t.Errorf("HashPassword accepted %d",n) }; if _,err:=VerifyPassword("password",hashPrefix+"AA==",base64.StdEncoding.EncodeToString(make([]byte,saltLen)),n); err==nil { t.Errorf("VerifyPassword accepted %d",n) } } }
 func TestVerifyPasswordRejectsLegacyHashFormat(t *testing.T) { if _,err:=VerifyPassword("password",base64.StdEncoding.EncodeToString(make([]byte,keyLen)),base64.StdEncoding.EncodeToString(make([]byte,saltLen)),testIterations); err==nil { t.Fatal("expected legacy hash format to be rejected") } }
 
 func TestVerifyPasswordMatchesPBKDF2SHA256KnownVector(t *testing.T) {
