@@ -1,0 +1,225 @@
+package loop
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/thkx/loom/kernel/api"
+	"github.com/thkx/loom/kernel/perm"
+	"github.com/thkx/loom/kernel/plugin"
+	"github.com/thkx/loom/kernel/session"
+	"github.com/thkx/loom/plugins/exec/local"
+	"github.com/thkx/loom/plugins/llm/keypool"
+	"github.com/thkx/loom/plugins/llm/router"
+	"github.com/thkx/loom/plugins/model/openai"
+	"github.com/thkx/loom/plugins/orchestrate/dag"
+	"github.com/thkx/loom/plugins/pack/code"
+	"github.com/thkx/loom/plugins/store/sqlite"
+)
+
+// TestRunTaskUsesOpenAICompatibleProviderAndRealTools exercises the personal
+// execution path end to end: HTTP model request -> tool selection -> real
+// workspace file read -> model follow-up -> persisted job and session events.
+//
+// The HTTP server is deliberately local and deterministic. This validates the
+// OpenAI-compatible wire contract without requiring a paid API key or making
+// the test suite depend on an external model service.
+func TestRunTaskUsesOpenAICompatibleProviderAndRealTools(t *testing.T) {
+	root := t.TempDir()
+	const fileContent = "Loom acceptance fixture: durable state and replay."
+	if err := os.WriteFile(filepath.Join(root, "notes.txt"), []byte(fileContent), 0o600); err != nil {
+		t.Fatalf("write fixture: %v", err)
+	}
+
+	var mu sync.Mutex
+	requestCount := 0
+	var handlerErr string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/chat/completions" {
+			http.Error(w, "unexpected endpoint", http.StatusNotFound)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer acceptance-key" {
+			http.Error(w, "missing bearer token", http.StatusUnauthorized)
+			return
+		}
+		var req struct {
+			Model    string         `json:"model"`
+			Messages []api.Message  `json:"messages"`
+			Tools    []api.ToolDef  `json:"tools"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "invalid request JSON", http.StatusBadRequest)
+			return
+		}
+
+		mu.Lock()
+		requestCount++
+		call := requestCount
+		if req.Model != "acceptance-model" {
+			handlerErr = "unexpected model: " + req.Model
+		}
+		mu.Unlock()
+
+		var message api.Message
+		finishReason := "stop"
+		if call == 1 {
+			foundReadFile := false
+			for _, tool := range req.Tools {
+				if tool.Function.Name == "read_file" {
+					foundReadFile = true
+					break
+				}
+			}
+			if !foundReadFile {
+				mu.Lock()
+				handlerErr = "first request did not expose read_file"
+				mu.Unlock()
+				http.Error(w, "read_file tool missing", http.StatusBadRequest)
+				return
+			}
+			var tc api.ToolCall
+			tc.ID = "acceptance-call-1"
+			tc.Type = "function"
+			tc.Function.Name = "read_file"
+			tc.Function.Arguments = `{"path":"notes.txt"}`
+			message = api.Message{Role: "assistant", ToolCalls: []api.ToolCall{tc}}
+			finishReason = "tool_calls"
+		} else if call == 2 {
+			if len(req.Messages) == 0 || req.Messages[len(req.Messages)-1].Role != "tool" ||
+				!strings.Contains(req.Messages[len(req.Messages)-1].Content, fileContent) {
+				mu.Lock()
+				handlerErr = "second request did not contain the actual read_file result"
+				mu.Unlock()
+				http.Error(w, "tool result missing from follow-up", http.StatusBadRequest)
+				return
+			}
+			message = api.Message{Role: "assistant", Content: "已读取 notes.txt：" + fileContent}
+		} else {
+			mu.Lock()
+			handlerErr = "unexpected extra model request"
+			mu.Unlock()
+			http.Error(w, "unexpected extra request", http.StatusBadRequest)
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []any{map[string]any{
+				"message": message, "finish_reason": finishReason,
+			}},
+			"usage": map[string]int{"prompt_tokens": 12, "completion_tokens": 8},
+		})
+	}))
+	defer server.Close()
+
+	provider := openai.New(server.URL)
+	provider.Client = server.Client()
+
+	llm := router.New()
+	if err := llm.Apply(router.Config{
+		Providers: map[string]router.ChatFunc{"acceptance": provider.Chat},
+		Keys: map[string][]keypool.KeyEntry{
+			"acceptance": {{ID: "acceptance-key", Value: "acceptance-key"}},
+		},
+		Models: map[string]router.ModelSpec{
+			"default": {Provider: "acceptance", Name: "acceptance-model"},
+		},
+		Prices: map[string]router.Price{"default": {}},
+		Routes: map[string][]string{"default": {"default"}},
+	}); err != nil {
+		t.Fatalf("configure router: %v", err)
+	}
+
+	store, err := sqlite.Open(filepath.Join(t.TempDir(), "acceptance.db"))
+	if err != nil {
+		t.Fatalf("open SQLite store: %v", err)
+	}
+	defer store.Close()
+
+	host := plugin.NewHost()
+	host.Register(&code.Pack{Exec: local.New(root), Root: root})
+	if err := host.Boot(); err != nil {
+		t.Fatalf("boot plugin host: %v", err)
+	}
+	defer host.Shutdown()
+
+	app := &App{
+		Host: host, Router: llm, Store: store,
+		Gate: perm.NewGate(perm.PersonalIdentity()),
+		Sess: session.NewRegistry(), EventLog: store,
+	}
+	got, err := app.RunTask(context.Background(), "coder", "Read notes.txt and report its contents.")
+	if err != nil {
+		t.Fatalf("RunTask failed: %v", err)
+	}
+	if !strings.Contains(got, fileContent) {
+		t.Fatalf("final answer did not reflect the file contents: %q", got)
+	}
+
+	mu.Lock()
+	calls, serverError := requestCount, handlerErr
+	mu.Unlock()
+	if serverError != "" {
+		t.Fatalf("fake OpenAI server observed invalid interaction: %s", serverError)
+	}
+	if calls != 2 {
+		t.Fatalf("expected exactly two model requests (tool selection and final answer), got %d", calls)
+	}
+
+	var jobID, status string
+	if err := store.DB.QueryRow(`SELECT id, status FROM jobs ORDER BY created_at DESC LIMIT 1`).Scan(&jobID, &status); err != nil {
+		t.Fatalf("load persisted job: %v", err)
+	}
+	if status != "done" {
+		t.Fatalf("expected persisted job status done, got %q", status)
+	}
+
+	events, err := store.LoadEvents(jobID)
+	if err != nil {
+		t.Fatalf("load persisted session events: %v", err)
+	}
+	var sawInput, sawModel, sawTool bool
+	for _, event := range events {
+		switch event.Kind {
+		case "user_input":
+			sawInput = true
+		case "model_call":
+			sawModel = true
+		case "tool_call":
+			var payload struct {
+				Name     string `json:"name"`
+				Result   string `json:"result"`
+				Executed bool   `json:"executed"`
+			}
+			if err := json.Unmarshal([]byte(event.Payload), &payload); err != nil {
+				t.Fatalf("decode tool event: %v", err)
+			}
+			if payload.Name == "read_file" && payload.Executed &&
+				strings.Contains(payload.Result, fileContent) {
+				sawTool = true
+			}
+		}
+	}
+	if !sawInput || !sawModel || !sawTool {
+		t.Fatalf("session log incomplete: user_input=%v model_call=%v successful_read_file=%v events=%+v",
+			sawInput, sawModel, sawTool, events)
+	}
+
+	// The single-agent path must not create DAG step records.
+	steps, err := store.LoadSteps(jobID)
+	if err != nil {
+		t.Fatalf("load steps: %v", err)
+	}
+	if len(steps) != 0 {
+		t.Fatalf("expected no DAG steps for a single-agent task, got %d", len(steps))
+	}
+	_ = dag.Pending // keep the assertion's scope explicit: this test targets Tier1, not DAG scheduling.
+}
