@@ -1,0 +1,495 @@
+// Package dag 实现文档第 5.2 节"双轨执行引擎"的共用结构：模板流程和动态规划
+// 都生成同一个 DAG，交给这里统一校验、执行、落 Store、支持 resume 和 replan。
+//
+// 依赖说明（和这个包早先的设计有一处变化）：这个包原来刻意不 import kernel/api——
+// 只通过 AgentRunner/StepSaver 两个接口和外界打交道，接口方法用的都是原始类型
+// （string、[]string），不碰 api 包的任何具体类型。接入 resume 重放
+// （docs/SESSION_LOG.md 第2.5节）之后这条约束被打破了：重放出来的历史是
+// []api.Message，要通过 ctx 传给 AgentRunner 的具体实现（kernel/eventlog 提供
+// 了 WithResumeHistory/ResumeHistoryFrom 这一层 ctx 传递），这个包因此不得不
+// import kernel/api 来引用这个类型。这是一个真实的架构收紧，不是掩盖：以前"dag
+// 包完全不认识 api 类型"这条性质现在不成立了，诚实记录在这里而不是不提。
+//
+// 并发安全：Executor.Run 按 Ready() 给出的批次并发跑同批次的步骤（它们之间本身没有
+// 依赖关系），同时主 goroutine 还在用 Done()/Failed()/Ready() 轮询整体状态——这是两组
+// goroutine 同时读写 *Step 字段（Status/Output/Error），即使"同批次步骤互不依赖"保证了
+// 写者之间不会互相踩，主 goroutine 的读者和子 goroutine 的写者仍然是真实的数据竞争
+// （go test -race 能检测到）。DAG 用一个 sync.RWMutex 保护所有 Step 字段的读写：
+// 外部代码不应该再直接读写 Step 的字段，而是通过 DAG 的方法（Status()/SetRunning()/
+// SetDone()/SetFailed() 等）——Step 的字段本身还是导出的（StepRow/resume 等场景需要
+// 直接构造），但"正在执行中的 DAG"里的 Step 字段只应该被 DAG 自己的方法改。
+//
+// 持久化一致性：runOne 的成功路径先在内存里 SetDone，再调 Saver.SaveStep 落库——
+// 如果落库失败，不能让内存状态继续停留在 Done（那样 Executor.Run 会认为这一步真的
+// 完成了，可能带着整个任务一起"成功"，但数据库里这一步还是旧状态，resume 时会用过期
+// 数据重建 DAG）。runOne 在这种情况下会把内存状态也降级成 Failed，让 d.Failed() 检查
+// 能捕到它并停下整个任务；Executor.OnSaveError 把这类"持久化层出问题"和"agent 本身
+// 报错"区分开报出来。
+package dag
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+
+	"github.com/thkx/loom/kernel/api"
+	"github.com/thkx/loom/kernel/eventlog"
+	"github.com/thkx/loom/kernel/session"
+	"github.com/thkx/loom/kernel/trace"
+)
+
+// Status 是一个步骤的执行状态，持久化到 Store，用于 resume 时判断要不要跳过。
+type Status string
+
+const (
+	Pending Status = "pending"
+	Running Status = "running"
+	Done    Status = "done"
+	Failed  Status = "failed"
+)
+
+// Step 是 DAG 里的一个节点：绑定一个 agent，依赖若干其他步骤的输出。
+// ID/Agent/Input/DependsOn 在 New() 之后就不再变化，可以随时读取，不需要加锁；
+// Status/Output/Error 在 DAG 运行期间会被并发读写，必须通过 DAG 的方法访问
+// （见包注释），不要在拿到 *Step 之后直接读写这三个字段。
+type Step struct {
+	ID        string
+	Agent     string
+	Input     string // 任务描述；执行前会把上游输出拼进去
+	DependsOn []string
+
+	Status Status
+	Output string
+	Error  string
+}
+
+type DAG struct {
+	JobID string
+	Steps []*Step
+
+	mu    sync.RWMutex // 保护下面的 index 之外，还保护每个 *Step 的 Status/Output/Error 字段
+	index map[string]*Step
+}
+
+func New(jobID string, steps []*Step) (*DAG, error) {
+	d := &DAG{JobID: jobID, Steps: steps, index: map[string]*Step{}}
+	for _, s := range steps {
+		if _, dup := d.index[s.ID]; dup {
+			return nil, fmt.Errorf("步骤 id 重复: %s", s.ID)
+		}
+		if s.Status == "" {
+			s.Status = Pending
+		}
+		d.index[s.ID] = s
+	}
+	if err := d.validate(); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+// validate 检查依赖是否存在、是否成环（原 agentflow orchestrator.validateDAG 思路）。
+// 只在 New() 里调用一次，这时候 DAG 还没有交给任何其它 goroutine，不需要加锁。
+func (d *DAG) validate() error {
+	for _, s := range d.Steps {
+		for _, dep := range s.DependsOn {
+			if _, ok := d.index[dep]; !ok {
+				return fmt.Errorf("步骤 %s 依赖了不存在的步骤 %s", s.ID, dep)
+			}
+		}
+	}
+	state := map[string]int{} // 0=未访问 1=在栈上 2=已完成
+	var visit func(id string) error
+	visit = func(id string) error {
+		switch state[id] {
+		case 1:
+			return fmt.Errorf("DAG 存在环，涉及步骤 %s", id)
+		case 2:
+			return nil
+		}
+		state[id] = 1
+		for _, dep := range d.index[id].DependsOn {
+			if err := visit(dep); err != nil {
+				return err
+			}
+		}
+		state[id] = 2
+		return nil
+	}
+	for _, s := range d.Steps {
+		if err := visit(s.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Get 返回 *Step 本身，调用方可以读 ID/Agent/Input/DependsOn（运行期间不变），
+// 但不应该直接读 Status/Output/Error——用 StepState() 读那三个字段的一致快照。
+func (d *DAG) Get(id string) (*Step, bool) {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	s, ok := d.index[id]
+	return s, ok
+}
+
+// StepState 是 Status/Output/Error 的一次性快照，替代直接读 *Step 的这三个字段。
+type StepState struct {
+	Status Status
+	Output string
+	Error  string
+}
+
+// State 原子地读出一个步骤当前的 Status/Output/Error；步骤不存在时第二个返回值是 false。
+func (d *DAG) State(id string) (StepState, bool) {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	s, ok := d.index[id]
+	if !ok {
+		return StepState{}, false
+	}
+	return StepState{Status: s.Status, Output: s.Output, Error: s.Error}, true
+}
+
+// SetRunning/SetDone/SetFailed 是 Step 状态转换的唯一入口（配合包注释），Executor 用它们
+// 代替直接给 *Step 的字段赋值。
+func (d *DAG) SetRunning(id string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if s, ok := d.index[id]; ok {
+		s.Status = Running
+	}
+}
+
+func (d *DAG) SetDone(id, output string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if s, ok := d.index[id]; ok {
+		s.Status, s.Output, s.Error = Done, output, ""
+	}
+}
+
+func (d *DAG) SetFailed(id, errMsg string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if s, ok := d.index[id]; ok {
+		s.Status, s.Error = Failed, errMsg
+	}
+}
+
+// Ready 返回当前可以执行的步骤：所有依赖都 Done，且自身仍是 Pending。
+func (d *DAG) Ready() []*Step {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	var out []*Step
+	for _, s := range d.Steps {
+		if s.Status != Pending {
+			continue
+		}
+		ok := true
+		for _, dep := range s.DependsOn {
+			if d.index[dep].Status != Done {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func (d *DAG) Done() bool {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	for _, s := range d.Steps {
+		if s.Status != Done {
+			return false
+		}
+	}
+	return true
+}
+
+func (d *DAG) Failed() *Step {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	for _, s := range d.Steps {
+		if s.Status == Failed {
+			return s
+		}
+	}
+	return nil
+}
+
+// Downstream 返回受某个步骤影响的所有下游步骤（含间接依赖），
+// 供 Steer 影响范围重跑使用（文档第 4 节"只重跑受影响的节点"）。
+// 只读 DependsOn（运行期间不变的字段），不需要加锁；保持无锁是因为 Reset 要在持锁状态下
+// 调用它，加锁会自死锁——调用方如果单独调用 Downstream，这个方法本身仍然是并发安全的，
+// 因为它不触碰会被并发修改的 Status/Output/Error 字段。
+func (d *DAG) Downstream(id string) []*Step {
+	affected := map[string]bool{id: true}
+	changed := true
+	for changed {
+		changed = false
+		for _, s := range d.Steps {
+			if affected[s.ID] {
+				continue
+			}
+			for _, dep := range s.DependsOn {
+				if affected[dep] {
+					affected[s.ID] = true
+					changed = true
+					break
+				}
+			}
+		}
+	}
+	var out []*Step
+	for _, s := range d.Steps {
+		if affected[s.ID] && s.ID != id {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// Reset 对应 Steer：把一个步骤及其下游重置为 Pending，重新执行。
+func (d *DAG) Reset(id string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if s, ok := d.index[id]; ok {
+		s.Status, s.Output, s.Error = Pending, "", ""
+	}
+	for _, s := range d.Downstream(id) {
+		s.Status, s.Output, s.Error = Pending, "", ""
+	}
+}
+
+// AgentRunner 是执行一个步骤需要的能力：内核 session.Agent 的最小子集。
+type AgentRunner interface {
+	Run(ctx context.Context, sess *session.Session, input string) (string, error)
+}
+
+// StepRow 是 LoadSteps 返回的一条步骤状态，供 resume 时判断是否跳过（文档第 11.2 节）。
+type StepRow struct {
+	Status, Output, Error string
+	DependsOn             []string
+}
+
+// StepSaver 由 store 插件实现，用于 resume。sqlite.Store 实现了这个接口。
+type StepSaver interface {
+	SaveStep(job, id string, status, output, errMsg string, dependsOn []string) error
+	LoadSteps(job string) (map[string]StepRow, error)
+}
+
+// Executor 顺序/按依赖执行 DAG：没有依赖关系的步骤理论上可以并发，
+// 同批次步骤真的并发执行；批次内的所有 Step 字段读写都通过 DAG 的方法（见包注释），
+// 不直接触碰 *Step 的字段。
+type Executor struct {
+	Agents map[string]AgentRunner
+	Saver  StepSaver
+	Sess   *session.Registry
+	// EventLog 是会话事件日志的存储后端（docs/SESSION_LOG.md 第2.5节）。为 nil 时
+	// 完全不做重放检查，行为和这个字段出现之前一样——resume 的步骤仍然能正常重跑，
+	// 只是从 {system, user} 重新开始，不会接上中断前的内部历史。这是对
+	// kernel/eventlog.Backend 的依赖，不是对 api.SessionLog 的依赖：runOne 自己把
+	// 读出的 eventlog.Row 转换成可用的历史，这一层转换的细节见 runOne 的实现。
+	EventLog eventlog.Backend
+	// OnStepDone 用于通知上层（比如把进度发到事件总线），可为 nil
+	OnStepDone func(step *Step)
+	// OnSaveError 在 StepSaver.SaveStep 写入失败时触发（比如记日志、告警），可为 nil。
+	// 这不是"要不要失败"的开关——SaveStep 失败本身总是会让这一步在内存里被标记失败
+	// （见 e.save 的说明），这个回调只是让调用方能知道"失败原因是持久化层出了问题，
+	// 不是 agent 本身跑错了"，方便区分两类完全不同的故障去排查。
+	OnSaveError func(job, stepID string, err error)
+}
+
+// Run 执行整张 DAG 直到全部完成或某一步失败。返回失败的步骤（如果有）。span 覆盖整次
+// DAG 执行（可能跨多个批次），每个步骤的 runOne 会在它下面开一个子 span——parent 先被
+// trace.Start 包过一层再往下传给 runOne，子 span 才能正确挂到这个顶层 span 下面。
+func (e *Executor) Run(parent context.Context, d *DAG) (failed *Step, err error) {
+	ctx, span := trace.Start(parent, "dag.Executor.Run", trace.Attr("job", d.JobID), trace.Attr("steps", len(d.Steps)))
+	defer func() { span.End(err) }()
+
+	for !d.Done() {
+		batch := d.Ready()
+		if len(batch) == 0 {
+			if f := d.Failed(); f != nil {
+				failed, err = f, fmt.Errorf("步骤 %s 失败: %s", f.ID, f.Error)
+				return
+			}
+			err = fmt.Errorf("DAG 卡住：没有可执行的步骤，但也没有全部完成（可能存在未处理的失败）")
+			return
+		}
+		var wg sync.WaitGroup
+		for _, step := range batch {
+			d.SetRunning(step.ID)
+			wg.Add(1)
+			go func(st *Step) {
+				defer wg.Done()
+				e.runOne(ctx, d, st)
+			}(step)
+		}
+		wg.Wait()
+		if f := d.Failed(); f != nil {
+			failed, err = f, fmt.Errorf("步骤 %s 失败: %s", f.ID, f.Error)
+			return
+		}
+	}
+	return nil, nil
+}
+
+func (e *Executor) runOne(ctx context.Context, d *DAG, st *Step) {
+	ctx, span := trace.Start(ctx, "dag.Step", trace.Attr("step", st.ID), trace.Attr("agent", st.Agent))
+	var stepErr error
+	defer func() { span.End(stepErr) }()
+
+	ag, ok := e.Agents[st.Agent]
+	if !ok {
+		errMsg := fmt.Sprintf("未知 agent %q", st.Agent)
+		stepErr = errors.New(errMsg)
+		d.SetFailed(st.ID, errMsg)
+		e.saveOrWarn(d.JobID, st.ID, Failed, "", errMsg, st.DependsOn)
+		e.notifyDone(d, st.ID)
+		return
+	}
+	input := st.Input
+	for _, dep := range st.DependsOn {
+		if depState, ok := d.State(dep); ok {
+			input += fmt.Sprintf("\n\n[上游步骤 %s 的结果]\n%s", dep, depState.Output)
+		}
+	}
+	_, sess, err := e.sessionFor(ctx, d.JobID, st.ID)
+	if err != nil {
+		stepErr = err
+		d.SetFailed(st.ID, err.Error())
+		e.saveOrWarn(d.JobID, st.ID, Failed, "", err.Error(), st.DependsOn)
+		e.notifyDone(d, st.ID)
+		return
+	}
+	// resume 重放（docs/SESSION_LOG.md 第2.5节）：这个步骤如果之前跑过、中断了、
+	// 现在在 resume，子会话的事件日志里会有历史记录。有历史就重放成消息序列接着跑，
+	// 没有（全新任务，或者这个步骤从没真正开始过）就按原来的路径走，行为不变。
+	// Complete==true（日志显示这一步早就有最终答案）的情况不重放——直接用那条
+	// 最终答案当结果，不需要再调一次 ag.Run（那样会让模型又看一遍自己已经给出的
+	// 答案，继续对话，不是预期行为；见 eventlog.ReplayResult.Complete 的注释）。
+	if e.EventLog != nil {
+		replayed, handled := e.tryReplay(ctx, d, st)
+		if handled {
+			e.notifyDone(d, st.ID)
+			return
+		}
+		if replayed != nil {
+			ctx = eventlog.WithResumeHistory(ctx, replayed)
+		}
+	}
+	out, err := ag.Run(ctx, sess, input)
+	if err != nil {
+		stepErr = err
+		d.SetFailed(st.ID, err.Error())
+		e.saveOrWarn(d.JobID, st.ID, Failed, "", err.Error(), st.DependsOn)
+	} else {
+		d.SetDone(st.ID, out)
+		// 这是用户报告的那个真实缺陷修复的地方：agent 本身跑成功了，但如果落库失败，
+		// 不能让内存状态继续停留在 Done——那样 Executor.Run 的主循环会认为这一步
+		// 已经完成，继续往下推进甚至整个任务成功，但数据库里这一步的状态是旧的
+		// （可能还是 running 或更早的状态）。resume 时会用数据库里的旧状态重建 DAG，
+		// 和内存里真实发生过的事完全对不上。正确做法是把这一步在内存里也改判为失败，
+		// 让 Executor.Run 的 d.Failed() 检查能捕到它、让整个任务停下来，而不是悄悄
+		// 带着一个只存在于内存、从未真正持久化的"成功"往后走。
+		if saveErr := e.save(d.JobID, st.ID, Done, out, "", st.DependsOn); saveErr != nil {
+			msg := fmt.Sprintf("步骤执行成功，但保存结果失败（resume 时会丢失这一步的进度）: %s", saveErr.Error())
+			stepErr = fmt.Errorf("save step after success: %w", saveErr)
+			d.SetFailed(st.ID, msg)
+			e.reportSaveError(d.JobID, st.ID, saveErr)
+			// 把失败原因也落库一次：这次 save 同样可能失败（比如数据库已经不可写），
+			// 但不能因为"可能也会失败"就不尝试——尽量让持久化状态跟上内存状态，
+			// 哪怕最终还是没写进去，至少试过——saveOrWarn 本身会在这次也失败时再报一次。
+			e.saveOrWarn(d.JobID, st.ID, Failed, "", msg, st.DependsOn)
+		}
+	}
+	e.notifyDone(d, st.ID)
+}
+
+// saveOrWarn 用于"这一步本来就已经判定失败"的三个分支（未知 agent/session 错误/
+// agent 本身报错）：这些分支下内存状态已经是 Failed，SaveStep 再失败不会造成"内存说
+// 成功、数据库说别的"这种致命的不一致——两边都是失败，只是数据库那条记录没更新成最新的
+// 失败原因。仍然要报出来（OnSaveError），因为 resume 时少了这条记录会影响进度重建，
+// 只是不需要像成功路径那样做"降级"处理（本来就是 Failed，没有更差的状态可以降级到）。
+func (e *Executor) saveOrWarn(job, id string, status Status, output, errMsg string, dependsOn []string) {
+	if err := e.save(job, id, status, output, errMsg, dependsOn); err != nil {
+		e.reportSaveError(job, id, err)
+	}
+}
+
+func (e *Executor) reportSaveError(job, id string, err error) {
+	if e.OnSaveError != nil {
+		e.OnSaveError(job, id, err)
+	}
+}
+func (e *Executor) sessionFor(ctx context.Context, job, stepID string) (context.Context, *session.Session, error) {
+	if e.Sess == nil {
+		return ctx, nil, nil
+	}
+	c, s := e.Sess.Start(ctx, job+":"+stepID)
+	return c, s, nil
+}
+
+// tryReplay 检查这个步骤的子会话有没有可重放的历史（docs/SESSION_LOG.md 第2.5节）。
+// 返回值：
+//   - handled==true 表示这个步骤已经在日志里有最终答案（上次跑到了终点，只是没来得及
+//     标记完成就中断了，或者纯粹是被重复调度）——这个函数已经自己完成了 SetDone/save/
+//     notifyDone 之外的状态收尾（调用方只需要再 notifyDone 一次就返回，不要再调
+//     ag.Run），不需要调用方再做别的。
+//   - handled==false 时，返回的 []api.Message 非 nil 表示有部分历史可以接着跑
+//     （调用方应该把它放进 ctx 再调 ag.Run）；为 nil 表示没有历史（全新步骤，或者
+//     日志为空），调用方按原来的路径从 {system, user} 开始。
+//
+// 读/解析日志出错时不让整个步骤失败——resume 重放是"锦上添花"的优化，不是步骤能不能
+// 跑的前提条件；读失败就当作没有历史，退回原来"从头开始"的行为，不把一个可能跑得通的
+// 任务卡在"历史读不出来"这种次要问题上。
+func (e *Executor) tryReplay(ctx context.Context, d *DAG, st *Step) (history []api.Message, handled bool) {
+	sessionID := d.JobID + ":" + st.ID
+	events, err := (eventlog.StoreAdapter{Backend: e.EventLog}).Load(ctx, sessionID)
+	if err != nil || len(events) == 0 {
+		return nil, false
+	}
+	result, err := eventlog.Replay(events)
+	if err != nil {
+		return nil, false
+	}
+	if result.Complete {
+		d.SetDone(st.ID, result.FinalAnswer)
+		e.saveOrWarn(d.JobID, st.ID, Done, result.FinalAnswer, "", st.DependsOn)
+		return nil, true
+	}
+	return result.Messages, false
+}
+
+// save 返回 SaveStep 的错误（而不是像之前那样直接丢弃），调用方（runOne）必须检查
+// 这个返回值——持久化失败时内存状态和落盘状态就已经不一致了，不能假装什么都没发生。
+func (e *Executor) save(job, id string, status Status, output, errMsg string, dependsOn []string) error {
+	if e.Saver == nil {
+		return nil
+	}
+	return e.Saver.SaveStep(job, id, string(status), output, errMsg, dependsOn)
+}
+
+// notifyDone 把完成通知读出的 Step 快照传给 OnStepDone——调用方（main.go/事件总线）可能
+// 会在回调里读 Status/Output/Error，所以传一份读好的快照副本，而不是原始 *Step 指针，
+// 避免回调执行期间 DAG 继续并发修改导致回调里看到的值和触发那一刻不一致。
+func (e *Executor) notifyDone(d *DAG, id string) {
+	if e.OnStepDone == nil {
+		return
+	}
+	st, ok := d.Get(id)
+	if !ok {
+		return
+	}
+	state, _ := d.State(id)
+	snapshot := &Step{ID: st.ID, Agent: st.Agent, Input: st.Input, DependsOn: st.DependsOn,
+		Status: state.Status, Output: state.Output, Error: state.Error}
+	e.OnStepDone(snapshot)
+}

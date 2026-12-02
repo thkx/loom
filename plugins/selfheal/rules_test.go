@@ -1,0 +1,312 @@
+package selfheal
+
+import (
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/thkx/loom/kernel/api"
+)
+
+func toolEvent(sessionID, name, result, action string, t time.Time) api.SessionEvent {
+	p, _ := json.Marshal(struct {
+		ID     string `json:"id"`
+		Name   string `json:"name"`
+		Result string `json:"result,omitempty"`
+		Action string `json:"action"`
+	}{ID: "tc-" + name, Name: name, Result: result, Action: action})
+	return api.SessionEvent{SessionID: sessionID, Kind: api.EventToolCall, Time: t, Payload: p}
+}
+
+func modelEvent(sessionID string, prompt, completion int, t time.Time) api.SessionEvent {
+	p, _ := json.Marshal(struct {
+		Response api.Response `json:"response"`
+	}{Response: api.Response{Usage: api.Usage{Prompt: prompt, Completion: completion}}})
+	return api.SessionEvent{SessionID: sessionID, Kind: api.EventModelCall, Time: t, Payload: p}
+}
+
+func TestConsecutiveToolFailureTriggersAtThreshold(t0 *testing.T) {
+	base := time.Now()
+	events := []api.SessionEvent{
+		toolEvent("job-1", "write_file", "", "confirm", base),
+		toolEvent("job-1", "write_file", "", "confirm", base.Add(time.Second)),
+		toolEvent("job-1", "write_file", "", "confirm", base.Add(2*time.Second)),
+	}
+	r := ConsecutiveToolFailure{Threshold: 3}
+	sig, err := r.Check(events)
+	if err != nil {
+		t0.Fatalf("unexpected error: %v", err)
+	}
+	if sig == nil {
+		t0.Fatal("expected signal, got nil")
+	}
+	if sig.Kind != api.AnomalyConsecutiveToolFailure {
+		t0.Errorf("unexpected kind: %v", sig.Kind)
+	}
+	if sig.Evidence["tool"] != "write_file" || sig.Evidence["streak"] != 3 {
+		t0.Errorf("unexpected evidence: %+v", sig.Evidence)
+	}
+}
+
+func TestConsecutiveToolFailureDoesNotTriggerBelowThreshold(t0 *testing.T) {
+	base := time.Now()
+	events := []api.SessionEvent{
+		toolEvent("job-1", "write_file", "", "confirm", base),
+		toolEvent("job-1", "write_file", "", "confirm", base.Add(time.Second)),
+	}
+	r := ConsecutiveToolFailure{Threshold: 3}
+	sig, err := r.Check(events)
+	if err != nil {
+		t0.Fatalf("unexpected error: %v", err)
+	}
+	if sig != nil {
+		t0.Errorf("expected no signal, got %+v", sig)
+	}
+}
+
+func TestConsecutiveToolFailureResetsOnSuccess(t0 *testing.T) {
+	base := time.Now()
+	events := []api.SessionEvent{
+		toolEvent("job-1", "write_file", "", "confirm", base),
+		toolEvent("job-1", "write_file", "", "confirm", base.Add(time.Second)),
+		toolEvent("job-1", "write_file", "ok", "allow", base.Add(2*time.Second)), // success resets streak
+		toolEvent("job-1", "write_file", "", "confirm", base.Add(3*time.Second)),
+	}
+	r := ConsecutiveToolFailure{Threshold: 3}
+	sig, err := r.Check(events)
+	if err != nil {
+		t0.Fatalf("unexpected error: %v", err)
+	}
+	if sig != nil {
+		t0.Errorf("expected no signal after reset, got %+v", sig)
+	}
+}
+
+func TestConsecutiveToolFailureDifferentToolsDoNotAccumulate(t0 *testing.T) {
+	base := time.Now()
+	events := []api.SessionEvent{
+		toolEvent("job-1", "write_file", "", "confirm", base),
+		toolEvent("job-1", "run_command", "", "confirm", base.Add(time.Second)),
+		toolEvent("job-1", "write_file", "", "confirm", base.Add(2*time.Second)),
+	}
+	r := ConsecutiveToolFailure{Threshold: 3}
+	sig, err := r.Check(events)
+	if err != nil {
+		t0.Fatalf("unexpected error: %v", err)
+	}
+	if sig != nil {
+		t0.Errorf("expected no signal when failures alternate tools, got %+v", sig)
+	}
+}
+
+func TestConsecutiveToolFailureCountsExecutionErrorAsFailure(t0 *testing.T) {
+	// action="allow" 但 result 是空字符串：这次调用真的被允许执行了，但一直失败
+	// （比如工具内部出错返回空结果）——这种情况也要算失败，不能只看 action。
+	base := time.Now()
+	events := []api.SessionEvent{
+		toolEvent("job-1", "run_command", "", "allow", base),
+		toolEvent("job-1", "run_command", "", "allow", base.Add(time.Second)),
+		toolEvent("job-1", "run_command", "", "allow", base.Add(2*time.Second)),
+	}
+	r := ConsecutiveToolFailure{Threshold: 3}
+	sig, err := r.Check(events)
+	if err != nil {
+		t0.Fatalf("unexpected error: %v", err)
+	}
+	if sig == nil {
+		t0.Fatal("expected signal for empty-result allowed calls, got nil")
+	}
+}
+
+func TestConsecutiveToolFailureDefaultThreshold(t0 *testing.T) {
+	base := time.Now()
+	events := []api.SessionEvent{
+		toolEvent("job-1", "write_file", "", "confirm", base),
+		toolEvent("job-1", "write_file", "", "confirm", base.Add(time.Second)),
+	}
+	r := ConsecutiveToolFailure{} // Threshold left zero -> defaults to 3
+	sig, err := r.Check(events)
+	if err != nil {
+		t0.Fatalf("unexpected error: %v", err)
+	}
+	if sig != nil {
+		t0.Errorf("expected no signal with only 2 failures against default threshold 3, got %+v", sig)
+	}
+	events = append(events, toolEvent("job-1", "write_file", "", "confirm", base.Add(2*time.Second)))
+	sig, err = r.Check(events)
+	if err != nil {
+		t0.Fatalf("unexpected error: %v", err)
+	}
+	if sig == nil {
+		t0.Error("expected signal once default threshold of 3 is reached")
+	}
+}
+
+func TestConsecutiveToolFailurePropagatesUnmarshalError(t0 *testing.T) {
+	events := []api.SessionEvent{
+		{SessionID: "job-1", Kind: api.EventToolCall, Payload: json.RawMessage(`not json`)},
+	}
+	r := ConsecutiveToolFailure{}
+	_, err := r.Check(events)
+	if err == nil {
+		t0.Error("expected unmarshal error, got nil")
+	}
+}
+
+func TestTokenSpikeTriggersOnOutlier(t0 *testing.T) {
+	base := time.Now()
+	events := []api.SessionEvent{
+		modelEvent("job-1", 100, 50, base),
+		modelEvent("job-1", 100, 50, base.Add(time.Second)),
+		modelEvent("job-1", 100, 50, base.Add(2*time.Second)),
+		modelEvent("job-1", 5000, 5000, base.Add(3*time.Second)), // way above average of 150
+	}
+	r := TokenSpike{Multiplier: 3.0, MinSamples: 3}
+	sig, err := r.Check(events)
+	if err != nil {
+		t0.Fatalf("unexpected error: %v", err)
+	}
+	if sig == nil {
+		t0.Fatal("expected signal, got nil")
+	}
+	if sig.Kind != api.AnomalyTokenSpike {
+		t0.Errorf("unexpected kind: %v", sig.Kind)
+	}
+}
+
+func TestTokenSpikeDoesNotTriggerWithinNormalRange(t0 *testing.T) {
+	base := time.Now()
+	events := []api.SessionEvent{
+		modelEvent("job-1", 100, 50, base),
+		modelEvent("job-1", 110, 55, base.Add(time.Second)),
+		modelEvent("job-1", 95, 45, base.Add(2*time.Second)),
+		modelEvent("job-1", 120, 60, base.Add(3*time.Second)),
+	}
+	r := TokenSpike{Multiplier: 3.0, MinSamples: 3}
+	sig, err := r.Check(events)
+	if err != nil {
+		t0.Fatalf("unexpected error: %v", err)
+	}
+	if sig != nil {
+		t0.Errorf("expected no signal for normal variance, got %+v", sig)
+	}
+}
+
+func TestTokenSpikeRequiresMinSamplesBeforeComparing(t0 *testing.T) {
+	base := time.Now()
+	// Only 2 prior samples when MinSamples=3: even a huge jump on the 2nd call must not trigger.
+	events := []api.SessionEvent{
+		modelEvent("job-1", 100, 50, base),
+		modelEvent("job-1", 100000, 100000, base.Add(time.Second)),
+	}
+	r := TokenSpike{Multiplier: 3.0, MinSamples: 3}
+	sig, err := r.Check(events)
+	if err != nil {
+		t0.Fatalf("unexpected error: %v", err)
+	}
+	if sig != nil {
+		t0.Errorf("expected no signal before MinSamples reached, got %+v", sig)
+	}
+}
+
+func TestTokenSpikePropagatesUnmarshalError(t0 *testing.T) {
+	events := []api.SessionEvent{
+		{SessionID: "job-1", Kind: api.EventModelCall, Payload: json.RawMessage(`not json`)},
+	}
+	r := TokenSpike{}
+	_, err := r.Check(events)
+	if err == nil {
+		t0.Error("expected unmarshal error, got nil")
+	}
+}
+
+func TestSlowStepTriggersOnOutlier(t0 *testing.T) {
+	base := time.Now()
+	events := []api.SessionEvent{
+		modelEvent("job-1", 10, 10, base),
+		modelEvent("job-1", 10, 10, base.Add(1*time.Second)),
+		modelEvent("job-1", 10, 10, base.Add(2*time.Second)),
+		modelEvent("job-1", 10, 10, base.Add(3*time.Second)),
+		modelEvent("job-1", 10, 10, base.Add(3*time.Second+60*time.Second)), // 60s gap vs ~1s average
+	}
+	r := SlowStep{Multiplier: 3.0, MinSamples: 3}
+	sig, err := r.Check(events)
+	if err != nil {
+		t0.Fatalf("unexpected error: %v", err)
+	}
+	if sig == nil {
+		t0.Fatal("expected signal, got nil")
+	}
+	if sig.Kind != api.AnomalySlowStep {
+		t0.Errorf("unexpected kind: %v", sig.Kind)
+	}
+}
+
+func TestSlowStepDoesNotTriggerWithinNormalRange(t0 *testing.T) {
+	base := time.Now()
+	events := []api.SessionEvent{
+		modelEvent("job-1", 10, 10, base),
+		modelEvent("job-1", 10, 10, base.Add(1*time.Second)),
+		modelEvent("job-1", 10, 10, base.Add(2*time.Second)),
+		modelEvent("job-1", 10, 10, base.Add(3*time.Second)),
+	}
+	r := SlowStep{Multiplier: 3.0, MinSamples: 3}
+	sig, err := r.Check(events)
+	if err != nil {
+		t0.Fatalf("unexpected error: %v", err)
+	}
+	if sig != nil {
+		t0.Errorf("expected no signal for steady cadence, got %+v", sig)
+	}
+}
+
+func TestSlowStepIgnoresNegativeDuration(t0 *testing.T) {
+	// Out-of-order timestamps shouldn't poison the average or crash.
+	base := time.Now()
+	events := []api.SessionEvent{
+		modelEvent("job-1", 10, 10, base.Add(5*time.Second)),
+		modelEvent("job-1", 10, 10, base), // earlier timestamp than previous event
+		modelEvent("job-1", 10, 10, base.Add(1*time.Second)),
+		modelEvent("job-1", 10, 10, base.Add(2*time.Second)),
+	}
+	r := SlowStep{Multiplier: 3.0, MinSamples: 3}
+	sig, err := r.Check(events)
+	if err != nil {
+		t0.Fatalf("unexpected error: %v", err)
+	}
+	if sig != nil {
+		t0.Errorf("expected no signal, got %+v", sig)
+	}
+}
+
+func TestSlowStepIgnoresNonModelCallEventsForTiming(t0 *testing.T) {
+	base := time.Now()
+	events := []api.SessionEvent{
+		modelEvent("job-1", 10, 10, base),
+		toolEvent("job-1", "read_file", "ok", "allow", base.Add(500*time.Millisecond)),
+		modelEvent("job-1", 10, 10, base.Add(1*time.Second)),
+		modelEvent("job-1", 10, 10, base.Add(2*time.Second)),
+		modelEvent("job-1", 10, 10, base.Add(3*time.Second)),
+	}
+	r := SlowStep{Multiplier: 3.0, MinSamples: 3}
+	sig, err := r.Check(events)
+	if err != nil {
+		t0.Fatalf("unexpected error: %v", err)
+	}
+	if sig != nil {
+		t0.Errorf("expected no signal, got %+v", sig)
+	}
+}
+
+func TestEmptyEventsProduceNoSignalForAnyRule(t0 *testing.T) {
+	rules := []Rule{ConsecutiveToolFailure{}, TokenSpike{}, SlowStep{}}
+	for _, r := range rules {
+		sig, err := r.Check(nil)
+		if err != nil {
+			t0.Errorf("%T: unexpected error on empty input: %v", r, err)
+		}
+		if sig != nil {
+			t0.Errorf("%T: expected no signal on empty input, got %+v", r, sig)
+		}
+	}
+}

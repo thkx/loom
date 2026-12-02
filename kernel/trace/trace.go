@@ -1,0 +1,155 @@
+// Package trace 是 Loom 的可观测性骨架：给关键路径（模型调用、工具执行、DAG 步骤）生成
+// span，记录耗时、属性、成败，交给一个可插拔的 Exporter。这不是 OpenTelemetry SDK 本身——
+// 这个版本故意没有引入 go.opentelemetry.io/otel 作为依赖，原因见下面"为什么不直接接 OTel"；
+// 但接口形状（Start/End、Attributes、父子 span、Exporter）照着 OTel 的核心概念设计，
+// 真的要接 OTel Collector 时，只需要写一个把 *trace.Span 转成 OTel SDK span 的 Exporter
+// 实现，不需要改任何调用方代码（kernel/session、plugins/llm/router 等已经在用这层抽象）。
+//
+// 为什么不直接接 OTel：
+//   1. go.opentelemetry.io/otel 这次没有被加进 go.mod——这个开发环境没有 Go 工具链，
+//      没法真的跑一次 `go get` 验证模块版本能解析、`go.sum` 是对的；盲目手写一个
+//      go.sum 条目，一旦哈希不对会在用户环境里直接编译失败，比"没有真正的 OTel"更糟。
+//   2. 抽象层本身的价值不依赖具体后端：span/属性/父子关系这套概念无论导出到 OTel
+//      Collector、还是导出到一个 JSON 文件、还是接到别的追踪系统，调用方代码都一样。
+//      先把"关键路径有没有被追踪到"这个问题解决，"追踪数据最终去哪"是可以后续替换的实现细节。
+//
+// 使用方式：ctx, span := trace.Start(ctx, "router.Do", trace.Attr("route", route));
+// defer span.End(err)——err 为 nil 时 span.Status 是 "ok"，否则是 "error" 并记录 err.Error()。
+package trace
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"sync"
+	"time"
+)
+
+// Span 是一次操作的记录。字段都是导出的，方便 Exporter 实现读取——这个包本身不序列化
+// 它们，序列化格式（JSON、OTLP 等）是 Exporter 的职责。
+type Span struct {
+	TraceID      string
+	SpanID       string
+	ParentSpanID string // 顶层 span（没有父 span）时为空字符串
+	Name         string
+	StartTime    time.Time
+	EndTime      time.Time // End() 调用前是零值；用 EndTime.IsZero() 判断 span 是否已经结束
+	Attributes   map[string]any
+	Status       string // "ok" | "error"；span 结束前是空字符串
+	Err          string // Status=="error" 时的错误信息
+
+	exporter Exporter
+}
+
+// Duration 是 EndTime-StartTime；span 还没结束时返回 0。
+func (s *Span) Duration() time.Duration {
+	if s == nil || s.EndTime.IsZero() {
+		return 0
+	}
+	return s.EndTime.Sub(s.StartTime)
+}
+
+// Attr 是构造属性的小helper，Start(ctx, name, trace.Attr("k", v), ...) 这样用。
+type Attribute struct {
+	Key   string
+	Value any
+}
+
+func Attr(key string, value any) Attribute { return Attribute{Key: key, Value: value} }
+
+// Exporter 接收已经结束的 span。实现方自己决定导出到哪——这个包默认提供一个
+// JSONLExporter（见 exporter.go），真的要接 OTel Collector 时实现这个接口转发即可。
+type Exporter interface {
+	Export(s *Span)
+}
+
+type ctxKey struct{}
+
+// activeSpan 透传别名，调用方不需要知道 ctx 里存的是什么类型。
+func withActive(ctx context.Context, s *Span) context.Context {
+	return context.WithValue(ctx, ctxKey{}, s)
+}
+
+func activeSpan(ctx context.Context) *Span {
+	s, _ := ctx.Value(ctxKey{}).(*Span)
+	return s
+}
+
+var (
+	defaultMu       sync.RWMutex
+	defaultExporter Exporter = NoopExporter{}
+)
+
+// SetDefaultExporter 设置 Start 创建的 span 结束时默认导出到哪里；为 nil 时等同于
+// NoopExporter（什么都不做，追踪完全零开销，适合没有配置可观测性后端的场景）。
+// 应该在进程启动时调一次（main.go 装配阶段），不是运行期热切换的接口。
+func SetDefaultExporter(e Exporter) {
+	defaultMu.Lock()
+	defer defaultMu.Unlock()
+	if e == nil {
+		e = NoopExporter{}
+	}
+	defaultExporter = e
+}
+
+func currentExporter() Exporter {
+	defaultMu.RLock()
+	defer defaultMu.RUnlock()
+	return defaultExporter
+}
+
+// Start 开始一个 span：ctx 里已经有一个活跃 span 就作为它的子 span（同一个 TraceID，
+// ParentSpanID 指向它），否则开一个新的 trace。返回的 ctx 带着新 span，往下传给子调用，
+// 它们再调 Start 就会正确地挂在这个 span 下面。
+func Start(ctx context.Context, name string, attrs ...Attribute) (context.Context, *Span) {
+	parent := activeSpan(ctx)
+	s := &Span{SpanID: newID(), Name: name, StartTime: time.Now(),
+		Attributes: map[string]any{}, exporter: currentExporter()}
+	if parent != nil {
+		s.TraceID, s.ParentSpanID = parent.TraceID, parent.SpanID
+	} else {
+		s.TraceID = newID()
+	}
+	for _, a := range attrs {
+		s.Attributes[a.Key] = a.Value
+	}
+	return withActive(ctx, s), s
+}
+
+// SetAttr 在 span 结束前追加一个属性（比如模型调用真正用了哪个模型别名，这个信息要等
+// 调用返回才知道，没法在 Start 时就给出）。
+func (s *Span) SetAttr(key string, value any) {
+	if s == nil {
+		return
+	}
+	if s.Attributes == nil {
+		s.Attributes = map[string]any{}
+	}
+	s.Attributes[key] = value
+}
+
+// End 结束 span 并导出。err 为 nil 记成功，否则记错误信息。重复调用 End 只有第一次
+// 生效（和 sync.Once 的"只做一次"是同一个考虑：调用方经常用 defer span.End(err)，
+// 如果中途也显式调用过一次，defer 那次应该是no-op，不应该覆盖已经记录的时间/状态）。
+func (s *Span) End(err error) {
+	if s == nil || !s.EndTime.IsZero() {
+		return
+	}
+	s.EndTime = time.Now()
+	if err != nil {
+		s.Status, s.Err = "error", err.Error()
+	} else {
+		s.Status = "ok"
+	}
+	if s.exporter != nil {
+		s.exporter.Export(s)
+	}
+}
+
+func newID() string {
+	b := make([]byte, 8)
+	if _, err := rand.Read(b); err != nil {
+		return hex.EncodeToString([]byte(time.Now().String()))
+	}
+	return hex.EncodeToString(b)
+}

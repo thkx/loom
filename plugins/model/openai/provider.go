@@ -1,0 +1,92 @@
+// Package openai 原样迁移 agentflow internal/llm.OpenAICompat：适用于 OpenAI、
+// DeepSeek、通义千问兼容模式、Moonshot 等任何 OpenAI 兼容接口。非流式版本（骨架先不接流式）。
+package openai
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/thkx/loom/kernel/api"
+	"github.com/thkx/loom/plugins/llm/keypool"
+)
+
+type Provider struct {
+	BaseURL string
+	Client  *http.Client
+}
+
+func New(baseURL string) *Provider {
+	return &Provider{
+		BaseURL: strings.TrimRight(baseURL, "/"),
+		Client: &http.Client{Transport: &http.Transport{
+			Proxy:                 http.ProxyFromEnvironment,
+			ResponseHeaderTimeout: 90 * time.Second,
+			IdleConnTimeout:       90 * time.Second,
+		}},
+	}
+}
+
+type wireReq struct {
+	Model       string          `json:"model"`
+	Messages    []api.Message   `json:"messages"`
+	Tools       []api.ToolDef   `json:"tools,omitempty"`
+	Temperature float32         `json:"temperature,omitempty"`
+	MaxTokens   int             `json:"max_tokens,omitempty"`
+}
+
+func (p *Provider) Chat(ctx context.Context, key string, model string, req api.Request) (*api.Response, error) {
+	body, err := json.Marshal(wireReq{Model: model, Messages: req.Messages, Tools: req.Tools,
+		Temperature: req.Temperature, MaxTokens: req.MaxTokens})
+	if err != nil {
+		return nil, err
+	}
+	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, p.BaseURL+"/chat/completions", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	hr.Header.Set("Authorization", "Bearer "+key)
+	hr.Header.Set("Content-Type", "application/json")
+	resp, err := p.Client.Do(hr)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, &keypool.RetryableError{Err: err}
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+		e := fmt.Errorf("http %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+		if resp.StatusCode == 429 || resp.StatusCode == 401 || resp.StatusCode == 402 || resp.StatusCode >= 500 {
+			return nil, &keypool.RetryableError{Status: resp.StatusCode, Err: e}
+		}
+		return nil, e
+	}
+	var out struct {
+		Choices []struct {
+			Message      api.Message `json:"message"`
+			FinishReason string      `json:"finish_reason"`
+		} `json:"choices"`
+		Usage struct {
+			PromptTokens     int `json:"prompt_tokens"`
+			CompletionTokens int `json:"completion_tokens"`
+		} `json:"usage"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return nil, &keypool.RetryableError{Err: err}
+	}
+	if len(out.Choices) == 0 {
+		return nil, fmt.Errorf("empty choices")
+	}
+	c := out.Choices[0]
+	return &api.Response{
+		Content: c.Message.Content, ToolCalls: c.Message.ToolCalls, FinishReason: c.FinishReason,
+		Usage: api.Usage{Prompt: out.Usage.PromptTokens, Completion: out.Usage.CompletionTokens}, Model: model,
+	}, nil
+}

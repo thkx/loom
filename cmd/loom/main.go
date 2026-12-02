@@ -1,0 +1,1016 @@
+// Loom CLI 入口：personal profile 骨架版本（M3：支持意图分档/DAG/replan/resume/Steer）。
+// 用法：
+//
+//	loom run -task "总结一下这段文字"                   # Tier0/1：直答或单 Agent
+//	loom run -task "先调研...再写一份报告..." -ctl :8787  # 可能分档到 Tier3 动态 DAG；
+//	                                                      # 开着 -ctl 时可以在运行期用另一个终端 Steer
+//	loom resume <job_id>                                 # 从中断的 DAG 任务继续跑
+//	loom steer -ctl :8787 <job_id> "新的指令"             # 对一个开着 -ctl 的运行中任务转向
+//	loom steer -interrupt <job_id> ""                    # 中断
+//
+// 注意：Go 的 flag 包遇到第一个非 "-" 开头的参数就停止解析标志位，
+// 所以 -ctl/-interrupt/-step 这些标志必须写在 <job_id> 之前。
+//
+// 环境变量（也可以写进一个配置文件，见下）：
+//
+//	LOOM_API_BASE   OpenAI 兼容接口地址，默认 https://api.openai.com/v1
+//	LOOM_API_KEY    逗号分隔的多个 key（KeyPool 轮询）
+//	LOOM_MODEL      模型名，默认 gpt-4o-mini
+//	LOOM_PLAN_MODEL 规划用的模型别名路由，默认和 LOOM_MODEL 一致（建议配更强的模型）
+//
+// 配置文件：
+//
+//	默认会尝试读取当前目录下的 loom.env（KEY=VALUE 格式，支持 # 注释），
+//	找不到就安静地跳过，不是错误。用 -env 指定其他路径，或者直接继续用 export。
+//	文件里的值不会覆盖已经 export 过的同名变量——命令行环境变量始终优先。
+//	示例 loom.env：
+//	  LOOM_API_BASE=https://api.openai.com/v1
+//	  LOOM_API_KEY=sk-...
+//	  LOOM_MODEL=gpt-4o-mini
+//	  LOOM_PLAN_MODEL=gpt-4o   # 可选：给动态规划用更强的模型
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"net/http"
+	"os"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/thkx/loom/kernel/api"
+	"github.com/thkx/loom/kernel/config"
+	"github.com/thkx/loom/kernel/coord"
+	"github.com/thkx/loom/kernel/eventlog"
+	"github.com/thkx/loom/kernel/perm"
+	"github.com/thkx/loom/kernel/plugin"
+	"github.com/thkx/loom/kernel/session"
+	"github.com/thkx/loom/kernel/trace"
+	"github.com/thkx/loom/plugins/approval"
+	"github.com/thkx/loom/plugins/exec/bwrap"
+	"github.com/thkx/loom/plugins/exec/docker"
+	"github.com/thkx/loom/plugins/exec/local"
+	"github.com/thkx/loom/plugins/exec/seatbelt"
+	"github.com/thkx/loom/plugins/facts"
+	"github.com/thkx/loom/plugins/frontend/ctl"
+	"github.com/thkx/loom/plugins/llm/bandit"
+	"github.com/thkx/loom/plugins/llm/budget"
+	"github.com/thkx/loom/plugins/llm/keypool"
+	"github.com/thkx/loom/plugins/llm/router"
+	"github.com/thkx/loom/plugins/mcp"
+	"github.com/thkx/loom/plugins/model/openai"
+	"github.com/thkx/loom/plugins/orchestrate/intent"
+	"github.com/thkx/loom/plugins/orchestrate/loop"
+	"github.com/thkx/loom/plugins/orchestrate/planner"
+	"github.com/thkx/loom/plugins/pack/code"
+	"github.com/thkx/loom/plugins/pack/files"
+	"github.com/thkx/loom/plugins/pack/general"
+	"github.com/thkx/loom/plugins/pack/mcptools"
+	"github.com/thkx/loom/plugins/pack/research"
+	"github.com/thkx/loom/plugins/pluginproc"
+	"github.com/thkx/loom/plugins/selfheal"
+	"github.com/thkx/loom/plugins/store/sqlite"
+	"github.com/thkx/loom/plugins/web"
+)
+
+func main() {
+	if len(os.Args) < 2 {
+		usage()
+		os.Exit(1)
+	}
+	sub, rest := os.Args[1], os.Args[2:]
+	envPath, rest := extractEnvFlag(rest, "loom.env")
+	if err := config.LoadEnvFile(envPath); err != nil {
+		fatal(fmt.Errorf("读取配置文件 %s 失败: %w", envPath, err))
+	}
+	closeTrace := setupTracing()
+	defer closeTrace()
+	switch sub {
+	case "run":
+		cmdRun(rest)
+	case "resume":
+		cmdResume(rest)
+	case "steer":
+		cmdSteer(rest)
+	case "approve":
+		cmdApprove(rest)
+	case "ask":
+		cmdAsk(rest)
+	case "ope":
+		cmdOPE(rest)
+	default:
+		usage()
+		os.Exit(1)
+	}
+}
+
+// setupTracing 按 LOOM_TRACE 环境变量配置 kernel/trace 的导出目标：
+//   - 未设置：不追踪（trace.NoopExporter，零开销）；
+//   - "stderr"：每个 span 结束时打一行 JSON 到标准错误；
+//   - 其它值当作文件路径：追加写入这个文件（多次运行的追踪记录累积在一起，方便事后分析）。
+//
+// 返回的 closeFn 在进程退出前调用，负责关掉打开的文件（stderr 不需要关）。
+// 这一层抽象的本意见 kernel/trace 包注释——真的要接 OTel Collector 时，只需要换一个
+// trace.Exporter 实现，这个函数本身大概也不需要大改，无非是换成读 LOOM_OTEL_ENDPOINT
+// 之类的变量去初始化真正的 OTel SDK exporter。
+func setupTracing() func() {
+	target := envOr("LOOM_TRACE", "")
+	if target == "" {
+		return func() {}
+	}
+	if target == "stderr" {
+		trace.SetDefaultExporter(trace.NewJSONLExporter(os.Stderr))
+		return func() {}
+	}
+	f, err := os.OpenFile(target, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "警告：打开追踪日志文件失败，追踪已关闭：", err)
+		return func() {}
+	}
+	trace.SetDefaultExporter(trace.NewJSONLExporter(f))
+	return func() { f.Close() }
+}
+
+// extractEnvFlag 在子命令自己的 flag.FlagSet 解析之前，先单独摘出全局的 -env <path>，
+// 因为配置文件要在 buildApp 读取 LOOM_* 环境变量之前就加载完。
+// 摘取方式很简单：找到 "-env"（或 "--env"），取紧跟着的下一个参数作为路径，并把这两项从参数列表里去掉。
+func extractEnvFlag(args []string, def string) (path string, rest []string) {
+	path = def
+	for i := 0; i < len(args); i++ {
+		if (args[i] == "-env" || args[i] == "--env") && i+1 < len(args) {
+			path = args[i+1]
+			rest = append(rest, args[:i]...)
+			rest = append(rest, args[i+2:]...)
+			return path, rest
+		}
+	}
+	return path, args
+}
+
+func usage() {
+	fmt.Fprintln(os.Stderr, `用法:
+loom [-env loom.env] run -task "..." [-agent general] [-budget 1.0] [-ctl :8787] [-workdir .] \
+       [-mcp name=command arg1 arg2 ...] [-plugin name=command arg1 arg2 ...] [-no-linucb] \
+       [-sandbox local|docker|podman|bwrap|seatbelt] [-image IMG] [-mem 1g] [-cpus 2] [-pids 256] [-net none] [-selfheal]
+       # -mcp、-plugin 都可重复传多次
+  loom [-env loom.env] resume <job_id> [-db loom.db] [-workdir .] [-sandbox ...] [-image ...] [-selfheal] [-plugin ...]
+  loom [-env loom.env] steer <job_id> <text> [-ctl :8787] [-interrupt] [-step <step_id>]
+
+  loom [-env loom.env] approve [-ctl :8787] <request_id> yes  # 批准
+  loom [-env loom.env] approve [-ctl :8787] <request_id> no   # 拒绝
+  loom [-env loom.env] ask [-ctl :8787] [list]                 # 列出 agent 正在等回答的问题
+  loom [-env loom.env] ask [-ctl :8787] <question_id> "回答内容"
+  loom [-env loom.env] ope [-route code] [-days 30] [-lambda 0.3,0.5] [-strong M] [-cheap M] [-db loom.db]
+       # 离线评估：用已经积累的决策日志回答"换一个选模型策略，奖励会怎么变"，见下方说明
+
+-env 指定配置文件路径，默认 loom.env；也可以直接用 export 设置环境变量，两者可以混用，
+export 的值优先。-workdir 指定 coder/researcher agent 读写文件、搜索网页的根目录/范围，
+默认当前目录——文件操作只能在这个目录之下，不能用 ".." 或绝对路径跳出去。
+
+run_command 默认用本地非隔离执行（-sandbox local，和不加这个参数一样）：能跑的二进制、
+能访问的网络都没有限制，只有超时和输出截断。四种隔离模式可选：
+
+  -sandbox docker（或 podman）：每条命令放进一个用完即删的容器，只挂载 -workdir 指定的
+    目录（.git 只读）、默认断网（-net 改，比如 bridge）、--read-only 只读根文件系统、
+    去掉全部 capability、非 root 用户，还可以用 -mem/-cpus/-pids 限制资源。
+    必须配 -image（比如 golang:1.23 / node:20 / python:3.12）。
+
+  -sandbox bwrap（仅 Linux）：用 bubblewrap 建新的 user/pid/net/ipc/uts 命名空间，
+    不需要 Docker、镜像或 root。系统目录（/usr、/bin 等）整体只读挂载，-workdir 读写挂载，
+    .git 只读，默认断网，/tmp 是内存盘。有可用的 systemd 用户会话时 -mem/-cpus/-pids
+    通过 systemd-run 生效；没有的话 bwrap 本身不限制资源。
+
+  -sandbox seatbelt（仅 macOS）：用系统自带的 sandbox-exec，不需要安装任何东西。
+    默认允许大部分操作，重点收紧网络（默认断网）、写入（只放开 -workdir、缓存、临时目录）、
+    读取（禁止用户主目录）。没有内存/CPU/进程数限制（macOS 没有 cgroup），-mem/-cpus/-pids
+    对它没有效果。
+
+所有隔离模式启动时都会真的跑一次沙箱做自检（而不是只检查配置参数本身），验证隔离确实
+生效（比如 --read-only 真的挡住了写、断网真的连不上外网），自检失败直接退出，不会在
+隔离失败时静默退回不隔离执行。
+
+write_file、run_command 这类有副作用的工具默认需要人工确认：跑着 -ctl 的任务遇到确认请求会
+停下来等待，这时候另开一个终端用 loom approve 查看和处理，任务会在收到结果后自动继续。
+researcher agent 调用 ask_user 时同理，会停下来等，用 loom ask 回答。
+
+网页搜索默认关闭，三种后端任选一种配置（都没配时 web_search 会报错）：
+  LOOM_SEARXNG_URL     自建或公开的 SearXNG 实例地址，例如 https://searx.example.com（免费，不需要 key）
+  LOOM_SEARCH_API_KEY  Brave 或 Tavily 的 API key；只配这个默认当 Brave
+  LOOM_SEARCH_PROVIDER 显式指定 searxng / brave / tavily，优先于上面两个自动猜测
+
+追踪（kernel/trace，不是接入 OpenTelemetry Collector 本身，见该包注释里"为什么不直接接
+OTel"）默认关闭，配置 LOOM_TRACE 开启：
+  LOOM_TRACE=stderr       每个 span 结束时打一行 JSON 到标准错误
+  LOOM_TRACE=path/to.log  追加写入这个文件（多次运行的记录累积在一起）
+追踪覆盖关键路径：router.Router.Do（一次模型调用）、dag.Executor.Run/每个 DAG 步骤、
+session.Agent.RunHistory（一次 ReAct 循环）/execTool（一次工具调用），每条记录带耗时、
+成败、和路由/模型/工具名等属性。
+
+异常检测规则引擎（plugins/selfheal，见 docs/SELFHEAL.md）默认关闭，-selfheal 开启：
+每一步 ReAct 循环结束后读这个会话到目前为止的事件日志，检查三类信号——同一工具连续
+失败、单次模型调用的 token 用量或耗时远超此前平均水平——命中就往当前任务注入一条
+Steer 提醒（和 loom steer 命令走同一条路径），不会自动回滚或升级，只是提醒模型"不要
+重复同样的动作"。默认关闭是因为这是第一次真正启用 Hook 总线、第一次真正拿事件日志做
+运行期决策的新能力，规则的实际误报率还没有被真实任务验证过。resume 一个用 -selfheal
+跑起来的任务时应该传同一个值，否则续跑时检测会悄悄停掉。
+
+接入 MCP 服务器（比如官方的文件系统/Git MCP 服务器，或任何 stdio/HTTP 传输的 MCP 服务器）：
+  loom run -task "..." -ctl :8787 -mcp fs="npx -y @modelcontextprotocol/server-filesystem /tmp"
+  loom run -task "..." -ctl :8787 -mcp remote=https://example.com/mcp
+接上之后，这些工具会注册成一个新的 "mcp" agent；工具名是 "服务器名__工具名"（双下划线），
+默认都需要人工确认（第三方代码，不盲目信任）。HTTP 传输需要鉴权头时设置环境变量
+LOOM_MCP_HTTP_HEADERS_<NAME>（NAME 是 -mcp 里的服务器名，大写，非字母数字换成下划线），
+格式 "Authorization: Bearer xxx||X-Other: yyy"（双竖线分隔多个头）。
+只支持旧版握手协议（initialize/tools 系列），新版无状态协商、sampling/elicit、订阅通知留给后续阶段。
+
+接入 process 级插件（docs/PLUGIN_ISOLATION.md）——和 MCP 不同，这是 Loom 自己的插件
+协议（manifest/setup/tool.call/teardown 四个方法），不是连接别人实现的 MCP 服务器，
+插件子进程要用 plugins/pluginproc/sdk 这个 SDK 写（或者任何语言照协议自己实现，SDK
+只是方便用 Go 写）：
+  loom run -task "..." -plugin demo="./bin/my-plugin"
+工具会按子进程 setup 响应里声明的名字直接注册（不加前缀，和 MCP 工具的
+"服务器名__工具名"命名不同——process 级插件是内核自己的扩展机制，不是第三方服务器，
+工具名冲突由插件作者自己负责，不需要内核强制加前缀区分）。子进程崩溃或退出会让它
+提供的工具调用直接报错，不会让整个 loom 进程跟着崩（进程边界本身就是隔离的意义）。
+
+模型路由默认用 LinUCB 按反馈学习排模型顺序，但只有 coder_reviewed 这类会调用
+Router.Feedback 的路径才真正喂数据给它——没有反馈来源时它和固定顺序没什么区别。
+开着 LinUCB 时会自动配一个任务分类器（规则→缓存→小模型兜底，判断 category/difficulty/
+needs_tools），用它的结果构造特征向量；-no-linucb 把 LinUCB 和分类器一起关掉，退回配置里
+Routes 声明的固定顺序。学到的状态存进 -db 指定的 SQLite 文件（policy_state 表），启动时
+自动读回，正常退出（Ctrl+C、命令跑完）时自动保存；进程被强杀（kill -9）不会触发保存，
+这期间的学习进度会丢。
+
+开着 LinUCB 时，每次选模型还会顺便记一条决策日志（选的时候用的概率分布、候选有哪些，
+等结果出来后回填实际用的模型和奖励）。攒够了（每条路由至少 20 条）之后用 loom ope 做离线
+评估：不用真的切换线上策略，用已经发生的日志回答"如果当时用另一个策略会怎样"——
+始终用某个模型、规则二选一、回放训练出的 LinUCB，几种策略在同一份测试集上对比
+DM/IPS/SNIPS/DR 四种估计量。优先看 DR（一般认为最可靠），两个策略的置信区间重叠时
+不能断定谁更好，ESS（有效样本数）太小的结果也不可信。`)
+}
+
+// sandboxOpts 配置 code 包用哪种执行器：
+//   - "" / "local"：本地非隔离执行（plugins/exec/local）
+//   - "docker" / "podman"：每条命令在一个用完即删的容器里跑（plugins/exec/docker）
+//   - "bwrap"：Linux 上用 bubblewrap 隔离，不需要 Docker/镜像/root（plugins/exec/bwrap）
+//   - "seatbelt"：macOS 上用系统自带的 sandbox-exec 隔离，不需要安装任何东西
+//     （plugins/exec/seatbelt）；Memory/CPUs/Pids 对它没有意义（macOS 没有 cgroup）
+//
+// 任何隔离模式 Check 失败都会直接 fatal——宁可启动失败，也不要悄悄退回不隔离的执行器，
+// 那样用户以为有隔离实际上没有。
+type sandboxOpts struct {
+	Mode    string
+	Image   string // docker/podman 必须配置；bwrap/seatbelt 不使用（语言无关，不依赖镜像）
+	Memory  string
+	CPUs    string
+	Pids    int
+	Network string
+}
+
+// buildExecutor 按 sandbox.Mode 选执行器。返回的 isolated 对应 Executor.Isolated()，
+// 只用来打印一行提示，不参与任何判定逻辑——真正的判定仍然是 Executor.Isolated() 本身，
+// 这里只是不想为了打印而再调一次接口方法。任何隔离模式下 Check 失败都直接 fatal
+// （见 sandboxOpts 的注释：不能静默退回不隔离执行）。
+func buildExecutor(workDir string, sandbox sandboxOpts) (code.Exec, bool) {
+	switch sandbox.Mode {
+	case "", "local":
+		return local.New(workDir), false
+	case "docker", "podman":
+		d := docker.New(workDir, sandbox.Image)
+		if sandbox.Mode == "podman" {
+			d.Bin = "podman"
+		}
+		d.Memory, d.CPUs, d.Pids = sandbox.Memory, sandbox.CPUs, sandbox.Pids
+		if sandbox.Network != "" {
+			d.Network = sandbox.Network
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		if err := d.Check(ctx); err != nil {
+			fatal(fmt.Errorf("沙箱检查失败（-sandbox %s）：%w", sandbox.Mode, err))
+		}
+		return d, true
+	case "bwrap":
+		b := bwrap.New(workDir)
+		b.Memory, b.CPUs, b.Pids = sandbox.Memory, sandbox.CPUs, sandbox.Pids
+		b.Network = sandbox.Network != "" && sandbox.Network != "none"
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		if err := b.Check(ctx); err != nil {
+			fatal(fmt.Errorf("沙箱检查失败（-sandbox bwrap）：%w", err))
+		}
+		return b, true
+	case "seatbelt":
+		sb := seatbelt.New(workDir)
+		sb.Network = sandbox.Network != "" && sandbox.Network != "none"
+		// Memory/CPUs/Pids 对 Seatbelt 没有意义（macOS 没有 cgroup），配了就提示一下，
+		// 而不是默默忽略——用户可能以为配了就生效。
+		if sandbox.Memory != "" || sandbox.CPUs != "" || sandbox.Pids > 0 {
+			fmt.Fprintln(os.Stderr, "警告：-mem/-cpus/-pids 对 -sandbox seatbelt 没有效果（macOS 没有 cgroup），已忽略")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		if err := sb.Check(ctx); err != nil {
+			fatal(fmt.Errorf("沙箱检查失败（-sandbox seatbelt）：%w", err))
+		}
+		return sb, true
+	default:
+		fatal(fmt.Errorf("未知的 -sandbox 取值 %q（可选 local / docker / podman / bwrap / seatbelt）", sandbox.Mode))
+		return nil, false // 不会执行到这里，fatal 已经 os.Exit
+	}
+}
+
+// buildApp 组装内核 + 插件（run/resume 共用的装配逻辑）。workDir 是 code 包
+// 读写文件、跑命令的根目录——不传就用当前目录，Executor/code 包会把所有路径限制在它之下。
+// 返回的 *approval.Approver 给调用方用来开 ctl 服务器，接收 loom approve 发来的批复。
+func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.ServerConfig, pluginProcs []pluginproc.Pack, noLinUCB bool, sandbox sandboxOpts, enableSelfheal bool) (*loop.App, *approval.Approver, *approval.Asker, func()) {
+	host := plugin.NewHost()
+	gate := perm.NewGate(perm.PersonalIdentity())
+	sess := session.NewRegistry()
+
+	if workDir == "" {
+		workDir, _ = os.Getwd()
+	}
+	exec, execIsolated := buildExecutor(workDir, sandbox)
+	if execIsolated {
+		fmt.Fprintf(os.Stderr, "沙箱：%s 隔离执行（镜像 %s）", sandbox.Mode, sandbox.Image)
+	} else {
+		fmt.Fprintln(os.Stderr, "沙箱：本地非隔离执行（-sandbox docker 开启容器隔离）")
+	}
+
+	// 存储要先于场景包建好：research 包的 put_fact/get_fact 需要一个真正的 FactStore 实现。
+	st, err := sqlite.Open(dbPath)
+	if err != nil {
+		fatal(err)
+	}
+	if n, _ := st.Recover(); n > 0 {
+		fmt.Printf("恢复了 %d 个中断的任务（标记为失败，可用 loom resume <job_id> 继续）\n", n)
+	}
+	factStore := facts.Adapter{Backend: st}
+
+	asker := approval.NewAsker(10 * time.Minute)
+
+	// 自动猜测搜索后端：配了 LOOM_SEARXNG_URL 就当 searxng；配了 LOOM_SEARCH_API_KEY
+	// 但没配 LOOM_SEARCH_PROVIDER 就默认当 brave（商用 API 里更常见，免费额度也够用）；
+	// 都没配就是 none。LOOM_SEARCH_PROVIDER 显式设置时优先于这个猜测。
+	searchProvider := "none"
+	searxURL := envOr("LOOM_SEARXNG_URL", "")
+	searchKey := envOr("LOOM_SEARCH_API_KEY", "")
+	if searxURL != "" {
+		searchProvider = "searxng"
+	} else if searchKey != "" {
+		searchProvider = "brave"
+	}
+	searcher, err0 := web.NewSearcher(web.SearchConfig{
+		Provider: envOr("LOOM_SEARCH_PROVIDER", searchProvider),
+		BaseURL:  searxURL,
+		APIKey:   searchKey,
+	})
+	if err0 != nil {
+		fmt.Fprintln(os.Stderr, "警告：搜索服务配置有问题，web_search 会报错：", err0)
+	}
+	fetcher := web.NewFetcher()
+
+	host.Register(general.Pack{})
+	host.Register(&code.Pack{Exec: exec, Root: workDir})
+	host.Register(&files.Pack{Root: workDir})
+	researchPack := &research.Pack{Asker: asker, Facts: factStore, Fetcher: web.FetcherAdapter{F: fetcher}}
+	if searcher != nil {
+		researchPack.Searcher = web.SearcherAdapter{S: searcher}
+	}
+	host.Register(researchPack)
+
+	baseURL := envOr("LOOM_API_BASE", "https://api.openai.com/v1")
+	apiKeys := strings.Split(envOr("LOOM_API_KEY", ""), ",")
+	model := envOr("LOOM_MODEL", "gpt-4o-mini")
+	planModel := envOr("LOOM_PLAN_MODEL", model)
+
+	prov := openai.New(baseURL)
+	var keys []keypool.KeyEntry
+	for i, k := range apiKeys {
+		if strings.TrimSpace(k) != "" {
+			keys = append(keys, keypool.KeyEntry{ID: fmt.Sprint(i), Value: strings.TrimSpace(k)})
+		}
+	}
+	if len(keys) == 0 {
+		fmt.Fprintln(os.Stderr, "警告：未设置 LOOM_API_KEY，模型调用会失败（骨架演示，不影响架构校验）")
+	}
+
+	// coder_reviewed 的校验路由默认和生成一样，想避免"同一个模型自己审查自己"可以配
+	// LOOM_REVIEW_MODEL 换一个模型（文档第 11.2 节 Level 1，"原 agent 重试，带着失败原因"）。
+	reviewModel := envOr("LOOM_REVIEW_MODEL", model)
+
+	r := router.New()
+	if budgetUSD > 0 {
+		r.Budget = budget.New("job", budgetUSD, nil)
+	}
+	if err := r.Apply(router.Config{
+		Providers: map[string]router.ChatFunc{"default": prov.Chat},
+		Keys:      map[string][]keypool.KeyEntry{"default": keys},
+		Models: map[string]router.ModelSpec{
+			"default": {Provider: "default", Name: model},
+			"plan":    {Provider: "default", Name: planModel},
+			"review":  {Provider: "default", Name: reviewModel},
+		},
+		Prices: map[string]router.Price{"default": {In: 0.15, Out: 0.6}, "plan": {In: 0.15, Out: 0.6},
+			"review": {In: 0.15, Out: 0.6}},
+		Routes: map[string][]string{"default": {"default"}, "plan": {"plan"}, "review": {"review"}},
+	}); err != nil {
+		fatal(err)
+	}
+
+	// LinUCB：按反馈学习给每条路由排模型顺序。默认开启——没喂过反馈之前退化成正常的
+	// 固定顺序（冷启动奖励会先让每个模型都试几次），只有接了 coder_reviewed 之类会调用
+	// Router.Feedback 的调用方，它才真正开始学到东西。-no-linucb 可以关掉，退回纯固定链。
+	//
+	// 学到的状态存进 SQLite 的 policy_state 表，三道保险：
+	//   1. 启动时 LoadFrom 读回；
+	//   2. 每 5 次 Feedback，或者距上次保存超过 2 分钟（先满足哪个条件就触发），顺便存一次；
+	//   3. 另开一个后台协程每 2 分钟无条件存一次，兜底"长任务里一次 Feedback 都没发生"的情况；
+	//   4. closeFn 正常退出时再存一次，确保最后的状态不丢。
+	// kill -9 等强杀仍然会丢最近一小段时间的进度，但窗口从"整个进程生命周期"缩小到了"几分钟"。
+	var linucb *bandit.LinUCB
+	var stopBackgroundSave func()
+	if !noLinUCB {
+		linucb = bandit.NewLinUCB(nil)
+		if err := linucb.LoadFrom(st); err != nil {
+			fmt.Fprintln(os.Stderr, "警告：读取 LinUCB 学习状态失败，从头开始学：", err)
+		}
+		linucb.EnableAutoSave(st, 5, 2*time.Minute)
+		stopBackgroundSave = linucb.StartBackgroundSave(st, 2*time.Minute)
+		r.Policy = linucb
+		r.Lambda, r.CostRef = 0.3, 0.01
+
+		// 给 LinUCB 的特征向量配一个真正的任务分类器（规则→缓存→小模型兜底，见
+		// plugins/llm/bandit/classifier.go），替换掉没有它时的关键词猜测。分类器自己调模型
+		// 用 "default" 路由——不单独配一个分类专用的廉价模型别名，这个版本先共用，
+		// 想换更便宜的模型做分类，之后给 Models/Routes 加一个 "classify" 别名即可，
+		// 这里只要把下面的 Route 字段改掉，不用动 Classifier 的实现。
+		r.Classifier = bandit.NewClassifier(classifierCaller(r), "default", 500)
+		// 决策日志：只有配了 LinUCB（它实现 bandit.ProbPolicy）才有意义去记，Router.Do
+		// 会自动检测 Policy 是否满足 ProbPolicy，这里只需要给 Decisions 赋值。
+		// -no-linucb 时 Policy 是 nil，Router.Do 不会走到记决策日志的分支，st 配不配都没差。
+		r.Decisions = st
+	}
+
+	// mcptools 的 Elicitor/Sampler 接到已有的审批基础设施和模型路由上（见
+	// plugins/pack/mcptools/adapters.go）：服务器发来的 elicitation/create 转成一个
+	// 文本问题交给 asker（和 ask_user 工具走的是同一套阻塞问答机制），sampling/createMessage
+	// 走 r.Do（和 agent 自己的模型调用走同一个 Router，受同样的预算限制）。两者都是可选能力，
+	// 大多数 MCP 服务器只提供工具，完全不会触发这两个路径。
+	for i := range mcpServers {
+		mcpServers[i].Elicitor = mcptools.AskElicitor{Asker: asker}
+		mcpServers[i].Sampler = mcptools.RouterSampler{Call: r.Do, Route: "default"}
+	}
+	if len(mcpServers) > 0 {
+		host.Register(&mcptools.Pack{Manager: mcp.NewManager(), Servers: mcpServers})
+	}
+	// process 级插件（docs/PLUGIN_ISOLATION.md 第5节）：每个 -plugin 对应一个独立
+	// 子进程，Setup 时各自启动、拿到它声明的工具清单、给每个工具注册转发代理。
+	// pluginProcs 存的是值而不是指针（flag.Value 的 Set 方法里 append 的是值），
+	// host.Register 需要 api.Plugin（指针接收者实现），这里取地址传进去。
+	for i := range pluginProcs {
+		host.Register(&pluginProcs[i])
+	}
+	// selfheal 默认关闭（docs/SELFHEAL.md 第4节：这是第一次真正启用 Hook 总线、第一次
+	// 真正读事件日志做决策的新能力，静态审查没法验证规则的实际误报率，默认关闭让现有
+	// 用户的行为不受影响，需要的人显式用 -selfheal 打开）。Log 用 eventlog.StoreAdapter
+	// 包一层 st（*sqlite.Store 隐式满足 eventlog.Backend，和上面 EventLog 字段用的是
+	// 同一个 st），不能直接传 st 本身——selfheal 需要 api.SessionLog 这个更底层的接口
+	// （按任意 sessionID 查询，不是某个 agent 自己绑死一个 SessionID 的 *eventlog.Logger）。
+	if enableSelfheal {
+		host.Register(&selfheal.Plugin{Log: eventlog.StoreAdapter{Backend: st}, Sess: sess})
+	}
+	if err := host.Boot(); err != nil {
+		fatal(err)
+	}
+
+	classifier := &intent.Classifier{Rules: intent.DefaultRules(), FallbackCall: r.Do, FallbackRoute: "default"}
+	pl := &planner.Planner{Call: r.Do, Route: "plan", Agents: host.Slots.Names(api.SlotAgentDef)}
+
+	approver := approval.New(10 * time.Minute)
+
+	// coder_reviewed：给 coder agent 配一个代码审查循环。Planner 生成 DAG 时可以直接把
+	// 某个步骤的 agent 填成 "coder_reviewed"，-agent coder_reviewed 也能在 Tier1 单 Agent
+	// 路径下用。
+	reviewed := map[string]loop.ReviewConfig{
+		"coder_reviewed": {
+			Generator: "coder", Route: "review", MaxRounds: 3, PassScore: 80,
+			Criteria: "你是代码审查员。检查生成的代码是否满足需求、有没有明显 bug、是否遵循了基本的代码规范。",
+		},
+	}
+
+	app := &loop.App{Host: host, Router: r, Store: st, Gate: gate, Sess: sess,
+		Classify: classifier, Plan: pl, MaxReplan: 2, Approver: approver, ReviewedAgents: reviewed,
+		// personal profile 默认值：单进程内存锁（docs/TEAM_PROFILE.md 第2.3节落地顺序第②步）。
+		// 只有 App.Resume 真的会调用它（run 路径每次生成全新 jobID，不存在跨进程冲突，
+		// App.RunTask/runSingleAgent/runDAG 完全不碰这个字段）——这里统一装配一次，
+		// 不需要按命令分别判断要不要传。
+		JobLock: coord.NewInProcessLock(),
+		// EventLog 默认开启（docs/SESSION_LOG.md 第4节第6步的建议：会话日志承担 resume
+		// 恢复步骤内部历史这个核心功能，不该默认关闭）。st 是 *sqlite.Store，隐式满足
+		// eventlog.Backend（AppendEvent/LoadEvents 操作的就是 eventlog.Row）。
+		EventLog: st}
+	closeFn := func() {
+		if linucb != nil {
+			if stopBackgroundSave != nil {
+				stopBackgroundSave()
+			}
+			if err := linucb.SaveTo(st); err != nil {
+				fmt.Fprintln(os.Stderr, "警告：保存 LinUCB 学习状态失败：", err)
+			}
+		}
+		st.Close()
+	}
+	return app, approver, asker, closeFn
+}
+
+func cmdRun(args []string) {
+	fs := flag.NewFlagSet("run", flag.ExitOnError)
+	task := fs.String("task", "", "要执行的任务描述")
+	agentName := fs.String("agent", "general", "Tier1 单 Agent 路径使用的 agent 名字")
+	budgetUSD := fs.Float64("budget", 0, "本次任务预算上限（美元），0 表示不限额")
+	dbPath := fs.String("db", "loom.db", "SQLite 数据库文件路径")
+	workDir := fs.String("workdir", "", "code 包读写文件、跑命令的根目录，默认当前目录")
+	ctlAddr := fs.String("ctl", "", "可选：开启一个控制端口（如 :8787）用于运行期 Steer，骨架演示用")
+	noLinUCB := fs.Bool("no-linucb", false, "关闭 LinUCB 模型路由学习，退回固定降级链")
+	sandboxMode := fs.String("sandbox", "local", "run_command 的执行隔离：local（默认，不隔离）/ docker / podman / bwrap（Linux）/ seatbelt（macOS）")
+	sandboxImage := fs.String("image", "", "-sandbox docker/podman 时必须指定的镜像，例如 golang:1.23；bwrap/seatbelt 不使用")
+	sandboxMem := fs.String("mem", "", "-sandbox docker/podman/bwrap 时的内存上限，例如 1g；为空不限制（对 seatbelt 无效，macOS 没有 cgroup）")
+	sandboxCPUs := fs.String("cpus", "", "-sandbox docker/podman/bwrap 时的 CPU 上限，例如 2；为空不限制（对 seatbelt 无效）")
+	sandboxPids := fs.Int("pids", 0, "-sandbox docker/podman/bwrap 时的进程数上限；<=0 不限制（对 seatbelt 无效）")
+	sandboxNet := fs.String("net", "none", "-sandbox docker/podman/bwrap/seatbelt 时是否联网，none 表示断网（默认）；bwrap/seatbelt 下任何非 none/空值都视为联网")
+	enableSelfheal := fs.Bool("selfheal", false, "开启异常检测规则引擎（docs/SELFHEAL.md）：连续工具失败/token或耗时突增时，"+
+		"往当前任务 Steer 一条提醒。默认关闭——这是第一次真正启用 Hook 总线的新能力，默认关闭不影响现有行为")
+	var mcpServers mcpFlags
+	fs.Var(&mcpServers, "mcp", `连接一个 MCP 服务器，格式 name=command arg1 arg2，可重复传多次`)
+	var pluginProcs pluginProcFlags
+	fs.Var(&pluginProcs, "plugin", `连接一个 process 级插件子进程，格式 name=command arg1 arg2，可重复传多次（docs/PLUGIN_ISOLATION.md）`)
+	fs.Parse(args)
+
+	if *task == "" {
+		usage()
+		os.Exit(1)
+	}
+	sandbox := sandboxOpts{Mode: *sandboxMode, Image: *sandboxImage, Memory: *sandboxMem,
+		CPUs: *sandboxCPUs, Pids: *sandboxPids, Network: *sandboxNet}
+	app, approver, asker, closeFn := buildApp(*dbPath, *workDir, *budgetUSD, mcpServers, pluginProcs, *noLinUCB, sandbox, *enableSelfheal)
+	defer closeFn()
+
+	if *ctlAddr != "" {
+		srv := &ctl.Server{App: app, Approver: approver, Asker: asker, Addr: *ctlAddr}
+		go func() {
+			if err := srv.Start(); err != nil {
+				fmt.Fprintln(os.Stderr, "控制端口启动失败:", err)
+			}
+		}()
+		fmt.Fprintf(os.Stderr, "控制端口已开启：http://localhost%s/steer\n", *ctlAddr)
+	} else {
+		fmt.Fprintln(os.Stderr, "提示：没有开 -ctl，write_file/run_command 这类需要确认的操作会直接被拒绝"+
+			"（没有审批 UI 可以问）。想要能确认，加上 -ctl :8787 并在另一个终端用 loom approve 处理。")
+	}
+
+	out, err := app.RunTask(context.Background(), *agentName, *task)
+	if err != nil {
+		fatal(err)
+	}
+	fmt.Println(out)
+}
+
+func cmdResume(args []string) {
+	fs := flag.NewFlagSet("resume", flag.ExitOnError)
+	dbPath := fs.String("db", "loom.db", "SQLite 数据库文件路径")
+	workDir := fs.String("workdir", "", "code 包读写文件、跑命令的根目录，默认当前目录")
+	sandboxMode := fs.String("sandbox", "local", "run_command 的执行隔离：local（默认，不隔离）/ docker / podman / bwrap / seatbelt")
+	sandboxImage := fs.String("image", "", "-sandbox docker/podman 时必须指定的镜像")
+	sandboxMem := fs.String("mem", "", "-sandbox docker/podman/bwrap 时的内存上限")
+	sandboxCPUs := fs.String("cpus", "", "-sandbox docker/podman/bwrap 时的 CPU 上限")
+	sandboxPids := fs.Int("pids", 0, "-sandbox docker/podman/bwrap 时的进程数上限")
+	sandboxNet := fs.String("net", "none", "-sandbox 容器/沙箱是否联网，none 表示断网")
+	enableSelfheal := fs.Bool("selfheal", false, "开启异常检测规则引擎（docs/SELFHEAL.md），和 run 的同名参数含义一致，"+
+		"resume 的任务如果是在 -selfheal 下跑起来的，续跑时应该传同一个值")
+	var pluginProcs pluginProcFlags
+	fs.Var(&pluginProcs, "plugin", `连接一个 process 级插件子进程，格式同 run 命令，续跑依赖该插件工具的步骤时需要传同一组`)
+	fs.Parse(args)
+	rest := fs.Args()
+	if len(rest) < 1 {
+		usage()
+		os.Exit(1)
+	}
+	jobID := rest[0]
+	sandbox := sandboxOpts{Mode: *sandboxMode, Image: *sandboxImage, Memory: *sandboxMem,
+		CPUs: *sandboxCPUs, Pids: *sandboxPids, Network: *sandboxNet}
+	app, _, _, closeFn := buildApp(*dbPath, *workDir, 0, nil, pluginProcs, false, sandbox, *enableSelfheal)
+	defer closeFn()
+
+	out, err := app.Resume(context.Background(), jobID)
+	if err != nil {
+		fatal(err)
+	}
+	fmt.Println(out)
+}
+
+func cmdSteer(args []string) {
+	fs := flag.NewFlagSet("steer", flag.ExitOnError)
+	ctlAddr := fs.String("ctl", ":8787", "目标进程开启的控制端口")
+	interrupt := fs.Bool("interrupt", false, "是否中断当前任务（而不是转向）")
+	step := fs.String("step", "", "目标是动态规划任务时必须指定（只重置这个步骤及其下游，Steer 影响范围重跑）；"+
+		"目标是单 Agent 任务时不能指定，服务端会自动判断目标任务是哪一种，指定错了会收到明确报错")
+	fs.Parse(args)
+	rest := fs.Args()
+	if len(rest) < 1 {
+		usage()
+		os.Exit(1)
+	}
+	jobID := rest[0]
+	text := ""
+	if len(rest) > 1 {
+		text = rest[1]
+	}
+	body, _ := json.Marshal(map[string]any{"job": jobID, "text": text, "interrupt": *interrupt, "step": *step})
+	resp, err := http.Post("http://localhost"+*ctlAddr+"/steer", "application/json", bytes.NewReader(body))
+	if err != nil {
+		fatal(err)
+	}
+	defer resp.Body.Close()
+	fmt.Println("已发送，状态:", resp.Status)
+}
+
+func cmdApprove(args []string) {
+	fs := flag.NewFlagSet("approve", flag.ExitOnError)
+	ctlAddr := fs.String("ctl", ":8787", "目标进程开启的控制端口")
+	fs.Parse(args)
+	rest := fs.Args()
+
+	if len(rest) == 0 || rest[0] == "list" {
+		resp, err := http.Get("http://localhost" + *ctlAddr + "/pending")
+		if err != nil {
+			fatal(err)
+		}
+		defer resp.Body.Close()
+		var pending []map[string]any
+		if err := json.NewDecoder(resp.Body).Decode(&pending); err != nil {
+			fatal(err)
+		}
+		if len(pending) == 0 {
+			fmt.Println("当前没有等待审批的请求")
+			return
+		}
+		for _, p := range pending {
+			fmt.Printf("id=%v job=%v agent=%v tool=%v\n  原因: %v\n  参数: %v\n",
+				p["id"], p["job"], p["agent"], p["tool"], p["reason"], p["args"])
+		}
+		return
+	}
+
+	id := rest[0]
+	approve := true
+	if len(rest) > 1 && (rest[1] == "no" || rest[1] == "n" || rest[1] == "reject") {
+		approve = false
+	}
+	body, _ := json.Marshal(map[string]any{"id": id, "approve": approve, "note": "via loom approve"})
+	resp, err := http.Post("http://localhost"+*ctlAddr+"/approve", "application/json", bytes.NewReader(body))
+	if err != nil {
+		fatal(err)
+	}
+	defer resp.Body.Close()
+	fmt.Println("已发送，状态:", resp.Status)
+}
+
+func cmdAsk(args []string) {
+	fs := flag.NewFlagSet("ask", flag.ExitOnError)
+	ctlAddr := fs.String("ctl", ":8787", "目标进程开启的控制端口")
+	fs.Parse(args)
+	rest := fs.Args()
+
+	if len(rest) == 0 || rest[0] == "list" {
+		resp, err := http.Get("http://localhost" + *ctlAddr + "/pending-questions")
+		if err != nil {
+			fatal(err)
+		}
+		defer resp.Body.Close()
+		var pending []map[string]any
+		if err := json.NewDecoder(resp.Body).Decode(&pending); err != nil {
+			fatal(err)
+		}
+		if len(pending) == 0 {
+			fmt.Println("当前没有等待回答的问题")
+			return
+		}
+		for _, q := range pending {
+			fmt.Printf("id=%v job=%v agent=%v\n  问题: %v\n  候选: %v\n",
+				q["id"], q["job"], q["agent"], q["text"], q["options"])
+		}
+		return
+	}
+
+	if len(rest) < 2 {
+		usage()
+		os.Exit(1)
+	}
+	id, answer := rest[0], rest[1]
+	body, _ := json.Marshal(map[string]any{"id": id, "text": answer})
+	resp, err := http.Post("http://localhost"+*ctlAddr+"/answer", "application/json", bytes.NewReader(body))
+	if err != nil {
+		fatal(err)
+	}
+	defer resp.Body.Close()
+	fmt.Println("已发送，状态:", resp.Status)
+}
+
+// buildPriceOnlyRouter 建一个只用来查价格的 Router：和 buildApp 读同一组 LOOM_* 环境变量，
+// 但 Provider 是个永远不会被调用的占位函数，不需要真的有 API key——cmdOPE 只关心
+// router.Router.Price()，不会真的调模型。LOOM_API_KEY 没配、或者模型/路由配置本身就
+// 不完整时返回 nil，调用方（strongCheapByPrice）要能接受"没有价格表可查"的情况。
+func buildPriceOnlyRouter() *router.Router {
+	model := envOr("LOOM_MODEL", "gpt-4o-mini")
+	planModel := envOr("LOOM_PLAN_MODEL", model)
+	reviewModel := envOr("LOOM_REVIEW_MODEL", model)
+	r := router.New()
+	noop := func(ctx context.Context, key, model string, req api.Request) (*api.Response, error) {
+		return nil, fmt.Errorf("价格查询用的占位 Router 不能真的调用模型")
+	}
+	err := r.Apply(router.Config{
+		Providers: map[string]router.ChatFunc{"default": noop},
+		Models: map[string]router.ModelSpec{
+			"default": {Provider: "default", Name: model},
+			"plan":    {Provider: "default", Name: planModel},
+			"review":  {Provider: "default", Name: reviewModel},
+		},
+		// 价格和 buildApp 里的默认值一致；如果以后 buildApp 的默认价格表变了，这里也要跟着改——
+		// 两处都是硬编码同一份默认值，没有共享常量，是目前这版的一个小的维护负担。
+		Prices: map[string]router.Price{"default": {In: 0.15, Out: 0.6}, "plan": {In: 0.15, Out: 0.6},
+			"review": {In: 0.15, Out: 0.6}},
+		Routes: map[string][]string{"default": {"default"}, "plan": {"plan"}, "review": {"review"}},
+	})
+	if err != nil {
+		return nil
+	}
+	return r
+}
+
+// strongCheapByPrice 按输出单价在候选里挑最贵和最便宜的模型（原样迁移 agentflow
+// internal/app/ope.go 的 strongCheap 逻辑）。r 为 nil 或候选不在价格表里（Price 返回零值）
+// 时退回 cands[0]，重复用同一个模型——调用方会在 s==c 时跳过 RuleHard 策略，不会因为
+// "查不到价格"就产出一个没意义的对比。
+func strongCheapByPrice(r *router.Router, cands []string) (strong, cheap string) {
+	if len(cands) == 0 {
+		return "", ""
+	}
+	strong, cheap = cands[0], cands[0]
+	if r == nil {
+		return
+	}
+	for _, m := range cands {
+		if r.Price(m).Out > r.Price(strong).Out {
+			strong = m
+		}
+		if r.Price(m).Out < r.Price(cheap).Out {
+			cheap = m
+		}
+	}
+	return
+}
+
+// cmdOPE：loom ope [-route code] [-days 30] [-lambda 0.3,0.5] [-strong gpt-4o] [-cheap gpt-4o-mini]
+// 离线评估：用已经积累的决策日志（见 router.Router.Decisions），回答"如果当时用另一个
+// 策略选模型，奖励大概会是多少"，不需要真的切换线上策略跑一遍。原样迁移 agentflow
+// internal/app/ope.go 的流程：按路由分组 → 按时间切成训练/测试集 → 用训练集拟合奖励模型
+// 和回放一个 LinUCB → 在测试集上对几个候选策略算 IPS/SNIPS/DR。
+func cmdOPE(args []string) {
+	fs := flag.NewFlagSet("ope", flag.ExitOnError)
+	route := fs.String("route", "", "只评估这条路由（为空表示每条路由分别评估）")
+	days := fs.Int("days", 30, "使用最近多少天的决策日志")
+	lambdaStr := fs.String("lambda", "", "逗号分隔的 λ 列表，默认用当前配置的 Lambda")
+	strongModel := fs.String("strong", "", "规则策略里的强模型别名，为空自动按单价挑最贵的")
+	cheapModel := fs.String("cheap", "", "规则策略里的便宜模型别名，为空自动按单价挑最便宜的")
+	clip := fs.Float64("clip", 20, "IPS 重要性权重截断")
+	bootstrap := fs.Int("bootstrap", 300, "DR 置信区间的 bootstrap 重采样次数")
+	split := fs.Float64("train", 0.7, "按时间切分的训练集比例")
+	dbPath := fs.String("db", "loom.db", "SQLite 数据库文件路径")
+	fs.Parse(args)
+
+	st, err := sqlite.Open(*dbPath)
+	if err != nil {
+		fatal(err)
+	}
+	defer st.Close()
+
+	// 只为了查价格表而建一个 Router：不需要真的能调用模型（Provider 是个永远不会被调用的
+	// 占位函数，没有配 Key），只要 Models/Prices/Routes 和 buildApp 用的是同一份配置，
+	// Price() 查出来的价格就和真实运行时一致。读不到完整配置（比如环境变量没设）时
+	// priceRouter 为 nil，自动选强/便宜模型会退回候选链第一个，不会报错中断整个命令。
+	priceRouter := buildPriceOnlyRouter()
+
+	lambdas := []float64{0.3}
+	if *lambdaStr != "" {
+		lambdas = nil
+		for _, s := range strings.Split(*lambdaStr, ",") {
+			var v float64
+			if _, err := fmt.Sscanf(strings.TrimSpace(s), "%g", &v); err == nil {
+				lambdas = append(lambdas, v)
+			}
+		}
+	}
+	if len(lambdas) == 0 {
+		fatal(fmt.Errorf("-lambda 解析后是空的"))
+	}
+
+	routeCounts := st.DecisionRoutes()
+	routes := []string{*route}
+	if *route == "" {
+		routes = nil
+		for r, n := range routeCounts {
+			if n >= 20 {
+				routes = append(routes, r)
+			}
+		}
+		sort.Strings(routes)
+	}
+	if len(routes) == 0 {
+		fmt.Println("没有足够的决策日志（每条路由至少 20 条）。先跑一些开着 LinUCB 的任务，")
+		fmt.Println("并且要是会触发 Router.Feedback 的路径（比如 coder_reviewed）才会真正积累日志。")
+		return
+	}
+
+	since := time.Now().AddDate(0, 0, -*days)
+	for _, rt := range routes {
+		raw, err := st.ReadDecisions(rt, since)
+		if err != nil {
+			fmt.Println("读取失败：", err)
+			return
+		}
+		logs, dropped := bandit.ValidateLogs(raw)
+		if len(logs) < 20 {
+			fmt.Printf("== route=%s：有效记录 %d 条（丢弃 %d），太少，跳过 ==\n\n", rt, len(logs), dropped)
+			continue
+		}
+		cut := int(float64(len(logs)) * *split)
+		cands := logs[len(logs)-1].Cands
+		// -strong/-cheap 没指定时按单价自动挑最贵/最便宜的模型（和 agentflow 一致，用
+		// router.Router.Price 查价格表，见上面 buildPriceOnlyRouter 的说明）；查不到价格表
+		// （环境变量没配全）时退回候选链第一个，不会报错中断整个命令——s==c 时 RuleHard
+		// 策略直接跳过（下面 if s != c 那行），不会拿一个没意义的"强模型=便宜模型"规则
+		// 污染评估结果。
+		s, c := *strongModel, *cheapModel
+		if s == "" || c == "" {
+			autoS, autoC := strongCheapByPrice(priceRouter, cands)
+			if s == "" {
+				s = autoS
+			}
+			if c == "" {
+				c = autoC
+			}
+		}
+		for _, lambda := range lambdas {
+			tr := bandit.WithLambda(logs[:cut], lambda, 0.01)
+			te := bandit.WithLambda(logs[cut:], lambda, 0.01)
+			ev := &bandit.Evaluator{Clip: *clip, Bootstrap: *bootstrap, RM: bandit.FitRewardModel(tr)}
+			lin := bandit.ReplayTrain(tr, 0.99)
+
+			policies := []bandit.TargetPolicy{bandit.Static{}}
+			for _, m := range cands {
+				policies = append(policies, bandit.Always{Model: m})
+			}
+			if s != c {
+				policies = append(policies, bandit.RuleHard{Strong: s, Cheap: c})
+			}
+			policies = append(policies,
+				bandit.LinGreedy{Label: "linucb α=0", L: lin, Alpha: 0},
+				bandit.LinGreedy{Label: "linucb α=0.6", L: lin, Alpha: 0.6})
+
+			var ests []bandit.Estimate
+			for _, p := range policies {
+				ests = append(ests, ev.Evaluate(p, te))
+			}
+			var on float64
+			for _, d := range te {
+				on += d.Reward
+			}
+			fmt.Printf("== route=%s λ=%.2f  train=%d test=%d dropped=%d  线上实际平均奖励=%.3f ==\n",
+				rt, lambda, len(tr), len(te), dropped, on/float64(len(te)))
+			fmt.Print(bandit.Report(ests))
+			fmt.Println("提示：优先看 DR；两个策略的置信区间重叠时还不能断定谁更好；ESS < 30 的结果不可靠。")
+			fmt.Println()
+		}
+	}
+}
+
+// mcpFlags 支持 -mcp 重复传多次。两种格式：
+//
+//	name=command arg1 arg2          stdio 传输，命令和参数按空格分词
+//	name=http://host/path            http 传输（Streamable HTTP），值以 http:// 或 https:// 开头就按这个解析
+//
+// http 传输暂时不能带自定义头（没有命令行语法留给它），需要鉴权头的服务器请用 LOOM_MCP_HTTP_HEADERS_<NAME>
+// 环境变量，格式 "Key1: Value1||Key2: Value2"（双竖线分隔多个头）。
+type mcpFlags []mcp.ServerConfig
+
+func (m *mcpFlags) String() string { return fmt.Sprint(len(*m)) + " 个 MCP 服务器" }
+
+// pluginProcFlags 和 mcpFlags 是同一种解析形状（-plugin 'name=command arg1 arg2'，
+// 可重复传多次），对应 plugins/pluginproc.Pack 的装配——每一项变成一个独立子进程，
+// Setup 时各自启动。
+type pluginProcFlags []pluginproc.Pack
+
+func (p *pluginProcFlags) String() string { return fmt.Sprint(len(*p)) + " 个 process 级插件" }
+
+func (p *pluginProcFlags) Set(v string) error {
+	eq := strings.Index(v, "=")
+	if eq < 0 {
+		return fmt.Errorf("格式应为 name=command arg1 arg2，收到: %q", v)
+	}
+	name, rest := v[:eq], strings.TrimSpace(v[eq+1:])
+	if rest == "" {
+		return fmt.Errorf("-plugin %s 没有指定命令", name)
+	}
+	fields := strings.Fields(rest)
+	*p = append(*p, pluginproc.Pack{Name: name, Command: fields[0], Args: fields[1:]})
+	return nil
+}
+
+func (m *mcpFlags) Set(v string) error {
+	eq := strings.Index(v, "=")
+	if eq < 0 {
+		return fmt.Errorf("格式应为 name=command arg1 arg2 或 name=http://..., 收到: %q", v)
+	}
+	name, rest := v[:eq], strings.TrimSpace(v[eq+1:])
+	if rest == "" {
+		return fmt.Errorf("-mcp %s 没有指定命令或 URL", name)
+	}
+	if strings.HasPrefix(rest, "http://") || strings.HasPrefix(rest, "https://") {
+		*m = append(*m, mcp.ServerConfig{Name: name, URL: rest, Headers: httpHeadersFromEnv(name)})
+		return nil
+	}
+	fields := strings.Fields(rest)
+	*m = append(*m, mcp.ServerConfig{Name: name, Command: fields[0], Args: fields[1:]})
+	return nil
+}
+
+// httpHeadersFromEnv 读 LOOM_MCP_HTTP_HEADERS_<NAME>（NAME 大写，非字母数字替换成下划线），
+// 格式 "Key1: Value1||Key2: Value2"，没设置就返回 nil（无自定义头）。
+func httpHeadersFromEnv(name string) map[string]string {
+	key := "LOOM_MCP_HTTP_HEADERS_" + envSafeName(name)
+	raw := os.Getenv(key)
+	if raw == "" {
+		return nil
+	}
+	headers := map[string]string{}
+	for _, part := range strings.Split(raw, "||") {
+		kv := strings.SplitN(part, ":", 2)
+		if len(kv) != 2 {
+			continue
+		}
+		headers[strings.TrimSpace(kv[0])] = strings.TrimSpace(kv[1])
+	}
+	if len(headers) == 0 {
+		return nil
+	}
+	return headers
+}
+
+func envSafeName(name string) string {
+	var b strings.Builder
+	for _, r := range strings.ToUpper(name) {
+		if (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('_')
+		}
+	}
+	return b.String()
+}
+
+// classifierCaller 把 router.Router.Do（api.Request/*api.Response）适配成
+// bandit.ClassifierCaller（[]bandit.Msg/string），这样 bandit 包不需要认识 api.Message，
+// 保持它只依赖自己定义的最小类型（见 classifier.go 的包注释）。
+func classifierCaller(r *router.Router) bandit.ClassifierCaller {
+	return func(ctx context.Context, route string, msgs []bandit.Msg) (string, error) {
+		apiMsgs := make([]api.Message, len(msgs))
+		for i, m := range msgs {
+			apiMsgs[i] = api.Message{Role: m.Role, Content: m.Content}
+		}
+		// 断开"分类调用也要先被分类"的递归，见 router.WithNoClassify 的说明。
+		ctx = router.WithNoClassify(ctx)
+		resp, err := r.Do(ctx, api.Request{Route: route, Messages: apiMsgs})
+		if err != nil {
+			return "", err
+		}
+		return resp.Content, nil
+	}
+}
+
+func envOr(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
+
+func fatal(err error) {
+	fmt.Fprintln(os.Stderr, "错误:", err)
+	os.Exit(1)
+}

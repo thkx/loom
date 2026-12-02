@@ -1,0 +1,261 @@
+// Package sqlite 实现 personal profile 下的默认 store.* Slot（文档第 12.3.1 节）：
+// 单进程、单文件，原样迁移 agentflow internal/store 的 schema 和基础 Job 操作。
+// team profile 换成 Postgres 实现时，只需提供同样的方法集，不改动调用方。
+package sqlite
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/thkx/loom/plugins/facts"
+	"github.com/thkx/loom/plugins/orchestrate/dag"
+	_ "modernc.org/sqlite"
+)
+
+const schema = `
+CREATE TABLE IF NOT EXISTS jobs (
+  id TEXT PRIMARY KEY, task TEXT NOT NULL, status TEXT NOT NULL,
+  spent REAL DEFAULT 0, error TEXT, result TEXT,
+  created_at INTEGER NOT NULL, ended_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_jobs_created ON jobs(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS usage (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, day TEXT NOT NULL,
+  job TEXT, agent TEXT, route TEXT, model TEXT,
+  tok_in INTEGER, tok_out INTEGER, cost REAL, estimated INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_usage_day ON usage(day);
+
+CREATE TABLE IF NOT EXISTS facts (
+  job TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, source TEXT, agent TEXT,
+  version INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL,
+  PRIMARY KEY (job, key)
+);
+
+CREATE TABLE IF NOT EXISTS events (
+  id INTEGER PRIMARY KEY, ts INTEGER, type TEXT, job TEXT, agent TEXT, data TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_events_job ON events(job, id);
+
+-- session_events：docs/SESSION_LOG.md 设计的会话事件日志（api.SessionEvent 的持久化）。
+-- 和上面的 events 表是两个不同的东西：events 是从未被实际使用过的死 schema（已核实整个
+-- 代码库没有一条 INSERT/SELECT 碰过它），这里新增一张表而不是复用它，是因为 events 的列
+-- 形状本来就不对（没有 seq 列，没有 kind 概念）——复用一张死表的名字只会让人以为它曾经
+-- 被用过，不如另起一个准确描述用途的名字。
+-- seq 是同一个 session_id 内的序号（从 0 开始），回放/resume 按它排序，不依赖 ts 的精度
+-- （同一毫秒内快速发生的多个事件，ts 可能相同，seq 保证顺序不丢）。
+CREATE TABLE IF NOT EXISTS session_events (
+  id TEXT PRIMARY KEY, session_id TEXT NOT NULL, seq INTEGER NOT NULL,
+  kind TEXT NOT NULL, ts INTEGER NOT NULL, payload TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_session_events_session ON session_events(session_id, seq);
+
+-- steps：DAG 执行的步骤级状态，用于 resume（文档第 11.2 节、第 5.2 节）。
+-- depends_on 以逗号分隔存成文本，骨架版本不需要专门的关系表。
+CREATE TABLE IF NOT EXISTS steps (
+  job TEXT NOT NULL, id TEXT NOT NULL, agent TEXT, status TEXT NOT NULL,
+  output TEXT, error TEXT, depends_on TEXT,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (job, id)
+);
+CREATE INDEX IF NOT EXISTS idx_steps_job ON steps(job);
+
+-- policy_state：任意插件要跨进程重启保留的学习状态（比如 LinUCB 的岭回归参数），
+-- 按名字存一份 JSON。version 变了说明状态的含义或维度变了，旧状态要当作不兼容丢弃
+-- （原样迁移 agentflow internal/store 的同名表和 StateStore 接口）。
+CREATE TABLE IF NOT EXISTS policy_state (
+  name TEXT PRIMARY KEY, version INTEGER NOT NULL, data TEXT NOT NULL, updated_at INTEGER NOT NULL
+);
+
+-- decisions：路由选择的决策日志，供离线评估（IPS/SNIPS/DR，plugins/llm/bandit/ope.go）使用，
+-- 原样迁移 agentflow internal/store 的同名表。feat_version 对应写入时的 bandit.FeatVersion——
+-- 特征含义/维度变了之后，旧记录的 X 和新代码的特征向量不是一回事，离线评估按版本过滤，
+-- 不是直接删掉旧数据（它们仍然是历史事实，只是不该和新特征的记录混在一起算）。
+CREATE TABLE IF NOT EXISTS decisions (
+  id TEXT PRIMARY KEY, ts INTEGER NOT NULL, feat_version INTEGER, job TEXT,
+  route TEXT, action TEXT, executed TEXT, x TEXT, cands TEXT, probs TEXT,
+  quality REAL, cost REAL, reward REAL
+);
+CREATE INDEX IF NOT EXISTS idx_dec_route_ts ON decisions(route, ts);
+`
+
+type Store struct{ DB *sql.DB }
+
+func Open(path string) (*Store, error) {
+	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec(schema); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return &Store{DB: db}, nil
+}
+
+func (s *Store) Close() error { return s.DB.Close() }
+
+// Recover 进程重启后，把中断的任务标记为失败（对应文档第 11.2 节"崩溃/中断"场景的最小实现；
+// 完整的步骤级快照/回滚留给 M3+ 阶段）。
+func (s *Store) Recover() (int64, error) {
+	r, err := s.DB.Exec(`UPDATE jobs SET status='failed', error='process restarted', ended_at=?
+		WHERE status='running'`, time.Now().Unix())
+	if err != nil {
+		return 0, err
+	}
+	// 步骤本身不标记失败：resume 时要按"已完成的步骤跳过，running/pending 的步骤重跑"处理，
+	// 所以只把悬空的 running 步骤退回 pending，而不是标记失败（文档第 11.2 节"崩溃/中断"）。
+	s.DB.Exec(`UPDATE steps SET status='pending' WHERE status='running'`)
+	return r.RowsAffected()
+}
+
+func (s *Store) JobStart(id, task string) error {
+	_, err := s.DB.Exec(`INSERT INTO jobs(id,task,status,created_at) VALUES(?,?,?,?)`,
+		id, task, "running", time.Now().Unix())
+	return err
+}
+
+func (s *Store) JobEnd(id, status string, spent float64, result any, errMsg string) error {
+	b, _ := json.Marshal(result)
+	_, err := s.DB.Exec(`UPDATE jobs SET status=?,spent=?,result=?,error=?,ended_at=? WHERE id=?`,
+		status, spent, string(b), errMsg, time.Now().Unix(), id)
+	return err
+}
+
+func (s *Store) RecordUsage(job, agent, route, model string, in, out int, cost float64, estimated bool) {
+	day := time.Now().Format("2006-01-02")
+	s.DB.Exec(`INSERT INTO usage(ts,day,job,agent,route,model,tok_in,tok_out,cost,estimated)
+		VALUES(?,?,?,?,?,?,?,?,?,?)`, time.Now().Unix(), day, job, agent, route, model, in, out, cost, estimated)
+}
+
+// ---------------- Steps（dag.StepSaver 实现，用于 resume） ----------------
+
+func (s *Store) SaveStep(job, id, status, output, errMsg string, dependsOn []string) error {
+	dep := strings.Join(dependsOn, ",")
+	_, err := s.DB.Exec(`INSERT INTO steps(job,id,agent,status,output,error,depends_on,updated_at)
+		VALUES(?,?,?,?,?,?,?,?)
+		ON CONFLICT(job,id) DO UPDATE SET status=excluded.status, output=excluded.output,
+		error=excluded.error, depends_on=excluded.depends_on, updated_at=excluded.updated_at`,
+		job, id, "", status, output, errMsg, dep, time.Now().Unix())
+	return err
+}
+
+func (s *Store) LoadSteps(job string) (map[string]dag.StepRow, error) {
+	rows, err := s.DB.Query(`SELECT id, status, output, error, depends_on FROM steps WHERE job=?`, job)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]dag.StepRow{}
+	for rows.Next() {
+		var id, status, output, errMsg, dep string
+		if err := rows.Scan(&id, &status, &output, &errMsg, &dep); err != nil {
+			return nil, err
+		}
+		var deps []string
+		if dep != "" {
+			deps = strings.Split(dep, ",")
+		}
+		out[id] = dag.StepRow{Status: status, Output: output, Error: errMsg, DependsOn: deps}
+	}
+	return out, rows.Err()
+}
+
+// IncompleteJobs 返回状态仍是 running 的任务 id（配合 LoadSteps 实现 resume：
+// 任务本身在 Recover() 里已经被标记失败，这里是给"显式恢复某个任务"的命令用，
+// 比如 `loom resume <job>` 从标记失败的任务里把已完成步骤的结果捞出来重新接着跑）。
+func (s *Store) JobTask(id string) (string, error) {
+	var task string
+	err := s.DB.QueryRow(`SELECT task FROM jobs WHERE id=?`, id).Scan(&task)
+	return task, err
+}
+
+// ---------------- FactStore 实现（api.FactStore） ----------------
+
+func (s *Store) Put(job, key string, value json.RawMessage, source, agent string) (int, error) {
+	var ver int
+	err := s.DB.QueryRow(`SELECT version FROM facts WHERE job=? AND key=?`, job, key).Scan(&ver)
+	if errors.Is(err, sql.ErrNoRows) {
+		ver = 0
+	} else if err != nil {
+		return 0, err
+	}
+	ver++
+	_, err = s.DB.Exec(`INSERT INTO facts(job,key,value,source,agent,version,updated_at) VALUES(?,?,?,?,?,?,?)
+		ON CONFLICT(job,key) DO UPDATE SET value=excluded.value, source=excluded.source,
+		agent=excluded.agent, version=excluded.version, updated_at=excluded.updated_at`,
+		job, key, string(value), source, agent, ver, time.Now().Unix())
+	return ver, err
+}
+
+func (s *Store) Get(job, key string) (json.RawMessage, int, bool, error) {
+	var v string
+	var ver int
+	err := s.DB.QueryRow(`SELECT value, version FROM facts WHERE job=? AND key=?`, job, key).Scan(&v, &ver)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, 0, false, nil
+	}
+	if err != nil {
+		return nil, 0, false, err
+	}
+	return json.RawMessage(v), ver, true, nil
+}
+
+// ListFacts 按 key 前缀列出共享状态（配合 plugins/facts.Adapter 实现 api.FactStore.List）。
+func (s *Store) ListFacts(job, prefix string) ([]facts.Row, error) {
+	rows, err := s.DB.Query(`SELECT key, value, source, agent, version FROM facts
+		WHERE job=? AND key LIKE ? ORDER BY key`, job, prefix+"%")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []facts.Row
+	for rows.Next() {
+		var r facts.Row
+		var v string
+		if err := rows.Scan(&r.Key, &v, &r.Source, &r.Agent, &r.Version); err != nil {
+			return nil, err
+		}
+		r.Value = json.RawMessage(v)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// ---------------- 插件学习状态（bandit.StateStore 实现，用于 LinUCB 持久化） ----------------
+
+// SaveState 把 v 序列化成 JSON 存起来；version 用来标记状态的"含义版本"，不是乐观锁。
+func (s *Store) SaveState(name string, version int, v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	_, err = s.DB.Exec(`INSERT INTO policy_state(name,version,data,updated_at) VALUES(?,?,?,?)
+		ON CONFLICT(name) DO UPDATE SET version=excluded.version, data=excluded.data, updated_at=excluded.updated_at`,
+		name, version, string(b), time.Now().Unix())
+	return err
+}
+
+// LoadState 按名字取回状态并反序列化进 v；version 和存的不一致（比如升级后特征维度变了）
+// 就当作没有存过，返回 (false, nil)，让调用方从头学习，而不是报错或塞进不兼容的数据。
+func (s *Store) LoadState(name string, version int, v any) (bool, error) {
+	var ver int
+	var data string
+	err := s.DB.QueryRow(`SELECT version,data FROM policy_state WHERE name=?`, name).Scan(&ver, &data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if ver != version {
+		return false, nil
+	}
+	return true, json.Unmarshal([]byte(data), v)
+}

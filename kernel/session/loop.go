@@ -1,0 +1,286 @@
+// Package session：最小 ReAct Loop（原 agentflow internal/agent.Agent.RunWith），
+// 迁进内核后把预算、追踪、审批从硬编码逻辑改成 Hook 调用（文档第 3.3 节）。
+package session
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+
+	"github.com/thkx/loom/kernel/api"
+	"github.com/thkx/loom/kernel/eventlog"
+	"github.com/thkx/loom/kernel/hook"
+	"github.com/thkx/loom/kernel/perm"
+	"github.com/thkx/loom/kernel/trace"
+)
+
+// ModelCaller 是内核认识的唯一模型调用接口；具体实现（Router+KeyPool+Bandit）由
+// plugins/llm/router 提供，通过 Agent.Call 字段注入，内核不 import 该插件。
+type ModelCaller func(ctx context.Context, req api.Request) (*api.Response, error)
+
+type Agent struct {
+	Def      api.AgentDef
+	Call     ModelCaller
+	Tools    map[string]*api.Tool // 本次任务绑定的工具（已按 ToolNames 过滤）
+	Gate     *perm.Gate
+	Hooks    *hook.Bus
+	Approver api.Approver // 为 nil 时 Confirm 判定会直接拒绝并说明原因，而不是静默放行
+	// Log 记录这次 ReAct 循环的会话事件（docs/SESSION_LOG.md）。为 nil 时四个
+	// LogXxx 调用全部是零开销跳过（见 eventlog.Logger 的 nil 接收者处理），
+	// RunHistory/execTool 不需要先判断 a.Log 是否非 nil 再决定要不要调用。
+	Log *eventlog.Logger
+}
+
+// Run 执行一次 ReAct 循环，并在每一步开始时检查 Inbox（Steer/Interrupt，文档第 4 节）。
+func (a *Agent) Run(ctx context.Context, sess *Session, input string) (string, error) {
+	msgs := []api.Message{{Role: "system", Content: a.Def.System}, {Role: "user", Content: input}}
+	return a.RunHistory(ctx, sess, msgs)
+}
+
+// RunHistory 和 Run 一样，但调用方直接提供完整的消息历史（而不是单条 user 输入），
+// 供 plugins/refine 这类需要在多轮之间维护对话历史的调用方使用——系统消息必须已经
+// 包含在 msgs 里（调用方负责），这里不会再额外插入一条 a.Def.System。span 覆盖整个
+// ReAct 循环（可能好几轮模型调用+工具调用），router.Router.Do 的 span 会自然地挂在
+// 这个 span 下面（同一个 ctx 往下传）。
+func (a *Agent) RunHistory(ctx context.Context, sess *Session, msgs []api.Message) (out string, err error) {
+	ctx, span := trace.Start(ctx, "session.Agent.RunHistory", trace.Attr("agent", a.Def.Name))
+	defer func() { span.End(err) }()
+
+	route := a.Def.Route
+	if route == "" {
+		route = "default"
+	}
+	max := a.Def.MaxSteps
+	if max <= 0 {
+		max = 10
+	}
+
+	var toolDefs []api.ToolDef
+	for _, name := range a.Def.Tools {
+		if t, ok := a.Tools[name]; ok {
+			toolDefs = append(toolDefs, api.ToolDef{Type: "function", Function: api.FunctionDef{
+				Name: t.Name, Description: t.Description, Parameters: json.RawMessage(t.Schema)}})
+		}
+	}
+
+	// 记一条初始输入事件——docs/SESSION_LOG.md 第2.4节"循环开始时记一条 user_input"。
+	// 只记最后一条 user 消息（通常是 Run 拼的那条任务描述；refine 这类直接传完整历史
+	// 进来的调用方，msgs 的最后一条也应该是 user 角色的任务/修改意见），不是把整个
+	// msgs 都当成"初始输入"记一遍——系统消息和之前轮次的消息不是"这次调用的输入"。
+	if len(msgs) > 0 && msgs[len(msgs)-1].Role == "user" {
+		a.Log.LogUserInput(ctx, msgs[len(msgs)-1].Content, "queue")
+	}
+
+	for step := 0; step < max; step++ {
+		if err := Checkpoint(ctx); err != nil {
+			return "", err
+		}
+		// Inbox：排队/转向/中断（Interrupt 已经在 Registry.Send 里取消了 ctx，这里补一条标记）
+		if sess != nil {
+			if in, ok := sess.Poll(); ok {
+				switch in.Mode {
+				case Steer, Queue:
+					msgs = append(msgs, api.Message{Role: "user", Content: in.Text})
+					a.emitHook(ctx, sess, api.HookSteerReceived, map[string]any{"text": in.Text, "mode": int(in.Mode)})
+					a.Log.LogUserInput(ctx, in.Text, inputModeString(in.Mode))
+				case Interrupt:
+					return "", fmt.Errorf("%w: %s", ErrInterrupted, in.Text)
+				}
+			}
+		}
+
+		hc := &api.HookCtx{Event: api.HookModelBefore, Session: sessID(sess), Agent: a.Def.Name,
+			Data: map[string]any{"route": route, "step": step}}
+		if blocked, reason, err := a.emit(ctx, hc); err != nil {
+			return "", err
+		} else if blocked {
+			return "", fmt.Errorf("model.before 被 Hook 阻止：%s", reason)
+		}
+
+		req := api.Request{Route: route, Messages: msgs, Tools: toolDefs, Temperature: a.Def.Temp}
+		resp, err := a.Call(ctx, req)
+		if err != nil {
+			return "", err
+		}
+		a.emitHook(ctx, sess, api.HookModelAfter, map[string]any{"route": route, "model": resp.Model})
+		a.Log.LogModelCall(ctx, req, *resp)
+
+		if len(resp.ToolCalls) == 0 || len(toolDefs) == 0 {
+			return resp.Content, nil
+		}
+		msgs = append(msgs, api.Message{Role: "assistant", Content: resp.Content, ToolCalls: resp.ToolCalls})
+		msgs = append(msgs, a.execAll(ctx, sess, resp.ToolCalls)...)
+		a.emitHook(ctx, sess, api.HookStepAfter, map[string]any{"step": step})
+		a.Log.LogStepBoundary(ctx, step)
+	}
+
+	// 步数用完：不直接失败，让模型总结进度（原 agentflow 行为保留）
+	toolDefs = nil
+	msgs = append(msgs, api.Message{Role: "user", Content: fmt.Sprintf(
+		"工具调用次数已达上限（%d 步），不能再调用工具。请直接总结：已经做了什么、还有哪些没完成。", max)})
+	resp, err := a.Call(ctx, api.Request{Route: route, Messages: msgs})
+	if err != nil || strings.TrimSpace(resp.Content) == "" {
+		return "", fmt.Errorf("agent %s exceeded %d tool steps", a.Def.Name, max)
+	}
+	return fmt.Sprintf("（注意：已用完 %d 步工具调用，以下是当前进度，任务可能没有完成）\n\n%s", max, resp.Content), nil
+}
+
+func (a *Agent) execAll(ctx context.Context, sess *Session, calls []api.ToolCall) []api.Message {
+	results := make([]api.Message, len(calls))
+	serial := false
+	for _, tc := range calls {
+		if act, _ := a.Gate.Decide(tc.Function.Name, json.RawMessage(tc.Function.Arguments)); act == api.Confirm {
+			serial = true
+		}
+	}
+	run := func(i int, tc api.ToolCall) {
+		results[i] = api.Message{Role: "tool", ToolCallID: tc.ID, Content: a.execTool(ctx, sess, tc)}
+	}
+	if serial {
+		for i, tc := range calls {
+			run(i, tc)
+		}
+		return results
+	}
+	var wg sync.WaitGroup
+	for i, tc := range calls {
+		wg.Add(1)
+		go func(i int, tc api.ToolCall) { defer wg.Done(); run(i, tc) }(i, tc)
+	}
+	wg.Wait()
+	return results
+}
+
+// execTool 的返回值是给模型看的文本，不是 (string, error)——拒绝/denied 不是
+// Go 意义上的错误，是工具执行的正常结果之一，模型应该看到这段话去调整下一步。
+// span 单独跟踪"这次调用是不是真的跑成功了"（底层 t.Fn 出错，或者被 Hook/权限
+// 网关/审批拒绝），拒绝不算 span 的 error——拒绝是设计上的预期路径，不是异常。
+func (a *Agent) execTool(ctx context.Context, sess *Session, tc api.ToolCall) (result string) {
+	name := tc.Function.Name
+	ctx, span := trace.Start(ctx, "session.Agent.execTool", trace.Attr("tool", name))
+	var toolErr error
+	defer func() { span.End(toolErr) }()
+
+	// 记一条 tool_call 事件（docs/SESSION_LOG.md 第2.4节），不管最终走哪条分支返回——
+	// approved/action 在各个分支里单独赋值，这里用命名返回值 + defer 统一记一次，
+	// 而不是在每个 return 前面重复写一遍 LogToolCall（这个函数有六个 return 点）。
+	// action 默认值 "allow"：如果走到真的调用 t.Fn 那条路径，说明没有被 Gate 拦下来，
+	// 也没有触发 Confirm 审批（或审批通过了），对应的就是 allow 语义。
+	//
+	// 真实的 go test 失败在这里：result（命名返回值）既是"给模型看的文本"又直接被
+	// defer 拿去记日志，但被拒绝/被挡的分支返回的是"denied by policy: ..."这类人类
+	// 可读的说明，不是空字符串——LogToolCall 的文档注释要求的是"result=="" 且
+	// action!="allow" 表示工具没有真正跑过"，混用同一个值违反了这条契约。改成单独
+	// 用 ranFn 标记 t.Fn 是否真的被调用过，defer 记日志时按这个标记决定传 result 还是
+	// 空字符串，不影响 result 本身继续原样返回给模型（模型需要看到可读的拒绝原因，
+	// 这个变量的"双重职责"问题不是靠改模型看到的内容解决的）。
+	action, approved := "allow", true
+	var ranFn bool
+	defer func() {
+		logResult := result
+		if !ranFn {
+			logResult = ""
+		}
+		a.Log.LogToolCall(ctx, tc.ID, name, tc.Function.Arguments, logResult, action, approved)
+	}()
+
+	if err := Checkpoint(ctx); err != nil {
+		toolErr = err
+		return "error: " + err.Error()
+	}
+	args := tc.Function.Arguments
+	if args == "" {
+		args = "{}"
+	}
+	hc := &api.HookCtx{Event: api.HookToolBefore, Session: sessID(sess), Agent: a.Def.Name,
+		Data: map[string]any{"tool": name, "args": args}}
+	if blocked, reason, err := a.emit(ctx, hc); err != nil {
+		toolErr = err
+		return "error: " + err.Error()
+	} else if blocked {
+		action, approved = "deny", false
+		return "denied by hook: " + reason
+	}
+
+	gateAct, reason := a.Gate.Decide(name, json.RawMessage(args))
+	switch gateAct {
+	case api.Deny:
+		action, approved = "deny", false
+		return "denied by policy: " + reason
+	case api.Confirm:
+		action = "confirm"
+		// personal profile 下，审批人就是本机唯一用户（文档第 12.1.1 节）：真正阻塞等待确认，
+		// 而不是把"需要确认"的提示直接丢回给模型（那样模型会以为调用失败，开始瞎猜或重试）。
+		if a.Approver == nil {
+			approved = false
+			return "denied: 需要人工审批，但没有配置审批器（" + reason + "）"
+		}
+		ok, note, err := a.Approver.Request(ctx, sessID(sess), a.Def.Name, name, args, reason)
+		if err != nil {
+			toolErr = err
+			approved = false
+			return "denied: 审批未完成（" + err.Error() + "）"
+		}
+		approved = ok
+		if !ok {
+			msg := "denied by user"
+			if note != "" {
+				msg += ": " + note
+			}
+			return msg
+		}
+		// 批准后继续往下走，正常执行工具
+	}
+
+	t, ok := a.Tools[name]
+	if !ok {
+		action, approved = "deny", false
+		return "unknown tool " + name
+	}
+	// 如果调用方（loop.App）已经在 ctx 里放了顶层任务 ID（见 kernel/api.WithJobID），
+	// 原样往下传；没有放过就退回这个子会话自己的 ID。这里不能自己用 sessID(sess) 兜底
+	// 覆盖掉已经设置的值：DAG 的每个步骤都跑在一个 "job:step" 的子会话里，如果每次都用
+	// sessID(sess) 当作 job id，facts 会按步骤隔离而不是按任务隔离，
+	// put_fact/get_fact 这种"研究步骤写、后续步骤读"的用法就会彼此看不见对方的数据。
+	toolCtx := ctx
+	if api.JobIDFrom(ctx) == "" {
+		toolCtx = api.WithJobID(ctx, sessID(sess))
+	}
+	out, err := t.Fn(toolCtx, json.RawMessage(args))
+	// 工具真的被调用了（不管成功还是报错）：往下走到这一行，前面的 Gate/Hook/审批
+	// 分支全部放行过了，result 从这里往后不能再被 defer 里的逻辑清空成空字符串。
+	ranFn = true
+	a.emitHook(ctx, sess, api.HookToolAfter, map[string]any{"tool": name, "ok": err == nil})
+	if err != nil {
+		toolErr = err
+		action, approved = "allow", false
+		return "error: " + err.Error()
+	}
+	return out
+}
+
+func (a *Agent) emit(ctx context.Context, hc *api.HookCtx) (bool, string, error) {
+	if a.Hooks == nil {
+		return false, "", nil
+	}
+	return a.Hooks.Emit(ctx, hc)
+}
+
+func (a *Agent) emitHook(ctx context.Context, sess *Session, ev api.HookEvent, data map[string]any) {
+	if a.Hooks == nil {
+		return
+	}
+	a.Hooks.Emit(ctx, &api.HookCtx{Event: ev, Session: sessID(sess), Agent: a.Def.Name, Data: data})
+}
+
+func sessID(s *Session) string {
+	if s == nil {
+		return ""
+	}
+	return s.ID
+}
+
+var ErrBudgetExceeded = errors.New("budget exceeded")

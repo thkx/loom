@@ -1,0 +1,266 @@
+package router
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/thkx/loom/kernel/api"
+	"github.com/thkx/loom/plugins/llm/bandit"
+	"github.com/thkx/loom/plugins/llm/budget"
+	"github.com/thkx/loom/plugins/llm/keypool"
+)
+
+func newTestRouter(t *testing.T, chat ChatFunc) *Router {
+	t.Helper()
+	r := New()
+	err := r.Apply(Config{
+		Providers: map[string]ChatFunc{"p": chat},
+		Keys:      map[string][]keypool.KeyEntry{"p": {{ID: "k1", Value: "key-1"}}},
+		Models:    map[string]ModelSpec{"m1": {Provider: "p", Name: "model-1"}},
+		Prices:    map[string]Price{"m1": {In: 0.1, Out: 0.2}},
+		Routes:    map[string][]string{"default": {"m1"}},
+	})
+	if err != nil {
+		t.Fatalf("Apply failed: %v", err)
+	}
+	return r
+}
+
+func TestApplyRejectsEmptyDefaultRoute(t *testing.T) {
+	r := New()
+	err := r.Apply(Config{Routes: map[string][]string{}})
+	if err == nil {
+		t.Fatal("expected an error when routes.default is empty")
+	}
+}
+
+func TestApplyRejectsModelWithUnknownProvider(t *testing.T) {
+	r := New()
+	err := r.Apply(Config{
+		Models: map[string]ModelSpec{"m1": {Provider: "missing"}},
+		Routes: map[string][]string{"default": {"m1"}},
+	})
+	if err == nil {
+		t.Fatal("expected an error for a model referencing an unknown provider")
+	}
+}
+
+func TestApplyRejectsRouteWithUnknownModel(t *testing.T) {
+	r := New()
+	err := r.Apply(Config{Routes: map[string][]string{"default": {"missing-model"}}})
+	if err == nil {
+		t.Fatal("expected an error for a route referencing an unknown model")
+	}
+}
+
+func TestDoReturnsResponseOnSuccess(t *testing.T) {
+	r := newTestRouter(t, func(ctx context.Context, key, model string, req api.Request) (*api.Response, error) {
+		return &api.Response{Content: "hello"}, nil
+	})
+	resp, err := r.Do(context.Background(), api.Request{Route: "default", Messages: []api.Message{{Role: "user", Content: "hi"}}})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if resp.Content != "hello" || resp.Model != "m1" {
+		t.Errorf("unexpected response: %+v", resp)
+	}
+}
+
+func TestDoFallsBackToDefaultRouteWhenUnknown(t *testing.T) {
+	r := newTestRouter(t, func(ctx context.Context, key, model string, req api.Request) (*api.Response, error) {
+		return &api.Response{Content: "ok"}, nil
+	})
+	_, err := r.Do(context.Background(), api.Request{Route: "nonexistent-route"})
+	if err != nil {
+		t.Fatalf("expected fallback to default route to succeed, got error: %v", err)
+	}
+}
+
+func TestDoRetriesRetryableKeyErrorsUpToThreeAttempts(t *testing.T) {
+	attempts := 0
+	r := newTestRouter(t, func(ctx context.Context, key, model string, req api.Request) (*api.Response, error) {
+		attempts++
+		return nil, &keypool.RetryableError{Status: 429, Err: errors.New("rate limited")}
+	})
+	_, err := r.Do(context.Background(), api.Request{Route: "default"})
+	if err == nil {
+		t.Fatal("expected an error when the only key keeps failing")
+	}
+	if attempts != 3 {
+		t.Errorf("expected 3 attempts (one key, retried up to 3 times), got %d", attempts)
+	}
+}
+
+func TestDoStopsRetryingOnNonRetryableError(t *testing.T) {
+	attempts := 0
+	r := newTestRouter(t, func(ctx context.Context, key, model string, req api.Request) (*api.Response, error) {
+		attempts++
+		return nil, errors.New("not a RetryableError")
+	})
+	_, err := r.Do(context.Background(), api.Request{Route: "default"})
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	if attempts != 1 {
+		t.Errorf("expected exactly 1 attempt for a non-retryable error, got %d", attempts)
+	}
+}
+
+func TestDoRetriesRotateAcrossMultipleKeysBeforeReusingOne(t *testing.T) {
+	// 回归测试：callModel 的修复是"找不到任何可用 key 时才退回复用上一个"，不应该
+	// 影响多 key 池子本来就有的轮换行为——这里验证两个 key 都健康时，第二次尝试换的
+	// 是另一个 key，不是重复用第一个。
+	r := New()
+	var usedKeys []string
+	err := r.Apply(Config{
+		Providers: map[string]ChatFunc{"p": func(ctx context.Context, key, model string, req api.Request) (*api.Response, error) {
+			usedKeys = append(usedKeys, key)
+			if len(usedKeys) == 1 {
+				return nil, &keypool.RetryableError{Status: 429, Err: errors.New("rate limited")}
+			}
+			return &api.Response{Content: "ok"}, nil
+		}},
+		Keys:   map[string][]keypool.KeyEntry{"p": {{ID: "k1", Value: "key-1"}, {ID: "k2", Value: "key-2"}}},
+		Models: map[string]ModelSpec{"m1": {Provider: "p", Name: "model-1"}},
+		Prices: map[string]Price{"m1": {In: 0.1, Out: 0.2}},
+		Routes: map[string][]string{"default": {"m1"}},
+	})
+	if err != nil {
+		t.Fatalf("Apply failed: %v", err)
+	}
+	if _, err := r.Do(context.Background(), api.Request{Route: "default"}); err != nil {
+		t.Fatalf("expected the route to succeed on the second key, got error: %v", err)
+	}
+	if len(usedKeys) != 2 || usedKeys[0] == usedKeys[1] {
+		t.Errorf("expected two different keys to be used, got %v", usedKeys)
+	}
+}
+
+func TestDoBudgetDowngradeSkipsPolicyOrdering(t *testing.T) {
+	r := New()
+	err := r.Apply(Config{
+		Providers: map[string]ChatFunc{"p": func(ctx context.Context, key, model string, req api.Request) (*api.Response, error) {
+			return &api.Response{Content: "x"}, nil
+		}},
+		Keys: map[string][]keypool.KeyEntry{"p": {{ID: "k1", Value: "key-1"}}},
+		Models: map[string]ModelSpec{
+			"cheap":    {Provider: "p", Name: "cheap-model"},
+			"expensive": {Provider: "p", Name: "expensive-model"},
+		},
+		Prices: map[string]Price{"cheap": {Out: 0.1}, "expensive": {Out: 10}},
+		Routes: map[string][]string{"default": {"expensive", "cheap"}},
+	})
+	if err != nil {
+		t.Fatalf("Apply failed: %v", err)
+	}
+	r.Budget = budget.New("job", 1.0, nil)
+	// Spend 90% of the budget so Ratio() >= 0.8 triggers price-based downgrade sorting.
+	if commit, resErr := r.Budget.Reserve(0.9); resErr == nil {
+		commit(0.9)
+	}
+	var policyCalled bool
+	r.Policy = &recordingPolicy{onOrder: func() { policyCalled = true }}
+	resp, err := r.Do(context.Background(), api.Request{Route: "default"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if resp.Model != "cheap" {
+		t.Errorf("expected budget downgrade to prefer the cheaper model first, got %s", resp.Model)
+	}
+	if policyCalled {
+		t.Error("expected Policy.Order to be skipped when budget-downgraded")
+	}
+}
+
+func TestFeedbackNoopWithoutPolicy(t *testing.T) {
+	r := New()
+	// Should not panic even though no Policy is configured.
+	r.Feedback(context.Background(), "default", "m1", 1.0, 0.01, 1.0)
+}
+
+func TestWithNoClassifyPreventsClassifierRecursion(t *testing.T) {
+	classifyCalls := 0
+	r := newTestRouter(t, func(ctx context.Context, key, model string, req api.Request) (*api.Response, error) {
+		return &api.Response{Content: "direct"}, nil
+	})
+	r.Classifier = bandit.NewClassifier(func(ctx context.Context, route string, msgs []bandit.Msg) (string, error) {
+		classifyCalls++
+		resp, err := r.Do(WithNoClassify(ctx), api.Request{Route: route})
+		if err != nil {
+			return "", err
+		}
+		return resp.Content, nil
+	}, "default", 0)
+
+	_, err := r.Do(context.Background(), api.Request{Route: "default", Messages: []api.Message{
+		{Role: "user", Content: "some task that does not match any classifier rule"},
+	}})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	// Exactly one classification attempt: WithNoClassify on the inner Do must have
+	// prevented Do from calling the classifier again on itself.
+	if classifyCalls != 1 {
+		t.Errorf("expected exactly 1 classifier call (no recursive self-classification), got %d", classifyCalls)
+	}
+}
+
+func TestDecisionLogWrittenAndFeedbackBackfills(t *testing.T) {
+	sink := &memDecisionSink{}
+	r := newTestRouter(t, func(ctx context.Context, key, model string, req api.Request) (*api.Response, error) {
+		return &api.Response{Content: "ok"}, nil
+	})
+	r.Policy = bandit.NewLinUCB(nil)
+	r.Decisions = sink
+
+	_, err := r.Do(context.Background(), api.Request{Route: "default", Messages: []api.Message{{Role: "user", Content: "x"}}})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(sink.written) != 1 {
+		t.Fatalf("expected Do to write exactly 1 decision log, got %d", len(sink.written))
+	}
+	if sink.written[0].Action == "" || sink.written[0].Executed != "" {
+		t.Errorf("expected the first write to have an Action but no Executed yet, got %+v", sink.written[0])
+	}
+
+	r.Feedback(context.Background(), "default", "m1", 0.9, 0.01, 1.0)
+	if len(sink.written) != 2 {
+		t.Fatalf("expected Feedback to write a second (backfilled) decision log, got %d writes", len(sink.written))
+	}
+	backfilled := sink.written[1]
+	if backfilled.Executed != "m1" || backfilled.Quality != 0.9 {
+		t.Errorf("expected backfilled log to have Executed=m1 Quality=0.9, got %+v", backfilled)
+	}
+	if backfilled.ID != sink.written[0].ID {
+		t.Errorf("expected backfill to reuse the same decision ID, got %q vs %q", backfilled.ID, sink.written[0].ID)
+	}
+}
+
+// recordingPolicy is a minimal bandit.Policy for tests that just need to know whether
+// Order/Feedback were called.
+type recordingPolicy struct {
+	onOrder func()
+}
+
+func (p *recordingPolicy) Order(ctx context.Context, route string, cands []string) []string {
+	if p.onOrder != nil {
+		p.onOrder()
+	}
+	return cands
+}
+
+func (p *recordingPolicy) Feedback(ctx context.Context, route, model string, reward, cost, weight float64) {}
+
+// memDecisionSink is an in-memory bandit.DecisionSink that records every write (including
+// the same ID written twice, as Router does for the pending-then-backfilled pattern).
+type memDecisionSink struct {
+	written []bandit.DecisionLog
+}
+
+func (m *memDecisionSink) WriteDecision(d *bandit.DecisionLog) error {
+	m.written = append(m.written, *d)
+	return nil
+}
+

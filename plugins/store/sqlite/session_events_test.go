@@ -1,0 +1,124 @@
+package sqlite
+
+import (
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/thkx/loom/kernel/eventlog"
+)
+
+func newTestStore(t *testing.T) *Store {
+	t.Helper()
+	dbPath := filepath.Join(t.TempDir(), "test.db")
+	st, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	t.Cleanup(func() { st.Close() })
+	return st
+}
+
+func TestAppendEventAndLoadEventsRoundTrip(t *testing.T) {
+	st := newTestStore(t)
+
+	ev := eventlog.Row{
+		ID: "ev-1", SessionID: "job-1", Seq: 0, Kind: "user_input",
+		Time: time.Now(), Payload: `{"text":"hello"}`,
+	}
+	if err := st.AppendEvent(ev); err != nil {
+		t.Fatalf("AppendEvent failed: %v", err)
+	}
+
+	got, err := st.LoadEvents("job-1")
+	if err != nil {
+		t.Fatalf("LoadEvents failed: %v", err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("expected 1 event, got %d", len(got))
+	}
+	if got[0].Kind != "user_input" || got[0].Payload != `{"text":"hello"}` {
+		t.Errorf("unexpected row: %+v", got[0])
+	}
+}
+
+func TestLoadEventsOrdersBySeqNotInsertOrder(t *testing.T) {
+	st := newTestStore(t)
+
+	// Insert out of seq order on purpose -- LoadEvents must still return them sorted
+	// by seq, not by insertion/row order (docs/SESSION_LOG.md: replay depends on seq,
+	// not timestamp precision).
+	rows := []eventlog.Row{
+		{ID: "ev-c", SessionID: "job-2", Seq: 2, Kind: "step_boundary", Time: time.Now(), Payload: "{}"},
+		{ID: "ev-a", SessionID: "job-2", Seq: 0, Kind: "user_input", Time: time.Now(), Payload: "{}"},
+		{ID: "ev-b", SessionID: "job-2", Seq: 1, Kind: "model_call", Time: time.Now(), Payload: "{}"},
+	}
+	for _, r := range rows {
+		if err := st.AppendEvent(r); err != nil {
+			t.Fatalf("AppendEvent(%s) failed: %v", r.ID, err)
+		}
+	}
+
+	got, err := st.LoadEvents("job-2")
+	if err != nil {
+		t.Fatalf("LoadEvents failed: %v", err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("expected 3 events, got %d", len(got))
+	}
+	wantOrder := []string{"ev-a", "ev-b", "ev-c"}
+	for i, id := range wantOrder {
+		if got[i].ID != id {
+			t.Errorf("position %d: expected ID=%q, got %q", i, id, got[i].ID)
+		}
+	}
+}
+
+func TestLoadEventsForUnknownSessionReturnsEmptyNotError(t *testing.T) {
+	st := newTestStore(t)
+	got, err := st.LoadEvents("session-that-does-not-exist")
+	if err != nil {
+		t.Fatalf("expected no error for an unknown session, got %v", err)
+	}
+	if len(got) != 0 {
+		t.Errorf("expected zero events, got %d", len(got))
+	}
+}
+
+func TestAppendEventRejectsDuplicateID(t *testing.T) {
+	// session_events is append-only by design (docs/SESSION_LOG.md) -- there is no
+	// ON CONFLICT upsert, unlike SaveStep/Put. A duplicate primary key must surface
+	// as an error, not silently overwrite, so a caller bug in seq/ID assignment is
+	// caught immediately instead of silently losing a history record.
+	st := newTestStore(t)
+	ev := eventlog.Row{ID: "dup", SessionID: "job-3", Seq: 0, Kind: "user_input",
+		Time: time.Now(), Payload: "{}"}
+	if err := st.AppendEvent(ev); err != nil {
+		t.Fatalf("first AppendEvent failed: %v", err)
+	}
+	if err := st.AppendEvent(ev); err == nil {
+		t.Fatal("expected the second AppendEvent with a duplicate ID to fail, got nil error")
+	}
+}
+
+func TestSessionEventsAreIsolatedBySessionID(t *testing.T) {
+	st := newTestStore(t)
+	st.AppendEvent(eventlog.Row{ID: "e1", SessionID: "job-a", Seq: 0, Kind: "user_input", Payload: "{}"})
+	st.AppendEvent(eventlog.Row{ID: "e2", SessionID: "job-b", Seq: 0, Kind: "user_input", Payload: "{}"})
+	st.AppendEvent(eventlog.Row{ID: "e3", SessionID: "job-b", Seq: 1, Kind: "model_call", Payload: "{}"})
+
+	a, err := st.LoadEvents("job-a")
+	if err != nil {
+		t.Fatalf("LoadEvents(job-a) failed: %v", err)
+	}
+	b, err := st.LoadEvents("job-b")
+	if err != nil {
+		t.Fatalf("LoadEvents(job-b) failed: %v", err)
+	}
+	if len(a) != 1 {
+		t.Errorf("expected job-a to have 1 event, got %d", len(a))
+	}
+	if len(b) != 2 {
+		t.Errorf("expected job-b to have 2 events, got %d", len(b))
+	}
+}

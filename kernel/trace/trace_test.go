@@ -1,0 +1,147 @@
+package trace
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+)
+
+func TestStartCreatesNewTraceWithoutParent(t *testing.T) {
+	_, s := Start(context.Background(), "op")
+	if s.TraceID == "" || s.SpanID == "" {
+		t.Fatalf("expected non-empty trace/span IDs, got %+v", s)
+	}
+	if s.ParentSpanID != "" {
+		t.Errorf("expected no parent span at the root, got %q", s.ParentSpanID)
+	}
+}
+
+func TestStartChildSpanSharesTraceID(t *testing.T) {
+	ctx, parent := Start(context.Background(), "parent-op")
+	_, child := Start(ctx, "child-op")
+	if child.TraceID != parent.TraceID {
+		t.Errorf("expected child to share TraceID with parent, got %q vs %q", child.TraceID, parent.TraceID)
+	}
+	if child.ParentSpanID != parent.SpanID {
+		t.Errorf("expected child.ParentSpanID to equal parent.SpanID, got %q vs %q", child.ParentSpanID, parent.SpanID)
+	}
+	if child.SpanID == parent.SpanID {
+		t.Error("expected child and parent to have distinct span IDs")
+	}
+}
+
+func TestStartWithAttributes(t *testing.T) {
+	_, s := Start(context.Background(), "op", Attr("route", "default"), Attr("step", 3))
+	if s.Attributes["route"] != "default" || s.Attributes["step"] != 3 {
+		t.Errorf("unexpected attributes: %+v", s.Attributes)
+	}
+}
+
+func TestSetAttrAfterStart(t *testing.T) {
+	_, s := Start(context.Background(), "op")
+	s.SetAttr("model", "gpt-4o")
+	if s.Attributes["model"] != "gpt-4o" {
+		t.Errorf("expected SetAttr to add the attribute, got %+v", s.Attributes)
+	}
+}
+
+func TestEndRecordsSuccess(t *testing.T) {
+	_, s := Start(context.Background(), "op")
+	s.End(nil)
+	if s.Status != "ok" {
+		t.Errorf("expected status 'ok', got %q", s.Status)
+	}
+	if s.EndTime.IsZero() {
+		t.Error("expected EndTime to be set after End")
+	}
+	if s.Duration() <= 0 {
+		t.Error("expected a positive duration after End")
+	}
+}
+
+func TestEndRecordsError(t *testing.T) {
+	_, s := Start(context.Background(), "op")
+	s.End(errors.New("boom"))
+	if s.Status != "error" || s.Err != "boom" {
+		t.Errorf("expected status=error err=boom, got status=%q err=%q", s.Status, s.Err)
+	}
+}
+
+func TestEndIsIdempotent(t *testing.T) {
+	_, s := Start(context.Background(), "op")
+	s.End(errors.New("first"))
+	firstEnd := s.EndTime
+	s.End(errors.New("second")) // should be a no-op
+	if s.Err != "first" {
+		t.Errorf("expected the first End() call to win, got err=%q", s.Err)
+	}
+	if !s.EndTime.Equal(firstEnd) {
+		t.Error("expected EndTime to not change on a second End() call")
+	}
+}
+
+func TestEndOnNilSpanDoesNotPanic(t *testing.T) {
+	var s *Span
+	s.End(nil) // must not panic
+}
+
+func TestNoopExporterDoesNothing(t *testing.T) {
+	SetDefaultExporter(NoopExporter{})
+	_, s := Start(context.Background(), "op")
+	s.End(nil) // should not panic or block, nothing to assert beyond "it returns"
+}
+
+func TestJSONLExporterWritesOneLinePerSpan(t *testing.T) {
+	var buf bytes.Buffer
+	SetDefaultExporter(NewJSONLExporter(&buf))
+	defer SetDefaultExporter(NoopExporter{}) // restore default for other tests
+
+	_, s := Start(context.Background(), "my-op", Attr("k", "v"))
+	s.End(nil)
+
+	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+	if len(lines) != 1 {
+		t.Fatalf("expected exactly 1 line written, got %d: %q", len(lines), buf.String())
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal([]byte(lines[0]), &parsed); err != nil {
+		t.Fatalf("expected valid JSON, got error: %v (line: %q)", err, lines[0])
+	}
+	if parsed["name"] != "my-op" || parsed["status"] != "ok" {
+		t.Errorf("unexpected parsed span: %+v", parsed)
+	}
+	attrs, ok := parsed["attributes"].(map[string]any)
+	if !ok || attrs["k"] != "v" {
+		t.Errorf("expected attributes to round-trip through JSON, got %+v", parsed["attributes"])
+	}
+}
+
+func TestJSONLExporterRecordsErrorAndDuration(t *testing.T) {
+	var buf bytes.Buffer
+	SetDefaultExporter(NewJSONLExporter(&buf))
+	defer SetDefaultExporter(NoopExporter{})
+
+	_, s := Start(context.Background(), "failing-op")
+	s.End(errors.New("something broke"))
+
+	var parsed map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &parsed); err != nil {
+		t.Fatalf("expected valid JSON, got error: %v", err)
+	}
+	if parsed["status"] != "error" || parsed["error"] != "something broke" {
+		t.Errorf("unexpected parsed span: %+v", parsed)
+	}
+	if _, ok := parsed["duration_ms"].(float64); !ok {
+		t.Errorf("expected duration_ms to be a number, got %+v", parsed["duration_ms"])
+	}
+}
+
+func TestSetDefaultExporterNilFallsBackToNoop(t *testing.T) {
+	SetDefaultExporter(nil)
+	defer SetDefaultExporter(NoopExporter{})
+	_, s := Start(context.Background(), "op")
+	s.End(nil) // must not panic even though we passed nil to SetDefaultExporter
+}

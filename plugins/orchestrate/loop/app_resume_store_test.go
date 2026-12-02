@@ -1,0 +1,120 @@
+package loop
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/thkx/loom/plugins/orchestrate/dag"
+)
+
+// fakeJobStore is a minimal in-memory JobStore used to exercise App.Resume's Store-reading
+// path without a real sqlite database (docs/TEAM_PROFILE.md 第2.1节: this is exactly the kind
+// of test the Store interface extraction is meant to enable).
+type fakeJobStore struct {
+	tasks map[string]string
+	steps map[string]map[string]dag.StepRow
+	ended []string // records "<id>:<status>" for JobEnd calls, for assertions
+}
+
+func newFakeJobStore() *fakeJobStore {
+	return &fakeJobStore{tasks: map[string]string{}, steps: map[string]map[string]dag.StepRow{}}
+}
+
+func (f *fakeJobStore) JobStart(id, task string) error {
+	f.tasks[id] = task
+	return nil
+}
+
+func (f *fakeJobStore) JobEnd(id, status string, spent float64, result any, errMsg string) error {
+	f.ended = append(f.ended, id+":"+status)
+	return nil
+}
+
+func (f *fakeJobStore) JobTask(id string) (string, error) {
+	task, ok := f.tasks[id]
+	if !ok {
+		return "", errNotFound{id}
+	}
+	return task, nil
+}
+
+func (f *fakeJobStore) LoadSteps(job string) (map[string]dag.StepRow, error) {
+	return f.steps[job], nil
+}
+
+// SaveStep added alongside the real go build fix (JobStore now requires it to
+// satisfy dag.StepSaver at the buildExecutor assignment site) — this fake needs
+// it too or App{Store: newFakeJobStore()} stops compiling. Minimal implementation:
+// just record the write, no test in this file currently asserts on it. dag.StepRow
+// has no ID field (the id is the map key, not a struct field) — checked before writing this.
+func (f *fakeJobStore) SaveStep(job, id, status, output, errMsg string, dependsOn []string) error {
+	if f.steps[job] == nil {
+		f.steps[job] = map[string]dag.StepRow{}
+	}
+	f.steps[job][id] = dag.StepRow{Status: status, Output: output, Error: errMsg, DependsOn: dependsOn}
+	return nil
+}
+
+type errNotFound struct{ id string }
+
+func (e errNotFound) Error() string { return "job not found: " + e.id }
+
+// Compile-time check: *fakeJobStore must satisfy JobStore (and therefore so does
+// *sqlite.Store, whose method set this interface was extracted from unchanged).
+var _ JobStore = (*fakeJobStore)(nil)
+
+func TestResumeUnknownJobReturnsErrorWithoutPanicking(t *testing.T) {
+	app := &App{Store: newFakeJobStore()}
+	_, err := app.Resume(context.Background(), "job-does-not-exist")
+	if err == nil {
+		t.Fatal("expected an error for a job that was never started")
+	}
+}
+
+func TestResumeJobWithNoSavedStepsIsRejected(t *testing.T) {
+	store := newFakeJobStore()
+	store.tasks["job1"] = "do something"
+	// steps intentionally left empty for job1: not a DAG task.
+	app := &App{Store: store}
+
+	_, err := app.Resume(context.Background(), "job1")
+	if err == nil {
+		t.Fatal("expected Resume to reject a job with zero saved steps")
+	}
+}
+
+func TestResumeAcquiresAndReleasesLockEvenOnEarlyStoreError(t *testing.T) {
+	// Regression guard for the JobLock integration: even when Resume fails for a
+	// Store-level reason (unknown job), the lock acquired at the top must still be
+	// released -- it must not leak just because the rest of Resume returned early.
+	lock := &countingLock{allow: true}
+	app := &App{Store: newFakeJobStore(), JobLock: lock}
+
+	_, err := app.Resume(context.Background(), "job-does-not-exist")
+	if err == nil {
+		t.Fatal("expected an error for an unknown job")
+	}
+	if lock.acquireCalls != 1 || lock.releaseCalls != 1 {
+		t.Errorf("expected exactly one Acquire and one Release even on early failure, got acquire=%d release=%d",
+			lock.acquireCalls, lock.releaseCalls)
+	}
+}
+
+type countingLock struct {
+	allow         bool
+	acquireCalls  int
+	releaseCalls  int
+}
+
+func (l *countingLock) Acquire(_ context.Context, _, _ string) (bool, error) {
+	l.acquireCalls++
+	return l.allow, nil
+}
+func (l *countingLock) Release(_ context.Context, _, _ string) error {
+	l.releaseCalls++
+	return nil
+}
+func (l *countingLock) Renew(_ context.Context, _, _ string, _ time.Duration) error {
+	return nil
+}

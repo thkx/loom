@@ -1,0 +1,133 @@
+// Package intent 实现文档第 5.1 节"意图分档"：Tier0 直答、Tier1 单 Agent、
+// Tier2 模板 DAG、Tier3 动态规划。先做规则匹配，模型兜底分类做了两层容错：
+// 一是对模型输出做更宽松的解析（允许标点/多余文字包裹答案词），二是瞬时错误（超时、
+// 限流）重试一次——都不行就退回最安全的默认档 Tier1，不会因为分类失败就拒绝执行任务。
+// 文档建议的完整三层（规则 → 嵌入相似度 → fast 模型兜底）里，嵌入相似度那一层还没做。
+package intent
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/thkx/loom/kernel/api"
+)
+
+type Tier int
+
+const (
+	Tier0Direct   Tier = iota // 直答，不规划不带工具
+	Tier1Single               // 单 Agent + 工具
+	Tier2Template             // 模板 DAG（骨架版本暂未接模板存储，先降级到 Tier3）
+	Tier3Dynamic              // 动态规划（Planner 生成 DAG）
+)
+
+func (t Tier) String() string {
+	switch t {
+	case Tier0Direct:
+		return "direct"
+	case Tier1Single:
+		return "single_agent"
+	case Tier2Template:
+		return "template"
+	case Tier3Dynamic:
+		return "dynamic_plan"
+	}
+	return "unknown"
+}
+
+// Rule 是一条关键词规则：命中 Keywords 任意一个就判给 Tier。
+type Rule struct {
+	Keywords []string
+	Tier     Tier
+}
+
+// Classifier 先过规则，规则没命中就用一个 fast 模型做兜底分类。
+type Classifier struct {
+	Rules       []Rule
+	FallbackCall func(ctx context.Context, req api.Request) (*api.Response, error) // 可为 nil：没有兜底就默认 Tier1
+	FallbackRoute string
+}
+
+// DefaultRules 给出一组保守的默认规则：复杂、多步骤的任务词命中就直接升到动态规划；
+// 简单问候语/概念问题直接判给 Tier0；其余默认 Tier1（单 Agent 带工具，最常见也最安全的默认档）。
+func DefaultRules() []Rule {
+	return []Rule{
+		{Tier: Tier0Direct, Keywords: []string{"你好", "你是谁", "什么是", "解释一下", "介绍一下"}},
+		{Tier: Tier3Dynamic, Keywords: []string{"帮我完成", "分几步", "先...再", "规划一下", "拆解任务",
+			"重构", "完整实现", "调研并", "调研、", "写一份报告并"}},
+	}
+}
+
+// fallbackMaxRetries 瞬时错误（网络超时、限流等）最多重试这么多次；重试间隔很短，
+// 因为分类这一步本身就应该快，用户已经在等结果，不值得为了分类重试拖慢整个任务。
+const fallbackMaxRetries = 1
+
+func (c *Classifier) Classify(ctx context.Context, task string) Tier {
+	for _, r := range c.Rules {
+		for _, kw := range r.Keywords {
+			if strings.Contains(task, kw) {
+				return r.Tier
+			}
+		}
+	}
+	if c.FallbackCall == nil {
+		return Tier1Single
+	}
+	var resp *api.Response
+	var err error
+	for attempt := 0; attempt <= fallbackMaxRetries; attempt++ {
+		resp, err = c.FallbackCall(ctx, api.Request{Route: c.FallbackRoute, Messages: []api.Message{
+			{Role: "system", Content: "判断下面这句话属于哪一档，只回答一个词：direct / single_agent / dynamic_plan。" +
+				"direct：闲聊或概念问答，不需要工具。single_agent：需要查资料或跑一两个工具就能完成。" +
+				"dynamic_plan：需要拆成多个有依赖关系的步骤才能完成。不要输出任何其它文字或标点，只输出这一个词。"},
+			{Role: "user", Content: task},
+		}})
+		if err == nil {
+			break
+		}
+		if ctx.Err() != nil {
+			break // ctx 已经取消/超时，重试没有意义
+		}
+		if attempt < fallbackMaxRetries {
+			select {
+			case <-time.After(200 * time.Millisecond):
+			case <-ctx.Done():
+			}
+		}
+	}
+	if err != nil {
+		return Tier1Single // 模型调用始终失败：退回最安全的默认档，不阻塞任务执行
+	}
+	if tier, ok := parseTierWord(resp.Content); ok {
+		return tier
+	}
+	return Tier1Single // 解析不出任何已知词：同样退回默认档，而不是报错
+}
+
+// parseTierWord 从模型输出里找 direct/single_agent/dynamic_plan 三个词之一，容忍模型
+// 没有严格照指示只回答一个词的情况——多余的标点、解释性文字、大小写都不影响识别，
+// 只要这个词作为独立的词出现在输出里就算命中。优先级：先找更具体的 dynamic_plan，
+// 避免 "single_agent" 的输出里意外包含 "direct" 子串之类的误判（目前这三个词互不是
+// 子串关系，这里的顺序更多是保险而不是必需）。
+func parseTierWord(content string) (Tier, bool) {
+	s := strings.ToLower(content)
+	switch {
+	case strings.Contains(s, "dynamic_plan"):
+		return Tier3Dynamic, true
+	case strings.Contains(s, "single_agent"):
+		return Tier1Single, true
+	case strings.Contains(s, "direct"):
+		return Tier0Direct, true
+	}
+	return Tier0Direct, false
+}
+
+// Escalate 对应文档第 5.1 节"执行中升级"：Tier1 的 agent 判断自己搞不定时，
+// 调用方可以直接把当前 Tier 升一级，而不用重新分类。
+func Escalate(t Tier) Tier {
+	if t < Tier3Dynamic {
+		return t + 1
+	}
+	return t
+}

@@ -1,0 +1,226 @@
+package eventlog
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+
+	"github.com/thkx/loom/kernel/api"
+)
+
+func mustJSON(t *testing.T, v any) json.RawMessage {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatalf("json.Marshal failed: %v", err)
+	}
+	return json.RawMessage(b)
+}
+
+func userInputEvent(t *testing.T, seq int, text string) api.SessionEvent {
+	return api.SessionEvent{Seq: seq, Kind: api.EventUserInput,
+		Payload: mustJSON(t, map[string]string{"text": text, "mode": "queue"})}
+}
+
+func modelCallEvent(t *testing.T, seq int, content string, toolCalls []api.ToolCall) api.SessionEvent {
+	return api.SessionEvent{Seq: seq, Kind: api.EventModelCall, Payload: mustJSON(t, struct {
+		Request  api.Request  `json:"request"`
+		Response api.Response `json:"response"`
+	}{Response: api.Response{Content: content, ToolCalls: toolCalls}})}
+}
+
+func toolCallEvent(t *testing.T, seq int, id, result string) api.SessionEvent {
+	payload := map[string]any{"id": id, "action": "allow", "approved": true}
+	if result != "" {
+		payload["result"] = result
+	}
+	return api.SessionEvent{Seq: seq, Kind: api.EventToolCall, Payload: mustJSON(t, payload)}
+}
+
+func toolCall(id, name, args string) api.ToolCall {
+	return api.ToolCall{ID: id, Type: "function", Function: struct {
+		Name      string `json:"name"`
+		Arguments string `json:"arguments"`
+	}{Name: name, Arguments: args}}
+}
+
+func TestReplayEmptyLogReturnsEmptyIncompleteResult(t *testing.T) {
+	r, err := Replay(nil)
+	if err != nil {
+		t.Fatalf("Replay failed: %v", err)
+	}
+	if len(r.Messages) != 0 {
+		t.Errorf("expected no messages, got %d", len(r.Messages))
+	}
+	if r.Complete {
+		t.Error("expected Complete=false for an empty log")
+	}
+}
+
+func TestReplayStopsAtFinalAnswerAndMarksComplete(t *testing.T) {
+	events := []api.SessionEvent{
+		userInputEvent(t, 0, "what is 2+2?"),
+		modelCallEvent(t, 1, "4", nil), // no tool calls -> final answer
+	}
+	r, err := Replay(events)
+	if err != nil {
+		t.Fatalf("Replay failed: %v", err)
+	}
+	if !r.Complete {
+		t.Fatal("expected Complete=true when the last model_call has no ToolCalls")
+	}
+	if r.FinalAnswer != "4" {
+		t.Errorf("expected FinalAnswer=%q, got %q", "4", r.FinalAnswer)
+	}
+	// The final answer itself must NOT be appended as a message -- the caller
+	// shouldn't feed it back to the model as if it were history to continue from.
+	if len(r.Messages) != 1 || r.Messages[0].Role != "user" {
+		t.Errorf("expected only the user_input message, got %+v", r.Messages)
+	}
+}
+
+func TestReplayCompletesAFullToolRoundIntoAssistantAndToolMessages(t *testing.T) {
+	tc := toolCall("call-1", "read_file", `{"path":"a.txt"}`)
+	events := []api.SessionEvent{
+		userInputEvent(t, 0, "read a.txt"),
+		modelCallEvent(t, 1, "", []api.ToolCall{tc}),
+		toolCallEvent(t, 2, "call-1", "file contents here"),
+	}
+	r, err := Replay(events)
+	if err != nil {
+		t.Fatalf("Replay failed: %v", err)
+	}
+	if r.Complete {
+		t.Fatal("expected Complete=false -- the log doesn't end with a final answer")
+	}
+	if len(r.Messages) != 3 {
+		t.Fatalf("expected 3 messages (user, assistant, tool), got %d: %+v", len(r.Messages), r.Messages)
+	}
+	if r.Messages[1].Role != "assistant" || len(r.Messages[1].ToolCalls) != 1 {
+		t.Errorf("expected message 1 to be the assistant's tool-calling message, got %+v", r.Messages[1])
+	}
+	if r.Messages[2].Role != "tool" || r.Messages[2].ToolCallID != "call-1" || r.Messages[2].Content != "file contents here" {
+		t.Errorf("expected message 2 to be the matching tool result, got %+v", r.Messages[2])
+	}
+}
+
+func TestReplayDiscardsIncompleteToolRoundWithNoResult(t *testing.T) {
+	// This is the core boundary case from docs/SESSION_LOG.md 第2.5节: a tool_call
+	// event with no result means the tool never actually ran (denied, or the
+	// process was interrupted mid-execution) -- the whole round, including the
+	// assistant message that proposed it, must be dropped so the caller re-issues
+	// that model call instead of resuming into a half-finished state.
+	tc := toolCall("call-1", "run_command", `{"cmd":"echo hi"}`)
+	events := []api.SessionEvent{
+		userInputEvent(t, 0, "run echo hi"),
+		modelCallEvent(t, 1, "", []api.ToolCall{tc}),
+		toolCallEvent(t, 2, "call-1", ""), // no result: never actually executed
+	}
+	r, err := Replay(events)
+	if err != nil {
+		t.Fatalf("Replay failed: %v", err)
+	}
+	if len(r.Messages) != 1 {
+		t.Fatalf("expected only the user_input message to survive (the incomplete "+
+			"tool round must be dropped entirely), got %d: %+v", len(r.Messages), r.Messages)
+	}
+	if r.Messages[0].Role != "user" {
+		t.Errorf("expected the surviving message to be the user_input, got %+v", r.Messages[0])
+	}
+}
+
+func TestReplayHandlesMultipleToolCallsInOneRound(t *testing.T) {
+	tc1 := toolCall("call-1", "read_file", `{"path":"a"}`)
+	tc2 := toolCall("call-2", "read_file", `{"path":"b"}`)
+	events := []api.SessionEvent{
+		userInputEvent(t, 0, "read both files"),
+		modelCallEvent(t, 1, "", []api.ToolCall{tc1, tc2}),
+		toolCallEvent(t, 2, "call-2", "contents of b"), // out of order on purpose
+		toolCallEvent(t, 3, "call-1", "contents of a"),
+	}
+	r, err := Replay(events)
+	if err != nil {
+		t.Fatalf("Replay failed: %v", err)
+	}
+	// user + assistant + 2 tool result messages (one per tool call) = 4.
+	if len(r.Messages) != 4 {
+		t.Fatalf("expected 4 messages (user, assistant, tool, tool), got %d: %+v", len(r.Messages), r.Messages)
+	}
+}
+
+func TestReplayPreservesToolMessageOrderMatchingOriginalToolCalls(t *testing.T) {
+	tc1 := toolCall("call-1", "read_file", `{"path":"a"}`)
+	tc2 := toolCall("call-2", "read_file", `{"path":"b"}`)
+	events := []api.SessionEvent{
+		modelCallEvent(t, 0, "", []api.ToolCall{tc1, tc2}),
+		// Results arrive out of order relative to the original ToolCalls slice.
+		toolCallEvent(t, 1, "call-2", "contents of b"),
+		toolCallEvent(t, 2, "call-1", "contents of a"),
+	}
+	r, err := Replay(events)
+	if err != nil {
+		t.Fatalf("Replay failed: %v", err)
+	}
+	// No user_input event in this test -- just assistant + 2 tool result messages = 3.
+	if len(r.Messages) != 3 {
+		t.Fatalf("expected 3 messages (assistant, tool, tool), got %d: %+v", len(r.Messages), r.Messages)
+	}
+	// Tool messages must come back in the original ToolCalls order (call-1, call-2),
+	// not the order their results were logged in (call-2, call-1).
+	if r.Messages[1].ToolCallID != "call-1" {
+		t.Errorf("expected first tool message to be call-1, got %q", r.Messages[1].ToolCallID)
+	}
+	if r.Messages[2].ToolCallID != "call-2" {
+		t.Errorf("expected second tool message to be call-2, got %q", r.Messages[2].ToolCallID)
+	}
+}
+
+func TestReplayIgnoresOrphanToolCallEventWithNoPendingModelCall(t *testing.T) {
+	// A tool_call event with no preceding model_call is a malformed log -- Replay
+	// must not crash or error out, just skip it and keep going (see the function's
+	// "optimistically return the usable part" philosophy).
+	events := []api.SessionEvent{
+		toolCallEvent(t, 0, "orphan", "some result"),
+		userInputEvent(t, 1, "hello"),
+	}
+	r, err := Replay(events)
+	if err != nil {
+		t.Fatalf("Replay failed: %v", err)
+	}
+	if len(r.Messages) != 1 || r.Messages[0].Content != "hello" {
+		t.Errorf("expected only the user_input to survive, got %+v", r.Messages)
+	}
+}
+
+func TestReplayMalformedPayloadReturnsError(t *testing.T) {
+	events := []api.SessionEvent{
+		{Seq: 0, Kind: api.EventUserInput, Payload: json.RawMessage(`not valid json`)},
+	}
+	if _, err := Replay(events); err == nil {
+		t.Fatal("expected an error for a malformed payload, got nil")
+	}
+}
+
+func TestLoggerLoadEventsDelegatesToUnderlyingLog(t *testing.T) {
+	m := &memLog{}
+	l := New(m, "job-x")
+	l.LogUserInput(context.Background(), "hi", "queue")
+	events, err := l.LoadEvents(context.Background())
+	if err != nil {
+		t.Fatalf("LoadEvents failed: %v", err)
+	}
+	if len(events) != 1 {
+		t.Fatalf("expected 1 event, got %d", len(events))
+	}
+}
+
+func TestLoggerLoadEventsOnNilLoggerReturnsEmptyNotError(t *testing.T) {
+	var l *Logger
+	events, err := l.LoadEvents(context.Background())
+	if err != nil {
+		t.Fatalf("expected no error for a nil Logger, got %v", err)
+	}
+	if events != nil {
+		t.Errorf("expected nil events for a nil Logger, got %v", events)
+	}
+}
