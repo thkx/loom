@@ -61,10 +61,10 @@ func (s *Server) Listen() (net.Listener, error) {
 func (s *Server) Serve(listener net.Listener) error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/steer", s.handleSteer)
-	mux.HandleFunc("/pending", s.handlePending)            // GET：列出当前等待审批的请求
-	mux.HandleFunc("/approve", s.handleApprove)             // POST：批准或拒绝一个待审批请求
-	mux.HandleFunc("/pending-questions", s.handlePendingQ)  // GET：列出 ask_user 正在等的问题
-	mux.HandleFunc("/answer", s.handleAnswer)               // POST：回答一个问题
+	mux.HandleFunc("/pending", s.handlePending)
+	mux.HandleFunc("/approve", s.handleApprove)
+	mux.HandleFunc("/pending-questions", s.handlePendingQ)
+	mux.HandleFunc("/answer", s.handleAnswer)
 	return http.Serve(listener, mux)
 }
 

@@ -39,9 +39,7 @@ func TestConfigureControlServerWithoutAddressDisablesApproval(t *testing.T) {
 	if app.Approver != nil {
 		t.Fatal("approval must be disabled when no control server is available")
 	}
-
 }
-
 
 func TestConfigureControlServerRejectsNonLoopbackBeforeTaskStarts(t *testing.T) {
 	approver := approval.New(0)
