@@ -87,7 +87,7 @@ func TestStoreAdapterRoundTripThroughLoggerAndBack(t *testing.T) {
 	a := StoreAdapter{Backend: b}
 	l := New(a, "job-3")
 
-	if err := l.LogToolCall(context.Background(), "call-5", "read_file", `{"path":"a"}`, "contents", "allow", true); err != nil {
+	if err := l.LogToolCall(context.Background(), "call-5", "read_file", `{"path":"a"}`, "contents", true, "allow", true); err != nil {
 		t.Fatalf("LogToolCall failed: %v", err)
 	}
 

@@ -183,11 +183,17 @@ func (a *Agent) execTool(ctx context.Context, sess *Session, tc api.ToolCall) (r
 	// 这个变量的"双重职责"问题不是靠改模型看到的内容解决的）。
 	action, approved := "allow", true
 	var ranFn bool
-	defer func() { logErr = a.Log.LogToolCall(ctx, tc.ID, name, tc.Function.Arguments, result, ranFn, action, approved) }()
+	defer func() {
+		logResult := result
+		if !ranFn {
+			logResult = ""
+		}
+		logErr = a.Log.LogToolCall(ctx, tc.ID, name, tc.Function.Arguments, logResult, ranFn, action, approved)
+	}()
 
 	if err := Checkpoint(ctx); err != nil {
 		toolErr = err
-		return "error: " + err.Error()
+		return "error: " + err.Error(), nil
 	}
 	args := tc.Function.Arguments
 	if args == "" {
@@ -197,30 +203,30 @@ func (a *Agent) execTool(ctx context.Context, sess *Session, tc api.ToolCall) (r
 		Data: map[string]any{"tool": name, "args": args}}
 	if blocked, reason, err := a.emit(ctx, hc); err != nil {
 		toolErr = err
-		return "error: " + err.Error()
+		return "error: " + err.Error(), nil
 	} else if blocked {
 		action, approved = "deny", false
-		return "denied by hook: " + reason
+		return "denied by hook: " + reason, nil
 	}
 
 	gateAct, reason := a.Gate.Decide(name, json.RawMessage(args))
 	switch gateAct {
 	case api.Deny:
 		action, approved = "deny", false
-		return "denied by policy: " + reason
+		return "denied by policy: " + reason, nil
 	case api.Confirm:
 		action = "confirm"
 		// personal profile 下，审批人就是本机唯一用户（文档第 12.1.1 节）：真正阻塞等待确认，
 		// 而不是把"需要确认"的提示直接丢回给模型（那样模型会以为调用失败，开始瞎猜或重试）。
 		if a.Approver == nil {
 			approved = false
-			return "denied: 需要人工审批，但没有配置审批器（" + reason + "）"
+			return "denied: 需要人工审批，但没有配置审批器（" + reason + "）", nil
 		}
 		ok, note, err := a.Approver.Request(ctx, sessID(sess), a.Def.Name, name, args, reason)
 		if err != nil {
 			toolErr = err
 			approved = false
-			return "denied: 审批未完成（" + err.Error() + "）"
+			return "denied: 审批未完成（" + err.Error() + "）", nil
 		}
 		approved = ok
 		if !ok {
@@ -228,7 +234,7 @@ func (a *Agent) execTool(ctx context.Context, sess *Session, tc api.ToolCall) (r
 			if note != "" {
 				msg += ": " + note
 			}
-			return msg
+			return msg, nil
 		}
 		// 批准后继续往下走，正常执行工具
 	}
@@ -236,7 +242,7 @@ func (a *Agent) execTool(ctx context.Context, sess *Session, tc api.ToolCall) (r
 	t, ok := a.Tools[name]
 	if !ok {
 		action, approved = "deny", false
-		return "unknown tool " + name
+		return "unknown tool " + name, nil
 	}
 	// 如果调用方（loop.App）已经在 ctx 里放了顶层任务 ID（见 kernel/api.WithJobID），
 	// 原样往下传；没有放过就退回这个子会话自己的 ID。这里不能自己用 sessID(sess) 兜底
@@ -255,9 +261,9 @@ func (a *Agent) execTool(ctx context.Context, sess *Session, tc api.ToolCall) (r
 	if err != nil {
 		toolErr = err
 		action, approved = "allow", false
-		return "error: " + err.Error()
+		return "error: " + err.Error(), nil
 	}
-	return out
+	return out, nil
 }
 
 func (a *Agent) emit(ctx context.Context, hc *api.HookCtx) (bool, string, error) {
