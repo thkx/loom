@@ -20,6 +20,7 @@ import (
 	"github.com/thkx/loom/plugins/llm/router"
 	"github.com/thkx/loom/plugins/model/openai"
 	"github.com/thkx/loom/plugins/pack/code"
+	"github.com/thkx/loom/plugins/orchestrate/planner"
 	"github.com/thkx/loom/plugins/store/sqlite"
 )
 
@@ -211,5 +212,98 @@ func TestRunTaskUsesOpenAICompatibleProviderAndRealTools(t *testing.T) {
 		t.Fatalf("session log incomplete: user_input=%v model_call=%v successful_read_file=%v events=%+v",
 			sawInput, sawModel, sawTool, events)
 	}
+
+ 
+// TestRunDAGPersistsCompletedStepAndSessionLog exercises the dynamic-planning
+// path through Planner -> DAG Executor -> AgentRunner -> SQLite. The planner
+// response is deterministic and the agent model is stubbed; the first test in
+// this file separately covers the OpenAI-compatible HTTP/provider boundary.
+func TestRunDAGPersistsCompletedStepAndSessionLog(t *testing.T) {
+	root := t.TempDir()
+	llm := router.New()
+	if err := llm.Apply(router.Config{
+		Providers: map[string]router.ChatFunc{
+			"test": func(_ context.Context, _, model string, _ api.Request) (*api.Response, error) {
+				return &api.Response{Content: "DAG step completed", Model: model}, nil
+			},
+		},
+		Keys: map[string][]keypool.KeyEntry{"test": {{ID: "k1", Value: "test-key"}}},
+		Models: map[string]router.ModelSpec{
+			"default": {Provider: "test", Name: "test-model"},
+		},
+		Prices: map[string]router.Price{"default": {}},
+		Routes: map[string][]string{"default": {"default"}},
+	}); err != nil {
+		t.Fatalf("configure router: %v", err)
+	}
+
+	store, err := sqlite.Open(filepath.Join(t.TempDir(), "dag-acceptance.db"))
+	if err != nil {
+		t.Fatalf("open SQLite store: %v", err)
+	}
+	defer store.Close()
+
+	host := plugin.NewHost()
+	host.Register(&code.Pack{Exec: local.New(root), Root: root})
+	if err := host.Boot(); err != nil {
+		t.Fatalf("boot plugin host: %v", err)
+	}
+	defer host.Shutdown()
+
+	app := &App{
+		Host: host, Router: llm, Store: store,
+		Gate: perm.NewGate(perm.PersonalIdentity()),
+		Sess: session.NewRegistry(), EventLog: store,
+		Plan: &planner.Planner{
+			Route: "plan", Agents: []string{"coder"},
+			Call: func(context.Context, api.Request) (*api.Response, error) {
+				return &api.Response{Content: "[{\"id\":\"inspect\",\"agent\":\"coder\",\"input\":\"Inspect the acceptance workspace.\",\"depends_on\":[]}]"}, nil
+			},
+		},
+	}
+
+	got, err := app.runDAG(context.Background(), "Execute a one-step acceptance plan.")
+	if err != nil {
+		t.Fatalf("runDAG failed: %v", err)
+	}
+	if got != "DAG step completed" {
+		t.Fatalf("unexpected DAG result: %q", got)
+	}
+
+	var jobID, status string
+	if err := store.DB.QueryRow("SELECT id, status FROM jobs ORDER BY created_at DESC LIMIT 1").Scan(&jobID, &status); err != nil {
+		t.Fatalf("load persisted job: %v", err)
+	}
+	if status != "done" {
+		t.Fatalf("expected persisted DAG job status done, got %q", status)
+	}
+
+	steps, err := store.LoadSteps(jobID)
+	if err != nil {
+		t.Fatalf("load persisted DAG steps: %v", err)
+	}
+	step, ok := steps["inspect"]
+	if !ok || step.Status != "done" || step.Output != "DAG step completed" {
+		t.Fatalf("expected completed inspect step in SQLite, got present=%v row=%+v", ok, step)
+	}
+
+	events, err := store.LoadEvents(jobID + ":inspect")
+	if err != nil {
+		t.Fatalf("load DAG step session events: %v", err)
+	}
+	var sawInput, sawModel bool
+	for _, event := range events {
+		switch event.Kind {
+		case "user_input":
+			sawInput = true
+		case "model_call":
+			sawModel = true
+		}
+	}
+	if !sawInput || !sawModel {
+		t.Fatalf("DAG step session log incomplete: user_input=%v model_call=%v events=%+v",
+			sawInput, sawModel, events)
+	}
+}
 
 }
