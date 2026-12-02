@@ -50,9 +50,9 @@ func TestRunTaskUsesOpenAICompatibleProviderAndRealTools(t *testing.T) {
 			return
 		}
 		var req struct {
-			Model    string         `json:"model"`
-			Messages []api.Message  `json:"messages"`
-			Tools    []api.ToolDef  `json:"tools"`
+			Model    string        `json:"model"`
+			Messages []api.Message `json:"messages"`
+			Tools    []api.ToolDef `json:"tools"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "invalid request JSON", http.StatusBadRequest)
