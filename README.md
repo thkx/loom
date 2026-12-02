@@ -1,6 +1,8 @@
 # Loom
 
 发布与跨平台构建说明见 [docs/RELEASING.md](docs/RELEASING.md)。
+自动化验收由 `go test -race ./...` 覆盖；其中 `plugins/orchestrate/loop/app_acceptance_test.go`
+通过本地 OpenAI 兼容 HTTP 服务驱动真实 Agent 和 `read_file` 工具，并检查 SQLite 任务状态与会话事件。该测试不依赖付费 API Key；真实线上模型验收仍需在配置实际凭据的环境中完成。
 
 一个"万物皆插件"的 Agent Harness 微内核骨架（personal profile 可运行版本，含 M3 编排能力）。
 

@@ -635,14 +635,14 @@ selfheal 的设计落地顺序全部四步完成，但**整体仍然没有真的
         （设计文档第3节本来就排除了这条）。新增
         `kernel/eventlog/replay_test.go`、
         `plugins/orchestrate/dag/resume_replay_test.go`。
-      ①②③④⑤五步目前只做了静态审查（括号平衡、导入依赖图、接口签名核对），**没有真的跑过
-      `go build`/`go test`**（环境没有 Go 工具链）——`session_events_test.go` 依赖
-      真实的 `modernc.org/sqlite` 执行 SQL，这一步的静态审查尤其不能替代真实运行，
-      有 Go 工具链的环境应该优先验证这批改动。**这一轮还发生过一次真实的工具操作
-      事故**：给 `main.go` 的 `loop.App{}` 构造块加字段时，一次编辑把
-      `stopBackgroundSave()` 误截断成 `stopBackg`，靠逐字核对编辑结果才发现并修复
-      ——提醒以后每次 `file_edit` 后都要读回受影响的代码段核对，不能只看"hunks
-      applied"就当作改动一定正确。
+      实现当时的环境没有 Go 工具链，因此最初只做了静态审查；之后用户已在本地完成
+      全量 `go build`/`go test`，并修复了实际运行暴露的问题。现在 CI 进一步持续执行
+      `go vet ./...`、`go test -race ./...` 和六个平台的交叉编译（见
+      [run 46993407817](https://github.com/thkx/loom/actions/runs/46993407817)），
+      `session_events_test.go` 也已在真实 SQLite 上由自动化测试执行。**实现这一轮还发生过
+      一次真实的工具操作事故**：给 `main.go` 的 `loop.App{}` 构造块加字段时，一次编辑把
+      `stopBackgroundSave()` 误截断成 `stopBackg`，靠逐字核对编辑结果才发现并修复——
+      提醒以后每次编辑后都要读回受影响的代码段核对，不能只看"编辑成功"就当作改动正确。
 
 ---
 
@@ -652,6 +652,13 @@ selfheal 的设计落地顺序全部四步完成，但**整体仍然没有真的
 - [ ] **部署文档**：如何打包成单一二进制分发、`loom.env` 在生产环境怎么管理（不要把真实
       key 提交进配置文件）、SQLite 文件的备份策略、日志收集（当前是 `fmt.Fprintln` 到
       stderr，生产环境可能需要重定向到文件或接日志系统）
+
+---
+
+## 阶段六：任务端到端验收（优先级：高）
+
+- [x] **可重复的自动化验收**：新增 `plugins/orchestrate/loop/app_acceptance_test.go`，用本地 OpenAI 兼容 HTTP 服务驱动真实 Provider/Router/Agent，执行真实工作区 `read_file` 工具，再把工具结果交回模型；同时检查 SQLite 的 job 完成状态和 session event log。无需付费 API key，纳入 `go test -race ./...`。
+- [ ] **真实模型验收**：在配置真实模型 API 的环境中跑完整任务，验证真实服务的 tool calling 兼容性、实际工具执行、审批交互与中断后恢复。模拟服务测试不能代替这一项。
 
 ---
 
