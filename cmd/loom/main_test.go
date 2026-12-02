@@ -48,7 +48,7 @@ func TestConfigureControlServerRejectsNonLoopbackBeforeTaskStarts(t *testing.T) 
 	if err == nil {
 		t.Fatal("expected non-loopback control address to be rejected")
 	}
-	if app.Approver != approver {
+	if app.Approver != nil {
 		t.Fatal("failed control server startup must not install an approver")
 	}
 }
