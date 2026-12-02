@@ -533,7 +533,6 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 	return app, approver, asker, closeFn
 }
 
-
 func configureControlServer(app *loop.App, approver *approval.Approver, asker *approval.Asker, addr string) error {
 	if addr == "" {
 		// 没有可访问的审批端点时不能让 Agent 阻塞等待一个永远不会到来的答复。
