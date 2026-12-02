@@ -1,4 +1,5 @@
 loom.env
+*.zip
 *.db
 *.db-wal
 *.db-shm
