@@ -4,12 +4,13 @@
 //	loom run -task "总结一下这段文字"                   # Tier0/1：直答或单 Agent
 //	loom run -task "先调研...再写一份报告..." -ctl :8787  # 可能分档到 Tier3 动态 DAG；
 //	                                                      # 开着 -ctl 时可以在运行期用另一个终端 Steer
-//	loom resume <job_id>                                 # 从中断的 DAG 任务继续跑
+//	loom resume -ctl :8787 <job_id>                     # 从中断的 DAG 任务继续跑，并允许审批
 //	loom steer -ctl :8787 <job_id> "新的指令"             # 对一个开着 -ctl 的运行中任务转向
 //	loom steer -interrupt <job_id> ""                    # 中断
 //
 // 注意：Go 的 flag 包遇到第一个非 "-" 开头的参数就停止解析标志位，
-// 所以 -ctl/-interrupt/-step 这些标志必须写在 <job_id> 之前。
+// 所以 resume/steer/approve/ask 的子命令标志必须写在 job_id/request_id 之前。
+// -env 可以放在子命令之前或之后。
 //
 // 环境变量（也可以写进一个配置文件，见下）：
 //
@@ -78,12 +79,15 @@ import (
 )
 
 func main() {
-	if len(os.Args) < 2 {
+	args := os.Args[1:]
+	envPath, args := extractEnvFlag(args, "loom.env")
+	if len(args) == 0 {
 		usage()
 		os.Exit(1)
 	}
-	sub, rest := os.Args[1], os.Args[2:]
-	envPath, rest := extractEnvFlag(rest, "loom.env")
+	sub, rest := args[0], args[1:]
+	// 同时兼容 loom -env path run ... 和 loom run -env path ...。
+	envPath, rest = extractEnvFlag(rest, envPath)
 	if err := config.LoadEnvFile(envPath); err != nil {
 		fatal(fmt.Errorf("读取配置文件 %s 失败: %w", envPath, err))
 	}
@@ -157,8 +161,8 @@ loom [-env loom.env] run -task "..." [-agent general] [-budget 1.0] [-ctl :8787]
        [-mcp name=command arg1 arg2 ...] [-plugin name=command arg1 arg2 ...] [-no-linucb] \
        [-sandbox local|docker|podman|bwrap|seatbelt] [-image IMG] [-mem 1g] [-cpus 2] [-pids 256] [-net none] [-selfheal]
        # -mcp、-plugin 都可重复传多次
-  loom [-env loom.env] resume <job_id> [-db loom.db] [-workdir .] [-sandbox ...] [-image ...] [-selfheal] [-plugin ...]
-  loom [-env loom.env] steer <job_id> <text> [-ctl :8787] [-interrupt] [-step <step_id>]
+  loom [-env loom.env] resume [-ctl :8787] [-db loom.db] [-workdir .] [-sandbox ...] [-image ...] [-selfheal] [-plugin ...] <job_id>
+  loom [-env loom.env] steer [-ctl :8787] [-interrupt] [-step <step_id>] <job_id> ["新的指令"]
 
   loom [-env loom.env] approve [-ctl :8787] <request_id> yes  # 批准
   loom [-env loom.env] approve [-ctl :8787] <request_id> no   # 拒绝
@@ -529,6 +533,24 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 	return app, approver, asker, closeFn
 }
 
+
+func configureControlServer(app *loop.App, approver *approval.Approver, asker *approval.Asker, addr string) {
+	if addr == "" {
+		// 没有可访问的审批端点时不能让 Agent 阻塞等待一个永远不会到来的答复。
+		// nil 会让权限网关把 Confirm 操作立即拒绝，和 CLI 的提示保持一致。
+		app.Approver = nil
+		return
+	}
+	app.Approver = approver
+	srv := &ctl.Server{App: app, Approver: approver, Asker: asker, Addr: addr}
+	go func() {
+		if err := srv.Start(); err != nil {
+			fmt.Fprintln(os.Stderr, "控制端口启动失败:", err)
+		}
+	}()
+	fmt.Fprintf(os.Stderr, "控制端口已开启：http://localhost%s/steer\n", addr)
+}
+
 func cmdRun(args []string) {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
 	task := fs.String("task", "", "要执行的任务描述")
@@ -561,15 +583,8 @@ func cmdRun(args []string) {
 	app, approver, asker, closeFn := buildApp(*dbPath, *workDir, *budgetUSD, mcpServers, pluginProcs, *noLinUCB, sandbox, *enableSelfheal)
 	defer closeFn()
 
-	if *ctlAddr != "" {
-		srv := &ctl.Server{App: app, Approver: approver, Asker: asker, Addr: *ctlAddr}
-		go func() {
-			if err := srv.Start(); err != nil {
-				fmt.Fprintln(os.Stderr, "控制端口启动失败:", err)
-			}
-		}()
-		fmt.Fprintf(os.Stderr, "控制端口已开启：http://localhost%s/steer\n", *ctlAddr)
-	} else {
+	configureControlServer(app, approver, asker, *ctlAddr)
+	if *ctlAddr == "" {
 		fmt.Fprintln(os.Stderr, "提示：没有开 -ctl，write_file/run_command 这类需要确认的操作会直接被拒绝"+
 			"（没有审批 UI 可以问）。想要能确认，加上 -ctl :8787 并在另一个终端用 loom approve 处理。")
 	}
@@ -585,6 +600,7 @@ func cmdResume(args []string) {
 	fs := flag.NewFlagSet("resume", flag.ExitOnError)
 	dbPath := fs.String("db", "loom.db", "SQLite 数据库文件路径")
 	workDir := fs.String("workdir", "", "code 包读写文件、跑命令的根目录，默认当前目录")
+	ctlAddr := fs.String("ctl", "", "可选：开启控制端口，允许续跑任务进行人工审批")
 	sandboxMode := fs.String("sandbox", "local", "run_command 的执行隔离：local（默认，不隔离）/ docker / podman / bwrap / seatbelt")
 	sandboxImage := fs.String("image", "", "-sandbox docker/podman 时必须指定的镜像")
 	sandboxMem := fs.String("mem", "", "-sandbox docker/podman/bwrap 时的内存上限")
@@ -604,8 +620,12 @@ func cmdResume(args []string) {
 	jobID := rest[0]
 	sandbox := sandboxOpts{Mode: *sandboxMode, Image: *sandboxImage, Memory: *sandboxMem,
 		CPUs: *sandboxCPUs, Pids: *sandboxPids, Network: *sandboxNet}
-	app, _, _, closeFn := buildApp(*dbPath, *workDir, 0, nil, pluginProcs, false, sandbox, *enableSelfheal)
+	app, approver, asker, closeFn := buildApp(*dbPath, *workDir, 0, nil, pluginProcs, false, sandbox, *enableSelfheal)
 	defer closeFn()
+	configureControlServer(app, approver, asker, *ctlAddr)
+	if *ctlAddr == "" {
+		fmt.Fprintln(os.Stderr, "提示：没有开 -ctl，续跑时遇到需要确认的工具会被拒绝。想要能确认，加上 -ctl :8787 并在另一个终端用 loom approve 处理。")
+	}
 
 	out, err := app.Resume(context.Background(), jobID)
 	if err != nil {
