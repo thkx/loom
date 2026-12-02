@@ -82,12 +82,8 @@ CREATE TABLE IF NOT EXISTS decisions (
 );
 CREATE INDEX IF NOT EXISTS idx_dec_route_ts ON decisions(route, ts);
 
--- users：team profile 的 basic 认证用户表（docs/TEAM_PROFILE.md 第3.2节）。password_hash
--- 存的不是 bcrypt（golang.org/x/crypto，当前环境没有 Go 工具链验证不了新依赖的 go.sum，
--- 和 Postgres/OpenTelemetry 是同一类障碍），是用标准库 crypto/hmac+crypto/sha256 实现的
--- 迭代 HMAC 派生（plugins/auth/basic/hash.go），salt/iterations 都存下来，方便将来真的
--- 能引入 bcrypt 时平滑升级（鉴权时先按存的算法验证，新注册的用户可以换新算法，不需要
--- 一次性迁移全部已有密码）。
+-- users：team profile 的 basic 认证用户表。password_hash 使用标准库 crypto/pbkdf2
+-- 提供的 PBKDF2-HMAC-SHA256，哈希字段带算法前缀，salt/iterations 单独存储。
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL,
   password_hash TEXT NOT NULL, salt TEXT NOT NULL, iterations INTEGER NOT NULL,

@@ -15,6 +15,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"time"
+	"sync"
+	"fmt"
 
 	"github.com/thkx/loom/kernel/api"
 )
@@ -27,9 +29,8 @@ type Logger struct {
 	Log       api.SessionLog
 	SessionID string
 
-	// seq 是下一条要写入事件的序号，从 0 开始递增。只在同一个 Logger 实例内使用，
-	// 不需要跨进程/跨实例同步——一个会话在同一时刻只应该有一个 Logger 实例在写
-	// （DAG 的每个步骤有自己的子会话、自己的 Logger，互不共享）。
+	mu sync.Mutex
+	initialized bool
 	seq int
 }
 
@@ -50,19 +51,7 @@ func New(log api.SessionLog, sessionID string) *Logger {
 	return &Logger{Log: log, SessionID: sessionID}
 }
 
-// nextSeq 返回并递增序号；只在持有 Logger 的那个 goroutine 里调用（一个会话一个
-// Logger 实例，不跨 goroutine 共享），所以不需要加锁——如果以后出现"同一个会话的
-// 事件要从多个 goroutine 并发写"的需求，要在这里补 sync.Mutex，而不是假装不存在。
-func (l *Logger) nextSeq() int {
-	s := l.seq
-	l.seq++
-	return s
-}
-
-// newEventID 生成一个事件的唯一 ID（session_events 表的主键）。不复用
-// kernel/session.NewID——那会 import kernel/session，形成包注释里说明过的循环
-// import。实现上和它一样简单（随机字节转十六进制），不需要密码学强度，只需要
-// 在同一个会话里实际不重复。
+// newEventID 生成事件 ID。
 func newEventID() string {
 	b := make([]byte, 8)
 	rand.Read(b)
@@ -112,23 +101,17 @@ func (l *Logger) LogModelCall(ctx context.Context, req api.Request, resp api.Res
 	}{Request: req, Response: resp})
 }
 
-// LogToolCall 记一次工具调用的完整结果，包括被拒绝/被审批的情况——result 为空字符串
-// 且 action 不是 "allow" 时，表示这次调用在真正执行工具 Fn 之前就被挡掉了（权限网关
-// 拒绝、Hook 拦截、审批未通过），这是第2.5节"重放时判断能不能安全重新调用"的关键信息：
-// 没有 result 的 tool_call 事件说明工具本身没有真正跑过，重放/resume 时重新调用它
-// 不会产生第二次副作用；有 result 的必须用这条记录的结果，不能重新调用。
-// id 是原始 api.ToolCall.ID——重放时要靠它重建 api.Message.ToolCallID，让回放出来的
-// "assistant 发起调用"和"tool 返回结果"两条消息能对上号（模型 API 本身靠这个字段
-// 配对，缺了它回放出来的历史在格式上就是错的，不只是信息不全）。
-func (l *Logger) LogToolCall(ctx context.Context, id, name, args, result, action string, approved bool) error {
+// LogToolCall 明确记录工具函数是否实际执行；空字符串也可以是合法执行结果。
+func (l *Logger) LogToolCall(ctx context.Context, id, name, args, result string, executed bool, action string, approved bool) error {
 	return l.append(ctx, api.EventToolCall, struct {
-		ID       string `json:"id"`
-		Name     string `json:"name"`
-		Args     string `json:"args"`
-		Result   string `json:"result,omitempty"`
-		Action   string `json:"action"`
-		Approved bool   `json:"approved"`
-	}{ID: id, Name: name, Args: args, Result: result, Action: action, Approved: approved})
+		ID string `json:"id"`
+		Name string `json:"name"`
+		Args string `json:"args"`
+		Result string `json:"result"`
+		Executed bool `json:"executed"`
+		Action string `json:"action"`
+		Approved bool `json:"approved"`
+	}{ID:id, Name:name, Args:args, Result:result, Executed:executed, Action:action, Approved:approved})
 }
 
 // LogStepBoundary 记一个 ReAct 循环的步数边界，纯粹的标记，不影响重放逻辑，

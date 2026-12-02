@@ -92,7 +92,7 @@ func TestLogToolCallRecordsResultAndAction(t *testing.T) {
 	m := &memLog{}
 	l := New(m, "job-3")
 
-	if err := l.LogToolCall(context.Background(), "call-1", "write_file", `{"path":"x"}`, "ok", "confirm", true); err != nil {
+	if err := l.LogToolCall(context.Background(), "call-1", "write_file", `{"path":"x"}`, "ok", true, "confirm", true); err != nil {
 		t.Fatalf("LogToolCall failed: %v", err)
 	}
 	var decoded struct {
@@ -122,16 +122,15 @@ func TestLogToolCallOmitsEmptyResult(t *testing.T) {
 	// checking the field is omitted, not present-and-empty.
 	m := &memLog{}
 	l := New(m, "job-4")
-	if err := l.LogToolCall(context.Background(), "call-2", "run_command", "{}", "", "deny", false); err != nil {
+	if err := l.LogToolCall(context.Background(), "call-2", "run_command", "{}", "", false, "deny", false); err != nil {
 		t.Fatalf("LogToolCall failed: %v", err)
 	}
 	var raw map[string]any
 	if err := json.Unmarshal(m.events[0].Payload, &raw); err != nil {
 		t.Fatalf("payload did not decode: %v", err)
 	}
-	if _, present := raw["result"]; present {
-		t.Error("expected the 'result' field to be omitted (omitempty) when result is empty")
-	}
+	if raw["executed"] != false { t.Errorf("expected executed=false, got %#v", raw["executed"]) }
+	if raw["result"] != "" { t.Errorf("expected explicit empty result, got %#v", raw["result"]) }
 }
 
 func TestLogStepBoundaryRecordsStepNumber(t *testing.T) {
@@ -156,7 +155,7 @@ func TestLoggerSeqIncrementsAcrossCalls(t *testing.T) {
 	l := New(m, "job-6")
 	l.LogUserInput(context.Background(), "a", "queue")
 	l.LogStepBoundary(context.Background(), 0)
-	l.LogToolCall(context.Background(), "call-3", "t", "{}", "r", "allow", true)
+	l.LogToolCall(context.Background(), "call-3", "t", "{}", "r", true, "allow", true)
 
 	if len(m.events) != 3 {
 		t.Fatalf("expected 3 events, got %d", len(m.events))
@@ -179,7 +178,7 @@ func TestNilLoggerIsAZeroCostNoop(t *testing.T) {
 	if err := l.LogModelCall(context.Background(), api.Request{}, api.Response{}); err != nil {
 		t.Errorf("nil Logger.LogModelCall should be a no-op, got error: %v", err)
 	}
-	if err := l.LogToolCall(context.Background(), "call-4", "t", "{}", "r", "allow", true); err != nil {
+	if err := l.LogToolCall(context.Background(), "call-4", "t", "{}", "r", true, "allow", true); err != nil {
 		t.Errorf("nil Logger.LogToolCall should be a no-op, got error: %v", err)
 	}
 	if err := l.LogStepBoundary(context.Background(), 1); err != nil {
@@ -230,3 +229,10 @@ func TestLoggerAssignsDistinctNonEmptyIDsToEachEvent(t *testing.T) {
 		t.Errorf("expected distinct IDs for two different events, both got %q", m.events[0].ID)
 	}
 }
+
+func TestLoggerConcurrentWritesHaveUniqueSequentialIDs(t *testing.T) {
+ m:=&memLog{}; l:=New(m,"concurrent"); const n=100; var wg sync.WaitGroup; errs:=make(chan error,n)
+ for i:=0;i<n;i++ { wg.Add(1); go func(i int){ defer wg.Done(); errs<-l.LogStepBoundary(context.Background(),i) }(i) }; wg.Wait(); close(errs); for err:=range errs { if err!=nil { t.Fatal(err) } }
+ if len(m.events)!=n { t.Fatalf("got %d events",len(m.events)) }; seen:=map[int]bool{}; for _,e:=range m.events { if seen[e.Seq] { t.Fatalf("duplicate seq %d",e.Seq) }; seen[e.Seq]=true }; for i:=0;i<n;i++ { if !seen[i] { t.Fatalf("missing seq %d",i) } }
+}
+func TestLoggerResumesSequenceFromExistingEvents(t *testing.T) { m:=&memLog{}; first:=New(m,"resume"); if err:=first.LogStepBoundary(context.Background(),0); err!=nil { t.Fatal(err) }; second:=New(m,"resume"); if err:=second.LogStepBoundary(context.Background(),1); err!=nil { t.Fatal(err) }; if len(m.events)!=2 || m.events[0].Seq!=0 || m.events[1].Seq!=1 { t.Fatalf("unexpected sequence: %+v",m.events) } }

@@ -30,10 +30,7 @@ func modelCallEvent(t *testing.T, seq int, content string, toolCalls []api.ToolC
 }
 
 func toolCallEvent(t *testing.T, seq int, id, result string) api.SessionEvent {
-	payload := map[string]any{"id": id, "action": "allow", "approved": true}
-	if result != "" {
-		payload["result"] = result
-	}
+	payload := map[string]any{"id": id, "action": "allow", "approved": true, "result": result, "executed": result != ""}
 	return api.SessionEvent{Seq: seq, Kind: api.EventToolCall, Payload: mustJSON(t, payload)}
 }
 
@@ -223,4 +220,8 @@ func TestLoggerLoadEventsOnNilLoggerReturnsEmptyNotError(t *testing.T) {
 	if events != nil {
 		t.Errorf("expected nil events for a nil Logger, got %v", events)
 	}
+}
+
+func TestReplayPreservesSuccessfullyExecutedEmptyResult(t *testing.T) {
+ tc:=toolCall("empty-call","write_file","{}"); events:=[]api.SessionEvent{modelCallEvent(t,0,"",[]api.ToolCall{tc}),{Seq:1,Kind:api.EventToolCall,Payload:mustJSON(t,map[string]any{"id":"empty-call","result":"","executed":true})}}; got,err:=Replay(events); if err!=nil { t.Fatal(err) }; if len(got.Messages)!=2 { t.Fatalf("expected assistant and tool messages, got %+v",got.Messages) }; if got.Messages[1].Role!="tool" || got.Messages[1].ToolCallID!="empty-call" || got.Messages[1].Content!="" { t.Fatalf("empty result not replayed: %+v",got.Messages[1]) }
 }

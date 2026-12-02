@@ -1,6 +1,7 @@
 package basic
 
-import "testing"
+import ("testing"; "strings"; "encoding/base64"
+ "encoding/hex")
 
 // testIterations 是测试用的小迭代次数——不用 DefaultIterations（10 万次），否则这个包
 // 的测试会跑得很慢；安全性强度不是这些测试要验证的东西，派生/验证逻辑本身对不对才是。
@@ -88,4 +89,18 @@ func TestVerifyPasswordRejectsMalformedHash(t *testing.T) {
 	if err == nil {
 		t.Error("expected an error for malformed hash, got nil")
 	}
+}
+
+func TestHashPasswordUsesPBKDF2Format(t *testing.T) { h,_,err:=HashPassword("password",testIterations); if err!=nil { t.Fatal(err) }; if !strings.HasPrefix(h,hashPrefix) { t.Fatalf("unexpected hash format: %q",h) } }
+func TestVerifyPasswordRejectsInvalidIterationBounds(t *testing.T) { for _,n:=range []int{0,-1,maxIterations+1} { if _,err:=HashPassword("password",n); err==nil { t.Errorf("HashPassword accepted %d",n) }; if _,err:=VerifyPassword("password",hashPrefix+"AA==",base64.StdEncoding.EncodeToString(make([]byte,saltLen)),n); err==nil { t.Errorf("VerifyPassword accepted %d",n) } } }
+func TestVerifyPasswordRejectsLegacyHashFormat(t *testing.T) { if _,err:=VerifyPassword("password",base64.StdEncoding.EncodeToString(make([]byte,keyLen)),base64.StdEncoding.EncodeToString(make([]byte,saltLen)),testIterations); err==nil { t.Fatal("expected legacy hash format to be rejected") } }
+
+func TestVerifyPasswordMatchesPBKDF2SHA256KnownVector(t *testing.T) {
+ raw,err:=hex.DecodeString("120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b")
+ if err!=nil { t.Fatal(err) }
+ hash:=hashPrefix+base64.StdEncoding.EncodeToString(raw)
+ salt:=base64.StdEncoding.EncodeToString([]byte("salt"))
+ ok,err:=VerifyPassword("password",hash,salt,1)
+ if err!=nil { t.Fatal(err) }
+ if !ok { t.Fatal("PBKDF2-HMAC-SHA256 known vector did not verify") }
 }

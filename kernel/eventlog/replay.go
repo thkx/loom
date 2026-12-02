@@ -77,8 +77,9 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 
 		case api.EventToolCall:
 			var p struct {
-				ID     string `json:"id"`
-				Result string `json:"result,omitempty"`
+				ID string `json:"id"`
+				Result string `json:"result"`
+				Executed *bool `json:"executed"`
 			}
 			if err := json.Unmarshal(ev.Payload, &p); err != nil {
 				return ReplayResult{}, err
@@ -88,13 +89,9 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 				// （理由同上：优先返回一个可用的部分结果）。
 				continue
 			}
-			if p.Result == "" {
-				// 这次调用没有真正执行完（被拒绝、或者中断发生在执行过程中）——
-				// 丢弃整个 pending 轮次，回放到上一个完整状态为止，不往下继续看
-				// 这个轮次剩下的事件（它们即使有 Result，也已经不重要：这个
-				// model_call 整体要被重新发起）。
-				return ReplayResult{Messages: msgs, Complete: false}, nil
-			}
+			executed := p.Result != ""
+			if p.Executed != nil { executed = *p.Executed }
+			if !executed { return ReplayResult{Messages: msgs, Complete: false}, nil }
 			pending.results[p.ID] = p.Result
 			if len(pending.results) == pending.want {
 				// 这一轮的工具调用全部有结果，提交：assistant 消息 + 每个工具调用
