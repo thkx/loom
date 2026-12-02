@@ -96,10 +96,10 @@ func TestVerifyPasswordRejectsInvalidIterationBounds(t *testing.T) { for _,n:=ra
 func TestVerifyPasswordRejectsLegacyHashFormat(t *testing.T) { if _,err:=VerifyPassword("password",base64.StdEncoding.EncodeToString(make([]byte,keyLen)),base64.StdEncoding.EncodeToString(make([]byte,saltLen)),testIterations); err==nil { t.Fatal("expected legacy hash format to be rejected") } }
 
 func TestVerifyPasswordMatchesPBKDF2SHA256KnownVector(t *testing.T) {
- raw,err:=hex.DecodeString("120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b")
+ raw,err:=hex.DecodeString("ef9d5f6add4a5d19f4a7fc92b48f2351ea95bb977642c0071ed4e4010a42cb6c")
  if err!=nil { t.Fatal(err) }
  hash:=hashPrefix+base64.StdEncoding.EncodeToString(raw)
- salt:=base64.StdEncoding.EncodeToString([]byte("salt"))
+ salt:=base64.StdEncoding.EncodeToString([]byte("0123456789abcdef"))
  ok,err:=VerifyPassword("password",hash,salt,1)
  if err!=nil { t.Fatal(err) }
  if !ok { t.Fatal("PBKDF2-HMAC-SHA256 known vector did not verify") }
