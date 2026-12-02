@@ -393,7 +393,7 @@ Postgres 实现和 `IdentityProvider` 的 team 实现需要真实 Postgres + Go 
       `orchestrate/{planner,ctl}`、`store/sqlite`、`web`、
       `exec/local`、`facts`、`pack/*`——大部分依赖更重的集成环境或者是胶水代码，留给后续
       按需补充
-- [x] **确定性端到端集成测试**：`plugins/orchestrate/loop/app_acceptance_test.go` 通过本地 OpenAI 兼容 HTTP 服务驱动 Provider/Router/Agent，实际调用 `read_file` 读取工作区文件，并验证模型后续请求、SQLite job 状态和会话事件持久化；已纳入 CI。
+- [x] **确定性端到端集成测试**：`plugins/orchestrate/loop/app_acceptance_test.go` 覆盖两条集成路径：本地 OpenAI 兼容 HTTP Provider + 实际 `read_file` 工具 + SQLite job/session log；以及 Planner → DAG Executor → AgentRunner + SQLite 步骤/子会话日志持久化；已纳入 CI。
 - [ ] **真实模型端到端验收**：仍需在配置真实模型 API 的环境中跑完整任务，验证线上 tool calling 兼容性、审批交互和中断恢复；模拟服务测试不能替代这项真实环境验收
 - [x] **`go build`/`go test` 本地验证通过**：用户已经实跑并反馈，修复了两处真实编译错误；
       这一轮新加的测试文件已经过本地 `go build && go test` 验证

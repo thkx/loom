@@ -638,7 +638,7 @@ selfheal 的设计落地顺序全部四步完成，但**整体仍然没有真的
       实现当时的环境没有 Go 工具链，因此最初只做了静态审查；之后用户已在本地完成
       全量 `go build`/`go test`，并修复了实际运行暴露的问题。现在 CI 进一步持续执行
       `go vet ./...`、`go test -race ./...` 和六个平台的交叉编译（见
-      [run 46993407817](https://github.com/thkx/loom/actions/runs/46993407817)），
+      [run 46993905337](https://github.com/thkx/loom/actions/runs/46993905337)），
       `session_events_test.go` 也已在真实 SQLite 上由自动化测试执行。**实现这一轮还发生过
       一次真实的工具操作事故**：给 `main.go` 的 `loop.App{}` 构造块加字段时，一次编辑把
       `stopBackgroundSave()` 误截断成 `stopBackg`，靠逐字核对编辑结果才发现并修复——
@@ -657,7 +657,7 @@ selfheal 的设计落地顺序全部四步完成，但**整体仍然没有真的
 
 ## 阶段六：任务端到端验收（优先级：高）
 
-- [x] **可重复的自动化验收**：新增 `plugins/orchestrate/loop/app_acceptance_test.go`，用本地 OpenAI 兼容 HTTP 服务驱动真实 Provider/Router/Agent，执行真实工作区 `read_file` 工具，再把工具结果交回模型；同时检查 SQLite 的 job 完成状态和 session event log。无需付费 API key，纳入 `go test -race ./...`。
+- [x] **可重复的自动化验收**：新增 `plugins/orchestrate/loop/app_acceptance_test.go` 两条集成验收：①本地 OpenAI 兼容 HTTP 服务驱动真实 Provider/Router/Agent，执行真实工作区 `read_file` 工具，再把结果交回模型，并检查 SQLite job 状态和 session event log；②驱动 Planner → DAG Executor → AgentRunner，检查 DAG 任务和步骤状态、子会话事件持久化。无需付费 API key，纳入 `go test -race ./...`。最新 CI 全部通过：[run 46993905337](https://github.com/thkx/loom/actions/runs/46993905337)。
 - [ ] **真实模型验收**：在配置真实模型 API 的环境中跑完整任务，验证真实服务的 tool calling 兼容性、实际工具执行、审批交互与中断后恢复。模拟服务测试不能代替这一项。
 
 ---
