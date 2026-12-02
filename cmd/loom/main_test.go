@@ -4,7 +4,6 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/thkx/loom/kernel/session"
 	"github.com/thkx/loom/plugins/approval"
 	"github.com/thkx/loom/plugins/orchestrate/loop"
 )
@@ -39,7 +38,4 @@ func TestConfigureControlServerWithoutAddressDisablesApproval(t *testing.T) {
 		t.Fatal("approval must be disabled when no control server is available")
 	}
 
-	// The session layer's nil-approver path is the immediate-deny behavior used
-	// by CLI runs without -ctl; no request should be left waiting for ten minutes.
-	_ = session.ErrInterrupted
 }
