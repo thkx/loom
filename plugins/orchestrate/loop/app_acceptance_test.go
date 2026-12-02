@@ -213,7 +213,8 @@ func TestRunTaskUsesOpenAICompatibleProviderAndRealTools(t *testing.T) {
 			sawInput, sawModel, sawTool, events)
 	}
 
- 
+}
+
 // TestRunDAGPersistsCompletedStepAndSessionLog exercises the dynamic-planning
 // path through Planner -> DAG Executor -> AgentRunner -> SQLite. The planner
 // response is deterministic and the agent model is stubbed; the first test in
@@ -304,6 +305,4 @@ func TestRunDAGPersistsCompletedStepAndSessionLog(t *testing.T) {
 		t.Fatalf("DAG step session log incomplete: user_input=%v model_call=%v events=%+v",
 			sawInput, sawModel, events)
 	}
-}
-
 }
