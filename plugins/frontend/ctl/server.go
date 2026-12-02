@@ -7,6 +7,7 @@ package ctl
 import (
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 
 	"github.com/thkx/loom/kernel/api"
@@ -58,7 +59,36 @@ func (s *Server) Start() error {
 	mux.HandleFunc("/approve", s.handleApprove)             // POST：批准或拒绝一个待审批请求
 	mux.HandleFunc("/pending-questions", s.handlePendingQ)  // GET：列出 ask_user 正在等的问题
 	mux.HandleFunc("/answer", s.handleAnswer)               // POST：回答一个问题
-	return http.ListenAndServe(s.Addr, mux)
+	listener, err := listenLoopback(s.Addr)
+	if err != nil {
+		return err
+	}
+	return http.Serve(listener, mux)
+}
+
+// listenLoopback binds the personal-profile control API only to a loopback
+// interface. An empty host (":8787") is normalized to 127.0.0.1; explicit
+// wildcard or LAN addresses are rejected because the default server has no
+// authentication and is intended to be a local trust boundary.
+func listenLoopback(addr string) (net.Listener, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, fmt.Errorf("控制端口地址无效 %q: %w", addr, err)
+	}
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	listener, err := net.Listen("tcp", net.JoinHostPort(host, port))
+	if err != nil {
+		return nil, err
+	}
+	tcpAddr, ok := listener.Addr().(*net.TCPAddr)
+	if !ok || tcpAddr.IP == nil || !tcpAddr.IP.IsLoopback() {
+		bound := listener.Addr().String()
+		_ = listener.Close()
+		return nil, fmt.Errorf("控制端口只能监听本机 loopback 地址，拒绝暴露未认证的控制 API: %s", bound)
+	}
+	return listener, nil
 }
 
 // authenticate 是五个处理器共用的身份校验入口：s.Identity 为 nil 时直接放行（返回

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -204,5 +205,27 @@ func TestToolForPendingRequestFindsTheRightTool(t *testing.T) {
 	}
 	if got := toolForPendingRequest(appr, "nonexistent-id"); got != "" {
 		t.Errorf("expected empty string for an unknown request ID, got %q", got)
+	}
+}
+
+
+func TestListenLoopbackNormalizesWildcardHostToLocalhost(t *testing.T) {
+	listener, err := listenLoopback(":0")
+	if err != nil {
+		t.Fatalf("listenLoopback(:0): %v", err)
+	}
+	defer listener.Close()
+
+	addr, ok := listener.Addr().(*net.TCPAddr)
+	if !ok || !addr.IP.IsLoopback() {
+		t.Fatalf("control listener must bind to loopback, got %v", listener.Addr())
+	}
+}
+
+func TestListenLoopbackRejectsExplicitNonLoopbackAddress(t *testing.T) {
+	listener, err := listenLoopback("0.0.0.0:0")
+	if err == nil {
+		listener.Close()
+		t.Fatal("expected wildcard listener to be rejected")
 	}
 }

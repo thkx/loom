@@ -1,5 +1,6 @@
 # Loom
 
+运行、配置、审批、安全边界和数据备份说明见 [docs/OPERATIONS.md](docs/OPERATIONS.md)。
 发布与跨平台构建说明见 [docs/RELEASING.md](docs/RELEASING.md)。
 CLI 的 `-env` 可以放在子命令前或后；`loom resume -ctl :8787 <job_id>` 可在续跑期间继续处理审批。没有开启 `-ctl` 时，需要确认的写入/执行操作会立即拒绝，不会无期限等待不可达的审批端点。
 

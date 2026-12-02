@@ -1,0 +1,112 @@
+# Loom 运行与运维
+
+本文说明当前 personal profile 的可运行方式。它不是多人生产部署指南：team 身份认证和 PostgreSQL 后端尚未实现，控制 API 也不是面向公网的 Web 服务。
+
+## 运行前提
+
+- Go 1.27.3（与 go.mod 一致），或使用 GitHub Releases 中对应系统/架构的预编译二进制。
+- 一个 OpenAI 兼容的模型 API。当前版本只配置一个 API base/key，并通过模型别名区分普通调用、规划和审查。
+- SQLite 数据库文件由 Loom 自动创建；默认路径是当前目录下的 loom.db。
+- 如需执行代码：建议在专门的项目工作区启动 Loom，并显式选择执行隔离方式。默认 local 不是沙箱。
+
+## 配置模型 API
+
+在启动目录创建 loom.env（不要提交到 Git）：
+
+```dotenv
+LOOM_API_BASE=https://api.openai.com/v1
+LOOM_API_KEY=replace-with-your-key
+LOOM_MODEL=gpt-4o-mini
+# 可选：规划和审查使用独立模型
+LOOM_PLAN_MODEL=gpt-4o
+LOOM_REVIEW_MODEL=gpt-4o
+```
+
+配置文件只在对应环境变量尚未设置时写入，因此 shell 环境变量优先。也可以用 -env /path/to/file 指定配置文件；-env 可放在子命令前或后。
+
+可选网页搜索配置：
+
+- LOOM_SEARXNG_URL：SearXNG 实例地址。
+- LOOM_SEARCH_API_KEY：Brave 或 Tavily API key。
+- LOOM_SEARCH_PROVIDER：显式指定 searxng、brave 或 tavily。
+
+LOOM_TRACE=stderr 将追踪 JSONL 写到标准错误；设置为文件路径则追加写入该文件。追踪默认关闭。
+
+## 启动一个任务
+
+在 Loom 项目目录执行：
+
+```sh
+go run ./cmd/loom run \
+  -env loom.env \
+  -task "检查当前仓库的构建和测试问题，并给出修复建议" \
+  -workdir . \
+  -db ./data/loom.db \
+  -ctl :8787
+```
+
+如果使用预编译二进制，将 go run ./cmd/loom 替换为 ./loom（Windows 使用 loom.exe）。
+
+-workdir 是 Agent 可读写和执行命令的项目根目录；-db 是持久化任务、步骤、会话事件和学习状态的 SQLite 文件。建议把数据库放在工作区之外，避免 Agent 的项目文件操作误触运行数据。
+
+### 控制端口与人工审批
+
+-ctl :8787 会把控制 API 绑定到本机 loopback（当前会规范化为 127.0.0.1:8787），不会监听公网或局域网接口。显式传入 0.0.0.0、局域网 IP 等非 loopback 地址会被拒绝。当前 personal profile 的控制 API 没有身份认证，不要通过反向代理或端口转发把它暴露到网络。
+
+另开终端处理审批：
+
+```sh
+./loom approve -ctl :8787 list
+./loom approve -ctl :8787 <request_id> yes
+# 拒绝请求
+./loom approve -ctl :8787 <request_id> no
+# 查看 Agent 正在等待回答的问题
+./loom ask -ctl :8787 list
+./loom ask -ctl :8787 <question_id> "你的回答"
+```
+
+没有启用 -ctl 时，需要人工确认的写入/命令工具会立即拒绝，而不是等待一个不可达的审批请求。需要续跑时，必须为 resume 指定同一数据库、工作区和必要的运行配置：
+
+```sh
+./loom resume -ctl :8787 -db ./data/loom.db -workdir . <job_id>
+```
+
+若原任务使用了 Docker/Podman、MCP、process 插件或 -selfheal，续跑时也要传入相同的沙箱、插件和 -selfheal 配置。当前版本不会自动把这些启动参数完整记录为可恢复配置。
+
+## 执行隔离
+
+- -sandbox local：默认模式，不隔离；命令以 Loom 进程权限运行。
+- -sandbox docker / podman：每条命令在一次性容器中执行，需要 -image 和本机容器运行时。默认断网，并尝试验证只读根文件系统与断网设置。
+- -sandbox bwrap：仅 Linux，需要 bubblewrap 和可用的 user namespace；默认断网。
+- -sandbox seatbelt：仅 macOS，使用系统 sandbox-exec；没有 CPU、内存、进程数限制，且该系统接口已被 Apple 标记为不推荐使用。
+
+隔离模式启动时会先做实际自检；自检失败会退出，不会静默降级为本地非隔离执行。不同执行器的隔离边界不同，不应把它们视为等价的强安全边界。
+
+## 数据与备份
+
+- SQLite 数据库是任务/步骤状态、会话事件、事实和模型路由学习状态的持久化载体。
+- 正常停止进程后再复制数据库文件，是最简单的冷备份方式。
+- 运行期间不要只用普通文件复制来制作 SQLite 备份；请使用 SQLite Online Backup API 或 sqlite3 .backup，以获得一致快照。
+- 同时备份项目工作区和数据库。数据库记录任务状态，但并不包含工作区的全部文件内容。
+- 恢复时先停止 Loom，再恢复数据库与对应工作区；不要把一个数据库快照和另一个时间点的工作区混用。
+
+## 检查与升级
+
+源码构建与测试：
+
+```sh
+go vet ./...
+go test -race ./...
+go build ./cmd/loom ./cmd/plugin-demo
+```
+
+跨平台 CI 会对 Linux/macOS/Windows 的 amd64/arm64 构建命令做交叉编译。交叉编译通过不等于目标系统的运行时验收通过。
+
+发布流程见 RELEASING.md。当前 release workflow 由维护者推送 v* tag 触发；不会自动部署服务或创建 tag。
+
+## 当前不支持的生产部署能力
+
+- team profile 的身份认证、租户隔离和 PostgreSQL 存储尚未完成。
+- 没有内建 TLS、远程控制 API 认证或反向代理部署方案。
+- 没有服务管理器集成、自动迁移回滚或完整的在线备份命令。
+- 续跑时的完整启动配置尚未持久化，需要操作者重新提供一致参数。
