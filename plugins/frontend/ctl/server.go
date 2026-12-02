@@ -51,19 +51,30 @@ type answerReq struct {
 	Text string `json:"text"`
 }
 
-// Start 以阻塞方式启动控制服务器（调用方通常用 go server.Start() 放到后台）。
-func (s *Server) Start() error {
+// Listen 在任务开始前完成地址绑定，确保控制端口不可用时不会让 Agent
+// 进入一个实际上无人能够处理的审批等待。
+func (s *Server) Listen() (net.Listener, error) {
+	return listenLoopback(s.Addr)
+}
+
+// Serve 使用已经绑定的本机 listener 启动控制 API。
+func (s *Server) Serve(listener net.Listener) error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/steer", s.handleSteer)
 	mux.HandleFunc("/pending", s.handlePending)            // GET：列出当前等待审批的请求
 	mux.HandleFunc("/approve", s.handleApprove)             // POST：批准或拒绝一个待审批请求
 	mux.HandleFunc("/pending-questions", s.handlePendingQ)  // GET：列出 ask_user 正在等的问题
 	mux.HandleFunc("/answer", s.handleAnswer)               // POST：回答一个问题
-	listener, err := listenLoopback(s.Addr)
+	return http.Serve(listener, mux)
+}
+
+// Start 保留阻塞式启动入口，供不需要预先检查监听状态的调用方使用。
+func (s *Server) Start() error {
+	listener, err := s.Listen()
 	if err != nil {
 		return err
 	}
-	return http.Serve(listener, mux)
+	return s.Serve(listener)
 }
 
 // listenLoopback binds the personal-profile control API only to a loopback

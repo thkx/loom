@@ -534,21 +534,26 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 }
 
 
-func configureControlServer(app *loop.App, approver *approval.Approver, asker *approval.Asker, addr string) {
+func configureControlServer(app *loop.App, approver *approval.Approver, asker *approval.Asker, addr string) error {
 	if addr == "" {
 		// 没有可访问的审批端点时不能让 Agent 阻塞等待一个永远不会到来的答复。
 		// nil 会让权限网关把 Confirm 操作立即拒绝，和 CLI 的提示保持一致。
 		app.Approver = nil
-		return
+		return nil
+	}
+	srv := &ctl.Server{App: app, Approver: approver, Asker: asker, Addr: addr}
+	listener, err := srv.Listen()
+	if err != nil {
+		return fmt.Errorf("控制端口启动失败: %w", err)
 	}
 	app.Approver = approver
-	srv := &ctl.Server{App: app, Approver: approver, Asker: asker, Addr: addr}
 	go func() {
-		if err := srv.Start(); err != nil {
-			fmt.Fprintln(os.Stderr, "控制端口启动失败:", err)
+		if err := srv.Serve(listener); err != nil {
+			fmt.Fprintln(os.Stderr, "控制端口运行失败:", err)
 		}
 	}()
-	fmt.Fprintf(os.Stderr, "控制端口已开启：http://localhost%s/steer\n", addr)
+	fmt.Fprintf(os.Stderr, "控制端口已开启：http://%s/steer\n", listener.Addr())
+	return nil
 }
 
 func cmdRun(args []string) {
@@ -583,7 +588,9 @@ func cmdRun(args []string) {
 	app, approver, asker, closeFn := buildApp(*dbPath, *workDir, *budgetUSD, mcpServers, pluginProcs, *noLinUCB, sandbox, *enableSelfheal)
 	defer closeFn()
 
-	configureControlServer(app, approver, asker, *ctlAddr)
+	if err := configureControlServer(app, approver, asker, *ctlAddr); err != nil {
+		fatal(err)
+	}
 	if *ctlAddr == "" {
 		fmt.Fprintln(os.Stderr, "提示：没有开 -ctl，write_file/run_command 这类需要确认的操作会直接被拒绝"+
 			"（没有审批 UI 可以问）。想要能确认，加上 -ctl :8787 并在另一个终端用 loom approve 处理。")
