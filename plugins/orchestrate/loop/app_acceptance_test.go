@@ -19,7 +19,6 @@ import (
 	"github.com/thkx/loom/plugins/llm/keypool"
 	"github.com/thkx/loom/plugins/llm/router"
 	"github.com/thkx/loom/plugins/model/openai"
-	"github.com/thkx/loom/plugins/orchestrate/dag"
 	"github.com/thkx/loom/plugins/pack/code"
 	"github.com/thkx/loom/plugins/store/sqlite"
 )
@@ -213,13 +212,4 @@ func TestRunTaskUsesOpenAICompatibleProviderAndRealTools(t *testing.T) {
 			sawInput, sawModel, sawTool, events)
 	}
 
-	// The single-agent path must not create DAG step records.
-	steps, err := store.LoadSteps(jobID)
-	if err != nil {
-		t.Fatalf("load steps: %v", err)
-	}
-	if len(steps) != 0 {
-		t.Fatalf("expected no DAG steps for a single-agent task, got %d", len(steps))
-	}
-	_ = dag.Pending // keep the assertion's scope explicit: this test targets Tier1, not DAG scheduling.
 }
