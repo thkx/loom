@@ -105,14 +105,17 @@ distribution model while encrypting the database as a whole.
 - The driver pins a newer modernc SQLite/libc generation than Loom currently
   uses. Existing FTS5 external-content triggers, trigram tokenizer, connection
   semantics, and all tests must be revalidated.
-- **WAL is a known security incompatibility, not merely an open test item.** The
-  upstream vault API documentation states that transient `-wal` frames are
-  written plainly and folded back into encrypted container slots at checkpoint.
-  Loom currently enables WAL, so the candidate cannot be considered a drop-in
-  replacement. A POC must use rollback-journal mode for its encrypted-at-rest
-  checks. Production adoption would require either a separately verified
-  encrypted-WAL implementation or an explicit, benchmarked decision to change
-  journal mode; never silently disable WAL.
+- **The upstream WAL documentation is internally inconsistent with its
+  implementation.** The package overview says transient `-wal` frames are
+  written plainly. However, the v0.14.0 source routes WAL opens through
+  `passDomain(OpenWAL)`, assigns a dedicated `domainWAL`, and applies the
+  resolved page cipher in `passFile.ReadAt/WriteAt` using 512-byte units.
+  This indicates encrypted WAL bytes in the live VFS path, but it must be
+  confirmed by a byte-level sentinel test with WAL mode explicitly asserted.
+  Encryption of transient WAL bytes does not, by itself, prove authenticated
+  integrity or crash-recovery correctness. The isolated POC now tests sentinel
+  absence from a live WAL file and separately records that integrity/recovery
+  still require validation. Do not rely on the contradictory package prose.
 - The live vault format is not a raw SQLite file and cannot be opened by ordinary
   SQLite tools. All maintenance, export, and backup paths must use the vault API.
 - Authenticated mode must be explicitly enabled both at creation and every reopen;
