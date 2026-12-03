@@ -2,6 +2,7 @@ package loop
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -125,4 +126,32 @@ func (l *countingLock) Release(_ context.Context, _, _ string) error {
 }
 func (l *countingLock) Renew(_ context.Context, _, _ string, _ time.Duration) error {
 	return nil
+}
+
+
+func TestResumeRejectsWorkspaceMismatch(t *testing.T) {
+	store := newFakeJobStore()
+	store.tasks["job-workspace"] = "continue task"
+	store.workspaceIDs["job-workspace"] = "workspace-old"
+	store.workspacePaths["job-workspace"] = "/work/old"
+	app := &App{Store: store, WorkspaceID: "workspace-new", WorkspacePath: "/work/new"}
+
+	_, err := app.Resume(context.Background(), "job-workspace")
+	if err == nil || !strings.Contains(err.Error(), "workspace") {
+		t.Fatalf("expected workspace mismatch to be rejected, got %v", err)
+	}
+}
+
+func TestResumeRejectsLegacyJobWithoutWorkspaceIdentity(t *testing.T) {
+	store := newFakeJobStore()
+	store.tasks["job-legacy"] = "continue legacy task"
+	store.steps["job-legacy"] = map[string]dag.StepRow{
+		"inspect": {Status: string(dag.Done), Output: "old output"},
+	}
+	app := &App{Store: store, WorkspaceID: "workspace-current", WorkspacePath: "/work/current"}
+
+	_, err := app.Resume(context.Background(), "job-legacy")
+	if err == nil || !strings.Contains(err.Error(), "workspace 身份记录") {
+		t.Fatalf("expected unbound legacy job to be rejected, got %v", err)
+	}
 }

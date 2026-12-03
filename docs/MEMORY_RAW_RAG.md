@@ -20,7 +20,7 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 | 现有能力 | 当前作用 | 与长期记忆的关系 |
 |---|---|---|
 | SQLite `session_events` | 只追加保存 user_input、model_call、tool_call、step_boundary；模型请求/响应和工具参数/结果以原始 JSON payload 保存 | 最重要的 raw 会话/执行记录来源 |
-| SQLite `jobs` | 保存任务标题、状态、结果和错误 | 任务级元数据，状态字段可变，不是只追加事件日志 |
+| SQLite `jobs` | 保存任务标题、状态、结果、错误、workspace_id 和规范化 workspace_path | 任务级元数据，状态字段可变，不是只追加事件日志；workspace_id 由 CLI 对规范化工作区绝对路径做 SHA-256 得到 |
 | SQLite `steps` | 保存 DAG 步骤的 Agent、原始输入、依赖、状态和结果 | 执行结构和恢复检查点 |
 | `FactStore` / `facts` 表 | 按 job 隔离的版本化键值黑板 | 任务内临时共享状态，不等同跨 job 长期记忆 |
 | 工作区文件工具 | 读写当前工作区文件 | 当前没有独立的不可变 artifact archive；部分内容会通过工具事件进入 session log |
@@ -68,7 +68,7 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 - **Artifact**：被明确保留的文件、补丁、测试报告、构建产物等不可变版本。
 - **Environment**：项目技术栈、构建方式、运行约束和经验证的环境观察。
 
-关联优先使用现有稳定 ID：job_id、session_id、step_id、event_id、artifact_id。跨 job 的长期记忆需要 workspace/project 作用域；当前 jobs/session_events 还没有稳定 workspace_id，因此这是 R1 必须先解决的数据边界问题，不能仅靠模糊的文本相似度猜项目归属。
+关联优先使用现有稳定 ID：job_id、session_id、step_id、event_id、artifact_id。CLI 已将规范化 workdir 的 SHA-256 作为 workspace_id 写入 jobs，并保存 workspace_path；session_events 可通过 session_id 的 job 前缀关联 jobs 以获得 workspace 过滤。移动工作区路径会产生新的 workspace_id，当前还没有显式 ID 覆盖或 workspace 重绑功能。
 
 ## 5. 检索流程
 
@@ -94,7 +94,8 @@ RAG 的输出是“带来源的证据包”，不是一段没有出处的自动�
 
 ### R1：Raw Foundation
 
-- 明确并持久化 workspace/project 身份，建立跨 job 检索的硬边界。
+- [x] 明确并持久化 workspace/project 身份：CLI 对规范化 workdir 计算 SHA-256 workspace_id，写入 jobs，并在 resume 时校验工作区一致性。
+- [ ] 为工作区移动/重命名设计显式身份重绑方式（当前路径哈希会形成新 workspace）。
 - 核查 session event payload 的完整性、体量、敏感字段和保留策略。
 - 定义 artifact capture 的最小入口与内容哈希；只归档明确产生/引用的工程产物，不扫描复制整个工作区。
 - 保证 raw source 可查询、可导出、可备份；索引可从 raw records 重建。

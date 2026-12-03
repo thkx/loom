@@ -48,7 +48,7 @@ go run ./cmd/loom run \
 
 如果使用预编译二进制，将 go run ./cmd/loom 替换为 ./loom（Windows 使用 loom.exe）。
 
--workdir 是 Agent 可读写和执行命令的项目根目录；-db 是持久化任务、步骤、会话事件和学习状态的 SQLite 文件。建议把数据库放在工作区之外，避免 Agent 的项目文件操作误触运行数据。
+-workdir 是 Agent 可读写和执行命令的项目根目录。CLI 会把它解析为规范化绝对路径，并计算 workspace_id 写入每个任务；-db 是持久化任务、步骤、会话事件和学习状态的 SQLite 文件。resume 会校验 workspace_id，必须使用原工作区；移动目录会产生新的 workspace 身份，当前尚不支持迁移/重绑旧 workspace。建议把数据库放在工作区之外，避免 Agent 的项目文件操作误触运行数据。
 
 ### 控制端口与人工审批
 
@@ -72,7 +72,7 @@ go run ./cmd/loom run \
 ./loom resume -ctl :8787 -db ../loom-data/loom.db -workdir . <job_id>
 ```
 
-若原任务使用了 Docker/Podman、MCP、process 插件或 -selfheal，续跑时也要传入相同的沙箱、插件和 -selfheal 配置。当前版本不会自动把这些启动参数完整记录为可恢复配置。旧版本创建的任务没有持久化 Agent 名称和原始步骤输入，升级后无法安全恢复这类旧任务；新任务会完整保存 DAG 计划。
+若原任务使用了 Docker/Podman、MCP、process 插件或 -selfheal，续跑时也要传入相同的沙箱、插件和 -selfheal 配置。当前版本不会自动把这些启动参数完整记录为可恢复配置。旧版本创建的任务没有持久化 workspace 身份、Agent 名称和原始步骤输入，升级后无法安全恢复这类旧任务；新任务会完整保存 workspace 归属和 DAG 计划。
 
 ## 执行隔离
 

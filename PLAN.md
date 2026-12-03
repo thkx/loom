@@ -671,7 +671,8 @@ selfheal 的设计落地顺序全部四步完成，但**整体仍然没有真的
 设计基线已完成：[docs/MEMORY_RAW_RAG.md](docs/MEMORY_RAW_RAG.md)。原则是 Raw First、Retrieval Driven、Transformation Optional：原始会话/执行记录是事实源，摘要、标签、Embedding 和关系都是可重建索引；默认按 workspace 隔离，不把外部内容提升为指令。
 
 - [x] **总体设计**：盘点现有 session_events、jobs、steps 和 FactStore，明确 raw source 与派生索引的边界。
-- [ ] **R1 Raw Foundation**：补齐 workspace/project 身份与跨 job 归属；核查原始事件的敏感信息、保留与备份；定义按需 artifact capture 和内容哈希；保证 raw source 可追溯、可导出。
+- [x] **R1 workspace 身份**：CLI 对规范化 workdir 计算 SHA-256 workspace_id，写入 jobs；resume 校验 workspace 归属，不允许跨工作区误恢复。
+- [ ] **R1 Raw Foundation 余项**：评估原始事件的敏感信息、脱敏/保留与备份；定义按需 artifact capture 和内容哈希；保证 raw source 可追溯、可导出；评估 workspace 移动后的显式重绑方式。
 - [ ] **R2 Retrieval Engine**：先验证 SQLite FTS5，再实现可重建词法索引、workspace 元数据过滤、证据扩展、去重、上下文预算和 retrieval trace；以离线查询集验证召回质量后再接入 Agent。
 - [ ] **R3 Optional Adaptive Memory**：仅在 R2 的实测质量不足时再加 embeddings/hybrid search；摘要、标签和经验提取始终保留原始来源引用，可重建、可纠正。
 - 明确暂缓：向量数据库、图数据库、Redis/NATS、独立记忆微服务，以及默认跨 workspace 全局检索。

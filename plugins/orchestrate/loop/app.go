@@ -316,6 +316,9 @@ func (a *App) Resume(parent context.Context, jobID string) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("读取任务 %s 的 workspace 信息失败: %w", jobID, err)
 		}
+		if workspaceID == "" {
+			return "", fmt.Errorf("任务 %s 没有 workspace 身份记录，无法安全恢复旧任务", jobID)
+		}
 		if workspaceID != a.WorkspaceID {
 			return "", fmt.Errorf("任务 %s 属于 workspace %q，不是当前 workspace %q；请使用原工作区运行 resume", jobID, workspacePath, a.WorkspacePath)
 		}
