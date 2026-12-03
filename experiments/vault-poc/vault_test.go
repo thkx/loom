@@ -318,6 +318,97 @@ func TestVaultWALCrashRecoveryAndBackupRestore(t *testing.T) {
 	}
 }
 
+func TestAuthenticatedVaultDoesNotAnchorUncheckpointedWALCommit(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "wal-rollback.vault")
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := exec.Command(os.Args[0], "-test.run=^TestVaultWALRollbackWriterProcess$")
+	cmd.Env = append(os.Environ(),
+		"LOOM_VAULT_WAL_ROLLBACK_WRITER=1",
+		"LOOM_VAULT_WAL_ROLLBACK_PATH="+path,
+		"LOOM_VAULT_WAL_ROLLBACK_KEY="+hex.EncodeToString(key),
+	)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("WAL rollback-writer subprocess: %v\n%s", err, output)
+	}
+
+	walPath := path + "-wal"
+	if _, err := os.Stat(walPath); err != nil {
+		t.Fatalf("expected committed WAL to remain after unclean exit: %v", err)
+	}
+	wal, err := os.ReadFile(walPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(wal, []byte(sentinel)) {
+		t.Fatal("plaintext sentinel leaked into WAL before rollback test")
+	}
+
+	// The table schema was checkpointed into the authenticated main container
+	// before the row was committed to WAL. Removing WAL/SHM therefore simulates
+	// an attacker rolling back only the most recent, not-yet-checkpointed commit.
+	if err := os.Remove(walPath); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(path + "-shm")
+
+	db, err := vault.Open(sqlite.Config{
+		Path: path, MaxOpenConns: 1,
+		Pragmas: sqlite.Pragmas{JournalMode: sqlite.JournalWAL},
+	}, vault.Options{Key: key, Authenticate: true})
+	if err != nil {
+		t.Fatalf("open main container after WAL removal: %v", err)
+	}
+	defer db.Close()
+
+	var count int
+	if err := db.QueryRow("SELECT count(*) FROM wal_rollback_probe").Scan(&count); err != nil {
+		t.Fatalf("read checkpointed table after WAL removal: %v", err)
+	}
+	if count != 0 {
+		t.Fatalf("expected WAL-only commit to be rolled back after WAL removal, got %d rows", count)
+	}
+	t.Log("SECURITY LIMITATION CONFIRMED: authenticated main-container state does not anchor a committed transaction that exists only in the WAL")
+}
+
+func TestVaultWALRollbackWriterProcess(t *testing.T) {
+	if os.Getenv("LOOM_VAULT_WAL_ROLLBACK_WRITER") != "1" {
+		return
+	}
+	path := os.Getenv("LOOM_VAULT_WAL_ROLLBACK_PATH")
+	key, err := hex.DecodeString(os.Getenv("LOOM_VAULT_WAL_ROLLBACK_KEY"))
+	if err != nil {
+		t.Fatalf("decode WAL rollback-writer key: %v", err)
+	}
+	db, err := vault.Open(sqlite.Config{
+		Path: path, MaxOpenConns: 1,
+		Pragmas: sqlite.Pragmas{JournalMode: sqlite.JournalWAL},
+	}, vault.Options{Key: key, Authenticate: true})
+	if err != nil {
+		t.Fatalf("open WAL rollback-writer vault: %v", err)
+	}
+	if _, err := db.Exec("CREATE TABLE wal_rollback_probe (id INTEGER PRIMARY KEY, payload TEXT NOT NULL)"); err != nil {
+		t.Fatalf("create WAL rollback table: %v", err)
+	}
+	var busy, logFrames, checkpointed int
+	if err := db.QueryRow("PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &logFrames, &checkpointed); err != nil {
+		t.Fatalf("checkpoint schema before WAL-only row: %v", err)
+	}
+	if busy != 0 {
+		t.Fatalf("schema checkpoint reported busy=%d", busy)
+	}
+	if _, err := db.Exec("INSERT INTO wal_rollback_probe(id,payload) VALUES (1,?)", sentinel); err != nil {
+		t.Fatalf("commit WAL-only row: %v", err)
+	}
+
+	// Leave the row committed in WAL but not checkpointed into the main vault.
+	os.Exit(0)
+}
+
 func TestVaultCrashWriterProcess(t *testing.T) {
 	if os.Getenv("LOOM_VAULT_CRASH_WRITER") != "1" {
 		return
