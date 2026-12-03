@@ -16,12 +16,13 @@ type fakeJobStore struct {
 	tasks          map[string]string
 	workspaceIDs   map[string]string
 	workspacePaths map[string]string
+	executionModes map[string]string
 	steps          map[string]map[string]dag.StepRow
 	ended          []string // records "<id>:<status>" for JobEnd calls, for assertions
 }
 
 func newFakeJobStore() *fakeJobStore {
-	return &fakeJobStore{tasks: map[string]string{}, workspaceIDs: map[string]string{}, workspacePaths: map[string]string{}, steps: map[string]map[string]dag.StepRow{}}
+	return &fakeJobStore{tasks: map[string]string{}, workspaceIDs: map[string]string{}, workspacePaths: map[string]string{}, executionModes: map[string]string{}, steps: map[string]map[string]dag.StepRow{}}
 }
 
 func (f *fakeJobStore) JobStart(id, task, workspaceID, workspacePath string) error {
@@ -42,6 +43,12 @@ func (f *fakeJobStore) JobTask(id string) (string, error) {
 		return "", errNotFound{id}
 	}
 	return task, nil
+}
+
+func (f *fakeJobStore) JobExecutionMode(id string) (string, error) {
+	mode := f.executionModes[id]
+	if mode == "" { mode = "live" }
+	return mode, nil
 }
 
 func (f *fakeJobStore) JobWorkspace(id string) (string, string, error) {
@@ -152,5 +159,23 @@ func TestResumeRejectsLegacyJobWithoutWorkspaceIdentity(t *testing.T) {
 	_, err := app.Resume(context.Background(), "job-legacy")
 	if err == nil || !strings.Contains(err.Error(), "workspace 身份记录") {
 		t.Fatalf("expected unbound legacy job to be rejected, got %v", err)
+	}
+}
+
+
+func TestResumeRejectsArchiveBeforeLoadingSteps(t *testing.T) {
+	store := newFakeJobStore()
+	store.tasks["archived"] = "historical task"
+	store.executionModes["archived"] = "archive"
+	store.steps["archived"] = map[string]dag.StepRow{
+		"step": {Agent: "coder", Status: string(dag.Running)},
+	}
+	app := &App{Store: store}
+	_, err := app.Resume(context.Background(), "archived")
+	if err == nil || !strings.Contains(err.Error(), "只读历史归档") {
+		t.Fatalf("expected archived job to be rejected, got %v", err)
+	}
+	if len(store.ended) != 0 {
+		t.Fatalf("archive rejection must not mutate job status: %v", store.ended)
 	}
 }
