@@ -95,6 +95,51 @@ func TestEncryptedVaultFTS5RoundTripAndPlaintextAbsence(t *testing.T) {
 		_ = db.Close()
 		t.Fatalf("FTS5 returned %d rows, want 1", matches)
 	}
+
+	if _, err := db.Exec("UPDATE projection SET payload=? WHERE event_id='event-1'", "LOOM_TEMPORARY_UPDATE_MARKER"); err != nil {
+		_ = db.Close()
+		t.Fatalf("update FTS projection: %v", err)
+	}
+	if err := db.QueryRow(
+		"SELECT count(*) FROM projection_fts WHERE projection_fts MATCH ?",
+		"TEMPORARY_UPDATE_MARKER",
+	).Scan(&matches); err != nil || matches != 1 {
+		_ = db.Close()
+		t.Fatalf("FTS5 update trigger returned (%d, %v), want 1", matches, err)
+	}
+	if _, err := db.Exec("UPDATE projection SET payload=? WHERE event_id='event-1'", sentinel); err != nil {
+		_ = db.Close()
+		t.Fatalf("restore FTS projection payload: %v", err)
+	}
+	if _, err := db.Exec("INSERT INTO projection_fts(projection_fts) VALUES('rebuild')"); err != nil {
+		_ = db.Close()
+		t.Fatalf("rebuild external-content FTS index: %v", err)
+	}
+	if err := db.QueryRow(
+		"SELECT count(*) FROM projection_fts WHERE projection_fts MATCH ?",
+		"RAW_MEMORY_SENTINEL",
+	).Scan(&matches); err != nil || matches != 1 {
+		_ = db.Close()
+		t.Fatalf("FTS5 rebuild returned (%d, %v), want 1", matches, err)
+	}
+	if _, err := db.Exec("DELETE FROM projection WHERE event_id='event-1'"); err != nil {
+		_ = db.Close()
+		t.Fatalf("delete FTS projection: %v", err)
+	}
+	if err := db.QueryRow(
+		"SELECT count(*) FROM projection_fts WHERE projection_fts MATCH ?",
+		"RAW_MEMORY_SENTINEL",
+	).Scan(&matches); err != nil || matches != 0 {
+		_ = db.Close()
+		t.Fatalf("FTS5 delete trigger returned (%d, %v), want 0", matches, err)
+	}
+	if _, err := db.Exec(
+		"INSERT INTO projection(event_id,session_id,kind,payload) VALUES (?,?,?,?)",
+		"event-1", "session-1", "tool_call", sentinel,
+	); err != nil {
+		_ = db.Close()
+		t.Fatalf("reinsert FTS projection: %v", err)
+	}
 	if err := db.Close(); err != nil {
 		t.Fatalf("close encrypted vault: %v", err)
 	}
