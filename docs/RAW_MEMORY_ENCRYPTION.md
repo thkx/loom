@@ -125,10 +125,14 @@ distribution model while encrypting the database as a whole.
   commits tamper-proof or rollback-resistant.
 - Consequently, the candidate is **not accepted for Loom's current WAL
   configuration** where preserving every acknowledged commit against offline
-  tampering is a requirement. A rollback-journal configuration may still be
-  viable because each SQLite transaction is committed into the authenticated
-  container, but it requires its own crash/recovery tests and performance
-  comparison before any production decision. Never silently disable WAL.
+  tampering is a requirement. The isolated POC's first rollback-journal crash
+  probes now pass: a committed transaction survives abrupt process exit, an
+  interrupted uncommitted transaction is rolled back on reopen, and the
+  rollback journal does not contain the raw-memory sentinel in plaintext.
+  This makes rollback-journal mode a viable candidate for further evaluation,
+  not a production decision. It still needs a realistic workload/performance
+  comparison, backup/restore and key lifecycle validation, and full Loom Store
+  regression tests. Never silently disable WAL.
 - The live vault format is not a raw SQLite file and cannot be opened by ordinary
   SQLite tools. All maintenance, export, and backup paths must use the vault API.
 - Authenticated mode must be explicitly enabled both at creation and every reopen;
