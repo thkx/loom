@@ -28,11 +28,11 @@ type memoryExportHeader struct {
 }
 
 type memoryExportRecord struct {
-	Type  string              `json:"type"`
-	Job   *memoryExportJob    `json:"job,omitempty"`
-	Step  *memoryExportStep   `json:"step,omitempty"`
-	Event    *memoryExportEvent    `json:"event,omitempty"`
-	Checksum *memoryExportChecksum `json:"checksum,omitempty"`
+	Type     string                 `json:"type"`
+	Job      *memoryExportJob       `json:"job,omitempty"`
+	Step     *memoryExportStep      `json:"step,omitempty"`
+	Event    *memoryExportEvent     `json:"event,omitempty"`
+	Checksum *memoryExportChecksum  `json:"checksum,omitempty"`
 }
 
 type memoryExportChecksum struct {
@@ -95,7 +95,7 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath 
 	defer tx.Rollback()
 
 	hasher := sha256.New()
-		hashedWriter := io.MultiWriter(w, hasher)
+	hashedWriter := io.MultiWriter(w, hasher)
 	enc := json.NewEncoder(hashedWriter)
 	enc.SetEscapeHTML(false)
 	records := 1 // header
