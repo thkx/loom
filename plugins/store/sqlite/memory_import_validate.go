@@ -14,9 +14,27 @@ import (
 )
 
 const (
-	memoryImportMaxLineBytes = 8 << 20 // 8 MiB per JSONL record.
-	memoryImportMaxRecords   = 1_000_000
+	memoryImportMaxLineBytes         = 8 << 20 // 8 MiB per JSONL record.
+	memoryImportMaxRecords           = 1_000_000
+	memoryImportMaxIdentityFieldBytes = 1 << 10 // 1 KiB per retained identity field.
+	memoryImportMaxIdentityBytes      = 64 << 20 // 64 MiB total retained identity bytes.
 )
+
+type memoryImportIdentityBudget struct { used int64 }
+
+func (b *memoryImportIdentityBudget) add(values ...string) error {
+	for _, value := range values {
+		length := int64(len(value))
+		if length > memoryImportMaxIdentityFieldBytes {
+			return fmt.Errorf("memory export identity field exceeds %d-byte limit", memoryImportMaxIdentityFieldBytes)
+		}
+		if b.used > memoryImportMaxIdentityBytes-length {
+			return fmt.Errorf("memory export identities exceed %d-byte aggregate limit", memoryImportMaxIdentityBytes)
+		}
+		b.used += length
+	}
+	return nil
+}
 
 type validatedMemoryExport struct {
 	Header        memoryExportHeader
@@ -89,6 +107,7 @@ func walkMemoryExport(r io.Reader, visit func(memoryExportRecord) error) (valida
 	stepIDs := make(map[struct { jobID string; stepID string }]struct{})
 	eventIDs := make(map[string]struct{})
 	eventSequences := make(map[struct { sessionID string; seq int }]struct{})
+	var identityBudget memoryImportIdentityBudget
 	phase := 0 // job=1, step=2, event=3
 	checksumSeen := false
 
@@ -141,6 +160,9 @@ func walkMemoryExport(r io.Reader, visit func(memoryExportRecord) error) (valida
 			if strings.TrimSpace(job.ID) == "" || job.WorkspaceID != archive.Header.WorkspaceID {
 				return archive, fmt.Errorf("job record at line %d has invalid identity or workspace", lineNumber)
 			}
+			if err := identityBudget.add(job.ID); err != nil {
+				return archive, fmt.Errorf("job %q: %w", job.ID, err)
+			}
 			if archive.Header.Version == 3 && job.ExecutionMode != "live" && job.ExecutionMode != "archive" {
 				return archive, fmt.Errorf("job %q has invalid execution_mode %q", job.ID, job.ExecutionMode)
 			}
@@ -161,6 +183,9 @@ func walkMemoryExport(r io.Reader, visit func(memoryExportRecord) error) (valida
 			}
 			if _, exists := jobIDs[step.Job]; !exists {
 				return archive, fmt.Errorf("step %q references unknown job %q", step.ID, step.Job)
+			}
+			if err := identityBudget.add(step.Job, step.ID); err != nil {
+				return archive, fmt.Errorf("step identity: %w", err)
 			}
 			key := struct { jobID string; stepID string }{jobID: step.Job, stepID: step.ID}
 			if _, exists := stepIDs[key]; exists {
@@ -187,6 +212,9 @@ func walkMemoryExport(r io.Reader, visit func(memoryExportRecord) error) (valida
 			}
 			if _, exists := eventIDs[event.ID]; exists {
 				return archive, fmt.Errorf("duplicate session event ID %q", event.ID)
+			}
+			if err := identityBudget.add(event.ID, event.SessionID); err != nil {
+				return archive, fmt.Errorf("session event identity: %w", err)
 			}
 			seqKey := struct { sessionID string; seq int }{sessionID: event.SessionID, seq: event.Seq}
 			if _, exists := eventSequences[seqKey]; exists {
