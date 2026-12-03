@@ -215,6 +215,10 @@ immediate failed under its historical toolchain; our current MSYS2/MinGW
 Windows runner did not reproduce that failure and completed the test suite.
 This is encouraging, but Loom still needs a full release build matrix and
 runtime OpenSSL packaging validation before claiming six-platform support.
+The driver declares `#cgo LDFLAGS: -lcrypto`; the POC CI installs OpenSSL on
+each OS, so production binaries will need a deliberate `libcrypto` packaging
+or static-linking strategy rather than assuming a stock Go binary is
+self-contained.
 
 A pure-Go SQLCipher page-format port was also reviewed. It is a codec, not a
 SQLite driver, and its own documentation explains that SQLCipher's codec hook
