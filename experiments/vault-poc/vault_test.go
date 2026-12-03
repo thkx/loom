@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/binary"
+	"encoding/hex"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -242,6 +244,116 @@ func TestWALFramesDoNotExposePlaintext(t *testing.T) {
 	t.Log("WAL mode confirmed; the raw-memory sentinel is absent from the live WAL file")
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestVaultWALCrashRecoveryAndBackupRestore(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "crash.vault")
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := exec.Command(os.Args[0], "-test.run=^TestVaultCrashWriterProcess$")
+	cmd.Env = append(os.Environ(),
+		"LOOM_VAULT_CRASH_WRITER=1",
+		"LOOM_VAULT_CRASH_PATH="+path,
+		"LOOM_VAULT_CRASH_KEY="+hex.EncodeToString(key),
+	)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("crash-writer subprocess: %v\n%s", err, output)
+	}
+
+	// The child intentionally exited without closing SQLite. Its committed WAL
+	// must remain encrypted and be replayable by a fresh process/connection.
+	assertNoPlaintext(t, dir)
+	db, err := vault.Open(sqlite.Config{
+		Path: path, MaxOpenConns: 1,
+		Pragmas: sqlite.Pragmas{JournalMode: sqlite.JournalWAL},
+	}, vault.Options{Key: key, Authenticate: true})
+	if err != nil {
+		t.Fatalf("reopen after unclean process exit: %v", err)
+	}
+	var got string
+	if err := db.QueryRow("SELECT payload FROM crash_probe WHERE id=1").Scan(&got); err != nil {
+		_ = db.Close()
+		t.Fatalf("read committed WAL record after recovery: %v", err)
+	}
+	if got != sentinel {
+		_ = db.Close()
+		t.Fatalf("recovered payload mismatch: got %q", got)
+	}
+	var integrity string
+	if err := db.QueryRow("PRAGMA integrity_check").Scan(&integrity); err != nil || integrity != "ok" {
+		_ = db.Close()
+		t.Fatalf("integrity_check after WAL recovery = (%q, %v)", integrity, err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close recovered vault: %v", err)
+	}
+
+	// A closed encrypted container can be copied as a cold backup and restored
+	// byte-for-byte, provided the separately held key is restored too.
+	backupPath := filepath.Join(dir, "crash.backup")
+	copyFile(t, path, backupPath)
+	restoredPath := filepath.Join(dir, "restored.vault")
+	copyFile(t, backupPath, restoredPath)
+	restored, err := vault.Open(sqlite.Config{Path: restoredPath, MaxOpenConns: 1}, vault.Options{
+		Key: key, Authenticate: true,
+	})
+	if err != nil {
+		t.Fatalf("open restored backup: %v", err)
+	}
+	if err := restored.QueryRow("SELECT payload FROM crash_probe WHERE id=1").Scan(&got); err != nil {
+		_ = restored.Close()
+		t.Fatalf("read restored backup: %v", err)
+	}
+	if got != sentinel {
+		_ = restored.Close()
+		t.Fatalf("restored backup payload mismatch: got %q", got)
+	}
+	if err := restored.Close(); err != nil {
+		t.Fatalf("close restored backup: %v", err)
+	}
+}
+
+func TestVaultCrashWriterProcess(t *testing.T) {
+	if os.Getenv("LOOM_VAULT_CRASH_WRITER") != "1" {
+		return
+	}
+	path := os.Getenv("LOOM_VAULT_CRASH_PATH")
+	key, err := hex.DecodeString(os.Getenv("LOOM_VAULT_CRASH_KEY"))
+	if err != nil {
+		t.Fatalf("decode crash-writer key: %v", err)
+	}
+	db, err := vault.Open(sqlite.Config{
+		Path: path, MaxOpenConns: 1,
+		Pragmas: sqlite.Pragmas{JournalMode: sqlite.JournalWAL},
+	}, vault.Options{Key: key, Authenticate: true})
+	if err != nil {
+		t.Fatalf("open crash-writer vault: %v", err)
+	}
+	if _, err := db.Exec("CREATE TABLE crash_probe (id INTEGER PRIMARY KEY, payload TEXT NOT NULL)"); err != nil {
+		t.Fatalf("create crash probe table: %v", err)
+	}
+	if _, err := db.Exec("INSERT INTO crash_probe(id,payload) VALUES (1,?)", sentinel); err != nil {
+		t.Fatalf("commit crash probe row: %v", err)
+	}
+
+	// Deliberately bypass database/sql Close and SQLite checkpointing to model
+	// abrupt process termination after a successful commit.
+	os.Exit(0)
+}
+
+func copyFile(t *testing.T, source, destination string) {
+	t.Helper()
+	data, err := os.ReadFile(source)
+	if err != nil {
+		t.Fatalf("read %q: %v", source, err)
+	}
+	if err := os.WriteFile(destination, data, 0o600); err != nil {
+		t.Fatalf("write %q: %v", destination, err)
 	}
 }
 
