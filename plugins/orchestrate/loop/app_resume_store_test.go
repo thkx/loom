@@ -187,3 +187,19 @@ func TestResumeRejectsArchiveBeforeLoadingSteps(t *testing.T) {
 		t.Fatalf("archive rejection must happen before loading steps; calls=%d", store.loadStepsCalls)
 	}
 }
+
+
+func TestResumeFailsClosedOnUnknownExecutionMode(t *testing.T) {
+	store := newFakeJobStore()
+	store.tasks["unknown-mode"] = "historical task"
+	store.executionModes["unknown-mode"] = "unexpected"
+	app := &App{Store: store}
+
+	_, err := app.Resume(context.Background(), "unknown-mode")
+	if err == nil || !strings.Contains(err.Error(), "不受支持") {
+		t.Fatalf("expected unknown execution mode to be rejected, got %v", err)
+	}
+	if store.loadStepsCalls != 0 {
+		t.Fatalf("unknown execution mode must be rejected before loading steps; calls=%d", store.loadStepsCalls)
+	}
+}
