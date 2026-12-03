@@ -20,6 +20,8 @@ The probes check:
   and a closed encrypted container can be copied and restored with its key;
 - deleting the WAL after a committed-but-not-checkpointed transaction rolls
   that transaction back even though the main container uses authenticated mode;
+- missing keys fail closed, and an external replay anchor rejects restoration
+  of an older authenticated main-container generation.
 - rollback-journal mode recovers committed and interrupted transactions after
   an unclean process exit, while the rollback journal does not expose the raw
   memory sentinel in plaintext.
@@ -50,7 +52,9 @@ WAL coordination. A negative acceptance test also demonstrates that deleting
 an uncheckpointed WAL can roll back a transaction that had committed to WAL but
 had not yet advanced the authenticated main-container generation. This is an
 important integrity/durability boundary: authenticated main-container commits
-are not a tamper-proof log of every WAL commit. The POC also exercises
+are not a tamper-proof log of every WAL commit. The POC separately verifies
+that missing keys fail closed and that an external replay anchor rejects a
+valid but older main-container generation. The POC also exercises
 rollback-journal recovery for both a committed transaction and an interrupted
 uncommitted transaction; in the latter case the on-disk rollback journal is
 scanned for plaintext leakage before recovery.
