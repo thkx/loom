@@ -98,9 +98,8 @@ jobs:
         run: go vet -tags sqlite_fts5 ./...
 
   sqlcipher-poc-windows:
-    name: SQLCipher Windows CGo build (advisory)
+    name: SQLCipher POC (Windows CGo)
     runs-on: windows-latest
-    continue-on-error: true
     timeout-minutes: 30
     defaults:
       run:
@@ -127,11 +126,20 @@ jobs:
         working-directory: experiments/sqlcipher-poc
         run: go mod tidy
 
-      - name: Build SQLCipher POC
+      - name: Test SQLCipher POC (race detector)
         working-directory: experiments/sqlcipher-poc
         env:
           CGO_ENABLED: "1"
           CGO_CFLAGS: -IC:/msys64/mingw64/include
           CGO_LDFLAGS: -LC:/msys64/mingw64/lib
           CC: gcc
-        run: go test -c -tags sqlite_fts5 -o sqlcipher-poc.test.exe
+        run: go test -race -timeout 90s -tags sqlite_fts5 ./...
+
+      - name: Vet SQLCipher POC
+        working-directory: experiments/sqlcipher-poc
+        env:
+          CGO_ENABLED: "1"
+          CGO_CFLAGS: -IC:/msys64/mingw64/include
+          CGO_LDFLAGS: -LC:/msys64/mingw64/lib
+          CC: gcc
+        run: go vet -tags sqlite_fts5 ./...
