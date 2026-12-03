@@ -133,7 +133,7 @@ func rebuildMemorySearchProjection(db *sql.DB) error {
 		return err
 	}
 	type projectionRow struct {
-		rowid int64
+		rowid                             int64
 		eventID, sessionID, kind, payload string
 	}
 	var source []projectionRow
