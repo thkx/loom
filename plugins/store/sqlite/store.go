@@ -5,6 +5,8 @@ package sqlite
 
 import (
 	"database/sql"
+	"os"
+	"runtime"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -117,6 +119,14 @@ func Open(path string) (*Store, error) {
 	if _, err := db.Exec("CREATE INDEX IF NOT EXISTS idx_jobs_workspace_created ON jobs(workspace_id, created_at DESC)"); err != nil {
 		db.Close()
 		return nil, err
+	}
+	// Raw session events may contain user code and tool output. Keep the local
+	// database owner-readable only on Unix-like systems; Windows uses its ACLs.
+	if runtime.GOOS != "windows" && path != ":memory:" && !strings.HasPrefix(path, "file:") {
+		if err := os.Chmod(path, 0o600); err != nil {
+			db.Close()
+			return nil, err
+		}
 	}
 	return &Store{DB: db}, nil
 }

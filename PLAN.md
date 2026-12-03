@@ -672,7 +672,9 @@ selfheal 的设计落地顺序全部四步完成，但**整体仍然没有真的
 
 - [x] **总体设计**：盘点现有 session_events、jobs、steps 和 FactStore，明确 raw source 与派生索引的边界。
 - [x] **R1 workspace 身份**：CLI 对规范化 workdir 计算 SHA-256 workspace_id，写入 jobs；resume 校验 workspace 归属，不允许跨工作区误恢复。
-- [ ] **R1 Raw Foundation 余项**：评估原始事件的敏感信息、脱敏/保留与备份；定义按需 artifact capture 和内容哈希；保证 raw source 可追溯、可导出；评估 workspace 移动后的显式重绑方式。
+- [x] **R1 raw source 与本地文件权限**：复核 session_events 只追加保存完整模型请求/响应和工具输入/输出；Unix-like 系统 SQLite 文件权限收紧为 0600。
+- [ ] **R1 余项**：完成敏感字段脱敏/保留策略和 artifact capture 内容哈希；保证 raw source 可导出；评估静态加密和 workspace 移动后的显式重绑方式。
+- [x] **FTS5 运行时预检**：新增测试确认当前 modernc SQLite 构建包含 FTS5，正式索引实现可以基于现有依赖，不需要引入新数据库。
 - [ ] **R2 Retrieval Engine**：先验证 SQLite FTS5，再实现可重建词法索引、workspace 元数据过滤、证据扩展、去重、上下文预算和 retrieval trace；以离线查询集验证召回质量后再接入 Agent。
 - [ ] **R3 Optional Adaptive Memory**：仅在 R2 的实测质量不足时再加 embeddings/hybrid search；摘要、标签和经验提取始终保留原始来源引用，可重建、可纠正。
 - 明确暂缓：向量数据库、图数据库、Redis/NATS、独立记忆微服务，以及默认跨 workspace 全局检索。
