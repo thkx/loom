@@ -274,13 +274,14 @@ type AgentRunner interface {
 
 // StepRow 是 LoadSteps 返回的一条步骤状态，供 resume 时判断是否跳过（文档第 11.2 节）。
 type StepRow struct {
+	Agent, Input          string
 	Status, Output, Error string
 	DependsOn             []string
 }
 
 // StepSaver 由 store 插件实现，用于 resume。sqlite.Store 实现了这个接口。
 type StepSaver interface {
-	SaveStep(job, id string, status, output, errMsg string, dependsOn []string) error
+	SaveStep(job, id, agent, input, status, output, errMsg string, dependsOn []string) error
 	LoadSteps(job string) (map[string]StepRow, error)
 }
 
@@ -309,9 +310,35 @@ type Executor struct {
 // Run 执行整张 DAG 直到全部完成或某一步失败。返回失败的步骤（如果有）。span 覆盖整次
 // DAG 执行（可能跨多个批次），每个步骤的 runOne 会在它下面开一个子 span——parent 先被
 // trace.Start 包过一层再往下传给 runOne，子 span 才能正确挂到这个顶层 span 下面。
+// persistPlan writes every planned step before the first agent runs. A crash during
+// execution must leave enough information to reconstruct pending steps after restart.
+func (e *Executor) persistPlan(d *DAG) error {
+	if e.Saver == nil {
+		return nil
+	}
+	rows, err := e.Saver.LoadSteps(d.JobID)
+	if err != nil {
+		return fmt.Errorf("load persisted DAG steps: %w", err)
+	}
+	for _, st := range d.Steps {
+		if _, exists := rows[st.ID]; exists {
+			continue
+		}
+		if err := e.save(d.JobID, st, Pending, "", ""); err != nil {
+			e.reportSaveError(d.JobID, st.ID, err)
+			return fmt.Errorf("persist DAG plan step %s: %w", st.ID, err)
+		}
+	}
+	return nil
+}
+
 func (e *Executor) Run(parent context.Context, d *DAG) (failed *Step, err error) {
 	ctx, span := trace.Start(parent, "dag.Executor.Run", trace.Attr("job", d.JobID), trace.Attr("steps", len(d.Steps)))
 	defer func() { span.End(err) }()
+
+	if err := e.persistPlan(d); err != nil {
+		return nil, err
+	}
 
 	for !d.Done() {
 		batch := d.Ready()
@@ -351,7 +378,7 @@ func (e *Executor) runOne(ctx context.Context, d *DAG, st *Step) {
 		errMsg := fmt.Sprintf("未知 agent %q", st.Agent)
 		stepErr = errors.New(errMsg)
 		d.SetFailed(st.ID, errMsg)
-		e.saveOrWarn(d.JobID, st.ID, Failed, "", errMsg, st.DependsOn)
+		e.saveOrWarn(d.JobID, st, Failed, "", errMsg, st.DependsOn)
 		e.notifyDone(d, st.ID)
 		return
 	}
@@ -365,7 +392,7 @@ func (e *Executor) runOne(ctx context.Context, d *DAG, st *Step) {
 	if err != nil {
 		stepErr = err
 		d.SetFailed(st.ID, err.Error())
-		e.saveOrWarn(d.JobID, st.ID, Failed, "", err.Error(), st.DependsOn)
+		e.saveOrWarn(d.JobID, st, Failed, "", err.Error(), st.DependsOn)
 		e.notifyDone(d, st.ID)
 		return
 	}
@@ -389,7 +416,7 @@ func (e *Executor) runOne(ctx context.Context, d *DAG, st *Step) {
 	if err != nil {
 		stepErr = err
 		d.SetFailed(st.ID, err.Error())
-		e.saveOrWarn(d.JobID, st.ID, Failed, "", err.Error(), st.DependsOn)
+		e.saveOrWarn(d.JobID, st, Failed, "", err.Error(), st.DependsOn)
 	} else {
 		d.SetDone(st.ID, out)
 		// 这是用户报告的那个真实缺陷修复的地方：agent 本身跑成功了，但如果落库失败，
@@ -399,7 +426,7 @@ func (e *Executor) runOne(ctx context.Context, d *DAG, st *Step) {
 		// 和内存里真实发生过的事完全对不上。正确做法是把这一步在内存里也改判为失败，
 		// 让 Executor.Run 的 d.Failed() 检查能捕到它、让整个任务停下来，而不是悄悄
 		// 带着一个只存在于内存、从未真正持久化的"成功"往后走。
-		if saveErr := e.save(d.JobID, st.ID, Done, out, "", st.DependsOn); saveErr != nil {
+		if saveErr := e.save(d.JobID, st, Done, out, "", st.DependsOn); saveErr != nil {
 			msg := fmt.Sprintf("步骤执行成功，但保存结果失败（resume 时会丢失这一步的进度）: %s", saveErr.Error())
 			stepErr = fmt.Errorf("save step after success: %w", saveErr)
 			d.SetFailed(st.ID, msg)
@@ -407,7 +434,7 @@ func (e *Executor) runOne(ctx context.Context, d *DAG, st *Step) {
 			// 把失败原因也落库一次：这次 save 同样可能失败（比如数据库已经不可写），
 			// 但不能因为"可能也会失败"就不尝试——尽量让持久化状态跟上内存状态，
 			// 哪怕最终还是没写进去，至少试过——saveOrWarn 本身会在这次也失败时再报一次。
-			e.saveOrWarn(d.JobID, st.ID, Failed, "", msg, st.DependsOn)
+			e.saveOrWarn(d.JobID, st, Failed, "", msg, st.DependsOn)
 		}
 	}
 	e.notifyDone(d, st.ID)
@@ -418,9 +445,9 @@ func (e *Executor) runOne(ctx context.Context, d *DAG, st *Step) {
 // 成功、数据库说别的"这种致命的不一致——两边都是失败，只是数据库那条记录没更新成最新的
 // 失败原因。仍然要报出来（OnSaveError），因为 resume 时少了这条记录会影响进度重建，
 // 只是不需要像成功路径那样做"降级"处理（本来就是 Failed，没有更差的状态可以降级到）。
-func (e *Executor) saveOrWarn(job, id string, status Status, output, errMsg string, dependsOn []string) {
-	if err := e.save(job, id, status, output, errMsg, dependsOn); err != nil {
-		e.reportSaveError(job, id, err)
+func (e *Executor) saveOrWarn(job string, st *Step, status Status, output, errMsg string) {
+	if err := e.save(job, st, status, output, errMsg); err != nil {
+		e.reportSaveError(job, st.ID, err)
 	}
 }
 
@@ -462,7 +489,7 @@ func (e *Executor) tryReplay(ctx context.Context, d *DAG, st *Step) (history []a
 	}
 	if result.Complete {
 		d.SetDone(st.ID, result.FinalAnswer)
-		e.saveOrWarn(d.JobID, st.ID, Done, result.FinalAnswer, "", st.DependsOn)
+		e.saveOrWarn(d.JobID, st, Done, result.FinalAnswer, "", st.DependsOn)
 		return nil, true
 	}
 	return result.Messages, false
@@ -470,11 +497,11 @@ func (e *Executor) tryReplay(ctx context.Context, d *DAG, st *Step) (history []a
 
 // save 返回 SaveStep 的错误（而不是像之前那样直接丢弃），调用方（runOne）必须检查
 // 这个返回值——持久化失败时内存状态和落盘状态就已经不一致了，不能假装什么都没发生。
-func (e *Executor) save(job, id string, status Status, output, errMsg string, dependsOn []string) error {
+func (e *Executor) save(job string, st *Step, status Status, output, errMsg string) error {
 	if e.Saver == nil {
 		return nil
 	}
-	return e.Saver.SaveStep(job, id, string(status), output, errMsg, dependsOn)
+	return e.Saver.SaveStep(job, st.ID, st.Agent, st.Input, string(status), output, errMsg, st.DependsOn)
 }
 
 // notifyDone 把完成通知读出的 Step 快照传给 OnStepDone——调用方（main.go/事件总线）可能
