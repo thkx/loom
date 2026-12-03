@@ -57,7 +57,7 @@ CREATE INDEX IF NOT EXISTS idx_session_events_session ON session_events(session_
 -- steps：DAG 执行的步骤级状态，用于 resume（文档第 11.2 节、第 5.2 节）。
 -- depends_on 以逗号分隔存成文本，骨架版本不需要专门的关系表。
 CREATE TABLE IF NOT EXISTS steps (
-  job TEXT NOT NULL, id TEXT NOT NULL, agent TEXT, status TEXT NOT NULL,
+  job TEXT NOT NULL, id TEXT NOT NULL, agent TEXT, input TEXT NOT NULL DEFAULT '', status TEXT NOT NULL,
   output TEXT, error TEXT, depends_on TEXT,
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (job, id)
@@ -105,7 +105,46 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	if err := ensureStepInputColumn(db); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return &Store{DB: db}, nil
+}
+
+// ensureStepInputColumn upgrades databases created before DAG steps persisted
+// their original input. SQLite has no portable ADD COLUMN IF NOT EXISTS, so
+// inspect the table first and only run the ALTER for legacy databases.
+func ensureStepInputColumn(db *sql.DB) error {
+	rows, err := db.Query("PRAGMA table_info(steps)")
+	if err != nil {
+		return err
+	}
+	found := false
+	for rows.Next() {
+		var cid, notnull, pk int
+		var name, typ string
+		var defaultValue sql.NullString
+		if err := rows.Scan(&cid, &name, &typ, &notnull, &defaultValue, &pk); err != nil {
+			rows.Close()
+			return err
+		}
+		if name == "input" {
+			found = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if found {
+		return nil
+	}
+	_, err = db.Exec("ALTER TABLE steps ADD COLUMN input TEXT NOT NULL DEFAULT ''")
+	return err
 }
 
 func (s *Store) Close() error { return s.DB.Close() }
@@ -145,33 +184,34 @@ func (s *Store) RecordUsage(job, agent, route, model string, in, out int, cost f
 
 // ---------------- Steps（dag.StepSaver 实现，用于 resume） ----------------
 
-func (s *Store) SaveStep(job, id, status, output, errMsg string, dependsOn []string) error {
+func (s *Store) SaveStep(job, id, agent, input, status, output, errMsg string, dependsOn []string) error {
 	dep := strings.Join(dependsOn, ",")
-	_, err := s.DB.Exec(`INSERT INTO steps(job,id,agent,status,output,error,depends_on,updated_at)
-		VALUES(?,?,?,?,?,?,?,?)
-		ON CONFLICT(job,id) DO UPDATE SET status=excluded.status, output=excluded.output,
-		error=excluded.error, depends_on=excluded.depends_on, updated_at=excluded.updated_at`,
-		job, id, "", status, output, errMsg, dep, time.Now().Unix())
+	_, err := s.DB.Exec(`INSERT INTO steps(job,id,agent,input,status,output,error,depends_on,updated_at)
+		VALUES(?,?,?,?,?,?,?,?,?)
+		ON CONFLICT(job,id) DO UPDATE SET agent=excluded.agent, input=excluded.input,
+		status=excluded.status, output=excluded.output, error=excluded.error,
+		depends_on=excluded.depends_on, updated_at=excluded.updated_at`,
+		job, id, agent, input, status, output, errMsg, dep, time.Now().Unix())
 	return err
 }
 
 func (s *Store) LoadSteps(job string) (map[string]dag.StepRow, error) {
-	rows, err := s.DB.Query(`SELECT id, status, output, error, depends_on FROM steps WHERE job=?`, job)
+	rows, err := s.DB.Query(`SELECT id, agent, input, status, output, error, depends_on FROM steps WHERE job=?`, job)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := map[string]dag.StepRow{}
 	for rows.Next() {
-		var id, status, output, errMsg, dep string
-		if err := rows.Scan(&id, &status, &output, &errMsg, &dep); err != nil {
+		var id, agent, input, status, output, errMsg, dep string
+		if err := rows.Scan(&id, &agent, &input, &status, &output, &errMsg, &dep); err != nil {
 			return nil, err
 		}
 		var deps []string
 		if dep != "" {
 			deps = strings.Split(dep, ",")
 		}
-		out[id] = dag.StepRow{Status: status, Output: output, Error: errMsg, DependsOn: deps}
+		out[id] = dag.StepRow{Agent: agent, Input: input, Status: status, Output: output, Error: errMsg, DependsOn: deps}
 	}
 	return out, rows.Err()
 }

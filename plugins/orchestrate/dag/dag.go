@@ -378,7 +378,7 @@ func (e *Executor) runOne(ctx context.Context, d *DAG, st *Step) {
 		errMsg := fmt.Sprintf("未知 agent %q", st.Agent)
 		stepErr = errors.New(errMsg)
 		d.SetFailed(st.ID, errMsg)
-		e.saveOrWarn(d.JobID, st, Failed, "", errMsg, st.DependsOn)
+		e.saveOrWarn(d.JobID, st, Failed, "", errMsg)
 		e.notifyDone(d, st.ID)
 		return
 	}
@@ -392,7 +392,7 @@ func (e *Executor) runOne(ctx context.Context, d *DAG, st *Step) {
 	if err != nil {
 		stepErr = err
 		d.SetFailed(st.ID, err.Error())
-		e.saveOrWarn(d.JobID, st, Failed, "", err.Error(), st.DependsOn)
+		e.saveOrWarn(d.JobID, st, Failed, "", err.Error())
 		e.notifyDone(d, st.ID)
 		return
 	}
@@ -416,7 +416,7 @@ func (e *Executor) runOne(ctx context.Context, d *DAG, st *Step) {
 	if err != nil {
 		stepErr = err
 		d.SetFailed(st.ID, err.Error())
-		e.saveOrWarn(d.JobID, st, Failed, "", err.Error(), st.DependsOn)
+		e.saveOrWarn(d.JobID, st, Failed, "", err.Error())
 	} else {
 		d.SetDone(st.ID, out)
 		// 这是用户报告的那个真实缺陷修复的地方：agent 本身跑成功了，但如果落库失败，
@@ -426,7 +426,7 @@ func (e *Executor) runOne(ctx context.Context, d *DAG, st *Step) {
 		// 和内存里真实发生过的事完全对不上。正确做法是把这一步在内存里也改判为失败，
 		// 让 Executor.Run 的 d.Failed() 检查能捕到它、让整个任务停下来，而不是悄悄
 		// 带着一个只存在于内存、从未真正持久化的"成功"往后走。
-		if saveErr := e.save(d.JobID, st, Done, out, "", st.DependsOn); saveErr != nil {
+		if saveErr := e.save(d.JobID, st, Done, out, ""); saveErr != nil {
 			msg := fmt.Sprintf("步骤执行成功，但保存结果失败（resume 时会丢失这一步的进度）: %s", saveErr.Error())
 			stepErr = fmt.Errorf("save step after success: %w", saveErr)
 			d.SetFailed(st.ID, msg)
@@ -434,7 +434,7 @@ func (e *Executor) runOne(ctx context.Context, d *DAG, st *Step) {
 			// 把失败原因也落库一次：这次 save 同样可能失败（比如数据库已经不可写），
 			// 但不能因为"可能也会失败"就不尝试——尽量让持久化状态跟上内存状态，
 			// 哪怕最终还是没写进去，至少试过——saveOrWarn 本身会在这次也失败时再报一次。
-			e.saveOrWarn(d.JobID, st, Failed, "", msg, st.DependsOn)
+			e.saveOrWarn(d.JobID, st, Failed, "", msg)
 		}
 	}
 	e.notifyDone(d, st.ID)
@@ -489,7 +489,7 @@ func (e *Executor) tryReplay(ctx context.Context, d *DAG, st *Step) (history []a
 	}
 	if result.Complete {
 		d.SetDone(st.ID, result.FinalAnswer)
-		e.saveOrWarn(d.JobID, st, Done, result.FinalAnswer, "", st.DependsOn)
+		e.saveOrWarn(d.JobID, st, Done, result.FinalAnswer, "")
 		return nil, true
 	}
 	return result.Messages, false
@@ -501,7 +501,7 @@ func (e *Executor) save(job string, st *Step, status Status, output, errMsg stri
 	if e.Saver == nil {
 		return nil
 	}
-	return e.Saver.SaveStep(job, st.ID, st.Agent, st.Input, string(status), output, errMsg, st.DependsOn)
+	return e.Saver.SaveStep(job, st.ID, st.Agent, st.Input, string(status), output, errMsg)
 }
 
 // notifyDone 把完成通知读出的 Step 快照传给 OnStepDone——调用方（main.go/事件总线）可能
