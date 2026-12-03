@@ -186,7 +186,7 @@ The current implementation was checked before selecting an artifact archive form
 5. Existing V2 files remain readable/exportable as legacy archives; do not mutate V2 semantics or pretend they can restore data until a V2 importer is separately implemented.
 6. Export files contain raw session payloads today. Adding artifacts increases the sensitivity and likely size of those files; retain exclusive creation, restrictive permissions, explicit workspace scope, and clear warnings. File mode alone is not encryption.
 
-7. The current `sqlite.Open` DSN configures WAL, busy timeout and synchronous mode, but does not enable SQLite foreign-key enforcement. Since SQLite foreign keys are connection-local, the artifact schema must not ship until the connection setup explicitly enables `foreign_keys=ON` (or the equivalent modernc pragma for every connection) and tests prove that an invalid `artifact_refs(workspace_id, sha256)` insert is rejected. Merely adding the SQL `FOREIGN KEY` clause is insufficient.
+7. At the time of the initial review, `sqlite.Open` did not enable SQLite foreign-key enforcement. The Artifact Capture branch now adds `_pragma=foreign_keys(ON)` to the SQLite DSN and a test that checks both `PRAGMA foreign_keys=1` and rejection of an invalid reference. This change is committed but has not yet been executed by CI; keep the artifact schema gated until that test runs successfully. SQLite foreign keys are connection-local, so future connection-pool changes must preserve the pragma on every connection.
 
 ### Implementation gate update
 
@@ -218,3 +218,8 @@ Interpretation limits:
 - The benchmark does not yet compare a filesystem CAS implementation, perform crash/power-loss tests, or measure full archive export/import.
 - A local run on the target storage device is still required before choosing an object-size limit. The current GitHub Actions runner-start failures mean no benchmark result is available yet.
 - Do not infer production suitability or a size cap from this harness alone. Use repeated measurements on representative real artifacts with sensitive content excluded or sanitized.
+
+
+## 13. SQLite foreign-key foundation (2026-12-03)
+
+The Store now requests `foreign_keys=ON` through the modernc SQLite DSN pragma. A focused test opens the real Store, verifies the pragma is active, and confirms SQLite rejects a child row with a missing parent. This is a prerequisite for Artifact Capture's composite workspace/blob reference, not an implementation of the artifact schema itself. CI execution is still pending; do not treat the source change as verified until the test job actually runs.
