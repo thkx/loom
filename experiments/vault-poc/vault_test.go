@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -112,6 +113,13 @@ func TestEncryptedVaultFTS5RoundTripAndPlaintextAbsence(t *testing.T) {
 		_ = wrong.Close()
 		t.Fatal("opening encrypted vault with a wrong key unexpectedly succeeded")
 	}
+	if missing, err := vault.Open(
+		sqlite.Config{Path: path, MaxOpenConns: 1},
+		vault.Options{Authenticate: true},
+	); err == nil {
+		_ = missing.Close()
+		t.Fatal("opening encrypted vault without a key unexpectedly succeeded")
+	}
 }
 
 func TestAuthenticatedVaultRejectsTampering(t *testing.T) {
@@ -186,6 +194,59 @@ func TestAuthenticatedVaultRejectsTampering(t *testing.T) {
 		if queryErr == nil && closeErr == nil {
 			t.Fatal("tampered authenticated vault was readable")
 		}
+	}
+}
+
+func TestReplayAnchorRejectsRollbackOfContainerGeneration(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "anchored.vault")
+	backupPath := filepath.Join(dir, "older-generation.vault")
+	anchorPath := filepath.Join(dir, "replay-anchor")
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		t.Fatal(err)
+	}
+	opts := vault.Options{
+		Key: key, Authenticate: true, Anchor: vault.FileAnchor(anchorPath),
+	}
+	cfg := sqlite.Config{Path: path, MaxOpenConns: 1}
+
+	db, err := vault.Open(cfg, opts)
+	if err != nil {
+		t.Fatalf("create anchored vault: %v", err)
+	}
+	if _, err := db.Exec("CREATE TABLE anchor_probe (id INTEGER PRIMARY KEY, payload TEXT NOT NULL)"); err != nil {
+		_ = db.Close()
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO anchor_probe(id,payload) VALUES (1,'first')"); err != nil {
+		_ = db.Close()
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	copyFile(t, path, backupPath)
+
+	db, err = vault.Open(cfg, opts)
+	if err != nil {
+		t.Fatalf("reopen anchored vault: %v", err)
+	}
+	if _, err := db.Exec("INSERT INTO anchor_probe(id,payload) VALUES (2,'second')"); err != nil {
+		_ = db.Close()
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Restore a valid, authenticated but older main-container generation.
+	copyFile(t, backupPath, path)
+	if stale, err := vault.Open(cfg, opts); err == nil {
+		_ = stale.Close()
+		t.Fatal("replay anchor accepted an older authenticated container generation")
+	} else if !errors.Is(err, vault.ErrRolledBack) {
+		t.Fatalf("expected ErrRolledBack, got %v", err)
 	}
 }
 
