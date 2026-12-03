@@ -184,6 +184,7 @@ func TestImportWorkspaceRejectsOrphanedJobScopedRows(t *testing.T) {
 			VALUES('orphan-event','job-import-a:orphan',0,'legacy',1,'{}')`},
 	}
 	for _, fixture := range fixtures {
+		fixture := fixture
 		t.Run(fixture.name, func(t *testing.T) {
 			store, err := Open(filepath.Join(t.TempDir(), "orphan.db"))
 			if err != nil {
