@@ -86,8 +86,12 @@ func BenchmarkArtifactBlobSQLiteWrite(b *testing.B) {
 				if err != nil {
 					b.Fatal(err)
 				}
-				_, err = tx.Exec("INSERT INTO artifact_bench(id, sha256, content) VALUES(?,?,?)",
-					fmt.Sprintf("artifact-%d", i), digest[:], payload)
+				// Reuse a bounded row so benchmark calibration (b.N) does not
+				// create an unbounded database proportional to the benchmark duration.
+				// This measures repeated BLOB write cost, not archive growth.
+				_, err = tx.Exec(`INSERT INTO artifact_bench(id, sha256, content) VALUES(?,?,?)
+					ON CONFLICT(id) DO UPDATE SET sha256=excluded.sha256, content=excluded.content`,
+					"artifact", digest[:], payload)
 				if err != nil {
 					_ = tx.Rollback()
 					b.Fatal(err)
