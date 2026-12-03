@@ -2,7 +2,6 @@ package sqlite
 
 import (
 	"crypto/sha256"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"math/rand"
@@ -139,7 +138,3 @@ func BenchmarkArtifactBlobJSONLBase64(b *testing.B) {
 	}
 }
 
-// Keep database/sql imported explicitly in this benchmark file so future
-// transaction benchmark variants can share the same helper without changing
-// production package dependencies.
-var _ *sql.DB
