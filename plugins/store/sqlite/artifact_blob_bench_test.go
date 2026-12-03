@@ -7,6 +7,7 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -147,4 +148,66 @@ func BenchmarkArtifactBlobJSONLBase64(b *testing.B) {
 			}
 		})
 	}
+}
+
+// BenchmarkArtifactBlobSQLiteCorpusFootprint keeps a fixed set of distinct
+// payloads in SQLite and reports the resulting database/WAL footprint. Repeated
+// iterations upsert the same content-addressed rows, so calibration does not
+// grow the database. This is a payload-only fixture, not the proposed
+// production artifact/reference schema or a filesystem-CAS comparison.
+func BenchmarkArtifactBlobSQLiteCorpusFootprint(b *testing.B) {
+	payloads := artifactBenchmarkPayloads()
+	names := make([]string, 0, len(payloads))
+	for name := range payloads {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	store, path := openArtifactBenchmarkStore(b)
+	defer store.Close()
+	if _, err := store.DB.Exec(`CREATE TABLE artifact_corpus (
+		sha256 BLOB PRIMARY KEY,
+		content BLOB NOT NULL
+	)`); err != nil {
+		b.Fatalf("create corpus table: %v", err)
+	}
+
+	var logicalBytes int64
+	for _, name := range names {
+		logicalBytes += int64(len(payloads[name]))
+	}
+	b.SetBytes(logicalBytes)
+	b.ReportMetric(float64(len(names)), "unique-blobs")
+	b.ReportMetric(float64(logicalBytes), "logical-corpus-B")
+	b.ResetTimer()
+
+	for i := 0; i < b.N; i++ {
+		tx, err := store.DB.Begin()
+		if err != nil {
+			b.Fatal(err)
+		}
+		for _, name := range names {
+			payload := payloads[name]
+			digest := sha256.Sum256(payload)
+			if _, err := tx.Exec(`INSERT INTO artifact_corpus(sha256, content) VALUES(?,?)
+				ON CONFLICT(sha256) DO UPDATE SET content=excluded.content`, digest[:], payload); err != nil {
+				_ = tx.Rollback()
+				b.Fatalf("write corpus item %q: %v", name, err)
+			}
+		}
+		if err := tx.Commit(); err != nil {
+			b.Fatal(err)
+		}
+	}
+
+	b.StopTimer()
+	var storedBlobs int
+	if err := store.DB.QueryRow("SELECT COUNT(*) FROM artifact_corpus").Scan(&storedBlobs); err != nil {
+		b.Fatalf("count stored corpus blobs: %v", err)
+	}
+	if storedBlobs != len(names) {
+		b.Fatalf("stored %d unique blobs, want %d", storedBlobs, len(names))
+	}
+	b.ReportMetric(float64(storedBlobs), "stored-blobs")
+	reportArtifactDatabaseSize(b, path)
 }
