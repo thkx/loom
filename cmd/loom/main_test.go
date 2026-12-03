@@ -106,7 +106,6 @@ func TestMemoryExportCommandIsWorkspaceScopedAndRefusesOverwrite(t *testing.T) {
 	}
 }
 
-
 func TestMemoryPruneEventsDefaultsToDryRunAndRequiresApply(t *testing.T) {
 	root := t.TempDir()
 	dbPath := filepath.Join(root, "loom.db")
