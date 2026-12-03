@@ -501,7 +501,7 @@ func (e *Executor) save(job string, st *Step, status Status, output, errMsg stri
 	if e.Saver == nil {
 		return nil
 	}
-	return e.Saver.SaveStep(job, st.ID, st.Agent, st.Input, string(status), output, errMsg)
+	return e.Saver.SaveStep(job, st.ID, st.Agent, st.Input, string(status), output, errMsg, st.DependsOn)
 }
 
 // notifyDone 把完成通知读出的 Step 快照传给 OnStepDone——调用方（main.go/事件总线）可能
