@@ -1,6 +1,6 @@
 # Memory Export Import Contract
 
-> Status: the read-only archive validation pass is implemented. Database import/apply and CLI integration are not implemented yet.
+> Status: read-only V2/V3 preflight and transactional Store import are implemented. User-facing CLI integration is not implemented yet.
 
 ## Goals
 
@@ -28,19 +28,34 @@ Validation includes:
 
 The validator supports a first-pass workflow: callers can validate a file, close it, then reopen it for a later transactional apply pass. The apply pass must revalidate or otherwise bind itself to the exact same immutable file bytes (for example, by comparing a whole-file digest) to avoid a time-of-check/time-of-use substitution.
 
-## Required apply semantics (not yet implemented)
+## Implemented transactional apply
 
-1. Require an explicit destination workspace ID and path. Do not use the source workspace ID as destination identity.
-2. Require the destination to be empty for the imported history scope, or reject all conflicting job/event/step IDs before writing. Do not silently overwrite existing rows.
-3. Reopen and validate the exact same archive bytes before applying; reject if the file changed after preflight.
-4. Perform all inserts in one SQLite transaction. Any insert, constraint, or derived projection failure rolls back the entire import.
+1. Require an explicit destination workspace ID and path. Do not use the source workspace ID as destination identity. The destination workspace must contain no existing jobs.
+2. Reject a destination workspace that already contains jobs. Global job/event ID collisions and step conflicts are rejected by database constraints; no rows are overwritten.
+3. Copy the input into a private 0600 temporary spool, validate it, then replay and revalidate that same spool while applying. Compare content digest, header, and record counts before commit.
+4. Perform all inserts in one SQLite transaction. Any parse, checksum, insert, constraint, or derived projection failure rolls back the entire import.
 5. Insert jobs with execution_mode='archive' regardless of source V2/V3 status or source V3 execution_mode.
 6. Preserve source job status and step status as historical values. These values must not make imported work resumable.
 7. Remap each job's workspace ID/path to the explicit destination. Validate that every step and event belongs to an imported job.
-8. Insert raw session events through the same transaction-safe path that maintains the redacted search projection and FTS index. Do not insert only into the raw table or bypass existing cleanup triggers.
-9. Verify imported record counts and any required derived-index invariants before commit.
+8. Insert raw session events through the shared transaction-scoped append path, which writes the redacted search projection and maintains FTS transactionally. Do not insert only into the raw table or bypass existing cleanup triggers.
+9. Verify imported job/step/event counts and projection count before commit.
 10. Treat this as a history import, not full workspace restore: facts, usage, decisions, policy state, workspace files, secrets, external dependencies, and artifacts are not included in this format.
 
 ## Integrity and trust limits
 
 The SHA-256 trailer detects accidental corruption and truncation. It is not an authenticity mechanism: an attacker able to rewrite the archive can recompute it. Imports must still be treated as untrusted historical data, never executable instructions. A valid checksum does not make raw payload safe to display or execute.
+
+
+## Current implementation and tests
+
+`Store.ImportWorkspace` is implemented as a history-only Store API. It does not expose a CLI command yet. Tests cover:
+
+- V3 export round-trip into a different destination workspace.
+- V2 legacy import where the source has no `execution_mode`.
+- Forced `archive` mode while preserving source job/step statuses as historical values.
+- Destination workspace ID/path remapping.
+- Raw event preservation and redacted search projection/FTS availability.
+- Full transaction rollback when projection insertion fails.
+- Rejection of a non-empty destination workspace and a corrupted archive.
+
+The input is copied to a private temporary spool before validation so the caller's stream cannot change between passes. The same spool is parsed a second time inside the transaction; the verified content digest and record summary must match the preflight pass before commit.
