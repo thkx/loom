@@ -1,0 +1,98 @@
+package sqlite
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/thkx/loom/kernel/eventlog"
+)
+
+func TestExportWorkspaceWritesOnlySelectedWorkspace(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "export.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	for _, job := range []struct {
+		id, workspace string
+	}{
+		{"job-export-a", "workspace-a"},
+		{"job-export-b", "workspace-b"},
+	} {
+		if err := store.JobStart(job.id, "task "+job.id, job.workspace, "/work/"+job.workspace); err != nil {
+			t.Fatalf("create job %s: %v", job.id, err)
+		}
+		if err := store.SaveStep(job.id, "inspect", "coder", "inspect source", "done", "step result", "", nil); err != nil {
+			t.Fatalf("save step %s: %v", job.id, err)
+		}
+		if err := store.AppendEvent(eventlog.Row{
+			ID: "event-" + job.id, SessionID: job.id + ":inspect", Seq: 0,
+			Kind: "tool_call", Time: time.Unix(123, 0),
+			Payload: `{"tool":"read_file","result":"raw source evidence"}`,
+		}); err != nil {
+			t.Fatalf("append event %s: %v", job.id, err)
+		}
+	}
+
+	var output bytes.Buffer
+	summary, err := store.ExportWorkspace(context.Background(), "workspace-a", "/work/workspace-a", &output)
+	if err != nil {
+		t.Fatalf("export workspace: %v", err)
+	}
+	if summary.Jobs != 1 || summary.Steps != 1 || summary.Events != 1 {
+		t.Fatalf("unexpected export counts: %+v", summary)
+	}
+
+	lines := strings.Split(strings.TrimSpace(output.String()), "
+")
+	if len(lines) != 4 {
+		t.Fatalf("expected header + job + step + event, got %d lines: %s", len(lines), output.String())
+	}
+	var header map[string]any
+	if err := json.Unmarshal([]byte(lines[0]), &header); err != nil {
+		t.Fatalf("decode export header: %v", err)
+	}
+	if header["type"] != "header" || header["version"] != float64(1) || header["workspace_id"] != "workspace-a" {
+		t.Fatalf("unexpected export header: %+v", header)
+	}
+	for _, line := range lines[1:] {
+		if strings.Contains(line, "job-export-b") || strings.Contains(line, "workspace-b") {
+			t.Fatalf("export leaked another workspace: %s", line)
+		}
+	}
+	var eventRecord struct {
+		Type  string `json:"type"`
+		Event struct {
+			ID      string `json:"event_id"`
+			Payload string `json:"payload"`
+		} `json:"event"`
+	}
+	if err := json.Unmarshal([]byte(lines[3]), &eventRecord); err != nil {
+		t.Fatalf("decode event record: %v", err)
+	}
+	if eventRecord.Type != "session_event" || eventRecord.Event.ID != "event-job-export-a" ||
+		eventRecord.Event.Payload != `{"tool":"read_file","result":"raw source evidence"}` {
+		t.Fatalf("raw event payload/provenance changed during export: %+v", eventRecord)
+	}
+}
+
+func TestExportWorkspaceRequiresScopeAndWriter(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "export-errors.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	if _, err := store.ExportWorkspace(context.Background(), "", "", &bytes.Buffer{}); err == nil {
+		t.Fatal("expected empty workspace ID to be rejected")
+	}
+	if _, err := store.ExportWorkspace(context.Background(), "workspace-a", "", nil); err == nil {
+		t.Fatal("expected nil export writer to be rejected")
+	}
+}
