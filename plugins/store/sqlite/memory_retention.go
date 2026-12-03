@@ -19,6 +19,13 @@ const sessionEventJobIDExpr = `CASE
 	ELSE e.session_id
 END`
 
+const sessionEventRetentionEligible = `
+	AND j.status <> 'running'
+	AND NOT EXISTS (
+		SELECT 1 FROM steps s
+		WHERE s.job=j.id AND s.status <> 'done'
+	)`
+
 func validateSessionEventRetention(workspaceID string, before time.Time) error {
 	if strings.TrimSpace(workspaceID) == "" {
 		return errors.New("workspace_id is required for session event retention")
@@ -30,8 +37,9 @@ func validateSessionEventRetention(workspaceID string, before time.Time) error {
 }
 
 // PreviewSessionEventRetention counts raw session events older than before in
-// exactly one workspace. Events without a matching job are intentionally
-// excluded because their workspace ownership cannot be established safely.
+// exactly one workspace. Events without a matching job are excluded because
+// ownership cannot be established safely. Active jobs and jobs with any
+// non-done DAG step are also excluded because resume depends on their event log.
 func (s *Store) PreviewSessionEventRetention(ctx context.Context, workspaceID string, before time.Time) (SessionEventRetentionPreview, error) {
 	preview := SessionEventRetentionPreview{WorkspaceID: workspaceID, Before: before}
 	if err := validateSessionEventRetention(workspaceID, before); err != nil {
@@ -41,15 +49,16 @@ func (s *Store) PreviewSessionEventRetention(ctx context.Context, workspaceID st
 	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*)
 		FROM session_events e
 		JOIN jobs j ON j.id=`+sessionEventJobIDExpr+`
-		WHERE j.workspace_id=? AND e.ts < ?`,
+		WHERE j.workspace_id=? AND e.ts < ?`+sessionEventRetentionEligible,
 		workspaceID, before.UnixMilli()).Scan(&preview.Events)
 	return preview, err
 }
 
 // PruneSessionEventsBefore permanently deletes raw session events older than
 // before in one workspace. The delete trigger removes the corresponding
-// redacted projection and FTS entry in the same SQLite transaction. Jobs,
-// steps, facts, usage, and user-created exports are deliberately untouched.
+// redacted projection and FTS entry in the same SQLite transaction. Active
+// jobs and jobs with pending/running/failed steps are protected for resume.
+// Jobs, steps, facts, usage, and user-created exports are not deleted.
 func (s *Store) PruneSessionEventsBefore(ctx context.Context, workspaceID string, before time.Time) (int64, error) {
 	if err := validateSessionEventRetention(workspaceID, before); err != nil {
 		return 0, err
@@ -66,7 +75,7 @@ func (s *Store) PruneSessionEventsBefore(ctx context.Context, workspaceID string
 			SELECT e.id
 			FROM session_events e
 			JOIN jobs j ON j.id=`+sessionEventJobIDExpr+`
-			WHERE j.workspace_id=? AND e.ts < ?
+			WHERE j.workspace_id=? AND e.ts < ?`+sessionEventRetentionEligible+`
 		)`, workspaceID, before.UnixMilli())
 	if err != nil {
 		return 0, err
