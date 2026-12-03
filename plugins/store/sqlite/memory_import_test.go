@@ -311,7 +311,7 @@ func TestImportWorkspaceRejectsJobIDCollisionInAnotherWorkspace(t *testing.T) {
 		t.Fatalf("create colliding job in another workspace: %v", err)
 	}
 	_, err = store.ImportWorkspace(context.Background(), bytes.NewReader(input), "destination-workspace", "/destination/workspace")
-	if err == nil || !strings.Contains(err.Error(), "orphaned jobs for imported job ID") {
+	if err == nil || !strings.Contains(err.Error(), "destination already contains job ID") {
 		t.Fatalf("expected explicit global job ID collision rejection, got %v", err)
 	}
 	var destinationJobs int
