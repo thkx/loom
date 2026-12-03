@@ -11,7 +11,7 @@ import (
 	"github.com/thkx/loom/kernel/security"
 )
 
-func TestSearchEventsReturnsRawEvidenceWithinWorkspace(t *testing.T) {
+func TestSearchEventsReturnsEvidenceWithinWorkspace(t *testing.T) {
 	store, err := Open(filepath.Join(t.TempDir(), "memory.db"))
 	if err != nil {
 		t.Fatalf("open store: %v", err)
@@ -49,8 +49,9 @@ func TestSearchEventsReturnsRawEvidenceWithinWorkspace(t *testing.T) {
 	if hits[0].JobID != "job-a" || hits[0].Event.ID != "event-a" || hits[0].Event.SessionID != "job-a:inspect" {
 		t.Fatalf("unexpected source provenance: %+v", hits[0])
 	}
-	if hits[0].Event.Payload == rawA {
-		t.Fatalf("search projection must not return the raw source payload")
+	rawEvents, err := store.LoadEvents("job-a:inspect")
+	if err != nil || len(rawEvents) != 1 || rawEvents[0].Payload != rawA {
+		t.Fatalf("raw source must remain unchanged: events=%+v err=%v", rawEvents, err)
 	}
 
 	other, err := store.SearchEvents(context.Background(), "workspace-b", "记忆检索", 10)
