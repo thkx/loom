@@ -11,17 +11,25 @@ import (
 )
 
 func BenchmarkAppendEventWAL(b *testing.B) {
-	benchmarkAppendEvent(b, "WAL")
+	benchmarkAppendEvent(b, "WAL", "NORMAL")
 }
 
 func BenchmarkAppendEventRollbackJournal(b *testing.B) {
-	benchmarkAppendEvent(b, "DELETE")
+	benchmarkAppendEvent(b, "DELETE", "NORMAL")
 }
 
-func benchmarkAppendEvent(b *testing.B, journalMode string) {
+func BenchmarkAppendEventWALFullSync(b *testing.B) {
+	benchmarkAppendEvent(b, "WAL", "FULL")
+}
+
+func BenchmarkAppendEventRollbackJournalFullSync(b *testing.B) {
+	benchmarkAppendEvent(b, "DELETE", "FULL")
+}
+
+func benchmarkAppendEvent(b *testing.B, journalMode, synchronous string) {
 	b.Helper()
 	path := filepath.Join(b.TempDir(), "baseline.db")
-	dsn := "file:" + path + "?_pragma=journal_mode(" + journalMode + ")&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"
+	dsn := "file:" + path + "?_pragma=journal_mode(" + journalMode + ")&_pragma=busy_timeout(5000)&_pragma=synchronous(" + synchronous + ")"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		b.Fatal(err)
