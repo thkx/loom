@@ -86,10 +86,16 @@ func ensureSessionEventFTS(db *sql.DB) error {
 				VALUES (new.rowid, new.session_id, new.kind, new.payload);
 			END`,
 	}
-	// SQLite triggers cannot call Go functions. Raw-event triggers are installed
-	// by the application write path instead; projection triggers remain SQL-only.
-	for _, trigger := range triggers[:3] {
-		if _, err := db.Exec(trigger); err != nil {
+	// Rebuild the projection without firing FTS maintenance triggers. This is
+	// important when the FTS virtual table has just been recreated: delete
+	// commands for rows that were never indexed make an external-content FTS5
+	// table report SQLITE_CORRUPT_VTAB.
+	for _, name := range []string{
+		"session_event_search_projection_ai",
+		"session_event_search_projection_ad",
+		"session_event_search_projection_au",
+	} {
+		if _, err := db.Exec("DROP TRIGGER IF EXISTS " + name); err != nil {
 			return err
 		}
 	}
@@ -119,6 +125,13 @@ func ensureSessionEventFTS(db *sql.DB) error {
 			VALUES('session_event_search_fts',?,?)
 			ON CONFLICT(name) DO UPDATE SET version=excluded.version, updated_at=excluded.updated_at`,
 			sessionEventFTSVersion, time.Now().Unix()); err != nil {
+			return err
+		}
+	}
+	// Install projection maintenance triggers only after any full rebuild has
+	// completed, so subsequent appends/updates/deletes stay incremental.
+	for _, trigger := range triggers[:3] {
+		if _, err := db.Exec(trigger); err != nil {
 			return err
 		}
 	}
