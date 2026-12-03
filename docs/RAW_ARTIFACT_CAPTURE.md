@@ -29,7 +29,7 @@ Artifact capture 应让 Loom 保留**明确选定的工程产物版本**，并�
 - 将“删除 session events”解释为删除 artifact；
 - 跨 workspace 默认共享或搜索。
 
-捕获必须经过现有 workspace path guard，拒绝 workspace 外路径和路径逃逸。捕获的是调用时字节快照；之后源文件变化不改变已归档版本。
+捕获必须经过现有 workspace path guard，拒绝 workspace 外路径和路径逃逸。该 guard 已检查词法路径及现有符号链接，但自身明确提示并发不可信进程替换路径组件时仍有 TOCTOU 边界；首版调用应避免与不可信并发写者共享工作区，或在实现时采用安全打开方式缩小检查与读取之间的窗口。捕获的是调用时字节快照；之后源文件变化不改变已归档版本。
 
 ## 3. 对象模型
 
@@ -72,6 +72,7 @@ Artifact capture 应让 Loom 保留**明确选定的工程产物版本**，并�
 - artifact_refs 是 provenance；不能只保留 hash 而丢掉来源关系。
 - 引用必须按 workspace 查询；跨 workspace 查询需要显式调用方授权。
 - media type 是提示性元数据，不作为信任依据；读取内容时仍按不可信数据处理。
+- SQLite 外键只有在连接启用 foreign_keys pragma 时才会执行；实现时必须明确启用并测试，不能仅声明 FOREIGN KEY 就假设约束生效。
 
 ## 4. 第一版存储选择：SQLite BLOB
 
