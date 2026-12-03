@@ -15,7 +15,9 @@ The probes check:
   rollback-journal-mode close;
 - tampering of the authoritative authenticated directory;
 - WAL mode is actually active and a unique raw-memory sentinel is absent from
-  the live `-wal` file before checkpoint.
+  the live `-wal` file before checkpoint;
+- an unclean child-process exit after a committed WAL write can be recovered,
+  and a closed encrypted container can be copied and restored with its key.
 
 Run:
 
@@ -35,9 +37,11 @@ the cipher in `passFile.WriteAt` / `ReadAt`, using a WAL-specific domain and
 The POC therefore tests the actual behavior rather than relying on the stale
 package-level wording: it verifies WAL mode, reads the live WAL before
 checkpoint, and checks for the unique raw-memory sentinel. This establishes
-confidentiality for that sentinel in the tested path; it does not by itself
-prove authenticated integrity of transient WAL frames, crash recovery, or
-cross-process WAL coordination.
+confidentiality for that sentinel in the tested path. A separate subprocess
+probe exercises one committed-WAL unclean-exit recovery and a closed-file copy
+restore. These are bounded checks, not exhaustive power-loss testing, and they
+do not prove authenticated integrity of transient WAL frames or cross-process
+WAL coordination.
 
 Loom's production Store enables WAL. The candidate is not a drop-in replacement
 until WAL encryption, integrity behavior, crash recovery, FTS compatibility,
