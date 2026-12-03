@@ -135,6 +135,12 @@ func TestMemoryPruneEventsDefaultsToDryRunAndRequiresApply(t *testing.T) {
 			t.Fatalf("append %s: %v", event.ID, err)
 		}
 	}
+	if err := store.JobEnd("job-prune-current", "done", 0, nil, ""); err != nil {
+		t.Fatalf("complete current workspace job: %v", err)
+	}
+	if err := store.JobEnd("job-prune-other", "done", 0, nil, ""); err != nil {
+		t.Fatalf("complete other workspace job: %v", err)
+	}
 	if err := store.Close(); err != nil {
 		t.Fatalf("close setup store: %v", err)
 	}
