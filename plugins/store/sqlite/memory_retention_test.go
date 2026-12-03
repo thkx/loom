@@ -207,12 +207,15 @@ func TestSessionEventRetentionRollsBackWhenDeleteTriggerFails(t *testing.T) {
 	if err := store.AppendEvent(event); err != nil {
 		t.Fatalf("append event: %v", err)
 	}
-	if _, err := store.DB.Exec(`CREATE TRIGGER reject_retention_delete
-		BEFORE DELETE ON session_events
+	// Fail inside the existing AFTER DELETE cleanup path, after the raw-row
+	// deletion has started and the projection trigger attempts to remove its row.
+	// This verifies SQLite rolls back the raw delete as well as derived-index work.
+	if _, err := store.DB.Exec(`CREATE TRIGGER reject_retention_projection_delete
+		BEFORE DELETE ON session_event_search_projection
 		BEGIN
-			SELECT RAISE(ABORT, 'injected retention delete failure');
+			SELECT RAISE(ABORT, 'injected projection delete failure');
 		END`); err != nil {
-		t.Fatalf("create failure trigger: %v", err)
+		t.Fatalf("create projection failure trigger: %v", err)
 	}
 
 	if _, err := store.PruneSessionEventsBefore(ctx, "workspace-rollback", time.Unix(200, 0)); err == nil {
@@ -231,5 +234,12 @@ func TestSessionEventRetentionRollsBackWhenDeleteTriggerFails(t *testing.T) {
 	if rawCount != 1 || projectionCount != 1 {
 		t.Fatalf("failed prune must preserve raw event and projection atomically: raw=%d projection=%d",
 			rawCount, projectionCount)
+	}
+	hits, err := store.SearchEvents(ctx, "workspace-rollback", "retention rollback marker", 10)
+	if err != nil {
+		t.Fatalf("search after failed prune: %v", err)
+	}
+	if len(hits) != 1 || hits[0].EventID != event.ID {
+		t.Fatalf("failed prune must preserve searchable projection: hits=%+v", hits)
 	}
 }
