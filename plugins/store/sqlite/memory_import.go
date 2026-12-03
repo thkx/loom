@@ -19,6 +19,12 @@ import (
 // the entire destination transaction back.
 func (s *Store) ImportWorkspace(ctx context.Context, source io.Reader, destinationWorkspaceID, destinationWorkspacePath string) (ExportSummary, error) {
 	var summary ExportSummary
+	if ctx == nil {
+		return summary, errors.New("memory import context is required")
+	}
+	if err := ctx.Err(); err != nil {
+		return summary, err
+	}
 	if source == nil {
 		return summary, errors.New("memory import reader is required")
 	}
@@ -37,7 +43,7 @@ func (s *Store) ImportWorkspace(ctx context.Context, source io.Reader, destinati
 	defer os.Remove(spoolPath)
 	defer spool.Close()
 
-	if _, err := io.Copy(spool, source); err != nil {
+	if _, err := io.Copy(spool, contextReader{ctx: ctx, reader: source}); err != nil {
 		return summary, fmt.Errorf("spool memory import: %w", err)
 	}
 	if err := spool.Sync(); err != nil {
@@ -47,9 +53,13 @@ func (s *Store) ImportWorkspace(ctx context.Context, source io.Reader, destinati
 		return summary, err
 	}
 
-	preflight, err := validateMemoryExport(spool)
+	preflight, err := validateMemoryExport(contextReader{ctx: ctx, reader: spool})
 	if err != nil {
 		return summary, fmt.Errorf("validate memory export: %w", err)
+	}
+
+	if err := ctx.Err(); err != nil {
+		return summary, err
 	}
 
 	tx, err := s.DB.BeginTx(ctx, nil)
@@ -69,7 +79,10 @@ func (s *Store) ImportWorkspace(ctx context.Context, source io.Reader, destinati
 	if _, err := spool.Seek(0, io.SeekStart); err != nil {
 		return summary, err
 	}
-	applied, err := walkMemoryExport(spool, func(record memoryExportRecord) error {
+	applied, err := walkMemoryExport(contextReader{ctx: ctx, reader: spool}, func(record memoryExportRecord) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		switch record.Type {
 		case "job":
 			job := record.Job
@@ -153,6 +166,20 @@ func (s *Store) ImportWorkspace(ctx context.Context, source io.Reader, destinati
 		return summary, err
 	}
 	return actual, nil
+}
+
+// contextReader stops a multi-stage import between underlying reads when its
+// caller cancels. It cannot interrupt a Reader already blocked inside Read.
+type contextReader struct {
+	ctx    context.Context
+	reader io.Reader
+}
+
+func (r contextReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.reader.Read(p)
 }
 
 func nullableImportString(value string) any {
