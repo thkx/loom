@@ -65,7 +65,7 @@ func TestExportWorkspaceWritesOnlySelectedWorkspace(t *testing.T) {
 	var jobRecord struct {
 		Type string `json:"type"`
 		Job struct {
-			ID string `json:"id"`
+			ID            string `json:"id"`
 			ExecutionMode string `json:"execution_mode"`
 		} `json:"job"`
 	}
@@ -128,7 +128,6 @@ func TestExportWorkspaceRequiresScopeAndWriter(t *testing.T) {
 	}
 }
 
-
 func TestExportWorkspacePreservesArchiveExecutionMode(t *testing.T) {
 	store, err := Open(filepath.Join(t.TempDir(), "export-archive.db"))
 	if err != nil {
@@ -137,7 +136,7 @@ func TestExportWorkspacePreservesArchiveExecutionMode(t *testing.T) {
 	defer store.Close()
 
 	for _, job := range []struct {
-		id string
+		id   string
 		mode string
 	}{
 		{id: "job-export-live", mode: "live"},
@@ -161,7 +160,7 @@ func TestExportWorkspacePreservesArchiveExecutionMode(t *testing.T) {
 		var record struct {
 			Type string `json:"type"`
 			Job struct {
-				ID string `json:"id"`
+				ID            string `json:"id"`
 				ExecutionMode string `json:"execution_mode"`
 			} `json:"job"`
 		}
