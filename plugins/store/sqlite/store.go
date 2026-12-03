@@ -186,15 +186,19 @@ func (s *Store) Recover() (int64, error) {
 	}
 	defer tx.Rollback()
 
-	r, err := tx.Exec(`UPDATE jobs SET status='failed', error='process restarted', ended_at=?
-		WHERE status='running' AND execution_mode='live'`, time.Now().Unix())
-	if err != nil {
+	// Repair steps only for jobs that are actually interrupted live executions.
+	// Run this before changing job status so completed/failed jobs with stale running
+	// step rows are not rewritten. Both updates remain atomic in this transaction.
+	if _, err := tx.Exec(`UPDATE steps SET status='pending'
+		WHERE status='running' AND job IN (
+			SELECT id FROM jobs WHERE status='running' AND execution_mode='live'
+		)`); err != nil {
 		return 0, err
 	}
 	// Archive jobs and their steps are historical evidence, not interrupted work.
-	// Only live jobs participate in startup recovery and become resumable again.
-	if _, err := tx.Exec(`UPDATE steps SET status='pending'
-		WHERE status='running' AND job IN (SELECT id FROM jobs WHERE execution_mode='live')`); err != nil {
+	r, err := tx.Exec(`UPDATE jobs SET status='failed', error='process restarted', ended_at=?
+		WHERE status='running' AND execution_mode='live'`, time.Now().Unix())
+	if err != nil {
 		return 0, err
 	}
 	if err := tx.Commit(); err != nil {
