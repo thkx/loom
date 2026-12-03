@@ -118,6 +118,9 @@ func TestJobExecutionModeMigrationDefaultsLegacyJobsToLive(t *testing.T) {
 	if mode != "live" {
 		t.Fatalf("new job mode = %q, want live", mode)
 	}
+	if _, err := store.DB.Exec("UPDATE jobs SET execution_mode='unexpected' WHERE id='legacy'"); err == nil {
+		t.Fatal("legacy schema migration must reject unsupported execution modes")
+	}
 }
 
 func TestRecoverPreservesArchiveJobsAndSteps(t *testing.T) {
@@ -170,5 +173,21 @@ func TestRecoverPreservesArchiveJobsAndSteps(t *testing.T) {
 	}
 	if archiveStatus != "running" || archiveStep != "running" {
 		t.Fatalf("archive history was mutated: job=%q step=%q", archiveStatus, archiveStep)
+	}
+}
+
+
+func TestNewSchemaRejectsUnsupportedExecutionMode(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "execution-mode-check.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	if err := store.JobStart("job", "task", "ws", "/work"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.Exec("UPDATE jobs SET execution_mode='unexpected' WHERE id='job'"); err == nil {
+		t.Fatal("new schema must reject unsupported execution modes")
 	}
 }
