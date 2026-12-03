@@ -266,3 +266,39 @@ func BenchmarkValidateMemoryExportIdentitySet(b *testing.B) {
 		}
 	}
 }
+
+func TestValidateMemoryExportRejectsDuplicateJSONKeys(t *testing.T) {
+	validJob := `{"type":"job","job":{"id":"job-a","task":"task","status":"done","workspace_id":"workspace-a","created_at":1}}`
+	cases := []struct {
+		name string
+		record string
+	}{
+		{name: "record type", record: `{"type":"job","type":"checksum","job":{}}`},
+		{name: "nested job identity", record: `{"type":"job","job":{"id":"job-a","id":"job-b","task":"task","status":"done","workspace_id":"workspace-a","created_at":1}}`},
+		{name: "nested unknown object", record: `{"type":"job","job":{"id":"job-a","task":"task","status":"done","workspace_id":"workspace-a","created_at":1,"metadata":{"scope":"a","scope":"b"}}}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			input := memoryExportFixture(t, 3, tc.record)
+			if _, err := validateMemoryExport(strings.NewReader(input)); err == nil || !strings.Contains(err.Error(), "duplicate JSON object key") {
+				t.Fatalf("expected duplicate JSON key rejection, got %v", err)
+			}
+		})
+	}
+
+	t.Run("header version", func(t *testing.T) {
+		header := `{"type":"header","version":2,"version":3,"workspace_id":"workspace-a","exported_at":"2026-12-04T00:00:00Z"}` + "\n"
+		body := header + validJob + "\n"
+		digest := sha256.Sum256([]byte(body))
+		trailer, err := json.Marshal(memoryExportRecord{Type: "checksum", Checksum: &memoryExportChecksum{
+			Algorithm: "sha256", Digest: hex.EncodeToString(digest[:]), Records: 2,
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		input := body + string(trailer) + "\n"
+		if _, err := validateMemoryExport(strings.NewReader(input)); err == nil || !strings.Contains(err.Error(), "duplicate JSON object key") {
+			t.Fatalf("expected duplicate header key rejection, got %v", err)
+		}
+	})
+}
