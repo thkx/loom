@@ -26,12 +26,6 @@ func TestOpenEnablesForeignKeyEnforcement(t *testing.T) {
 		}
 		connections = append(connections, conn)
 	}
-	defer func() {
-		for _, conn := range connections {
-			_ = conn.Close()
-		}
-	}()
-
 	for i, conn := range connections {
 		var enabled int
 		if err := conn.QueryRowContext(context.Background(), "PRAGMA foreign_keys").Scan(&enabled); err != nil {
@@ -39,6 +33,11 @@ func TestOpenEnablesForeignKeyEnforcement(t *testing.T) {
 		}
 		if enabled != 1 {
 			t.Fatalf("foreign key enforcement is disabled on connection %d (PRAGMA foreign_keys=%d)", i, enabled)
+		}
+	}
+	for _, conn := range connections {
+		if err := conn.Close(); err != nil {
+			t.Fatalf("release pooled connection: %v", err)
 		}
 	}
 
