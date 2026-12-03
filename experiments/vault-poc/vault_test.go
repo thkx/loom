@@ -44,16 +44,30 @@ func TestEncryptedVaultFTS5RoundTripAndPlaintextAbsence(t *testing.T) {
 	}
 
 	schema := []string{
-		`CREATE TABLE projection (id INTEGER PRIMARY KEY, payload TEXT NOT NULL)`,
+		`CREATE TABLE projection (
+			rowid INTEGER PRIMARY KEY,
+			event_id TEXT NOT NULL UNIQUE,
+			session_id TEXT NOT NULL,
+			kind TEXT NOT NULL,
+			payload TEXT NOT NULL
+		)`,
 		`CREATE VIRTUAL TABLE projection_fts USING fts5(
-			payload, content='projection', content_rowid='id', tokenize='trigram'
+			session_id UNINDEXED, kind UNINDEXED, payload,
+			content='projection', content_rowid='rowid', tokenize='trigram'
 		)`,
 		`CREATE TRIGGER projection_ai AFTER INSERT ON projection BEGIN
-			INSERT INTO projection_fts(rowid, payload) VALUES (new.id, new.payload);
+			INSERT INTO projection_fts(rowid, session_id, kind, payload)
+			VALUES (new.rowid, new.session_id, new.kind, new.payload);
 		END`,
 		`CREATE TRIGGER projection_ad AFTER DELETE ON projection BEGIN
-			INSERT INTO projection_fts(projection_fts, rowid, payload)
-			VALUES ('delete', old.id, old.payload);
+			INSERT INTO projection_fts(projection_fts, rowid, session_id, kind, payload)
+			VALUES ('delete', old.rowid, old.session_id, old.kind, old.payload);
+		END`,
+		`CREATE TRIGGER projection_au AFTER UPDATE ON projection BEGIN
+			INSERT INTO projection_fts(projection_fts, rowid, session_id, kind, payload)
+			VALUES ('delete', old.rowid, old.session_id, old.kind, old.payload);
+			INSERT INTO projection_fts(rowid, session_id, kind, payload)
+			VALUES (new.rowid, new.session_id, new.kind, new.payload);
 		END`,
 	}
 	for _, stmt := range schema {
@@ -62,7 +76,10 @@ func TestEncryptedVaultFTS5RoundTripAndPlaintextAbsence(t *testing.T) {
 			t.Fatalf("create FTS5 external-content schema: %v", err)
 		}
 	}
-	if _, err := db.Exec("INSERT INTO projection(payload) VALUES (?)", sentinel); err != nil {
+	if _, err := db.Exec(
+		"INSERT INTO projection(event_id,session_id,kind,payload) VALUES (?,?,?,?)",
+		"event-1", "session-1", "tool_call", sentinel,
+	); err != nil {
 		_ = db.Close()
 		t.Fatalf("insert sentinel: %v", err)
 	}
@@ -89,7 +106,7 @@ func TestEncryptedVaultFTS5RoundTripAndPlaintextAbsence(t *testing.T) {
 		t.Fatalf("reopen encrypted vault: %v", err)
 	}
 	var got string
-	if err := reopened.QueryRow("SELECT payload FROM projection WHERE id=1").Scan(&got); err != nil {
+	if err := reopened.QueryRow("SELECT payload FROM projection WHERE event_id='event-1'").Scan(&got); err != nil {
 		_ = reopened.Close()
 		t.Fatalf("read raw projection after reopen: %v", err)
 	}
