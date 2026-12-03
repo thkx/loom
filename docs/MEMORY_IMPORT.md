@@ -59,3 +59,8 @@ The SHA-256 trailer detects accidental corruption and truncation. It is not an a
 - Rejection of a non-empty destination workspace and a corrupted archive.
 
 The input is copied to a private temporary spool before validation so the caller's stream cannot change between passes. The same spool is parsed a second time inside the transaction; the verified content digest and record summary must match the preflight pass before commit.
+
+
+## Destination collision protection
+
+An empty jobs table alone is not sufficient to establish an unused destination history scope: older Loom databases can contain orphaned job-scoped rows because several legacy tables do not enforce a foreign key to `jobs`. During the apply transaction, each incoming job ID is therefore checked against existing `facts`, `usage`, `decisions`, legacy `events`, `steps`, and matching `session_events` session IDs. Any collision aborts the transaction instead of silently attaching old data to the imported job.
