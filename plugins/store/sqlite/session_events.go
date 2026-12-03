@@ -7,7 +7,8 @@
 package sqlite
 
 import (
-	"time"\n\t"database/sql"
+	"database/sql"
+	"time"
 
 	"github.com/thkx/loom/kernel/eventlog"
 )
