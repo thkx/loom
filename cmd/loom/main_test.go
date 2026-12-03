@@ -188,3 +188,26 @@ func TestMemoryImportCommandRequiresExplicitDestinationAndArchive(t *testing.T) 
 		t.Fatal("expected archive path to be required")
 	}
 }
+
+
+func TestMemoryImportCommandRejectsNonexistentDestinationBeforeOpeningDatabase(t *testing.T) {
+	root := t.TempDir()
+	destination := filepath.Join(root, "missing-workspace")
+	archivePath := filepath.Join(root, "memory.jsonl")
+	dbPath := filepath.Join(root, "must-not-be-created.db")
+	if err := os.WriteFile(archivePath, []byte("not a valid archive"), 0o600); err != nil {
+		t.Fatalf("write archive fixture: %v", err)
+	}
+
+	err := cmdMemoryImport([]string{
+		"-db", dbPath,
+		"-workdir", destination,
+		"-in", archivePath,
+	})
+	if err == nil {
+		t.Fatal("expected nonexistent destination workspace to be rejected")
+	}
+	if _, statErr := os.Stat(dbPath); !os.IsNotExist(statErr) {
+		t.Fatalf("destination database must not be created before workspace validation, stat err=%v", statErr)
+	}
+}
