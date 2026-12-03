@@ -194,15 +194,14 @@ func TestWALFramesDoNotExposePlaintext(t *testing.T) {
 	if _, err := rand.Read(key); err != nil {
 		t.Fatal(err)
 	}
-	db, err := vault.Open(sqlite.Config{Path: path, MaxOpenConns: 1}, vault.Options{
+	db, err := vault.Open(sqlite.Config{
+		Path: path, MaxOpenConns: 1,
+		Pragmas: sqlite.Pragmas{JournalMode: sqlite.JournalWAL},
+	}, vault.Options{
 		Key: key, Authenticate: true,
 	})
 	if err != nil {
 		t.Fatalf("open encrypted vault: %v", err)
-	}
-	if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
-		_ = db.Close()
-		t.Fatalf("enable WAL: %v", err)
 	}
 	var journalMode string
 	if err := db.QueryRow("PRAGMA journal_mode").Scan(&journalMode); err != nil {
