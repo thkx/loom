@@ -165,3 +165,29 @@ Artifact 可能比 session event 更容易包含完整源代码、凭据、个�
 6. 最后再考虑 Agent 工具入口和独立 artifact search projection。
 
 **当前结论：** 采用“SQLite BLOB + 内容哈希 + provenance refs”作为首版候选；这是有意保持单数据库、事务一致和可备份的最小路径。它仍是设计提案，未提交运行时代码；如果实际产物大小/性能测试证明 SQLite BLOB 不合适，再考虑文件系统 CAS，而不是预先引入对象存储抽象。
+
+
+## 11. Existing export implementation review (2026-12-03)
+
+The current implementation was checked before selecting an artifact archive format:
+
+- `Store.ExportWorkspace` in `plugins/store/sqlite/memory_export.go` emits JSONL format version 2: header, jobs, DAG steps, raw session events, then a SHA-256 checksum trailer.
+- It uses one read-only SQLite transaction for the exported rows. The FTS index is intentionally omitted as derived data.
+- The current export test verifies workspace isolation, raw event payload preservation, record count, and the checksum over every pre-trailer line.
+- `loom memory export` creates the destination with `O_EXCL` and mode `0600`, syncs and closes it, and removes the output if export/sync/close fails. It refuses to overwrite an existing export.
+- There is currently no matching import/restore implementation. Export V2 is therefore a one-way export, not a complete backup/restore protocol.
+
+### Consequences for Artifact Capture
+
+1. Do not silently append artifact hashes to V2 and call that recoverable. A new format version is required once artifact bytes and references are included.
+2. Keep the existing one-snapshot rule: artifact blobs and refs must be read in the same SQLite read transaction as jobs, steps and events. The checksum must cover the artifact records too.
+3. The export writer is streaming. JSONL with base64 blob records is the smallest code change, but expands binary payload by roughly one third and allocates decoded JSON strings on import. A binary bundle could avoid some expansion but introduces a new container/parser. Neither format is selected until representative fixtures are benchmarked.
+4. A restore path must validate the complete archive (header/version, record shape, workspace scope, reference-to-blob closure, SHA-256, record count and final checksum) before committing any destination DB changes. The simplest safe first implementation is a seekable export file: validation pass first, then a second pass that applies all rows in one SQLite transaction. If a streaming reader API is later required, it must spool to a bounded private temporary file before applying; do not partially import while still discovering whether the trailer is valid.
+5. Existing V2 files remain readable/exportable as legacy archives; do not mutate V2 semantics or pretend they can restore data until a V2 importer is separately implemented.
+6. Export files contain raw session payloads today. Adding artifacts increases the sensitivity and likely size of those files; retain exclusive creation, restrictive permissions, explicit workspace scope, and clear warnings. File mode alone is not encryption.
+
+### Implementation gate update
+
+Before schema/API implementation, add a small benchmark fixture set (text source, binary image or archive, patch, and test report) and record raw size, SQLite insert/read time, database/WAL growth, and export size/time for the candidate format(s). Choose a conservative configurable maximum object size from those observations; reject oversized input before opening a write transaction. Do not invent a universal size limit from a single synthetic benchmark.
+
+This review does not implement Artifact Capture or Import. PR #9 remains a design-only change until the format, size bound, and atomic restore behavior are proven.
