@@ -24,8 +24,7 @@ type EventSearchHit struct {
 }
 
 // ensureSessionEventFTS creates a rebuildable external-content index over the
-// append-only session_events table. The event table remains the source of truth;
-// the FTS table stores only its derived search index.
+// redacted search projection. session_events remains the raw source of truth.
 func ensureSessionEventFTS(db *sql.DB) error {
 	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS memory_index_meta (
 		name TEXT PRIMARY KEY,
@@ -272,7 +271,7 @@ func trigramMatchQuery(query string) string {
 	return strings.Join(quoted, " AND ")
 }
 
-// Search adapts raw SQLite event hits to the kernel's workspace-scoped memory interface.
+// Search adapts redacted SQLite search hits to the kernel's workspace-scoped memory interface.
 func (s *Store) Search(ctx context.Context, workspaceID, query string, limit int) ([]api.MemoryHit, error) {
 	hits, err := s.SearchEvents(ctx, workspaceID, query, limit)
 	if err != nil {
