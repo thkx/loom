@@ -1,11 +1,17 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/thkx/loom/kernel/eventlog"
 	"github.com/thkx/loom/plugins/approval"
 	"github.com/thkx/loom/plugins/orchestrate/loop"
+	"github.com/thkx/loom/plugins/store/sqlite"
 )
 
 func TestExtractEnvFlagBeforeSubcommand(t *testing.T) {
@@ -50,5 +56,53 @@ func TestConfigureControlServerRejectsNonLoopbackBeforeTaskStarts(t *testing.T) 
 	}
 	if app.Approver != nil {
 		t.Fatal("failed control server startup must leave approval disabled")
+	}
+}
+
+
+func TestMemoryExportCommandIsWorkspaceScopedAndRefusesOverwrite(t *testing.T) {
+	root := t.TempDir()
+	dbPath := filepath.Join(root, "loom.db")
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	workspacePath, workspaceID, err := resolveWorkspace(root)
+	if err != nil {
+		t.Fatalf("resolve workspace: %v", err)
+	}
+	if err := store.JobStart("job-export-current", "current workspace task", workspaceID, workspacePath); err != nil {
+		t.Fatalf("create current workspace job: %v", err)
+	}
+	if err := store.AppendEvent(eventlog.Row{
+		ID: "event-export-current", SessionID: "job-export-current:step", Seq: 0,
+		Kind: "tool_call", Time: time.Unix(123, 0), Payload: `{"result":"raw-memory-evidence"}`,
+	}); err != nil {
+		t.Fatalf("append current workspace event: %v", err)
+	}
+	if err := store.JobStart("job-export-other", "other workspace task", "workspace-other", "/work/other"); err != nil {
+		t.Fatalf("create other workspace job: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close setup store: %v", err)
+	}
+
+	outPath := filepath.Join(root, "memory-export.jsonl")
+	args := []string{"-db", dbPath, "-workdir", root, "-out", outPath}
+	if err := cmdMemoryExport(args); err != nil {
+		t.Fatalf("export workspace memory: %v", err)
+	}
+	data, err := os.ReadFile(outPath)
+	if err != nil {
+		t.Fatalf("read export: %v", err)
+	}
+	if !strings.Contains(string(data), "raw-memory-evidence") || !strings.Contains(string(data), "job-export-current") {
+		t.Fatalf("export is missing current workspace raw evidence: %s", data)
+	}
+	if strings.Contains(string(data), "job-export-other") {
+		t.Fatalf("export leaked another workspace: %s", data)
+	}
+	if err := cmdMemoryExport(args); err == nil {
+		t.Fatal("expected export command to refuse overwriting an existing file")
 	}
 }
