@@ -9,6 +9,7 @@ CLI 的 `-env` 可以放在子命令前或后；`loom resume -ctl :8787 <job_id>
 一个"万物皆插件"的 Agent Harness 微内核骨架（personal profile 可运行版本，含 M3 编排能力）。
 
 设计文档见 [docs/Loom_架构重设计.md](docs/Loom_架构重设计.md)。
+长期记忆采用 RAW-RAG 方向，设计边界见 [docs/MEMORY_RAW_RAG.md](docs/MEMORY_RAW_RAG.md)（当前为设计，不代表跨 job 检索已实现）。
 各扩展点（Slot/接口）的接口定义者/实现者/消费者分离现状，以及哪些是动态插件化、
 哪些只是构造期手工装配，见 [docs/SEAMS.md](docs/SEAMS.md)——如实记录差距，不只是理想状态。
 剩余工作的执行计划（分阶段、带验收标准）见 [PLAN.md](PLAN.md)；完成/未完成项的清单见
