@@ -316,7 +316,7 @@ func TestValidateMemoryExportRejectsOversizedWorkspaceIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	input := append(header, '\\n')
+	input := append(header, '\n')
 	if _, err := validateMemoryExport(bytes.NewReader(input)); err == nil || !strings.Contains(err.Error(), "identity field exceeds") {
 		t.Fatalf("expected oversized workspace identity rejection, got %v", err)
 	}
