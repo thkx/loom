@@ -130,6 +130,7 @@ jobs:
         run: go test -c -o /tmp/vault-poc.test
 
   sqlite-performance-benchmark:
+    needs: [cross-build, vault-poc-test, vault-poc-cross-build, test]
     name: SQLite storage performance comparison
     runs-on: ubuntu-latest
     timeout-minutes: 20
