@@ -20,7 +20,19 @@ const (
 	memoryImportMaxIdentityBytes      = 64 << 20 // 64 MiB total retained identity bytes.
 )
 
-type memoryImportIdentityBudget struct { used int64 }
+type memoryImportStepKey struct {
+	jobID  string
+	stepID string
+}
+
+type memoryImportEventSequenceKey struct {
+	sessionID string
+	seq       int
+}
+
+type memoryImportIdentityBudget struct {
+	used int64
+}
 
 func (b *memoryImportIdentityBudget) add(values ...string) error {
 	for _, value := range values {
@@ -104,9 +116,9 @@ func walkMemoryExport(r io.Reader, visit func(memoryExportRecord) error) (valida
 	records := 1
 
 	jobIDs := make(map[string]struct{})
-	stepIDs := make(map[struct { jobID string; stepID string }]struct{})
+	stepIDs := make(map[memoryImportStepKey]struct{})
 	eventIDs := make(map[string]struct{})
-	eventSequences := make(map[struct { sessionID string; seq int }]struct{})
+	eventSequences := make(map[memoryImportEventSequenceKey]struct{})
 	var identityBudget memoryImportIdentityBudget
 	phase := 0 // job=1, step=2, event=3
 	checksumSeen := false
@@ -187,7 +199,7 @@ func walkMemoryExport(r io.Reader, visit func(memoryExportRecord) error) (valida
 			if err := identityBudget.add(step.Job, step.ID); err != nil {
 				return archive, fmt.Errorf("step identity: %w", err)
 			}
-			key := struct { jobID string; stepID string }{jobID: step.Job, stepID: step.ID}
+			key := memoryImportStepKey{jobID: step.Job, stepID: step.ID}
 			if _, exists := stepIDs[key]; exists {
 				return archive, fmt.Errorf("duplicate step ID %q for job %q", step.ID, step.Job)
 			}
@@ -216,7 +228,7 @@ func walkMemoryExport(r io.Reader, visit func(memoryExportRecord) error) (valida
 			if err := identityBudget.add(event.ID, event.SessionID); err != nil {
 				return archive, fmt.Errorf("session event identity: %w", err)
 			}
-			seqKey := struct { sessionID string; seq int }{sessionID: event.SessionID, seq: event.Seq}
+			seqKey := memoryImportEventSequenceKey{sessionID: event.SessionID, seq: event.Seq}
 			if _, exists := eventSequences[seqKey]; exists {
 				return archive, fmt.Errorf("duplicate sequence %d for session %q", event.Seq, event.SessionID)
 			}
