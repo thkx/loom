@@ -58,6 +58,7 @@ type JobStore interface {
 	JobStart(id, task, workspaceID, workspacePath string) error
 	JobEnd(id, status string, spent float64, result any, errMsg string) error
 	JobTask(id string) (string, error)
+	JobExecutionMode(id string) (string, error)
 	JobWorkspace(id string) (workspaceID, workspacePath string, err error)
 	LoadSteps(job string) (map[string]dag.StepRow, error)
 	SaveStep(job, id, agent, input, status, output, errMsg string, dependsOn []string) error
@@ -305,6 +306,14 @@ func (a *App) Resume(parent context.Context, jobID string) (string, error) {
 		// 实现（比如 Postgres advisory lock 需要真的发一次 RPC）会直接失败，锁会一直
 		// 挂到过期——释放锁本身不该受调用方取消信号的影响。
 		defer a.JobLock.Release(context.Background(), jobID, holder)
+	}
+
+	mode, err := a.Store.JobExecutionMode(jobID)
+	if err != nil {
+		return "", fmt.Errorf("读取任务 %s 的执行模式失败: %w", jobID, err)
+	}
+	if mode == "archive" {
+		return "", fmt.Errorf("任务 %s 是只读历史归档，不能 resume", jobID)
 	}
 
 	task, err := a.Store.JobTask(jobID)
