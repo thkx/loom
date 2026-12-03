@@ -57,4 +57,81 @@ jobs:
         working-directory: experiments/sqlcipher-poc
         env:
           CGO_ENABLED: "1"
-        run: go test -tags sqlite_fts5 -run '^$' -bench '^BenchmarkSQLCipherAppendEvent' -benchmem -benchtime=2s -count=3
+        run: go test -tags sqlite_fts5 -run '^ -bench '^BenchmarkSQLCipherAppendEvent' -benchmem -benchtime=2s -count=3
+
+  sqlcipher-poc-macos:
+    name: SQLCipher POC (macOS CGo)
+    runs-on: macos-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.3"
+          cache: true
+          cache-dependency-path: experiments/sqlcipher-poc/go.mod
+
+      - name: Install OpenSSL
+        run: |
+          brew install openssl@3
+          echo "CGO_CFLAGS=-I$(brew --prefix openssl@3)/include" >> "$GITHUB_ENV"
+          echo "CGO_LDFLAGS=-L$(brew --prefix openssl@3)/lib" >> "$GITHUB_ENV"
+
+      - name: Resolve module dependencies
+        working-directory: experiments/sqlcipher-poc
+        run: go mod tidy
+
+      - name: Test SQLCipher POC (race detector)
+        working-directory: experiments/sqlcipher-poc
+        env:
+          CGO_ENABLED: "1"
+        run: go test -race -timeout 90s -tags sqlite_fts5 ./...
+
+      - name: Vet SQLCipher POC
+        working-directory: experiments/sqlcipher-poc
+        env:
+          CGO_ENABLED: "1"
+        run: go vet -tags sqlite_fts5 ./...
+
+  sqlcipher-poc-windows:
+    name: SQLCipher Windows CGo build (advisory)
+    runs-on: windows-latest
+    continue-on-error: true
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: msys2 {0}
+
+    steps:
+      - name: Set up MSYS2 and OpenSSL
+        uses: msys2/setup-msys2@v2
+        with:
+          update: true
+          install: mingw-w64-x86_64-toolchain mingw-w64-x86_64-openssl
+          msystem: MINGW64
+          path-type: inherit
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.3"
+
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Resolve module dependencies
+        working-directory: experiments/sqlcipher-poc
+        run: go mod tidy
+
+      - name: Build SQLCipher POC
+        working-directory: experiments/sqlcipher-poc
+        env:
+          CGO_ENABLED: "1"
+          CGO_CFLAGS: -IC:/msys64/mingw64/include
+          CGO_LDFLAGS: -LC:/msys64/mingw64/lib
+          CC: gcc
+        run: go test -c -tags sqlite_fts5 -o sqlcipher-poc.test.exe
