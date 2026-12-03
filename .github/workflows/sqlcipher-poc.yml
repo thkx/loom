@@ -57,7 +57,7 @@ jobs:
         working-directory: experiments/sqlcipher-poc
         env:
           CGO_ENABLED: "1"
-        run: go test -tags sqlite_fts5 -run '^ -bench '^BenchmarkSQLCipherAppendEvent' -benchmem -benchtime=2s -count=3
+        run: go test -tags sqlite_fts5 -run '^$' -bench '^BenchmarkSQLCipherAppendEvent' -benchmem -benchtime=2s -count=3
 
   sqlcipher-poc-macos:
     name: SQLCipher POC (macOS CGo)
