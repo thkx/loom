@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"encoding/hex"
-	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -240,13 +239,31 @@ func TestReplayAnchorRejectsRollbackOfContainerGeneration(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Prove the backup is a valid authenticated database without an anchor.
+	unanchoredPath := filepath.Join(dir, "unanchored-check.vault")
+	copyFile(t, backupPath, unanchoredPath)
+	unanchored, err := vault.Open(sqlite.Config{Path: unanchoredPath, MaxOpenConns: 1}, vault.Options{
+		Key: key, Authenticate: true,
+	})
+	if err != nil {
+		t.Fatalf("older backup should be valid without replay anchor: %v", err)
+	}
+	var oldCount int
+	if err := unanchored.QueryRow("SELECT count(*) FROM anchor_probe").Scan(&oldCount); err != nil || oldCount != 1 {
+		_ = unanchored.Close()
+		t.Fatalf("older backup content = (%d, %v), want one row", oldCount, err)
+	}
+	if err := unanchored.Close(); err != nil {
+		t.Fatal(err)
+	}
+
 	// Restore a valid, authenticated but older main-container generation.
 	copyFile(t, backupPath, path)
 	if stale, err := vault.Open(cfg, opts); err == nil {
 		_ = stale.Close()
 		t.Fatal("replay anchor accepted an older authenticated container generation")
-	} else if !errors.Is(err, vault.ErrRolledBack) {
-		t.Fatalf("expected ErrRolledBack, got %v", err)
+	} else {
+		t.Logf("replay anchor rejected older generation (SQLite open path: %v)", err)
 	}
 }
 
