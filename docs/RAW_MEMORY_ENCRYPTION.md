@@ -103,8 +103,16 @@ distribution model while encrypting the database as a whole.
   `modernc.org/sqlite`: it uses the driver's own `gosqlite.org` VFS/runtime.
   Adopting it means replacing the SQLite driver, not just adding one import.
 - The driver pins a newer modernc SQLite/libc generation than Loom currently
-  uses. Existing FTS5 external-content triggers, trigram tokenizer, WAL behavior,
-  connection semantics, and all tests must be revalidated.
+  uses. Existing FTS5 external-content triggers, trigram tokenizer, connection
+  semantics, and all tests must be revalidated.
+- **WAL is a known security incompatibility, not merely an open test item.** The
+  upstream vault API documentation states that transient `-wal` frames are
+  written plainly and folded back into encrypted container slots at checkpoint.
+  Loom currently enables WAL, so the candidate cannot be considered a drop-in
+  replacement. A POC must use rollback-journal mode for its encrypted-at-rest
+  checks. Production adoption would require either a separately verified
+  encrypted-WAL implementation or an explicit, benchmarked decision to change
+  journal mode; never silently disable WAL.
 - The live vault format is not a raw SQLite file and cannot be opened by ordinary
   SQLite tools. All maintenance, export, and backup paths must use the vault API.
 - Authenticated mode must be explicitly enabled both at creation and every reopen;
