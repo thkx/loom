@@ -219,6 +219,7 @@ func TestMemoryImportIdentityBudgetBoundsAggregateRetainedBytes(t *testing.T) {
 }
 
 
+
 func BenchmarkValidateMemoryExportIdentitySet(b *testing.B) {
 	const count = 10000
 	records := make([]string, 0, count*2)
@@ -226,23 +227,33 @@ func BenchmarkValidateMemoryExportIdentitySet(b *testing.B) {
 		job, err := json.Marshal(memoryExportRecord{
 			Type: "job",
 			Job: &memoryExportJob{
-				ID: fmt.Sprintf("bench-job-%08d", i), Task: "benchmark",
-				Status: "done", WorkspaceID: "workspace-a", CreatedAt: int64(i + 1),
+				ID:          fmt.Sprintf("bench-job-%08d", i),
+				Task:        "benchmark",
+				Status:      "done",
+				WorkspaceID: "workspace-a",
+				CreatedAt:   int64(i + 1),
 			},
 		})
-		if err != nil { b.Fatal(err) }
+		if err != nil {
+			b.Fatal(err)
+		}
 		records = append(records, string(job))
 	}
 	for i := 0; i < count; i++ {
 		event, err := json.Marshal(memoryExportRecord{
 			Type: "session_event",
 			Event: &memoryExportEvent{
-				ID: fmt.Sprintf("bench-event-%08d", i),
+				ID:        fmt.Sprintf("bench-event-%08d", i),
 				SessionID: fmt.Sprintf("bench-job-%08d:step", i),
-				Seq: 0, Kind: "benchmark", Time: time.Unix(int64(i+1), 0), Payload: "{}",
+				Seq:       0,
+				Kind:      "benchmark",
+				Time:      time.Unix(int64(i+1), 0),
+				Payload:   "{}",
 			},
 		})
-		if err != nil { b.Fatal(err) }
+		if err != nil {
+			b.Fatal(err)
+		}
 		records = append(records, string(event))
 	}
 	input := memoryExportFixture(b, 3, records...)
