@@ -110,6 +110,8 @@ func main() {
 		cmdAsk(rest)
 	case "ope":
 		cmdOPE(rest)
+	case "memory":
+		cmdMemory(rest)
 	default:
 		usage()
 		os.Exit(1)
@@ -173,6 +175,7 @@ loom [-env loom.env] run -task "..." [-agent general] [-budget 1.0] [-ctl :8787]
   loom [-env loom.env] ask [-ctl :8787] [list]                 # 列出 agent 正在等回答的问题
   loom [-env loom.env] ask [-ctl :8787] <question_id> "回答内容"
   loom [-env loom.env] ope [-route code] [-days 30] [-lambda 0.3,0.5] [-strong M] [-cheap M] [-db loom.db]
+  loom [-env loom.env] memory export [-db loom.db] [-workdir .] [-out loom-memory.jsonl]
        # 离线评估：用已经积累的决策日志回答"换一个选模型策略，奖励会怎么变"，见下方说明
 
 -env 指定配置文件路径，默认 loom.env；也可以直接用 export 设置环境变量，两者可以混用，
@@ -340,19 +343,10 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 	gate := perm.NewGate(perm.PersonalIdentity())
 	sess := session.NewRegistry()
 
-	if workDir == "" {
-		workDir, _ = os.Getwd()
-	}
-	absWorkDir, err := filepath.Abs(workDir)
+	workDir, workspaceID, err := resolveWorkspace(workDir)
 	if err != nil {
-		fatal(fmt.Errorf("解析工作区路径失败: %w", err))
+		fatal(err)
 	}
-	if resolved, err := filepath.EvalSymlinks(absWorkDir); err == nil {
-		absWorkDir = resolved
-	}
-	workDir = filepath.Clean(absWorkDir)
-	workspaceHash := sha256.Sum256([]byte(workDir))
-	workspaceID := hex.EncodeToString(workspaceHash[:])
 
 	exec, execIsolated := buildExecutor(workDir, sandbox)
 	if execIsolated {
@@ -572,6 +566,79 @@ func configureControlServer(app *loop.App, approver *approval.Approver, asker *a
 		}
 	}()
 	fmt.Fprintf(os.Stderr, "控制端口已开启：http://%s/steer\n", listener.Addr())
+	return nil
+}
+
+
+func resolveWorkspace(workDir string) (string, string, error) {
+	if workDir == "" {
+		var err error
+		workDir, err = os.Getwd()
+		if err != nil {
+			return "", "", fmt.Errorf("获取当前工作目录失败: %w", err)
+		}
+	}
+	absWorkDir, err := filepath.Abs(workDir)
+	if err != nil {
+		return "", "", fmt.Errorf("解析工作区路径失败: %w", err)
+	}
+	if resolved, err := filepath.EvalSymlinks(absWorkDir); err == nil {
+		absWorkDir = resolved
+	}
+	workDir = filepath.Clean(absWorkDir)
+	workspaceHash := sha256.Sum256([]byte(workDir))
+	return workDir, hex.EncodeToString(workspaceHash[:]), nil
+}
+
+func cmdMemory(args []string) {
+	if len(args) == 0 || args[0] != "export" {
+		usage()
+		os.Exit(1)
+	}
+	if err := cmdMemoryExport(args[1:]); err != nil {
+		fatal(err)
+	}
+}
+
+func cmdMemoryExport(args []string) error {
+	fs := flag.NewFlagSet("memory export", flag.ExitOnError)
+	dbPath := fs.String("db", "loom.db", "SQLite 数据库文件路径")
+	workDir := fs.String("workdir", "", "要导出的工作区，默认当前目录")
+	outPath := fs.String("out", "loom-memory.jsonl", "JSONL 导出文件路径；文件已存在时拒绝覆盖")
+	fs.Parse(args)
+	if fs.NArg() != 0 {
+		return fmt.Errorf("memory export 不接受额外参数: %v", fs.Args())
+	}
+
+	workspacePath, workspaceID, err := resolveWorkspace(*workDir)
+	if err != nil {
+		return err
+	}
+	store, err := sqlite.Open(*dbPath)
+	if err != nil {
+		return fmt.Errorf("打开 Loom 数据库失败: %w", err)
+	}
+	defer store.Close()
+
+	out, err := os.OpenFile(*outPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return fmt.Errorf("创建导出文件失败（不会覆盖已有文件）: %w", err)
+	}
+	summary, exportErr := store.ExportWorkspace(context.Background(), workspaceID, workspacePath, out)
+	syncErr := out.Sync()
+	closeErr := out.Close()
+	if exportErr != nil || syncErr != nil || closeErr != nil {
+		os.Remove(*outPath)
+		if exportErr != nil {
+			return fmt.Errorf("导出工作区记忆失败: %w", exportErr)
+		}
+		if syncErr != nil {
+			return fmt.Errorf("同步导出文件失败: %w", syncErr)
+		}
+		return fmt.Errorf("关闭导出文件失败: %w", closeErr)
+	}
+	fmt.Fprintf(os.Stderr, "已导出 workspace %s：jobs=%d steps=%d events=%d -> %s\n",
+		workspaceID, summary.Jobs, summary.Steps, summary.Events, *outPath)
 	return nil
 }
 
