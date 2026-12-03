@@ -13,16 +13,20 @@ import (
 // of test the Store interface extraction is meant to enable).
 type fakeJobStore struct {
 	tasks map[string]string
+	workspaceIDs map[string]string
+	workspacePaths map[string]string
 	steps map[string]map[string]dag.StepRow
 	ended []string // records "<id>:<status>" for JobEnd calls, for assertions
 }
 
 func newFakeJobStore() *fakeJobStore {
-	return &fakeJobStore{tasks: map[string]string{}, steps: map[string]map[string]dag.StepRow{}}
+	return &fakeJobStore{tasks: map[string]string{}, workspaceIDs: map[string]string{}, workspacePaths: map[string]string{}, steps: map[string]map[string]dag.StepRow{}}
 }
 
-func (f *fakeJobStore) JobStart(id, task string) error {
+func (f *fakeJobStore) JobStart(id, task, workspaceID, workspacePath string) error {
 	f.tasks[id] = task
+	f.workspaceIDs[id] = workspaceID
+	f.workspacePaths[id] = workspacePath
 	return nil
 }
 
@@ -37,6 +41,11 @@ func (f *fakeJobStore) JobTask(id string) (string, error) {
 		return "", errNotFound{id}
 	}
 	return task, nil
+}
+
+
+func (f *fakeJobStore) JobWorkspace(id string) (string, string, error) {
+	return f.workspaceIDs[id], f.workspacePaths[id], nil
 }
 
 func (f *fakeJobStore) LoadSteps(job string) (map[string]dag.StepRow, error) {

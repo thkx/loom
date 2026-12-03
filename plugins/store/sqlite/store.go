@@ -18,6 +18,7 @@ import (
 const schema = `
 CREATE TABLE IF NOT EXISTS jobs (
   id TEXT PRIMARY KEY, task TEXT NOT NULL, status TEXT NOT NULL,
+  workspace_id TEXT NOT NULL DEFAULT '', workspace_path TEXT NOT NULL DEFAULT '',
   spent REAL DEFAULT 0, error TEXT, result TEXT,
   created_at INTEGER NOT NULL, ended_at INTEGER
 );
@@ -109,6 +110,14 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	if err := ensureJobWorkspaceColumns(db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if _, err := db.Exec("CREATE INDEX IF NOT EXISTS idx_jobs_workspace_created ON jobs(workspace_id, created_at DESC)"); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return &Store{DB: db}, nil
 }
 
@@ -163,9 +172,62 @@ func (s *Store) Recover() (int64, error) {
 	return r.RowsAffected()
 }
 
-func (s *Store) JobStart(id, task string) error {
-	_, err := s.DB.Exec(`INSERT INTO jobs(id,task,status,created_at) VALUES(?,?,?,?)`,
-		id, task, "running", time.Now().Unix())
+func (s *Store) JobStart(id, task, workspaceID, workspacePath string) error {
+	_, err := s.DB.Exec(`INSERT INTO jobs(id,task,status,workspace_id,workspace_path,created_at) VALUES(?,?,?,?,?,?)`,
+		id, task, "running", workspaceID, workspacePath, time.Now().Unix())
+	return err
+}
+
+func (s *Store) JobWorkspace(id string) (string, string, error) {
+	var workspaceID, workspacePath string
+	err := s.DB.QueryRow("SELECT workspace_id, workspace_path FROM jobs WHERE id=?", id).Scan(&workspaceID, &workspacePath)
+	return workspaceID, workspacePath, err
+}
+
+func ensureJobWorkspaceColumns(db *sql.DB) error {
+	for _, column := range []struct {
+		name       string
+		definition string
+	}{
+		{name: "workspace_id", definition: "TEXT NOT NULL DEFAULT ''"},
+		{name: "workspace_path", definition: "TEXT NOT NULL DEFAULT ''"},
+	} {
+		if err := ensureColumn(db, "jobs", column.name, column.definition); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func ensureColumn(db *sql.DB, table, column, definition string) error {
+	rows, err := db.Query("PRAGMA table_info(" + table + ")")
+	if err != nil {
+		return err
+	}
+	found := false
+	for rows.Next() {
+		var cid, notnull, pk int
+		var name, typ string
+		var defaultValue sql.NullString
+		if err := rows.Scan(&cid, &name, &typ, &notnull, &defaultValue, &pk); err != nil {
+			rows.Close()
+			return err
+		}
+		if name == column {
+			found = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if found {
+		return nil
+	}
+	_, err = db.Exec("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition)
 	return err
 }
 

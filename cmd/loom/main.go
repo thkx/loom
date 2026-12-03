@@ -34,11 +34,14 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -339,6 +342,17 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 	if workDir == "" {
 		workDir, _ = os.Getwd()
 	}
+	absWorkDir, err := filepath.Abs(workDir)
+	if err != nil {
+		fatal(fmt.Errorf("解析工作区路径失败: %w", err))
+	}
+	if resolved, err := filepath.EvalSymlinks(absWorkDir); err == nil {
+		absWorkDir = resolved
+	}
+	workDir = filepath.Clean(absWorkDir)
+	workspaceHash := sha256.Sum256([]byte(workDir))
+	workspaceID := hex.EncodeToString(workspaceHash[:])
+
 	exec, execIsolated := buildExecutor(workDir, sandbox)
 	if execIsolated {
 		fmt.Fprintf(os.Stderr, "沙箱：%s 隔离执行（镜像 %s）", sandbox.Mode, sandbox.Image)
@@ -508,7 +522,8 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 		},
 	}
 
-	app := &loop.App{Host: host, Router: r, Store: st, Gate: gate, Sess: sess,
+	app := &loop.App{WorkspaceID: workspaceID, WorkspacePath: workDir,
+		Host: host, Router: r, Store: st, Gate: gate, Sess: sess,
 		Classify: classifier, Plan: pl, MaxReplan: 2, Approver: approver, ReviewedAgents: reviewed,
 		// personal profile 默认值：单进程内存锁（docs/TEAM_PROFILE.md 第2.3节落地顺序第②步）。
 		// 只有 App.Resume 真的会调用它（run 路径每次生成全新 jobID，不存在跨进程冲突，

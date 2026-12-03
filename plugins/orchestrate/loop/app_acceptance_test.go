@@ -152,6 +152,7 @@ func TestRunTaskUsesOpenAICompatibleProviderAndRealTools(t *testing.T) {
 	defer host.Shutdown()
 
 	app := &App{
+		WorkspaceID: "workspace-acceptance", WorkspacePath: root,
 		Host: host, Router: llm, Store: store,
 		Gate: perm.NewGate(perm.PersonalIdentity()),
 		Sess: session.NewRegistry(), EventLog: store,
@@ -350,7 +351,7 @@ func TestResumeContinuesPendingDAGSteps(t *testing.T) {
 	defer store.Close()
 
 	const jobID = "resume-dag-acceptance"
-	if err := store.JobStart(jobID, "Continue the interrupted acceptance DAG."); err != nil {
+	if err := store.JobStart(jobID, "Continue the interrupted acceptance DAG.", "workspace-acceptance", root); err != nil {
 		t.Fatalf("create persisted job: %v", err)
 	}
 	if err := store.SaveStep(jobID, "inspect", "coder", "Inspect the acceptance workspace.", "done", "Inspection already completed", "", nil); err != nil {

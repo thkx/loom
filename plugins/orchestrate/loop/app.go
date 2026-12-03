@@ -55,14 +55,17 @@ import (
 // 当作另一个接口使用——引入 JobStore 这一步静态审查没有抓到这个用法，是真实的
 // 回归，不是设计上故意的取舍。
 type JobStore interface {
-	JobStart(id, task string) error
+	JobStart(id, task, workspaceID, workspacePath string) error
 	JobEnd(id, status string, spent float64, result any, errMsg string) error
 	JobTask(id string) (string, error)
+	JobWorkspace(id string) (workspaceID, workspacePath string, err error)
 	LoadSteps(job string) (map[string]dag.StepRow, error)
 	SaveStep(job, id, agent, input, status, output, errMsg string, dependsOn []string) error
 }
 
 type App struct {
+	WorkspaceID   string
+	WorkspacePath string
 	Host     *plugin.Host
 	Router   *router.Router
 	Store    JobStore
@@ -162,7 +165,7 @@ func (a *App) runSingleAgent(parent context.Context, agentName, task string) (st
 	ctx = api.WithJobID(ctx, jobID) // 顶层任务 ID，facts 等共享状态按它隔离（见 kernel/session.Agent.execTool 的说明）
 	defer a.Sess.Done(jobID)
 
-	if err := a.Store.JobStart(jobID, task); err != nil {
+	if err := a.Store.JobStart(jobID, task, a.WorkspaceID, a.WorkspacePath); err != nil {
 		return "", err
 	}
 	var ag dag.AgentRunner
@@ -200,7 +203,7 @@ func (a *App) runDAG(parent context.Context, task string) (string, error) {
 	ctx = api.WithJobID(ctx, jobID) // 每个 DAG 步骤都跑在 "job:step" 子会话里，顶层任务 ID 要显式往下传
 	defer a.Sess.Done(jobID)
 
-	if err := a.Store.JobStart(jobID, task); err != nil {
+	if err := a.Store.JobStart(jobID, task, a.WorkspaceID, a.WorkspacePath); err != nil {
 		return "", err
 	}
 
@@ -307,6 +310,15 @@ func (a *App) Resume(parent context.Context, jobID string) (string, error) {
 	task, err := a.Store.JobTask(jobID)
 	if err != nil {
 		return "", fmt.Errorf("找不到任务 %s: %w", jobID, err)
+	}
+	if a.WorkspaceID != "" {
+		workspaceID, workspacePath, err := a.Store.JobWorkspace(jobID)
+		if err != nil {
+			return "", fmt.Errorf("读取任务 %s 的 workspace 信息失败: %w", jobID, err)
+		}
+		if workspaceID != a.WorkspaceID {
+			return "", fmt.Errorf("任务 %s 属于 workspace %q，不是当前 workspace %q；请使用原工作区运行 resume", jobID, workspacePath, a.WorkspacePath)
+		}
 	}
 	rows, err := a.Store.LoadSteps(jobID)
 	if err != nil {
