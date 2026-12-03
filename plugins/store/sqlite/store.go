@@ -117,7 +117,7 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	if err := ensureColumn(db, "jobs", "execution_mode", "TEXT NOT NULL DEFAULT 'live'"); err != nil {
+	if err := ensureColumn(db, "jobs", "execution_mode", "TEXT NOT NULL DEFAULT 'live' CHECK (execution_mode IN ('live', 'archive'))"); err != nil {
 		db.Close()
 		return nil, err
 	}
