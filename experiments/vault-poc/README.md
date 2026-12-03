@@ -19,7 +19,10 @@ The probes check:
 - an unclean child-process exit after a committed WAL write can be recovered,
   and a closed encrypted container can be copied and restored with its key;
 - deleting the WAL after a committed-but-not-checkpointed transaction rolls
-  that transaction back even though the main container uses authenticated mode.
+  that transaction back even though the main container uses authenticated mode;
+- rollback-journal mode recovers committed and interrupted transactions after
+  an unclean process exit, while the rollback journal does not expose the raw
+  memory sentinel in plaintext.
 
 Run:
 
@@ -47,7 +50,10 @@ WAL coordination. A negative acceptance test also demonstrates that deleting
 an uncheckpointed WAL can roll back a transaction that had committed to WAL but
 had not yet advanced the authenticated main-container generation. This is an
 important integrity/durability boundary: authenticated main-container commits
-are not a tamper-proof log of every WAL commit.
+are not a tamper-proof log of every WAL commit. The POC also exercises
+rollback-journal recovery for both a committed transaction and an interrupted
+uncommitted transaction; in the latter case the on-disk rollback journal is
+scanned for plaintext leakage before recovery.
 
 Loom's production Store enables WAL. The candidate is not a drop-in replacement
 until WAL encryption, integrity behavior, crash recovery, FTS compatibility,
