@@ -73,6 +73,7 @@ import (
 	"github.com/thkx/loom/plugins/pack/code"
 	"github.com/thkx/loom/plugins/pack/files"
 	"github.com/thkx/loom/plugins/pack/general"
+	"github.com/thkx/loom/plugins/pack/memory"
 	"github.com/thkx/loom/plugins/pack/mcptools"
 	"github.com/thkx/loom/plugins/pack/research"
 	"github.com/thkx/loom/plugins/pluginproc"
@@ -394,6 +395,7 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 	fetcher := web.NewFetcher()
 
 	host.Register(general.Pack{})
+	host.Register(&memory.Pack{Searcher: st, WorkspaceID: workspaceID})
 	host.Register(&code.Pack{Exec: exec, Root: workDir})
 	host.Register(&files.Pack{Root: workDir})
 	researchPack := &research.Pack{Asker: asker, Facts: factStore, Fetcher: web.FetcherAdapter{F: fetcher}}

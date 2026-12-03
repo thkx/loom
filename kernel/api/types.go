@@ -191,6 +191,23 @@ type Searcher interface {
 	Search(ctx context.Context, query string, n int) ([]SearchResult, error)
 }
 
+type MemoryHit struct {
+	JobID     string    `json:"job_id"`
+	EventID   string    `json:"event_id"`
+	SessionID string    `json:"session_id"`
+	Seq       int       `json:"seq"`
+	Kind      string    `json:"kind"`
+	Time      time.Time `json:"time"`
+	Payload   string    `json:"payload"`
+	Rank      float64   `json:"rank"`
+}
+
+// MemorySearcher returns raw, workspace-scoped historical evidence. Implementations
+// must enforce workspace isolation before returning any source record.
+type MemorySearcher interface {
+	Search(ctx context.Context, workspaceID, query string, limit int) ([]MemoryHit, error)
+}
+
 type Page struct {
 	URL, FinalURL, Title, Text string
 	Status                     int
