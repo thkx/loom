@@ -234,3 +234,50 @@ func TestResumeFailsClosedOnUnknownExecutionMode(t *testing.T) {
 		t.Fatalf("unknown execution mode must be rejected before loading steps; calls=%d", store.loadStepsCalls)
 	}
 }
+
+type resumeOrderingLock struct {
+	onAcquire func()
+	released  bool
+}
+
+func (l *resumeOrderingLock) Acquire(_ context.Context, _, _ string) (bool, error) {
+	if l.onAcquire != nil {
+		l.onAcquire()
+	}
+	return true, nil
+}
+
+func (l *resumeOrderingLock) Release(_ context.Context, _, _ string) error {
+	l.released = true
+	return nil
+}
+
+func (l *resumeOrderingLock) Renew(_ context.Context, _, _ string, _ time.Duration) error {
+	return nil
+}
+
+func TestResumeReadsExecutionModeAfterAcquiringJobLock(t *testing.T) {
+	store := newFakeJobStore()
+	store.tasks["transitioning"] = "historical task"
+	store.steps["transitioning"] = map[string]dag.StepRow{
+		"step": {Agent: "coder", Status: string(dag.Pending)},
+	}
+	lock := &resumeOrderingLock{
+		onAcquire: func() {
+			// Simulate an importer/admin transition serialized by the same job lock.
+			store.executionModes["transitioning"] = "archive"
+		},
+	}
+	app := &App{Store: store, JobLock: lock}
+
+	_, err := app.Resume(context.Background(), "transitioning")
+	if err == nil || !strings.Contains(err.Error(), "只读历史归档") {
+		t.Fatalf("expected archive transition under lock to be rejected, got %v", err)
+	}
+	if store.loadStepsCalls != 0 {
+		t.Fatalf("resume must inspect execution mode before loading steps; calls=%d", store.loadStepsCalls)
+	}
+	if !lock.released {
+		t.Fatal("resume must release the job lock after rejecting an archive")
+	}
+}
