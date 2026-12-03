@@ -615,7 +615,7 @@ func cmdMemoryPruneEvents(args []string) error {
 	fs := flag.NewFlagSet("memory prune-events", flag.ExitOnError)
 	dbPath := fs.String("db", "loom.db", "SQLite 数据库文件路径")
 	workDir := fs.String("workdir", "", "要清理的工作区，默认当前目录")
-	beforeText := fs.String("before", "", "保留截止时间（RFC3339）；更早的 session events 将被清理")
+	beforeText := fs.String("before", "", "保留截止时间（RFC3339）；符合条件且更早的 session events 将被清理")
 	apply := fs.Bool("apply", false, "执行永久删除；默认只预览，不修改数据")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -645,9 +645,9 @@ func cmdMemoryPruneEvents(args []string) error {
 		if err != nil {
 			return fmt.Errorf("预览 session event 清理失败: %w", err)
 		}
-		fmt.Fprintf(os.Stderr, "DRY RUN：workspace=%s path=%s before=%s，匹配 %d 条 session events；未删除任何数据。\n",
+		fmt.Fprintf(os.Stderr, "DRY RUN：workspace=%s path=%s before=%s，匹配 %d 条可清理的 session events；未删除任何数据。\n",
 			workspaceID, workspacePath, before.Format(time.RFC3339), preview.Events)
-		fmt.Fprintln(os.Stderr, "确认范围后，添加 -apply 才会永久删除这些 raw events 及其派生检索索引。")
+		fmt.Fprintln(os.Stderr, "仅清理非运行中且没有未完成 DAG step 的 job 历史，以保护 resume 回放。确认范围后，添加 -apply 才会永久删除这些 raw events 及其派生检索索引。")
 		return nil
 	}
 
@@ -655,7 +655,7 @@ func cmdMemoryPruneEvents(args []string) error {
 	if err != nil {
 		return fmt.Errorf("清理 session events 失败: %w", err)
 	}
-	fmt.Fprintf(os.Stderr, "已清理 workspace=%s path=%s before=%s：删除 %d 条 session events。\n",
+	fmt.Fprintf(os.Stderr, "已清理 workspace=%s path=%s before=%s：删除 %d 条可清理的 session events。\n",
 		workspaceID, workspacePath, before.Format(time.RFC3339), deleted)
 	fmt.Fprintln(os.Stderr, "注意：jobs、steps、facts、usage 和已导出的文件/备份未被删除。")
 	return nil
