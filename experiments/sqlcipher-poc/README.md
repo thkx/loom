@@ -22,7 +22,9 @@ This POC requires CGo, a C compiler, OpenSSL development headers/libraries,
 and the `sqlite_fts5` build tag. CI currently passes on Linux, macOS, and
 Windows native runners, but it does not yet cover every OS/architecture pair
 in Loom's six-platform CGO-free matrix. It remains isolated from the production
-Store and does not change Loom's existing CGO-free build contract.
+Store and does not change Loom's existing CGO-free build contract. The driver
+links `libcrypto` via `-lcrypto`; release binaries therefore need a verified
+OpenSSL runtime packaging or static-linking strategy.
 
 Run on Linux (macOS/Windows require their native OpenSSL and CGo toolchains):
 
