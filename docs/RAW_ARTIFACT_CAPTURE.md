@@ -288,3 +288,28 @@ Migration/integration note:
 - PR #9 currently branches from main, while PR #10 independently introduces jobs.execution_mode on its own branch. The eventual Artifact Capture implementation must be built on the integrated schema after PR #10 is validated and incorporated; do not assume PR #9 already contains that field or silently rewrite its history-export contract.
 - PR #9's foreign_keys=ON DSN change is currently isolated on its branch. When branches are integrated, preserve the pragma and its multi-connection enforcement test. SQLite foreign-key declarations without per-connection enforcement are not an acceptable implementation.
 - These ownership constraints are implementation gates, not claims that the current PR has created artifact tables or runtime APIs.
+
+
+## 17. History export/import baseline after the stacked implementation (2026-12-04)
+
+The earlier sections describe the design before the history-import work landed. The following implementation now exists on a separate, still-unmerged PR stack; it is not yet part of `main` and remains subject to executable CI validation:
+
+- PR #10 adds the `jobs.execution_mode` boundary. Existing rows migrate to `live`; imported rows are forced to `archive`. `App.Resume` rejects archive jobs before loading steps, and startup `Recover` only repairs live execution state.
+- PR #12 upgrades Memory Export to V3 and records each job's source execution mode in the same read snapshot as its other exported fields.
+- PR #13 adds streaming preflight validation for V2/V3 archives, including record ordering, ownership references, duplicate identities/sequences, and the final SHA-256 checksum.
+- PR #14 adds Store-level two-pass history import. It spools a bounded archive, validates before writing, replays the same bytes in one SQLite transaction, remaps workspace identity/path, preserves historical statuses, forces `execution_mode='archive'`, and writes raw events plus redacted search projections atomically.
+- PR #17 adds the explicit `loom memory import` CLI command. It requires an existing destination directory and reports counts only after the Store transaction commits.
+
+The Store importer currently enforces a 512 MiB total archive limit, an 8 MiB per-record limit, and a 1,000,000-record limit. These are initial defensive bounds, not production capacity measurements. The importer is a **history import**, not full workspace restore: facts, usage, decisions, policy state, workspace files, secrets, dependencies, and artifacts are not restored. Imported jobs are intentionally inert and cannot be resumed.
+
+### Consequences for Artifact Capture
+
+1. Artifact bytes and provenance must not be appended to V3. The first artifact-aware archive should be a new version (candidate V4), with explicit blob and reference record types.
+2. V2 and V3 import compatibility must remain intact. The new validator must accept legacy versions without artifact records and enforce the complete blob/reference closure for V4.
+3. V4 export must read jobs, steps, events, blobs, and refs from one SQLite read snapshot. Its checksum and record count must cover every artifact record.
+4. V4 preflight must validate blob SHA-256, declared size, duplicate blob keys, duplicate ref IDs, workspace ownership, and every ref-to-blob edge before opening the destination write transaction.
+5. V4 apply must reuse the existing two-pass, bounded-spool, single-transaction import pattern. Every imported job remains `archive`; imported artifact references must be remapped to the explicit destination workspace without trusting the source workspace path.
+6. The current import limits are archive-wide and record-wide. Artifact payloads will require a separate measured per-blob limit and a deliberate JSONL/Base64 versus binary-bundle benchmark; do not simply raise the global limit to accommodate large files.
+7. No production artifact schema/API should be introduced until the import/export round-trip can prove byte equality, SHA-256 equality, provenance preservation, workspace isolation, and rollback on malformed or oversized artifact records.
+
+This section supersedes the pre-implementation statements in sections 11 and 14 that V2 has no importer and that the execution-mode boundary is still only a proposal. Those statements remain as historical design rationale; the implementation status above is the current state of the stacked PRs, not a claim that they have merged or passed CI.
