@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/thkx/loom/kernel/eventlog"
+	"github.com/thkx/loom/kernel/security"
 )
 
 func TestSearchEventsReturnsRawEvidenceWithinWorkspace(t *testing.T) {
@@ -291,7 +292,7 @@ func TestMemorySearchProjectionRedactsSecretsButPreservesRawEvidence(t *testing.
 			t.Fatalf("search projection contains secret %q: %s", secret, projected)
 		}
 	}
-	if !strings.Contains(projected, redactedMemoryValue) {
+	if !strings.Contains(projected, security.RedactedValue) {
 		t.Fatalf("expected redaction marker in projection, got %s", projected)
 	}
 
