@@ -15,8 +15,8 @@ import (
 
 const sessionEventFTSVersion = 3
 
-// EventSearchHit keeps the raw event and its provenance together. Rank is the
-// FTS5 BM25 score (lower is more relevant); Event.Payload remains the original JSON.
+// EventSearchHit keeps redacted search evidence and its raw-source provenance together.
+// Rank is the FTS5 BM25 score (lower is more relevant); LoadEvents retrieves the raw event.
 type EventSearchHit struct {
 	JobID string
 	Rank  float64
@@ -52,6 +52,11 @@ func ensureSessionEventFTS(db *sql.DB) error {
 	)`); err != nil {
 		return err
 	}
+	var ftsExists int
+	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='session_event_search_fts')").Scan(&ftsExists); err != nil {
+		return err
+	}
+	ftsCreated := ftsExists == 0
 	if _, err := db.Exec(`CREATE VIRTUAL TABLE IF NOT EXISTS session_event_search_fts USING fts5(
 		session_id UNINDEXED,
 		kind UNINDEXED,
@@ -104,7 +109,7 @@ func ensureSessionEventFTS(db *sql.DB) error {
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	if errors.Is(err, sql.ErrNoRows) || version != sessionEventFTSVersion {
+	if ftsCreated || errors.Is(err, sql.ErrNoRows) || version != sessionEventFTSVersion {
 		if err := rebuildMemorySearchProjection(db); err != nil {
 			return err
 		}
@@ -184,9 +189,9 @@ func (s *Store) RebuildEventSearchIndex() error {
 	return err
 }
 
-// SearchEvents performs workspace-scoped lexical retrieval. The returned payload
-// is not summarized or rewritten; callers can use Event.SessionID with LoadEvents
-// to expand the surrounding conversation before assembling model context.
+// SearchEvents performs workspace-scoped lexical retrieval over redacted projections.
+// Returned payloads are safe-to-search derivatives; callers must not substitute them
+// for raw replay evidence, which remains available through LoadEvents.
 func (s *Store) SearchEvents(ctx context.Context, workspaceID, query string, limit int) ([]EventSearchHit, error) {
 	if strings.TrimSpace(workspaceID) == "" {
 		return nil, errors.New("workspace_id is required for memory search")
