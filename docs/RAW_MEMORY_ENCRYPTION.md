@@ -116,30 +116,29 @@ distribution model while encrypting the database as a whole.
   The isolated POC confirms that a unique raw-memory sentinel is absent from a
   live WAL file with WAL mode explicitly asserted. The package-level wording
   appears stale; the implementation encrypts WAL bytes for confidentiality.
-- **Authenticated WAL integrity / rollback is not established.** The transient
-  WAL uses the page cipher, which is confidentiality-only and does not add a
-  per-frame MAC. More importantly, the POC commits a row to WAL after
-  checkpointing the table schema into the authenticated main container, exits
-  without closing SQLite, then removes the WAL and SHM files. Reopening with
-  `Authenticate: true` succeeds and the committed row is gone. The container's
-  authenticated generation and replay anchor advance when the main container
-  commits; a transaction that exists only in WAL has not advanced that
-  generation. Thus authenticated main-container mode does not make WAL-only
-  commits tamper-proof or rollback-resistant.
-- Consequently, the candidate is **not accepted for Loom's current WAL
-  configuration** where preserving every acknowledged commit against offline
-  tampering is a requirement. The isolated POC's first rollback-journal crash
-  probes now pass: a committed transaction survives abrupt process exit, an
-  interrupted uncommitted transaction is rolled back on reopen, and the
+- **Authenticated WAL integrity is not established.** The transient WAL
+  uses the page cipher for confidentiality, but the POC/source review does not
+  establish a per-frame keyed MAC. SQLite's ordinary WAL checksum detects
+  accidental corruption; it is not a keyed integrity guarantee against an
+  attacker who can edit a cold database/WAL copy. This is the material
+  integrity gap for the stated at-rest threat model.
+- The POC also demonstrates that deleting WAL/SHM after a committed but
+  uncheckpointed transaction rolls that transaction back, even though the
+  main container is authenticated and anchored. This is a **known non-goal**
+  in the current threat model (which explicitly excludes deletion/rollback),
+  but it means backups and restores must preserve a consistent database/WAL
+  state or checkpoint before copying. The external replay anchor covers main
+  container generations, not every transient WAL commit.
+- The isolated POC confirms that rollback-journal mode recovers both committed
+  and interrupted transactions after abrupt process exit, and that the
   rollback journal does not contain the raw-memory sentinel in plaintext.
-  This makes rollback-journal mode a viable candidate for further evaluation,
-  not a production decision. The POC also confirms that opening an encrypted
-  database without its key fails closed and that an external replay anchor
-  rejects restoration of a valid but older authenticated main-container
-  generation. The anchor must live outside the attacker's rollback domain; a
-  sidecar on the same disk is not sufficient protection. The candidate still
-  needs complete backup/restore and key lifecycle validation, and full Loom
-  Store regression tests. Never silently disable WAL.
+  However, authenticated rollback-journal writes are about 8 ms/op with high
+  allocation pressure, so this mode is not an acceptable performance
+  workaround for Loom's event workload. The POC also confirms that missing
+  keys fail closed and that an external replay anchor rejects restoration of
+  an older authenticated main-container generation. The anchor must live
+  outside the attacker's rollback domain; a sidecar on the same disk is not
+  sufficient protection. Never silently disable WAL.
 - **Measured write cost is high.** In the isolated Linux/amd64 benchmark
   (three samples per case, same event + FTS projection transaction), current
   modernc WAL measured 0.464–0.473 ms/op with `synchronous=NORMAL` and
