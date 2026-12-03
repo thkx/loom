@@ -3,6 +3,7 @@ package vaultpoc
 import (
 	"bytes"
 	"crypto/rand"
+	"encoding/binary"
 	"os"
 	"path/filepath"
 	"testing"
@@ -128,9 +129,15 @@ func TestAuthenticatedVaultRejectsTampering(t *testing.T) {
 		_ = db.Close()
 		t.Fatal(err)
 	}
-	if _, err := db.Exec("INSERT INTO evidence(body) VALUES (?)", sentinel); err != nil {
-		_ = db.Close()
-		t.Fatal(err)
+	for i := range 30 {
+		value := sentinel
+		if i > 0 {
+			value = sentinel + "-" + string(rune('a'+i))
+		}
+		if _, err := db.Exec("INSERT INTO evidence(body) VALUES (?)", value); err != nil {
+			_ = db.Close()
+			t.Fatal(err)
+		}
 	}
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
@@ -143,8 +150,27 @@ func TestAuthenticatedVaultRejectsTampering(t *testing.T) {
 	if len(raw) < 128 {
 		t.Fatalf("unexpectedly short vault file: %d bytes", len(raw))
 	}
+
+	// The format keeps two superblocks in the first two physical blocks.
+	// Locate the newest valid-looking copy and corrupt its authoritative
+	// directory, matching the upstream authenticated-tamper acceptance test.
+	blockSize := int(binary.LittleEndian.Uint32(raw[10:14]))
+	if blockSize < 164 || len(raw) < 2*blockSize {
+		t.Fatalf("invalid vault block size %d for file length %d", blockSize, len(raw))
+	}
+	slotOffset := 0
+	generationA := binary.LittleEndian.Uint64(raw[38:46])
+	generationB := binary.LittleEndian.Uint64(raw[blockSize+38 : blockSize+46])
+	if generationB > generationA {
+		slotOffset = blockSize
+	}
+	authenticated := raw[slotOffset+60] == 1
+	dirOffset := binary.LittleEndian.Uint64(raw[slotOffset+26 : slotOffset+34])
+	if !authenticated || dirOffset == 0 || dirOffset >= uint64(len(raw)) {
+		t.Fatalf("expected authenticated container directory, auth=%v dirOffset=%d", authenticated, dirOffset)
+	}
 	tampered := append([]byte(nil), raw...)
-	tampered[len(tampered)/2] ^= 0x5a
+	tampered[int(dirOffset)] ^= 0xff
 	tamperedPath := filepath.Join(dir, "tampered.vault")
 	if err := os.WriteFile(tamperedPath, tampered, 0o600); err != nil {
 		t.Fatal(err)
