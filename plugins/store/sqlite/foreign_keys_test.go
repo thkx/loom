@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"path/filepath"
 	"testing"
 )
@@ -17,10 +18,7 @@ func TestOpenEnablesForeignKeyEnforcement(t *testing.T) {
 	// here and hold several connections simultaneously so database/sql cannot
 	// satisfy every check by reusing the same underlying SQLite connection.
 	store.DB.SetMaxOpenConns(4)
-	connections := make([]interface {
-		QueryRowContext(context.Context, string, ...any) *sql.Row
-		Close() error
-	}, 0, 4)
+	connections := make([]*sql.Conn, 0, 4)
 	for i := 0; i < 4; i++ {
 		conn, err := store.DB.Conn(context.Background())
 		if err != nil {
