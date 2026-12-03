@@ -180,10 +180,12 @@ also has very low public adoption and its current master branch's last commit
 was 2026-08-17, so its security review, CI, source provenance, and update
 cadence need scrutiny before adoption.
 
-A separate SQLCipher POC under PR #7 has passed its Linux CGo/race/vet
-checks. The POC confirms encrypted WAL sentinel absence, FTS5/trigram behavior,
-wrong/missing-key rejection, page-HMAC tamper rejection, and committed-WAL
-recovery after an unclean process exit. It also confirms the expected WAL
+A separate SQLCipher POC under PR #7 has passed CGo/race/vet checks on native
+Linux, macOS, and Windows runners, and the repository's normal CI also passes.
+The POC confirms encrypted WAL sentinel absence, FTS5/trigram behavior,
+wrong/missing-key rejection, page-HMAC tamper rejection, committed-WAL recovery
+after an unclean process exit, WAL-mode key rotation after checkpoint, and
+cold backup restore with the rotated key. It also confirms the expected WAL
 rollback boundary: deleting a committed-but-not-checkpointed WAL still rolls
 back that transaction, so SQLCipher alone does not provide freshness or
 anti-rollback protection.
