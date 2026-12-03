@@ -210,9 +210,10 @@ It generates deterministic synthetic payloads in four shapes (source-like text, 
 - SQLite BLOB write throughput using one transaction per write and a bounded upsert row (so Go benchmark calibration does not grow the database without limit);
 - SQLite BLOB read throughput;
 - JSON encoding of a byte slice (the standard JSON representation uses Base64);
-- allocations and approximate DB/WAL file sizes for the bounded write/read cases.
+- allocations and approximate DB/WAL file sizes for the bounded write/read cases;
+- a fixed 12-payload content-addressed corpus footprint, reporting logical payload bytes, stored unique blob count, and resulting DB/WAL sizes. The corpus benchmark repeatedly upserts the same 12 hashes, keeping calibration bounded.
 
-The write benchmark intentionally measures repeated write cost, not archive growth or deduplication economics. It was changed from inserting a new row on every calibrated iteration because `b.N` can become large for 1 MiB fixtures and would otherwise create an unbounded database during routine benchmark runs. A separate fixed-corpus footprint benchmark is still required before choosing an artifact size cap.
+The write benchmark intentionally measures repeated write cost, not archive growth or deduplication economics. It was changed from inserting a new row on every calibrated iteration because `b.N` can become large for 1 MiB fixtures and would otherwise create an unbounded database during routine benchmark runs. The fixed-corpus benchmark now reports the payload-only SQLite footprint for 12 distinct synthetic payloads. It is still not a production schema simulation, a filesystem-CAS comparison, or evidence for a size cap.
 
 Interpretation limits:
 
@@ -224,4 +225,4 @@ Interpretation limits:
 
 ## 13. SQLite foreign-key foundation (2026-12-03)
 
-The Store now requests `foreign_keys=ON` through the modernc SQLite DSN pragma. A focused test opens the real Store, verifies the pragma is active, and confirms SQLite rejects a child row with a missing parent. This is a prerequisite for Artifact Capture's composite workspace/blob reference, not an implementation of the artifact schema itself. CI execution is still pending; do not treat the source change as verified until the test job actually runs.
+The Store now requests `foreign_keys=ON` through the modernc SQLite DSN pragma. The focused test expands the pool to four connections, holds all four concurrently, and checks `PRAGMA foreign_keys=1` on each before confirming SQLite rejects a child row with a missing parent. This checks the per-connection behavior rather than repeatedly querying a single pooled connection. Production `Open` currently caps the pool at one connection; the expanded test guards against future pool-size changes. This is a prerequisite for Artifact Capture's composite workspace/blob reference, not an implementation of the artifact schema itself. The latest workflow attempt failed before any job steps started (no runner assigned); this is not a source test result.
