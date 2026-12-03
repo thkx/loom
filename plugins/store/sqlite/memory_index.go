@@ -81,22 +81,6 @@ func ensureSessionEventFTS(db *sql.DB) error {
 				INSERT INTO session_event_search_fts(rowid, session_id, kind, payload)
 				VALUES (new.rowid, new.session_id, new.kind, new.payload);
 			END`,
-		`CREATE TRIGGER IF NOT EXISTS session_events_search_ai
-			AFTER INSERT ON session_events BEGIN
-				INSERT INTO session_event_search_projection(rowid, event_id, session_id, kind, payload)
-				VALUES (new.rowid, new.id, new.session_id, new.kind, redact_memory_payload(new.payload));
-			END`,
-		`CREATE TRIGGER IF NOT EXISTS session_events_search_ad
-			AFTER DELETE ON session_events BEGIN
-				DELETE FROM session_event_search_projection WHERE rowid=old.rowid;
-			END`,
-		`CREATE TRIGGER IF NOT EXISTS session_events_search_au
-			AFTER UPDATE ON session_events BEGIN
-				UPDATE session_event_search_projection
-				SET event_id=new.id, session_id=new.session_id, kind=new.kind,
-					payload=redact_memory_payload(new.payload)
-				WHERE rowid=old.rowid;
-			END`,
 	}
 	// SQLite triggers cannot call Go functions. Raw-event triggers are installed
 	// by the application write path instead; projection triggers remain SQL-only.
@@ -107,7 +91,11 @@ func ensureSessionEventFTS(db *sql.DB) error {
 	}
 	if _, err := db.Exec(`DROP TRIGGER IF EXISTS session_events_search_ai;
 		DROP TRIGGER IF EXISTS session_events_search_ad;
-		DROP TRIGGER IF EXISTS session_events_search_au;`); err != nil {
+		DROP TRIGGER IF EXISTS session_events_search_au;
+		CREATE TRIGGER session_events_search_ad
+		AFTER DELETE ON session_events BEGIN
+			DELETE FROM session_event_search_projection WHERE rowid=old.rowid;
+		END;`); err != nil {
 		return err
 	}
 
@@ -223,22 +211,24 @@ func (s *Store) SearchEvents(ctx context.Context, workspaceID, query string, lim
 	var rows *sql.Rows
 	var err error
 	if matchQuery != "" {
-		rows, err = s.DB.QueryContext(ctx, `SELECT e.id, e.session_id, e.seq, e.kind, e.ts, e.payload,
-			`+jobExpr+`, bm25(session_events_fts)
-			FROM session_events_fts
-			JOIN session_events e ON e.rowid=session_events_fts.rowid
+		rows, err = s.DB.QueryContext(ctx, `SELECT e.id, e.session_id, e.seq, e.kind, e.ts, p.payload,
+			`+jobExpr+`, bm25(session_event_search_fts)
+			FROM session_event_search_fts f
+			JOIN session_event_search_projection p ON p.rowid=f.rowid
+			JOIN session_events e ON e.id=p.event_id
 			JOIN jobs j ON j.id=`+jobExpr+`
-			WHERE session_events_fts MATCH ? AND j.workspace_id=?
-			ORDER BY bm25(session_events_fts) ASC
+			WHERE session_event_search_fts MATCH ? AND j.workspace_id=?
+			ORDER BY bm25(session_event_search_fts) ASC
 			LIMIT ?`, matchQuery, workspaceID, limit)
 	} else {
 		// FTS5 trigram requires at least three runes. Preserve useful behavior for
 		// shorter queries with a bounded, workspace-scoped substring scan.
-		rows, err = s.DB.QueryContext(ctx, `SELECT e.id, e.session_id, e.seq, e.kind, e.ts, e.payload,
+		rows, err = s.DB.QueryContext(ctx, `SELECT e.id, e.session_id, e.seq, e.kind, e.ts, p.payload,
 			`+jobExpr+`, 0.0
 			FROM session_events e
+			JOIN session_event_search_projection p ON p.event_id=e.id
 			JOIN jobs j ON j.id=`+jobExpr+`
-			WHERE j.workspace_id=? AND instr(e.payload, ?)>0
+			WHERE j.workspace_id=? AND instr(p.payload, ?)>0
 			ORDER BY e.ts DESC
 			LIMIT ?`, workspaceID, query, limit)
 	}
