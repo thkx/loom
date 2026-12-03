@@ -269,3 +269,22 @@ Candidate minimal model:
 This is a per-job execution boundary, not a separate archive-only workspace. It allows history to be queried beside a live workspace while keeping imported jobs inert. If product requirements later demand stronger isolation (for example, hide archive jobs from normal job listings or prohibit writes to the archive namespace), a separate archive store/workspace can be considered; it is not needed to make Resume safe.
 
 The field and behavior are a design requirement only; no production schema or runtime code has been changed in this PR. The importer remains gated until the migration and execution-path tests exist.
+
+
+## 16. Provenance ownership constraints (2026-12-03)
+
+A schema review found that the proposed artifact_refs table only enforces the blob/workspace edge. The earlier statement that job_id must belong to workspace_id is currently an application-level check, not a database-enforced invariant. The first production schema must not leave this distinction implicit.
+
+Required ownership rules:
+
+1. A non-null job_id must identify a job in the same workspace as the reference. Add a unique parent key on jobs(workspace_id, id) (or an equivalent unique constraint) and a composite foreign key from artifact_refs(workspace_id, job_id). Keep the nullable job case valid for user-captured artifacts with no job provenance.
+2. A non-null step_id requires a non-null job_id and must identify a step belonging to that same job. Add a unique parent key on steps(job, id) if needed and a composite foreign key from artifact_refs(job_id, step_id). Enforce the all-null/all-present rule with a CHECK constraint; do not permit a step reference without its owning job.
+3. A non-null event_id must resolve to an event whose session belongs to the referenced job. session_events currently stores session_id rather than job_id, and ownership is derived using the existing session-ID convention (including DAG child sessions). A simple foreign key on event_id cannot prove this relationship. Validate it inside the same write transaction by resolving the event's session to its owning job and comparing that job to artifact_refs.job_id. If this rule becomes a frequent query or needs database-level enforcement, consider adding a normalized persisted owner key to session events in a separate migration; do not duplicate an unverified workspace ID in the artifact reference.
+4. Every read, list, delete, and garbage-collection operation remains workspace-scoped even when composite foreign keys exist. Foreign keys protect writes; they do not replace authorization predicates.
+5. Capture must validate the provenance and insert the blob/ref in one SQLite transaction. A concurrent job deletion or ownership change must cause the transaction to fail rather than leave a dangling or misattributed reference. The current schema has no general FK cascade model for jobs/steps/events, so define explicit delete behavior before implementing destructive parent operations.
+
+Migration/integration note:
+
+- PR #9 currently branches from main, while PR #10 independently introduces jobs.execution_mode on its own branch. The eventual Artifact Capture implementation must be built on the integrated schema after PR #10 is validated and incorporated; do not assume PR #9 already contains that field or silently rewrite its history-export contract.
+- PR #9's foreign_keys=ON DSN change is currently isolated on its branch. When branches are integrated, preserve the pragma and its multi-connection enforcement test. SQLite foreign-key declarations without per-connection enforcement are not an acceptable implementation.
+- These ownership constraints are implementation gates, not claims that the current PR has created artifact tables or runtime APIs.
