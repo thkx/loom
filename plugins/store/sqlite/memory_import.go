@@ -222,6 +222,7 @@ func ensureImportJobIDUnclaimed(ctx context.Context, tx *sql.Tx, jobID string) e
 		query string
 		args  []any
 	}{
+		{table: "jobs", query: "SELECT EXISTS(SELECT 1 FROM jobs WHERE id=?)", args: []any{jobID}},
 		{table: "facts", query: "SELECT EXISTS(SELECT 1 FROM facts WHERE job=?)", args: []any{jobID}},
 		{table: "usage", query: "SELECT EXISTS(SELECT 1 FROM usage WHERE job=?)", args: []any{jobID}},
 		{table: "decisions", query: "SELECT EXISTS(SELECT 1 FROM decisions WHERE job=?)", args: []any{jobID}},
