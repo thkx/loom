@@ -7,8 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"testing"
 	"sync"
+	"testing"
 
 	sqlcipher "github.com/0xCarbon/go-sqlite3"
 )
@@ -275,7 +275,15 @@ func BenchmarkSQLCipherAppendEventEncryptedWAL(b *testing.B) {
 func benchmarkSQLCipherAppendEvent(b *testing.B, name string, key []byte) {
 	b.Helper()
 	path := filepath.Join(b.TempDir(), "benchmark.db")
-	sql.Register(name, &sqlcipher.SQLiteDriver{EncryptionKeyBytes: key})
+	if key == nil {
+		benchmarkPlainDriverOnce.Do(func() {
+			sql.Register(name, &sqlcipher.SQLiteDriver{})
+		})
+	} else {
+		benchmarkKeyedDriverOnce.Do(func() {
+			sql.Register(name, &sqlcipher.SQLiteDriver{EncryptionKeyBytes: key})
+		})
+	}
 	db, err := sql.Open(name, path)
 	if err != nil {
 		b.Fatal(err)
