@@ -5,10 +5,10 @@ package sqlite
 
 import (
 	"database/sql"
-	"os"
-	"runtime"
 	"encoding/json"
 	"errors"
+	"os"
+	"runtime"
 	"strings"
 	"time"
 
