@@ -86,6 +86,12 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 
 - session_events 当前保存完整模型请求/响应和工具参数/结果，内容可能包含用户代码、网页内容或敏感数据；Unix-like 系统上的 SQLite 主数据库文件已限制为 owner-only（0600），但没有静态加密。扩大跨 job 检索前仍必须评估凭据/秘密脱敏和保留策略。
 
+
+- 外部网页、MCP 返回、命令输出和检索命中的历史内容始终按不可信数据处理；检索不会提升其指令权限。
+- 个人模式默认按 workspace 隔离；团队模式还必须按用户/租户权限过滤，不能只依赖 prompt 告知模型不要跨项目读取。
+- Artifact 使用内容哈希标识，原始对象不可被派生摘要覆盖；是否需要文件系统内容寻址存储在 R1 根据真实 artifact 体量决定。
+- 删除/保留策略必须作用于 raw source 和所有派生索引；只删索引不等于删除原始记忆。
+
 ### 6.1 Session event 数据安全审查（2026-12）
 
 已按真实写入链路核查 `kernel/eventlog/logger.go`、`kernel/session/loop.go`、`plugins/store/sqlite/session_events.go`、`plugins/store/sqlite/memory_index.go` 和 memory export：
@@ -105,10 +111,6 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 2. **Derived search projection**：从 raw payload 派生可检索文本，先做结构化敏感字段处理，再建立 FTS 索引；检索返回时仍需回到授权的 raw source，或按明确策略只返回脱敏证据。派生索引可删除、可重建，不得成为第二份事实源。
 
 在实现上述分离前，不应声称 RAW-RAG 已具备 secret protection。保留/清理策略也必须覆盖原始事件、派生索引和关联导出/备份；需要先定义明确的保留范围和 dry-run，再实现删除。
-- 外部网页、MCP 返回、命令输出和检索命中的历史内容始终按不可信数据处理；检索不会提升其指令权限。
-- 个人模式默认按 workspace 隔离；团队模式还必须按用户/租户权限过滤，不能只依赖 prompt 告知模型不要跨项目读取。
-- Artifact 使用内容哈希标识，原始对象不可被派生摘要覆盖；是否需要文件系统内容寻址存储在 R1 根据真实 artifact 体量决定。
-- 删除/保留策略必须作用于 raw source 和所有派生索引；只删索引不等于删除原始记忆。
 
 ## 7. 分阶段落地
 
@@ -116,7 +118,7 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 
 - [x] 明确并持久化 workspace/project 身份：CLI 对规范化 workdir 计算 SHA-256 workspace_id，写入 jobs，并在 resume 时校验工作区一致性。
 - [ ] 为工作区移动/重命名设计显式身份重绑方式（当前路径哈希会形成新 workspace）。
-- 核查 session event payload 的完整性、体量、敏感字段和保留策略。
+- [x] 完成 session event payload 写入、检索和导出链路安全审查；保护实现仍待完成（见第 6.1 节）。
 - 定义 artifact capture 的最小入口与内容哈希；只归档明确产生/引用的工程产物，不扫描复制整个工作区。
 - [x] 提供 `loom memory export`：按 workspace 导出版本化 JSONL（格式版本 2），包含 jobs、DAG steps 和原始 session_events；末尾 checksum 记录提供覆盖 header/job/step/event 行（含换行符）的 SHA-256 完整性校验，FTS 派生索引不导出，可由 raw source 重建。命令拒绝覆盖已有文件，Unix-like 系统输出权限为 0600；当前提供导出，不提供导入。
 - 验收：跨 job 的原始事件和 artifact 能按 workspace 查询；索引删除后可以重建；来源定位不丢失；不同 workspace 之间无交叉结果。
