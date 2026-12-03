@@ -26,13 +26,13 @@ func TestSearchEventsReturnsRawEvidenceWithinWorkspace(t *testing.T) {
 	rawB := `{"text":"SQLite 数据库备份与恢复"}`
 	if err := store.AppendEvent(eventlog.Row{
 		ID: "event-a", SessionID: "job-a:inspect", Seq: 0, Kind: "tool_call",
-		Time: time.Unix(100, 0), Payload: []byte(rawA),
+		Time: time.Unix(100, 0), Payload: rawA,
 	}); err != nil {
 		t.Fatalf("append event A: %v", err)
 	}
 	if err := store.AppendEvent(eventlog.Row{
 		ID: "event-b", SessionID: "job-b:inspect", Seq: 0, Kind: "tool_call",
-		Time: time.Unix(101, 0), Payload: []byte(rawB),
+		Time: time.Unix(101, 0), Payload: rawB,
 	}); err != nil {
 		t.Fatalf("append event B: %v", err)
 	}
@@ -47,7 +47,7 @@ func TestSearchEventsReturnsRawEvidenceWithinWorkspace(t *testing.T) {
 	if hits[0].JobID != "job-a" || hits[0].Event.ID != "event-a" || hits[0].Event.SessionID != "job-a:inspect" {
 		t.Fatalf("unexpected source provenance: %+v", hits[0])
 	}
-	if string(hits[0].Event.Payload) != rawA {
+	if hits[0].Event.Payload != rawA {
 		t.Fatalf("search must return original raw payload, got %s", hits[0].Event.Payload)
 	}
 
@@ -79,7 +79,7 @@ func TestSearchEventsCanRebuildIndexFromRawEvents(t *testing.T) {
 	}
 	if err := store.AppendEvent(eventlog.Row{
 		ID: "event-rebuild", SessionID: "job-rebuild:step", Seq: 0, Kind: "tool_call",
-		Time: time.Now(), Payload: []byte(`{"text":"rebuildable raw evidence"}`),
+		Time: time.Now(), Payload: `{"text":"rebuildable raw evidence"}`,
 	}); err != nil {
 		t.Fatalf("append raw event: %v", err)
 	}
