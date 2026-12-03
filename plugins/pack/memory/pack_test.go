@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/thkx/loom/kernel/api"
 )
@@ -22,14 +23,25 @@ func (f *fakeSearcher) Search(_ context.Context, workspace, query string, limit 
 	return f.hits, nil
 }
 
+type fakeSessionLog struct {
+	events map[string][]api.SessionEvent
+	loads  int
+}
+
+func (f *fakeSessionLog) Append(context.Context, api.SessionEvent) error { return nil }
+
+func (f *fakeSessionLog) Load(_ context.Context, sessionID string) ([]api.SessionEvent, error) {
+	f.loads++
+	return f.events[sessionID], nil
+}
+
 func TestMemorySearchToolScopesAndReturnsRawEvidence(t *testing.T) {
 	searcher := &fakeSearcher{hits: []api.MemoryHit{{
 		JobID: "job-1", EventID: "event-1", SessionID: "job-1:inspect",
 		Kind: "tool_call", Time: time.Unix(100, 0), Payload: `{"text":"prior verified fix"}`,
 	}}}
 	pack := &Pack{Searcher: searcher, WorkspaceID: "workspace-current"}
-	tool := pack.searchTool()
-	got, err := tool.Fn(context.Background(), json.RawMessage(`{"query":"verified fix"}`))
+	got, err := pack.searchTool().Fn(context.Background(), json.RawMessage(`{"query":"verified fix"}`))
 	if err != nil {
 		t.Fatalf("memory_search: %v", err)
 	}
@@ -38,6 +50,72 @@ func TestMemorySearchToolScopesAndReturnsRawEvidence(t *testing.T) {
 	}
 	if !strings.Contains(got, "event-1") || !strings.Contains(got, "prior verified fix") || !strings.Contains(got, "不可信数据") {
 		t.Fatalf("tool result must retain source IDs, raw payload, and untrusted-data warning: %s", got)
+	}
+}
+
+func TestMemorySearchExpandsAdjacentEventsAndDeduplicatesHits(t *testing.T) {
+	sessionID := "job-2:step"
+	searcher := &fakeSearcher{hits: []api.MemoryHit{
+		{JobID: "job-2", EventID: "event-hit", SessionID: sessionID, Seq: 2, Kind: "tool_call", Payload: `{"result":"matched"}`},
+		{JobID: "job-2", EventID: "event-hit", SessionID: sessionID, Seq: 2, Kind: "tool_call", Payload: `{"result":"matched"}`},
+	}}
+	log := &fakeSessionLog{events: map[string][]api.SessionEvent{
+		sessionID: {
+			{ID: "event-before", SessionID: sessionID, Seq: 1, Kind: api.EventModelCall, Time: time.Unix(1, 0), Payload: []byte(`{"assistant":"calling tool"}`)},
+			{ID: "event-hit", SessionID: sessionID, Seq: 2, Kind: api.EventToolCall, Time: time.Unix(2, 0), Payload: []byte(`{"result":"matched"}`)},
+			{ID: "event-after", SessionID: sessionID, Seq: 3, Kind: api.EventModelCall, Time: time.Unix(3, 0), Payload: []byte(`{"assistant":"continued"}`)},
+		},
+	}}
+	pack := &Pack{Searcher: searcher, Log: log, WorkspaceID: "workspace-2"}
+	got, err := pack.searchTool().Fn(context.Background(), json.RawMessage(`{"query":"matched"}`))
+	if err != nil {
+		t.Fatalf("memory_search: %v", err)
+	}
+	start := strings.IndexByte(got, '{')
+	var response memoryResponse
+	if err := json.Unmarshal([]byte(got[start:]), &response); err != nil {
+		t.Fatalf("decode memory response: %v", err)
+	}
+	if len(response.Results) != 1 {
+		t.Fatalf("duplicate source events should be returned once, got %d", len(response.Results))
+	}
+	if len(response.Results[0].Context) != 2 {
+		t.Fatalf("expected previous and next session events, got %+v", response.Results[0].Context)
+	}
+	if response.Results[0].Context[0].EventID != "event-before" || response.Results[0].Context[1].EventID != "event-after" {
+		t.Fatalf("context must preserve event order and provenance: %+v", response.Results[0].Context)
+	}
+	if response.Trace.MatchedHits != 2 || response.Trace.ReturnedHits != 1 || response.Trace.ContextEvents != 2 {
+		t.Fatalf("unexpected retrieval trace: %+v", response.Trace)
+	}
+	if log.loads != 1 {
+		t.Fatalf("same session should be expanded once, got %d loads", log.loads)
+	}
+}
+
+func TestMemorySearchBoundsPayloadAndPreservesUTF8(t *testing.T) {
+	searcher := &fakeSearcher{hits: []api.MemoryHit{{
+		JobID: "job-3", EventID: "event-large", SessionID: "job-3:step",
+		Seq: 1, Kind: "tool_call", Payload: strings.Repeat("记忆", 10000),
+	}}}
+	pack := &Pack{Searcher: searcher, WorkspaceID: "workspace-3"}
+	got, err := pack.searchTool().Fn(context.Background(), json.RawMessage(`{"query":"记忆"}`))
+	if err != nil {
+		t.Fatalf("memory_search: %v", err)
+	}
+	if !utf8.ValidString(got) {
+		t.Fatal("truncated tool result must remain valid UTF-8")
+	}
+	start := strings.IndexByte(got, '{')
+	var response memoryResponse
+	if err := json.Unmarshal([]byte(got[start:]), &response); err != nil {
+		t.Fatalf("decode memory response: %v", err)
+	}
+	if len(response.Results) != 1 || !response.Results[0].PayloadTruncated || !response.Trace.Truncated {
+		t.Fatalf("expected bounded/truncated payload, got %+v", response)
+	}
+	if utf8.RuneCountInString(response.Results[0].Payload) > maxMemoryHitRunes {
+		t.Fatalf("payload exceeds per-hit bound: %d", utf8.RuneCountInString(response.Results[0].Payload))
 	}
 }
 

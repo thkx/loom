@@ -395,7 +395,7 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 	fetcher := web.NewFetcher()
 
 	host.Register(general.Pack{})
-	host.Register(&memory.Pack{Searcher: st, WorkspaceID: workspaceID})
+	host.Register(&memory.Pack{Searcher: st, Log: eventlog.StoreAdapter{Backend: st}, WorkspaceID: workspaceID})
 	host.Register(&code.Pack{Exec: exec, Root: workDir})
 	host.Register(&files.Pack{Root: workDir})
 	researchPack := &research.Pack{Asker: asker, Facts: factStore, Fetcher: web.FetcherAdapter{F: fetcher}}
