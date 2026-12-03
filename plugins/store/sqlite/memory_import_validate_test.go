@@ -191,3 +191,29 @@ func TestValidateMemoryExportCompositeIdentitiesDoNotCollideOnNUL(t *testing.T) 
 		t.Fatalf("unexpected archive summary: %+v", archive.Summary)
 	}
 }
+
+
+func TestValidateMemoryExportRejectsOversizedIdentityField(t *testing.T) {
+	job, err := json.Marshal(memoryExportRecord{
+		Type: "job",
+		Job: &memoryExportJob{
+			ID: strings.Repeat("j", memoryImportMaxIdentityFieldBytes+1),
+			Task: "task", Status: "done", WorkspaceID: "workspace-a", CreatedAt: 1,
+		},
+	})
+	if err != nil { t.Fatal(err) }
+	input := memoryExportFixture(t, 3, string(job))
+	if _, err := validateMemoryExport(strings.NewReader(input)); err == nil || !strings.Contains(err.Error(), "identity field exceeds") {
+		t.Fatalf("expected oversized identity rejection, got %v", err)
+	}
+}
+
+func TestMemoryImportIdentityBudgetBoundsAggregateRetainedBytes(t *testing.T) {
+	budget := memoryImportIdentityBudget{used: memoryImportMaxIdentityBytes - 1}
+	if err := budget.add("x"); err != nil {
+		t.Fatalf("exact identity budget should be accepted: %v", err)
+	}
+	if err := budget.add("x"); err == nil || !strings.Contains(err.Error(), "aggregate limit") {
+		t.Fatalf("expected aggregate identity budget rejection, got %v", err)
+	}
+}
