@@ -125,10 +125,14 @@ type countingLock struct {
 	allow        bool
 	acquireCalls int
 	releaseCalls int
+	onAcquire    func()
 }
 
 func (l *countingLock) Acquire(_ context.Context, _, _ string) (bool, error) {
 	l.acquireCalls++
+	if l.onAcquire != nil {
+		l.onAcquire()
+	}
 	return l.allow, nil
 }
 func (l *countingLock) Release(_ context.Context, _, _ string) error {
@@ -137,6 +141,33 @@ func (l *countingLock) Release(_ context.Context, _, _ string) error {
 }
 func (l *countingLock) Renew(_ context.Context, _, _ string, _ time.Duration) error {
 	return nil
+}
+
+
+func TestResumeReadsExecutionModeAfterAcquiringLock(t *testing.T) {
+	store := newFakeJobStore()
+	store.tasks["job-race"] = "historical task"
+	store.executionModes["job-race"] = "live"
+	lock := &countingLock{
+		allow: true,
+		onAcquire: func() {
+			// Simulate an archive transition serialized by the same job lock.
+			store.executionModes["job-race"] = "archive"
+		},
+	}
+	app := &App{Store: store, JobLock: lock}
+
+	_, err := app.Resume(context.Background(), "job-race")
+	if err == nil || !strings.Contains(err.Error(), "只读历史归档") {
+		t.Fatalf("Resume must observe the mode after acquiring the lock, got %v", err)
+	}
+	if lock.acquireCalls != 1 || lock.releaseCalls != 1 {
+		t.Fatalf("expected lock acquire/release around mode check, got acquire=%d release=%d",
+			lock.acquireCalls, lock.releaseCalls)
+	}
+	if store.loadStepsCalls != 0 {
+		t.Fatalf("archive transition must be observed before loading steps, calls=%d", store.loadStepsCalls)
+	}
 }
 
 func TestResumeRejectsWorkspaceMismatch(t *testing.T) {
