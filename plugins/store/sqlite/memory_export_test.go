@@ -49,8 +49,7 @@ func TestExportWorkspaceWritesOnlySelectedWorkspace(t *testing.T) {
 		t.Fatalf("unexpected export counts: %+v", summary)
 	}
 
-	lines := strings.Split(strings.TrimSpace(output.String()), "
-")
+	lines := strings.Split(strings.TrimSpace(output.String()), "\n")
 	if len(lines) != 4 {
 		t.Fatalf("expected header + job + step + event, got %d lines: %s", len(lines), output.String())
 	}
