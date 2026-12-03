@@ -13,6 +13,11 @@ import (
 	"strings"
 )
 
+const (
+	memoryImportMaxLineBytes = 8 << 20 // 8 MiB per JSONL record.
+	memoryImportMaxRecords   = 1_000_000
+)
+
 type validatedMemoryExport struct {
 	Header        memoryExportHeader
 	Summary       ExportSummary
@@ -39,18 +44,28 @@ func walkMemoryExport(r io.Reader, visit func(memoryExportRecord) error) (valida
 	hasher := sha256.New()
 	lineNumber := 0
 	readLine := func() ([]byte, error) {
-		line, err := reader.ReadBytes('\n')
-		if err != nil {
-			if errors.Is(err, io.EOF) && len(line) == 0 {
-				return nil, io.EOF
+		line := make([]byte, 0, 4096)
+		for {
+			fragment, err := reader.ReadSlice('\\n')
+			if len(line)+len(fragment) > memoryImportMaxLineBytes {
+				return nil, fmt.Errorf("memory export record exceeds %d-byte limit", memoryImportMaxLineBytes)
+			}
+			line = append(line, fragment...)
+			if err == nil {
+				lineNumber++
+				return line, nil
+			}
+			if errors.Is(err, bufio.ErrBufferFull) {
+				continue
 			}
 			if errors.Is(err, io.EOF) {
+				if len(line) == 0 {
+					return nil, io.EOF
+				}
 				return nil, errors.New("memory export contains an unterminated JSONL record")
 			}
 			return nil, err
 		}
-		lineNumber++
-		return line, nil
 	}
 
 	headerLine, err := readLine()
@@ -187,6 +202,9 @@ func walkMemoryExport(r io.Reader, visit func(memoryExportRecord) error) (valida
 
 		_, _ = hasher.Write(line)
 		records++
+		if records > memoryImportMaxRecords {
+			return archive, fmt.Errorf("memory export exceeds %d-record limit", memoryImportMaxRecords)
+		}
 		if visit != nil {
 			if err := visit(record); err != nil {
 				return archive, fmt.Errorf("apply memory export record %d: %w", lineNumber, err)
