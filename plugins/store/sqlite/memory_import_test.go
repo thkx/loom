@@ -293,7 +293,7 @@ func TestCopyMemoryImportSpoolEnforcesSizeLimit(t *testing.T) {
 }
 
 func TestValidateMemoryExportRejectsOversizedJSONLRecord(t *testing.T) {
-	input := strings.Repeat("x", memoryImportMaxLineBytes+1) + "\\n"
+	input := strings.Repeat("x", memoryImportMaxLineBytes+1) + "\n"
 	if _, err := validateMemoryExport(strings.NewReader(input)); err == nil || !strings.Contains(err.Error(), "record exceeds") {
 		t.Fatalf("expected oversized JSONL record rejection, got %v", err)
 	}
