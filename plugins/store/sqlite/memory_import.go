@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -72,6 +73,9 @@ func (s *Store) ImportWorkspace(ctx context.Context, source io.Reader, destinati
 		switch record.Type {
 		case "job":
 			job := record.Job
+			if err := ensureImportJobIDUnclaimed(ctx, tx, job.ID); err != nil {
+				return err
+			}
 			var endedAt any
 			if job.EndedAt != nil {
 				endedAt = *job.EndedAt
@@ -156,4 +160,33 @@ func nullableImportString(value string) any {
 		return nil
 	}
 	return value
+}
+
+
+// ensureImportJobIDUnclaimed prevents an imported job from accidentally adopting
+// orphaned rows left in legacy job-scoped tables. The destination may have no jobs
+// yet while facts, usage, old events, or session events still reference this ID.
+func ensureImportJobIDUnclaimed(ctx context.Context, tx *sql.Tx, jobID string) error {
+	checks := []struct {
+		table string
+		query string
+		args  []any
+	}{
+		{table: "facts", query: "SELECT EXISTS(SELECT 1 FROM facts WHERE job=?)", args: []any{jobID}},
+		{table: "usage", query: "SELECT EXISTS(SELECT 1 FROM usage WHERE job=?)", args: []any{jobID}},
+		{table: "events", query: "SELECT EXISTS(SELECT 1 FROM events WHERE job=?)", args: []any{jobID}},
+		{table: "steps", query: "SELECT EXISTS(SELECT 1 FROM steps WHERE job=?)", args: []any{jobID}},
+		{table: "session_events", query: "SELECT EXISTS(SELECT 1 FROM session_events WHERE session_id=? OR substr(session_id,1,?)=?)",
+			args: []any{jobID, len(jobID) + 1, jobID + ":"}},
+	}
+	for _, check := range checks {
+		var exists bool
+		if err := tx.QueryRowContext(ctx, check.query, check.args...).Scan(&exists); err != nil {
+			return fmt.Errorf("check existing %s for imported job %q: %w", check.table, jobID, err)
+		}
+		if exists {
+			return fmt.Errorf("destination contains orphaned %s for imported job ID %q", check.table, jobID)
+		}
+	}
+	return nil
 }
