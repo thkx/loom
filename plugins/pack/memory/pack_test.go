@@ -91,6 +91,9 @@ func TestMemorySearchExpandsAdjacentEventsAndDeduplicatesHits(t *testing.T) {
 	if response.Trace.MatchedHits != 2 || response.Trace.ReturnedHits != 1 || response.Trace.ContextEvents != 2 {
 		t.Fatalf("unexpected retrieval trace: %+v", response.Trace)
 	}
+	if strings.Contains(got, "sk-1234567890abcdefghijkl") || !strings.Contains(got, "[REDACTED]") {
+		t.Fatalf("adjacent raw events must be redacted before prompt injection: %s", got)
+	}
 	if log.loads != 1 {
 		t.Fatalf("same session should be expanded once, got %d loads", log.loads)
 	}
