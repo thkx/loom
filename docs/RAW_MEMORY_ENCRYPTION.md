@@ -187,13 +187,17 @@ rollback boundary: deleting a committed-but-not-checkpointed WAL still rolls
 back that transaction, so SQLCipher alone does not provide freshness or
 anti-rollback protection.
 
-The same event + FTS projection benchmark measured plain SQLCipher WAL at
-0.372–0.377 ms/op and keyed SQLCipher WAL at 0.468–0.472 ms/op (about 25%
-write overhead, with the same 1,303 B/op and 35 allocs/op). This is close to
-Loom's current modernc WAL baseline (0.467–0.473 ms/op) and far below the vault
-candidate's 8–10 ms/op. This makes SQLCipher the stronger technical candidate
-so far, subject to updating its bundled version and validating the platform
-build/release burden.
+The same event + FTS projection benchmark measured SQLCipher WAL in both
+SQLite durability modes. With `synchronous=NORMAL`, the plain/keyed medians
+were about 0.342/0.437 ms/op (one plain sample outlier at 0.531 ms). With
+`synchronous=FULL`, plain WAL measured 0.414–0.445 ms/op and keyed WAL
+0.465–0.471 ms/op, about 12% median overhead. Both modes used roughly
+1,302–1,303 B/op and 35 allocs/op. The FULL-sync keyed result is close to
+Loom's current modernc WAL/NORMAL baseline (0.467–0.473 ms/op) and far below
+the vault candidate's 8–10 ms/op. A matching modernc WAL/FULL baseline is now
+being measured to complete the durability comparison. This makes SQLCipher
+the stronger technical candidate so far, subject to updating its bundled
+version and validating the platform build/release burden.
 
 The tested `0xCarbon/go-sqlite3@v1.15.1` bundles SQLCipher 4.17.0. Upstream
 released SQLCipher 4.21.0 on 2026-12-01 as a maintenance release and explicitly
