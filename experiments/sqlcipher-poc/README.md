@@ -63,6 +63,18 @@ power-loss, filesystem-failure, or hardware durability test. WAL recovery
 success does not eliminate the documented rollback boundary when the entire
 uncheckpointed WAL is removed.
 
+A separate same-runner macOS sample (`47039064246`, three samples per case)
+shows why results must be recorded per platform. The modernc WAL baseline
+median was 238,935 ns/op in NORMAL mode and 441,039 ns/op in FULL mode.
+SQLCipher plain/keyed medians were 286,543 / 462,543 ns/op in NORMAL mode
+(about 61% keyed overhead) and 393,153 / 571,797 ns/op in FULL mode
+(about 45% keyed overhead). The keyed SQLCipher result was about 94% slower
+than the modernc NORMAL baseline and about 30% slower than the modernc FULL
+baseline on that runner. Allocation counts remained close (35 for SQLCipher,
+36 for modernc). These are single-run observations, not portable performance
+promises; the Windows benchmark job was added later and has not yet completed
+a successful run.
+
 ## Remaining production blockers
 
 The tested driver tag currently bundles SQLCipher 4.17.0. A newer upstream
