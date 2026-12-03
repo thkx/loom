@@ -105,4 +105,70 @@ func TestSearchEventsCanRebuildIndexFromRawEvents(t *testing.T) {
 	if len(hits) != 1 || hits[0].Event.ID != "event-rebuild" {
 		t.Fatalf("expected raw event to be indexed after rebuild, got %+v", hits)
 	}
+// TestSearchEventsOfflineQuerySet is a small deterministic regression set for
+// lexical retrieval: expected evidence must be found, unrelated records and
+// other workspaces must not leak into the result.
+func TestSearchEventsOfflineQuerySet(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "memory-query-set.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	fixtures := []struct {
+		job, workspace, payload string
+	}{
+		{"job-pg", "workspace-a", `{"text":"PostgreSQL connection pool saturation and pgx limits"}`},
+		{"job-sqlite", "workspace-a", `{"text":"SQLite WAL checkpoint and database backup"}`},
+		{"job-dag", "workspace-a", `{"text":"DAG resume replays complete tool call rounds"}`},
+		{"job-other", "workspace-b", `{"text":"PostgreSQL connection pool configuration"}`},
+	}
+	for i, fixture := range fixtures {
+		if err := store.JobStart(fixture.job, "offline retrieval fixture", fixture.workspace, "/work/"+fixture.workspace); err != nil {
+			t.Fatalf("create fixture job %s: %v", fixture.job, err)
+		}
+		if err := store.AppendEvent(eventlog.Row{
+			ID: "event-" + fixture.job, SessionID: fixture.job + ":step",
+			Seq: 0, Kind: "tool_call", Time: time.Unix(int64(100+i), 0),
+			Payload: fixture.payload,
+		}); err != nil {
+			t.Fatalf("append fixture event %s: %v", fixture.job, err)
+		}
+	}
+
+	cases := []struct {
+		name, workspace, query string
+		want                   []string
+	}{
+		{"postgres connection pool", "workspace-a", "PostgreSQL connection pool", []string{"event-job-pg"}},
+		{"sqlite checkpoint", "workspace-a", "SQLite WAL checkpoint", []string{"event-job-sqlite"}},
+		{"dag resume", "workspace-a", "DAG resume", []string{"event-job-dag"}},
+		{"other workspace", "workspace-b", "PostgreSQL connection pool", []string{"event-job-other"}},
+		{"unrelated query", "workspace-a", "Redis vector database", nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			hits, err := store.SearchEvents(context.Background(), tc.workspace, tc.query, 10)
+			if err != nil {
+				t.Fatalf("search %q: %v", tc.query, err)
+			}
+			got := make(map[string]struct{}, len(hits))
+			for _, hit := range hits {
+				got[hit.Event.ID] = struct{}{}
+			}
+			if len(got) != len(hits) {
+				t.Fatalf("query returned duplicate event IDs: %+v", hits)
+			}
+			if len(got) != len(tc.want) {
+				t.Fatalf("precision/recall mismatch for %q: got %v want %v", tc.query, got, tc.want)
+			}
+			for _, want := range tc.want {
+				if _, ok := got[want]; !ok {
+					t.Fatalf("query %q missed expected evidence %q; got %v", tc.query, want, got)
+				}
+			}
+		})
+	}
+}
+
 }
