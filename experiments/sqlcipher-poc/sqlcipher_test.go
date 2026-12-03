@@ -3,6 +3,7 @@ package sqlcipherpoc
 import (
 	"bytes"
 	"database/sql"
+	"encoding/binary"
 	"encoding/hex"
 	"os"
 	"os/exec"
@@ -132,6 +133,151 @@ func TestSQLCipherEncryptedWALFTSRoundTrip(t *testing.T) {
 	if err := missing.QueryRow("SELECT payload FROM projection WHERE event_id='event-1'").Scan(&got); err == nil {
 		t.Fatal("missing key unexpectedly read encrypted database")
 	}
+}
+
+func TestSQLCipherRejectsTamperedWALFrame(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "wal-source.db")
+	key := keyBytes(t)
+
+	cmd := exec.Command(os.Args[0], "-test.run=^TestSQLCipherWALTamperWriterProcess$")
+	cmd.Env = append(os.Environ(),
+		"LOOM_SQLCIPHER_WAL_TAMPER_WRITER=1",
+		"LOOM_SQLCIPHER_WAL_TAMPER_PATH="+path,
+	)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("WAL tamper-writer subprocess: %v\n%s", err, output)
+	}
+	walPath := path + "-wal"
+	if _, err := os.Stat(walPath); err != nil {
+		t.Fatalf("expected committed WAL after child exit: %v", err)
+	}
+	assertNoPlaintext(t, dir)
+
+	validPath := filepath.Join(dir, "wal-valid-copy.db")
+	copyFile(t, path, validPath)
+	copyFile(t, walPath, validPath+"-wal")
+	valid := openKeyed(t, "loom-sqlcipher-wal-valid-copy", validPath, key)
+	var got string
+	if err := valid.QueryRow("SELECT payload FROM wal_tamper_probe WHERE id=1").Scan(&got); err != nil {
+		t.Fatalf("valid copied WAL did not recover: %v", err)
+	}
+	if got != sentinel {
+		t.Fatalf("valid copied WAL payload mismatch: %q", got)
+	}
+	if err := valid.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	tamperedPath := filepath.Join(dir, "wal-tampered-copy.db")
+	copyFile(t, path, tamperedPath)
+	tamperedWALPath := tamperedPath + "-wal"
+	copyFile(t, walPath, tamperedWALPath)
+	wal, err := os.ReadFile(tamperedWALPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(wal) < 32+24+512 {
+		t.Fatalf("WAL is too short to contain a page frame: %d bytes", len(wal))
+	}
+	magic := binary.BigEndian.Uint32(wal[:4])
+	var checksumBigEndian bool
+	switch magic {
+	case 0x377f0682:
+		checksumBigEndian = false
+	case 0x377f0683:
+		checksumBigEndian = true
+	default:
+		t.Fatalf("unexpected WAL magic 0x%08x", magic)
+	}
+	pageSize := int(binary.BigEndian.Uint32(wal[8:12]))
+	if pageSize < 512 || pageSize&(pageSize-1) != 0 {
+		t.Fatalf("invalid WAL page size %d", pageSize)
+	}
+	frameSize := 24 + pageSize
+	if (len(wal)-32)%frameSize != 0 {
+		t.Fatalf("WAL length %d is not aligned to frame size %d", len(wal), frameSize)
+	}
+	frameCount := (len(wal) - 32) / frameSize
+	if frameCount == 0 {
+		t.Fatal("WAL contains no committed frames")
+	}
+	frameOffset := 32 + (frameCount-1)*frameSize
+	if binary.BigEndian.Uint32(wal[frameOffset+4:frameOffset+8]) == 0 {
+		t.Fatal("last WAL frame is not a commit frame")
+	}
+
+	// Change encrypted page bytes, then recompute SQLite's unkeyed WAL frame
+	// checksum. SQLite should accept the frame checksum and SQLCipher's page
+	// HMAC should be the layer that rejects the modified page.
+	wal[frameOffset+24+100] ^= 0x40
+	var seed0, seed1 uint32
+	if frameCount == 1 {
+		seed0 = binary.BigEndian.Uint32(wal[24:28])
+		seed1 = binary.BigEndian.Uint32(wal[28:32])
+	} else {
+		previousOffset := frameOffset - frameSize
+		seed0 = binary.BigEndian.Uint32(wal[previousOffset+16 : previousOffset+20])
+		seed1 = binary.BigEndian.Uint32(wal[previousOffset+20 : previousOffset+24])
+	}
+	checksumInput := make([]byte, 0, 8+pageSize)
+	checksumInput = append(checksumInput, wal[frameOffset:frameOffset+8]...)
+	checksumInput = append(checksumInput, wal[frameOffset+24:frameOffset+24+pageSize]...)
+	checksum0, checksum1 := sqliteWALChecksum(checksumInput, checksumBigEndian, seed0, seed1)
+	binary.BigEndian.PutUint32(wal[frameOffset+16:frameOffset+20], checksum0)
+	binary.BigEndian.PutUint32(wal[frameOffset+20:frameOffset+24], checksum1)
+	if err := os.WriteFile(tamperedWALPath, wal, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	damaged := openKeyed(t, "loom-sqlcipher-wal-tampered-copy", tamperedPath, key)
+	if err := damaged.QueryRow("SELECT payload FROM wal_tamper_probe WHERE id=1").Scan(&got); err == nil {
+		t.Fatalf("tampered WAL page passed SQLCipher authentication: %q", got)
+	}
+}
+
+func TestSQLCipherWALTamperWriterProcess(t *testing.T) {
+	if os.Getenv("LOOM_SQLCIPHER_WAL_TAMPER_WRITER") != "1" {
+		return
+	}
+	path := os.Getenv("LOOM_SQLCIPHER_WAL_TAMPER_PATH")
+	db := openKeyed(t, "loom-sqlcipher-wal-tamper-writer", path, keyBytes(t))
+	if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("PRAGMA wal_autocheckpoint=0"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("CREATE TABLE wal_tamper_probe (id INTEGER PRIMARY KEY, payload TEXT NOT NULL)"); err != nil {
+		t.Fatal(err)
+	}
+	var busy, logFrames, checkpointed int
+	if err := db.QueryRow("PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &logFrames, &checkpointed); err != nil {
+		t.Fatal(err)
+	}
+	if busy != 0 {
+		t.Fatalf("checkpoint busy=%d", busy)
+	}
+	if _, err := db.Exec("INSERT INTO wal_tamper_probe(id,payload) VALUES (1,?)", sentinel); err != nil {
+		t.Fatal(err)
+	}
+	os.Exit(0)
+}
+
+func sqliteWALChecksum(data []byte, bigEndian bool, s0, s1 uint32) (uint32, uint32) {
+	for offset := 0; offset+8 <= len(data); offset += 8 {
+		var word0, word1 uint32
+		if bigEndian {
+			word0 = binary.BigEndian.Uint32(data[offset : offset+4])
+			word1 = binary.BigEndian.Uint32(data[offset+4 : offset+8])
+		} else {
+			word0 = binary.LittleEndian.Uint32(data[offset : offset+4])
+			word1 = binary.LittleEndian.Uint32(data[offset+4 : offset+8])
+		}
+		s0 += word0 + s1
+		s1 += word1 + s0
+	}
+	return s0, s1
 }
 
 func TestSQLCipherRekeyAndColdBackupRestore(t *testing.T) {
