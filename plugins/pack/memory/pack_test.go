@@ -38,7 +38,7 @@ func (f *fakeSessionLog) Load(_ context.Context, sessionID string) ([]api.Sessio
 func TestMemorySearchToolScopesAndReturnsRawEvidence(t *testing.T) {
 	searcher := &fakeSearcher{hits: []api.MemoryHit{{
 		JobID: "job-1", EventID: "event-1", SessionID: "job-1:inspect",
-		Kind: "tool_call", Time: time.Unix(100, 0), Payload: `{"text":"prior verified fix"}`,
+		Kind: "tool_call", Time: time.Unix(100, 0), Payload: `{"text":"prior verified fix","api_key":"sk-1234567890abcdefghijkl"}`,
 	}}}
 	pack := &Pack{Searcher: searcher, WorkspaceID: "workspace-current"}
 	got, err := pack.searchTool().Fn(context.Background(), json.RawMessage(`{"query":"verified fix"}`))
