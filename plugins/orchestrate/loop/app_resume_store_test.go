@@ -12,11 +12,11 @@ import (
 // path without a real sqlite database (docs/TEAM_PROFILE.md 第2.1节: this is exactly the kind
 // of test the Store interface extraction is meant to enable).
 type fakeJobStore struct {
-	tasks map[string]string
-	workspaceIDs map[string]string
+	tasks         map[string]string
+	workspaceIDs  map[string]string
 	workspacePaths map[string]string
-	steps map[string]map[string]dag.StepRow
-	ended []string // records "<id>:<status>" for JobEnd calls, for assertions
+	steps         map[string]map[string]dag.StepRow
+	ended         []string // records "<id>:<status>" for JobEnd calls, for assertions
 }
 
 func newFakeJobStore() *fakeJobStore {

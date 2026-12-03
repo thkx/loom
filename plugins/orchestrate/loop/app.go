@@ -66,14 +66,14 @@ type JobStore interface {
 type App struct {
 	WorkspaceID   string
 	WorkspacePath string
-	Host     *plugin.Host
-	Router   *router.Router
-	Store    JobStore
-	Gate     *perm.Gate
-	Sess     *session.Registry
-	Classify *intent.Classifier
-	Plan     *planner.Planner
-	Approver *approval.Approver // 为 nil 时 Confirm 类工具会直接被拒绝（见 kernel/session.Agent.Approver）
+	Host          *plugin.Host
+	Router        *router.Router
+	Store         JobStore
+	Gate          *perm.Gate
+	Sess          *session.Registry
+	Classify      *intent.Classifier
+	Plan          *planner.Planner
+	Approver      *approval.Approver // 为 nil 时 Confirm 类工具会直接被拒绝（见 kernel/session.Agent.Approver）
 
 	// MaxReplan 限制 replan 次数，避免无限循环（文档第 11.2 节 Level 2 的护栏）。
 	MaxReplan int
