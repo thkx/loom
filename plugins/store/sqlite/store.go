@@ -189,7 +189,7 @@ func (s *Store) Recover() (int64, error) {
 	// 所以只把悬空的 running 步骤退回 pending，而不是标记失败（文档第 11.2 节"崩溃/中断"）。
 	if _, err := s.DB.Exec(`UPDATE steps SET status='pending'
 		WHERE status='running' AND job IN (SELECT id FROM jobs WHERE execution_mode='live')`); err != nil {
-		return r.RowsAffected()
+		return 0, err
 	}
 	return r.RowsAffected()
 }
