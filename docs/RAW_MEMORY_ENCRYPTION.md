@@ -87,7 +87,38 @@ cannot guarantee removal from SSD wear-leveling, snapshots, backups, or copies
 already made. This is a substantial correctness surface, not merely adding an
 AES helper.
 
-### C. Rely on OS / volume encryption
+### C. Pure-Go encrypted SQLite VFS/container (`gosqlite.org/vfs/vault`)
+
+A newly discovered candidate keeps SQLite page storage in a pure-Go encrypted
+container and exposes a normal `database/sql`-compatible database handle. Its
+documented live mode supports encryption, authenticated commits (HMAC), optional
+external rollback anchors, and encrypted snapshots/backups. The project also
+documents FTS5 and a cross-platform matrix. This could preserve Loom's CGo-free
+distribution model while encrypting the database as a whole.
+
+**Important constraints to verify before adoption:**
+- It is a pre-v1.0 dependency (the current documented release is v0.14.0), so
+  public API and on-disk format stability must be treated as risks.
+- It is not a drop-in VFS plugin for the currently imported
+  `modernc.org/sqlite`: it uses the driver's own `gosqlite.org` VFS/runtime.
+  Adopting it means replacing the SQLite driver, not just adding one import.
+- The driver pins a newer modernc SQLite/libc generation than Loom currently
+  uses. Existing FTS5 external-content triggers, trigram tokenizer, WAL behavior,
+  connection semantics, and all tests must be revalidated.
+- The live vault format is not a raw SQLite file and cannot be opened by ordinary
+  SQLite tools. All maintenance, export, and backup paths must use the vault API.
+- Authenticated mode must be explicitly enabled both at creation and every reopen;
+  the API documents that failing to reassert it for raw-key symmetric mode can
+  permit an authentication downgrade.
+- A rollback anchor is only useful when stored outside the database and outside
+  the attacker's rollback domain. It is not required for confidentiality, but
+  the threat model must say whether rollback resistance is needed.
+
+This is currently the most promising CGo-free whole-database candidate, but it is
+not selected until a focused spike verifies the actual Loom workload and failure
+semantics.
+
+### D. Rely on OS / volume encryption
 
 FileVault, BitLocker, or LUKS can protect a powered-off device or encrypted volume
 without changing Loom. This is useful defense in depth and should be recommended
