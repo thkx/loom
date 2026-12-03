@@ -14,8 +14,8 @@ The probes check:
 - absence of a unique raw-memory sentinel in files left on disk after a
   rollback-journal-mode close;
 - tampering of the authoritative authenticated directory;
-- the documented WAL limitation, by verifying whether a live `-wal` file
-  contains the raw-memory sentinel.
+- WAL mode is actually active and a unique raw-memory sentinel is absent from
+  the live `-wal` file before checkpoint.
 
 Run:
 
@@ -24,18 +24,24 @@ cd experiments/vault-poc
 go test -race ./...
 ```
 
-## Known incompatibility: WAL
+## WAL documentation discrepancy
 
-The upstream vault API documentation explicitly states that, in WAL mode,
-transient `-wal` frames are written plainly and folded back into encrypted
-container slots at checkpoint. The POC includes a test that expects to reproduce
-this exposure and logs it as a confirmed security limitation.
+The package-level documentation for `gosqlite.org/vfs/vault` says that
+transient WAL frames are written plainly. However, the v0.14.0 implementation
+routes WAL files through `openPass` with the resolved page cipher and applies
+the cipher in `passFile.WriteAt` / `ReadAt`, using a WAL-specific domain and
+512-byte units.
 
-Loom's current production Store enables WAL. Therefore this candidate is not a
-drop-in replacement for the production Store, even if its rollback-journal
-encryption and authentication probes pass. Production adoption would require
-either an independently verified encrypted-WAL implementation or an explicit,
-benchmarked decision to change journal mode. Do not silently disable WAL.
+The POC therefore tests the actual behavior rather than relying on the stale
+package-level wording: it verifies WAL mode, reads the live WAL before
+checkpoint, and checks for the unique raw-memory sentinel. This establishes
+confidentiality for that sentinel in the tested path; it does not by itself
+prove authenticated integrity of transient WAL frames, crash recovery, or
+cross-process WAL coordination.
+
+Loom's production Store enables WAL. The candidate is not a drop-in replacement
+until WAL encryption, integrity behavior, crash recovery, FTS compatibility,
+concurrency semantics, and performance are independently verified.
 
 The POC is exploratory only. It does not change Loom's production database,
 schema, driver, backup format, or key-management behavior.
