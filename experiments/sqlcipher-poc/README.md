@@ -35,8 +35,9 @@ CGO_ENABLED=1 go test -race -tags sqlite_fts5 ./...
 CGO_ENABLED=1 go test -tags sqlite_fts5 -run '^$' -bench '^BenchmarkSQLCipherAppendEvent' -benchmem -benchtime=2s -count=3
 ```
 
-The tested driver tag currently bundles SQLCipher 4.17.0. The Linux POC passed
-race tests and vet. Its append-event + FTS5 benchmark measured SQLCipher WAL in both
+The tested driver tag currently bundles SQLCipher 4.17.0. The Linux, macOS, and Windows native-runner POCs passed race tests and vet.
+The tests include WAL-mode key rotation and cold backup restore. Its append-event
++ FTS5 benchmark measured SQLCipher WAL in both
 synchronous modes. With `synchronous=FULL`, plain WAL measured 0.414–0.445
 ms/op and keyed WAL 0.465–0.471 ms/op (about 12% median overhead), with
 unchanged 1,302 B/op and 35 allocs/op. With `synchronous=NORMAL`, the plain
