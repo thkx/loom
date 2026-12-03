@@ -624,7 +624,7 @@ func cmdMemoryPruneEvents(args []string) error {
 		return fmt.Errorf("memory prune-events 不接受额外参数: %v", fs.Args())
 	}
 	if strings.TrimSpace(*beforeText) == "" {
-		return errors.New("必须指定 -before RFC3339")
+		return fmt.Errorf("必须指定 -before RFC3339")
 	}
 	before, err := time.Parse(time.RFC3339, *beforeText)
 	if err != nil {
