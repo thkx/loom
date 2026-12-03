@@ -186,6 +186,10 @@ func walkMemoryExport(r io.Reader, visit func(memoryExportRecord) error) (valida
 		strings.TrimSpace(archive.Header.WorkspaceID) == "" {
 		return archive, errors.New("unsupported or invalid memory export header")
 	}
+	var identityBudget memoryImportIdentityBudget
+	if err := identityBudget.add(archive.Header.WorkspaceID); err != nil {
+		return archive, fmt.Errorf("memory export workspace identity: %w", err)
+	}
 	_, _ = hasher.Write(headerLine)
 	records := 1
 
@@ -193,7 +197,6 @@ func walkMemoryExport(r io.Reader, visit func(memoryExportRecord) error) (valida
 	stepIDs := make(map[memoryImportStepKey]struct{})
 	eventIDs := make(map[string]struct{})
 	eventSequences := make(map[memoryImportEventSequenceKey]struct{})
-	var identityBudget memoryImportIdentityBudget
 	phase := 0 // job=1, step=2, event=3
 	checksumSeen := false
 
@@ -264,7 +267,7 @@ func walkMemoryExport(r io.Reader, visit func(memoryExportRecord) error) (valida
 			}
 			phase = 2
 			step := *record.Step
-			if step.Job == "" || step.ID == "" {
+			if strings.TrimSpace(step.Job) == "" || strings.TrimSpace(step.ID) == "" {
 				return archive, fmt.Errorf("step record at line %d has empty identity", lineNumber)
 			}
 			if _, exists := jobIDs[step.Job]; !exists {
@@ -286,7 +289,7 @@ func walkMemoryExport(r io.Reader, visit func(memoryExportRecord) error) (valida
 			}
 			phase = 3
 			event := *record.Event
-			if event.ID == "" || event.SessionID == "" || event.Seq < 0 || event.Time.IsZero() {
+			if strings.TrimSpace(event.ID) == "" || strings.TrimSpace(event.SessionID) == "" || event.Seq < 0 || event.Time.IsZero() {
 				return archive, fmt.Errorf("session event at line %d has invalid identity or timestamp", lineNumber)
 			}
 			jobID := event.SessionID
