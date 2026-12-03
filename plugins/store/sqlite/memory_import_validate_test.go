@@ -90,6 +90,9 @@ func TestValidateMemoryExportRejectsInvalidRecords(t *testing.T) {
 		{name: "wrong workspace", version: 3, records: []string{strings.Replace(validJob, "workspace-a", "workspace-b", 1)}},
 		{name: "v3 invalid mode", version: 3, records: []string{strings.Replace(validJob, "archive", "unknown", 1)}},
 		{name: "step references unknown job", version: 3, records: []string{validStep}},
+		{name: "whitespace-only step ID", version: 3, records: []string{validJob, strings.Replace(validStep, `"step_id":"inspect"`, `"step_id":"   "`, 1)}},
+		{name: "whitespace-only event ID", version: 3, records: []string{validJob, strings.Replace(validEvent, `"event_id":"event-a"`, `"event_id":"   "`, 1)}},
+		{name: "whitespace-only session ID", version: 3, records: []string{validJob, strings.Replace(validEvent, `"session_id":"job-a:inspect"`, `"session_id":"   "`, 1)}},
 		{name: "duplicate step", version: 3, records: []string{validJob, validStep, validStep}},
 		{name: "event references unknown job", version: 3, records: []string{validEvent}},
 		{name: "duplicate event", version: 3, records: []string{validJob, validEvent, validEvent}},
@@ -302,4 +305,19 @@ func TestValidateMemoryExportRejectsDuplicateJSONKeys(t *testing.T) {
 			t.Fatalf("expected duplicate header key rejection, got %v", err)
 		}
 	})
+}
+
+func TestValidateMemoryExportRejectsOversizedWorkspaceIdentity(t *testing.T) {
+	header, err := json.Marshal(memoryExportHeader{
+		Type: "header", Version: 3,
+		WorkspaceID: strings.Repeat("w", memoryImportMaxIdentityFieldBytes+1),
+		ExportedAt: time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := append(header, '\\n')
+	if _, err := validateMemoryExport(bytes.NewReader(input)); err == nil || !strings.Contains(err.Error(), "identity field exceeds") {
+		t.Fatalf("expected oversized workspace identity rejection, got %v", err)
+	}
 }
