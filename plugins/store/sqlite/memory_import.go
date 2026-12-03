@@ -43,7 +43,7 @@ func (s *Store) ImportWorkspace(ctx context.Context, source io.Reader, destinati
 	defer os.Remove(spoolPath)
 	defer spool.Close()
 
-	if _, err := io.Copy(spool, contextReader{ctx: ctx, reader: source}); err != nil {
+	if _, err := copyMemoryImportSpool(spool, contextReader{ctx: ctx, reader: source}, memoryImportMaxArchiveBytes); err != nil {
 		return summary, fmt.Errorf("spool memory import: %w", err)
 	}
 	if err := spool.Sync(); err != nil {
@@ -166,6 +166,24 @@ func (s *Store) ImportWorkspace(ctx context.Context, source io.Reader, destinati
 		return summary, err
 	}
 	return actual, nil
+}
+
+const memoryImportMaxArchiveBytes int64 = 512 << 20 // 512 MiB total archive limit.
+
+// copyMemoryImportSpool bounds temporary-disk consumption. It reads one byte
+// beyond the limit so oversized input is rejected rather than silently truncated.
+func copyMemoryImportSpool(dst io.Writer, src io.Reader, maxBytes int64) (int64, error) {
+	if maxBytes < 0 {
+		return 0, errors.New("memory import size limit must not be negative")
+	}
+	n, err := io.Copy(dst, io.LimitReader(src, maxBytes+1))
+	if err != nil {
+		return n, err
+	}
+	if n > maxBytes {
+		return n, fmt.Errorf("memory import archive exceeds %d-byte limit", maxBytes)
+	}
+	return n, nil
 }
 
 // contextReader stops a multi-stage import between underlying reads when its
