@@ -2,13 +2,17 @@ package sqlite
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/thkx/loom/kernel/eventlog"
 )
 
 func memoryExportFixture(t *testing.T, version int, records ...string) string {
@@ -135,4 +139,38 @@ func TestValidateMemoryExportRejectsCorruptionAndMissingTrailer(t *testing.T) {
 			t.Fatal("expected trailing data to be rejected")
 		}
 	})
+}
+
+
+func TestValidateMemoryExportAcceptsStoreExport(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "import-preflight.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	if err := store.JobStart("job-a", "task", "workspace-a", "/work/workspace-a"); err != nil {
+		t.Fatalf("create job: %v", err)
+	}
+	if err := store.SaveStep("job-a", "inspect", "coder", "inspect source", "done", "result", "", nil); err != nil {
+		t.Fatalf("save step: %v", err)
+	}
+	if err := store.AppendEvent(eventlog.Row{
+		ID: "event-a", SessionID: "job-a:inspect", Seq: 0, Kind: "tool_call",
+		Time: time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC), Payload: `{"tool":"read_file"}`,
+	}); err != nil {
+		t.Fatalf("append event: %v", err)
+	}
+
+	var output bytes.Buffer
+	if _, err := store.ExportWorkspace(context.Background(), "workspace-a", "/work/workspace-a", &output); err != nil {
+		t.Fatalf("export workspace: %v", err)
+	}
+	archive, err := validateMemoryExport(bytes.NewReader(output.Bytes()))
+	if err != nil {
+		t.Fatalf("validate actual store export: %v", err)
+	}
+	if archive.Header.Version != 3 || archive.Summary != (ExportSummary{Jobs: 1, Steps: 1, Events: 1}) {
+		t.Fatalf("unexpected validated export: header=%+v summary=%+v", archive.Header, archive.Summary)
+	}
 }
