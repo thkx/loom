@@ -1,6 +1,7 @@
 package sqlite
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
 )
@@ -12,12 +13,35 @@ func TestOpenEnablesForeignKeyEnforcement(t *testing.T) {
 	}
 	defer store.Close()
 
-	var enabled int
-	if err := store.DB.QueryRow("PRAGMA foreign_keys").Scan(&enabled); err != nil {
-		t.Fatalf("read foreign_keys pragma: %v", err)
+	// Open currently limits the production pool to one connection. Expand it
+	// here and hold several connections simultaneously so database/sql cannot
+	// satisfy every check by reusing the same underlying SQLite connection.
+	store.DB.SetMaxOpenConns(4)
+	connections := make([]interface {
+		QueryRowContext(context.Context, string, ...any) *sql.Row
+		Close() error
+	}, 0, 4)
+	for i := 0; i < 4; i++ {
+		conn, err := store.DB.Conn(context.Background())
+		if err != nil {
+			t.Fatalf("acquire connection %d: %v", i, err)
+		}
+		connections = append(connections, conn)
 	}
-	if enabled != 1 {
-		t.Fatalf("foreign key enforcement is disabled (PRAGMA foreign_keys=%d)", enabled)
+	defer func() {
+		for _, conn := range connections {
+			_ = conn.Close()
+		}
+	}()
+
+	for i, conn := range connections {
+		var enabled int
+		if err := conn.QueryRowContext(context.Background(), "PRAGMA foreign_keys").Scan(&enabled); err != nil {
+			t.Fatalf("read foreign_keys pragma on connection %d: %v", i, err)
+		}
+		if enabled != 1 {
+			t.Fatalf("foreign key enforcement is disabled on connection %d (PRAGMA foreign_keys=%d)", i, enabled)
+		}
 	}
 
 	if _, err := store.DB.Exec("CREATE TABLE fk_parent (id TEXT PRIMARY KEY)"); err != nil {
