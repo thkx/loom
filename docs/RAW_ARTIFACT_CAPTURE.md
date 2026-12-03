@@ -193,3 +193,28 @@ The current implementation was checked before selecting an artifact archive form
 Before schema/API implementation, add a small benchmark fixture set (text source, binary image or archive, patch, and test report) and record raw size, SQLite insert/read time, database/WAL growth, and export size/time for the candidate format(s). Choose a conservative configurable maximum object size from those observations; reject oversized input before opening a write transaction. Do not invent a universal size limit from a single synthetic benchmark.
 
 This review does not implement Artifact Capture or Import. PR #9 remains a design-only change until the format, size bound, and atomic restore behavior are proven.
+
+
+## 12. Benchmark harness added (2026-12-03)
+
+A test-only benchmark harness now lives at `plugins/store/sqlite/artifact_blob_bench_test.go`. It does not add production tables, APIs, schema migrations, or runtime behavior.
+
+Run it with:
+
+```sh
+go test ./plugins/store/sqlite -run '^$' -bench '^BenchmarkArtifactBlob' -benchmem -count=5
+```
+
+It generates deterministic synthetic payloads in four shapes (source-like text, patch-like text, JSONL/report-like text, and binary) at 16 KiB, 256 KiB, and 1 MiB. It measures:
+
+- SQLite BLOB insert throughput with one transaction per artifact;
+- SQLite BLOB read throughput;
+- JSON encoding of a byte slice (the standard JSON representation uses Base64);
+- allocations and approximate DB/WAL file sizes for the write/read cases.
+
+Interpretation limits:
+
+- These fixtures characterize payload sizes and data shapes; they are not real customer/workspace artifacts.
+- The benchmark does not yet compare a filesystem CAS implementation, perform crash/power-loss tests, or measure full archive export/import.
+- A local run on the target storage device is still required before choosing an object-size limit. The current GitHub Actions runner-start failures mean no benchmark result is available yet.
+- Do not infer production suitability or a size cap from this harness alone. Use repeated measurements on representative real artifacts with sensitive content excluded or sanitized.
