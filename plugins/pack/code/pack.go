@@ -96,7 +96,7 @@ func (p *Pack) writeFileTool() *api.Tool {
 		Schema:        `{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}`,
 		Idempotent:    true, // 覆盖式写入，重跑是安全的（文档第 11.2 节"幂等性要求"）
 		DefaultAction: api.Confirm,
-		Declared:     true, // 会修改真实文件，默认需要人工确认
+		Declared:      true, // 会修改真实文件，默认需要人工确认
 		Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
 			var a struct{ Path, Content string }
 			if err := json.Unmarshal(args, &a); err != nil {
@@ -126,7 +126,7 @@ func (p *Pack) runCommandTool() *api.Tool {
 			`"dir":{"type":"string"}},"required":["cmd"]}`,
 		Irreversible:  false, // 大部分命令本身不是不可逆的；真正不可逆的操作（部署、发布）应该是独立的、单独标 irreversible 的工具
 		DefaultAction: api.Confirm,
-		Declared:     true, // 会执行真实命令，默认需要人工确认
+		Declared:      true, // 会执行真实命令，默认需要人工确认
 		Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
 			var a struct {
 				Cmd  string
