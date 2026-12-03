@@ -1,0 +1,159 @@
+package sqlite
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+
+	"github.com/thkx/loom/kernel/eventlog"
+)
+
+// ImportWorkspace imports a Memory Export archive as non-executable history.
+// It spools the input to a private temporary file, validates it before opening
+// the destination transaction, then replays and revalidates the same bytes
+// while inserting. Any parse, checksum, projection, or constraint error rolls
+// the entire destination transaction back.
+func (s *Store) ImportWorkspace(ctx context.Context, source io.Reader, destinationWorkspaceID, destinationWorkspacePath string) (ExportSummary, error) {
+	var summary ExportSummary
+	if source == nil {
+		return summary, errors.New("memory import reader is required")
+	}
+	if strings.TrimSpace(destinationWorkspaceID) == "" {
+		return summary, errors.New("destination workspace ID is required")
+	}
+	if strings.TrimSpace(destinationWorkspacePath) == "" {
+		return summary, errors.New("destination workspace path is required")
+	}
+
+	spool, err := os.CreateTemp("", "loom-memory-import-*.jsonl")
+	if err != nil {
+		return summary, fmt.Errorf("create private memory import spool: %w", err)
+	}
+	spoolPath := spool.Name()
+	defer os.Remove(spoolPath)
+	defer spool.Close()
+
+	if _, err := io.Copy(spool, source); err != nil {
+		return summary, fmt.Errorf("spool memory import: %w", err)
+	}
+	if err := spool.Sync(); err != nil {
+		return summary, fmt.Errorf("sync memory import spool: %w", err)
+	}
+	if _, err := spool.Seek(0, io.SeekStart); err != nil {
+		return summary, err
+	}
+
+	preflight, err := validateMemoryExport(spool)
+	if err != nil {
+		return summary, fmt.Errorf("validate memory export: %w", err)
+	}
+
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return summary, err
+	}
+	defer tx.Rollback()
+
+	var existingJobs int
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM jobs WHERE workspace_id=?", destinationWorkspaceID).Scan(&existingJobs); err != nil {
+		return summary, err
+	}
+	if existingJobs != 0 {
+		return summary, errors.New("destination workspace already contains jobs")
+	}
+
+	if _, err := spool.Seek(0, io.SeekStart); err != nil {
+		return summary, err
+	}
+	applied, err := walkMemoryExport(spool, func(record memoryExportRecord) error {
+		switch record.Type {
+		case "job":
+			job := record.Job
+			var endedAt any
+			if job.EndedAt != nil {
+				endedAt = *job.EndedAt
+			}
+			_, err := tx.ExecContext(ctx, `INSERT INTO jobs(
+				id,task,status,execution_mode,workspace_id,workspace_path,
+				spent,error,result,created_at,ended_at
+			) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+				job.ID, job.Task, job.Status, "archive", destinationWorkspaceID,
+				destinationWorkspacePath, job.Spent, nullableImportString(job.Error),
+				nullableImportString(job.Result), job.CreatedAt, endedAt)
+			return err
+
+		case "step":
+			step := record.Step
+			_, err := tx.ExecContext(ctx, `INSERT INTO steps(
+				job,id,agent,input,status,output,error,depends_on,updated_at
+			) VALUES(?,?,?,?,?,?,?,?,?)`,
+				step.Job, step.ID, nullableImportString(step.Agent), step.Input, step.Status,
+				nullableImportString(step.Output), nullableImportString(step.Error),
+				nullableImportString(step.DependsOn), step.UpdatedAt)
+			return err
+
+		case "session_event":
+			event := record.Event
+			return appendEventTx(tx, eventlog.Row{
+				ID: event.ID, SessionID: event.SessionID, Seq: event.Seq,
+				Kind: event.Kind, Time: event.Time, Payload: event.Payload,
+			})
+		default:
+			return fmt.Errorf("unsupported record type %q", record.Type)
+		}
+	})
+	if err != nil {
+		return summary, err
+	}
+	if applied.ContentDigest != preflight.ContentDigest || applied.Header.Version != preflight.Header.Version ||
+		applied.Header.WorkspaceID != preflight.Header.WorkspaceID || applied.Summary != preflight.Summary {
+		return summary, errors.New("memory export changed between preflight and import")
+	}
+
+	var actual ExportSummary
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM jobs WHERE workspace_id=?", destinationWorkspaceID).Scan(&actual.Jobs); err != nil {
+		return summary, err
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM steps s
+		JOIN jobs j ON j.id=s.job WHERE j.workspace_id=?`, destinationWorkspaceID).Scan(&actual.Steps); err != nil {
+		return summary, err
+	}
+	jobExpr := `CASE
+		WHEN instr(e.session_id, ':') > 0
+		THEN substr(e.session_id, 1, instr(e.session_id, ':') - 1)
+		ELSE e.session_id
+	END`
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM session_events e
+		JOIN jobs j ON j.id=`+jobExpr+` WHERE j.workspace_id=?`, destinationWorkspaceID).Scan(&actual.Events); err != nil {
+		return summary, err
+	}
+	var projections int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM session_event_search_projection p
+		JOIN session_events e ON e.id=p.event_id
+		JOIN jobs j ON j.id=CASE
+			WHEN instr(e.session_id, ':') > 0
+			THEN substr(e.session_id, 1, instr(e.session_id, ':') - 1)
+			ELSE e.session_id
+		END
+		WHERE j.workspace_id=?`, destinationWorkspaceID).Scan(&projections); err != nil {
+		return summary, err
+	}
+	if actual != applied.Summary || projections != actual.Events {
+		return summary, fmt.Errorf("memory import verification mismatch: records=%+v actual=%+v projections=%d",
+			applied.Summary, actual, projections)
+	}
+	if err := tx.Commit(); err != nil {
+		return summary, err
+	}
+	return actual, nil
+}
+
+func nullableImportString(value string) any {
+	if value == "" {
+		return nil
+	}
+	return value
+}
