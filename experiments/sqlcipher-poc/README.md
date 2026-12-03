@@ -34,10 +34,12 @@ CGO_ENABLED=1 go test -tags sqlite_fts5 -run '^$' -bench '^BenchmarkSQLCipherApp
 ```
 
 The tested driver tag currently bundles SQLCipher 4.17.0. The Linux POC passed
-race tests and vet. Its append-event + FTS5 benchmark measured plain SQLCipher
-WAL at 0.372–0.377 ms/op and keyed SQLCipher WAL at 0.468–0.472 ms/op (about
-25% overhead, with unchanged allocations). This is close to Loom's current
-modernc WAL baseline in the separate comparison run.
+race tests and vet. Its append-event + FTS5 benchmark measured SQLCipher WAL in both
+synchronous modes. With `synchronous=FULL`, plain WAL measured 0.414–0.445
+ms/op and keyed WAL 0.465–0.471 ms/op (about 12% median overhead), with
+unchanged 1,302 B/op and 35 allocs/op. With `synchronous=NORMAL`, the plain
+and keyed medians were about 0.342 and 0.437 ms/op. The FULL-sync keyed result
+is close to Loom's current modernc WAL/NORMAL baseline in the separate run.
 
 SQLCipher upstream released 4.21.0 on 2026-12-01 as a maintenance release and
 marks 5.0.0-rc as not suitable for production. The driver tag's bundled 4.17.0
