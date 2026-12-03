@@ -187,6 +187,53 @@ func TestAuthenticatedVaultRejectsTampering(t *testing.T) {
 	}
 }
 
+
+func TestWALFramesExposePlaintextInCurrentCandidate(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "wal.vault")
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		t.Fatal(err)
+	}
+	db, err := vault.Open(sqlite.Config{Path: path, MaxOpenConns: 1}, vault.Options{
+		Key: key, Authenticate: true,
+	})
+	if err != nil {
+		t.Fatalf("open encrypted vault: %v", err)
+	}
+	if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
+		_ = db.Close()
+		t.Fatalf("enable WAL: %v", err)
+	}
+	if _, err := db.Exec("PRAGMA wal_autocheckpoint=0"); err != nil {
+		_ = db.Close()
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("CREATE TABLE wal_probe (payload TEXT NOT NULL)"); err != nil {
+		_ = db.Close()
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO wal_probe(payload) VALUES (?)", sentinel); err != nil {
+		_ = db.Close()
+		t.Fatal(err)
+	}
+
+	walPath := path + "-wal"
+	wal, err := os.ReadFile(walPath)
+	if err != nil {
+		_ = db.Close()
+		t.Fatalf("read live WAL file: %v", err)
+	}
+	if !bytes.Contains(wal, []byte(sentinel)) {
+		_ = db.Close()
+		t.Fatalf("expected to reproduce documented plaintext WAL exposure; sentinel not found in %q", walPath)
+	}
+	t.Log("SECURITY LIMITATION CONFIRMED: the live WAL contains the raw-memory sentinel in plaintext")
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func assertNoPlaintext(t *testing.T, root string) {
 	t.Helper()
 	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
