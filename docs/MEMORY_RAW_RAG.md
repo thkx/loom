@@ -113,6 +113,18 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 
 **安全边界：** 当前脱敏是 best-effort heuristic，不是完整 DLP，也不能保证识别所有秘密（例如任意编码、拆分或未知凭据格式）。不能把它当成 raw source 加密或防泄漏的替代品。下一步仍需评估静态加密、密钥生命周期、导出保护和 retention。保留/清理策略必须覆盖原始事件、派生索引和关联导出/备份；需要先定义明确的保留范围和 dry-run，再实现删除。
 
+
+### 6.2 Memory Export V3 execution provenance（2026-12-04）
+
+Memory Export V3 在 job record 中增加 `execution_mode`，用于保留导出时该 job 的来源模式（`live` 或 `archive`）。这只是历史来源信息，不代表导入后可以执行：
+
+- 导出在同一个 SQLite read transaction 中读取 job、step 和 session event；job 的 execution mode 与其他 job 字段来自同一快照。
+- V3 不改变原始 event payload、workspace scope 或 SHA-256 checksum 覆盖规则；checksum 仍覆盖 header、job、step、event JSONL 行及换行符。
+- V2 的读取兼容性属于未来 importer 的责任；本次只升级 exporter，不实现 importer。
+- 未来 importer 必须把所有导入 job 强制写为 `archive`，即使 V3 文件中的 source `execution_mode` 是 `live`。导出字段仅供审计与 provenance，不是恢复执行权限。
+- V3 仍是 memory/history archive，不是完整 workspace backup；不包含 facts、usage、decisions、policy_state、工作区文件或外部依赖。
+
+
 ## 7. 分阶段落地
 
 ### R1：Raw Foundation
@@ -151,15 +163,3 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 - 不把每次任务都强制总结成“永久记忆”。
 - 不做跨 workspace 的默认全局搜索。
 - 不在缺少检索评测前自动注入大量历史内容。
-
-
-### 6.2 Memory Export V3 execution provenance（2026-12-04）
-
-Memory Export V3 在 job record 中增加 `execution_mode`，用于保留导出时该 job 的来源模式（`live` 或 `archive`）。这只是历史来源信息，不代表导入后可以执行：
-
-- 导出在同一个 SQLite read transaction 中读取 job、step 和 session event；job 的 execution mode 与其他 job 字段来自同一快照。
-- V3 不改变原始 event payload、workspace scope 或 SHA-256 checksum 覆盖规则；checksum 仍覆盖 header、job、step、event JSONL 行及换行符。
-- V2 的读取兼容性属于未来 importer 的责任；本次只升级 exporter，不实现 importer。
-- 未来 importer 必须把所有导入 job 强制写为 `archive`，即使 V3 文件中的 source `execution_mode` 是 `live`。导出字段仅供审计与 provenance，不是恢复执行权限。
-- V3 仍是 memory/history archive，不是完整 workspace backup；不包含 facts、usage、decisions、policy_state、工作区文件或外部依赖。
-
