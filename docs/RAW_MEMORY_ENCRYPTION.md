@@ -138,9 +138,21 @@ distribution model while encrypting the database as a whole.
   rejects restoration of a valid but older authenticated main-container
   generation. The anchor must live outside the attacker's rollback domain; a
   sidecar on the same disk is not sufficient protection. The candidate still
-  needs a realistic workload/performance comparison, complete backup/restore
-  and key lifecycle validation, and full Loom Store regression tests. Never
-  silently disable WAL.
+  needs complete backup/restore and key lifecycle validation, and full Loom
+  Store regression tests. Never silently disable WAL.
+- **Measured write cost is high.** In the isolated Linux/amd64 benchmark (three
+  samples per case, same event + FTS projection transaction), current modernc
+  SQLite with WAL measured 0.467–0.473 ms/op; current modernc with rollback
+  journal measured 1.397–1.522 ms/op; plain gosqlite with rollback journal
+  measured 1.391–3.497 ms/op (one outlier); vault encryption without
+  authentication measured 8.03–10.16 ms/op; vault encryption with
+  authentication measured 8.01–10.05 ms/op. Vault allocated roughly
+  1.76–1.89 MB and 1,200+ allocations per operation, versus roughly 1.2–1.5 KB
+  and 36–40 allocations for the plain drivers. Authentication added little
+  measurable cost; the encrypted container/write path dominates. This is
+  approximately 5.5–7.3x slower than the plain rollback-journal baseline and
+  17–22x slower than Loom's current WAL baseline. Do not adopt without either
+  explaining this cost against real Loom workloads or materially improving it.
 - The live vault format is not a raw SQLite file and cannot be opened by ordinary
   SQLite tools. All maintenance, export, and backup paths must use the vault API.
 - Authenticated mode must be explicitly enabled both at creation and every reopen;
@@ -150,9 +162,39 @@ distribution model while encrypting the database as a whole.
   the attacker's rollback domain. It is not required for confidentiality, but
   the threat model must say whether rollback resistance is needed.
 
-This is currently the most promising CGo-free whole-database candidate, but it is
-not selected until a focused spike verifies the actual Loom workload and failure
-semantics.
+### D. SQLCipher-backed SQLite driver (CGo)
+
+SQLCipher is a mature SQLite fork with page encryption and per-page
+authentication. Its stable 4.x line is preferable to the newly published 5.0
+release candidate for production evaluation. A Go integration requires CGo and
+OpenSSL; it cannot preserve Loom's current CGO-free cross-build contract without
+a separate build strategy.
+
+The first Go driver candidate is `github.com/0xCarbon/go-sqlite3@v1.15.1`.
+It uses a custom `database/sql` driver and raw-key configuration, but the tag
+currently bundles SQLCipher 4.17.0 rather than the latest upstream stable 4.x
+release. The driver documents WAL write overhead of about 56% in its own
+benchmark, substantially below the vault POC's observed write overhead; this
+must be independently reproduced with Loom's event + FTS workload. The fork
+also has very low public adoption, so its security review, CI, source provenance,
+and update cadence need scrutiny before adoption.
+
+A separate SQLCipher POC is in progress under PR #7. It checks encrypted WAL,
+FTS5/trigram, wrong and missing keys, page tampering, crash recovery, rollback
+semantics, and plain-vs-keyed write benchmarks. It is intentionally isolated
+from the production Store.
+
+A pure-Go SQLCipher page-format port was also reviewed. It is a codec, not a
+SQLite driver, and its own documentation explains that SQLCipher's codec hook
+lives inside SQLite's pager above the VFS; a VFS-level codec cannot reproduce
+the full SQLCipher WAL/journal format. It is therefore not a drop-in way to add
+SQLCipher to `modernc.org/sqlite`.
+
+The vault candidate remains the CGo-free alternative, but its WAL rollback
+boundary and measured write/allocation overhead make it a weak fit for the current
+RAW-RAG event-store workload unless those constraints can be changed. SQLCipher
+is now the competing candidate, subject to CGo/OpenSSL build and integration
+validation.
 
 ### D. Rely on OS / volume encryption
 
