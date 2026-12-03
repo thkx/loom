@@ -176,6 +176,7 @@ loom [-env loom.env] run -task "..." [-agent general] [-budget 1.0] [-ctl :8787]
   loom [-env loom.env] ask [-ctl :8787] <question_id> "回答内容"
   loom [-env loom.env] ope [-route code] [-days 30] [-lambda 0.3,0.5] [-strong M] [-cheap M] [-db loom.db]
   loom [-env loom.env] memory export [-db loom.db] [-workdir .] [-out loom-memory.jsonl]
+  loom [-env loom.env] memory import [-db loom.db] -workdir <destination-dir> -in <archive.jsonl>
        # 离线评估：用已经积累的决策日志回答"换一个选模型策略，奖励会怎么变"，见下方说明
 
 -env 指定配置文件路径，默认 loom.env；也可以直接用 export 设置环境变量，两者可以混用，
@@ -591,11 +592,21 @@ func resolveWorkspace(workDir string) (string, string, error) {
 }
 
 func cmdMemory(args []string) {
-	if len(args) == 0 || args[0] != "export" {
+	if len(args) == 0 {
 		usage()
 		os.Exit(1)
 	}
-	if err := cmdMemoryExport(args[1:]); err != nil {
+	var err error
+	switch args[0] {
+	case "export":
+		err = cmdMemoryExport(args[1:])
+	case "import":
+		err = cmdMemoryImport(args[1:])
+	default:
+		usage()
+		os.Exit(1)
+	}
+	if err != nil {
 		fatal(err)
 	}
 }
@@ -639,6 +650,56 @@ func cmdMemoryExport(args []string) error {
 	}
 	fmt.Fprintf(os.Stderr, "已导出 workspace %s：jobs=%d steps=%d events=%d -> %s\n",
 		workspaceID, summary.Jobs, summary.Steps, summary.Events, *outPath)
+	return nil
+}
+
+
+func cmdMemoryImport(args []string) error {
+	fs := flag.NewFlagSet("memory import", flag.ExitOnError)
+	dbPath := fs.String("db", "loom.db", "SQLite 数据库文件路径")
+	workDir := fs.String("workdir", "", "导入目标工作区目录（必须显式指定且目录已存在）")
+	inPath := fs.String("in", "", "Memory Export V2/V3 JSONL 归档文件")
+	fs.Parse(args)
+	if fs.NArg() != 0 {
+		return fmt.Errorf("memory import 不接受额外参数: %v", fs.Args())
+	}
+	if strings.TrimSpace(*workDir) == "" {
+		return errors.New("memory import 必须显式指定 -workdir")
+	}
+	if strings.TrimSpace(*inPath) == "" {
+		return errors.New("memory import 必须指定 -in")
+	}
+
+	workspacePath, workspaceID, err := resolveWorkspace(*workDir)
+	if err != nil {
+		return err
+	}
+	info, err := os.Stat(workspacePath)
+	if err != nil {
+		return fmt.Errorf("检查目标工作区失败: %w", err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("导入目标工作区不是目录: %s", workspacePath)
+	}
+
+	in, err := os.Open(*inPath)
+	if err != nil {
+		return fmt.Errorf("打开记忆归档失败: %w", err)
+	}
+	defer in.Close()
+
+	store, err := sqlite.Open(*dbPath)
+	if err != nil {
+		return fmt.Errorf("打开 Loom 数据库失败: %w", err)
+	}
+	defer store.Close()
+
+	summary, err := store.ImportWorkspace(context.Background(), in, workspaceID, workspacePath)
+	if err != nil {
+		return fmt.Errorf("导入工作区记忆失败: %w", err)
+	}
+	fmt.Fprintf(os.Stderr, "已导入历史记忆到 workspace %s：jobs=%d steps=%d events=%d\n",
+		workspaceID, summary.Jobs, summary.Steps, summary.Events)
 	return nil
 }
 
