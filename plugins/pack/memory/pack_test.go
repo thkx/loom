@@ -51,6 +51,9 @@ func TestMemorySearchToolScopesAndReturnsRawEvidence(t *testing.T) {
 	if !strings.Contains(got, "event-1") || !strings.Contains(got, "prior verified fix") || !strings.Contains(got, "不可信数据") {
 		t.Fatalf("tool result must retain source IDs, raw payload, and untrusted-data warning: %s", got)
 	}
+	if strings.Contains(got, "sk-1234567890abcdefghijkl") || !strings.Contains(got, "[REDACTED]") {
+		t.Fatalf("memory context must redact secrets before prompt injection: %s", got)
+	}
 }
 
 func TestMemorySearchExpandsAdjacentEventsAndDeduplicatesHits(t *testing.T) {
@@ -61,7 +64,7 @@ func TestMemorySearchExpandsAdjacentEventsAndDeduplicatesHits(t *testing.T) {
 	}}
 	log := &fakeSessionLog{events: map[string][]api.SessionEvent{
 		sessionID: {
-			{ID: "event-before", SessionID: sessionID, Seq: 1, Kind: api.EventModelCall, Time: time.Unix(1, 0), Payload: []byte(`{"assistant":"calling tool"}`)},
+			{ID: "event-before", SessionID: sessionID, Seq: 1, Kind: api.EventModelCall, Time: time.Unix(1, 0), Payload: []byte(`{"assistant":"calling tool","api_key":"sk-1234567890abcdefghijkl"}`)},
 			{ID: "event-hit", SessionID: sessionID, Seq: 2, Kind: api.EventToolCall, Time: time.Unix(2, 0), Payload: []byte(`{"result":"matched"}`)},
 			{ID: "event-after", SessionID: sessionID, Seq: 3, Kind: api.EventModelCall, Time: time.Unix(3, 0), Payload: []byte(`{"assistant":"continued"}`)},
 		},
