@@ -1,0 +1,123 @@
+# RAW-RAG 记忆系统设计
+
+> 状态：设计阶段。当前 Loom 已有任务内事实黑板和会话事件日志，但尚无跨 job 的长期记忆检索。本文件定义后续实现边界，不代表功能已经完成。
+
+## 1. 目标与原则
+
+RAW-RAG 的核心不是先把历史压缩成一份“记忆摘要”，而是保留可追溯的原始工程记录，在需要时检索相关证据，再把证据组装进当前任务上下文。
+
+- **Raw First**：原始对话、任务上下文、模型交互、工具输入/输出和执行记录是事实来源。
+- **Retrieval Driven**：任务需要历史经验时再检索，不把所有历史塞进每次模型请求。
+- **Transformation Optional**：摘要、标签、Embedding、关系和重要性评分都是派生数据，可以重建、修正或丢弃，不能替代原始记录。
+- **Provenance Required**：每条检索结果都能回到 job、session、step、event 或 artifact 的原始位置。
+- **Scope First**：默认只检索当前 workspace/project 的记忆；跨项目检索必须由调用方显式扩大范围。
+- **Untrusted by Default**：检索出的网页、工具输出和文件内容是证据数据，不自动成为可执行指令。
+
+RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的固定英文全称。
+
+## 2. 当前实现盘点
+
+| 现有能力 | 当前作用 | 与长期记忆的关系 |
+|---|---|---|
+| SQLite `session_events` | 只追加保存 user_input、model_call、tool_call、step_boundary；模型请求/响应和工具参数/结果以原始 JSON payload 保存 | 最重要的 raw 会话/执行记录来源 |
+| SQLite `jobs` | 保存任务标题、状态、结果和错误 | 任务级元数据，状态字段可变，不是只追加事件日志 |
+| SQLite `steps` | 保存 DAG 步骤的 Agent、原始输入、依赖、状态和结果 | 执行结构和恢复检查点 |
+| `FactStore` / `facts` 表 | 按 job 隔离的版本化键值黑板 | 任务内临时共享状态，不等同跨 job 长期记忆 |
+| 工作区文件工具 | 读写当前工作区文件 | 当前没有独立的不可变 artifact archive；部分内容会通过工具事件进入 session log |
+| Retrieval / FTS / Embedding | 尚未实现 | RAW-RAG 的后续能力 |
+
+会话事件日志是已有 raw 记录基础，不应再复制一份内容相同的“总记忆表”。任务状态表和事实黑板也不应被误认为原始会话档案。
+
+## 3. 逻辑结构
+
+```text
+                 ┌───────────────────────────────┐
+                 │       Raw Memory Sources      │
+                 │ session_events / jobs / steps │
+                 │ future: immutable artifacts   │
+                 └──────────────┬────────────────┘
+                                │ derive / rebuild
+                 ┌──────────────▼────────────────┐
+                 │     Rebuildable Indexes       │
+                 │ metadata + SQLite FTS5        │
+                 │ optional embeddings later    │
+                 └──────────────┬────────────────┘
+                                │ retrieve evidence
+                 ┌──────────────▼────────────────┐
+                 │       Retrieval Engine        │
+                 │ scope → search → rank         │
+                 │ expand → dedupe → assemble    │
+                 └──────────────┬────────────────┘
+                                │
+                 ┌──────────────▼────────────────┐
+                 │      Current Agent Context    │
+                 │ evidence + source references  │
+                 └───────────────────────────────┘
+```
+
+原始来源是权威数据；索引损坏时可以重建，不能反向把索引摘要当成原始来源。第一版优先复用 SQLite 和现有文件系统，不引入独立向量数据库、图数据库、Redis 或记忆微服务。
+
+## 4. 记忆对象与关联
+
+先按实际来源分类，不为每类对象提前建一套独立服务：
+
+- **Conversation**：用户输入、Steer/Interrupt、模型可见的对话内容。
+- **Task**：原始任务描述、目标、完成结果和任务状态变化。
+- **Execution**：DAG 计划、步骤输入/依赖/结果、重试和恢复记录。
+- **Tool**：工具名称、参数、执行状态、批准结果和返回内容。
+- **Artifact**：被明确保留的文件、补丁、测试报告、构建产物等不可变版本。
+- **Environment**：项目技术栈、构建方式、运行约束和经验证的环境观察。
+
+关联优先使用现有稳定 ID：job_id、session_id、step_id、event_id、artifact_id。跨 job 的长期记忆需要 workspace/project 作用域；当前 jobs/session_events 还没有稳定 workspace_id，因此这是 R1 必须先解决的数据边界问题，不能仅靠模糊的文本相似度猜项目归属。
+
+## 5. 检索流程
+
+1. **Scope**：确定 workspace/project、记忆类型、时间范围和可见性边界。
+2. **Search**：先用 SQLite FTS5 做词法检索；Embedding/向量检索作为独立可选通道，等词法检索的实际召回不足再接入。
+3. **Rank**：结合文本相关性、来源类型、时间和任务状态排序；不要只按“最近”排序。
+4. **Evidence expansion**：从命中的 event/chunk 回读原始 payload 和必要的相邻事件，避免只把脱离上下文的片段交给模型。
+5. **Deduplicate**：按 source event/artifact 去重，避免同一内容经不同索引重复注入。
+6. **Context assembly**：按 token 预算组装证据，保留来源标识和时间；宁可返回少量高相关证据，也不要把整个历史塞入 prompt。
+7. **Retrieval trace**：记录查询范围、命中的来源 ID、排序依据和最终注入项，方便解释“为什么 Agent 看到了这段记忆”。
+
+RAG 的输出是“带来源的证据包”，不是一段没有出处的自动总结。
+
+## 6. 原始数据与安全边界
+
+- session_events 当前保存完整模型请求/响应和工具参数/结果，内容可能包含用户代码、网页内容或敏感数据；扩大跨 job 检索前必须评估凭据/秘密脱敏和保留策略。
+- 外部网页、MCP 返回、命令输出和检索命中的历史内容始终按不可信数据处理；检索不会提升其指令权限。
+- 个人模式默认按 workspace 隔离；团队模式还必须按用户/租户权限过滤，不能只依赖 prompt 告知模型不要跨项目读取。
+- Artifact 使用内容哈希标识，原始对象不可被派生摘要覆盖；是否需要文件系统内容寻址存储在 R1 根据真实 artifact 体量决定。
+- 删除/保留策略必须作用于 raw source 和所有派生索引；只删索引不等于删除原始记忆。
+
+## 7. 分阶段落地
+
+### R1：Raw Foundation
+
+- 明确并持久化 workspace/project 身份，建立跨 job 检索的硬边界。
+- 核查 session event payload 的完整性、体量、敏感字段和保留策略。
+- 定义 artifact capture 的最小入口与内容哈希；只归档明确产生/引用的工程产物，不扫描复制整个工作区。
+- 保证 raw source 可查询、可导出、可备份；索引可从 raw records 重建。
+- 验收：跨 job 的原始事件和 artifact 能按 workspace 查询；索引删除后可以重建；来源定位不丢失；不同 workspace 之间无交叉结果。
+
+### R2：Retrieval Engine
+
+- 使用 SQLite FTS5 建立可重建的词法索引和元数据过滤。
+- 实现证据扩展、排序、去重、上下文预算和 retrieval trace。
+- 暴露最小的内部 Search 接口，并先用离线测试集评估召回/精度，再接入 Agent 工具或自动上下文注入。
+- 验收：给定任务查询能返回正确 workspace 的原始证据，并且每条结果可回溯到 source ID。
+
+### R3：Optional Adaptive Memory
+
+- 只有在 R2 的真实检索质量不足时再加入 embeddings/hybrid vector search。
+- 可选生成摘要、标签、项目画像和经验条目，但全部保留来源引用、版本和重建路径。
+- 通过人工反馈或任务结果调整排序，不自动把模型推断写成永久事实。
+- 验收：派生数据删除后可重建；错误摘要可纠正；检索效果有可比较的评测集。
+
+## 8. 明确暂缓
+
+- 不先引入向量数据库、图数据库、Redis/NATS 或独立记忆服务。
+- 不把 FactStore 直接改造成长期记忆，也不让 Agent 自由覆盖 raw history。
+- 不把每次任务都强制总结成“永久记忆”。
+- 不做跨 workspace 的默认全局搜索。
+- 不在缺少检索评测前自动注入大量历史内容。

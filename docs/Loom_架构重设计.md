@@ -207,7 +207,7 @@ approval_scope: rbac                 # 按角色决定谁能批准什么级别�
 | 插件机制 | "服务+类型化事件+可逆副作用"统一模型，一切挂在共享上下文 ctx 上 | 兼容 Claude Code 插件格式（commands/hooks/agents），Skills 用 .md 懒加载 | 清单 + 三级隔离（内置/MCP-gRPC/WASM），还在规划阶段 |
 | 扩展点粒度 | 很细：每种能力是独立的"seam"（服务定义+实现+消费者三件套） | 10 个子系统（engine/tools/skills/plugins/permissions/hooks/commands/mcp/memory/tasks/coordinator） | 规划的 Slot 列表思路接近 dsh 的 seam，尚未实现 |
 | Loop 生命周期 | turn/step 两层模型，阶段都是具名事件，支持瀑布式监听器（必须调用 next() 才能继续） | 流式请求→工具调用→结果回填→循环，配 PreToolUse/PostToolUse 钩子 | 规划的 Hook 总线与 dsh 几乎同构，细粒度不如 dsh |
-| 会话与上下文 | **会话日志是唯一事实源**：模型可见内容必须先落为日志事件才存在；Fork/续读/回放都从日志派生 | MEMORY.md 持久记忆 + Auto-Compact 自动压缩 | 只设计了 FactStore（黑板）+ Fork，未定义"日志是唯一事实源"这条原则 |
+| 会话与上下文 | **会话日志是唯一事实源**：模型请求/响应、工具调用/结果按事件追加，Fork/续读/回放从日志派生 | MEMORY.md 持久记忆 + Auto-Compact 自动压缩 | 已实现 SQLite SessionEvent 日志与 DAG resume 历史重放；FactStore 仍是任务内黑板，跨 job 的 RAW-RAG 长期记忆尚未实现 |
 | 中途插话/中断 | 有 Inbox 概念，注入的上下文等待一条唤醒消息才生效 | 支持 Session Resume，中途插话设计不如 dsh 明确 | 已设计 Inbox + Steer/Interrupt，思路与 dsh 吻合 |
 | 多 Agent | Subagent 是可插拔 Provider，可以从"新建子 Agent"到"委托给另一产品"之间自由替换 | 内置 Agent/SendMessage/TeamCreate 等工具，支持团队协作和后台任务 | spawn_agent 工具 + DAG 节点插入思路类似，缺 dsh 那种"接口统一、实现可差异巨大"的强调 |
 | 权限与安全 | 能力和策略挂在 seam 上，sandbox 是可替换 backend | 多级权限模式（Default/Auto/**Plan Mode**）+ 路径级规则 + 命令黑名单 | 插件清单声明权限 + 内核网关执行，缺 Plan Mode 这种"全阻断只读"模式 |
@@ -218,8 +218,8 @@ approval_scope: rbac                 # 按角色决定谁能批准什么级别�
 
 ### 13.3 对 Loom 设计的四点吸收
 
-1. **会话日志作为唯一事实源**。dsh 规定任何模型可见的内容必须先变成一条日志事件才存在，Fork、续读、回放全部从日志派生。这比目前"FactStore + History 分开管理"更干净，也天然支撑第 11 节想要的"会话回放"能力。
-   - 落地：`kernel/session` 把 History 改成只追加的事件日志（`SessionEvent`），`Fork`、`resume`、回放都从日志重放派生，`FactStore` 降级为日志之上的一个索引视图，而不是独立的事实源。
+1. **会话日志作为唯一事实源**。dsh 规定任何模型可见的内容必须先变成一条日志事件才存在，Fork、续读、回放全部从日志派生。Loom 已落地 `SessionEvent` 只追加日志：SQLite `session_events` 保存用户输入、完整模型请求/响应、工具调用/结果和步数边界；DAG resume 会重放未完成步骤的内部历史。当前还没有跨 job 的长期记忆检索。
+   - 后续落地：按 [RAW-RAG 记忆设计](MEMORY_RAW_RAG.md) 保留原始记录作为事实源，检索索引和摘要均为可重建投影；`FactStore` 继续作为任务内共享黑板，不强行改造成长期记忆。
 
 2. **Seam 三件套**：接口定义者（Service Definition）、实现者（Provider）、使用者（Consumer）三个角色分开，而不只是"注册一个实现"。
    - 落地：第 3.2 节的 Slot 表每一项补上"由谁定义接口"（内核）、"谁可以实现"（插件）、"谁消费"（Loop/其他插件），避免接口被某个插件悄悄绑死。

@@ -69,10 +69,10 @@ go run ./cmd/loom run \
 没有启用 -ctl 时，需要人工确认的写入/命令工具会立即拒绝，而不是等待一个不可达的审批请求。需要续跑时，必须为 resume 指定同一数据库、工作区和必要的运行配置：
 
 ```sh
-./loom resume -ctl :8787 -db ./data/loom.db -workdir . <job_id>
+./loom resume -ctl :8787 -db ../loom-data/loom.db -workdir . <job_id>
 ```
 
-若原任务使用了 Docker/Podman、MCP、process 插件或 -selfheal，续跑时也要传入相同的沙箱、插件和 -selfheal 配置。当前版本不会自动把这些启动参数完整记录为可恢复配置。
+若原任务使用了 Docker/Podman、MCP、process 插件或 -selfheal，续跑时也要传入相同的沙箱、插件和 -selfheal 配置。当前版本不会自动把这些启动参数完整记录为可恢复配置。旧版本创建的任务没有持久化 Agent 名称和原始步骤输入，升级后无法安全恢复这类旧任务；新任务会完整保存 DAG 计划。
 
 ## 执行隔离
 

@@ -638,7 +638,7 @@ selfheal 的设计落地顺序全部四步完成，但**整体仍然没有真的
       实现当时的环境没有 Go 工具链，因此最初只做了静态审查；之后用户已在本地完成
       全量 `go build`/`go test`，并修复了实际运行暴露的问题。现在 CI 进一步持续执行
       `go vet ./...`、`go test -race ./...` 和六个平台的交叉编译（见
-      [run 46993905337](https://github.com/thkx/loom/actions/runs/46993905337)），
+      [run 47000265458](https://github.com/thkx/loom/actions/runs/46993905337)），
       `session_events_test.go` 也已在真实 SQLite 上由自动化测试执行。**实现这一轮还发生过
       一次真实的工具操作事故**：给 `main.go` 的 `loop.App{}` 构造块加字段时，一次编辑把
       `stopBackgroundSave()` 误截断成 `stopBackg`，靠逐字核对编辑结果才发现并修复——
@@ -648,7 +648,7 @@ selfheal 的设计落地顺序全部四步完成，但**整体仍然没有真的
 
 ## 阶段五：运维（优先级：低，按需）
 
-- [x] **CI/CD**：已落地 `.github/workflows/ci.yml`：changed-Go-file gofmt、`go vet ./...`、`go test -race ./...`、CLI 构建；独立矩阵对 Linux/macOS/Windows 的 amd64/arm64 执行 `CGO_ENABLED=0 go build`。另有 tag-driven `.github/workflows/release.yml`，通过 `v*` 标签构建六平台归档并生成 SHA-256 校验文件。首次完整验证通过：[run 46992881674](https://github.com/thkx/loom/actions/runs/46992881674)。`golangci-lint` 暂不引入，避免在现有规则尚未明确前增加额外维护负担。
+- [x] **CI/CD**：已落地 `.github/workflows/ci.yml`：changed-Go-file gofmt、`go vet ./...`、`go test -race ./...`、CLI 构建；独立矩阵对 Linux/macOS/Windows 的 amd64/arm64 执行 `CGO_ENABLED=0 go build`。另有 tag-driven `.github/workflows/release.yml`，通过 `v*` 标签构建六平台归档并生成 SHA-256 校验文件。首次完整验证通过：[run 47000265458](https://github.com/thkx/loom/actions/runs/46992881674)。`golangci-lint` 暂不引入，避免在现有规则尚未明确前增加额外维护负担。
 - [x] **部署与运维文档**：新增 [docs/OPERATIONS.md](docs/OPERATIONS.md)，覆盖模型配置、
       任务启动、审批/问答、沙箱选择、SQLite 备份/恢复、构建升级和当前生产部署限制。
       同时修复控制 API 的网络暴露风险：personal profile 只允许 loopback 监听，空 host
@@ -660,7 +660,7 @@ selfheal 的设计落地顺序全部四步完成，但**整体仍然没有真的
 ## 阶段六：任务端到端验收（优先级：高）
 
 - [x] **可重复的自动化验收**：新增 `plugins/orchestrate/loop/app_acceptance_test.go` 三条集成验收：①本地 OpenAI 兼容 HTTP 服务驱动真实 Provider/Router/Agent，执行真实工作区 `read_file` 工具，再把结果交回模型，并检查 SQLite job 状态和 session event log；②驱动 Planner → DAG Executor → AgentRunner，检查 DAG 任务和步骤状态、子会话事件持久化；③从 SQLite 恢复已完成上游步骤和 pending 下游步骤，确认不重复执行已完成步骤并持久化恢复结果。无需付费 API key，纳入 `go test -race ./...`。最新 CI 全部通过：[run 46993905337](https://github.com/thkx/loom/actions/runs/46993905337)。
-- [x] **CLI 审批与续跑交互**：没有 `-ctl` 时把 `App.Approver` 置空，让 Confirm 工具立即拒绝而不是等待 10 分钟超时；`resume` 增加 `-ctl` 以便续跑时继续审批；`-env` 支持放在子命令前后。新增 `cmd/loom/main_test.go` 覆盖 env 参数提取和无控制端口时禁用审批。
+- [x] **CLI 审批与续跑交互**：没有 `-ctl` 时把 `App.Approver` 置空，让 Confirm 工具立即拒绝而不是等待 10 分钟超时；`resume` 增加 `-ctl` 以便续跑时继续审批；`-env` 支持放在子命令前后。新增 `cmd/loom/main_test.go` 覆盖 env 参数提取、无控制端口时禁用审批，以及拒绝非 loopback 控制地址。
 - [x] **DAG resume 自动验收**：新增集成测试，使用真实 SQLite 持久化一条已完成上游步骤和一条 pending 下游步骤，再调用 App.Resume；验证已完成步骤不重复执行、下游步骤收到上游结果、仅发起一次模型调用，且最终任务/步骤状态正确落库。
 - [ ] **真实模型验收**：在配置真实模型 API 的环境中跑完整任务，验证真实服务的 tool calling 兼容性、实际工具执行、审批交互与中断后恢复。模拟服务测试不能代替这一项。
 
