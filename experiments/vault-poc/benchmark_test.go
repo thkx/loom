@@ -2,6 +2,7 @@ package vaultpoc
 
 import (
 	"crypto/rand"
+	"database/sql"
 	"path/filepath"
 	"strconv"
 	"testing"
@@ -10,20 +11,64 @@ import (
 	"gosqlite.org/vfs/vault"
 )
 
-func BenchmarkAppendEventVaultRollbackJournal(b *testing.B) {
-	path := filepath.Join(b.TempDir(), "vault-benchmark.db")
-	key := make([]byte, 32)
-	if _, err := rand.Read(key); err != nil {
+type benchmarkSQLDB interface {
+	Begin() (*sql.Tx, error)
+	Exec(string, ...any) (sql.Result, error)
+	QueryRow(string, ...any) *sql.Row
+}
+
+func BenchmarkAppendEventGosqlitePlainRollbackJournal(b *testing.B) {
+	db, err := sqlite.Open(sqlite.Config{
+		Path: filepath.Join(b.TempDir(), "gosqlite-plain.db"),
+		MaxOpenConns: 1,
+		Pragmas: sqlite.Pragmas{JournalMode: sqlite.JournalDelete},
+	})
+	if err != nil {
 		b.Fatal(err)
 	}
+	b.Cleanup(func() { _ = db.Close() })
+	benchmarkAppendEvent(b, db)
+}
+
+func BenchmarkAppendEventVaultEncryptedRollbackJournal(b *testing.B) {
+	key := randomBenchmarkKey(b)
 	db, err := vault.Open(sqlite.Config{
-		Path: path, MaxOpenConns: 1,
+		Path: filepath.Join(b.TempDir(), "vault-encrypted.db"),
+		MaxOpenConns: 1,
+		Pragmas: sqlite.Pragmas{JournalMode: sqlite.JournalDelete},
+	}, vault.Options{Key: key})
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() { _ = db.Close() })
+	benchmarkAppendEvent(b, db)
+}
+
+func BenchmarkAppendEventVaultAuthenticatedRollbackJournal(b *testing.B) {
+	key := randomBenchmarkKey(b)
+	db, err := vault.Open(sqlite.Config{
+		Path: filepath.Join(b.TempDir(), "vault-authenticated.db"),
+		MaxOpenConns: 1,
 		Pragmas: sqlite.Pragmas{JournalMode: sqlite.JournalDelete},
 	}, vault.Options{Key: key, Authenticate: true})
 	if err != nil {
 		b.Fatal(err)
 	}
 	b.Cleanup(func() { _ = db.Close() })
+	benchmarkAppendEvent(b, db)
+}
+
+func randomBenchmarkKey(b *testing.B) []byte {
+	b.Helper()
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		b.Fatal(err)
+	}
+	return key
+}
+
+func benchmarkAppendEvent(b *testing.B, db benchmarkSQLDB) {
+	b.Helper()
 	if _, err := db.Exec("PRAGMA synchronous=NORMAL"); err != nil {
 		b.Fatal(err)
 	}
@@ -68,7 +113,7 @@ func BenchmarkAppendEventVaultRollbackJournal(b *testing.B) {
 	}
 }
 
-func createVaultBenchmarkSchema(db *sqlite.DB) error {
+func createVaultBenchmarkSchema(db benchmarkSQLDB) error {
 	statements := []string{
 		`CREATE TABLE session_events (
 			id TEXT PRIMARY KEY, session_id TEXT NOT NULL, seq INTEGER NOT NULL,
