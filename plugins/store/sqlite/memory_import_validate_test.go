@@ -275,6 +275,7 @@ func TestValidateMemoryExportRejectsDuplicateJSONKeys(t *testing.T) {
 	}{
 		{name: "record type", record: `{"type":"job","type":"checksum","job":{}}`},
 		{name: "nested job identity", record: `{"type":"job","job":{"id":"job-a","id":"job-b","task":"task","status":"done","workspace_id":"workspace-a","created_at":1}}`},
+		{name: "case-insensitive field alias", record: `{"type":"job","job":{"id":"job-a","ID":"job-b","task":"task","status":"done","workspace_id":"workspace-a","created_at":1}}`},
 		{name: "nested unknown object", record: `{"type":"job","job":{"id":"job-a","task":"task","status":"done","workspace_id":"workspace-a","created_at":1,"metadata":{"scope":"a","scope":"b"}}}`},
 	}
 	for _, tc := range cases {
