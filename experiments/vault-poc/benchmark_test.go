@@ -27,7 +27,20 @@ func BenchmarkAppendEventGosqlitePlainRollbackJournal(b *testing.B) {
 		b.Fatal(err)
 	}
 	b.Cleanup(func() { _ = db.Close() })
-	benchmarkAppendEvent(b, db)
+	benchmarkAppendEvent(b, db, "NORMAL")
+}
+
+func BenchmarkAppendEventGosqlitePlainRollbackJournalFullSync(b *testing.B) {
+	db, err := sqlite.Open(sqlite.Config{
+		Path:         filepath.Join(b.TempDir(), "gosqlite-plain-full.db"),
+		MaxOpenConns: 1,
+		Pragmas:      sqlite.Pragmas{JournalMode: sqlite.JournalDelete},
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() { _ = db.Close() })
+	benchmarkAppendEvent(b, db, "FULL")
 }
 
 func BenchmarkAppendEventVaultEncryptedRollbackJournal(b *testing.B) {
@@ -41,7 +54,7 @@ func BenchmarkAppendEventVaultEncryptedRollbackJournal(b *testing.B) {
 		b.Fatal(err)
 	}
 	b.Cleanup(func() { _ = db.Close() })
-	benchmarkAppendEvent(b, db)
+	benchmarkAppendEvent(b, db, "NORMAL")
 }
 
 func BenchmarkAppendEventVaultAuthenticatedRollbackJournal(b *testing.B) {
@@ -55,7 +68,21 @@ func BenchmarkAppendEventVaultAuthenticatedRollbackJournal(b *testing.B) {
 		b.Fatal(err)
 	}
 	b.Cleanup(func() { _ = db.Close() })
-	benchmarkAppendEvent(b, db)
+	benchmarkAppendEvent(b, db, "NORMAL")
+}
+
+func BenchmarkAppendEventVaultAuthenticatedRollbackJournalFullSync(b *testing.B) {
+	key := randomBenchmarkKey(b)
+	db, err := vault.Open(sqlite.Config{
+		Path:         filepath.Join(b.TempDir(), "vault-authenticated-full.db"),
+		MaxOpenConns: 1,
+		Pragmas:      sqlite.Pragmas{JournalMode: sqlite.JournalDelete},
+	}, vault.Options{Key: key, Authenticate: true})
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() { _ = db.Close() })
+	benchmarkAppendEvent(b, db, "FULL")
 }
 
 func randomBenchmarkKey(b *testing.B) []byte {
@@ -67,9 +94,9 @@ func randomBenchmarkKey(b *testing.B) []byte {
 	return key
 }
 
-func benchmarkAppendEvent(b *testing.B, db benchmarkSQLDB) {
+func benchmarkAppendEvent(b *testing.B, db benchmarkSQLDB, synchronous string) {
 	b.Helper()
-	if _, err := db.Exec("PRAGMA synchronous=NORMAL"); err != nil {
+	if _, err := db.Exec("PRAGMA synchronous=" + synchronous); err != nil {
 		b.Fatal(err)
 	}
 	if err := createVaultBenchmarkSchema(db); err != nil {
