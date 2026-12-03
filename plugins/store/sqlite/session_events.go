@@ -12,8 +12,9 @@ import (
 	"github.com/thkx/loom/kernel/eventlog"
 )
 
-// AppendEvent 写入一条会话事件。session_events 是只追加的日志（docs/SESSION_LOG.md
-// 的核心设计原则），所以这里没有 ON CONFLICT 覆盖逻辑——和 SaveStep/Put 不一样，
+// AppendEvent 在一个事务中写入 raw session event 和脱敏 search projection。
+// session_events 是只追加的日志（docs/SESSION_LOG.md 的核心设计原则），所以这里没有
+// ON CONFLICT 覆盖逻辑——和 SaveStep/Put 不一样，
 // 同一个 (session_id, seq) 理论上不应该被写两次；如果调用方真的传了重复的
 // (session_id, seq)，让它用主键 ID 冲突的方式报错，而不是静默覆盖，这样能第一时间
 // 发现调用方的序号分配逻辑有 bug，而不是悄悄丢失一条历史记录。
