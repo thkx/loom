@@ -298,3 +298,27 @@ func TestValidateMemoryExportRejectsOversizedJSONLRecord(t *testing.T) {
 		t.Fatalf("expected oversized JSONL record rejection, got %v", err)
 	}
 }
+
+func TestImportWorkspaceRejectsJobIDCollisionInAnotherWorkspace(t *testing.T) {
+	input := makeImportSource(t)
+	store, err := Open(filepath.Join(t.TempDir(), "global-job-collision.db"))
+	if err != nil {
+		t.Fatalf("open destination store: %v", err)
+	}
+	defer store.Close()
+
+	if err := store.JobStart("job-import-a", "unrelated existing task", "other-workspace", "/other/workspace"); err != nil {
+		t.Fatalf("create colliding job in another workspace: %v", err)
+	}
+	_, err = store.ImportWorkspace(context.Background(), bytes.NewReader(input), "destination-workspace", "/destination/workspace")
+	if err == nil || !strings.Contains(err.Error(), "orphaned jobs for imported job ID") {
+		t.Fatalf("expected explicit global job ID collision rejection, got %v", err)
+	}
+	var destinationJobs int
+	if err := store.DB.QueryRow("SELECT COUNT(*) FROM jobs WHERE workspace_id='destination-workspace'").Scan(&destinationJobs); err != nil {
+		t.Fatalf("count destination jobs: %v", err)
+	}
+	if destinationJobs != 0 {
+		t.Fatalf("failed import left %d destination jobs", destinationJobs)
+	}
+}
