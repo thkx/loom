@@ -93,6 +93,20 @@ go run ./cmd/loom run \
 - 同时备份项目工作区和数据库。数据库记录任务状态，但并不包含工作区的全部文件内容。
 - 恢复时先停止 Loom，再恢复数据库与对应工作区；不要把一个数据库快照和另一个时间点的工作区混用。
 
+## RAW-RAG 工作区导出
+
+导出当前工作区的任务、DAG 步骤和原始会话事件：
+
+```sh
+loom memory export -db loom.db -workdir . -out loom-memory.jsonl
+```
+
+- workspace 身份使用与 `loom run` 相同的规范化工作目录 SHA-256；只导出该 workspace 的记录，不会合并其他工作区。
+- JSONL v1 包含 header、job、step 和 session_event 记录；FTS5 索引属于派生数据，不导出，可从 raw events 重建。
+- 命令拒绝覆盖已有目标文件；Unix-like 系统新建导出文件权限为 0600。
+- 导出内容包含原始任务描述、模型交互、工具输入/输出和执行记录，可能含源代码或误写入日志的凭据。请把导出文件当作敏感数据保存，不要直接提交到 Git 或上传到公共位置。
+- 当前支持导出，不支持从 JSONL 导入或恢复数据库。
+
 ## 检查与升级
 
 源码构建与测试：

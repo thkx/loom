@@ -225,136 +225,22 @@ Seam 三件套的接口文档化见 [docs/SEAMS.md](docs/SEAMS.md)、selfheal �
 [docs/SELFHEAL.md](docs/SELFHEAL.md)、会话日志作为唯一事实源见
 [docs/SESSION_LOG.md](docs/SESSION_LOG.md)，均已完成。）
 
-## 编译
+## 构建与自动化验证
 
-```bash
-go build ./...
-```
+每次推送到 `main` 或提交 Pull Request，GitHub Actions 自动执行：
 
-## 测试
+- `go vet ./...`
+- `go test -race ./...`
+- 构建 `cmd/loom` 和 `cmd/plugin-demo`
+- 对 Linux、macOS、Windows 的 amd64/arm64 六个平台做交叉编译
 
-```bash
-go test ./...          # 跑全部单元测试
-go test ./... -race     # 带竞态检测，建议用这个（dag.Executor.Run 的并发执行、
-                         # featureCache、LinUCB 的自动保存协程都值得用 -race 验证）
-```
+最近一次完整通过记录：[CI run 47006756011](https://github.com/thkx/loom/actions/runs/47006756011)。
 
-已本地验证通过（`go build` + `go test`）。**但这指的是验证发生那一轮之前的代码**——
-`kernel/coord`（`Locker`/`InProcessLock`）和 `loop.JobStore` 这两处改动（见
-[docs/TEAM_PROFILE.md](docs/TEAM_PROFILE.md) 落地顺序前三步，含 `kernel/perm.Gate.Decide`
-的 rbac 分支）、以及 `kernel/api` 的 `SessionEvent`/`SessionLog` 类型和
-`plugins/store/sqlite` 的 `session_events` 表/方法、`kernel/eventlog` 整个包、
-`kernel/session.Agent` 的日志接入、`loop.App.EventLog`（见
-[docs/SESSION_LOG.md](docs/SESSION_LOG.md) 落地顺序前四步）都是在没有 Go 工具链的
-环境下写的，只做了静态审查（括号平衡、导入依赖图、接口签名核对）——`session_events_test.go`
-还依赖真实的 `modernc.org/sqlite` 执行 SQL，
-静态审查尤其不能替代真实运行。**这些改动都还没有真的跑过 `go build`/`go test` 验证**，
-如实标注，不归进"已验证"那部分。这一轮改动中有一次编辑失误把 `main.go` 里的
-`stopBackgroundSave()` 误截断成 `stopBackg`，靠事后逐字核对编辑结果才发现并修复——
-没有真实编译器的环境下这类错误格外容易被静态审查漏过，这是优先找 Go 工具链验证这批
-改动的另一个理由。
+自动化集成测试覆盖 OpenAI 兼容 Provider、工作区文件工具、Planner/DAG 执行、SQLite 持久化与中断恢复；RAW-RAG 覆盖 workspace 隔离、索引重建、相邻事件证据组装、检索 trace、离线查询回归和 JSONL 导出。
 
-`SaveStep` 错误处理修复（`plugins/orchestrate/dag/dag.go` 的 `save`/`runOne`/
-`Executor.OnSaveError`）同样还没有真的跑过 `go build`/`go test`。
+这些测试使用本地 stub/provider，不依赖付费模型 API。真实线上模型的 tool-calling 兼容性、长任务表现和实际成本仍需在配置真实凭据的环境中验收。
 
-Plan Mode 能力分类修复（`kernel/api.Tool.ReadOnly`、`kernel/perm.Gate` 的
-`RegisterReadOnly`/`Decide`、各场景包的 `ReadOnly: true` 声明）同样还没有真的跑过
-`go build`/`go test`。
-
-Resume 重放步骤历史（`kernel/eventlog.Replay`/`WithResumeHistory`/
-`ResumeHistoryFrom`、`dag.Executor.tryReplay`、`loop.dagAgentRunner.Run` 的
-重放分支、`LogToolCall` 新增 `id` 参数这一处前置修复）同样还没有真的跑过
-`go build`/`go test`。
-
-**用户在本地真的跑了一次 `go build`，报了一个真实编译错误，已修复**：
-`cannot use a.Store (variable of interface type JobStore) as dag.StepSaver value
-in struct literal: JobStore does not implement dag.StepSaver (missing method
-SaveStep)`。根因：引入 `JobStore` 接口时只核对了 `App` 自己四处直接调用的方法，
-没核对 `a.Store` 在 `buildExecutor` 里还会被赋给 `dag.Executor.Saver`（要求
-`dag.StepSaver`，多一个 `SaveStep`）——这正是静态审查（括号平衡、导入循环检测）
-结构性做不到的事：它们不检查"一个值赋给另一个接口类型的变量时，方法集是否兼容"，
-只有真实的 Go 编译器类型检查会报这个错误。修复：`JobStore` 补上 `SaveStep`，
-`fakeJobStore`（`app_resume_store_test.go`）同步补上这个方法才能继续满足文件里
-已有的 `var _ JobStore = (*fakeJobStore)(nil)` 编译期断言——写这个方法时自己又
-犯了一次同类错误（想当然地给 `dag.StepRow{ID: id, ...}` 赋值，核对真实定义后
-发现这个结构体根本没有 `ID` 字段，ID 是 map 的 key），改正后才提交。详见
-[docs/TEAM_PROFILE.md](docs/TEAM_PROFILE.md) 第2.1节。
-
-**用户在本地真的跑了一次 `go test ./...`，全量结果带回了四个真实的测试失败，全部
-已修复**：
-
-1. **`kernel/session.TestExecToolLogsDeniedToolCallWithNoResult`**——`execTool` 的
-   命名返回值 `result` 既是"给模型看的文本"又被 defer 直接拿去记日志，但被拒绝的
-   调用返回的是"denied by policy: ..."这类可读文案，不是空字符串，违反了
-   `LogToolCall` 文档注释"result 为空且 action 不是 allow 表示没真正执行过"的契约。
-   这不只是测试断言的问题——`kernel/eventlog.Replay` 正是靠这个约定判断"一条
-   tool_call 事件有没有真正跑过"，之前的 bug 会让 resume/replay 把一次被拒绝的调用
-   误判成"已经执行完、有结果"，重放时错误地把它当成历史保留。修复：新增 `ranFn`
-   标记，只有真正调过 `t.Fn` 才把 `result` 传给日志，否则传空字符串，不影响
-   `result` 本身继续原样返回给模型。
-2. **`plugins/exec/seatbelt.TestSbStrEscapesQuotesAndBackslashes`**——测试断言本身
-   写错了：`strings.Contains(body, "\"")` 对正确转义过的引号（`\"`，两个字符）也会
-   返回 true，分不清"转义过的引号"和"没转义的引号"。`sbStr` 的转义逻辑本身没问题。
-   改成真正的转义状态扫描。
-3. **`plugins/exec/seatbelt.TestProfileDeniesHomeDirectoryRead`**——真实 bug：
-   `Profile` 对 `workDir`/`tmpDir`/`dataRoot` 三个路径都调用了 `realPath`
-   解析符号链接，唯独 `home` 直接用原始路径，macOS 上 `/var` 是指向 `/private/var`
-   的符号链接，这条 `deny file-read*` 规则写的路径和沙箱实际比对的路径不一致，
-   防护可能根本不生效——不只是让测试断言改对就完事，是一处安全相关的真实缺陷。
-   修复：`home` 也过 `realPath`。
-4. **`plugins/exec/seatbelt.TestProfileDeniesGitWrite`**——测试计算期望值的顺序和
-   `Profile` 内部不一致：`Profile` 是"先解析 workDir 再拼 .git"，测试原来是
-   "先拼 .git 再整体解析"——`.git` 在生成策略这一刻往往根本不存在于磁盘上，
-   `filepath.EvalSymlinks` 对不存在的路径会失败，退回不解析的版本，两条路径在
-   `workDir` 含符号链接的系统上就会对不上。改成和 `Profile` 完全一样的计算顺序。
-5. **`plugins/llm/router.TestDoRetriesRetryableKeyErrorsUpToThreeAttempts`**——真实
-   bug：只有一个 key 时，第一次失败后 `pool.Report` 立刻给这个 key 设冷却期
-   （哪怕第一次失败，`backoff` 也有 2 秒），循环内三次重试之间没有真的等待，第二次
-   `pool.Acquire()` 必然因为冷却期还没过而失败，整个 `callModel` 在第一次失败后就
-   放弃了。根因是"跨调用的节流"和"这次调用内部的重试"被同一套 `Acquire`/`Report`
-   机制纠缠在一起。修复：只有 `Acquire` 真的找不到任何可用 key、且上一次失败是
-   `RetryableError` 时，才退回复用上一次用过的 key 再试，多 key 场景的轮换行为
-   不受影响（新增 `TestDoRetriesRotateAcrossMultipleKeysBeforeReusingOne` 验证）。
-
-已验证的八个包都是不需要真实 Docker、真实模型 API 就能跑的测试：
-- `dag`：图算法（环检测、`Ready`/`Downstream`/`Reset`）、`Executor.Run` 的成功/失
-  以及一个专门用来验证并发安全的测试（`TestExecutorRunConcu
-  goroutine 并发跑步骤 + 主 goroutine 轮询状态，配合 `-race` 验证 `DAG` 的锁确实生效）
-- `intent`：规则匹配、模型兜底的宽松解析、重试逻辑
-- `exec/docker`/`exec/bwrap`/`exec/seatbelt`：路径校验、命令行/策略生成（纯函数，
-  不需要真的有 Docker/bwrap/sandbox-exec）
-- `llm/bandit`：特征向量构造、决策日志校验、LinUCB 学习行为和状态持久化
-- `approval`：`Approver`/`Asker` 的阻塞等待、超时、ctx 取消三种路径
-- `mcp`：协议协商（旧版 initialize → 新版 server/discover 的切换）、`ListTools` 分页、
-  `CallTool` 结果格式化、elicitation/sampling 的参数解析和校验、`ToolName`/
-  `splitToolName` 往返——都用内存里的假 `transport` 驱动，不需要真实子进程或 HTTP 服务器
-- `llm/router`：候选链排序（预算降级 vs Policy 排序）、key 轮换重试、决策日志的写入和
-  `Feedback` 回填、分类器递归断开（`WithNoClassify`）
-- `refine`：生成→校验→修改循环的通过/重试/连续不提升三种路径、`LLMVerifier` 的 JSON 解析
-  重试、`Chain` 组合校验器
-- `kernel/trace`：span 的父子关系、属性、成败记录、`End` 的幂等性、`NoopExporter`/
-  `JSONLExporter` 的行为
-
-没有测试的：`kernel/`（插件宿主、Slot、Hook、权限网关、Agent Loop 本身）、
-`orchestrate/{planner,ctl}`、`store/sqlite`、`web`、`exec/local`、`facts`、
-`pack/*`——这些大部分依赖更重的集成环境（真实 SQLite、真实 HTTP 服务器）或者是胶水代码，
-留给后续按需补充，见 [TODO.md](TODO.md)。
-
-**2026-12 用户本地跑了一次完整的 `go build` + `go test ./...`，这是迄今为止覆盖面
-最广的一次真实验证**：`go build` 发现并修复了一处真实的接口缺方法（`loop.JobStore`
-缺 `SaveStep`，见 [docs/TEAM_PROFILE.md](docs/TEAM_PROFILE.md) 第2.1节）；`go test`
-跑出的结果显示——除了下面列出的四处真实失败（已全部修复，细节见上文）——
-`kernel/api`/`kernel/coord`/`kernel/eventlog`/`kernel/perm`/`kernel/trace`、
-`plugins/approval`/`exec/bwrap`/`exec/docker`/`llm/bandit`/`mcp`/
-`orchestrate/dag`/`orchestrate/intent`/`orchestrate/loop`/`pluginproc`/
-`pluginproc/sdk`/`refine`/`selfheal`/`store/sqlite` 全部 `ok`——这意味着上面这份
-"没有测试的"清单已经过时，`store/sqlite` 早就有测试了（`session_events_test.go`
-等，这次也通过了）。仍然真正零测试的只有胶水/装配代码（`kernel/config`/
-`kernel/event`/`kernel/hook`/`kernel/plugin`/`kernel/slot`、`exec/local`、
-`facts`/`frontend/ctl`/`llm/budget`/`llm/keypool`/`model/openai`/
-`orchestrate/planner`/`pack/*`/`web`、`cmd/*`）——这些大部分是真的没有测试，不是
-"测试失败"，`go test` 对它们的输出是 `[no test files]`，和前面四个失败是两件
-不同的事，不要混为一谈。
+正式发布由维护者推送 `v*` tag 触发，不会自动创建版本 tag。发布步骤见 [docs/RELEASING.md](docs/RELEASING.md)。
 
 ## 配置
 
