@@ -87,10 +87,11 @@ func consumeMemoryImportJSONValue(decoder *json.Decoder) error {
 			if !ok {
 				return errors.New("invalid JSON object key")
 			}
-			if _, exists := seen[key]; exists {
-				return fmt.Errorf("duplicate JSON object key %q", key)
+			normalizedKey := strings.ToLower(key)
+			if _, exists := seen[normalizedKey]; exists {
+				return fmt.Errorf("duplicate JSON object key %q (case-insensitive match)", key)
 			}
-			seen[key] = struct{}{}
+			seen[normalizedKey] = struct{}{}
 			if err := consumeMemoryImportJSONValue(decoder); err != nil {
 				return err
 			}
