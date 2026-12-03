@@ -176,8 +176,9 @@ currently bundles SQLCipher 4.17.0 rather than the latest upstream stable 4.x
 release. The driver documents WAL write overhead of about 56% in its own
 benchmark, substantially below the vault POC's observed write overhead; this
 must be independently reproduced with Loom's event + FTS workload. The fork
-also has very low public adoption, so its security review, CI, source provenance,
-and update cadence need scrutiny before adoption.
+also has very low public adoption and its current master branch's last commit
+was 2026-08-17, so its security review, CI, source provenance, and update
+cadence need scrutiny before adoption.
 
 A separate SQLCipher POC under PR #7 has passed its Linux CGo/race/vet
 checks. The POC confirms encrypted WAL sentinel absence, FTS5/trigram behavior,
