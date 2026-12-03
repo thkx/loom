@@ -83,11 +83,11 @@ func TestExportWorkspaceWritesOnlySelectedWorkspace(t *testing.T) {
 	}
 
 	var checksumRecord struct {
-		Type string `json:"type"`
+		Type     string `json:"type"`
 		Checksum struct {
 			Algorithm string `json:"algorithm"`
-			Digest string `json:"digest"`
-			Records int `json:"records"`
+			Digest    string `json:"digest"`
+			Records   int    `json:"records"`
 		} `json:"checksum"`
 	}
 	if err := json.Unmarshal([]byte(lines[4]), &checksumRecord); err != nil {
