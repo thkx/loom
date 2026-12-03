@@ -246,7 +246,7 @@ func walkMemoryExport(r io.Reader, visit func(memoryExportRecord) error) (valida
 			}
 			phase = 1
 			job := *record.Job
-			if strings.TrimSpace(job.ID) == "" || strings.ContainsAny(job.ID, ":\\x00") ||
+			if strings.TrimSpace(job.ID) == "" || strings.ContainsAny(job.ID, ":\x00") ||
 				job.WorkspaceID != archive.Header.WorkspaceID {
 				return archive, fmt.Errorf("job record at line %d has invalid identity or workspace", lineNumber)
 			}
