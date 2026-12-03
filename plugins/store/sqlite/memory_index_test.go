@@ -220,3 +220,45 @@ func TestDeletingRawEventRemovesDerivedSearchEntry(t *testing.T) {
 		t.Fatalf("deleted raw event reappeared after index rebuild: %+v", afterRebuild)
 	}
 }
+
+func TestFTSVersionUpgradeRebuildsAwayStaleDeletedEvents(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "memory-upgrade.db")
+	store, err := Open(path)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	if err := store.JobStart("job-upgrade", "legacy index fixture", "workspace-upgrade", "/work/upgrade"); err != nil {
+		t.Fatalf("create job: %v", err)
+	}
+	if err := store.AppendEvent(eventlog.Row{
+		ID: "event-stale", SessionID: "job-upgrade:step", Seq: 0, Kind: "tool_call",
+		Time: time.Now(), Payload: `{"text":"legacy stale index marker"}`,
+	}); err != nil {
+		t.Fatalf("append event: %v", err)
+	}
+	if _, err := store.DB.Exec("DROP TRIGGER session_events_fts_ad"); err != nil {
+		t.Fatalf("drop delete trigger to simulate legacy index: %v", err)
+	}
+	if _, err := store.DB.Exec("DELETE FROM session_events WHERE id=?", "event-stale"); err != nil {
+		t.Fatalf("delete raw event without legacy trigger: %v", err)
+	}
+	if _, err := store.DB.Exec("UPDATE memory_index_meta SET version=1 WHERE name='session_events_fts'"); err != nil {
+		t.Fatalf("mark legacy index version: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close legacy store: %v", err)
+	}
+
+	reopened, err := Open(path)
+	if err != nil {
+		t.Fatalf("reopen store and migrate FTS: %v", err)
+	}
+	defer reopened.Close()
+	hits, err := reopened.SearchEvents(context.Background(), "workspace-upgrade", "legacy stale index", 10)
+	if err != nil {
+		t.Fatalf("search after FTS version upgrade: %v", err)
+	}
+	if len(hits) != 0 {
+		t.Fatalf("stale FTS posting survived version upgrade: %+v", hits)
+	}
+}
