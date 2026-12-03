@@ -30,6 +30,12 @@ The driver links OpenSSL's `libcrypto`. Release binaries therefore need a
 verified OpenSSL runtime packaging or static-linking strategy. The Windows
 job uses the MSYS2 MinGW toolchain; macOS uses Homebrew OpenSSL.
 
+The latest three-platform workflow attempt (`47038375191`) passed the macOS and
+Windows CGo race-test, vet, and OpenSSL-linkage jobs. Its Linux job failed before
+any step started and produced no job log; the earlier Linux POC run
+(`47035302162`) did complete tests, vet, and benchmarks successfully. Linux
+runner provisioning remains to be rechecked separately.
+
 Run on Linux:
 
 ```sh
