@@ -19,9 +19,9 @@ type benchmarkSQLDB interface {
 
 func BenchmarkAppendEventGosqlitePlainRollbackJournal(b *testing.B) {
 	db, err := sqlite.Open(sqlite.Config{
-		Path: filepath.Join(b.TempDir(), "gosqlite-plain.db"),
+		Path:         filepath.Join(b.TempDir(), "gosqlite-plain.db"),
 		MaxOpenConns: 1,
-		Pragmas: sqlite.Pragmas{JournalMode: sqlite.JournalDelete},
+		Pragmas:      sqlite.Pragmas{JournalMode: sqlite.JournalDelete},
 	})
 	if err != nil {
 		b.Fatal(err)
@@ -33,9 +33,9 @@ func BenchmarkAppendEventGosqlitePlainRollbackJournal(b *testing.B) {
 func BenchmarkAppendEventVaultEncryptedRollbackJournal(b *testing.B) {
 	key := randomBenchmarkKey(b)
 	db, err := vault.Open(sqlite.Config{
-		Path: filepath.Join(b.TempDir(), "vault-encrypted.db"),
+		Path:         filepath.Join(b.TempDir(), "vault-encrypted.db"),
 		MaxOpenConns: 1,
-		Pragmas: sqlite.Pragmas{JournalMode: sqlite.JournalDelete},
+		Pragmas:      sqlite.Pragmas{JournalMode: sqlite.JournalDelete},
 	}, vault.Options{Key: key})
 	if err != nil {
 		b.Fatal(err)
@@ -47,9 +47,9 @@ func BenchmarkAppendEventVaultEncryptedRollbackJournal(b *testing.B) {
 func BenchmarkAppendEventVaultAuthenticatedRollbackJournal(b *testing.B) {
 	key := randomBenchmarkKey(b)
 	db, err := vault.Open(sqlite.Config{
-		Path: filepath.Join(b.TempDir(), "vault-authenticated.db"),
+		Path:         filepath.Join(b.TempDir(), "vault-authenticated.db"),
 		MaxOpenConns: 1,
-		Pragmas: sqlite.Pragmas{JournalMode: sqlite.JournalDelete},
+		Pragmas:      sqlite.Pragmas{JournalMode: sqlite.JournalDelete},
 	}, vault.Options{Key: key, Authenticate: true})
 	if err != nil {
 		b.Fatal(err)
