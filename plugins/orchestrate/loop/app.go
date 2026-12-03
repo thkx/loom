@@ -312,8 +312,13 @@ func (a *App) Resume(parent context.Context, jobID string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("读取任务 %s 的执行模式失败: %w", jobID, err)
 	}
-	if mode == "archive" {
+	switch mode {
+	case "live":
+		// Live jobs may be resumed below.
+	case "archive":
 		return "", fmt.Errorf("任务 %s 是只读历史归档，不能 resume", jobID)
+	default:
+		return "", fmt.Errorf("任务 %s 的执行模式 %q 不受支持，拒绝 resume", jobID, mode)
 	}
 
 	task, err := a.Store.JobTask(jobID)
