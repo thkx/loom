@@ -179,10 +179,29 @@ must be independently reproduced with Loom's event + FTS workload. The fork
 also has very low public adoption, so its security review, CI, source provenance,
 and update cadence need scrutiny before adoption.
 
-A separate SQLCipher POC is in progress under PR #7. It checks encrypted WAL,
-FTS5/trigram, wrong and missing keys, page tampering, crash recovery, rollback
-semantics, and plain-vs-keyed write benchmarks. It is intentionally isolated
-from the production Store.
+A separate SQLCipher POC under PR #7 has passed its Linux CGo/race/vet
+checks. The POC confirms encrypted WAL sentinel absence, FTS5/trigram behavior,
+wrong/missing-key rejection, page-HMAC tamper rejection, and committed-WAL
+recovery after an unclean process exit. It also confirms the expected WAL
+rollback boundary: deleting a committed-but-not-checkpointed WAL still rolls
+back that transaction, so SQLCipher alone does not provide freshness or
+anti-rollback protection.
+
+The same event + FTS projection benchmark measured plain SQLCipher WAL at
+0.372–0.377 ms/op and keyed SQLCipher WAL at 0.468–0.472 ms/op (about 25%
+write overhead, with the same 1,303 B/op and 35 allocs/op). This is close to
+Loom's current modernc WAL baseline (0.467–0.473 ms/op) and far below the vault
+candidate's 8–10 ms/op. This makes SQLCipher the stronger technical candidate
+so far, subject to updating its bundled version and validating the platform
+build/release burden.
+
+The tested `0xCarbon/go-sqlite3@v1.15.1` bundles SQLCipher 4.17.0. Upstream
+released SQLCipher 4.21.0 on 2026-12-01 as a maintenance release and explicitly
+marks 5.0.0-rc as unsuitable for production; the POC must be upgraded to 4.21.0
+before any production decision. The current 0xCarbon upgrade script has a
+pinned source entry only for 4.17.0, so updating it requires a reviewed,
+reproducible source pin. The current POC validates Linux only; CGo/OpenSSL
+builds for macOS and Windows remain unproven.
 
 A pure-Go SQLCipher page-format port was also reviewed. It is a codec, not a
 SQLite driver, and its own documentation explains that SQLCipher's codec hook
