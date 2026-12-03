@@ -7,6 +7,7 @@ on:
   pull_request:
     branches:
       - main
+      - feature/archive-job-execution-mode
   workflow_dispatch:
 
 permissions:
