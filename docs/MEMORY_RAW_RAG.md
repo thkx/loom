@@ -111,7 +111,7 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 1. **Raw source**：原始 payload 继续保存在 session_events，供可靠回放和 provenance 使用；目前仍是 SQLite 明文，没有静态加密。
 2. **Derived search projection**：由 Go 在写入时派生，先做结构化字段和常见凭据格式的启发式脱敏，再写入独立 projection/FTS；Agent 检索结果只返回脱敏视图，projection 可删除、可从 raw source 重建。
 
-**安全边界：** 当前脱敏是 best-effort heuristic，不是完整 DLP，也不能保证识别所有秘密（例如任意编码、拆分或未知凭据格式）。不能把它当成 raw source 加密或防泄漏的替代品。下一步仍需评估静态加密、密钥生命周期、导出保护和 retention。保留/清理策略必须覆盖原始事件、派生索引和关联导出/备份；需要先定义明确的保留范围和 dry-run，再实现删除。
+**安全边界：** 当前脱敏是 best-effort heuristic，不是完整 DLP，也不能保证识别所有秘密（例如任意编码、拆分或未知凭据格式）。不能把它当成 raw source 加密或防泄漏的替代品。下一步仍需评估静态加密、密钥生命周期、导出保护和 retention。静态加密方案比较、威胁模型、迁移要求和验收标准见 [RAW_MEMORY_ENCRYPTION.md](RAW_MEMORY_ENCRYPTION.md)；该文档是设计调查，不代表加密已经实现或已经选定驱动。保留/清理策略必须覆盖原始事件、派生索引和关联导出/备份；需要先定义明确的保留范围和 dry-run，再实现删除。
 
 ## 7. 分阶段落地
 
