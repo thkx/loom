@@ -162,6 +162,11 @@ func (s *Store) ImportWorkspace(ctx context.Context, source io.Reader, destinati
 		return summary, fmt.Errorf("memory import verification mismatch: records=%+v actual=%+v projections=%d",
 			applied.Summary, actual, projections)
 	}
+	// Cancellation can arrive after the final record callback and during the
+	// pre-commit count checks. Do not commit a completed import in that window.
+	if err := ctx.Err(); err != nil {
+		return summary, err
+	}
 	if err := tx.Commit(); err != nil {
 		return summary, err
 	}
