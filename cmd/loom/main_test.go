@@ -192,3 +192,22 @@ func TestMemoryPruneEventsDefaultsToDryRunAndRequiresApply(t *testing.T) {
 		t.Fatalf("pruned projection remains: count=%d", count)
 	}
 }
+
+func TestMemoryPruneEventsValidatesCutoffAndArguments(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{name: "missing cutoff", args: []string{"-db", "unused.db"}},
+		{name: "invalid timestamp", args: []string{"-before", "not-a-time"}},
+		{name: "missing timezone", args: []string{"-before", "2026-12-03T10:00:00"}},
+		{name: "unexpected positional argument", args: []string{"-before", "2026-12-03T10:00:00Z", "extra"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := cmdMemoryPruneEvents(tt.args); err == nil {
+				t.Fatalf("expected invalid arguments to be rejected: %v", tt.args)
+			}
+		})
+	}
+}
