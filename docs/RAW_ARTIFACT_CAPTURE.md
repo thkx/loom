@@ -207,10 +207,12 @@ go test ./plugins/store/sqlite -run '^$' -bench '^BenchmarkArtifactBlob' -benchm
 
 It generates deterministic synthetic payloads in four shapes (source-like text, patch-like text, JSONL/report-like text, and binary) at 16 KiB, 256 KiB, and 1 MiB. It measures:
 
-- SQLite BLOB insert throughput with one transaction per artifact;
+- SQLite BLOB write throughput using one transaction per write and a bounded upsert row (so Go benchmark calibration does not grow the database without limit);
 - SQLite BLOB read throughput;
 - JSON encoding of a byte slice (the standard JSON representation uses Base64);
-- allocations and approximate DB/WAL file sizes for the write/read cases.
+- allocations and approximate DB/WAL file sizes for the bounded write/read cases.
+
+The write benchmark intentionally measures repeated write cost, not archive growth or deduplication economics. It was changed from inserting a new row on every calibrated iteration because `b.N` can become large for 1 MiB fixtures and would otherwise create an unbounded database during routine benchmark runs. A separate fixed-corpus footprint benchmark is still required before choosing an artifact size cap.
 
 Interpretation limits:
 
