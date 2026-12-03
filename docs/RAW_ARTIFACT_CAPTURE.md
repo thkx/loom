@@ -262,9 +262,9 @@ Candidate minimal model:
 - New `JobStart` rows are explicitly `live`. The history importer writes imported rows as `archive`, irrespective of the source row's mode.
 - Preserve the source job status as historical data, but treat it as descriptive only when `execution_mode=archive`. A source status of `running` must not be interpreted as a locally running process.
 - `App.Resume` must read and reject `execution_mode=archive` before loading steps, acquiring execution resources, or calling any agent. The error should say that archived history is view-only and cannot be resumed.
-- `Recover` must only rewrite `running` rows where `execution_mode=live`; archived source statuses must remain unchanged across ordinary Store startup.
+- `Recover` must only rewrite `running` job rows where `execution_mode=live`; its second cleanup currently resets every `steps.status='running'` globally, so that update must also be restricted through the owning job (`steps.job -> jobs.id`) to `execution_mode=live`. Archived job and step source statuses must remain unchanged across ordinary Store startup.
 - Export V3 should include the source execution mode for provenance, but import must always force `archive`. Re-exporting an imported archive must not accidentally make it live.
-- Add tests for legacy migration default, explicit live JobStart, archive Resume rejection without agent calls, and Recover preserving an archived row whose historical status is `running`.
+- Add tests for legacy migration default, explicit live JobStart, archive Resume rejection without agent calls, and Recover preserving both an archived job and its running DAG step while still resetting live running jobs/steps.
 
 This is a per-job execution boundary, not a separate archive-only workspace. It allows history to be queried beside a live workspace while keeping imported jobs inert. If product requirements later demand stronger isolation (for example, hide archive jobs from normal job listings or prohibit writes to the archive namespace), a separate archive store/workspace can be considered; it is not needed to make Resume safe.
 
