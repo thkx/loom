@@ -128,7 +128,6 @@ func (l *countingLock) Renew(_ context.Context, _, _ string, _ time.Duration) er
 	return nil
 }
 
-
 func TestResumeRejectsWorkspaceMismatch(t *testing.T) {
 	store := newFakeJobStore()
 	store.tasks["job-workspace"] = "continue task"
