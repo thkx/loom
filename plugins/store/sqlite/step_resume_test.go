@@ -204,7 +204,7 @@ func TestNewSchemaRejectsUnsupportedExecutionMode(t *testing.T) {
 }
 
 
-func TestRecoverRollsBackJobUpdateWhenStepRecoveryFails(t *testing.T) {
+func TestRecoverRollsBackStepRecoveryWhenJobUpdateFails(t *testing.T) {
 	store, err := Open(filepath.Join(t.TempDir(), "recover-rollback.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -217,17 +217,17 @@ func TestRecoverRollsBackJobUpdateWhenStepRecoveryFails(t *testing.T) {
 	if err := store.SaveStep("job", "step", "agent", "input", "running", "", "", nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB.Exec(`CREATE TRIGGER reject_step_recovery
-		BEFORE UPDATE OF status ON steps
-		WHEN NEW.status = 'pending'
+	if _, err := store.DB.Exec(`CREATE TRIGGER reject_job_recovery
+		BEFORE UPDATE OF status ON jobs
+		WHEN NEW.status = 'failed'
 		BEGIN
-			SELECT RAISE(ABORT, 'injected step recovery failure');
+			SELECT RAISE(ABORT, 'injected job recovery failure');
 		END`); err != nil {
 		t.Fatal(err)
 	}
 
 	if _, err := store.Recover(); err == nil {
-		t.Fatal("expected Recover to fail when step recovery is rejected")
+		t.Fatal("expected Recover to fail when job recovery is rejected")
 	}
 
 	var jobStatus, stepStatus string
@@ -238,6 +238,6 @@ func TestRecoverRollsBackJobUpdateWhenStepRecoveryFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	if jobStatus != "running" || stepStatus != "running" {
-		t.Fatalf("Recover must roll back both updates atomically: job=%q step=%q", jobStatus, stepStatus)
+		t.Fatalf("Recover must roll back the earlier step update atomically: job=%q step=%q", jobStatus, stepStatus)
 	}
 }
