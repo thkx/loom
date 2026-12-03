@@ -237,6 +237,9 @@ func ensureImportJobIDUnclaimed(ctx context.Context, tx *sql.Tx, jobID string) e
 			return fmt.Errorf("check existing %s for imported job %q: %w", check.table, jobID, err)
 		}
 		if exists {
+			if check.table == "jobs" {
+				return fmt.Errorf("destination already contains job ID %q", jobID)
+			}
 			return fmt.Errorf("destination contains orphaned %s for imported job ID %q", check.table, jobID)
 		}
 	}
