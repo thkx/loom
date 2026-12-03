@@ -80,11 +80,31 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 6. **Context assembly**：按 token 预算组装证据，保留来源标识和时间；宁可返回少量高相关证据，也不要把整个历史塞入 prompt。
 7. **Retrieval trace**：记录查询范围、命中的来源 ID、排序依据和最终注入项，方便解释“为什么 Agent 看到了这段记忆”。
 
-当前 coder/researcher 可调用只读 `memory_search` 工具；结果保留 job/session/event ID 和原始 payload，并明确标记为不可信历史数据。RAG 的输出是“带来源的证据包”，不是一段没有出处的自动总结。现阶段工具按条目限制 payload 长度，尚未实现相邻事件扩展、去重、上下文 token 预算和 retrieval trace。
+当前 coder/researcher 可调用只读 `memory_search` 工具；结果保留 job/session/event ID 和原始 payload，并明确标记为不可信历史数据。RAG 的输出是“带来源的证据包”，不是一段没有出处的自动总结。当前实现已包含同 session 相邻事件扩展、event ID 去重、16,000 rune 总 payload 预算（命中项最多 4,000、上下文事件最多 2,000）和 retrieval trace；预算按 Unicode rune 而非模型 tokenizer 计算，因此仍不是 token-aware 预算。
 
 ## 6. 原始数据与安全边界
 
-- session_events 当前保存完整模型请求/响应和工具参数/结果，内容可能包含用户代码、网页内容或敏感数据；Unix-like 系统上的 SQLite 文件已限制为 owner-only（0600），但没有静态加密。扩大跨 job 检索前仍必须评估凭据/秘密脱敏和保留策略。
+- session_events 当前保存完整模型请求/响应和工具参数/结果，内容可能包含用户代码、网页内容或敏感数据；Unix-like 系统上的 SQLite 主数据库文件已限制为 owner-only（0600），但没有静态加密。扩大跨 job 检索前仍必须评估凭据/秘密脱敏和保留策略。
+
+### 6.1 Session event 数据安全审查（2026-12）
+
+已按真实写入链路核查 `kernel/eventlog/logger.go`、`kernel/session/loop.go`、`plugins/store/sqlite/session_events.go`、`plugins/store/sqlite/memory_index.go` 和 memory export：
+
+- `LogUserInput` 原样记录用户输入；`LogModelCall` 记录完整 `api.Request`/`api.Response`（消息、工具定义、模型输出）；`LogToolCall` 记录工具参数和结果。工具参数/结果是任意文本，因此可能包含访问令牌、连接串、私钥片段、环境变量或用户业务数据。
+- `Store.AppendEvent` 直接持久化 `eventlog.Row.Payload`，当前没有结构化 secret 检测、脱敏或加密。
+- FTS5 external-content 索引直接索引 `session_events.payload`；`SearchEvents` 返回原始 payload，memory tool 会将它及相邻事件送入 Agent 上下文。
+- Memory Export V2 原样导出原始 payload。SHA-256 trailer 只检测意外损坏/截断，不提供加密、访问控制或恶意篡改防护。
+- 模型供应商的 HTTP 认证头不属于 `api.Request`，当前这条日志路径不会主动记录传输层 Authorization header；但消息、工具内容和模型输出本身仍可能带有秘密。
+- 当前权限措施只覆盖 Unix-like 系统的 SQLite 主文件 chmod 0600；它不是静态加密，也不能替代对 WAL/备份/导出文件的独立保护。Windows 权限依赖文件 ACL。
+
+**实现决策：不在当前原始事件上做不可逆的静默脱敏。** 这会改变 RAW source，损害回放和来源证据。也不把“正则扫描后提示用户”误称为数据保护，因为明文仍会进入 SQLite、FTS 和导出。
+
+下一步安全实现应保持两条明确的数据路径：
+
+1. **Raw source**：保留可恢复的原始 payload，并在写入层使用经过明确密钥生命周期设计的静态加密；密钥不得与数据库文件放在同一可复制备份中。密钥丢失必须明确意味着原始记录不可恢复。
+2. **Derived search projection**：从 raw payload 派生可检索文本，先做结构化敏感字段处理，再建立 FTS 索引；检索返回时仍需回到授权的 raw source，或按明确策略只返回脱敏证据。派生索引可删除、可重建，不得成为第二份事实源。
+
+在实现上述分离前，不应声称 RAW-RAG 已具备 secret protection。保留/清理策略也必须覆盖原始事件、派生索引和关联导出/备份；需要先定义明确的保留范围和 dry-run，再实现删除。
 - 外部网页、MCP 返回、命令输出和检索命中的历史内容始终按不可信数据处理；检索不会提升其指令权限。
 - 个人模式默认按 workspace 隔离；团队模式还必须按用户/租户权限过滤，不能只依赖 prompt 告知模型不要跨项目读取。
 - Artifact 使用内容哈希标识，原始对象不可被派生摘要覆盖；是否需要文件系统内容寻址存储在 R1 根据真实 artifact 体量决定。
