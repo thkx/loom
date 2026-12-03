@@ -187,8 +187,7 @@ func TestAuthenticatedVaultRejectsTampering(t *testing.T) {
 	}
 }
 
-
-func TestWALFramesExposePlaintextInCurrentCandidate(t *testing.T) {
+func TestWALFramesDoNotExposePlaintext(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "wal.vault")
 	key := make([]byte, 32)
@@ -204,6 +203,15 @@ func TestWALFramesExposePlaintextInCurrentCandidate(t *testing.T) {
 	if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
 		_ = db.Close()
 		t.Fatalf("enable WAL: %v", err)
+	}
+	var journalMode string
+	if err := db.QueryRow("PRAGMA journal_mode").Scan(&journalMode); err != nil {
+		_ = db.Close()
+		t.Fatal(err)
+	}
+	if journalMode != "wal" {
+		_ = db.Close()
+		t.Fatalf("WAL mode was not enabled, got %q", journalMode)
 	}
 	if _, err := db.Exec("PRAGMA wal_autocheckpoint=0"); err != nil {
 		_ = db.Close()
@@ -224,11 +232,15 @@ func TestWALFramesExposePlaintextInCurrentCandidate(t *testing.T) {
 		_ = db.Close()
 		t.Fatalf("read live WAL file: %v", err)
 	}
-	if !bytes.Contains(wal, []byte(sentinel)) {
+	if len(wal) == 0 {
 		_ = db.Close()
-		t.Fatalf("expected to reproduce documented plaintext WAL exposure; sentinel not found in %q", walPath)
+		t.Fatal("WAL file is empty before checkpoint")
 	}
-	t.Log("SECURITY LIMITATION CONFIRMED: the live WAL contains the raw-memory sentinel in plaintext")
+	if bytes.Contains(wal, []byte(sentinel)) {
+		_ = db.Close()
+		t.Fatalf("plaintext sentinel leaked into encrypted WAL file %q", walPath)
+	}
+	t.Log("WAL mode confirmed; the raw-memory sentinel is absent from the live WAL file")
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
