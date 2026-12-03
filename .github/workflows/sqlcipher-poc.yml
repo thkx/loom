@@ -21,11 +21,9 @@ jobs:
     name: SQLCipher POC (Linux CGo)
     runs-on: ubuntu-latest
     timeout-minutes: 30
-
     steps:
       - name: Check out source
         uses: actions/checkout@v4
-
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
@@ -34,28 +32,23 @@ jobs:
           cache-dependency-path: |
             experiments/sqlcipher-poc/go.mod
             experiments/sqlite-baseline/go.mod
-
       - name: Install OpenSSL development files
         run: |
           sudo apt-get update
           sudo apt-get install -y libssl-dev
-
       - name: Resolve module dependencies
         working-directory: experiments/sqlcipher-poc
         run: go mod tidy
-
       - name: Test SQLCipher POC (race detector)
         working-directory: experiments/sqlcipher-poc
         env:
           CGO_ENABLED: "1"
         run: go test -race -timeout 90s -v -tags sqlite_fts5 ./...
-
       - name: Vet SQLCipher POC
         working-directory: experiments/sqlcipher-poc
         env:
           CGO_ENABLED: "1"
         run: go vet -tags sqlite_fts5 ./...
-
       - name: Inspect Linux OpenSSL runtime dependency
         working-directory: experiments/sqlcipher-poc
         env:
@@ -64,8 +57,7 @@ jobs:
           go test -c -tags sqlite_fts5 -o /tmp/sqlcipher-poc.test
           ldd /tmp/sqlcipher-poc.test | tee /tmp/sqlcipher-deps.txt
           grep -q libcrypto /tmp/sqlcipher-deps.txt
-
-      - name: Benchmark current modernc SQLite and SQLCipher on the same runner
+      - name: Benchmark current SQLite and SQLCipher WAL writes
         working-directory: experiments/sqlcipher-poc
         env:
           CGO_ENABLED: "1"
@@ -84,40 +76,33 @@ jobs:
     name: SQLCipher POC (macOS CGo)
     runs-on: macos-latest
     timeout-minutes: 30
-
     steps:
       - name: Check out source
         uses: actions/checkout@v4
-
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
           go-version: "1.27.3"
           cache: true
           cache-dependency-path: experiments/sqlcipher-poc/go.mod
-
       - name: Install OpenSSL
         run: |
           brew install openssl@3
           echo "CGO_CFLAGS=-I$(brew --prefix openssl@3)/include" >> "$GITHUB_ENV"
           echo "CGO_LDFLAGS=-L$(brew --prefix openssl@3)/lib" >> "$GITHUB_ENV"
-
       - name: Resolve module dependencies
         working-directory: experiments/sqlcipher-poc
         run: go mod tidy
-
       - name: Test SQLCipher POC (race detector)
         working-directory: experiments/sqlcipher-poc
         env:
           CGO_ENABLED: "1"
         run: go test -race -timeout 90s -tags sqlite_fts5 ./...
-
       - name: Vet SQLCipher POC
         working-directory: experiments/sqlcipher-poc
         env:
           CGO_ENABLED: "1"
         run: go vet -tags sqlite_fts5 ./...
-
       - name: Inspect macOS OpenSSL runtime dependency
         working-directory: experiments/sqlcipher-poc
         env:
@@ -134,7 +119,6 @@ jobs:
     defaults:
       run:
         shell: msys2 {0}
-
     steps:
       - name: Set up MSYS2 and OpenSSL
         uses: msys2/setup-msys2@v2
@@ -143,19 +127,15 @@ jobs:
           install: mingw-w64-x86_64-toolchain mingw-w64-x86_64-openssl
           msystem: MINGW64
           path-type: inherit
-
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
           go-version: "1.27.3"
-
       - name: Check out source
         uses: actions/checkout@v4
-
       - name: Resolve module dependencies
         working-directory: experiments/sqlcipher-poc
         run: go mod tidy
-
       - name: Test SQLCipher POC (race detector)
         working-directory: experiments/sqlcipher-poc
         env:
@@ -164,7 +144,6 @@ jobs:
           CGO_LDFLAGS: -LC:/msys64/mingw64/lib
           CC: gcc
         run: go test -race -timeout 90s -tags sqlite_fts5 ./...
-
       - name: Vet SQLCipher POC
         working-directory: experiments/sqlcipher-poc
         env:
@@ -173,7 +152,6 @@ jobs:
           CGO_LDFLAGS: -LC:/msys64/mingw64/lib
           CC: gcc
         run: go vet -tags sqlite_fts5 ./...
-
       - name: Inspect Windows OpenSSL runtime dependency
         working-directory: experiments/sqlcipher-poc
         env:
