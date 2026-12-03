@@ -200,8 +200,13 @@ released SQLCipher 4.21.0 on 2026-12-01 as a maintenance release and explicitly
 marks 5.0.0-rc as unsuitable for production; the POC must be upgraded to 4.21.0
 before any production decision. The current 0xCarbon upgrade script has a
 pinned source entry only for 4.17.0, so updating it requires a reviewed,
-reproducible source pin. The current POC validates Linux only; CGo/OpenSSL
-builds for macOS and Windows remain unproven.
+reproducible source pin. The POC initially validated Linux only; macOS and Windows CGo jobs are now
+being added. The upstream 0xCarbon driver workflow itself marks its Windows
+MinGW build as known-red/continue-on-error because SQLCipher 4.17.0's
+`splitmix64` assembly immediate fails under that toolchain, and notes that its
+consumers are Linux/Docker. This is a concrete incompatibility with Loom's
+six-platform release goal until the toolchain or bundled SQLCipher version is
+fixed and independently verified.
 
 A pure-Go SQLCipher page-format port was also reviewed. It is a codec, not a
 SQLite driver, and its own documentation explains that SQLCipher's codec hook
