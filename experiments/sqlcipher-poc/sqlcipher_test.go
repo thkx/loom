@@ -174,6 +174,9 @@ func TestSQLCipherRekeyAndColdBackupRestore(t *testing.T) {
 	if err := old.QueryRow("SELECT payload FROM rekey_probe WHERE id=1").Scan(&got); err == nil {
 		t.Fatal("old key unexpectedly read database after rekey")
 	}
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	backupPath := filepath.Join(dir, "rekey.backup")
 	copyFile(t, path, backupPath)
