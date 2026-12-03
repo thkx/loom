@@ -48,6 +48,79 @@ func (b *memoryImportIdentityBudget) add(values ...string) error {
 	return nil
 }
 
+// decodeMemoryImportJSON rejects duplicate object keys before decoding into
+// structs. encoding/json otherwise silently accepts duplicate keys and lets the
+// later value overwrite the earlier one, which makes signed/checksummed archive
+// records ambiguous to independent readers.
+func decodeMemoryImportJSON(data []byte, dst any) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	if err := consumeMemoryImportJSONValue(decoder); err != nil {
+		return err
+	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		if err == nil {
+			return errors.New("multiple JSON values")
+		}
+		return err
+	}
+	return json.Unmarshal(data, dst)
+}
+
+func consumeMemoryImportJSONValue(decoder *json.Decoder) error {
+	token, err := decoder.Token()
+	if err != nil {
+		return err
+	}
+	delimiter, ok := token.(json.Delim)
+	if !ok {
+		return nil
+	}
+	switch delimiter {
+	case '{':
+		seen := make(map[string]struct{})
+		for decoder.More() {
+			keyToken, err := decoder.Token()
+			if err != nil {
+				return err
+			}
+			key, ok := keyToken.(string)
+			if !ok {
+				return errors.New("invalid JSON object key")
+			}
+			if _, exists := seen[key]; exists {
+				return fmt.Errorf("duplicate JSON object key %q", key)
+			}
+			seen[key] = struct{}{}
+			if err := consumeMemoryImportJSONValue(decoder); err != nil {
+				return err
+			}
+		}
+		end, err := decoder.Token()
+		if err != nil {
+			return err
+		}
+		if end != json.Delim('}') {
+			return errors.New("invalid JSON object terminator")
+		}
+	case '[':
+		for decoder.More() {
+			if err := consumeMemoryImportJSONValue(decoder); err != nil {
+				return err
+			}
+		}
+		end, err := decoder.Token()
+		if err != nil {
+			return err
+		}
+		if end != json.Delim(']') {
+			return errors.New("invalid JSON array terminator")
+		}
+	default:
+		return errors.New("unexpected JSON delimiter")
+	}
+	return nil
+}
+
 type validatedMemoryExport struct {
 	Header        memoryExportHeader
 	Summary       ExportSummary
@@ -105,7 +178,7 @@ func walkMemoryExport(r io.Reader, visit func(memoryExportRecord) error) (valida
 		}
 		return archive, err
 	}
-	if err := json.Unmarshal(bytes.TrimSpace(headerLine), &archive.Header); err != nil {
+	if err := decodeMemoryImportJSON(bytes.TrimSpace(headerLine), &archive.Header); err != nil {
 		return archive, fmt.Errorf("decode memory export header: %w", err)
 	}
 	if archive.Header.Type != "header" || (archive.Header.Version != 2 && archive.Header.Version != 3) ||
@@ -133,7 +206,7 @@ func walkMemoryExport(r io.Reader, visit func(memoryExportRecord) error) (valida
 		}
 
 		var record memoryExportRecord
-		if err := json.Unmarshal(bytes.TrimSpace(line), &record); err != nil {
+		if err := decodeMemoryImportJSON(bytes.TrimSpace(line), &record); err != nil {
 			return archive, fmt.Errorf("decode memory export record %d: %w", lineNumber, err)
 		}
 
