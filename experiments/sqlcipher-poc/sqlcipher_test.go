@@ -134,6 +134,61 @@ func TestSQLCipherEncryptedWALFTSRoundTrip(t *testing.T) {
 	}
 }
 
+func TestSQLCipherRekeyAndColdBackupRestore(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "rekey.db")
+	oldKey := keyBytes(t)
+	newKey, err := hex.DecodeString("abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	db := openKeyed(t, "loom-sqlcipher-rekey-old", path, oldKey)
+	if _, err := db.Exec("CREATE TABLE rekey_probe (id INTEGER PRIMARY KEY, payload TEXT NOT NULL)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO rekey_probe(id,payload) VALUES (1,?)", sentinel); err != nil {
+		t.Fatal(err)
+	}
+	newKeyHex := hex.EncodeToString(newKey)
+	if _, err := db.Exec("PRAGMA rekey = \"x'" + newKeyHex + "'\""); err != nil {
+		t.Fatalf("rotate SQLCipher key: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	rotated := openKeyed(t, "loom-sqlcipher-rekey-new", path, newKey)
+	var got string
+	if err := rotated.QueryRow("SELECT payload FROM rekey_probe WHERE id=1").Scan(&got); err != nil {
+		t.Fatalf("read after key rotation: %v", err)
+	}
+	if got != sentinel {
+		t.Fatalf("payload after key rotation = %q", got)
+	}
+	if err := rotated.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	old := openKeyed(t, "loom-sqlcipher-rekey-old-rejected", path, oldKey)
+	if err := old.QueryRow("SELECT payload FROM rekey_probe WHERE id=1").Scan(&got); err == nil {
+		t.Fatal("old key unexpectedly read database after rekey")
+	}
+
+	backupPath := filepath.Join(dir, "rekey.backup")
+	copyFile(t, path, backupPath)
+	restoredPath := filepath.Join(dir, "rekey-restored.db")
+	copyFile(t, backupPath, restoredPath)
+	restored := openKeyed(t, "loom-sqlcipher-rekey-restore", restoredPath, newKey)
+	if err := restored.QueryRow("SELECT payload FROM rekey_probe WHERE id=1").Scan(&got); err != nil {
+		t.Fatalf("read restored encrypted backup: %v", err)
+	}
+	if got != sentinel {
+		t.Fatalf("restored payload mismatch: %q", got)
+	}
+	assertNoPlaintext(t, dir)
+}
+
 func TestSQLCipherRejectsPageTampering(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "tamper.db")
