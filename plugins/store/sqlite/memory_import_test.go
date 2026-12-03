@@ -206,3 +206,24 @@ func TestImportWorkspaceRejectsOrphanedJobScopedRows(t *testing.T) {
 		})
 	}
 }
+
+
+func TestImportJobIDGuardMatchesUnicodeSessionPrefixes(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "unicode-orphan.db"))
+	if err != nil {
+		t.Fatalf("open destination store: %v", err)
+	}
+	defer store.Close()
+	if _, err := store.DB.Exec(`INSERT INTO session_events(id,session_id,seq,kind,ts,payload)
+		VALUES('unicode-orphan','任务:inspect',0,'legacy',1,'{}')`); err != nil {
+		t.Fatalf("insert orphan session event: %v", err)
+	}
+	tx, err := store.DB.Begin()
+	if err != nil {
+		t.Fatalf("begin guard transaction: %v", err)
+	}
+	defer tx.Rollback()
+	if err := ensureImportJobIDUnclaimed(context.Background(), tx, "任务"); err == nil {
+		t.Fatal("expected unicode job ID prefix collision to be detected")
+	}
+}
