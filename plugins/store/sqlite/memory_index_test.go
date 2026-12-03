@@ -105,6 +105,8 @@ func TestSearchEventsCanRebuildIndexFromRawEvents(t *testing.T) {
 	if len(hits) != 1 || hits[0].Event.ID != "event-rebuild" {
 		t.Fatalf("expected raw event to be indexed after rebuild, got %+v", hits)
 	}
+}
+
 // TestSearchEventsOfflineQuerySet is a small deterministic regression set for
 // lexical retrieval: expected evidence must be found, unrelated records and
 // other workspaces must not leak into the result.
@@ -169,6 +171,4 @@ func TestSearchEventsOfflineQuerySet(t *testing.T) {
 			}
 		})
 	}
-}
-
 }
