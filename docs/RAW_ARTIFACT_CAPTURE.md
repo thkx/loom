@@ -186,6 +186,8 @@ The current implementation was checked before selecting an artifact archive form
 5. Existing V2 files remain readable/exportable as legacy archives; do not mutate V2 semantics or pretend they can restore data until a V2 importer is separately implemented.
 6. Export files contain raw session payloads today. Adding artifacts increases the sensitivity and likely size of those files; retain exclusive creation, restrictive permissions, explicit workspace scope, and clear warnings. File mode alone is not encryption.
 
+7. The current `sqlite.Open` DSN configures WAL, busy timeout and synchronous mode, but does not enable SQLite foreign-key enforcement. Since SQLite foreign keys are connection-local, the artifact schema must not ship until the connection setup explicitly enables `foreign_keys=ON` (or the equivalent modernc pragma for every connection) and tests prove that an invalid `artifact_refs(workspace_id, sha256)` insert is rejected. Merely adding the SQL `FOREIGN KEY` clause is insufficient.
+
 ### Implementation gate update
 
 Before schema/API implementation, add a small benchmark fixture set (text source, binary image or archive, patch, and test report) and record raw size, SQLite insert/read time, database/WAL growth, and export size/time for the candidate format(s). Choose a conservative configurable maximum object size from those observations; reject oversized input before opening a write transaction. Do not invent a universal size limit from a single synthetic benchmark.
