@@ -73,7 +73,10 @@ jobs:
         with:
           go-version: "1.27.3"
           cache: true
-          cache-dependency-path: experiments/vault-poc/go.sum
+          cache-dependency-path: experiments/vault-poc/go.mod
+
+      - name: Resolve POC module dependencies
+        run: go mod tidy
 
       - name: Test vault POC (race detector)
         run: go test -race ./...
@@ -115,6 +118,9 @@ jobs:
           go-version: "1.27.3"
           cache: true
           cache-dependency-path: experiments/vault-poc/go.sum
+
+      - name: Resolve POC module dependencies
+        run: go mod tidy
 
       - name: Cross-compile POC test binary
         env:
@@ -161,7 +167,7 @@ jobs:
             exit 0
           fi
 
-          unformatted="$(printf '%s\\n' "$changed" | xargs -r gofmt -l)"
+          unformatted="$(printf '%s\n' "$changed" | xargs -r gofmt -l)"
           if [[ -n "$unformatted" ]]; then
             echo "The following changed Go files need gofmt:"
             echo "$unformatted"
