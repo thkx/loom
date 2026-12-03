@@ -182,3 +182,54 @@ func TestSessionEventRetentionRejectsMissingScopeAndCutoff(t *testing.T) {
 		t.Fatal("prune must reject zero cutoff")
 	}
 }
+
+
+func TestSessionEventRetentionRollsBackWhenDeleteTriggerFails(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(filepath.Join(t.TempDir(), "memory-retention-rollback.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	if err := store.JobStart("job-rollback", "retention rollback fixture", "workspace-rollback", "/work/rollback"); err != nil {
+		t.Fatalf("create job: %v", err)
+	}
+	if err := store.JobEnd("job-rollback", "done", 0, nil, ""); err != nil {
+		t.Fatalf("complete job: %v", err)
+	}
+
+	event := eventlog.Row{
+		ID: "event-rollback", SessionID: "job-rollback:session", Seq: 0,
+		Kind: "tool_call", Time: time.Unix(100, 0),
+		Payload: `{"text":"retention rollback marker"}`,
+	}
+	if err := store.AppendEvent(event); err != nil {
+		t.Fatalf("append event: %v", err)
+	}
+	if _, err := store.DB.Exec(`CREATE TRIGGER reject_retention_delete
+		BEFORE DELETE ON session_events
+		BEGIN
+			SELECT RAISE(ABORT, 'injected retention delete failure');
+		END`); err != nil {
+		t.Fatalf("create failure trigger: %v", err)
+	}
+
+	if _, err := store.PruneSessionEventsBefore(ctx, "workspace-rollback", time.Unix(200, 0)); err == nil {
+		t.Fatal("expected retention delete to fail")
+	}
+
+	var rawCount, projectionCount int
+	if err := store.DB.QueryRowContext(ctx,
+		"SELECT COUNT(*) FROM session_events WHERE id=?", event.ID).Scan(&rawCount); err != nil {
+		t.Fatalf("count raw event after rollback: %v", err)
+	}
+	if err := store.DB.QueryRowContext(ctx,
+		"SELECT COUNT(*) FROM session_event_search_projection WHERE event_id=?", event.ID).Scan(&projectionCount); err != nil {
+		t.Fatalf("count projection after rollback: %v", err)
+	}
+	if rawCount != 1 || projectionCount != 1 {
+		t.Fatalf("failed prune must preserve raw event and projection atomically: raw=%d projection=%d",
+			rawCount, projectionCount)
+	}
+}
