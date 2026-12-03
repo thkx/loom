@@ -206,10 +206,13 @@ and validating the platform build/release burden.
 
 The tested `0xCarbon/go-sqlite3@v1.15.1` bundles SQLCipher 4.17.0. Upstream
 released SQLCipher 4.21.0 on 2026-12-01 as a maintenance release and explicitly
-marks 5.0.0-rc as unsuitable for production; the POC must be upgraded to 4.21.0
-before any production decision. The current 0xCarbon upgrade script has a
-pinned source entry only for 4.17.0, so updating it requires a reviewed,
-reproducible source pin. The SQLCipher POC now passes CGo/race/vet checks on Linux, macOS, and
+marks 5.0.0-rc as unsuitable for production. The intervening 4.x releases
+include a Windows memory-allocation fix (4.18), rekey error-handling fixes
+(4.19), and 4.21 fixes for rare schema-rollback cache corruption, concurrent
+connection initialization, and page-size mismatch handling. The POC must be
+upgraded to 4.21.0 before any production decision. The current 0xCarbon upgrade
+script has a pinned source entry only for 4.17.0, so updating it requires a
+reviewed, reproducible source pin. The SQLCipher POC now passes CGo/race/vet checks on Linux, macOS, and
 Windows (native amd64/arm64 runner coverage is not exhaustive). The upstream
 0xCarbon driver workflow still marks its Windows MinGW build as
 known-red/continue-on-error because SQLCipher 4.17.0's `splitmix64` assembly
