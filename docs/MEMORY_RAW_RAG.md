@@ -100,7 +100,7 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 - `Store.AppendEvent` 在同一 SQLite 事务中保存原始 `eventlog.Row.Payload`，并生成独立的 search projection；原始 payload 不被改写。
 - FTS5 现在只索引 `session_event_search_projection.payload`。projection 对敏感 JSON 字段名（如 api_key、token、password、authorization、private_key、credential）递归替换，并对常见 Bearer、OpenAI/GitHub token、AWS access key、PEM private key 和 key=value 形式做文本规则遮盖。
 - `SearchEvents` 返回脱敏 projection；memory tool 对命中内容和相邻 raw events 再执行一次同一脱敏器，避免相邻上下文绕过 projection。原始事件仍可通过内部 `LoadEvents` 用于回放。
-- Memory Export V2 仍原样导出原始 payload。SHA-256 trailer 只检测意外损坏/截断，不提供加密、访问控制或恶意篡改防护。
+- Memory Export V3 仍原样导出原始 payload，并在 job 记录中保留 `execution_mode` 作为来源 provenance；未来导入必须无条件将记录写为 `archive`，不能信任导出文件中的模式。SHA-256 trailer 只检测意外损坏/截断，不提供加密、访问控制或恶意篡改防护。
 - 模型供应商的 HTTP 认证头不属于 `api.Request`，当前这条日志路径不会主动记录传输层 Authorization header；但消息、工具内容和模型输出本身仍可能带有秘密。
 - 当前权限措施只覆盖 Unix-like 系统的 SQLite 主文件 chmod 0600；它不是静态加密，也不能替代对 WAL/备份/导出文件的独立保护。Windows 权限依赖文件 ACL。
 
@@ -123,7 +123,7 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 - [x] 将 Agent 检索改为独立脱敏 projection，原始 session event 保持不变；启发式脱敏不等于完整 DLP 或静态加密。
 - [ ] 设计并实现 raw SQLite 数据静态加密与密钥生命周期。
 - 定义 artifact capture 的最小入口与内容哈希；只归档明确产生/引用的工程产物，不扫描复制整个工作区。
-- [x] 提供 `loom memory export`：按 workspace 导出版本化 JSONL（格式版本 2），包含 jobs、DAG steps 和原始 session_events；末尾 checksum 记录提供覆盖 header/job/step/event 行（含换行符）的 SHA-256 完整性校验，FTS 派生索引不导出，可由 raw source 重建。命令拒绝覆盖已有文件，Unix-like 系统输出权限为 0600；当前提供导出，不提供导入。
+- [x] 提供 `loom memory export`：按 workspace 导出版本化 JSONL（格式版本 3；job 记录包含来源 `execution_mode`），包含 jobs、DAG steps 和原始 session_events；末尾 checksum 记录提供覆盖 header/job/step/event 行（含换行符）的 SHA-256 完整性校验，FTS 派生索引不导出，可由 raw source 重建。命令拒绝覆盖已有文件，Unix-like 系统输出权限为 0600；当前提供导出，不提供导入。
 - 验收：跨 job 的原始事件和 artifact 能按 workspace 查询；索引删除后可以重建；来源定位不丢失；不同 workspace 之间无交叉结果。
 
 ### R2：Retrieval Engine
@@ -151,3 +151,15 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 - 不把每次任务都强制总结成“永久记忆”。
 - 不做跨 workspace 的默认全局搜索。
 - 不在缺少检索评测前自动注入大量历史内容。
+
+
+### 6.2 Memory Export V3 execution provenance（2026-12-04）
+
+Memory Export V3 在 job record 中增加 `execution_mode`，用于保留导出时该 job 的来源模式（`live` 或 `archive`）。这只是历史来源信息，不代表导入后可以执行：
+
+- 导出在同一个 SQLite read transaction 中读取 job、step 和 session event；job 的 execution mode 与其他 job 字段来自同一快照。
+- V3 不改变原始 event payload、workspace scope 或 SHA-256 checksum 覆盖规则；checksum 仍覆盖 header、job、step、event JSONL 行及换行符。
+- V2 的读取兼容性属于未来 importer 的责任；本次只升级 exporter，不实现 importer。
+- 未来 importer 必须把所有导入 job 强制写为 `archive`，即使 V3 文件中的 source `execution_mode` 是 `live`。导出字段仅供审计与 provenance，不是恢复执行权限。
+- V3 仍是 memory/history archive，不是完整 workspace backup；不包含 facts、usage、decisions、policy_state、工作区文件或外部依赖。
+
