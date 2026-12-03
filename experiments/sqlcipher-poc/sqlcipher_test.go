@@ -8,12 +8,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"sync"
 
 	sqlcipher "github.com/0xCarbon/go-sqlite3"
 )
 
 const (
-	testKeyHex = "0123456789abcdef0123456789abcdef"
+	testKeyHex = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	sentinel   = "LOOM_SQLCIPHER_RAW_MEMORY_SENTINEL_3c4d8a1f"
 )
 
@@ -28,7 +29,15 @@ func keyBytes(t *testing.T) []byte {
 
 func openKeyed(t *testing.T, name, path string, key []byte) *sql.DB {
 	t.Helper()
-	sql.Register(name, &sqlcipher.SQLiteDriver{EncryptionKeyBytes: key})
+	if key == nil {
+		benchmarkPlainDriverOnce.Do(func() {
+			sql.Register(name, &sqlcipher.SQLiteDriver{})
+		})
+	} else {
+		benchmarkKeyedDriverOnce.Do(func() {
+			sql.Register(name, &sqlcipher.SQLiteDriver{EncryptionKeyBytes: key})
+		})
+	}
 	db, err := sql.Open(name, path)
 	if err != nil {
 		t.Fatalf("open SQLCipher database: %v", err)
@@ -248,12 +257,19 @@ func TestSQLCipherCrashWriterProcess(t *testing.T) {
 	os.Exit(0)
 }
 
+var benchmarkPlainDriverOnce sync.Once
+var benchmarkKeyedDriverOnce sync.Once
+
 func BenchmarkSQLCipherAppendEventPlainWAL(b *testing.B) {
 	benchmarkSQLCipherAppendEvent(b, "loom-sqlcipher-bench-plain", nil)
 }
 
 func BenchmarkSQLCipherAppendEventEncryptedWAL(b *testing.B) {
-	benchmarkSQLCipherAppendEvent(b, "loom-sqlcipher-bench-keyed", []byte(testKeyHex))
+	key, err := hex.DecodeString(testKeyHex)
+	if err != nil {
+		b.Fatal(err)
+	}
+	benchmarkSQLCipherAppendEvent(b, "loom-sqlcipher-bench-keyed", key)
 }
 
 func benchmarkSQLCipherAppendEvent(b *testing.B, name string, key []byte) {
