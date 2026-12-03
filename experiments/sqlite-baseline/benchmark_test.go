@@ -47,6 +47,17 @@ func benchmarkAppendEvent(b *testing.B, journalMode, synchronous string) {
 	if !strings.EqualFold(actualMode, journalMode) {
 		b.Fatalf("journal_mode=%q, want %q", actualMode, journalMode)
 	}
+	var actualSync int
+	if err := db.QueryRow("PRAGMA synchronous").Scan(&actualSync); err != nil {
+		b.Fatal(err)
+	}
+	expectedSync := 1
+	if synchronous == "FULL" {
+		expectedSync = 2
+	}
+	if actualSync != expectedSync {
+		b.Fatalf("synchronous=%d, want %s (%d)", actualSync, synchronous, expectedSync)
+	}
 
 	b.ReportAllocs()
 	b.ResetTimer()
