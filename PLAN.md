@@ -674,7 +674,7 @@ selfheal 的设计落地顺序全部四步完成，但**整体仍然没有真的
 - [x] **总体设计**：盘点现有 session_events、jobs、steps 和 FactStore，明确 raw source 与派生索引的边界。
 - [x] **R1 workspace 身份**：CLI 对规范化 workdir 计算 SHA-256 workspace_id，写入 jobs；resume 校验 workspace 归属，不允许跨工作区误恢复。
 - [x] **R1 raw source 与本地文件权限**：复核 session_events 只追加保存完整模型请求/响应和工具输入/输出；Unix-like 系统 SQLite 文件权限收紧为 0600。
-- [x] **R1 raw source export**：新增 `loom memory export`，按当前规范化 workdir 的 workspace_id 导出版本化 JSONL，包含 jobs、DAG steps 和原始 session_events；末尾增加 SHA-256 checksum trailer，覆盖所有前序 JSONL 行（含换行符），不导出可重建的 FTS 索引，默认拒绝覆盖已有文件，Unix-like 系统新文件权限为 0600。验收覆盖 workspace 隔离、原始 payload 保真、checksum 正确性和 CLI 不覆盖已有文件：[run 47006756011](https://github.com/thkx/loom/actions/runs/47006756011)。
+- [x] **R1 raw source export**：新增 `loom memory export`，按当前规范化 workdir 的 workspace_id 导出版本化 JSONL，包含 jobs、DAG steps 和原始 session_events；末尾增加 SHA-256 checksum trailer，覆盖所有前序 JSONL 行（含换行符），不导出可重建的 FTS 索引，默认拒绝覆盖已有文件，Unix-like 系统新文件权限为 0600。自动化测试覆盖 workspace 隔离、原始 payload 保真、checksum 正确性和 CLI 不覆盖已有文件；本次 checksum 格式升级的 PR CI 验证尚待完成。
 - [ ] **R1 余项**：完成敏感字段脱敏/保留策略和 artifact capture 内容哈希；评估静态加密和 workspace 移动后的显式重绑方式。
 - [x] **FTS5 运行时预检**：新增测试确认当前 modernc SQLite 构建包含 FTS5，正式索引实现可以基于现有依赖，不需要引入新数据库。
 - [x] **R2 基础检索**：验证 FTS5/trigram；建立外部内容索引和增量触发器，支持从 session_events 重建；`SearchEvents` 按 workspace 过滤并返回原始 payload/source ID；coder/researcher 可通过只读 `memory_search` 工具检索，结果明确标记为不可信历史数据。
