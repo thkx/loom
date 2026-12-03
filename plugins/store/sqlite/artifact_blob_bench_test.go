@@ -20,7 +20,7 @@ type artifactBenchmarkRecord struct {
 // artifactBenchmarkPayloads creates deterministic, representative payload shapes.
 // These are synthetic fixtures for relative storage/encoding measurements, not
 // substitutes for measuring real project artifacts before selecting a limit.
-func artifactBenchmarkPayloads() map[string][]byte {
+func repeatArtifactText(pattern string, size int) []byte {\n\trepeats := (size + len(pattern) - 1) / len(pattern)\n\treturn []byte(strings.Repeat(pattern, repeats))[:size]\n}\n\nfunc artifactBenchmarkPayloads() map[string][]byte {
 	payloads := make(map[string][]byte)
 	for _, size := range []int{16 << 10, 256 << 10, 1 << 20} {
 		payloads[fmt.Sprintf("source-%dKiB", size/1024)] = []byte(strings.Repeat(
