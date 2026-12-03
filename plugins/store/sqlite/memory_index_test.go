@@ -172,3 +172,51 @@ func TestSearchEventsOfflineQuerySet(t *testing.T) {
 		})
 	}
 }
+
+func TestDeletingRawEventRemovesDerivedSearchEntry(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "memory-delete.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	if err := store.JobStart("job-delete", "retention fixture", "workspace-delete", "/work/delete"); err != nil {
+		t.Fatalf("create job: %v", err)
+	}
+	if err := store.AppendEvent(eventlog.Row{
+		ID: "event-delete", SessionID: "job-delete:step", Seq: 0, Kind: "tool_call",
+		Time: time.Now(), Payload: `{"text":"unique retention marker"}`,
+	}); err != nil {
+		t.Fatalf("append event: %v", err)
+	}
+
+	before, err := store.SearchEvents(context.Background(), "workspace-delete", "retention marker", 10)
+	if err != nil {
+		t.Fatalf("search before delete: %v", err)
+	}
+	if len(before) != 1 || before[0].Event.ID != "event-delete" {
+		t.Fatalf("expected event before delete, got %+v", before)
+	}
+
+	if _, err := store.DB.Exec("DELETE FROM session_events WHERE id=?", "event-delete"); err != nil {
+		t.Fatalf("delete raw event: %v", err)
+	}
+	after, err := store.SearchEvents(context.Background(), "workspace-delete", "retention marker", 10)
+	if err != nil {
+		t.Fatalf("search after delete: %v", err)
+	}
+	if len(after) != 0 {
+		t.Fatalf("deleted raw event remains in FTS search results: %+v", after)
+	}
+
+	if err := store.RebuildEventSearchIndex(); err != nil {
+		t.Fatalf("rebuild index after delete: %v", err)
+	}
+	afterRebuild, err := store.SearchEvents(context.Background(), "workspace-delete", "retention marker", 10)
+	if err != nil {
+		t.Fatalf("search after rebuild: %v", err)
+	}
+	if len(afterRebuild) != 0 {
+		t.Fatalf("deleted raw event reappeared after index rebuild: %+v", afterRebuild)
+	}
+}
