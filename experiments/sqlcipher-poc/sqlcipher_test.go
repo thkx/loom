@@ -519,6 +519,13 @@ func benchmarkSQLCipherAppendEvent(b *testing.B, name string, key []byte) {
 	if _, err := db.Exec("PRAGMA synchronous=NORMAL"); err != nil {
 		b.Fatal(err)
 	}
+	var synchronous int
+	if err := db.QueryRow("PRAGMA synchronous").Scan(&synchronous); err != nil {
+		b.Fatal(err)
+	}
+	if synchronous != 1 {
+		b.Fatalf("synchronous=%d, want NORMAL (1)", synchronous)
+	}
 	if err := createBenchmarkSchema(db); err != nil {
 		b.Fatal(err)
 	}
