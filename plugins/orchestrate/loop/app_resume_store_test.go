@@ -43,7 +43,6 @@ func (f *fakeJobStore) JobTask(id string) (string, error) {
 	return task, nil
 }
 
-
 func (f *fakeJobStore) JobWorkspace(id string) (string, string, error) {
 	return f.workspaceIDs[id], f.workspacePaths[id], nil
 }
