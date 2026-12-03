@@ -48,7 +48,9 @@ func (f *fakeJobStore) JobTask(id string) (string, error) {
 
 func (f *fakeJobStore) JobExecutionMode(id string) (string, error) {
 	mode := f.executionModes[id]
-	if mode == "" { mode = "live" }
+	if mode == "" {
+		mode = "live"
+	}
 	return mode, nil
 }
 
@@ -173,6 +175,7 @@ func TestResumeRejectsArchiveBeforeLoadingSteps(t *testing.T) {
 		"step": {Agent: "coder", Status: string(dag.Running)},
 	}
 	app := &App{Store: store}
+
 	_, err := app.Resume(context.Background(), "archived")
 	if err == nil || !strings.Contains(err.Error(), "只读历史归档") {
 		t.Fatalf("expected archived job to be rejected, got %v", err)
