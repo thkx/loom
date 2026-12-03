@@ -119,6 +119,7 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 
 - `loom memory prune-events -before <RFC3339> -workdir <path>` 默认只做 dry-run，报告匹配的 raw session event 数量；只有显式添加 `-apply` 才会永久删除。
 - workspace 归属沿用检索链路的 session_id → job_id → jobs.workspace_id 规则；无法关联到 job 的 orphan event 不会被自动删除。
+- **恢复保护：** 正在运行的 job，以及仍有非 `done` DAG step（pending/running/failed）的 job，其事件日志不会进入清理范围；这些 raw events 可能仍被 `loom resume` 的历史回放依赖。
 - 删除在 SQLite 事务中执行；raw `session_events` 删除触发 projection/FTS 同步清理，后续重建索引也不会恢复已删除事件。
 - **范围限制：** 当前只清理 session events，不删除 jobs、steps、facts、usage，也无法删除用户自行复制的 JSONL exports、数据库副本或备份。因此它是事件保留策略的第一步，不是完整 workspace erasure，也不应被描述成“删除了该 workspace 的全部记忆”。
 
@@ -133,7 +134,7 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 - [x] 完成 session event payload 写入、检索和导出链路安全审查。
 - [x] 将 Agent 检索改为独立脱敏 projection，原始 session event 保持不变；启发式脱敏不等于完整 DLP 或静态加密。
 - [ ] 设计并实现 raw SQLite 数据静态加密与密钥生命周期。
-- [x] 实现 workspace-scoped session event retention 第一版：dry-run 默认、显式 `-apply`、raw/projection/FTS 同事务一致性；当前不覆盖 jobs/steps/facts/usage 和外部 exports/backups。
+- [x] 实现 workspace-scoped session event retention 第一版：dry-run 默认、显式 `-apply`、raw/projection/FTS 同事务一致性；保护运行中 job 和含非 done DAG step 的可恢复任务；当前不覆盖 jobs/steps/facts/usage 和外部 exports/backups。
 - [ ] 定义完整 workspace 数据清理策略，逐类明确 jobs/steps/facts/usage/decisions 的保留范围，以及外部导出和备份的清理责任。
 - 定义 artifact capture 的最小入口与内容哈希；只归档明确产生/引用的工程产物，不扫描复制整个工作区。
 - [x] 提供 `loom memory export`：按 workspace 导出版本化 JSONL（格式版本 2），包含 jobs、DAG steps 和原始 session_events；末尾 checksum 记录提供覆盖 header/job/step/event 行（含换行符）的 SHA-256 完整性校验，FTS 派生索引不导出，可由 raw source 重建。命令拒绝覆盖已有文件，Unix-like 系统输出权限为 0600；当前提供导出，不提供导入。
