@@ -109,13 +109,26 @@ distribution model while encrypting the database as a whole.
   implementation.** The package overview says transient `-wal` frames are
   written plainly. However, the v0.14.0 source routes WAL opens through
   `passDomain(OpenWAL)`, assigns a dedicated `domainWAL`, and applies the
-  resolved page cipher in `passFile.ReadAt/WriteAt` using 512-byte units.
-  This indicates encrypted WAL bytes in the live VFS path, but it must be
-  confirmed by a byte-level sentinel test with WAL mode explicitly asserted.
-  Encryption of transient WAL bytes does not, by itself, prove authenticated
-  integrity or crash-recovery correctness. The isolated POC now tests sentinel
-  absence from a live WAL file and separately records that integrity/recovery
-  still require validation. Do not rely on the contradictory package prose.
+  resolved `PageCipher` in `passFile.ReadAt/WriteAt` using 512-byte units.
+  The isolated POC confirms that a unique raw-memory sentinel is absent from a
+  live WAL file with WAL mode explicitly asserted. The package-level wording
+  appears stale; the implementation encrypts WAL bytes for confidentiality.
+- **Authenticated WAL integrity / rollback is not established.** The transient
+  WAL uses the page cipher, which is confidentiality-only and does not add a
+  per-frame MAC. More importantly, the POC commits a row to WAL after
+  checkpointing the table schema into the authenticated main container, exits
+  without closing SQLite, then removes the WAL and SHM files. Reopening with
+  `Authenticate: true` succeeds and the committed row is gone. The container's
+  authenticated generation and replay anchor advance when the main container
+  commits; a transaction that exists only in WAL has not advanced that
+  generation. Thus authenticated main-container mode does not make WAL-only
+  commits tamper-proof or rollback-resistant.
+- Consequently, the candidate is **not accepted for Loom's current WAL
+  configuration** where preserving every acknowledged commit against offline
+  tampering is a requirement. A rollback-journal configuration may still be
+  viable because each SQLite transaction is committed into the authenticated
+  container, but it requires its own crash/recovery tests and performance
+  comparison before any production decision. Never silently disable WAL.
 - The live vault format is not a raw SQLite file and cannot be opened by ordinary
   SQLite tools. All maintenance, export, and backup paths must use the vault API.
 - Authenticated mode must be explicitly enabled both at creation and every reopen;
