@@ -1,6 +1,6 @@
 # Memory Export Import Contract
 
-> Status: read-only V2/V3 preflight and transactional Store import are implemented. User-facing CLI integration is not implemented yet.
+> Status: read-only V2/V3 preflight, transactional Store import, and the `loom memory import` CLI command are implemented.
 
 ## Goals
 
@@ -59,3 +59,14 @@ The SHA-256 trailer detects accidental corruption and truncation. It is not an a
 - Rejection of a non-empty destination workspace and a corrupted archive.
 
 The input is copied to a private temporary spool before validation so the caller's stream cannot change between passes. The same spool is parsed a second time inside the transaction; the verified content digest and record summary must match the preflight pass before commit.
+
+
+## CLI
+
+Import a history archive into an explicit, existing destination directory:
+
+```sh
+loom memory import -db loom.db -workdir /path/to/destination -in loom-memory.jsonl
+```
+
+The command requires both `-workdir` and `-in`; it does not default the destination to the current directory. The destination directory must already exist, and the destination workspace must contain no jobs. The command reports counts only after the Store transaction commits.
