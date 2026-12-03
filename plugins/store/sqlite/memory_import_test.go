@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -136,5 +137,33 @@ func TestImportWorkspaceRejectsNonEmptyDestinationAndCorruptArchive(t *testing.T
 	var jobs int
 	if err := emptyStore.DB.QueryRow("SELECT COUNT(*) FROM jobs").Scan(&jobs); err != nil || jobs != 0 {
 		t.Fatalf("corrupt archive modified destination: jobs=%d err=%v", jobs, err)
+	}
+}
+
+
+func TestImportWorkspaceAcceptsV2AndForcesArchiveMode(t *testing.T) {
+	job := `{"type":"job","job":{"id":"legacy-job","task":"legacy history","status":"failed","workspace_id":"source-workspace","created_at":10}}`
+	step := `{"type":"step","step":{"job_id":"legacy-job","step_id":"legacy-step","input":"legacy input","status":"failed","updated_at":11}}`
+	input := memoryExportFixture(t, 2, job, step)
+
+	store, err := Open(filepath.Join(t.TempDir(), "legacy-import.db"))
+	if err != nil {
+		t.Fatalf("open destination store: %v", err)
+	}
+	defer store.Close()
+
+	if _, err := store.ImportWorkspace(context.Background(), strings.NewReader(input), "destination-workspace", "/destination/workspace"); err != nil {
+		t.Fatalf("import V2 archive: %v", err)
+	}
+	mode, err := store.JobExecutionMode("legacy-job")
+	if err != nil || mode != "archive" {
+		t.Fatalf("legacy imported job must be archive, mode=%q err=%v", mode, err)
+	}
+	var status string
+	if err := store.DB.QueryRow("SELECT status FROM jobs WHERE id='legacy-job'").Scan(&status); err != nil {
+		t.Fatalf("read legacy job status: %v", err)
+	}
+	if status != "failed" {
+		t.Fatalf("historical status should be preserved, got %q", status)
 	}
 }
