@@ -7,7 +7,7 @@
 package sqlite
 
 import (
-	"time"
+	"time"\n\t"database/sql"
 
 	"github.com/thkx/loom/kernel/eventlog"
 )
@@ -19,19 +19,26 @@ import (
 // (session_id, seq)，让它用主键 ID 冲突的方式报错，而不是静默覆盖，这样能第一时间
 // 发现调用方的序号分配逻辑有 bug，而不是悄悄丢失一条历史记录。
 func (s *Store) AppendEvent(e eventlog.Row) error {
-	ts := e.Time
-	if ts.IsZero() {
-		ts = time.Now()
-	}
 	tx, err := s.DB.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if err := appendEventTx(tx, e); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
 
+// appendEventTx writes both the authoritative raw event and its redacted
+// search projection using the caller's transaction.
+func appendEventTx(tx *sql.Tx, e eventlog.Row) error {
+	ts := e.Time
+	if ts.IsZero() {
+		ts = time.Now()
+	}
 	if _, err := tx.Exec(`INSERT INTO session_events(id,session_id,seq,kind,ts,payload)
-		VALUES(?,?,?,?,?,?)`,
-		e.ID, e.SessionID, e.Seq, e.Kind, ts.UnixMilli(), e.Payload); err != nil {
+		VALUES(?,?,?,?,?,?)`, e.ID, e.SessionID, e.Seq, e.Kind, ts.UnixMilli(), e.Payload); err != nil {
 		return err
 	}
 	var rowid int64
@@ -42,7 +49,7 @@ func (s *Store) AppendEvent(e eventlog.Row) error {
 		VALUES(?,?,?,?,?)`, rowid, e.ID, e.SessionID, e.Kind, redactMemoryPayload(e.Payload)); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return nil
 }
 
 // LoadEvents 按 session_id 读出全部事件，按 seq 升序——docs/SESSION_LOG.md 第2.2节：
