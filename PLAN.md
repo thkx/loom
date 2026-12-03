@@ -638,7 +638,7 @@ selfheal 的设计落地顺序全部四步完成，但**整体仍然没有真的
       实现当时的环境没有 Go 工具链，因此最初只做了静态审查；之后用户已在本地完成
       全量 `go build`/`go test`，并修复了实际运行暴露的问题。现在 CI 进一步持续执行
       `go vet ./...`、`go test -race ./...` 和六个平台的交叉编译（见
-      [run 47000265458](https://github.com/thkx/loom/actions/runs/46993905337)），
+      [run 47003751942](https://github.com/thkx/loom/actions/runs/46993905337)），
       `session_events_test.go` 也已在真实 SQLite 上由自动化测试执行。**实现这一轮还发生过
       一次真实的工具操作事故**：给 `main.go` 的 `loop.App{}` 构造块加字段时，一次编辑把
       `stopBackgroundSave()` 误截断成 `stopBackg`，靠逐字核对编辑结果才发现并修复——
@@ -675,7 +675,8 @@ selfheal 的设计落地顺序全部四步完成，但**整体仍然没有真的
 - [x] **R1 raw source 与本地文件权限**：复核 session_events 只追加保存完整模型请求/响应和工具输入/输出；Unix-like 系统 SQLite 文件权限收紧为 0600。
 - [ ] **R1 余项**：完成敏感字段脱敏/保留策略和 artifact capture 内容哈希；保证 raw source 可导出；评估静态加密和 workspace 移动后的显式重绑方式。
 - [x] **FTS5 运行时预检**：新增测试确认当前 modernc SQLite 构建包含 FTS5，正式索引实现可以基于现有依赖，不需要引入新数据库。
-- [ ] **R2 Retrieval Engine**：先验证 SQLite FTS5，再实现可重建词法索引、workspace 元数据过滤、证据扩展、去重、上下文预算和 retrieval trace；以离线查询集验证召回质量后再接入 Agent。
+- [x] **R2 基础检索**：验证 FTS5/trigram；建立外部内容索引和增量触发器，支持从 session_events 重建；`SearchEvents` 按 workspace 过滤并返回原始 payload/source ID；coder/researcher 可通过只读 `memory_search` 工具检索，结果明确标记为不可信历史数据。
+- [ ] **R2 检索质量完善**：补齐证据扩展、去重、上下文预算和 retrieval trace；建立离线查询集评估召回/精度，避免把大量低相关历史注入 prompt。
 - [ ] **R3 Optional Adaptive Memory**：仅在 R2 的实测质量不足时再加 embeddings/hybrid search；摘要、标签和经验提取始终保留原始来源引用，可重建、可纠正。
 - 明确暂缓：向量数据库、图数据库、Redis/NATS、独立记忆微服务，以及默认跨 workspace 全局检索。
 

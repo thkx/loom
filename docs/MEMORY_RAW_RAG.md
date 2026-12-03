@@ -24,7 +24,7 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 | SQLite `steps` | 保存 DAG 步骤的 Agent、原始输入、依赖、状态和结果 | 执行结构和恢复检查点 |
 | `FactStore` / `facts` 表 | 按 job 隔离的版本化键值黑板 | 任务内临时共享状态，不等同跨 job 长期记忆 |
 | 工作区文件工具 | 读写当前工作区文件 | 当前没有独立的不可变 artifact archive；部分内容会通过工具事件进入 session log |
-| Retrieval / FTS / Embedding | 尚未实现 | RAW-RAG 的后续能力 |
+| Retrieval / FTS / Embedding | 已实现 workspace-scoped FTS5/trigram 原始事件检索与只读 `memory_search` Agent 工具；Embedding 尚未实现 | 基础跨 job 词法检索已可用；上下文扩展、检索追踪和语义检索仍待完善 |
 
 会话事件日志是已有 raw 记录基础，不应再复制一份内容相同的“总记忆表”。任务状态表和事实黑板也不应被误认为原始会话档案。
 
@@ -73,14 +73,14 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 ## 5. 检索流程
 
 1. **Scope**：确定 workspace/project、记忆类型、时间范围和可见性边界。
-2. **Search**：先用 SQLite FTS5 做词法检索；Embedding/向量检索作为独立可选通道，等词法检索的实际召回不足再接入。
+2. **Search**：当前已用 SQLite FTS5 trigram 对 session_events 原始 payload 建立外部内容索引；支持增量触发器、首次/版本迁移重建和 workspace 过滤。短于 3 个字符的查询回退到有 workspace 边界的 substring scan。Embedding/向量检索仍是独立可选通道，等词法检索的实测召回不足再接入。
 3. **Rank**：结合文本相关性、来源类型、时间和任务状态排序；不要只按“最近”排序。
 4. **Evidence expansion**：从命中的 event/chunk 回读原始 payload 和必要的相邻事件，避免只把脱离上下文的片段交给模型。
 5. **Deduplicate**：按 source event/artifact 去重，避免同一内容经不同索引重复注入。
 6. **Context assembly**：按 token 预算组装证据，保留来源标识和时间；宁可返回少量高相关证据，也不要把整个历史塞入 prompt。
 7. **Retrieval trace**：记录查询范围、命中的来源 ID、排序依据和最终注入项，方便解释“为什么 Agent 看到了这段记忆”。
 
-RAG 的输出是“带来源的证据包”，不是一段没有出处的自动总结。
+当前 coder/researcher 可调用只读 `memory_search` 工具；结果保留 job/session/event ID 和原始 payload，并明确标记为不可信历史数据。RAG 的输出是“带来源的证据包”，不是一段没有出处的自动总结。现阶段工具按条目限制 payload 长度，尚未实现相邻事件扩展、去重、上下文 token 预算和 retrieval trace。
 
 ## 6. 原始数据与安全边界
 
@@ -103,9 +103,10 @@ RAG 的输出是“带来源的证据包”，不是一段没有出处的自动�
 
 ### R2：Retrieval Engine
 
-- 使用 SQLite FTS5 建立可重建的词法索引和元数据过滤。
-- 实现证据扩展、排序、去重、上下文预算和 retrieval trace。
-- 暴露最小的内部 Search 接口，并先用离线测试集评估召回/精度，再接入 Agent 工具或自动上下文注入。
+- [x] 使用 SQLite FTS5 trigram 建立可重建词法索引和 workspace 元数据过滤。
+- [x] 暴露最小 Search 接口，并接入 coder/researcher 的只读 `memory_search` 工具。
+- [ ] 实现证据扩展、去重、上下文预算和 retrieval trace。
+- [ ] 建立离线查询集评估召回/精度，再决定是否自动上下文注入或引入 Embedding。
 - 验收：给定任务查询能返回正确 workspace 的原始证据，并且每条结果可回溯到 source ID。
 
 ### R3：Optional Adaptive Memory
