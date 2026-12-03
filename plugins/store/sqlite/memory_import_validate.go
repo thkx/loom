@@ -14,10 +14,8 @@ import (
 )
 
 type validatedMemoryExport struct {
-	Header memoryExportHeader
-	Jobs   []memoryExportJob
-	Steps  []memoryExportStep
-	Events []memoryExportEvent
+	Header  memoryExportHeader
+	Summary ExportSummary
 }
 
 // validateMemoryExport performs the complete read-only validation pass for a
@@ -126,7 +124,7 @@ func validateMemoryExport(r io.Reader) (validatedMemoryExport, error) {
 				return archive, fmt.Errorf("duplicate job ID %q", job.ID)
 			}
 			jobIDs[job.ID] = struct{}{}
-			archive.Jobs = append(archive.Jobs, job)
+			archive.Summary.Jobs++
 
 		case "step":
 			if phase > 2 || record.Step == nil || record.Job != nil || record.Event != nil || record.Checksum != nil {
@@ -145,7 +143,7 @@ func validateMemoryExport(r io.Reader) (validatedMemoryExport, error) {
 				return archive, fmt.Errorf("duplicate step ID %q for job %q", step.ID, step.Job)
 			}
 			stepIDs[key] = struct{}{}
-			archive.Steps = append(archive.Steps, step)
+			archive.Summary.Steps++
 
 		case "session_event":
 			if record.Event == nil || record.Job != nil || record.Step != nil || record.Checksum != nil {
@@ -172,7 +170,7 @@ func validateMemoryExport(r io.Reader) (validatedMemoryExport, error) {
 			}
 			eventIDs[event.ID] = struct{}{}
 			eventSequences[seqKey] = struct{}{}
-			archive.Events = append(archive.Events, event)
+			archive.Summary.Events++
 
 		default:
 			return archive, fmt.Errorf("unknown memory export record type %q at line %d", record.Type, lineNumber)
