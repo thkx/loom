@@ -13,7 +13,7 @@ import (
 	"github.com/thkx/loom/kernel/eventlog"
 )
 
-const sessionEventFTSVersion = 1
+const sessionEventFTSVersion = 2
 
 // EventSearchHit keeps the raw event and its provenance together. Rank is the
 // FTS5 BM25 score (lower is more relevant); Event.Payload remains the original JSON.
@@ -54,6 +54,13 @@ func ensureSessionEventFTS(db *sql.DB) error {
 		AFTER INSERT ON session_events BEGIN
 			INSERT INTO session_events_fts(rowid, session_id, kind, payload)
 			VALUES (new.rowid, new.session_id, new.kind, new.payload);
+		END`); err != nil {
+		return err
+	}
+	if _, err := db.Exec(`CREATE TRIGGER IF NOT EXISTS session_events_fts_ad
+		AFTER DELETE ON session_events BEGIN
+			INSERT INTO session_events_fts(session_events_fts, rowid, session_id, kind, payload)
+			VALUES ('delete', old.rowid, old.session_id, old.kind, old.payload);
 		END`); err != nil {
 		return err
 	}
