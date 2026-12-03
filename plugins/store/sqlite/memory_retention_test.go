@@ -239,7 +239,7 @@ func TestSessionEventRetentionRollsBackWhenDeleteTriggerFails(t *testing.T) {
 	if err != nil {
 		t.Fatalf("search after failed prune: %v", err)
 	}
-	if len(hits) != 1 || hits[0].EventID != event.ID {
+	if len(hits) != 1 || hits[0].Event.ID != event.ID {
 		t.Fatalf("failed prune must preserve searchable projection: hits=%+v", hits)
 	}
 }
