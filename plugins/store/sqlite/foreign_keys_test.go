@@ -19,6 +19,11 @@ func TestOpenEnablesForeignKeyEnforcement(t *testing.T) {
 	// satisfy every check by reusing the same underlying SQLite connection.
 	store.DB.SetMaxOpenConns(4)
 	connections := make([]*sql.Conn, 0, 4)
+	defer func() {
+		for _, conn := range connections {
+			_ = conn.Close()
+		}
+	}()
 	for i := 0; i < 4; i++ {
 		conn, err := store.DB.Conn(context.Background())
 		if err != nil {
