@@ -12,7 +12,7 @@ func TestSQLiteBuildIncludesFTS5(t *testing.T) {
 	}
 	defer db.Close()
 
-	if _, err := db.Exec("CREATE VIRTUAL TABLE memory_fts_probe USING fts5(content)"); err != nil {
+	if _, err := db.Exec("CREATE VIRTUAL TABLE memory_fts_probe USING fts5(content, tokenize='trigram')"); err != nil {
 		t.Fatalf("SQLite build must include FTS5 before RAW-RAG indexing can be implemented: %v", err)
 	}
 	if _, err := db.Exec("INSERT INTO memory_fts_probe(content) VALUES(?)", "workspace engineering memory"); err != nil {
