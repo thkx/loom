@@ -1,0 +1,180 @@
+# RAW Memory At-Rest Encryption
+
+> Status: design investigation; no encryption implementation is enabled yet.
+> Scope: protect persisted Loom memory and execution data when the database file is copied or the device is offline.
+> This document is deliberately not a claim that the current database is encrypted.
+
+## 1. Current storage facts
+
+The personal profile opens one SQLite database through `modernc.org/sqlite` in
+`plugins/store/sqlite/store.go`. It is a CGo-free driver and the store currently
+sets WAL mode, a 5-second busy timeout, NORMAL synchronous mode, and one open
+connection. On Unix-like systems the main database file is chmod 0600 after
+initialization; this is an access-control measure, not encryption.
+
+The database contains more than the RAW-RAG event log:
+
+| Data | Current location | Sensitivity |
+|---|---|---|
+| Raw model/user/tool events | `session_events.payload` | High: prompts, model output, tool input/output, code and possible credentials |
+| Task description and result | `jobs.task/result/error` | High: user goals and generated content |
+| Step input/output/error | `steps.input/output/error` | High: execution context and generated content |
+| Shared task facts | `facts.value` | Potentially high |
+| Agent routing state | `policy_state.data` | Variable |
+| Search projection | `session_event_search_projection.payload` | Reduced by best-effort redaction, but not guaranteed secret-free |
+| User authentication metadata | `users.password_hash/salt` | Sensitive authentication data |
+
+The search projection and FTS5 index are derived data. The raw event table is the
+authoritative replay source. Memory Export V2 intentionally writes raw jobs, steps,
+and event payloads as plaintext JSONL and uses SHA-256 only for integrity checking.
+
+## 2. Threat model and non-goals
+
+The target threat is an attacker obtaining a cold copy of the SQLite database,
+WAL/SHM files, or a database-only backup without also obtaining the encryption key.
+
+Encryption at rest does **not** protect against:
+- malware or an attacker running as the Loom process owner while the database is open;
+- memory inspection, debugger access, or a compromised host;
+- secrets already sent to model providers or external tools;
+- plaintext exports, application logs, crash dumps, or filesystem snapshots;
+- deletion or rollback of the database by an attacker.
+
+The key must not be stored inside the database or in the same backup bundle as the
+database. A key file next to the database is operationally convenient but is not
+protection if users copy the entire directory as one unit.
+
+## 3. Implementation options
+
+### A. Whole-database page encryption (SQLCipher or equivalent)
+
+**Protection:** encrypts SQLite pages, including tables, indexes, FTS shadow tables,
+free pages, and WAL content handled by the encrypted SQLite build. This most closely
+matches the phrase "encrypt the SQLite database".
+
+**Cost:** Loom currently uses the pure-Go `modernc.org/sqlite` driver. The official
+modernc package is a CGo-free port of SQLite; it does not expose SQLCipher's codec
+interface. SQLCipher is a modified SQLite C library with a codec and cryptographic
+provider. Adopting it therefore means replacing or maintaining a different SQLite
+driver/build and accepting a C toolchain / native crypto dependency unless a proven
+compatible alternative is demonstrated.
+
+**Engineering risks to verify:** FTS5 availability and behavior; all six current CI
+cross-build targets; reproducible release builds; Windows/macOS/Linux packaging;
+WAL behavior; backup/restore; migration from existing plaintext databases; key
+rotation and wrong-key failure semantics.
+
+### B. Application-level authenticated encryption of selected columns
+
+Use Go's standard-library AES-256-GCM to encrypt payloads before writing them and
+authenticate/decrypt them after reading. A versioned envelope would carry a format
+version, nonce, and ciphertext. Associated data should bind ciphertext to its
+logical record identity (for example table + event ID + session ID + sequence) to
+make row swapping or context confusion fail authentication.
+
+**Protection:** only the explicitly encrypted columns. It does not encrypt SQLite
+page metadata, unencrypted columns, indexes, free pages, or unrelated tables. A
+partial column implementation must never be described as whole-database encryption.
+
+**Advantages:** preserves the pure-Go build, existing SQLite driver, FTS5 and
+cross-platform Go toolchain. The separate redacted search projection can remain
+searchable without decrypting raw payloads.
+
+**Costs:** every write/read/export/replay path for each protected column must be
+updated consistently. Existing plaintext rows require a migration. SQLite WAL and
+freelist pages can retain old plaintext until checkpoint/compaction; even VACUUM
+cannot guarantee removal from SSD wear-leveling, snapshots, backups, or copies
+already made. This is a substantial correctness surface, not merely adding an
+AES helper.
+
+### C. Rely on OS / volume encryption
+
+FileVault, BitLocker, or LUKS can protect a powered-off device or encrypted volume
+without changing Loom. This is useful defense in depth and should be recommended
+for local installations, but it does not protect a copied database file when the
+volume is mounted, nor does it provide portable per-database key separation.
+
+## 4. Current direction
+
+Do not silently switch the project from pure-Go SQLite to a CGo driver, and do not
+ship a narrow encrypted event column while calling the whole database encrypted.
+
+The next engineering step is a bounded proof-of-concept comparison:
+
+1. Verify whether a maintained SQLCipher Go driver can preserve Loom's current
+   FTS5 behavior and build matrix (darwin/linux/windows, amd64/arm64), with
+   `CGO_ENABLED=0` and `CGO_ENABLED=1` outcomes recorded explicitly.
+2. Measure the actual integration surface: open/init, FTS migration, event append,
+   replay, workspace export, WAL checkpoint, backup/restore, wrong-key behavior,
+   and key rotation.
+3. If whole-database encryption imposes an unacceptable build/release burden,
+   define a precise application-encryption scope and enumerate every persisted
+   content field plus every read/write path before implementing it.
+4. Keep OS volume encryption as defense in depth, not as a substitute for an
+   explicitly selected Loom data-protection guarantee.
+
+No production database format or key lifecycle should change until this comparison
+is complete and an upgrade/recovery path is tested against a copy of a real legacy
+database.
+
+## 5. Key lifecycle requirements (applies to either encrypted design)
+
+- Generate a cryptographically random 256-bit data-encryption key using
+  `crypto/rand`; never derive it from a hostname, workspace path, or database name.
+- Keep key material outside SQLite and outside database-only backups. Define a
+  supported key location/provider per platform before implementation.
+- On Unix-like systems, create key files atomically with owner-only permissions;
+  reject overly permissive existing key files rather than silently weakening
+  protection. Windows needs explicit ACL handling.
+- Distinguish a new database from an encrypted database with a missing key. The
+  latter must fail closed with an actionable recovery error; never create a new
+  key and make existing data appear corrupt or empty.
+- Persist an encryption format/key identifier and support authenticated key
+  rotation. Rotation must be resumable or atomic, and must not lose access if the
+  process exits midway.
+- Document that losing the key means losing access to encrypted raw data. There
+  must be no hidden recovery key.
+- Define how users securely back up and restore the database and key as separate
+  artifacts. A database-only backup is intentionally insufficient for recovery.
+- Exports remain plaintext unless an encrypted export format is separately
+  designed. Keep restrictive output permissions, refuse overwrite, and print a
+  clear warning that the exported JSONL contains raw sensitive content.
+
+## 6. Migration and SQLite operational requirements
+
+A migration must run with exclusive application ownership: no other Loom process
+may write the database while its storage format changes.
+
+For an existing plaintext database:
+1. Make a verified backup before modifying it.
+2. Create or provision the key independently and durably.
+3. Migrate in a transaction with an explicit schema/format marker and deterministic
+   per-row progress or a fully atomic all-or-nothing operation.
+4. Verify every migrated record by decrypting and comparing it with its original
+   plaintext before marking migration complete.
+5. Close the database, checkpoint WAL with a truncate checkpoint, and compact the
+   database where appropriate. Explain that this reduces stale plaintext in the
+   active database files but cannot revoke prior copies, snapshots, backups, or
+   guarantee physical erasure on SSDs.
+6. Reopen with the key and run integrity, replay, search, and export tests.
+
+A failed or missing key must not trigger fallback to plaintext writes or an empty
+database. Search projection contents must be considered separately: best-effort
+redaction is not encryption and can leave sensitive text undiscovered.
+
+## 7. Acceptance criteria before release
+
+- The chosen encryption boundary is stated precisely and matches the implementation.
+- No key is present in the SQLite database, WAL, export, logs, or ordinary database
+  backup.
+- Wrong key, missing key, damaged ciphertext, and unsupported format all fail
+  closed with actionable errors.
+- Existing plaintext database migration is tested on a copied fixture and survives
+  injected interruption at each durable step.
+- Raw event replay, RAW-RAG search, adjacent-context assembly, workspace export,
+  and FTS rebuild continue to work.
+- Key rotation and restore from separately stored database/key backups are tested.
+- CI verifies the supported OS/architecture matrix and documents whether CGo is
+  required.
+- Documentation distinguishes encrypted database content, redacted search
+  projection, plaintext exports, and host-level disk encryption.
