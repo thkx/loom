@@ -174,3 +174,20 @@ func TestValidateMemoryExportAcceptsStoreExport(t *testing.T) {
 		t.Fatalf("unexpected validated export: header=%+v summary=%+v", archive.Header, archive.Summary)
 	}
 }
+
+
+func TestValidateMemoryExportCompositeIdentitiesDoNotCollideOnNUL(t *testing.T) {
+	jobWithNUL := `{"type":"job","job":{"id":"a\u0000b","task":"task","status":"done","execution_mode":"live","workspace_id":"workspace-a","created_at":1}}`
+	plainJob := `{"type":"job","job":{"id":"a","task":"task","status":"done","execution_mode":"live","workspace_id":"workspace-a","created_at":2}}`
+	stepWithNULJob := `{"type":"step","step":{"job_id":"a\u0000b","step_id":"c","input":"","status":"done","updated_at":1}}`
+	stepWithNULID := `{"type":"step","step":{"job_id":"a","step_id":"b\u0000c","input":"","status":"done","updated_at":2}}`
+
+	input := memoryExportFixture(t, 3, jobWithNUL, plainJob, stepWithNULJob, stepWithNULID)
+	archive, err := validateMemoryExport(strings.NewReader(input))
+	if err != nil {
+		t.Fatalf("distinct composite identities must not collide: %v", err)
+	}
+	if archive.Summary != (ExportSummary{Jobs: 2, Steps: 2}) {
+		t.Fatalf("unexpected archive summary: %+v", archive.Summary)
+	}
+}
