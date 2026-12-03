@@ -1,0 +1,140 @@
+package sqlite
+
+import (
+	"bytes"
+	"context"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/thkx/loom/kernel/eventlog"
+)
+
+func makeImportSource(t *testing.T) []byte {
+	t.Helper()
+	store, err := Open(filepath.Join(t.TempDir(), "source.db"))
+	if err != nil {
+		t.Fatalf("open source store: %v", err)
+	}
+	defer store.Close()
+
+	if err := store.JobStart("job-import-a", "historical task", "source-workspace", "/source/workspace"); err != nil {
+		t.Fatalf("create source job: %v", err)
+	}
+	if err := store.SaveStep("job-import-a", "inspect", "coder", "inspect source", "pending", "", "", nil); err != nil {
+		t.Fatalf("create source step: %v", err)
+	}
+	if err := store.AppendEvent(eventlog.Row{
+		ID: "event-import-a", SessionID: "job-import-a:inspect", Seq: 0,
+		Kind: "tool_call", Time: time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC),
+		Payload: `{"content":"needle phrase","api_key":"secret-value"}`,
+	}); err != nil {
+		t.Fatalf("append source event: %v", err)
+	}
+	var output bytes.Buffer
+	if _, err := store.ExportWorkspace(context.Background(), "source-workspace", "/source/workspace", &output); err != nil {
+		t.Fatalf("export source workspace: %v", err)
+	}
+	return output.Bytes()
+}
+
+func TestImportWorkspaceCreatesArchiveAndRebuildableProjection(t *testing.T) {
+	input := makeImportSource(t)
+	store, err := Open(filepath.Join(t.TempDir(), "destination.db"))
+	if err != nil {
+		t.Fatalf("open destination store: %v", err)
+	}
+	defer store.Close()
+
+	summary, err := store.ImportWorkspace(context.Background(), bytes.NewReader(input), "destination-workspace", "/destination/workspace")
+	if err != nil {
+		t.Fatalf("import workspace: %v", err)
+	}
+	if summary != (ExportSummary{Jobs: 1, Steps: 1, Events: 1}) {
+		t.Fatalf("unexpected import summary: %+v", summary)
+	}
+
+	mode, err := store.JobExecutionMode("job-import-a")
+	if err != nil || mode != "archive" {
+		t.Fatalf("imported job must be archive, mode=%q err=%v", mode, err)
+	}
+	var status, workspaceID, workspacePath string
+	if err := store.DB.QueryRow("SELECT status,workspace_id,workspace_path FROM jobs WHERE id=?", "job-import-a").
+		Scan(&status, &workspaceID, &workspacePath); err != nil {
+		t.Fatalf("read imported job: %v", err)
+	}
+	if status != "running" || workspaceID != "destination-workspace" || workspacePath != "/destination/workspace" {
+		t.Fatalf("historical status or destination mapping changed: status=%q workspace=%q path=%q",
+			status, workspaceID, workspacePath)
+	}
+
+	events, err := store.LoadEvents("job-import-a:inspect")
+	if err != nil || len(events) != 1 || events[0].Payload != `{"content":"needle phrase","api_key":"secret-value"}` {
+		t.Fatalf("raw event was not preserved: events=%+v err=%v", events, err)
+	}
+	hits, err := store.SearchEvents(context.Background(), "destination-workspace", "needle phrase", 10)
+	if err != nil || len(hits) != 1 {
+		t.Fatalf("redacted projection was not searchable: hits=%+v err=%v", hits, err)
+	}
+	if bytes.Contains([]byte(hits[0].Event.Payload), []byte("secret-value")) {
+		t.Fatalf("search projection leaked raw secret: %s", hits[0].Event.Payload)
+	}
+}
+
+func TestImportWorkspaceRollsBackRawRowsWhenProjectionInsertFails(t *testing.T) {
+	input := makeImportSource(t)
+	store, err := Open(filepath.Join(t.TempDir(), "rollback.db"))
+	if err != nil {
+		t.Fatalf("open destination store: %v", err)
+	}
+	defer store.Close()
+
+	if _, err := store.DB.Exec(`CREATE TRIGGER fail_import_projection
+		BEFORE INSERT ON session_event_search_projection
+		BEGIN SELECT RAISE(ABORT, 'injected projection failure'); END`); err != nil {
+		t.Fatalf("create failure trigger: %v", err)
+	}
+	if _, err := store.ImportWorkspace(context.Background(), bytes.NewReader(input), "destination-workspace", "/destination/workspace"); err == nil {
+		t.Fatal("expected projection insert failure")
+	}
+	for _, table := range []string{"jobs", "steps", "session_events", "session_event_search_projection"} {
+		var count int
+		query := "SELECT COUNT(*) FROM " + table
+		if err := store.DB.QueryRow(query).Scan(&count); err != nil {
+			t.Fatalf("count %s: %v", table, err)
+		}
+		if count != 0 {
+			t.Fatalf("transaction left %d rows in %s after failure", count, table)
+		}
+	}
+}
+
+func TestImportWorkspaceRejectsNonEmptyDestinationAndCorruptArchive(t *testing.T) {
+	input := makeImportSource(t)
+	store, err := Open(filepath.Join(t.TempDir(), "reject.db"))
+	if err != nil {
+		t.Fatalf("open destination store: %v", err)
+	}
+	defer store.Close()
+
+	if err := store.JobStart("existing-job", "existing", "destination-workspace", "/destination/workspace"); err != nil {
+		t.Fatalf("create existing destination job: %v", err)
+	}
+	if _, err := store.ImportWorkspace(context.Background(), bytes.NewReader(input), "destination-workspace", "/destination/workspace"); err == nil {
+		t.Fatal("expected non-empty destination to be rejected")
+	}
+
+	emptyStore, err := Open(filepath.Join(t.TempDir(), "corrupt.db"))
+	if err != nil {
+		t.Fatalf("open corrupt destination store: %v", err)
+	}
+	defer emptyStore.Close()
+	corrupt := bytes.Replace(input, []byte("historical task"), []byte("tampered task"), 1)
+	if _, err := emptyStore.ImportWorkspace(context.Background(), bytes.NewReader(corrupt), "destination-workspace", "/destination/workspace"); err == nil {
+		t.Fatal("expected corrupt archive to be rejected")
+	}
+	var jobs int
+	if err := emptyStore.DB.QueryRow("SELECT COUNT(*) FROM jobs").Scan(&jobs); err != nil || jobs != 0 {
+		t.Fatalf("corrupt archive modified destination: jobs=%d err=%v", jobs, err)
+	}
+}
