@@ -45,7 +45,7 @@ jobs:
         working-directory: experiments/sqlcipher-poc
         env:
           CGO_ENABLED: "1"
-        run: go test -race -tags sqlite_fts5 ./...
+        run: go test -race -timeout 90s -v -tags sqlite_fts5 ./...
 
       - name: Vet SQLCipher POC
         working-directory: experiments/sqlcipher-poc
