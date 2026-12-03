@@ -144,11 +144,25 @@ func TestSQLCipherRekeyAndColdBackupRestore(t *testing.T) {
 	}
 
 	db := openKeyed(t, "loom-sqlcipher-rekey-old", path, oldKey)
+	if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
+		t.Fatalf("enable WAL before rekey: %v", err)
+	}
+	var journalMode string
+	if err := db.QueryRow("PRAGMA journal_mode").Scan(&journalMode); err != nil || journalMode != "wal" {
+		t.Fatalf("journal_mode before rekey=(%q,%v), want wal", journalMode, err)
+	}
 	if _, err := db.Exec("CREATE TABLE rekey_probe (id INTEGER PRIMARY KEY, payload TEXT NOT NULL)"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec("INSERT INTO rekey_probe(id,payload) VALUES (1,?)", sentinel); err != nil {
 		t.Fatal(err)
+	}
+	var busy, logFrames, checkpointed int
+	if err := db.QueryRow("PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &logFrames, &checkpointed); err != nil {
+		t.Fatalf("checkpoint WAL before rekey: %v", err)
+	}
+	if busy != 0 {
+		t.Fatalf("WAL checkpoint before rekey busy=%d", busy)
 	}
 	newKeyHex := hex.EncodeToString(newKey)
 	if _, err := db.Exec("PRAGMA rekey = \"x'" + newKeyHex + "'\""); err != nil {
