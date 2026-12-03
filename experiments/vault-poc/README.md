@@ -17,7 +17,9 @@ The probes check:
 - WAL mode is actually active and a unique raw-memory sentinel is absent from
   the live `-wal` file before checkpoint;
 - an unclean child-process exit after a committed WAL write can be recovered,
-  and a closed encrypted container can be copied and restored with its key.
+  and a closed encrypted container can be copied and restored with its key;
+- deleting the WAL after a committed-but-not-checkpointed transaction rolls
+  that transaction back even though the main container uses authenticated mode.
 
 Run:
 
@@ -41,7 +43,11 @@ confidentiality for that sentinel in the tested path. A separate subprocess
 probe exercises one committed-WAL unclean-exit recovery and a closed-file copy
 restore. These are bounded checks, not exhaustive power-loss testing, and they
 do not prove authenticated integrity of transient WAL frames or cross-process
-WAL coordination.
+WAL coordination. A negative acceptance test also demonstrates that deleting
+an uncheckpointed WAL can roll back a transaction that had committed to WAL but
+had not yet advanced the authenticated main-container generation. This is an
+important integrity/durability boundary: authenticated main-container commits
+are not a tamper-proof log of every WAL commit.
 
 Loom's production Store enables WAL. The candidate is not a drop-in replacement
 until WAL encryption, integrity behavior, crash recovery, FTS compatibility,
