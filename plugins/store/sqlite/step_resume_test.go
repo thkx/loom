@@ -79,49 +79,96 @@ func TestOpenMigratesLegacyStepsAndPersistsResumeMetadata(t *testing.T) {
 func TestJobExecutionModeMigrationDefaultsLegacyJobsToLive(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "legacy-mode.db")
 	db, err := sql.Open("sqlite", path)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	_, err = db.Exec(`CREATE TABLE jobs (
 		id TEXT PRIMARY KEY, task TEXT NOT NULL, status TEXT NOT NULL,
 		spent REAL DEFAULT 0, error TEXT, result TEXT, created_at INTEGER NOT NULL, ended_at INTEGER
 	);
-		INSERT INTO jobs(id,task,status,created_at) VALUES('legacy','old','failed',1)`)
-	if err != nil { db.Close(); t.Fatal(err) }
-	if err := db.Close(); err != nil { t.Fatal(err) }
+	INSERT INTO jobs(id,task,status,created_at) VALUES('legacy','old','failed',1)`)
+	if err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
 	store, err := Open(path)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer store.Close()
+
 	mode, err := store.JobExecutionMode("legacy")
-	if err != nil { t.Fatal(err) }
-	if mode != "live" { t.Fatalf("legacy job mode = %q, want live", mode) }
-	if err := store.JobStart("new","new task","ws","/work"); err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode != "live" {
+		t.Fatalf("legacy job mode = %q, want live", mode)
+	}
+	if err := store.JobStart("new", "new task", "ws", "/work"); err != nil {
+		t.Fatal(err)
+	}
 	mode, err = store.JobExecutionMode("new")
-	if err != nil { t.Fatal(err) }
-	if mode != "live" { t.Fatalf("new job mode = %q, want live", mode) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode != "live" {
+		t.Fatalf("new job mode = %q, want live", mode)
+	}
 }
 
 func TestRecoverPreservesArchiveJobsAndSteps(t *testing.T) {
 	store, err := Open(filepath.Join(t.TempDir(), "recover.db"))
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer store.Close()
-	for _, id := range []string{"live","archive"} {
-		if err := store.JobStart(id,id,"ws","/work"); err != nil { t.Fatal(err) }
+
+	for _, id := range []string{"live", "archive"} {
+		if err := store.JobStart(id, id, "ws", "/work"); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if _, err := store.DB.Exec("UPDATE jobs SET execution_mode='archive' WHERE id='archive'"); err != nil { t.Fatal(err) }
-	for _, id := range []string{"live","archive"} {
-		if err := store.SaveStep(id,"step","agent","input","running","","",nil); err != nil { t.Fatal(err) }
+	if _, err := store.DB.Exec("UPDATE jobs SET execution_mode='archive' WHERE id='archive'"); err != nil {
+		t.Fatal(err)
 	}
+	for _, id := range []string{"live", "archive"} {
+		if err := store.SaveStep(id, "step", "agent", "input", "running", "", "", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	recovered, err := store.Recover()
-	if err != nil { t.Fatal(err) }
-	if recovered != 1 { t.Fatalf("recovered jobs = %d, want 1", recovered) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recovered != 1 {
+		t.Fatalf("recovered jobs = %d, want 1", recovered)
+	}
+
 	var liveStatus, archiveStatus, liveStep, archiveStep string
-	for _, q := range []struct{ query string; dest *string }{
+	checks := []struct {
+		query string
+		dest  *string
+	}{
 		{"SELECT status FROM jobs WHERE id='live'", &liveStatus},
 		{"SELECT status FROM jobs WHERE id='archive'", &archiveStatus},
 		{"SELECT status FROM steps WHERE job='live'", &liveStep},
 		{"SELECT status FROM steps WHERE job='archive'", &archiveStep},
-	} {
-		if err := store.DB.QueryRow(q.query).Scan(q.dest); err != nil { t.Fatal(err) }
 	}
-	if liveStatus != "failed" || liveStep != "pending" { t.Fatalf("live recovery mismatch: job=%q step=%q",liveStatus,liveStep) }
-	if archiveStatus != "running" || archiveStep != "running" { t.Fatalf("archive history was mutated: job=%q step=%q",archiveStatus,archiveStep) }
+	for _, check := range checks {
+		if err := store.DB.QueryRow(check.query).Scan(check.dest); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if liveStatus != "failed" || liveStep != "pending" {
+		t.Fatalf("live recovery mismatch: job=%q step=%q", liveStatus, liveStep)
+	}
+	if archiveStatus != "running" || archiveStep != "running" {
+		t.Fatalf("archive history was mutated: job=%q step=%q", archiveStatus, archiveStep)
+	}
 }
