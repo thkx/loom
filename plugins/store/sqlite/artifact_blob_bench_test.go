@@ -17,23 +17,26 @@ type artifactBenchmarkRecord struct {
 	Content []byte `json:"content"`
 }
 
-// artifactBenchmarkPayloads creates deterministic, representative payload shapes.
-// These are synthetic fixtures for relative storage/encoding measurements, not
-// substitutes for measuring real project artifacts before selecting a limit.
-func repeatArtifactText(pattern string, size int) []byte {\n\trepeats := (size + len(pattern) - 1) / len(pattern)\n\treturn []byte(strings.Repeat(pattern, repeats))[:size]\n}\n\nfunc artifactBenchmarkPayloads() map[string][]byte {
+// repeatArtifactText creates an exact-size text fixture without relying on
+// assumptions about the length of the repeated pattern.
+func repeatArtifactText(pattern string, size int) []byte {
+	repeats := (size + len(pattern) - 1) / len(pattern)
+	return []byte(strings.Repeat(pattern, repeats))[:size]
+}
+
+// artifactBenchmarkPayloads creates deterministic synthetic payload shapes.
+// These are for relative measurements, not a substitute for real artifacts.
+func artifactBenchmarkPayloads() map[string][]byte {
 	payloads := make(map[string][]byte)
 	for _, size := range []int{16 << 10, 256 << 10, 1 << 20} {
-		payloads[fmt.Sprintf("source-%dKiB", size/1024)] = []byte(strings.Repeat(
-			"package example\n\nfunc Process(input string) (string, error) {\n\treturn input, nil\n}\n", (size/96)+1,
-		))[:size]
-		payloads[fmt.Sprintf("patch-%dKiB", size/1024)] = []byte(strings.Repeat(
-			"diff --git a/file.go b/file.go\n--- a/file.go\n+++ b/file.go\n@@ -1,2 +1,3 @@\n+// benchmark fixture\n", (size/100)+1,
-		))[:size]
-		payloads[fmt.Sprintf("report-%dKiB", size/1024)] = []byte(strings.Repeat(
-			"{\"suite\":\"unit\",\"test\":\"TestExample\",\"status\":\"passed\"}\n", (size/60)+1,
-		))[:size]
+		payloads[fmt.Sprintf("source-%dKiB", size/1024)] = repeatArtifactText(
+			"package example\n\nfunc Process(input string) (string, error) {\n\treturn input, nil\n}\n", size)
+		payloads[fmt.Sprintf("patch-%dKiB", size/1024)] = repeatArtifactText(
+			"diff --git a/file.go b/file.go\n--- a/file.go\n+++ b/file.go\n@@ -1,2 +1,3 @@\n+// benchmark fixture\n", size)
+		payloads[fmt.Sprintf("report-%dKiB", size/1024)] = repeatArtifactText(
+			"{\"suite\":\"unit\",\"test\":\"TestExample\",\"status\":\"passed\"}\n", size)
 		binary := make([]byte, size)
-		rand.New(rand.NewSource(int64(size))).Read(binary)
+		_, _ = rand.New(rand.NewSource(int64(size))).Read(binary)
 		payloads[fmt.Sprintf("binary-%dKiB", size/1024)] = binary
 	}
 	return payloads
@@ -51,7 +54,7 @@ func openArtifactBenchmarkStore(b *testing.B) (*Store, string) {
 		sha256 BLOB NOT NULL,
 		content BLOB NOT NULL
 	)`); err != nil {
-		store.Close()
+		_ = store.Close()
 		b.Fatalf("create benchmark table: %v", err)
 	}
 	return store, path
@@ -60,10 +63,12 @@ func openArtifactBenchmarkStore(b *testing.B) (*Store, string) {
 func reportArtifactDatabaseSize(b *testing.B, dbPath string) {
 	b.Helper()
 	b.StopTimer()
-	for _, suffix := range []string{"", "-wal"} {
-		info, err := os.Stat(dbPath + suffix)
-		if err == nil {
-			b.ReportMetric(float64(info.Size()), strings.TrimPrefix(suffix, "-")+"file-B")
+	for _, item := range []struct{ suffix, metric string }{
+		{"", "db-file-B"},
+		{"-wal", "wal-file-B"},
+	} {
+		if info, err := os.Stat(dbPath + item.suffix); err == nil {
+			b.ReportMetric(float64(info.Size()), item.metric)
 		}
 	}
 }
@@ -84,7 +89,7 @@ func BenchmarkArtifactBlobSQLiteWrite(b *testing.B) {
 				_, err = tx.Exec("INSERT INTO artifact_bench(id, sha256, content) VALUES(?,?,?)",
 					fmt.Sprintf("artifact-%d", i), digest[:], payload)
 				if err != nil {
-					tx.Rollback()
+					_ = tx.Rollback()
 					b.Fatal(err)
 				}
 				if err := tx.Commit(); err != nil {
@@ -125,7 +130,9 @@ func BenchmarkArtifactBlobSQLiteRead(b *testing.B) {
 func BenchmarkArtifactBlobJSONLBase64(b *testing.B) {
 	for name, payload := range artifactBenchmarkPayloads() {
 		b.Run(name, func(b *testing.B) {
-			record := artifactBenchmarkRecord{ID: "artifact", SHA256: fmt.Sprintf("%x", sha256.Sum256(payload)), Content: payload}
+			record := artifactBenchmarkRecord{
+				ID: "artifact", SHA256: fmt.Sprintf("%x", sha256.Sum256(payload)), Content: payload,
+			}
 			b.SetBytes(int64(len(payload)))
 			b.ReportAllocs()
 			b.ResetTimer()
@@ -137,4 +144,3 @@ func BenchmarkArtifactBlobJSONLBase64(b *testing.B) {
 		})
 	}
 }
-
