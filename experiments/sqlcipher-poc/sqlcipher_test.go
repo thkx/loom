@@ -29,15 +29,7 @@ func keyBytes(t *testing.T) []byte {
 
 func openKeyed(t *testing.T, name, path string, key []byte) *sql.DB {
 	t.Helper()
-	if key == nil {
-		benchmarkPlainDriverOnce.Do(func() {
-			sql.Register(name, &sqlcipher.SQLiteDriver{})
-		})
-	} else {
-		benchmarkKeyedDriverOnce.Do(func() {
-			sql.Register(name, &sqlcipher.SQLiteDriver{EncryptionKeyBytes: key})
-		})
-	}
+	sql.Register(name, &sqlcipher.SQLiteDriver{EncryptionKeyBytes: key})
 	db, err := sql.Open(name, path)
 	if err != nil {
 		t.Fatalf("open SQLCipher database: %v", err)
