@@ -98,7 +98,7 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 
 - `LogUserInput` 原样记录用户输入；`LogModelCall` 记录完整 `api.Request`/`api.Response`（消息、工具定义、模型输出）；`LogToolCall` 记录工具参数和结果。工具参数/结果是任意文本，因此可能包含访问令牌、连接串、私钥片段、环境变量或用户业务数据。
 - `Store.AppendEvent` 在同一 SQLite 事务中保存原始 `eventlog.Row.Payload`，并生成独立的 search projection；原始 payload 不被改写。
-- FTS5 现在只索引 `session_event_search_projection.payload`。projection 对敏感 JSON 字段名（如 api_key、token、password、authorization、private_key、credential）递归替换，并对常见 Bearer、OpenAI/GitHub token、AWS access key 和 key=value 形式做文本规则遮盖。
+- FTS5 现在只索引 `session_event_search_projection.payload`。projection 对敏感 JSON 字段名（如 api_key、token、password、authorization、private_key、credential）递归替换，并对常见 Bearer、OpenAI/GitHub token、AWS access key、PEM private key 和 key=value 形式做文本规则遮盖。
 - `SearchEvents` 返回脱敏 projection；memory tool 对命中内容和相邻 raw events 再执行一次同一脱敏器，避免相邻上下文绕过 projection。原始事件仍可通过内部 `LoadEvents` 用于回放。
 - Memory Export V2 仍原样导出原始 payload。SHA-256 trailer 只检测意外损坏/截断，不提供加密、访问控制或恶意篡改防护。
 - 模型供应商的 HTTP 认证头不属于 `api.Request`，当前这条日志路径不会主动记录传输层 Authorization header；但消息、工具内容和模型输出本身仍可能带有秘密。
