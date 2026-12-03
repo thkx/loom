@@ -56,6 +56,112 @@ jobs:
         run: |
           go build ./cmd/loom ./cmd/plugin-demo
 
+  vault-poc-test:
+    name: Vault POC tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: experiments/vault-poc
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.3"
+          cache: true
+          cache-dependency-path: experiments/vault-poc/go.mod
+
+      - name: Resolve POC module dependencies
+        run: go mod tidy
+
+      - name: Test vault POC (race detector)
+        run: go test -race ./...
+
+      - name: Vet vault POC
+        run: go vet ./...
+
+  vault-poc-cross-build:
+    name: Vault POC cross-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+          - goos: linux
+            goarch: arm64
+          - goos: darwin
+            goarch: amd64
+          - goos: darwin
+            goarch: arm64
+          - goos: windows
+            goarch: amd64
+          - goos: windows
+            goarch: arm64
+    defaults:
+      run:
+        working-directory: experiments/vault-poc
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.3"
+          cache: true
+          cache-dependency-path: experiments/vault-poc/go.mod
+
+      - name: Resolve POC module dependencies
+        run: go mod tidy
+
+      - name: Cross-compile POC test binary
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: "0"
+        run: go test -c -o /tmp/vault-poc.test
+
+  sqlite-performance-benchmark:
+    needs: [cross-build, vault-poc-test, vault-poc-cross-build, test]
+    name: SQLite storage performance comparison
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.3"
+          cache: true
+
+      - name: Benchmark current modernc SQLite and encrypted vault
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "===== Current modernc SQLite: WAL and rollback journal ====="
+          (
+            cd experiments/sqlite-baseline
+            go mod tidy
+            go test -run '^$' -bench '^BenchmarkAppendEvent' -benchmem -benchtime=2s -count=3
+          )
+          echo "===== gosqlite vault: authenticated rollback journal ====="
+          (
+            cd experiments/vault-poc
+            go mod tidy
+            go test -run '^$' -bench '^BenchmarkAppendEvent' -benchmem -benchtime=2s -count=3
+          )
+
   test:
     name: Go checks
     runs-on: ubuntu-latest
