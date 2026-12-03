@@ -318,6 +318,107 @@ func TestVaultWALCrashRecoveryAndBackupRestore(t *testing.T) {
 	}
 }
 
+func TestRollbackJournalCrashRecovery(t *testing.T) {
+	for _, mode := range []string{"committed", "uncommitted"} {
+		t.Run(mode, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "rollback-"+mode+".vault")
+			key := make([]byte, 32)
+			if _, err := rand.Read(key); err != nil {
+				t.Fatal(err)
+			}
+
+			cmd := exec.Command(os.Args[0], "-test.run=^TestVaultRollbackJournalWriterProcess$")
+			cmd.Env = append(os.Environ(),
+				"LOOM_VAULT_ROLLBACK_WRITER=1",
+				"LOOM_VAULT_ROLLBACK_MODE="+mode,
+				"LOOM_VAULT_ROLLBACK_PATH="+path,
+				"LOOM_VAULT_ROLLBACK_KEY="+hex.EncodeToString(key),
+			)
+			if output, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("rollback-journal subprocess: %v\n%s", err, output)
+			}
+
+			journalPath := path + "-journal"
+			if mode == "uncommitted" {
+				if _, err := os.Stat(journalPath); err != nil {
+					t.Fatalf("expected rollback journal after interrupted transaction: %v", err)
+				}
+				journal, err := os.ReadFile(journalPath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if bytes.Contains(journal, []byte(sentinel)) {
+					t.Fatal("plaintext sentinel leaked into rollback journal")
+				}
+			} else if _, err := os.Stat(journalPath); !os.IsNotExist(err) {
+				t.Fatalf("committed transaction should not leave a rollback journal, stat err=%v", err)
+			}
+			assertNoPlaintext(t, dir)
+
+			db, err := vault.Open(sqlite.Config{
+				Path: path, MaxOpenConns: 1,
+				Pragmas: sqlite.Pragmas{JournalMode: sqlite.JournalDelete},
+			}, vault.Options{Key: key, Authenticate: true})
+			if err != nil {
+				t.Fatalf("reopen after %s process exit: %v", mode, err)
+			}
+			defer db.Close()
+
+			var got string
+			if err := db.QueryRow("SELECT payload FROM rollback_probe WHERE id=1").Scan(&got); err != nil {
+				t.Fatalf("read row after %s recovery: %v", mode, err)
+			}
+			if got != sentinel {
+				t.Fatalf("%s recovery payload mismatch: got %q", mode, got)
+			}
+			var integrity string
+			if err := db.QueryRow("PRAGMA integrity_check").Scan(&integrity); err != nil || integrity != "ok" {
+				t.Fatalf("%s recovery integrity_check = (%q, %v)", mode, integrity, err)
+			}
+		})
+	}
+}
+
+func TestVaultRollbackJournalWriterProcess(t *testing.T) {
+	if os.Getenv("LOOM_VAULT_ROLLBACK_WRITER") != "1" {
+		return
+	}
+	path := os.Getenv("LOOM_VAULT_ROLLBACK_PATH")
+	mode := os.Getenv("LOOM_VAULT_ROLLBACK_MODE")
+	key, err := hex.DecodeString(os.Getenv("LOOM_VAULT_ROLLBACK_KEY"))
+	if err != nil {
+		t.Fatalf("decode rollback-writer key: %v", err)
+	}
+	db, err := vault.Open(sqlite.Config{
+		Path: path, MaxOpenConns: 1,
+		Pragmas: sqlite.Pragmas{JournalMode: sqlite.JournalDelete},
+	}, vault.Options{Key: key, Authenticate: true})
+	if err != nil {
+		t.Fatalf("open rollback-writer vault: %v", err)
+	}
+	if _, err := db.Exec("CREATE TABLE rollback_probe (id INTEGER PRIMARY KEY, payload TEXT NOT NULL)"); err != nil {
+		t.Fatalf("create rollback table: %v", err)
+	}
+	if _, err := db.Exec("INSERT INTO rollback_probe(id,payload) VALUES (1,?)", sentinel); err != nil {
+		t.Fatalf("insert initial rollback row: %v", err)
+	}
+	if mode == "uncommitted" {
+		if _, err := db.Exec("BEGIN IMMEDIATE"); err != nil {
+			t.Fatalf("begin interrupted transaction: %v", err)
+		}
+		if _, err := db.Exec("UPDATE rollback_probe SET payload='uncommitted' WHERE id=1"); err != nil {
+			t.Fatalf("update in interrupted transaction: %v", err)
+		}
+		if _, err := os.Stat(path + "-journal"); err != nil {
+			t.Fatalf("rollback journal was not materialized before process exit: %v", err)
+		}
+	}
+
+	// Deliberately bypass database/sql Close and let SQLite recover on reopen.
+	os.Exit(0)
+}
+
 func TestAuthenticatedVaultDoesNotAnchorUncheckpointedWALCommit(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "wal-rollback.vault")
