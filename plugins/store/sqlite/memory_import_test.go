@@ -167,3 +167,35 @@ func TestImportWorkspaceAcceptsV2AndForcesArchiveMode(t *testing.T) {
 		t.Fatalf("historical status should be preserved, got %q", status)
 	}
 }
+
+
+func TestImportWorkspaceRejectsOrphanedJobScopedRows(t *testing.T) {
+	input := makeImportSource(t)
+	store, err := Open(filepath.Join(t.TempDir(), "orphan.db"))
+	if err != nil {
+		t.Fatalf("open destination store: %v", err)
+	}
+	defer store.Close()
+
+	if _, err := store.DB.Exec("INSERT INTO facts(job,key,value,updated_at) VALUES(?,?,?,?)",
+		"job-import-a", "orphan", `{"value":"must-not-be-adopted"}`, time.Now().Unix()); err != nil {
+		t.Fatalf("insert orphan fact: %v", err)
+	}
+	if _, err := store.ImportWorkspace(context.Background(), bytes.NewReader(input), "destination-workspace", "/destination/workspace"); err == nil {
+		t.Fatal("expected orphaned job-scoped fact to block import")
+	}
+	var jobs int
+	if err := store.DB.QueryRow("SELECT COUNT(*) FROM jobs").Scan(&jobs); err != nil {
+		t.Fatalf("count jobs: %v", err)
+	}
+	if jobs != 0 {
+		t.Fatalf("failed import left %d jobs behind", jobs)
+	}
+	var facts int
+	if err := store.DB.QueryRow("SELECT COUNT(*) FROM facts WHERE job='job-import-a'").Scan(&facts); err != nil {
+		t.Fatalf("count orphan facts: %v", err)
+	}
+	if facts != 1 {
+		t.Fatalf("existing orphan fact should remain untouched, got %d", facts)
+	}
+}
