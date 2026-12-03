@@ -47,8 +47,8 @@ func TestSearchEventsReturnsRawEvidenceWithinWorkspace(t *testing.T) {
 	if hits[0].JobID != "job-a" || hits[0].Event.ID != "event-a" || hits[0].Event.SessionID != "job-a:inspect" {
 		t.Fatalf("unexpected source provenance: %+v", hits[0])
 	}
-	if hits[0].Event.Payload != rawA {
-		t.Fatalf("search must return original raw payload, got %s", hits[0].Event.Payload)
+	if hits[0].Event.Payload == rawA {
+		t.Fatalf("search projection must not return the raw source payload")
 	}
 
 	other, err := store.SearchEvents(context.Background(), "workspace-b", "记忆检索", 10)
@@ -83,10 +83,10 @@ func TestSearchEventsCanRebuildIndexFromRawEvents(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("append raw event: %v", err)
 	}
-	if _, err := store.DB.Exec("DROP TRIGGER session_events_fts_ai"); err != nil {
+	if _, err := store.DB.Exec("DROP TRIGGER session_event_search_projection_ai"); err != nil {
 		t.Fatalf("drop FTS trigger: %v", err)
 	}
-	if _, err := store.DB.Exec("DROP TABLE session_events_fts"); err != nil {
+	if _, err := store.DB.Exec("DROP TABLE session_event_search_fts"); err != nil {
 		t.Fatalf("drop derived index: %v", err)
 	}
 	if err := store.Close(); err != nil {
@@ -236,13 +236,13 @@ func TestFTSVersionUpgradeRebuildsAwayStaleDeletedEvents(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("append event: %v", err)
 	}
-	if _, err := store.DB.Exec("DROP TRIGGER session_events_fts_ad"); err != nil {
+	if _, err := store.DB.Exec("DROP TRIGGER session_events_search_ad"); err != nil {
 		t.Fatalf("drop delete trigger to simulate legacy index: %v", err)
 	}
 	if _, err := store.DB.Exec("DELETE FROM session_events WHERE id=?", "event-stale"); err != nil {
 		t.Fatalf("delete raw event without legacy trigger: %v", err)
 	}
-	if _, err := store.DB.Exec("UPDATE memory_index_meta SET version=1 WHERE name='session_events_fts'"); err != nil {
+	if _, err := store.DB.Exec("UPDATE memory_index_meta SET version=2 WHERE name='session_event_search_fts'"); err != nil {
 		t.Fatalf("mark legacy index version: %v", err)
 	}
 	if err := store.Close(); err != nil {
