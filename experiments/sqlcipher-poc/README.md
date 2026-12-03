@@ -30,21 +30,14 @@ The driver links OpenSSL's `libcrypto`. Release binaries therefore need a
 verified OpenSSL runtime packaging or static-linking strategy. The Windows
 job uses the MSYS2 MinGW toolchain; macOS uses Homebrew OpenSSL.
 
-The latest three-platform workflow attempt (`47038375191`) passed the macOS and
-Windows CGo race-test, vet, and OpenSSL-linkage jobs. Its Linux job failed before
-any step started and produced no job log; the earlier Linux POC run
-(`47035302162`) did complete tests, vet, and benchmarks successfully. Linux
-runner provisioning remains to be rechecked separately.
-
-Run on Linux:
-
-```sh
-sudo apt-get install -y libssl-dev
-cd experiments/sqlcipher-poc
-CGO_ENABLED=1 go test -race -tags sqlite_fts5 ./...
-CGO_ENABLED=1 go vet -tags sqlite_fts5 ./...
-CGO_ENABLED=1 go test -tags sqlite_fts5 -run '^$' -bench '^BenchmarkSQLCipherAppendEvent' -benchmem -benchtime=2s -count=3
-```
+The latest workflow attempt (`47039481081`) failed before any of its three
+jobs started and produced no job steps or downloadable logs. The most recent
+attempt with executed jobs (`47039064246`) passed the macOS and Windows CGo
+race-test, vet, OpenSSL-linkage, and same-runner benchmark steps; its Linux job
+failed before starting any step. An earlier Linux-only run
+(`47035302162`) completed tests, vet, and benchmarks successfully. These
+runner-start failures are not test failures, but they leave the current
+three-platform workflow without a fully green run.
 
 ## Benchmark observations
 
