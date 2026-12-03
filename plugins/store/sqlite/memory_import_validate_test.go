@@ -62,10 +62,10 @@ func TestValidateMemoryExportAcceptsV2AndV3(t *testing.T) {
 			if err != nil {
 				t.Fatalf("validate export: %v", err)
 			}
-			if archive.Header.Version != tc.version || len(archive.Jobs) != 1 ||
-				len(archive.Steps) != 1 || len(archive.Events) != 1 {
+			if archive.Header.Version != tc.version || archive.Summary.Jobs != 1 ||
+				archive.Summary.Steps != 1 || archive.Summary.Events != 1 {
 				t.Fatalf("unexpected validated archive: header=%+v jobs=%d steps=%d events=%d",
-					archive.Header, len(archive.Jobs), len(archive.Steps), len(archive.Events))
+					archive.Header, archive.Summary.Jobs, archive.Summary.Steps, archive.Summary.Events)
 			}
 		})
 	}
