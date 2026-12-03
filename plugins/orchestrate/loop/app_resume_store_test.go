@@ -110,9 +110,9 @@ func TestResumeAcquiresAndReleasesLockEvenOnEarlyStoreError(t *testing.T) {
 }
 
 type countingLock struct {
-	allow         bool
-	acquireCalls  int
-	releaseCalls  int
+	allow        bool
+	acquireCalls int
+	releaseCalls int
 }
 
 func (l *countingLock) Acquire(_ context.Context, _, _ string) (bool, error) {
