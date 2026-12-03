@@ -102,7 +102,7 @@ func TestSessionEventRetentionIsWorkspaceScopedAndKeepsDerivedIndexConsistent(t 
 		t.Fatalf("prune retention: %v", err)
 	}
 	if deleted != 2 {
-		t.Fatalf("deleted %d events, want 1", deleted)
+		t.Fatalf("deleted %d events, want 2", deleted)
 	}
 
 	for _, id := range []string{"event-new-a", "event-at-cutoff", "event-old-b", "event-running", "event-resumable", "event-failed-step", "event-running-step", "event-orphan"} {
