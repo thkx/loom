@@ -678,7 +678,8 @@ selfheal 的设计落地顺序全部四步完成，但**整体仍然没有真的
 - [x] **FTS5 运行时预检**：新增测试确认当前 modernc SQLite 构建包含 FTS5，正式索引实现可以基于现有依赖，不需要引入新数据库。
 - [x] **R2 基础检索**：验证 FTS5/trigram；建立外部内容索引和增量触发器，支持从 session_events 重建；`SearchEvents` 按 workspace 过滤并返回原始 payload/source ID；coder/researcher 可通过只读 `memory_search` 工具检索，结果明确标记为不可信历史数据。
 - [x] **R2 证据组装与检索 trace**：命中事件前后各扩展一条同 session 事件；对命中和上下文 event ID 去重；限制总返回 payload 约 16,000 字符（单条命中最多 4,000、上下文事件最多 2,000），按 UTF-8 rune 边界截断；返回 query、workspace scope、检索策略、命中/返回数、上下文数和截断状态。基础测试通过：[run 47005059978](https://github.com/thkx/loom/actions/runs/47005059978)。
-- [ ] **R2 检索质量评估**：建立固定离线查询集，评估不同工程问题的 precision/recall、误召回和排序质量；将当前字符预算升级为 token-aware 预算前先验证必要性；评估前不做自动上下文注入。
+- [x] **R2 离线回归查询集（第一版）**：新增 `plugins/store/sqlite/memory_index_test.go` 的固定查询集，覆盖 PostgreSQL 连接池、SQLite WAL checkpoint、DAG resume、跨 workspace 和无关查询；检查预期证据召回、无额外命中和 workspace 隔离。CI 全量测试与六平台构建通过：[run 47005667319](https://github.com/thkx/loom/actions/runs/47005667319)。这是一组小型确定性回归样例，不代表广泛语义检索 benchmark。
+- [ ] **R2 检索质量评估（扩展）**：从真实工程任务补充多样化查询，评估 precision/recall、误召回和排序质量；将当前字符预算升级为 token-aware 预算前先验证必要性；评估前不做自动上下文注入。
 - [ ] **R3 Optional Adaptive Memory**：仅在 R2 的实测质量不足时再加 embeddings/hybrid search；摘要、标签和经验提取始终保留原始来源引用，可重建、可纠正。
 - 明确暂缓：向量数据库、图数据库、Redis/NATS、独立记忆微服务，以及默认跨 workspace 全局检索。
 
