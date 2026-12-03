@@ -96,7 +96,6 @@ func TestValidateMemoryExportRejectsInvalidRecords(t *testing.T) {
 		{name: "records out of order", version: 3, records: []string{validStep, validJob}},
 		{name: "event before job", version: 3, records: []string{validEvent, validJob}},
 		{name: "unknown record", version: 3, records: []string{validJob, `{"type":"unknown"}`}},
-		{name: "v2 permits absent mode", version: 2, records: []string{strings.Replace(validJob, `,"execution_mode":"archive"`, "", 1)}},
 		{name: "event after unrelated job", version: 3, records: []string{validJob, validEvent, otherJob}},
 	}
 
