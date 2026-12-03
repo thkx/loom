@@ -46,7 +46,7 @@ func walkMemoryExport(r io.Reader, visit func(memoryExportRecord) error) (valida
 	readLine := func() ([]byte, error) {
 		line := make([]byte, 0, 4096)
 		for {
-			fragment, err := reader.ReadSlice('\\n')
+			fragment, err := reader.ReadSlice('\n')
 			if len(line)+len(fragment) > memoryImportMaxLineBytes {
 				return nil, fmt.Errorf("memory export record exceeds %d-byte limit", memoryImportMaxLineBytes)
 			}
