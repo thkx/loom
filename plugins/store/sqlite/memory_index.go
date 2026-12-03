@@ -178,7 +178,6 @@ func trigramMatchQuery(query string) string {
 	return strings.Join(quoted, " AND ")
 }
 
-
 // Search adapts raw SQLite event hits to the kernel's workspace-scoped memory interface.
 func (s *Store) Search(ctx context.Context, workspaceID, query string, limit int) ([]api.MemoryHit, error) {
 	hits, err := s.SearchEvents(ctx, workspaceID, query, limit)
