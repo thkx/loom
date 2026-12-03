@@ -67,7 +67,7 @@ func benchmarkSQLCipherAppendEventFullSync(b *testing.B, name string, key []byte
 			b.Fatal(err)
 		}
 		eventID := "event-" + hex.EncodeToString([]byte{byte(i >> 8), byte(i)})
-		payload := "RAW-RAG full synchronous durability benchmark event"
+		payload := "PostgreSQL connection pool benchmark event"
 		if _, err := tx.Exec(
 			"INSERT INTO session_events(id,session_id,seq,kind,ts,payload) VALUES (?,?,?,?,?,?)",
 			eventID, "job-1:benchmark", i, "tool_call", i, payload,
