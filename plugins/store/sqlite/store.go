@@ -180,15 +180,24 @@ func (s *Store) Close() error { return s.DB.Close() }
 // Recover 进程重启后，把中断的任务标记为失败（对应文档第 11.2 节"崩溃/中断"场景的最小实现；
 // 完整的步骤级快照/回滚留给 M3+ 阶段）。
 func (s *Store) Recover() (int64, error) {
-	r, err := s.DB.Exec(`UPDATE jobs SET status='failed', error='process restarted', ended_at=?
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+
+	r, err := tx.Exec(`UPDATE jobs SET status='failed', error='process restarted', ended_at=?
 		WHERE status='running' AND execution_mode='live'`, time.Now().Unix())
 	if err != nil {
 		return 0, err
 	}
-	// 步骤本身不标记失败：resume 时要按"已完成的步骤跳过，running/pending 的步骤重跑"处理，
-	// 所以只把悬空的 running 步骤退回 pending，而不是标记失败（文档第 11.2 节"崩溃/中断"）。
-	if _, err := s.DB.Exec(`UPDATE steps SET status='pending'
+	// Archive jobs and their steps are historical evidence, not interrupted work.
+	// Only live jobs participate in startup recovery and become resumable again.
+	if _, err := tx.Exec(`UPDATE steps SET status='pending'
 		WHERE status='running' AND job IN (SELECT id FROM jobs WHERE execution_mode='live')`); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
 	return r.RowsAffected()
