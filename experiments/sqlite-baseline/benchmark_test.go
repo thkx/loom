@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	_ "modernc.org/sqlite"
@@ -35,7 +36,7 @@ func benchmarkAppendEvent(b *testing.B, journalMode string) {
 	if err := db.QueryRow("PRAGMA journal_mode").Scan(&actualMode); err != nil {
 		b.Fatal(err)
 	}
-	if actualMode != journalMode && !(journalMode == "DELETE" && actualMode == "delete") {
+	if !strings.EqualFold(actualMode, journalMode) {
 		b.Fatalf("journal_mode=%q, want %q", actualMode, journalMode)
 	}
 
