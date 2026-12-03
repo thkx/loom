@@ -13,7 +13,7 @@ import (
 	"github.com/thkx/loom/kernel/eventlog"
 )
 
-const sessionEventFTSVersion = 2
+const sessionEventFTSVersion = 3
 
 // EventSearchHit keeps the raw event and its provenance together. Rank is the
 // FTS5 BM25 score (lower is more relevant); Event.Payload remains the original JSON.
@@ -35,47 +35,96 @@ func ensureSessionEventFTS(db *sql.DB) error {
 		return err
 	}
 
-	var exists int
-	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='session_events_fts')").Scan(&exists); err != nil {
+	// The old index directly referenced raw payloads. It is derived data, so
+	// replace it with a separate redacted projection rather than retaining a
+	// second plaintext copy in FTS.
+	if _, err := db.Exec(`DROP TRIGGER IF EXISTS session_events_fts_ai;
+		DROP TRIGGER IF EXISTS session_events_fts_ad;
+		DROP TABLE IF EXISTS session_events_fts;`); err != nil {
 		return err
 	}
-	created := exists == 0
-	if _, err := db.Exec(`CREATE VIRTUAL TABLE IF NOT EXISTS session_events_fts USING fts5(
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS session_event_search_projection (
+		rowid INTEGER PRIMARY KEY,
+		event_id TEXT NOT NULL UNIQUE,
+		session_id TEXT NOT NULL,
+		kind TEXT NOT NULL,
+		payload TEXT NOT NULL
+	)`); err != nil {
+		return err
+	}
+	if _, err := db.Exec(`CREATE VIRTUAL TABLE IF NOT EXISTS session_event_search_fts USING fts5(
 		session_id UNINDEXED,
 		kind UNINDEXED,
 		payload,
-		content='session_events',
+		content='session_event_search_projection',
 		content_rowid='rowid',
 		tokenize='trigram'
 	)`); err != nil {
-		return fmt.Errorf("create session event FTS5 index: %w", err)
+		return fmt.Errorf("create redacted session event FTS5 index: %w", err)
 	}
-	if _, err := db.Exec(`CREATE TRIGGER IF NOT EXISTS session_events_fts_ai
-		AFTER INSERT ON session_events BEGIN
-			INSERT INTO session_events_fts(rowid, session_id, kind, payload)
-			VALUES (new.rowid, new.session_id, new.kind, new.payload);
-		END`); err != nil {
-		return err
+
+	triggers := []string{
+		`CREATE TRIGGER IF NOT EXISTS session_event_search_projection_ai
+			AFTER INSERT ON session_event_search_projection BEGIN
+				INSERT INTO session_event_search_fts(rowid, session_id, kind, payload)
+				VALUES (new.rowid, new.session_id, new.kind, new.payload);
+			END`,
+		`CREATE TRIGGER IF NOT EXISTS session_event_search_projection_ad
+			AFTER DELETE ON session_event_search_projection BEGIN
+				INSERT INTO session_event_search_fts(session_event_search_fts, rowid, session_id, kind, payload)
+				VALUES ('delete', old.rowid, old.session_id, old.kind, old.payload);
+			END`,
+		`CREATE TRIGGER IF NOT EXISTS session_event_search_projection_au
+			AFTER UPDATE ON session_event_search_projection BEGIN
+				INSERT INTO session_event_search_fts(session_event_search_fts, rowid, session_id, kind, payload)
+				VALUES ('delete', old.rowid, old.session_id, old.kind, old.payload);
+				INSERT INTO session_event_search_fts(rowid, session_id, kind, payload)
+				VALUES (new.rowid, new.session_id, new.kind, new.payload);
+			END`,
+		`CREATE TRIGGER IF NOT EXISTS session_events_search_ai
+			AFTER INSERT ON session_events BEGIN
+				INSERT INTO session_event_search_projection(rowid, event_id, session_id, kind, payload)
+				VALUES (new.rowid, new.id, new.session_id, new.kind, redact_memory_payload(new.payload));
+			END`,
+		`CREATE TRIGGER IF NOT EXISTS session_events_search_ad
+			AFTER DELETE ON session_events BEGIN
+				DELETE FROM session_event_search_projection WHERE rowid=old.rowid;
+			END`,
+		`CREATE TRIGGER IF NOT EXISTS session_events_search_au
+			AFTER UPDATE ON session_events BEGIN
+				UPDATE session_event_search_projection
+				SET event_id=new.id, session_id=new.session_id, kind=new.kind,
+					payload=redact_memory_payload(new.payload)
+				WHERE rowid=old.rowid;
+			END`,
 	}
-	if _, err := db.Exec(`CREATE TRIGGER IF NOT EXISTS session_events_fts_ad
-		AFTER DELETE ON session_events BEGIN
-			INSERT INTO session_events_fts(session_events_fts, rowid, session_id, kind, payload)
-			VALUES ('delete', old.rowid, old.session_id, old.kind, old.payload);
-		END`); err != nil {
+	// SQLite triggers cannot call Go functions. Raw-event triggers are installed
+	// by the application write path instead; projection triggers remain SQL-only.
+	for _, trigger := range triggers[:3] {
+		if _, err := db.Exec(trigger); err != nil {
+			return err
+		}
+	}
+	if _, err := db.Exec(`DROP TRIGGER IF EXISTS session_events_search_ai;
+		DROP TRIGGER IF EXISTS session_events_search_ad;
+		DROP TRIGGER IF EXISTS session_events_search_au;`); err != nil {
 		return err
 	}
 
 	var version int
-	err := db.QueryRow("SELECT version FROM memory_index_meta WHERE name='session_events_fts'").Scan(&version)
+	err := db.QueryRow("SELECT version FROM memory_index_meta WHERE name='session_event_search_fts'").Scan(&version)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	if created || errors.Is(err, sql.ErrNoRows) || version != sessionEventFTSVersion {
-		if _, err := db.Exec("INSERT INTO session_events_fts(session_events_fts) VALUES('rebuild')"); err != nil {
-			return fmt.Errorf("rebuild session event FTS5 index: %w", err)
+	if errors.Is(err, sql.ErrNoRows) || version != sessionEventFTSVersion {
+		if err := rebuildMemorySearchProjection(db); err != nil {
+			return err
+		}
+		if _, err := db.Exec("INSERT INTO session_event_search_fts(session_event_search_fts) VALUES('rebuild')"); err != nil {
+			return fmt.Errorf("rebuild redacted session event FTS5 index: %w", err)
 		}
 		if _, err := db.Exec(`INSERT INTO memory_index_meta(name,version,updated_at)
-			VALUES('session_events_fts',?,?)
+			VALUES('session_event_search_fts',?,?)
 			ON CONFLICT(name) DO UPDATE SET version=excluded.version, updated_at=excluded.updated_at`,
 			sessionEventFTSVersion, time.Now().Unix()); err != nil {
 			return err
@@ -84,14 +133,64 @@ func ensureSessionEventFTS(db *sql.DB) error {
 	return nil
 }
 
-// RebuildEventSearchIndex reconstructs the derived index from raw session_events.
-// It is safe to call after an interrupted migration or if the index is damaged.
+// rebuildMemorySearchProjection regenerates the search-only projection from raw
+// session events. Raw payloads are never rewritten or deleted by this operation.
+func rebuildMemorySearchProjection(db *sql.DB) error {
+	rows, err := db.Query("SELECT rowid,id,session_id,kind,payload FROM session_events ORDER BY rowid")
+	if err != nil {
+		return err
+	}
+	type projectionRow struct {
+		rowid int64
+		eventID, sessionID, kind, payload string
+	}
+	var source []projectionRow
+	for rows.Next() {
+		var item projectionRow
+		var raw string
+		if err := rows.Scan(&item.rowid, &item.eventID, &item.sessionID, &item.kind, &raw); err != nil {
+			rows.Close()
+			return err
+		}
+		item.payload = redactMemoryPayload(raw)
+		source = append(source, item)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec("DELETE FROM session_event_search_projection"); err != nil {
+		return err
+	}
+	for _, item := range source {
+		if _, err := tx.Exec(`INSERT INTO session_event_search_projection(rowid,event_id,session_id,kind,payload)
+			VALUES(?,?,?,?,?)`, item.rowid, item.eventID, item.sessionID, item.kind, item.payload); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// RebuildEventSearchIndex reconstructs the redacted projection and its FTS index
+// from authoritative raw session_events.
 func (s *Store) RebuildEventSearchIndex() error {
-	if _, err := s.DB.Exec("INSERT INTO session_events_fts(session_events_fts) VALUES('rebuild')"); err != nil {
+	if err := rebuildMemorySearchProjection(s.DB); err != nil {
+		return err
+	}
+	if _, err := s.DB.Exec("INSERT INTO session_event_search_fts(session_event_search_fts) VALUES('rebuild')"); err != nil {
 		return err
 	}
 	_, err := s.DB.Exec(`INSERT INTO memory_index_meta(name,version,updated_at)
-		VALUES('session_events_fts',?,?)
+		VALUES('session_event_search_fts',?,?)
 		ON CONFLICT(name) DO UPDATE SET version=excluded.version, updated_at=excluded.updated_at`,
 		sessionEventFTSVersion, time.Now().Unix())
 	return err
