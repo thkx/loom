@@ -50,6 +50,9 @@ func TestSessionEventRetentionIsWorkspaceScopedAndKeepsDerivedIndexConsistent(t 
 	if err := store.SaveStep("job-archive", "historical-pending", "coder", "input", "pending", "", "", nil); err != nil {
 		t.Fatalf("save archived pending step: %v", err)
 	}
+	if err := store.SaveStep("job-archive", "historical-failed", "coder", "input", "failed", "", "source failure", nil); err != nil {
+		t.Fatalf("save archived failed step: %v", err)
+	}
 	if err := store.JobEnd("job-resumable", "failed", 0, nil, "interrupted"); err != nil {
 		t.Fatalf("fail resumable job: %v", err)
 	}
@@ -125,7 +128,7 @@ func TestSessionEventRetentionIsWorkspaceScopedAndKeepsDerivedIndexConsistent(t 
 		t.Fatalf("count archived raw event: %v", err)
 	}
 	if rawCount != 0 {
-		t.Fatalf("archived event should be eligible despite historical running/pending states: count=%d", rawCount)
+		t.Fatalf("archived event should be eligible despite historical running/pending/failed states: count=%d", rawCount)
 	}
 
 	var projectionCount int
