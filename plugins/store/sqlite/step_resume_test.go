@@ -130,10 +130,16 @@ func TestRecoverPreservesArchiveJobsAndSteps(t *testing.T) {
 	}
 	defer store.Close()
 
-	for _, id := range []string{"live", "archive"} {
+	for _, id := range []string{"live", "archive", "completed"} {
 		if err := store.JobStart(id, id, "ws", "/work"); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := store.JobEnd("completed", "done", 0, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveStep("completed", "stale-running-step", "agent", "input", "running", "", "", nil); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := store.DB.Exec("UPDATE jobs SET execution_mode='archive' WHERE id='archive'"); err != nil {
 		t.Fatal(err)
@@ -152,7 +158,7 @@ func TestRecoverPreservesArchiveJobsAndSteps(t *testing.T) {
 		t.Fatalf("recovered jobs = %d, want 1", recovered)
 	}
 
-	var liveStatus, archiveStatus, liveStep, archiveStep string
+	var liveStatus, archiveStatus, liveStep, archiveStep, completedStatus, completedStep string
 	checks := []struct {
 		query string
 		dest  *string
@@ -161,6 +167,8 @@ func TestRecoverPreservesArchiveJobsAndSteps(t *testing.T) {
 		{"SELECT status FROM jobs WHERE id='archive'", &archiveStatus},
 		{"SELECT status FROM steps WHERE job='live'", &liveStep},
 		{"SELECT status FROM steps WHERE job='archive'", &archiveStep},
+		{"SELECT status FROM jobs WHERE id='completed'", &completedStatus},
+		{"SELECT status FROM steps WHERE job='completed'", &completedStep},
 	}
 	for _, check := range checks {
 		if err := store.DB.QueryRow(check.query).Scan(check.dest); err != nil {
@@ -173,6 +181,9 @@ func TestRecoverPreservesArchiveJobsAndSteps(t *testing.T) {
 	}
 	if archiveStatus != "running" || archiveStep != "running" {
 		t.Fatalf("archive history was mutated: job=%q step=%q", archiveStatus, archiveStep)
+	}
+	if completedStatus != "done" || completedStep != "running" {
+		t.Fatalf("completed job with stale running step must remain untouched: job=%q step=%q", completedStatus, completedStep)
 	}
 }
 
