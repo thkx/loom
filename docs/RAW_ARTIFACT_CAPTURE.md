@@ -35,17 +35,19 @@ Artifact capture 应让 Loom 保留**明确选定的工程产物版本**，并�
 
 最小模型分成内容和引用两层：
 
-- **Artifact blob**：按 SHA-256 内容寻址的不可变字节内容。同一字节内容只存一份。
-- **Artifact reference**：一次捕获事实，包含 workspace_id、可选 job_id/step_id/event_id、相对 source_path、原始文件名、捕获时间和 blob hash。相同 blob 可以有多个 provenance references。
+- **Artifact blob**：在单个 workspace 内按 SHA-256 内容寻址的不可变字节内容。同一 workspace 的相同字节只存一份；不同 workspace 不共享 blob 行，避免通过跨 workspace 去重暴露内容相等关系或产生删除耦合。
+- **Artifact reference**：一次捕获事实，包含 workspace_id、可选 job_id/step_id/event_id、相对 source_path、原始文件名、捕获时间和 blob hash。同一 workspace 内相同 blob 可以有多个 provenance references。
 
 建议的 SQLite 关系（字段名可在实现时按现有命名规范调整）：
 
     CREATE TABLE artifact_blobs (
-      sha256 TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL,
+      sha256 TEXT NOT NULL,
       size_bytes INTEGER NOT NULL,
       media_type TEXT NOT NULL DEFAULT 'application/octet-stream',
       content BLOB NOT NULL,
-      created_at INTEGER NOT NULL
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (workspace_id, sha256)
     );
 
     CREATE TABLE artifact_refs (
@@ -56,8 +58,10 @@ Artifact capture 应让 Loom 保留**明确选定的工程产物版本**，并�
       event_id TEXT,
       source_path TEXT NOT NULL,
       file_name TEXT NOT NULL,
-      sha256 TEXT NOT NULL REFERENCES artifact_blobs(sha256),
-      captured_at INTEGER NOT NULL
+      sha256 TEXT NOT NULL,
+      captured_at INTEGER NOT NULL,
+      FOREIGN KEY (workspace_id, sha256)
+        REFERENCES artifact_blobs(workspace_id, sha256)
     );
     CREATE INDEX idx_artifact_refs_workspace
       ON artifact_refs(workspace_id, captured_at DESC);
@@ -107,10 +111,10 @@ Artifact capture 应让 Loom 保留**明确选定的工程产物版本**，并�
 ## 6. 删除与保留
 
 - 删除某个引用只删除该 workspace 下的 reference。
-- 只有在没有任何 reference 指向某个 blob 时，才允许回收 blob。
+- 只有在同一 workspace 内没有任何 reference 指向某个 blob 时，才允许回收该 workspace 的 blob。
 - 第一版不做自动 TTL、不跟随 session-event retention 删除 artifact。
 - 后续 workspace erasure 必须明确处理 refs、blobs、exports 和备份；删除 refs 不代表备份副本已被清除。
-- 对跨 workspace 共享 blob 的策略首版应避免：要么不允许共享引用，要么明确验证所有权和删除规则；不能让一个 workspace 的删除误删另一个 workspace 仍引用的内容。
+- blob 的主键包含 workspace_id，首版不允许跨 workspace 共享 blob；即使字节相同，也在各自 workspace 内独立存储和回收。
 
 ## 7. 导出与恢复
 
