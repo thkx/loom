@@ -98,7 +98,10 @@ distribution model while encrypting the database as a whole.
 
 **Important constraints to verify before adoption:**
 - It is a pre-v1.0 dependency (the current documented release is v0.14.0), so
-  public API and on-disk format stability must be treated as risks.
+  public API and on-disk format stability must be treated as risks. Its root
+  module declares Go 1.25 and uses Apache-2.0 licensing; Loom's Go 1.27 toolchain
+  satisfies the declared language baseline. The dependency tree brings a newer
+  modernc SQLite/libc generation and additional cryptographic dependencies.
 - It is not a drop-in VFS plugin for the currently imported
   `modernc.org/sqlite`: it uses the driver's own `gosqlite.org` VFS/runtime.
   Adopting it means replacing the SQLite driver, not just adding one import.
