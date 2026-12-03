@@ -98,7 +98,7 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 - [ ] 为工作区移动/重命名设计显式身份重绑方式（当前路径哈希会形成新 workspace）。
 - 核查 session event payload 的完整性、体量、敏感字段和保留策略。
 - 定义 artifact capture 的最小入口与内容哈希；只归档明确产生/引用的工程产物，不扫描复制整个工作区。
-- [x] 提供 `loom memory export`：按 workspace 导出版本化 JSONL，包含 jobs、DAG steps 和原始 session_events；FTS 派生索引不导出，可由 raw source 重建。命令拒绝覆盖已有文件，Unix-like 系统输出权限为 0600；当前提供导出，不提供导入。
+- [x] 提供 `loom memory export`：按 workspace 导出版本化 JSONL（格式版本 2），包含 jobs、DAG steps 和原始 session_events；末尾 checksum 记录提供覆盖 header/job/step/event 行（含换行符）的 SHA-256 完整性校验，FTS 派生索引不导出，可由 raw source 重建。命令拒绝覆盖已有文件，Unix-like 系统输出权限为 0600；当前提供导出，不提供导入。
 - 验收：跨 job 的原始事件和 artifact 能按 workspace 查询；索引删除后可以重建；来源定位不丢失；不同 workspace 之间无交叉结果。
 
 ### R2：Retrieval Engine
