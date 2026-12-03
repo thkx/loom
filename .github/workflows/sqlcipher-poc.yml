@@ -72,7 +72,11 @@ jobs:
           (
             cd ../sqlite-baseline
             go mod tidy
-            go test -run '^
+            go test -run '^$' -bench '^BenchmarkAppendEvent' -benchmem -benchtime=2s -count=3
+          )
+          echo "===== SQLCipher plain/keyed WAL ====="
+          go test -tags sqlite_fts5 -run '^$' -bench '^BenchmarkSQLCipherAppendEvent' -benchmem -benchtime=2s -count=3
+
   sqlcipher-poc-macos:
     name: SQLCipher POC (macOS CGo)
     runs-on: macos-latest
