@@ -38,8 +38,9 @@ race tests and vet. Its append-event + FTS5 benchmark measured SQLCipher WAL in 
 synchronous modes. With `synchronous=FULL`, plain WAL measured 0.414–0.445
 ms/op and keyed WAL 0.465–0.471 ms/op (about 12% median overhead), with
 unchanged 1,302 B/op and 35 allocs/op. With `synchronous=NORMAL`, the plain
-and keyed medians were about 0.342 and 0.437 ms/op. The FULL-sync keyed result
-is close to Loom's current modernc WAL/NORMAL baseline in the separate run.
+and keyed medians were about 0.342 and 0.437 ms/op. The current modernc WAL baseline measured 0.464–0.473 ms/op with
+`synchronous=NORMAL` and 0.420–0.425 ms/op with `synchronous=FULL`; keyed
+SQLCipher WAL/FULL is about 11% slower than the modernc WAL/FULL baseline.
 
 SQLCipher upstream released 4.21.0 on 2026-12-01 as a maintenance release and
 marks 5.0.0-rc as not suitable for production. The driver tag's bundled 4.17.0
