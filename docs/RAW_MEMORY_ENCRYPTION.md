@@ -140,19 +140,22 @@ distribution model while encrypting the database as a whole.
   sidecar on the same disk is not sufficient protection. The candidate still
   needs complete backup/restore and key lifecycle validation, and full Loom
   Store regression tests. Never silently disable WAL.
-- **Measured write cost is high.** In the isolated Linux/amd64 benchmark (three
-  samples per case, same event + FTS projection transaction), current modernc
-  SQLite with WAL measured 0.467–0.473 ms/op; current modernc with rollback
-  journal measured 1.397–1.522 ms/op; plain gosqlite with rollback journal
-  measured 1.391–3.497 ms/op (one outlier); vault encryption without
-  authentication measured 8.03–10.16 ms/op; vault encryption with
-  authentication measured 8.01–10.05 ms/op. Vault allocated roughly
-  1.76–1.89 MB and 1,200+ allocations per operation, versus roughly 1.2–1.5 KB
-  and 36–40 allocations for the plain drivers. Authentication added little
-  measurable cost; the encrypted container/write path dominates. This is
-  approximately 5.5–7.3x slower than the plain rollback-journal baseline and
-  17–22x slower than Loom's current WAL baseline. Do not adopt without either
-  explaining this cost against real Loom workloads or materially improving it.
+- **Measured write cost is high.** In the isolated Linux/amd64 benchmark
+  (three samples per case, same event + FTS projection transaction), current
+  modernc WAL measured 0.464–0.473 ms/op with `synchronous=NORMAL` and
+  0.420–0.425 ms/op with `FULL`; current modernc rollback journal measured
+  1.347–1.452 ms/op with `NORMAL` and 1.459–1.479 ms/op with `FULL`. Plain
+  gosqlite rollback journal measured 1.425–3.186 ms/op with `NORMAL` (one
+  outlier) and 1.638–1.693 ms/op with `FULL`. Vault encryption without
+  authentication measured 8.12–9.62 ms/op; authenticated vault measured
+  7.97–8.00 ms/op with `NORMAL` and 8.06–8.25 ms/op with `FULL`. Vault
+  allocated roughly 1.76–1.89 MB and 1,200+ allocations per operation, versus
+  roughly 1.2–1.5 KB and 36–40 allocations for plain drivers. Authentication
+  added little measurable cost; the encrypted container/write path dominates.
+  Authenticated vault is about 5.5x slower than plain rollback-journal FULL
+  and about 19x slower than Loom's current WAL/FULL baseline. Do not adopt
+  without explaining this cost against real Loom workloads or materially
+  improving it.
 - The live vault format is not a raw SQLite file and cannot be opened by ordinary
   SQLite tools. All maintenance, export, and backup paths must use the vault API.
 - Authenticated mode must be explicitly enabled both at creation and every reopen;
