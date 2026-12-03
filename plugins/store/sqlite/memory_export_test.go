@@ -3,6 +3,8 @@ package sqlite
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"path/filepath"
 	"strings"
@@ -50,17 +52,17 @@ func TestExportWorkspaceWritesOnlySelectedWorkspace(t *testing.T) {
 	}
 
 	lines := strings.Split(strings.TrimSpace(output.String()), "\n")
-	if len(lines) != 4 {
-		t.Fatalf("expected header + job + step + event, got %d lines: %s", len(lines), output.String())
+	if len(lines) != 5 {
+		t.Fatalf("expected header + job + step + event + checksum, got %d lines: %s", len(lines), output.String())
 	}
 	var header map[string]any
 	if err := json.Unmarshal([]byte(lines[0]), &header); err != nil {
 		t.Fatalf("decode export header: %v", err)
 	}
-	if header["type"] != "header" || header["version"] != float64(1) || header["workspace_id"] != "workspace-a" {
+	if header["type"] != "header" || header["version"] != float64(2) || header["workspace_id"] != "workspace-a" {
 		t.Fatalf("unexpected export header: %+v", header)
 	}
-	for _, line := range lines[1:] {
+	for _, line := range lines[1:4] {
 		if strings.Contains(line, "job-export-b") || strings.Contains(line, "workspace-b") {
 			t.Fatalf("export leaked another workspace: %s", line)
 		}
@@ -78,6 +80,23 @@ func TestExportWorkspaceWritesOnlySelectedWorkspace(t *testing.T) {
 	if eventRecord.Type != "session_event" || eventRecord.Event.ID != "event-job-export-a" ||
 		eventRecord.Event.Payload != `{"tool":"read_file","result":"raw source evidence"}` {
 		t.Fatalf("raw event payload/provenance changed during export: %+v", eventRecord)
+	}
+
+	var checksumRecord struct {
+		Type     string `json:"type"`
+		Checksum struct {
+			Algorithm string `json:"algorithm"`
+			Digest    string `json:"digest"`
+			Records   int    `json:"records"`
+		} `json:"checksum"`
+	}
+	if err := json.Unmarshal([]byte(lines[4]), &checksumRecord); err != nil {
+		t.Fatalf("decode checksum record: %v", err)
+	}
+	wantDigest := sha256.Sum256([]byte(strings.Join(lines[:4], "\n") + "\n"))
+	if checksumRecord.Type != "checksum" || checksumRecord.Checksum.Algorithm != "sha256" ||
+		checksumRecord.Checksum.Digest != hex.EncodeToString(wantDigest[:]) || checksumRecord.Checksum.Records != 4 {
+		t.Fatalf("invalid export checksum trailer: %+v", checksumRecord)
 	}
 }
 

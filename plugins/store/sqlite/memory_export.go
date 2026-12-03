@@ -2,7 +2,9 @@ package sqlite
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,10 +28,17 @@ type memoryExportHeader struct {
 }
 
 type memoryExportRecord struct {
-	Type  string              `json:"type"`
-	Job   *memoryExportJob    `json:"job,omitempty"`
-	Step  *memoryExportStep   `json:"step,omitempty"`
-	Event *memoryExportEvent  `json:"event,omitempty"`
+	Type     string                `json:"type"`
+	Job      *memoryExportJob      `json:"job,omitempty"`
+	Step     *memoryExportStep     `json:"step,omitempty"`
+	Event    *memoryExportEvent    `json:"event,omitempty"`
+	Checksum *memoryExportChecksum `json:"checksum,omitempty"`
+}
+
+type memoryExportChecksum struct {
+	Algorithm string `json:"algorithm"`
+	Digest    string `json:"digest"`
+	Records   int    `json:"records"`
 }
 
 type memoryExportJob struct {
@@ -67,8 +76,9 @@ type memoryExportEvent struct {
 }
 
 // ExportWorkspace writes a versioned JSONL snapshot of one workspace's jobs,
-// DAG steps, and raw session events. The FTS index is excluded because it is
-// derived data and can be rebuilt from the exported raw event records.
+// DAG steps, and raw session events. The final checksum record contains a SHA-256
+// digest of every preceding JSONL line, including its newline. The FTS index is
+// excluded because it is derived data and can be rebuilt from the raw event records.
 func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath string, w io.Writer) (ExportSummary, error) {
 	var summary ExportSummary
 	if strings.TrimSpace(workspaceID) == "" {
@@ -84,10 +94,13 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath 
 	}
 	defer tx.Rollback()
 
-	enc := json.NewEncoder(w)
+	hasher := sha256.New()
+	hashedWriter := io.MultiWriter(w, hasher)
+	enc := json.NewEncoder(hashedWriter)
 	enc.SetEscapeHTML(false)
+	records := 1 // header
 	if err := enc.Encode(memoryExportHeader{
-		Type: "header", Version: 1, WorkspaceID: workspaceID,
+		Type: "header", Version: 2, WorkspaceID: workspaceID,
 		WorkspacePath: workspacePath, ExportedAt: time.Now().UTC(),
 	}); err != nil {
 		return summary, fmt.Errorf("write memory export header: %w", err)
@@ -123,6 +136,7 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath 
 			return summary, fmt.Errorf("write job %s: %w", job.ID, err)
 		}
 		summary.Jobs++
+		records++
 	}
 	if err := jobs.Err(); err != nil {
 		jobs.Close()
@@ -164,6 +178,7 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath 
 			return summary, fmt.Errorf("write step %s/%s: %w", step.Job, step.ID, err)
 		}
 		summary.Steps++
+		records++
 	}
 	if err := steps.Err(); err != nil {
 		steps.Close()
@@ -197,6 +212,7 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath 
 			return summary, fmt.Errorf("write session event %s: %w", event.ID, err)
 		}
 		summary.Events++
+		records++
 	}
 	if err := events.Err(); err != nil {
 		events.Close()
@@ -208,6 +224,13 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath 
 
 	if err := tx.Commit(); err != nil {
 		return summary, err
+	}
+	trailer := json.NewEncoder(w)
+	trailer.SetEscapeHTML(false)
+	if err := trailer.Encode(memoryExportRecord{Type: "checksum", Checksum: &memoryExportChecksum{
+		Algorithm: "sha256", Digest: hex.EncodeToString(hasher.Sum(nil)), Records: records,
+	}}); err != nil {
+		return summary, fmt.Errorf("write memory export checksum: %w", err)
 	}
 	return summary, nil
 }
