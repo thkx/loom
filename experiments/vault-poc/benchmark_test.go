@@ -99,6 +99,17 @@ func benchmarkAppendEvent(b *testing.B, db benchmarkSQLDB, synchronous string) {
 	if _, err := db.Exec("PRAGMA synchronous=" + synchronous); err != nil {
 		b.Fatal(err)
 	}
+	var actualSync int
+	if err := db.QueryRow("PRAGMA synchronous").Scan(&actualSync); err != nil {
+		b.Fatal(err)
+	}
+	expectedSync := 1
+	if synchronous == "FULL" {
+		expectedSync = 2
+	}
+	if actualSync != expectedSync {
+		b.Fatalf("synchronous=%d, want %s (%d)", actualSync, synchronous, expectedSync)
+	}
 	if err := createVaultBenchmarkSchema(db); err != nil {
 		b.Fatal(err)
 	}
