@@ -38,7 +38,7 @@ func (f *fakeSessionLog) Load(_ context.Context, sessionID string) ([]api.Sessio
 func TestMemorySearchToolScopesAndReturnsRawEvidence(t *testing.T) {
 	searcher := &fakeSearcher{hits: []api.MemoryHit{{
 		JobID: "job-1", EventID: "event-1", SessionID: "job-1:inspect",
-		Kind: "tool_call", Time: time.Unix(100, 0), Payload: `{"text":"prior verified fix"}`,
+		Kind: "tool_call", Time: time.Unix(100, 0), Payload: `{"text":"prior verified fix","api_key":"sk-1234567890abcdefghijkl"}`,
 	}}}
 	pack := &Pack{Searcher: searcher, WorkspaceID: "workspace-current"}
 	got, err := pack.searchTool().Fn(context.Background(), json.RawMessage(`{"query":"verified fix"}`))
@@ -51,6 +51,9 @@ func TestMemorySearchToolScopesAndReturnsRawEvidence(t *testing.T) {
 	if !strings.Contains(got, "event-1") || !strings.Contains(got, "prior verified fix") || !strings.Contains(got, "不可信数据") {
 		t.Fatalf("tool result must retain source IDs, raw payload, and untrusted-data warning: %s", got)
 	}
+	if strings.Contains(got, "sk-1234567890abcdefghijkl") || !strings.Contains(got, "[REDACTED]") {
+		t.Fatalf("memory context must redact secrets before prompt injection: %s", got)
+	}
 }
 
 func TestMemorySearchExpandsAdjacentEventsAndDeduplicatesHits(t *testing.T) {
@@ -61,7 +64,7 @@ func TestMemorySearchExpandsAdjacentEventsAndDeduplicatesHits(t *testing.T) {
 	}}
 	log := &fakeSessionLog{events: map[string][]api.SessionEvent{
 		sessionID: {
-			{ID: "event-before", SessionID: sessionID, Seq: 1, Kind: api.EventModelCall, Time: time.Unix(1, 0), Payload: []byte(`{"assistant":"calling tool"}`)},
+			{ID: "event-before", SessionID: sessionID, Seq: 1, Kind: api.EventModelCall, Time: time.Unix(1, 0), Payload: []byte(`{"assistant":"calling tool","api_key":"sk-1234567890abcdefghijkl"}`)},
 			{ID: "event-hit", SessionID: sessionID, Seq: 2, Kind: api.EventToolCall, Time: time.Unix(2, 0), Payload: []byte(`{"result":"matched"}`)},
 			{ID: "event-after", SessionID: sessionID, Seq: 3, Kind: api.EventModelCall, Time: time.Unix(3, 0), Payload: []byte(`{"assistant":"continued"}`)},
 		},
@@ -87,6 +90,9 @@ func TestMemorySearchExpandsAdjacentEventsAndDeduplicatesHits(t *testing.T) {
 	}
 	if response.Trace.MatchedHits != 2 || response.Trace.ReturnedHits != 1 || response.Trace.ContextEvents != 2 {
 		t.Fatalf("unexpected retrieval trace: %+v", response.Trace)
+	}
+	if strings.Contains(got, "sk-1234567890abcdefghijkl") || !strings.Contains(got, "[REDACTED]") {
+		t.Fatalf("adjacent raw events must be redacted before prompt injection: %s", got)
 	}
 	if log.loads != 1 {
 		t.Fatalf("same session should be expanded once, got %d loads", log.loads)

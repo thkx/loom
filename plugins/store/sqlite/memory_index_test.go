@@ -3,13 +3,15 @@ package sqlite
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/thkx/loom/kernel/eventlog"
+	"github.com/thkx/loom/kernel/security"
 )
 
-func TestSearchEventsReturnsRawEvidenceWithinWorkspace(t *testing.T) {
+func TestSearchEventsReturnsEvidenceWithinWorkspace(t *testing.T) {
 	store, err := Open(filepath.Join(t.TempDir(), "memory.db"))
 	if err != nil {
 		t.Fatalf("open store: %v", err)
@@ -47,8 +49,9 @@ func TestSearchEventsReturnsRawEvidenceWithinWorkspace(t *testing.T) {
 	if hits[0].JobID != "job-a" || hits[0].Event.ID != "event-a" || hits[0].Event.SessionID != "job-a:inspect" {
 		t.Fatalf("unexpected source provenance: %+v", hits[0])
 	}
-	if hits[0].Event.Payload != rawA {
-		t.Fatalf("search must return original raw payload, got %s", hits[0].Event.Payload)
+	rawEvents, err := store.LoadEvents("job-a:inspect")
+	if err != nil || len(rawEvents) != 1 || rawEvents[0].Payload != rawA {
+		t.Fatalf("raw source must remain unchanged: events=%+v err=%v", rawEvents, err)
 	}
 
 	other, err := store.SearchEvents(context.Background(), "workspace-b", "记忆检索", 10)
@@ -83,10 +86,10 @@ func TestSearchEventsCanRebuildIndexFromRawEvents(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("append raw event: %v", err)
 	}
-	if _, err := store.DB.Exec("DROP TRIGGER session_events_fts_ai"); err != nil {
+	if _, err := store.DB.Exec("DROP TRIGGER session_event_search_projection_ai"); err != nil {
 		t.Fatalf("drop FTS trigger: %v", err)
 	}
-	if _, err := store.DB.Exec("DROP TABLE session_events_fts"); err != nil {
+	if _, err := store.DB.Exec("DROP TABLE session_event_search_fts"); err != nil {
 		t.Fatalf("drop derived index: %v", err)
 	}
 	if err := store.Close(); err != nil {
@@ -236,13 +239,13 @@ func TestFTSVersionUpgradeRebuildsAwayStaleDeletedEvents(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("append event: %v", err)
 	}
-	if _, err := store.DB.Exec("DROP TRIGGER session_events_fts_ad"); err != nil {
+	if _, err := store.DB.Exec("DROP TRIGGER session_events_search_ad"); err != nil {
 		t.Fatalf("drop delete trigger to simulate legacy index: %v", err)
 	}
 	if _, err := store.DB.Exec("DELETE FROM session_events WHERE id=?", "event-stale"); err != nil {
 		t.Fatalf("delete raw event without legacy trigger: %v", err)
 	}
-	if _, err := store.DB.Exec("UPDATE memory_index_meta SET version=1 WHERE name='session_events_fts'"); err != nil {
+	if _, err := store.DB.Exec("UPDATE memory_index_meta SET version=2 WHERE name='session_event_search_fts'"); err != nil {
 		t.Fatalf("mark legacy index version: %v", err)
 	}
 	if err := store.Close(); err != nil {
@@ -260,5 +263,72 @@ func TestFTSVersionUpgradeRebuildsAwayStaleDeletedEvents(t *testing.T) {
 	}
 	if len(hits) != 0 {
 		t.Fatalf("stale FTS posting survived version upgrade: %+v", hits)
+	}
+}
+
+func TestMemorySearchProjectionRedactsSecretsButPreservesRawEvidence(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "memory-redaction.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	if err := store.JobStart("job-redact", "redaction fixture", "workspace-redact", "/work/redact"); err != nil {
+		t.Fatalf("create job: %v", err)
+	}
+	raw := `{"text":"database connection diagnostics","api_key":"sk-1234567890abcdefghijkl","nested":{"Authorization":"Bearer abcdefghijklmnopqrstuvwxyz012345","note":"password=hunter2"}}`
+	if err := store.AppendEvent(eventlog.Row{
+		ID: "event-redact", SessionID: "job-redact:step", Seq: 0, Kind: "tool_call",
+		Time: time.Now(), Payload: raw,
+	}); err != nil {
+		t.Fatalf("append event: %v", err)
+	}
+
+	var projected string
+	if err := store.DB.QueryRow("SELECT payload FROM session_event_search_projection WHERE event_id=?", "event-redact").Scan(&projected); err != nil {
+		t.Fatalf("load search projection: %v", err)
+	}
+	for _, secret := range []string{"sk-1234567890abcdefghijkl", "Bearer abcdefghijklmnopqrstuvwxyz012345", "hunter2"} {
+		if strings.Contains(projected, secret) {
+			t.Fatalf("search projection contains secret %q: %s", secret, projected)
+		}
+	}
+	if !strings.Contains(projected, security.RedactedValue) {
+		t.Fatalf("expected redaction marker in projection, got %s", projected)
+	}
+
+	hits, err := store.SearchEvents(context.Background(), "workspace-redact", "database connection", 10)
+	if err != nil {
+		t.Fatalf("search redacted projection: %v", err)
+	}
+	if len(hits) != 1 || strings.Contains(hits[0].Event.Payload, "sk-1234567890abcdefghijkl") {
+		t.Fatalf("search returned missing or unsafe evidence: %+v", hits)
+	}
+
+	secretHits, err := store.SearchEvents(context.Background(), "workspace-redact", "hunter2", 10)
+	if err != nil {
+		t.Fatalf("search secret value: %v", err)
+	}
+	if len(secretHits) != 0 {
+		t.Fatalf("secret value must not be searchable: %+v", secretHits)
+	}
+
+	rawEvents, err := store.LoadEvents("job-redact:step")
+	if err != nil {
+		t.Fatalf("load raw source: %v", err)
+	}
+	if len(rawEvents) != 1 || rawEvents[0].Payload != raw {
+		t.Fatalf("raw evidence must remain unchanged: %+v", rawEvents)
+	}
+
+	if err := store.RebuildEventSearchIndex(); err != nil {
+		t.Fatalf("rebuild redacted projection: %v", err)
+	}
+	var rebuilt string
+	if err := store.DB.QueryRow("SELECT payload FROM session_event_search_projection WHERE event_id=?", "event-redact").Scan(&rebuilt); err != nil {
+		t.Fatalf("load rebuilt projection: %v", err)
+	}
+	if strings.Contains(rebuilt, "sk-1234567890abcdefghijkl") {
+		t.Fatalf("rebuild reintroduced a secret into projection: %s", rebuilt)
 	}
 }

@@ -12,8 +12,9 @@ import (
 	"github.com/thkx/loom/kernel/eventlog"
 )
 
-// AppendEvent 写入一条会话事件。session_events 是只追加的日志（docs/SESSION_LOG.md
-// 的核心设计原则），所以这里没有 ON CONFLICT 覆盖逻辑——和 SaveStep/Put 不一样，
+// AppendEvent 在一个事务中写入 raw session event 和脱敏 search projection。
+// session_events 是只追加的日志（docs/SESSION_LOG.md 的核心设计原则），所以这里没有
+// ON CONFLICT 覆盖逻辑——和 SaveStep/Put 不一样，
 // 同一个 (session_id, seq) 理论上不应该被写两次；如果调用方真的传了重复的
 // (session_id, seq)，让它用主键 ID 冲突的方式报错，而不是静默覆盖，这样能第一时间
 // 发现调用方的序号分配逻辑有 bug，而不是悄悄丢失一条历史记录。
@@ -22,10 +23,26 @@ func (s *Store) AppendEvent(e eventlog.Row) error {
 	if ts.IsZero() {
 		ts = time.Now()
 	}
-	_, err := s.DB.Exec(`INSERT INTO session_events(id,session_id,seq,kind,ts,payload)
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.Exec(`INSERT INTO session_events(id,session_id,seq,kind,ts,payload)
 		VALUES(?,?,?,?,?,?)`,
-		e.ID, e.SessionID, e.Seq, e.Kind, ts.UnixMilli(), e.Payload)
-	return err
+		e.ID, e.SessionID, e.Seq, e.Kind, ts.UnixMilli(), e.Payload); err != nil {
+		return err
+	}
+	var rowid int64
+	if err := tx.QueryRow("SELECT rowid FROM session_events WHERE id=?", e.ID).Scan(&rowid); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`INSERT INTO session_event_search_projection(rowid,event_id,session_id,kind,payload)
+		VALUES(?,?,?,?,?)`, rowid, e.ID, e.SessionID, e.Kind, redactMemoryPayload(e.Payload)); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // LoadEvents 按 session_id 读出全部事件，按 seq 升序——docs/SESSION_LOG.md 第2.2节：
