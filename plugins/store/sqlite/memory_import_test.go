@@ -3,6 +3,7 @@ package sqlite
 import (
 	"bytes"
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -225,5 +226,53 @@ func TestImportJobIDGuardMatchesUnicodeSessionPrefixes(t *testing.T) {
 	defer tx.Rollback()
 	if err := ensureImportJobIDUnclaimed(context.Background(), tx, "任务"); err == nil {
 		t.Fatal("expected unicode job ID prefix collision to be detected")
+	}
+}
+
+
+type cancelAfterRead struct {
+	cancel context.CancelFunc
+	done   bool
+}
+
+func (r *cancelAfterRead) Read(p []byte) (int, error) {
+	if r.done {
+		return 0, context.Canceled
+	}
+	r.done = true
+	n, err := bytes.NewReader([]byte("partial archive")).Read(p)
+	r.cancel()
+	return n, err
+}
+
+func TestImportWorkspaceHonorsCancellationBeforeAndDuringSpooling(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "cancel-import.db"))
+	if err != nil {
+		t.Fatalf("open destination store: %v", err)
+	}
+	defer store.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := store.ImportWorkspace(ctx, strings.NewReader("unused"), "destination-workspace", "/destination/workspace"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected pre-canceled import context, got %v", err)
+	}
+
+	ctx, cancel = context.WithCancel(context.Background())
+	defer cancel()
+	source := &cancelAfterRead{cancel: cancel}
+	if _, err := store.ImportWorkspace(ctx, source, "destination-workspace", "/destination/workspace"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected cancellation during spooling, got %v", err)
+	}
+
+	var jobs, events int
+	if err := store.DB.QueryRow("SELECT COUNT(*) FROM jobs").Scan(&jobs); err != nil {
+		t.Fatalf("count jobs: %v", err)
+	}
+	if err := store.DB.QueryRow("SELECT COUNT(*) FROM session_events").Scan(&events); err != nil {
+		t.Fatalf("count events: %v", err)
+	}
+	if jobs != 0 || events != 0 {
+		t.Fatalf("canceled import modified destination: jobs=%d events=%d", jobs, events)
 	}
 }
