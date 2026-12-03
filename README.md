@@ -342,7 +342,7 @@ go run ./cmd/loom steer -ctl :8787 -interrupt <job_id> ""
 # 进程崩溃或被杀死后，从中断的 DAG 任务继续跑
 go run ./cmd/loom resume <job_id>
 
-# 导出当前工作区的 RAW-RAG 原始记录（JSONL，不覆盖已有文件）
+# 导出当前工作区的 RAW-RAG 原始记录（JSONL + SHA-256 完整性校验，不覆盖已有文件）
 go run ./cmd/loom memory export -db loom.db -workdir . -out loom-memory.jsonl
 ```
 
