@@ -18,6 +18,7 @@ type fakeJobStore struct {
 	workspacePaths map[string]string
 	executionModes map[string]string
 	steps          map[string]map[string]dag.StepRow
+	loadStepsCalls int
 	ended          []string // records "<id>:<status>" for JobEnd calls, for assertions
 }
 
@@ -56,6 +57,7 @@ func (f *fakeJobStore) JobWorkspace(id string) (string, string, error) {
 }
 
 func (f *fakeJobStore) LoadSteps(job string) (map[string]dag.StepRow, error) {
+	f.loadStepsCalls++
 	return f.steps[job], nil
 }
 
@@ -177,5 +179,8 @@ func TestResumeRejectsArchiveBeforeLoadingSteps(t *testing.T) {
 	}
 	if len(store.ended) != 0 {
 		t.Fatalf("archive rejection must not mutate job status: %v", store.ended)
+	}
+	if store.loadStepsCalls != 0 {
+		t.Fatalf("archive rejection must happen before loading steps; calls=%d", store.loadStepsCalls)
 	}
 }
