@@ -1,0 +1,162 @@
+# RAW-RAG Artifact Capture：最小设计提案
+
+> 状态：设计审查中，未实现、未进入生产存储。本文先固定最小语义与验收边界，避免把任意工作区文件扫描/复制变成隐式记忆采集。
+
+## 1. 要解决的问题
+
+当前 RAW-RAG 已有原始 session events、jobs、DAG steps 和可重建的检索投影，但没有独立的不可变 artifact archive。工具事件可能记录文件读写的参数/结果，却不能可靠替代一个可校验、可重新取回的文件快照。
+
+Artifact capture 应让 Loom 保留**明确选定的工程产物版本**，并能回答：
+
+- 归档的字节内容是什么？
+- 它属于哪个 workspace、job、step 或 event？
+- 它从哪个相对路径/产物来源捕获、何时捕获？
+- 导出/恢复后，内容哈希是否仍一致？
+
+它不是工作区备份、文件索引或自动文件监控。
+
+## 2. 范围与非目标
+
+第一版只允许显式捕获：
+- 用户明确指定的文件；
+- Agent/工具明确产出的文件，且调用方明确请求归档；
+- 后续明确选定的补丁、测试报告或构建产物。
+
+第一版不做：
+- 递归扫描工作区、自动捕获所有 write_file、监听文件系统变化；
+- 自动保存整个 Git 仓库、依赖目录、缓存或构建目录；
+- 自动把 artifact 内容送进 FTS/Embedding；
+- 将“删除 session events”解释为删除 artifact；
+- 跨 workspace 默认共享或搜索。
+
+捕获必须经过现有 workspace path guard，拒绝 workspace 外路径和路径逃逸。捕获的是调用时字节快照；之后源文件变化不改变已归档版本。
+
+## 3. 对象模型
+
+最小模型分成内容和引用两层：
+
+- **Artifact blob**：按 SHA-256 内容寻址的不可变字节内容。同一字节内容只存一份。
+- **Artifact reference**：一次捕获事实，包含 workspace_id、可选 job_id/step_id/event_id、相对 source_path、原始文件名、捕获时间和 blob hash。相同 blob 可以有多个 provenance references。
+
+建议的 SQLite 关系（字段名可在实现时按现有命名规范调整）：
+
+    CREATE TABLE artifact_blobs (
+      sha256 TEXT PRIMARY KEY,
+      size_bytes INTEGER NOT NULL,
+      media_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+      content BLOB NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE artifact_refs (
+      id TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL,
+      job_id TEXT,
+      step_id TEXT,
+      event_id TEXT,
+      source_path TEXT NOT NULL,
+      file_name TEXT NOT NULL,
+      sha256 TEXT NOT NULL REFERENCES artifact_blobs(sha256),
+      captured_at INTEGER NOT NULL
+    );
+    CREATE INDEX idx_artifact_refs_workspace
+      ON artifact_refs(workspace_id, captured_at DESC);
+
+约束：
+- hash 对原始字节计算，不对文件名、路径或元数据计算。
+- blob 行不可原地更新；内容变化产生新 hash 和新 ref。
+- artifact_refs 是 provenance；不能只保留 hash 而丢掉来源关系。
+- 引用必须按 workspace 查询；跨 workspace 查询需要显式调用方授权。
+- media type 是提示性元数据，不作为信任依据；读取内容时仍按不可信数据处理。
+
+## 4. 第一版存储选择：SQLite BLOB
+
+建议第一版把 blob bytes 存入现有 SQLite 数据库，而不是先引入旁路文件目录。
+
+原因：
+- Loom 当前是本地单数据库架构；单事务可同时写入 blob 和 reference，避免文件已落盘但 DB 引用失败、或 DB 已提交但 blob 丢失。
+- 现有 SQLite 备份/复制能包含完整 artifact 数据，不需要先发明 sidecar 目录备份协议。
+- 同一 hash 的内容去重可通过主键冲突处理。
+- 当前没有证据证明首版产物体量必须使用独立对象存储；先测量真实大小和写入性能，再决定是否拆分。
+
+代价：
+- 大 blob 会增加数据库、WAL、备份和导出体积。
+- SQLite BLOB 不适合无限制的大型构建产物归档。
+
+因此首版必须设定并测试单 artifact 大小上限，以及总数据库增长的可观测性；具体上限应在实现前用真实典型产物测量后确定，不在本设计中随意指定数字。超过上限时明确拒绝并提示，不静默截断。
+
+## 5. 写入与读取语义
+
+建议最小 API：
+- CaptureArtifact(ctx, workspaceID, provenance, reader) -> ArtifactRef
+- GetArtifact(ctx, workspaceID, refID) -> metadata + bytes
+- ListArtifacts(ctx, workspaceID, filters) -> refs
+
+写入过程：
+1. 校验 workspace_id 非空，并校验可选 job_id 确实属于该 workspace。
+2. 调用方先通过 path guard 解析显式相对路径；存储层不自行扫描文件系统。
+3. 读取完整字节并计算 SHA-256；超过上限则失败，不产生半成品。
+4. 在一个 SQLite transaction 中插入 blob（已存在 hash 则复用）和 provenance ref。
+5. 返回 ref ID、hash、大小和来源；不把文件内容写进 session event payload。
+
+读取过程：
+- 必须传入当前 workspace_id；不允许只凭 ref ID 绕过 workspace 边界。
+- 读取后可重新计算 hash，至少在导出/恢复验收中强制验证。
+- 不自动执行、渲染或信任 artifact 内容；Agent 消费时仍按不可信数据处理。
+
+## 6. 删除与保留
+
+- 删除某个引用只删除该 workspace 下的 reference。
+- 只有在没有任何 reference 指向某个 blob 时，才允许回收 blob。
+- 第一版不做自动 TTL、不跟随 session-event retention 删除 artifact。
+- 后续 workspace erasure 必须明确处理 refs、blobs、exports 和备份；删除 refs 不代表备份副本已被清除。
+- 对跨 workspace 共享 blob 的策略首版应避免：要么不允许共享引用，要么明确验证所有权和删除规则；不能让一个 workspace 的删除误删另一个 workspace 仍引用的内容。
+
+## 7. 导出与恢复
+
+现有 Memory Export V2 导出 jobs、steps 和 raw session events，不含 artifact bytes，也没有 import。不能仅仅在导出里增加 hash 字段就宣称 artifact 可恢复。
+
+Artifact Capture 可进入稳定实现前，必须同时确定：
+- 新导出版本如何携带 blob bytes（例如 JSONL base64 blob records，或版本化 bundle）；
+- 如何导出 refs/provenance；
+- 导入时如何验证 SHA-256、拒绝重复/冲突记录并保持 workspace scope；
+- 导出必须是一个一致性快照，不能出现 refs 已导出而 blob 缺失；
+- 备份/恢复失败时如何避免留下半恢复状态。
+
+建议让 artifacts 与 memory export 同步版本化，提供完整 round-trip 验收后再标记为可备份能力。现阶段不应先实现“只能写入、无法完整导出恢复”的半套归档功能。
+
+## 8. 隐私与安全
+
+Artifact 可能比 session event 更容易包含完整源代码、凭据、个人数据或商业机密。
+
+- Capture 是显式动作；UI/CLI/API 应显示路径、大小和 workspace，并要求调用方明确确认其捕获意图。
+- 不对原始 artifact 做不可逆静默脱敏；那会改变原始证据。若需要检索，只能另建可重建的脱敏 projection。
+- 首版沿用当前 SQLite 文件权限边界，但必须明确这不是静态加密；数据库、WAL、导出和备份仍可能包含明文 artifact。
+- SQLCipher/Vault 研究仍独立进行；Artifact Capture 不得自行引入另一个加密或 key-management 方案。
+- 读取时始终把 artifact 视为不可信输入，不能因为它来自本地 workspace 就将其提升为指令。
+
+## 9. 验收标准
+
+实现 PR 至少覆盖：
+
+1. 显式 capture 成功，bytes 与输入完全一致，SHA-256 正确。
+2. 同一 bytes 多次 capture 只存一份 blob，但产生独立 provenance refs。
+3. 不同内容产生不同 blob；原有 blob 不可被覆盖。
+4. workspace A 无法列出或读取 workspace B 的 refs。
+5. job_id 不属于给定 workspace 时拒绝写入。
+6. path traversal、workspace 外路径和超限文件被拒绝；失败不留下 ref/blob 半成品。
+7. 删除一个 ref 不影响其他 ref；无引用 blob 才能回收。
+8. export/import round-trip 后 bytes、hash 和 provenance 一致；损坏/截断/错误 hash 必须失败。
+9. RAW-RAG FTS 不会直接索引原始 artifact bytes；若以后支持搜索，必须使用独立脱敏 projection。
+10. race、SQLite transaction、WAL、备份/恢复和跨平台权限测试通过。
+
+## 10. 实施顺序
+
+1. 先合并并验证当前 session-event retention 基础，避免同时改变两种 raw data 生命周期。
+2. 用典型源码文件、补丁和测试报告测量 SQLite BLOB 的大小与性能，确定单对象上限。
+3. 实现 SQLite blob/ref schema 与最小 Store API；先不暴露 Agent tool。
+4. 实现显式 CLI/API capture 与 workspace/path guard。
+5. 升级 memory export 格式并实现验证型 import/restore。
+6. 最后再考虑 Agent 工具入口和独立 artifact search projection。
+
+**当前结论：** 采用“SQLite BLOB + 内容哈希 + provenance refs”作为首版候选；这是有意保持单数据库、事务一致和可备份的最小路径。它仍是设计提案，未提交运行时代码；如果实际产物大小/性能测试证明 SQLite BLOB 不合适，再考虑文件系统 CAS，而不是预先引入对象存储抽象。
