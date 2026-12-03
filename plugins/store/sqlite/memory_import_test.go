@@ -276,3 +276,25 @@ func TestImportWorkspaceHonorsCancellationBeforeAndDuringSpooling(t *testing.T) 
 		t.Fatalf("canceled import modified destination: jobs=%d events=%d", jobs, events)
 	}
 }
+
+
+func TestCopyMemoryImportSpoolEnforcesSizeLimit(t *testing.T) {
+	var dst bytes.Buffer
+	n, err := copyMemoryImportSpool(&dst, strings.NewReader("12345"), 5)
+	if err != nil || n != 5 || dst.String() != "12345" {
+		t.Fatalf("exact-limit copy failed: n=%d data=%q err=%v", n, dst.String(), err)
+	}
+
+	dst.Reset()
+	n, err = copyMemoryImportSpool(&dst, strings.NewReader("123456"), 5)
+	if err == nil || n != 6 || dst.String() != "123456" {
+		t.Fatalf("oversized copy was not rejected: n=%d data=%q err=%v", n, dst.String(), err)
+	}
+}
+
+func TestValidateMemoryExportRejectsOversizedJSONLRecord(t *testing.T) {
+	input := strings.Repeat("x", memoryImportMaxLineBytes+1) + "\\n"
+	if _, err := validateMemoryExport(strings.NewReader(input)); err == nil || !strings.Contains(err.Error(), "record exceeds") {
+		t.Fatalf("expected oversized JSONL record rejection, got %v", err)
+	}
+}
