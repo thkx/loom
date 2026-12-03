@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/thkx/loom/kernel/api"
+	"github.com/thkx/loom/kernel/security"
 )
 
 const (
@@ -77,7 +78,7 @@ func (p *Pack) buildResponse(ctx context.Context, query string, hits []api.Memor
 			break
 		}
 		result := memoryResult{MemoryHit: hit}
-		result.Payload, budget, result.PayloadTruncated = takeText(hit.Payload, maxMemoryHitRunes, budget)
+		result.Payload, budget, result.PayloadTruncated = takeText(security.RedactMemoryPayload(hit.Payload), maxMemoryHitRunes, budget)
 		if result.PayloadTruncated {
 			response.Trace.Truncated = true
 		}
@@ -106,7 +107,7 @@ func (p *Pack) buildResponse(ctx context.Context, query string, hits []api.Memor
 					response.Trace.Truncated = true
 					break
 				}
-				payload, remaining, truncated := takeText(string(event.Payload), maxMemoryContextRunes, budget)
+				payload, remaining, truncated := takeText(security.RedactMemoryPayload(string(event.Payload)), maxMemoryContextRunes, budget)
 				budget = remaining
 				result.Context = append(result.Context, memoryContextEvent{
 					EventID: event.ID, Seq: event.Seq, Kind: string(event.Kind),
