@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/binary"
+	"errors"
 	"encoding/hex"
 	"os"
 	"os/exec"
@@ -207,10 +208,6 @@ func TestSQLCipherRejectsTamperedWALFrame(t *testing.T) {
 		t.Fatal("last WAL frame is not a commit frame")
 	}
 
-	// Change encrypted page bytes, then recompute SQLite's unkeyed WAL frame
-	// checksum. SQLite should accept the frame checksum and SQLCipher's page
-	// HMAC should be the layer that rejects the modified page.
-	wal[frameOffset+24+100] ^= 0x40
 	var seed0, seed1 uint32
 	if frameCount == 1 {
 		seed0 = binary.BigEndian.Uint32(wal[24:28])
@@ -223,6 +220,20 @@ func TestSQLCipherRejectsTamperedWALFrame(t *testing.T) {
 	checksumInput := make([]byte, 0, 8+pageSize)
 	checksumInput = append(checksumInput, wal[frameOffset:frameOffset+8]...)
 	checksumInput = append(checksumInput, wal[frameOffset+24:frameOffset+24+pageSize]...)
+	original0, original1 := sqliteWALChecksum(checksumInput, checksumBigEndian, seed0, seed1)
+	stored0 := binary.BigEndian.Uint32(wal[frameOffset+16 : frameOffset+20])
+	stored1 := binary.BigEndian.Uint32(wal[frameOffset+20 : frameOffset+24])
+	if original0 != stored0 || original1 != stored1 {
+		t.Fatalf("WAL checksum helper mismatch: calculated=(%08x,%08x) stored=(%08x,%08x)", original0, original1, stored0, stored1)
+	}
+
+	// Change encrypted page bytes, then recompute SQLite's unkeyed WAL frame
+	// checksum. SQLite should accept the frame checksum and SQLCipher's page
+	// HMAC should be the layer that rejects the modified page.
+	wal[frameOffset+24+100] ^= 0x40
+	checksumInput = checksumInput[:0]
+	checksumInput = append(checksumInput, wal[frameOffset:frameOffset+8]...)
+	checksumInput = append(checksumInput, wal[frameOffset+24:frameOffset+24+pageSize]...)
 	checksum0, checksum1 := sqliteWALChecksum(checksumInput, checksumBigEndian, seed0, seed1)
 	binary.BigEndian.PutUint32(wal[frameOffset+16:frameOffset+20], checksum0)
 	binary.BigEndian.PutUint32(wal[frameOffset+20:frameOffset+24], checksum1)
@@ -233,6 +244,8 @@ func TestSQLCipherRejectsTamperedWALFrame(t *testing.T) {
 	damaged := openKeyed(t, "loom-sqlcipher-wal-tampered-copy", tamperedPath, key)
 	if err := damaged.QueryRow("SELECT payload FROM wal_tamper_probe WHERE id=1").Scan(&got); err == nil {
 		t.Fatalf("tampered WAL page passed SQLCipher authentication: %q", got)
+	} else if errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("SQLite ignored the tampered WAL frame instead of SQLCipher rejecting its page HMAC: %v", err)
 	}
 }
 
