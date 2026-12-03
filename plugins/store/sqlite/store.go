@@ -20,7 +20,7 @@ import (
 const schema = `
 CREATE TABLE IF NOT EXISTS jobs (
   id TEXT PRIMARY KEY, task TEXT NOT NULL, status TEXT NOT NULL,
-  execution_mode TEXT NOT NULL DEFAULT 'live',
+  execution_mode TEXT NOT NULL DEFAULT 'live' CHECK (execution_mode IN ('live', 'archive')),
   workspace_id TEXT NOT NULL DEFAULT '', workspace_path TEXT NOT NULL DEFAULT '',
   spent REAL DEFAULT 0, error TEXT, result TEXT,
   created_at INTEGER NOT NULL, ended_at INTEGER
