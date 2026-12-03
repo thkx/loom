@@ -677,7 +677,8 @@ selfheal 的设计落地顺序全部四步完成，但**整体仍然没有真的
 - [ ] **R1 余项**：完成敏感字段脱敏/保留策略和 artifact capture 内容哈希；保证 raw source 可导出；评估静态加密和 workspace 移动后的显式重绑方式。
 - [x] **FTS5 运行时预检**：新增测试确认当前 modernc SQLite 构建包含 FTS5，正式索引实现可以基于现有依赖，不需要引入新数据库。
 - [x] **R2 基础检索**：验证 FTS5/trigram；建立外部内容索引和增量触发器，支持从 session_events 重建；`SearchEvents` 按 workspace 过滤并返回原始 payload/source ID；coder/researcher 可通过只读 `memory_search` 工具检索，结果明确标记为不可信历史数据。
-- [ ] **R2 检索质量完善**：补齐证据扩展、去重、上下文预算和 retrieval trace；建立离线查询集评估召回/精度，避免把大量低相关历史注入 prompt。
+- [x] **R2 证据组装与检索 trace**：命中事件前后各扩展一条同 session 事件；对命中和上下文 event ID 去重；限制总返回 payload 约 16,000 字符（单条命中最多 4,000、上下文事件最多 2,000），按 UTF-8 rune 边界截断；返回 query、workspace scope、检索策略、命中/返回数、上下文数和截断状态。基础测试通过：[run 47005059978](https://github.com/thkx/loom/actions/runs/47005059978)。
+- [ ] **R2 检索质量评估**：建立固定离线查询集，评估不同工程问题的 precision/recall、误召回和排序质量；将当前字符预算升级为 token-aware 预算前先验证必要性；评估前不做自动上下文注入。
 - [ ] **R3 Optional Adaptive Memory**：仅在 R2 的实测质量不足时再加 embeddings/hybrid search；摘要、标签和经验提取始终保留原始来源引用，可重建、可纠正。
 - 明确暂缓：向量数据库、图数据库、Redis/NATS、独立记忆微服务，以及默认跨 workspace 全局检索。
 

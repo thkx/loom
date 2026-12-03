@@ -1,6 +1,6 @@
 # RAW-RAG 记忆系统设计
 
-> 状态：R2 第一版 workspace-scoped 词法检索已实现，并接入 coder/researcher Agent；R1 数据治理与 R2 证据组装/评测仍未完成。本文区分已实现能力和明确未实现项。
+> 状态：R2 第一版 workspace-scoped 词法检索已实现，并接入 coder/researcher Agent；已加入相邻事件扩展、去重、字符预算和检索 trace。R1 数据治理与 R2 离线质量评测仍未完成。本文区分已实现能力和明确未实现项。
 
 ## 1. 目标与原则
 
@@ -106,8 +106,9 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 - [x] 使用 SQLite FTS5 trigram 建立 external-content 可重建索引；`session_events` 仍是唯一 raw source，新事件由 insert trigger 增量索引，索引缺失/版本变化时可重建。
 - [x] `SearchEvents` 通过 session_id → job_id → jobs.workspace_id 强制 workspace 过滤，按 BM25 排序并返回原始 payload 与 job/session/event 来源；短于 3 个 rune 的查询回退到 workspace-scoped substring 搜索。
 - [x] 暴露最小 Search 接口，并接入 coder/researcher 的只读 `memory_search` 工具；没有 workspace 身份时拒绝检索，结果标记为不可信数据。工具层限制最多 10 条、每条 payload 最多 4,000 字符。
-- [ ] 实现命中事件的上下文扩展、跨结果去重、token-aware 上下文预算和 retrieval trace。
-- [ ] 建立离线查询集评估召回/精度，再决定是否自动上下文注入或引入 Embedding。
+- [x] 命中事件扩展同 session 前后各一条事件；去重命中和上下文 event ID；按 UTF-8 rune 边界实施 16,000 字符总 payload 预算（单条命中最多 4,000、上下文事件最多 2,000）。
+- [x] 返回 retrieval trace：query、workspace scope、检索策略、匹配/返回数量、上下文事件数量和截断状态；该工具输出也会进入 session event log。
+- [ ] 建立离线查询集评估 precision/recall、误召回和排序质量；再决定是否需要 token-aware 预算、自动上下文注入或引入 Embedding。
 - 验收：给定任务查询能返回正确 workspace 的原始证据，并且每条结果可回溯到 source ID。
 
 ### R3：Optional Adaptive Memory
