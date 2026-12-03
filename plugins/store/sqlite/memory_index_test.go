@@ -172,3 +172,93 @@ func TestSearchEventsOfflineQuerySet(t *testing.T) {
 		})
 	}
 }
+
+func TestDeletingRawEventRemovesDerivedSearchEntry(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "memory-delete.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	if err := store.JobStart("job-delete", "retention fixture", "workspace-delete", "/work/delete"); err != nil {
+		t.Fatalf("create job: %v", err)
+	}
+	if err := store.AppendEvent(eventlog.Row{
+		ID: "event-delete", SessionID: "job-delete:step", Seq: 0, Kind: "tool_call",
+		Time: time.Now(), Payload: `{"text":"unique retention marker"}`,
+	}); err != nil {
+		t.Fatalf("append event: %v", err)
+	}
+
+	before, err := store.SearchEvents(context.Background(), "workspace-delete", "retention marker", 10)
+	if err != nil {
+		t.Fatalf("search before delete: %v", err)
+	}
+	if len(before) != 1 || before[0].Event.ID != "event-delete" {
+		t.Fatalf("expected event before delete, got %+v", before)
+	}
+
+	if _, err := store.DB.Exec("DELETE FROM session_events WHERE id=?", "event-delete"); err != nil {
+		t.Fatalf("delete raw event: %v", err)
+	}
+	after, err := store.SearchEvents(context.Background(), "workspace-delete", "retention marker", 10)
+	if err != nil {
+		t.Fatalf("search after delete: %v", err)
+	}
+	if len(after) != 0 {
+		t.Fatalf("deleted raw event remains in FTS search results: %+v", after)
+	}
+
+	if err := store.RebuildEventSearchIndex(); err != nil {
+		t.Fatalf("rebuild index after delete: %v", err)
+	}
+	afterRebuild, err := store.SearchEvents(context.Background(), "workspace-delete", "retention marker", 10)
+	if err != nil {
+		t.Fatalf("search after rebuild: %v", err)
+	}
+	if len(afterRebuild) != 0 {
+		t.Fatalf("deleted raw event reappeared after index rebuild: %+v", afterRebuild)
+	}
+}
+
+func TestFTSVersionUpgradeRebuildsAwayStaleDeletedEvents(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "memory-upgrade.db")
+	store, err := Open(path)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	if err := store.JobStart("job-upgrade", "legacy index fixture", "workspace-upgrade", "/work/upgrade"); err != nil {
+		t.Fatalf("create job: %v", err)
+	}
+	if err := store.AppendEvent(eventlog.Row{
+		ID: "event-stale", SessionID: "job-upgrade:step", Seq: 0, Kind: "tool_call",
+		Time: time.Now(), Payload: `{"text":"legacy stale index marker"}`,
+	}); err != nil {
+		t.Fatalf("append event: %v", err)
+	}
+	if _, err := store.DB.Exec("DROP TRIGGER session_events_fts_ad"); err != nil {
+		t.Fatalf("drop delete trigger to simulate legacy index: %v", err)
+	}
+	if _, err := store.DB.Exec("DELETE FROM session_events WHERE id=?", "event-stale"); err != nil {
+		t.Fatalf("delete raw event without legacy trigger: %v", err)
+	}
+	if _, err := store.DB.Exec("UPDATE memory_index_meta SET version=1 WHERE name='session_events_fts'"); err != nil {
+		t.Fatalf("mark legacy index version: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close legacy store: %v", err)
+	}
+
+	reopened, err := Open(path)
+	if err != nil {
+		t.Fatalf("reopen store and migrate FTS: %v", err)
+	}
+	defer reopened.Close()
+	hits, err := reopened.SearchEvents(context.Background(), "workspace-upgrade", "legacy stale index", 10)
+	if err != nil {
+		t.Fatalf("search after FTS version upgrade: %v", err)
+	}
+	if len(hits) != 0 {
+		t.Fatalf("stale FTS posting survived version upgrade: %+v", hits)
+	}
+}
