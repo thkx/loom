@@ -341,13 +341,16 @@ go run ./cmd/loom steer -ctl :8787 -interrupt <job_id> ""
 
 # 进程崩溃或被杀死后，从中断的 DAG 任务继续跑
 go run ./cmd/loom resume <job_id>
+
+# 导出当前工作区的 RAW-RAG 原始记录（JSONL，不覆盖已有文件）
+go run ./cmd/loom memory export -db loom.db -workdir . -out loom-memory.jsonl
 ```
 
 ## 目录结构
 
 ```
 loom/
-├── cmd/loom/main.go          # run / resume / steer 三个子命令
+├── cmd/loom/main.go          # run / resume / steer / approve / ask / memory export 等 CLI 子命令
 ├── kernel/
 │   ├── api/        插件与内核之间的稳定契约（v1）
 │   ├── plugin/      插件宿主：注册、Boot、Teardown
@@ -368,6 +371,7 @@ loom/
 │   ├── approval/            真正阻塞等待的审批器 + Asker（ask_user 的交互实现）
 │   ├── store/sqlite/        personal profile 默认存储（含步骤级状态，用于 resume）
 │   ├── pack/general/        示例场景包（ask_user 归属在这里，research 包复用）
+│   ├── pack/memory/        workspace-scoped RAW-RAG memory_search 工具
 │   ├── pack/code/           读写文件 + 跑命令，按工具分级声明权限
 │   ├── pack/files/          list_dir / stat_path，通用文件只读工具
 │   ├── pack/research/       web_search / fetch_url / put_fact / get_fact / list_facts
