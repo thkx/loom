@@ -24,6 +24,7 @@ Validation includes:
 - Steps follow jobs, refer to an existing job, and have unique (job_id, step_id) identities.
 - Session events follow jobs/steps, resolve their job through the existing session_id prefix convention, and have unique event IDs and (session_id, seq) pairs.
 - The final SHA-256 checksum record must cover exactly all preceding JSONL records, including their newline bytes; no data may follow it.
+- Resource bounds: the import spool is limited to 512 MiB total, each JSONL record to 8 MiB, and the archive to 1,000,000 records including the header. Oversized input is rejected before destination writes.
 - Unterminated JSONL records, unknown record types, invalid ordering, missing checksum, and checksum mismatch are rejected.
 
 The validator supports a first-pass workflow: callers can validate a file, close it, then reopen it for a later transactional apply pass. The apply pass must revalidate or otherwise bind itself to the exact same immutable file bytes (for example, by comparing a whole-file digest) to avoid a time-of-check/time-of-use substitution.
