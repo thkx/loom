@@ -194,19 +194,21 @@ rollback boundary: deleting a committed-but-not-checkpointed WAL still rolls
 back that transaction, so SQLCipher alone does not provide freshness or
 anti-rollback protection.
 
-The same event + FTS projection benchmark measured SQLCipher WAL in both
-SQLite durability modes. With `synchronous=NORMAL`, the plain/keyed medians
-were about 0.342/0.437 ms/op (one plain sample outlier at 0.531 ms). With
-`synchronous=FULL`, plain WAL measured 0.414–0.445 ms/op and keyed WAL
-0.465–0.471 ms/op, about 12% median overhead. Both modes used roughly
-1,302–1,303 B/op and 35 allocs/op. The current modernc baseline measured 0.464–0.473 ms/op with
-`synchronous=NORMAL` and 0.420–0.425 ms/op with `synchronous=FULL`. Keyed
-SQLCipher WAL/FULL at 0.465–0.471 ms/op is about 11% slower than the current
-modernc WAL/FULL baseline while providing page encryption and HMAC. By
-contrast, authenticated vault rollback-journal writes remain about 8.0–8.3
-ms/op with roughly 1.8 MB allocated per event. This makes SQLCipher the
-stronger technical candidate so far, subject to updating its bundled version
-and validating the platform build/release burden.
+Same-run append-event + FTS5 benchmarks show SQLCipher is in the same
+general performance class as Loom's current WAL store, but results vary by
+runner and sync mode. On one native macOS runner (three 2-second samples),
+modernc WAL/NORMAL had a 0.283 ms/op median; plain/keyed SQLCipher WAL/NORMAL
+had 0.235/0.406 ms/op medians. With FULL sync, modernc WAL had a 0.469 ms/op
+median and plain/keyed SQLCipher WAL had 0.514/0.548 ms/op medians. SQLCipher
+used roughly 1.3 KB/op and 35 allocs/op. These samples include notable
+outliers, so they are directional, not a stable performance claim. A separate
+Linux SQLCipher run measured keyed WAL at 0.275–0.280 ms/op with NORMAL and
+0.400–0.405 ms/op with FULL; the matching same-run Linux baseline could not
+complete because GitHub's Ubuntu jobs failed before runner allocation.
+Authenticated vault rollback-journal writes remain about 8.0–8.3 ms/op with
+roughly 1.8 MB allocated per event. SQLCipher is still the stronger candidate
+by a wide margin, but its performance must be re-measured on the target
+workload before adoption.
 
 The tested `0xCarbon/go-sqlite3@v1.15.1` bundles SQLCipher 4.17.0. Upstream
 released SQLCipher 4.21.0 on 2026-12-01 as a maintenance release and explicitly
