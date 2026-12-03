@@ -38,8 +38,14 @@ func TestSessionEventRetentionIsWorkspaceScopedAndKeepsDerivedIndexConsistent(t 
 	if err := store.JobEnd("job-resumable", "failed", 0, nil, "interrupted"); err != nil {
 		t.Fatalf("fail resumable job: %v", err)
 	}
-	if err := store.SaveStep("job-resumable", "step-1", "coder", "input", "pending", "", "", nil); err != nil {
+	if err := store.SaveStep("job-a", "step-done", "coder", "input", "done", "finished", "", nil); err != nil {
+		t.Fatalf("save completed step: %v", err)
+	}
+	if err := store.SaveStep("job-resumable", "step-pending", "coder", "input", "pending", "", "", nil); err != nil {
 		t.Fatalf("save pending resumable step: %v", err)
+	}
+	if err := store.SaveStep("job-resumable", "step-failed", "coder", "input", "failed", "", "interrupted", nil); err != nil {
+		t.Fatalf("save failed resumable step: %v", err)
 	}
 
 	cutoff := time.Unix(200, 0)
