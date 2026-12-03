@@ -177,8 +177,8 @@ func ensureImportJobIDUnclaimed(ctx context.Context, tx *sql.Tx, jobID string) e
 		{table: "decisions", query: "SELECT EXISTS(SELECT 1 FROM decisions WHERE job=?)", args: []any{jobID}},
 		{table: "events", query: "SELECT EXISTS(SELECT 1 FROM events WHERE job=?)", args: []any{jobID}},
 		{table: "steps", query: "SELECT EXISTS(SELECT 1 FROM steps WHERE job=?)", args: []any{jobID}},
-		{table: "session_events", query: "SELECT EXISTS(SELECT 1 FROM session_events WHERE session_id=? OR substr(session_id,1,?)=?)",
-			args: []any{jobID, len(jobID) + 1, jobID + ":"}},
+		{table: "session_events", query: "SELECT EXISTS(SELECT 1 FROM session_events WHERE session_id=? OR substr(session_id,1,length(?)+1)=?)",
+			args: []any{jobID, jobID, jobID + ":"}},
 	}
 	for _, check := range checks {
 		var exists bool
