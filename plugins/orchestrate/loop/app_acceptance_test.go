@@ -353,10 +353,10 @@ func TestResumeContinuesPendingDAGSteps(t *testing.T) {
 	if err := store.JobStart(jobID, "Continue the interrupted acceptance DAG."); err != nil {
 		t.Fatalf("create persisted job: %v", err)
 	}
-	if err := store.SaveStep(jobID, "inspect", "done", "Inspection already completed", "", nil); err != nil {
+	if err := store.SaveStep(jobID, "inspect", "coder", "Inspect the acceptance workspace.", "done", "Inspection already completed", "", nil); err != nil {
 		t.Fatalf("persist completed upstream step: %v", err)
 	}
-	if err := store.SaveStep(jobID, "report", "pending", "", "", []string{"inspect"}); err != nil {
+	if err := store.SaveStep(jobID, "report", "coder", "Prepare the final report.", "pending", "", "", []string{"inspect"}); err != nil {
 		t.Fatalf("persist pending downstream step: %v", err)
 	}
 

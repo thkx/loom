@@ -59,7 +59,7 @@ type JobStore interface {
 	JobEnd(id, status string, spent float64, result any, errMsg string) error
 	JobTask(id string) (string, error)
 	LoadSteps(job string) (map[string]dag.StepRow, error)
-	SaveStep(job, id, status, output, errMsg string, dependsOn []string) error
+	SaveStep(job, id, agent, input, status, output, errMsg string, dependsOn []string)
 }
 
 type App struct {
@@ -238,6 +238,9 @@ func (a *App) execWithReplan(ctx context.Context, d *dag.DAG, task string) (stri
 		if failed == nil || attempt >= max {
 			return "", err
 		}
+		if a.Plan == nil {
+			return "", fmt.Errorf("%w; planner 未配置，无法自动重新规划", err)
+		}
 		d, err = a.Plan.Replan(ctx, d, failed, task)
 		if err != nil {
 			return "", fmt.Errorf("replan 失败: %w（原始错误: %v）", err, err)
@@ -314,7 +317,10 @@ func (a *App) Resume(parent context.Context, jobID string) (string, error) {
 	}
 	var steps []*dag.Step
 	for id, row := range rows {
-		st := &dag.Step{ID: id, Status: dag.Status(row.Status), Output: row.Output,
+		if strings.TrimSpace(row.Agent) == "" {
+			return "", fmt.Errorf("任务 %s 的步骤 %s 缺少 Agent 信息，无法安全恢复；该任务可能由旧版本创建", jobID, id)
+		}
+		st := &dag.Step{ID: id, Agent: row.Agent, Input: row.Input, Status: dag.Status(row.Status), Output: row.Output,
 			Error: row.Error, DependsOn: row.DependsOn}
 		if st.Status == dag.Running { // 悬空的 running 状态在 Recover() 里已经退回 pending，这里兜底
 			st.Status = dag.Pending

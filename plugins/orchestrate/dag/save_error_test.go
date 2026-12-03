@@ -16,7 +16,7 @@ type failingSaver struct {
 	calls []string // records "<id>:<status>" for every SaveStep call, for assertions
 }
 
-func (s *failingSaver) SaveStep(job, id, status, output, errMsg string, dependsOn []string) error {
+func (s *failingSaver) SaveStep(job, id, agent, input, status, output, errMsg string, dependsOn []string) error {
 	s.mu.Lock()
 	s.calls = append(s.calls, id+":"+status)
 	s.mu.Unlock()
@@ -133,7 +133,7 @@ type alreadyFailingSaverRecorder struct {
 	calls int
 }
 
-func (s *alreadyFailingSaverRecorder) SaveStep(job, id, status, output, errMsg string, dependsOn []string) error {
+func (s *alreadyFailingSaverRecorder) SaveStep(job, id, agent, input, status, output, errMsg string, dependsOn []string) error {
 	s.mu.Lock()
 	s.calls++
 	s.mu.Unlock()

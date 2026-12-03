@@ -48,11 +48,11 @@ func (f *fakeJobStore) LoadSteps(job string) (map[string]dag.StepRow, error) {
 // it too or App{Store: newFakeJobStore()} stops compiling. Minimal implementation:
 // just record the write, no test in this file currently asserts on it. dag.StepRow
 // has no ID field (the id is the map key, not a struct field) — checked before writing this.
-func (f *fakeJobStore) SaveStep(job, id, status, output, errMsg string, dependsOn []string) error {
+func (f *fakeJobStore) SaveStep(job, id, agent, input, status, output, errMsg string, dependsOn []string) error {
 	if f.steps[job] == nil {
 		f.steps[job] = map[string]dag.StepRow{}
 	}
-	f.steps[job][id] = dag.StepRow{Status: status, Output: output, Error: errMsg, DependsOn: dependsOn}
+	f.steps[job][id] = dag.StepRow{Agent: agent, Input: input, Status: status, Output: output, Error: errMsg, DependsOn: dependsOn}
 	return nil
 }
 
