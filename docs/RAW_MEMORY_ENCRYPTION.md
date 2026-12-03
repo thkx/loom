@@ -133,9 +133,14 @@ distribution model while encrypting the database as a whole.
   interrupted uncommitted transaction is rolled back on reopen, and the
   rollback journal does not contain the raw-memory sentinel in plaintext.
   This makes rollback-journal mode a viable candidate for further evaluation,
-  not a production decision. It still needs a realistic workload/performance
-  comparison, backup/restore and key lifecycle validation, and full Loom Store
-  regression tests. Never silently disable WAL.
+  not a production decision. The POC also confirms that opening an encrypted
+  database without its key fails closed and that an external replay anchor
+  rejects restoration of a valid but older authenticated main-container
+  generation. The anchor must live outside the attacker's rollback domain; a
+  sidecar on the same disk is not sufficient protection. The candidate still
+  needs a realistic workload/performance comparison, complete backup/restore
+  and key lifecycle validation, and full Loom Store regression tests. Never
+  silently disable WAL.
 - The live vault format is not a raw SQLite file and cannot be opened by ordinary
   SQLite tools. All maintenance, export, and backup paths must use the vault API.
 - Authenticated mode must be explicitly enabled both at creation and every reopen;
