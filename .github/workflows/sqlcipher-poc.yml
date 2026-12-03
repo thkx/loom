@@ -177,3 +177,21 @@ jobs:
         run: |
           go test -c -tags sqlite_fts5 -o sqlcipher-poc.test.exe
           objdump -p sqlcipher-poc.test.exe | grep -Ei 'crypto|ssl'
+
+      - name: Benchmark current modernc SQLite and SQLCipher on the same Windows runner
+        working-directory: experiments/sqlcipher-poc
+        env:
+          CGO_ENABLED: "1"
+          CGO_CFLAGS: -IC:/msys64/mingw64/include
+          CGO_LDFLAGS: -LC:/msys64/mingw64/lib
+          CC: gcc
+        run: |
+          set -euo pipefail
+          echo "===== Current modernc SQLite baseline ====="
+          (
+            cd ../sqlite-baseline
+            go mod tidy
+            go test -run '^$' -bench '^BenchmarkAppendEventWAL' -benchmem -benchtime=3s -count=5 -cpu=1
+          )
+          echo "===== SQLCipher plain/keyed WAL ====="
+          go test -tags sqlite_fts5 -run '^$' -bench '^BenchmarkSQLCipherAppendEvent' -benchmem -benchtime=3s -count=5 -cpu=1
