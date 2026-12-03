@@ -86,9 +86,9 @@ func walkMemoryExport(r io.Reader, visit func(memoryExportRecord) error) (valida
 	records := 1
 
 	jobIDs := make(map[string]struct{})
-	stepIDs := make(map[string]struct{})
+	stepIDs := make(map[struct { jobID string; stepID string }]struct{})
 	eventIDs := make(map[string]struct{})
-	eventSequences := make(map[string]struct{})
+	eventSequences := make(map[struct { sessionID string; seq int }]struct{})
 	phase := 0 // job=1, step=2, event=3
 	checksumSeen := false
 
@@ -162,7 +162,7 @@ func walkMemoryExport(r io.Reader, visit func(memoryExportRecord) error) (valida
 			if _, exists := jobIDs[step.Job]; !exists {
 				return archive, fmt.Errorf("step %q references unknown job %q", step.ID, step.Job)
 			}
-			key := step.Job + "\x00" + step.ID
+			key := struct { jobID string; stepID string }{jobID: step.Job, stepID: step.ID}
 			if _, exists := stepIDs[key]; exists {
 				return archive, fmt.Errorf("duplicate step ID %q for job %q", step.ID, step.Job)
 			}
@@ -188,7 +188,7 @@ func walkMemoryExport(r io.Reader, visit func(memoryExportRecord) error) (valida
 			if _, exists := eventIDs[event.ID]; exists {
 				return archive, fmt.Errorf("duplicate session event ID %q", event.ID)
 			}
-			seqKey := event.SessionID + "\x00" + fmt.Sprint(event.Seq)
+			seqKey := struct { sessionID string; seq int }{sessionID: event.SessionID, seq: event.Seq}
 			if _, exists := eventSequences[seqKey]; exists {
 				return archive, fmt.Errorf("duplicate sequence %d for session %q", event.Seq, event.SessionID)
 			}
