@@ -112,6 +112,21 @@ jobs:
           otool -L /tmp/sqlcipher-poc.test | tee /tmp/sqlcipher-deps.txt
           grep -q libcrypto /tmp/sqlcipher-deps.txt
 
+      - name: Benchmark current modernc SQLite and SQLCipher on the same macOS runner
+        working-directory: experiments/sqlcipher-poc
+        env:
+          CGO_ENABLED: "1"
+        run: |
+          set -euo pipefail
+          echo "===== Current modernc SQLite baseline ====="
+          (
+            cd ../sqlite-baseline
+            go mod tidy
+            go test -run '^$' -bench '^BenchmarkAppendEvent' -benchmem -benchtime=2s -count=3
+          )
+          echo "===== SQLCipher plain/keyed WAL ====="
+          go test -tags sqlite_fts5 -run '^$' -bench '^BenchmarkSQLCipherAppendEvent' -benchmem -benchtime=2s -count=3
+
   sqlcipher-poc-windows:
     name: SQLCipher POC (Windows CGo)
     runs-on: windows-latest
