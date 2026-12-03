@@ -1,6 +1,6 @@
 # Memory Export Import Contract
 
-> Status: read-only V2/V3 preflight, transactional Store import, and the `loom memory import` CLI command are implemented.
+> Status: read-only V2/V3 preflight and transactional Store import are implemented. User-facing CLI integration is not implemented yet.
 
 ## Goals
 
@@ -61,12 +61,6 @@ The SHA-256 trailer detects accidental corruption and truncation. It is not an a
 The input is copied to a private temporary spool before validation so the caller's stream cannot change between passes. The same spool is parsed a second time inside the transaction; the verified content digest and record summary must match the preflight pass before commit.
 
 
-## CLI
+## Destination collision protection
 
-Import a history archive into an explicit, existing destination directory:
-
-```sh
-loom memory import -db loom.db -workdir /path/to/destination -in loom-memory.jsonl
-```
-
-The command requires both `-workdir` and `-in`; it does not default the destination to the current directory. The destination directory must already exist, and the destination workspace must contain no jobs. The command reports counts only after the Store transaction commits.
+An empty jobs table alone is not sufficient to establish an unused destination history scope: older Loom databases can contain orphaned job-scoped rows because several legacy tables do not enforce a foreign key to `jobs`. During the apply transaction, each incoming job ID is therefore checked against existing `facts`, `usage`, `decisions`, legacy `events`, `steps`, and matching `session_events` session IDs. Any collision aborts the transaction instead of silently attaching old data to the imported job.
