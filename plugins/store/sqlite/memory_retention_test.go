@@ -46,6 +46,7 @@ func TestSessionEventRetentionIsWorkspaceScopedAndKeepsDerivedIndexConsistent(t 
 	fixtures := []eventlog.Row{
 		{ID: "event-old-a", SessionID: "job-a:session", Seq: 0, Kind: "tool_call", Time: cutoff.Add(-time.Hour), Payload: `{"text":"old workspace A retention marker"}`},
 		{ID: "event-new-a", SessionID: "job-a:session", Seq: 1, Kind: "tool_call", Time: cutoff.Add(time.Hour), Payload: `{"text":"new workspace A retention marker"}`},
+		{ID: "event-at-cutoff", SessionID: "job-a:session", Seq: 2, Kind: "tool_call", Time: cutoff, Payload: `{"text":"event exactly at retention cutoff"}`},
 		{ID: "event-old-b", SessionID: "job-b:session", Seq: 0, Kind: "tool_call", Time: cutoff.Add(-time.Hour), Payload: `{"text":"old workspace B retention marker"}`},
 		{ID: "event-running", SessionID: "job-running:session", Seq: 0, Kind: "tool_call", Time: cutoff.Add(-time.Hour), Payload: `{"text":"active job history"}`},
 		{ID: "event-resumable", SessionID: "job-resumable:session", Seq: 0, Kind: "tool_call", Time: cutoff.Add(-time.Hour), Payload: `{"text":"pending job resume history"}`},
@@ -74,7 +75,7 @@ func TestSessionEventRetentionIsWorkspaceScopedAndKeepsDerivedIndexConsistent(t 
 		t.Fatalf("deleted %d events, want 1", deleted)
 	}
 
-	for _, id := range []string{"event-new-a", "event-old-b", "event-running", "event-resumable", "event-orphan"} {
+	for _, id := range []string{"event-new-a", "event-at-cutoff", "event-old-b", "event-running", "event-resumable", "event-orphan"} {
 		var count int
 		if err := store.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM session_events WHERE id=?", id).Scan(&count); err != nil {
 			t.Fatalf("count raw event %s: %v", id, err)
