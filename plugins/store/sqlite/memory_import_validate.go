@@ -14,8 +14,8 @@ import (
 )
 
 const (
-	memoryImportMaxLineBytes         = 8 << 20 // 8 MiB per JSONL record.
-	memoryImportMaxRecords           = 1_000_000
+	memoryImportMaxLineBytes          = 8 << 20 // 8 MiB per JSONL record.
+	memoryImportMaxRecords            = 1_000_000
 	memoryImportMaxIdentityFieldBytes = 1 << 10 // 1 KiB per retained identity field.
 	memoryImportMaxIdentityBytes      = 64 << 20 // 64 MiB total retained identity bytes.
 )
