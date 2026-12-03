@@ -62,10 +62,10 @@ func (p *Pack) readFileTool() *api.Tool {
 		Name:        "read_file",
 		Description: "读取工作目录下一个文件的内容（相对路径）。只读，不需要人工确认。",
 		Schema:      `{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}`,
-		Idempotent:    true,
+		Idempotent:   true,
 		DefaultAction: api.Allow,
-		Declared:      true, // 只读，默认放行
-		ReadOnly:      true, // Plan Mode 下也应该能继续读文件
+		Declared:     true, // 只读，默认放行
+		ReadOnly:     true, // Plan Mode 下也应该能继续读文件
 		Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
 			var a struct{ Path string }
 			if err := json.Unmarshal(args, &a); err != nil {
@@ -93,9 +93,9 @@ func (p *Pack) writeFileTool() *api.Tool {
 		Name:        "write_file",
 		Description: "覆盖写入工作目录下的一个文件（相对路径），目录不存在会自动创建。会修改真实文件，需要人工确认。",
 		Schema:      `{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}`,
-		Idempotent:    true, // 覆盖式写入，重跑是安全的（文档第 11.2 节"幂等性要求"）
+		Idempotent:   true, // 覆盖式写入，重跑是安全的（文档第 11.2 节"幂等性要求"）
 		DefaultAction: api.Confirm,
-		Declared:      true, // 会修改真实文件，默认需要人工确认
+		Declared:     true, // 会修改真实文件，默认需要人工确认
 		Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
 			var a struct{ Path, Content string }
 			if err := json.Unmarshal(args, &a); err != nil {
@@ -123,9 +123,9 @@ func (p *Pack) runCommandTool() *api.Tool {
 			"不要用来启动长期运行的服务（npm start / go run 一个 server 等），那类命令不会返回，会一直占用这一步。",
 		Schema: `{"type":"object","properties":{"cmd":{"type":"string"},"args":{"type":"array","items":{"type":"string"}},` +
 			`"dir":{"type":"string"}},"required":["cmd"]}`,
-		Irreversible:  false, // 大部分命令本身不是不可逆的；真正不可逆的操作（部署、发布）应该是独立的、单独标 irreversible 的工具
+		Irreversible: false, // 大部分命令本身不是不可逆的；真正不可逆的操作（部署、发布）应该是独立的、单独标 irreversible 的工具
 		DefaultAction: api.Confirm,
-		Declared:      true, // 会执行真实命令，默认需要人工确认
+		Declared:     true, // 会执行真实命令，默认需要人工确认
 		Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
 			var a struct {
 				Cmd  string
