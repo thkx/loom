@@ -25,7 +25,7 @@ type memoryResponse struct {
 
 type memoryResult struct {
 	api.MemoryHit
-	PayloadTruncated bool                  `json:"payload_truncated,omitempty"`
+	PayloadTruncated bool                 `json:"payload_truncated,omitempty"`
 	Context          []memoryContextEvent `json:"context,omitempty"`
 }
 
@@ -51,8 +51,8 @@ func (p *Pack) buildResponse(ctx context.Context, query string, hits []api.Memor
 	response := memoryResponse{
 		Query: query, WorkspaceID: p.WorkspaceID, Scope: "workspace",
 		Strategy: "sqlite_fts5_lexical",
-		Results: make([]memoryResult, 0, len(hits)),
-		Trace: memoryTrace{MatchedHits: len(hits)},
+		Results:  make([]memoryResult, 0, len(hits)),
+		Trace:    memoryTrace{MatchedHits: len(hits)},
 	}
 	unique := make([]api.MemoryHit, 0, len(hits))
 	hitIDs := make(map[string]struct{}, len(hits))
