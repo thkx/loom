@@ -226,3 +226,27 @@ Interpretation limits:
 ## 13. SQLite foreign-key foundation (2026-12-03)
 
 The Store now requests `foreign_keys=ON` through the modernc SQLite DSN pragma. The focused test expands the pool to four connections, holds all four concurrently, and checks `PRAGMA foreign_keys=1` on each before confirming SQLite rejects a child row with a missing parent. This checks the per-connection behavior rather than repeatedly querying a single pooled connection. Production `Open` currently caps the pool at one connection; the expanded test guards against future pool-size changes. This is a prerequisite for Artifact Capture's composite workspace/blob reference, not an implementation of the artifact schema itself. The latest workflow attempt failed before any job steps started (no runner assigned); this is not a source test result.
+
+
+## 14. Restore scope and execution-state boundary (2026-12-03)
+
+A second pass over the current schema exposed an important naming/contract issue: Memory Export V2 is not a complete workspace backup. It exports jobs, steps, and session_events, but omits at least facts, usage, decisions, and policy_state (and it does not copy workspace files or external dependencies). It must be described as a **memory/history archive**, not as a restorable workspace image or disaster-recovery backup.
+
+Before implementing an importer, the contract must distinguish two different operations:
+
+- **History import**: bring archived evidence into a destination workspace for browsing and retrieval. This does not recreate the original filesystem, dependencies, runtime configuration, facts/usage/policy state, or a safe-to-resume execution environment.
+- **Full workspace restore**: recreate all state required to continue execution. This is substantially larger than the current Memory Export scope and must not be implied by a JSONL import.
+
+For the first history-import implementation, the safest candidate contract is:
+
+1. Require an explicit destination workspace ID and canonical path. Do not silently trust the source path recorded in the archive.
+2. Require the destination workspace to contain no jobs yet. Reject any global job-ID collision before writing; do not merge histories implicitly.
+3. Remap each imported job's workspace ID/path to the explicit destination. Preserve job, step, and event IDs so provenance within the archive remains stable; keep relative artifact source paths unchanged.
+4. Validate that every step belongs to an archived job and every event's session ID resolves to an archived job using the same session-ID ownership rule as export/search. Reject orphan or cross-workspace records.
+5. Validate the entire archive in a first pass (including final checksum, record count, supported version, duplicate IDs, required records, and—when artifacts exist—every reference-to-blob edge and blob SHA-256). Only then begin a second pass that applies records in one SQLite transaction.
+6. On any SQL/constraint failure, roll back the transaction. Do not expose partially imported rows. Derived search projection/FTS must be updated by the existing triggers or rebuilt transactionally from the imported raw events.
+7. Do not claim that imported jobs are resumable. The current schema has no explicit imported-history marker, and loom resume is an execution operation, not merely a history viewer. Define and test that boundary before enabling import into a normal runnable workspace.
+
+This candidate avoids silent merges and path-identity confusion, but it is not yet an implementation decision. In particular, the imported-history marker/CLI behavior and whether history import should live in a separate archive-only workspace still need a concrete design. Until then, the importer and Artifact Capture production schema remain gated.
+
+The archive checksum is an integrity check for accidental corruption, not authentication: an attacker able to rewrite the archive can recompute SHA-256. A future signed archive or authenticated encryption format would require a separate key/trust design; do not describe the current checksum as tamper-proof.
