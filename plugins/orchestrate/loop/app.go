@@ -289,19 +289,6 @@ func (a *App) SteerDAG(jobID, stepID string) error {
 // Resume 对应文档第 11.2 节"崩溃/中断"：从 Store 读回一个失败任务已完成的步骤，
 // 跳过它们，只重跑 pending/failed 的部分。要求任务当初是走 Tier3 DAG 路径。
 func (a *App) Resume(parent context.Context, jobID string) (string, error) {
-	mode, err := a.Store.JobExecutionMode(jobID)
-	if err != nil {
-		return "", fmt.Errorf("读取任务 %s 的执行模式失败: %w", jobID, err)
-	}
-	switch mode {
-	case "live":
-		// Live jobs may be resumed below.
-	case "archive":
-		return "", fmt.Errorf("任务 %s 是只读历史归档，不能 resume", jobID)
-	default:
-		return "", fmt.Errorf("任务 %s 的执行模式 %q 不受支持，拒绝 resume", jobID, mode)
-	}
-
 	// JobLock 只在这里用（见 App.JobLock 字段注释）：Resume 的 jobID 是调用方传入的
 	// 已存在的任务，两个进程可能真的同时对它调用 Resume——RunTask 系的路径每次都生成
 	// 全新 jobID，不存在这个风险，不需要加锁。
@@ -319,6 +306,22 @@ func (a *App) Resume(parent context.Context, jobID string) (string, error) {
 		// 实现（比如 Postgres advisory lock 需要真的发一次 RPC）会直接失败，锁会一直
 		// 挂到过期——释放锁本身不该受调用方取消信号的影响。
 		defer a.JobLock.Release(context.Background(), jobID, holder)
+	}
+
+	// Read the execution mode while holding the same job lock used by Resume.
+	// This avoids a check/use race with a future importer or administrative transition
+	// that changes a job to archive while a resume is being admitted.
+	mode, err := a.Store.JobExecutionMode(jobID)
+	if err != nil {
+		return "", fmt.Errorf("读取任务 %s 的执行模式失败: %w", jobID, err)
+	}
+	switch mode {
+	case "live":
+		// Live jobs may be resumed below.
+	case "archive":
+		return "", fmt.Errorf("任务 %s 是只读历史归档，不能 resume", jobID)
+	default:
+		return "", fmt.Errorf("任务 %s 的执行模式 %q 不受支持，拒绝 resume", jobID, mode)
 	}
 
 	task, err := a.Store.JobTask(jobID)
