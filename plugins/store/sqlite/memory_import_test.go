@@ -177,6 +177,7 @@ func TestImportWorkspaceRejectsOrphanedJobScopedRows(t *testing.T) {
 	}{
 		{name: "facts", sql: `INSERT INTO facts(job,key,value,updated_at) VALUES('job-import-a','orphan','{}',1)`},
 		{name: "usage", sql: `INSERT INTO usage(ts,day,job) VALUES(1,'2026-12-04','job-import-a')`},
+		{name: "decisions", sql: `INSERT INTO decisions(id,ts,job) VALUES('orphan-decision',1,'job-import-a')`},
 		{name: "legacy events", sql: `INSERT INTO events(id,ts,type,job) VALUES(1,1,'legacy','job-import-a')`},
 		{name: "steps", sql: `INSERT INTO steps(job,id,updated_at) VALUES('job-import-a','orphan-step',1)`},
 		{name: "session events", sql: `INSERT INTO session_events(id,session_id,seq,kind,ts,payload)
