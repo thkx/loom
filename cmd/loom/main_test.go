@@ -59,7 +59,6 @@ func TestConfigureControlServerRejectsNonLoopbackBeforeTaskStarts(t *testing.T) 
 	}
 }
 
-
 func TestMemoryExportCommandIsWorkspaceScopedAndRefusesOverwrite(t *testing.T) {
 	root := t.TempDir()
 	dbPath := filepath.Join(root, "loom.db")
