@@ -59,7 +59,7 @@ type JobStore interface {
 	JobEnd(id, status string, spent float64, result any, errMsg string) error
 	JobTask(id string) (string, error)
 	LoadSteps(job string) (map[string]dag.StepRow, error)
-	SaveStep(job, id, agent, input, status, output, errMsg string, dependsOn []string)
+	SaveStep(job, id, agent, input, status, output, errMsg string, dependsOn []string) error
 }
 
 type App struct {
