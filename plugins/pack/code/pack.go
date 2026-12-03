@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 
 	"github.com/thkx/loom/kernel/api"
+	"github.com/thkx/loom/plugins/pack/internal/pathguard"
 )
 
 // Exec 是本包依赖的执行能力；plugins/exec/local.Executor 满足这个接口，
@@ -149,13 +150,5 @@ func (p *Pack) runCommandTool() *api.Tool {
 }
 
 func (p *Pack) resolve(relPath string) (string, error) {
-	if filepath.IsAbs(relPath) {
-		return "", fmt.Errorf("path 不能是绝对路径: %s", relPath)
-	}
-	full := filepath.Clean(filepath.Join(p.Root, relPath))
-	rootClean := filepath.Clean(p.Root)
-	if full != rootClean && len(full) <= len(rootClean) {
-		return "", fmt.Errorf("path 跳出了工作目录范围: %s", relPath)
-	}
-	return full, nil
+	return pathguard.Resolve(p.Root, relPath)
 }

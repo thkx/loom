@@ -9,10 +9,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"sort"
 
 	"github.com/thkx/loom/kernel/api"
+	"github.com/thkx/loom/plugins/pack/internal/pathguard"
 )
 
 type Pack struct {
@@ -98,13 +98,5 @@ func (p *Pack) statTool() *api.Tool {
 }
 
 func (p *Pack) resolve(relPath string) (string, error) {
-	if filepath.IsAbs(relPath) {
-		return "", fmt.Errorf("path 不能是绝对路径: %s", relPath)
-	}
-	full := filepath.Clean(filepath.Join(p.Root, relPath))
-	rootClean := filepath.Clean(p.Root)
-	if full != rootClean && len(full) <= len(rootClean) {
-		return "", fmt.Errorf("path 跳出了工作目录范围: %s", relPath)
-	}
-	return full, nil
+	return pathguard.Resolve(p.Root, relPath)
 }

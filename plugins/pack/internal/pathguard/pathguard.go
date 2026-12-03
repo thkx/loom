@@ -1,0 +1,68 @@
+// Package pathguard resolves workspace-relative paths without allowing lexical
+// traversal or existing symlinks to escape the configured workspace.
+package pathguard
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// Resolve returns the cleaned absolute path under root. It checks both the
+// lexical path and the nearest existing ancestor after symlink resolution.
+// Callers must still avoid exposing a workspace to untrusted concurrent
+// processes that can replace path components between this check and file I/O.
+func Resolve(root, relPath string) (string, error) {
+	if filepath.IsAbs(relPath) {
+		return "", fmt.Errorf("path 不能是绝对路径: %s", relPath)
+	}
+	rootAbs, err := filepath.Abs(root)
+	if err != nil {
+		return "", fmt.Errorf("resolve workspace root: %w", err)
+	}
+	full := filepath.Clean(filepath.Join(rootAbs, relPath))
+	if !within(rootAbs, full) {
+		return "", fmt.Errorf("path 跳出了工作目录范围: %s", relPath)
+	}
+	resolvedRoot, err := filepath.EvalSymlinks(rootAbs)
+	if err != nil {
+		return "", fmt.Errorf("resolve workspace root symlinks: %w", err)
+	}
+
+	probe := full
+	var suffix []string
+	for {
+		if _, err := os.Lstat(probe); err == nil {
+			resolved, err := filepath.EvalSymlinks(probe)
+			if err != nil {
+				return "", fmt.Errorf("resolve workspace path symlinks: %w", err)
+			}
+			candidate := resolved
+			for i := len(suffix) - 1; i >= 0; i-- {
+				candidate = filepath.Join(candidate, suffix[i])
+			}
+			if !within(resolvedRoot, candidate) {
+				return "", fmt.Errorf("path 跳出了工作目录范围（符号链接）: %s", relPath)
+			}
+			return full, nil
+		} else if !os.IsNotExist(err) {
+			return "", fmt.Errorf("inspect workspace path: %w", err)
+		}
+
+		parent := filepath.Dir(probe)
+		if parent == probe {
+			return "", fmt.Errorf("无法解析工作目录路径: %s", relPath)
+		}
+		suffix = append(suffix, filepath.Base(probe))
+		probe = parent
+	}
+}
+
+func within(root, path string) bool {
+	rel, err := filepath.Rel(root, path)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)))
+}
