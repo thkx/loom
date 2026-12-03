@@ -59,9 +59,29 @@ rollback-journal recovery for both a committed transaction and an interrupted
 uncommitted transaction; in the latter case the on-disk rollback journal is
 scanned for plaintext leakage before recovery.
 
-Loom's production Store enables WAL. The candidate is not a drop-in replacement
-until WAL encryption, integrity behavior, crash recovery, FTS compatibility,
-concurrency semantics, and performance are independently verified.
+## Performance result (Linux/amd64)
+
+The same event + FTS projection transaction was benchmarked in three samples
+per case. Current modernc WAL measured 0.420–0.425 ms/op with FULL sync and
+0.464–0.473 ms/op with NORMAL sync. Current modernc rollback journal measured
+1.459–1.479 ms/op with FULL sync. Authenticated vault rollback journal measured
+7.97–8.00 ms/op with NORMAL sync and 8.06–8.25 ms/op with FULL sync. The vault
+path allocated roughly 1.8 MB and 1,200+ allocations per event, versus about
+1.2–1.5 KB and 36–40 allocations for plain drivers.
+
+This makes authenticated vault writes about 5.5x slower than plain
+rollback-journal FULL and about 19x slower than Loom's current WAL/FULL
+baseline. Authentication itself adds little measured cost; the encrypted
+container write path dominates.
+
+Loom's production Store enables WAL. The POC verifies WAL confidentiality,
+FTS compatibility, rollback-journal and WAL crash recovery, and cold backup
+restore. It does **not** establish authenticated integrity for transient WAL
+frames or anti-rollback protection for a committed transaction that exists
+only in WAL. The high write latency and allocation pressure make this a poor
+drop-in replacement for the current RAW-RAG event workload. Keep it as a
+research reference; do not adopt it without a materially better performance
+profile and a stronger WAL commit/rollback story.
 
 The POC is exploratory only. It does not change Loom's production database,
 schema, driver, backup format, or key-management behavior.
