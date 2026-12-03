@@ -14,14 +14,22 @@ import (
 )
 
 type validatedMemoryExport struct {
-	Header  memoryExportHeader
-	Summary ExportSummary
+	Header        memoryExportHeader
+	Summary       ExportSummary
+	ContentDigest string
 }
 
 // validateMemoryExport performs the complete read-only validation pass for a
 // Memory Export JSONL archive. It accepts V2 and V3; execution_mode is
 // provenance only and must never be used as the imported job's execution mode.
 func validateMemoryExport(r io.Reader) (validatedMemoryExport, error) {
+	return walkMemoryExport(r, nil)
+}
+
+// walkMemoryExport validates an archive and optionally visits each data record.
+// Callers that write during the visit must do so inside a transaction: the final
+// checksum is verified only after all records have been visited.
+func walkMemoryExport(r io.Reader, visit func(memoryExportRecord) error) (validatedMemoryExport, error) {
 	var archive validatedMemoryExport
 	if r == nil {
 		return archive, errors.New("memory import reader is required")
@@ -101,6 +109,7 @@ func validateMemoryExport(r io.Reader) (validatedMemoryExport, error) {
 				}
 				return archive, err
 			}
+			archive.ContentDigest = hex.EncodeToString(hasher.Sum(nil))
 			break
 		}
 
@@ -178,6 +187,11 @@ func validateMemoryExport(r io.Reader) (validatedMemoryExport, error) {
 
 		_, _ = hasher.Write(line)
 		records++
+		if visit != nil {
+			if err := visit(record); err != nil {
+				return archive, fmt.Errorf("apply memory export record %d: %w", lineNumber, err)
+			}
+		}
 	}
 
 	if !checksumSeen {
