@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"unicode"
 )
 
 const (
@@ -47,6 +48,34 @@ func (b *memoryImportIdentityBudget) add(values ...string) error {
 		b.used += length
 	}
 	return nil
+}
+
+
+ // foldMemoryImportJSONKey mirrors encoding/json's field-name folding so
+ // duplicate detection catches Unicode simple-fold aliases as well as ASCII
+ // case variants.
+func foldMemoryImportJSONKey(key string) string {
+	var folded strings.Builder
+	folded.Grow(len(key))
+	for _, r := range key {
+		if 'a' <= r && r <= 'z' {
+			r -= 'a' - 'A'
+		} else if !('A' <= r && r <= 'Z') {
+			r = foldMemoryImportJSONRune(r)
+		}
+		folded.WriteRune(r)
+	}
+	return folded.String()
+}
+
+func foldMemoryImportJSONRune(r rune) rune {
+	for {
+		next := unicode.SimpleFold(r)
+		if next <= r {
+			return next
+		}
+		r = next
+	}
 }
 
 // decodeMemoryImportJSON rejects duplicate object keys before decoding into
@@ -91,7 +120,7 @@ func consumeMemoryImportJSONValue(decoder *json.Decoder, depth int) error {
 			if !ok {
 				return errors.New("invalid JSON object key")
 			}
-			normalizedKey := strings.ToLower(key)
+			normalizedKey := foldMemoryImportJSONKey(key)
 			if _, exists := seen[normalizedKey]; exists {
 				return fmt.Errorf("duplicate JSON object key %q (case-insensitive match)", key)
 			}
