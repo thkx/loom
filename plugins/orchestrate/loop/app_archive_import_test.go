@@ -1,0 +1,61 @@
+package loop
+
+import (
+	"bytes"
+	"context"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/thkx/loom/plugins/store/sqlite"
+)
+
+func TestResumeRejectsImportedArchiveWithoutMutatingHistoricalState(t *testing.T) {
+	ctx := context.Background()
+
+	source, err := sqlite.Open(filepath.Join(t.TempDir(), "source.db"))
+	if err != nil {
+		t.Fatalf("open source store: %v", err)
+	}
+	defer source.Close()
+
+	if err := source.JobStart("job-archive-resume", "historical task", "source-workspace", "/source"); err != nil {
+		t.Fatalf("create source job: %v", err)
+	}
+	if err := source.SaveStep("job-archive-resume", "step", "coder", "historical input", "pending", "", "", nil); err != nil {
+		t.Fatalf("create source step: %v", err)
+	}
+
+	var archive bytes.Buffer
+	if _, err := source.ExportWorkspace(ctx, "source-workspace", "/source", &archive); err != nil {
+		t.Fatalf("export source history: %v", err)
+	}
+
+	destination, err := sqlite.Open(filepath.Join(t.TempDir(), "destination.db"))
+	if err != nil {
+		t.Fatalf("open destination store: %v", err)
+	}
+	defer destination.Close()
+
+	if _, err := destination.ImportWorkspace(ctx, bytes.NewReader(archive.Bytes()), "destination-workspace", "/destination"); err != nil {
+		t.Fatalf("import history: %v", err)
+	}
+
+	app := &App{Store: destination}
+	if _, err := app.Resume(ctx, "job-archive-resume"); err == nil || !strings.Contains(err.Error(), "只读历史归档") {
+		t.Fatalf("Resume must reject an imported archive before execution, got %v", err)
+	}
+
+	var mode, jobStatus, stepStatus string
+	if err := destination.DB.QueryRow("SELECT execution_mode,status FROM jobs WHERE id=?", "job-archive-resume").
+		Scan(&mode, &jobStatus); err != nil {
+		t.Fatalf("read imported job state: %v", err)
+	}
+	if err := destination.DB.QueryRow("SELECT status FROM steps WHERE job=? AND id=?", "job-archive-resume", "step").
+		Scan(&stepStatus); err != nil {
+		t.Fatalf("read imported step state: %v", err)
+	}
+	if mode != "archive" || jobStatus != "running" || stepStatus != "pending" {
+		t.Fatalf("archive rejection changed imported history: mode=%q job=%q step=%q", mode, jobStatus, stepStatus)
+	}
+}
