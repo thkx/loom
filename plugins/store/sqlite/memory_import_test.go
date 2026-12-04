@@ -12,17 +12,18 @@ func TestImportEventVerificationUsesSessionOwnershipIndex(t *testing.T) {
 		{
 			name: "raw events",
 			sql: `SELECT COUNT(*) FROM jobs j
-				JOIN session_events e ON e.session_id=j.id OR
-					(e.session_id>=j.id || ':' AND e.session_id<j.id || ';')
-				WHERE j.workspace_id=?`,
+				CROSS JOIN session_events e
+				WHERE j.workspace_id=? AND (e.session_id=j.id OR
+					(e.session_id>=j.id || ':' AND e.session_id<j.id || ';'))`,
 		},
 		{
 			name: "search projections",
 			sql: `SELECT COUNT(*) FROM jobs j
-				JOIN session_events e ON e.session_id=j.id OR
-					(e.session_id>=j.id || ':' AND e.session_id<j.id || ';')
-				JOIN session_event_search_projection p ON p.event_id=e.id
-				WHERE j.workspace_id=?`,
+				CROSS JOIN session_events e
+				CROSS JOIN session_event_search_projection p
+				WHERE j.workspace_id=? AND (e.session_id=j.id OR
+					(e.session_id>=j.id || ':' AND e.session_id<j.id || ';'))
+					AND p.event_id=e.id`,
 		},
 	}
 	for _, query := range queries {
