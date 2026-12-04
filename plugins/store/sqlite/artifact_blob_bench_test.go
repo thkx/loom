@@ -1,7 +1,10 @@
 package sqlite
 
 import (
+	"bytes"
 	"crypto/sha256"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"math/rand"
@@ -210,4 +213,137 @@ func BenchmarkArtifactBlobSQLiteCorpusFootprint(b *testing.B) {
 	}
 	b.ReportMetric(float64(storedBlobs), "stored-blobs")
 	reportArtifactDatabaseSize(b, path)
+}
+
+
+// The following archive-format benchmarks are deliberately isolated from the
+// production export/import path. They compare wire-format CPU, allocations, and
+// encoded size for the same deterministic payload before a V4 format is chosen.
+type artifactArchiveHeader struct {
+	Type   string `json:"type"`
+	ID     string `json:"id"`
+	SHA256 string `json:"sha256"`
+	Size   int    `json:"size"`
+}
+
+type artifactArchiveChunk struct {
+	Type  string `json:"type"`
+	ID    string `json:"id"`
+	Index int    `json:"index"`
+	Count int    `json:"count"`
+	Data  string `json:"data"`
+}
+
+func writeArtifactBase64JSONL(w *bytes.Buffer, payload []byte) error {
+	record := artifactBenchmarkRecord{
+		ID: "artifact", SHA256: fmt.Sprintf("%x", sha256.Sum256(payload)), Content: payload,
+	}
+	return json.NewEncoder(w).Encode(record)
+}
+
+func writeArtifactChunkedJSONL(w *bytes.Buffer, payload []byte, chunkSize int) error {
+	if chunkSize <= 0 {
+		return fmt.Errorf("chunk size must be positive")
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256(payload))
+	count := (len(payload) + chunkSize - 1) / chunkSize
+	header := artifactArchiveHeader{Type: "artifact_blob", ID: "artifact", SHA256: digest, Size: len(payload)}
+	if err := json.NewEncoder(w).Encode(header); err != nil {
+		return err
+	}
+	encoder := json.NewEncoder(w)
+	for index, offset := 0, 0; offset < len(payload); index, offset = index+1, offset+chunkSize {
+		end := offset + chunkSize
+		if end > len(payload) {
+			end = len(payload)
+		}
+		chunk := artifactArchiveChunk{
+			Type: "artifact_blob_chunk", ID: "artifact", Index: index, Count: count,
+			Data: base64.RawStdEncoding.EncodeToString(payload[offset:end]),
+		}
+		if err := encoder.Encode(chunk); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeArtifactFramed(w *bytes.Buffer, payload []byte) error {
+	header, err := json.Marshal(artifactArchiveHeader{
+		Type: "artifact_blob", ID: "artifact",
+		SHA256: fmt.Sprintf("%x", sha256.Sum256(payload)), Size: len(payload),
+	})
+	if err != nil {
+		return err
+	}
+	if len(header) > int(^uint32(0)) {
+		return fmt.Errorf("artifact metadata header too large")
+	}
+	var prefix [4]byte
+	binary.BigEndian.PutUint32(prefix[:], uint32(len(header)))
+	if _, err := w.Write(prefix[:]); err != nil {
+		return err
+	}
+	if _, err := w.Write(header); err != nil {
+		return err
+	}
+	var size [8]byte
+	binary.BigEndian.PutUint64(size[:], uint64(len(payload)))
+	if _, err := w.Write(size[:]); err != nil {
+		return err
+	}
+	_, err = w.Write(payload)
+	return err
+}
+
+func BenchmarkArtifactArchiveEncoding(b *testing.B) {
+	payloads := artifactBenchmarkPayloads()
+	for name, payload := range payloads {
+		b.Run(name, func(b *testing.B) {
+			b.Run("base64-jsonl", func(b *testing.B) {
+				var output bytes.Buffer
+				b.SetBytes(int64(len(payload)))
+				b.ReportAllocs()
+				b.ResetTimer()
+				for i := 0; i < b.N; i++ {
+					output.Reset()
+					if err := writeArtifactBase64JSONL(&output, payload); err != nil {
+						b.Fatal(err)
+					}
+				}
+				b.StopTimer()
+				b.ReportMetric(float64(output.Len()), "encoded-B")
+			})
+			for _, chunkSize := range []int{64 << 10, 256 << 10, 1 << 20} {
+				b.Run(fmt.Sprintf("chunked-jsonl-%dKiB", chunkSize/1024), func(b *testing.B) {
+					var output bytes.Buffer
+					b.SetBytes(int64(len(payload)))
+					b.ReportAllocs()
+					b.ResetTimer()
+					for i := 0; i < b.N; i++ {
+						output.Reset()
+						if err := writeArtifactChunkedJSONL(&output, payload, chunkSize); err != nil {
+							b.Fatal(err)
+						}
+					}
+					b.StopTimer()
+					b.ReportMetric(float64(output.Len()), "encoded-B")
+				})
+			}
+			b.Run("framed-binary", func(b *testing.B) {
+				var output bytes.Buffer
+				b.SetBytes(int64(len(payload)))
+				b.ReportAllocs()
+				b.ResetTimer()
+				for i := 0; i < b.N; i++ {
+					output.Reset()
+					if err := writeArtifactFramed(&output, payload); err != nil {
+						b.Fatal(err)
+					}
+				}
+				b.StopTimer()
+				b.ReportMetric(float64(output.Len()), "encoded-B")
+			})
+		})
+	}
 }
