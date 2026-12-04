@@ -384,3 +384,16 @@ Do not assume that embedding arbitrarily large Base64 payloads in one JSONL reco
 The format decision must account for streaming verification, deterministic ordering, interrupted-write cleanup, checksum coverage of metadata and bytes, and compatibility with the existing V2/V3 JSONL reader. Until those measurements exist, no per-blob production limit or V4 encoding is finalized.
 
 These rules are design gates only. No Artifact V4 record types, schema, export/import implementation, or CLI behavior have been added.
+
+
+## 20. V4 encoding comparison benchmark fixture (2026-12-04)
+
+`plugins/store/sqlite/artifact_blob_bench_test.go` now includes `BenchmarkArtifactArchiveEncoding`. It compares three serialization candidates over the same deterministic source/patch/report/binary payload fixtures at 16 KiB, 256 KiB, and 1 MiB:
+
+- one Base64 JSONL record;
+- chunked Base64 JSONL with 64 KiB, 256 KiB, and 1 MiB chunks;
+- a framed binary candidate with a length-prefixed JSON metadata header and raw payload bytes.
+
+The benchmark reports Go allocations and encoded output bytes, and uses `SetBytes` for throughput normalization. It is intentionally a serialization microbenchmark: it does not yet measure filesystem I/O, full archive checksum/trailer processing, streaming decoder/preflight, SQLite transaction import, peak RSS, or multi-artifact deduplication. It also uses synthetic repeated text and deterministic pseudo-random binary fixtures, not a representative production corpus. These limitations must accompany any published results; the fixture is not evidence for a production format decision by itself.
+
+Before selecting V4, extend the comparison to end-to-end writer/reader pipelines with bounded streaming buffers, checksum coverage, malformed/truncated input rejection, and archive import/export round trips. Record Go version, OS/architecture, storage medium, payload corpus, chunk size, and benchmark command. No benchmark results are claimed until CI or a controlled local run actually executes them.
