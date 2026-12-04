@@ -35,6 +35,38 @@ func BenchmarkValidateMemoryExportScales(b *testing.B) {
 
 			b.SetBytes(size)
 			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if _, err := file.Seek(0, io.SeekStart); err != nil {
+					b.Fatal(err)
+				}
+				if _, err := validateMemoryExport(file); err != nil {
+					b.Fatalf("validate %d-record archive: %v", recordCount, err)
+				}
+			}
+		})
+	}
+}
+
+// BenchmarkValidateMemoryExportHeapScales samples retained heap while the
+// validator's identity indexes are live. It is separate from the throughput
+// benchmark because runtime.MemStats sampling perturbs validation timings.
+// The reported value is approximate: sampling every 4096 records can miss
+// short-lived peaks and includes runtime overhead beyond the identity maps.
+func BenchmarkValidateMemoryExportHeapScales(b *testing.B) {
+	for _, jobsPerKind := range []int{10_000, 100_000, 333_333} {
+		recordCount := 1 + 3*jobsPerKind
+		b.Run(fmt.Sprintf("records_%d", recordCount), func(b *testing.B) {
+			b.StopTimer()
+			path, size := writeMemoryImportBenchmarkArchive(b, jobsPerKind)
+			file, err := os.Open(path)
+			if err != nil {
+				b.Fatal(err)
+			}
+			defer file.Close()
+
+			b.SetBytes(size)
+			b.ReportAllocs()
 			var peakHeapBytes uint64
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
@@ -50,11 +82,8 @@ func BenchmarkValidateMemoryExportScales(b *testing.B) {
 				validatedRecords := 0
 				_, err := walkMemoryExport(file, func(memoryExportRecord) error {
 					validatedRecords++
-					// Sample while the validator's identity maps are still live.
-					// This is an approximation: short-lived peaks between samples
-					// may be missed, and runtime overhead is not attributed to a
-					// specific map.
 					if validatedRecords%4096 == 0 {
+						b.StopTimer()
 						var current runtime.MemStats
 						runtime.ReadMemStats(&current)
 						if current.HeapAlloc > baseline.HeapAlloc {
@@ -62,6 +91,7 @@ func BenchmarkValidateMemoryExportScales(b *testing.B) {
 								peakHeapBytes = delta
 							}
 						}
+						b.StartTimer()
 					}
 					return nil
 				})
@@ -73,7 +103,6 @@ func BenchmarkValidateMemoryExportScales(b *testing.B) {
 		})
 	}
 }
-
 func writeMemoryImportBenchmarkArchive(b *testing.B, jobsPerKind int) (string, int64) {
 	b.Helper()
 	path := filepath.Join(b.TempDir(), "memory-import-benchmark.jsonl")
