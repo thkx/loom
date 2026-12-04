@@ -71,6 +71,11 @@ func TestImportOwnershipLookupUsesJobIndexes(t *testing.T) {
 	}{
 		{name: "usage", sql: "SELECT 1 FROM usage WHERE job=? LIMIT 1", index: "idx_usage_job"},
 		{name: "decisions", sql: "SELECT 1 FROM decisions WHERE job=? LIMIT 1", index: "idx_decisions_job"},
+		{
+			name:  "session events",
+			sql:   "SELECT 1 FROM session_events WHERE session_id=? OR (session_id>=? AND session_id<?) LIMIT 1",
+			index: "idx_session_events_session",
+		},
 	} {
 		t.Run(query.name, func(t *testing.T) {
 			rows, err := store.DB.Query("EXPLAIN QUERY PLAN "+query.sql, "job-a")
