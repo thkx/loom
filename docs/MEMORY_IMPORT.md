@@ -58,6 +58,7 @@ The SHA-256 trailer detects accidental corruption and truncation. It is not an a
 - Forced `archive` mode while preserving source job/step statuses as historical values.
 - Destination workspace ID/path remapping.
 - Raw event preservation and redacted search projection/FTS availability.
+- Immediate `LoadSteps` readback after import, including empty optional step fields; imported empty strings remain empty strings rather than SQL NULL.
 - Full transaction rollback when projection insertion fails.
 - Rejection of a non-empty destination workspace, corrupted archives, duplicate JSON keys, excessive JSON nesting, oversized records/identities, invalid references, and identity collisions.
 - Cancellation before import and during input spooling.
