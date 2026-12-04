@@ -52,15 +52,8 @@ run_check() {
 }
 
 check_gofmt() {
-  local files
-  files="$(git ls-files '*.go')"
-  if [[ -z "$files" ]]; then
-    echo "No tracked Go files found."
-    return 0
-  fi
-  # Repository paths are expected not to contain newlines.
   local unformatted
-  unformatted="$(printf '%s\n' "$files" | xargs -r gofmt -l)"
+  unformatted="$(git ls-files -z '*.go' | xargs -0 -r gofmt -l)"
   if [[ -n "$unformatted" ]]; then
     echo "Go files requiring gofmt:"
     printf '%s\n' "$unformatted"
