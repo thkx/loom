@@ -219,6 +219,7 @@ func TestAppendEventPreparedRollsBackRawWhenProjectionInsertFails(t *testing.T) 
 	if err != nil {
 		t.Fatalf("begin transaction: %v", err)
 	}
+	defer tx.Rollback()
 	raw, err := tx.PrepareContext(context.Background(), `INSERT INTO session_events(id,session_id,seq,kind,ts,payload) VALUES(?,?,?,?,?,?)`)
 	if err != nil {
 		tx.Rollback()
