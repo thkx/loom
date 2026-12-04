@@ -88,8 +88,8 @@ func reportArtifactDatabaseSize(b *testing.B, dbPath string) {
 
 func BenchmarkArtifactBlobSQLiteWrite(b *testing.B) {
 	payloads := artifactBenchmarkPayloads()
-		for _, name := range sortedArtifactBenchmarkPayloadNames(payloads) {
-			payload := payloads[name]
+	for _, name := range sortedArtifactBenchmarkPayloadNames(payloads) {
+		payload := payloads[name]
 		b.Run(name, func(b *testing.B) {
 			store, path := openArtifactBenchmarkStore(b)
 			defer store.Close()
