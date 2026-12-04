@@ -224,8 +224,8 @@ func ensureImportJobIDUnclaimed(ctx context.Context, tx *sql.Tx, jobID string) e
 		EXISTS(SELECT 1 FROM decisions WHERE job=?),
 		EXISTS(SELECT 1 FROM events WHERE job=?),
 		EXISTS(SELECT 1 FROM steps WHERE job=?),
-		EXISTS(SELECT 1 FROM session_events WHERE session_id=? OR substr(session_id,1,length(?)+1)=?)`,
-		jobID, jobID, jobID, jobID, jobID, jobID, jobID, jobID, jobID+":",
+		EXISTS(SELECT 1 FROM session_events WHERE CASE WHEN instr(session_id, ':') > 0 THEN substr(session_id, 1, instr(session_id, ':') - 1) ELSE session_id END=?)`,
+		jobID, jobID, jobID, jobID, jobID, jobID, jobID,
 	).Scan(&jobs, &facts, &usage, &decisions, &events, &steps, &sessionEvents)
 	if err != nil {
 		return fmt.Errorf("check existing records for imported job %q: %w", jobID, err)
