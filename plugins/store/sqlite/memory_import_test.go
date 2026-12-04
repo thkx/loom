@@ -1,3 +1,44 @@
+func TestImportOwnershipLookupUsesJobIndexes(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "ownership-index.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	for _, query := range []struct {
+		name  string
+		sql   string
+		index string
+	}{
+		{name: "usage", sql: "SELECT 1 FROM usage WHERE job=? LIMIT 1", index: "idx_usage_job"},
+		{name: "decisions", sql: "SELECT 1 FROM decisions WHERE job=? LIMIT 1", index: "idx_decisions_job"},
+	} {
+		t.Run(query.name, func(t *testing.T) {
+			rows, err := store.DB.Query("EXPLAIN QUERY PLAN "+query.sql, "job-a")
+			if err != nil {
+				t.Fatalf("explain ownership lookup: %v", err)
+			}
+			defer rows.Close()
+
+			var details []string
+			for rows.Next() {
+				var id, parent, notUsed int
+				var detail string
+				if err := rows.Scan(&id, &parent, &notUsed, &detail); err != nil {
+					t.Fatalf("scan query plan: %v", err)
+				}
+				details = append(details, detail)
+			}
+			if err := rows.Err(); err != nil {
+				t.Fatalf("read query plan: %v", err)
+			}
+			if !strings.Contains(strings.Join(details, "\n"), query.index) {
+				t.Fatalf("ownership lookup does not use %s: %v", query.index, details)
+			}
+		})
+	}
+}
+
 package sqlite
 
 import (
