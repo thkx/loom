@@ -18,6 +18,7 @@ const (
 	memoryImportMaxRecords            = 1_000_000
 	memoryImportMaxIdentityFieldBytes = 1 << 10 // 1 KiB per retained identity field.
 	memoryImportMaxIdentityBytes      = 64 << 20 // 64 MiB total retained identity bytes.
+	memoryImportMaxJSONDepth           = 10000 // Match encoding/json's maximum nesting depth.
 )
 
 type memoryImportStepKey struct {
@@ -54,7 +55,7 @@ func (b *memoryImportIdentityBudget) add(values ...string) error {
 // records ambiguous to independent readers.
 func decodeMemoryImportJSON(data []byte, dst any) error {
 	decoder := json.NewDecoder(bytes.NewReader(data))
-	if err := consumeMemoryImportJSONValue(decoder); err != nil {
+	if err := consumeMemoryImportJSONValue(decoder, 0); err != nil {
 		return err
 	}
 	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
@@ -66,7 +67,10 @@ func decodeMemoryImportJSON(data []byte, dst any) error {
 	return json.Unmarshal(data, dst)
 }
 
-func consumeMemoryImportJSONValue(decoder *json.Decoder) error {
+func consumeMemoryImportJSONValue(decoder *json.Decoder, depth int) error {
+	if depth > memoryImportMaxJSONDepth {
+		return fmt.Errorf("JSON nesting exceeds %d levels", memoryImportMaxJSONDepth)
+	}
 	token, err := decoder.Token()
 	if err != nil {
 		return err
@@ -92,7 +96,7 @@ func consumeMemoryImportJSONValue(decoder *json.Decoder) error {
 				return fmt.Errorf("duplicate JSON object key %q (case-insensitive match)", key)
 			}
 			seen[normalizedKey] = struct{}{}
-			if err := consumeMemoryImportJSONValue(decoder); err != nil {
+			if err := consumeMemoryImportJSONValue(decoder, depth+1); err != nil {
 				return err
 			}
 		}
@@ -105,7 +109,7 @@ func consumeMemoryImportJSONValue(decoder *json.Decoder) error {
 		}
 	case '[':
 		for decoder.More() {
-			if err := consumeMemoryImportJSONValue(decoder); err != nil {
+			if err := consumeMemoryImportJSONValue(decoder, depth+1); err != nil {
 				return err
 			}
 		}

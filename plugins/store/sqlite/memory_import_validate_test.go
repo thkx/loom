@@ -314,3 +314,12 @@ func TestValidateMemoryExportRejectsOversizedWorkspaceIdentity(t *testing.T) {
 		t.Fatalf("expected oversized workspace identity rejection, got %v", err)
 	}
 }
+
+func TestDecodeMemoryImportJSONRejectsExcessiveNesting(t *testing.T) {
+	const depth = memoryImportMaxJSONDepth + 1
+	input := strings.Repeat("[", depth) + "null" + strings.Repeat("]", depth)
+	var value any
+	if err := decodeMemoryImportJSON([]byte(input), &value); err == nil || !strings.Contains(err.Error(), "JSON nesting exceeds") {
+		t.Fatalf("expected excessive JSON nesting to be rejected, got %v", err)
+	}
+}
