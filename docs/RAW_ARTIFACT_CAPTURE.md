@@ -97,8 +97,15 @@ Artifact capture 应让 Loom 保留**明确选定的工程产物版本**，并�
 - GetArtifact(ctx, workspaceID, refID) -> metadata + bytes
 - ListArtifacts(ctx, workspaceID, filters) -> refs
 
+Provenance 必须满足可验证的归属关系，而不是只保存调用方传入的字符串：
+- 若提供 job_id，该 job 必须存在且属于 workspace_id。
+- 若提供 step_id，必须同时提供 job_id，且该 step 必须属于该 job。
+- 若提供 event_id，该 event 必须存在，并通过 session_id 的 job 前缀规则归属于 workspace 内的 job；若同时提供 job_id，两者必须指向同一个 job。
+- 不允许 step_id/event_id 只因字符串非空就被接受。引用来源无法验证时，拒绝 capture，而不是保存一个看似可信的 provenance。
+- source_path 必须是 workspace 内规范化的相对路径；拒绝绝对路径、空路径和包含路径逃逸的路径。原始文件名只是展示元数据，不能替代 source_path 的校验。
+
 写入过程：
-1. 校验 workspace_id 非空，并校验可选 job_id 确实属于该 workspace。
+1. 校验 workspace_id 非空，并在同一事务中验证可选 job_id、step_id、event_id 的存在性和 workspace/job 归属。
 2. 调用方先通过 path guard 解析显式相对路径；存储层不自行扫描文件系统。
 3. 读取完整字节并计算 SHA-256；超过上限则失败，不产生半成品。
 4. 在一个 SQLite transaction 中插入 blob（已存在 hash 则复用）和 provenance ref。
@@ -148,8 +155,8 @@ Artifact 可能比 session event 更容易包含完整源代码、凭据、个�
 2. 同一 bytes 多次 capture 只存一份 blob，但产生独立 provenance refs。
 3. 不同内容产生不同 blob；原有 blob 不可被覆盖。
 4. workspace A 无法列出或读取 workspace B 的 refs。
-5. job_id 不属于给定 workspace 时拒绝写入。
-6. path traversal、workspace 外路径和超限文件被拒绝；失败不留下 ref/blob 半成品。
+5. job_id 不属于给定 workspace 时拒绝写入；step_id 必须属于该 job；event_id 必须属于该 workspace，且在同时提供 job_id 时必须属于同一 job。
+6. source_path 的绝对路径、空路径、path traversal、workspace 外路径和超限文件被拒绝；失败不留下 ref/blob 半成品。
 7. 删除一个 ref 不影响其他 ref；无引用 blob 才能回收。
 8. export/import round-trip 后 bytes、hash 和 provenance 一致；损坏/截断/错误 hash 必须失败。
 9. RAW-RAG FTS 不会直接索引原始 artifact bytes；若以后支持搜索，必须使用独立脱敏 projection。
