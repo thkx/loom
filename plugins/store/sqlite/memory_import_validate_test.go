@@ -87,6 +87,8 @@ func TestValidateMemoryExportRejectsInvalidRecords(t *testing.T) {
 		records []string
 	}{
 		{name: "duplicate job", version: 3, records: []string{validJob, validJob}},
+		{name: "job ID contains session separator", version: 3, records: []string{strings.Replace(validJob, "job-a", "job:a", 1)}},
+		{name: "job ID contains NUL", version: 3, records: []string{strings.Replace(validJob, "job-a", "job\\\\u0000a", 1)}},
 		{name: "wrong workspace", version: 3, records: []string{strings.Replace(validJob, "workspace-a", "workspace-b", 1)}},
 		{name: "v3 invalid mode", version: 3, records: []string{strings.Replace(validJob, "archive", "unknown", 1)}},
 		{name: "step references unknown job", version: 3, records: []string{validStep}},
@@ -179,23 +181,14 @@ func TestValidateMemoryExportAcceptsStoreExport(t *testing.T) {
 }
 
 
-func TestValidateMemoryExportCompositeIdentitiesDoNotCollideOnNUL(t *testing.T) {
-	jobWithNUL := `{"type":"job","job":{"id":"a\u0000b","task":"task","status":"done","execution_mode":"live","workspace_id":"workspace-a","created_at":1}}`
-	plainJob := `{"type":"job","job":{"id":"a","task":"task","status":"done","execution_mode":"live","workspace_id":"workspace-a","created_at":2}}`
-	stepWithNULJob := `{"type":"step","step":{"job_id":"a\u0000b","step_id":"c","input":"","status":"done","updated_at":1}}`
-	stepWithNULID := `{"type":"step","step":{"job_id":"a","step_id":"b\u0000c","input":"","status":"done","updated_at":2}}`
-
-	input := memoryExportFixture(t, 3, jobWithNUL, plainJob, stepWithNULJob, stepWithNULID)
-	archive, err := validateMemoryExport(strings.NewReader(input))
-	if err != nil {
-		t.Fatalf("distinct composite identities must not collide: %v", err)
-	}
-	if archive.Summary != (ExportSummary{Jobs: 2, Steps: 2}) {
-		t.Fatalf("unexpected archive summary: %+v", archive.Summary)
+func TestMemoryImportCompositeKeysDoNotCollideOnNUL(t *testing.T) {
+	keys := map[memoryImportStepKey]struct{}{}
+	keys[memoryImportStepKey{jobID: "a\\x00b", stepID: "c"}] = struct{}{}
+	keys[memoryImportStepKey{jobID: "a", stepID: "b\\x00c"}] = struct{}{}
+	if len(keys) != 2 {
+		t.Fatalf("distinct composite keys collided: got %d entries", len(keys))
 	}
 }
-
-
 func TestValidateMemoryExportRejectsOversizedIdentityField(t *testing.T) {
 	job, err := json.Marshal(memoryExportRecord{
 		Type: "job",
