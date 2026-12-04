@@ -491,3 +491,25 @@ func TestImportJobIDGuardDoesNotMatchAdjacentSessionPrefixes(t *testing.T) {
 		t.Fatalf("adjacent session IDs must not collide with job-1: %v", err)
 	}
 }
+
+
+func TestImportJobIDGuardMatchesExactSessionID(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "exact-session-id.db"))
+	if err != nil {
+		t.Fatalf("open destination store: %v", err)
+	}
+	defer store.Close()
+
+	if _, err := store.DB.Exec(`INSERT INTO session_events(id,session_id,seq,kind,ts,payload)
+		VALUES('exact-session','job-exact',0,'legacy',1,'{}')`); err != nil {
+		t.Fatalf("insert exact session event: %v", err)
+	}
+	tx, err := store.DB.Begin()
+	if err != nil {
+		t.Fatalf("begin guard transaction: %v", err)
+	}
+	defer tx.Rollback()
+	if err := ensureImportJobIDUnclaimed(context.Background(), tx, "job-exact"); err == nil {
+		t.Fatal("expected exact session ID collision to be detected")
+	}
+}
