@@ -139,7 +139,7 @@ func (s *Store) ImportWorkspace(ctx context.Context, source io.Reader, destinati
 
 		case "session_event":
 			event := record.Event
-			return appendEventTxPrepared(rawEventInsert, projectionInsert, eventlog.Row{
+			return appendEventTxPrepared(ctx, rawEventInsert, projectionInsert, eventlog.Row{
 				ID: event.ID, SessionID: event.SessionID, Seq: event.Seq,
 				Kind: event.Kind, Time: event.Time, Payload: event.Payload,
 			})
