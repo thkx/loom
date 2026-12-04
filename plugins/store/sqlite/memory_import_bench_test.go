@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -34,15 +35,41 @@ func BenchmarkValidateMemoryExportScales(b *testing.B) {
 
 			b.SetBytes(size)
 			b.ReportAllocs()
+			var peakHeapBytes uint64
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
+				b.StopTimer()
+				runtime.GC()
+				var baseline runtime.MemStats
+				runtime.ReadMemStats(&baseline)
+				b.StartTimer()
+
 				if _, err := file.Seek(0, io.SeekStart); err != nil {
 					b.Fatal(err)
 				}
-				if _, err := validateMemoryExport(file); err != nil {
+				validatedRecords := 0
+				_, err := walkMemoryExport(file, func(memoryExportRecord) error {
+					validatedRecords++
+					// Sample while the validator's identity maps are still live.
+					// This is an approximation: short-lived peaks between samples
+					// may be missed, and runtime overhead is not attributed to a
+					// specific map.
+					if validatedRecords%4096 == 0 {
+						var current runtime.MemStats
+						runtime.ReadMemStats(&current)
+						if current.HeapAlloc > baseline.HeapAlloc {
+							if delta := current.HeapAlloc - baseline.HeapAlloc; delta > peakHeapBytes {
+								peakHeapBytes = delta
+							}
+						}
+					}
+					return nil
+				})
+				if err != nil {
 					b.Fatalf("validate %d-record archive: %v", recordCount, err)
 				}
 			}
+			b.ReportMetric(float64(peakHeapBytes), "peak_heap_sampled_B")
 		})
 	}
 }
