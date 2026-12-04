@@ -389,3 +389,43 @@ func TestImportWorkspacePreservesOptionalJobErrorAndResult(t *testing.T) {
 		t.Fatalf("empty optional job fields should remain SQL NULL: error=%+v result=%+v", gotError, gotResult)
 	}
 }
+
+
+// TestSessionEventJobOwnershipLookupUsesExpressionIndex guards the import
+// collision check against a per-job full scan of session_events.
+func TestSessionEventJobOwnershipLookupUsesExpressionIndex(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "query-plan.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	const query = `EXPLAIN QUERY PLAN
+		SELECT EXISTS(SELECT 1 FROM session_events
+		WHERE CASE WHEN instr(session_id, ':') > 0
+			THEN substr(session_id, 1, instr(session_id, ':') - 1)
+			ELSE session_id END = ?)`
+	rows, err := store.DB.Query(query, "job-lookup")
+	if err != nil {
+		t.Fatalf("explain ownership lookup: %v", err)
+	}
+	defer rows.Close()
+
+	var indexed bool
+	for rows.Next() {
+		var id, parent, notUsed int
+		var detail string
+		if err := rows.Scan(&id, &parent, &notUsed, &detail); err != nil {
+			t.Fatalf("scan query plan: %v", err)
+		}
+		if strings.Contains(detail, "idx_session_events_job_prefix") {
+			indexed = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("read query plan: %v", err)
+	}
+	if !indexed {
+		t.Fatal("session event job ownership lookup does not use expression index")
+	}
+}
