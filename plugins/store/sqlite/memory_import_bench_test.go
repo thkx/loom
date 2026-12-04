@@ -137,7 +137,8 @@ func BenchmarkImportWorkspaceScales(b *testing.B) {
 			b.ResetTimer()
 
 			for i := 0; i < b.N; i++ {
-				store, err := Open(filepath.Join(destinationDir, fmt.Sprintf("destination-%d.db", i)))
+				dbPath := filepath.Join(destinationDir, fmt.Sprintf("destination-%d.db", i))
+				store, err := Open(dbPath)
 				if err != nil {
 					b.Fatalf("open destination store: %v", err)
 				}
@@ -159,6 +160,11 @@ func BenchmarkImportWorkspaceScales(b *testing.B) {
 				}
 				if storeCloseErr != nil {
 					b.Fatalf("close destination store: %v", storeCloseErr)
+				}
+				for _, suffix := range []string{"", "-wal", "-shm"} {
+					if err := os.Remove(dbPath + suffix); err != nil && !os.IsNotExist(err) {
+						b.Fatalf("remove benchmark database %s: %v", dbPath+suffix, err)
+					}
 				}
 				want := ExportSummary{Jobs: jobsPerKind, Steps: jobsPerKind, Events: jobsPerKind}
 				if summary != want {
