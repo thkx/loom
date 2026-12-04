@@ -40,6 +40,17 @@ func TestAppendEventAndLoadEventsRoundTrip(t *testing.T) {
 	if got[0].Kind != "user_input" || got[0].Payload != `{"text":"hello"}` {
 		t.Errorf("unexpected row: %+v", got[0])
 	}
+
+	var rawRowID, projectionRowID int64
+	if err := st.DB.QueryRow(`SELECT e.rowid, p.rowid
+		FROM session_events e
+		JOIN session_event_search_projection p ON p.event_id=e.id
+		WHERE e.id=?`, ev.ID).Scan(&rawRowID, &projectionRowID); err != nil {
+		t.Fatalf("load raw/projection row IDs: %v", err)
+	}
+	if rawRowID != projectionRowID {
+		t.Fatalf("projection rowid mismatch: raw=%d projection=%d", rawRowID, projectionRowID)
+	}
 }
 
 func TestLoadEventsOrdersBySeqNotInsertOrder(t *testing.T) {
