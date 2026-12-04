@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -131,7 +132,7 @@ func TestWriteFileAtomicallyNoReplacePublishesCompleteFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat published export: %v", err)
 	}
-	if info.Mode().Perm() != 0o600 {
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("published export permissions = %04o, want 0600", info.Mode().Perm())
 	}
 	matches, err := filepath.Glob(filepath.Join(root, ".memory.jsonl.tmp-*"))
