@@ -57,6 +57,11 @@ CREATE TABLE IF NOT EXISTS session_events (
   kind TEXT NOT NULL, ts INTEGER NOT NULL, payload TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_session_events_session ON session_events(session_id, seq);
+CREATE INDEX IF NOT EXISTS idx_session_events_job_prefix ON session_events(
+  CASE WHEN instr(session_id, ':') > 0
+    THEN substr(session_id, 1, instr(session_id, ':') - 1)
+    ELSE session_id END
+);
 
 -- steps：DAG 执行的步骤级状态，用于 resume（文档第 11.2 节、第 5.2 节）。
 -- depends_on 以逗号分隔存成文本，骨架版本不需要专门的关系表。
