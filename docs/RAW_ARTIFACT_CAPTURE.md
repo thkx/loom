@@ -418,3 +418,10 @@ Streaming verification rules:
 - Preflight must consume and verify the complete archive, including the trailer and physical EOF, before the destination write transaction opens. Apply must replay the same private spool and compare its digest/summary with preflight before commit, preserving the existing two-pass import safety model.
 
 These are acceptance requirements for candidate formats, not a selected wire format. The current benchmark writer is not a complete archive: it has no archive header/trailer, whole-stream checksum, reader, preflight, or malformed-input tests. Do not cite its output-size or allocation measurements as evidence that the framed candidate is safe or production-ready.
+
+
+## 22. Framed candidate reader prototype (2026-12-04)
+
+The artifact benchmark test file now has a single-frame reader prototype. It bounds metadata length before allocation (including the platform `int` limit), checks the declared payload size against an explicit per-blob limit before reading, streams payload bytes through `io.CopyN` into the caller's writer and a SHA-256 hasher, verifies the exact digest, and rejects truncation and bytes after the frame. Tests cover valid payload round-trip, empty payload, truncated prefix/metadata/payload, metadata and payload limits, oversized metadata prefixes, digest corruption, and trailing bytes.
+
+This is deliberately **not** an archive reader or a production API: it handles exactly one frame and treats physical EOF as the frame boundary. It has no archive header/trailer, whole-archive digest, record sequence validation, or multi-frame closure checks. A failed digest can occur after bytes have been written to `dst`; callers must therefore direct output to a private temporary spool and discard it on any error, never to a destination database or final artifact path. These tests have not been reported as passing unless an actual Go test run completes.
