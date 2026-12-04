@@ -246,6 +246,9 @@ func walkMemoryExport(r io.Reader, visit func(memoryExportRecord) error) (valida
 			}
 			phase = 1
 			job := *record.Job
+			// Session ownership encodes IDs as "<job-id>:<step>". A colon in
+			// the job ID is ambiguous, and NUL breaks SQLite's string-length
+			// based prefix checks used by workspace-scoped event queries.
 			if strings.TrimSpace(job.ID) == "" || strings.ContainsAny(job.ID, ":\x00") ||
 				job.WorkspaceID != archive.Header.WorkspaceID {
 				return archive, fmt.Errorf("job record at line %d has invalid identity or workspace", lineNumber)
