@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS usage (
   tok_in INTEGER, tok_out INTEGER, cost REAL, estimated INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_usage_day ON usage(day);
+CREATE INDEX IF NOT EXISTS idx_usage_job ON usage(job);
 
 CREATE TABLE IF NOT EXISTS facts (
   job TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, source TEXT, agent TEXT,
@@ -85,6 +86,7 @@ CREATE TABLE IF NOT EXISTS decisions (
   quality REAL, cost REAL, reward REAL
 );
 CREATE INDEX IF NOT EXISTS idx_dec_route_ts ON decisions(route, ts);
+CREATE INDEX IF NOT EXISTS idx_decisions_job ON decisions(job);
 
 -- users：team profile 的 basic 认证用户表。password_hash 使用标准库 crypto/pbkdf2
 -- 提供的 PBKDF2-HMAC-SHA256，哈希字段带算法前缀，salt/iterations 单独存储。
