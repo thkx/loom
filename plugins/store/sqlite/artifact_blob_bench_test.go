@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"math/rand"
@@ -319,7 +320,7 @@ func readArtifactFramed(r io.Reader, dst io.Writer, maxMetadata, maxPayload uint
 		return header, fmt.Errorf("read metadata length: %w", err)
 	}
 	metadataLen := uint64(binary.BigEndian.Uint32(prefix[:]))
-	if metadataLen == 0 || metadataLen > maxMetadata {
+	if metadataLen == 0 || metadataLen > maxMetadata || metadataLen > uint64(^uint(0)>>1) {
 		return header, fmt.Errorf("metadata length %d outside limit", metadataLen)
 	}
 	metadata := make([]byte, int(metadataLen))
