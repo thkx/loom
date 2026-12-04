@@ -79,6 +79,37 @@ func (s *Store) ImportWorkspace(ctx context.Context, source io.Reader, destinati
 	if _, err := spool.Seek(0, io.SeekStart); err != nil {
 		return summary, err
 	}
+
+	// Prepare the repeated INSERTs once per transaction. This avoids repeated
+	// SQL preparation while keeping every row inside the same atomic import.
+	jobInsert, err := tx.PrepareContext(ctx, `INSERT INTO jobs(
+		id,task,status,execution_mode,workspace_id,workspace_path,
+		spent,error,result,created_at,ended_at
+	) VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
+	if err != nil {
+		return summary, fmt.Errorf("prepare imported job insert: %w", err)
+	}
+	defer jobInsert.Close()
+	stepInsert, err := tx.PrepareContext(ctx, `INSERT INTO steps(
+		job,id,agent,input,status,output,error,depends_on,updated_at
+	) VALUES(?,?,?,?,?,?,?,?,?)`)
+	if err != nil {
+		return summary, fmt.Errorf("prepare imported step insert: %w", err)
+	}
+	defer stepInsert.Close()
+	rawEventInsert, err := tx.PrepareContext(ctx, `INSERT INTO session_events(id,session_id,seq,kind,ts,payload)
+		VALUES(?,?,?,?,?,?)`)
+	if err != nil {
+		return summary, fmt.Errorf("prepare imported raw event insert: %w", err)
+	}
+	defer rawEventInsert.Close()
+	projectionInsert, err := tx.PrepareContext(ctx, `INSERT INTO session_event_search_projection(rowid,event_id,session_id,kind,payload)
+		VALUES(?,?,?,?,?)`)
+	if err != nil {
+		return summary, fmt.Errorf("prepare imported search projection insert: %w", err)
+	}
+	defer projectionInsert.Close()
+
 	applied, err := walkMemoryExport(contextReader{ctx: ctx, reader: spool}, func(record memoryExportRecord) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -93,10 +124,7 @@ func (s *Store) ImportWorkspace(ctx context.Context, source io.Reader, destinati
 			if job.EndedAt != nil {
 				endedAt = *job.EndedAt
 			}
-			_, err := tx.ExecContext(ctx, `INSERT INTO jobs(
-				id,task,status,execution_mode,workspace_id,workspace_path,
-				spent,error,result,created_at,ended_at
-			) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+			_, err := jobInsert.ExecContext(ctx,
 				job.ID, job.Task, job.Status, "archive", destinationWorkspaceID,
 				destinationWorkspacePath, job.Spent, nullableImportString(job.Error),
 				nullableImportString(job.Result), job.CreatedAt, endedAt)
@@ -104,16 +132,14 @@ func (s *Store) ImportWorkspace(ctx context.Context, source io.Reader, destinati
 
 		case "step":
 			step := record.Step
-			_, err := tx.ExecContext(ctx, `INSERT INTO steps(
-				job,id,agent,input,status,output,error,depends_on,updated_at
-			) VALUES(?,?,?,?,?,?,?,?,?)`,
+			_, err := stepInsert.ExecContext(ctx,
 				step.Job, step.ID, step.Agent, step.Input, step.Status,
 				step.Output, step.Error, step.DependsOn, step.UpdatedAt)
 			return err
 
 		case "session_event":
 			event := record.Event
-			return appendEventTx(tx, eventlog.Row{
+			return appendEventTxPrepared(rawEventInsert, projectionInsert, eventlog.Row{
 				ID: event.ID, SessionID: event.SessionID, Seq: event.Seq,
 				Kind: event.Kind, Time: event.Time, Payload: event.Payload,
 			})
