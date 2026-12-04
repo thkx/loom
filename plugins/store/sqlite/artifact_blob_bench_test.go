@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -305,6 +306,67 @@ func writeArtifactFramed(w *bytes.Buffer, payload []byte) error {
 	}
 	_, err = w.Write(payload)
 	return err
+}
+
+// readArtifactFramed reads exactly one bounded candidate frame. It streams
+// payload bytes to dst while hashing them; it never allocates by payload size.
+// Archive-level headers/trailers and whole-archive checksums are intentionally
+// outside this single-frame helper.
+func readArtifactFramed(r io.Reader, dst io.Writer, maxMetadata, maxPayload uint64) (artifactArchiveHeader, error) {
+	var header artifactArchiveHeader
+	var prefix [4]byte
+	if _, err := io.ReadFull(r, prefix[:]); err != nil {
+		return header, fmt.Errorf("read metadata length: %w", err)
+	}
+	metadataLen := uint64(binary.BigEndian.Uint32(prefix[:]))
+	if metadataLen == 0 || metadataLen > maxMetadata {
+		return header, fmt.Errorf("metadata length %d outside limit", metadataLen)
+	}
+	metadata := make([]byte, int(metadataLen))
+	if _, err := io.ReadFull(r, metadata); err != nil {
+		return header, fmt.Errorf("read metadata: %w", err)
+	}
+	decoder := json.NewDecoder(bytes.NewReader(metadata))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&header); err != nil {
+		return header, fmt.Errorf("decode metadata: %w", err)
+	}
+	if decoder.Decode(new(any)) != io.EOF {
+		return header, fmt.Errorf("metadata contains trailing JSON")
+	}
+	if header.Type != "artifact_blob" || header.ID == "" || header.Size < 0 {
+		return header, fmt.Errorf("invalid artifact metadata")
+	}
+	if uint64(header.Size) > maxPayload {
+		return header, fmt.Errorf("payload size %d exceeds limit", header.Size)
+	}
+	var sizeBytes [8]byte
+	if _, err := io.ReadFull(r, sizeBytes[:]); err != nil {
+		return header, fmt.Errorf("read payload length: %w", err)
+	}
+	payloadLen := binary.BigEndian.Uint64(sizeBytes[:])
+	if payloadLen != uint64(header.Size) || payloadLen > maxPayload || payloadLen > uint64(^uint64(0)>>1) {
+		return header, fmt.Errorf("payload length does not match bounded metadata size")
+	}
+	expected, err := hex.DecodeString(header.SHA256)
+	if err != nil || len(expected) != sha256.Size {
+		return header, fmt.Errorf("invalid SHA-256 metadata")
+	}
+	hash := sha256.New()
+	written, err := io.CopyN(io.MultiWriter(dst, hash), r, int64(payloadLen))
+	if err != nil {
+		return header, fmt.Errorf("read payload (%d/%d): %w", written, payloadLen, err)
+	}
+	if written != int64(payloadLen) || !bytes.Equal(hash.Sum(nil), expected) {
+		return header, fmt.Errorf("payload length or SHA-256 mismatch")
+	}
+	var extra [1]byte
+	if n, err := r.Read(extra[:]); n != 0 || err == nil {
+		return header, fmt.Errorf("trailing bytes after frame")
+	} else if err != io.EOF {
+		return header, fmt.Errorf("check frame end: %w", err)
+	}
+	return header, nil
 }
 
 func BenchmarkArtifactArchiveEncoding(b *testing.B) {
