@@ -1,3 +1,61 @@
+func TestImportEventVerificationUsesSessionOwnershipIndex(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "event-verification-index.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	queries := []struct {
+		name string
+		sql  string
+	}{
+		{
+			name: "raw events",
+			sql: `SELECT COUNT(*) FROM jobs j
+				JOIN session_events e ON e.session_id=j.id OR
+					(e.session_id>=j.id || ':' AND e.session_id<j.id || ';')
+				WHERE j.workspace_id=?`,
+		},
+		{
+			name: "search projections",
+			sql: `SELECT COUNT(*) FROM jobs j
+				JOIN session_events e ON e.session_id=j.id OR
+					(e.session_id>=j.id || ':' AND e.session_id<j.id || ';')
+				JOIN session_event_search_projection p ON p.event_id=e.id
+				WHERE j.workspace_id=?`,
+		},
+	}
+	for _, query := range queries {
+		t.Run(query.name, func(t *testing.T) {
+			rows, err := store.DB.Query("EXPLAIN QUERY PLAN "+query.sql, "destination")
+			if err != nil {
+				t.Fatalf("explain verification query: %v", err)
+			}
+			defer rows.Close()
+
+			var details []string
+			for rows.Next() {
+				var id, parent, notUsed int
+				var detail string
+				if err := rows.Scan(&id, &parent, &notUsed, &detail); err != nil {
+					t.Fatalf("scan query plan: %v", err)
+				}
+				details = append(details, detail)
+			}
+			if err := rows.Err(); err != nil {
+				t.Fatalf("read query plan: %v", err)
+			}
+			plan := strings.Join(details, "\n")
+			if !strings.Contains(plan, "idx_session_events_session") {
+				t.Fatalf("verification query does not use session ownership index: %s", plan)
+			}
+			if strings.Contains(plan, "SCAN e") {
+				t.Fatalf("verification query scans all session events: %s", plan)
+			}
+		})
+	}
+}
+
 func TestImportOwnershipLookupUsesJobIndexes(t *testing.T) {
 	store, err := Open(filepath.Join(t.TempDir(), "ownership-index.db"))
 	if err != nil {
