@@ -38,12 +38,15 @@ func appendEventTx(tx *sql.Tx, e eventlog.Row) error {
 	if ts.IsZero() {
 		ts = time.Now()
 	}
-	if _, err := tx.Exec(`INSERT INTO session_events(id,session_id,seq,kind,ts,payload)
-		VALUES(?,?,?,?,?,?)`, e.ID, e.SessionID, e.Seq, e.Kind, ts.UnixMilli(), e.Payload); err != nil {
+	result, err := tx.Exec(`INSERT INTO session_events(id,session_id,seq,kind,ts,payload)
+		VALUES(?,?,?,?,?,?)`, e.ID, e.SessionID, e.Seq, e.Kind, ts.UnixMilli(), e.Payload)
+	if err != nil {
 		return err
 	}
-	var rowid int64
-	if err := tx.QueryRow("SELECT rowid FROM session_events WHERE id=?", e.ID).Scan(&rowid); err != nil {
+	// SQLite assigns rowid as part of the INSERT. Reuse it directly instead
+	// of issuing a second SELECT for every imported event.
+	rowid, err := result.LastInsertId()
+	if err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`INSERT INTO session_event_search_projection(rowid,event_id,session_id,kind,payload)
