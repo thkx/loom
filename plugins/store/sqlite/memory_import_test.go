@@ -391,39 +391,40 @@ func TestImportWorkspacePreservesOptionalJobErrorAndResult(t *testing.T) {
 }
 
 
-// TestSessionEventJobOwnershipLookupUsesExpressionIndex guards the import
+// TestSessionEventJobOwnershipLookupUsesSessionIndex guards the import
 // collision check against a per-job full scan of session_events.
 func TestSessionEventJobOwnershipLookupUsesExpressionIndex(t *testing.T) {
 	const query = `EXPLAIN QUERY PLAN
 		SELECT EXISTS(SELECT 1 FROM session_events
-		WHERE CASE WHEN instr(session_id, ':') > 0
-			THEN substr(session_id, 1, instr(session_id, ':') - 1)
-			ELSE session_id END = ?)`
+		WHERE session_id=? OR (session_id>=? AND session_id<?))`
 
 	assertIndexed := func(t *testing.T, store *Store) {
 		t.Helper()
-		rows, err := store.DB.Query(query, "job-lookup")
+		rows, err := store.DB.Query(query, "job-lookup", "job-lookup:", "job-lookup;")
 		if err != nil {
 			t.Fatalf("explain ownership lookup: %v", err)
 		}
 		defer rows.Close()
 
-		var indexed bool
+		var equalityIndex, rangeIndex bool
 		for rows.Next() {
 			var id, parent, notUsed int
 			var detail string
 			if err := rows.Scan(&id, &parent, &notUsed, &detail); err != nil {
 				t.Fatalf("scan query plan: %v", err)
 			}
-			if strings.Contains(detail, "idx_session_events_job_prefix") {
-				indexed = true
+			if strings.Contains(detail, "idx_session_events_session") && strings.Contains(detail, "session_id=?") {
+				equalityIndex = true
+			}
+			if strings.Contains(detail, "idx_session_events_session") && strings.Contains(detail, "session_id>? AND session_id<?") {
+				rangeIndex = true
 			}
 		}
 		if err := rows.Err(); err != nil {
 			t.Fatalf("read query plan: %v", err)
 		}
-		if !indexed {
-			t.Fatal("session event job ownership lookup does not use expression index")
+		if !equalityIndex || !rangeIndex {
+			t.Fatalf("session event ownership lookup did not use the existing session index for equality and range: equality=%t range=%t", equalityIndex, rangeIndex)
 		}
 	}
 
@@ -464,4 +465,28 @@ func TestSessionEventJobOwnershipLookupUsesExpressionIndex(t *testing.T) {
 		defer store.Close()
 		assertIndexed(t, store)
 	})
+}
+
+
+func TestImportJobIDGuardDoesNotMatchAdjacentSessionPrefixes(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "adjacent-prefix.db"))
+	if err != nil {
+		t.Fatalf("open destination store: %v", err)
+	}
+	defer store.Close()
+
+	for i, sessionID := range []string{"job-10:inspect", "job-1x:inspect", "job-1;inspect"} {
+		if _, err := store.DB.Exec(`INSERT INTO session_events(id,session_id,seq,kind,ts,payload)
+			VALUES(?,?,0,'legacy',1,'{}')`, fmt.Sprintf("adjacent-%d", i), sessionID); err != nil {
+			t.Fatalf("insert adjacent session event %q: %v", sessionID, err)
+		}
+	}
+	tx, err := store.DB.Begin()
+	if err != nil {
+		t.Fatalf("begin guard transaction: %v", err)
+	}
+	defer tx.Rollback()
+	if err := ensureImportJobIDUnclaimed(context.Background(), tx, "job-1"); err != nil {
+		t.Fatalf("adjacent session IDs must not collide with job-1: %v", err)
+	}
 }
