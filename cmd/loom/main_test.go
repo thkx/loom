@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -193,5 +194,51 @@ func TestWriteFileAtomicallyNoReplacePreservesExistingFile(t *testing.T) {
 	}
 	if len(matches) != 0 {
 		t.Fatalf("temporary files remain after rejected publish: %v", matches)
+	}
+}
+
+
+func TestWriteFileAtomicallyNoReplaceAllowsOnlyOneConcurrentPublisher(t *testing.T) {
+	root := t.TempDir()
+	outPath := filepath.Join(root, "memory.jsonl")
+	start := make(chan struct{})
+	errs := make(chan error, 2)
+	payloads := []string{"archive from writer A", "archive from writer B"}
+
+	for _, payload := range payloads {
+		payload := payload
+		go func() {
+			<-start
+			errs <- writeFileAtomicallyNoReplace(outPath, func(out *os.File) error {
+				_, err := out.WriteString(payload)
+				return err
+			})
+		}()
+	}
+	close(start)
+
+	successes := 0
+	for range payloads {
+		if err := <-errs; err == nil {
+			successes++
+		}
+	}
+	if successes != 1 {
+		t.Fatalf("successful publishers = %d, want exactly 1", successes)
+	}
+
+	data, err := os.ReadFile(outPath)
+	if err != nil {
+		t.Fatalf("read published archive: %v", err)
+	}
+	if string(data) != payloads[0] && string(data) != payloads[1] {
+		t.Fatalf("published data is partial or unexpected: %q", data)
+	}
+	matches, err := filepath.Glob(filepath.Join(root, ".memory.jsonl.tmp-*"))
+	if err != nil {
+		t.Fatalf("find temporary files: %v", err)
+	}
+	if len(matches) != 0 {
+		t.Fatalf("temporary files remain after concurrent publish: %v", matches)
 	}
 }
