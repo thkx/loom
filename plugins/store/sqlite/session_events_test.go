@@ -1,6 +1,8 @@
 package sqlite
 
 import (
+	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -131,5 +133,44 @@ func TestSessionEventsAreIsolatedBySessionID(t *testing.T) {
 	}
 	if len(b) != 2 {
 		t.Errorf("expected job-b to have 2 events, got %d", len(b))
+	}
+}
+
+func TestAppendEventPreparedHonorsContextCancellation(t *testing.T) {
+	st := newTestStore(t)
+	tx, err := st.DB.Begin()
+	if err != nil {
+		t.Fatalf("begin transaction: %v", err)
+	}
+	defer tx.Rollback()
+
+	raw, err := tx.Prepare(`INSERT INTO session_events(id,session_id,seq,kind,ts,payload)
+		VALUES(?,?,?,?,?,?)`)
+	if err != nil {
+		t.Fatalf("prepare raw event insert: %v", err)
+	}
+	defer raw.Close()
+	projection, err := tx.Prepare(`INSERT INTO session_event_search_projection(rowid,event_id,session_id,kind,payload)
+		VALUES(?,?,?,?,?)`)
+	if err != nil {
+		t.Fatalf("prepare projection insert: %v", err)
+	}
+	defer projection.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err = appendEventTxPrepared(ctx, raw, projection, eventlog.Row{
+		ID: "cancelled-event", SessionID: "job-cancelled", Seq: 0,
+		Kind: "user_input", Payload: `{"text":"must not persist"}`,
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+	var count int
+	if err := tx.QueryRow("SELECT COUNT(*) FROM session_events WHERE id=?", "cancelled-event").Scan(&count); err != nil {
+		t.Fatalf("count raw event: %v", err)
+	}
+	if count != 0 {
+		t.Fatalf("cancelled event was inserted: count=%d", count)
 	}
 }
