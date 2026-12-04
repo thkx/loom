@@ -51,7 +51,7 @@ func (b *memoryImportIdentityBudget) add(values ...string) error {
 }
 
 
- // foldMemoryImportJSONKey mirrors encoding/json's field-name folding so
+// foldMemoryImportJSONKey mirrors encoding/json's field-name folding so
  // duplicate detection catches Unicode simple-fold aliases as well as ASCII
  // case variants.
 func foldMemoryImportJSONKey(key string) string {
