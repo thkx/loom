@@ -397,3 +397,24 @@ These rules are design gates only. No Artifact V4 record types, schema, export/i
 The benchmark reports Go allocations and encoded output bytes, and uses `SetBytes` for throughput normalization. It is intentionally a serialization microbenchmark: it does not yet measure filesystem I/O, full archive checksum/trailer processing, streaming decoder/preflight, SQLite transaction import, peak RSS, or multi-artifact deduplication. It also uses synthetic repeated text and deterministic pseudo-random binary fixtures, not a representative production corpus. These limitations must accompany any published results; the fixture is not evidence for a production format decision by itself.
 
 Before selecting V4, extend the comparison to end-to-end writer/reader pipelines with bounded streaming buffers, checksum coverage, malformed/truncated input rejection, and archive import/export round trips. Record Go version, OS/architecture, storage medium, payload corpus, chunk size, and benchmark command. No benchmark results are claimed until CI or a controlled local run actually executes them.
+
+
+## 21. V4 streaming framing and integrity requirements (2026-12-04)
+
+The framed-binary candidate in section 20 is only a benchmark fixture. If it remains a candidate, its wire contract must be specified and validated before implementation. A minimal bounded layout is:
+
+1. A fixed-width unsigned big-endian metadata length (4 bytes), followed by exactly that many UTF-8 JSON metadata bytes. Reject zero length, lengths above the configured metadata-record limit, invalid UTF-8, malformed JSON, duplicate/ambiguous JSON keys, and metadata whose declared payload size exceeds the per-blob limit.
+2. A fixed-width unsigned big-endian payload length (8 bytes), followed by exactly that many raw payload bytes. Require this length to equal the metadata-declared size before consuming the payload. Check conversion and addition overflow before allocating or calculating offsets; never allocate a buffer sized directly from an untrusted length.
+3. A zero-byte payload is valid when both declared and framed lengths are zero and its SHA-256 equals the digest of the empty byte sequence. It still represents one blob record and participates in duplicate identity and archive checksum checks.
+4. The next frame begins immediately after the payload. EOF is valid only at a record boundary followed by the required archive trailer. Partial fixed-width prefixes, partial metadata, partial payload, missing trailer, and bytes after the trailer are errors.
+
+Streaming verification rules:
+
+- Copy payload bytes through a fixed-size buffer into a bounded spool while updating SHA-256 and archive-level digest state. Do not materialize the complete payload, Base64 text, or a second encoded copy in memory.
+- Verify actual copied byte count equals both framed and metadata-declared lengths, and verify the per-blob SHA-256 before accepting the record. A short read, unexpected EOF, excess byte, or digest mismatch fails preflight.
+- Define archive checksum coverage explicitly: include the canonical archive header and every exact serialized metadata frame and payload byte in stream order; exclude only the final checksum trailer itself. The trailer must identify the digest algorithm and expected digest. The reader must reject unsupported algorithms, malformed trailer, digest mismatch, and trailing bytes.
+- Apply independent maximums for metadata length, per-blob length, aggregate blob bytes, total archive bytes, and record count. Use checked uint64 arithmetic for cumulative counters and reject overflow before adding. A small fixed I/O buffer does not replace these semantic limits.
+- A streaming Base64 alternative must use a decoder reader into the same bounded spool/hash pipeline. Chunked records must enforce stable blob identity, contiguous zero-based indices, one consistent declared count, bounded decoded bytes per chunk, exact final decoded size, and no missing, duplicate, reordered, or post-completion chunks.
+- Preflight must consume and verify the complete archive, including the trailer and physical EOF, before the destination write transaction opens. Apply must replay the same private spool and compare its digest/summary with preflight before commit, preserving the existing two-pass import safety model.
+
+These are acceptance requirements for candidate formats, not a selected wire format. The current benchmark writer is not a complete archive: it has no archive header/trailer, whole-stream checksum, reader, preflight, or malformed-input tests. Do not cite its output-size or allocation measurements as evidence that the framed candidate is safe or production-ready.
