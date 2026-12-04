@@ -183,8 +183,8 @@ func TestValidateMemoryExportAcceptsStoreExport(t *testing.T) {
 
 func TestMemoryImportCompositeKeysDoNotCollideOnNUL(t *testing.T) {
 	keys := map[memoryImportStepKey]struct{}{}
-	keys[memoryImportStepKey{jobID: "a\\x00b", stepID: "c"}] = struct{}{}
-	keys[memoryImportStepKey{jobID: "a", stepID: "b\\x00c"}] = struct{}{}
+	keys[memoryImportStepKey{jobID: "a\x00b", stepID: "c"}] = struct{}{}
+	keys[memoryImportStepKey{jobID: "a", stepID: "b\x00c"}] = struct{}{}
 	if len(keys) != 2 {
 		t.Fatalf("distinct composite keys collided: got %d entries", len(keys))
 	}
