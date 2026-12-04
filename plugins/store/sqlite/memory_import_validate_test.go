@@ -266,7 +266,7 @@ func BenchmarkValidateMemoryExportIdentitySet(b *testing.B) {
 func TestValidateMemoryExportRejectsDuplicateJSONKeys(t *testing.T) {
 	validJob := `{"type":"job","job":{"id":"job-a","task":"task","status":"done","workspace_id":"workspace-a","created_at":1}}`
 	cases := []struct {
-		name string
+		name   string
 		record string
 	}{
 		{name: "record type", record: `{"type":"job","type":"checksum","job":{}}`},
