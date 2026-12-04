@@ -174,3 +174,74 @@ func BenchmarkImportWorkspaceScales(b *testing.B) {
 		})
 	}
 }
+
+
+// BenchmarkAppendEventInsertStrategies compares the same raw+projection writes
+// inside one SQLite transaction, with and without transaction-scoped prepared
+// INSERT statements. It isolates the repeated event-write portion; it is not a
+// substitute for the end-to-end archive import benchmark above.
+func BenchmarkAppendEventInsertStrategies(b *testing.B) {
+	for _, prepared := range []bool{false, true} {
+		name := "exec"
+		if prepared {
+			name = "prepared"
+		}
+		b.Run(name, func(b *testing.B) {
+			b.StopTimer()
+			store, err := Open(filepath.Join(b.TempDir(), "events.db"))
+			if err != nil {
+				b.Fatal(err)
+			}
+			defer store.Close()
+			const eventsPerTransaction = 1000
+			b.ReportAllocs()
+			b.ResetTimer()
+			for iteration := 0; iteration < b.N; iteration++ {
+				tx, err := store.DB.BeginTx(context.Background(), nil)
+				if err != nil {
+					b.Fatal(err)
+				}
+				var rawInsert, projectionInsert *sql.Stmt
+				if prepared {
+					rawInsert, err = tx.PrepareContext(context.Background(), `INSERT INTO session_events(id,session_id,seq,kind,ts,payload) VALUES(?,?,?,?,?,?)`)
+					if err == nil {
+						projectionInsert, err = tx.PrepareContext(context.Background(), `INSERT INTO session_event_search_projection(rowid,event_id,session_id,kind,payload) VALUES(?,?,?,?,?)`)
+					}
+					if err != nil {
+						tx.Rollback()
+						b.Fatal(err)
+					}
+				}
+				for i := 0; i < eventsPerTransaction; i++ {
+					event := eventlog.Row{
+						ID: fmt.Sprintf("event-%d-%d", iteration, i),
+						SessionID: fmt.Sprintf("job-%d", iteration),
+						Seq: i, Kind: "benchmark", Time: time.UnixMilli(int64(i + 1)),
+						Payload: `{"benchmark":true}`,
+					}
+					if prepared {
+						err = appendEventTxPrepared(context.Background(), rawInsert, projectionInsert, event)
+					} else {
+						err = appendEventTx(tx, event)
+					}
+					if err != nil {
+						if rawInsert != nil { rawInsert.Close() }
+						if projectionInsert != nil { projectionInsert.Close() }
+						tx.Rollback()
+						b.Fatal(err)
+					}
+				}
+				if rawInsert != nil {
+					if err := rawInsert.Close(); err != nil { tx.Rollback(); b.Fatal(err) }
+				}
+				if projectionInsert != nil {
+					if err := projectionInsert.Close(); err != nil { tx.Rollback(); b.Fatal(err) }
+				}
+				if err := tx.Commit(); err != nil {
+					b.Fatal(err)
+				}
+			}
+			b.ReportMetric(float64(eventsPerTransaction), "events/op")
+		})
+	}
+}
