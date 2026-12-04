@@ -41,6 +41,11 @@ func TestResumeRejectsImportedArchiveWithoutMutatingHistoricalState(t *testing.T
 		t.Fatalf("import history: %v", err)
 	}
 
+	// Startup recovery must not rewrite imported historical statuses.
+	if _, err := destination.Recover(); err != nil {
+		t.Fatalf("recover destination store: %v", err)
+	}
+
 	app := &App{Store: destination}
 	if _, err := app.Resume(ctx, "job-archive-resume"); err == nil || !strings.Contains(err.Error(), "只读历史归档") {
 		t.Fatalf("Resume must reject an imported archive before execution, got %v", err)
