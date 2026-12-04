@@ -1,10 +1,11 @@
 package sqlite
 
 import (
-	"database/sql"
 	"bytes"
+	"database/sql"
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -392,8 +393,8 @@ func TestImportWorkspacePreservesOptionalJobErrorAndResult(t *testing.T) {
 
 
 // TestSessionEventJobOwnershipLookupUsesSessionIndex guards the import
-// collision check against a per-job full scan of session_events.
-func TestSessionEventJobOwnershipLookupUsesExpressionIndex(t *testing.T) {
+// collision check uses the existing session_events index.
+func TestSessionEventJobOwnershipLookupUsesSessionIndex(t *testing.T) {
 	const query = `EXPLAIN QUERY PLAN
 		SELECT EXISTS(SELECT 1 FROM session_events
 		WHERE session_id=? OR (session_id>=? AND session_id<?))`
