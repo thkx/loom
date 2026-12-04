@@ -9,8 +9,11 @@ import (
 // writeFileAtomicallyNoReplace writes to a private temporary file beside path,
 // syncs and closes it, then publishes it with an atomic hard link. os.Link fails
 // when path already exists, so concurrent exporters cannot overwrite each other.
-// The temporary file is removed on normal return; abrupt process termination may
-// leave a hidden temporary file, but never exposes partial data at the final path.
+// Chmod(0600) provides owner-only permissions on POSIX filesystems; on Windows,
+// Go's chmod does not set a restrictive DACL, so access follows the parent
+// directory's inherited ACL. The temporary file is removed on normal return;
+// abrupt process termination may leave a hidden temporary file, but never
+// exposes partial data at the final path.
 func writeFileAtomicallyNoReplace(path string, write func(*os.File) error) error {
 	dir := filepath.Dir(path)
 	base := filepath.Base(path)
