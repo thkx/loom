@@ -46,6 +46,15 @@ func artifactBenchmarkPayloads() map[string][]byte {
 	return payloads
 }
 
+func sortedArtifactBenchmarkPayloadNames(payloads map[string][]byte) []string {
+	names := make([]string, 0, len(payloads))
+	for name := range payloads {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
 func openArtifactBenchmarkStore(b *testing.B) (*Store, string) {
 	b.Helper()
 	path := filepath.Join(b.TempDir(), "artifact-bench.db")
@@ -78,7 +87,9 @@ func reportArtifactDatabaseSize(b *testing.B, dbPath string) {
 }
 
 func BenchmarkArtifactBlobSQLiteWrite(b *testing.B) {
-	for name, payload := range artifactBenchmarkPayloads() {
+	payloads := artifactBenchmarkPayloads()
+		for _, name := range sortedArtifactBenchmarkPayloadNames(payloads) {
+			payload := payloads[name]
 		b.Run(name, func(b *testing.B) {
 			store, path := openArtifactBenchmarkStore(b)
 			defer store.Close()
@@ -160,11 +171,7 @@ func BenchmarkArtifactBlobJSONLBase64(b *testing.B) {
 // production artifact/reference schema or a filesystem-CAS comparison.
 func BenchmarkArtifactBlobSQLiteCorpusFootprint(b *testing.B) {
 	payloads := artifactBenchmarkPayloads()
-	names := make([]string, 0, len(payloads))
-	for name := range payloads {
-		names = append(names, name)
-	}
-	sort.Strings(names)
+	names := sortedArtifactBenchmarkPayloadNames(payloads)
 
 	store, path := openArtifactBenchmarkStore(b)
 	defer store.Close()
@@ -298,7 +305,8 @@ func writeArtifactFramed(w *bytes.Buffer, payload []byte) error {
 
 func BenchmarkArtifactArchiveEncoding(b *testing.B) {
 	payloads := artifactBenchmarkPayloads()
-	for name, payload := range payloads {
+	for _, name := range sortedArtifactBenchmarkPayloadNames(payloads) {
+		payload := payloads[name]
 		b.Run(name, func(b *testing.B) {
 			b.Run("base64-jsonl", func(b *testing.B) {
 				var output bytes.Buffer
