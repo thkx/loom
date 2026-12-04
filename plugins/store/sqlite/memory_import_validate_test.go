@@ -88,7 +88,7 @@ func TestValidateMemoryExportRejectsInvalidRecords(t *testing.T) {
 	}{
 		{name: "duplicate job", version: 3, records: []string{validJob, validJob}},
 		{name: "job ID contains session separator", version: 3, records: []string{strings.Replace(validJob, "job-a", "job:a", 1)}},
-		{name: "job ID contains NUL", version: 3, records: []string{strings.Replace(validJob, "job-a", "job\\\\u0000a", 1)}},
+		{name: "job ID contains NUL", version: 3, records: []string{strings.Replace(validJob, "job-a", "job\\u0000a", 1)}},
 		{name: "wrong workspace", version: 3, records: []string{strings.Replace(validJob, "workspace-a", "workspace-b", 1)}},
 		{name: "v3 invalid mode", version: 3, records: []string{strings.Replace(validJob, "archive", "unknown", 1)}},
 		{name: "step references unknown job", version: 3, records: []string{validStep}},
