@@ -142,15 +142,16 @@ func (s *Store) ImportWorkspace(ctx context.Context, source io.Reader, destinati
 	const eventJobMatch = `e.session_id=j.id OR
 		(e.session_id>=j.id || ':' AND e.session_id<j.id || ';')`
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM jobs j
-		JOIN session_events e ON `+eventJobMatch+`
-		WHERE j.workspace_id=?`, destinationWorkspaceID).Scan(&actual.Events); err != nil {
+		CROSS JOIN session_events e
+		WHERE j.workspace_id=? AND (`+eventJobMatch+`)`, destinationWorkspaceID).Scan(&actual.Events); err != nil {
 		return summary, err
 	}
 	var projections int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM jobs j
-		JOIN session_events e ON `+eventJobMatch+`
-		JOIN session_event_search_projection p ON p.event_id=e.id
-		WHERE j.workspace_id=?`, destinationWorkspaceID).Scan(&projections); err != nil {
+		CROSS JOIN session_events e
+		CROSS JOIN session_event_search_projection p
+		WHERE j.workspace_id=? AND (`+eventJobMatch+`)
+			AND p.event_id=e.id`, destinationWorkspaceID).Scan(&projections); err != nil {
 		return summary, err
 	}
 	if actual != applied.Summary || projections != actual.Events {
