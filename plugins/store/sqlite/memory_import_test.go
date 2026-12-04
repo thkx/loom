@@ -23,7 +23,7 @@ func makeImportSource(t *testing.T) []byte {
 	if err := store.JobStart("job-import-a", "historical task", "source-workspace", "/source/workspace"); err != nil {
 		t.Fatalf("create source job: %v", err)
 	}
-	if err := store.SaveStep("job-import-a", "inspect", "coder", "inspect source", "pending", "", "", nil); err != nil {
+	if err := store.SaveStep("job-import-a", "inspect", "", "inspect source", "pending", "", "", nil); err != nil {
 		t.Fatalf("create source step: %v", err)
 	}
 	if err := store.AppendEvent(eventlog.Row{
@@ -54,6 +54,19 @@ func TestImportWorkspaceCreatesArchiveAndRebuildableProjection(t *testing.T) {
 	}
 	if summary != (ExportSummary{Jobs: 1, Steps: 1, Events: 1}) {
 		t.Fatalf("unexpected import summary: %+v", summary)
+	}
+
+	loadedSteps, err := store.LoadSteps("job-import-a")
+	if err != nil {
+		t.Fatalf("load imported steps: %v", err)
+	}
+	step, ok := loadedSteps["inspect"]
+	if !ok {
+		t.Fatal("imported step is missing")
+	}
+	if step.Agent != "" || step.Input != "inspect source" || step.Status != "pending" ||
+		step.Output != "" || step.Error != "" || len(step.DependsOn) != 0 {
+		t.Fatalf("imported empty step fields were not preserved: %+v", step)
 	}
 
 	mode, err := store.JobExecutionMode("job-import-a")
