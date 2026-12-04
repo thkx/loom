@@ -40,6 +40,7 @@ func TestReadArtifactFramedRejectsMalformedFrames(t *testing.T) {
 		{name: "truncated prefix", data: original[:2], maxMetadata: 1 << 20, maxPayload: 1 << 20},
 		{name: "truncated metadata", data: original[:5], maxMetadata: 1 << 20, maxPayload: 1 << 20},
 		{name: "metadata limit", data: original, maxMetadata: 1, maxPayload: 1 << 20},
+		{name: "oversized metadata prefix", data: []byte{0xff, 0xff, 0xff, 0xff}, maxMetadata: ^uint64(0), maxPayload: 1 << 20},
 		{name: "truncated payload", data: original[:len(original)-1], maxMetadata: 1 << 20, maxPayload: 1 << 20},
 		{name: "trailing bytes", data: append(append([]byte(nil), original...), 0), maxMetadata: 1 << 20, maxPayload: 1 << 20},
 		{name: "payload limit", data: original, maxMetadata: 1 << 20, maxPayload: 1},
@@ -56,11 +57,16 @@ func TestReadArtifactFramedRejectsMalformedFrames(t *testing.T) {
 	t.Run("hash mismatch", func(t *testing.T) {
 		corrupt := append([]byte(nil), original...)
 		headerLen := int(binary.BigEndian.Uint32(corrupt[:4]))
-		for i := 4; i < 4+headerLen; i++ {
-			if corrupt[i] == 'a' {
-				corrupt[i] = 'b'
-				break
-			}
+		digestMarker := []byte(`"sha256":"`)
+		digestStart := bytes.Index(corrupt[4:4+headerLen], digestMarker)
+		if digestStart < 0 {
+			t.Fatal("SHA-256 field not found in encoded metadata")
+		}
+		digestIndex := 4 + digestStart + len(digestMarker)
+		if corrupt[digestIndex] == '0' {
+			corrupt[digestIndex] = '1'
+		} else {
+			corrupt[digestIndex] = '0'
 		}
 		var dst bytes.Buffer
 		if _, err := readArtifactFramed(bytes.NewReader(corrupt), &dst, 1<<20, 1<<20); err == nil {
