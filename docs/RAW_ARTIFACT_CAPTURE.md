@@ -320,3 +320,27 @@ The Store importer currently enforces a 512 MiB total archive limit, an 8 MiB pe
 7. No production artifact schema/API should be introduced until the import/export round-trip can prove byte equality, SHA-256 equality, provenance preservation, workspace isolation, and rollback on malformed or oversized artifact records.
 
 This section supersedes the pre-implementation statements in sections 11 and 14 that V2 has no importer and that the execution-mode boundary is still only a proposal. Those statements remain as historical design rationale; the implementation status above is the current state of the stacked PRs, not a claim that they have merged or passed CI.
+
+
+## 18. Concurrent capture, reference deletion, and garbage collection (2026-12-04)
+
+The blob/ref lifecycle must be atomic even when multiple callers capture or delete the same content concurrently. The implementation contract is:
+
+1. **Capture is one write transaction.** Validate workspace and provenance, insert the `(workspace_id, sha256)` blob with conflict-safe reuse, then insert the new ref. Commit both together. A failed ref insert must not leave an otherwise unreferenced blob behind.
+2. **Blob identity is immutable.** On a hash conflict, do not overwrite the existing content. Verify the stored size and, when required by the implementation, recompute the stored bytes' SHA-256 before reusing the row. A mismatch is corruption or an invariant violation and must fail closed.
+3. **Delete ref and collect blob atomically.** In one write transaction, delete the ref using both `workspace_id` and `ref_id`, then delete only the blob with the same workspace/hash for which no refs remain. Do not split these into separate transactions; otherwise concurrent capture can race with GC.
+4. **SQLite writer serialization is part of the first-version concurrency model.** SQLite serializes writers. Capture and GC must perform their ownership checks and writes inside the same transaction; do not perform a read/check before opening the write transaction and assume the result remains true. Handle `SQLITE_BUSY`/busy-timeout errors as operation failures; callers may retry the whole idempotent operation, not individual statements from a partially completed transaction.
+5. **No implicit cascade from event retention.** `PruneSessionEventsBefore` removes raw events and their redacted search projections. It must not delete artifact refs or blobs. `event_id` is provenance metadata, not a cascading ownership edge: after event retention, the ref remains valid as a capture record, while its source event may no longer be queryable. The API/list output should make this distinction clear rather than silently dropping the provenance value.
+6. **Parent deletion policy must be explicit.** Current code has no general job/step deletion API. If one is introduced, deleting a job or step with artifact refs must be rejected by default (`RESTRICT`) until a deliberate archive-erasure operation is designed. Do not cascade-delete artifact bytes as a side effect of deleting execution history. Because `event_id` is intentionally not a foreign key, event retention remains independent; explicit workspace erasure is a separate operation that must delete refs and blobs in a controlled transaction.
+7. **Workspace isolation applies to every mutation.** Ref deletion and blob GC predicates must include `workspace_id`; a hash/ref ID alone is never sufficient. Identical bytes in another workspace must remain untouched.
+
+Required concurrency/rollback tests before implementation is accepted:
+- Two concurrent captures of identical bytes in one workspace produce two refs and exactly one blob.
+- Concurrent capture and deletion of the last existing ref never leaves a ref pointing to a missing blob and never deletes a blob after a new ref commits.
+- Deleting one of multiple refs preserves the blob; deleting the last ref removes it.
+- A trigger-induced failure after ref deletion but before blob GC rolls back both changes.
+- A failed capture after blob insertion rolls back the blob.
+- Event retention leaves artifact refs/blobs intact, including when the referenced event is pruned.
+- Attempts to delete refs or collect blobs through another workspace affect zero rows.
+
+These are design and acceptance requirements only. No artifact schema, runtime API, or deletion command has been added.
