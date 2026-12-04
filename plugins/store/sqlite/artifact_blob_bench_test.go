@@ -276,7 +276,7 @@ func writeArtifactFramed(w *bytes.Buffer, payload []byte) error {
 	if err != nil {
 		return err
 	}
-	if len(header) > int(^uint32(0)) {
+	if uint64(len(header)) > uint64(^uint32(0)) {
 		return fmt.Errorf("artifact metadata header too large")
 	}
 	var prefix [4]byte
