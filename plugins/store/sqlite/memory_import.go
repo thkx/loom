@@ -216,31 +216,39 @@ func nullableImportString(value string) any {
 // orphaned rows left in legacy job-scoped tables. The destination may have no jobs
 // yet while facts, usage, old events, or session events still reference this ID.
 func ensureImportJobIDUnclaimed(ctx context.Context, tx *sql.Tx, jobID string) error {
-	checks := []struct {
-		table string
-		query string
-		args  []any
-	}{
-		{table: "jobs", query: "SELECT EXISTS(SELECT 1 FROM jobs WHERE id=?)", args: []any{jobID}},
-		{table: "facts", query: "SELECT EXISTS(SELECT 1 FROM facts WHERE job=?)", args: []any{jobID}},
-		{table: "usage", query: "SELECT EXISTS(SELECT 1 FROM usage WHERE job=?)", args: []any{jobID}},
-		{table: "decisions", query: "SELECT EXISTS(SELECT 1 FROM decisions WHERE job=?)", args: []any{jobID}},
-		{table: "events", query: "SELECT EXISTS(SELECT 1 FROM events WHERE job=?)", args: []any{jobID}},
-		{table: "steps", query: "SELECT EXISTS(SELECT 1 FROM steps WHERE job=?)", args: []any{jobID}},
-		{table: "session_events", query: "SELECT EXISTS(SELECT 1 FROM session_events WHERE session_id=? OR substr(session_id,1,length(?)+1)=?)",
-			args: []any{jobID, jobID, jobID + ":"}},
+	var jobs, facts, usage, decisions, events, steps, sessionEvents bool
+	err := tx.QueryRowContext(ctx, `SELECT
+		EXISTS(SELECT 1 FROM jobs WHERE id=?),
+		EXISTS(SELECT 1 FROM facts WHERE job=?),
+		EXISTS(SELECT 1 FROM usage WHERE job=?),
+		EXISTS(SELECT 1 FROM decisions WHERE job=?),
+		EXISTS(SELECT 1 FROM events WHERE job=?),
+		EXISTS(SELECT 1 FROM steps WHERE job=?),
+		EXISTS(SELECT 1 FROM session_events WHERE session_id=? OR substr(session_id,1,length(?)+1)=?)`,
+		jobID, jobID, jobID, jobID, jobID, jobID, jobID, jobID, jobID+":",
+	).Scan(&jobs, &facts, &usage, &decisions, &events, &steps, &sessionEvents)
+	if err != nil {
+		return fmt.Errorf("check existing records for imported job %q: %w", jobID, err)
 	}
-	for _, check := range checks {
-		var exists bool
-		if err := tx.QueryRowContext(ctx, check.query, check.args...).Scan(&exists); err != nil {
-			return fmt.Errorf("check existing %s for imported job %q: %w", check.table, jobID, err)
+	for _, check := range []struct {
+		table  string
+		exists bool
+	}{
+		{table: "jobs", exists: jobs},
+		{table: "facts", exists: facts},
+		{table: "usage", exists: usage},
+		{table: "decisions", exists: decisions},
+		{table: "events", exists: events},
+		{table: "steps", exists: steps},
+		{table: "session_events", exists: sessionEvents},
+	} {
+		if !check.exists {
+			continue
 		}
-		if exists {
-			if check.table == "jobs" {
-				return fmt.Errorf("destination already contains job ID %q", jobID)
-			}
-			return fmt.Errorf("destination contains orphaned %s for imported job ID %q", check.table, jobID)
+		if check.table == "jobs" {
+			return fmt.Errorf("destination already contains job ID %q", jobID)
 		}
+		return fmt.Errorf("destination contains orphaned %s for imported job ID %q", check.table, jobID)
 	}
 	return nil
 }
