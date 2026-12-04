@@ -2,8 +2,8 @@ package sqlite
 
 import (
 	"context"
-	"database/sql"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -228,17 +228,27 @@ func BenchmarkAppendEventInsertStrategies(b *testing.B) {
 						err = appendEventTx(tx, event)
 					}
 					if err != nil {
-						if rawInsert != nil { rawInsert.Close() }
-						if projectionInsert != nil { projectionInsert.Close() }
+						if rawInsert != nil {
+							rawInsert.Close()
+						}
+						if projectionInsert != nil {
+							projectionInsert.Close()
+						}
 						tx.Rollback()
 						b.Fatal(err)
 					}
 				}
 				if rawInsert != nil {
-					if err := rawInsert.Close(); err != nil { tx.Rollback(); b.Fatal(err) }
+					if err := rawInsert.Close(); err != nil {
+						tx.Rollback()
+						b.Fatal(err)
+					}
 				}
 				if projectionInsert != nil {
-					if err := projectionInsert.Close(); err != nil { tx.Rollback(); b.Fatal(err) }
+					if err := projectionInsert.Close(); err != nil {
+						tx.Rollback()
+						b.Fatal(err)
+					}
 				}
 				if err := tx.Commit(); err != nil {
 					b.Fatal(err)
