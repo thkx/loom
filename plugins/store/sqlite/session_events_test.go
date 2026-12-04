@@ -174,3 +174,32 @@ func TestAppendEventPreparedHonorsContextCancellation(t *testing.T) {
 		t.Fatalf("cancelled event was inserted: count=%d", count)
 	}
 }
+
+func TestAppendEventRollsBackRawWhenProjectionInsertFails(t *testing.T) {
+	st := newTestStore(t)
+	if _, err := st.DB.Exec(`CREATE TRIGGER reject_search_projection
+		BEFORE INSERT ON session_event_search_projection
+		BEGIN
+			SELECT RAISE(ABORT, 'projection rejected');
+		END`); err != nil {
+		t.Fatalf("create projection failure trigger: %v", err)
+	}
+
+	ev := eventlog.Row{
+		ID: "projection-failure-event", SessionID: "job-projection-failure",
+		Seq: 0, Kind: "user_input", Payload: `{"text":"atomicity"}`,
+	}
+	if err := st.AppendEvent(ev); err == nil {
+		t.Fatal("expected projection insert failure")
+	}
+	var rawCount, projectionCount int
+	if err := st.DB.QueryRow("SELECT COUNT(*) FROM session_events WHERE id=?", ev.ID).Scan(&rawCount); err != nil {
+		t.Fatalf("count raw events: %v", err)
+	}
+	if err := st.DB.QueryRow("SELECT COUNT(*) FROM session_event_search_projection WHERE event_id=?", ev.ID).Scan(&projectionCount); err != nil {
+		t.Fatalf("count projections: %v", err)
+	}
+	if rawCount != 0 || projectionCount != 0 {
+		t.Fatalf("partial event persisted after projection failure: raw=%d projection=%d", rawCount, projectionCount)
+	}
+}
