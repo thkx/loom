@@ -121,7 +121,9 @@ func BenchmarkArtifactBlobSQLiteWrite(b *testing.B) {
 }
 
 func BenchmarkArtifactBlobSQLiteRead(b *testing.B) {
-	for name, payload := range artifactBenchmarkPayloads() {
+	payloads := artifactBenchmarkPayloads()
+	for _, name := range sortedArtifactBenchmarkPayloadNames(payloads) {
+		payload := payloads[name]
 		b.Run(name, func(b *testing.B) {
 			store, path := openArtifactBenchmarkStore(b)
 			defer store.Close()
@@ -147,7 +149,9 @@ func BenchmarkArtifactBlobSQLiteRead(b *testing.B) {
 }
 
 func BenchmarkArtifactBlobJSONLBase64(b *testing.B) {
-	for name, payload := range artifactBenchmarkPayloads() {
+	payloads := artifactBenchmarkPayloads()
+	for _, name := range sortedArtifactBenchmarkPayloadNames(payloads) {
+		payload := payloads[name]
 		b.Run(name, func(b *testing.B) {
 			record := artifactBenchmarkRecord{
 				ID: "artifact", SHA256: fmt.Sprintf("%x", sha256.Sum256(payload)), Content: payload,
