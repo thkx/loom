@@ -9,8 +9,8 @@ import (
 // writeFileAtomicallyNoReplace writes to a private temporary file beside path,
 // syncs and closes it, then publishes it with an atomic hard link. os.Link fails
 // when path already exists, so concurrent exporters cannot overwrite each other.
-// The temporary file is always removed; an interrupted write never exposes a
-// partial archive under the requested output name.
+// The temporary file is removed on normal return; abrupt process termination may
+// leave a hidden temporary file, but never exposes partial data at the final path.
 func writeFileAtomicallyNoReplace(path string, write func(*os.File) error) error {
 	dir := filepath.Dir(path)
 	base := filepath.Base(path)
