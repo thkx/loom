@@ -200,6 +200,13 @@ func BenchmarkAppendEventInsertStrategies(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			for iteration := 0; iteration < b.N; iteration++ {
+				if iteration > 0 {
+					b.StopTimer()
+					if _, err := store.DB.Exec("DELETE FROM session_events"); err != nil {
+						b.Fatal(err)
+					}
+					b.StartTimer()
+				}
 				tx, err := store.DB.BeginTx(context.Background(), nil)
 				if err != nil {
 					b.Fatal(err)
@@ -217,8 +224,8 @@ func BenchmarkAppendEventInsertStrategies(b *testing.B) {
 				}
 				for i := 0; i < eventsPerTransaction; i++ {
 					event := eventlog.Row{
-						ID: fmt.Sprintf("event-%d-%d", iteration, i),
-						SessionID: fmt.Sprintf("job-%d", iteration),
+						ID: fmt.Sprintf("event-%d", i),
+						SessionID: "benchmark-job",
 						Seq: i, Kind: "benchmark", Time: time.UnixMilli(int64(i + 1)),
 						Payload: `{"benchmark":true}`,
 					}
