@@ -394,38 +394,74 @@ func TestImportWorkspacePreservesOptionalJobErrorAndResult(t *testing.T) {
 // TestSessionEventJobOwnershipLookupUsesExpressionIndex guards the import
 // collision check against a per-job full scan of session_events.
 func TestSessionEventJobOwnershipLookupUsesExpressionIndex(t *testing.T) {
-	store, err := Open(filepath.Join(t.TempDir(), "query-plan.db"))
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer store.Close()
-
 	const query = `EXPLAIN QUERY PLAN
 		SELECT EXISTS(SELECT 1 FROM session_events
 		WHERE CASE WHEN instr(session_id, ':') > 0
 			THEN substr(session_id, 1, instr(session_id, ':') - 1)
 			ELSE session_id END = ?)`
-	rows, err := store.DB.Query(query, "job-lookup")
-	if err != nil {
-		t.Fatalf("explain ownership lookup: %v", err)
-	}
-	defer rows.Close()
 
-	var indexed bool
-	for rows.Next() {
-		var id, parent, notUsed int
-		var detail string
-		if err := rows.Scan(&id, &parent, &notUsed, &detail); err != nil {
-			t.Fatalf("scan query plan: %v", err)
+	assertIndexed := func(t *testing.T, store *Store) {
+		t.Helper()
+		rows, err := store.DB.Query(query, "job-lookup")
+		if err != nil {
+			t.Fatalf("explain ownership lookup: %v", err)
 		}
-		if strings.Contains(detail, "idx_session_events_job_prefix") {
-			indexed = true
+		defer rows.Close()
+
+		var indexed bool
+		for rows.Next() {
+			var id, parent, notUsed int
+			var detail string
+			if err := rows.Scan(&id, &parent, &notUsed, &detail); err != nil {
+				t.Fatalf("scan query plan: %v", err)
+			}
+			if strings.Contains(detail, "idx_session_events_job_prefix") {
+				indexed = true
+			}
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatalf("read query plan: %v", err)
+		}
+		if !indexed {
+			t.Fatal("session event job ownership lookup does not use expression index")
 		}
 	}
-	if err := rows.Err(); err != nil {
-		t.Fatalf("read query plan: %v", err)
-	}
-	if !indexed {
-		t.Fatal("session event job ownership lookup does not use expression index")
-	}
+
+	t.Run("new database", func(t *testing.T) {
+		store, err := Open(filepath.Join(t.TempDir(), "query-plan.db"))
+		if err != nil {
+			t.Fatalf("open store: %v", err)
+		}
+		defer store.Close()
+		assertIndexed(t, store)
+	})
+
+	t.Run("existing database", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "legacy-query-plan.db")
+		legacy, err := sql.Open("sqlite", "file:"+path)
+		if err != nil {
+			t.Fatalf("open legacy database: %v", err)
+		}
+		if _, err := legacy.Exec(`CREATE TABLE session_events (
+			id TEXT PRIMARY KEY, session_id TEXT NOT NULL, seq INTEGER NOT NULL,
+			kind TEXT NOT NULL, ts INTEGER NOT NULL, payload TEXT NOT NULL
+		)`); err != nil {
+			legacy.Close()
+			t.Fatalf("create legacy session_events table: %v", err)
+		}
+		if _, err := legacy.Exec("CREATE INDEX idx_session_events_session ON session_events(session_id, seq)"); err != nil {
+			legacy.Close()
+			t.Fatalf("create legacy session index: %v", err)
+		}
+		if err := legacy.Close(); err != nil {
+			t.Fatalf("close legacy database: %v", err)
+		}
+
+		store, err := Open(path)
+		if err != nil {
+			t.Fatalf("open existing store: %v", err)
+		}
+		defer store.Close()
+		assertIndexed(t, store)
+	})
 }
