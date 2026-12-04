@@ -107,9 +107,8 @@ func (s *Store) ImportWorkspace(ctx context.Context, source io.Reader, destinati
 			_, err := tx.ExecContext(ctx, `INSERT INTO steps(
 				job,id,agent,input,status,output,error,depends_on,updated_at
 			) VALUES(?,?,?,?,?,?,?,?,?)`,
-				step.Job, step.ID, nullableImportString(step.Agent), step.Input, step.Status,
-				nullableImportString(step.Output), nullableImportString(step.Error),
-				nullableImportString(step.DependsOn), step.UpdatedAt)
+				step.Job, step.ID, step.Agent, step.Input, step.Status,
+				step.Output, step.Error, step.DependsOn, step.UpdatedAt)
 			return err
 
 		case "session_event":
