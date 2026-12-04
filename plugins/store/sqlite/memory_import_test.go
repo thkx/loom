@@ -335,3 +335,56 @@ func TestImportWorkspaceRejectsJobIDCollisionInAnotherWorkspace(t *testing.T) {
 		t.Fatalf("failed import left %d destination jobs", destinationJobs)
 	}
 }
+
+
+func TestImportWorkspacePreservesOptionalJobErrorAndResult(t *testing.T) {
+	source, err := Open(filepath.Join(t.TempDir(), "optional-job-fields-source.db"))
+	if err != nil {
+		t.Fatalf("open source store: %v", err)
+	}
+	defer source.Close()
+
+	if err := source.JobStart("job-with-fields", "completed history", "source-workspace", "/source/workspace"); err != nil {
+		t.Fatalf("create populated source job: %v", err)
+	}
+	if _, err := source.DB.Exec("UPDATE jobs SET error=?, result=? WHERE id=?",
+		"historical error", "historical result", "job-with-fields"); err != nil {
+		t.Fatalf("set populated optional job fields: %v", err)
+	}
+	if err := source.JobStart("job-without-fields", "running history", "source-workspace", "/source/workspace"); err != nil {
+		t.Fatalf("create empty source job: %v", err)
+	}
+
+	var archive bytes.Buffer
+	if _, err := source.ExportWorkspace(context.Background(), "source-workspace", "/source/workspace", &archive); err != nil {
+		t.Fatalf("export source workspace: %v", err)
+	}
+
+	destination, err := Open(filepath.Join(t.TempDir(), "optional-job-fields-destination.db"))
+	if err != nil {
+		t.Fatalf("open destination store: %v", err)
+	}
+	defer destination.Close()
+	if _, err := destination.ImportWorkspace(context.Background(), bytes.NewReader(archive.Bytes()),
+		"destination-workspace", "/destination/workspace"); err != nil {
+		t.Fatalf("import source workspace: %v", err)
+	}
+
+	var gotError, gotResult sql.NullString
+	if err := destination.DB.QueryRow("SELECT error,result FROM jobs WHERE id=?", "job-with-fields").
+		Scan(&gotError, &gotResult); err != nil {
+		t.Fatalf("read populated optional job fields: %v", err)
+	}
+	if !gotError.Valid || gotError.String != "historical error" ||
+		!gotResult.Valid || gotResult.String != "historical result" {
+		t.Fatalf("populated optional job fields changed: error=%+v result=%+v", gotError, gotResult)
+	}
+
+	if err := destination.DB.QueryRow("SELECT error,result FROM jobs WHERE id=?", "job-without-fields").
+		Scan(&gotError, &gotResult); err != nil {
+		t.Fatalf("read empty optional job fields: %v", err)
+	}
+	if gotError.Valid || gotResult.Valid {
+		t.Fatalf("empty optional job fields should remain SQL NULL: error=%+v result=%+v", gotError, gotResult)
+	}
+}
