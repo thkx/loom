@@ -344,3 +344,43 @@ Required concurrency/rollback tests before implementation is accepted:
 - Attempts to delete refs or collect blobs through another workspace affect zero rows.
 
 These are design and acceptance requirements only. No artifact schema, runtime API, or deletion command has been added.
+
+
+## 19. Artifact V4 archive closure and retained provenance (2026-12-04)
+
+The V2/V3 history archive is JSONL and currently contains jobs, steps, and the session events that still exist at export time. Artifact V4 must preserve that compatibility while accounting for independently retained artifact references.
+
+### Blob and reference cardinality
+
+- A blob is identified by `(workspace_id, sha256)` and is exported once per workspace/hash, regardless of how many refs point to it.
+- Each artifact ref is exported exactly once and points to that blob identity. Multiple refs may share one blob; import must reconstruct the same cardinality rather than duplicate the payload for every ref.
+- Blob bytes are immutable. Export must verify the stored byte length and SHA-256 against the blob row before emitting it; preflight must independently verify the bytes it receives.
+- The archive must include every blob referenced by an exported ref and must not silently emit dangling refs. Unreferenced blobs should not normally exist after transactional GC; if encountered, export should either omit them or fail with an integrity error, but must not treat them as reachable content.
+
+### Capture-time provenance versus archive-time closure
+
+- At capture time, supplied `job_id`, `step_id`, and `event_id` are validated against the live workspace in the same write transaction as blob/ref insertion. If an event is supplied together with a job, the event's owning job must match.
+- Once captured, `event_id` is retained provenance, not a permanent foreign-key promise. Event retention is explicitly independent from Artifact retention, so a valid ref may outlive the referenced raw event.
+- Consequently, V4 preflight must **not** reject an artifact ref merely because its `event_id` is absent from the exported session-event records. If the event is present in the same archive, validate that its session ownership is consistent with the ref's job. If it is absent, preserve the event ID as historical provenance and do not invent or recreate the pruned event.
+- A non-null `job_id` and `step_id` remain structural ownership edges: the job and step must be present in the archive and belong to the same imported job/workspace. This follows the default RESTRICT deletion policy for jobs/steps with artifact refs. A future explicit workspace-erasure format may define different semantics, but ordinary history retention does not.
+- Import remaps workspace identity to the explicit destination. It must preserve source job/step/event identifiers as provenance values while never trusting source workspace IDs or paths as destination authorization.
+
+### Snapshot and validation contract
+
+- V4 export reads jobs, steps, current session events, artifact blobs, and artifact refs through one SQLite read transaction/snapshot. The header, data records, and checksum must describe that same logical snapshot.
+- Export emits each unique blob once, followed by or otherwise before the refs that reference it. The ordering must allow a streaming validator to reject duplicate blob identities, duplicate ref IDs, missing blob edges, and invalid job/step ownership without retaining blob payloads in memory.
+- V4 preflight validates each blob's declared byte length and SHA-256 while streaming, validates ref-to-blob closure, validates job/step edges, and validates event ownership only when the referenced event is present. It also enforces independent limits for total archive bytes, per-blob bytes, aggregate blob bytes, metadata record bytes, and record count.
+- V4 apply reuses the bounded private spool, full preflight, and single destination transaction. It inserts each blob once, then refs; any malformed record, hash mismatch, missing edge, collision, or SQL failure rolls back the entire import.
+- Re-exporting imported history preserves the same blob bytes and ref cardinality, but all imported jobs remain `archive`. V2/V3 exports remain unchanged and readable.
+
+### Payload encoding is still an explicit benchmark decision
+
+Do not assume that embedding arbitrarily large Base64 payloads in one JSONL record is acceptable: Base64 expands bytes, the current 8 MiB record ceiling is too small for large payloads, and decoding can create avoidable allocations. Before choosing the V4 wire format, benchmark at least:
+
+1. bounded Base64 JSONL blob records (including a chunked variant if single-record limits are retained);
+2. a framed binary payload section with a JSON metadata manifest;
+3. end-to-end export, preflight, import, and round-trip memory/disk costs for representative text, patch, report, and binary artifacts.
+
+The format decision must account for streaming verification, deterministic ordering, interrupted-write cleanup, checksum coverage of metadata and bytes, and compatibility with the existing V2/V3 JSONL reader. Until those measurements exist, no per-blob production limit or V4 encoding is finalized.
+
+These rules are design gates only. No Artifact V4 record types, schema, export/import implementation, or CLI behavior have been added.
