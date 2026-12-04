@@ -119,3 +119,51 @@ func writeMemoryImportBenchmarkArchive(b *testing.B, jobsPerKind int) (string, i
 	}
 	return path, info.Size()
 }
+
+
+// BenchmarkImportWorkspaceScales measures the complete spool, preflight, and
+// transactional SQLite import path. Archive generation is excluded from the
+// timer; each iteration imports from the same disk-backed source into a fresh DB.
+func BenchmarkImportWorkspaceScales(b *testing.B) {
+	for _, jobsPerKind := range []int{10_000, 100_000} {
+		recordCount := 1 + 3*jobsPerKind
+		b.Run(fmt.Sprintf("records_%d", recordCount), func(b *testing.B) {
+			b.StopTimer()
+			archivePath, size := writeMemoryImportBenchmarkArchive(b, jobsPerKind)
+			destinationDir := b.TempDir()
+			b.SetBytes(size)
+			b.ReportAllocs()
+			b.ResetTimer()
+
+			for i := 0; i < b.N; i++ {
+				store, err := Open(filepath.Join(destinationDir, fmt.Sprintf("destination-%d.db", i)))
+				if err != nil {
+					b.Fatalf("open destination store: %v", err)
+				}
+				source, err := os.Open(archivePath)
+				if err != nil {
+					store.Close()
+					b.Fatalf("open source archive: %v", err)
+				}
+				summary, importErr := store.ImportWorkspace(
+					context.Background(), source, "benchmark-destination", "/benchmark/destination",
+				)
+				sourceCloseErr := source.Close()
+				storeCloseErr := store.Close()
+				if importErr != nil {
+					b.Fatalf("import %d-record archive: %v", recordCount, importErr)
+				}
+				if sourceCloseErr != nil {
+					b.Fatalf("close source archive: %v", sourceCloseErr)
+				}
+				if storeCloseErr != nil {
+					b.Fatalf("close destination store: %v", storeCloseErr)
+				}
+				want := ExportSummary{Jobs: jobsPerKind, Steps: jobsPerKind, Events: jobsPerKind}
+				if summary != want {
+					b.Fatalf("unexpected import summary: got %+v want %+v", summary, want)
+				}
+			}
+		})
+	}
+}
