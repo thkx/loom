@@ -361,10 +361,17 @@ func readArtifactFramed(r io.Reader, dst io.Writer, maxMetadata, maxPayload uint
 		return header, fmt.Errorf("payload length or SHA-256 mismatch")
 	}
 	var extra [1]byte
-	if n, err := r.Read(extra[:]); n != 0 || err == nil {
-		return header, fmt.Errorf("trailing bytes after frame")
-	} else if err != io.EOF {
-		return header, fmt.Errorf("check frame end: %w", err)
+	for {
+		n, err := r.Read(extra[:])
+		if n != 0 {
+			return header, fmt.Errorf("trailing bytes after frame")
+		}
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return header, fmt.Errorf("check frame end: %w", err)
+		}
 	}
 	return header, nil
 }
