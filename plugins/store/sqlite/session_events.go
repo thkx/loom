@@ -34,26 +34,51 @@ func (s *Store) AppendEvent(e eventlog.Row) error {
 // appendEventTx writes both the authoritative raw event and its redacted
 // search projection using the caller's transaction.
 func appendEventTx(tx *sql.Tx, e eventlog.Row) error {
+	return appendEventTxExec(tx, tx, e)
+}
+
+// appendEventTxPrepared is the import hot-path variant. The statements are
+// prepared once for the enclosing transaction and reused for every event.
+func appendEventTxPrepared(raw, projection *sql.Stmt, e eventlog.Row) error {
+	return appendEventTxExec(raw, projection, e)
+}
+
+type eventExec interface {
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
+type eventStmtExec interface {
+	Exec(args ...any) (sql.Result, error)
+}
+
+func appendEventTxExec(raw, projection any, e eventlog.Row) error {
 	ts := e.Time
 	if ts.IsZero() {
 		ts = time.Now()
 	}
-	result, err := tx.Exec(`INSERT INTO session_events(id,session_id,seq,kind,ts,payload)
-		VALUES(?,?,?,?,?,?)`, e.ID, e.SessionID, e.Seq, e.Kind, ts.UnixMilli(), e.Payload)
+	var result sql.Result
+	var err error
+	if stmt, ok := raw.(*sql.Tx); ok {
+		result, err = stmt.Exec(`INSERT INTO session_events(id,session_id,seq,kind,ts,payload)
+			VALUES(?,?,?,?,?,?)`, e.ID, e.SessionID, e.Seq, e.Kind, ts.UnixMilli(), e.Payload)
+	} else {
+		result, err = raw.(*sql.Stmt).Exec(e.ID, e.SessionID, e.Seq, e.Kind, ts.UnixMilli(), e.Payload)
+	}
 	if err != nil {
 		return err
 	}
-	// SQLite assigns rowid as part of the INSERT. Reuse it directly instead
-	// of issuing a second SELECT for every imported event.
 	rowid, err := result.LastInsertId()
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`INSERT INTO session_event_search_projection(rowid,event_id,session_id,kind,payload)
-		VALUES(?,?,?,?,?)`, rowid, e.ID, e.SessionID, e.Kind, redactMemoryPayload(e.Payload)); err != nil {
-		return err
+	projectionPayload := redactMemoryPayload(e.Payload)
+	if stmt, ok := projection.(*sql.Tx); ok {
+		_, err = stmt.Exec(`INSERT INTO session_event_search_projection(rowid,event_id,session_id,kind,payload)
+			VALUES(?,?,?,?,?)`, rowid, e.ID, e.SessionID, e.Kind, projectionPayload)
+	} else {
+		_, err = projection.(*sql.Stmt).Exec(rowid, e.ID, e.SessionID, e.Kind, projectionPayload)
 	}
-	return nil
+	return err
 }
 
 // LoadEvents 按 session_id 读出全部事件，按 seq 升序——docs/SESSION_LOG.md 第2.2节：
