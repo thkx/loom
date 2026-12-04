@@ -34,35 +34,27 @@ func (s *Store) AppendEvent(e eventlog.Row) error {
 // appendEventTx writes both the authoritative raw event and its redacted
 // search projection using the caller's transaction.
 func appendEventTx(tx *sql.Tx, e eventlog.Row) error {
-	return appendEventTxExec(tx, tx, e)
+	return appendEventTxExec(tx, nil, nil, e)
 }
 
-// appendEventTxPrepared is the import hot-path variant. The statements are
-// prepared once for the enclosing transaction and reused for every event.
+// appendEventTxPrepared reuses statements prepared for the enclosing import
+// transaction instead of preparing the same INSERTs for every event.
 func appendEventTxPrepared(raw, projection *sql.Stmt, e eventlog.Row) error {
-	return appendEventTxExec(raw, projection, e)
+	return appendEventTxExec(nil, raw, projection, e)
 }
 
-type eventExec interface {
-	Exec(query string, args ...any) (sql.Result, error)
-}
-
-type eventStmtExec interface {
-	Exec(args ...any) (sql.Result, error)
-}
-
-func appendEventTxExec(raw, projection any, e eventlog.Row) error {
+func appendEventTxExec(tx *sql.Tx, raw, projection *sql.Stmt, e eventlog.Row) error {
 	ts := e.Time
 	if ts.IsZero() {
 		ts = time.Now()
 	}
 	var result sql.Result
 	var err error
-	if stmt, ok := raw.(*sql.Tx); ok {
-		result, err = stmt.Exec(`INSERT INTO session_events(id,session_id,seq,kind,ts,payload)
-			VALUES(?,?,?,?,?,?)`, e.ID, e.SessionID, e.Seq, e.Kind, ts.UnixMilli(), e.Payload)
+	if raw != nil {
+		result, err = raw.Exec(e.ID, e.SessionID, e.Seq, e.Kind, ts.UnixMilli(), e.Payload)
 	} else {
-		result, err = raw.(*sql.Stmt).Exec(e.ID, e.SessionID, e.Seq, e.Kind, ts.UnixMilli(), e.Payload)
+		result, err = tx.Exec(`INSERT INTO session_events(id,session_id,seq,kind,ts,payload)
+			VALUES(?,?,?,?,?,?)`, e.ID, e.SessionID, e.Seq, e.Kind, ts.UnixMilli(), e.Payload)
 	}
 	if err != nil {
 		return err
@@ -71,12 +63,12 @@ func appendEventTxExec(raw, projection any, e eventlog.Row) error {
 	if err != nil {
 		return err
 	}
-	projectionPayload := redactMemoryPayload(e.Payload)
-	if stmt, ok := projection.(*sql.Tx); ok {
-		_, err = stmt.Exec(`INSERT INTO session_event_search_projection(rowid,event_id,session_id,kind,payload)
-			VALUES(?,?,?,?,?)`, rowid, e.ID, e.SessionID, e.Kind, projectionPayload)
+	payload := redactMemoryPayload(e.Payload)
+	if projection != nil {
+		_, err = projection.Exec(rowid, e.ID, e.SessionID, e.Kind, payload)
 	} else {
-		_, err = projection.(*sql.Stmt).Exec(rowid, e.ID, e.SessionID, e.Kind, projectionPayload)
+		_, err = tx.Exec(`INSERT INTO session_event_search_projection(rowid,event_id,session_id,kind,payload)
+			VALUES(?,?,?,?,?)`, rowid, e.ID, e.SessionID, e.Kind, payload)
 	}
 	return err
 }
