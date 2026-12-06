@@ -94,7 +94,7 @@ func TestImportOwnershipLookupUsesJobIndexes(t *testing.T) {
 		},
 	} {
 		t.Run(query.name, func(t *testing.T) {
-			rows, err := store.DB.Query("EXPLAIN QUERY PLAN "+query.sql, "job-a")
+			rows, err := store.DB.Query("EXPLAIN QUERY PLAN "+query.sql, "job-a", "job-a:", "job-a;")
 			if err != nil {
 				t.Fatalf("explain ownership lookup: %v", err)
 			}
@@ -264,7 +264,7 @@ func TestImportWorkspaceRejectsNonEmptyDestinationAndCorruptArchive(t *testing.T
 
 
 func TestImportWorkspaceAcceptsV2AndForcesArchiveMode(t *testing.T) {
-	job := `{"type":"job","job":{"id":"legacy-job","task":"legacy history","status":"failed","workspace_id":"source-workspace","created_at":10}}`
+	job := `{"type":"job","job":{"id":"legacy-job","task":"legacy history","status":"failed","workspace_id":"workspace-a","created_at":10}}`
 	step := `{"type":"step","step":{"job_id":"legacy-job","step_id":"legacy-step","input":"legacy input","status":"failed","updated_at":11}}`
 	input := memoryExportFixture(t, 2, job, step)
 
@@ -301,7 +301,7 @@ func TestImportWorkspaceRejectsOrphanedJobScopedRows(t *testing.T) {
 		{name: "usage", sql: `INSERT INTO usage(ts,day,job) VALUES(1,'2026-12-04','job-import-a')`},
 		{name: "decisions", sql: `INSERT INTO decisions(id,ts,job) VALUES('orphan-decision',1,'job-import-a')`},
 		{name: "legacy events", sql: `INSERT INTO events(id,ts,type,job) VALUES(1,1,'legacy','job-import-a')`},
-		{name: "steps", sql: `INSERT INTO steps(job,id,updated_at) VALUES('job-import-a','orphan-step',1)`},
+		{name: "steps", sql: `INSERT INTO steps(job,id,status,updated_at) VALUES('job-import-a','orphan-step','failed',1)`},
 		{name: "session events", sql: `INSERT INTO session_events(id,session_id,seq,kind,ts,payload)
 			VALUES('orphan-event','job-import-a:orphan',0,'legacy',1,'{}')`},
 	}
