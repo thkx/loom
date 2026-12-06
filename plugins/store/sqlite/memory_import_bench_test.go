@@ -328,7 +328,7 @@ func BenchmarkAppendEventInsertStrategies(b *testing.B) {
 // benchmark because polling and MemStats reads perturb timings. The result is
 // approximate and can miss short-lived peaks.
 func BenchmarkImportWorkspaceHeapScales(b *testing.B) {
-	for _, jobsPerKind := range []int{10_000, 100_000} {
+	for _, jobsPerKind := range []int{10_000, 100_000, 333_333} {
 		recordCount := 1 + 3*jobsPerKind
 		b.Run(fmt.Sprintf("records_%d", recordCount), func(b *testing.B) {
 			b.StopTimer()
