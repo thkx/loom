@@ -110,6 +110,12 @@ func (s *Store) ImportWorkspace(ctx context.Context, source io.Reader, destinati
 	}
 	defer projectionInsert.Close()
 
+	collisionCheck, err := tx.PrepareContext(ctx, importJobIDCollisionQuery)
+	if err != nil {
+		return summary, fmt.Errorf("prepare imported job collision check: %w", err)
+	}
+	defer collisionCheck.Close()
+
 	applied, err := walkMemoryExport(contextReader{ctx: ctx, reader: spool}, func(record memoryExportRecord) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -117,7 +123,7 @@ func (s *Store) ImportWorkspace(ctx context.Context, source io.Reader, destinati
 		switch record.Type {
 		case "job":
 			job := record.Job
-			if err := ensureImportJobIDUnclaimed(ctx, tx, job.ID); err != nil {
+			if err := ensureImportJobIDUnclaimed(ctx, collisionCheck, job.ID); err != nil {
 				return err
 			}
 			var endedAt any
@@ -237,16 +243,18 @@ func nullableImportString(value string) any {
 // ensureImportJobIDUnclaimed prevents an imported job from accidentally adopting
 // orphaned rows left in legacy job-scoped tables. The destination may have no jobs
 // yet while facts, usage, old events, or session events still reference this ID.
-func ensureImportJobIDUnclaimed(ctx context.Context, tx *sql.Tx, jobID string) error {
+const importJobIDCollisionQuery = `SELECT
+	EXISTS(SELECT 1 FROM jobs WHERE id=?),
+	EXISTS(SELECT 1 FROM facts WHERE job=?),
+	EXISTS(SELECT 1 FROM usage WHERE job=?),
+	EXISTS(SELECT 1 FROM decisions WHERE job=?),
+	EXISTS(SELECT 1 FROM events WHERE job=?),
+	EXISTS(SELECT 1 FROM steps WHERE job=?),
+	EXISTS(SELECT 1 FROM session_events WHERE session_id=? OR (session_id>=? AND session_id<?))`
+
+func ensureImportJobIDUnclaimed(ctx context.Context, collisionCheck *sql.Stmt, jobID string) error {
 	var jobs, facts, usage, decisions, events, steps, sessionEvents bool
-	err := tx.QueryRowContext(ctx, `SELECT
-		EXISTS(SELECT 1 FROM jobs WHERE id=?),
-		EXISTS(SELECT 1 FROM facts WHERE job=?),
-		EXISTS(SELECT 1 FROM usage WHERE job=?),
-		EXISTS(SELECT 1 FROM decisions WHERE job=?),
-		EXISTS(SELECT 1 FROM events WHERE job=?),
-		EXISTS(SELECT 1 FROM steps WHERE job=?),
-		EXISTS(SELECT 1 FROM session_events WHERE session_id=? OR (session_id>=? AND session_id<?))`,
+	err := collisionCheck.QueryRowContext(ctx,
 		jobID, jobID, jobID, jobID, jobID, jobID, jobID, jobID+":", jobID+";",
 	).Scan(&jobs, &facts, &usage, &decisions, &events, &steps, &sessionEvents)
 	if err != nil {
