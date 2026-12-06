@@ -322,3 +322,100 @@ func BenchmarkAppendEventInsertStrategies(b *testing.B) {
 		})
 	}
 }
+
+
+// BenchmarkImportWorkspaceHeapScales samples retained heap during the complete
+// transactional import. Sampling is intentionally separate from the throughput
+// benchmark because polling and MemStats reads perturb timings. The result is
+// approximate and can miss short-lived peaks.
+func BenchmarkImportWorkspaceHeapScales(b *testing.B) {
+	for _, jobsPerKind := range []int{10_000, 100_000} {
+		recordCount := 1 + 3*jobsPerKind
+		b.Run(fmt.Sprintf("records_%d", recordCount), func(b *testing.B) {
+			b.StopTimer()
+			archivePath, size := writeMemoryImportBenchmarkArchive(b, jobsPerKind)
+			destinationDir := b.TempDir()
+			b.SetBytes(size)
+			b.ReportAllocs()
+			var peakHeapBytes uint64
+			b.ResetTimer()
+
+			for i := 0; i < b.N; i++ {
+				b.StopTimer()
+				dbPath := filepath.Join(destinationDir, fmt.Sprintf("destination-%d.db", i))
+				store, err := Open(dbPath)
+				if err != nil {
+					b.Fatalf("open destination store: %v", err)
+				}
+				source, err := os.Open(archivePath)
+				if err != nil {
+					store.Close()
+					b.Fatalf("open source archive: %v", err)
+				}
+				runtime.GC()
+				var baseline runtime.MemStats
+				runtime.ReadMemStats(&baseline)
+
+				stopSampling := make(chan struct{})
+				samplingDone := make(chan uint64, 1)
+				go func() {
+					ticker := time.NewTicker(time.Millisecond)
+					defer ticker.Stop()
+					var peak uint64
+					sample := func() {
+						var current runtime.MemStats
+						runtime.ReadMemStats(&current)
+						if current.HeapAlloc > baseline.HeapAlloc {
+							if delta := current.HeapAlloc - baseline.HeapAlloc; delta > peak {
+								peak = delta
+							}
+						}
+					}
+					sample()
+					for {
+						select {
+						case <-ticker.C:
+							sample()
+						case <-stopSampling:
+							sample()
+							samplingDone <- peak
+							return
+						}
+					}
+				}()
+
+				b.StartTimer()
+				summary, importErr := store.ImportWorkspace(
+					context.Background(), source, "benchmark-destination", "/benchmark/destination",
+				)
+				b.StopTimer()
+				close(stopSampling)
+				if sampled := <-samplingDone; sampled > peakHeapBytes {
+					peakHeapBytes = sampled
+				}
+
+				sourceCloseErr := source.Close()
+				storeCloseErr := store.Close()
+				if importErr != nil {
+					b.Fatalf("import %d-record archive: %v", recordCount, importErr)
+				}
+				if sourceCloseErr != nil {
+					b.Fatalf("close source archive: %v", sourceCloseErr)
+				}
+				if storeCloseErr != nil {
+					b.Fatalf("close destination store: %v", storeCloseErr)
+				}
+				for _, suffix := range []string{"", "-wal", "-shm"} {
+					if err := os.Remove(dbPath + suffix); err != nil && !os.IsNotExist(err) {
+						b.Fatalf("remove benchmark database %s: %v", dbPath+suffix, err)
+					}
+				}
+				want := ExportSummary{Jobs: jobsPerKind, Steps: jobsPerKind, Events: jobsPerKind}
+				if summary != want {
+					b.Fatalf("unexpected import summary: got %+v want %+v", summary, want)
+				}
+			}
+			b.ReportMetric(float64(peakHeapBytes), "peak_heap_sampled_B")
+		})
+	}
+}
