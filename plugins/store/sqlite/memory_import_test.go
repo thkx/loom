@@ -1,3 +1,19 @@
+package sqlite
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/thkx/loom/kernel/eventlog"
+)
+
 func TestImportEventVerificationUsesSessionOwnershipIndex(t *testing.T) {
 	store, err := Open(filepath.Join(t.TempDir(), "event-verification-index.db"))
 	if err != nil {
@@ -103,21 +119,6 @@ func TestImportOwnershipLookupUsesJobIndexes(t *testing.T) {
 	}
 }
 
-package sqlite
-
-import (
-	"bytes"
-	"context"
-	"database/sql"
-	"errors"
-	"fmt"
-	"path/filepath"
-	"strings"
-	"testing"
-	"time"
-
-	"github.com/thkx/loom/kernel/eventlog"
-)
 
 func makeImportSource(t *testing.T) []byte {
 	t.Helper()
