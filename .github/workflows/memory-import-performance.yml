@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: memory-import-performance-\${{ github.ref }}
+  group: memory-import-performance-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -71,7 +71,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: memory-import-performance-\${{ github.sha }}
+          name: memory-import-performance-${{ github.sha }}
           path: |
             memory-import-heap-benchmark.log
             memory-import-profile.log
