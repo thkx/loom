@@ -123,7 +123,6 @@ func TestImportOwnershipLookupUsesJobIndexes(t *testing.T) {
 	}
 }
 
-
 func makeImportSource(t *testing.T) []byte {
 	t.Helper()
 	store, err := Open(filepath.Join(t.TempDir(), "source.db"))
@@ -266,7 +265,6 @@ func TestImportWorkspaceRejectsNonEmptyDestinationAndCorruptArchive(t *testing.T
 	}
 }
 
-
 func TestImportWorkspaceAcceptsV2AndForcesArchiveMode(t *testing.T) {
 	job := `{"type":"job","job":{"id":"legacy-job","task":"legacy history","status":"failed","workspace_id":"workspace-a","created_at":10}}`
 	step := `{"type":"step","step":{"job_id":"legacy-job","step_id":"legacy-step","input":"legacy input","status":"failed","updated_at":11}}`
@@ -293,7 +291,6 @@ func TestImportWorkspaceAcceptsV2AndForcesArchiveMode(t *testing.T) {
 		t.Fatalf("historical status should be preserved, got %q", status)
 	}
 }
-
 
 func TestImportWorkspaceRejectsOrphanedJobScopedRows(t *testing.T) {
 	input := makeImportSource(t)
@@ -333,7 +330,6 @@ func TestImportWorkspaceRejectsOrphanedJobScopedRows(t *testing.T) {
 	}
 }
 
-
 func TestImportJobIDGuardMatchesUnicodeSessionPrefixes(t *testing.T) {
 	store, err := Open(filepath.Join(t.TempDir(), "unicode-orphan.db"))
 	if err != nil {
@@ -353,7 +349,6 @@ func TestImportJobIDGuardMatchesUnicodeSessionPrefixes(t *testing.T) {
 		t.Fatal("expected unicode job ID prefix collision to be detected")
 	}
 }
-
 
 type cancelAfterRead struct {
 	cancel context.CancelFunc
@@ -402,7 +397,6 @@ func TestImportWorkspaceHonorsCancellationBeforeAndDuringSpooling(t *testing.T) 
 	}
 }
 
-
 func TestCopyMemoryImportSpoolEnforcesSizeLimit(t *testing.T) {
 	var dst bytes.Buffer
 	n, err := copyMemoryImportSpool(&dst, strings.NewReader("12345"), 5)
@@ -447,7 +441,6 @@ func TestImportWorkspaceRejectsJobIDCollisionInAnotherWorkspace(t *testing.T) {
 		t.Fatalf("failed import left %d destination jobs", destinationJobs)
 	}
 }
-
 
 func TestImportWorkspacePreservesOptionalJobErrorAndResult(t *testing.T) {
 	source, err := Open(filepath.Join(t.TempDir(), "optional-job-fields-source.db"))
@@ -500,7 +493,6 @@ func TestImportWorkspacePreservesOptionalJobErrorAndResult(t *testing.T) {
 		t.Fatalf("empty optional job fields should remain SQL NULL: error=%+v result=%+v", gotError, gotResult)
 	}
 }
-
 
 // TestSessionEventJobOwnershipLookupUsesSessionIndex guards the import
 // collision check uses the existing session_events index.
@@ -578,7 +570,6 @@ func TestSessionEventJobOwnershipLookupUsesSessionIndex(t *testing.T) {
 	})
 }
 
-
 func TestImportJobIDGuardDoesNotMatchAdjacentSessionPrefixes(t *testing.T) {
 	store, err := Open(filepath.Join(t.TempDir(), "adjacent-prefix.db"))
 	if err != nil {
@@ -601,7 +592,6 @@ func TestImportJobIDGuardDoesNotMatchAdjacentSessionPrefixes(t *testing.T) {
 		t.Fatalf("adjacent session IDs must not collide with job-1: %v", err)
 	}
 }
-
 
 func TestImportJobIDGuardMatchesExactSessionID(t *testing.T) {
 	store, err := Open(filepath.Join(t.TempDir(), "exact-session-id.db"))

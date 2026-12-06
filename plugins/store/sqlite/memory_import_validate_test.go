@@ -146,7 +146,6 @@ func TestValidateMemoryExportRejectsCorruptionAndMissingTrailer(t *testing.T) {
 	})
 }
 
-
 func TestValidateMemoryExportAcceptsStoreExport(t *testing.T) {
 	store, err := Open(filepath.Join(t.TempDir(), "import-preflight.db"))
 	if err != nil {
@@ -180,7 +179,6 @@ func TestValidateMemoryExportAcceptsStoreExport(t *testing.T) {
 	}
 }
 
-
 func TestMemoryImportCompositeKeysDoNotCollideOnNUL(t *testing.T) {
 	keys := map[memoryImportStepKey]struct{}{}
 	keys[memoryImportStepKey{jobID: "a\x00b", stepID: "c"}] = struct{}{}
@@ -193,11 +191,13 @@ func TestValidateMemoryExportRejectsOversizedIdentityField(t *testing.T) {
 	job, err := json.Marshal(memoryExportRecord{
 		Type: "job",
 		Job: &memoryExportJob{
-			ID: strings.Repeat("j", memoryImportMaxIdentityFieldBytes+1),
+			ID:   strings.Repeat("j", memoryImportMaxIdentityFieldBytes+1),
 			Task: "task", Status: "done", WorkspaceID: "workspace-a", CreatedAt: 1,
 		},
 	})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	input := memoryExportFixture(t, 3, string(job))
 	if _, err := validateMemoryExport(strings.NewReader(input)); err == nil || !strings.Contains(err.Error(), "identity field exceeds") {
 		t.Fatalf("expected oversized identity rejection, got %v", err)
@@ -213,8 +213,6 @@ func TestMemoryImportIdentityBudgetBoundsAggregateRetainedBytes(t *testing.T) {
 		t.Fatalf("expected aggregate identity budget rejection, got %v", err)
 	}
 }
-
-
 
 func BenchmarkValidateMemoryExportIdentitySet(b *testing.B) {
 	const count = 10000
@@ -305,7 +303,7 @@ func TestValidateMemoryExportRejectsOversizedWorkspaceIdentity(t *testing.T) {
 	header, err := json.Marshal(memoryExportHeader{
 		Type: "header", Version: 3,
 		WorkspaceID: strings.Repeat("w", memoryImportMaxIdentityFieldBytes+1),
-		ExportedAt: time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC),
+		ExportedAt:  time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC),
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -204,7 +204,6 @@ func TestAppendEventRollsBackRawWhenProjectionInsertFails(t *testing.T) {
 	}
 }
 
-
 func TestAppendEventPreparedRollsBackRawWhenProjectionInsertFails(t *testing.T) {
 	st := newTestStore(t)
 	if _, err := st.DB.Exec(`CREATE TRIGGER reject_prepared_search_projection

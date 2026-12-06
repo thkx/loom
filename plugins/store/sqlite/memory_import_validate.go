@@ -17,7 +17,7 @@ import (
 const (
 	memoryImportMaxLineBytes          = 8 << 20 // 8 MiB per JSONL record.
 	memoryImportMaxRecords            = 1_000_000
-	memoryImportMaxIdentityFieldBytes = 1 << 10 // 1 KiB per retained identity field.
+	memoryImportMaxIdentityFieldBytes = 1 << 10  // 1 KiB per retained identity field.
 	memoryImportMaxIdentityBytes      = 64 << 20 // 64 MiB total retained identity bytes.
 	memoryImportMaxJSONDepth          = 1000     // Keep archive nesting well below encoding/json's hard limit.
 )
@@ -50,10 +50,9 @@ func (b *memoryImportIdentityBudget) add(values ...string) error {
 	return nil
 }
 
-
 // foldMemoryImportJSONKey mirrors encoding/json's field-name folding so
- // duplicate detection catches Unicode simple-fold aliases as well as ASCII
- // case variants.
+// duplicate detection catches Unicode simple-fold aliases as well as ASCII
+// case variants.
 func foldMemoryImportJSONKey(key string) string {
 	var folded strings.Builder
 	folded.Grow(len(key))

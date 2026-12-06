@@ -180,7 +180,6 @@ func writeMemoryImportBenchmarkArchive(b *testing.B, jobsPerKind int) (string, i
 	return path, info.Size()
 }
 
-
 // BenchmarkImportWorkspaceScales measures the complete spool, preflight, and
 // transactional SQLite import path. Archive generation is excluded from the
 // timer; each iteration imports from the same disk-backed source into a fresh DB.
@@ -234,7 +233,6 @@ func BenchmarkImportWorkspaceScales(b *testing.B) {
 	}
 }
 
-
 // BenchmarkAppendEventInsertStrategies compares the same raw+projection writes
 // inside one SQLite transaction, with and without transaction-scoped prepared
 // INSERT statements. It isolates the repeated event-write portion; it is not a
@@ -280,9 +278,9 @@ func BenchmarkAppendEventInsertStrategies(b *testing.B) {
 				}
 				for i := 0; i < eventsPerTransaction; i++ {
 					event := eventlog.Row{
-						ID: fmt.Sprintf("event-%d", i),
+						ID:        fmt.Sprintf("event-%d", i),
 						SessionID: "benchmark-job",
-						Seq: i, Kind: "benchmark", Time: time.UnixMilli(int64(i + 1)),
+						Seq:       i, Kind: "benchmark", Time: time.UnixMilli(int64(i + 1)),
 						Payload: `{"benchmark":true}`,
 					}
 					if prepared {
