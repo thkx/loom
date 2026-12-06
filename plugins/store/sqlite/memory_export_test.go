@@ -64,7 +64,7 @@ func TestExportWorkspaceWritesOnlySelectedWorkspace(t *testing.T) {
 	}
 	var jobRecord struct {
 		Type string `json:"type"`
-		Job struct {
+		Job  struct {
 			ID            string `json:"id"`
 			ExecutionMode string `json:"execution_mode"`
 		} `json:"job"`
@@ -159,7 +159,7 @@ func TestExportWorkspacePreservesArchiveExecutionMode(t *testing.T) {
 	for _, line := range strings.Split(strings.TrimSpace(output.String()), "\n") {
 		var record struct {
 			Type string `json:"type"`
-			Job struct {
+			Job  struct {
 				ID            string `json:"id"`
 				ExecutionMode string `json:"execution_mode"`
 			} `json:"job"`
