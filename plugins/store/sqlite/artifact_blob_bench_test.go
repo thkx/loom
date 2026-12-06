@@ -228,7 +228,6 @@ func BenchmarkArtifactBlobSQLiteCorpusFootprint(b *testing.B) {
 	reportArtifactDatabaseSize(b, path)
 }
 
-
 // The following archive-format benchmarks are deliberately isolated from the
 // production export/import path. They compare wire-format CPU, allocations, and
 // encoded size for the same deterministic payload before a V4 format is chosen.
