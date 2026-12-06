@@ -691,7 +691,9 @@ func TestImportWorkspaceConcurrentSameDestinationIsAtomic(t *testing.T) {
 	if err := firstStore.DB.QueryRow("SELECT COUNT(*) FROM session_events e JOIN jobs j ON (e.session_id=j.id OR (e.session_id>=j.id || ':' AND e.session_id<j.id || ';')) WHERE j.workspace_id=?", "destination-workspace").Scan(&events); err != nil {
 		t.Fatalf("count imported events: %v", err)
 	}
-	if err := firstStore.DB.QueryRow("SELECT COUNT(*) FROM session_event_search_projection p JOIN session_events e ON e.id=p.event_id JOIN jobs j ON j.id=substr(e.session_id,1,instr(e.session_id,':')-1) WHERE j.workspace_id=?", "destination-workspace").Scan(&projections); err != nil { t.Fatalf("count imported projections: %v", err) }
+	if err := firstStore.DB.QueryRow("SELECT COUNT(*) FROM session_event_search_projection p JOIN session_events e ON e.id=p.event_id JOIN jobs j ON (e.session_id=j.id OR (e.session_id>=j.id || ':' AND e.session_id<j.id || ';')) WHERE j.workspace_id=?", "destination-workspace").Scan(&projections); err != nil {
+		t.Fatalf("count imported projections: %v", err)
+	}
 	if jobs == 0 || steps == 0 || events == 0 || projections != events {
 		t.Fatalf("concurrent import left partial/inconsistent data: jobs=%d steps=%d events=%d projections=%d", jobs, steps, events, projections)
 	}
