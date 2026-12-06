@@ -32,7 +32,7 @@ func TestResumeRejectsImportedArchiveWithoutMutatingHistoricalState(t *testing.T
 	if err := source.AppendEvent(eventlog.Row{
 		ID: "event-archive-resume", SessionID: "job-archive-resume:step",
 		Seq: 1, Kind: "tool.output",
-		Time: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
+		Time:    time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
 		Payload: `{"content":"historical archive event"}`,
 	}); err != nil {
 		t.Fatalf("append source event: %v", err)
