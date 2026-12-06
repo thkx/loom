@@ -81,77 +81,161 @@ func foldMemoryImportJSONRune(r rune) rune {
 // structs. encoding/json otherwise silently accepts duplicate keys and lets the
 // later value overwrite the earlier one, which makes signed/checksummed archive
 // records ambiguous to independent readers.
-func decodeMemoryImportJSON(data []byte, dst any) error {
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	if err := consumeMemoryImportJSONValue(decoder, 0); err != nil {
-		return err
-	}
-	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
-		if err == nil {
-			return errors.New("multiple JSON values")
-		}
-		return err
-	}
-	return json.Unmarshal(data, dst)
+type memoryImportJSONScanner struct {
+	data []byte
+	pos  int
 }
 
-func consumeMemoryImportJSONValue(decoder *json.Decoder, depth int) error {
+func scanMemoryImportJSONKeys(data []byte) error {
+	s := memoryImportJSONScanner{data: data}
+	s.skipSpace()
+	if err := s.value(0); err != nil {
+		return err
+	}
+	s.skipSpace()
+	if s.pos != len(s.data) {
+		return fmt.Errorf("multiple JSON values")
+	}
+	return nil
+}
+
+func (s *memoryImportJSONScanner) skipSpace() {
+	for s.pos < len(s.data) {
+		switch s.data[s.pos] {
+		case ' ', '\t', '\n', '\r':
+			s.pos++
+		default:
+			return
+		}
+	}
+}
+
+func (s *memoryImportJSONScanner) stringEnd() (int, error) {
+	if s.pos >= len(s.data) || s.data[s.pos] != '"' {
+		return 0, fmt.Errorf("expected JSON string")
+	}
+	start := s.pos
+	s.pos++
+	for s.pos < len(s.data) {
+		switch s.data[s.pos] {
+		case '"':
+			s.pos++
+			return s.pos, nil
+		case '\\':
+			s.pos += 2
+		default:
+			s.pos++
+		}
+	}
+	return 0, fmt.Errorf("unterminated JSON string at byte %d", start)
+}
+
+func (s *memoryImportJSONScanner) value(depth int) error {
 	if depth > memoryImportMaxJSONDepth {
 		return fmt.Errorf("JSON nesting exceeds %d levels", memoryImportMaxJSONDepth)
 	}
-	token, err := decoder.Token()
-	if err != nil {
-		return err
+	s.skipSpace()
+	if s.pos >= len(s.data) {
+		return fmt.Errorf("unexpected end of JSON")
 	}
-	delimiter, ok := token.(json.Delim)
-	if !ok {
-		return nil
-	}
-	switch delimiter {
+	switch s.data[s.pos] {
 	case '{':
+		s.pos++
+		s.skipSpace()
 		seen := make(map[string]struct{})
-		for decoder.More() {
-			keyToken, err := decoder.Token()
+		if s.pos < len(s.data) && s.data[s.pos] == '}' {
+			s.pos++
+			return nil
+		}
+		for {
+			s.skipSpace()
+			start := s.pos
+			end, err := s.stringEnd()
 			if err != nil {
 				return err
 			}
-			key, ok := keyToken.(string)
-			if !ok {
-				return errors.New("invalid JSON object key")
-			}
-			normalizedKey := foldMemoryImportJSONKey(key)
-			if _, exists := seen[normalizedKey]; exists {
-				return fmt.Errorf("duplicate JSON object key %q (case-insensitive match)", key)
-			}
-			seen[normalizedKey] = struct{}{}
-			if err := consumeMemoryImportJSONValue(decoder, depth+1); err != nil {
+			var key string
+			if err := json.Unmarshal(s.data[start:end], &key); err != nil {
 				return err
 			}
-		}
-		end, err := decoder.Token()
-		if err != nil {
-			return err
-		}
-		if end != json.Delim('}') {
-			return errors.New("invalid JSON object terminator")
+			folded := foldMemoryImportJSONKey(key)
+			if _, exists := seen[folded]; exists {
+				return fmt.Errorf("duplicate JSON object key %q", key)
+			}
+			seen[folded] = struct{}{}
+			s.skipSpace()
+			if s.pos >= len(s.data) || s.data[s.pos] != ':' {
+				return fmt.Errorf("expected colon after JSON object key")
+			}
+			s.pos++
+			if err := s.value(depth + 1); err != nil {
+				return err
+			}
+			s.skipSpace()
+			if s.pos >= len(s.data) {
+				return fmt.Errorf("unterminated JSON object")
+			}
+			if s.data[s.pos] == '}' {
+				s.pos++
+				return nil
+			}
+			if s.data[s.pos] != ',' {
+				return fmt.Errorf("expected comma in JSON object")
+			}
+			s.pos++
 		}
 	case '[':
-		for decoder.More() {
-			if err := consumeMemoryImportJSONValue(decoder, depth+1); err != nil {
+		s.pos++
+		s.skipSpace()
+		if s.pos < len(s.data) && s.data[s.pos] == ']' {
+			s.pos++
+			return nil
+		}
+		for {
+			if err := s.value(depth + 1); err != nil {
 				return err
 			}
+			s.skipSpace()
+			if s.pos >= len(s.data) {
+				return fmt.Errorf("unterminated JSON array")
+			}
+			if s.data[s.pos] == ']' {
+				s.pos++
+				return nil
+			}
+			if s.data[s.pos] != ',' {
+				return fmt.Errorf("expected comma in JSON array")
+			}
+			s.pos++
 		}
-		end, err := decoder.Token()
-		if err != nil {
-			return err
-		}
-		if end != json.Delim(']') {
-			return errors.New("invalid JSON array terminator")
-		}
+	case '"':
+		_, err := s.stringEnd()
+		return err
 	default:
-		return errors.New("unexpected JSON delimiter")
+		start := s.pos
+		for s.pos < len(s.data) {
+			switch s.data[s.pos] {
+			case ' ', '\t', '\n', '\r', ',', ']', '}':
+				if start == s.pos {
+					return fmt.Errorf("invalid JSON value")
+				}
+				return nil
+			default:
+				s.pos++
+			}
+		}
+		if start == s.pos {
+			return fmt.Errorf("invalid JSON value")
+		}
+		return nil
 	}
-	return nil
+}
+
+func decodeMemoryImportJSON(data []byte, dst any) error {
+	if err := scanMemoryImportJSONKeys(data); err != nil {
+		return err
+	}
+	return json.Unmarshal(data, dst)
 }
 
 type validatedMemoryExport struct {
