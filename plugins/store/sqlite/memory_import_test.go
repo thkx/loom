@@ -655,7 +655,7 @@ func TestImportWorkspaceConcurrentSameDestinationIsAtomic(t *testing.T) {
 	start := make(chan struct{})
 	type result struct {
 		summary ExportSummary
-		err error
+		err     error
 	}
 	results := make(chan result, 2)
 	importArchive := func(store *Store) {
