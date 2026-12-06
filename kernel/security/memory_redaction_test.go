@@ -1,0 +1,31 @@
+package security
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestRedactMemoryPayloadNormalizesSensitiveKeys(t *testing.T) {
+	input := `{"api_key":"key-secret","refresh-token":"refresh-secret","clientSecret":"client-secret","safe":"visible","nested":{"private_key":"private-secret"}}`
+	got := RedactMemoryPayload(input)
+
+	for _, secret := range []string{"key-secret", "refresh-secret", "client-secret", "private-secret"} {
+		if strings.Contains(got, secret) {
+			t.Fatalf("redacted payload contains %q: %s", secret, got)
+		}
+	}
+	if !strings.Contains(got, "visible") {
+		t.Fatalf("redaction removed non-sensitive value: %s", got)
+	}
+	if strings.Count(got, RedactedValue) != 4 {
+		t.Fatalf("expected four redacted values, got %s", got)
+	}
+}
+
+func BenchmarkRedactMemoryPayload(b *testing.B) {
+	payload := `{"api_key":"secret-value","refresh-token":"refresh-value","safe":"ordinary text","nested":{"private_key":"private-value"}}`
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		_ = RedactMemoryPayload(payload)
+	}
+}

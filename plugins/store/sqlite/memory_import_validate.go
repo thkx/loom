@@ -179,8 +179,12 @@ func walkMemoryExport(r io.Reader, visit func(memoryExportRecord) error) (valida
 	reader := bufio.NewReader(r)
 	hasher := sha256.New()
 	lineNumber := 0
+	// Reuse one bounded line buffer across records. The caller fully consumes
+	// each returned slice before invoking readLine again, avoiding a 4 KiB
+	// allocation for every record in both the preflight and apply passes.
+	lineBuffer := make([]byte, 0, 4096)
 	readLine := func() ([]byte, error) {
-		line := make([]byte, 0, 4096)
+		line := lineBuffer[:0]
 		for {
 			fragment, err := reader.ReadSlice('\n')
 			if len(line)+len(fragment) > memoryImportMaxLineBytes {
