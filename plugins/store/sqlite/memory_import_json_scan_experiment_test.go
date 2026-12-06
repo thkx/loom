@@ -174,14 +174,14 @@ func TestMemoryImportJSONScannerMatchesDuplicateKeyCorpus(t *testing.T) {
 		bad  bool
 	}{
 		{name: "ordinary nested", json: `{"type":"job","job":{"id":"a","metadata":{"x":[1,true,null,"s"]}}}`},
-		{name: "escaped key alias", json: `{"a":1,"\\u0061":2}`, bad: true},
-		{name: "unicode simple fold", json: `{"status":"done","\\u017fTATUS":"failed"}`, bad: true},
+		{name: "escaped key alias", json: "{\"a\":1,\"" + "\\u0061" + "\":2}", bad: true},
+		{name: "unicode simple fold", json: "{\"status\":\"done\",\"" + "\\u017fTATUS" + "\":\"failed\"}", bad: true},
 		{name: "case alias nested", json: `{"job":{"id":"a","ID":"b"}}`, bad: true},
 		{name: "duplicate nested unknown", json: `{"metadata":{"x":1,"x":2}}`, bad: true},
-		{name: "escaped strings", json: `{"text":"escaped \\" quote and \\\\ slash","key":"value"}`},
+		{name: "escaped strings", json: "{\"text\":\"escaped " + "\\" + "\" quote and " + "\\\\" + " slash\",\"key\":\"value\"}"},
 		{name: "array objects", json: `[{"a":1},{"a":2}]`},
 		{name: "trailing value", json: `{} {}`, bad: true},
-		{name: "invalid escape", json: `{"x":"\\q"}`, bad: true},
+		{name: "invalid escape", json: "{\"x\":\"" + "\\" + "q\"}", bad: true},
 		{name: "trailing comma", json: `{"x":1,}`, bad: true},
 	}
 	for _, tc := range cases {
