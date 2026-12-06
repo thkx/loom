@@ -19,7 +19,7 @@ const (
 	memoryImportMaxRecords            = 1_000_000
 	memoryImportMaxIdentityFieldBytes = 1 << 10 // 1 KiB per retained identity field.
 	memoryImportMaxIdentityBytes      = 64 << 20 // 64 MiB total retained identity bytes.
-	memoryImportMaxJSONDepth          = 10000    // Match encoding/json's maximum nesting depth.
+	memoryImportMaxJSONDepth          = 1000     // Keep archive nesting well below encoding/json's hard limit.
 )
 
 type memoryImportStepKey struct {
