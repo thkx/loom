@@ -53,7 +53,7 @@ run_check() {
 
 check_gofmt() {
   local unformatted
-  unformatted="$(git ls-files -z '*.go' | xargs -0 -r gofmt -l)"
+  unformatted="$(git ls-files -z '*.go' | xargs -0 gofmt -l)"
   if [[ -n "$unformatted" ]]; then
     echo "Go files requiring gofmt:"
     printf '%s\n' "$unformatted"
