@@ -9,6 +9,7 @@ on:
       - main
       - feature/archive-job-execution-mode
       - feature/memory-export-v3-execution-mode
+      - feature/memory-import-validation
   workflow_dispatch:
 
 permissions:

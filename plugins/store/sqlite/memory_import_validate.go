@@ -1,0 +1,187 @@
+package sqlite
+
+import (
+	"bufio"
+	"bytes"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+)
+
+type validatedMemoryExport struct {
+	Header  memoryExportHeader
+	Summary ExportSummary
+}
+
+// validateMemoryExport performs the complete read-only validation pass for a
+// Memory Export JSONL archive. It accepts V2 and V3; execution_mode is
+// provenance only and must never be used as the imported job's execution mode.
+func validateMemoryExport(r io.Reader) (validatedMemoryExport, error) {
+	var archive validatedMemoryExport
+	if r == nil {
+		return archive, errors.New("memory import reader is required")
+	}
+
+	reader := bufio.NewReader(r)
+	hasher := sha256.New()
+	lineNumber := 0
+	readLine := func() ([]byte, error) {
+		line, err := reader.ReadBytes('\n')
+		if err != nil {
+			if errors.Is(err, io.EOF) && len(line) == 0 {
+				return nil, io.EOF
+			}
+			if errors.Is(err, io.EOF) {
+				return nil, errors.New("memory export contains an unterminated JSONL record")
+			}
+			return nil, err
+		}
+		lineNumber++
+		return line, nil
+	}
+
+	headerLine, err := readLine()
+	if err != nil {
+		if errors.Is(err, io.EOF) {
+			return archive, errors.New("memory export is empty")
+		}
+		return archive, err
+	}
+	if err := json.Unmarshal(bytes.TrimSpace(headerLine), &archive.Header); err != nil {
+		return archive, fmt.Errorf("decode memory export header: %w", err)
+	}
+	if archive.Header.Type != "header" || (archive.Header.Version != 2 && archive.Header.Version != 3) ||
+		strings.TrimSpace(archive.Header.WorkspaceID) == "" {
+		return archive, errors.New("unsupported or invalid memory export header")
+	}
+	_, _ = hasher.Write(headerLine)
+	records := 1
+
+	jobIDs := make(map[string]struct{})
+	stepIDs := make(map[string]struct{})
+	eventIDs := make(map[string]struct{})
+	eventSequences := make(map[string]struct{})
+	phase := 0 // job=1, step=2, event=3
+	checksumSeen := false
+
+	for {
+		line, readErr := readLine()
+		if errors.Is(readErr, io.EOF) {
+			break
+		}
+		if readErr != nil {
+			return archive, readErr
+		}
+
+		var record memoryExportRecord
+		if err := json.Unmarshal(bytes.TrimSpace(line), &record); err != nil {
+			return archive, fmt.Errorf("decode memory export record %d: %w", lineNumber, err)
+		}
+
+		if record.Type == "checksum" {
+			if checksumSeen || record.Checksum == nil || record.Job != nil || record.Step != nil || record.Event != nil {
+				return archive, errors.New("invalid or duplicate memory export checksum record")
+			}
+			checksumSeen = true
+			if record.Checksum.Algorithm != "sha256" || record.Checksum.Records != records {
+				return archive, errors.New("memory export checksum metadata mismatch")
+			}
+			expected, err := hex.DecodeString(record.Checksum.Digest)
+			if err != nil || len(expected) != sha256.Size || subtle.ConstantTimeCompare(expected, hasher.Sum(nil)) != 1 {
+				return archive, errors.New("memory export checksum mismatch")
+			}
+			if _, err := reader.ReadByte(); !errors.Is(err, io.EOF) {
+				if err == nil {
+					return archive, errors.New("data found after memory export checksum")
+				}
+				return archive, err
+			}
+			break
+		}
+
+		if checksumSeen {
+			return archive, errors.New("data found after memory export checksum")
+		}
+		switch record.Type {
+		case "job":
+			if phase > 1 || record.Job == nil || record.Step != nil || record.Event != nil || record.Checksum != nil {
+				return archive, fmt.Errorf("invalid job record at line %d", lineNumber)
+			}
+			phase = 1
+			job := *record.Job
+			if strings.TrimSpace(job.ID) == "" || job.WorkspaceID != archive.Header.WorkspaceID {
+				return archive, fmt.Errorf("job record at line %d has invalid identity or workspace", lineNumber)
+			}
+			if archive.Header.Version == 3 && job.ExecutionMode != "live" && job.ExecutionMode != "archive" {
+				return archive, fmt.Errorf("job %q has invalid execution_mode %q", job.ID, job.ExecutionMode)
+			}
+			if _, exists := jobIDs[job.ID]; exists {
+				return archive, fmt.Errorf("duplicate job ID %q", job.ID)
+			}
+			jobIDs[job.ID] = struct{}{}
+			archive.Summary.Jobs++
+
+		case "step":
+			if phase > 2 || record.Step == nil || record.Job != nil || record.Event != nil || record.Checksum != nil {
+				return archive, fmt.Errorf("invalid step record at line %d", lineNumber)
+			}
+			phase = 2
+			step := *record.Step
+			if step.Job == "" || step.ID == "" {
+				return archive, fmt.Errorf("step record at line %d has empty identity", lineNumber)
+			}
+			if _, exists := jobIDs[step.Job]; !exists {
+				return archive, fmt.Errorf("step %q references unknown job %q", step.ID, step.Job)
+			}
+			key := step.Job + "\x00" + step.ID
+			if _, exists := stepIDs[key]; exists {
+				return archive, fmt.Errorf("duplicate step ID %q for job %q", step.ID, step.Job)
+			}
+			stepIDs[key] = struct{}{}
+			archive.Summary.Steps++
+
+		case "session_event":
+			if record.Event == nil || record.Job != nil || record.Step != nil || record.Checksum != nil {
+				return archive, fmt.Errorf("invalid session event record at line %d", lineNumber)
+			}
+			phase = 3
+			event := *record.Event
+			if event.ID == "" || event.SessionID == "" || event.Seq < 0 || event.Time.IsZero() {
+				return archive, fmt.Errorf("session event at line %d has invalid identity or timestamp", lineNumber)
+			}
+			jobID := event.SessionID
+			if before, _, ok := strings.Cut(jobID, ":"); ok {
+				jobID = before
+			}
+			if _, exists := jobIDs[jobID]; !exists {
+				return archive, fmt.Errorf("session event %q references unknown job %q", event.ID, jobID)
+			}
+			if _, exists := eventIDs[event.ID]; exists {
+				return archive, fmt.Errorf("duplicate session event ID %q", event.ID)
+			}
+			seqKey := event.SessionID + "\x00" + fmt.Sprint(event.Seq)
+			if _, exists := eventSequences[seqKey]; exists {
+				return archive, fmt.Errorf("duplicate sequence %d for session %q", event.Seq, event.SessionID)
+			}
+			eventIDs[event.ID] = struct{}{}
+			eventSequences[seqKey] = struct{}{}
+			archive.Summary.Events++
+
+		default:
+			return archive, fmt.Errorf("unknown memory export record type %q at line %d", record.Type, lineNumber)
+		}
+
+		_, _ = hasher.Write(line)
+		records++
+	}
+
+	if !checksumSeen {
+		return archive, errors.New("memory export checksum record is missing")
+	}
+	return archive, nil
+}
