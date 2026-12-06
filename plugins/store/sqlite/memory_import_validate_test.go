@@ -141,7 +141,6 @@ func TestValidateMemoryExportRejectsCorruptionAndMissingTrailer(t *testing.T) {
 	})
 }
 
-
 func TestValidateMemoryExportAcceptsStoreExport(t *testing.T) {
 	store, err := Open(filepath.Join(t.TempDir(), "import-preflight.db"))
 	if err != nil {
