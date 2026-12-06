@@ -8,6 +8,7 @@ on:
     branches:
       - main
       - feature/archive-job-execution-mode
+      - feature/memory-export-v3-execution-mode
   workflow_dispatch:
 
 permissions:

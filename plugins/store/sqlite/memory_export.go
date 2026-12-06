@@ -45,6 +45,7 @@ type memoryExportJob struct {
 	ID            string  `json:"id"`
 	Task          string  `json:"task"`
 	Status        string  `json:"status"`
+	ExecutionMode string  `json:"execution_mode"`
 	WorkspaceID   string  `json:"workspace_id"`
 	WorkspacePath string  `json:"workspace_path,omitempty"`
 	Spent         float64 `json:"spent"`
@@ -100,13 +101,13 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath 
 	enc.SetEscapeHTML(false)
 	records := 1 // header
 	if err := enc.Encode(memoryExportHeader{
-		Type: "header", Version: 2, WorkspaceID: workspaceID,
+		Type: "header", Version: 3, WorkspaceID: workspaceID,
 		WorkspacePath: workspacePath, ExportedAt: time.Now().UTC(),
 	}); err != nil {
 		return summary, fmt.Errorf("write memory export header: %w", err)
 	}
 
-	jobs, err := tx.QueryContext(ctx, `SELECT id, task, status, workspace_id, workspace_path,
+	jobs, err := tx.QueryContext(ctx, `SELECT id, task, status, execution_mode, workspace_id, workspace_path,
 		spent, error, result, created_at, ended_at
 		FROM jobs WHERE workspace_id=? ORDER BY created_at, id`, workspaceID)
 	if err != nil {
@@ -116,7 +117,7 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath 
 		var job memoryExportJob
 		var errMsg, result sql.NullString
 		var endedAt sql.NullInt64
-		if err := jobs.Scan(&job.ID, &job.Task, &job.Status, &job.WorkspaceID, &job.WorkspacePath,
+		if err := jobs.Scan(&job.ID, &job.Task, &job.Status, &job.ExecutionMode, &job.WorkspaceID, &job.WorkspacePath,
 			&job.Spent, &errMsg, &result, &job.CreatedAt, &endedAt); err != nil {
 			jobs.Close()
 			return summary, err
