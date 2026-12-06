@@ -354,6 +354,34 @@ func TestImportWorkspaceRejectsOrphanedJobScopedRows(t *testing.T) {
 	}
 }
 
+func TestImportJobIDBatchGuardMatchesUnicodePrefixesWithoutAdjacentFalsePositives(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "batch-prefix.db"))
+	if err != nil {
+		t.Fatalf("open destination store: %v", err)
+	}
+	defer store.Close()
+
+	for i, sessionID := range []string{"job-10:inspect", "job-1x:inspect", "job-1;inspect", "任务:inspect"} {
+		if _, err := store.DB.Exec(`INSERT INTO session_events(id,session_id,seq,kind,ts,payload)
+			VALUES(?,?,0,'legacy',1,'{}')`, fmt.Sprintf("batch-prefix-%d", i), sessionID); err != nil {
+			t.Fatalf("insert session event %q: %v", sessionID, err)
+		}
+	}
+	tx, err := store.DB.Begin()
+	if err != nil {
+		t.Fatalf("begin batch guard transaction: %v", err)
+	}
+	defer tx.Rollback()
+
+	if err := ensureImportJobIDsUnclaimed(context.Background(), tx, []string{"job-1", "safe-a", "safe-b"}); err != nil {
+		t.Fatalf("adjacent session IDs must not collide with job-1: %v", err)
+	}
+	err = ensureImportJobIDsUnclaimed(context.Background(), tx, []string{"safe-c", "任务", "safe-d"})
+	if err == nil || !strings.Contains(err.Error(), "任务") || !strings.Contains(err.Error(), "session_events") {
+		t.Fatalf("expected Unicode session prefix collision, got %v", err)
+	}
+}
+
 func TestImportJobIDGuardMatchesUnicodeSessionPrefixes(t *testing.T) {
 	store, err := Open(filepath.Join(t.TempDir(), "unicode-orphan.db"))
 	if err != nil {
