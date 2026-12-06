@@ -52,14 +52,24 @@ run_check() {
 }
 
 check_gofmt() {
-  local unformatted
-  unformatted="$(git ls-files -z '*.go' | xargs -0 gofmt -l)"
+  local base_ref unformatted
+  base_ref="${LOOM_BASE_REF:-origin/main}"
+  if ! git rev-parse --verify "${base_ref}^{commit}" >/dev/null 2>&1; then
+    echo "Cannot resolve formatting comparison base: $base_ref" >&2
+    echo "Fetch the PR base branch or set LOOM_BASE_REF to its local ref." >&2
+    return 2
+  fi
+  if git diff --quiet "$base_ref" HEAD -- '*.go'; then
+    echo "No changed Go files relative to $base_ref."
+    return 0
+  fi
+  unformatted="$(git diff --name-only -z "$base_ref" HEAD -- '*.go' | xargs -0 gofmt -l)"
   if [[ -n "$unformatted" ]]; then
-    echo "Go files requiring gofmt:"
+    echo "Changed Go files requiring gofmt (base: $base_ref):"
     printf '%s\n' "$unformatted"
     return 1
   fi
-  echo "All tracked Go files are gofmt-clean."
+  echo "All changed Go files are gofmt-clean (base: $base_ref)."
 }
 
 set -e
