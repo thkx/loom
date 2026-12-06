@@ -183,7 +183,6 @@ func TestSessionEventRetentionRejectsMissingScopeAndCutoff(t *testing.T) {
 	}
 }
 
-
 func TestSessionEventRetentionRollsBackWhenDeleteTriggerFails(t *testing.T) {
 	ctx := context.Background()
 	store, err := Open(filepath.Join(t.TempDir(), "memory-retention-rollback.db"))
