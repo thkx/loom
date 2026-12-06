@@ -205,6 +205,30 @@ func TestImportWorkspaceCreatesArchiveAndRebuildableProjection(t *testing.T) {
 	if bytes.Contains([]byte(hits[0].Event.Payload), []byte("secret-value")) {
 		t.Fatalf("search projection leaked raw secret: %s", hits[0].Event.Payload)
 	}
+
+	// Imported execution state is historical, so retention may remove its old
+	// events even though the source job is still marked running and has a
+	// pending step. The job/step history itself must remain intact.
+	cutoff := time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC)
+	deleted, err := store.PruneSessionEventsBefore(context.Background(), "destination-workspace", cutoff)
+	if err != nil || deleted != 1 {
+		t.Fatalf("prune imported archive events: deleted=%d err=%v", deleted, err)
+	}
+	events, err = store.LoadEvents("job-import-a:inspect")
+	if err != nil || len(events) != 0 {
+		t.Fatalf("pruned archive event remains: events=%+v err=%v", events, err)
+	}
+	hits, err = store.SearchEvents(context.Background(), "destination-workspace", "needle phrase", 10)
+	if err != nil || len(hits) != 0 {
+		t.Fatalf("pruned archive event remains searchable: hits=%+v err=%v", hits, err)
+	}
+	if err := store.DB.QueryRow("SELECT status FROM jobs WHERE id=?", "job-import-a").Scan(&status); err != nil || status != "running" {
+		t.Fatalf("retention must preserve historical job status: status=%q err=%v", status, err)
+	}
+	loadedSteps, err = store.LoadSteps("job-import-a")
+	if err != nil || loadedSteps["inspect"].Status != "pending" {
+		t.Fatalf("retention must preserve historical step status: steps=%+v err=%v", loadedSteps, err)
+	}
 }
 
 func TestImportWorkspaceRollsBackRawRowsWhenProjectionInsertFails(t *testing.T) {
