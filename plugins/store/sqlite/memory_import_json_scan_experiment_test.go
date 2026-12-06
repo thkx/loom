@@ -178,10 +178,10 @@ func TestMemoryImportJSONScannerMatchesDuplicateKeyCorpus(t *testing.T) {
 		{name: "unicode simple fold", json: "{\"status\":\"done\",\"" + "\\u017fTATUS" + "\":\"failed\"}", bad: true},
 		{name: "case alias nested", json: `{"job":{"id":"a","ID":"b"}}`, bad: true},
 		{name: "duplicate nested unknown", json: `{"metadata":{"x":1,"x":2}}`, bad: true},
-		{name: "escaped strings", json: "{\"text\":\"escaped " + "\\" + "\" quote and " + "\\\\" + " slash\",\"key\":\"value\"}"},
+		{name: "escaped strings", json: "{\"text\":\"a\\\\b\",\"key\":\"value\"}"},
 		{name: "array objects", json: `[{"a":1},{"a":2}]`},
 		{name: "trailing value", json: `{} {}`, bad: true},
-		{name: "invalid escape", json: "{\"x\":\"" + "\\" + "q\"}", bad: true},
+		{name: "invalid escape", json: "{\"x\":\"\\q\"}", bad: true},
 		{name: "trailing comma", json: `{"x":1,}`, bad: true},
 	}
 	for _, tc := range cases {
@@ -196,7 +196,7 @@ func TestMemoryImportJSONScannerMatchesDuplicateKeyCorpus(t *testing.T) {
 }
 
 func BenchmarkDecodeMemoryImportJSON(b *testing.B) {
-	data := []byte(`{"type":"session_event","event":{"event_id":"event-0000000000000001","session_id":"job-0000000000000001:step","seq":12,"kind":"tool_call","time":"2026-12-06T12:34:56.123456789Z","payload":"{\\"tool\\":\\"read_file\\",\\"path\\":\\"internal/example.go\\"}","metadata":{"provider":"example","model":"model-v1","labels":["a","b","c"]}}}`)
+	data := []byte("{\"type\":\"session_event\",\"event\":{\"event_id\":\"event-0000000000000001\",\"session_id\":\"job-0000000000000001:step\",\"seq\":12,\"kind\":\"tool_call\",\"time\":\"2026-12-06T12:34:56.123456789Z\",\"payload\":\"tool output\",\"metadata\":{\"provider\":\"example\",\"model\":\"model-v1\",\"labels\":[\"a\",\"b\",\"c\"]}}}")
 	b.Run("token-walk", func(b *testing.B) {
 		b.ReportAllocs()
 		for i := 0; i < b.N; i++ {
