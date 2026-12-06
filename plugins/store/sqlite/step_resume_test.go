@@ -75,7 +75,6 @@ func TestOpenMigratesLegacyStepsAndPersistsResumeMetadata(t *testing.T) {
 	}
 }
 
-
 func TestJobExecutionModeMigrationDefaultsLegacyJobsToLive(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "legacy-mode.db")
 	db, err := sql.Open("sqlite", path)
@@ -187,7 +186,6 @@ func TestRecoverPreservesArchiveJobsAndSteps(t *testing.T) {
 	}
 }
 
-
 func TestNewSchemaRejectsUnsupportedExecutionMode(t *testing.T) {
 	store, err := Open(filepath.Join(t.TempDir(), "execution-mode-check.db"))
 	if err != nil {
@@ -202,7 +200,6 @@ func TestNewSchemaRejectsUnsupportedExecutionMode(t *testing.T) {
 		t.Fatal("new schema must reject unsupported execution modes")
 	}
 }
-
 
 func TestRecoverRollsBackStepRecoveryWhenJobUpdateFails(t *testing.T) {
 	store, err := Open(filepath.Join(t.TempDir(), "recover-rollback.db"))

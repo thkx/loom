@@ -143,7 +143,6 @@ func (l *countingLock) Renew(_ context.Context, _, _ string, _ time.Duration) er
 	return nil
 }
 
-
 func TestResumeReadsExecutionModeAfterAcquiringLock(t *testing.T) {
 	store := newFakeJobStore()
 	store.tasks["job-race"] = "historical task"
@@ -197,7 +196,6 @@ func TestResumeRejectsLegacyJobWithoutWorkspaceIdentity(t *testing.T) {
 	}
 }
 
-
 func TestResumeRejectsArchiveBeforeLoadingSteps(t *testing.T) {
 	store := newFakeJobStore()
 	store.tasks["archived"] = "historical task"
@@ -218,7 +216,6 @@ func TestResumeRejectsArchiveBeforeLoadingSteps(t *testing.T) {
 		t.Fatalf("archive rejection must happen before loading steps; calls=%d", store.loadStepsCalls)
 	}
 }
-
 
 func TestResumeFailsClosedOnUnknownExecutionMode(t *testing.T) {
 	store := newFakeJobStore()
