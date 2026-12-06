@@ -354,20 +354,6 @@ func TestImportWorkspaceRejectsOrphanedJobScopedRows(t *testing.T) {
 	}
 }
 
-func prepareImportJobIDCollisionCheck(t testing.TB, tx *sql.Tx) *sql.Stmt {
-	t.Helper()
-	stmt, err := tx.PrepareContext(context.Background(), importJobIDCollisionQuery)
-	if err != nil {
-		t.Fatalf("prepare job ID collision check: %v", err)
-	}
-	t.Cleanup(func() {
-		if err := stmt.Close(); err != nil {
-			t.Errorf("close job ID collision check: %v", err)
-		}
-	})
-	return stmt
-}
-
 func TestImportJobIDGuardMatchesUnicodeSessionPrefixes(t *testing.T) {
 	store, err := Open(filepath.Join(t.TempDir(), "unicode-orphan.db"))
 	if err != nil {
@@ -383,7 +369,7 @@ func TestImportJobIDGuardMatchesUnicodeSessionPrefixes(t *testing.T) {
 		t.Fatalf("begin guard transaction: %v", err)
 	}
 	defer tx.Rollback()
-	if err := ensureImportJobIDUnclaimed(context.Background(), prepareImportJobIDCollisionCheck(t, tx), "任务"); err == nil {
+	if err := ensureImportJobIDUnclaimed(context.Background(), tx, "任务"); err == nil {
 		t.Fatal("expected unicode job ID prefix collision to be detected")
 	}
 }
@@ -626,7 +612,7 @@ func TestImportJobIDGuardDoesNotMatchAdjacentSessionPrefixes(t *testing.T) {
 		t.Fatalf("begin guard transaction: %v", err)
 	}
 	defer tx.Rollback()
-	if err := ensureImportJobIDUnclaimed(context.Background(), prepareImportJobIDCollisionCheck(t, tx), "job-1"); err != nil {
+	if err := ensureImportJobIDUnclaimed(context.Background(), tx, "job-1"); err != nil {
 		t.Fatalf("adjacent session IDs must not collide with job-1: %v", err)
 	}
 }
@@ -647,7 +633,7 @@ func TestImportJobIDGuardMatchesExactSessionID(t *testing.T) {
 		t.Fatalf("begin guard transaction: %v", err)
 	}
 	defer tx.Rollback()
-	if err := ensureImportJobIDUnclaimed(context.Background(), prepareImportJobIDCollisionCheck(t, tx), "job-exact"); err == nil {
+	if err := ensureImportJobIDUnclaimed(context.Background(), tx, "job-exact"); err == nil {
 		t.Fatal("expected exact session ID collision to be detected")
 	}
 }
