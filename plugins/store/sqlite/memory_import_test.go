@@ -637,3 +637,45 @@ func TestImportJobIDGuardMatchesExactSessionID(t *testing.T) {
 		t.Fatal("expected exact session ID collision to be detected")
 	}
 }
+
+func TestImportWorkspaceConcurrentSameDestinationIsAtomic(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "concurrent-import.db")
+	firstStore, err := Open(dbPath)
+	if err != nil { t.Fatalf("open first store: %v", err) }
+	defer firstStore.Close()
+	secondStore, err := Open(dbPath)
+	if err != nil { t.Fatalf("open second store: %v", err) }
+	defer secondStore.Close()
+
+	archive := makeImportSource(t)
+	start := make(chan struct{})
+	type result struct { summary ExportSummary; err error }
+	results := make(chan result, 2)
+	importArchive := func(store *Store) {
+		<-start
+		summary, err := store.ImportWorkspace(context.Background(), bytes.NewReader(archive), "destination-workspace", "/destination/workspace")
+		results <- result{summary: summary, err: err}
+	}
+	go importArchive(firstStore)
+	go importArchive(secondStore)
+	close(start)
+
+	successes := 0
+	for i := 0; i < 2; i++ {
+		got := <-results
+		if got.err == nil {
+			successes++
+			if got.summary.Jobs == 0 { t.Fatalf("successful import returned empty summary: %+v", got.summary) }
+		}
+	}
+	if successes != 1 { t.Fatalf("expected exactly one import to win, got %d successes", successes) }
+
+	var jobs, steps, events, projections int
+	if err := firstStore.DB.QueryRow("SELECT COUNT(*) FROM jobs WHERE workspace_id=?", "destination-workspace").Scan(&jobs); err != nil { t.Fatalf("count imported jobs: %v", err) }
+	if err := firstStore.DB.QueryRow("SELECT COUNT(*) FROM steps s JOIN jobs j ON j.id=s.job WHERE j.workspace_id=?", "destination-workspace").Scan(&steps); err != nil { t.Fatalf("count imported steps: %v", err) }
+	if err := firstStore.DB.QueryRow("SELECT COUNT(*) FROM session_events e JOIN jobs j ON j.id=substr(e.session_id,1,instr(e.session_id,':')-1) WHERE j.workspace_id=?", "destination-workspace").Scan(&events); err != nil { t.Fatalf("count imported events: %v", err) }
+	if err := firstStore.DB.QueryRow("SELECT COUNT(*) FROM session_event_search_projection p JOIN session_events e ON e.id=p.event_id JOIN jobs j ON j.id=substr(e.session_id,1,instr(e.session_id,':')-1) WHERE j.workspace_id=?", "destination-workspace").Scan(&projections); err != nil { t.Fatalf("count imported projections: %v", err) }
+	if jobs == 0 || steps == 0 || events == 0 || projections != events {
+		t.Fatalf("concurrent import left partial/inconsistent data: jobs=%d steps=%d events=%d projections=%d", jobs, steps, events, projections)
+	}
+}
