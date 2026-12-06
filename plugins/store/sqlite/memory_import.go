@@ -110,27 +110,50 @@ func (s *Store) ImportWorkspace(ctx context.Context, source io.Reader, destinati
 	}
 	defer projectionInsert.Close()
 
+	pendingJobs := make([]*memoryExportJob, 0, memoryImportJobCollisionBatchSize)
+	flushPendingJobs := func() error {
+		if len(pendingJobs) == 0 {
+			return nil
+		}
+		jobIDs := make([]string, len(pendingJobs))
+		for i, job := range pendingJobs {
+			jobIDs[i] = job.ID
+		}
+		if err := ensureImportJobIDsUnclaimed(ctx, tx, jobIDs); err != nil {
+			return err
+		}
+		for _, job := range pendingJobs {
+			var endedAt any
+			if job.EndedAt != nil {
+				endedAt = *job.EndedAt
+			}
+			if _, err := jobInsert.ExecContext(ctx,
+				job.ID, job.Task, job.Status, "archive", destinationWorkspaceID,
+				destinationWorkspacePath, job.Spent, nullableImportString(job.Error),
+				nullableImportString(job.Result), job.CreatedAt, endedAt); err != nil {
+				return err
+			}
+		}
+		pendingJobs = pendingJobs[:0]
+		return nil
+	}
+
 	applied, err := walkMemoryExport(contextReader{ctx: ctx, reader: spool}, func(record memoryExportRecord) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		switch record.Type {
 		case "job":
-			job := record.Job
-			if err := ensureImportJobIDUnclaimed(ctx, tx, job.ID); err != nil {
-				return err
+			pendingJobs = append(pendingJobs, record.Job)
+			if len(pendingJobs) >= memoryImportJobCollisionBatchSize {
+				return flushPendingJobs()
 			}
-			var endedAt any
-			if job.EndedAt != nil {
-				endedAt = *job.EndedAt
-			}
-			_, err := jobInsert.ExecContext(ctx,
-				job.ID, job.Task, job.Status, "archive", destinationWorkspaceID,
-				destinationWorkspacePath, job.Spent, nullableImportString(job.Error),
-				nullableImportString(job.Result), job.CreatedAt, endedAt)
-			return err
+			return nil
 
 		case "step":
+			if err := flushPendingJobs(); err != nil {
+				return err
+			}
 			step := record.Step
 			_, err := stepInsert.ExecContext(ctx,
 				step.Job, step.ID, step.Agent, step.Input, step.Status,
@@ -138,6 +161,9 @@ func (s *Store) ImportWorkspace(ctx context.Context, source io.Reader, destinati
 			return err
 
 		case "session_event":
+			if err := flushPendingJobs(); err != nil {
+				return err
+			}
 			event := record.Event
 			return appendEventTxPrepared(ctx, rawEventInsert, projectionInsert, eventlog.Row{
 				ID: event.ID, SessionID: event.SessionID, Seq: event.Seq,
@@ -148,6 +174,9 @@ func (s *Store) ImportWorkspace(ctx context.Context, source io.Reader, destinati
 		}
 	})
 	if err != nil {
+		return summary, err
+	}
+	if err := flushPendingJobs(); err != nil {
 		return summary, err
 	}
 	if applied.ContentDigest != preflight.ContentDigest || applied.Header.Version != preflight.Header.Version ||
@@ -234,9 +263,56 @@ func nullableImportString(value string) any {
 	return value
 }
 
-// ensureImportJobIDUnclaimed prevents an imported job from accidentally adopting
-// orphaned rows left in legacy job-scoped tables. The destination may have no jobs
-// yet while facts, usage, old events, or session events still reference this ID.
+const memoryImportJobCollisionBatchSize = 256
+
+// ensureImportJobIDsUnclaimed checks a bounded group of job IDs in one SQLite
+// statement. This avoids parsing and dispatching the same seven-table collision
+// query once per imported job while keeping the check inside the write transaction.
+func ensureImportJobIDsUnclaimed(ctx context.Context, tx *sql.Tx, jobIDs []string) error {
+	if len(jobIDs) == 0 {
+		return nil
+	}
+	values := strings.TrimSuffix(strings.Repeat("(?),", len(jobIDs)), ",")
+	query := `WITH incoming(id) AS (VALUES ` + values + `)
+		SELECT incoming.id, CASE
+			WHEN EXISTS(SELECT 1 FROM jobs WHERE id=incoming.id) THEN 'jobs'
+			WHEN EXISTS(SELECT 1 FROM facts WHERE job=incoming.id) THEN 'facts'
+			WHEN EXISTS(SELECT 1 FROM usage WHERE job=incoming.id) THEN 'usage'
+			WHEN EXISTS(SELECT 1 FROM decisions WHERE job=incoming.id) THEN 'decisions'
+			WHEN EXISTS(SELECT 1 FROM events WHERE job=incoming.id) THEN 'events'
+			WHEN EXISTS(SELECT 1 FROM steps WHERE job=incoming.id) THEN 'steps'
+			WHEN EXISTS(SELECT 1 FROM session_events WHERE session_id=incoming.id OR
+				(session_id>=(incoming.id || ':') AND session_id<(incoming.id || ';'))) THEN 'session_events'
+			ELSE NULL END
+		FROM incoming`
+	args := make([]any, len(jobIDs))
+	for i, id := range jobIDs {
+		args[i] = id
+	}
+	rows, err := tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		return fmt.Errorf("check existing records for imported job IDs: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var jobID string
+		var table sql.NullString
+		if err := rows.Scan(&jobID, &table); err != nil {
+			return err
+		}
+		if !table.Valid {
+			continue
+		}
+		if table.String == "jobs" {
+			return fmt.Errorf("destination already contains job ID %q", jobID)
+		}
+		return fmt.Errorf("destination contains orphaned %s for imported job ID %q", table.String, jobID)
+	}
+	return rows.Err()
+}
+
+// ensureImportJobIDUnclaimed preserves the single-ID guard for focused tests and
+// callers; production import uses the bounded batch variant above.
 func ensureImportJobIDUnclaimed(ctx context.Context, tx *sql.Tx, jobID string) error {
 	var jobs, facts, usage, decisions, events, steps, sessionEvents bool
 	err := tx.QueryRowContext(ctx, `SELECT
