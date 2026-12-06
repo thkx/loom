@@ -323,7 +323,6 @@ func BenchmarkAppendEventInsertStrategies(b *testing.B) {
 	}
 }
 
-
 // BenchmarkImportWorkspaceHeapScales samples retained heap during the complete
 // transactional import. Sampling is intentionally separate from the throughput
 // benchmark because polling and MemStats reads perturb timings. The result is
