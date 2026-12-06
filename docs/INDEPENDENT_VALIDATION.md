@@ -20,7 +20,7 @@ Requirements:
 - The Go version declared in `go.mod` (currently Go 1.27.3)
 - Network access to download Go modules on the first run
 
-The script does not modify tracked source files. Go's build/test cache may be populated. It checks formatting of tracked Go files, runs `go vet ./...`, `go test -race ./...`, builds both CLI commands natively, then performs the six CGO-free cross-builds used by CI.
+The script does not modify tracked source files. Go's build/test cache may be populated. It checks formatting only for Go files changed between `LOOM_BASE_REF` (default `origin/main`) and `HEAD`, matching the CI formatting scope; fetch the PR base branch first, or set `LOOM_BASE_REF` to the appropriate local ref. It then runs `go vet ./...`, `go test -race ./...`, builds both CLI commands natively, and performs the six CGO-free cross-builds used by CI.
 
 ## Results
 
