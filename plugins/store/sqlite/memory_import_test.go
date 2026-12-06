@@ -94,7 +94,11 @@ func TestImportOwnershipLookupUsesJobIndexes(t *testing.T) {
 		},
 	} {
 		t.Run(query.name, func(t *testing.T) {
-			rows, err := store.DB.Query("EXPLAIN QUERY PLAN "+query.sql, "job-a", "job-a:", "job-a;")
+			args := []any{"job-a"}
+			if query.name == "session events" {
+				args = append(args, "job-a:", "job-a;")
+			}
+			rows, err := store.DB.Query("EXPLAIN QUERY PLAN "+query.sql, args...)
 			if err != nil {
 				t.Fatalf("explain ownership lookup: %v", err)
 			}
