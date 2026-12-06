@@ -32,10 +32,10 @@ func TestReadArtifactFramedRejectsMalformedFrames(t *testing.T) {
 	original := valid.Bytes()
 
 	tests := []struct {
-		name string
-		data []byte
+		name        string
+		data        []byte
 		maxMetadata uint64
-		maxPayload uint64
+		maxPayload  uint64
 	}{
 		{name: "truncated prefix", data: original[:2], maxMetadata: 1 << 20, maxPayload: 1 << 20},
 		{name: "truncated metadata", data: original[:5], maxMetadata: 1 << 20, maxPayload: 1 << 20},
