@@ -36,6 +36,7 @@ func BenchmarkValidateMemoryExportScales(b *testing.B) {
 			b.SetBytes(size)
 			b.ReportAllocs()
 			b.ResetTimer()
+			b.StartTimer()
 			for i := 0; i < b.N; i++ {
 				if _, err := file.Seek(0, io.SeekStart); err != nil {
 					b.Fatal(err)
@@ -193,6 +194,7 @@ func BenchmarkImportWorkspaceScales(b *testing.B) {
 			b.SetBytes(size)
 			b.ReportAllocs()
 			b.ResetTimer()
+			b.StartTimer()
 
 			for i := 0; i < b.N; i++ {
 				dbPath := filepath.Join(destinationDir, fmt.Sprintf("destination-%d.db", i))
@@ -253,6 +255,7 @@ func BenchmarkAppendEventInsertStrategies(b *testing.B) {
 			const eventsPerTransaction = 1000
 			b.ReportAllocs()
 			b.ResetTimer()
+			b.StartTimer()
 			for iteration := 0; iteration < b.N; iteration++ {
 				if iteration > 0 {
 					b.StopTimer()
