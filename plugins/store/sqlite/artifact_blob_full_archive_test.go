@@ -247,6 +247,49 @@ func TestFullArtifactArchiveRoundTripAndClosure(t *testing.T) {
 }
 
 
+
+func TestFullArtifactArchiveRejectsIndependentByteCorruption(t *testing.T) {
+	payload := []byte{0, 1, 0xff}
+	sum := sha256.Sum256(payload)
+	archive := fullArtifactArchive{workspaceID:"workspace-a", records:[]fullArtifactRecord{
+		{kind:"job", object:map[string]any{"id":"job-a","task":"task","status":"done","execution_mode":"archive","workspace_id":"workspace-a","spent":1,"created_at_ms":1}},
+		{kind:"artifact_blob", object:map[string]any{"sha256":hex.EncodeToString(sum[:]),"size_bytes":len(payload),"media_type":"application/octet-stream"}, payload:payload},
+		{kind:"artifact_ref", object:map[string]any{"id":"ref-a","source_path":"out/a.bin","file_name":"a.bin","sha256":hex.EncodeToString(sum[:]),"captured_at_ms":1}},
+	}}
+	var encoded bytes.Buffer
+	if err := writeFullArtifactArchive(&encoded, archive); err != nil { t.Fatal(err) }
+	tests := []struct{name string; mutate func([]byte) []byte}{
+		{"trailing byte", func(data []byte) []byte { return append(data, 0) }},
+		{"truncated trailer", func(data []byte) []byte { return data[:len(data)-1] }},
+		{"archive checksum", func(data []byte) []byte { data[len(data)-1] ^= 1; return data }},
+		{"payload with recomputed archive checksum", func(data []byte) []byte {
+			offset := len(artifactArchiveMagic)
+			for i:=0; i<2; i++ {
+				mlen := int(binary.BigEndian.Uint32(data[offset:offset+4]))
+				offset += 4+mlen
+				n := int(binary.BigEndian.Uint64(data[offset:offset+8]))
+				offset += 8
+				if i == 1 && n > 0 { data[offset] ^= 1 }
+				offset += n
+			}
+			rewriteFullArtifactArchiveChecksum(data)
+			return data
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			data := tt.mutate(append([]byte(nil), encoded.Bytes()...))
+			if _, err := readFullArtifactArchive(bytes.NewReader(data)); err == nil { t.Fatal("expected corrupted archive rejection") }
+		})
+	}
+}
+
+func rewriteFullArtifactArchiveChecksum(data []byte) {
+	bodyEnd := len(data)-4-sha256.Size
+	sum := sha256.Sum256(data[:bodyEnd])
+	copy(data[bodyEnd+4:], sum[:])
+}
+
 func TestFullArtifactArchiveRejectsInvalidRecordFields(t *testing.T) {
 	validJob := map[string]any{"id":"job-a","task":"task","status":"done","execution_mode":"archive","workspace_id":"workspace-a","spent":1,"created_at_ms":1}
 	tests := []struct {
