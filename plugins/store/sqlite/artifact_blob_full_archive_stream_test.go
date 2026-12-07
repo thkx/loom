@@ -3,8 +3,8 @@ package sqlite
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -448,7 +448,6 @@ func TestWalkFullArtifactArchiveRejectsBlobHashEvenWithValidArchiveChecksum(t *t
 		t.Fatal("expected per-blob hash mismatch")
 	}
 }
-
 
 // writeFullArtifactStreamSpool creates a private test spool, writes the complete
 // fixture, syncs it, and rewinds it for independent preflight/replay passes.
