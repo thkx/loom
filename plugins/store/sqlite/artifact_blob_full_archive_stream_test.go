@@ -20,8 +20,8 @@ import (
 // fullArtifactStreamLimits are fixture safety bounds only. They are not V4
 // product limits or capacity claims.
 type fullArtifactStreamLimits struct {
-	maxArchiveBytes  int64
-	maxMetadataBytes uint32
+	maxArchiveBytes          int64
+	maxMetadataBytes         uint32
 	maxPayloadBytes          uint64
 	maxAggregatePayloadBytes uint64
 	maxRecords               int
@@ -29,8 +29,8 @@ type fullArtifactStreamLimits struct {
 
 func testFullArtifactStreamLimits() fullArtifactStreamLimits {
 	return fullArtifactStreamLimits{
-		maxArchiveBytes:  64 << 20,
-		maxMetadataBytes: 1 << 20,
+		maxArchiveBytes:          64 << 20,
+		maxMetadataBytes:         1 << 20,
 		maxPayloadBytes:          64 << 20,
 		maxAggregatePayloadBytes: 64 << 20,
 		maxRecords:               1_000_000,
