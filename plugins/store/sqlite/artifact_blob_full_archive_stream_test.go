@@ -663,7 +663,10 @@ func TestFullArtifactArchiveSpoolCancellationRollsBack(t *testing.T) {
 	store := openFullArtifactStreamApplyStore(t)
 	defer store.Close()
 	ctx, cancel := context.WithCancel(context.Background())
-	tx, err := store.DB.BeginTx(ctx, nil)
+	// Keep the transaction lifetime independent from the replay context. database/sql
+	// otherwise auto-rolls it back as soon as cancellation is observed, before
+	// the test can assert the explicit rollback path.
+	tx, err := store.DB.BeginTx(context.Background(), nil)
 	if err != nil {
 		cancel()
 		t.Fatal(err)
