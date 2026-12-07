@@ -76,9 +76,16 @@ func openArtifactBenchmarkStore(b *testing.B) (*Store, string) {
 	return store, path
 }
 
-func reportArtifactDatabaseSize(b *testing.B, dbPath string) {
+func reportArtifactDatabaseSize(b *testing.B, store *Store, dbPath string) {
 	b.Helper()
 	b.StopTimer()
+	var busy, logFrames, checkpointedFrames int
+	if err := store.DB.QueryRow("PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &logFrames, &checkpointedFrames); err != nil {
+		b.Fatalf("checkpoint benchmark database before measuring size: %v", err)
+	}
+	if busy != 0 {
+		b.Fatalf("WAL checkpoint remained busy: busy=%d log=%d checkpointed=%d", busy, logFrames, checkpointedFrames)
+	}
 	for _, item := range []struct{ suffix, metric string }{
 		{"", "db-file-B"},
 		{"-wal", "wal-file-B"},
@@ -118,7 +125,7 @@ func BenchmarkArtifactBlobSQLiteWrite(b *testing.B) {
 					b.Fatal(err)
 				}
 			}
-			reportArtifactDatabaseSize(b, path)
+			reportArtifactDatabaseSize(b, store, path)
 		})
 	}
 }
@@ -146,7 +153,7 @@ func BenchmarkArtifactBlobSQLiteRead(b *testing.B) {
 					b.Fatalf("read %d bytes, want %d", len(got), len(payload))
 				}
 			}
-			reportArtifactDatabaseSize(b, path)
+			reportArtifactDatabaseSize(b, store, path)
 		})
 	}
 }
@@ -226,7 +233,7 @@ func BenchmarkArtifactBlobSQLiteCorpusFootprint(b *testing.B) {
 		b.Fatalf("stored %d unique blobs, want %d", storedBlobs, len(names))
 	}
 	b.ReportMetric(float64(storedBlobs), "stored-blobs")
-	reportArtifactDatabaseSize(b, path)
+	reportArtifactDatabaseSize(b, store, path)
 }
 
 // The following archive-format benchmarks are deliberately isolated from the
