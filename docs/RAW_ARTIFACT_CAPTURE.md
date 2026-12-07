@@ -561,7 +561,7 @@ This is a compatibility rule for future implementation, not an implemented impor
 5. `artifact_blob`：metadata 保存 SHA-256、声明字节数和提示性 media type；payload 是原始 blob bytes。每个 workspace-scoped digest 只输出一次，按 digest 稳定排序。
 6. `artifact_ref`：metadata 保存 ref ID、可选 job/step/event provenance、规范化 source_path、file_name、blob SHA-256 和 captured_at；payload 长度为 0。必须在对应 blob frame 之后输出，按 captured_at/ref ID 稳定排序。
 
-这个顺序使 preflight 可以在不保留 blob payload 的情况下建立 job/step/blob identity sets，并在读取 refs 时验证引用闭包。event_id 是保留 provenance：如果对应 event frame 存在，校验 session ownership；如果因 retention 不在 archive 中，保留 ID，不虚构 event。job/step 仍是结构性边，必须在 archive 中存在且归属一致。
+这个顺序使 preflight 可以在不保留 blob payload 的情况下建立 job/step/blob identity sets，并在读取 refs 时验证引用闭包。event_id 是保留 provenance：如果对应 event frame 存在，且 ref 同时提供 `job_id`，event 的 session 所属 job 必须与 ref.job_id 一致；如果 event 因 retention 不在 archive 中，保留 ID，不虚构 event。job/step 仍是结构性边，必须在 archive 中存在且归属一致。
 
 ### Metadata 规则
 
@@ -569,8 +569,9 @@ This is a compatibility rule for future implementation, not an implemented impor
 - 拒绝无效 UTF-8、重复 JSON key，以及 Unicode SimpleFold 等价的大小写/字符变体 key。
 - 字符串字段必须满足各自语义约束；digest 使用小写 64 位 hex；size 和计数使用非负整数并在转换/累加前检查溢出。
 - `source_path` 必须是 workspace-relative、规范化且不逃逸的路径；`file_name` 只用于展示，不能替代路径校验。
+- 为保证跨平台解释一致，`source_path` 使用 `/` 分隔；拒绝反斜杠、NUL、绝对路径、`.`/`..` 路径段和首段带冒号的 volume/drive 形式。路径必须与 POSIX `path.Clean` 结果完全一致。
 - metadata JSON 的序列化由固定 Go struct 和固定字段顺序产生；reader 仍按 exact frame bytes 校验 archive digest，不通过重新 marshal 来计算 checksum。
-- 时间字段需要在正式 wire spec 中统一为明确单位/格式；不得混用未标注的秒、毫秒和 RFC3339 值。
+- 时间字段需要在正式 wire spec 中统一为明确单位/格式；不得混用未标注的秒、毫秒和 RFC3339 值。Unix milliseconds 的数值 `0` 本身有效；只有 V3 兼容的 session event `time_ms` 额外拒绝 `time.UnixMilli(time_ms).IsZero()`。不得把 event 的 zero-time 规则套用到 header `exported_at_ms` 或 ref `captured_at_ms`。
 
 ### Closure 与限制
 
@@ -678,7 +679,7 @@ V4 建议所有时间字段统一使用 **Unix milliseconds UTC 的有符号 64-
 - Header：type 必须为 header，version 仅接受 2 或 3，workspace_id 去除首尾空白后不得为空，并计入 identity field/aggregate budget。
 - Job：ID 去除首尾空白后不得为空；禁止包含冒号和 NUL；job.workspace_id 必须与 header.workspace_id 完全相等；ID 全局唯一并计入 identity budget。V3 还要求 execution_mode 精确为 live 或 archive。
 - Step：job_id 和 step_id 去除首尾空白后不得为空；其 job 必须已在前面的 job records 中出现；(job_id, step_id) 唯一；两者计入 identity budget。
-- Session event：event_id/session_id 去除首尾空白后不得为空；seq 必须非负；时间不得为 Go zero time；session_id 在第一个冒号前的 job ID 必须已在 archive job 集合中；event_id 唯一，且 (session_id, seq) 唯一；event_id/session_id 计入 identity budget。
+- Session event：event_id/session_id 去除首尾空白后不得为空；seq 必须非负；时间不得为 Go zero time；session_id 在第一个冒号前的 job ID 必须已在 archive job 集合中；当 session_id 不含冒号时，整个 session_id 就是 job ID；有冒号时只取第一个冒号之前的部分。event_id 唯一，且 (session_id, seq) 唯一；event_id/session_id 计入 identity budget。
 - Record 顺序：job 阶段先于 step，step 阶段先于 event；checksum 只能出现一次且必须是最后一条记录，校验后必须物理 EOF。总记录数包含 header，不能超过当前 V2/V3 validator 的 1,000,000 条上限。
 
 同样重要的是，当前 validator **没有**对 job status、step status、event kind 建立枚举白名单，也没有验证 step depends_on 指向的 step 是否存在；这些字段目前作为历史值解码并保留。V4 不应擅自引入更严格的业务状态枚举，除非把它作为明确的格式版本差异评审。当前 validator 对 job task、step input/output 等非 identity 文本字段也没有统一长度上限；V4 必须另外定义 metadata/frame 资源上限，不能把 identity budget 误当成所有字符串字段的限制。
