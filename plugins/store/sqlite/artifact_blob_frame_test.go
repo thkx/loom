@@ -5,8 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
-	"strings"
 	"io"
+	"strings"
 	"testing"
 )
 
@@ -493,11 +493,10 @@ func FuzzReadArtifactArchive(f *testing.F) {
 	})
 }
 
-
 func TestValidateArtifactMetadataJSONRejectsUnicodeFoldDuplicateKeys(t *testing.T) {
 	for _, metadata := range []string{
 		`{"K":1,"K":2}`,
-			`{"S":1,"ſ":2}`,
+		`{"S":1,"ſ":2}`,
 	} {
 		if err := validateArtifactMetadataJSON([]byte(metadata)); err == nil {
 			t.Fatalf("validateArtifactMetadataJSON(%q) succeeded; want duplicate-key error", metadata)
