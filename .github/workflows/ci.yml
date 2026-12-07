@@ -113,5 +113,10 @@ jobs:
       - name: Fuzz artifact archive reader
         run: go test ./plugins/store/sqlite -run '^$' -fuzz '^FuzzReadArtifactArchive$' -fuzztime=10s
 
+      - name: Fuzz full-record artifact archive walker
+        run: go test ./plugins/store/sqlite -run '^        run: go build ./cmd/loom ./cmd/plugin-demo
+ -fuzz '^FuzzWalkFullArtifactArchive        run: go build ./cmd/loom ./cmd/plugin-demo
+ -fuzztime=10s
+
       - name: Build commands
         run: go build ./cmd/loom ./cmd/plugin-demo
