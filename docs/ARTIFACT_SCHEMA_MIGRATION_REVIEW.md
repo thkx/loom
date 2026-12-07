@@ -82,3 +82,17 @@ The exporter must keep the read transaction open until all blob bytes have been 
 - Four simultaneously held pooled connections all report foreign keys enabled; invalid parent inserts fail.
 
 No race outcome should rely on sleeps or scheduler timing. Use explicit transaction barriers/test hooks where possible, and assert final database invariants.
+
+## 7. Current test-only concurrency probes in PR #9
+
+The following tests now exercise the SQLite behaviors above using explicitly named probe tables, not production Artifact tables or Store APIs:
+
+- `TestArtifactConcurrentCapturesShareOneBlob`: two Store handles concurrently publish identical workspace-scoped bytes; one blob and two refs remain.
+- `TestArtifactWorkspaceScopedBlobsAndConcurrentGC`: identical digests remain separate per workspace; concurrent last-ref GC attempts are idempotent and cannot collect another workspace's blob.
+- `TestArtifactCaptureRacingLastReferenceGC`: a stale GC snapshot cannot delete a blob after a concurrent capture commits a new ref; the whole GC operation retries from a fresh snapshot.
+- `TestArtifactCaptureRefFailureRollsBackBlob`: a ref-publication failure after blob insertion rolls the transaction back completely.
+- `TestArtifactEventRetentionRacingCapture`: both serialized writer orderings preserve the documented pruned-event provenance rule.
+- `TestArtifactExportSnapshotSurvivesConcurrentGC` and `TestArtifactExportSnapshotExcludesConcurrentCapture`: export snapshots remain coherent across concurrent GC and Capture commits.
+- `TestArtifactWALSnapshotAllowsConcurrentWriter` and `TestArtifactWALSlowExportSinkAllowsConcurrentWriters`: a reader snapshot remains stable while writers commit; a slow destination can delay checkpoint progress, which recovers after the reader closes.
+
+These are regression probes for SQLite semantics and proposed lifecycle invariants. They do not prove a future Artifact implementation uses the same transaction boundaries, and they do not satisfy the V4 parser/import/export implementation gates by themselves.
