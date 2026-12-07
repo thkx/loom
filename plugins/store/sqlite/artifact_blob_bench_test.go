@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"bytes"
+	"database/sql"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
@@ -65,7 +66,7 @@ func openArtifactBenchmarkStore(b *testing.B) (*Store, string) {
 	if err != nil {
 		b.Fatalf("open benchmark store: %v", err)
 	}
-	if _, err := store.DB.Exec(`CREATE TABLE artifact_bench (
+	if _, err := db.Exec(`CREATE TABLE artifact_bench (
 		id TEXT PRIMARY KEY,
 		sha256 BLOB NOT NULL,
 		content BLOB NOT NULL
@@ -80,7 +81,7 @@ func reportArtifactDatabaseSize(b *testing.B, store *Store, dbPath string) {
 	b.Helper()
 	b.StopTimer()
 	var busy, logFrames, checkpointedFrames int
-	if err := store.DB.QueryRow("PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &logFrames, &checkpointedFrames); err != nil {
+	if err := db.QueryRow("PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &logFrames, &checkpointedFrames); err != nil {
 		b.Fatalf("checkpoint benchmark database before measuring size: %v", err)
 	}
 	if busy != 0 {
@@ -102,12 +103,12 @@ func BenchmarkArtifactBlobSQLiteWrite(b *testing.B) {
 		payload := payloads[name]
 		b.Run(name, func(b *testing.B) {
 			store, path := openArtifactBenchmarkStore(b)
-			defer store.Close()
+			defer db.Close()
 			digest := sha256.Sum256(payload)
 			b.SetBytes(int64(len(payload)))
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
-				tx, err := store.DB.Begin()
+				tx, err := db.Begin()
 				if err != nil {
 					b.Fatal(err)
 				}
@@ -125,7 +126,7 @@ func BenchmarkArtifactBlobSQLiteWrite(b *testing.B) {
 					b.Fatal(err)
 				}
 			}
-			reportArtifactDatabaseSize(b, store, path)
+			reportArtifactCASDatabaseSize(b, db, path)
 		})
 	}
 }
@@ -136,9 +137,9 @@ func BenchmarkArtifactBlobSQLiteRead(b *testing.B) {
 		payload := payloads[name]
 		b.Run(name, func(b *testing.B) {
 			store, path := openArtifactBenchmarkStore(b)
-			defer store.Close()
+			defer db.Close()
 			digest := sha256.Sum256(payload)
-			if _, err := store.DB.Exec("INSERT INTO artifact_bench(id, sha256, content) VALUES(?,?,?)",
+			if _, err := db.Exec("INSERT INTO artifact_bench(id, sha256, content) VALUES(?,?,?)",
 				"artifact", digest[:], payload); err != nil {
 				b.Fatal(err)
 			}
@@ -146,7 +147,7 @@ func BenchmarkArtifactBlobSQLiteRead(b *testing.B) {
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
 				var got []byte
-				if err := store.DB.QueryRow("SELECT content FROM artifact_bench WHERE id=?", "artifact").Scan(&got); err != nil {
+				if err := db.QueryRow("SELECT content FROM artifact_bench WHERE id=?", "artifact").Scan(&got); err != nil {
 					b.Fatal(err)
 				}
 				if len(got) != len(payload) {
@@ -188,8 +189,8 @@ func BenchmarkArtifactBlobSQLiteCorpusFootprint(b *testing.B) {
 	names := sortedArtifactBenchmarkPayloadNames(payloads)
 
 	store, path := openArtifactBenchmarkStore(b)
-	defer store.Close()
-	if _, err := store.DB.Exec(`CREATE TABLE artifact_corpus (
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TABLE artifact_corpus (
 		sha256 BLOB PRIMARY KEY,
 		content BLOB NOT NULL
 	)`); err != nil {
@@ -206,7 +207,7 @@ func BenchmarkArtifactBlobSQLiteCorpusFootprint(b *testing.B) {
 	b.ResetTimer()
 
 	for i := 0; i < b.N; i++ {
-		tx, err := store.DB.Begin()
+		tx, err := db.Begin()
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -226,7 +227,7 @@ func BenchmarkArtifactBlobSQLiteCorpusFootprint(b *testing.B) {
 
 	b.StopTimer()
 	var storedBlobs int
-	if err := store.DB.QueryRow("SELECT COUNT(*) FROM artifact_corpus").Scan(&storedBlobs); err != nil {
+	if err := db.QueryRow("SELECT COUNT(*) FROM artifact_corpus").Scan(&storedBlobs); err != nil {
 		b.Fatalf("count stored corpus blobs: %v", err)
 	}
 	if storedBlobs != len(names) {
@@ -571,24 +572,46 @@ func writeArtifactCASFile(root string, payload []byte) error {
 	return dirFile.Close()
 }
 
-func openArtifactCASBenchmarkStore(b *testing.B, synchronous string) (*Store, string) {
+func openArtifactCASBenchmarkDB(b *testing.B, synchronous string) (*sql.DB, string) {
 	b.Helper()
 	if synchronous != "NORMAL" && synchronous != "FULL" {
 		b.Fatalf("unsupported SQLite synchronous mode %q", synchronous)
 	}
-	store, path := openArtifactBenchmarkStore(b)
-	if _, err := store.DB.Exec("PRAGMA synchronous=" + synchronous); err != nil {
-		_ = store.Close()
-		b.Fatalf("set SQLite synchronous=%s: %v", synchronous, err)
+	path := filepath.Join(b.TempDir(), "artifact-cas.db")
+	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(" + synchronous + ")&_pragma=foreign_keys(ON)"
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		b.Fatalf("open isolated SQLite CAS benchmark database: %v", err)
 	}
-	if _, err := store.DB.Exec(`CREATE TABLE artifact_cas (
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec(`CREATE TABLE artifact_cas (
 		sha256 BLOB PRIMARY KEY,
 		content BLOB NOT NULL
 	)`); err != nil {
-		_ = store.Close()
-		b.Fatalf("create CAS benchmark table: %v", err)
+		_ = db.Close()
+		b.Fatalf("create isolated CAS benchmark table: %v", err)
 	}
-	return store, path
+	return db, path
+}
+
+func reportArtifactCASDatabaseSize(b *testing.B, db *sql.DB, dbPath string) {
+	b.Helper()
+	b.StopTimer()
+	var busy, logFrames, checkpointedFrames int
+	if err := db.QueryRow("PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &logFrames, &checkpointedFrames); err != nil {
+		b.Fatalf("checkpoint isolated CAS database before measuring size: %v", err)
+	}
+	if busy != 0 {
+		b.Fatalf("WAL checkpoint remained busy: busy=%d log=%d checkpointed=%d", busy, logFrames, checkpointedFrames)
+	}
+	for _, item := range []struct{ suffix, metric string }{
+		{"", "db-file-B"},
+		{"-wal", "wal-file-B"},
+	} {
+		if info, err := os.Stat(dbPath + item.suffix); err == nil {
+			b.ReportMetric(float64(info.Size()), item.metric)
+		}
+	}
 }
 
 // BenchmarkArtifactBlobCASWrite compares one durable immutable insertion per
@@ -603,8 +626,8 @@ func BenchmarkArtifactBlobCASWrite(b *testing.B) {
 		b.Run(name, func(b *testing.B) {
 			for _, synchronous := range []string{"NORMAL", "FULL"} {
 				b.Run("sqlite-"+strings.ToLower(synchronous), func(b *testing.B) {
-				store, _ := openArtifactCASBenchmarkStore(b, synchronous)
-				defer store.Close()
+				db, _ := openArtifactCASBenchmarkDB(b, synchronous)
+				defer db.Close()
 				b.SetBytes(int64(len(payload)))
 				b.ReportAllocs()
 				b.ResetTimer()
@@ -612,7 +635,7 @@ func BenchmarkArtifactBlobCASWrite(b *testing.B) {
 					content := append([]byte(nil), payload...)
 					binary.BigEndian.PutUint64(content[:8], uint64(i))
 					digest := sha256.Sum256(content)
-					tx, err := store.DB.Begin()
+					tx, err := db.Begin()
 					if err != nil {
 						b.Fatal(err)
 					}
@@ -651,10 +674,10 @@ func BenchmarkArtifactBlobCASRead(b *testing.B) {
 		payload := payloads[name]
 		b.Run(name, func(b *testing.B) {
 			b.Run("sqlite-normal", func(b *testing.B) {
-				store, _ := openArtifactCASBenchmarkStore(b, "NORMAL")
-				defer store.Close()
+				db, _ := openArtifactCASBenchmarkDB(b, "NORMAL")
+				defer db.Close()
 				digest := sha256.Sum256(payload)
-				if _, err := store.DB.Exec("INSERT INTO artifact_cas(sha256, content) VALUES(?,?)", digest[:], payload); err != nil {
+				if _, err := db.Exec("INSERT INTO artifact_cas(sha256, content) VALUES(?,?)", digest[:], payload); err != nil {
 					b.Fatal(err)
 				}
 				b.SetBytes(int64(len(payload)))
@@ -662,7 +685,7 @@ func BenchmarkArtifactBlobCASRead(b *testing.B) {
 				b.ResetTimer()
 				for i := 0; i < b.N; i++ {
 					var got []byte
-					if err := store.DB.QueryRow("SELECT content FROM artifact_cas WHERE sha256=?", digest[:]).Scan(&got); err != nil {
+					if err := db.QueryRow("SELECT content FROM artifact_cas WHERE sha256=?", digest[:]).Scan(&got); err != nil {
 						b.Fatal(err)
 					}
 					actual := sha256.Sum256(got)
@@ -714,11 +737,11 @@ func BenchmarkArtifactBlobCASCorpusFootprint(b *testing.B) {
 	b.ReportMetric(float64(logicalBytes), "logical-corpus-B")
 
 	b.Run("sqlite-full", func(b *testing.B) {
-		store, path := openArtifactCASBenchmarkStore(b, "NORMAL")
-		defer store.Close()
+		db, path := openArtifactCASBenchmarkDB(b, "NORMAL")
+		defer db.Close()
 		b.ResetTimer()
 		for i := 0; i < b.N; i++ {
-			tx, err := store.DB.Begin()
+			tx, err := db.Begin()
 			if err != nil {
 				b.Fatal(err)
 			}
