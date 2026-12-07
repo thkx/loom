@@ -45,7 +45,7 @@ The source file/path guard is outside SQLite and has its own TOCTOU boundary; th
 
 ### Event retention
 
-The current retention transaction deletes raw events and relies on the event-delete trigger for projection/FTS cleanup. Artifact refs are intentionally outside that cascade. Capture that references an event must check its ownership within its write transaction; if retention wins first, the event may be absent and the documented policy must decide whether that capture request is rejected. Existing refs remain valid provenance after retention.
+The current retention transaction deletes raw events and relies on the event-delete trigger for projection/FTS cleanup. Artifact refs are intentionally outside that cascade. Capture validates event ownership inside its write transaction when the event row still exists. If retention commits first and the event is absent, capture preserves the supplied event ID as historical provenance, matching the V4 import contract; it does not recreate the event or require a live foreign key. If capture commits first, later retention leaves the new ref intact. The absent-event case is intentionally an opaque historical claim, not a currently verifiable ownership link.
 
 ### Export snapshot
 
