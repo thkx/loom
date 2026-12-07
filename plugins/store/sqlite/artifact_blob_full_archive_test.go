@@ -118,6 +118,7 @@ func readFullArtifactArchive(r io.Reader) (*fullArtifactArchive, error) {
 	out := &fullArtifactArchive{}
 	jobs, steps, events, blobs, refs := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string][]byte{}, map[string]bool{}
 	eventSeq := map[string]bool{}
+	eventJobs := map[string]string{}
 	stage, offset, count := 0, len(artifactArchiveMagic), 0
 	for offset < trailer {
 		if trailer-offset < 4 {
@@ -170,7 +171,7 @@ func readFullArtifactArchive(r io.Reader) (*fullArtifactArchive, error) {
 		}
 		switch kind {
 		case "header":
-			if count != 1 || stage != 0 || strings.TrimSpace(stringField(object, "workspace_id")) == "" || intField(object, "exported_at_ms") == 0 || len(payload) != 0 {
+			if count != 1 || stage != 0 || strings.TrimSpace(stringField(object, "workspace_id")) == "" || len(payload) != 0 {
 				return nil, fmt.Errorf("invalid or duplicate header")
 			}
 			out.workspaceID = stringField(object, "workspace_id")
@@ -232,6 +233,7 @@ func readFullArtifactArchive(r io.Reader) (*fullArtifactArchive, error) {
 				return nil, fmt.Errorf("duplicate event sequence")
 			}
 			events[eventID], eventSeq[seqKey] = true, true
+			eventJobs[eventID] = jobID
 		case "artifact_blob":
 			if stage > 4 {
 				return nil, fmt.Errorf("blob out of order")
@@ -257,7 +259,7 @@ func readFullArtifactArchive(r io.Reader) (*fullArtifactArchive, error) {
 			}
 			stage = 5
 			id, digest, source := stringField(object, "id"), stringField(object, "sha256"), stringField(object, "source_path")
-			if id == "" || refs[id] || source == "" || path.IsAbs(source) || path.Clean(source) != source || source == "." || source == ".." || strings.HasPrefix(source, "../") {
+			if !validFullArtifactSourcePath(source) || id == "" || refs[id] {
 				return nil, fmt.Errorf("invalid or dangling artifact ref")
 			}
 			if _, exists := blobs[digest]; !exists {
@@ -269,7 +271,12 @@ func readFullArtifactArchive(r io.Reader) (*fullArtifactArchive, error) {
 			if stepID := stringField(object, "step_id"); stepID != "" && !steps[stringField(object, "job_id")+"\x00"+stepID] {
 				return nil, fmt.Errorf("ref step missing")
 			}
-			if stringField(object, "file_name") == "" || intField(object, "captured_at_ms") == 0 {
+			if eventID := stringField(object, "event_id"); eventJobID, exists := eventJobs[eventID]; eventID != "" && exists {
+				if jobID := stringField(object, "job_id"); jobID != "" && eventJobID != jobID {
+					return nil, fmt.Errorf("ref event belongs to another job")
+				}
+			}
+			if stringField(object, "file_name") == "" {
 				return nil, fmt.Errorf("incomplete artifact ref")
 			}
 			refs[id] = true
@@ -375,6 +382,14 @@ func validateFullArtifactRecordFields(kind string, object map[string]any) error 
 		}
 	}
 	return nil
+}
+
+func validFullArtifactSourcePath(source string) bool {
+	if source == "" || strings.ContainsAny(source, "\\\\x00") || path.IsAbs(source) || path.Clean(source) != source || source == "." || source == ".." || strings.HasPrefix(source, "../") {
+		return false
+	}
+	first, _, _ := strings.Cut(source, "/")
+	return !strings.Contains(first, ":")
 }
 
 func stringField(m map[string]any, key string) string { v, _ := m[key].(string); return v }
