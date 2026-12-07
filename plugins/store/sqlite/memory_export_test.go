@@ -113,6 +113,43 @@ func TestExportWorkspaceWritesOnlySelectedWorkspace(t *testing.T) {
 	}
 }
 
+func TestExportWorkspaceSessionOwnershipMatchesSharedParser(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "export-session-ownership.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	if err := store.JobStart("job-a", "task", "workspace-a", "/work/workspace-a"); err != nil {
+		t.Fatalf("create job: %v", err)
+	}
+	for i, sessionID := range []string{"job-a", "job-a:inspect:subtask"} {
+		if got := eventlog.JobIDFromSessionID(sessionID); got != "job-a" {
+			t.Fatalf("shared parser returned %q for %q", got, sessionID)
+		}
+		if err := store.AppendEvent(eventlog.Row{
+			ID: "event-" + string(rune('a'+i)), SessionID: sessionID, Seq: 0,
+			Kind: "tool_call", Time: time.Unix(123, 0), Payload: `{}`,
+		}); err != nil {
+			t.Fatalf("append event for %q: %v", sessionID, err)
+		}
+	}
+
+	var output bytes.Buffer
+	summary, err := store.ExportWorkspace(context.Background(), "workspace-a", "/work/workspace-a", &output)
+	if err != nil {
+		t.Fatalf("export workspace: %v", err)
+	}
+	if summary.Events != 2 {
+		t.Fatalf("expected root and child events to be exported, got %+v", summary)
+	}
+	for _, sessionID := range []string{"job-a", "job-a:inspect:subtask"} {
+		if !strings.Contains(output.String(), `"session_id":"`+sessionID+`"`) {
+			t.Fatalf("export omitted session %q: %s", sessionID, output.String())
+		}
+	}
+}
+
 func TestExportWorkspaceRequiresScopeAndWriter(t *testing.T) {
 	store, err := Open(filepath.Join(t.TempDir(), "export-errors.db"))
 	if err != nil {
