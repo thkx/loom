@@ -100,7 +100,11 @@ func TestArtifactWALSlowExportSinkAllowsConcurrentWriters(t *testing.T) {
 		exportDone <- tx.Commit()
 	}()
 
-	<-sink.started
+	select {
+	case <-sink.started:
+	case err := <-exportDone:
+		t.Fatalf("export failed before reaching blocked destination: %v", err)
+	}
 	const writes = 64
 	for i := 0; i < writes; i++ {
 		if _, err := writer.DB.Exec(
