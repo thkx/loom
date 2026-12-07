@@ -646,8 +646,8 @@ func TestFullArtifactArchiveRefStepRequiresMatchingJob(t *testing.T) {
 		"sha256": digest, "size_bytes": len(payload), "media_type": "application/octet-stream",
 	}, payload: payload}
 	for _, tc := range []struct {
-		name string
-		jobID string
+		name    string
+		jobID   string
 		wantErr bool
 	}{
 		{name: "matching job", jobID: "job-a"},
