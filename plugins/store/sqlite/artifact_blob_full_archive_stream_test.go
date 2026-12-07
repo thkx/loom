@@ -336,3 +336,108 @@ func (s *fullArtifactStreamState) finish() error {
 	return nil
 }
 
+
+
+func fullArtifactStreamTestFixture(t *testing.T, payload []byte) []byte {
+	t.Helper()
+	sum := sha256.Sum256(payload)
+	digest := hex.EncodeToString(sum[:])
+	archive := fullArtifactArchive{workspaceID: "workspace-stream", records: []fullArtifactRecord{
+		{kind: "job", object: map[string]any{"id": "job-stream", "task": "task", "status": "done", "execution_mode": "archive", "workspace_id": "workspace-stream", "spent": 1, "created_at_ms": 1}},
+		{kind: "step", object: map[string]any{"job_id": "job-stream", "step_id": "step-stream", "input": "input", "status": "done", "updated_at_ms": 1}},
+		{kind: "session_event", object: map[string]any{"event_id": "event-stream", "session_id": "job-stream:session", "seq": 0, "kind": "tool", "time_ms": 1, "payload_size_bytes": 3}, payload: []byte("evt")},
+		{kind: "artifact_blob", object: map[string]any{"sha256": digest, "size_bytes": len(payload), "media_type": "application/octet-stream"}, payload: payload},
+		{kind: "artifact_ref", object: map[string]any{"id": "ref-stream", "job_id": "job-stream", "step_id": "step-stream", "event_id": "event-stream", "source_path": "out/result.bin", "file_name": "result.bin", "sha256": digest, "captured_at_ms": 1}},
+	}}
+	var encoded bytes.Buffer
+	if err := writeFullArtifactArchive(&encoded, archive); err != nil {
+		t.Fatal(err)
+	}
+	return encoded.Bytes()
+}
+
+func TestWalkFullArtifactArchiveStreamsAndReplaysCurrentPayload(t *testing.T) {
+	payload := bytes.Repeat([]byte("artifact-data-"), 128<<10)
+	encoded := fullArtifactStreamTestFixture(t, payload)
+	limits := testFullArtifactStreamLimits()
+
+	var preflightRecords int
+	workspaceID, preflightDigest, err := walkFullArtifactArchive(bytes.NewReader(encoded), limits, false,
+		func(record fullArtifactStreamRecord, current []byte) error {
+			preflightRecords++
+			if current != nil {
+				t.Fatalf("preflight retained %s payload", record.kind)
+			}
+			return nil
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if workspaceID != "workspace-stream" || preflightRecords != 6 {
+		t.Fatalf("preflight workspace/count = %q/%d, want workspace-stream/6", workspaceID, preflightRecords)
+	}
+
+	var replayRecords int
+	var sawBlob bool
+	replayWorkspace, replayDigest, err := walkFullArtifactArchive(bytes.NewReader(encoded), limits, true,
+		func(record fullArtifactStreamRecord, current []byte) error {
+			replayRecords++
+			if record.kind == "artifact_blob" {
+				sawBlob = true
+				if !bytes.Equal(current, payload) {
+					t.Fatalf("replayed blob payload differs: got %d bytes, want %d", len(current), len(payload))
+				}
+			} else if record.payloadLen > 0 && len(current) != 3 {
+				t.Fatalf("event payload length = %d, want 3", len(current))
+			}
+			return nil
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if replayWorkspace != workspaceID || replayDigest != preflightDigest || replayRecords != preflightRecords || !sawBlob {
+		t.Fatalf("replay summary mismatch: workspace=%q records=%d sawBlob=%v", replayWorkspace, replayRecords, sawBlob)
+	}
+}
+
+func TestWalkFullArtifactArchiveRejectsLateCorruptionAndBounds(t *testing.T) {
+	encoded := fullArtifactStreamTestFixture(t, []byte("payload"))
+	tests := []struct {
+		name   string
+		data   []byte
+		limits fullArtifactStreamLimits
+	}{
+		{name: "archive checksum", data: func() []byte { v := append([]byte(nil), encoded...); v[len(v)-1] ^= 1; return v }(), limits: testFullArtifactStreamLimits()},
+		{name: "truncated trailer", data: encoded[:len(encoded)-1], limits: testFullArtifactStreamLimits()},
+		{name: "trailing byte", data: append(append([]byte(nil), encoded...), 0), limits: testFullArtifactStreamLimits()},
+		{name: "archive byte limit", data: encoded, limits: func() fullArtifactStreamLimits { v := testFullArtifactStreamLimits(); v.maxArchiveBytes = int64(len(encoded) - 1); return v }()},
+		{name: "record limit", data: encoded, limits: func() fullArtifactStreamLimits { v := testFullArtifactStreamLimits(); v.maxRecords = 1; return v }()},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, _, err := walkFullArtifactArchive(bytes.NewReader(tt.data), tt.limits, false, nil); err == nil {
+				t.Fatal("expected stream walker rejection")
+			}
+		})
+	}
+}
+
+func TestWalkFullArtifactArchiveRejectsBlobHashEvenWithValidArchiveChecksum(t *testing.T) {
+	encoded := fullArtifactStreamTestFixture(t, []byte("payload"))
+	data := append([]byte(nil), encoded...)
+	offset := len(artifactArchiveMagic)
+	for i := 0; i < 4; i++ {
+		metadataLen := int(binary.BigEndian.Uint32(data[offset : offset+4]))
+		offset += 4 + metadataLen
+		payloadLen := int(binary.BigEndian.Uint64(data[offset : offset+8]))
+		offset += 8
+		if i == 3 && payloadLen > 0 {
+			data[offset] ^= 1
+		}
+		offset += payloadLen
+	}
+	rewriteFullArtifactArchiveChecksum(data)
+	if _, _, err := walkFullArtifactArchive(bytes.NewReader(data), testFullArtifactStreamLimits(), false, nil); err == nil {
+		t.Fatal("expected per-blob hash mismatch")
+	}
+}
