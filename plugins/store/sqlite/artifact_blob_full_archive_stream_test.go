@@ -22,16 +22,18 @@ import (
 type fullArtifactStreamLimits struct {
 	maxArchiveBytes  int64
 	maxMetadataBytes uint32
-	maxPayloadBytes  uint64
-	maxRecords       int
+	maxPayloadBytes          uint64
+	maxAggregatePayloadBytes uint64
+	maxRecords               int
 }
 
 func testFullArtifactStreamLimits() fullArtifactStreamLimits {
 	return fullArtifactStreamLimits{
 		maxArchiveBytes:  64 << 20,
 		maxMetadataBytes: 1 << 20,
-		maxPayloadBytes:  64 << 20,
-		maxRecords:       1_000_000,
+		maxPayloadBytes:          64 << 20,
+		maxAggregatePayloadBytes: 64 << 20,
+		maxRecords:               1_000_000,
 	}
 }
 
@@ -56,7 +58,7 @@ func walkFullArtifactArchive(
 	if r == nil {
 		return "", zero, fmt.Errorf("nil archive reader")
 	}
-	if limits.maxArchiveBytes <= 0 || limits.maxMetadataBytes == 0 || limits.maxPayloadBytes == 0 || limits.maxRecords <= 0 {
+	if limits.maxArchiveBytes <= 0 || limits.maxMetadataBytes == 0 || limits.maxPayloadBytes == 0 || limits.maxAggregatePayloadBytes == 0 || limits.maxRecords <= 0 {
 		return "", zero, fmt.Errorf("invalid full archive stream limits")
 	}
 
@@ -120,7 +122,7 @@ func walkFullArtifactArchive(
 		record.payloadLen = payloadLen
 		copy(record.payloadSHA[:], payloadHash.Sum(nil))
 
-		if err := state.accept(record, limits.maxRecords); err != nil {
+		if err := state.accept(record, limits.maxRecords, limits.maxAggregatePayloadBytes); err != nil {
 			return "", zero, err
 		}
 		if visit != nil {
@@ -194,6 +196,7 @@ type fullArtifactStreamState struct {
 	referencedBlob map[string]bool
 	eventSeq       map[string]bool
 	eventJobs      map[string]string
+	payloadBytes   uint64
 }
 
 func newFullArtifactStreamState() *fullArtifactStreamState {
@@ -205,7 +208,11 @@ func newFullArtifactStreamState() *fullArtifactStreamState {
 	}
 }
 
-func (s *fullArtifactStreamState) accept(record fullArtifactStreamRecord, maxRecords int) error {
+func (s *fullArtifactStreamState) accept(record fullArtifactStreamRecord, maxRecords int, maxAggregatePayloadBytes uint64) error {
+	if record.payloadLen > maxAggregatePayloadBytes-s.payloadBytes {
+		return fmt.Errorf("aggregate payload limit exceeded")
+	}
+	s.payloadBytes += record.payloadLen
 	s.count++
 	if s.count > maxRecords {
 		return fmt.Errorf("record limit exceeded")
@@ -419,6 +426,11 @@ func TestWalkFullArtifactArchiveRejectsLateCorruptionAndBounds(t *testing.T) {
 			return v
 		}()},
 		{name: "record limit", data: encoded, limits: func() fullArtifactStreamLimits { v := testFullArtifactStreamLimits(); v.maxRecords = 1; return v }()},
+		{name: "aggregate payload limit", data: encoded, limits: func() fullArtifactStreamLimits {
+			v := testFullArtifactStreamLimits()
+			v.maxAggregatePayloadBytes = 2 // The archive contains a 3-byte event payload plus the Blob.
+			return v
+		}()},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
