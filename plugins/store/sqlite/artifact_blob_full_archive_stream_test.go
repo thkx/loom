@@ -336,8 +336,6 @@ func (s *fullArtifactStreamState) finish() error {
 	return nil
 }
 
-
-
 func fullArtifactStreamTestFixture(t *testing.T, payload []byte) []byte {
 	t.Helper()
 	sum := sha256.Sum256(payload)
@@ -426,12 +424,12 @@ func TestWalkFullArtifactArchiveRejectsBlobHashEvenWithValidArchiveChecksum(t *t
 	encoded := fullArtifactStreamTestFixture(t, []byte("payload"))
 	data := append([]byte(nil), encoded...)
 	offset := len(artifactArchiveMagic)
-	for i := 0; i < 4; i++ {
+	for i := 0; i < 5; i++ {
 		metadataLen := int(binary.BigEndian.Uint32(data[offset : offset+4]))
 		offset += 4 + metadataLen
 		payloadLen := int(binary.BigEndian.Uint64(data[offset : offset+8]))
 		offset += 8
-		if i == 3 && payloadLen > 0 {
+		if i == 4 && payloadLen > 0 {
 			data[offset] ^= 1
 		}
 		offset += payloadLen
