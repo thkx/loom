@@ -447,3 +447,26 @@ func TestArtifactArchiveDoesNotAcceptZeroProgressAtEOF(t *testing.T) {
 		t.Fatal("expected zero-progress reader to fail EOF validation")
 	}
 }
+
+
+func FuzzReadArtifactArchive(f *testing.F) {
+	var valid bytes.Buffer
+	if err := writeArtifactArchive(&valid, []artifactArchiveRecordInput{
+		{ID: "empty", Payload: nil},
+		{ID: "binary", Payload: []byte{0, 1, 2, 3, 0xff}},
+	}); err != nil {
+		f.Fatal(err)
+	}
+	f.Add(valid.Bytes())
+	f.Add([]byte(artifactArchiveMagic))
+	f.Add([]byte("not an archive"))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		limits := testArtifactArchiveLimits()
+		limits.MaxArchiveBytes = 1 << 20
+		limits.MaxMetadataBytes = 64 << 10
+		limits.MaxBlobBytes = 512 << 10
+		limits.MaxAggregateBlobBytes = 768 << 10
+		limits.MaxRecords = 32
+		_, _ = readArtifactArchive(bytes.NewReader(data), &bytes.Buffer{}, limits)
+	})
+}
