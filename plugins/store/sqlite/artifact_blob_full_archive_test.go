@@ -620,7 +620,6 @@ func TestFullArtifactArchiveV3IdentityCompatibility(t *testing.T) {
 	}
 }
 
-
 func TestFullArtifactArchiveRefEventProvenance(t *testing.T) {
 	payload := []byte("blob")
 	sum := sha256.Sum256(payload)
@@ -646,7 +645,7 @@ func TestFullArtifactArchiveRefEventProvenance(t *testing.T) {
 		}}
 	}
 	for _, tc := range []struct {
-		name string
+		name    string
 		eventID string
 		wantErr bool
 	}{
@@ -682,7 +681,7 @@ func TestFullArtifactArchiveRefEventProvenance(t *testing.T) {
 
 func TestFullArtifactArchiveSourcePathPortability(t *testing.T) {
 	for _, tc := range []struct {
-		path string
+		path  string
 		valid bool
 	}{
 		{path: "artifacts/result.bin", valid: true},
