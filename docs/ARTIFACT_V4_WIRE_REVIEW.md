@@ -58,13 +58,15 @@ The candidate fields use integer Unix milliseconds. The full-record probe's even
 
 ### 5. Event ownership must follow the real session-ID convention
 
-The current implementation does **not** have one canonical session-ownership helper. The rule is duplicated:
+The Go ownership parser is now centralized on PR #14's `feature/memory-import-apply` branch:
 - DAG execution creates child IDs as `jobID + ":" + stepID` (`plugins/orchestrate/dag/dag.go`).
-- V3 export uses SQLite `instr(session_id, ':')` / `substr(...)` to derive the job prefix (`plugins/store/sqlite/memory_export.go`).
-- V3 import uses `strings.Cut(sessionID, ":")` (`plugins/store/sqlite/memory_import_validate.go`).
+- `kernel/eventlog.JobIDFromSessionID` implements root-session ownership and splits DAG child IDs at the first colon only; step IDs may themselves contain colons.
+- V3 import validation now calls that helper instead of parsing the delimiter independently.
+- V3 export retains its indexable SQLite `instr(session_id, ':')` / `substr(...)` ownership expression. A regression test on PR #14 verifies that root and nested child sessions are both exported, and checks the SQL export behavior against the shared helper's expected ownership.
+- The helper and its root/nested-session tests are included in PR #14 head `fb82671`; CI run [47941537956](https://github.com/thkx/loom/actions/runs/47941537956) passed all 7 jobs, including race tests and all six platform cross-builds.
 - `session.NewID()` currently generates 6 random bytes encoded as 12 lowercase hex characters, so generated job IDs cannot contain the delimiter. Step IDs are not governed by that job-ID format.
 
-**Recommendation:** factor the ownership rule into one small shared helper before production V4 code uses it, and cover root sessions (no colon) plus DAG child sessions (first colon only). Keep job-ID validation compatible with V3's actual contract (non-empty, no colon/NUL, bounded), rather than requiring all historical/imported IDs to match the current random generator's 12-hex format. For a ref whose event still exists, validate event ownership against the ref's job when job_id is supplied. For an event already removed by retention, preserve event_id as opaque historical provenance and do not invent the missing event.
+**Remaining recommendation:** retain the shared helper as the Go parsing authority and keep the SQL expression only where necessary for query/index behavior, with regression tests that preserve equivalent first-colon semantics. Keep job-ID validation compatible with V3's actual contract (non-empty, no colon/NUL, bounded), rather than requiring all historical/imported IDs to match the current random generator's 12-hex format. For a ref whose event still exists, validate event ownership against the ref's job when job_id is supplied. For an event already removed by retention, preserve event_id as opaque historical provenance and do not invent the missing event.
 
 ### 6. Resource accounting in the test walker is intentionally weaker than the proposed contract
 
@@ -114,7 +116,7 @@ The cross-branch check was performed against the Memory Import/Export stack on `
 - V3 job and step times are SQLite integer milliseconds. V3 session-event export currently converts the stored millisecond integer to `time.Time` and JSON-encodes RFC3339; V4's proposed `time_ms` should use the original stored integer.
 - V3 event identity validation requires non-empty event/session IDs, non-negative sequence, unique event IDs, and unique `(session_id, seq)`. It checks the session's owning job using the first-colon rule.
 - V3 identity budget is 1 KiB per retained identity field and 64 MiB aggregate retained identity bytes. The V4 proposal may refine this, but should not silently relax compatibility protections.
-- V3 exporter, importer, and DAG runtime independently encode/decode session ownership. This is the clearest implementation-level gap: before production V4, introduce one shared helper and replace the duplicate Go/SQL parsing where practical. SQL queries can retain indexable prefix range predicates, but their semantics should be covered by tests against the helper.
+- PR #14 now provides `eventlog.JobIDFromSessionID` as the shared Go parser, and V3 import validation uses it. The SQL exporter keeps its SQL-side first-colon expression for query efficiency; a regression test covers root and nested child sessions so the SQL result remains aligned with the helper's ownership rule. The DAG runtime still creates child IDs using the documented delimiter convention.
 - V3's current importer treats job IDs as non-empty and disallows colon/NUL; current runtime-generated job IDs happen to be 12 lowercase hex characters. V4 should preserve the broader accepted archive contract, not narrow it to today's generator format.
 - The event zero-time rule is intentionally narrower than a generic timestamp validity rule: Unix millisecond zero is valid; only the integer corresponding to Go's zero time is rejected for session events.
 
