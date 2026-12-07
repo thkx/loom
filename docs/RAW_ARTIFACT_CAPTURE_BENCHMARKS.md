@@ -215,3 +215,45 @@ The WAL pressure test passed five consecutive runs. Each run completed 64 concur
 This run confirms that the current synthetic benchmark suite and test-only archive probe complete on this runner. The aggregate read still allocates roughly twice the raw payload size in Go, and independent process RSS is materially larger than Go heap allocation counters. Results differ from the previous Intel Xeon runner and should not be pooled as a strict regression series. The test-only archive probe's median is also runner-sensitive.
 
 No production V4 resource limits are inferred. In particular, these measurements do not establish real-corpus distributions, production end-to-end peak RSS, spool quota, concurrent-import safety, or worst-case WAL growth. The V4 production codec/importer remains gated on a coherent wire contract and separately enforceable resource dimensions.
+
+## 11. Completed benchmark run on 2026-12-08 (PR #9 head `43cec2e`)
+
+Workflow run [47942432596](https://github.com/thkx/loom/actions/runs/47942432596) completed successfully for exact head `43cec2e02c99d4f4d9bd0de923f6a3f66cfa9aa1`. CI run [47942432601](https://github.com/thkx/loom/actions/runs/47942432601) also passed. The benchmark artifact (ID `16113639686`) was downloaded and inspected, including repeated microbenchmarks and independent process RSS/WAL captures.
+
+Environment: GitHub-hosted Linux amd64, AMD EPYC 9V45 96-Core Processor, Go 1.27.3, `modernc.org/sqlite v1.33.1`. Five benchmark samples used `-benchtime=10x -count=5`; separate RSS commands exercised both aggregate fixture sizes in one process. Values remain synthetic fixture measurements.
+
+### Aggregate BLOB read
+
+| Fixture | Total payload | Median time/op | Go bytes/op | Allocs/op |
+| --- | ---: | ---: | ---: | ---: |
+| 4 × 16 MiB | 64 MiB | 91.31 ms | ~134,223,000 B (~128 MiB) | ~113 |
+| 16 × 16 MiB | 256 MiB | 393.39 ms | ~536,888,000 B (~512 MiB) | ~410 |
+
+The independent process ran both fixture sizes and reported maximum RSS **361,760 KiB (~353.3 MiB)**. This is a combined process peak, not a per-fixture or payload-only measurement.
+
+### Aggregate BLOB write / transaction behavior
+
+| Operation | Fixture | Median time/op | DB file after operation | Maximum observed WAL file |
+| --- | --- | ---: | ---: | ---: |
+| Commit | 4 × 16 MiB | 155.36 ms | 67,330,048 B | 67,897,632 B |
+| Commit | 16 × 16 MiB | 642.30 ms | 268,861,440 B | 270,609,872 B |
+| Rollback | 4 × 16 MiB | 131.68 ms | 155,648 B | 0 B |
+| Rollback | 16 × 16 MiB | 504.51 ms | 155,648 B | 0 B |
+
+Independent process RSS was **311,936 KiB (~304.6 MiB)** for commit and **312,332 KiB (~304.9 MiB)** for rollback. Each process exercised both fixture sizes; these are not per-fixture memory deltas. As before, low Go bytes/op for writes does not include SQLite/native allocations or filesystem/page-cache costs.
+
+### Full-record archive spool / preflight / replay probe
+
+| Fixture | Spool bytes | Median time/op | Go bytes/op | Allocs/op |
+| --- | ---: | ---: | ---: | ---: |
+| Synthetic full archive | 8,111,152 B (~7.74 MiB) | 126.15 ms | ~8.57 MB | ~1,312 |
+
+The separate one-iteration process reported 149.50 ms/op and maximum RSS **151,676 KiB (~148.1 MiB)**. This is still a test-only probe, not a production V4 importer.
+
+### Blocked-export WAL pressure
+
+The test passed five consecutive runs. Each run completed 64 concurrent 64 KiB commits while an export snapshot remained blocked. WAL size was **5,236,552 B (~5.0 MiB)**; the blocked checkpoint reported `busy=1`, `log_frames=1271`, and `checkpointed_frames=110`. Releasing the snapshot allowed checkpoint recovery. The whole test process reported maximum RSS **152,048 KiB (~148.5 MiB)**.
+
+### Interpretation
+
+This is another successful run on the same EPYC runner family as the preceding run, but sample medians vary: aggregate reads were somewhat slower than run 10, and write/rollback results remain in the same broad range. The 8 MiB test-only archive probe also varies by runner load. Do not interpret these synthetic microbenchmarks as a production capacity guarantee or combine process RSS values across runs. No V4 production limits are frozen by this run.
