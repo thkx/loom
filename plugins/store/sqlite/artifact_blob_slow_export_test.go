@@ -127,8 +127,22 @@ func TestArtifactWALSlowExportSinkAllowsConcurrentWriters(t *testing.T) {
 	}
 	t.Logf("blocked export WAL size: %d bytes after %d concurrent 64 KiB commits", walInfo.Size(), writes)
 
+	// Use a dedicated connection with no busy wait: the active read
+	// snapshot is expected to block TRUNCATE, so waiting for the default
+	// five-second busy timeout adds no coverage and makes repeated runs slow.
+	checkpointConn, err := writer.DB.Conn(context.Background())
+	if err != nil {
+		close(sink.release)
+		t.Fatalf("get checkpoint connection: %v", err)
+	}
+	defer checkpointConn.Close()
+	if _, err := checkpointConn.ExecContext(context.Background(), "PRAGMA busy_timeout=0"); err != nil {
+		close(sink.release)
+		t.Fatalf("disable checkpoint busy wait: %v", err)
+	}
+
 	var busy, logFrames, checkpointedFrames int
-	if err := writer.DB.QueryRow("PRAGMA wal_checkpoint(TRUNCATE)").Scan(
+	if err := checkpointConn.QueryRowContext(context.Background(), "PRAGMA wal_checkpoint(TRUNCATE)").Scan(
 		&busy, &logFrames, &checkpointedFrames,
 	); err != nil {
 		close(sink.release)
