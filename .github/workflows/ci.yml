@@ -110,5 +110,10 @@ jobs:
       - name: Test (race detector)
         run: go test -race ./...
 
+      - name: Fuzz artifact archive reader
+        run: go test ./plugins/store/sqlite -run '^        run: go build ./cmd/loom ./cmd/plugin-demo
+ -fuzz '^FuzzReadArtifactArchive        run: go build ./cmd/loom ./cmd/plugin-demo
+ -fuzztime=10s
+
       - name: Build commands
         run: go build ./cmd/loom ./cmd/plugin-demo
