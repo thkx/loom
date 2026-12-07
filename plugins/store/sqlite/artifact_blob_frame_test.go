@@ -139,7 +139,6 @@ func TestReadArtifactFramedAcceptsEmptyPayload(t *testing.T) {
 	}
 }
 
-
 func testArtifactArchiveLimits() artifactArchiveLimits {
 	return artifactArchiveLimits{
 		MaxArchiveBytes:       4 << 20,
