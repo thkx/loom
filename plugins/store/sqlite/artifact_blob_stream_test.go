@@ -32,7 +32,6 @@ func TestReadArtifactArchiveRejectsZeroProgressDuringPayload(t *testing.T) {
 	}
 }
 
-
 type artifactArchiveStallReader struct {
 	reader   *bytes.Reader
 	stallAt  int
