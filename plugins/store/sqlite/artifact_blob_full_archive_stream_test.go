@@ -879,3 +879,53 @@ func BenchmarkFullArtifactArchiveSpoolPreflightReplay(b *testing.B) {
 		b.ReportMetric(float64(info.Size()), "spool-size-B")
 	}
 }
+
+func FuzzWalkFullArtifactArchive(f *testing.F) {
+	payload := []byte{0, 1, 2, 3, 0xff}
+	sum := sha256.Sum256(payload)
+	digest := hex.EncodeToString(sum[:])
+	var valid bytes.Buffer
+	if err := writeFullArtifactArchive(&valid, fullArtifactArchive{
+		workspaceID: "workspace-fuzz",
+		records: []fullArtifactRecord{
+			{kind: "job", object: map[string]any{
+				"id": "job-fuzz", "task": "task", "status": "done",
+				"execution_mode": "archive", "workspace_id": "workspace-fuzz",
+				"spent": 1, "created_at_ms": 1,
+			}},
+			{kind: "step", object: map[string]any{
+				"job_id": "job-fuzz", "step_id": "step-fuzz",
+				"input": "input", "status": "done", "updated_at_ms": 1,
+			}},
+			{kind: "session_event", object: map[string]any{
+				"event_id": "event-fuzz", "session_id": "job-fuzz:session",
+				"seq": 0, "kind": "tool", "time_ms": 1, "payload_size_bytes": 0,
+			}},
+			{kind: "artifact_blob", object: map[string]any{
+				"sha256": digest, "size_bytes": len(payload),
+				"media_type": "application/octet-stream",
+			}, payload: payload},
+			{kind: "artifact_ref", object: map[string]any{
+				"id": "ref-fuzz", "job_id": "job-fuzz", "step_id": "step-fuzz",
+				"event_id": "event-fuzz", "source_path": "out/result.bin",
+				"file_name": "result.bin", "sha256": digest, "captured_at_ms": 1,
+			}},
+		},
+	}); err != nil {
+		f.Fatal(err)
+	}
+	f.Add(valid.Bytes())
+	f.Add([]byte(artifactArchiveMagic))
+	f.Add([]byte("not an archive"))
+
+	f.Fuzz(func(t *testing.T, data []byte) {
+		limits := testFullArtifactStreamLimits()
+		limits.maxArchiveBytes = 1 << 20
+		limits.maxMetadataBytes = 64 << 10
+		limits.maxPayloadBytes = 512 << 10
+		limits.maxAggregatePayloadBytes = 768 << 10
+		limits.maxIdentityBytes = 128 << 10
+		limits.maxRecords = 32
+		_, _, _ = walkFullArtifactArchive(bytes.NewReader(data), limits, false, nil)
+	})
+}
