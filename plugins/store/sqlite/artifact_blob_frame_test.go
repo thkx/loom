@@ -89,6 +89,39 @@ func TestReadArtifactFramedRejectsMalformedFrames(t *testing.T) {
 			t.Fatal("expected oversized payload declaration to be rejected")
 		}
 	})
+
+	t.Run("duplicate case-alias metadata key", func(t *testing.T) {
+		metadata := []byte(fmt.Sprintf(`{"type":"artifact_blob","id":"x","sha256":"%064x","size":7,"SIZE":7}`, 0))
+		var encoded bytes.Buffer
+		var prefix [4]byte
+		binary.BigEndian.PutUint32(prefix[:], uint32(len(metadata)))
+		encoded.Write(prefix[:])
+		encoded.Write(metadata)
+		var size [8]byte
+		binary.BigEndian.PutUint64(size[:], 7)
+		encoded.Write(size[:])
+		encoded.WriteString("payload")
+		var dst bytes.Buffer
+		if _, err := readArtifactFramed(bytes.NewReader(encoded.Bytes()), &dst, 1<<20, 1<<20); err == nil {
+			t.Fatal("expected ambiguous metadata keys to be rejected")
+		}
+	})
+
+	t.Run("invalid UTF-8 metadata", func(t *testing.T) {
+		metadata := append([]byte(`{"type":"artifact_blob","id":"x","sha256":"`+fmt.Sprintf("%064x", 0)+`","size":0,`), 0xff)
+		metadata = append(metadata, '}')
+		var encoded bytes.Buffer
+		var prefix [4]byte
+		binary.BigEndian.PutUint32(prefix[:], uint32(len(metadata)))
+		encoded.Write(prefix[:])
+		encoded.Write(metadata)
+		var size [8]byte
+		encoded.Write(size[:])
+		var dst bytes.Buffer
+		if _, err := readArtifactFramed(bytes.NewReader(encoded.Bytes()), &dst, 1<<20, 1<<20); err == nil {
+			t.Fatal("expected invalid UTF-8 metadata to be rejected")
+		}
+	})
 }
 
 func TestReadArtifactFramedAcceptsEmptyPayload(t *testing.T) {
