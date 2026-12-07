@@ -290,6 +290,28 @@ func TestArtifactArchiveRejectsDuplicateIdentityAndLimits(t *testing.T) {
 			},
 		},
 		{
+			name: "individual blob limit",
+			records: []artifactArchiveRecordInput{
+				{ID: "one", Payload: []byte("payload")},
+			},
+			limits: func() artifactArchiveLimits {
+				limits := testArtifactArchiveLimits()
+				limits.MaxBlobBytes = 6
+				return limits
+			},
+		},
+		{
+			name: "metadata limit",
+			records: []artifactArchiveRecordInput{
+				{ID: "one", Payload: []byte("payload")},
+			},
+			limits: func() artifactArchiveLimits {
+				limits := testArtifactArchiveLimits()
+				limits.MaxMetadataBytes = 8
+				return limits
+			},
+		},
+		{
 			name: "archive byte limit",
 			records: []artifactArchiveRecordInput{
 				{ID: "one", Payload: []byte("payload")},
@@ -357,6 +379,16 @@ func TestArtifactArchiveRejectsMalformedFrameMetadata(t *testing.T) {
 					return fmt.Errorf("size field not found")
 				}
 				copy(data[start:end], metadata)
+				rewriteArtifactArchiveChecksum(data)
+				return nil
+			},
+		},
+		{
+			name: "frame payload length mismatch",
+			mutate: func(data []byte) error {
+				metadataLen := int(binary.BigEndian.Uint32(data[len(artifactArchiveMagic) : len(artifactArchiveMagic)+4]))
+				sizeOffset := len(artifactArchiveMagic) + 4 + metadataLen
+				binary.BigEndian.PutUint64(data[sizeOffset:sizeOffset+8], 8)
 				rewriteArtifactArchiveChecksum(data)
 				return nil
 			},
