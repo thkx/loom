@@ -650,7 +650,7 @@ func BenchmarkArtifactBlobCASRead(b *testing.B) {
 	for _, name := range sortedArtifactBenchmarkPayloadNames(payloads) {
 		payload := payloads[name]
 		b.Run(name, func(b *testing.B) {
-			b.Run("sqlite-full", func(b *testing.B) {
+			b.Run("sqlite-normal", func(b *testing.B) {
 				store, _ := openArtifactCASBenchmarkStore(b, "NORMAL")
 				defer store.Close()
 				digest := sha256.Sum256(payload)
