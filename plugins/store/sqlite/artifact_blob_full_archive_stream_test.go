@@ -24,6 +24,7 @@ type fullArtifactStreamLimits struct {
 	maxMetadataBytes         uint32
 	maxPayloadBytes          uint64
 	maxAggregatePayloadBytes uint64
+	maxIdentityBytes         uint64
 	maxRecords               int
 }
 
@@ -33,6 +34,7 @@ func testFullArtifactStreamLimits() fullArtifactStreamLimits {
 		maxMetadataBytes:         1 << 20,
 		maxPayloadBytes:          64 << 20,
 		maxAggregatePayloadBytes: 64 << 20,
+		maxIdentityBytes:         64 << 20,
 		maxRecords:               1_000_000,
 	}
 }
@@ -58,7 +60,7 @@ func walkFullArtifactArchive(
 	if r == nil {
 		return "", zero, fmt.Errorf("nil archive reader")
 	}
-	if limits.maxArchiveBytes <= 0 || limits.maxMetadataBytes == 0 || limits.maxPayloadBytes == 0 || limits.maxAggregatePayloadBytes == 0 || limits.maxRecords <= 0 {
+	if limits.maxArchiveBytes <= 0 || limits.maxMetadataBytes == 0 || limits.maxPayloadBytes == 0 || limits.maxAggregatePayloadBytes == 0 || limits.maxIdentityBytes == 0 || limits.maxRecords <= 0 {
 		return "", zero, fmt.Errorf("invalid full archive stream limits")
 	}
 
@@ -122,7 +124,7 @@ func walkFullArtifactArchive(
 		record.payloadLen = payloadLen
 		copy(record.payloadSHA[:], payloadHash.Sum(nil))
 
-		if err := state.accept(record, limits.maxRecords, limits.maxAggregatePayloadBytes); err != nil {
+		if err := state.accept(record, limits.maxRecords, limits.maxAggregatePayloadBytes, limits.maxIdentityBytes); err != nil {
 			return "", zero, err
 		}
 		if visit != nil {
@@ -197,6 +199,7 @@ type fullArtifactStreamState struct {
 	eventSeq       map[string]bool
 	eventJobs      map[string]string
 	payloadBytes   uint64
+	identityBytes  uint64
 }
 
 func newFullArtifactStreamState() *fullArtifactStreamState {
@@ -208,7 +211,18 @@ func newFullArtifactStreamState() *fullArtifactStreamState {
 	}
 }
 
-func (s *fullArtifactStreamState) accept(record fullArtifactStreamRecord, maxRecords int, maxAggregatePayloadBytes uint64) error {
+func (s *fullArtifactStreamState) retainIdentity(maxIdentityBytes uint64, parts ...string) error {
+	for _, part := range parts {
+		n := uint64(len(part))
+		if n > maxIdentityBytes-s.identityBytes {
+			return fmt.Errorf("identity byte limit exceeded")
+		}
+		s.identityBytes += n
+	}
+	return nil
+}
+
+func (s *fullArtifactStreamState) accept(record fullArtifactStreamRecord, maxRecords int, maxAggregatePayloadBytes, maxIdentityBytes uint64) error {
 	if record.payloadLen > maxAggregatePayloadBytes-s.payloadBytes {
 		return fmt.Errorf("aggregate payload limit exceeded")
 	}
@@ -227,6 +241,9 @@ func (s *fullArtifactStreamState) accept(record fullArtifactStreamRecord, maxRec
 			return fmt.Errorf("invalid or duplicate header")
 		}
 		s.workspaceID = stringField(object, "workspace_id")
+		if err := s.retainIdentity(maxIdentityBytes, s.workspaceID); err != nil {
+			return err
+		}
 		s.stage = 1
 	case "job":
 		if s.stage > 1 || record.payloadLen != 0 {
@@ -245,6 +262,9 @@ func (s *fullArtifactStreamState) accept(record fullArtifactStreamRecord, maxRec
 		if stringField(object, "execution_mode") != "live" && stringField(object, "execution_mode") != "archive" {
 			return fmt.Errorf("invalid job execution_mode")
 		}
+		if err := s.retainIdentity(maxIdentityBytes, id); err != nil {
+			return err
+		}
 		s.jobs[id] = true
 	case "step":
 		if s.stage > 2 || record.payloadLen != 0 {
@@ -260,6 +280,9 @@ func (s *fullArtifactStreamState) accept(record fullArtifactStreamRecord, maxRec
 			if _, ok := object[field].(string); !ok {
 				return fmt.Errorf("step missing %s", field)
 			}
+		}
+		if err := s.retainIdentity(maxIdentityBytes, key); err != nil {
+			return err
 		}
 		s.steps[key] = true
 	case "session_event":
@@ -283,6 +306,9 @@ func (s *fullArtifactStreamState) accept(record fullArtifactStreamRecord, maxRec
 		if s.eventSeq[seqKey] {
 			return fmt.Errorf("duplicate event sequence")
 		}
+		if err := s.retainIdentity(maxIdentityBytes, seqKey, eventID, jobID); err != nil {
+			return err
+		}
 		s.eventSeq[seqKey] = true
 		s.eventJobs[eventID] = jobID
 	case "artifact_blob":
@@ -302,6 +328,9 @@ func (s *fullArtifactStreamState) accept(record fullArtifactStreamRecord, maxRec
 		if _, ok := object["media_type"].(string); !ok {
 			return fmt.Errorf("blob missing media_type")
 		}
+		if err := s.retainIdentity(maxIdentityBytes, digest); err != nil {
+			return err
+		}
 		s.blobs[digest] = true
 	case "artifact_ref":
 		if s.stage > 5 || record.payloadLen != 0 {
@@ -311,6 +340,9 @@ func (s *fullArtifactStreamState) accept(record fullArtifactStreamRecord, maxRec
 		id, digest, source := stringField(object, "id"), stringField(object, "sha256"), stringField(object, "source_path")
 		if !validFullArtifactSourcePath(source) || id == "" || s.refs[id] || !s.blobs[digest] {
 			return fmt.Errorf("invalid or dangling artifact ref")
+		}
+		if err := s.retainIdentity(maxIdentityBytes, digest); err != nil {
+			return err
 		}
 		s.referencedBlob[digest] = true
 		if jobID := stringField(object, "job_id"); jobID != "" && !s.jobs[jobID] {
@@ -328,6 +360,9 @@ func (s *fullArtifactStreamState) accept(record fullArtifactStreamRecord, maxRec
 		}
 		if stringField(object, "file_name") == "" {
 			return fmt.Errorf("incomplete artifact ref")
+		}
+		if err := s.retainIdentity(maxIdentityBytes, id); err != nil {
+			return err
 		}
 		s.refs[id] = true
 	default:
@@ -429,6 +464,11 @@ func TestWalkFullArtifactArchiveRejectsLateCorruptionAndBounds(t *testing.T) {
 		{name: "aggregate payload limit", data: encoded, limits: func() fullArtifactStreamLimits {
 			v := testFullArtifactStreamLimits()
 			v.maxAggregatePayloadBytes = 2 // The archive contains a 3-byte event payload plus the Blob.
+			return v
+		}()},
+		{name: "identity byte limit", data: encoded, limits: func() fullArtifactStreamLimits {
+			v := testFullArtifactStreamLimits()
+			v.maxIdentityBytes = uint64(len("workspace-stream") + len("job-stream"))
 			return v
 		}()},
 	}
