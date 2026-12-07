@@ -295,35 +295,38 @@ func validateFullArtifactRecordFields(kind string, object map[string]any) error 
 		required bool
 	}
 	rules := map[string]fieldRule{}
-	add := func(names string, fieldKind string, required bool) {
+	add := func(names, fieldKind string, required bool) {
 		for _, name := range strings.Fields(names) {
 			rules[name] = fieldRule{kind: fieldKind, required: required}
 		}
 	}
 	switch kind {
 	case "header":
-		add("workspace_id", "string", true)
-		add("workspace_path", "string", false)
+		add("workspace_id workspace_path", "nonempty_string", false)
+		rules["workspace_id"] = fieldRule{kind: "nonempty_string", required: true}
 		add("exported_at_ms", "integer", true)
 	case "job":
-		add("id task status execution_mode workspace_id", "string", true)
-		add("workspace_path error result", "string", false)
-		add("spent created_at_ms", "integer", true)
+		add("id execution_mode workspace_id", "nonempty_string", true)
+		add("task status", "string", true)
+		add("workspace_path error result", "nonempty_string", false)
+		add("spent", "number", true)
+		add("created_at_ms", "integer", true)
 		add("ended_at_ms", "integer", false)
 	case "step":
-		add("job_id step_id input status", "string", true)
-		add("agent output error", "string", false)
-		add("depends_on", "string_array", false)
+		add("job_id step_id", "nonempty_string", true)
+		add("input status", "string", true)
+		add("agent output error depends_on", "nonempty_string", false)
 		add("updated_at_ms", "integer", true)
 	case "session_event":
-		add("event_id session_id kind", "string", true)
+		add("event_id session_id", "nonempty_string", true)
+		add("kind", "string", true)
 		add("seq time_ms payload_size_bytes", "integer", true)
 	case "artifact_blob":
-		add("sha256 media_type", "string", true)
+		add("sha256 media_type", "nonempty_string", true)
 		add("size_bytes", "integer", true)
 	case "artifact_ref":
-		add("id source_path file_name sha256", "string", true)
-		add("job_id step_id event_id", "string", false)
+		add("id source_path file_name sha256", "nonempty_string", true)
+		add("job_id step_id event_id", "nonempty_string", false)
 		add("captured_at_ms", "integer", true)
 	default:
 		return fmt.Errorf("unknown record kind %q", kind)
@@ -345,7 +348,7 @@ func validateFullArtifactRecordFields(kind string, object map[string]any) error 
 		case "string", "nonempty_string":
 			s, ok := value.(string)
 			if !ok || (rule.kind == "nonempty_string" && s == "") {
-				return fmt.Errorf("%s field %q must be a %s string", kind, key, map[bool]string{true: "non-empty", false: "valid"}[rule.kind == "nonempty_string"])
+				return fmt.Errorf("%s field %q has invalid string value", kind, key)
 			}
 		case "integer":
 			n, ok := value.(json.Number)
