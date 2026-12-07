@@ -36,7 +36,7 @@
 
 同一 workflow 对现有 `TestArtifactWALSlowExportSinkAllowsConcurrentWriters` 执行 5 次，全部通过。每次均观察到：
 
-- 被阻塞的导出快照期间，64 次并发提交、每次 64 KiB，WAL 文件为 5,236,552 bytes。
+- 被阻塞的导出快照期间，64 次写入提交（导出快照阻塞期间依次执行），每次 64 KiB，WAL 文件为 5,236,552 bytes。
 - Checkpoint 结果：`busy=1`、`log_frames=1271`、`checkpointed_frames=110`。
 - 释放快照后的测试断言通过，表明该测试覆盖的 checkpoint 恢复路径正常。
 
