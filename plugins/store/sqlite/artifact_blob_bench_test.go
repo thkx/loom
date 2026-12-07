@@ -234,6 +234,48 @@ func BenchmarkArtifactBlobSQLiteCorpusFootprint(b *testing.B) {
 	b.ReportMetric(float64(storedBlobs), "stored-blobs")
 	reportArtifactDatabaseSize(b, store, path)
 }
+func openArtifactCASBenchmarkDB(b *testing.B, synchronous string) (*sql.DB, string) {
+	b.Helper()
+	if synchronous != "NORMAL" && synchronous != "FULL" {
+		b.Fatalf("unsupported SQLite synchronous mode %q", synchronous)
+	}
+	path := filepath.Join(b.TempDir(), "artifact-cas.db")
+	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(" + synchronous + ")&_pragma=foreign_keys(ON)"
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		b.Fatalf("open isolated SQLite CAS benchmark database: %v", err)
+	}
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec(`CREATE TABLE artifact_cas (
+		sha256 BLOB PRIMARY KEY,
+		content BLOB NOT NULL
+	)`); err != nil {
+		_ = db.Close()
+		b.Fatalf("create isolated CAS benchmark table: %v", err)
+	}
+	return db, path
+}
+
+func reportArtifactCASDatabaseSize(b *testing.B, db *sql.DB, dbPath string) {
+	b.Helper()
+	b.StopTimer()
+	var busy, logFrames, checkpointedFrames int
+	if err := db.QueryRow("PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &logFrames, &checkpointedFrames); err != nil {
+		b.Fatalf("checkpoint isolated CAS database before measuring size: %v", err)
+	}
+	if busy != 0 {
+		b.Fatalf("WAL checkpoint remained busy: busy=%d log=%d checkpointed=%d", busy, logFrames, checkpointedFrames)
+	}
+	for _, item := range []struct{ suffix, metric string }{
+		{"", "db-file-B"},
+		{"-wal", "wal-file-B"},
+	} {
+		if info, err := os.Stat(dbPath + item.suffix); err == nil {
+			b.ReportMetric(float64(info.Size()), item.metric)
+		}
+	}
+}
+
 func BenchmarkArtifactBlobCASWrite(b *testing.B) {
 	payloads := artifactBenchmarkPayloads()
 	for _, name := range sortedArtifactBenchmarkPayloadNames(payloads) {
