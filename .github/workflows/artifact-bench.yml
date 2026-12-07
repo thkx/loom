@@ -1,0 +1,59 @@
+name: Artifact benchmark baseline
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "plugins/store/sqlite/artifact_blob_*.go"
+      - ".github/workflows/artifact-bench.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: artifact-bench-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  artifact-bench:
+    name: SQLite and archive encoding baseline
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Record runner and Go metadata
+        run: |
+          go version
+          uname -a
+          lscpu | grep -E 'Model name|CPU\(s\)|Architecture' | head -n 5
+          df -h .
+
+      - name: Run artifact microbenchmarks
+        shell: bash
+        run: |
+          set -o pipefail
+          go test ./plugins/store/sqlite \
+            -run '^$' \
+            -bench '^(BenchmarkArtifactBlobSQLite(Write|Read|CorpusFootprint)|BenchmarkArtifactArchiveEncoding)$' \
+            -benchmem \
+            -benchtime=3x \
+            -count=3 | tee artifact-bench.txt
+
+      - name: Upload benchmark output
+        uses: actions/upload-artifact@v4
+        with:
+          name: artifact-benchmark-${{ github.sha }}
+          path: artifact-bench.txt
+          if-no-files-found: error
+          retention-days: 30
