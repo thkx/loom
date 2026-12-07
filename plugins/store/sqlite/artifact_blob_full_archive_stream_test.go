@@ -2,12 +2,16 @@ package sqlite
 
 import (
 	"bytes"
+	"context"
+	"database/sql"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -337,7 +341,7 @@ func (s *fullArtifactStreamState) finish() error {
 	return nil
 }
 
-func fullArtifactStreamTestFixture(t *testing.T, payload []byte) []byte {
+func fullArtifactStreamTestFixture(t testing.TB, payload []byte) []byte {
 	t.Helper()
 	sum := sha256.Sum256(payload)
 	digest := hex.EncodeToString(sum[:])
@@ -442,5 +446,331 @@ func TestWalkFullArtifactArchiveRejectsBlobHashEvenWithValidArchiveChecksum(t *t
 	rewriteFullArtifactArchiveChecksum(data)
 	if _, _, err := walkFullArtifactArchive(bytes.NewReader(data), testFullArtifactStreamLimits(), false, nil); err == nil {
 		t.Fatal("expected per-blob hash mismatch")
+	}
+}
+
+
+// writeFullArtifactStreamSpool creates a private test spool, writes the complete
+// fixture, syncs it, and rewinds it for independent preflight/replay passes.
+func writeFullArtifactStreamSpool(t testing.TB, data []byte) (*os.File, string, int64) {
+	t.Helper()
+	file, err := os.CreateTemp(t.TempDir(), "loom-full-archive-*.spool")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := file.Name()
+	if _, err := io.Copy(file, bytes.NewReader(data)); err != nil {
+		_ = file.Close()
+		t.Fatal(err)
+	}
+	if err := file.Sync(); err != nil {
+		_ = file.Close()
+		t.Fatal(err)
+	}
+	info, err := file.Stat()
+	if err != nil {
+		_ = file.Close()
+		t.Fatal(err)
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		_ = file.Close()
+		t.Fatal(err)
+	}
+	return file, path, info.Size()
+}
+
+func openFullArtifactStreamApplyStore(t testing.TB) *Store {
+	t.Helper()
+	store, err := Open(filepath.Join(t.TempDir(), "full-archive-stream.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.Exec(`CREATE TABLE archive_stream_apply_test (
+		ordinal INTEGER PRIMARY KEY,
+		kind TEXT NOT NULL,
+		metadata TEXT NOT NULL,
+		payload BLOB NOT NULL
+	)`); err != nil {
+		_ = store.Close()
+		t.Fatal(err)
+	}
+	return store
+}
+
+func replayFullArtifactStreamSpool(
+	ctx context.Context,
+	spool *os.File,
+	tx *sql.Tx,
+	limits fullArtifactStreamLimits,
+	expectedWorkspace string,
+	expectedDigest [sha256.Size]byte,
+) (int, error) {
+	if _, err := spool.Seek(0, io.SeekStart); err != nil {
+		return 0, err
+	}
+	ordinal := 0
+	workspaceID, digest, err := walkFullArtifactArchive(spool, limits, true,
+		func(record fullArtifactStreamRecord, payload []byte) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			metadata, err := json.Marshal(record.object)
+			if err != nil {
+				return err
+			}
+			// database/sql treats a nil []byte as SQL NULL. Empty event/header
+			// payloads are represented as zero-length BLOBs instead.
+			if payload == nil {
+				payload = []byte{}
+			}
+			ordinal++
+			_, err = tx.ExecContext(ctx,
+				"INSERT INTO archive_stream_apply_test(ordinal, kind, metadata, payload) VALUES(?,?,?,?)",
+				ordinal, record.kind, string(metadata), payload,
+			)
+			return err
+		})
+	if err != nil {
+		return ordinal, err
+	}
+	if workspaceID != expectedWorkspace || digest != expectedDigest {
+		return ordinal, fmt.Errorf("replay summary differs from preflight")
+	}
+	return ordinal, nil
+}
+
+func TestFullArtifactArchiveSpoolPreflightReplayCommits(t *testing.T) {
+	payload := bytes.Repeat([]byte("bounded-current-payload-"), 80<<10)
+	encoded := fullArtifactStreamTestFixture(t, payload)
+	spool, spoolPath, spoolBytes := writeFullArtifactStreamSpool(t, encoded)
+	defer func() {
+		_ = spool.Close()
+		_ = os.Remove(spoolPath)
+	}()
+	if spoolBytes != int64(len(encoded)) {
+		t.Fatalf("spool size = %d, want %d", spoolBytes, len(encoded))
+	}
+
+	limits := testFullArtifactStreamLimits()
+	if _, err := spool.Seek(0, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	workspaceID, preflightDigest, err := walkFullArtifactArchive(spool, limits, false, nil)
+	if err != nil {
+		t.Fatalf("preflight: %v", err)
+	}
+
+	store := openFullArtifactStreamApplyStore(t)
+	defer store.Close()
+	tx, err := store.DB.BeginTx(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count, err := replayFullArtifactStreamSpool(context.Background(), spool, tx, limits, workspaceID, preflightDigest)
+	if err != nil {
+		_ = tx.Rollback()
+		t.Fatalf("replay: %v", err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	var rows int
+	var blobBytes int64
+	if err := store.DB.QueryRow("SELECT COUNT(*), COALESCE(SUM(length(payload)), 0) FROM archive_stream_apply_test").Scan(&rows, &blobBytes); err != nil {
+		t.Fatal(err)
+	}
+	if rows != count || rows != 6 || blobBytes != int64(len(payload)+3) {
+		t.Fatalf("applied rows/payload bytes = %d/%d, want 6/%d", rows, blobBytes, len(payload)+3)
+	}
+	if err := spool.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(spoolPath); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(spoolPath); !os.IsNotExist(err) {
+		t.Fatalf("private spool still exists after cleanup: %v", err)
+	}
+}
+
+func TestFullArtifactArchiveSpoolLateTrailerFailureRollsBack(t *testing.T) {
+	encoded := fullArtifactStreamTestFixture(t, bytes.Repeat([]byte("rollback-check-"), 32<<10))
+	spool, spoolPath, _ := writeFullArtifactStreamSpool(t, encoded)
+	defer func() {
+		_ = spool.Close()
+		_ = os.Remove(spoolPath)
+	}()
+
+	limits := testFullArtifactStreamLimits()
+	if _, err := spool.Seek(0, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	workspaceID, preflightDigest, err := walkFullArtifactArchive(spool, limits, false, nil)
+	if err != nil {
+		t.Fatalf("preflight: %v", err)
+	}
+
+	// Simulate a damaged spool between preflight and replay. All record frames
+	// remain valid, so replay writes rows before the final archive checksum fails.
+	if _, err := spool.WriteAt([]byte{encoded[len(encoded)-1] ^ 0xff}, int64(len(encoded)-1)); err != nil {
+		t.Fatal(err)
+	}
+	store := openFullArtifactStreamApplyStore(t)
+	defer store.Close()
+	tx, err := store.DB.BeginTx(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count, replayErr := replayFullArtifactStreamSpool(context.Background(), spool, tx, limits, workspaceID, preflightDigest)
+	if replayErr == nil || !strings.Contains(replayErr.Error(), "archive checksum mismatch") {
+		_ = tx.Rollback()
+		t.Fatalf("replay error = %v, want late archive checksum mismatch (after %d callbacks)", replayErr, count)
+	}
+	if count != 6 {
+		_ = tx.Rollback()
+		t.Fatalf("callbacks before late failure = %d, want 6", count)
+	}
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	var rows int
+	if err := store.DB.QueryRow("SELECT COUNT(*) FROM archive_stream_apply_test").Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 0 {
+		t.Fatalf("late trailer failure left %d partially applied rows", rows)
+	}
+}
+
+func TestFullArtifactArchiveSpoolCancellationRollsBack(t *testing.T) {
+	encoded := fullArtifactStreamTestFixture(t, []byte("cancel"))
+	spool, spoolPath, _ := writeFullArtifactStreamSpool(t, encoded)
+	defer func() {
+		_ = spool.Close()
+		_ = os.Remove(spoolPath)
+	}()
+	limits := testFullArtifactStreamLimits()
+	if _, err := spool.Seek(0, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	workspaceID, digest, err := walkFullArtifactArchive(spool, limits, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	store := openFullArtifactStreamApplyStore(t)
+	defer store.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	tx, err := store.DB.BeginTx(ctx, nil)
+	if err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	_, replayErr := walkFullArtifactArchive(spool, limits, true, func(record fullArtifactStreamRecord, payload []byte) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if payload == nil {
+			payload = []byte{}
+		}
+		if _, err := tx.ExecContext(ctx,
+			"INSERT INTO archive_stream_apply_test(ordinal, kind, metadata, payload) VALUES(?,?,?,?)",
+			1, record.kind, "{}", payload,
+		); err != nil {
+			return err
+		}
+		cancel()
+		return nil
+	})
+	if replayErr == nil || !strings.Contains(replayErr.Error(), context.Canceled.Error()) {
+		_ = tx.Rollback()
+		t.Fatalf("replay error = %v, want context cancellation (workspace %q, digest %x)", replayErr, workspaceID, digest)
+	}
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	var rows int
+	if err := store.DB.QueryRow("SELECT COUNT(*) FROM archive_stream_apply_test").Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 0 {
+		t.Fatalf("canceled replay left %d partially applied rows", rows)
+	}
+}
+
+func BenchmarkFullArtifactArchiveSpoolPreflightReplay(b *testing.B) {
+	payload := bytes.Repeat([]byte("synthetic-streaming-archive-payload-"), 220<<10)
+	encoded := fullArtifactStreamTestFixture(b, payload)
+	limits := testFullArtifactStreamLimits()
+	spool, err := os.CreateTemp(b.TempDir(), "loom-full-archive-bench-*.spool")
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer func() {
+		_ = spool.Close()
+		_ = os.Remove(spool.Name())
+	}()
+	store, err := Open(filepath.Join(b.TempDir(), "full-archive-stream-bench.db"))
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer store.Close()
+	if _, err := store.DB.Exec(`CREATE TABLE archive_stream_apply_test (
+		ordinal INTEGER PRIMARY KEY,
+		kind TEXT NOT NULL,
+		metadata TEXT NOT NULL,
+		payload BLOB NOT NULL
+	)`); err != nil {
+		b.Fatal(err)
+	}
+	b.SetBytes(int64(len(encoded)))
+	b.ReportAllocs()
+	b.ReportMetric(float64(len(encoded)), "spool-B/op")
+	b.ReportMetric(float64(len(payload)), "blob-B/op")
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if err := spool.Truncate(0); err != nil {
+			b.Fatal(err)
+		}
+		if _, err := spool.Seek(0, io.SeekStart); err != nil {
+			b.Fatal(err)
+		}
+		if _, err := io.Copy(spool, bytes.NewReader(encoded)); err != nil {
+			b.Fatal(err)
+		}
+		if err := spool.Sync(); err != nil {
+			b.Fatal(err)
+		}
+		if _, err := spool.Seek(0, io.SeekStart); err != nil {
+			b.Fatal(err)
+		}
+		workspaceID, digest, err := walkFullArtifactArchive(spool, limits, false, nil)
+		if err != nil {
+			b.Fatal(err)
+		}
+		tx, err := store.DB.Begin()
+		if err != nil {
+			b.Fatal(err)
+		}
+		if _, err := tx.Exec("DELETE FROM archive_stream_apply_test"); err != nil {
+			_ = tx.Rollback()
+			b.Fatal(err)
+		}
+		count, err := replayFullArtifactStreamSpool(context.Background(), spool, tx, limits, workspaceID, digest)
+		if err != nil {
+			_ = tx.Rollback()
+			b.Fatal(err)
+		}
+		if count != 6 {
+			_ = tx.Rollback()
+			b.Fatalf("replayed %d records, want 6", count)
+		}
+		if err := tx.Commit(); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.StopTimer()
+	if info, err := spool.Stat(); err == nil {
+		b.ReportMetric(float64(info.Size()), "spool-size-B")
 	}
 }
