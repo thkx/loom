@@ -180,7 +180,7 @@ func readFullArtifactArchive(r io.Reader) (*fullArtifactArchive, error) {
 			}
 			stage = 1
 			id := stringField(object, "id")
-			if strings.TrimSpace(id) == "" || strings.ContainsAny(id, ":\\x00") || jobs[id] || stringField(object, "workspace_id") != out.workspaceID {
+			if strings.TrimSpace(id) == "" || strings.ContainsAny(id, ":\x00") || jobs[id] || stringField(object, "workspace_id") != out.workspaceID {
 				return nil, fmt.Errorf("invalid or duplicate job")
 			}
 			for _, key := range []string{"task", "status", "execution_mode"} {
@@ -387,7 +387,7 @@ func TestFullArtifactArchiveRoundTripAndClosure(t *testing.T) {
 	sum := sha256.Sum256(payload)
 	digest := hex.EncodeToString(sum[:])
 	archive := fullArtifactArchive{workspaceID: "workspace-a", records: []fullArtifactRecord{
-		{kind: "job", object: map[string]any{"id": "job-a", "task": "task", "status": "done", "execution_mode": "archive", "workspace_id": "workspace-a", "spent": 1, "created_at_ms": 1}},
+			"id": "job\x00a", "task": "task", "status": "done", "execution_mode": "archive",
 		{kind: "step", object: map[string]any{"job_id": "job-a", "step_id": "step-a", "input": "input", "status": "done", "updated_at_ms": 1}},
 		{kind: "session_event", object: map[string]any{"event_id": "event-a", "session_id": "job-a:session", "seq": 0, "kind": "tool", "time_ms": 1, "payload_size_bytes": 0}, payload: nil},
 		{kind: "artifact_blob", object: map[string]any{"sha256": digest, "size_bytes": len(payload), "media_type": "application/octet-stream"}, payload: payload},
@@ -411,7 +411,7 @@ func TestFullArtifactArchiveRejectsIndependentByteCorruption(t *testing.T) {
 	payload := []byte{0, 1, 0xff}
 	sum := sha256.Sum256(payload)
 	archive := fullArtifactArchive{workspaceID: "workspace-a", records: []fullArtifactRecord{
-		{kind: "job", object: map[string]any{"id": "job-a", "task": "task", "status": "done", "execution_mode": "archive", "workspace_id": "workspace-a", "spent": 1, "created_at_ms": 1}},
+			"id": "job\x00a", "task": "task", "status": "done", "execution_mode": "archive",
 		{kind: "artifact_blob", object: map[string]any{"sha256": hex.EncodeToString(sum[:]), "size_bytes": len(payload), "media_type": "application/octet-stream"}, payload: payload},
 		{kind: "artifact_ref", object: map[string]any{"id": "ref-a", "source_path": "out/a.bin", "file_name": "a.bin", "sha256": hex.EncodeToString(sum[:]), "captured_at_ms": 1}},
 	}}
@@ -459,16 +459,16 @@ func rewriteFullArtifactArchiveChecksum(data []byte) {
 }
 
 func TestFullArtifactArchiveRejectsInvalidRecordFields(t *testing.T) {
-	validJob := map[string]any{"id": "job-a", "task": "task", "status": "done", "execution_mode": "archive", "workspace_id": "workspace-a", "spent": json.Number("1"), "created_at_ms": json.Number("1")}
+			"id": "job\x00a", "task": "task", "status": "done", "execution_mode": "archive",
 	tests := []struct {
 		name string
 		job  map[string]any
 	}{
 		{"missing required", map[string]any{"id": "job-a", "task": "task", "status": "done", "execution_mode": "archive", "workspace_id": "workspace-a", "spent": 1}},
-		{"unknown field", map[string]any{"id": "job-a", "task": "task", "status": "done", "execution_mode": "archive", "workspace_id": "workspace-a", "spent": 1, "created_at_ms": 1, "future_field": "x"}},
-		{"wrong integer type", map[string]any{"id": "job-a", "task": "task", "status": "done", "execution_mode": "archive", "workspace_id": "workspace-a", "spent": "1", "created_at_ms": 1}},
-		{"explicit null optional", map[string]any{"id": "job-a", "task": "task", "status": "done", "execution_mode": "archive", "workspace_id": "workspace-a", "spent": 1, "created_at_ms": 1, "ended_at_ms": nil}},
-		{"empty optional", map[string]any{"id": "job-a", "task": "task", "status": "done", "execution_mode": "archive", "workspace_id": "workspace-a", "spent": 1, "created_at_ms": 1, "error": ""}},
+			"id": "job\x00a", "task": "task", "status": "done", "execution_mode": "archive",
+			"id": "job\x00a", "task": "task", "status": "done", "execution_mode": "archive",
+			"id": "job\x00a", "task": "task", "status": "done", "execution_mode": "archive",
+			"id": "job\x00a", "task": "task", "status": "done", "execution_mode": "archive",
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -518,7 +518,7 @@ func TestFullArtifactArchiveRejectsInvalidGrammar(t *testing.T) {
 	payload := []byte("blob")
 	sum := sha256.Sum256(payload)
 	digest := hex.EncodeToString(sum[:])
-	job := fullArtifactRecord{kind: "job", object: map[string]any{"id": "job-a", "task": "task", "status": "done", "execution_mode": "archive", "workspace_id": "workspace-a", "spent": 1, "created_at_ms": 1}}
+			"id": "job\x00a", "task": "task", "status": "done", "execution_mode": "archive",
 	step := fullArtifactRecord{kind: "step", object: map[string]any{"job_id": "job-a", "step_id": "step-a", "input": "input", "status": "done", "updated_at_ms": 1}}
 	blob := fullArtifactRecord{kind: "artifact_blob", object: map[string]any{"sha256": digest, "size_bytes": len(payload), "media_type": "application/octet-stream"}, payload: payload}
 	ref := fullArtifactRecord{kind: "artifact_ref", object: map[string]any{"id": "ref-a", "source_path": "out/a.bin", "file_name": "a.bin", "sha256": digest, "captured_at_ms": 1}}
