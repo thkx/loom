@@ -448,7 +448,6 @@ func TestArtifactArchiveDoesNotAcceptZeroProgressAtEOF(t *testing.T) {
 	}
 }
 
-
 func FuzzReadArtifactArchive(f *testing.F) {
 	var valid bytes.Buffer
 	if err := writeArtifactArchive(&valid, []artifactArchiveRecordInput{
