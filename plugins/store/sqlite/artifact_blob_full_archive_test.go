@@ -10,8 +10,8 @@ import (
 	"io"
 	"math"
 	"path"
-	"strings"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -342,10 +342,10 @@ func validateFullArtifactRecordFields(kind string, object map[string]any) error 
 			continue
 		}
 		switch rule.kind {
-		case "string":
+		case "string", "nonempty_string":
 			s, ok := value.(string)
-			if !ok || s == "" {
-				return fmt.Errorf("%s field %q must be a non-empty string", kind, key)
+			if !ok || (rule.kind == "nonempty_string" && s == "") {
+				return fmt.Errorf("%s field %q must be a %s string", kind, key, map[bool]string{true: "non-empty", false: "valid"}[rule.kind == "nonempty_string"])
 			}
 		case "integer":
 			n, ok := value.(json.Number)
@@ -477,6 +477,20 @@ func TestFullArtifactArchiveRejectsInvalidRecordFields(t *testing.T) {
 	}
 	if err := validateFullArtifactRecordFields("job", validJob); err != nil {
 		t.Fatalf("valid job rejected: %v", err)
+	}
+	historicalJob := map[string]any{
+		"id": "job-a", "task": "", "status": "", "execution_mode": "archive",
+		"workspace_id": "workspace-a", "spent": json.Number("0.5"), "created_at_ms": json.Number("1"),
+	}
+	if err := validateFullArtifactRecordFields("job", historicalJob); err != nil {
+		t.Fatalf("empty historical task/status rejected: %v", err)
+	}
+	historicalStep := map[string]any{
+		"job_id": "job-a", "step_id": "step-a", "input": "", "status": "",
+		"updated_at_ms": json.Number("1"),
+	}
+	if err := validateFullArtifactRecordFields("step", historicalStep); err != nil {
+		t.Fatalf("empty historical input/status rejected: %v", err)
 	}
 	decimalSpent := map[string]any{
 		"id": "job-a", "task": "task", "status": "done", "execution_mode": "archive",
