@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -398,6 +399,24 @@ func copyArtifactN(dst io.Writer, src io.Reader, n int64) (int64, error) {
 
 // readArtifactFramed reads exactly one bounded candidate frame. It streams
 // payload bytes to dst while hashing them; it never allocates by payload size.
+// canonicalArtifactJSONKey maps each rune to the smallest rune in its
+// Unicode SimpleFold cycle. EqualFold-equivalent keys therefore share a map
+// key without pairwise comparisons.
+func canonicalArtifactJSONKey(key string) string {
+	var canonical strings.Builder
+	canonical.Grow(len(key))
+	for _, r := range key {
+		minimum := r
+		for next := unicode.SimpleFold(r); next != r; next = unicode.SimpleFold(next) {
+			if next < minimum {
+				minimum = next
+			}
+		}
+		canonical.WriteRune(minimum)
+	}
+	return canonical.String()
+}
+
 // Archive-level headers/trailers and whole-archive checksums are intentionally
 // outside this single-frame helper.
 func validateArtifactMetadataJSON(metadata []byte) error {
@@ -432,7 +451,7 @@ func consumeArtifactJSONValue(decoder *json.Decoder, depth int) error {
 	}
 	switch delimiter {
 	case '{':
-		keys := make([]string, 0)
+		keys := make(map[string]struct{})
 		for decoder.More() {
 			keyToken, err := decoder.Token()
 			if err != nil {
@@ -442,12 +461,11 @@ func consumeArtifactJSONValue(decoder *json.Decoder, depth int) error {
 			if !ok {
 				return fmt.Errorf("metadata object key is not a string")
 			}
-			for _, previous := range keys {
-				if strings.EqualFold(previous, key) {
-					return fmt.Errorf("duplicate or ambiguous metadata key %q", key)
-				}
+			canonical := canonicalArtifactJSONKey(key)
+			if _, exists := keys[canonical]; exists {
+				return fmt.Errorf("duplicate or ambiguous metadata key %q", key)
 			}
-			keys = append(keys, key)
+			keys[canonical] = struct{}{}
 			if err := consumeArtifactJSONValue(decoder, depth+1); err != nil {
 				return err
 			}
