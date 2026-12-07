@@ -456,7 +456,7 @@ func rewriteFullArtifactArchiveChecksum(data []byte) {
 }
 
 func TestFullArtifactArchiveRejectsInvalidRecordFields(t *testing.T) {
-	validJob := map[string]any{"id": "job-a", "task": "task", "status": "done", "execution_mode": "archive", "workspace_id": "workspace-a", "spent": 1, "created_at_ms": 1}
+	validJob := map[string]any{"id": "job-a", "task": "task", "status": "done", "execution_mode": "archive", "workspace_id": "workspace-a", "spent": json.Number("1"), "created_at_ms": json.Number("1")}
 	tests := []struct {
 		name string
 		job  map[string]any
