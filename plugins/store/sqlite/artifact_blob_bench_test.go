@@ -1113,7 +1113,6 @@ func readArtifactArchive(r io.Reader, dst io.Writer, limits artifactArchiveLimit
 	}
 }
 
-
 // BenchmarkArtifactBlobSQLiteLargePayload measures modernc SQLite BLOB bind
 // and Scan allocation costs beyond the existing 1 MiB fixture ceiling. Payload
 // generation and initial insertion are outside the timed region. This remains
