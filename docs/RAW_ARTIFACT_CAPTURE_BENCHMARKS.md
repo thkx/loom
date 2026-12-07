@@ -1,0 +1,73 @@
+# RAW-RAG Artifact Capture：容量测量补充记录
+
+> 日期：2026-12-07  
+> 状态：合成基准证据；不冻结 V4 wire contract 或产品级资源上限。
+
+本文补充记录 PR #9 分支上多 Blob SQLite 读取基准与 WAL/RSS 压力测试的实际结果。它扩展 `docs/RAW_ARTIFACT_CAPTURE.md` 第 33–34 节的证据盘点，不代表生产 V4 exporter/importer 已实现。
+
+## 1. 测试环境与方法
+
+- GitHub Actions hosted runner：Ubuntu 26.04、Linux amd64、Intel Xeon 6975P-C。
+- Go：1.27.3。
+- SQLite driver：仓库当前使用的 `modernc.org/sqlite v1.33.1`。
+- Benchmark workflow：run [47777050793](https://github.com/thkx/loom/actions/runs/47777050793)，commit `dd4e829303e2c0717fbc2534b315369e70589647`。
+- 每个 benchmark case 使用 `-benchtime=10x -count=5`；以下列出五次样本的中位数。
+- payload 是确定性合成二进制数据，不是真实用户 artifact corpus。
+
+新增的 `BenchmarkArtifactBlobSQLiteAggregatePayload` 覆盖两种 fixture：
+
+1. 4 个 Blob，每个 16 MiB，总 payload 64 MiB。
+2. 16 个 Blob，每个 16 MiB，总 payload 256 MiB。
+
+每次迭代在同一个 SQLite read transaction 中依次读取所有 Blob，并把所有返回的 `[]byte` 保留到迭代结束；每个 Blob 都校验长度和 SHA-256。Fixture 生成和数据库预置在计时区外。该形状用于观察多 Blob 同时驻留时的 Go 分配压力，不模拟完整 archive importer。
+
+## 2. 多 Blob 聚合读取结果
+
+| Fixture | Total payload | Median time/op | Approx. throughput | Go bytes/op | Allocs/op |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 4 × 16 MiB | 64 MiB | 109.18 ms | 614.67 MB/s | 134,222,972 B（约 128 MiB） | 112 |
+| 16 × 16 MiB | 256 MiB | 474.69 ms | 565.50 MB/s | 536,888,123 B（约 512 MiB） | 411 |
+
+在这两个基准形状中，Go 分配量约为 payload 总量的两倍。随着 Blob 数量从 4 增至 16，除 payload 增长外，分配次数也随之增长。这个结果强化了一个实现约束：不能只按“单 Blob 大小”评估导入内存，还必须评估多个 payload 是否会同时保留，以及是否能在生产 apply 流程中逐个处理并及时释放。
+
+`B/op` 是 Go benchmark allocator 统计，不等于进程峰值 RSS；它不完整覆盖 SQLite/native allocations、page cache 或 Go allocator 之外的复制。此结果也不是完整 importer 的峰值内存测量。
+
+## 3. WAL 与进程 RSS 压力测试
+
+同一 workflow 对现有 `TestArtifactWALSlowExportSinkAllowsConcurrentWriters` 执行 5 次，全部通过。每次均观察到：
+
+- 被阻塞的导出快照期间，64 次并发提交、每次 64 KiB，WAL 文件为 5,236,552 bytes。
+- Checkpoint 结果：`busy=1`、`log_frames=1271`、`checkpointed_frames=110`。
+- 释放快照后的测试断言通过，表明该测试覆盖的 checkpoint 恢复路径正常。
+
+`/usr/bin/time -v` 包裹的是该 WAL 测试进程，而不是上面的多 Blob benchmark 进程：
+
+| Metric | Observed |
+| --- | ---: |
+| Maximum resident set size | 149,968 KiB（约 146.5 MiB） |
+| Wall-clock time | 0.33 s |
+| Swaps | 0 |
+| Exit status | 0 |
+
+因此不能把 146.5 MiB RSS 解释为 64 MiB/256 MiB 聚合读取的峰值；它只属于这个约 4 MiB 并发写入/WAL 生命周期测试。
+
+## 4. 结果解释与边界
+
+1. 当前 SQLite driver 的大 BLOB 读取成本值得重点关注：单 Blob 基准已显示 Go 分配约为 payload 的两倍；多 Blob 保留场景也观察到类似比例。
+2. 生产导入设计应避免在 preflight 阶段保留所有 payload。Private spool + streaming preflight + apply 重放仍是候选方向，但 apply 阶段 SQLite bind/read 的复制成本仍需单独测量。
+3. WAL 测试证明的是被阻塞快照期间并发写入和 checkpoint 生命周期，不是大归档写入、回滚或取消时的 WAL 容量曲线。
+4. 所有数据来自合成 fixture 和 hosted runner。不同磁盘、内存、SQLite pragma、payload 分布及并发条件都可能改变结果。
+
+**本次结果不支持冻结任何 V4 数字上限。** 不应将 256 MiB 聚合测试规模当作安全 aggregate ceiling，也不应将 16 MiB 单 Blob fixture 当作建议 per-blob ceiling。
+
+## 5. 下一步测量顺序
+
+在生产 V4 codec/importer 仍未实现的前提下，继续补齐可独立验证的底层证据：
+
+1. 检查现有 Artifact Store API 与 SQLite transaction 行为，设计不依赖生产 V4 codec 的写入/失败/rollback microbenchmark。
+2. 测量多 Blob 写入 transaction、WAL 增长、checkpoint 与 rollback；区分单事务、分批事务和被阻塞读快照的场景。
+3. 若要测端到端 RSS，必须让 RSS 测量包住实际多 Blob benchmark 进程；不能用另一个 WAL 测试的 RSS 代替。
+4. 等生产 spool/preflight/apply 路径存在后，再测完整流程的峰值 RSS、临时磁盘、DB/WAL、取消和失败清理。
+5. 在没有真实 artifact 分布前，继续明确标注 synthetic，不从合成数据推断用户数据的 p95/p99 或产品限额。
+
+PR #9 继续保持 Draft；本记录只补充测量证据，不批准生产格式冻结或启动生产 importer 实现。
