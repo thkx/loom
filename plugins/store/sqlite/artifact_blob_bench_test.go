@@ -321,6 +321,34 @@ func writeArtifactFramedWithID(w io.Writer, id string, payload []byte) error {
 	return err
 }
 
+// readArtifactFull is io.ReadFull with a bounded no-progress guard. A hostile
+// Reader that repeatedly returns (0, nil) must not be able to hang archive
+// validation indefinitely.
+func readArtifactFull(r io.Reader, buf []byte) (int, error) {
+	n := 0
+	emptyReads := 0
+	for n < len(buf) {
+		nr, err := r.Read(buf[n:])
+		if nr > 0 {
+			n += nr
+			emptyReads = 0
+		}
+		if err != nil {
+			if err == io.EOF && n > 0 {
+				err = io.ErrUnexpectedEOF
+			}
+			return n, err
+		}
+		if nr == 0 {
+			emptyReads++
+			if emptyReads >= 100 {
+				return n, io.ErrNoProgress
+			}
+		}
+	}
+	return n, nil
+}
+
 // readArtifactFramed reads exactly one bounded candidate frame. It streams
 // payload bytes to dst while hashing them; it never allocates by payload size.
 // Archive-level headers/trailers and whole-archive checksums are intentionally
@@ -400,7 +428,7 @@ func consumeArtifactJSONValue(decoder *json.Decoder, depth int) error {
 func readArtifactFramed(r io.Reader, dst io.Writer, maxMetadata, maxPayload uint64) (artifactArchiveHeader, error) {
 	var header artifactArchiveHeader
 	var prefix [4]byte
-	if _, err := io.ReadFull(r, prefix[:]); err != nil {
+	if _, err := readArtifactFull(r, prefix[:]); err != nil {
 		return header, fmt.Errorf("read metadata length: %w", err)
 	}
 	metadataLen := uint64(binary.BigEndian.Uint32(prefix[:]))
@@ -408,7 +436,7 @@ func readArtifactFramed(r io.Reader, dst io.Writer, maxMetadata, maxPayload uint
 		return header, fmt.Errorf("metadata length %d outside limit", metadataLen)
 	}
 	metadata := make([]byte, int(metadataLen))
-	if _, err := io.ReadFull(r, metadata); err != nil {
+	if _, err := readArtifactFull(r, metadata); err != nil {
 		return header, fmt.Errorf("read metadata: %w", err)
 	}
 	if err := validateArtifactMetadataJSON(metadata); err != nil {
@@ -426,7 +454,7 @@ func readArtifactFramed(r io.Reader, dst io.Writer, maxMetadata, maxPayload uint
 		return header, fmt.Errorf("payload size %d exceeds limit", header.Size)
 	}
 	var sizeBytes [8]byte
-	if _, err := io.ReadFull(r, sizeBytes[:]); err != nil {
+	if _, err := readArtifactFull(r, sizeBytes[:]); err != nil {
 		return header, fmt.Errorf("read payload length: %w", err)
 	}
 	payloadLen := binary.BigEndian.Uint64(sizeBytes[:])
@@ -446,17 +474,15 @@ func readArtifactFramed(r io.Reader, dst io.Writer, maxMetadata, maxPayload uint
 		return header, fmt.Errorf("payload length or SHA-256 mismatch")
 	}
 	var extra [1]byte
-	for {
-		n, err := r.Read(extra[:])
-		if n != 0 {
-			return header, fmt.Errorf("trailing bytes after frame")
-		}
-		if err == io.EOF {
-			break
-		}
+	n, err := readArtifactFull(r, extra[:])
+	if n != 0 {
+		return header, fmt.Errorf("trailing bytes after frame")
+	}
+	if err != io.EOF {
 		if err != nil {
 			return header, fmt.Errorf("check frame end: %w", err)
 		}
+		return header, fmt.Errorf("unexpected frame EOF state")
 	}
 	return header, nil
 }
@@ -902,7 +928,7 @@ func readArtifactArchive(r io.Reader, dst io.Writer, limits artifactArchiveLimit
 		return nil, fmt.Errorf("invalid artifact archive limits")
 	}
 	magic := make([]byte, len(artifactArchiveMagic))
-	if _, err := io.ReadFull(r, magic); err != nil {
+	if _, err := readArtifactFull(r, magic); err != nil {
 		return nil, fmt.Errorf("read archive magic: %w", err)
 	}
 	if !bytes.Equal(magic, artifactArchiveMagic) {
@@ -917,7 +943,7 @@ func readArtifactArchive(r io.Reader, dst io.Writer, limits artifactArchiveLimit
 
 	for {
 		var prefix [4]byte
-		if _, err := io.ReadFull(r, prefix[:]); err != nil {
+		if _, err := readArtifactFull(r, prefix[:]); err != nil {
 			return nil, fmt.Errorf("read frame or trailer marker: %w", err)
 		}
 		var err error
@@ -932,14 +958,14 @@ func readArtifactArchive(r io.Reader, dst io.Writer, limits artifactArchiveLimit
 				return nil, err
 			}
 			var expected [sha256.Size]byte
-			if _, err := io.ReadFull(r, expected[:]); err != nil {
+			if _, err := readArtifactFull(r, expected[:]); err != nil {
 				return nil, fmt.Errorf("read archive checksum trailer: %w", err)
 			}
 			if !bytes.Equal(digest.Sum(nil), expected[:]) {
 				return nil, fmt.Errorf("archive checksum mismatch")
 			}
 			var extra [1]byte
-			n, err := io.ReadFull(r, extra[:])
+			n, err := readArtifactFull(r, extra[:])
 			if n != 0 {
 				return nil, fmt.Errorf("trailing bytes after archive trailer")
 			}
