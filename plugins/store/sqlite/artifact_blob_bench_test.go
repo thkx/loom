@@ -846,7 +846,6 @@ func BenchmarkArtifactBlobCASCorpusFootprint(b *testing.B) {
 	})
 }
 
-
 var artifactArchiveMagic = []byte("LOOMAR4\n")
 
 const artifactArchiveTrailerMarker uint32 = ^uint32(0)
@@ -857,11 +856,11 @@ type artifactArchiveRecordInput struct {
 }
 
 type artifactArchiveLimits struct {
-	MaxArchiveBytes        uint64
-	MaxMetadataBytes       uint64
-	MaxBlobBytes           uint64
-	MaxAggregateBlobBytes  uint64
-	MaxRecords             uint64
+	MaxArchiveBytes       uint64
+	MaxMetadataBytes      uint64
+	MaxBlobBytes          uint64
+	MaxAggregateBlobBytes uint64
+	MaxRecords            uint64
 }
 
 // writeArtifactArchive writes a bounded-format candidate envelope. The SHA-256
