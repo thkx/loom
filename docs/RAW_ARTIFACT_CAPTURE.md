@@ -516,3 +516,13 @@ A test-only streaming envelope now exercises the framing requirements before any
 - Metadata duplicate-key validation canonicalizes Unicode `SimpleFold` equivalence classes and uses a map, avoiding pairwise O(n²) key comparisons while preserving case-fold collision rejection. Regression cases include `K`/`K`, `S`/`ſ`, and Greek sigma variants.
 
 This is a format experiment, not a committed V4 wire contract. The production format still needs a versioned specification, compatibility policy, explicit canonical metadata rules, and integration with the bounded two-pass import spool. In particular, the test reader currently accumulates frame headers for assertions; a production importer should stream validated metadata into its bounded preflight representation rather than retain an unbounded header slice. No production schema, capture API, CLI, or export/import behavior has changed.
+
+## 26. Current-head Reader regression verification (2026-12-07)
+
+The follow-up review found that the multi-frame reader used the bounded `readArtifactFull` helper for the archive magic, frame prefix, and trailer, but still used `io.ReadFull` for frame metadata and the 8-byte payload-length field. Those two fields could therefore spin on a reader that repeatedly returned `(0, nil)`.
+
+Both reads now use `readArtifactFull(io.TeeReader(r, digest), ...)`. This preserves exact archive-checksum coverage while applying the same 100-consecutive-empty-read limit. Regression tests stall the input independently at metadata, payload-length, and payload boundaries for both the single-frame and multi-frame readers.
+
+Current PR head `8cf5da1f7eda5adbc446cb0888d2d9fddc95db6c` passed standard CI run [47742108768](https://github.com/thkx/loom/actions/runs/47742108768): formatting, vet, race tests, archive-reader fuzz, command builds, and all six platform cross-builds. The Artifact benchmark workflow also passed on this head in run [47742108662](https://github.com/thkx/loom/actions/runs/47742108662).
+
+This verifies the candidate Reader against the repository's current automated checks. It does not turn the candidate into a production archive implementation or finalize the V4 wire contract.
