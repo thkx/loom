@@ -1171,7 +1171,7 @@ func BenchmarkArtifactBlobSQLiteLargePayload(b *testing.B) {
 }
 
 // BenchmarkArtifactBlobSQLiteAggregatePayload reads and retains multiple
-// BLOBs in one read transaction. Unlike the single-BLOB benchmark, this
+// BLOBs (4 and 16 x 16 MiB) in one read transaction. Unlike the single-BLOB benchmark, this
 // intentionally keeps every scanned payload live until the iteration ends,
 // exposing aggregate Go allocation pressure for import-like staging. Fixtures
 // are synthetic and setup is outside the timed region.
