@@ -501,33 +501,81 @@ func TestWalkFullArtifactArchiveRejectsBlobHashEvenWithValidArchiveChecksum(t *t
 	}
 }
 
-// writeFullArtifactStreamSpool creates a private test spool, writes the complete
-// fixture, syncs it, and rewinds it for independent preflight/replay passes.
-func writeFullArtifactStreamSpool(t testing.TB, data []byte) (*os.File, string, int64) {
+// createFullArtifactStreamSpool creates a private test spool, writes the input,
+// syncs it, and rewinds it. Any failure closes and removes the partial spool.
+func createFullArtifactStreamSpool(t testing.TB, src io.Reader) (*os.File, string, int64, error) {
 	t.Helper()
 	file, err := os.CreateTemp(t.TempDir(), "loom-full-archive-*.spool")
 	if err != nil {
-		t.Fatal(err)
+		return nil, "", 0, err
 	}
 	path := file.Name()
-	if _, err := io.Copy(file, bytes.NewReader(data)); err != nil {
-		_ = file.Close()
-		t.Fatal(err)
+	ok := false
+	defer func() {
+		if !ok {
+			_ = file.Close()
+			_ = os.Remove(path)
+		}
+	}()
+	if _, err := io.Copy(file, src); err != nil {
+		return nil, path, 0, err
 	}
 	if err := file.Sync(); err != nil {
-		_ = file.Close()
-		t.Fatal(err)
+		return nil, path, 0, err
 	}
 	info, err := file.Stat()
 	if err != nil {
-		_ = file.Close()
-		t.Fatal(err)
+		return nil, path, 0, err
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		_ = file.Close()
+		return nil, path, 0, err
+	}
+	ok = true
+	return file, path, info.Size(), nil
+}
+
+func writeFullArtifactStreamSpool(t testing.TB, data []byte) (*os.File, string, int64) {
+	t.Helper()
+	file, path, size, err := createFullArtifactStreamSpool(t, bytes.NewReader(data))
+	if err != nil {
 		t.Fatal(err)
 	}
-	return file, path, info.Size()
+	return file, path, size
+}
+
+type failingFullArtifactStreamReader struct {
+	remaining int
+}
+
+func (r *failingFullArtifactStreamReader) Read(p []byte) (int, error) {
+	if r.remaining == 0 {
+		return 0, fmt.Errorf("injected spool source failure")
+	}
+	if len(p) > r.remaining {
+		p = p[:r.remaining]
+	}
+	for i := range p {
+		p[i] = 'x'
+	}
+	r.remaining -= len(p)
+	return len(p), nil
+}
+
+func TestCreateFullArtifactStreamSpoolRemovesPartialFileOnCopyFailure(t *testing.T) {
+	file, path, _, err := createFullArtifactStreamSpool(t, &failingFullArtifactStreamReader{remaining: 32})
+	if err == nil {
+		_ = file.Close()
+		t.Fatal("expected injected source failure")
+	}
+	if file != nil {
+		_ = file.Close()
+	}
+	if path == "" {
+		t.Fatal("expected partial spool path for cleanup assertion")
+	}
+	if _, statErr := os.Stat(path); !os.IsNotExist(statErr) {
+		t.Fatalf("partial spool still exists after copy failure: %v", statErr)
+	}
 }
 
 func openFullArtifactStreamApplyStore(t testing.TB) *Store {
