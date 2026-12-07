@@ -103,12 +103,12 @@ func BenchmarkArtifactBlobSQLiteWrite(b *testing.B) {
 		payload := payloads[name]
 		b.Run(name, func(b *testing.B) {
 			store, path := openArtifactBenchmarkStore(b)
-			defer db.Close()
+			defer store.Close()
 			digest := sha256.Sum256(payload)
 			b.SetBytes(int64(len(payload)))
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
-				tx, err := db.Begin()
+				tx, err := store.DB.Begin()
 				if err != nil {
 					b.Fatal(err)
 				}
@@ -126,20 +126,19 @@ func BenchmarkArtifactBlobSQLiteWrite(b *testing.B) {
 					b.Fatal(err)
 				}
 			}
-			reportArtifactCASDatabaseSize(b, db, path)
+			reportArtifactDatabaseSize(b, store, path)
 		})
 	}
 }
-
 func BenchmarkArtifactBlobSQLiteRead(b *testing.B) {
 	payloads := artifactBenchmarkPayloads()
 	for _, name := range sortedArtifactBenchmarkPayloadNames(payloads) {
 		payload := payloads[name]
 		b.Run(name, func(b *testing.B) {
 			store, path := openArtifactBenchmarkStore(b)
-			defer db.Close()
+			defer store.Close()
 			digest := sha256.Sum256(payload)
-			if _, err := db.Exec("INSERT INTO artifact_bench(id, sha256, content) VALUES(?,?,?)",
+			if _, err := store.DB.Exec("INSERT INTO artifact_bench(id, sha256, content) VALUES(?,?,?)",
 				"artifact", digest[:], payload); err != nil {
 				b.Fatal(err)
 			}
@@ -147,7 +146,7 @@ func BenchmarkArtifactBlobSQLiteRead(b *testing.B) {
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
 				var got []byte
-				if err := db.QueryRow("SELECT content FROM artifact_bench WHERE id=?", "artifact").Scan(&got); err != nil {
+				if err := store.DB.QueryRow("SELECT content FROM artifact_bench WHERE id=?", "artifact").Scan(&got); err != nil {
 					b.Fatal(err)
 				}
 				if len(got) != len(payload) {
@@ -158,7 +157,6 @@ func BenchmarkArtifactBlobSQLiteRead(b *testing.B) {
 		})
 	}
 }
-
 func BenchmarkArtifactBlobJSONLBase64(b *testing.B) {
 	payloads := artifactBenchmarkPayloads()
 	for _, name := range sortedArtifactBenchmarkPayloadNames(payloads) {
@@ -189,8 +187,8 @@ func BenchmarkArtifactBlobSQLiteCorpusFootprint(b *testing.B) {
 	names := sortedArtifactBenchmarkPayloadNames(payloads)
 
 	store, path := openArtifactBenchmarkStore(b)
-	defer db.Close()
-	if _, err := db.Exec(`CREATE TABLE artifact_corpus (
+	defer store.Close()
+	if _, err := store.DB.Exec(`CREATE TABLE artifact_corpus (
 		sha256 BLOB PRIMARY KEY,
 		content BLOB NOT NULL
 	)`); err != nil {
@@ -207,7 +205,7 @@ func BenchmarkArtifactBlobSQLiteCorpusFootprint(b *testing.B) {
 	b.ResetTimer()
 
 	for i := 0; i < b.N; i++ {
-		tx, err := db.Begin()
+		tx, err := store.DB.Begin()
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -227,7 +225,7 @@ func BenchmarkArtifactBlobSQLiteCorpusFootprint(b *testing.B) {
 
 	b.StopTimer()
 	var storedBlobs int
-	if err := db.QueryRow("SELECT COUNT(*) FROM artifact_corpus").Scan(&storedBlobs); err != nil {
+	if err := store.DB.QueryRow("SELECT COUNT(*) FROM artifact_corpus").Scan(&storedBlobs); err != nil {
 		b.Fatalf("count stored corpus blobs: %v", err)
 	}
 	if storedBlobs != len(names) {
@@ -236,389 +234,6 @@ func BenchmarkArtifactBlobSQLiteCorpusFootprint(b *testing.B) {
 	b.ReportMetric(float64(storedBlobs), "stored-blobs")
 	reportArtifactDatabaseSize(b, store, path)
 }
-
-// The following archive-format benchmarks are deliberately isolated from the
-// production export/import path. They compare wire-format CPU, allocations, and
-// encoded size for the same deterministic payload before a V4 format is chosen.
-type artifactArchiveHeader struct {
-	Type   string `json:"type"`
-	ID     string `json:"id"`
-	SHA256 string `json:"sha256"`
-	Size   int    `json:"size"`
-}
-
-type artifactArchiveChunk struct {
-	Type  string `json:"type"`
-	ID    string `json:"id"`
-	Index int    `json:"index"`
-	Count int    `json:"count"`
-	Data  string `json:"data"`
-}
-
-func writeArtifactBase64JSONL(w *bytes.Buffer, payload []byte) error {
-	record := artifactBenchmarkRecord{
-		ID: "artifact", SHA256: fmt.Sprintf("%x", sha256.Sum256(payload)), Content: payload,
-	}
-	return json.NewEncoder(w).Encode(record)
-}
-
-func writeArtifactChunkedJSONL(w *bytes.Buffer, payload []byte, chunkSize int) error {
-	if chunkSize <= 0 {
-		return fmt.Errorf("chunk size must be positive")
-	}
-	digest := fmt.Sprintf("%x", sha256.Sum256(payload))
-	count := (len(payload) + chunkSize - 1) / chunkSize
-	header := artifactArchiveHeader{Type: "artifact_blob", ID: "artifact", SHA256: digest, Size: len(payload)}
-	if err := json.NewEncoder(w).Encode(header); err != nil {
-		return err
-	}
-	encoder := json.NewEncoder(w)
-	for index, offset := 0, 0; offset < len(payload); index, offset = index+1, offset+chunkSize {
-		end := offset + chunkSize
-		if end > len(payload) {
-			end = len(payload)
-		}
-		chunk := artifactArchiveChunk{
-			Type: "artifact_blob_chunk", ID: "artifact", Index: index, Count: count,
-			Data: base64.RawStdEncoding.EncodeToString(payload[offset:end]),
-		}
-		if err := encoder.Encode(chunk); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func writeArtifactFramed(w *bytes.Buffer, payload []byte) error {
-	header, err := json.Marshal(artifactArchiveHeader{
-		Type: "artifact_blob", ID: "artifact",
-		SHA256: fmt.Sprintf("%x", sha256.Sum256(payload)), Size: len(payload),
-	})
-	if err != nil {
-		return err
-	}
-	if uint64(len(header)) > uint64(^uint32(0)) {
-		return fmt.Errorf("artifact metadata header too large")
-	}
-	var prefix [4]byte
-	binary.BigEndian.PutUint32(prefix[:], uint32(len(header)))
-	if _, err := w.Write(prefix[:]); err != nil {
-		return err
-	}
-	if _, err := w.Write(header); err != nil {
-		return err
-	}
-	var size [8]byte
-	binary.BigEndian.PutUint64(size[:], uint64(len(payload)))
-	if _, err := w.Write(size[:]); err != nil {
-		return err
-	}
-	_, err = w.Write(payload)
-	return err
-}
-
-// readArtifactFramed reads exactly one bounded candidate frame. It streams
-// payload bytes to dst while hashing them; it never allocates by payload size.
-// Archive-level headers/trailers and whole-archive checksums are intentionally
-// outside this single-frame helper.
-func validateArtifactMetadataJSON(metadata []byte) error {
-	if !utf8.Valid(metadata) {
-		return fmt.Errorf("metadata is not valid UTF-8")
-	}
-	decoder := json.NewDecoder(bytes.NewReader(metadata))
-	decoder.UseNumber()
-	if err := consumeArtifactJSONValue(decoder, 0); err != nil {
-		return err
-	}
-	if _, err := decoder.Token(); err != io.EOF {
-		if err == nil {
-			return fmt.Errorf("metadata contains trailing JSON")
-		}
-		return err
-	}
-	return nil
-}
-
-func consumeArtifactJSONValue(decoder *json.Decoder, depth int) error {
-	if depth > 64 {
-		return fmt.Errorf("metadata JSON nesting exceeds limit")
-	}
-	token, err := decoder.Token()
-	if err != nil {
-		return err
-	}
-	delimiter, ok := token.(json.Delim)
-	if !ok {
-		return nil
-	}
-	switch delimiter {
-	case '{':
-		keys := make([]string, 0)
-		for decoder.More() {
-			keyToken, err := decoder.Token()
-			if err != nil {
-				return err
-			}
-			key, ok := keyToken.(string)
-			if !ok {
-				return fmt.Errorf("metadata object key is not a string")
-			}
-			for _, previous := range keys {
-				if strings.EqualFold(previous, key) {
-					return fmt.Errorf("duplicate or ambiguous metadata key %q", key)
-				}
-			}
-			keys = append(keys, key)
-			if err := consumeArtifactJSONValue(decoder, depth+1); err != nil {
-				return err
-			}
-		}
-		end, err := decoder.Token()
-		if err != nil || end != json.Delim('}') {
-			return fmt.Errorf("invalid metadata object termination")
-		}
-	case '[':
-		for decoder.More() {
-			if err := consumeArtifactJSONValue(decoder, depth+1); err != nil {
-				return err
-			}
-		}
-		end, err := decoder.Token()
-		if err != nil || end != json.Delim(']') {
-			return fmt.Errorf("invalid metadata array termination")
-		}
-	default:
-		return fmt.Errorf("unexpected metadata delimiter %q", delimiter)
-	}
-	return nil
-}
-
-func readArtifactFramed(r io.Reader, dst io.Writer, maxMetadata, maxPayload uint64) (artifactArchiveHeader, error) {
-	var header artifactArchiveHeader
-	var prefix [4]byte
-	if _, err := io.ReadFull(r, prefix[:]); err != nil {
-		return header, fmt.Errorf("read metadata length: %w", err)
-	}
-	metadataLen := uint64(binary.BigEndian.Uint32(prefix[:]))
-	if metadataLen == 0 || metadataLen > maxMetadata || metadataLen > uint64(^uint(0)>>1) {
-		return header, fmt.Errorf("metadata length %d outside limit", metadataLen)
-	}
-	metadata := make([]byte, int(metadataLen))
-	if _, err := io.ReadFull(r, metadata); err != nil {
-		return header, fmt.Errorf("read metadata: %w", err)
-	}
-	if err := validateArtifactMetadataJSON(metadata); err != nil {
-		return header, fmt.Errorf("validate metadata: %w", err)
-	}
-	decoder := json.NewDecoder(bytes.NewReader(metadata))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&header); err != nil {
-		return header, fmt.Errorf("decode metadata: %w", err)
-	}
-	if header.Type != "artifact_blob" || header.ID == "" || header.Size < 0 {
-		return header, fmt.Errorf("invalid artifact metadata")
-	}
-	if uint64(header.Size) > maxPayload {
-		return header, fmt.Errorf("payload size %d exceeds limit", header.Size)
-	}
-	var sizeBytes [8]byte
-	if _, err := io.ReadFull(r, sizeBytes[:]); err != nil {
-		return header, fmt.Errorf("read payload length: %w", err)
-	}
-	payloadLen := binary.BigEndian.Uint64(sizeBytes[:])
-	if payloadLen != uint64(header.Size) || payloadLen > maxPayload || payloadLen > uint64(^uint64(0)>>1) {
-		return header, fmt.Errorf("payload length does not match bounded metadata size")
-	}
-	expected, err := hex.DecodeString(header.SHA256)
-	if err != nil || len(expected) != sha256.Size {
-		return header, fmt.Errorf("invalid SHA-256 metadata")
-	}
-	hash := sha256.New()
-	written, err := io.CopyN(io.MultiWriter(dst, hash), r, int64(payloadLen))
-	if err != nil {
-		return header, fmt.Errorf("read payload (%d/%d): %w", written, payloadLen, err)
-	}
-	if written != int64(payloadLen) || !bytes.Equal(hash.Sum(nil), expected) {
-		return header, fmt.Errorf("payload length or SHA-256 mismatch")
-	}
-	var extra [1]byte
-	for {
-		n, err := r.Read(extra[:])
-		if n != 0 {
-			return header, fmt.Errorf("trailing bytes after frame")
-		}
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return header, fmt.Errorf("check frame end: %w", err)
-		}
-	}
-	return header, nil
-}
-
-func BenchmarkArtifactArchiveEncoding(b *testing.B) {
-	payloads := artifactBenchmarkPayloads()
-	for _, name := range sortedArtifactBenchmarkPayloadNames(payloads) {
-		payload := payloads[name]
-		b.Run(name, func(b *testing.B) {
-			b.Run("base64-jsonl", func(b *testing.B) {
-				var output bytes.Buffer
-				b.SetBytes(int64(len(payload)))
-				b.ReportAllocs()
-				b.ResetTimer()
-				for i := 0; i < b.N; i++ {
-					output.Reset()
-					if err := writeArtifactBase64JSONL(&output, payload); err != nil {
-						b.Fatal(err)
-					}
-				}
-				b.StopTimer()
-				b.ReportMetric(float64(output.Len()), "encoded-B")
-			})
-			for _, chunkSize := range []int{64 << 10, 256 << 10, 1 << 20} {
-				b.Run(fmt.Sprintf("chunked-jsonl-%dKiB", chunkSize/1024), func(b *testing.B) {
-					var output bytes.Buffer
-					b.SetBytes(int64(len(payload)))
-					b.ReportAllocs()
-					b.ResetTimer()
-					for i := 0; i < b.N; i++ {
-						output.Reset()
-						if err := writeArtifactChunkedJSONL(&output, payload, chunkSize); err != nil {
-							b.Fatal(err)
-						}
-					}
-					b.StopTimer()
-					b.ReportMetric(float64(output.Len()), "encoded-B")
-				})
-			}
-			b.Run("framed-binary", func(b *testing.B) {
-				var output bytes.Buffer
-				b.SetBytes(int64(len(payload)))
-				b.ReportAllocs()
-				b.ResetTimer()
-				for i := 0; i < b.N; i++ {
-					output.Reset()
-					if err := writeArtifactFramed(&output, payload); err != nil {
-						b.Fatal(err)
-					}
-				}
-				b.StopTimer()
-				b.ReportMetric(float64(output.Len()), "encoded-B")
-			})
-		})
-	}
-}
-
-// artifactCASPath maps a SHA-256 digest to a sharded filesystem path. The
-// benchmark keeps this layout identical for write, read, and corpus-footprint
-// measurements; it is not yet a production storage implementation.
-func artifactCASPath(root string, payload []byte) (string, error) {
-	digest := sha256.Sum256(payload)
-	encoded := hex.EncodeToString(digest[:])
-	dir := filepath.Join(root, encoded[:2])
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, encoded), nil
-}
-
-// writeArtifactCASFile models durable immutable CAS insertion: write a private
-// temporary file, fsync its bytes, atomically publish it, then fsync its parent
-// directory. The caller uses unique payloads in write benchmarks.
-func writeArtifactCASFile(root string, payload []byte) error {
-	target, err := artifactCASPath(root, payload)
-	if err != nil {
-		return err
-	}
-	if _, err := os.Stat(target); err == nil {
-		return nil
-	} else if !os.IsNotExist(err) {
-		return err
-	}
-	dir := filepath.Dir(target)
-	tmp, err := os.CreateTemp(dir, ".artifact-*")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName)
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(payload); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpName, target); err != nil {
-		return err
-	}
-	dirFile, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	if err := dirFile.Sync(); err != nil {
-		_ = dirFile.Close()
-		return err
-	}
-	return dirFile.Close()
-}
-
-func openArtifactCASBenchmarkDB(b *testing.B, synchronous string) (*sql.DB, string) {
-	b.Helper()
-	if synchronous != "NORMAL" && synchronous != "FULL" {
-		b.Fatalf("unsupported SQLite synchronous mode %q", synchronous)
-	}
-	path := filepath.Join(b.TempDir(), "artifact-cas.db")
-	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(" + synchronous + ")&_pragma=foreign_keys(ON)"
-	db, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		b.Fatalf("open isolated SQLite CAS benchmark database: %v", err)
-	}
-	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(`CREATE TABLE artifact_cas (
-		sha256 BLOB PRIMARY KEY,
-		content BLOB NOT NULL
-	)`); err != nil {
-		_ = db.Close()
-		b.Fatalf("create isolated CAS benchmark table: %v", err)
-	}
-	return db, path
-}
-
-func reportArtifactCASDatabaseSize(b *testing.B, db *sql.DB, dbPath string) {
-	b.Helper()
-	b.StopTimer()
-	var busy, logFrames, checkpointedFrames int
-	if err := db.QueryRow("PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &logFrames, &checkpointedFrames); err != nil {
-		b.Fatalf("checkpoint isolated CAS database before measuring size: %v", err)
-	}
-	if busy != 0 {
-		b.Fatalf("WAL checkpoint remained busy: busy=%d log=%d checkpointed=%d", busy, logFrames, checkpointedFrames)
-	}
-	for _, item := range []struct{ suffix, metric string }{
-		{"", "db-file-B"},
-		{"-wal", "wal-file-B"},
-	} {
-		if info, err := os.Stat(dbPath + item.suffix); err == nil {
-			b.ReportMetric(float64(info.Size()), item.metric)
-		}
-	}
-}
-
-// BenchmarkArtifactBlobCASWrite compares one durable immutable insertion per
-// operation. SQLite uses WAL + synchronous=FULL and one transaction per blob.
-// Filesystem CAS uses a 0600 temporary file, file fsync, atomic rename, and
-// parent-directory fsync. Hashing and payload copying are inside the timed
-// operation for both implementations.
 func BenchmarkArtifactBlobCASWrite(b *testing.B) {
 	payloads := artifactBenchmarkPayloads()
 	for _, name := range sortedArtifactBenchmarkPayloadNames(payloads) {
