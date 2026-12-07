@@ -657,6 +657,9 @@ func TestFullArtifactArchiveSpoolCancellationRollsBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := spool.Seek(0, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
 
 	store := openFullArtifactStreamApplyStore(t)
 	defer store.Close()
