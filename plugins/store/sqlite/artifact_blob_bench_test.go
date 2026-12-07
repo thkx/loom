@@ -939,18 +939,17 @@ func readArtifactArchive(r io.Reader, dst io.Writer, limits artifactArchiveLimit
 				return nil, fmt.Errorf("archive checksum mismatch")
 			}
 			var extra [1]byte
-			for {
-				n, err := r.Read(extra[:])
-				if n != 0 {
-					return nil, fmt.Errorf("trailing bytes after archive trailer")
-				}
-				if err == io.EOF {
-					return headers, nil
-				}
-				if err != nil {
-					return nil, fmt.Errorf("check archive EOF: %w", err)
-				}
+			n, err := io.ReadFull(r, extra[:])
+			if n != 0 {
+				return nil, fmt.Errorf("trailing bytes after archive trailer")
 			}
+			if err == io.EOF {
+				return headers, nil
+			}
+			if err != nil {
+				return nil, fmt.Errorf("check archive EOF: %w", err)
+			}
+			return nil, fmt.Errorf("unexpected archive EOF state")
 		}
 		_, _ = digest.Write(prefix[:])
 		if metadataLen == 0 || metadataLen > limits.MaxMetadataBytes || metadataLen > uint64(^uint(0)>>1) {
