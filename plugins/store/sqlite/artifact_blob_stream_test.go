@@ -13,7 +13,12 @@ func TestReadArtifactFramedRejectsZeroProgressDuringPayload(t *testing.T) {
 	if err := writeArtifactFramed(&encoded, []byte("payload")); err != nil {
 		t.Fatal(err)
 	}
-	reader := artifactArchiveZeroProgressReader{reader: bytes.NewReader(encoded.Bytes())}
+	data := encoded.Bytes()
+	metadataLen := int(binary.BigEndian.Uint32(data[:4]))
+	reader := &artifactArchiveStallReader{
+		reader:  bytes.NewReader(data),
+		stallAt: 4 + metadataLen + 8,
+	}
 	if _, err := readArtifactFramed(reader, &bytes.Buffer{}, 1<<20, 1<<20); !errors.Is(err, io.ErrNoProgress) {
 		t.Fatalf("readArtifactFramed error = %v, want io.ErrNoProgress", err)
 	}
@@ -26,7 +31,13 @@ func TestReadArtifactArchiveRejectsZeroProgressDuringPayload(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	reader := artifactArchiveZeroProgressReader{reader: bytes.NewReader(encoded.Bytes())}
+	data := encoded.Bytes()
+	metadataStart := len(artifactArchiveMagic) + 4
+	metadataLen := int(binary.BigEndian.Uint32(data[len(artifactArchiveMagic):metadataStart]))
+	reader := &artifactArchiveStallReader{
+		reader:  bytes.NewReader(data),
+		stallAt: metadataStart + metadataLen + 8,
+	}
 	if _, err := readArtifactArchive(reader, &bytes.Buffer{}, testArtifactArchiveLimits()); !errors.Is(err, io.ErrNoProgress) {
 		t.Fatalf("readArtifactArchive error = %v, want io.ErrNoProgress", err)
 	}
