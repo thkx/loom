@@ -428,3 +428,37 @@ This is deliberately **not** an archive reader or a production API: it handles e
 
 
 The current reader prototype also validates metadata as strict UTF-8, rejects duplicate or case/Unicode-fold-equivalent JSON keys before struct decoding, and caps metadata nesting at 64 levels. Tests cover duplicate `size`/`SIZE` aliases and invalid UTF-8. This remains test-only candidate code; a production V4 validator must enforce the same ambiguity rules, and the archive-level integrity requirements above remain open.
+
+
+## 23. First repeatable microbenchmark results (2026-12-07)
+
+The new `.github/workflows/artifact-bench.yml` ran successfully in GitHub Actions run [47722980149](https://github.com/thkx/loom/actions/runs/47722980149). Environment: Ubuntu 26.04.1, Go 1.27.3, linux/amd64, AMD EPYC 7763 64-Core Processor. Each benchmark used `-benchtime=3x -count=3`; values below are medians across the three benchmark samples. The synthetic fixtures are deterministic and are not a representative production corpus.
+
+### Serialization-only comparison
+
+For a 1 MiB deterministic binary fixture:
+
+| Candidate | Median encode time | Encoded bytes | Median allocated bytes/op |
+|---|---:|---:|---:|
+| Single Base64 JSONL | 1.62 ms | 1,398,211 | 934,770 |
+| Chunked Base64 JSONL, 64 KiB | 4.96 ms | 1,399,498 | 3,848,192 |
+| Chunked Base64 JSONL, 256 KiB | 4.61 ms | 1,398,544 | 3,759,274 |
+| Chunked Base64 JSONL, 1 MiB | 5.25 ms | 1,398,311 | 3,736,960 |
+| Framed binary | 0.74 ms | 1,048,719 | 353,437 |
+
+For the 256 KiB binary fixture, framed binary was 0.187 ms and 262,286 encoded bytes; single Base64 JSONL was 0.412 ms and 349,635 bytes. On these fixtures, framed binary was about 2.2x faster and about 25% smaller than single-record Base64 JSONL. Chunked JSONL incurred substantially more allocations in this in-memory writer benchmark.
+
+These figures measure only serialization into a reusable `bytes.Buffer`. They do not include filesystem writes, fsync, archive-wide checksum/trailer, streaming preflight/reader, temporary spooling, SQLite import, or peak RSS. The framed candidate is not yet a complete archive format.
+
+### SQLite BLOB baseline
+
+For a 1 MiB source fixture, SQLite BLOB write median was 2.61 ms (about 402 MB/s); read median was 1.84 ms (about 570 MB/s). Read allocation was about 2.10 MB/op because the benchmark materializes the returned BLOB bytes. These operations use a minimal benchmark table and do not include the proposed production metadata/reference schema.
+
+The 12-blob synthetic corpus has 5,308,416 logical payload bytes. After an explicit `PRAGMA wal_checkpoint(TRUNCATE)`, the SQLite file measured 5,484,544 bytes and the WAL measured 0 bytes. This is a payload-plus-SHA-256-only table; production metadata, refs, indexes, and other workspace data will increase the footprint. The checkpoint is performed outside the timed benchmark interval.
+
+### Decision and remaining gaps
+
+- Keep SQLite BLOB as the leading first-version storage candidate for moderate artifact sizes. The current evidence shows viable basic write/read throughput and modest payload-only footprint overhead, but it does not compare filesystem CAS.
+- Keep framed binary as the leading archive encoding candidate. It is smaller and faster in the current serialization-only comparison, but do not select it until a complete streaming archive reader/writer, trailer checksum, bounded spool, malformed/truncated multi-frame tests, and end-to-end export/preflight/import round trip exist.
+- Single Base64 JSONL remains the simpler compatibility candidate for small payloads; chunked JSONL currently looks unattractive in allocation and CPU cost, though the writer implementation itself may influence this result.
+- Next benchmark gap: compare SQLite BLOB with filesystem content-addressed storage using equivalent durability, deduplication, and read semantics, then benchmark the complete streaming archive pipeline. No production storage or wire-format decision is made by these microbenchmarks.
