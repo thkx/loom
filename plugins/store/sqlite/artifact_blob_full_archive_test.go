@@ -107,6 +107,7 @@ func readFullArtifactArchive(r io.Reader) (*fullArtifactArchive, error) {
 		var object map[string]any
 		decoder := json.NewDecoder(bytes.NewReader(envelope[nested])); decoder.UseNumber()
 		if err := decoder.Decode(&object); err != nil || object == nil { return nil, fmt.Errorf("invalid %s object", kind) }
+		if err := validateFullArtifactRecordFields(kind, object); err != nil { return nil, err }
 		payloadLen := binary.BigEndian.Uint64(data[offset:offset+8]); offset += 8
 		if payloadLen > uint64(trailer-offset) { return nil, fmt.Errorf("truncated payload") }
 		payload := append([]byte(nil), data[offset:offset+int(payloadLen)]...); offset += int(payloadLen)
@@ -164,6 +165,64 @@ func readFullArtifactArchive(r io.Reader) (*fullArtifactArchive, error) {
 		if !found { return nil, fmt.Errorf("orphan blob") }
 	}
 	return out, nil
+}
+
+
+func validateFullArtifactRecordFields(kind string, object map[string]any) error {
+	type fieldRule struct { kind string; required bool }
+	rules := map[string]fieldRule{}
+	add := func(names string, fieldKind string, required bool) {
+		for _, name := range strings.Fields(names) { rules[name] = fieldRule{kind:fieldKind, required:required} }
+	}
+	switch kind {
+	case "header":
+		add("workspace_id", "string", true); add("workspace_path", "string", false); add("exported_at_ms", "integer", true)
+	case "job":
+		add("id task status execution_mode workspace_id", "string", true)
+		add("workspace_path error result", "string", false)
+		add("spent created_at_ms", "integer", true); add("ended_at_ms", "integer", false)
+	case "step":
+		add("job_id step_id input status", "string", true)
+		add("agent output error", "string", false); add("depends_on", "string_array", false)
+		add("updated_at_ms", "integer", true)
+	case "session_event":
+		add("event_id session_id kind", "string", true)
+		add("seq time_ms payload_size_bytes", "integer", true)
+	case "artifact_blob":
+		add("sha256 media_type", "string", true); add("size_bytes", "integer", true)
+	case "artifact_ref":
+		add("id source_path file_name sha256", "string", true)
+		add("job_id step_id event_id", "string", false); add("captured_at_ms", "integer", true)
+	default:
+		return fmt.Errorf("unknown record kind %q", kind)
+	}
+	for key := range object {
+		if _, ok := rules[key]; !ok { return fmt.Errorf("%s has unknown field %q", kind, key) }
+	}
+	for key, rule := range rules {
+		value, exists := object[key]
+		if !exists {
+			if rule.required { return fmt.Errorf("%s missing required field %q", kind, key) }
+			continue
+		}
+		switch rule.kind {
+		case "string":
+			s, ok := value.(string)
+			if !ok || s == "" { return fmt.Errorf("%s field %q must be a non-empty string", kind, key) }
+		case "integer":
+			n, ok := value.(json.Number)
+			if !ok { return fmt.Errorf("%s field %q must be an integer", kind, key) }
+			if _, err := n.Int64(); err != nil { return fmt.Errorf("%s field %q must be an int64", kind, key) }
+		case "string_array":
+			values, ok := value.([]any)
+			if !ok { return fmt.Errorf("%s field %q must be an array", kind, key) }
+			for _, item := range values {
+				s, ok := item.(string)
+				if !ok || s == "" { return fmt.Errorf("%s field %q contains a non-string or empty value", kind, key) }
+			}
+		}
+	}
+	return nil
 }
 
 func stringField(m map[string]any, key string) string { v, _ := m[key].(string); return v }
