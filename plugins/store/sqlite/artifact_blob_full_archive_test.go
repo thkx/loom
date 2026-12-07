@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 type fullArtifactRecord struct {
@@ -219,7 +220,8 @@ func readFullArtifactArchive(r io.Reader) (*fullArtifactArchive, error) {
 				jobID = prefix
 			}
 			seq := intField(object, "seq")
-			if strings.TrimSpace(session) == "" || strings.TrimSpace(eventID) == "" || !jobs[jobID] || events[eventID] || seq < 0 || intField(object, "time_ms") == 0 || intField(object, "payload_size_bytes") != int64(len(payload)) {
+			timeMS := intField(object, "time_ms")
+			if strings.TrimSpace(session) == "" || strings.TrimSpace(eventID) == "" || !jobs[jobID] || events[eventID] || seq < 0 || time.UnixMilli(timeMS).IsZero() || intField(object, "payload_size_bytes") != int64(len(payload)) {
 				return nil, fmt.Errorf("invalid session event")
 			}
 			if _, ok := object["kind"].(string); !ok {
@@ -596,6 +598,41 @@ func TestFullArtifactArchiveV3IdentityCompatibility(t *testing.T) {
 			}
 			if _, err := readFullArtifactArchive(bytes.NewReader(b.Bytes())); err == nil {
 				t.Fatal("expected invalid V3 identity to be rejected")
+			}
+		})
+	}
+}
+
+
+func TestFullArtifactArchiveV3EventTimestampCompatibility(t *testing.T) {
+	job := fullArtifactRecord{kind: "job", object: map[string]any{
+		"id": "job-a", "task": "task", "status": "done", "execution_mode": "archive",
+		"workspace_id": "workspace-a", "spent": 1, "created_at_ms": 1,
+	}}
+	makeEvent := func(timeMS int64) fullArtifactRecord {
+		return fullArtifactRecord{kind: "session_event", object: map[string]any{
+			"event_id": "event-a", "session_id": "job-a", "seq": 0, "kind": "tool",
+			"time_ms": timeMS, "payload_size_bytes": 0,
+		}}
+	}
+	for _, tc := range []struct {
+		name    string
+		timeMS  int64
+		wantErr bool
+	}{
+		{name: "unix epoch is valid", timeMS: 0},
+		{name: "Go zero time is invalid", timeMS: time.Time{}.UnixMilli(), wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var encoded bytes.Buffer
+			if err := writeFullArtifactArchive(&encoded, fullArtifactArchive{
+				workspaceID: "workspace-a", records: []fullArtifactRecord{job, makeEvent(tc.timeMS)},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			_, err := readFullArtifactArchive(bytes.NewReader(encoded.Bytes()))
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("read error = %v, wantErr %v", err, tc.wantErr)
 			}
 		})
 	}
