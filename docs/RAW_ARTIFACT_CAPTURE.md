@@ -538,3 +538,56 @@ The current V2/V3 Memory Archive contract is newline-delimited JSON: its first r
 5. The current candidate fixes the archive digest algorithm to SHA-256 through the V4 magic/version and uses a raw 32-byte trailer digest. If algorithm agility is ever required, introduce it explicitly in a new versioned envelope rather than guessing from trailer bytes.
 
 This is a compatibility rule for future implementation, not an implemented importer dispatch path. The current PR9 branch still contains only the test-only V4 blob-frame experiment; the V2/V3 importer lives in the separate Memory Import branch stack.
+
+
+## 28. V4 完整归档记录语法草案（2026-12-07）
+
+> 状态：供设计评审的候选语法，不是已冻结的 wire contract。它把现有 V2/V3 history records 与二进制 artifact payload 放入同一个可验证快照；具体字段规范、时间编码和资源上限仍需在实现前冻结。
+
+### 固定外层 envelope
+
+- Magic 固定为 8 字节 `LOOMAR4\\n`，用于与 V2/V3 JSONL header 做无歧义分流。
+- 每个 frame 为：4 字节 big-endian metadata 长度、严格 UTF-8 JSON metadata、8 字节 big-endian payload 长度、原始 payload bytes。
+- Trailer 为 4 字节 big-endian `0xffffffff` marker，随后恰好 32 字节 SHA-256。
+- Archive SHA-256 覆盖 magic 和所有 frame 的精确字节（长度前缀、metadata、payload-length 字段、payload）；不覆盖 trailer marker 和 digest。
+- Trailer 后必须是物理 EOF。不能有额外空白、换行或尾随数据。
+
+### 建议 record 顺序与 payload 规则
+
+1. `header`：必须是第一条 frame，payload 长度为 0；包含源 workspace 标识、导出时间和必要的 archive summary。源 workspace 标识只用于 provenance，不作为目标 workspace 授权。
+2. `job`：沿用 V2/V3 job 字段语义，payload 长度为 0。按稳定顺序输出。
+3. `step`：沿用 V2/V3 step 字段语义，payload 长度为 0；必须能关联到本 archive 中的 job。
+4. `session_event`：metadata 保存 event ID、session ID、序号、kind 和时间；payload 保存原始 event payload bytes，避免把大 payload 再编码进 JSON 字符串。按 session/sequence 稳定排序。
+5. `artifact_blob`：metadata 保存 SHA-256、声明字节数和提示性 media type；payload 是原始 blob bytes。每个 workspace-scoped digest 只输出一次，按 digest 稳定排序。
+6. `artifact_ref`：metadata 保存 ref ID、可选 job/step/event provenance、规范化 source_path、file_name、blob SHA-256 和 captured_at；payload 长度为 0。必须在对应 blob frame 之后输出，按 captured_at/ref ID 稳定排序。
+
+这个顺序使 preflight 可以在不保留 blob payload 的情况下建立 job/step/blob identity sets，并在读取 refs 时验证引用闭包。event_id 是保留 provenance：如果对应 event frame 存在，校验 session ownership；如果因 retention 不在 archive 中，保留 ID，不虚构 event。job/step 仍是结构性边，必须在 archive 中存在且归属一致。
+
+### Metadata 规则
+
+- 每种 record type 有独立的允许字段集合、必需字段和字段类型；未知字段一律拒绝，不能静默忽略。
+- 拒绝无效 UTF-8、重复 JSON key，以及 Unicode SimpleFold 等价的大小写/字符变体 key。
+- 字符串字段必须满足各自语义约束；digest 使用小写 64 位 hex；size 和计数使用非负整数并在转换/累加前检查溢出。
+- `source_path` 必须是 workspace-relative、规范化且不逃逸的路径；`file_name` 只用于展示，不能替代路径校验。
+- metadata JSON 的序列化由固定 Go struct 和固定字段顺序产生；reader 仍按 exact frame bytes 校验 archive digest，不通过重新 marshal 来计算 checksum。
+- 时间字段需要在正式 wire spec 中统一为明确单位/格式；不得混用未标注的秒、毫秒和 RFC3339 值。
+
+### Closure 与限制
+
+- Header 必须声明 archive 版本和 source workspace scope；目标 workspace 由导入调用方显式指定，导入时重映射。
+- 每个 job/step/ref ID 在其作用域内唯一；每个 blob digest 在单一 source workspace 内唯一；重复或冲突记录失败。
+- 每个 ref 必须解析到同一 archive 中、同一 workspace scope 的 blob。建议拒绝没有任何 ref 指向的孤立 blob，避免归档无用数据；若未来确需保留 orphan blobs，必须在新契约中明确说明。
+- header、job、step、event、blob、ref 分别受 record grammar 约束；同时独立限制 metadata bytes、event payload bytes、单 blob bytes、aggregate payload bytes、record count 和 total archive bytes。
+- header、job、step、ref 的 payload 长度必须为 0；event/blob payload 长度必须与 metadata 声明完全一致。
+- Preflight 必须验证 trailer 和 EOF、identity closure、provenance、长度与 hash，再打开目标 DB write transaction。Apply 重放同一 private spool，在一个 transaction 中写入，并对照 preflight summary 后才 commit。
+
+### 仍未冻结的决定
+
+1. Header/job/step/event metadata 的精确字段表，以及 V2/V3 字段在 V4 中的映射。
+2. 时间字段统一采用 Unix milliseconds 还是 RFC3339 UTC。
+3. event payload、metadata、per-blob、aggregate payload、record count、total archive 的独立上限。
+4. 是否允许无 ref 的 blob（当前建议拒绝）。
+5. 归档中 job/step/event 的顺序与现有 V2/V3 exporter/importer 的字段/语义映射验收。
+6. 代表性 fixtures 下的端到端 export、preflight、apply、RSS、WAL 和 rollback 测量。
+
+该草案不是要求立即实现完整 V4。下一步应先将字段表与时间/限额策略和现有 Memory Import 两遍 spool/apply contract 对齐，再决定是否冻结格式。当前 test-only multi-frame reader 仍只验证 blob frame envelope，不能据此宣称完整 V4 archive 已实现。
