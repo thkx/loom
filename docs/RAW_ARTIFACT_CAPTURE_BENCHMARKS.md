@@ -85,3 +85,47 @@
 5. 在没有真实 artifact 分布前，继续明确标注 synthetic，不从合成数据推断用户数据的 p95/p99 或产品限额。
 
 PR #9 继续保持 Draft；本记录只补充测量证据，不批准生产格式冻结或启动生产 importer 实现。
+
+## 6. 多 Blob 聚合写入成功 commit 对照
+
+```text
+Run: 47788641941
+Commit under test: f2465be (benchmark implementation identical to 600f6fa)
+Runner: GitHub Actions hosted Ubuntu 26.04, Linux amd64
+CPU: AMD EPYC 9V74 80-Core Processor
+Go: 1.27.3
+SQLite driver: modernc.org/sqlite v1.33.1
+Command: -benchtime=10x -count=5
+```
+
+新增的 `BenchmarkArtifactBlobSQLiteAggregateWriteCommit` 在单个 SQLite transaction 中写入多个 16 MiB Blob 并成功 commit。每轮重复 upsert 固定 ID，避免 benchmark 校准时数据库无限增长；fixture 在计时区外生成。测试在计时结束后验证行数和 SHA-256，并在每次 commit 后采样 WAL 文件大小。数据是合成 payload，不是生产 Artifact Store 或 V4 importer。
+
+| Fixture | Total payload | Median time/op | Approx. throughput | Go bytes/op | Allocs/op | DB file after run | Max WAL file observed after commit |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 × 16 MiB | 64 MiB | 164.07 ms | 409 MB/s | 2,346 B | 63 | 67,330,048 B | 67,897,632 B |
+| 16 × 16 MiB | 256 MiB | 707.06 ms | 379 MB/s | 6,586 B | 219 | 268,861,440 B | 270,609,872 B |
+
+同一 run 的聚合 rollback 对照：
+
+| Fixture | Median rollback time/op | Approx. throughput | Go bytes/op | Allocs/op | DB after rollback |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 4 × 16 MiB | 185.41 ms | 362 MB/s | 1,909 B | 59 | 155,648 B |
+| 16 × 16 MiB | 752.07 ms | 357 MB/s | 6,133 B | 215 | 155,648 B |
+
+这次结果给出了 commit 与 rollback 的成本对照：在该 hosted runner 和 driver 下，commit 的中位耗时低于 rollback 基准，但 commit 会留下约等于 payload 量级的数据库增长，并在 commit 后观察到约 64 MiB / 258 MiB 的 WAL 文件峰值样本。Rollback fixture 结束后 DB 回到 155,648 B，WAL 经 checkpoint/truncate 为 0 B。
+
+注意：WAL 采样发生在每次 commit 之后，并非事务写入过程中的连续峰值采样；数据库大小是 benchmark 结束时的文件大小。它们不能证明瞬时峰值、磁盘配额需求或完整归档写入时的 WAL 上界。Go B/op 也不包含 fixture payload 的预生成、SQLite/native 内存或进程 RSS。
+
+本次 run 的 WAL 快照压力测试重复 5 次全部通过：64 次 64 KiB 并发写入期间 WAL 为 5,236,552 B，checkpoint 报告 `busy=1`、`log_frames=1271`、`checkpointed_frames=110`；释放快照后恢复断言通过。该独立 WAL 测试进程 maximum RSS 为 150,844 KiB（约 147.3 MiB），不是前述 64 MiB/256 MiB commit/rollback benchmark 进程的 RSS。
+
+本次 hosted runner CPU 为 AMD EPYC 9V74，与第 5 节之前记录的 Intel runner 不同；不同 runner 的数据不应直接当作严格的前后性能回归。此次基准 run 为 [47788641941](https://github.com/thkx/loom/actions/runs/47788641941)，对应源码提交 `f2465be`。该 commit benchmark 实现与当前分支 `600f6fa` 相同；最新提交的 PR 基准仍需单独通过。
+
+## 7. 下一步测量顺序
+
+1. 等待 `600f6fa` 的 PR benchmark 完成，确认最新提交下相同基准通过。
+2. 单独测量 64 MiB/256 MiB 聚合 commit 与 rollback benchmark 进程的 maximum RSS；不能用 WAL 测试 RSS 代替。
+3. 对照现有设计中的 private spool、两遍 preflight/apply 和取消/失败清理语义，识别完整导入路径尚缺的可验证行为。
+4. 生产 spool/preflight/apply 路径存在后，再测端到端峰值 RSS、临时磁盘、DB/WAL、取消和失败清理。
+5. 在没有真实 artifact 分布前，继续明确标注 synthetic，不从合成数据推断用户数据的 p95/p99 或产品限额。
+
+PR #9 继续保持 Draft；本记录只补充测量证据，不批准生产格式冻结或启动生产 importer 实现。
