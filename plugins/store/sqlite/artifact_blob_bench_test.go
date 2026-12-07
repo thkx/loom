@@ -289,9 +289,13 @@ func writeArtifactChunkedJSONL(w *bytes.Buffer, payload []byte, chunkSize int) e
 	return nil
 }
 
-func writeArtifactFramed(w *bytes.Buffer, payload []byte) error {
+func writeArtifactFramed(w io.Writer, payload []byte) error {
+	return writeArtifactFramedWithID(w, "artifact", payload)
+}
+
+func writeArtifactFramedWithID(w io.Writer, id string, payload []byte) error {
 	header, err := json.Marshal(artifactArchiveHeader{
-		Type: "artifact_blob", ID: "artifact",
+		Type: "artifact_blob", ID: id,
 		SHA256: fmt.Sprintf("%x", sha256.Sum256(payload)), Size: len(payload),
 	})
 	if err != nil {
@@ -840,4 +844,181 @@ func BenchmarkArtifactBlobCASCorpusFootprint(b *testing.B) {
 		b.ReportMetric(float64(fileCount), "cas-files")
 		b.ReportMetric(float64(fileBytes), "cas-file-B")
 	})
+}
+
+
+var artifactArchiveMagic = []byte("LOOMAR4\n")
+
+const artifactArchiveTrailerMarker uint32 = ^uint32(0)
+
+type artifactArchiveRecordInput struct {
+	ID      string
+	Payload []byte
+}
+
+type artifactArchiveLimits struct {
+	MaxArchiveBytes        uint64
+	MaxMetadataBytes       uint64
+	MaxBlobBytes           uint64
+	MaxAggregateBlobBytes  uint64
+	MaxRecords             uint64
+}
+
+// writeArtifactArchive writes a bounded-format candidate envelope. The SHA-256
+// trailer covers the magic and every exact frame byte, but not the trailer.
+func writeArtifactArchive(w io.Writer, records []artifactArchiveRecordInput) error {
+	digest := sha256.New()
+	checked := io.MultiWriter(w, digest)
+	if _, err := checked.Write(artifactArchiveMagic); err != nil {
+		return err
+	}
+	for _, record := range records {
+		if err := writeArtifactFramedWithID(checked, record.ID, record.Payload); err != nil {
+			return err
+		}
+	}
+	var marker [4]byte
+	binary.BigEndian.PutUint32(marker[:], artifactArchiveTrailerMarker)
+	if _, err := w.Write(marker[:]); err != nil {
+		return err
+	}
+	_, err := w.Write(digest.Sum(nil))
+	return err
+}
+
+func addArtifactArchiveBytes(total, amount, limit uint64) (uint64, error) {
+	if total > limit || amount > limit-total {
+		return total, fmt.Errorf("archive byte limit exceeded")
+	}
+	return total + amount, nil
+}
+
+// readArtifactArchive verifies multiple blob frames, their identities, the
+// whole-stream checksum trailer, and physical EOF. Payload bytes stream to dst;
+// callers must use a private spool and discard it if any later frame fails.
+func readArtifactArchive(r io.Reader, dst io.Writer, limits artifactArchiveLimits) ([]artifactArchiveHeader, error) {
+	var headers []artifactArchiveHeader
+	if limits.MaxArchiveBytes < uint64(len(artifactArchiveMagic)) || limits.MaxMetadataBytes == 0 ||
+		limits.MaxBlobBytes == 0 || limits.MaxAggregateBlobBytes == 0 || limits.MaxRecords == 0 {
+		return nil, fmt.Errorf("invalid artifact archive limits")
+	}
+	magic := make([]byte, len(artifactArchiveMagic))
+	if _, err := io.ReadFull(r, magic); err != nil {
+		return nil, fmt.Errorf("read archive magic: %w", err)
+	}
+	if !bytes.Equal(magic, artifactArchiveMagic) {
+		return nil, fmt.Errorf("invalid artifact archive magic")
+	}
+	digest := sha256.New()
+	_, _ = digest.Write(magic)
+	totalBytes := uint64(len(magic))
+	var aggregateBytes uint64
+	seenIDs := make(map[string]struct{})
+	seenDigests := make(map[string]struct{})
+
+	for {
+		var prefix [4]byte
+		if _, err := io.ReadFull(r, prefix[:]); err != nil {
+			return nil, fmt.Errorf("read frame or trailer marker: %w", err)
+		}
+		var err error
+		totalBytes, err = addArtifactArchiveBytes(totalBytes, uint64(len(prefix)), limits.MaxArchiveBytes)
+		if err != nil {
+			return nil, err
+		}
+		metadataLen := uint64(binary.BigEndian.Uint32(prefix[:]))
+		if metadataLen == uint64(artifactArchiveTrailerMarker) {
+			totalBytes, err = addArtifactArchiveBytes(totalBytes, sha256.Size, limits.MaxArchiveBytes)
+			if err != nil {
+				return nil, err
+			}
+			var expected [sha256.Size]byte
+			if _, err := io.ReadFull(r, expected[:]); err != nil {
+				return nil, fmt.Errorf("read archive checksum trailer: %w", err)
+			}
+			if !bytes.Equal(digest.Sum(nil), expected[:]) {
+				return nil, fmt.Errorf("archive checksum mismatch")
+			}
+			var extra [1]byte
+			for {
+				n, err := r.Read(extra[:])
+				if n != 0 {
+					return nil, fmt.Errorf("trailing bytes after archive trailer")
+				}
+				if err == io.EOF {
+					return headers, nil
+				}
+				if err != nil {
+					return nil, fmt.Errorf("check archive EOF: %w", err)
+				}
+			}
+		}
+		if metadataLen == 0 || metadataLen > limits.MaxMetadataBytes || metadataLen > uint64(^uint(0)>>1) {
+			return nil, fmt.Errorf("metadata length %d outside limit", metadataLen)
+		}
+		totalBytes, err = addArtifactArchiveBytes(totalBytes, metadataLen, limits.MaxArchiveBytes)
+		if err != nil {
+			return nil, err
+		}
+		metadata := make([]byte, int(metadataLen))
+		if _, err := io.ReadFull(io.TeeReader(r, digest), metadata); err != nil {
+			return nil, fmt.Errorf("read frame metadata: %w", err)
+		}
+		if err := validateArtifactMetadataJSON(metadata); err != nil {
+			return nil, fmt.Errorf("validate frame metadata: %w", err)
+		}
+		var header artifactArchiveHeader
+		decoder := json.NewDecoder(bytes.NewReader(metadata))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&header); err != nil {
+			return nil, fmt.Errorf("decode frame metadata: %w", err)
+		}
+		if header.Type != "artifact_blob" || header.ID == "" || header.Size < 0 {
+			return nil, fmt.Errorf("invalid artifact frame metadata")
+		}
+		if _, exists := seenIDs[header.ID]; exists {
+			return nil, fmt.Errorf("duplicate artifact ID %q", header.ID)
+		}
+		if uint64(len(headers)) >= limits.MaxRecords {
+			return nil, fmt.Errorf("artifact record count exceeds limit")
+		}
+		var sizeBytes [8]byte
+		totalBytes, err = addArtifactArchiveBytes(totalBytes, uint64(len(sizeBytes)), limits.MaxArchiveBytes)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := io.ReadFull(io.TeeReader(r, digest), sizeBytes[:]); err != nil {
+			return nil, fmt.Errorf("read frame payload length: %w", err)
+		}
+		payloadLen := binary.BigEndian.Uint64(sizeBytes[:])
+		if payloadLen != uint64(header.Size) || payloadLen > limits.MaxBlobBytes || payloadLen > uint64(^uint64(0)>>1) {
+			return nil, fmt.Errorf("payload length does not match bounded metadata size")
+		}
+		totalBytes, err = addArtifactArchiveBytes(totalBytes, payloadLen, limits.MaxArchiveBytes)
+		if err != nil {
+			return nil, err
+		}
+		if aggregateBytes > limits.MaxAggregateBlobBytes || payloadLen > limits.MaxAggregateBlobBytes-aggregateBytes {
+			return nil, fmt.Errorf("aggregate artifact payload limit exceeded")
+		}
+		aggregateBytes += payloadLen
+		expected, err := hex.DecodeString(header.SHA256)
+		if err != nil || len(expected) != sha256.Size {
+			return nil, fmt.Errorf("invalid artifact SHA-256 metadata")
+		}
+		if _, exists := seenDigests[string(expected)]; exists {
+			return nil, fmt.Errorf("duplicate artifact blob digest")
+		}
+		blobHash := sha256.New()
+		written, err := io.CopyN(io.MultiWriter(dst, blobHash, digest), r, int64(payloadLen))
+		if err != nil {
+			return nil, fmt.Errorf("read artifact payload (%d/%d): %w", written, payloadLen, err)
+		}
+		if written != int64(payloadLen) || !bytes.Equal(blobHash.Sum(nil), expected) {
+			return nil, fmt.Errorf("artifact payload length or SHA-256 mismatch")
+		}
+		seenIDs[header.ID] = struct{}{}
+		seenDigests[string(expected)] = struct{}{}
+		headers = append(headers, header)
+	}
 }
