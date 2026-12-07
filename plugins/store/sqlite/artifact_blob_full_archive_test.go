@@ -246,6 +246,29 @@ func TestFullArtifactArchiveRoundTripAndClosure(t *testing.T) {
 	if got.workspaceID != archive.workspaceID || len(got.records) != len(archive.records)+1 { t.Fatalf("unexpected decoded archive: %+v", got) }
 }
 
+
+func TestFullArtifactArchiveRejectsInvalidRecordFields(t *testing.T) {
+	validJob := map[string]any{"id":"job-a","task":"task","status":"done","execution_mode":"archive","workspace_id":"workspace-a","spent":1,"created_at_ms":1}
+	tests := []struct {
+		name string
+		job map[string]any
+	}{
+		{"missing required", map[string]any{"id":"job-a","task":"task","status":"done","execution_mode":"archive","workspace_id":"workspace-a","spent":1}},
+		{"unknown field", map[string]any{"id":"job-a","task":"task","status":"done","execution_mode":"archive","workspace_id":"workspace-a","spent":1,"created_at_ms":1,"future_field":"x"}},
+		{"wrong integer type", map[string]any{"id":"job-a","task":"task","status":"done","execution_mode":"archive","workspace_id":"workspace-a","spent":"1","created_at_ms":1}},
+		{"explicit null optional", map[string]any{"id":"job-a","task":"task","status":"done","execution_mode":"archive","workspace_id":"workspace-a","spent":1,"created_at_ms":1,"ended_at_ms":nil}},
+		{"empty optional", map[string]any{"id":"job-a","task":"task","status":"done","execution_mode":"archive","workspace_id":"workspace-a","spent":1,"created_at_ms":1,"error":""}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var encoded bytes.Buffer
+			if err := writeFullArtifactArchive(&encoded, fullArtifactArchive{workspaceID:"workspace-a",records:[]fullArtifactRecord{{kind:"job",object:tt.job}}}); err != nil { t.Fatal(err) }
+			if _, err := readFullArtifactArchive(bytes.NewReader(encoded.Bytes())); err == nil { t.Fatal("expected strict field validation failure") }
+		})
+	}
+	if err := validateFullArtifactRecordFields("job", validJob); err != nil { t.Fatalf("valid job rejected: %v", err) }
+}
+
 func TestFullArtifactArchiveRejectsInvalidGrammar(t *testing.T) {
 	payload := []byte("blob")
 	sum := sha256.Sum256(payload); digest := hex.EncodeToString(sum[:])
