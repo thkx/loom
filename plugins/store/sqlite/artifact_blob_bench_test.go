@@ -1051,7 +1051,7 @@ func readArtifactArchive(r io.Reader, dst io.Writer, limits artifactArchiveLimit
 			return nil, err
 		}
 		metadata := make([]byte, int(metadataLen))
-		if _, err := io.ReadFull(io.TeeReader(r, digest), metadata); err != nil {
+		if _, err := readArtifactFull(io.TeeReader(r, digest), metadata); err != nil {
 			return nil, fmt.Errorf("read frame metadata: %w", err)
 		}
 		if err := validateArtifactMetadataJSON(metadata); err != nil {
@@ -1077,7 +1077,7 @@ func readArtifactArchive(r io.Reader, dst io.Writer, limits artifactArchiveLimit
 		if err != nil {
 			return nil, err
 		}
-		if _, err := io.ReadFull(io.TeeReader(r, digest), sizeBytes[:]); err != nil {
+		if _, err := readArtifactFull(io.TeeReader(r, digest), sizeBytes[:]); err != nil {
 			return nil, fmt.Errorf("read frame payload length: %w", err)
 		}
 		payloadLen := binary.BigEndian.Uint64(sizeBytes[:])
