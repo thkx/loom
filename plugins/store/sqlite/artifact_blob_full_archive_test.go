@@ -116,7 +116,8 @@ func readFullArtifactArchive(r io.Reader) (*fullArtifactArchive, error) {
 	}
 
 	out := &fullArtifactArchive{}
-	jobs, steps, events, blobs, refs := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string][]byte{}, map[string]bool{}
+	jobs, steps, refs, referencedBlobs := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
+	blobs := map[string][]byte{}
 	eventSeq := map[string]bool{}
 	eventJobs := map[string]string{}
 	stage, offset, count := 0, len(artifactArchiveMagic), 0
@@ -222,7 +223,7 @@ func readFullArtifactArchive(r io.Reader) (*fullArtifactArchive, error) {
 			}
 			seq := intField(object, "seq")
 			timeMS := intField(object, "time_ms")
-			if strings.TrimSpace(session) == "" || strings.TrimSpace(eventID) == "" || !jobs[jobID] || events[eventID] || seq < 0 || time.UnixMilli(timeMS).IsZero() || intField(object, "payload_size_bytes") != int64(len(payload)) {
+			if _, exists := eventJobs[eventID]; strings.TrimSpace(session) == "" || strings.TrimSpace(eventID) == "" || !jobs[jobID] || exists || seq < 0 || time.UnixMilli(timeMS).IsZero() || intField(object, "payload_size_bytes") != int64(len(payload)) {
 				return nil, fmt.Errorf("invalid session event")
 			}
 			if _, ok := object["kind"].(string); !ok {
@@ -232,7 +233,7 @@ func readFullArtifactArchive(r io.Reader) (*fullArtifactArchive, error) {
 			if eventSeq[seqKey] {
 				return nil, fmt.Errorf("duplicate event sequence")
 			}
-			events[eventID], eventSeq[seqKey] = true, true
+			eventSeq[seqKey] = true
 			eventJobs[eventID] = jobID
 		case "artifact_blob":
 			if stage > 4 {
@@ -265,6 +266,7 @@ func readFullArtifactArchive(r io.Reader) (*fullArtifactArchive, error) {
 			if _, exists := blobs[digest]; !exists {
 				return nil, fmt.Errorf("invalid or dangling artifact ref")
 			}
+			referencedBlobs[digest] = true
 			if jobID := stringField(object, "job_id"); jobID != "" && !jobs[jobID] {
 				return nil, fmt.Errorf("ref job missing")
 			}
@@ -288,15 +290,7 @@ func readFullArtifactArchive(r io.Reader) (*fullArtifactArchive, error) {
 	if count == 0 || out.workspaceID == "" {
 		return nil, fmt.Errorf("missing header")
 	}
-	for digest := range blobs {
-		found := false
-		for _, record := range out.records {
-			if record.kind == "artifact_ref" && stringField(record.object, "sha256") == digest {
-				found = true
-				break
-			}
-		}
-		if !found {
+		if !referencedBlobs[digest] {
 			return nil, fmt.Errorf("orphan blob")
 		}
 	}
@@ -615,6 +609,67 @@ func TestFullArtifactArchiveV3IdentityCompatibility(t *testing.T) {
 			}
 			if _, err := readFullArtifactArchive(bytes.NewReader(b.Bytes())); err == nil {
 				t.Fatal("expected invalid V3 identity to be rejected")
+			}
+		})
+	}
+}
+
+func TestFullArtifactArchiveAllowsHeaderOnlyEmptyWorkspace(t *testing.T) {
+	var encoded bytes.Buffer
+	if err := writeFullArtifactArchive(&encoded, fullArtifactArchive{workspaceID: "workspace-empty"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := readFullArtifactArchive(bytes.NewReader(encoded.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.workspaceID != "workspace-empty" || len(got.records) != 0 {
+		t.Fatalf("unexpected empty archive: %+v", got)
+	}
+}
+
+func TestFullArtifactArchiveRefStepRequiresMatchingJob(t *testing.T) {
+	payload := []byte("blob")
+	sum := sha256.Sum256(payload)
+	digest := hex.EncodeToString(sum[:])
+	job := func(id string) fullArtifactRecord {
+		return fullArtifactRecord{kind: "job", object: map[string]any{
+			"id": id, "task": "task", "status": "done", "execution_mode": "archive",
+			"workspace_id": "workspace-a", "spent": 1, "created_at_ms": 1,
+		}}
+	}
+	step := fullArtifactRecord{kind: "step", object: map[string]any{
+		"job_id": "job-a", "step_id": "step-a", "input": "", "status": "", "updated_at_ms": 1,
+	}}
+	blob := fullArtifactRecord{kind: "artifact_blob", object: map[string]any{
+		"sha256": digest, "size_bytes": len(payload), "media_type": "application/octet-stream",
+	}, payload: payload}
+	for _, tc := range []struct {
+		name string
+		jobID string
+		wantErr bool
+	}{
+		{name: "matching job", jobID: "job-a"},
+		{name: "different job", jobID: "job-b", wantErr: true},
+		{name: "missing job", jobID: "", wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ref := fullArtifactRecord{kind: "artifact_ref", object: map[string]any{
+				"id": "ref-a", "job_id": tc.jobID, "step_id": "step-a",
+				"source_path": "out/a.bin", "file_name": "a.bin", "sha256": digest, "captured_at_ms": 0,
+			}}
+			records := []fullArtifactRecord{job("job-a"), step}
+			if tc.jobID == "job-b" {
+				records = append(records, job("job-b"))
+			}
+			records = append(records, blob, ref)
+			var encoded bytes.Buffer
+			if err := writeFullArtifactArchive(&encoded, fullArtifactArchive{workspaceID: "workspace-a", records: records}); err != nil {
+				t.Fatal(err)
+			}
+			_, err := readFullArtifactArchive(bytes.NewReader(encoded.Bytes()))
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("read error = %v, wantErr %v", err, tc.wantErr)
 			}
 		})
 	}
