@@ -624,8 +624,8 @@ func TestFullArtifactArchiveAllowsHeaderOnlyEmptyWorkspace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.workspaceID != "workspace-empty" || len(got.records) != 0 {
-		t.Fatalf("unexpected empty archive: %+v", got)
+	if got.workspaceID != "workspace-empty" || len(got.records) != 1 || got.records[0].kind != "header" {
+		t.Fatalf("unexpected header-only archive: %+v", got)
 	}
 }
 
