@@ -1241,3 +1241,61 @@ func BenchmarkArtifactBlobSQLiteAggregatePayload(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkArtifactBlobSQLiteAggregateWriteRollback measures a multi-BLOB
+// transaction that writes synthetic payloads and then rolls back. It isolates
+// SQLite bind/write/rollback costs and WAL effects without pretending to be a
+// production V4 importer. Fixture generation is outside the timed region.
+func BenchmarkArtifactBlobSQLiteAggregateWriteRollback(b *testing.B) {
+	for _, count := range []int{4, 16} {
+		const payloadSize = 16 << 20
+		b.Run(fmt.Sprintf("%d-blobs-%dMiB-each", count, payloadSize>>20), func(b *testing.B) {
+			store, path := openArtifactBenchmarkStore(b)
+			defer store.Close()
+
+			payloads := make([][]byte, count)
+			digests := make([][sha256.Size]byte, count)
+			for i := range payloads {
+				payloads[i] = make([]byte, payloadSize)
+				if _, err := rand.New(rand.NewSource(int64(i+count))).Read(payloads[i]); err != nil {
+					b.Fatal(err)
+				}
+				digests[i] = sha256.Sum256(payloads[i])
+			}
+
+			totalBytes := int64(count * payloadSize)
+			b.SetBytes(totalBytes)
+			b.ReportMetric(float64(count), "blobs/op")
+			b.ReportMetric(float64(totalBytes), "payload-B/op")
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				tx, err := store.DB.Begin()
+				if err != nil {
+					b.Fatal(err)
+				}
+				for blob := range payloads {
+					if _, err := tx.Exec(
+						"INSERT INTO artifact_bench(id, sha256, content) VALUES(?,?,?)",
+						fmt.Sprintf("rollback-%02d", blob), digests[blob][:], payloads[blob],
+					); err != nil {
+						_ = tx.Rollback()
+						b.Fatalf("insert blob %d: %v", blob, err)
+					}
+				}
+				if err := tx.Rollback(); err != nil {
+					b.Fatalf("rollback aggregate blob transaction: %v", err)
+				}
+			}
+			b.StopTimer()
+			var rows int
+			if err := store.DB.QueryRow("SELECT COUNT(*) FROM artifact_bench").Scan(&rows); err != nil {
+				b.Fatalf("count rows after rollback: %v", err)
+			}
+			if rows != 0 {
+				b.Fatalf("rollback left %d rows, want 0", rows)
+			}
+			reportArtifactDatabaseSize(b, store, path)
+		})
+	}
+}
