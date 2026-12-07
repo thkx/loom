@@ -54,13 +54,17 @@ The probe rejects `:` and NUL in job IDs, validates lowercase SHA-256 for Blob i
 
 The candidate fields use integer Unix milliseconds, but the full-record probe contains an additional event timestamp check that rejects the Go zero time. The wire contract should not accidentally make Unix epoch zero invalid unless that is an intentional domain invariant.
 
-**Recommendation:** specify every timestamp field as signed int64 Unix milliseconds. Validate only the domain constraints that are genuinely required; do not use `time.Time.IsZero()` as a substitute for integer/range validation. Preserve exact milliseconds on import/export.
+**Recommendation:** specify every timestamp field as signed int64 Unix milliseconds, but preserve the explicit compatibility rule already recorded in the candidate spec: for session events, reject the one millisecond value that maps to Go's zero time; Unix epoch `0` remains valid. Do not apply that event-specific rule to header `exported_at_ms` or ref `captured_at_ms`. Job/step timestamps are already stored as SQLite millisecond integers and should be copied without unit conversion.
 
 ### 5. Event ownership must follow the real session-ID convention
 
-The probe derives the owning job from the prefix before the first colon. The design says this must cover ordinary and DAG child sessions. This must be checked against the canonical session-ID helper used by runtime/history export, not maintained as a second handwritten convention.
+The current implementation does **not** have one canonical session-ownership helper. The rule is duplicated:
+- DAG execution creates child IDs as `jobID + ":" + stepID` (`plugins/orchestrate/dag/dag.go`).
+- V3 export uses SQLite `instr(session_id, ':')` / `substr(...)` to derive the job prefix (`plugins/store/sqlite/memory_export.go`).
+- V3 import uses `strings.Cut(sessionID, ":")` (`plugins/store/sqlite/memory_import_validate.go`).
+- `session.NewID()` currently generates 6 random bytes encoded as 12 lowercase hex characters, so generated job IDs cannot contain the delimiter. Step IDs are not governed by that job-ID format.
 
-**Recommendation:** production validation must call or share the canonical session ownership parser. For a ref whose event still exists, validate event ownership against the ref's job when job_id is supplied. For an event already removed by retention, preserve event_id as opaque historical provenance and do not invent the missing event.
+**Recommendation:** factor the ownership rule into one small shared helper before production V4 code uses it, and cover root sessions (no colon) plus DAG child sessions (first colon only). Keep job-ID validation compatible with V3's actual contract (non-empty, no colon/NUL, bounded), rather than requiring all historical/imported IDs to match the current random generator's 12-hex format. For a ref whose event still exists, validate event ownership against the ref's job when job_id is supplied. For an event already removed by retention, preserve event_id as opaque historical provenance and do not invent the missing event.
 
 ### 6. Resource accounting in the test walker is intentionally weaker than the proposed contract
 
@@ -100,3 +104,18 @@ The probe validates record order and closure, but it does not implement destinat
 - Prove V2/V3 compatibility, V4 round-trip, malformed/truncated/oversized rejection, rollback, cancellation, concurrency, and snapshot/GC behavior.
 - Keep PR #9 design-only until those gates are met.
 
+
+
+## Follow-up against the live V2/V3 implementation
+
+The cross-branch check was performed against the Memory Import/Export stack on `feature/memory-import-apply` (PR #14's branch), because those files are not present on the PR #9 design branch itself.
+
+- V3 export adds `execution_mode` to each job and writes version 3. The importer accepts V2 and V3; V3's `execution_mode` is provenance only and imported jobs are always written with `execution_mode='archive'`.
+- V3 job and step times are SQLite integer milliseconds. V3 session-event export currently converts the stored millisecond integer to `time.Time` and JSON-encodes RFC3339; V4's proposed `time_ms` should use the original stored integer.
+- V3 event identity validation requires non-empty event/session IDs, non-negative sequence, unique event IDs, and unique `(session_id, seq)`. It checks the session's owning job using the first-colon rule.
+- V3 identity budget is 1 KiB per retained identity field and 64 MiB aggregate retained identity bytes. The V4 proposal may refine this, but should not silently relax compatibility protections.
+- V3 exporter, importer, and DAG runtime independently encode/decode session ownership. This is the clearest implementation-level gap: before production V4, introduce one shared helper and replace the duplicate Go/SQL parsing where practical. SQL queries can retain indexable prefix range predicates, but their semantics should be covered by tests against the helper.
+- V3's current importer treats job IDs as non-empty and disallows colon/NUL; current runtime-generated job IDs happen to be 12 lowercase hex characters. V4 should preserve the broader accepted archive contract, not narrow it to today's generator format.
+- The event zero-time rule is intentionally narrower than a generic timestamp validity rule: Unix millisecond zero is valid; only the integer corresponding to Go's zero time is rejected for session events.
+
+These findings refine the review recommendations above; they do not change the status of the V4 document as a candidate contract.
