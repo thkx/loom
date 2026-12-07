@@ -383,11 +383,9 @@ func TestArtifactArchiveRejectsMalformedFrameMetadata(t *testing.T) {
 				metadataLen := int(binary.BigEndian.Uint32(data[len(artifactArchiveMagic) : len(artifactArchiveMagic)+4]))
 				start := len(artifactArchiveMagic) + 4
 				end := start + metadataLen
-				metadata := append([]byte(nil), data[start:end]...)
-				metadata[len(metadata)-1] = ','
-				metadata = append(metadata, []byte(`"unexpected":true}`)...)
-				if len(metadata) != end-start {
-					return fmt.Errorf("test mutation changed metadata length")
+				metadata := bytes.Replace(data[start:end], []byte(`"id":"one"`), []byte(`"bad":"one"`), 1)
+				if bytes.Equal(metadata, data[start:end]) {
+					return fmt.Errorf("id field not found")
 				}
 				copy(data[start:end], metadata)
 				rewriteArtifactArchiveChecksum(data)
