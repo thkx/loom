@@ -48,7 +48,7 @@ jobs:
           set -o pipefail
           go test ./plugins/store/sqlite \
             -run '^$' \
-            -bench '^(BenchmarkArtifactBlobSQLite(Write|Read|CorpusFootprint)|BenchmarkArtifactArchiveEncoding)$' \
+            -bench '^(BenchmarkArtifactBlob(SQLite(Write|Read|CorpusFootprint)|CAS(Write|Read|CorpusFootprint))|BenchmarkArtifactArchiveEncoding)$' \
             -benchmem \
             -benchtime=3x \
             -count=3 | tee artifact-bench.txt
