@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
+	"strings"
 	"io"
 	"testing"
 )
@@ -490,4 +491,33 @@ func FuzzReadArtifactArchive(f *testing.F) {
 		limits.MaxRecords = 32
 		_, _ = readArtifactArchive(bytes.NewReader(data), &bytes.Buffer{}, limits)
 	})
+}
+
+
+func TestValidateArtifactMetadataJSONRejectsUnicodeFoldDuplicateKeys(t *testing.T) {
+	for _, metadata := range []string{
+		`{"K":1,"K":2}`,
+			`{"S":1,"ſ":2}`,
+	} {
+		if err := validateArtifactMetadataJSON([]byte(metadata)); err == nil {
+			t.Fatalf("validateArtifactMetadataJSON(%q) succeeded; want duplicate-key error", metadata)
+		}
+	}
+}
+
+func TestCanonicalArtifactJSONKeyMatchesEqualFold(t *testing.T) {
+	pairs := [][2]string{
+		{"K", "K"},
+		{"S", "ſ"},
+		{"Go", "gO"},
+		{"Σ", "ς"},
+	}
+	for _, pair := range pairs {
+		if !strings.EqualFold(pair[0], pair[1]) {
+			t.Fatalf("test pair %q and %q is not EqualFold-equivalent", pair[0], pair[1])
+		}
+		if canonicalArtifactJSONKey(pair[0]) != canonicalArtifactJSONKey(pair[1]) {
+			t.Fatalf("canonical keys differ for EqualFold pair %q and %q", pair[0], pair[1])
+		}
+	}
 }
