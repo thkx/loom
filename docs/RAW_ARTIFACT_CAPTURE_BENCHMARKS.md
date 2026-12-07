@@ -3,15 +3,14 @@
 > 日期：2026-12-07  
 > 状态：合成基准证据；不冻结 V4 wire contract 或产品级资源上限。
 
-本文补充记录 PR #9 分支上多 Blob SQLite 读取基准与 WAL/RSS 压力测试的实际结果。它扩展 `docs/RAW_ARTIFACT_CAPTURE.md` 第 33–34 节的证据盘点，不代表生产 V4 exporter/importer 已实现。
+本文补充记录 PR #9 分支上多 Blob SQLite 读取、写入回滚基准与 WAL/RSS 压力测试的实际结果。它扩展 `docs/RAW_ARTIFACT_CAPTURE.md` 第 33–34 节的证据盘点，不代表生产 V4 exporter/importer 已实现。
 
 ## 1. 测试环境与方法
 
 - GitHub Actions hosted runner：Ubuntu 26.04、Linux amd64、Intel Xeon 6975P-C。
 - Go：1.27.3。
 - SQLite driver：仓库当前使用的 `modernc.org/sqlite v1.33.1`。
-- Benchmark workflow：run [47777050793](https://github.com/thkx/loom/actions/runs/47777050793)，commit `dd4e829303e2c0717fbc2534b315369e70589647`。
-- 每个 benchmark case 使用 `-benchtime=10x -count=5`；以下列出五次样本的中位数。
+- Benchmark case 使用 `-benchtime=10x -count=5`；下文列出五次样本的中位数。
 - payload 是确定性合成二进制数据，不是真实用户 artifact corpus。
 
 新增的 `BenchmarkArtifactBlobSQLiteAggregatePayload` 覆盖两种 fixture：
@@ -34,22 +33,20 @@
 
 ## 3. WAL 与进程 RSS 压力测试
 
-同一 workflow 对现有 `TestArtifactWALSlowExportSinkAllowsConcurrentWriters` 执行 5 次，全部通过。每次均观察到：
+`TestArtifactWALSlowExportSinkAllowsConcurrentWriters` 在多次 workflow 中重复运行，全部通过。观测到：
 
 - 被阻塞的导出快照期间，64 次写入提交（导出快照阻塞期间依次执行），每次 64 KiB，WAL 文件为 5,236,552 bytes。
 - Checkpoint 结果：`busy=1`、`log_frames=1271`、`checkpointed_frames=110`。
 - 释放快照后的测试断言通过，表明该测试覆盖的 checkpoint 恢复路径正常。
 
-`/usr/bin/time -v` 包裹的是该 WAL 测试进程，而不是上面的多 Blob benchmark 进程：
+`/usr/bin/time -v` 包裹的是 WAL 测试进程，而不是多 Blob benchmark 进程：
 
-| Metric | Observed |
-| --- | ---: |
-| Maximum resident set size | 149,968 KiB（约 146.5 MiB） |
-| Wall-clock time | 0.33 s |
-| Swaps | 0 |
-| Exit status | 0 |
+| Run | Maximum RSS | Wall-clock | Swaps | Exit |
+| --- | ---: | ---: | ---: | ---: |
+| [47777050793](https://github.com/thkx/loom/actions/runs/47777050793) | 149,968 KiB（约 146.5 MiB） | 0.33 s | 0 | 0 |
+| [47779499396](https://github.com/thkx/loom/actions/runs/47779499396) | 150,640 KiB（约 147.1 MiB） | 0.32 s | 0 | 0 |
 
-因此不能把 146.5 MiB RSS 解释为 64 MiB/256 MiB 聚合读取的峰值；它只属于这个约 4 MiB 并发写入/WAL 生命周期测试。
+因此不能把约 147 MiB RSS 解释为 64 MiB/256 MiB 聚合读取的峰值；它只属于这个约 4 MiB 并发写入/WAL 生命周期测试。
 
 ## 4. 结果解释与边界
 
@@ -64,26 +61,26 @@
 
 新增的 `BenchmarkArtifactBlobSQLiteAggregateWriteRollback` 在一个 SQLite transaction 中依次插入多个 Blob，随后 rollback，并检查 rollback 后表中没有残留行。payload 和 SHA-256 fixture 在计时区外生成；该基准隔离 SQLite bind/write/rollback 成本，不执行 archive decoding、private spool、preflight 或生产 importer 逻辑。
 
-- Benchmark workflow：run [47778891650](https://github.com/thkx/loom/actions/runs/47778891650)，commit `b5eb41457863e8e102c6b03228c35a4bdfd835dc`。
-- 环境：GitHub Actions hosted runner、Ubuntu 26.04、Linux amd64、Intel Xeon 6975P-C、Go 1.27.3、`modernc.org/sqlite v1.33.1`。
-- 每个 case 使用 `-benchtime=10x -count=5`；以下为五次 time/op 与吞吐样本的中位数。
+两次独立 workflow 均成功，环境均为 GitHub Actions hosted runner、Ubuntu 26.04、Linux amd64、Intel Xeon 6975P-C、Go 1.27.3、`modernc.org/sqlite v1.33.1`：
 
-| Fixture | Total payload | Median time/op | Approx. throughput | Go bytes/op | Allocs/op | DB file after rollback |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 4 × 16 MiB | 64 MiB | 133.62 ms | 499.21 MB/s | 1,924 B | 59 | 155,648 B |
-| 16 × 16 MiB | 256 MiB | 520.97 ms | 515.26 MB/s | 6,133 B | 215 | 155,648 B |
+| Run | Commit under test | Fixture | Total payload | Median time/op | Approx. throughput | Go bytes/op | Allocs/op | DB after rollback |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [47778891650](https://github.com/thkx/loom/actions/runs/47778891650) | `b5eb414` | 4 × 16 MiB | 64 MiB | 133.62 ms | 499.21 MB/s | 1,924 B | 59 | 155,648 B |
+| [47778891650](https://github.com/thkx/loom/actions/runs/47778891650) | `b5eb414` | 16 × 16 MiB | 256 MiB | 520.97 ms | 515.26 MB/s | 6,133 B | 215 | 155,648 B |
+| [47779499396](https://github.com/thkx/loom/actions/runs/47779499396) | `2f4718d` (PR merge checkout) | 4 × 16 MiB | 64 MiB | 136.20 ms | 492.71 MB/s | 1,909 B | 59 | 155,648 B |
+| [47779499396](https://github.com/thkx/loom/actions/runs/47779499396) | `2f4718d` (PR merge checkout) | 16 × 16 MiB | 256 MiB | 556.99 ms | 481.94 MB/s | 6,133 B | 215 | 155,648 B |
 
-两种 fixture 的五次 benchmark iteration 均通过，rollback 后行数断言为零；测量结束时 WAL 文件为 0 bytes。写入 payload 由 driver 接收为已有的 `[]byte`，所以这里的 Go `B/op` 不包含 payload fixture 的预生成成本，也不能说明 SQLite/native 内存或进程 RSS 峰值。DB 文件大小是该 benchmark 数据库在 checkpoint/truncate 后的观测值，不是归档大小或生产数据库增长预测。
+两次运行的 64 MiB fixture 中位数相差约 1.9%，256 MiB fixture 相差约 6.9%。这属于当前少量 hosted-runner 样本观察到的波动，不足以建立性能 SLA 或容量预测。两次运行的五次 benchmark iteration 均通过，rollback 后行数断言为零；测量结束时 WAL 文件为 0 bytes。写入 payload 由 driver 接收为已有的 `[]byte`，所以这里的 Go `B/op` 不包含 payload fixture 的预生成成本，也不能说明 SQLite/native 内存或进程 RSS 峰值。DB 文件大小是该 benchmark 数据库在 checkpoint/truncate 后的观测值，不是归档大小或生产数据库增长预测。
 
-与聚合读取基准合看，这组数据表明：在当前 driver/runner 上，256 MiB 多 Blob 单事务写入并回滚的时间约为半秒量级，Go 分配计数较低；但它没有测量 commit 持久化成本、WAL 峰值、并发读快照、磁盘空间峰值、取消中断或生产 importer 的 staging 行为。不能据此推导生产 apply 的吞吐或资源上限。
+与聚合读取基准合看，这组数据表明：在当前 driver/runner 上，256 MiB 多 Blob 单事务写入并回滚的时间约为半秒量级，Go 分配计数较低；但它没有测量 commit 持久化成本、事务期间 WAL 峰值、并发读快照、磁盘空间峰值、取消中断或生产 importer 的 staging 行为。不能据此推导生产 apply 的吞吐或资源上限。
 
 ## 6. 下一步测量顺序
 
-在生产 V4 codec/importer 仍未实现的前提下，继续补齐可独立验证的底层证据：
+底层 SQLite 的读取、写入回滚基准和现有 WAL 快照压力测试已具备初步数据。继续测量时应聚焦尚未覆盖的语义，而不是重复相同的 microbenchmark：
 
-1. 检查现有 Artifact Store API 与 SQLite transaction 行为，设计不依赖生产 V4 codec 的写入/失败/rollback microbenchmark。
-2. 测量多 Blob 写入 transaction、WAL 增长、checkpoint 与 rollback；区分单事务、分批事务和被阻塞读快照的场景。
-3. 若要测端到端 RSS，必须让 RSS 测量包住实际多 Blob benchmark 进程；不能用另一个 WAL 测试的 RSS 代替。
+1. 增加聚合写入成功 commit 的对照测量，并记录 commit 前后的 WAL/DB 文件大小，区分 rollback 与持久化提交成本。
+2. 检查 Artifact Store 现有事务边界与失败注入测试，确认 Blob 写入、Ref 发布、失败回滚和清理的真实调用顺序。
+3. 如需讨论进程内存上限，单独让 RSS 采样包住 64 MiB/256 MiB 聚合 benchmark 进程；不能用 WAL 测试的 RSS 代替。
 4. 等生产 spool/preflight/apply 路径存在后，再测完整流程的峰值 RSS、临时磁盘、DB/WAL、取消和失败清理。
 5. 在没有真实 artifact 分布前，继续明确标注 synthetic，不从合成数据推断用户数据的 p95/p99 或产品限额。
 
