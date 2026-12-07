@@ -509,7 +509,6 @@ func BenchmarkArtifactArchiveEncoding(b *testing.B) {
 	}
 }
 
-
 // artifactCASPath maps a SHA-256 digest to a sharded filesystem path. The
 // benchmark keeps this layout identical for write, read, and corpus-footprint
 // measurements; it is not yet a production storage implementation.
