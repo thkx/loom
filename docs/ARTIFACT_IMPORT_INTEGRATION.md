@@ -131,3 +131,23 @@ The V4 importer should enforce these dimensions independently; numeric values re
 - **SQLite/WAL disk:** DB growth, WAL growth, and checkpoint/recovery headroom are separate from the input archive size. The synthetic write benchmark observed a WAL file slightly larger than the 256 MiB payload fixture during commit; it is not a general upper-bound formula.
 
 Every cumulative counter must use checked addition. Check untrusted frame lengths before allocation, and recompute all counters during apply replay. The test-only walker currently uses one combined aggregate-payload counter for event and Blob frames; production implementation must use the independent counters above. See Section 35 of `RAW_ARTIFACT_CAPTURE.md` and Section 9 of `RAW_ARTIFACT_CAPTURE_BENCHMARKS.md` for current evidence and limitations.
+
+
+## 9. Existing V2/V3 importer limits are a baseline, not V4 policy
+
+The current transactional Memory Import implementation on PR #14 enforces these concrete limits:
+
+| Dimension | Current V2/V3 limit |
+|---|---:|
+| Total spooled archive | 512 MiB |
+| One JSONL record | 8 MiB |
+| Record count | 1,000,000 |
+| One retained identity field | 1 KiB |
+| Aggregate retained identity string bytes | 64 MiB |
+| JSON nesting depth | 1,000 |
+
+The importer also checks identity collisions and duplicate keys, and it performs preflight before opening the destination transaction. These values are verified implementation facts for the existing JSONL importer, not selected V4 limits.
+
+V4 has a different shape: binary frame lengths, independent event and Blob payload classes, unique-Blob deduplication, ref closure, and potentially much larger payloads per record. Reusing the 8 MiB JSONL line limit as a V4 payload limit would be an accidental format constraint; reusing the 512 MiB archive ceiling without separate event/Blob and spool admission budgets would leave important resource dimensions unbounded or coupled.
+
+For V4, decide each limit independently and validate before allocation/binding. Preserve the current V2/V3 limits and semantics unless a separate compatibility change is explicitly reviewed.
