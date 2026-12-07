@@ -5,8 +5,30 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
+	"io"
 	"testing"
 )
+
+type artifactArchiveFullReadEOFReader struct {
+	data []byte
+}
+
+func (r artifactArchiveFullReadEOFReader) Read(p []byte) (int, error) {
+	n := copy(p, r.data)
+	return n, io.EOF
+}
+
+func TestReadArtifactFullHandlesEOFWithCompleteRead(t *testing.T) {
+	want := []byte("complete")
+	got := make([]byte, len(want))
+	n, err := readArtifactFull(artifactArchiveFullReadEOFReader{data: want}, got)
+	if err != nil {
+		t.Fatalf("readArtifactFull returned error after filling buffer: %v", err)
+	}
+	if n != len(want) || !bytes.Equal(got, want) {
+		t.Fatalf("readArtifactFull = (%d, %q), want (%d, %q)", n, got, len(want), want)
+	}
+}
 
 func TestReadArtifactFramedStreamsAndVerifiesPayload(t *testing.T) {
 	payload := []byte("streamed artifact payload")
