@@ -2,8 +2,8 @@ package sqlite
 
 import (
 	"bytes"
-	"errors"
 	"encoding/binary"
+	"errors"
 	"io"
 	"testing"
 )
@@ -34,9 +34,9 @@ func TestReadArtifactArchiveRejectsZeroProgressDuringPayload(t *testing.T) {
 
 
 type artifactArchiveStallReader struct {
-	reader    *bytes.Reader
-	stallAt   int
-	consumed  int
+	reader   *bytes.Reader
+	stallAt  int
+	consumed int
 }
 
 func (r *artifactArchiveStallReader) Read(p []byte) (int, error) {
