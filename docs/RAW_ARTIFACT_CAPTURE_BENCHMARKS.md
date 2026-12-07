@@ -133,7 +133,7 @@ Environment reported by the benchmark: Linux amd64, Intel Xeon Platinum 8370C @ 
 | 4 × 16 MiB | 125.18 ms | 134,223,280 B (~128 MiB) | 64 MiB |
 | 16 × 16 MiB | 510.85 ms | 536,887,756 B (~512 MiB) | 256 MiB |
 
-The independent 1-iteration aggregate-read process reported maximum RSS **361,420 KiB (~353 MiB)**. This is process RSS, not Go heap, and includes runtime, SQLite/native allocations, fixture construction, and process overhead. The Go allocation result is approximately twice the payload size in these read fixtures; this is a strong reason not to treat BLOB retrieval as zero-copy or constant-memory.
+The independent 1-iteration aggregate-read process ran both fixture sizes in one command and reported maximum RSS **361,420 KiB (~353 MiB)**. This is a combined process peak, not RSS attributable to either fixture individually; it is process RSS, not Go heap, and includes runtime, SQLite/native allocations, fixture construction, and process overhead. The Go allocation result is approximately twice the payload size in these read fixtures; this is a strong reason not to treat BLOB retrieval as zero-copy or constant-memory.
 
 ### Aggregate BLOB write / transaction behavior
 
@@ -142,9 +142,9 @@ The independent 1-iteration aggregate-read process reported maximum RSS **361,42
 | Commit | 4 × 16 MiB | 134.72 ms | 67,330,048 B (~64.2 MiB) | 67,897,632 B (~64.7 MiB) |
 | Commit | 16 × 16 MiB | 599.79 ms | 268,861,440 B (~256.4 MiB) | 270,609,872 B (~258.1 MiB) |
 | Rollback | 4 × 16 MiB | 134.81 ms | 155,648 B | 0 B |
-| Rollback | 16 × 16 MiB | 543.65 ms | 155,648 B | 0 B |
+| Rollback | 16 × 16 MiB | 544.15 ms | 155,648 B | 0 B |
 
-The independent process RSS captures reported **312,124 KiB (~304.8 MiB)** for aggregate commit and **312,804 KiB (~305.5 MiB)** for aggregate rollback. These are separate process-level maxima, not incremental memory attributable only to the payload. The commit benchmark's maximum WAL sample is observed during the benchmark's commit/checkpoint lifecycle; it is not a guaranteed peak for every workload. After the measured commit/checkpoint path, the WAL file was zero bytes. Rollback left the small empty database and no WAL file.
+The independent process RSS captures each ran both fixture sizes in one command and reported **312,124 KiB (~304.8 MiB)** for aggregate commit and **312,804 KiB (~305.5 MiB)** for aggregate rollback. These are combined process-level maxima, not per-fixture or incremental memory attributable only to the payload. The commit benchmark's maximum WAL sample is observed during the benchmark's commit/checkpoint lifecycle; it is not a guaranteed peak for every workload. After the measured commit/checkpoint path, the WAL file was zero bytes. Rollback left the small empty database and no WAL file.
 
 The write benchmarks report low Go bytes/op relative to payload size because SQLite/driver/native memory and filesystem activity are not represented by Go allocation counters. The RSS and DB/WAL measurements are therefore necessary complements, not interchangeable metrics.
 
@@ -152,9 +152,9 @@ The write benchmarks report low Go bytes/op relative to payload size because SQL
 
 | Fixture | Spool bytes | Median time/op | Go bytes/op |
 | --- | ---: | ---: | ---: |
-| Synthetic full archive | 8,111,152 B (~7.74 MiB) | 75.84 ms | 8,566,732 B (~8.17 MiB) |
+| Synthetic full archive | 8,111,152 B (~7.74 MiB) | 75.81 ms | 8,566,732 B (~8.17 MiB) |
 
-A separate one-iteration process measured 64.81 ms/op, 8,571,336 B/op, and maximum RSS **150,428 KiB (~146.9 MiB)**. The five repeated times were 75.81, 76.32, 75.84, 75.19, and 75.05 ms/op. This remains a test-only walker and spool/replay fixture, not a production V4 importer. RSS includes process startup, SQLite setup, fixture construction, and the test path.
+A separate one-iteration process measured 64.81 ms/op, 8,571,336 B/op, and maximum RSS **150,428 KiB (~146.9 MiB)**. The five repeated times were 75.81, 76.32, 75.84, 75.19, and 75.05 ms/op (median 75.81 ms/op). This remains a test-only walker and spool/replay fixture, not a production V4 importer. RSS includes process startup, SQLite setup, fixture construction, and the test path.
 
 ### Blocked-export WAL pressure
 

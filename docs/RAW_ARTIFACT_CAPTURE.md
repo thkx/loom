@@ -785,21 +785,50 @@ representative real-artifact corpus.
 
 ## 20. Current implementation and verification status (2026-12-08)
 
-This section supersedes the branch/CI status statements in the earlier dated sections. Those sections retain historical design rationale and should not be read as the current repository state.
+This section supersedes the branch/CI status statements in the earlier dated sections. Earlier sections preserve historical design evidence and should not be read as the current repository state.
 
 ### Memory history import stack
 
-- PR #14 (transactional Store import) is at `d146a36576472d6fb23a234478bd985a3d54c586`. CI run [47856854591](https://github.com/thkx/loom/actions/runs/47856854591) passed all seven jobs, including formatting, vet, race tests, and six platform cross-builds. The dedicated million-record import benchmark/profile run [47856843458](https://github.com/thkx/loom/actions/runs/47856843458) also completed successfully; its synthetic Linux runner measurements are not a production capacity guarantee.
-- PR #27 (user-facing `loom memory import` CLI) is at `7ccc1f0936367674d19dfbae9dc8ae9323085ea7`. It is synchronized exactly to PR #14's head as its base (31 commits ahead, 0 behind); only `cmd/loom/main.go` and `cmd/loom/main_test.go` differ from PR #14. CI run [47862894933](https://github.com/thkx/loom/actions/runs/47862894933) passed all seven jobs. Ctrl-C is propagated to the Store importer through a signal-aware context.
-- Both PRs remain unmerged. PR #27 is Draft. Neither CI nor the synthetic benchmark replaces native macOS runtime acceptance.
+- PR #14 (transactional Store import) remains at `d146a36576472d6fb23a234478bd985a3d54c586`. CI run [47856854591](https://github.com/thkx/loom/actions/runs/47856854591) passed all seven jobs. The dedicated million-record import benchmark/profile run [47856843458](https://github.com/thkx/loom/actions/runs/47856843458) completed successfully; its synthetic Linux runner measurements are not a production capacity guarantee.
+- PR #27 (user-facing `loom memory import` CLI) remains at `7ccc1f0936367674d19dfbae9dc8ae9323085ea7`, based on PR #14's `d146a36` head (31 commits ahead, 0 behind); only `cmd/loom/main.go` and `cmd/loom/main_test.go` differ. CI run [47862894933](https://github.com/thkx/loom/actions/runs/47862894933) passed all seven jobs. Ctrl-C is propagated to the Store importer through a signal-aware context.
+- Both PRs remain unmerged. PR #27 is Draft. Native macOS runtime acceptance remains separate from CI cross-builds.
 
 ### Artifact Capture branch
 
-- PR #9 remains Draft and unmerged. At the time of this update its head is `6e8a50bf305a9a873ee3f9903c128a92f8bab226`.
-- CI run [47864496233](https://github.com/thkx/loom/actions/runs/47864496233) completed successfully on that exact head: all seven jobs passed, including race tests, both archive-reader fuzz targets, command builds, and six platform cross-builds.
-- Artifact benchmark run [47864496411](https://github.com/thkx/loom/actions/runs/47864496411) has been started on the same head. Its microbenchmark step is still running; no results from that attempt are claimed here. Aggregate BLOB RSS, full-archive spool/preflight/replay RSS, blocked-export WAL/RSS, and artifact upload have not yet completed.
-- The full-record archive walker and spool/preflight/replay path remain test-only fixtures. There is still no production Artifact schema, capture API, GC implementation, V4 exporter/importer, or CLI.
+- PR #9 remains Draft and unmerged. Current head before this status refresh: `9fada35dc02ea13b6d13ba166a8406b367cc945e`.
+- CI run [47866553114](https://github.com/thkx/loom/actions/runs/47866553114) passed all seven jobs on that exact head, including formatting, vet, race tests, both archive-reader fuzz targets, command builds, and six platform cross-builds.
+- Artifact benchmark run [47865226744](https://github.com/thkx/loom/actions/runs/47865226744) completed successfully on the code-equivalent head `b020459`. Its uploaded artifact includes the full benchmark matrix, aggregate BLOB process RSS, full-archive spool/preflight/replay RSS, and blocked-export WAL/RSS. A documentation-only commit triggered a repeat run [47866552816]; its status should be checked independently and its results must not be assumed.
+- The full-record archive walker and spool/preflight/replay remain test-only fixtures. There is still no production Artifact schema, capture API, GC implementation, V4 exporter/importer, or CLI.
 
 ### Resource-limit decision
 
-Do not freeze a V4 per-blob, aggregate-payload, archive-size, identity, disk-spool, or concurrency limit from the current synthetic measurements alone. The eventual importer must account separately for archive bytes (including framing), per-blob bytes, aggregate blob payload, metadata bytes, record count, retained identity strings and lookup-map overhead, temporary spool disk, SQLite transaction/WAL growth, and concurrent import count. The current measurements characterize selected SQLite and test-fixture paths; they do not yet measure a production V4 end-to-end implementation or representative customer corpus.
+The completed synthetic measurements establish useful SQLite driver, aggregate BLOB, test-only archive-walker, and WAL-pressure baselines. They do not establish production V4 limits. The production importer must separately account for archive bytes, metadata, event payloads, individual and aggregate Blob payloads, record count, retained identity bytes and cardinality, private spool disk, SQLite database/WAL growth, and concurrent imports. No numeric V4 capacity limit is frozen until the production path and representative corpus are measured.
+
+## 35. V4 resource-budget enforcement model
+
+This is an implementation contract proposal, not a set of selected numeric limits.
+
+| Budget | What it counts | Enforcement point |
+| --- | --- | --- |
+| Total archive bytes | Every byte from magic through trailer: framing, metadata, payloads, and checksum | Private spool copy; reject before writing a chunk that would exceed the ceiling |
+| Per-frame metadata bytes | JSON metadata bytes for one frame | Check the declared length before allocating or decoding metadata |
+| Aggregate metadata bytes | Sum of metadata bytes across all frames | Preflight counter with checked addition |
+| Per-event payload bytes | Raw bytes for one session-event frame | Validate declared length before streaming the frame |
+| Aggregate event payload bytes | Sum of all session-event payload bytes | Preflight counter with checked addition |
+| Per-Blob bytes | Raw bytes for one artifact Blob frame | Validate declared length before streaming; this also bounds the maximum one-Blob materialization during SQLite apply |
+| Aggregate Blob payload bytes | Sum of unique Blob frame payloads | Preflight counter with checked addition; refs do not count the same Blob again |
+| Combined payload bytes | Event plus Blob frame payload bytes, if a global payload ceiling is also desired | Separate checked counter; never substitute it for the event- and Blob-specific ceilings |
+| Record count | Header plus every job, step, event, Blob, and ref record | Increment before accepting each record; fail at the configured maximum |
+| Identity budget | Retained identity-string bytes plus a separate identity/cardinality ceiling | Preflight while inserting keys into bounded closure/provenance sets; byte counts alone do not include Go map/bucket overhead |
+| Per-import spool disk | Exact private archive spool size | Same total-archive byte counter; remove spool on every exit path |
+| Aggregate temporary disk | Reserved spool capacity across active imports | Admission control before accepting another import; release reservation on completion/failure |
+| SQLite/WAL disk headroom | Destination DB growth, WAL growth, checkpoint/recovery headroom | Operational admission policy and end-to-end measurement; archive byte limits alone do not bound this |
+| Concurrent imports | Number of active preflight/apply operations and their reserved disk/memory budgets | Store-level admission control, with destination conflict protection retained separately |
+
+All length and cumulative-byte arithmetic must use checked addition before comparison; untrusted lengths must never drive an allocation before their corresponding ceiling is checked. Preflight and apply must independently recompute the same counters while replaying the exact private spool, then compare summaries before commit.
+
+The current test-only full-record walker has one `maxAggregatePayloadBytes` counter that includes **both** event and Blob frame payloads. It does not independently enforce aggregate event bytes and aggregate Blob bytes. Production code must not copy that single counter as though it were a Blob-only aggregate limit.
+
+The aggregate BLOB benchmarks also show why storage and memory budgets must remain separate: reading 256 MiB across 16 BLOBs allocated roughly 512 MiB through Go in the measured path, while the grouped read process RSS peaked at roughly 353 MiB across both the 64 MiB and 256 MiB fixtures. The ~8 MiB spool/preflight/replay measurement is still only a test fixture. Neither result justifies production limits or safe concurrency claims.
+
+Before choosing numeric values, implement the production spool/preflight/apply path, measure it with the actual driver at multiple per-Blob and aggregate sizes, and include DB/WAL disk usage, rollback, cancellation, and concurrent-import admission. If real artifact distributions are unavailable, explicitly label the capacity range as synthetic and do not present it as customer-corpus evidence.

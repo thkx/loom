@@ -24,13 +24,13 @@ The current validator is JSONL-specific (`walkMemoryExport`) and its callback re
 - Accept an `io.Reader`, copy it once into a private temporary file with restrictive permissions, and enforce the configured maximum total archive bytes while copying.
 - Do not trust caller-provided seekability or reread the original source.
 - Sync/close/rewind errors are fatal. Always remove the spool on success, failure, and cancellation.
-- The outer archive byte ceiling and V4 aggregate payload ceiling are separate checks. The former includes framing, metadata, and trailer bytes; the latter counts decoded blob payload bytes only.
+- The outer archive byte ceiling and payload ceilings are separate checks. The archive ceiling includes framing, metadata, event payloads, Blob payloads, and trailer bytes. V4 must independently limit per-event and aggregate event payload bytes, and per-Blob and aggregate Blob payload bytes; an optional combined payload ceiling may count event plus Blob payloads, but must not replace either type-specific aggregate.
 
 ### Preflight phase (no destination DB writes)
 
 - Dispatch from the exact V4 magic or a V2/V3 JSONL header. Once V4 magic matches, malformed/truncated V4 must remain a V4 error; never fall back to JSONL. Otherwise accept only supported V2/V3 headers.
 - Stream each V4 frame. Bound metadata before allocation; validate strict UTF-8, JSON structure, duplicate/fold-equivalent keys, record grammar, and canonical metadata rules.
-- Stream payload bytes through a fixed-size buffer while computing both per-blob SHA-256 and archive SHA-256. Do not retain payload bytes or Base64 copies in memory.
+- Stream payload bytes through a fixed-size buffer while computing archive SHA-256 and, for Blob frames, per-Blob SHA-256. Track event and Blob payload counters separately with checked arithmetic. Do not retain payload bytes or Base64 copies in memory.
 - Verify framed length, metadata-declared length, actual copied length, and per-blob digest agree. Reject truncation, overflow, zero-progress readers, unsupported record types, duplicate identities, and trailing bytes.
 - Retain only the bounded metadata needed for closure checks: unique blob identities/digests, reference IDs, reference-to-blob edges, and provenance identities. Apply explicit per-field and aggregate identity budgets as the current importer does.
 - Validate that every ref resolves to exactly one blob in the same source workspace; reject orphan refs, duplicate refs/blobs, conflicting blob metadata, and unreferenced blobs if the V4 contract chooses to prohibit them.
@@ -80,7 +80,7 @@ If large artifacts make a single-blob allocation unacceptable, that is a storage
 
 1. V2 and V3 import/export compatibility remains unchanged; exact V4 magic dispatches only to V4.
 2. Malformed or truncated V4 never falls back to JSONL; unknown legacy versions fail closed.
-3. Large payloads are streamed during preflight without retaining complete payloads; enforce per-blob, aggregate-payload, metadata, record-count, and total-archive bounds independently.
+3. Large payloads are streamed during preflight without retaining complete payloads; enforce per-event, aggregate-event, per-Blob, aggregate-Blob, metadata, record-count, identity, and total-archive bounds independently. If a combined payload ceiling is used, count event plus Blob bytes explicitly.
 4. Hash mismatch, length mismatch, duplicate blob/ref identity, missing blob, dangling ref, invalid ownership, malformed metadata, trailer mismatch, truncation, and trailing bytes all fail.
 5. A failure in a late frame or final trailer leaves no jobs, steps, events, projections, blobs, or refs committed.
 6. Cancellation during spool, preflight, replay, and immediately before commit leaves no partial destination state. Document that a blocked underlying Reader.Read cannot be interrupted by context alone.
@@ -112,6 +112,22 @@ The two fixture formats must not be conflated. The full-record streaming walker 
 
 The proposed test-only full-record streaming walker and spool/preflight/replay probe have now been added in `artifact_blob_full_archive_stream_test.go`; see Section 8 of [RAW_ARTIFACT_CAPTURE_BENCHMARKS.md](RAW_ARTIFACT_CAPTURE_BENCHMARKS.md) for its verified synthetic baseline. This closes the experiment proposed above, but does not close the production decision gates.
 
-The probe deliberately remains narrower than the production contract: it enforces separate aggregate-payload and retained-identity-string-byte ceilings in addition to the per-frame payload and total-archive fixture guards. These values are test-only and do not define product limits. The identity budget counts string contents retained as map keys/values, but excludes Go map/bucket overhead and transient decoded metadata; its SQLite table is a test-only sink rather than Loom's Artifact schema/projections. The benchmark also uses a prebuilt in-memory fixture copied to a local temporary spool; it does not measure a caller-controlled slow/non-seekable Reader, disk-full behavior, OS-level interruption, concurrent imports, destination ownership remapping, or export/capture/GC races. Its transaction tests establish rollback behavior for late checksum failure and replay cancellation, not the complete production transaction lifecycle.
+The probe deliberately remains narrower than the production contract: its single aggregate-payload ceiling counts both event and Blob frame payloads together; it does not independently enforce aggregate event and aggregate Blob budgets. It also enforces a retained-identity-string-byte ceiling in addition to per-frame payload and total-archive fixture guards. These values are test-only and do not define product limits. The identity budget counts string contents retained as map keys/values, but excludes Go map/bucket overhead and transient decoded metadata; its SQLite table is a test-only sink rather than Loom's Artifact schema/projections. The benchmark also uses a prebuilt in-memory fixture copied to a local temporary spool; it does not measure a caller-controlled slow/non-seekable Reader, disk-full behavior, OS-level interruption, concurrent imports, destination ownership remapping, or export/capture/GC races. Its transaction tests establish rollback behavior for late checksum failure and replay cancellation, not the complete production transaction lifecycle.
 
 Recent SQLite driver and aggregate-process measurements are recorded in [RAW_ARTIFACT_CAPTURE_BENCHMARKS.md](RAW_ARTIFACT_CAPTURE_BENCHMARKS.md). The latest aggregate process RSS figures belong to separate benchmark processes containing both the 64 MiB and 256 MiB fixtures; they are not per-fixture RSS or end-to-end importer measurements. Those synthetic measurements do not freeze any V4 resource ceiling.
+
+
+## 8. Resource budget accounting
+
+The V4 importer should enforce these dimensions independently; numeric values remain open until the production path is measured.
+
+- **Archive bytes:** all bytes in the private spool, including magic, frame prefixes, metadata, payloads, and trailer. This is also the per-import spool size.
+- **Metadata:** per-frame metadata ceiling checked before allocation, plus an aggregate metadata ceiling.
+- **Event payload:** per-event and aggregate event-payload ceilings.
+- **Artifact Blob payload:** per-Blob and aggregate unique-Blob-payload ceilings. A Blob referenced many times is counted once because the archive stores it once.
+- **Combined payload (optional):** event plus Blob payload bytes. If present, it is an additional overall ceiling, not a replacement for the two type-specific aggregate ceilings.
+- **Structure and closure:** record count, retained identity-string bytes, and a separate identity/cardinality ceiling to bound map growth. Identity-string byte counts do not include Go map/bucket overhead.
+- **Temporary disk and concurrency:** per-import spool bytes are bounded by the archive ceiling; aggregate spool reservations and active-import count require Store-level admission control.
+- **SQLite/WAL disk:** DB growth, WAL growth, and checkpoint/recovery headroom are separate from the input archive size. The synthetic write benchmark observed a WAL file slightly larger than the 256 MiB payload fixture during commit; it is not a general upper-bound formula.
+
+Every cumulative counter must use checked addition. Check untrusted frame lengths before allocation, and recompute all counters during apply replay. The test-only walker currently uses one combined aggregate-payload counter for event and Blob frames; production implementation must use the independent counters above. See Section 35 of `RAW_ARTIFACT_CAPTURE.md` and Section 9 of `RAW_ARTIFACT_CAPTURE_BENCHMARKS.md` for current evidence and limitations.
