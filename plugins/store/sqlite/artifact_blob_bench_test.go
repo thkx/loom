@@ -953,6 +953,7 @@ func readArtifactArchive(r io.Reader, dst io.Writer, limits artifactArchiveLimit
 				}
 			}
 		}
+		_, _ = digest.Write(prefix[:])
 		if metadataLen == 0 || metadataLen > limits.MaxMetadataBytes || metadataLen > uint64(^uint(0)>>1) {
 			return nil, fmt.Errorf("metadata length %d outside limit", metadataLen)
 		}
