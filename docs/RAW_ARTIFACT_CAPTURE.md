@@ -684,3 +684,41 @@ V4 建议所有时间字段统一使用 **Unix milliseconds UTC 的有符号 64-
 同样重要的是，当前 validator **没有**对 job status、step status、event kind 建立枚举白名单，也没有验证 step depends_on 指向的 step 是否存在；这些字段目前作为历史值解码并保留。V4 不应擅自引入更严格的业务状态枚举，除非把它作为明确的格式版本差异评审。当前 validator 对 job task、step input/output 等非 identity 文本字段也没有统一长度上限；V4 必须另外定义 metadata/frame 资源上限，不能把 identity budget 误当成所有字符串字段的限制。
 
 当前 V2/V3 struct 解码也允许缺失字段落为 Go 零值；V4 可以采用更严格的 required-field presence 规则，但必须把它标为 V4 自身的 canonical grammar，而不是声称 V3 已经执行了相同校验。V4 event 的整数 time_ms 应至少保持 V3 的非零时间语义（time.UnixMilli(time_ms).IsZero() 为 false），并且 seq 需非负且可安全转换为目标 Go int；其他数值字段应按 V4 明确的类型范围与资源规则校验。
+
+
+## 32. 完整 V4 记录层与现有二进制 envelope 探针的边界（2026-12-07）
+
+本轮重新检查了 PR #9 中的 test-only 实现（artifact_blob_bench_test.go、artifact_blob_frame_test.go、artifact_blob_stream_test.go），确认必须明确区分“二进制 envelope 已验证”和“V4 archive 已验证”：
+
+### 当前探针实际覆盖
+
+- LOOMAR4 magic、长度前缀、单个通用 blob frame、payload SHA-256、archive trailer checksum 与物理 EOF。
+- metadata UTF-8、JSON 语法、重复/大小写折叠冲突 key、未知字段（针对当前通用 blob header struct）。
+- metadata/payload/archive/aggregate bytes/record count 限制，以及短读、零进展 Reader、截断和尾随字节。
+- 多个 blob frame 的 ID/digest 唯一性。
+
+### 当前探针明确没有覆盖
+
+- archive header record，以及 header 必须是第一条且仅出现一次。
+- job、step、session_event、artifact_ref 等非 blob record 的 metadata schema 与必需字段。
+- job → step → event → blob → ref 的全局阶段顺序和重复 identity 规则。
+- event payload 与 blob payload 的不同语义；当前 envelope writer 把每个 record 都当作带 SHA-256 的 blob payload。
+- ref.sha256 必须解析到 archive 中的 blob、workspace/source path/provenance closure、孤儿 blob 策略。
+- header 的 source workspace、export time、record summary 与实际记录集合一致。
+- 空 archive 是否应被拒绝。当前通用 envelope 测试明确允许零 blob 的空 archive，但完整 V4 必须包含且只包含一个 header；没有 header 的 archive 必须失败。
+
+因此，现有 readArtifactArchive 只能称为“blob-frame envelope probe”，不能称为 V4 reader，也不能把它直接接到 production preflight/apply。
+
+### 完整记录层下一步实现约束
+
+下一轮应新增独立的 test-only full-archive fixture/codec，不改变当前 envelope probe 的职责：
+
+1. 固定 record metadata 的测试 struct：header、job、step、session_event、artifact_blob、artifact_ref；每种记录分别定义 payload 是否允许/要求非空。
+2. writer 按固定顺序输出完整 fixture，并计算同一 archive trailer；header 必须存在且唯一，archive 不得为空。
+3. reader 先做 envelope/checksum 验证，再做完整记录语义验证；测试中不得只通过重新 marshal metadata 来验证 checksum。
+4. 对 job/step/event/ref 建立独立 identity 集合；按阶段拒绝逆序、重复和缺失依赖。
+5. ref 只能引用已出现的 blob；同一 workspace 内 digest 唯一。默认先测试并采用“拒绝孤儿 blob”，若后续产品需求需要保留未引用 blob，再作为明确决策修改。
+6. event payload 保持原始字节；允许零字节 payload，但 metadata 长度必须与 frame 长度一致。blob payload 必须同时匹配 size_bytes 和 SHA-256。零 payload blob 是否允许，应与显式 capture 的空文件语义一致，不得和空 event 规则混为一谈。
+7. 测试矩阵至少包含：最小完整 archive、每类单记录、空 event payload、binary blob、multiple refs to one blob、missing/duplicate header、missing job、step before job、event before step phase、blob before event phase、ref before blob、dangling ref、orphan blob、duplicate identities、wrong workspace、payload/hash mismatch、bad trailer、trailing bytes。
+
+这些测试只验证候选 V4 grammar 与边界，不实现 Store schema/API，也不冻结尚未决定的资源上限。现有 blob-frame envelope probe 保留，避免把已经稳定的 WAL/streaming 验证和新的 record grammar 混成一个难以定位失败的测试层。
