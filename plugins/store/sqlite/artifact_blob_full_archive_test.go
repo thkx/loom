@@ -290,6 +290,7 @@ func readFullArtifactArchive(r io.Reader) (*fullArtifactArchive, error) {
 	if count == 0 || out.workspaceID == "" {
 		return nil, fmt.Errorf("missing header")
 	}
+	for digest := range blobs {
 		if !referencedBlobs[digest] {
 			return nil, fmt.Errorf("orphan blob")
 		}
