@@ -1,0 +1,102 @@
+# Artifact V4 wire-contract consistency review
+
+> Status: review findings and proposed decisions only. This document does not freeze the V4 format or add a production parser, exporter, schema, or API.
+
+## Scope reviewed
+
+Reviewed the current candidate grammar in `RAW_ARTIFACT_CAPTURE.md`, the two-pass integration requirements in `ARTIFACT_IMPORT_INTEGRATION.md`, and the test-only full-record encoder/reader/walker in:
+
+- `plugins/store/sqlite/artifact_blob_full_archive_test.go`
+- `plugins/store/sqlite/artifact_blob_full_archive_stream_test.go`
+- shared framing/metadata helpers in `plugins/store/sqlite/artifact_blob_bench_test.go`
+
+The current branch head is documentation plus test/benchmark experiments. The full-record walker is not a production V4 implementation.
+
+## Consistent and already exercised
+
+| Concern | Current candidate behavior | Review |
+|---|---|---|
+| Version selection | Exact `LOOMAR4\\n` magic | Consistent with the rule that the magic is the sole version selector. A malformed archive after magic must remain a V4 error; no JSONL fallback. |
+| Frame envelope | 4-byte big-endian metadata length, UTF-8 JSON metadata, 8-byte big-endian payload length, raw payload | Matches the framing proposal. |
+| Trailer | `0xffffffff` marker then raw 32-byte SHA-256 | Marker and digest are excluded from the digest; magic and every frame byte are included. |
+| Stream termination | Required trailer, digest verification, then physical EOF | Reader rejects truncation and trailing bytes. |
+| Metadata ambiguity | Strict UTF-8, JSON nesting limit, duplicate and Unicode SimpleFold-equivalent key rejection | Stronger than ordinary JSON decoding; consistent across the shared metadata validator and full-record walker. |
+| Record order | header → jobs → steps → events → blobs → refs | Enforced by the full-record test walker. |
+| Blob integrity | Lowercase 64-character SHA-256, declared size equals frame payload length, actual payload hash matches | Enforced by the full-record test walker. |
+| Ref closure | Ref must resolve to a preceding Blob; duplicate ref IDs and unreferenced Blobs are rejected | Enforced by the full-record test walker. |
+| Provenance | Job/step edges must resolve; an event ID may remain opaque if retention removed the event; if present, a supplied job must match | Consistent with the retention design. |
+| Workspace isolation | One source workspace per archive; import remaps to the explicitly selected destination | Specified by the import design, not implemented by the test walker. |
+| Late integrity failure | The test-only replay probe writes rows in a transaction and proves a bad final checksum rolls the transaction back | Demonstrates the pattern, not the production Store lifecycle. |
+
+## Gaps to close before freezing the contract
+
+### 1. Canonical metadata versus exact-byte integrity
+
+The metadata validator rejects invalid UTF-8, malformed JSON, duplicate/fold-equivalent keys, excessive nesting, and trailing JSON. It does **not** require canonical JSON byte serialization: key order, insignificant whitespace, and equivalent escape spellings can differ.
+
+The archive checksum covers exact bytes, so integrity is not ambiguous. The open question is deterministic representation and long-term compatibility.
+
+**Recommendation:** require the V4 exporter to emit deterministic JSON (stable field order, no insignificant whitespace, stable escaping and integer formatting), but let the importer accept any otherwise-valid JSON that passes the strict ambiguity/field checks. The checksum continues to cover exact received bytes. This avoids rejecting semantically equivalent third-party archives while keeping Loom exports reproducible. Document this distinction explicitly.
+
+### 2. Unknown-field and schema-evolution policy
+
+The test-only record validator uses an exact field allowlist and rejects unknown fields. This is safe for a closed V4 schema but prevents adding fields without changing the compatibility contract.
+
+**Recommendation:** keep V4 records closed and reject unknown fields. Any incompatible field or semantic expansion requires a new archive version/magic. Do not silently ignore fields. If optional extension data is ever needed, design an explicitly versioned extension envelope rather than weakening the allowlist.
+
+### 3. Identity syntax and size limits are not uniform yet
+
+The probe rejects `:` and NUL in job IDs, validates lowercase SHA-256 for Blob identities, and validates source paths. Other IDs (notably ref IDs and event IDs) are currently checked mainly for non-emptiness/duplication. The resource-budget proposal defines identity byte/cardinality ceilings but not a common character grammar.
+
+**Recommendation:** define one bounded opaque-ID rule for job, step, event, ref, and session identifiers, with explicit exceptions only where an existing Loom ID convention requires them. Continue to treat source paths separately as normalized relative POSIX paths. Apply per-field byte limits and aggregate retained-identity/cardinality limits before inserting into maps. Do not normalize IDs silently.
+
+### 4. Timestamp contract needs one unambiguous rule
+
+The candidate fields use integer Unix milliseconds, but the full-record probe contains an additional event timestamp check that rejects the Go zero time. The wire contract should not accidentally make Unix epoch zero invalid unless that is an intentional domain invariant.
+
+**Recommendation:** specify every timestamp field as signed int64 Unix milliseconds. Validate only the domain constraints that are genuinely required; do not use `time.Time.IsZero()` as a substitute for integer/range validation. Preserve exact milliseconds on import/export.
+
+### 5. Event ownership must follow the real session-ID convention
+
+The probe derives the owning job from the prefix before the first colon. The design says this must cover ordinary and DAG child sessions. This must be checked against the canonical session-ID helper used by runtime/history export, not maintained as a second handwritten convention.
+
+**Recommendation:** production validation must call or share the canonical session ownership parser. For a ref whose event still exists, validate event ownership against the ref's job when job_id is supplied. For an event already removed by retention, preserve event_id as opaque historical provenance and do not invent the missing event.
+
+### 6. Resource accounting in the test walker is intentionally weaker than the proposed contract
+
+The full-record walker currently has one per-frame payload limit and one combined aggregate-payload counter for event and Blob payloads. The production proposal requires independent per-event, aggregate-event, per-Blob, and aggregate-Blob limits, with an optional additional combined limit. The probe also does not account for Go map/bucket overhead or transient decoded metadata.
+
+**Recommendation:** retain this as a documented experiment boundary. Production code must implement independent counters with checked addition and enforce them in both preflight and apply. Do not copy the probe's single aggregate counter into the production importer.
+
+### 7. Platform-safe allocation checks
+
+The full-record walker checks the payload against its configured archive/payload bounds, but its retained-payload test path converts uint64 payload length directly to int for allocation. The separate single-frame reader already checks the platform int ceiling. Production code must apply the same check before every length-to-int conversion and must reject invalid limit configurations that overflow when adding the one-byte archive-limit sentinel.
+
+**Recommendation:** use a shared checked-length helper for metadata and any materialized payload. Keep the production preflight payload path streaming and do not allocate by untrusted length. Apply per-Blob bounds before SQLite binding; the selected driver still materializes a complete `[]byte` BLOB value.
+
+### 8. Test-only closure semantics are not the complete production contract
+
+The probe validates record order and closure, but it does not implement destination workspace remapping, global identity collision checks, SQLite foreign-key ownership, Store admission control, concurrent import serialization, or export/capture/GC lifecycle races. The probe's SQLite sink table is deliberately not the production Artifact schema.
+
+**Recommendation:** do not infer production readiness from the probe. Those behaviors remain separate production acceptance gates in the integration contract.
+
+## Proposed frozen V4 grammar (subject to final approval)
+
+1. Magic: exact bytes `LOOMAR4\\n`; no second version field.
+2. Frame: `uint32_be(metadata_length)`, metadata bytes, `uint64_be(payload_length)`, payload bytes.
+3. Metadata: strict UTF-8 JSON object; duplicate and Unicode-fold-equivalent keys rejected; depth bounded; exact record-specific field allowlist; exporter output deterministic; importer accepts non-canonical but unambiguous JSON.
+4. Record sequence: exactly one header first; then zero or more jobs; then zero or more steps; then zero or more session events; then zero or more unique Blobs; then zero or more refs. No record may appear after refs begin.
+5. Payloads: only event and Blob records may carry payload bytes. Event metadata size must equal frame size. Blob metadata size and lowercase SHA-256 must match frame size and actual bytes. Empty Blob payloads are valid and hash as SHA-256(empty).
+6. Closure: every ref resolves to one Blob in the same archive; each Blob is referenced at least once; job/step references resolve and obey ownership; absent historical event IDs remain opaque provenance.
+7. Trailer: `uint32_be(0xffffffff)`, then the raw 32-byte SHA-256 of magic plus every exact frame byte, then physical EOF. No bytes may follow.
+8. Resource limits: independent total archive, per-frame and aggregate metadata, per-event and aggregate event payload, per-Blob and aggregate Blob payload, record count, per-field identity, aggregate identity/cardinality, spool reservation, SQLite/WAL headroom, and concurrent-import limits. Numeric values remain open until end-to-end evidence supports them.
+
+## Exit criteria before production implementation
+
+- Reconcile the timestamp rule and identity grammar with existing Loom IDs and session ownership helpers.
+- Freeze deterministic-export / permissive-import metadata behavior and strict unknown-field policy.
+- Specify numeric resource limits from representative end-to-end fixtures; no current synthetic benchmark is sufficient by itself.
+- Implement a production V4 parser/writer with preflight and same-spool replay, destination remapping, transactional Blob/ref apply, and independent resource counters.
+- Prove V2/V3 compatibility, V4 round-trip, malformed/truncated/oversized rejection, rollback, cancellation, concurrency, and snapshot/GC behavior.
+- Keep PR #9 design-only until those gates are met.
+
