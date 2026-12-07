@@ -713,3 +713,36 @@ V4 建议所有时间字段统一使用 **Unix milliseconds UTC 的有符号 64-
 - V4 字段表、时间编码、资源限额、V2/V3 映射和端到端 RSS/WAL/rollback 测量仍需在冻结格式前完成评审。
 
 现有 blob-frame envelope probe 继续保留，用于隔离验证单帧/多帧 framing 与底层完整记录语义。两者职责不同：envelope probe 不验证完整 workspace closure；full-archive fixture 验证候选记录语义，但不代表生产格式已经冻结或实现。
+
+
+## 33. V4 资源限制证据审查（2026-12-07）
+
+> 状态：证据盘点，不冻结任何产品上限。本节刻意区分已存在的导入防护值、测试夹具边界和实际测量覆盖范围。
+
+### 当前可确认的证据
+
+1. **V2/V3 Memory Import 的限制属于 JSONL/spool 防护。** 现有集成契约记录的值为 512 MiB total JSONL spool、8 MiB per line、1,000,000 records、1 KiB per retained identity field、64 MiB aggregate retained identity bytes。它们约束的是 JSONL 行、导入 spool 和身份索引，不是原始二进制 Blob 的产品容量承诺。尤其 8 MiB per line 不能推导出 V4 单 Blob 也应限制为 8 MiB。
+2. **当前 Artifact SQLite benchmark 的合成 payload 尺度只有 16 KiB、256 KiB、1 MiB。** 每个尺度覆盖 source、patch、report 和随机 binary 形状，并分别测 SQLite BLOB 写入、读取、JSONL/Base64 编码分配及固定 corpus footprint。这证明了小至中等 payload 的相对测量路径存在，但 fixture 明确是 deterministic synthetic data，不代表真实用户 artifact 分布，也没有覆盖多 MiB 或数百 MiB 单 Blob。
+3. **现有 WAL 压力测试覆盖的是有限并发写入场景。** slow-export/WAL 测试在读快照或被阻塞的导出 sink 存续期间，执行 64 次 64 KiB 写入（合计约 4 MiB payload），观察 WAL 增长及 checkpoint 被快照阻塞，并在释放快照后验证 checkpoint 恢复。它验证生命周期行为，不是 V4 大归档导入/导出的 WAL 容量曲线。
+4. **当前完整归档 Reader 的限制只是 test-only 防护。** 64 MiB total input、1 MiB metadata、1,000,000 records 仅限制测试 fixture 的整体内存输入；Reader 把归档和 payload 保留在内存中，没有独立 event、单 Blob、aggregate payload budget。不能把这些值视作产品上限或生产内存表现。
+5. **V4 生产导入路径的关键内存事实尚待实测。** 设计契约要求 private disk spool、无 payload 保留的 streaming preflight、第二遍 transaction apply。若 SQLite driver 的 BLOB bind 需要完整 `[]byte`，单 Blob 上限会直接约束单次 payload allocation；此外还需计入 driver/SQLite copies、transaction/WAL 与 bounded identity maps。仅证明 archive reader 使用固定 buffer，并不能证明整个导入过程是 constant-memory。
+
+### 现在不能据此得出的结论
+
+- 不能把 512 MiB spool ceiling 直接定为 V4 total archive ceiling：V4 增加 raw binary payload，且 archive overhead 与 aggregate payload 是不同维度。
+- 不能把 8 MiB JSONL line ceiling 直接定为 V4 per-blob ceiling：JSONL line 包含文本/Base64 表示，V4 blob 是原始字节帧，两者成本模型不同。
+- 不能用 1 MiB benchmark fixture 推断最大 Blob 应为 1 MiB，也不能据此声称数十/数百 MiB Blob 已经可行。
+- 不能用约 4 MiB WAL 并发写入测试推断大规模导入的 WAL 峰值、磁盘余量或事务耗时。
+- 不能将 64 MiB test Reader input cap 与生产 archive cap 混为一谈。
+
+### 冻结数字前需要补齐的最小证据
+
+1. **真实分布：** 从现有 artifact capture/ref/blob 数据或脱敏代表性样本统计单 Blob、event payload、workspace aggregate payload、ref/blob 数量的 p50/p95/p99/max；若当前没有真实数据，明确标注缺口，不用合成 fixture 冒充。
+2. **真实 driver 行为：** 用当前实际 SQLite driver 验证大 BLOB bind/read 的复制与峰值分配；分别记录单 Blob 尺度增长时的 RSS/allocs。
+3. **端到端规模测试：** 在同一套 V4 exporter → private spool → preflight → apply 流程中，至少覆盖多种单 Blob 尺度和多 Blob aggregate；记录 archive bytes、aggregate payload bytes、峰值 RSS、耗时、临时磁盘占用、DB/WAL 峰值及 checkpoint 后尺寸。
+4. **失败与取消成本：** 在较大 payload 的尾部 checksum/hash 失败、apply 中途失败和取消场景验证 spool 清理、事务 rollback、WAL 恢复及无部分数据残留。
+5. **按维度独立选值：** 分别决定 metadata/frame、event payload、per-blob payload、aggregate payload、record count、total archive bytes 和 identity budget；所有加法/累计使用 checked arithmetic。Total archive ceiling 必须覆盖 framing + metadata + payload + trailer，aggregate payload ceiling 只统计 event/blob 原始 payload，二者不可互相替代。
+
+### 当前决策
+
+**暂不提出 V4 产品级数值上限。** 现有证据只足以确认需要独立限制这些维度，以及当前 synthetic benchmark/WAL probe 的覆盖边界。下一步应先补齐实际 driver 的 BLOB allocation 和端到端规模测量；如果没有可用真实 corpus，则先建立明确标注为合成的阶梯测试，并把容量结论限制在已测范围内。保持 V4 contract 未冻结，不启动生产 codec/importer 实现。
