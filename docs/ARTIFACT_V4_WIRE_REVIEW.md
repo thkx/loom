@@ -121,3 +121,11 @@ The cross-branch check was performed against the Memory Import/Export stack on `
 - The event zero-time rule is intentionally narrower than a generic timestamp validity rule: Unix millisecond zero is valid; only the integer corresponding to Go's zero time is rejected for session events.
 
 These findings refine the review recommendations above; they do not change the status of the V4 document as a candidate contract.
+
+## Verification refresh on 2026-12-08
+
+The shared session-ownership implementation has advanced beyond the initial `fb82671` review snapshot. PR #14 now includes commit `595196382aa13132c0febe85758d0d60a62b5cee` (`5951963`), which retains the helper and adds the million-record performance report to `docs/MEMORY_IMPORT.md`. Its CI run [47943061269](https://github.com/thkx/loom/actions/runs/47943061269) passed. The full-import performance workflow [47943050755](https://github.com/thkx/loom/actions/runs/47943050755) is still running its maximum-size CPU/heap profile stage; its earlier million-record benchmark and duplicate-key decoder comparison steps passed. The prior completed performance run [47941530492](https://github.com/thkx/loom/actions/runs/47941530492) passed and produced the baseline recorded in the Memory Import document.
+
+PR #9's latest benchmark commit `43cec2e` completed successfully: CI [47942432601](https://github.com/thkx/loom/actions/runs/47942432601) and artifact benchmark [47942432596](https://github.com/thkx/loom/actions/runs/47942432596) both passed. The artifact was inspected and its runner-specific results were added to `docs/RAW_ARTIFACT_CAPTURE_BENCHMARKS.md`. That document update is now at PR #9 commit `4e8ec6439ec0b0c5958b73a4b9d83d8dd20d5e65` (`4e8ec64`); its CI and benchmark workflows are pending/in progress.
+
+No V4 wire-contract gate is removed by these verification results. In particular, identity grammar, strict unknown-field policy, independent production resource counters, spool/WAL reservation, concurrency/admission control, and production lifecycle/GC interactions remain unresolved. PR #9 remains design-only; no production V4 parser/importer has been started.
