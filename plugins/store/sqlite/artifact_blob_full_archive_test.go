@@ -1,0 +1,212 @@
+package sqlite
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"path"
+	"strings"
+	"testing"
+)
+
+type fullArtifactRecord struct {
+	kind    string
+	object  map[string]any
+	payload []byte
+}
+
+type fullArtifactArchive struct {
+	workspaceID string
+	records     []fullArtifactRecord
+}
+
+func writeFullArtifactArchive(w io.Writer, archive fullArtifactArchive) error {
+	if archive.workspaceID == "" {
+		return fmt.Errorf("missing source workspace")
+	}
+	records := append([]fullArtifactRecord{{
+		kind: "header", object: map[string]any{
+			"workspace_id": archive.workspaceID, "exported_at_ms": int64(1),
+		},
+	}}, archive.records...)
+	digest := sha256.New()
+	checked := io.MultiWriter(w, digest)
+	if _, err := checked.Write(artifactArchiveMagic); err != nil {
+		return err
+	}
+	for _, record := range records {
+		if _, ok := fullArtifactNestedKey(record.kind); !ok {
+			return fmt.Errorf("unknown record kind %q", record.kind)
+		}
+		metadata, err := json.Marshal(map[string]any{"type": record.kind, fullArtifactNestedKeyMust(record.kind): record.object})
+		if err != nil {
+			return err
+		}
+		var prefix [4]byte
+		binary.BigEndian.PutUint32(prefix[:], uint32(len(metadata)))
+		if _, err := checked.Write(prefix[:]); err != nil { return err }
+		if _, err := checked.Write(metadata); err != nil { return err }
+		var size [8]byte
+		binary.BigEndian.PutUint64(size[:], uint64(len(record.payload)))
+		if _, err := checked.Write(size[:]); err != nil { return err }
+		if _, err := checked.Write(record.payload); err != nil { return err }
+	}
+	var marker [4]byte
+	binary.BigEndian.PutUint32(marker[:], artifactArchiveTrailerMarker)
+	if _, err := w.Write(marker[:]); err != nil { return err }
+	_, err := w.Write(digest.Sum(nil))
+	return err
+}
+
+func fullArtifactNestedKey(kind string) (string, bool) {
+	switch kind {
+	case "header": return "header", true
+	case "job": return "job", true
+	case "step": return "step", true
+	case "session_event": return "event", true
+	case "artifact_blob": return "blob", true
+	case "artifact_ref": return "ref", true
+	default: return "", false
+	}
+}
+func fullArtifactNestedKeyMust(kind string) string { key, _ := fullArtifactNestedKey(kind); return key }
+
+func readFullArtifactArchive(r io.Reader) (*fullArtifactArchive, error) {
+	data, err := io.ReadAll(io.LimitReader(r, 64<<20+1))
+	if err != nil { return nil, err }
+	if len(data) > 64<<20 { return nil, fmt.Errorf("test archive exceeds 64 MiB safety bound") }
+	if len(data) < len(artifactArchiveMagic)+4+sha256.Size || !bytes.Equal(data[:len(artifactArchiveMagic)], artifactArchiveMagic) {
+		return nil, fmt.Errorf("invalid or truncated archive")
+	}
+	trailer := len(data)-4-sha256.Size
+	if trailer < len(artifactArchiveMagic) || binary.BigEndian.Uint32(data[trailer:trailer+4]) != artifactArchiveTrailerMarker {
+		return nil, fmt.Errorf("missing archive trailer")
+	}
+	sum := sha256.Sum256(data[:trailer])
+	if !bytes.Equal(sum[:], data[trailer+4:]) { return nil, fmt.Errorf("archive checksum mismatch") }
+
+	out := &fullArtifactArchive{}
+	jobs, steps, events, blobs, refs := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string][]byte{}, map[string]bool{}
+	eventSeq := map[string]bool{}
+	stage, offset, count := 0, len(artifactArchiveMagic), 0
+	for offset < trailer {
+		if trailer-offset < 4 { return nil, fmt.Errorf("truncated frame prefix") }
+		mlen := int(binary.BigEndian.Uint32(data[offset:offset+4])); offset += 4
+		if mlen <= 0 || mlen > 1<<20 || trailer-offset < mlen+8 { return nil, fmt.Errorf("invalid metadata length") }
+		raw := data[offset:offset+mlen]; offset += mlen
+		if err := validateArtifactMetadataJSON(raw); err != nil { return nil, err }
+		var envelope map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &envelope); err != nil { return nil, err }
+		var kind string
+		if err := json.Unmarshal(envelope["type"], &kind); err != nil { return nil, fmt.Errorf("missing record type") }
+		nested, ok := fullArtifactNestedKey(kind); if !ok || len(envelope) != 2 { return nil, fmt.Errorf("invalid record envelope") }
+		var object map[string]any
+		decoder := json.NewDecoder(bytes.NewReader(envelope[nested])); decoder.UseNumber()
+		if err := decoder.Decode(&object); err != nil || object == nil { return nil, fmt.Errorf("invalid %s object", kind) }
+		payloadLen := binary.BigEndian.Uint64(data[offset:offset+8]); offset += 8
+		if payloadLen > uint64(trailer-offset) { return nil, fmt.Errorf("truncated payload") }
+		payload := append([]byte(nil), data[offset:offset+int(payloadLen)]...); offset += int(payloadLen)
+		count++; if count > 1000000 { return nil, fmt.Errorf("record limit exceeded") }
+		if count == 1 && kind != "header" { return nil, fmt.Errorf("header must be first") }
+		switch kind {
+		case "header":
+			if count != 1 || stage != 0 || stringField(object,"workspace_id") == "" || intField(object,"exported_at_ms") == 0 || len(payload) != 0 { return nil, fmt.Errorf("invalid or duplicate header") }
+			out.workspaceID = stringField(object,"workspace_id"); stage = 1
+		case "job":
+			if stage > 1 || len(payload) != 0 { return nil, fmt.Errorf("job out of order or has payload") }; stage = 1
+			id := stringField(object,"id"); if id == "" || jobs[id] || stringField(object,"workspace_id") != out.workspaceID { return nil, fmt.Errorf("invalid or duplicate job") }
+			for _, key := range []string{"task","status","execution_mode"} { if _, ok := object[key].(string); !ok { return nil, fmt.Errorf("job missing %s",key) } }
+			if stringField(object,"execution_mode") != "live" && stringField(object,"execution_mode") != "archive" { return nil, fmt.Errorf("invalid job execution_mode") }
+			jobs[id] = true
+		case "step":
+			if stage > 2 || len(payload) != 0 { return nil, fmt.Errorf("step out of order or has payload") }; stage = 2
+			jobID, stepID := stringField(object,"job_id"), stringField(object,"step_id"); key := jobID+"\x00"+stepID
+			if !jobs[jobID] || stepID == "" || steps[key] { return nil, fmt.Errorf("invalid step identity or missing job") }
+			for _, field := range []string{"input","status"} { if _, ok := object[field].(string); !ok { return nil, fmt.Errorf("step missing %s",field) } }
+			steps[key] = true
+		case "session_event":
+			if stage > 3 { return nil, fmt.Errorf("event out of order") }; stage = 3
+			session, eventID := stringField(object,"session_id"), stringField(object,"event_id")
+			jobID, _, found := strings.Cut(session, ":")
+			seq := intField(object,"seq")
+			if !found || !jobs[jobID] || eventID == "" || events[eventID] || seq < 0 || intField(object,"time_ms") == 0 || intField(object,"payload_size_bytes") != int64(len(payload)) { return nil, fmt.Errorf("invalid session event") }
+			if _, ok := object["kind"].(string); !ok { return nil, fmt.Errorf("event missing kind") }
+			seqKey := fmt.Sprintf("%s\x00%d", session, seq); if eventSeq[seqKey] { return nil, fmt.Errorf("duplicate event sequence") }
+			events[eventID], eventSeq[seqKey] = true, true
+		case "artifact_blob":
+			if stage > 4 { return nil, fmt.Errorf("blob out of order") }; stage = 4
+			digest := stringField(object,"sha256"); size := intField(object,"size_bytes")
+			decoded, err := hex.DecodeString(digest)
+			if err != nil || len(decoded) != sha256.Size || len(digest) != 64 || strings.ToLower(digest) != digest || size != int64(len(payload)) { return nil, fmt.Errorf("invalid blob metadata") }
+			sum := sha256.Sum256(payload); if !bytes.Equal(sum[:], decoded) || blobs[digest] != nil { return nil, fmt.Errorf("blob digest mismatch or duplicate") }
+			if _, ok := object["media_type"].(string); !ok { return nil, fmt.Errorf("blob missing media_type") }
+			blobs[digest] = payload
+		case "artifact_ref":
+			if stage > 5 || len(payload) != 0 { return nil, fmt.Errorf("ref out of order or has payload") }; stage = 5
+			id, digest, source := stringField(object,"id"), stringField(object,"sha256"), stringField(object,"source_path")
+			if id == "" || refs[id] || blobs[digest] == nil || source == "" || path.IsAbs(source) || path.Clean(source) != source || source == "." || source == ".." || strings.HasPrefix(source,"../") { return nil, fmt.Errorf("invalid or dangling artifact ref") }
+			if jobID := stringField(object,"job_id"); jobID != "" && !jobs[jobID] { return nil, fmt.Errorf("ref job missing") }
+			if stepID := stringField(object,"step_id"); stepID != "" && !steps[stringField(object,"job_id")+"\x00"+stepID] { return nil, fmt.Errorf("ref step missing") }
+			if stringField(object,"file_name") == "" || intField(object,"captured_at_ms") == 0 { return nil, fmt.Errorf("incomplete artifact ref") }
+			refs[id] = true
+		}
+		out.records = append(out.records, fullArtifactRecord{kind:kind, object:object, payload:payload})
+	}
+	if count == 0 || out.workspaceID == "" { return nil, fmt.Errorf("missing header") }
+	for digest := range blobs {
+		found := false
+		for _, record := range out.records { if record.kind == "artifact_ref" && stringField(record.object,"sha256") == digest { found = true; break } }
+		if !found { return nil, fmt.Errorf("orphan blob") }
+	}
+	return out, nil
+}
+
+func stringField(m map[string]any, key string) string { v, _ := m[key].(string); return v }
+func intField(m map[string]any, key string) int64 { n, _ := m[key].(json.Number); value, _ := n.Int64(); return value }
+
+func TestFullArtifactArchiveRoundTripAndClosure(t *testing.T) {
+	payload := []byte{0, 1, 2, 0xff}
+	sum := sha256.Sum256(payload); digest := hex.EncodeToString(sum[:])
+	archive := fullArtifactArchive{workspaceID:"workspace-a", records: []fullArtifactRecord{
+		{kind:"job", object:map[string]any{"id":"job-a","task":"task","status":"done","execution_mode":"archive","workspace_id":"workspace-a","spent":1,"created_at_ms":1}},
+		{kind:"step", object:map[string]any{"job_id":"job-a","step_id":"step-a","input":"input","status":"done","updated_at_ms":1}},
+		{kind:"session_event", object:map[string]any{"event_id":"event-a","session_id":"job-a:session","seq":0,"kind":"tool","time_ms":1,"payload_size_bytes":0}, payload:nil},
+		{kind:"artifact_blob", object:map[string]any{"sha256":digest,"size_bytes":len(payload),"media_type":"application/octet-stream"}, payload:payload},
+		{kind:"artifact_ref", object:map[string]any{"id":"ref-a","job_id":"job-a","step_id":"step-a","event_id":"retained-event","source_path":"out/result.bin","file_name":"result.bin","sha256":digest,"captured_at_ms":1}},
+		{kind:"artifact_ref", object:map[string]any{"id":"ref-b","source_path":"out/copy.bin","file_name":"copy.bin","sha256":digest,"captured_at_ms":2}},
+	}}
+	var encoded bytes.Buffer
+	if err := writeFullArtifactArchive(&encoded, archive); err != nil { t.Fatal(err) }
+	got, err := readFullArtifactArchive(bytes.NewReader(encoded.Bytes()))
+	if err != nil { t.Fatal(err) }
+	if got.workspaceID != archive.workspaceID || len(got.records) != len(archive.records)+1 { t.Fatalf("unexpected decoded archive: %+v", got) }
+}
+
+func TestFullArtifactArchiveRejectsInvalidGrammar(t *testing.T) {
+	payload := []byte("blob")
+	sum := sha256.Sum256(payload); digest := hex.EncodeToString(sum[:])
+	header := fullArtifactRecord{kind:"header", object:map[string]any{"workspace_id":"workspace-a","exported_at_ms":int64(1)}}
+	job := fullArtifactRecord{kind:"job", object:map[string]any{"id":"job-a","task":"task","status":"done","execution_mode":"archive","workspace_id":"workspace-a","spent":1,"created_at_ms":1}}
+	step := fullArtifactRecord{kind:"step", object:map[string]any{"job_id":"job-a","step_id":"step-a","input":"input","status":"done","updated_at_ms":1}}
+	blob := fullArtifactRecord{kind:"artifact_blob", object:map[string]any{"sha256":digest,"size_bytes":len(payload),"media_type":"application/octet-stream"}, payload:payload}
+	ref := fullArtifactRecord{kind:"artifact_ref", object:map[string]any{"id":"ref-a","source_path":"out/a.bin","file_name":"a.bin","sha256":digest,"captured_at_ms":1}}
+	tests := []struct{name string; records []fullArtifactRecord}{
+		{"step before job", []fullArtifactRecord{step,job,blob,ref}},
+		{"blob before event phase", []fullArtifactRecord{job,blob,ref}},
+		{"ref before blob", []fullArtifactRecord{job,ref,blob}},
+		{"orphan blob", []fullArtifactRecord{job,blob}},
+		{"dangling ref", []fullArtifactRecord{job, {kind:"artifact_ref", object:map[string]any{"id":"x","source_path":"a","file_name":"a","sha256":strings.Repeat("0",64),"captured_at_ms":1}}}},
+		{"wrong workspace", []fullArtifactRecord{{kind:"job", object:map[string]any{"id":"job-a","task":"task","status":"done","execution_mode":"archive","workspace_id":"workspace-b","spent":1,"created_at_ms":1}}}},
+		{"event before job", []fullArtifactRecord{{kind:"session_event", object:map[string]any{"event_id":"e","session_id":"missing:s","seq":0,"kind":"tool","time_ms":1,"payload_size_bytes":0}}}},
+	}
+	for _, tt := range tests { t.Run(tt.name, func(t *testing.T) {
+		var encoded bytes.Buffer
+		if err := writeFullArtifactArchive(&encoded, fullArtifactArchive{workspaceID:"workspace-a",records:tt.records}); err != nil { t.Fatal(err) }
+		if _, err := readFullArtifactArchive(bytes.NewReader(encoded.Bytes())); err == nil { t.Fatal("expected invalid archive rejection") }
+	}) }
+	_ = header
+}
