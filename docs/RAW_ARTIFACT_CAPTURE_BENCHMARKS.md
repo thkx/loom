@@ -95,3 +95,26 @@ run [47789674815](https://github.com/thkx/loom/actions/runs/47789674815) 使用�
 **当前决策：不冻结 V4 产品级数值上限，不启动生产 codec/importer 实现。** 在生产 spool/preflight/apply 流程存在后，仍需端到端测量峰值 RSS、临时磁盘、DB/WAL、commit/rollback、取消和失败清理；没有真实 corpus 时，所有结论继续明确标注为合成测试范围内的观察。
 
 PR #9 继续保持 Draft。
+
+
+## 8. Full-record archive spool → preflight → SQLite replay probe
+
+Head `61554fa2f923ed0f7e28301e71af5b8de079d560` adds a test-only integration path over the full-record LOOMAR4 fixture. It writes the fixture to a private temporary spool, syncs and rewinds it, performs a payload-discarding preflight, then replays the same spool into one SQLite transaction while materializing only the current record payload. The fixture contains an approximately 8 MiB synthetic Blob plus small event payload and metadata. This is not a production V4 importer and does not establish production resource limits.
+
+Validation for this head:
+
+- CI [47842381968](https://github.com/thkx/loom/actions/runs/47842381968) passed all 7 jobs, including formatting, vet, `go test -race ./...`, archive-reader fuzzing, command builds, and darwin/windows/linux amd64/arm64 cross-builds.
+- Artifact benchmark [47842381981](https://github.com/thkx/loom/actions/runs/47842381981) completed successfully, including the full benchmark matrix, independent RSS measurement, WAL pressure test, and artifact upload.
+- The spool integration tests cover successful commit and cleanup, a checksum mutation after preflight that must fail late and roll back all inserted rows, and cancellation during replay followed by explicit rollback with no remaining rows.
+
+Environment: GitHub-hosted Ubuntu 26.04, Linux amd64, AMD EPYC 9V45 96-Core Processor (4 allocated CPUs), Go 1.27.3, `modernc.org/sqlite v1.33.1`. The five-sample benchmark uses `-benchtime=10x -count=5`:
+
+| Fixture | Spool bytes | Median time/op | Approx. throughput | Go bytes/op | Allocs/op |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| ~8 MiB Blob + metadata/event | 8,111,152 B | 126.52 ms | 64.11 MB/s | 8,567,575 B (representative median sample) | 1,312 (representative median sample) |
+
+The five observed times were 126.92, 123.89, 126.52, 128.02, and 129.66 ms/op. The table's allocation values are the sample nearest the time median, not an independently calculated median of allocations. A separate `-benchtime=1x -count=1` process measured 124.36 ms/op, 8,570,064 B/op, 1,349 allocs/op, and maximum RSS 152,704 KiB; wall-clock time for the entire `go test` process was 0.39 s. RSS includes process startup and fixture construction as well as the benchmark path.
+
+The benchmark runner differed from the earlier run that reported roughly 76.8 ms/op and 156,724 KiB RSS; those numbers are not pooled or treated as a regression pair. Runner scheduling and CPU availability can materially affect this small synthetic end-to-end probe. This measurement is a first integrated test-path baseline only. It does not measure a production exporter, full destination import lifecycle, cancellation cleanup under OS interruption, disk quota exhaustion, concurrent imports, or real artifact distributions. No V4 limits are inferred from it.
+
+The cancellation test deliberately begins its SQLite transaction with a context independent from the replay context. This prevents `database/sql` from automatically rolling the transaction back at the instant the replay context is canceled, allowing the test to verify the explicit rollback path. The production implementation must still define its transaction/context ownership and guarantee rollback on every cancellation path.
