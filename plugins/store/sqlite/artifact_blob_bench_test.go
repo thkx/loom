@@ -333,6 +333,9 @@ func readArtifactFull(r io.Reader, buf []byte) (int, error) {
 			n += nr
 			emptyReads = 0
 		}
+		if n == len(buf) {
+			return n, nil
+		}
 		if err != nil {
 			if err == io.EOF && n > 0 {
 				err = io.ErrUnexpectedEOF
