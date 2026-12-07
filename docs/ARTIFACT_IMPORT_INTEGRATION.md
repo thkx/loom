@@ -9,7 +9,7 @@ The current Memory Import implementation on `feature/memory-import-apply` has a 
 1. Copy caller input into a private temporary spool, with a total-byte ceiling; sync it and rewind it.
 2. Run a read-only streaming preflight over that spool. The validator retains bounded identity sets, but not raw event payloads.
 3. Only after preflight succeeds, open one SQLite write transaction.
-4. Replay the exact private spool inside that transaction. Revalidate the archive while applying rows.
+4. Replay the exact private spool inside the transaction. Revalidate the archive while applying rows.
 5. Compare the second pass content digest, header, and summary with preflight; verify stored row/projection counts; check cancellation immediately before commit.
 6. Commit once. Any parse, checksum, SQL, projection, constraint, or verification error rolls the transaction back.
 
@@ -100,3 +100,14 @@ Do not start production Artifact schema/API work until:
 - the V2/V3 importer can be extended without changing its wire semantics or weakening its existing tests.
 
 This is an integration contract and review checklist, not an implementation claim. PR #9 remains design-only.
+
+## 7. Current test-fixture boundaries (important)
+
+There are currently two intentionally separate test-only readers; neither is a production V4 importer:
+
+- `readArtifactArchive` in `artifact_blob_bench_test.go` handles the small blob-frame probe shape (`type/id/sha256/size`). It streams payload bytes to an `io.Writer`, verifies each payload hash and the archive trailer/physical EOF, and retains only the per-frame headers. It does **not** understand the full header/job/step/session-event/blob/ref record grammar or provenance/closure rules.
+- `readFullArtifactArchive` in `artifact_blob_full_archive_test.go` handles the full record-envelope fixture and validates record ordering, field sets, identities, provenance, blob hashes, and ref closure. It currently reads the entire archive into memory and retains decoded payloads and record objects. Its 64 MiB total-input bound is a test safety guard, not a production limit. It is **not** suitable for measuring streaming preflight, bounded-memory apply, or production importer RSS.
+
+The two fixture formats must not be conflated. The next useful experiment is a separate test-only full-record streaming walker that reads the same full-record envelope from a seekable private spool, hashes payloads in fixed-size chunks, retains only bounded metadata/identity state, and invokes a callback with one payload at a time during apply. That experiment should be small and should measure the complete spool/preflight/replay/SQLite-transaction path, including late-trailer rollback and cancellation cleanup. It must not introduce production schema/API or claim to implement V4.
+
+Recent SQLite driver and aggregate-process measurements are recorded in [RAW_ARTIFACT_CAPTURE_BENCHMARKS.md](RAW_ARTIFACT_CAPTURE_BENCHMARKS.md). The latest aggregate process RSS figures belong to separate benchmark processes containing both the 64 MiB and 256 MiB fixtures; they are not per-fixture RSS or end-to-end importer measurements. Those synthetic measurements do not freeze any V4 resource ceiling.
