@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
 	"testing"
@@ -135,5 +136,181 @@ func TestReadArtifactFramedAcceptsEmptyPayload(t *testing.T) {
 	}
 	if decoded.Len() != 0 {
 		t.Fatalf("decoded %d bytes, want empty payload", decoded.Len())
+	}
+}
+
+
+func testArtifactArchiveLimits() artifactArchiveLimits {
+	return artifactArchiveLimits{
+		MaxArchiveBytes:       4 << 20,
+		MaxMetadataBytes:      1 << 20,
+		MaxBlobBytes:          2 << 20,
+		MaxAggregateBlobBytes: 3 << 20,
+		MaxRecords:            16,
+	}
+}
+
+func TestArtifactArchiveRoundTripMultipleFrames(t *testing.T) {
+	records := []artifactArchiveRecordInput{
+		{ID: "empty", Payload: nil},
+		{ID: "source", Payload: []byte("source artifact")},
+		{ID: "binary", Payload: []byte{0, 1, 2, 3, 0xff}},
+	}
+	var encoded bytes.Buffer
+	if err := writeArtifactArchive(&encoded, records); err != nil {
+		t.Fatal(err)
+	}
+	var decoded bytes.Buffer
+	headers, err := readArtifactArchive(bytes.NewReader(encoded.Bytes()), &decoded, testArtifactArchiveLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(headers) != len(records) {
+		t.Fatalf("decoded %d records, want %d", len(headers), len(records))
+	}
+	var want bytes.Buffer
+	for i, record := range records {
+		if headers[i].ID != record.ID || headers[i].Size != len(record.Payload) {
+			t.Fatalf("header %d mismatch: %+v", i, headers[i])
+		}
+		want.Write(record.Payload)
+	}
+	if !bytes.Equal(decoded.Bytes(), want.Bytes()) {
+		t.Fatalf("decoded payload stream %x, want %x", decoded.Bytes(), want.Bytes())
+	}
+}
+
+func TestArtifactArchiveAcceptsEmptyArchive(t *testing.T) {
+	var encoded bytes.Buffer
+	if err := writeArtifactArchive(&encoded, nil); err != nil {
+		t.Fatal(err)
+	}
+	headers, err := readArtifactArchive(bytes.NewReader(encoded.Bytes()), &bytes.Buffer{}, testArtifactArchiveLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(headers) != 0 {
+		t.Fatalf("decoded %d records from empty archive", len(headers))
+	}
+}
+
+func TestArtifactArchiveRejectsCorruptionAndTruncation(t *testing.T) {
+	var valid bytes.Buffer
+	if err := writeArtifactArchive(&valid, []artifactArchiveRecordInput{{ID: "one", Payload: []byte("payload")}}); err != nil {
+		t.Fatal(err)
+	}
+	original := valid.Bytes()
+
+	t.Run("bad magic", func(t *testing.T) {
+		data := append([]byte(nil), original...)
+		data[0] ^= 0xff
+		if _, err := readArtifactArchive(bytes.NewReader(data), &bytes.Buffer{}, testArtifactArchiveLimits()); err == nil {
+			t.Fatal("expected invalid magic to be rejected")
+		}
+	})
+	t.Run("payload digest mismatch", func(t *testing.T) {
+		data := append([]byte(nil), original...)
+		metadataLen := binary.BigEndian.Uint32(data[len("LOOMAR4\n") : len("LOOMAR4\n")+4])
+		payloadOffset := len("LOOMAR4\n") + 4 + int(metadataLen) + 8
+		data[payloadOffset] ^= 0xff
+		if _, err := readArtifactArchive(bytes.NewReader(data), &bytes.Buffer{}, testArtifactArchiveLimits()); err == nil {
+			t.Fatal("expected payload digest mismatch to be rejected")
+		}
+	})
+	t.Run("archive checksum mismatch", func(t *testing.T) {
+		data := append([]byte(nil), original...)
+		data[len(data)-1] ^= 0xff
+		if _, err := readArtifactArchive(bytes.NewReader(data), &bytes.Buffer{}, testArtifactArchiveLimits()); err == nil {
+			t.Fatal("expected archive checksum mismatch to be rejected")
+		}
+	})
+	t.Run("missing trailer", func(t *testing.T) {
+		data := original[:len(original)-sha256.Size-4]
+		if _, err := readArtifactArchive(bytes.NewReader(data), &bytes.Buffer{}, testArtifactArchiveLimits()); err == nil {
+			t.Fatal("expected missing trailer to be rejected")
+		}
+	})
+	t.Run("truncated checksum", func(t *testing.T) {
+		data := original[:len(original)-1]
+		if _, err := readArtifactArchive(bytes.NewReader(data), &bytes.Buffer{}, testArtifactArchiveLimits()); err == nil {
+			t.Fatal("expected truncated checksum to be rejected")
+		}
+	})
+	t.Run("trailing bytes", func(t *testing.T) {
+		data := append(append([]byte(nil), original...), 0)
+		if _, err := readArtifactArchive(bytes.NewReader(data), &bytes.Buffer{}, testArtifactArchiveLimits()); err == nil {
+			t.Fatal("expected trailing bytes to be rejected")
+		}
+	})
+}
+
+func TestArtifactArchiveRejectsDuplicateIdentityAndLimits(t *testing.T) {
+	tests := []struct {
+		name    string
+		records []artifactArchiveRecordInput
+		limits  func() artifactArchiveLimits
+	}{
+		{
+			name: "duplicate ID",
+			records: []artifactArchiveRecordInput{
+				{ID: "same", Payload: []byte("one")},
+				{ID: "same", Payload: []byte("two")},
+			},
+			limits: testArtifactArchiveLimits,
+		},
+		{
+			name: "duplicate blob digest",
+			records: []artifactArchiveRecordInput{
+				{ID: "one", Payload: []byte("same")},
+				{ID: "two", Payload: []byte("same")},
+			},
+			limits: testArtifactArchiveLimits,
+		},
+		{
+			name: "record count limit",
+			records: []artifactArchiveRecordInput{
+				{ID: "one", Payload: []byte("one")},
+				{ID: "two", Payload: []byte("two")},
+			},
+			limits: func() artifactArchiveLimits {
+				limits := testArtifactArchiveLimits()
+				limits.MaxRecords = 1
+				return limits
+			},
+		},
+		{
+			name: "aggregate payload limit",
+			records: []artifactArchiveRecordInput{
+				{ID: "one", Payload: []byte("one")},
+				{ID: "two", Payload: []byte("two")},
+			},
+			limits: func() artifactArchiveLimits {
+				limits := testArtifactArchiveLimits()
+				limits.MaxAggregateBlobBytes = 5
+				return limits
+			},
+		},
+		{
+			name: "archive byte limit",
+			records: []artifactArchiveRecordInput{
+				{ID: "one", Payload: []byte("payload")},
+			},
+			limits: func() artifactArchiveLimits {
+				limits := testArtifactArchiveLimits()
+				limits.MaxArchiveBytes = 16
+				return limits
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var encoded bytes.Buffer
+			if err := writeArtifactArchive(&encoded, tt.records); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := readArtifactArchive(bytes.NewReader(encoded.Bytes()), &bytes.Buffer{}, tt.limits()); err == nil {
+				t.Fatal("expected archive validation failure")
+			}
+		})
 	}
 }
