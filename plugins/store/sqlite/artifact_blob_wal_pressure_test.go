@@ -3,7 +3,6 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -122,6 +121,6 @@ func TestArtifactWALLongSnapshotBoundsCheckpointProgress(t *testing.T) {
 		t.Fatalf("read final row count: %v", err)
 	}
 	if finalCount != writes+1 {
-		t.Fatalf("final row count = %d, want %d (%s)", finalCount, writes+1, fmt.Sprintf("%d writer commits", writes))
+		t.Fatalf("final row count = %d, want %d", finalCount, writes+1)
 	}
 }
