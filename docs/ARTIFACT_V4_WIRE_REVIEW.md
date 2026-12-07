@@ -129,3 +129,26 @@ The shared session-ownership implementation has advanced beyond the initial `fb8
 PR #9's latest benchmark commit `43cec2e` completed successfully: CI [47942432601](https://github.com/thkx/loom/actions/runs/47942432601) and artifact benchmark [47942432596](https://github.com/thkx/loom/actions/runs/47942432596) both passed. The artifact was inspected and its runner-specific results were added to `docs/RAW_ARTIFACT_CAPTURE_BENCHMARKS.md`. That document update is now at PR #9 commit `4e8ec6439ec0b0c5958b73a4b9d83d8dd20d5e65` (`4e8ec64`); its CI and benchmark workflows are pending/in progress.
 
 No V4 wire-contract gate is removed by these verification results. In particular, identity grammar, strict unknown-field policy, independent production resource counters, spool/WAL reservation, concurrency/admission control, and production lifecycle/GC interactions remain unresolved. PR #9 remains design-only; no production V4 parser/importer has been started.
+
+## Current branch evidence and compatibility decision record (2026-12-08)
+
+The session ownership implementation is now at PR #14 head `534648cf31e8da25b3a531fc6051fb5f9c5d6570` (`534648c`), not the earlier `fb82671` snapshot. The implementation itself is unchanged from the tested shared-helper commits; the latest commit adds repeat performance-profile evidence. CI for `5951963` passed (run [47943061269](https://github.com/thkx/loom/actions/runs/47943061269)); its full-import performance workflow [47943050755](https://github.com/thkx/loom/actions/runs/47943050755) also passed and its profile artifact was inspected. A second performance run on the report-only head `534648c` is in progress.
+
+PR #9's benchmark document update `4e8ec64` was superseded by a documentation-only follow-up `b1ddc9e` that refreshed this cross-branch evidence. The six platform cross-build jobs for `b1ddc9e` passed; Go checks were still running archive-reader fuzzing at last inspection, and the artifact benchmark was also still running. Do not mark this documentation head green until both workflows finish.
+
+### Candidate compatibility decisions (not yet frozen)
+
+| Concern | Compatibility-preserving candidate | Still requires |
+| --- | --- | --- |
+| Job ID | Preserve V3 acceptance: non-empty, no colon or NUL, bounded bytes; do not require today's 12-hex generator format | Explicit maximum bytes and tests against historical imports |
+| Step ID | Treat as opaque, non-empty, bounded identity; allow colon because it is the suffix after the first session delimiter | Confirm NUL policy and historical fixtures |
+| Event/session/ref IDs | Opaque, non-empty, bounded identities; do not normalize or case-fold values | Confirm legacy data constraints and per-kind limits |
+| JSON metadata | Reject duplicate and Unicode SimpleFold-equivalent keys; reject unknown fields per record type; accept non-canonical but unambiguous input | Decide whether extension fields require a new format version or a declared extension namespace |
+| Export determinism | Fixed record ordering, fixed field set, stable JSON encoder behavior, exact integer millisecond timestamps | Freeze omitted-vs-null rules and deterministic metadata field ordering expectations |
+| Time | Signed int64 Unix milliseconds for all V4 time fields; preserve Unix epoch 0; retain only the existing session-event-specific Go-zero-time exclusion if compatibility demands it | Decide whether V4 should retain that legacy event-only exclusion or accept all int64 timestamps |
+
+The unknown-field rule is intentionally stricter than the current V2/V3 Go struct decoder, which ignores unknown JSON members. V4 is a new wire version, so silent acceptance of fields with unrecognized semantics would make independent implementations disagree about what has been validated. Forward-compatible additions should be explicit (for example, a versioned extension namespace with rules), not accidental struct-decoder behavior.
+
+The identity candidate deliberately separates identifiers from filesystem paths. IDs are opaque protocol identities and must not be path-cleaned, Unicode-normalized, trimmed, or lowercased; source paths have their own normalized relative POSIX-path grammar. Limits must be checked before retaining values in maps and must include aggregate retained identity bytes and cardinality, not just per-field lengths.
+
+These are review candidates, not a production contract. No numeric V4 resource limit is inferred from the synthetic BLOB/archive benchmarks. In particular, archive bytes, aggregate event payload, aggregate Blob payload, record count, metadata, identities, temporary spool reservation, SQLite/WAL headroom, and concurrent imports remain separate dimensions.
