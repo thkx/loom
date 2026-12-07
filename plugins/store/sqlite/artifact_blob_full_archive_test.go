@@ -271,9 +271,11 @@ func readFullArtifactArchive(r io.Reader) (*fullArtifactArchive, error) {
 			if stepID := stringField(object, "step_id"); stepID != "" && !steps[stringField(object, "job_id")+"\x00"+stepID] {
 				return nil, fmt.Errorf("ref step missing")
 			}
-			if eventID := stringField(object, "event_id"); eventJobID, exists := eventJobs[eventID]; eventID != "" && exists {
-				if jobID := stringField(object, "job_id"); jobID != "" && eventJobID != jobID {
-					return nil, fmt.Errorf("ref event belongs to another job")
+			if eventID := stringField(object, "event_id"); eventID != "" {
+				if eventJobID, exists := eventJobs[eventID]; exists {
+					if jobID := stringField(object, "job_id"); jobID != "" && eventJobID != jobID {
+						return nil, fmt.Errorf("ref event belongs to another job")
+					}
 				}
 			}
 			if stringField(object, "file_name") == "" {
