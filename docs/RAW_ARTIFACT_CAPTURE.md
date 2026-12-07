@@ -100,12 +100,12 @@ Artifact capture 应让 Loom 保留**明确选定的工程产物版本**，并�
 Provenance 必须满足可验证的归属关系，而不是只保存调用方传入的字符串：
 - 若提供 job_id，该 job 必须存在且属于 workspace_id。
 - 若提供 step_id，必须同时提供 job_id，且该 step 必须属于该 job。
-- 若提供 event_id，该 event 必须存在，并通过 session_id 的 job 前缀规则归属于 workspace 内的 job；若同时提供 job_id，两者必须指向同一个 job。
+- 若提供 event_id，且该 event 仍存在，则必须通过 session_id 的 job 前缀规则归属于 workspace 内的 job；若同时提供 job_id，两者必须指向同一个 job。若 event 已被 retention 删除，则保留 event_id 作为 opaque historical provenance，不因事件缺失而拒绝 capture，也不重建事件。
 - 不允许 step_id/event_id 只因字符串非空就被接受。引用来源无法验证时，拒绝 capture，而不是保存一个看似可信的 provenance。
 - source_path 必须是 workspace 内规范化的相对路径；拒绝绝对路径、空路径和包含路径逃逸的路径。原始文件名只是展示元数据，不能替代 source_path 的校验。
 
 写入过程：
-1. 校验 workspace_id 非空，并在同一事务中验证可选 job_id、step_id、event_id 的存在性和 workspace/job 归属。
+1. 校验 workspace_id 非空，并在同一事务中验证 job_id、step_id 的存在性和 workspace/job 归属；event_id 若仍存在则验证其 session 所属 job，若已被 retention 删除则仅作为历史 provenance 保存。
 2. 调用方先通过 path guard 解析显式相对路径；存储层不自行扫描文件系统。
 3. 读取完整字节并计算 SHA-256；超过上限则失败，不产生半成品。
 4. 在一个 SQLite transaction 中插入 blob（已存在 hash 则复用）和 provenance ref。
@@ -155,7 +155,7 @@ Artifact 可能比 session event 更容易包含完整源代码、凭据、个�
 2. 同一 bytes 多次 capture 只存一份 blob，但产生独立 provenance refs。
 3. 不同内容产生不同 blob；原有 blob 不可被覆盖。
 4. workspace A 无法列出或读取 workspace B 的 refs。
-5. job_id 不属于给定 workspace 时拒绝写入；step_id 必须属于该 job；event_id 必须属于该 workspace，且在同时提供 job_id 时必须属于同一 job。
+5. job_id 不属于给定 workspace 时拒绝写入；step_id 必须属于该 job；event_id 若仍存在，必须属于该 workspace，且在同时提供 job_id 时必须属于同一 job；若已被 retention 删除，则允许作为历史 provenance 保留。
 6. source_path 的绝对路径、空路径、path traversal、workspace 外路径和超限文件被拒绝；失败不留下 ref/blob 半成品。
 7. 删除一个 ref 不影响其他 ref；无引用 blob 才能回收。
 8. export/import round-trip 后 bytes、hash 和 provenance 一致；损坏/截断/错误 hash 必须失败。
@@ -286,7 +286,7 @@ Required ownership rules:
 
 1. A non-null job_id must identify a job in the same workspace as the reference. Add a unique parent key on jobs(workspace_id, id) (or an equivalent unique constraint) and a composite foreign key from artifact_refs(workspace_id, job_id). Keep the nullable job case valid for user-captured artifacts with no job provenance.
 2. A non-null step_id requires a non-null job_id and must identify a step belonging to that same job. Add a unique parent key on steps(job, id) if needed and a composite foreign key from artifact_refs(job_id, step_id). Enforce the all-null/all-present rule with a CHECK constraint; do not permit a step reference without its owning job.
-3. A non-null event_id must resolve to an event whose session belongs to the referenced job. session_events currently stores session_id rather than job_id, and ownership is derived using the existing session-ID convention (including DAG child sessions). A simple foreign key on event_id cannot prove this relationship. Validate it inside the same write transaction by resolving the event's session to its owning job and comparing that job to artifact_refs.job_id. If this rule becomes a frequent query or needs database-level enforcement, consider adding a normalized persisted owner key to session events in a separate migration; do not duplicate an unverified workspace ID in the artifact reference.
+3. If an event row for a non-null event_id still exists, it must resolve to a session whose owning job matches artifact_refs.job_id (when job_id is supplied) and belongs to the workspace. session_events stores session_id rather than job_id, and ownership is derived using the existing session-ID convention, including DAG child sessions. Validate this inside the same write transaction. If retention has already removed the event, preserve event_id as opaque historical provenance; do not reject capture solely because the row is absent, recreate the event, or add a cascading foreign key. A simple foreign key on event_id cannot express this policy.
 4. Every read, list, delete, and garbage-collection operation remains workspace-scoped even when composite foreign keys exist. Foreign keys protect writes; they do not replace authorization predicates.
 5. Capture must validate the provenance and insert the blob/ref in one SQLite transaction. A concurrent job deletion or ownership change must cause the transaction to fail rather than leave a dangling or misattributed reference. The current schema has no general FK cascade model for jobs/steps/events, so define explicit delete behavior before implementing destructive parent operations.
 
