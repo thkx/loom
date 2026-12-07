@@ -157,3 +157,45 @@ These are review candidates, not a production contract. No numeric V4 resource l
 This section supersedes the older in-progress wording above. PR #9 CI for `71041a7` is green across Go checks (including race/fuzz stages) and all six cross-build targets: [47944021265](https://github.com/thkx/loom/actions/runs/47944021265). The `b1ddc9e` artifact benchmark was cancelled when `71041a7` was pushed; it did not fail. The benchmark implementation is unchanged from the successful `43cec2e` run [47942432596](https://github.com/thkx/loom/actions/runs/47942432596), so the previously inspected measurements remain the latest completed evidence, not a fresh run on `71041a7`.
 
 PR #14 CI on `534648c` passed [47943806755](https://github.com/thkx/loom/actions/runs/47943806755). Its repeat full-import performance workflow [47943791476](https://github.com/thkx/loom/actions/runs/47943791476) is still in progress; no repeat artifact or result should be claimed until it completes.
+
+## Candidate record-field matrix (2026-12-08; test-fixture-derived, not frozen)
+
+This matrix makes the current full-record fixture's field contract reviewable in one place. It is derived from `validateFullArtifactRecordFields` and the archive walker on this branch; it is **not** evidence that these are the final production names or semantics. “Optional” means the member may be omitted. The current validator rejects a present JSON `null` because it does not match the declared type.
+
+| Record | Required members | Optional members | Payload |
+|---|---|---|---|
+| Envelope | `type`, exactly one matching nested object | none | none |
+| `header` | `workspace_id` (non-empty string), `exported_at_ms` (int64) | `workspace_path` (non-empty string) | forbidden |
+| `job` | `id`, `execution_mode`, `workspace_id` (non-empty strings); `task`, `status` (strings); `spent` (finite JSON number); `created_at_ms` (int64) | `workspace_path`, `error`, `result` (non-empty strings); `ended_at_ms` (int64) | forbidden |
+| `step` | `job_id`, `step_id` (non-empty strings); `input`, `status` (strings); `updated_at_ms` (int64) | `agent`, `output`, `error`, `depends_on` (non-empty strings) | forbidden |
+| `session_event` | `event_id`, `session_id` (non-empty strings); `kind` (string); `seq`, `time_ms`, `payload_size_bytes` (int64) | none | raw event bytes; length must equal `payload_size_bytes` |
+| `artifact_blob` | `sha256`, `media_type` (non-empty strings); `size_bytes` (int64) | none | raw Blob bytes; size and SHA-256 must match |
+| `artifact_ref` | `id`, `source_path`, `file_name`, `sha256` (non-empty strings); `captured_at_ms` (int64) | `job_id`, `step_id`, `event_id` (non-empty strings when present) | forbidden |
+
+### Review findings from the matrix
+
+1. The current fixture uses a closed envelope: exactly two top-level members, `type` plus the matching nested object (`header`, `job`, `step`, `event`, `blob`, or `ref`). Unknown envelope or record members fail closed.
+2. Optional members are omission-only in this fixture. A producer must not emit explicit `null` unless the contract is deliberately changed to define null semantics.
+3. `spent` is the only non-integer numeric member in the current matrix. The fixture accepts any finite JSON number representable as float64; whether the production contract should instead use an integer duration or a more precise decimal representation is unresolved.
+4. The fixture currently models `agent`, `output`, `error`, and `depends_on` as non-empty strings. In particular, `depends_on` is not yet a structured array in this candidate. Do not implement against this shape without checking the actual persisted Step representation and deciding whether the wire format should preserve structured dependencies.
+5. The matrix does not yet define semantic enums for job/step status or event kind, maximum string lengths, path byte limits, or a common identity grammar. The current fixture only checks `execution_mode` against `live|archive`; that check should be reconciled with the rule that imported jobs are always applied as archive history.
+6. Integer members must remain signed int64 on decode. Length/size members additionally require non-negative validation before conversion or allocation. The current in-memory fixture has a few weaker checks than this production requirement, so its acceptance behavior must not be copied verbatim.
+
+### Decisions still required before freezing
+
+- Compare every candidate member against the actual persisted Job, Step, Event, Blob, and Ref models and SQL columns; explicitly mark fields as provenance-only, remapped, derived, or omitted on import.
+- Decide whether `depends_on` is a string encoding or a structured list, based on the real Step model rather than this fixture.
+- Decide the representation and precision of `spent`; do not silently round a fractional value.
+- Define omitted-vs-null behavior, enum policy, and whether optional empty strings are permitted.
+- Define path normalization and byte limits separately from opaque ID limits.
+- Define event payload semantics: whether `payload_size_bytes` describes the exact raw stored event payload and whether a missing/retained event reference remains valid historical provenance.
+- Keep the fixture-derived matrix provisional until the model/SQL comparison and V3 compatibility review are complete.
+
+## Verification status refresh (2026-12-08)
+
+This section supersedes the stale in-progress status statements above.
+
+- PR #9 head `2f7698164a06b6aa42f3e99b6ce314e74cf85985`: CI run [47944593386](https://github.com/thkx/loom/actions/runs/47944593386) passed all 7 jobs, including Go checks and six platform cross-builds. Artifact baseline run [47944593364](https://github.com/thkx/loom/actions/runs/47944593364) also passed. This benchmark run is the latest successful run on the current design branch head.
+- PR #14 head `4aba82cfd6dbec8a3102dbaa8b84c6401d558e0f`: CI run [47944727665](https://github.com/thkx/loom/actions/runs/47944727665) passed all 7 jobs. Full-import performance run [47944721244](https://github.com/thkx/loom/actions/runs/47944721244) passed its Linux amd64 million-record benchmark job.
+- The repeat import performance evidence and its interpretation are recorded on PR #14 in `docs/MEMORY_IMPORT.md`. Runner CPU models differ; wall-clock timings are not a controlled cross-run comparison.
+- These checks validate the current test/code branches only. PR #9 remains a design/test-only branch; the candidate field matrix above does not freeze V4. PR #14 remains open and unmerged. No PR was merged by this update.
