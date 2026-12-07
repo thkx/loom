@@ -213,3 +213,32 @@ The field matrix above now has a direct comparison against the live Memory Expor
 This comparison exposes one concrete design choice: V4 should preserve the semantic content of the current Step `depends_on` representation, but the best wire representation is not decided by the test fixture. Before freezing, inspect real IDs/data for delimiter ambiguity and choose either lossless string preservation or a versioned structured list. Likewise, event payload bytes should be specified as the exact stored bytes, with UTF-8/JSON validity policy stated separately rather than silently re-encoding.
 
 The comparison is based on the current `memoryExportJob`, `memoryExportStep`, `memoryExportEvent`, `session_events` table, `jobs` / `steps` schema, `eventlog.Row`, and DAG `StepRow` definitions. It does not imply that the proposed Blob/Ref records already exist in production.
+
+
+## Step dependency encoding: compatibility finding and proposed direction (2026-12-08)
+
+A direct code review confirms the delimiter ambiguity is real, not hypothetical:
+
+- `dag.New` rejects duplicate IDs, missing dependencies, and cycles, but does not reject commas in step IDs or dependency IDs.
+- `Store.SaveStep` serializes `[]string` with `strings.Join(dependsOn, ",")`.
+- `Store.LoadSteps` deserializes with `strings.Split(dep, ",")`.
+- The SQLite schema stores only that comma-delimited text. There is no escaping or version marker.
+
+Therefore `["compile,linux", "test"]` and `["compile", "linux", "test"]` collapse to the same stored text. Once written by the current Store, the original list cannot be recovered. This is a pre-existing persistence limitation, not a V4 parser problem.
+
+### Proposed compatibility direction (not yet implemented)
+
+1. **V4 wire:** represent `depends_on` as an ordered JSON string array. An array preserves the DAG model and removes delimiter ambiguity for new V4 archives.
+2. **SQLite storage:** introduce an explicitly versioned encoding for newly written dependency lists (for example, a reserved prefix plus JSON array). Keep legacy unprefixed rows readable with the current comma-split interpretation. Do not guess whether an arbitrary legacy string is JSON.
+3. **V3 compatibility:** leave the V2/V3 wire contract unchanged. The V3 exporter continues to carry the persisted legacy/storage string as its existing string field; the V3 importer continues to preserve that string. New V4 import/export paths translate between the structured array and the versioned SQLite representation.
+4. **Legacy limitation:** for rows already written with commas in IDs, the original boundaries are irrecoverable. V4 export can only capture the current interpreted list; it cannot promise to reconstruct the pre-persistence input.
+5. **Tests before adoption:** cover empty dependencies, one and multiple dependencies, commas and reserved-prefix-looking values in IDs, legacy rows, new encoded rows, V3 export/import round trips, V4 array round trips, and mixed legacy/new rows in one job.
+
+The prefix and exact encoding remain undecided; it must be collision-proof for arbitrary legacy strings or use a separate schema/version discriminator. A future schema migration may be cleaner than embedding a marker in the text column. The key decision is the boundary: V4 should carry structured dependency values, while V2/V3 behavior remains byte/semantic compatible.
+
+## Verification status refresh (2026-12-08, latest design and CLI heads)
+
+- PR #9 head `e959a65474949b396e2fbea26b24c6d86fc60797`: CI [47945910990](https://github.com/thkx/loom/actions/runs/47945910990) passed all 7 jobs; Artifact Benchmark [47945911027](https://github.com/thkx/loom/actions/runs/47945911027) passed.
+- PR #27 head `5407028fda4d4edad634d167fe362ac2eef9ac2b`: refreshed CLI CI [47946134127](https://github.com/thkx/loom/actions/runs/47946134127) passed all 7 jobs. Its branch is 1 commit ahead and 0 behind PR #14 head `4aba82cf`.
+- PR #14 head `4aba82cf`: CI [47944727665](https://github.com/thkx/loom/actions/runs/47944727665) and Memory Import Performance [47944721244](https://github.com/thkx/loom/actions/runs/47944721244) passed.
+- All three PRs remain open and unmerged; PR #27 remains Draft. These are hosted CI/benchmark results, not native macOS runtime acceptance.
