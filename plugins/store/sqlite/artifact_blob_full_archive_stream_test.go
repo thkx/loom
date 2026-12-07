@@ -7,11 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"hash"
 	"io"
-	"math"
-	"path"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -73,13 +69,14 @@ func walkFullArtifactArchive(
 	state := newFullArtifactStreamState()
 	for {
 		var prefix [4]byte
-		if _, err := readArtifactFull(body, prefix[:]); err != nil {
+		if _, err := readArtifactFull(limited, prefix[:]); err != nil {
 			return "", zero, fmt.Errorf("read frame prefix or trailer: %w", err)
 		}
 		frameLen := binary.BigEndian.Uint32(prefix[:])
 		if frameLen == artifactArchiveTrailerMarker {
 			break
 		}
+		_, _ = archiveHash.Write(prefix[:])
 		if frameLen == 0 || frameLen > limits.maxMetadataBytes {
 			return "", zero, fmt.Errorf("invalid metadata length %d", frameLen)
 		}
@@ -118,7 +115,7 @@ func walkFullArtifactArchive(
 		record.payloadLen = payloadLen
 		copy(record.payloadSHA[:], payloadHash.Sum(nil))
 
-		if err := state.accept(record); err != nil {
+		if err := state.accept(record, limits.maxRecords); err != nil {
 			return "", zero, err
 		}
 		if visit != nil {
@@ -135,7 +132,7 @@ func walkFullArtifactArchive(
 		return "", zero, fmt.Errorf("read archive checksum: %w", err)
 	}
 	var extra [1]byte
-	n, err := limited.Read(extra[:])
+	n, err := readArtifactFull(limited, extra[:])
 	if n != 0 || err == nil {
 		return "", zero, fmt.Errorf("trailing archive bytes")
 	}
@@ -203,9 +200,9 @@ func newFullArtifactStreamState() *fullArtifactStreamState {
 	}
 }
 
-func (s *fullArtifactStreamState) accept(record fullArtifactStreamRecord) error {
+func (s *fullArtifactStreamState) accept(record fullArtifactStreamRecord, maxRecords int) error {
 	s.count++
-	if s.count > 1_000_000 {
+	if s.count > maxRecords {
 		return fmt.Errorf("record limit exceeded")
 	}
 	if s.count == 1 && record.kind != "header" {
@@ -339,9 +336,3 @@ func (s *fullArtifactStreamState) finish() error {
 	return nil
 }
 
-// Keep these imports and checks aligned with the full fixture's strict field
-// contract; the walker intentionally does not invent a separate schema.
-var _ = hash.Hash(nil)
-var _ = math.MaxInt64
-var _ = path.Clean
-var _ = strconv.IntSize
