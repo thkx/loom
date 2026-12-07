@@ -669,7 +669,7 @@ func TestFullArtifactArchiveSpoolCancellationRollsBack(t *testing.T) {
 		cancel()
 		t.Fatal(err)
 	}
-	_, replayErr := walkFullArtifactArchive(spool, limits, true, func(record fullArtifactStreamRecord, payload []byte) error {
+	_, _, replayErr := walkFullArtifactArchive(spool, limits, true, func(record fullArtifactStreamRecord, payload []byte) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
