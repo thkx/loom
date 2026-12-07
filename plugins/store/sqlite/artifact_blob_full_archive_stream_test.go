@@ -408,7 +408,11 @@ func TestWalkFullArtifactArchiveRejectsLateCorruptionAndBounds(t *testing.T) {
 		{name: "archive checksum", data: func() []byte { v := append([]byte(nil), encoded...); v[len(v)-1] ^= 1; return v }(), limits: testFullArtifactStreamLimits()},
 		{name: "truncated trailer", data: encoded[:len(encoded)-1], limits: testFullArtifactStreamLimits()},
 		{name: "trailing byte", data: append(append([]byte(nil), encoded...), 0), limits: testFullArtifactStreamLimits()},
-		{name: "archive byte limit", data: encoded, limits: func() fullArtifactStreamLimits { v := testFullArtifactStreamLimits(); v.maxArchiveBytes = int64(len(encoded) - 1); return v }()},
+		{name: "archive byte limit", data: encoded, limits: func() fullArtifactStreamLimits {
+			v := testFullArtifactStreamLimits()
+			v.maxArchiveBytes = int64(len(encoded) - 1)
+			return v
+		}()},
 		{name: "record limit", data: encoded, limits: func() fullArtifactStreamLimits { v := testFullArtifactStreamLimits(); v.maxRecords = 1; return v }()},
 	}
 	for _, tt := range tests {
