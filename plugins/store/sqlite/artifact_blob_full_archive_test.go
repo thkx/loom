@@ -658,11 +658,11 @@ func TestFullArtifactArchiveRefStepRequiresMatchingJob(t *testing.T) {
 				"id": "ref-a", "job_id": tc.jobID, "step_id": "step-a",
 				"source_path": "out/a.bin", "file_name": "a.bin", "sha256": digest, "captured_at_ms": 0,
 			}}
-			records := []fullArtifactRecord{job("job-a"), step}
+			records := []fullArtifactRecord{job("job-a")}
 			if tc.jobID == "job-b" {
 				records = append(records, job("job-b"))
 			}
-			records = append(records, blob, ref)
+			records = append(records, step, blob, ref)
 			var encoded bytes.Buffer
 			if err := writeFullArtifactArchive(&encoded, fullArtifactArchive{workspaceID: "workspace-a", records: records}); err != nil {
 				t.Fatal(err)
