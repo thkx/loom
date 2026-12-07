@@ -158,4 +158,3 @@ func TestArtifactWALSlowExportSinkAllowsConcurrentWriters(t *testing.T) {
 			busy, logFrames, checkpointedFrames)
 	}
 }
-
