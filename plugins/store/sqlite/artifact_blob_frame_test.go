@@ -314,7 +314,6 @@ func TestArtifactArchiveRejectsDuplicateIdentityAndLimits(t *testing.T) {
 	}
 }
 
-
 type artifactArchiveZeroProgressReader struct {
 	reader *bytes.Reader
 }
