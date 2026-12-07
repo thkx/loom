@@ -330,3 +330,27 @@ Before V4 production code begins, tests must demonstrate:
 - V2/V3 import/export compatibility unchanged, including existing identity and session-owner semantics.
 
 This pass reduces ambiguity in the identity and closure model. It does not select numeric V4 payload/WAL limits and does not authorize a production V4 parser, writer, schema, or API yet.
+
+## Persisted event-sequence invariant cross-check (2026-12-08)
+
+A further comparison with the current SQLite Store exposes a mismatch between the documented append-only event invariant and the database constraint:
+
+- `session_events.id` is the primary key.
+- `idx_session_events_session` is a non-unique index on `(session_id, seq)`.
+- `AppendEvent` writes the raw row and redacted projection in one transaction, but the table has no `UNIQUE(session_id, seq)` constraint.
+- The `AppendEvent` comment says a duplicate `(session_id, seq)` should fail, but a different event ID with the same session and sequence is currently accepted by SQLite.
+- V2/V3 import validation independently rejects duplicate `(session_id, seq)` pairs in an archive, so imported archives are stricter than ordinary runtime writes.
+
+This is a real persisted-model gap, not just a V4 wire concern. A duplicate sequence can make `LoadEvents` ordering ambiguous and can invalidate replay/resume assumptions even though both event IDs are unique.
+
+### Recommended correction before V4 depends on this invariant
+
+1. Add a Store-level integrity audit for existing duplicate `(session_id, seq)` groups before creating a unique index. The audit must report the affected session and sequence without deleting or rewriting historical rows.
+2. Add a unique index on `(session_id, seq)` only after the audit is clean. Do not silently pick a winner or renumber events during Open/migration.
+3. Add a test proving that two distinct event IDs with the same session and sequence cannot both be appended, while equal sequence values in different sessions remain valid.
+4. Keep the V2/V3 import duplicate-sequence validation; add a regression test that the database constraint is the final integrity boundary, not a substitute for archive preflight.
+5. For databases that already contain duplicates, fail with an actionable integrity error or provide an explicit repair workflow. Do not make ordinary startup mutate historical event order.
+
+The exact rollout choice (fail-open versus fail-closed for legacy databases with duplicates) should be decided as a compatibility/migration policy before changing Store.Open. The safe default is to preserve the data and surface the conflict, not auto-repair it.
+
+V4's uniqueness rule should remain `(session_id, seq)` and should be enforced at both archive preflight and the destination database boundary. This finding should be addressed in the shared Memory Import/Store line before a production V4 importer is built on top of it.
