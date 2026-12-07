@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"path"
 	"strings"
+	"strconv"
 	"testing"
 )
 
@@ -353,16 +355,14 @@ func validateFullArtifactRecordFields(kind string, object map[string]any) error 
 			if _, err := n.Int64(); err != nil {
 				return fmt.Errorf("%s field %q must be an int64", kind, key)
 			}
-		case "string_array":
-			values, ok := value.([]any)
+		case "number":
+			n, ok := value.(json.Number)
 			if !ok {
-				return fmt.Errorf("%s field %q must be an array", kind, key)
+				return fmt.Errorf("%s field %q must be a JSON number", kind, key)
 			}
-			for _, item := range values {
-				s, ok := item.(string)
-				if !ok || s == "" {
-					return fmt.Errorf("%s field %q contains a non-string or empty value", kind, key)
-				}
+			parsed, err := strconv.ParseFloat(string(n), 64)
+			if err != nil || math.IsNaN(parsed) || math.IsInf(parsed, 0) {
+				return fmt.Errorf("%s field %q must be a finite JSON number", kind, key)
 			}
 		}
 	}
@@ -477,6 +477,20 @@ func TestFullArtifactArchiveRejectsInvalidRecordFields(t *testing.T) {
 	}
 	if err := validateFullArtifactRecordFields("job", validJob); err != nil {
 		t.Fatalf("valid job rejected: %v", err)
+	}
+	decimalSpent := map[string]any{
+		"id": "job-a", "task": "task", "status": "done", "execution_mode": "archive",
+		"workspace_id": "workspace-a", "spent": json.Number("1.25"), "created_at_ms": json.Number("1"),
+	}
+	if err := validateFullArtifactRecordFields("job", decimalSpent); err != nil {
+		t.Fatalf("V3-compatible fractional spent rejected: %v", err)
+	}
+	stepWithDependsOn := map[string]any{
+		"job_id": "job-a", "step_id": "step-b", "input": "input", "status": "done",
+		"updated_at_ms": json.Number("1"), "depends_on": "step-a",
+	}
+	if err := validateFullArtifactRecordFields("step", stepWithDependsOn); err != nil {
+		t.Fatalf("V3-compatible depends_on string rejected: %v", err)
 	}
 }
 
