@@ -502,17 +502,16 @@ Raw payload I/O favors filesystem CAS for medium/large artifacts, but this compa
 
 Therefore, keep SQLite BLOB as the simpler first-version candidate for now; do not add a hybrid threshold or production filesystem CAS based on microbenchmarks alone. Revisit that choice only if representative artifact-size distributions and end-to-end lifecycle tests show that large-blob I/O or database growth outweighs the transactional simplicity. The next implementation experiment should model capture, export-snapshot-vs-GC, deletion, orphan recovery, and workspace erasure for the filesystem candidate before any production storage decision.
 
-
 ## 25. Multi-frame archive envelope candidate (2026-12-07)
 
 A test-only streaming envelope now exercises the framing requirements before any production V4 reader/writer is introduced.
 
-- Magic: `LOOMAR4\\n`.
+- Magic: `LOOMAR4\n`.
 - Each frame: 4-byte big-endian metadata length, strict UTF-8 JSON metadata, 8-byte big-endian payload length, then raw payload bytes.
 - Trailer: 4-byte `0xffffffff` marker followed by SHA-256 of the exact magic and all frame bytes (prefixes, metadata, payload-length fields, and payloads); the trailer itself is excluded.
 - Reader streams payload bytes to a caller-provided destination while independently verifying each blob's SHA-256. Callers must provide a private spool and discard it if a later frame/trailer fails.
 - Reader bounds total archive bytes, metadata bytes per frame, individual blob bytes, aggregate blob bytes, and record count. It rejects duplicate artifact IDs, duplicate blob digests, malformed metadata, invalid UTF-8, hash mismatches, truncated frames/trailers, checksum mismatches, and bytes after the trailer.
 - Physical EOF validation uses `io.ReadFull` to avoid a zero-progress reader causing an unbounded loop.
-- Tests cover multiple binary/empty frames, empty archive, payload corruption, archive checksum corruption, truncation, trailing bytes, duplicate identities/digests, and configured limits.
+- Tests cover multiple binary/empty frames, empty archive, malformed metadata and frame lengths, invalid digest encoding, unknown fields, payload corruption, archive checksum corruption, truncation, trailing bytes, duplicate identities/digests, stalled zero-progress readers, and archive/metadata/per-blob/aggregate/record-count limits.
 
 This is a format experiment, not a committed V4 wire contract. The production format still needs a versioned specification, compatibility policy, explicit canonical metadata rules, and integration with the bounded two-pass import spool. In particular, the test reader currently accumulates frame headers for assertions; a production importer should stream validated metadata into its bounded preflight representation rather than retain an unbounded header slice. No production schema, capture API, CLI, or export/import behavior has changed.
