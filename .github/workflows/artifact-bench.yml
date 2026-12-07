@@ -43,7 +43,125 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          go test ./plugins/store/sqlite -run '^$' -bench '^(BenchmarkArtifactBlob(SQLite(Write|Read|CorpusFootprint|LargePayload|AggregatePayload|AggregateWrite(Commit|Rollback))|CAS(Write|Read|CorpusFootprint))|BenchmarkArtifactArchiveEncoding)$' -benchmem -benchtime=10x -count=5 | tee artifact-bench.txt
+          go test ./plugins/store/sqlite -run '^$' -bench '^(BenchmarkArtifactBlob(SQLite(Write|Read|CorpusFootprint|LargePayload|AggregatePayload|AggregateWrite(Commit|Rollback))|CAS(Write|Read|CorpusFootprint))|BenchmarkArtifactArchiveEncoding|BenchmarkFullArtifactArchiveSpoolPreflightReplay) -benchmem -benchtime=10x -count=5 | tee artifact-bench.txt
+
+      - name: Measure aggregate BLOB benchmark process RSS
+        shell: bash
+        run: |
+          set -o pipefail
+          for benchmark in AggregatePayload AggregateWriteCommit AggregateWriteRollback; do
+            echo "===== $benchmark =====" | tee -a artifact-aggregate-rss.txt
+            /usr/bin/time -v go test ./plugins/store/sqlite -run '^$' -bench "^BenchmarkArtifactBlobSQLite${benchmark}$" -benchtime=1x -count=1 2>&1 | tee -a artifact-aggregate-rss.txt
+          done
+
+      - name: Measure full archive spool preflight/replay process RSS
+        shell: bash
+        run: |
+          set -o pipefail
+          /usr/bin/time -v go test ./plugins/store/sqlite -run '^        shell: bash
+        run: |
+          set -o pipefail
+          /usr/bin/time -v go test ./plugins/store/sqlite -run '^TestArtifactWALSlowExportSinkAllowsConcurrentWriters$' -count=5 -v 2>&1 | tee artifact-wal-pressure.txt
+
+      - name: Upload benchmark output
+        uses: actions/upload-artifact@v4
+        with:
+          name: artifact-benchmark-${{ github.sha }}
+          path: |
+            artifact-bench.txt
+            artifact-aggregate-rss.txt
+            artifact-stream-import-rss.txt
+            artifact-wal-pressure.txt
+          if-no-files-found: error
+          retention-days: 30
+ -benchmem -benchtime=10x -count=5 | tee artifact-bench.txt
+
+      - name: Measure aggregate BLOB benchmark process RSS
+        shell: bash
+        run: |
+          set -o pipefail
+          for benchmark in AggregatePayload AggregateWriteCommit AggregateWriteRollback; do
+            echo "===== $benchmark =====" | tee -a artifact-aggregate-rss.txt
+            /usr/bin/time -v go test ./plugins/store/sqlite -run '^$' -bench "^BenchmarkArtifactBlobSQLite${benchmark}$" -benchtime=1x -count=1 2>&1 | tee -a artifact-aggregate-rss.txt
+          done
+
+      - name: Measure blocked export WAL and process RSS
+        shell: bash
+        run: |
+          set -o pipefail
+          /usr/bin/time -v go test ./plugins/store/sqlite -run '^TestArtifactWALSlowExportSinkAllowsConcurrentWriters$' -count=5 -v 2>&1 | tee artifact-wal-pressure.txt
+
+      - name: Upload benchmark output
+        uses: actions/upload-artifact@v4
+        with:
+          name: artifact-benchmark-${{ github.sha }}
+          path: |
+            artifact-bench.txt
+            artifact-aggregate-rss.txt
+            artifact-wal-pressure.txt
+          if-no-files-found: error
+          retention-days: 30
+ -bench '^BenchmarkFullArtifactArchiveSpoolPreflightReplay        shell: bash
+        run: |
+          set -o pipefail
+          /usr/bin/time -v go test ./plugins/store/sqlite -run '^TestArtifactWALSlowExportSinkAllowsConcurrentWriters$' -count=5 -v 2>&1 | tee artifact-wal-pressure.txt
+
+      - name: Upload benchmark output
+        uses: actions/upload-artifact@v4
+        with:
+          name: artifact-benchmark-${{ github.sha }}
+          path: |
+            artifact-bench.txt
+            artifact-aggregate-rss.txt
+            artifact-wal-pressure.txt
+          if-no-files-found: error
+          retention-days: 30
+ -benchmem -benchtime=10x -count=5 | tee artifact-bench.txt
+
+      - name: Measure aggregate BLOB benchmark process RSS
+        shell: bash
+        run: |
+          set -o pipefail
+          for benchmark in AggregatePayload AggregateWriteCommit AggregateWriteRollback; do
+            echo "===== $benchmark =====" | tee -a artifact-aggregate-rss.txt
+            /usr/bin/time -v go test ./plugins/store/sqlite -run '^$' -bench "^BenchmarkArtifactBlobSQLite${benchmark}$" -benchtime=1x -count=1 2>&1 | tee -a artifact-aggregate-rss.txt
+          done
+
+      - name: Measure blocked export WAL and process RSS
+        shell: bash
+        run: |
+          set -o pipefail
+          /usr/bin/time -v go test ./plugins/store/sqlite -run '^TestArtifactWALSlowExportSinkAllowsConcurrentWriters$' -count=5 -v 2>&1 | tee artifact-wal-pressure.txt
+
+      - name: Upload benchmark output
+        uses: actions/upload-artifact@v4
+        with:
+          name: artifact-benchmark-${{ github.sha }}
+          path: |
+            artifact-bench.txt
+            artifact-aggregate-rss.txt
+            artifact-wal-pressure.txt
+          if-no-files-found: error
+          retention-days: 30
+ -benchtime=1x -count=1 2>&1 | tee artifact-stream-import-rss.txt
+
+      - name: Measure blocked export WAL and process RSS
+        shell: bash
+        run: |
+          set -o pipefail
+          /usr/bin/time -v go test ./plugins/store/sqlite -run '^TestArtifactWALSlowExportSinkAllowsConcurrentWriters$' -count=5 -v 2>&1 | tee artifact-wal-pressure.txt
+
+      - name: Upload benchmark output
+        uses: actions/upload-artifact@v4
+        with:
+          name: artifact-benchmark-${{ github.sha }}
+          path: |
+            artifact-bench.txt
+            artifact-aggregate-rss.txt
+            artifact-wal-pressure.txt
+          if-no-files-found: error
+          retention-days: 30
+ -benchmem -benchtime=10x -count=5 | tee artifact-bench.txt
 
       - name: Measure aggregate BLOB benchmark process RSS
         shell: bash
