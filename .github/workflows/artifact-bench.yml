@@ -2,6 +2,9 @@ name: Artifact benchmark baseline
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - design/raw-artifact-capture
   pull_request:
     branches:
       - main
