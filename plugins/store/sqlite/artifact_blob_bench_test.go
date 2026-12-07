@@ -571,36 +571,15 @@ func writeArtifactCASFile(root string, payload []byte) error {
 	return dirFile.Close()
 }
 
-func verifyArtifactCASFile(root string, payload []byte) error {
-	path, err := artifactCASPath(root, payload)
-	if err != nil {
-		return err
-	}
-	got, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	if !bytes.Equal(got, payload) {
-		return fmt.Errorf("CAS content differs: got %d bytes, want %d", len(got), len(payload))
-	}
-	digest := sha256.Sum256(got)
-	if !bytes.Equal(digest[:], sha256Bytes(payload)) {
-		return fmt.Errorf("CAS SHA-256 mismatch")
-	}
-	return nil
-}
-
-func sha256Bytes(payload []byte) []byte {
-	digest := sha256.Sum256(payload)
-	return digest[:]
-}
-
-func openArtifactCASBenchmarkStore(b *testing.B) (*Store, string) {
+func openArtifactCASBenchmarkStore(b *testing.B, synchronous string) (*Store, string) {
 	b.Helper()
+	if synchronous != "NORMAL" && synchronous != "FULL" {
+		b.Fatalf("unsupported SQLite synchronous mode %q", synchronous)
+	}
 	store, path := openArtifactBenchmarkStore(b)
-	if _, err := store.DB.Exec("PRAGMA synchronous=FULL"); err != nil {
+	if _, err := store.DB.Exec("PRAGMA synchronous=" + synchronous); err != nil {
 		_ = store.Close()
-		b.Fatalf("set SQLite synchronous=FULL: %v", err)
+		b.Fatalf("set SQLite synchronous=%s: %v", synchronous, err)
 	}
 	if _, err := store.DB.Exec(`CREATE TABLE artifact_cas (
 		sha256 BLOB PRIMARY KEY,
@@ -622,8 +601,9 @@ func BenchmarkArtifactBlobCASWrite(b *testing.B) {
 	for _, name := range sortedArtifactBenchmarkPayloadNames(payloads) {
 		payload := payloads[name]
 		b.Run(name, func(b *testing.B) {
-			b.Run("sqlite-full", func(b *testing.B) {
-				store, _ := openArtifactCASBenchmarkStore(b)
+			for _, synchronous := range []string{"NORMAL", "FULL"} {
+				b.Run("sqlite-"+strings.ToLower(synchronous), func(b *testing.B) {
+				store, _ := openArtifactCASBenchmarkStore(b, synchronous)
 				defer store.Close()
 				b.SetBytes(int64(len(payload)))
 				b.ReportAllocs()
@@ -644,7 +624,8 @@ func BenchmarkArtifactBlobCASWrite(b *testing.B) {
 						b.Fatal(err)
 					}
 				}
-			})
+				})
+			}
 			b.Run("filesystem-cas-fsync", func(b *testing.B) {
 				root := filepath.Join(b.TempDir(), "cas")
 				b.SetBytes(int64(len(payload)))
@@ -670,7 +651,7 @@ func BenchmarkArtifactBlobCASRead(b *testing.B) {
 		payload := payloads[name]
 		b.Run(name, func(b *testing.B) {
 			b.Run("sqlite-full", func(b *testing.B) {
-				store, _ := openArtifactCASBenchmarkStore(b)
+				store, _ := openArtifactCASBenchmarkStore(b, "NORMAL")
 				defer store.Close()
 				digest := sha256.Sum256(payload)
 				if _, err := store.DB.Exec("INSERT INTO artifact_cas(sha256, content) VALUES(?,?)", digest[:], payload); err != nil {
@@ -733,7 +714,7 @@ func BenchmarkArtifactBlobCASCorpusFootprint(b *testing.B) {
 	b.ReportMetric(float64(logicalBytes), "logical-corpus-B")
 
 	b.Run("sqlite-full", func(b *testing.B) {
-		store, path := openArtifactCASBenchmarkStore(b)
+		store, path := openArtifactCASBenchmarkStore(b, "NORMAL")
 		defer store.Close()
 		b.ResetTimer()
 		for i := 0; i < b.N; i++ {
