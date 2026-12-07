@@ -529,7 +529,7 @@ This verifies the candidate Reader against the repository's current automated ch
 
 ## 27. V2/V3 compatibility dispatch boundary (2026-12-07)
 
-The current V2/V3 Memory Archive contract is newline-delimited JSON: its first record is a JSON header carrying `type=header` and version 2 or 3. The framed candidate begins with the exact 8-byte magic `LOOMAR4\\n`. These prefixes are disjoint, so a future importer can select a parser without speculative fallback:
+The current V2/V3 Memory Archive contract is newline-delimited JSON: its first record is a JSON header carrying `type=header` and version 2 or 3. The framed candidate begins with the exact 8-byte magic `LOOMAR4\n`. These prefixes are disjoint, so a future importer can select a parser without speculative fallback:
 
 1. Read only enough bytes through a buffered reader to distinguish the exact V4 magic from a legacy JSONL header; preserve every consumed byte for the selected parser.
 2. Exact V4 magic selects the V4 parser. A malformed or truncated V4 stream is a V4 error; never retry it as JSONL.
