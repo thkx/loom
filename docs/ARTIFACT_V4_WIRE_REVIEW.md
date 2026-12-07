@@ -242,3 +242,91 @@ The prefix and exact encoding remain undecided; it must be collision-proof for a
 - PR #27 head `5407028fda4d4edad634d167fe362ac2eef9ac2b`: refreshed CLI CI [47946134127](https://github.com/thkx/loom/actions/runs/47946134127) passed all 7 jobs. Its branch is 1 commit ahead and 0 behind PR #14 head `4aba82cf`.
 - PR #14 head `4aba82cf`: CI [47944727665](https://github.com/thkx/loom/actions/runs/47944727665) and Memory Import Performance [47944721244](https://github.com/thkx/loom/actions/runs/47944721244) passed.
 - All three PRs remain open and unmerged; PR #27 remains Draft. These are hosted CI/benchmark results, not native macOS runtime acceptance.
+
+## Identity, ownership, and resource-accounting decision pass (2026-12-08)
+
+This section narrows the remaining V4 decisions against the actual V2/V3 import validator and the shared session-owner helper. It is a compatibility-oriented proposal, not a frozen production contract.
+
+### 1. Identity values are opaque protocol data
+
+Use the following common rules for V4 identity strings:
+
+- Decode metadata as strict UTF-8 before interpreting any identity.
+- Reject an empty or all-Unicode-whitespace identity, but do not trim, case-fold, lowercase, Unicode-normalize, path-clean, or otherwise rewrite a non-empty value.
+- Reject NUL in all identity values. SQLite text operations and prefix/length checks do not provide a safe identity model for embedded NUL.
+- Keep the existing job-ID delimiter restriction: a job ID must not contain colon because the first colon separates a DAG child session's owning job from its step suffix. Also reject NUL.
+- Step IDs may contain colon; JobIDFromSessionID splits only the first colon and treats the rest as an opaque step suffix.
+- Do not require runtime-generated job IDs to match the current 12-character lowercase-hex generator. Historical V2/V3 imports accept a broader non-empty job-ID domain subject to the delimiter/NUL restrictions and byte budget.
+- Apply the same opaque-value treatment to event IDs, session IDs, and ref IDs. The session ID is interpreted only for ownership extraction; its suffix is not normalized.
+- Blob identity is the exception: it is exactly 64 lowercase hexadecimal characters representing SHA-256. Do not case-fold or normalize it.
+
+The NUL rule is intentionally stricter for V4 than the current V2/V3 validator's explicit checks on some non-job identity fields. V2/V3 behavior remains unchanged. A V4 exporter encountering legacy rows that cannot be represented safely must fail with a record-specific diagnostic rather than silently rewriting an ID.
+
+### 2. Uniqueness is scoped by the persisted model
+
+| Identity | Required uniqueness / key scope | Ownership rule |
+|---|---|---|
+| Header workspace | Exactly one source workspace per archive | Every Job's source workspace must equal this value |
+| Job ID | Unique across the archive | Job belongs to the header source workspace |
+| Step ID | Unique within its Job; key is (job_id, step_id) | Step's Job must exist in this archive |
+| Event ID | Unique across the archive | Its session must resolve to a Job in the archive |
+| Event sequence | Unique by (session_id, seq) | Sequence is non-negative |
+| Blob | Unique by (source_workspace_id, sha256) | Digest and byte length must match the payload |
+| Ref ID | Unique within the source workspace/archive | Every Ref resolves to one Blob in the same archive |
+
+Do not impose global uniqueness on step IDs: the persisted SQLite key is composite (job, id). Do not deduplicate Blobs globally across workspaces: the lifecycle design deliberately scopes Blob identity and garbage collection by workspace.
+
+### 3. Ref provenance closure
+
+- A non-empty job_id must resolve to a Job in this archive.
+- A non-empty step_id requires job_id and must resolve under that same Job. A step without a job is invalid.
+- If event_id is supplied and that Event is present in the archive, then when job_id is also supplied its owning Job (derived from the Event's session_id using first-colon semantics) must equal the Ref's Job.
+- An event_id absent from the archive remains opaque historical provenance. It may refer to an event removed by retention; import must not recreate it or require a live Event row.
+- Every Ref must resolve to exactly one preceding Blob with the same digest. Duplicate Ref IDs fail. Every Blob must be referenced by at least one Ref; reject unreferenced payloads rather than silently importing storage with no provenance.
+- Ref source_path is not an identity. Validate it separately as a normalized, non-empty, workspace-relative POSIX path that cannot escape the workspace. Do not apply path normalization to IDs. file_name is display metadata and must not be used as a filesystem path.
+
+The archive is single-source-workspace. Import maps that source workspace to the explicitly selected destination workspace. Job and Step IDs are retained, not silently rewritten; collisions with existing destination history must reject the import atomically. This keeps session-ID ownership stable and makes any future ID-remapping feature an explicit, separately versioned decision.
+
+### 4. Resource accounting must match across both passes
+
+Preflight and apply replay must use the same validation/accounting implementation. Preflight validates and hashes the immutable private spool before opening the destination write transaction; apply rechecks framing, metadata, closure, and all counters while replaying that same spool. A mismatch or cancellation rolls back the whole apply transaction.
+
+Maintain independent checked counters for:
+
+1. Total archive bytes, including magic, all frame prefixes, metadata, payloads, trailer, and digest.
+2. Per-frame metadata bytes and aggregate metadata bytes.
+3. Per-Event payload bytes and aggregate Event payload bytes.
+4. Per-Blob payload bytes and aggregate unique-Blob payload bytes.
+5. Optional combined Event-plus-Blob payload bytes, in addition to—not instead of—the two independent aggregates.
+6. Total record count and per-record-type counts.
+7. Per-identity-field bytes, aggregate retained identity bytes, and identity/map cardinality.
+8. Per-import spool reservation, aggregate reserved spool bytes, and active import count.
+9. Destination SQLite growth and WAL/checkpoint headroom.
+10. Per-Store concurrent import admission.
+
+All additions must be overflow-checked before mutation. Check frame lengths before allocation, and check both configured bounds and platform int bounds before any length-to-int conversion. The preflight path streams Event/Blob payloads into hashers and the spool; it must not allocate a payload-sized buffer. Apply must enforce each per-Blob limit before the SQLite driver binds the complete []byte, because the current modernc SQLite path copies the entire payload into a native buffer. Do not describe the importer as constant-memory merely because archive reads are streamed.
+
+The current V2/V3 ceilings (512 MiB archive, 8 MiB JSONL line, 1,000,000 records, 1 KiB per retained identity field, 64 MiB aggregate identity bytes, JSON depth 1,000) are verified compatibility baselines only. V4 must not inherit the JSONL line ceiling as a binary payload limit. The identity ceilings may be retained as conservative starting candidates, but V4's complete numeric budget—including metadata, Event/Blob payloads, spool reservation, WAL headroom, and concurrency—must be selected from representative end-to-end fixtures and supported deployment profiles. Synthetic microbenchmarks alone are insufficient.
+
+### 5. Workspace remapping and database admission
+
+- Validate that the header source workspace is non-empty and that every Job names exactly that source workspace.
+- Resolve the destination workspace explicitly before opening the write transaction; do not accept an implicit default destination.
+- Preserve Job/Step/Event/Ref IDs as archive identities. Before replay, preflight destination collision checks must cover all persisted primary/unique keys that the import will write. A collision rejects the import; no overwrite or replace semantics.
+- Map every imported Job to the selected destination workspace. Ref and Blob rows, once implemented, must use the same destination workspace key; never retain the source workspace ID as a destination ownership key.
+- Reserve spool capacity and an import slot before consuming an unbounded stream. Release reservations on every success, error, and cancellation path.
+- Serialize conflicting imports at the Store admission boundary, while retaining SQLite transaction constraints as the final integrity boundary. Do not rely only on a process-global mutex if multiple Store handles/processes can target the same database.
+
+### 6. Exit checks added by this pass
+
+Before V4 production code begins, tests must demonstrate:
+
+- Empty/all-whitespace, NUL, colon-in-job, colon-in-step, Unicode, and boundary-length identity behavior.
+- Duplicate Job, (job, step), Event ID, (session, seq), Blob digest, and Ref ID rejection at the correct scope.
+- Event-present ownership match/mismatch and Event-pruned opaque provenance.
+- Ref-to-Blob closure, unreferenced Blob rejection, cross-workspace isolation, and destination Job-ID collision rollback.
+- Independent Event/Blob aggregate limits, checked-add overflow, platform-int conversion rejection, and limits checked before allocation or SQLite binding.
+- Concurrent import admission and spool reservation release on cancellation/failure.
+- V2/V3 import/export compatibility unchanged, including existing identity and session-owner semantics.
+
+This pass reduces ambiguity in the identity and closure model. It does not select numeric V4 payload/WAL limits and does not authorize a production V4 parser, writer, schema, or API yet.
