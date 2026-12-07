@@ -548,7 +548,6 @@ func TestFullArtifactArchiveRejectsInvalidGrammar(t *testing.T) {
 	}
 }
 
-
 func TestFullArtifactArchiveV3IdentityCompatibility(t *testing.T) {
 	job := fullArtifactRecord{kind: "job", object: map[string]any{
 		"id": "job-a", "task": "task", "status": "done", "execution_mode": "archive",
@@ -569,9 +568,9 @@ func TestFullArtifactArchiveV3IdentityCompatibility(t *testing.T) {
 	}
 
 	tests := []struct {
-		name string
-		job  fullArtifactRecord
-		step *fullArtifactRecord
+		name  string
+		job   fullArtifactRecord
+		step  *fullArtifactRecord
 		event *fullArtifactRecord
 	}{
 		{name: "job whitespace identity", job: fullArtifactRecord{kind: "job", object: map[string]any{
