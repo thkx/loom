@@ -1257,7 +1257,7 @@ func BenchmarkArtifactBlobSQLiteAggregateWriteRollback(b *testing.B) {
 			digests := make([][sha256.Size]byte, count)
 			for i := range payloads {
 				payloads[i] = make([]byte, payloadSize)
-				if _, err := rand.New(rand.NewSource(int64(i+count))).Read(payloads[i]); err != nil {
+				if _, err := rand.New(rand.NewSource(int64(i + count))).Read(payloads[i]); err != nil {
 					b.Fatal(err)
 				}
 				digests[i] = sha256.Sum256(payloads[i])
