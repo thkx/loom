@@ -2,8 +2,8 @@ package sqlite
 
 import (
 	"bytes"
-	"database/sql"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
@@ -283,27 +283,27 @@ func BenchmarkArtifactBlobCASWrite(b *testing.B) {
 		b.Run(name, func(b *testing.B) {
 			for _, synchronous := range []string{"NORMAL", "FULL"} {
 				b.Run("sqlite-"+strings.ToLower(synchronous), func(b *testing.B) {
-				db, _ := openArtifactCASBenchmarkDB(b, synchronous)
-				defer db.Close()
-				b.SetBytes(int64(len(payload)))
-				b.ReportAllocs()
-				b.ResetTimer()
-				for i := 0; i < b.N; i++ {
-					content := append([]byte(nil), payload...)
-					binary.BigEndian.PutUint64(content[:8], uint64(i))
-					digest := sha256.Sum256(content)
-					tx, err := db.Begin()
-					if err != nil {
-						b.Fatal(err)
+					db, _ := openArtifactCASBenchmarkDB(b, synchronous)
+					defer db.Close()
+					b.SetBytes(int64(len(payload)))
+					b.ReportAllocs()
+					b.ResetTimer()
+					for i := 0; i < b.N; i++ {
+						content := append([]byte(nil), payload...)
+						binary.BigEndian.PutUint64(content[:8], uint64(i))
+						digest := sha256.Sum256(content)
+						tx, err := db.Begin()
+						if err != nil {
+							b.Fatal(err)
+						}
+						if _, err := tx.Exec("INSERT INTO artifact_cas(sha256, content) VALUES(?,?)", digest[:], content); err != nil {
+							_ = tx.Rollback()
+							b.Fatal(err)
+						}
+						if err := tx.Commit(); err != nil {
+							b.Fatal(err)
+						}
 					}
-					if _, err := tx.Exec("INSERT INTO artifact_cas(sha256, content) VALUES(?,?)", digest[:], content); err != nil {
-						_ = tx.Rollback()
-						b.Fatal(err)
-					}
-					if err := tx.Commit(); err != nil {
-						b.Fatal(err)
-					}
-				}
 				})
 			}
 			b.Run("filesystem-cas-fsync", func(b *testing.B) {
