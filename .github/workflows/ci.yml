@@ -67,12 +67,6 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-
       - name: Check formatting of changed Go files
         shell: bash
         env:
@@ -114,9 +108,7 @@ jobs:
         run: go test ./plugins/store/sqlite -run '^$' -fuzz '^FuzzReadArtifactArchive$' -fuzztime=10s
 
       - name: Fuzz full-record artifact archive walker
-        run: go test ./plugins/store/sqlite -run '^        run: go build ./cmd/loom ./cmd/plugin-demo
- -fuzz '^FuzzWalkFullArtifactArchive        run: go build ./cmd/loom ./cmd/plugin-demo
- -fuzztime=10s
+        run: go test ./plugins/store/sqlite -run '^$' -fuzz '^FuzzWalkFullArtifactArchive$' -fuzztime=10s
 
       - name: Build commands
         run: go build ./cmd/loom ./cmd/plugin-demo
