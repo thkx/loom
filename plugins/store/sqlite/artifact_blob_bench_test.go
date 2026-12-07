@@ -1112,3 +1112,61 @@ func readArtifactArchive(r io.Reader, dst io.Writer, limits artifactArchiveLimit
 		headers = append(headers, header)
 	}
 }
+
+
+// BenchmarkArtifactBlobSQLiteLargePayload measures modernc SQLite BLOB bind
+// and Scan allocation costs beyond the existing 1 MiB fixture ceiling. Payload
+// generation and initial insertion are outside the timed region. This remains
+// a driver microbenchmark, not an end-to-end archive import measurement.
+func BenchmarkArtifactBlobSQLiteLargePayload(b *testing.B) {
+	for _, size := range []int{4 << 20, 16 << 20, 64 << 20} {
+		b.Run(fmt.Sprintf("%dMiB", size>>20), func(b *testing.B) {
+			payload := make([]byte, size)
+			if _, err := rand.New(rand.NewSource(int64(size))).Read(payload); err != nil {
+				b.Fatal(err)
+			}
+			digest := sha256.Sum256(payload)
+
+			b.Run("write", func(b *testing.B) {
+				store, _ := openArtifactBenchmarkStore(b)
+				defer store.Close()
+				b.SetBytes(int64(len(payload)))
+				b.ReportAllocs()
+				b.ResetTimer()
+				for i := 0; i < b.N; i++ {
+					if _, err := store.DB.Exec(
+						"INSERT INTO artifact_bench(id, sha256, content) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET sha256=excluded.sha256, content=excluded.content",
+						"large-artifact", digest[:], payload,
+					); err != nil {
+						b.Fatal(err)
+					}
+				}
+			})
+
+			b.Run("read", func(b *testing.B) {
+				store, _ := openArtifactBenchmarkStore(b)
+				defer store.Close()
+				if _, err := store.DB.Exec(
+					"INSERT INTO artifact_bench(id, sha256, content) VALUES(?,?,?)",
+					"large-artifact", digest[:], payload,
+				); err != nil {
+					b.Fatal(err)
+				}
+				b.SetBytes(int64(len(payload)))
+				b.ReportAllocs()
+				b.ResetTimer()
+				for i := 0; i < b.N; i++ {
+					var got []byte
+					if err := store.DB.QueryRow(
+						"SELECT content FROM artifact_bench WHERE id=?", "large-artifact",
+					).Scan(&got); err != nil {
+						b.Fatal(err)
+					}
+					if len(got) != len(payload) || sha256.Sum256(got) != digest {
+						b.Fatal("SQLite BLOB read length or digest mismatch")
+					}
+				}
+			})
+		})
+	}
+}
