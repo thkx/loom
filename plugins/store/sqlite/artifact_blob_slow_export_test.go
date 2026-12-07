@@ -1,6 +1,7 @@
 package sqlite
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"io"
@@ -78,7 +79,7 @@ func TestArtifactWALSlowExportSinkAllowsConcurrentWriters(t *testing.T) {
 				exportDone <- err
 				return
 			}
-			if _, err := io.Copy(sink, &singleReadBuffer{data: blob}); err != nil {
+			if _, err := io.Copy(sink, bytes.NewReader(blob)); err != nil {
 				_ = rows.Close()
 				_ = tx.Rollback()
 				exportDone <- err
@@ -152,20 +153,3 @@ func TestArtifactWALSlowExportSinkAllowsConcurrentWriters(t *testing.T) {
 	}
 }
 
-// singleReadBuffer is a tiny Reader that exposes one payload without copying it.
-type singleReadBuffer struct {
-	data []byte
-	done bool
-}
-
-func (r *singleReadBuffer) Read(p []byte) (int, error) {
-	if r.done {
-		return 0, io.EOF
-	}
-	n := copy(p, r.data)
-	r.data = r.data[n:]
-	if len(r.data) == 0 {
-		r.done = true
-	}
-	return n, nil
-}
