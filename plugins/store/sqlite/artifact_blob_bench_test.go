@@ -1169,3 +1169,75 @@ func BenchmarkArtifactBlobSQLiteLargePayload(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkArtifactBlobSQLiteAggregatePayload reads and retains multiple
+// BLOBs in one read transaction. Unlike the single-BLOB benchmark, this
+// intentionally keeps every scanned payload live until the iteration ends,
+// exposing aggregate Go allocation pressure for import-like staging. Fixtures
+// are synthetic and setup is outside the timed region.
+func BenchmarkArtifactBlobSQLiteAggregatePayload(b *testing.B) {
+	for _, count := range []int{4, 16} {
+		const payloadSize = 16 << 20
+		b.Run(fmt.Sprintf("%d-blobs-%dMiB-each", count, payloadSize>>20), func(b *testing.B) {
+			store, _ := openArtifactBenchmarkStore(b)
+			defer store.Close()
+
+			payload := make([]byte, payloadSize)
+			if _, err := rand.New(rand.NewSource(int64(count))).Read(payload); err != nil {
+				b.Fatal(err)
+			}
+			digest := sha256.Sum256(payload)
+			setupTx, err := store.DB.Begin()
+			if err != nil {
+				b.Fatal(err)
+			}
+			for i := 0; i < count; i++ {
+				if _, err := setupTx.Exec(
+					"INSERT INTO artifact_bench(id, sha256, content) VALUES(?,?,?)",
+					fmt.Sprintf("aggregate-%02d", i), digest[:], payload,
+				); err != nil {
+					_ = setupTx.Rollback()
+					b.Fatal(err)
+				}
+			}
+			if err := setupTx.Commit(); err != nil {
+				b.Fatal(err)
+			}
+
+			totalBytes := int64(count * payloadSize)
+			b.SetBytes(totalBytes)
+			b.ReportMetric(float64(count), "blobs/op")
+			b.ReportMetric(float64(totalBytes), "payload-B/op")
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				tx, err := store.DB.Begin()
+				if err != nil {
+					b.Fatal(err)
+				}
+				retained := make([][]byte, 0, count)
+				for blob := 0; blob < count; blob++ {
+					var got []byte
+					if err := tx.QueryRow(
+						"SELECT content FROM artifact_bench WHERE id=?",
+						fmt.Sprintf("aggregate-%02d", blob),
+					).Scan(&got); err != nil {
+						_ = tx.Rollback()
+						b.Fatal(err)
+					}
+					if len(got) != payloadSize || sha256.Sum256(got) != digest {
+						_ = tx.Rollback()
+						b.Fatalf("blob %d length or digest mismatch", blob)
+					}
+					retained = append(retained, got)
+				}
+				if err := tx.Commit(); err != nil {
+					b.Fatal(err)
+				}
+				if len(retained) != count {
+					b.Fatalf("retained %d blobs, want %d", len(retained), count)
+				}
+			}
+		})
+	}
+}
