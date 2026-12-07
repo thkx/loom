@@ -92,3 +92,17 @@ Profile interpretation:
 - The one-record decoder microbenchmark compared the current byte scanner with a token-walk baseline. Byte scan: about 5.57–5.58 µs, 496 B/op, 31 allocs/op. Token walk: about 6.13–6.24 µs, 1,898 B/op, 73 allocs/op. This supports retaining the current scanner; it does not justify replacing it with a more complex parser.
 
 These measurements establish a reproducible baseline, not a capacity or SLA guarantee. Before optimizing, use a representative archive and separate preflight-only, apply-only, SQLite/FTS, and redaction costs; preserve all duplicate-key, Unicode-fold, nesting, checksum, rollback, and cancellation guarantees. No production optimization is implied by this benchmark report.
+
+### Repeat profile on commit `5951963`
+
+The follow-up performance workflow [47943050755](https://github.com/thkx/loom/actions/runs/47943050755) also completed successfully and uploaded its CPU/heap profiles. CI for the same commit [47943061269](https://github.com/thkx/loom/actions/runs/47943061269) passed.
+
+On the same Intel Xeon Platinum 8370C Linux amd64 runner:
+- One-million-record end-to-end benchmark: **68.19 s**, 2.36 MB/s, **2.363 GB** cumulative Go allocations, and **181.4 MB** sampled peak Go heap.
+- Separate one-million-record CPU/heap profile run: **67.99 s**, 2.37 MB/s, **2.365 GB** cumulative Go allocations, and **183.5 MB** sampled peak Go heap.
+- The 30,001 / 300,001 record cases reported 5.9 MB / 48.0 MB sampled peak heap and 71.9 MB / 694.7 MB cumulative Go allocations respectively.
+- Decoder comparison repeated the same result: byte scan ~5.51 µs, 496 B/op, 31 allocs/op; token walk ~6.04 µs, 1,898 B/op, 73 allocs/op.
+
+The second CPU profile again shows SQLite as a major CPU consumer: `modernc.org/sqlite/lib._sqlite3VdbeExec` accounts for **45.61% cumulative CPU**; Linux `Syscall6` is **8.11% flat CPU**. Allocation attribution shows `database/sql.driverArgsConnLocked` at 16.35% flat allocation, the JSON scanner at 9.55%, SQLite binding at 4.40%, redaction at 3.85% plus additional downstream redaction allocations, and `appendEventTxExec` at 25.20% cumulative allocation. The walker remains a broad cumulative parent (89.49%), not an exclusive allocation hotspot. These percentages describe this synthetic profile and should not be treated as isolated costs.
+
+As expected, the post-GC in-use heap profile is approximately 1 MiB; it is not peak memory. The sampled peak is approximate and not process RSS. This repeat supports the earlier interpretation: database execution, SQL argument binding/results, JSON decoding, and redaction all contribute; no single parser-only optimization is justified. Any future optimization should be isolated behind correctness-preserving benchmarks and rerun with the full import acceptance suite.
