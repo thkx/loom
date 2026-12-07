@@ -9,8 +9,8 @@ Reviewed against the Memory Import branch `feature/memory-import-apply`:
 - `jobs.id` is the primary key. `steps` has primary key `(job, id)`, but the current schema does not declare a foreign key from steps to jobs.
 - `session_events` is append-only through the Store API and is associated with jobs by the session ID convention: exact job ID or `jobID + ":" + child-session-suffix`. The current schema does not declare an ownership foreign key to jobs.
 - `PruneSessionEventsBefore` deletes eligible raw events in a transaction. The existing delete trigger removes the corresponding redacted projection/FTS row. It does not delete jobs, steps, or other memory data.
-- The current SQLite DSN on the Memory Import branch enables WAL, busy timeout, and synchronous NORMAL, but does not include `foreign_keys(ON)`. `SetMaxOpenConns(1)` currently limits the pool, but SQLite foreign-key enforcement is connection-local and must be enabled in the DSN for every connection.
-- The PR #9 branch contains the foreign-key DSN correction and a test that expands the pool to four connections and verifies enforcement on each. That change is not automatically present in the separate Memory Import branch; integration must preserve it rather than assuming it has already landed.
+- The original Memory Import branch review found that its SQLite DSN lacked `foreign_keys(ON)`. This was subsequently corrected on the Memory Import branch by commits `df41819` and `d146a36`; the latter adds a four-connection enforcement test. The PR #9 branch also carries the same DSN correction and multi-connection test. Both branch-level CI runs passed, but neither change is merged into `main` yet.
+- SQLite foreign-key enforcement remains connection-local. Any future branch integration or DSN refactor must preserve the pragma on every pooled connection and retain the multi-connection test.
 
 These details mean that proposed artifact provenance constraints are not currently guaranteed by the existing schema. They must be introduced explicitly in the eventual integrated implementation.
 
@@ -79,7 +79,7 @@ The tests use isolated probe tables and real SQLite Store connections. They vali
 
 ## 6. Implementation ordering
 
-1. Integrate the foreign-key DSN correction with the Memory Import branch and keep its multi-connection test.
+1. Preserve the now-present foreign-key DSN correction on both the Memory Import and Artifact design branches; confirm it survives their eventual integration.
 2. Add parent unique indexes and composite constraints only after checking existing databases for rows that would violate them; migrations must fail clearly rather than silently orphan or delete data.
 3. Implement capture and last-ref GC in transaction-scoped Store methods.
 4. Implement V4 export queries using the same read transaction as history rows.
