@@ -264,12 +264,12 @@ func TestFullArtifactArchiveRejectsIndependentByteCorruption(t *testing.T) {
 		{"archive checksum", func(data []byte) []byte { data[len(data)-1] ^= 1; return data }},
 		{"payload with recomputed archive checksum", func(data []byte) []byte {
 			offset := len(artifactArchiveMagic)
-			for i:=0; i<2; i++ {
+			for i:=0; i<3; i++ {
 				mlen := int(binary.BigEndian.Uint32(data[offset:offset+4]))
 				offset += 4+mlen
 				n := int(binary.BigEndian.Uint64(data[offset:offset+8]))
 				offset += 8
-				if i == 1 && n > 0 { data[offset] ^= 1 }
+				if i == 2 && n > 0 { data[offset] ^= 1 }
 				offset += n
 			}
 			rewriteFullArtifactArchiveChecksum(data)
