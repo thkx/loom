@@ -512,11 +512,39 @@ func BenchmarkArtifactArchiveEncoding(b *testing.B) {
 
 // artifactCASPath maps a SHA-256 digest to a sharded filesystem path. This is
 // a benchmark fixture, not a production storage implementation.
+func syncArtifactDirectory(path string) error {
+	dir, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	if err := dir.Sync(); err != nil {
+		_ = dir.Close()
+		return err
+	}
+	return dir.Close()
+}
+
+func prepareArtifactCASRoot(root string) error {
+	if err := os.Mkdir(root, 0o700); err == nil {
+		return syncArtifactDirectory(filepath.Dir(root))
+	} else if !os.IsExist(err) {
+		return err
+	}
+	return nil
+}
+
 func artifactCASPath(root string, payload []byte) (string, error) {
 	digest := sha256.Sum256(payload)
 	encoded := hex.EncodeToString(digest[:])
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return "", err
+	}
 	dir := filepath.Join(root, encoded[:2])
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := os.Mkdir(dir, 0o700); err == nil {
+		if err := syncArtifactDirectory(root); err != nil {
+			return "", err
+		}
+	} else if !os.IsExist(err) {
 		return "", err
 	}
 	return filepath.Join(dir, encoded), nil
@@ -649,6 +677,9 @@ func BenchmarkArtifactBlobCASWrite(b *testing.B) {
 			}
 			b.Run("filesystem-cas-fsync", func(b *testing.B) {
 				root := filepath.Join(b.TempDir(), "cas")
+				if err := prepareArtifactCASRoot(root); err != nil {
+					b.Fatal(err)
+				}
 				b.SetBytes(int64(len(payload)))
 				b.ReportAllocs()
 				b.ResetTimer()
@@ -694,6 +725,9 @@ func BenchmarkArtifactBlobCASRead(b *testing.B) {
 			})
 			b.Run("filesystem-cas", func(b *testing.B) {
 				root := filepath.Join(b.TempDir(), "cas")
+				if err := prepareArtifactCASRoot(root); err != nil {
+					b.Fatal(err)
+				}
 				if err := writeArtifactCASFile(root, payload); err != nil {
 					b.Fatal(err)
 				}
@@ -768,6 +802,9 @@ func BenchmarkArtifactBlobCASCorpusFootprint(b *testing.B) {
 
 	b.Run("filesystem-cas-fsync", func(b *testing.B) {
 		root := filepath.Join(b.TempDir(), "cas")
+		if err := prepareArtifactCASRoot(root); err != nil {
+			b.Fatal(err)
+		}
 		b.ResetTimer()
 		for i := 0; i < b.N; i++ {
 			for _, name := range names {
