@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: artifact-bench-${{ github.workflow }}-${{ github.ref }}
+  group: artifact-bench-\${{ github.workflow }}-\${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -39,43 +39,32 @@ jobs:
         run: |
           go version
           uname -a
-          lscpu | grep -E 'Model name|CPU\(s\)|Architecture' | head -n 5
+          lscpu | grep -E 'Model name|CPU\\(s\\)|Architecture' | head -n 5
           df -h .
 
       - name: Run artifact microbenchmarks
         shell: bash
         run: |
           set -o pipefail
-          go test ./plugins/store/sqlite \
-            -run '^$' \
-            -bench '^(BenchmarkArtifactBlob(SQLite(Write|Read|CorpusFootprint)|CAS(Write|Read|CorpusFootprint))|BenchmarkArtifactArchiveEncoding)$' \
-            -benchmem \
-            -benchtime=10x \
+          go test ./plugins/store/sqlite \\
+            -run '^$' \\
+            -bench '^(BenchmarkArtifactBlob(SQLite(Write|Read|CorpusFootprint)|CAS(Write|Read|CorpusFootprint))|BenchmarkArtifactArchiveEncoding)$' \\
+            -benchmem \\
+            -benchtime=10x \\
             -count=5 | tee artifact-bench.txt
 
       - name: Measure blocked export WAL and process RSS
         shell: bash
         run: |
           set -o pipefail
-          /usr/bin/time -v go test ./plugins/store/sqlite \
-            -run '^TestArtifactWALSlowExportSinkAllowsConcurrentWriters
-
-      - name: Upload benchmark output
-        uses: actions/upload-artifact@v4
-        with:
-          name: artifact-benchmark-${{ github.sha }}
-          path: |
-            artifact-bench.txt
-            artifact-wal-pressure.txt
-          if-no-files-found: error
-          retention-days: 30
- \
+          /usr/bin/time -v go test ./plugins/store/sqlite \\
+            -run '^TestArtifactWALSlowExportSinkAllowsConcurrentWriters$' \\
             -count=5 -v 2>&1 | tee artifact-wal-pressure.txt
 
       - name: Upload benchmark output
         uses: actions/upload-artifact@v4
         with:
-          name: artifact-benchmark-${{ github.sha }}
+          name: artifact-benchmark-\${{ github.sha }}
           path: |
             artifact-bench.txt
             artifact-wal-pressure.txt
