@@ -52,7 +52,7 @@ The probe rejects `:` and NUL in job IDs, validates lowercase SHA-256 for Blob i
 
 ### 4. Timestamp contract needs one unambiguous rule
 
-The candidate fields use integer Unix milliseconds, but the full-record probe contains an additional event timestamp check that rejects the Go zero time. The wire contract should not accidentally make Unix epoch zero invalid unless that is an intentional domain invariant.
+The candidate fields use integer Unix milliseconds. The full-record probe's event timestamp check is intentionally compatible with the existing V3 importer: it rejects the instant represented by Go's zero time, not Unix epoch zero.
 
 **Recommendation:** specify every timestamp field as signed int64 Unix milliseconds, but preserve the explicit compatibility rule already recorded in the candidate spec: for session events, reject the one millisecond value that maps to Go's zero time; Unix epoch `0` remains valid. Do not apply that event-specific rule to header `exported_at_ms` or ref `captured_at_ms`. Job/step timestamps are already stored as SQLite millisecond integers and should be copied without unit conversion.
 
