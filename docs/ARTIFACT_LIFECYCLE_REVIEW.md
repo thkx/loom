@@ -64,7 +64,20 @@ The existing exporter starts one read-only transaction and performs jobs, steps,
 - Job/step deletion is rejected while refs exist; workspace erasure removes only that workspace's refs/blobs.
 - Foreign-key enforcement is verified on multiple simultaneously held pooled connections.
 
-## 5. Implementation ordering
+## 5. Current test-only concurrency probes
+
+PR #9 now has probe-table tests for the principal SQLite orderings described above:
+
+- Concurrent identical captures and workspace-scoped blob identity.
+- Concurrent last-reference GC retries and Capture-vs-GC of the same blob.
+- Export snapshots racing with both Capture and GC.
+- Event retention before/after Capture, preserving the explicit pruned-event provenance rule.
+- A forced ref-publication failure after blob insertion, proving transaction rollback.
+- Slow export destination pressure, WAL growth, blocked checkpoint progress, and checkpoint recovery.
+
+The tests use isolated probe tables and real SQLite Store connections. They validate the underlying transaction/snapshot behaviors, not a production Artifact schema or runtime implementation. The latter remains a separate implementation gate.
+
+## 6. Implementation ordering
 
 1. Integrate the foreign-key DSN correction with the Memory Import branch and keep its multi-connection test.
 2. Add parent unique indexes and composite constraints only after checking existing databases for rows that would violate them; migrations must fail clearly rather than silently orphan or delete data.
