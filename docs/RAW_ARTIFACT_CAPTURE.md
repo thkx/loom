@@ -746,3 +746,38 @@ V4 建议所有时间字段统一使用 **Unix milliseconds UTC 的有符号 64-
 ### 当前决策
 
 **暂不提出 V4 产品级数值上限。** 现有证据只足以确认需要独立限制这些维度，以及当前 synthetic benchmark/WAL probe 的覆盖边界。下一步应先补齐实际 driver 的 BLOB allocation 和端到端规模测量；如果没有可用真实 corpus，则先建立明确标注为合成的阶梯测试，并把容量结论限制在已测范围内。保持 V4 contract 未冻结，不启动生产 codec/importer 实现。
+
+## 34. Large SQLite BLOB driver microbenchmark
+
+The large-payload benchmark was run in GitHub Actions on the repository's
+current `modernc.org/sqlite v1.33.1` driver. It measures one synthetic BLOB
+per operation at 4 MiB, 16 MiB, and 64 MiB. Each case ran 10 operations per
+sample across five samples on the hosted Linux amd64 runner.
+
+Observed median samples (rounded):
+
+| Payload | Operation | Median time/op | Approx. throughput | Go bytes/op | Allocs/op |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 4 MiB | Write | 8.60 ms | 488 MB/s | 306 B | 10 |
+| 4 MiB | Read | 6.78 ms | 619 MB/s | 8.39 MiB | 17 |
+| 16 MiB | Write | 38.40 ms | 437 MB/s | 306 B | 10 |
+| 16 MiB | Read | 25.57 ms | 656 MB/s | 33.55 MiB | 17 |
+| 64 MiB | Write | 155.40 ms | 432 MB/s | 306 B | 10 |
+| 64 MiB | Read | 98.58 ms | 679 MB/s | 134.22 MiB | 17 |
+
+The read path allocates approximately twice the payload size in Go for the
+measured driver/version and benchmark shape. This is a material warning for
+concurrent or multi-blob imports: a 64 MiB BLOB read is not a 64 MiB memory
+event in this path. The write benchmark's reported Go allocation is small,
+but that metric does not include SQLite/native allocations, copies outside
+the Go allocator, page cache, or process RSS.
+
+These are driver microbenchmark observations, not a production capacity
+claim. They do not measure archive decoding, private spool storage, multiple
+simultaneous BLOBs, transaction rollback, concurrent imports, WAL growth during
+large imports, or end-to-end peak RSS. The benchmark does not establish a safe
+64 MiB production per-blob limit, nor any total archive/aggregate payload
+limit. V4 resource limits remain open pending multi-blob and end-to-end
+measurements using the eventual exporter/importer path. Synthetic payloads and
+the hosted runner environment must be recorded as such; they are not a
+representative real-artifact corpus.
