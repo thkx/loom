@@ -508,3 +508,290 @@ func BenchmarkArtifactArchiveEncoding(b *testing.B) {
 		})
 	}
 }
+
+
+// artifactCASPath maps a SHA-256 digest to a sharded filesystem path. The
+// benchmark keeps this layout identical for write, read, and corpus-footprint
+// measurements; it is not yet a production storage implementation.
+func artifactCASPath(root string, payload []byte) (string, error) {
+	digest := sha256.Sum256(payload)
+	encoded := hex.EncodeToString(digest[:])
+	dir := filepath.Join(root, encoded[:2])
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, encoded), nil
+}
+
+// writeArtifactCASFile models durable immutable CAS insertion: write a private
+// temporary file, fsync its bytes, atomically publish it, then fsync its parent
+// directory. The caller uses unique payloads in write benchmarks.
+func writeArtifactCASFile(root string, payload []byte) error {
+	target, err := artifactCASPath(root, payload)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(target); err == nil {
+		return nil
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	dir := filepath.Dir(target)
+	tmp, err := os.CreateTemp(dir, ".artifact-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(payload); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, target); err != nil {
+		return err
+	}
+	dirFile, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	if err := dirFile.Sync(); err != nil {
+		_ = dirFile.Close()
+		return err
+	}
+	return dirFile.Close()
+}
+
+func verifyArtifactCASFile(root string, payload []byte) error {
+	path, err := artifactCASPath(root, payload)
+	if err != nil {
+		return err
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(got, payload) {
+		return fmt.Errorf("CAS content differs: got %d bytes, want %d", len(got), len(payload))
+	}
+	digest := sha256.Sum256(got)
+	if !bytes.Equal(digest[:], sha256Bytes(payload)) {
+		return fmt.Errorf("CAS SHA-256 mismatch")
+	}
+	return nil
+}
+
+func sha256Bytes(payload []byte) []byte {
+	digest := sha256.Sum256(payload)
+	return digest[:]
+}
+
+func openArtifactCASBenchmarkStore(b *testing.B) (*Store, string) {
+	b.Helper()
+	store, path := openArtifactBenchmarkStore(b)
+	if _, err := store.DB.Exec("PRAGMA synchronous=FULL"); err != nil {
+		_ = store.Close()
+		b.Fatalf("set SQLite synchronous=FULL: %v", err)
+	}
+	if _, err := store.DB.Exec(`CREATE TABLE artifact_cas (
+		sha256 BLOB PRIMARY KEY,
+		content BLOB NOT NULL
+	)`); err != nil {
+		_ = store.Close()
+		b.Fatalf("create CAS benchmark table: %v", err)
+	}
+	return store, path
+}
+
+// BenchmarkArtifactBlobCASWrite compares one durable immutable insertion per
+// operation. SQLite uses WAL + synchronous=FULL and one transaction per blob.
+// Filesystem CAS uses a 0600 temporary file, file fsync, atomic rename, and
+// parent-directory fsync. Hashing and payload copying are inside the timed
+// operation for both implementations.
+func BenchmarkArtifactBlobCASWrite(b *testing.B) {
+	payloads := artifactBenchmarkPayloads()
+	for _, name := range sortedArtifactBenchmarkPayloadNames(payloads) {
+		payload := payloads[name]
+		b.Run(name, func(b *testing.B) {
+			b.Run("sqlite-full", func(b *testing.B) {
+				store, _ := openArtifactCASBenchmarkStore(b)
+				defer store.Close()
+				b.SetBytes(int64(len(payload)))
+				b.ReportAllocs()
+				b.ResetTimer()
+				for i := 0; i < b.N; i++ {
+					content := append([]byte(nil), payload...)
+					binary.BigEndian.PutUint64(content[:8], uint64(i))
+					digest := sha256.Sum256(content)
+					tx, err := store.DB.Begin()
+					if err != nil {
+						b.Fatal(err)
+					}
+					if _, err := tx.Exec("INSERT INTO artifact_cas(sha256, content) VALUES(?,?)", digest[:], content); err != nil {
+						_ = tx.Rollback()
+						b.Fatal(err)
+					}
+					if err := tx.Commit(); err != nil {
+						b.Fatal(err)
+					}
+				}
+			})
+			b.Run("filesystem-cas-fsync", func(b *testing.B) {
+				root := filepath.Join(b.TempDir(), "cas")
+				b.SetBytes(int64(len(payload)))
+				b.ReportAllocs()
+				b.ResetTimer()
+				for i := 0; i < b.N; i++ {
+					content := append([]byte(nil), payload...)
+					binary.BigEndian.PutUint64(content[:8], uint64(i))
+					if err := writeArtifactCASFile(root, content); err != nil {
+						b.Fatal(err)
+					}
+				}
+			})
+		})
+	}
+}
+
+// BenchmarkArtifactBlobCASRead compares verified reads of identical immutable
+// payloads. Both paths materialize the payload and recompute SHA-256.
+func BenchmarkArtifactBlobCASRead(b *testing.B) {
+	payloads := artifactBenchmarkPayloads()
+	for _, name := range sortedArtifactBenchmarkPayloadNames(payloads) {
+		payload := payloads[name]
+		b.Run(name, func(b *testing.B) {
+			b.Run("sqlite-full", func(b *testing.B) {
+				store, _ := openArtifactCASBenchmarkStore(b)
+				defer store.Close()
+				digest := sha256.Sum256(payload)
+				if _, err := store.DB.Exec("INSERT INTO artifact_cas(sha256, content) VALUES(?,?)", digest[:], payload); err != nil {
+					b.Fatal(err)
+				}
+				b.SetBytes(int64(len(payload)))
+				b.ReportAllocs()
+				b.ResetTimer()
+				for i := 0; i < b.N; i++ {
+					var got []byte
+					if err := store.DB.QueryRow("SELECT content FROM artifact_cas WHERE sha256=?", digest[:]).Scan(&got); err != nil {
+						b.Fatal(err)
+					}
+					actual := sha256.Sum256(got)
+					if actual != digest {
+						b.Fatal("SQLite CAS SHA-256 mismatch")
+					}
+				}
+			})
+			b.Run("filesystem-cas", func(b *testing.B) {
+				root := filepath.Join(b.TempDir(), "cas")
+				if err := writeArtifactCASFile(root, payload); err != nil {
+					b.Fatal(err)
+				}
+				path, err := artifactCASPath(root, payload)
+				if err != nil {
+					b.Fatal(err)
+				}
+				expected := sha256.Sum256(payload)
+				b.SetBytes(int64(len(payload)))
+				b.ReportAllocs()
+				b.ResetTimer()
+				for i := 0; i < b.N; i++ {
+					got, err := os.ReadFile(path)
+					if err != nil {
+						b.Fatal(err)
+					}
+					actual := sha256.Sum256(got)
+					if actual != expected {
+						b.Fatal("filesystem CAS SHA-256 mismatch")
+					}
+				}
+			})
+		})
+	}
+}
+
+// BenchmarkArtifactBlobCASCorpusFootprint stores the same 12 unique synthetic
+// blobs in both backends. SQLite is checkpointed before measuring its DB file;
+// filesystem metrics sum immutable payload file lengths (not allocated blocks,
+// directory metadata, or filesystem journal space).
+func BenchmarkArtifactBlobCASCorpusFootprint(b *testing.B) {
+	payloads := artifactBenchmarkPayloads()
+	names := sortedArtifactBenchmarkPayloadNames(payloads)
+	var logicalBytes int64
+	for _, name := range names {
+		logicalBytes += int64(len(payloads[name]))
+	}
+	b.ReportMetric(float64(len(names)), "unique-blobs")
+	b.ReportMetric(float64(logicalBytes), "logical-corpus-B")
+
+	b.Run("sqlite-full", func(b *testing.B) {
+		store, path := openArtifactCASBenchmarkStore(b)
+		defer store.Close()
+		b.ResetTimer()
+		for i := 0; i < b.N; i++ {
+			tx, err := store.DB.Begin()
+			if err != nil {
+				b.Fatal(err)
+			}
+			for _, name := range names {
+				payload := payloads[name]
+				digest := sha256.Sum256(payload)
+				if _, err := tx.Exec("INSERT INTO artifact_cas(sha256, content) VALUES(?,?) ON CONFLICT(sha256) DO NOTHING", digest[:], payload); err != nil {
+					_ = tx.Rollback()
+					b.Fatal(err)
+				}
+			}
+			if err := tx.Commit(); err != nil {
+				b.Fatal(err)
+			}
+		}
+		reportArtifactDatabaseSize(b, store, path)
+	})
+
+	b.Run("filesystem-cas-fsync", func(b *testing.B) {
+		root := filepath.Join(b.TempDir(), "cas")
+		b.ResetTimer()
+		for i := 0; i < b.N; i++ {
+			for _, name := range names {
+				if err := writeArtifactCASFile(root, payloads[name]); err != nil {
+					b.Fatal(err)
+				}
+			}
+		}
+		b.StopTimer()
+		var fileBytes int64
+		var fileCount int
+		err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if entry.IsDir() {
+				return nil
+			}
+			info, err := entry.Info()
+			if err != nil {
+				return err
+			}
+			fileCount++
+			fileBytes += info.Size()
+			return nil
+		})
+		if err != nil {
+			b.Fatal(err)
+		}
+		if fileCount != len(names) || fileBytes != logicalBytes {
+			b.Fatalf("CAS corpus mismatch: files=%d bytes=%d, want files=%d bytes=%d", fileCount, fileBytes, len(names), logicalBytes)
+		}
+		b.ReportMetric(float64(fileCount), "cas-files")
+		b.ReportMetric(float64(fileBytes), "cas-file-B")
+	})
+}
