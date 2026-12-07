@@ -293,7 +293,7 @@ Required ownership rules:
 Migration/integration note:
 
 - PR #9 currently branches from main, while PR #10 independently introduces jobs.execution_mode on its own branch. The eventual Artifact Capture implementation must be built on the integrated schema after PR #10 is validated and incorporated; do not assume PR #9 already contains that field or silently rewrite its history-export contract.
-- PR #9's foreign_keys=ON DSN change is currently isolated on its branch. When branches are integrated, preserve the pragma and its multi-connection enforcement test. SQLite foreign-key declarations without per-connection enforcement are not an acceptable implementation.
+- The foreign_keys=ON DSN change and four-connection enforcement test are present on both the Artifact Capture branch (PR #9) and the Memory Import branch (PR #14, commits `df41819` / `d146a36`). The tests passed in PR #9 CI run [47862992235](https://github.com/thkx/loom/actions/runs/47862992235) and PR #14 CI run [47856854591](https://github.com/thkx/loom/actions/runs/47856854591). The branches remain unmerged to `main`; preserve the pragma and multi-connection test when integrating them. SQLite foreign-key declarations without per-connection enforcement are not an acceptable implementation.
 - These ownership constraints are implementation gates, not claims that the current PR has created artifact tables or runtime APIs.
 
 
@@ -781,3 +781,25 @@ limit. V4 resource limits remain open pending multi-blob and end-to-end
 measurements using the eventual exporter/importer path. Synthetic payloads and
 the hosted runner environment must be recorded as such; they are not a
 representative real-artifact corpus.
+
+
+## 20. Current implementation and verification status (2026-12-08)
+
+This section supersedes the branch/CI status statements in the earlier dated sections. Those sections retain historical design rationale and should not be read as the current repository state.
+
+### Memory history import stack
+
+- PR #14 (transactional Store import) is at `d146a36576472d6fb23a234478bd985a3d54c586`. CI run [47856854591](https://github.com/thkx/loom/actions/runs/47856854591) passed all seven jobs, including formatting, vet, race tests, and six platform cross-builds. The dedicated million-record import benchmark/profile run [47856843458](https://github.com/thkx/loom/actions/runs/47856843458) also completed successfully; its synthetic Linux runner measurements are not a production capacity guarantee.
+- PR #27 (user-facing `loom memory import` CLI) is at `7ccc1f0936367674d19dfbae9dc8ae9323085ea7`. It is synchronized exactly to PR #14's head as its base (31 commits ahead, 0 behind); only `cmd/loom/main.go` and `cmd/loom/main_test.go` differ from PR #14. CI run [47862894933](https://github.com/thkx/loom/actions/runs/47862894933) passed all seven jobs. Ctrl-C is propagated to the Store importer through a signal-aware context.
+- Both PRs remain unmerged. PR #27 is Draft. Neither CI nor the synthetic benchmark replaces native macOS runtime acceptance.
+
+### Artifact Capture branch
+
+- PR #9 remains Draft and unmerged. At the time of this update its head is `6e8a50bf305a9a873ee3f9903c128a92f8bab226`.
+- CI run [47864496233](https://github.com/thkx/loom/actions/runs/47864496233) completed successfully on that exact head: all seven jobs passed, including race tests, both archive-reader fuzz targets, command builds, and six platform cross-builds.
+- Artifact benchmark run [47864496411](https://github.com/thkx/loom/actions/runs/47864496411) has been started on the same head. Its microbenchmark step is still running; no results from that attempt are claimed here. Aggregate BLOB RSS, full-archive spool/preflight/replay RSS, blocked-export WAL/RSS, and artifact upload have not yet completed.
+- The full-record archive walker and spool/preflight/replay path remain test-only fixtures. There is still no production Artifact schema, capture API, GC implementation, V4 exporter/importer, or CLI.
+
+### Resource-limit decision
+
+Do not freeze a V4 per-blob, aggregate-payload, archive-size, identity, disk-spool, or concurrency limit from the current synthetic measurements alone. The eventual importer must account separately for archive bytes (including framing), per-blob bytes, aggregate blob payload, metadata bytes, record count, retained identity strings and lookup-map overhead, temporary spool disk, SQLite transaction/WAL growth, and concurrent import count. The current measurements characterize selected SQLite and test-fixture paths; they do not yet measure a production V4 end-to-end implementation or representative customer corpus.
