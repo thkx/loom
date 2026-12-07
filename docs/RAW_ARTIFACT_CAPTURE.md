@@ -526,3 +526,15 @@ Both reads now use `readArtifactFull(io.TeeReader(r, digest), ...)`. This preser
 Current PR head `8cf5da1f7eda5adbc446cb0888d2d9fddc95db6c` passed standard CI run [47742108768](https://github.com/thkx/loom/actions/runs/47742108768): formatting, vet, race tests, archive-reader fuzz, command builds, and all six platform cross-builds. The Artifact benchmark workflow also passed on this head in run [47742108662](https://github.com/thkx/loom/actions/runs/47742108662).
 
 This verifies the candidate Reader against the repository's current automated checks. It does not turn the candidate into a production archive implementation or finalize the V4 wire contract.
+
+## 27. V2/V3 compatibility dispatch boundary (2026-12-07)
+
+The current V2/V3 Memory Archive contract is newline-delimited JSON: its first record is a JSON header carrying `type=header` and version 2 or 3. The framed candidate begins with the exact 8-byte magic `LOOMAR4\\n`. These prefixes are disjoint, so a future importer can select a parser without speculative fallback:
+
+1. Read only enough bytes through a buffered reader to distinguish the exact V4 magic from a legacy JSONL header; preserve every consumed byte for the selected parser.
+2. Exact V4 magic selects the V4 parser. A malformed or truncated V4 stream is a V4 error; never retry it as JSONL.
+3. Otherwise, parse the legacy JSONL header and accept only versions 2 and 3. Unknown versions, malformed headers, and truncated prefixes fail closed; never reinterpret them as V4.
+4. Keep V2/V3 serialization, checksum coverage, record ordering, and import semantics unchanged. V4 has its own explicit envelope and record grammar; adding artifact records to V3 is not permitted.
+5. The current candidate fixes the archive digest algorithm to SHA-256 through the V4 magic/version and uses a raw 32-byte trailer digest. If algorithm agility is ever required, introduce it explicitly in a new versioned envelope rather than guessing from trailer bytes.
+
+This is a compatibility rule for future implementation, not an implemented importer dispatch path. The current PR9 branch still contains only the test-only V4 blob-frame experiment; the V2/V3 importer lives in the separate Memory Import branch stack.
