@@ -12,6 +12,8 @@ import (
 	"io"
 	"strings"
 	"unicode"
+
+	"github.com/thkx/loom/kernel/eventlog"
 )
 
 const (
@@ -416,10 +418,7 @@ func walkMemoryExport(r io.Reader, visit func(memoryExportRecord) error) (valida
 			if strings.TrimSpace(event.ID) == "" || strings.TrimSpace(event.SessionID) == "" || event.Seq < 0 || event.Time.IsZero() {
 				return archive, fmt.Errorf("session event at line %d has invalid identity or timestamp", lineNumber)
 			}
-			jobID := event.SessionID
-			if before, _, ok := strings.Cut(jobID, ":"); ok {
-				jobID = before
-			}
+			jobID := eventlog.JobIDFromSessionID(event.SessionID)
 			if _, exists := jobIDs[jobID]; !exists {
 				return archive, fmt.Errorf("session event %q references unknown job %q", event.ID, jobID)
 			}
