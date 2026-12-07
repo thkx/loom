@@ -688,39 +688,28 @@ V4 建议所有时间字段统一使用 **Unix milliseconds UTC 的有符号 64-
 当前 V2/V3 struct 解码也允许缺失字段落为 Go 零值；V4 可以采用更严格的 required-field presence 规则，但必须把它标为 V4 自身的 canonical grammar，而不是声称 V3 已经执行了相同校验。V4 event 的整数 time_ms 应至少保持 V3 的非零时间语义（time.UnixMilli(time_ms).IsZero() 为 false），并且 seq 需非负且可安全转换为目标 Go int；其他数值字段应按 V4 明确的类型范围与资源规则校验。
 
 
-## 32. 完整 V4 记录层与现有二进制 envelope 探针的边界（2026-12-07）
+## 32. 完整 V4 记录层与 envelope 探针的边界（2026-12-07）
 
-本轮重新检查了 PR #9 中的 test-only 实现（artifact_blob_bench_test.go、artifact_blob_frame_test.go、artifact_blob_stream_test.go），确认必须明确区分“二进制 envelope 已验证”和“V4 archive 已验证”：
+本节最初记录的是完整记录层尚未实现时的状态。后续已新增独立的 test-only full-archive writer/reader；因此本节早期“当前探针没有覆盖完整记录层”的描述已被下面的现状取代。它仍不是生产 V4 codec，也不冻结最终 wire contract。
 
-### 当前探针实际覆盖
+### 当前 test-only full-archive fixture 已覆盖
 
-- LOOMAR4 magic、长度前缀、单个通用 blob frame、payload SHA-256、archive trailer checksum 与物理 EOF。
-- metadata UTF-8、JSON 语法、重复/大小写折叠冲突 key、未知字段（针对当前通用 blob header struct）。
-- metadata/payload/archive/aggregate bytes/record count 限制，以及短读、零进展 Reader、截断和尾随字节。
-- 多个 blob frame 的 ID/digest 唯一性。
+- LOOMAR4 magic、4-byte big-endian metadata length、JSON metadata、8-byte big-endian payload length、raw payload，以及 trailer marker + SHA-256。
+- Header 必须唯一且第一条；允许合法的 header-only 空 Workspace 快照，不允许缺失 Header。
+- header、job、step、session_event、artifact_blob、artifact_ref 的字段白名单、必需字段、类型和 payload 语义。
+- record 阶段顺序、job/step/event/ref identity 唯一性、workspace/job/step/event provenance 约束。
+- event 原始 payload 字节及 payload_size_bytes 一致性；blob 的 size_bytes 和 SHA-256 校验。
+- ref 必须解析到 archive 中的 blob；默认拒绝孤立 blob；多个 ref 可以引用同一 blob。
+- source_path 的 workspace-relative 词法规范化与跨平台路径拒绝规则。
+- trailer checksum、截断、尾随字节、字段异常、重复身份、错误关联和闭包失败等负向测试。
+- Reader 仅作为测试 fixture，读取整个输入到内存，并设置 64 MiB 总输入安全上限、1 MiB 单条 metadata 上限和 1,000,000 条记录上限。
 
-### 当前探针明确没有覆盖
+### 当前仍未完成或未冻结
 
-- archive header record，以及 header 必须是第一条且仅出现一次。
-- job、step、session_event、artifact_ref 等非 blob record 的 metadata schema 与必需字段。
-- job → step → event → blob → ref 的全局阶段顺序和重复 identity 规则。
-- event payload 与 blob payload 的不同语义；当前 envelope writer 把每个 record 都当作带 SHA-256 的 blob payload。
-- ref.sha256 必须解析到 archive 中的 blob、workspace/source path/provenance closure、孤儿 blob 策略。
-- header 的 source workspace、export time、record summary 与实际记录集合一致。
-- 空 archive 是否应被拒绝。当前通用 envelope 测试明确允许零 blob 的空 archive，但完整 V4 必须包含且只包含一个 header；没有 header 的 archive 必须失败。
+- 生产 V4 exporter/importer、preflight/apply、private spool 与事务集成均未实现；test-only Reader 不可接入生产路径。
+- 64 MiB / 1 MiB / 1,000,000 是当前测试 Reader 的防护上限，不是 V4 产品级资源契约，也不代表经过容量基准验证。
+- Reader 没有独立的 event payload、单 blob、aggregate payload 预算；总输入上限只是测试夹具的粗粒度内存保护。生产实现必须独立定义并检查各项上限，使用 checked arithmetic，且不得按不可信长度直接分配内存。
+- Reader 将 archive 和 payload 保留在内存中；生产路径仍应采用有界 private spool、完整 preflight、apply 重放校验及单事务提交，不能把该测试实现当作流式或低内存实现。
+- V4 字段表、时间编码、资源限额、V2/V3 映射和端到端 RSS/WAL/rollback 测量仍需在冻结格式前完成评审。
 
-因此，现有 readArtifactArchive 只能称为“blob-frame envelope probe”，不能称为 V4 reader，也不能把它直接接到 production preflight/apply。
-
-### 完整记录层下一步实现约束
-
-下一轮应新增独立的 test-only full-archive fixture/codec，不改变当前 envelope probe 的职责：
-
-1. 固定 record metadata 的测试 struct：header、job、step、session_event、artifact_blob、artifact_ref；每种记录分别定义 payload 是否允许/要求非空。
-2. writer 按固定顺序输出完整 fixture，并计算同一 archive trailer；header 必须存在且唯一，archive 不得为空。
-3. reader 先做 envelope/checksum 验证，再做完整记录语义验证；测试中不得只通过重新 marshal metadata 来验证 checksum。
-4. 对 job/step/event/ref 建立独立 identity 集合；按阶段拒绝逆序、重复和缺失依赖。
-5. ref 只能引用已出现的 blob；同一 workspace 内 digest 唯一。默认先测试并采用“拒绝孤儿 blob”，若后续产品需求需要保留未引用 blob，再作为明确决策修改。
-6. event payload 保持原始字节；允许零字节 payload，但 metadata 长度必须与 frame 长度一致。blob payload 必须同时匹配 size_bytes 和 SHA-256。零 payload blob 是否允许，应与显式 capture 的空文件语义一致，不得和空 event 规则混为一谈。
-7. 测试矩阵至少包含：最小完整 archive、每类单记录、空 event payload、binary blob、multiple refs to one blob、missing/duplicate header、missing job、step before job、event before step phase、blob before event phase、ref before blob、dangling ref、orphan blob、duplicate identities、wrong workspace、payload/hash mismatch、bad trailer、trailing bytes。
-
-这些测试只验证候选 V4 grammar 与边界，不实现 Store schema/API，也不冻结尚未决定的资源上限。现有 blob-frame envelope probe 保留，避免把已经稳定的 WAL/streaming 验证和新的 record grammar 混成一个难以定位失败的测试层。
+现有 blob-frame envelope probe 继续保留，用于隔离验证单帧/多帧 framing 与底层完整记录语义。两者职责不同：envelope probe 不验证完整 workspace closure；full-archive fixture 验证候选记录语义，但不代表生产格式已经冻结或实现。
