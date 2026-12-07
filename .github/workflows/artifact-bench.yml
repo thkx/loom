@@ -39,26 +39,26 @@ jobs:
         run: |
           go version
           uname -a
-          lscpu | grep -E 'Model name|CPU\\(s\\)|Architecture' | head -n 5
+          lscpu | grep -E 'Model name|CPU\(s\)|Architecture' | head -n 5
           df -h .
 
       - name: Run artifact microbenchmarks
         shell: bash
         run: |
           set -o pipefail
-          go test ./plugins/store/sqlite \\
-            -run '^$' \\
-            -bench '^(BenchmarkArtifactBlob(SQLite(Write|Read|CorpusFootprint)|CAS(Write|Read|CorpusFootprint))|BenchmarkArtifactArchiveEncoding)$' \\
-            -benchmem \\
-            -benchtime=10x \\
+          go test ./plugins/store/sqlite \
+            -run '^$' \
+            -bench '^(BenchmarkArtifactBlob(SQLite(Write|Read|CorpusFootprint)|CAS(Write|Read|CorpusFootprint))|BenchmarkArtifactArchiveEncoding)$' \
+            -benchmem \
+            -benchtime=10x \
             -count=5 | tee artifact-bench.txt
 
       - name: Measure blocked export WAL and process RSS
         shell: bash
         run: |
           set -o pipefail
-          /usr/bin/time -v go test ./plugins/store/sqlite \\
-            -run '^TestArtifactWALSlowExportSinkAllowsConcurrentWriters$' \\
+          /usr/bin/time -v go test ./plugins/store/sqlite \
+            -run '^TestArtifactWALSlowExportSinkAllowsConcurrentWriters$' \
             -count=5 2>&1 | tee artifact-wal-pressure.txt
 
       - name: Upload benchmark output
