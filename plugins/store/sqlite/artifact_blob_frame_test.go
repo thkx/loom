@@ -313,3 +313,108 @@ func TestArtifactArchiveRejectsDuplicateIdentityAndLimits(t *testing.T) {
 		})
 	}
 }
+
+
+type artifactArchiveZeroProgressReader struct {
+	reader *bytes.Reader
+}
+
+func (r artifactArchiveZeroProgressReader) Read(p []byte) (int, error) {
+	if r.reader.Len() == 0 {
+		return 0, nil
+	}
+	return r.reader.Read(p)
+}
+
+func rewriteArtifactArchiveChecksum(data []byte) {
+	trailerSize := 4 + sha256.Size
+	bodyEnd := len(data) - trailerSize
+	if bodyEnd < len(artifactArchiveMagic) {
+		panic("invalid test archive")
+	}
+	checksum := sha256.Sum256(data[:bodyEnd])
+	copy(data[bodyEnd+4:], checksum[:])
+}
+
+func TestArtifactArchiveRejectsMalformedFrameMetadata(t *testing.T) {
+	var valid bytes.Buffer
+	if err := writeArtifactArchive(&valid, []artifactArchiveRecordInput{{ID: "one", Payload: []byte("payload")}}); err != nil {
+		t.Fatal(err)
+	}
+	original := valid.Bytes()
+
+	tests := []struct {
+		name   string
+		mutate func([]byte) error
+	}{
+		{
+			name: "metadata payload size mismatch",
+			mutate: func(data []byte) error {
+				metadataLen := int(binary.BigEndian.Uint32(data[len(artifactArchiveMagic) : len(artifactArchiveMagic)+4]))
+				start := len(artifactArchiveMagic) + 4
+				end := start + metadataLen
+				metadata := bytes.Replace(data[start:end], []byte(`"size":7`), []byte(`"size":8`), 1)
+				if bytes.Equal(metadata, data[start:end]) {
+					return fmt.Errorf("size field not found")
+				}
+				copy(data[start:end], metadata)
+				rewriteArtifactArchiveChecksum(data)
+				return nil
+			},
+		},
+		{
+			name: "invalid digest encoding",
+			mutate: func(data []byte) error {
+				metadataLen := int(binary.BigEndian.Uint32(data[len(artifactArchiveMagic) : len(artifactArchiveMagic)+4]))
+				start := len(artifactArchiveMagic) + 4
+				end := start + metadataLen
+				index := bytes.Index(data[start:end], []byte(`"sha256":"`))
+				if index < 0 {
+					return fmt.Errorf("sha256 field not found")
+				}
+				data[start+index+len(`"sha256":"`)] = 'z'
+				rewriteArtifactArchiveChecksum(data)
+				return nil
+			},
+		},
+		{
+			name: "unknown metadata field",
+			mutate: func(data []byte) error {
+				metadataLen := int(binary.BigEndian.Uint32(data[len(artifactArchiveMagic) : len(artifactArchiveMagic)+4]))
+				start := len(artifactArchiveMagic) + 4
+				end := start + metadataLen
+				metadata := append([]byte(nil), data[start:end]...)
+				metadata[len(metadata)-1] = ','
+				metadata = append(metadata, []byte(`"unexpected":true}`)...)
+				if len(metadata) != end-start {
+					return fmt.Errorf("test mutation changed metadata length")
+				}
+				copy(data[start:end], metadata)
+				rewriteArtifactArchiveChecksum(data)
+				return nil
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			data := append([]byte(nil), original...)
+			if err := tt.mutate(data); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := readArtifactArchive(bytes.NewReader(data), &bytes.Buffer{}, testArtifactArchiveLimits()); err == nil {
+				t.Fatal("expected malformed metadata to be rejected")
+			}
+		})
+	}
+}
+
+func TestArtifactArchiveDoesNotAcceptZeroProgressAtEOF(t *testing.T) {
+	var encoded bytes.Buffer
+	if err := writeArtifactArchive(&encoded, nil); err != nil {
+		t.Fatal(err)
+	}
+	reader := artifactArchiveZeroProgressReader{reader: bytes.NewReader(encoded.Bytes())}
+	if _, err := readArtifactArchive(reader, &bytes.Buffer{}, testArtifactArchiveLimits()); err == nil {
+		t.Fatal("expected zero-progress reader to fail EOF validation")
+	}
+}
