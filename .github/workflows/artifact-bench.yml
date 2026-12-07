@@ -50,8 +50,8 @@ jobs:
             -run '^$' \
             -bench '^(BenchmarkArtifactBlob(SQLite(Write|Read|CorpusFootprint)|CAS(Write|Read|CorpusFootprint))|BenchmarkArtifactArchiveEncoding)$' \
             -benchmem \
-            -benchtime=3x \
-            -count=3 | tee artifact-bench.txt
+            -benchtime=10x \
+            -count=5 | tee artifact-bench.txt
 
       - name: Upload benchmark output
         uses: actions/upload-artifact@v4
