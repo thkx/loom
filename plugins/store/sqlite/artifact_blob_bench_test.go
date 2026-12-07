@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 type artifactBenchmarkRecord struct {
@@ -312,6 +313,78 @@ func writeArtifactFramed(w *bytes.Buffer, payload []byte) error {
 // payload bytes to dst while hashing them; it never allocates by payload size.
 // Archive-level headers/trailers and whole-archive checksums are intentionally
 // outside this single-frame helper.
+func validateArtifactMetadataJSON(metadata []byte) error {
+	if !utf8.Valid(metadata) {
+		return fmt.Errorf("metadata is not valid UTF-8")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(metadata))
+	decoder.UseNumber()
+	if err := consumeArtifactJSONValue(decoder, 0); err != nil {
+		return err
+	}
+	if _, err := decoder.Token(); err != io.EOF {
+		if err == nil {
+			return fmt.Errorf("metadata contains trailing JSON")
+		}
+		return err
+	}
+	return nil
+}
+
+func consumeArtifactJSONValue(decoder *json.Decoder, depth int) error {
+	if depth > 64 {
+		return fmt.Errorf("metadata JSON nesting exceeds limit")
+	}
+	token, err := decoder.Token()
+	if err != nil {
+		return err
+	}
+	delimiter, ok := token.(json.Delim)
+	if !ok {
+		return nil
+	}
+	switch delimiter {
+	case '{':
+		keys := make([]string, 0)
+		for decoder.More() {
+			keyToken, err := decoder.Token()
+			if err != nil {
+				return err
+			}
+			key, ok := keyToken.(string)
+			if !ok {
+				return fmt.Errorf("metadata object key is not a string")
+			}
+			for _, previous := range keys {
+				if strings.EqualFold(previous, key) {
+					return fmt.Errorf("duplicate or ambiguous metadata key %q", key)
+				}
+			}
+			keys = append(keys, key)
+			if err := consumeArtifactJSONValue(decoder, depth+1); err != nil {
+				return err
+			}
+		}
+		end, err := decoder.Token()
+		if err != nil || end != json.Delim('}') {
+			return fmt.Errorf("invalid metadata object termination")
+		}
+	case '[':
+		for decoder.More() {
+			if err := consumeArtifactJSONValue(decoder, depth+1); err != nil {
+				return err
+			}
+		}
+		end, err := decoder.Token()
+		if err != nil || end != json.Delim(']') {
+			return fmt.Errorf("invalid metadata array termination")
+		}
+	default:
+		return fmt.Errorf("unexpected metadata delimiter %q", delimiter)
+	}
+	return nil
+}
+
 func readArtifactFramed(r io.Reader, dst io.Writer, maxMetadata, maxPayload uint64) (artifactArchiveHeader, error) {
 	var header artifactArchiveHeader
 	var prefix [4]byte
@@ -326,13 +399,13 @@ func readArtifactFramed(r io.Reader, dst io.Writer, maxMetadata, maxPayload uint
 	if _, err := io.ReadFull(r, metadata); err != nil {
 		return header, fmt.Errorf("read metadata: %w", err)
 	}
+	if err := validateArtifactMetadataJSON(metadata); err != nil {
+		return header, fmt.Errorf("validate metadata: %w", err)
+	}
 	decoder := json.NewDecoder(bytes.NewReader(metadata))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&header); err != nil {
 		return header, fmt.Errorf("decode metadata: %w", err)
-	}
-	if decoder.Decode(new(any)) != io.EOF {
-		return header, fmt.Errorf("metadata contains trailing JSON")
 	}
 	if header.Type != "artifact_blob" || header.ID == "" || header.Size < 0 {
 		return header, fmt.Errorf("invalid artifact metadata")
