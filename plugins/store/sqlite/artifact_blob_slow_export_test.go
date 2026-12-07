@@ -162,7 +162,7 @@ func TestArtifactWALSlowExportSinkAllowsConcurrentWriters(t *testing.T) {
 	if sink.bytes != len(payload) {
 		t.Fatalf("exported %d bytes, want original snapshot payload size %d", sink.bytes, len(payload))
 	}
-	if err := writer.DB.QueryRow("PRAGMA wal_checkpoint(TRUNCATE)").Scan(
+	if err := checkpointConn.QueryRowContext(context.Background(), "PRAGMA wal_checkpoint(TRUNCATE)").Scan(
 		&busy, &logFrames, &checkpointedFrames,
 	); err != nil {
 		t.Fatalf("checkpoint after export completion: %v", err)
