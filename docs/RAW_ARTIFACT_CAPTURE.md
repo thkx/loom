@@ -578,6 +578,7 @@ This is a compatibility rule for future implementation, not an implemented impor
 - Magic 是 archive version 的唯一选择器；header 必须声明 source workspace scope，目标 workspace 由导入调用方显式指定，导入时重映射。
 - 每个 job/step/ref ID 在其作用域内唯一；每个 blob digest 在单一 source workspace 内唯一；重复或冲突记录失败。
 - 每个 ref 必须解析到同一 archive 中、同一 workspace scope 的 blob。建议拒绝没有任何 ref 指向的孤立 blob，避免归档无用数据；若未来确需保留 orphan blobs，必须在新契约中明确说明。
+- 允许只有 header、没有 job/step/event/blob/ref 的归档，用于表示合法的空 workspace 快照；这不放宽 header 唯一且必须第一条的要求。
 - header、job、step、event、blob、ref 分别受 record grammar 约束；同时独立限制 metadata bytes、event payload bytes、单 blob bytes、aggregate payload bytes、record count 和 total archive bytes。
 - header、job、step、ref 的 payload 长度必须为 0；event/blob payload 长度必须与 metadata 声明完全一致。
 - Preflight 必须验证 trailer 和 EOF、identity closure、provenance、长度与 hash，再打开目标 DB write transaction。Apply 重放同一 private spool，在一个 transaction 中写入，并对照 preflight summary 后才 commit。
