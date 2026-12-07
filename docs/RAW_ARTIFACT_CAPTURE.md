@@ -629,3 +629,43 @@ V4 建议所有时间字段统一使用 **Unix milliseconds UTC 的有符号 64-
 - V4 importer 仍执行两遍 spool/preflight/apply；第二遍必须重算 payload/hash/archive digest 并与第一遍 summary 对照，最终一次事务提交。
 
 该映射把现有字段迁移路径具体化，但尚未决定每个字段的最终大小上限、event payload 最大值、metadata 上限、aggregate payload 上限或 total archive 上限。必须通过代表性 fixtures 和完整 export/preflight/apply 测量后确定，不能直接把 V2/V3 JSONL 单行限制或 512 MiB spool 限制机械套用为 V4 blob 限制。
+
+
+## 30. V4 字段存在性与 V3 编码兼容细则（2026-12-07）
+
+> 状态：对照当前 memory_export.go 的 V3 struct tags 与 SQL nullable scan 结果整理的候选规则；目的是消除“可选字段”歧义，不代表 V4 reader 已实现。
+
+### 字段必需性
+
+以下是 metadata 的字段级约定（外层 type 与对应嵌套对象均为必需；不得同时出现多个 record 对象）：
+
+| Record | 必需字段 | 可选字段 |
+|---|---|---|
+| header | workspace_id, exported_at_ms | workspace_path |
+| job | id, task, status, execution_mode, workspace_id, spent, created_at_ms | workspace_path, error, result, ended_at_ms |
+| step | job_id, step_id, input, status, updated_at_ms | agent, output, error, depends_on |
+| session_event | event_id, session_id, seq, kind, time_ms, payload_size_bytes | 无 |
+| artifact_blob | sha256, size_bytes, media_type | 无 |
+| artifact_ref | id, source_path, file_name, sha256, captured_at_ms | job_id, step_id, event_id |
+
+必需字段即使业务值允许空字符串，也必须显式出现；其具体非空约束由字段语义决定。所有时间和计数字段必须是 JSON 整数，拒绝小数；是否接受指数形式应由 canonical-number 规则明确（建议统一拒绝非十进制整数词法形式），并在转换前检查目标整数范围。spent 必须是有限 JSON number，不能是 NaN/Infinity。
+
+### Optional 的唯一编码
+
+- Optional 字段只允许“缺省”或“非空有效值”；显式 null、空字符串与缺省并存的多套表示均拒绝。
+- 为与当前 V3 exporter 的 omitempty 行为一致，空字符串 optional 字段导出时省略；导入时省略映射为当前 Store 的空/NULL 语义。V3 对 SQL NULL 与空字符串已不作区分，V4 不应声称恢复了这一区别。
+- ended_at_ms 只有在数据库值存在时输出；零是有效整数值，不能因为数值为零而省略。
+- job.workspace_id 是源 archive 内的归属声明，必须与 header workspace_id 完全一致；它不是 destination workspace ID。导入仍将 job workspace 映射到调用方明确指定的 destination。
+- execution_mode 在 archive 中保留导出时的历史值（当前合法值需由 V3 validator 的允许集合约束）；导入始终强制写入 archive。step status、job status、输入/输出和 spent 属于历史事实，不因导入而重写。
+
+### 时间与 payload 的精确迁移
+
+- 当前 V3 job created_at/ended_at 和 step updated_at 已是 SQLite 毫秒整数；V4 直接映射为带 _ms 后缀的字段，不做单位换算。
+- 当前 V3 event exporter 将数据库毫秒值转换为 time.Time 后编码为 RFC3339；V4 应从同一 SQLite snapshot 读取原始毫秒整数写入 time_ms，避免中间格式转换。
+- 当前 event payload 在 Store API 中表现为 Go string。V4 将其 UTF-8/raw bytes 放入 frame payload，payload_size_bytes 是实际写出的字节数；导入时按原始字节构造原 payload 值，不解析再 marshal JSON，也不把 payload 内容放入 metadata。
+- 空 event payload 合法：长度为 0，仍需输出 payload_size_bytes: 0，并保留 event record。
+- V4 metadata 生成必须使用固定 struct 与确定性字段顺序；reader 依据原始 frame bytes 校验 archive digest，不得通过重新 marshal metadata 计算摘要。
+
+### 实现前需要从 V3 validator 再核对的边界
+
+本节明确了 exporter 可观察到的字段形状，但不能替代 V3 validator 对状态枚举、ID 字符集/长度、session ID 归属、序号范围、依赖关系和数值边界的实际约束。冻结 V4 前，应将这些约束逐项复用或明确说明差异；不得只复制 Go struct tags 就认为完成了语义验证。
