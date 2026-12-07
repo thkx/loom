@@ -121,6 +121,7 @@ func TestArtifactWALSlowExportSinkAllowsConcurrentWriters(t *testing.T) {
 		close(sink.release)
 		t.Fatal("expected WAL growth while export transaction is blocked on destination")
 	}
+	t.Logf("blocked export WAL size: %d bytes after %d concurrent 64 KiB commits", walInfo.Size(), writes)
 
 	var busy, logFrames, checkpointedFrames int
 	if err := writer.DB.QueryRow("PRAGMA wal_checkpoint(TRUNCATE)").Scan(
@@ -134,6 +135,7 @@ func TestArtifactWALSlowExportSinkAllowsConcurrentWriters(t *testing.T) {
 		t.Fatalf("checkpoint unexpectedly completed during blocked export: log=%d checkpointed=%d",
 			logFrames, checkpointedFrames)
 	}
+	t.Logf("blocked export checkpoint: busy=%d log_frames=%d checkpointed_frames=%d", busy, logFrames, checkpointedFrames)
 
 	close(sink.release)
 	if err := <-exportDone; err != nil {
