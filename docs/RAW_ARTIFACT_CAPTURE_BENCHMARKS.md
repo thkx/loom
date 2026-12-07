@@ -118,3 +118,55 @@ The five observed times were 126.92, 123.89, 126.52, 128.02, and 129.66 ms/op. T
 The benchmark runner differed from the earlier run that reported roughly 76.8 ms/op and 156,724 KiB RSS; those numbers are not pooled or treated as a regression pair. Runner scheduling and CPU availability can materially affect this small synthetic end-to-end probe. This measurement is a first integrated test-path baseline only. It does not measure a production exporter, full destination import lifecycle, cancellation cleanup under OS interruption, disk quota exhaustion, concurrent imports, or real artifact distributions. No V4 limits are inferred from it.
 
 The cancellation test deliberately begins its SQLite transaction with a context independent from the replay context. This prevents `database/sql` from automatically rolling the transaction back at the instant the replay context is canceled, allowing the test to verify the explicit rollback path. The production implementation must still define its transaction/context ownership and guarantee rollback on every cancellation path.
+
+
+## 9. Completed benchmark run on 2026-12-07 (PR #9 head `b020459`)
+
+Workflow run [47865226744](https://github.com/thkx/loom/actions/runs/47865226744) completed successfully. Its uploaded artifact contains the full benchmark output plus separate process-level RSS captures for aggregate BLOB operations, archive spool/preflight/replay, and the blocked-export WAL test. This run supersedes the earlier incomplete/cancelled attempts for current status.
+
+Environment reported by the benchmark: Linux amd64, Intel Xeon Platinum 8370C @ 2.80 GHz. The repeated benchmark matrix used five samples with `-benchtime=10x -count=5`; the separate RSS commands used one benchmark iteration. The measurements are synthetic and specific to this runner and `modernc.org/sqlite` driver.
+
+### Aggregate BLOB read allocation and RSS
+
+| Fixture | Median time/op | Go bytes/op | Approx. payload |
+| --- | ---: | ---: | ---: |
+| 4 × 16 MiB | 125.18 ms | 134,223,280 B (~128 MiB) | 64 MiB |
+| 16 × 16 MiB | 510.85 ms | 536,887,756 B (~512 MiB) | 256 MiB |
+
+The independent 1-iteration aggregate-read process reported maximum RSS **361,420 KiB (~353 MiB)**. This is process RSS, not Go heap, and includes runtime, SQLite/native allocations, fixture construction, and process overhead. The Go allocation result is approximately twice the payload size in these read fixtures; this is a strong reason not to treat BLOB retrieval as zero-copy or constant-memory.
+
+### Aggregate BLOB write / transaction behavior
+
+| Operation | Fixture | Median time/op | DB file after operation | Maximum observed WAL file |
+| --- | --- | ---: | ---: | ---: |
+| Commit | 4 × 16 MiB | 134.72 ms | 67,330,048 B (~64.2 MiB) | 67,897,632 B (~64.7 MiB) |
+| Commit | 16 × 16 MiB | 599.79 ms | 268,861,440 B (~256.4 MiB) | 270,609,872 B (~258.1 MiB) |
+| Rollback | 4 × 16 MiB | 134.81 ms | 155,648 B | 0 B |
+| Rollback | 16 × 16 MiB | 543.65 ms | 155,648 B | 0 B |
+
+The independent process RSS captures reported **312,124 KiB (~304.8 MiB)** for aggregate commit and **312,804 KiB (~305.5 MiB)** for aggregate rollback. These are separate process-level maxima, not incremental memory attributable only to the payload. The commit benchmark's maximum WAL sample is observed during the benchmark's commit/checkpoint lifecycle; it is not a guaranteed peak for every workload. After the measured commit/checkpoint path, the WAL file was zero bytes. Rollback left the small empty database and no WAL file.
+
+The write benchmarks report low Go bytes/op relative to payload size because SQLite/driver/native memory and filesystem activity are not represented by Go allocation counters. The RSS and DB/WAL measurements are therefore necessary complements, not interchangeable metrics.
+
+### Full archive spool / preflight / replay
+
+| Fixture | Spool bytes | Median time/op | Go bytes/op |
+| --- | ---: | ---: | ---: |
+| Synthetic full archive | 8,111,152 B (~7.74 MiB) | 75.84 ms | 8,566,732 B (~8.17 MiB) |
+
+A separate one-iteration process measured 64.81 ms/op, 8,571,336 B/op, and maximum RSS **150,428 KiB (~146.9 MiB)**. The five repeated times were 75.81, 76.32, 75.84, 75.19, and 75.05 ms/op. This remains a test-only walker and spool/replay fixture, not a production V4 importer. RSS includes process startup, SQLite setup, fixture construction, and the test path.
+
+### Blocked-export WAL pressure
+
+The slow-export test passed five consecutive runs. In each run, 64 concurrent 64 KiB commits completed while an export snapshot remained blocked. The observed WAL size was **5,236,552 B (~5.0 MiB)**. A checkpoint attempted while the snapshot was held reported `busy=1`, `log_frames=1271`, and `checkpointed_frames=110`. Releasing the snapshot allowed checkpoint recovery. The separate five-run test process reported maximum RSS **150,484 KiB (~147.0 MiB)**; this is the whole test process, not a WAL-only memory measurement.
+
+### What this evidence does and does not establish
+
+- It establishes that the current test fixtures and measurement workflow complete successfully on this Linux runner, and gives useful scale evidence for SQLite BLOB reads, writes, rollback, WAL pressure, and the test-only archive stream path.
+- It demonstrates that aggregate BLOB reads can allocate substantially more Go memory than the raw payload size, while write-side Go allocation counters alone understate total process/resource cost.
+- It does **not** establish production V4 limits, safe concurrent-import counts, disk quota requirements, worst-case WAL growth, real-corpus distributions, or production end-to-end memory use.
+- The aggregate read/write RSS captures are separate processes and must not be added together or interpreted as per-fixture memory deltas.
+- The 8 MiB archive fixture is too small and too synthetic to justify a production maximum archive size or spool quota.
+- No V4 per-Blob, aggregate Blob, aggregate event, archive-byte, metadata, identity-map, spool-disk, or concurrency limit is frozen by these results.
+
+The next design step is to define a resource-budget contract with independently enforceable dimensions and an explicit relationship between those dimensions. The production importer should stream archive framing and payloads into a private spool, validate before applying, replay the same spool inside a single transaction, and ensure cancellation/failure removes the spool and rolls back the transaction. Its memory profile must be measured after that production path exists; this test-only benchmark is a baseline, not a substitute.
