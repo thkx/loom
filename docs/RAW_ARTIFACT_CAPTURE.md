@@ -574,7 +574,7 @@ This is a compatibility rule for future implementation, not an implemented impor
 
 ### Closure 与限制
 
-- Header 必须声明 archive 版本和 source workspace scope；目标 workspace 由导入调用方显式指定，导入时重映射。
+- Magic 是 archive version 的唯一选择器；header 必须声明 source workspace scope，目标 workspace 由导入调用方显式指定，导入时重映射。
 - 每个 job/step/ref ID 在其作用域内唯一；每个 blob digest 在单一 source workspace 内唯一；重复或冲突记录失败。
 - 每个 ref 必须解析到同一 archive 中、同一 workspace scope 的 blob。建议拒绝没有任何 ref 指向的孤立 blob，避免归档无用数据；若未来确需保留 orphan blobs，必须在新契约中明确说明。
 - header、job、step、event、blob、ref 分别受 record grammar 约束；同时独立限制 metadata bytes、event payload bytes、单 blob bytes、aggregate payload bytes、record count 和 total archive bytes。
