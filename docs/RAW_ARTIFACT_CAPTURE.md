@@ -591,3 +591,41 @@ This is a compatibility rule for future implementation, not an implemented impor
 6. 代表性 fixtures 下的端到端 export、preflight、apply、RSS、WAL 和 rollback 测量。
 
 该草案不是要求立即实现完整 V4。下一步应先将字段表与时间/限额策略和现有 Memory Import 两遍 spool/apply contract 对齐，再决定是否冻结格式。当前 test-only multi-frame reader 仍只验证 blob frame envelope，不能据此宣称完整 V4 archive 已实现。
+
+
+## 29. V4 字段映射与时间编码建议（2026-12-07）
+
+> 状态：基于当前 V3 exporter/importer 的字段映射建议，仍需与完整 V4 grammar 一起评审；不是最终 schema 或 wire contract。
+
+### 时间统一建议
+
+V4 建议所有时间字段统一使用 **Unix milliseconds UTC 的有符号 64-bit 整数**：
+
+- Header：`exported_at_ms`
+- Job：`created_at_ms`、可选 `ended_at_ms`
+- Step：`updated_at_ms`
+- Session event：`time_ms`
+- Artifact ref：`captured_at_ms`
+
+原因：当前 SQLite jobs/steps/session_events 已使用毫秒级整数时间；统一单位可避免秒/毫秒混淆、时区格式差异和 RFC3339 重新解析。现有 V2/V3 JSONL event 的 RFC3339 时间可在 V4 exporter 读取数据库原始毫秒值时转换，不改变 V2/V3 既有格式。所有时间字段必须检查整数范围；不得接受浮点时间或隐式单位。
+
+### 建议的 metadata 形状
+
+沿用 V2/V3 的 `type` + 同名嵌套对象风格，减少字段语义迁移：
+
+- `header`：`type`, `workspace_id`, 可选 `workspace_path`, `exported_at_ms`。版本只由 magic 决定。
+- `job`：`type`, `job` 对象；字段对应当前 V3 job 记录：`id`, `task`, `status`, `execution_mode`, `workspace_id`, 可选 `workspace_path`, `spent`, 可选 `error`/`result`, `created_at_ms`, 可选 `ended_at_ms`。导入时 workspace identity/path 必须映射到显式 destination；execution_mode 一律写为 `archive`，不得恢复为可执行任务。
+- `step`：`type`, `step` 对象；字段对应当前 V3 step 记录：`job_id`, `step_id`, 可选 `agent`, `input`, `status`, 可选 `output`/`error`/`depends_on`, `updated_at_ms`。
+- `session_event`：`type`, `event` 对象；metadata 保存 `event_id`, `session_id`, `seq`, `kind`, `time_ms`, `payload_size_bytes`；frame payload 保存数据库中原始 payload 字符串的 UTF-8 bytes，导入时按原字节恢复，不重新 marshal JSON。
+- `artifact_blob`：`type`, `blob` 对象；metadata 保存 `sha256`, `size_bytes`, `media_type`；frame payload 保存原始 blob bytes。
+- `artifact_ref`：`type`, `ref` 对象；metadata 保存 `id`, 可选 `job_id`/`step_id`/`event_id`, `source_path`, `file_name`, `sha256`, `captured_at_ms`；frame payload 长度为 0。
+
+### Optional 与验证约定
+
+- Optional 字段缺省表示未提供；不接受同一字段在缺省、空字符串和 JSON null 之间含义不清的多种编码。正式 spec 应为每个 optional 字段明确空值语义。
+- 所有 ID/path/digest 字段按 UTF-8 字符串验证；digest 必须是小写 64 位 hex；path 通过规范化 workspace-relative path 校验。
+- `payload_size_bytes`/`size_bytes` 必须与 frame payload length 完全一致；event/blob 分别使用独立上限。
+- V4 job/step/event 的业务字段语义沿用 V3；V4 的二进制 payload framing 不应改变历史状态、event payload 内容或 provenance。
+- V4 importer 仍执行两遍 spool/preflight/apply；第二遍必须重算 payload/hash/archive digest 并与第一遍 summary 对照，最终一次事务提交。
+
+该映射把现有字段迁移路径具体化，但尚未决定每个字段的最终大小上限、event payload 最大值、metadata 上限、aggregate payload 上限或 total archive 上限。必须通过代表性 fixtures 和完整 export/preflight/apply 测量后确定，不能直接把 V2/V3 JSONL 单行限制或 512 MiB spool 限制机械套用为 V4 blob 限制。
