@@ -70,3 +70,25 @@ A dedicated Linux amd64 workflow exercises full Store import at 30,001, 300,001,
 ## Destination collision protection
 
 An empty jobs table alone is not sufficient to establish an unused destination history scope: older Loom databases can contain orphaned job-scoped rows because several legacy tables do not enforce a foreign key to `jobs`. During the apply transaction, each incoming job ID is checked against existing `jobs`, `facts`, `usage`, `decisions`, legacy `events`, `steps`, and matching `session_events` session IDs. Session ownership is represented by an exact ID or an ID followed by the reserved colon separator. The lookup uses an indexed binary range from `jobID + ':'` (inclusive) to `jobID + ';'` (exclusive), and the validator rejects colon and NUL in job IDs so the range is unambiguous. Any collision aborts the transaction instead of silently attaching old data to the imported job.
+
+## Million-record performance evidence (Linux amd64)
+
+The dedicated `Memory Import Performance` workflow completed successfully for commit `fb826719c43f4523f24e206dbdb139fd9d2c2620` (run [47941530492](https://github.com/thkx/loom/actions/runs/47941530492)). Runner: Intel Xeon Platinum 8370C, Linux amd64. The archive is synthetic and contains one header plus equal counts of jobs, steps, and session events; it is not a representative production corpus.
+
+The end-to-end spool, preflight, transactional apply, and verification benchmark reported:
+
+| Records | Time | Throughput | Total Go allocations | Sampled peak Go heap |
+|---:|---:|---:|---:|---:|
+| 30,001 | 2.18 s | 2.20 MB/s | 72.0 MB | 5.9 MB |
+| 300,001 | 21.75 s | 2.21 MB/s | 694.8 MB | 46.1 MB |
+| 1,000,000 | 70.60 s | 2.28 MB/s | 2.36 GB | 170.8 MiB |
+
+A separately captured one-million-record CPU/heap profile run took 70.95 s, reported 2.36 GB cumulative Go allocations, and sampled 176.0 MiB peak Go heap. The sampled heap is approximate (1 ms polling can miss short-lived peaks); it is not process RSS. The post-run in-use heap profile was only about 1 MiB after collection and must not be interpreted as peak memory.
+
+Profile interpretation:
+- The import's record walker has 88.8% cumulative allocation attribution because it encloses record decoding and callbacks; this is not 88.8% exclusive cost in the walker itself.
+- Notable allocation contributors include SQL argument conversion/binding, reflection-backed JSON values, the JSON scanner, redaction, and SQLite result handling.
+- CPU samples are materially SQLite-heavy: SQLite VDBE execution accounts for about 46% cumulative CPU, with FTS5 merge about 8%; Linux syscall time is also visible. This suggests database/index work is a substantial part of end-to-end cost, not just JSON parsing.
+- The one-record decoder microbenchmark compared the current byte scanner with a token-walk baseline. Byte scan: about 5.57–5.58 µs, 496 B/op, 31 allocs/op. Token walk: about 6.13–6.24 µs, 1,898 B/op, 73 allocs/op. This supports retaining the current scanner; it does not justify replacing it with a more complex parser.
+
+These measurements establish a reproducible baseline, not a capacity or SLA guarantee. Before optimizing, use a representative archive and separate preflight-only, apply-only, SQLite/FTS, and redaction costs; preserve all duplicate-key, Unicode-fold, nesting, checksum, rollback, and cancellation guarantees. No production optimization is implied by this benchmark report.
