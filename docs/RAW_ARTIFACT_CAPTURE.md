@@ -669,3 +669,18 @@ V4 建议所有时间字段统一使用 **Unix milliseconds UTC 的有符号 64-
 ### 实现前需要从 V3 validator 再核对的边界
 
 本节明确了 exporter 可观察到的字段形状，但不能替代 V3 validator 对状态枚举、ID 字符集/长度、session ID 归属、序号范围、依赖关系和数值边界的实际约束。冻结 V4 前，应将这些约束逐项复用或明确说明差异；不得只复制 Go struct tags 就认为完成了语义验证。
+
+
+## 31. V2/V3 preflight validator 的实际语义边界（2026-12-07）
+
+对照当前 memory_import_validate.go 后，V4 兼容层需要保留的既有校验如下：
+
+- Header：type 必须为 header，version 仅接受 2 或 3，workspace_id 去除首尾空白后不得为空，并计入 identity field/aggregate budget。
+- Job：ID 去除首尾空白后不得为空；禁止包含冒号和 NUL；job.workspace_id 必须与 header.workspace_id 完全相等；ID 全局唯一并计入 identity budget。V3 还要求 execution_mode 精确为 live 或 archive。
+- Step：job_id 和 step_id 去除首尾空白后不得为空；其 job 必须已在前面的 job records 中出现；(job_id, step_id) 唯一；两者计入 identity budget。
+- Session event：event_id/session_id 去除首尾空白后不得为空；seq 必须非负；时间不得为 Go zero time；session_id 在第一个冒号前的 job ID 必须已在 archive job 集合中；event_id 唯一，且 (session_id, seq) 唯一；event_id/session_id 计入 identity budget。
+- Record 顺序：job 阶段先于 step，step 阶段先于 event；checksum 只能出现一次且必须是最后一条记录，校验后必须物理 EOF。总记录数包含 header，不能超过当前 V2/V3 validator 的 1,000,000 条上限。
+
+同样重要的是，当前 validator **没有**对 job status、step status、event kind 建立枚举白名单，也没有验证 step depends_on 指向的 step 是否存在；这些字段目前作为历史值解码并保留。V4 不应擅自引入更严格的业务状态枚举，除非把它作为明确的格式版本差异评审。当前 validator 对 job task、step input/output 等非 identity 文本字段也没有统一长度上限；V4 必须另外定义 metadata/frame 资源上限，不能把 identity budget 误当成所有字符串字段的限制。
+
+当前 V2/V3 struct 解码也允许缺失字段落为 Go 零值；V4 可以采用更严格的 required-field presence 规则，但必须把它标为 V4 自身的 canonical grammar，而不是声称 V3 已经执行了相同校验。V4 event 的整数 time_ms 应至少保持 V3 的非零时间语义（time.UnixMilli(time_ms).IsZero() 为 false），并且 seq 需非负且可安全转换为目标 Go int；其他数值字段应按 V4 明确的类型范围与资源规则校验。
