@@ -142,7 +142,7 @@ func readFullArtifactArchive(r io.Reader) (*fullArtifactArchive, error) {
 			digest := stringField(object,"sha256"); size := intField(object,"size_bytes")
 			decoded, err := hex.DecodeString(digest)
 			if err != nil || len(decoded) != sha256.Size || len(digest) != 64 || strings.ToLower(digest) != digest || size != int64(len(payload)) { return nil, fmt.Errorf("invalid blob metadata") }
-			sum := sha256.Sum256(payload); if !bytes.Equal(sum[:], decoded) || blobs[digest] != nil { return nil, fmt.Errorf("blob digest mismatch or duplicate") }
+			sum := sha256.Sum256(payload); if _, exists := blobs[digest]; exists || !bytes.Equal(sum[:], decoded) { return nil, fmt.Errorf("blob digest mismatch or duplicate") }
 			if _, ok := object["media_type"].(string); !ok { return nil, fmt.Errorf("blob missing media_type") }
 			blobs[digest] = payload
 		case "artifact_ref":
@@ -189,14 +189,14 @@ func TestFullArtifactArchiveRoundTripAndClosure(t *testing.T) {
 func TestFullArtifactArchiveRejectsInvalidGrammar(t *testing.T) {
 	payload := []byte("blob")
 	sum := sha256.Sum256(payload); digest := hex.EncodeToString(sum[:])
-	header := fullArtifactRecord{kind:"header", object:map[string]any{"workspace_id":"workspace-a","exported_at_ms":int64(1)}}
 	job := fullArtifactRecord{kind:"job", object:map[string]any{"id":"job-a","task":"task","status":"done","execution_mode":"archive","workspace_id":"workspace-a","spent":1,"created_at_ms":1}}
 	step := fullArtifactRecord{kind:"step", object:map[string]any{"job_id":"job-a","step_id":"step-a","input":"input","status":"done","updated_at_ms":1}}
 	blob := fullArtifactRecord{kind:"artifact_blob", object:map[string]any{"sha256":digest,"size_bytes":len(payload),"media_type":"application/octet-stream"}, payload:payload}
 	ref := fullArtifactRecord{kind:"artifact_ref", object:map[string]any{"id":"ref-a","source_path":"out/a.bin","file_name":"a.bin","sha256":digest,"captured_at_ms":1}}
 	tests := []struct{name string; records []fullArtifactRecord}{
 		{"step before job", []fullArtifactRecord{step,job,blob,ref}},
-		{"blob before event phase", []fullArtifactRecord{job,blob,ref}},
+		{"blob before event phase", []fullArtifactRecord{job,blob,{kind:"session_event", object:map[string]any{"event_id":"e","session_id":"job-a:s","seq":0,"kind":"tool","time_ms":1,"payload_size_bytes":0}},ref}},
+		{"event before step phase", []fullArtifactRecord{job,{kind:"session_event", object:map[string]any{"event_id":"e","session_id":"job-a:s","seq":0,"kind":"tool","time_ms":1,"payload_size_bytes":0}},step,blob,ref}},
 		{"ref before blob", []fullArtifactRecord{job,ref,blob}},
 		{"orphan blob", []fullArtifactRecord{job,blob}},
 		{"dangling ref", []fullArtifactRecord{job, {kind:"artifact_ref", object:map[string]any{"id":"x","source_path":"a","file_name":"a","sha256":strings.Repeat("0",64),"captured_at_ms":1}}}},
@@ -208,5 +208,4 @@ func TestFullArtifactArchiveRejectsInvalidGrammar(t *testing.T) {
 		if err := writeFullArtifactArchive(&encoded, fullArtifactArchive{workspaceID:"workspace-a",records:tt.records}); err != nil { t.Fatal(err) }
 		if _, err := readFullArtifactArchive(bytes.NewReader(encoded.Bytes())); err == nil { t.Fatal("expected invalid archive rejection") }
 	}) }
-	_ = header
 }
