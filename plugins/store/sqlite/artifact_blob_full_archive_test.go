@@ -169,7 +169,7 @@ func readFullArtifactArchive(r io.Reader) (*fullArtifactArchive, error) {
 		}
 		switch kind {
 		case "header":
-			if count != 1 || stage != 0 || stringField(object, "workspace_id") == "" || intField(object, "exported_at_ms") == 0 || len(payload) != 0 {
+			if count != 1 || stage != 0 || strings.TrimSpace(stringField(object, "workspace_id")) == "" || intField(object, "exported_at_ms") == 0 || len(payload) != 0 {
 				return nil, fmt.Errorf("invalid or duplicate header")
 			}
 			out.workspaceID = stringField(object, "workspace_id")
@@ -180,7 +180,7 @@ func readFullArtifactArchive(r io.Reader) (*fullArtifactArchive, error) {
 			}
 			stage = 1
 			id := stringField(object, "id")
-			if id == "" || jobs[id] || stringField(object, "workspace_id") != out.workspaceID {
+			if strings.TrimSpace(id) == "" || strings.ContainsAny(id, ":\\x00") || jobs[id] || stringField(object, "workspace_id") != out.workspaceID {
 				return nil, fmt.Errorf("invalid or duplicate job")
 			}
 			for _, key := range []string{"task", "status", "execution_mode"} {
@@ -199,7 +199,7 @@ func readFullArtifactArchive(r io.Reader) (*fullArtifactArchive, error) {
 			stage = 2
 			jobID, stepID := stringField(object, "job_id"), stringField(object, "step_id")
 			key := jobID + "\x00" + stepID
-			if !jobs[jobID] || stepID == "" || steps[key] {
+			if strings.TrimSpace(jobID) == "" || strings.TrimSpace(stepID) == "" || !jobs[jobID] || steps[key] {
 				return nil, fmt.Errorf("invalid step identity or missing job")
 			}
 			for _, field := range []string{"input", "status"} {
@@ -214,9 +214,12 @@ func readFullArtifactArchive(r io.Reader) (*fullArtifactArchive, error) {
 			}
 			stage = 3
 			session, eventID := stringField(object, "session_id"), stringField(object, "event_id")
-			jobID, _, found := strings.Cut(session, ":")
+			jobID := session
+			if prefix, _, found := strings.Cut(session, ":"); found {
+				jobID = prefix
+			}
 			seq := intField(object, "seq")
-			if !found || !jobs[jobID] || eventID == "" || events[eventID] || seq < 0 || intField(object, "time_ms") == 0 || intField(object, "payload_size_bytes") != int64(len(payload)) {
+			if strings.TrimSpace(session) == "" || strings.TrimSpace(eventID) == "" || !jobs[jobID] || events[eventID] || seq < 0 || intField(object, "time_ms") == 0 || intField(object, "payload_size_bytes") != int64(len(payload)) {
 				return nil, fmt.Errorf("invalid session event")
 			}
 			if _, ok := object["kind"].(string); !ok {
@@ -540,6 +543,60 @@ func TestFullArtifactArchiveRejectsInvalidGrammar(t *testing.T) {
 			}
 			if _, err := readFullArtifactArchive(bytes.NewReader(encoded.Bytes())); err == nil {
 				t.Fatal("expected invalid archive rejection")
+			}
+		})
+	}
+}
+
+
+func TestFullArtifactArchiveV3IdentityCompatibility(t *testing.T) {
+	job := fullArtifactRecord{kind: "job", object: map[string]any{
+		"id": "job-a", "task": "task", "status": "done", "execution_mode": "archive",
+		"workspace_id": "workspace-a", "spent": 1, "created_at_ms": 1,
+	}}
+	event := fullArtifactRecord{kind: "session_event", object: map[string]any{
+		"event_id": "event-a", "session_id": "job-a", "seq": 0, "kind": "tool",
+		"time_ms": 1, "payload_size_bytes": 0,
+	}}
+	var encoded bytes.Buffer
+	if err := writeFullArtifactArchive(&encoded, fullArtifactArchive{
+		workspaceID: "workspace-a", records: []fullArtifactRecord{job, event},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readFullArtifactArchive(bytes.NewReader(encoded.Bytes())); err != nil {
+		t.Fatalf("V3-compatible session_id without separator rejected: %v", err)
+	}
+
+	tests := []struct {
+		name string
+		job  fullArtifactRecord
+		step *fullArtifactRecord
+		event *fullArtifactRecord
+	}{
+		{name: "job whitespace identity", job: fullArtifactRecord{kind: "job", object: map[string]any{
+			"id": "  ", "task": "task", "status": "done", "execution_mode": "archive",
+			"workspace_id": "workspace-a", "spent": 1, "created_at_ms": 1,
+		}}},
+		{name: "job reserved separator", job: fullArtifactRecord{kind: "job", object: map[string]any{
+			"id": "job:a", "task": "task", "status": "done", "execution_mode": "archive",
+			"workspace_id": "workspace-a", "spent": 1, "created_at_ms": 1,
+		}}},
+		{name: "job NUL", job: fullArtifactRecord{kind: "job", object: map[string]any{
+			"id": "job\\x00a", "task": "task", "status": "done", "execution_mode": "archive",
+			"workspace_id": "workspace-a", "spent": 1, "created_at_ms": 1,
+		}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var b bytes.Buffer
+			if err := writeFullArtifactArchive(&b, fullArtifactArchive{
+				workspaceID: "workspace-a", records: []fullArtifactRecord{tt.job},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := readFullArtifactArchive(bytes.NewReader(b.Bytes())); err == nil {
+				t.Fatal("expected invalid V3 identity to be rejected")
 			}
 		})
 	}
