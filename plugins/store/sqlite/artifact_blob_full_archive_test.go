@@ -654,7 +654,13 @@ func TestFullArtifactArchiveRefEventProvenance(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			records := []fullArtifactRecord{job("job-a")}
-			if tc.eventID == "event-b" {
+			switch tc.eventID {
+			case "event-a":
+				records = append(records, fullArtifactRecord{kind: "session_event", object: map[string]any{
+					"event_id": "event-a", "session_id": "job-a:session", "seq": 0,
+					"kind": "tool", "time_ms": 1, "payload_size_bytes": 0,
+				}})
+			case "event-b":
 				records = append(records, job("job-b"), event)
 			}
 			records = append(records, blob, ref(tc.eventID))
