@@ -352,6 +352,50 @@ func readArtifactFull(r io.Reader, buf []byte) (int, error) {
 	return n, nil
 }
 
+// copyArtifactN copies exactly n bytes while bounding consecutive empty reads.
+// io.CopyN can otherwise spin forever when a hostile Reader returns (0, nil).
+func copyArtifactN(dst io.Writer, src io.Reader, n int64) (int64, error) {
+	if n < 0 {
+		return 0, fmt.Errorf("negative copy length")
+	}
+	buf := make([]byte, 32<<10)
+	var written int64
+	emptyReads := 0
+	for written < n {
+		want := int64(len(buf))
+		if remaining := n - written; remaining < want {
+			want = remaining
+		}
+		nr, readErr := src.Read(buf[:int(want)])
+		if nr > 0 {
+			emptyReads = 0
+			nw, writeErr := dst.Write(buf[:nr])
+			written += int64(nw)
+			if writeErr != nil {
+				return written, writeErr
+			}
+			if nw != nr {
+				return written, io.ErrShortWrite
+			}
+		} else if readErr == nil {
+			emptyReads++
+			if emptyReads >= 100 {
+				return written, io.ErrNoProgress
+			}
+		}
+		if readErr != nil {
+			if readErr == io.EOF && written < n {
+				return written, io.ErrUnexpectedEOF
+			}
+			if written == n {
+				return written, nil
+			}
+			return written, readErr
+		}
+	}
+	return written, nil
+}
+
 // readArtifactFramed reads exactly one bounded candidate frame. It streams
 // payload bytes to dst while hashing them; it never allocates by payload size.
 // Archive-level headers/trailers and whole-archive checksums are intentionally
@@ -469,7 +513,7 @@ func readArtifactFramed(r io.Reader, dst io.Writer, maxMetadata, maxPayload uint
 		return header, fmt.Errorf("invalid SHA-256 metadata")
 	}
 	hash := sha256.New()
-	written, err := io.CopyN(io.MultiWriter(dst, hash), r, int64(payloadLen))
+	written, err := copyArtifactN(io.MultiWriter(dst, hash), r, int64(payloadLen))
 	if err != nil {
 		return header, fmt.Errorf("read payload (%d/%d): %w", written, payloadLen, err)
 	}
@@ -1038,7 +1082,7 @@ func readArtifactArchive(r io.Reader, dst io.Writer, limits artifactArchiveLimit
 			return nil, fmt.Errorf("duplicate artifact blob digest")
 		}
 		blobHash := sha256.New()
-		written, err := io.CopyN(io.MultiWriter(dst, blobHash, digest), r, int64(payloadLen))
+		written, err := copyArtifactN(io.MultiWriter(dst, blobHash, digest), r, int64(payloadLen))
 		if err != nil {
 			return nil, fmt.Errorf("read artifact payload (%d/%d): %w", written, payloadLen, err)
 		}
