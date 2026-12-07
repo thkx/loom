@@ -462,3 +462,42 @@ The 12-blob synthetic corpus has 5,308,416 logical payload bytes. After an expli
 - Keep framed binary as the leading archive encoding candidate. It is smaller and faster in the current serialization-only comparison, but do not select it until a complete streaming archive reader/writer, trailer checksum, bounded spool, malformed/truncated multi-frame tests, and end-to-end export/preflight/import round trip exist.
 - Single Base64 JSONL remains the simpler compatibility candidate for small payloads; chunked JSONL currently looks unattractive in allocation and CPU cost, though the writer implementation itself may influence this result.
 - Next benchmark gap: compare SQLite BLOB with filesystem content-addressed storage using equivalent durability, deduplication, and read semantics, then benchmark the complete streaming archive pipeline. No production storage or wire-format decision is made by these microbenchmarks.
+
+
+## 24. Isolated SQLite BLOB vs filesystem CAS comparison (2026-12-07)
+
+The CAS comparison now uses an isolated one-table SQLite database rather than the full Loom Store schema. Both backends use the same deterministic binary payload fixtures (16 KiB, 256 KiB, and 1 MiB), include SHA-256 calculation in writes, and verify SHA-256 on reads.
+
+- SQLite: one transaction per blob, WAL mode, compared with both `synchronous=NORMAL` (the application's current default) and `synchronous=FULL`.
+- Filesystem CAS: SHA-256-sharded immutable path; 0600 temporary file; write + file `fsync`; atomic rename; `fsync` of the shard directory; and `fsync` of the CAS root when a shard directory is created.
+- Read path: both backends materialize the payload and recompute SHA-256.
+- Command: `go test ./plugins/store/sqlite -run '^$' -bench '^(BenchmarkArtifactBlob(SQLite(Write|Read|CorpusFootprint)|CAS(Write|Read|CorpusFootprint))|BenchmarkArtifactArchiveEncoding)$' -benchmem -benchtime=10x -count=5`.
+- Environment: Ubuntu 26.04.1, Go 1.27.3, linux/amd64, AMD EPYC 7763 64-Core Processor. Results below are medians across five benchmark samples, each with 10 operations.
+
+### Binary payload medians
+
+| Payload | Operation | SQLite NORMAL | SQLite FULL | Filesystem CAS |
+|---|---|---:|---:|---:|
+| 16 KiB | Durable write | 0.368 ms | 0.640 ms | 0.782 ms |
+| 256 KiB | Durable write | 2.055 ms | 2.376 ms | 1.117 ms |
+| 1 MiB | Durable write | 6.864 ms | 7.230 ms | 2.358 ms |
+| 16 KiB | Verified read | 0.195 ms | — | 0.025 ms |
+| 256 KiB | Verified read | 0.748 ms | — | 0.236 ms |
+| 1 MiB | Verified read | 2.485 ms | — | 1.014 ms |
+
+This first-pass result shows a size-dependent trade-off: SQLite NORMAL writes are faster for the 16 KiB fixture, while filesystem CAS writes are faster at 256 KiB and 1 MiB. Filesystem CAS verified reads are faster at all three sizes in this runner. These figures are local to this Linux hosted runner and its storage/cache behavior; they are not universal throughput guarantees.
+
+### Payload-only corpus footprint
+
+The 12-blob fixture contains 5,308,416 logical payload bytes.
+
+- Isolated SQLite BLOB database after `PRAGMA wal_checkpoint(TRUNCATE)`: 5,332,992 bytes; WAL 0 bytes.
+- Filesystem CAS payload files: 5,308,416 bytes across 12 files.
+
+SQLite's measured database-file overhead over logical payload is 24,576 bytes (about 0.46%). The filesystem metric sums file `stat.Size()`; it does not measure allocated blocks, directory/inode metadata, filesystem journal space, or free-space fragmentation. Neither result includes production artifact refs, provenance metadata, indexes, or concurrent workspace data.
+
+### Engineering interpretation
+
+Raw payload I/O favors filesystem CAS for medium/large artifacts, but this comparison does not include the most important system-level cost: coordinating filesystem objects with SQLite refs. A filesystem write must be published before the reference transaction commits; a crash can leave an orphan that needs collection. Conversely, unlinking a blob before the last-reference transaction is safely committed can create a dangling reference. Snapshot export can also race with GC unless blob lifetime is pinned or collection is delayed. SQLite BLOB keeps blob bytes, refs, and metadata inside the same transaction and read snapshot.
+
+Therefore, keep SQLite BLOB as the simpler first-version candidate for now; do not add a hybrid threshold or production filesystem CAS based on microbenchmarks alone. Revisit that choice only if representative artifact-size distributions and end-to-end lifecycle tests show that large-blob I/O or database growth outweighs the transactional simplicity. The next implementation experiment should model capture, export-snapshot-vs-GC, deletion, orphan recovery, and workspace erasure for the filesystem candidate before any production storage decision.
