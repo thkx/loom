@@ -33,7 +33,7 @@ func writeFullArtifactArchive(w io.Writer, archive fullArtifactArchive) error {
 	}
 	records := append([]fullArtifactRecord{{
 		kind: "header", object: map[string]any{
-			"workspace_id": archive.workspaceID, "exported_at_ms": int64(1),
+			"workspace_id": archive.workspaceID, "exported_at_ms": int64(0),
 		},
 	}}, archive.records...)
 	digest := sha256.New()
@@ -385,7 +385,7 @@ func validateFullArtifactRecordFields(kind string, object map[string]any) error 
 }
 
 func validFullArtifactSourcePath(source string) bool {
-	if source == "" || strings.ContainsAny(source, "\\\\x00") || path.IsAbs(source) || path.Clean(source) != source || source == "." || source == ".." || strings.HasPrefix(source, "../") {
+	if source == "" || strings.ContainsAny(source, "\\\x00") || path.IsAbs(source) || path.Clean(source) != source || source == "." || source == ".." || strings.HasPrefix(source, "../") {
 		return false
 	}
 	first, _, _ := strings.Cut(source, "/")
@@ -409,7 +409,7 @@ func TestFullArtifactArchiveRoundTripAndClosure(t *testing.T) {
 		{kind: "session_event", object: map[string]any{"event_id": "event-a", "session_id": "job-a:session", "seq": 0, "kind": "tool", "time_ms": 1, "payload_size_bytes": 0}, payload: nil},
 		{kind: "artifact_blob", object: map[string]any{"sha256": digest, "size_bytes": len(payload), "media_type": "application/octet-stream"}, payload: payload},
 		{kind: "artifact_ref", object: map[string]any{"id": "ref-a", "job_id": "job-a", "step_id": "step-a", "event_id": "retained-event", "source_path": "out/result.bin", "file_name": "result.bin", "sha256": digest, "captured_at_ms": 1}},
-		{kind: "artifact_ref", object: map[string]any{"id": "ref-b", "source_path": "out/copy.bin", "file_name": "copy.bin", "sha256": digest, "captured_at_ms": 2}},
+		{kind: "artifact_ref", object: map[string]any{"id": "ref-b", "source_path": "out/copy.bin", "file_name": "copy.bin", "sha256": digest, "captured_at_ms": 0}},
 	}}
 	var encoded bytes.Buffer
 	if err := writeFullArtifactArchive(&encoded, archive); err != nil {
@@ -613,6 +613,82 @@ func TestFullArtifactArchiveV3IdentityCompatibility(t *testing.T) {
 			}
 			if _, err := readFullArtifactArchive(bytes.NewReader(b.Bytes())); err == nil {
 				t.Fatal("expected invalid V3 identity to be rejected")
+			}
+		})
+	}
+}
+
+
+func TestFullArtifactArchiveRefEventProvenance(t *testing.T) {
+	payload := []byte("blob")
+	sum := sha256.Sum256(payload)
+	digest := hex.EncodeToString(sum[:])
+	job := func(id string) fullArtifactRecord {
+		return fullArtifactRecord{kind: "job", object: map[string]any{
+			"id": id, "task": "task", "status": "done", "execution_mode": "archive",
+			"workspace_id": "workspace-a", "spent": 1, "created_at_ms": 1,
+		}}
+	}
+	event := fullArtifactRecord{kind: "session_event", object: map[string]any{
+		"event_id": "event-b", "session_id": "job-b:session", "seq": 0,
+		"kind": "tool", "time_ms": 1, "payload_size_bytes": 0,
+	}}
+	blob := fullArtifactRecord{kind: "artifact_blob", object: map[string]any{
+		"sha256": digest, "size_bytes": len(payload), "media_type": "application/octet-stream",
+	}, payload: payload}
+	ref := func(eventID string) fullArtifactRecord {
+		return fullArtifactRecord{kind: "artifact_ref", object: map[string]any{
+			"id": "ref-a", "job_id": "job-a", "event_id": eventID,
+			"source_path": "out/a.bin", "file_name": "a.bin", "sha256": digest,
+			"captured_at_ms": 0,
+		}}
+	}
+	for _, tc := range []struct {
+		name string
+		eventID string
+		wantErr bool
+	}{
+		{name: "event retained for same job", eventID: "event-a"},
+		{name: "event removed by retention", eventID: "retained-event"},
+		{name: "event belongs to another job", eventID: "event-b", wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			records := []fullArtifactRecord{job("job-a")}
+			if tc.eventID == "event-b" {
+				records = append(records, job("job-b"), event)
+			}
+			records = append(records, blob, ref(tc.eventID))
+			var encoded bytes.Buffer
+			if err := writeFullArtifactArchive(&encoded, fullArtifactArchive{
+				workspaceID: "workspace-a", records: records,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			_, err := readFullArtifactArchive(bytes.NewReader(encoded.Bytes()))
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("read error = %v, wantErr %v", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestFullArtifactArchiveSourcePathPortability(t *testing.T) {
+	for _, tc := range []struct {
+		path string
+		valid bool
+	}{
+		{path: "artifacts/result.bin", valid: true},
+		{path: "nested/file name.txt", valid: true},
+		{path: "../outside", valid: false},
+		{path: "nested/../../outside", valid: false},
+		{path: "nested\\outside", valid: false},
+		{path: "C:relative/file", valid: false},
+		{path: "C:/absolute/file", valid: false},
+		{path: "nested/\x00file", valid: false},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			if got := validFullArtifactSourcePath(tc.path); got != tc.valid {
+				t.Fatalf("validFullArtifactSourcePath(%q) = %v, want %v", tc.path, got, tc.valid)
 			}
 		})
 	}
