@@ -2,8 +2,10 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -95,6 +97,71 @@ func TestLoadEventsForUnknownSessionReturnsEmptyNotError(t *testing.T) {
 	}
 	if len(got) != 0 {
 		t.Errorf("expected zero events, got %d", len(got))
+	}
+}
+
+
+func TestAppendEventRejectsDuplicateSessionSequence(t *testing.T) {
+	st := newTestStore(t)
+	first := eventlog.Row{ID: "seq-first", SessionID: "job-seq", Seq: 4, Kind: "user_input", Payload: "{}"}
+	second := eventlog.Row{ID: "seq-second", SessionID: "job-seq", Seq: 4, Kind: "model_call", Payload: "{}"}
+	if err := st.AppendEvent(first); err != nil {
+		t.Fatalf("append first event: %v", err)
+	}
+	if err := st.AppendEvent(second); err == nil {
+		t.Fatal("expected a different event ID with duplicate (session_id, seq) to fail")
+	}
+	otherSession := second
+	otherSession.ID = "seq-other-session"
+	otherSession.SessionID = "another-job"
+	if err := st.AppendEvent(otherSession); err != nil {
+		t.Fatalf("equal sequence in another session should be valid: %v", err)
+	}
+}
+
+func TestOpenRejectsLegacyDuplicateSessionSequencesWithoutDeletingRows(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy-duplicates.db")
+	st, err := Open(path)
+	if err != nil {
+		t.Fatalf("open initial store: %v", err)
+	}
+	if _, err := st.DB.Exec("DROP INDEX idx_session_events_session_seq_unique"); err != nil {
+		st.Close()
+		t.Fatalf("drop unique index to simulate legacy database: %v", err)
+	}
+	for _, row := range []eventlog.Row{
+		{ID: "legacy-a", SessionID: "legacy-job", Seq: 2, Kind: "user_input", Payload: "{}"},
+		{ID: "legacy-b", SessionID: "legacy-job", Seq: 2, Kind: "model_call", Payload: "{}"},
+	} {
+		if _, err := st.DB.Exec("INSERT INTO session_events(id,session_id,seq,kind,ts,payload) VALUES(?,?,?,?,?,?)",
+			row.ID, row.SessionID, row.Seq, row.Kind, 1, row.Payload); err != nil {
+			st.Close()
+			t.Fatalf("insert legacy duplicate: %v", err)
+		}
+	}
+	if err := st.Close(); err != nil {
+		t.Fatalf("close legacy store: %v", err)
+	}
+	reopened, err := Open(path)
+	if err == nil {
+		reopened.Close()
+		t.Fatal("expected legacy duplicate sequence to block startup")
+	}
+	if !strings.Contains(err.Error(), "session event sequence integrity conflict") {
+		t.Fatalf("expected actionable integrity error, got %v", err)
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatalf("open legacy DB for preservation check: %v", err)
+	}
+	defer db.Close()
+	var count int
+	if err := db.QueryRow("SELECT COUNT(*) FROM session_events WHERE session_id=? AND seq=?",
+		"legacy-job", 2).Scan(&count); err != nil {
+		t.Fatalf("count preserved legacy events: %v", err)
+	}
+	if count != 2 {
+		t.Fatalf("legacy rows were changed or removed: got %d, want 2", count)
 	}
 }
 
