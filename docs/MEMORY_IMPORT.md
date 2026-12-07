@@ -106,3 +106,25 @@ On the same Intel Xeon Platinum 8370C Linux amd64 runner:
 The second CPU profile again shows SQLite as a major CPU consumer: `modernc.org/sqlite/lib._sqlite3VdbeExec` accounts for **45.61% cumulative CPU**; Linux `Syscall6` is **8.11% flat CPU**. Allocation attribution shows `database/sql.driverArgsConnLocked` at 16.35% flat allocation, the JSON scanner at 9.55%, SQLite binding at 4.40%, redaction at 3.85% plus additional downstream redaction allocations, and `appendEventTxExec` at 25.20% cumulative allocation. The walker remains a broad cumulative parent (89.49%), not an exclusive allocation hotspot. These percentages describe this synthetic profile and should not be treated as isolated costs.
 
 As expected, the post-GC in-use heap profile is approximately 1 MiB; it is not peak memory. The sampled peak is approximate and not process RSS. This repeat supports the earlier interpretation: database execution, SQL argument binding/results, JSON decoding, and redaction all contribute; no single parser-only optimization is justified. Any future optimization should be isolated behind correctness-preserving benchmarks and rerun with the full import acceptance suite.
+### Repeat profile on commit `534648c` (different runner class)
+
+The documentation-only follow-up commit `534648c` triggered another complete performance workflow, [47943791476](https://github.com/thkx/loom/actions/runs/47943791476), which passed and uploaded artifact `16115517498`. CI for the same head [47943806755](https://github.com/thkx/loom/actions/runs/47943806755) also passed.
+
+This run used an AMD EPYC 7763 64-Core Processor Linux amd64 runner, not the Intel Xeon Platinum 8370C runner used by the previous two runs. Its absolute wall-clock throughput must therefore not be compared as a code regression or improvement.
+
+| Records | Time | Throughput | Total Go allocations | Sampled peak Go heap |
+|---:|---:|---:|---:|---:|
+| 30,001 | 2.45 s | 1.96 MB/s | 71.8 MB | 5.9 MiB |
+| 300,001 | 26.03 s | 1.85 MB/s | 695.0 MB | 44.4 MiB |
+| 1,000,000 | 84.39 s | 1.91 MB/s | 2.363 GB | 176.2 MiB |
+
+The separate one-million-record profile run took 85.01 s, reported 2.364 GB cumulative Go allocations, and sampled 177.1 MiB peak Go heap. Compared with the prior Intel-runner profiles, cumulative allocation remains effectively stable (about 2.36 GB) and sampled peak heap remains in the same approximate 170–185 MiB band. The lower throughput is not directly attributable to a code change because the runner CPU differs.
+
+The repeated decoder microbenchmark measured byte scan at 5.48–5.50 µs, 496 B/op, 31 allocs/op; token walk measured 6.35–7.06 µs, 1,898 B/op, 73 allocs/op. The same relative allocation advantage remains.
+
+Profile interpretation on this runner:
+- SQLite VDBE execution accounted for 48.12% cumulative CPU; Linux `Syscall6` accounted for 12.76% flat CPU. This again indicates the end-to-end import is materially database/syscall bound.
+- Allocation profile: `database/sql.driverArgsConnLocked` 16.21% flat; `reflect.unsafe_New` 12.42%; JSON scanner `value` 9.05%; SQLite binding 4.42%; `redactMemoryValue` 4.06% plus downstream redaction. `walkMemoryExport` accounts for 89.08% cumulative allocation as a broad parent, not an exclusive cost; `appendEventTxExec` accounts for 25.15% cumulative.
+- Post-GC in-use heap was about 1.5 MiB and is not a peak-memory measure. Sampled peak heap is approximate and is not process RSS.
+
+Across three successful performance runs on two runner classes, the useful stable signal is the roughly 2.36 GB cumulative Go allocation volume for the synthetic one-million-record import and a sampled peak Go heap around 170–185 MiB. These figures are benchmark evidence only, not production capacity or an SLA. Keep optimization deferred until a representative corpus is available; any future optimization must isolate SQL argument conversion, result handling, redaction, and FTS/SQLite work without weakening validation or transaction guarantees.
