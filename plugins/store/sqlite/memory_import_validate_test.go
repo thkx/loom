@@ -75,6 +75,20 @@ func TestValidateMemoryExportAcceptsV2AndV3(t *testing.T) {
 	}
 }
 
+func TestValidateMemoryExportUsesFirstSessionSeparatorForOwnership(t *testing.T) {
+	job := `{"type":"job","job":{"id":"job-a","task":"task","status":"done","execution_mode":"archive","workspace_id":"workspace-a","created_at":1}}`
+	rootEvent := `{"type":"session_event","event":{"event_id":"event-root","session_id":"job-a","seq":0,"kind":"tool_call","time":"2026-12-04T00:00:00Z","payload":"{}"}}`
+	childEvent := `{"type":"session_event","event":{"event_id":"event-child","session_id":"job-a:inspect:subtask","seq":0,"kind":"tool_call","time":"2026-12-04T00:00:00Z","payload":"{}"}}`
+
+	archive, err := validateMemoryExport(strings.NewReader(memoryExportFixture(t, 3, job, rootEvent, childEvent)))
+	if err != nil {
+		t.Fatalf("validate root and nested child sessions: %v", err)
+	}
+	if archive.Summary.Events != 2 {
+		t.Fatalf("expected two events, got %+v", archive.Summary)
+	}
+}
+
 func TestValidateMemoryExportRejectsInvalidRecords(t *testing.T) {
 	validJob := `{"type":"job","job":{"id":"job-a","task":"task","status":"done","execution_mode":"archive","workspace_id":"workspace-a","created_at":1}}`
 	otherJob := `{"type":"job","job":{"id":"job-b","task":"task","status":"done","execution_mode":"live","workspace_id":"workspace-a","created_at":2}}`
