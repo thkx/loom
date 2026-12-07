@@ -603,7 +603,6 @@ func TestFullArtifactArchiveV3IdentityCompatibility(t *testing.T) {
 	}
 }
 
-
 func TestFullArtifactArchiveV3EventTimestampCompatibility(t *testing.T) {
 	job := fullArtifactRecord{kind: "job", object: map[string]any{
 		"id": "job-a", "task": "task", "status": "done", "execution_mode": "archive",
