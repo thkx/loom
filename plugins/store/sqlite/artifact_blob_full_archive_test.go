@@ -148,7 +148,8 @@ func readFullArtifactArchive(r io.Reader) (*fullArtifactArchive, error) {
 		case "artifact_ref":
 			if stage > 5 || len(payload) != 0 { return nil, fmt.Errorf("ref out of order or has payload") }; stage = 5
 			id, digest, source := stringField(object,"id"), stringField(object,"sha256"), stringField(object,"source_path")
-			if id == "" || refs[id] || blobs[digest] == nil || source == "" || path.IsAbs(source) || path.Clean(source) != source || source == "." || source == ".." || strings.HasPrefix(source,"../") { return nil, fmt.Errorf("invalid or dangling artifact ref") }
+			if id == "" || refs[id] || source == "" || path.IsAbs(source) || path.Clean(source) != source || source == "." || source == ".." || strings.HasPrefix(source,"../") { return nil, fmt.Errorf("invalid or dangling artifact ref") }
+			if _, exists := blobs[digest]; !exists { return nil, fmt.Errorf("invalid or dangling artifact ref") }
 			if jobID := stringField(object,"job_id"); jobID != "" && !jobs[jobID] { return nil, fmt.Errorf("ref job missing") }
 			if stepID := stringField(object,"step_id"); stepID != "" && !steps[stringField(object,"job_id")+"\x00"+stepID] { return nil, fmt.Errorf("ref step missing") }
 			if stringField(object,"file_name") == "" || intField(object,"captured_at_ms") == 0 { return nil, fmt.Errorf("incomplete artifact ref") }
