@@ -60,7 +60,24 @@
 
 **本次结果不支持冻结任何 V4 数字上限。** 不应将 256 MiB 聚合测试规模当作安全 aggregate ceiling，也不应将 16 MiB 单 Blob fixture 当作建议 per-blob ceiling。
 
-## 5. 下一步测量顺序
+## 5. 多 Blob 聚合写入与 rollback
+
+新增的 `BenchmarkArtifactBlobSQLiteAggregateWriteRollback` 在一个 SQLite transaction 中依次插入多个 Blob，随后 rollback，并检查 rollback 后表中没有残留行。payload 和 SHA-256 fixture 在计时区外生成；该基准隔离 SQLite bind/write/rollback 成本，不执行 archive decoding、private spool、preflight 或生产 importer 逻辑。
+
+- Benchmark workflow：run [47778891650](https://github.com/thkx/loom/actions/runs/47778891650)，commit `b5eb41457863e8e102c6b03228c35a4bdfd835dc`。
+- 环境：GitHub Actions hosted runner、Ubuntu 26.04、Linux amd64、Intel Xeon 6975P-C、Go 1.27.3、`modernc.org/sqlite v1.33.1`。
+- 每个 case 使用 `-benchtime=10x -count=5`；以下为五次 time/op 与吞吐样本的中位数。
+
+| Fixture | Total payload | Median time/op | Approx. throughput | Go bytes/op | Allocs/op | DB file after rollback |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 × 16 MiB | 64 MiB | 133.62 ms | 499.21 MB/s | 1,924 B | 59 | 155,648 B |
+| 16 × 16 MiB | 256 MiB | 520.97 ms | 515.26 MB/s | 6,133 B | 215 | 155,648 B |
+
+两种 fixture 的五次 benchmark iteration 均通过，rollback 后行数断言为零；测量结束时 WAL 文件为 0 bytes。写入 payload 由 driver 接收为已有的 `[]byte`，所以这里的 Go `B/op` 不包含 payload fixture 的预生成成本，也不能说明 SQLite/native 内存或进程 RSS 峰值。DB 文件大小是该 benchmark 数据库在 checkpoint/truncate 后的观测值，不是归档大小或生产数据库增长预测。
+
+与聚合读取基准合看，这组数据表明：在当前 driver/runner 上，256 MiB 多 Blob 单事务写入并回滚的时间约为半秒量级，Go 分配计数较低；但它没有测量 commit 持久化成本、WAL 峰值、并发读快照、磁盘空间峰值、取消中断或生产 importer 的 staging 行为。不能据此推导生产 apply 的吞吐或资源上限。
+
+## 6. 下一步测量顺序
 
 在生产 V4 codec/importer 仍未实现的前提下，继续补齐可独立验证的底层证据：
 
