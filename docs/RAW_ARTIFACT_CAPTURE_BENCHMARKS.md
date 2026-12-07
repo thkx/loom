@@ -170,3 +170,48 @@ The slow-export test passed five consecutive runs. In each run, 64 concurrent 64
 - No V4 per-Blob, aggregate Blob, aggregate event, archive-byte, metadata, identity-map, spool-disk, or concurrency limit is frozen by these results.
 
 The next design step is to define a resource-budget contract with independently enforceable dimensions and an explicit relationship between those dimensions. The production importer should stream archive framing and payloads into a private spool, validate before applying, replay the same spool inside a single transaction, and ensure cancellation/failure removes the spool and rolls back the transaction. Its memory profile must be measured after that production path exists; this test-only benchmark is a baseline, not a substitute.
+
+
+## 10. Completed benchmark run on 2026-12-07 (PR #9 head `8ec1807`)
+
+Workflow run [47941335251](https://github.com/thkx/loom/actions/runs/47941335251) completed successfully for exact head `8ec1807690475f9cc1d6abafb826b90f6535df5c`. CI run [47941335235](https://github.com/thkx/loom/actions/runs/47941335235) also passed all 7 jobs, including race-detector tests, archive-reader fuzzing, full-record walker fuzzing, command builds, and Linux/macOS/Windows amd64/arm64 cross-builds. The benchmark artifact was downloaded and inspected; it contains the full benchmark output and independent RSS/WAL process captures.
+
+Environment: GitHub-hosted Linux amd64, AMD EPYC 9V45 96-Core Processor (4 allocated CPUs), Go 1.27.3, `modernc.org/sqlite v1.33.1`. Repeated benchmarks used five samples with `-benchtime=10x -count=5`; independent RSS commands ran both fixture sizes in one process using one iteration. All values below are synthetic fixture measurements, not production importer measurements.
+
+### Aggregate BLOB read
+
+| Fixture | Total payload | Median time/op | Go bytes/op | Allocs/op |
+| --- | ---: | ---: | ---: | ---: |
+| 4 × 16 MiB | 64 MiB | 87.74 ms | 134,223,267 B (~128 MiB) | 113 |
+| 16 × 16 MiB | 256 MiB | 374.01 ms | 536,887,815 B (~512 MiB) | 410 |
+
+The independent aggregate-read process ran both fixtures and reported maximum RSS **361,824 KiB (~353.3 MiB)**. This is a combined process peak, not a per-fixture RSS or payload-only measurement.
+
+### Aggregate BLOB write / transaction behavior
+
+| Operation | Fixture | Median time/op | DB file after operation | Maximum observed WAL file |
+| --- | --- | ---: | ---: | ---: |
+| Commit | 4 × 16 MiB | 151.75 ms | 67,330,048 B | 67,897,632 B |
+| Commit | 16 × 16 MiB | 628.85 ms | 268,861,440 B | 270,609,872 B |
+| Rollback | 4 × 16 MiB | 121.09 ms | 155,648 B | 0 B |
+| Rollback | 16 × 16 MiB | 492.43 ms | 155,648 B | 0 B |
+
+The separate commit process ran both fixtures and reported maximum RSS **312,148 KiB (~304.8 MiB)**. The separate rollback process reported **312,220 KiB (~304.9 MiB)**. These are process-level maxima across both fixture sizes, not per-fixture memory deltas. As in earlier runs, Go bytes/op for writes is small because it does not account for SQLite/native allocations and filesystem/page-cache costs.
+
+### Full-record archive spool / preflight / replay probe
+
+| Fixture | Spool bytes | Median time/op | Go bytes/op | Allocs/op |
+| --- | ---: | ---: | ---: | ---: |
+| Synthetic full archive (~8 MiB payload) | 8,111,152 B | 120.41 ms | 8,567,498 B | 1,312 |
+
+The separate one-iteration process reported maximum RSS **152,852 KiB (~149.3 MiB)**. The five repeated times were 118.27, 120.43, 118.35, 120.41, and 122.11 ms/op; the table reports the median. This remains a test-only spool/preflight/replay probe, not a production V4 importer.
+
+### Blocked-export WAL pressure
+
+The WAL pressure test passed five consecutive runs. Each run completed 64 concurrent 64 KiB commits while an export snapshot remained blocked; the observed WAL size was **5,236,552 B (~5.0 MiB)**. The blocked checkpoint reported `busy=1`, `log_frames=1271`, and `checkpointed_frames=110`; releasing the snapshot allowed checkpoint recovery. The separate test process reported maximum RSS **150,816 KiB (~147.3 MiB)**.
+
+### Interpretation
+
+This run confirms that the current synthetic benchmark suite and test-only archive probe complete on this runner. The aggregate read still allocates roughly twice the raw payload size in Go, and independent process RSS is materially larger than Go heap allocation counters. Results differ from the previous Intel Xeon runner and should not be pooled as a strict regression series. The test-only archive probe's median is also runner-sensitive.
+
+No production V4 resource limits are inferred. In particular, these measurements do not establish real-corpus distributions, production end-to-end peak RSS, spool quota, concurrent-import safety, or worst-case WAL growth. The V4 production codec/importer remains gated on a coherent wire contract and separately enforceable resource dimensions.
