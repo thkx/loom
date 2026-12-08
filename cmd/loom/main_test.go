@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"reflect"
 	"strings"
 	"testing"
@@ -312,7 +313,7 @@ func TestOpenPrivateTraceFileRestrictsNewAndExistingFiles(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(root, tc.name+".jsonl")
 			if tc.mode != 0 {
-				if err := os.WriteFile(path, []byte("existing trace\\n"), tc.mode); err != nil {
+				if err := os.WriteFile(path, []byte("existing trace\n"), tc.mode); err != nil {
 					t.Fatalf("create existing trace file: %v", err)
 				}
 			}
