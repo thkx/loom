@@ -56,6 +56,6 @@ Import fully spools and validates the archive before opening the destination tra
 - Import uses a bounded private disk spool, then materializes one bounded Event or Blob payload at a time during transactional replay.
 - Workspace-root file capture prevents path traversal and symlink escape, but cannot create an immutable snapshot if another process modifies the same file through a separate descriptor while capture is in progress. Capture stable files.
 - The current implementation is SQLite-backed. It is not yet a general-purpose database backup/restore mechanism.
-- CI macOS jobs cross-compile; native macOS runtime acceptance remains a separate check.
+- GitHub Actions runs the test suite on a native macOS runner as well as cross-compiling supported targets. The current Artifact V4 CI run passed; testing on the user's own macOS environment remains a separate acceptance step.
 
 The wire-level contract and record validation rules are documented in [artifact-v4-import-contract.md](design/artifact-v4-import-contract.md).
