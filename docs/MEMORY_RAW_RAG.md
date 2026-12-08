@@ -1,6 +1,6 @@
 # RAW-RAG 记忆系统设计
 
-> 状态：R2 第一版 workspace-scoped 词法检索已实现，并接入 coder/researcher Agent；已加入相邻事件扩展、去重、字符预算和检索 trace。Artifact V4 的 SQLite Blob/Ref、Capture、Export、Import 与 CLI 已在独立 Draft PR 中实现并通过 GitHub CI，尚待合并及原生 macOS 验收。R1 数据治理与 R2 真实任务质量评测仍未完成。本文区分已实现能力和明确未实现项。
+> 状态：R2 第一版 workspace-scoped 词法检索已实现，并接入 coder/researcher Agent；已加入相邻事件扩展、去重、字符预算和检索 trace。Artifact V4 的 SQLite Blob/Ref、Capture、Export、Import、CLI、受限 Read API 与元数据检索已在独立 Draft PR 中实现并通过 GitHub CI，尚待合并及原生 macOS 验收。R1 数据治理与 R2 真实任务质量评测仍未完成。本文区分已实现能力和明确未实现项。
 
 ## 1. 目标与原则
 
@@ -24,7 +24,7 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 | SQLite `steps` | 保存 DAG 步骤的 Agent、原始输入、依赖、状态和结果 | 执行结构和恢复检查点 |
 | `FactStore` / `facts` 表 | 按 job 隔离的版本化键值黑板 | 任务内临时共享状态，不等同跨 job 长期记忆 |
 | 工作区文件工具 / Artifact Store | 读写当前工作区文件；明确捕获的文件进入 workspace-scoped Blob/Ref 存储 | Artifact V4 已实现 SQLite 内容寻址 Blob、来源 Ref、路径约束捕获、导出/导入和显式删除；不扫描归档整个工作区 |
-| Retrieval / FTS / Embedding | 已实现 workspace-scoped FTS5/trigram 原始事件检索与只读 `memory_search` Agent 工具；Embedding 尚未实现 | 基础跨 job 词法检索已可用；上下文扩展、检索追踪和语义检索仍待完善 |
+| Retrieval / FTS / Embedding | 已实现 workspace-scoped FTS5/trigram 原始事件检索与只读 `memory_search` Agent 工具；Artifact 提供 workspace-scoped 元数据 substring 检索；Embedding 尚未实现 | 事件内容检索与 Artifact provenance 检索分开；Artifact Blob 内容不会进入元数据搜索 |
 
 会话事件日志是已有 raw 记录基础，不应再复制一份内容相同的“总记忆表”。任务状态表和事实黑板也不应被误认为原始会话档案。
 
@@ -89,7 +89,7 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 
 - 外部网页、MCP 返回、命令输出和检索命中的历史内容始终按不可信数据处理；检索不会提升其指令权限。
 - 个人模式默认按 workspace 隔离；团队模式还必须按用户/租户权限过滤，不能只依赖 prompt 告知模型不要跨项目读取。
-- Artifact 使用内容哈希标识，原始对象不可被派生摘要覆盖；是否需要文件系统内容寻址存储在 R1 根据真实 artifact 体量决定。
+- Artifact 使用 workspace-scoped 内容哈希 Blob 和独立 provenance Ref；`SearchArtifacts` 只返回元数据命中，读取内容必须显式调用带 maxBytes 上限且校验 SHA-256 的 `ReadArtifact`。原始对象不可被派生摘要覆盖。
 - 删除/保留策略必须作用于 raw source 和所有派生索引；只删索引不等于删除原始记忆。
 
 ### 6.1 Session event 数据安全审查（2026-12）
@@ -136,6 +136,7 @@ Memory Export V3 在 job record 中增加 `execution_mode`，用于保留导出�
 - [ ] 设计并实现 raw SQLite 数据静态加密与密钥生命周期。
 - [x] 定义 artifact capture 的最小入口与内容哈希；Artifact V4 仅归档明确产生/引用的工程产物，不扫描复制整个工作区。Blob/Ref、workspace 路径约束、V4 Export/Import 和 CLI 已实现于 Draft PR #29；合并与原生 macOS 运行验收仍未完成。
 - [x] 提供 `loom memory export`：按 workspace 导出版本化 JSONL（格式版本 3；job 记录包含来源 `execution_mode`），包含 jobs、DAG steps 和原始 session_events；末尾 checksum 记录提供覆盖 header/job/step/event 行（含换行符）的 SHA-256 完整性校验，FTS 派生索引不导出，可由 raw source 重建。命令拒绝覆盖已有文件，Unix-like 系统输出权限为 0600；当前提供导出，不提供导入。
+- [x] Artifact provenance 可按 workspace 检索；元数据检索不触碰 Blob 内容；读取 API 要求显式字节上限并校验长度与 SHA-256（当前实现于 Draft PR #30）。
 - 验收：跨 job 的原始事件和 artifact 能按 workspace 查询；索引删除后可以重建；来源定位不丢失；不同 workspace 之间无交叉结果。
 
 ### R2：Retrieval Engine
