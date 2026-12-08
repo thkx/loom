@@ -91,8 +91,8 @@ func (s *Store) ImportWorkspace(ctx context.Context, source io.Reader, destinati
 	}
 	defer jobInsert.Close()
 	stepInsert, err := tx.PrepareContext(ctx, `INSERT INTO steps(
-		job,id,agent,input,status,output,error,depends_on,updated_at
-	) VALUES(?,?,?,?,?,?,?,?,?)`)
+		job,id,agent,input,status,output,error,depends_on,depends_on_format,updated_at
+	) VALUES(?,?,?,?,?,?,?,?,?,?)`)
 	if err != nil {
 		return summary, fmt.Errorf("prepare imported step insert: %w", err)
 	}
@@ -157,7 +157,7 @@ func (s *Store) ImportWorkspace(ctx context.Context, source io.Reader, destinati
 			step := record.Step
 			_, err := stepInsert.ExecContext(ctx,
 				step.Job, step.ID, step.Agent, step.Input, step.Status,
-				step.Output, step.Error, step.DependsOn, step.UpdatedAt)
+				step.Output, step.Error, step.DependsOn, "legacy_csv", step.UpdatedAt)
 			return err
 
 		case "session_event":
