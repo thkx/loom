@@ -61,3 +61,20 @@ The first viable implementation candidate is a separately tested SQLCipher-backe
 - Linux, Windows, and macOS native builds and tests are supportable.
 
 If that spike cannot preserve Loom's current cross-platform distribution goals, prefer documented OS full-disk encryption plus strict file permissions over a bespoke cryptographic storage layer. This is a deployment mitigation, not application-level database encryption.
+
+## Deletion and erasure semantics
+
+The current deletion APIs provide logical deletion, not a forensic-erasure guarantee:
+
+- `DeleteArtifactRef` removes one reference and collects its workspace-scoped blob when no references remain.
+- `DeleteWorkspaceArtifacts` transactionally removes all refs and blobs for one workspace. It does not remove Jobs, Steps, Session Events, exports, or backups.
+- `PruneSessionEventsBefore` removes eligible raw events and their derived search projection/FTS entries in one transaction. It is a retention operation, not workspace erasure.
+- Artifact import closes and removes its private spool before committing destination mutations. This provides failure cleanup and import atomicity; unlinking a temporary file does not prove that its previous contents are unrecoverable from the underlying storage.
+- Artifact archives and memory JSONL exports are independent files. Database deletion does not locate or remove copies created elsewhere.
+
+SQLite uses WAL mode. A committed DELETE changes the logical database state, but this alone does not establish that prior bytes are absent from the WAL, free database pages, filesystem snapshots, backups, or storage-device history. The current Store does not expose a documented secure-erasure operation or an end-to-end purge contract. File mode `0600` is an access-control measure, not encryption or secure deletion.
+
+Therefore, current API and CLI messages must describe their exact logical scope. They must not claim that data has been physically or forensically erased. A future workspace purge needs a separately specified inventory of managed database rows, sidecar/checkpoint handling, export and backup ownership, temporary-file cleanup, and failure reporting. It must also distinguish files Loom owns from arbitrary user-created copies that Loom cannot discover or revoke.
+
+No automatic `VACUUM`, WAL truncation, or storage overwrite is added by this decision note. Such operations have operational and platform-specific limits and must not be presented as a universal secure-erasure guarantee.
+
