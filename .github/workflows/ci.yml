@@ -11,6 +11,7 @@ on:
       - feature/memory-export-v3-execution-mode
       - feature/memory-import-validation
       - feature/memory-import-apply
+      - feature/raw-artifact-store-v1
   workflow_dispatch:
 
 permissions:
