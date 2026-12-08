@@ -5,11 +5,9 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"math"
 )
 
 type artifactV4ReaderLimits struct {
@@ -111,7 +109,7 @@ func walkArtifactV4Archive(
 		}
 		_, _ = hasher.Write(payloadLengthBytes[:])
 		payloadLength := binary.BigEndian.Uint64(payloadLengthBytes[:])
-		if payloadLength > math.MaxInt64 {
+		if payloadLength > uint64(^uint64(0)>>1) {
 			return summary, errors.New("artifact V4 payload length exceeds supported range")
 		}
 		payloadSize := int64(payloadLength)
@@ -199,6 +197,3 @@ func validateArtifactV4EnvelopeShape(record artifactV4Envelope) error {
 	return nil
 }
 
-// Keep encoding/json's imported type visible here: the envelope decoder must
-// reject malformed or ambiguous JSON before any archive state is mutated.
-var _ json.Unmarshaler
