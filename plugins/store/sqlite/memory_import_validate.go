@@ -12,6 +12,7 @@ import (
 	"io"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/thkx/loom/kernel/eventlog"
 )
@@ -234,6 +235,9 @@ func (s *memoryImportJSONScanner) value(depth int) error {
 }
 
 func decodeMemoryImportJSON(data []byte, dst any) error {
+	if !utf8.Valid(data) {
+		return errors.New("memory export JSON is not valid UTF-8")
+	}
 	if err := scanMemoryImportJSONKeys(data); err != nil {
 		return err
 	}
@@ -309,6 +313,9 @@ func walkMemoryExport(r io.Reader, visit func(memoryExportRecord) error) (valida
 		return archive, errors.New("unsupported or invalid memory export header")
 	}
 	var identityBudget memoryImportIdentityBudget
+	if strings.ContainsRune(archive.Header.WorkspaceID, '\x00') {
+		return archive, errors.New("memory export workspace identity contains NUL")
+	}
 	if err := identityBudget.add(archive.Header.WorkspaceID); err != nil {
 		return archive, fmt.Errorf("memory export workspace identity: %w", err)
 	}
@@ -393,8 +400,9 @@ func walkMemoryExport(r io.Reader, visit func(memoryExportRecord) error) (valida
 			}
 			phase = 2
 			step := *record.Step
-			if strings.TrimSpace(step.Job) == "" || strings.TrimSpace(step.ID) == "" {
-				return archive, fmt.Errorf("step record at line %d has empty identity", lineNumber)
+			if strings.TrimSpace(step.Job) == "" || strings.TrimSpace(step.ID) == "" ||
+				strings.ContainsRune(step.Job, '\x00') || strings.ContainsRune(step.ID, '\x00') {
+				return archive, fmt.Errorf("step record at line %d has invalid identity", lineNumber)
 			}
 			if _, exists := jobIDs[step.Job]; !exists {
 				return archive, fmt.Errorf("step %q references unknown job %q", step.ID, step.Job)
@@ -415,7 +423,9 @@ func walkMemoryExport(r io.Reader, visit func(memoryExportRecord) error) (valida
 			}
 			phase = 3
 			event := *record.Event
-			if strings.TrimSpace(event.ID) == "" || strings.TrimSpace(event.SessionID) == "" || event.Seq < 0 || event.Time.IsZero() {
+			if strings.TrimSpace(event.ID) == "" || strings.TrimSpace(event.SessionID) == "" ||
+				strings.ContainsRune(event.ID, '\x00') || strings.ContainsRune(event.SessionID, '\x00') ||
+				event.Seq < 0 || event.Time.IsZero() {
 				return archive, fmt.Errorf("session event at line %d has invalid identity or timestamp", lineNumber)
 			}
 			jobID := eventlog.JobIDFromSessionID(event.SessionID)
