@@ -115,7 +115,7 @@ func (r ConsecutiveToolFailure) Check(events []api.SessionEvent) (*api.AnomalySi
 // （比如只有一次历史调用，这次比它高 N 倍只是正常的任务复杂度差异，不是异常）。
 type TokenSpike struct {
 	Multiplier float64 // 零值当 3.0 处理
-	MinSamples int      // 零值当 3 处理
+	MinSamples int     // 零值当 3 处理
 }
 
 func (r TokenSpike) Check(events []api.SessionEvent) (*api.AnomalySignal, error) {
@@ -166,7 +166,7 @@ func (r TokenSpike) Check(events []api.SessionEvent) (*api.AnomalySignal, error)
 // 的依赖，selfheal 的事件来源只认 eventlog，职责边界更清楚）。
 type SlowStep struct {
 	Multiplier float64 // 零值当 3.0 处理
-	MinSamples int      // 零值当 3 处理
+	MinSamples int     // 零值当 3 处理
 }
 
 func (r SlowStep) Check(events []api.SessionEvent) (*api.AnomalySignal, error) {
