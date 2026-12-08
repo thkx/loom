@@ -144,6 +144,32 @@ func TestValidateMemoryExportRejectsInvalidUTF8(t *testing.T) {
 	}
 }
 
+func TestDecodeMemoryImportJSONRejectsUnpairedUnicodeSurrogates(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		valid bool
+	}{
+		{name: "unpaired high surrogate", input: `{"id":"\ud800"}`, valid: false},
+		{name: "unpaired low surrogate", input: `{"id":"\udc00"}`, valid: false},
+		{name: "high surrogate followed by non-low", input: `{"id":"\ud800\u0041"}`, valid: false},
+		{name: "valid surrogate pair", input: `{"id":"\ud83d\ude00"}`, valid: true},
+		{name: "literal backslash-u text", input: `{"id":"\\ud800"}`, valid: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var value map[string]string
+			err := decodeMemoryImportJSON([]byte(tc.input), &value)
+			if tc.valid && err != nil {
+				t.Fatalf("expected valid JSON string, got %v", err)
+			}
+			if !tc.valid && err == nil {
+				t.Fatal("expected unpaired surrogate to be rejected")
+			}
+		})
+	}
+}
+
 func TestValidateMemoryExportRejectsCorruptionAndMissingTrailer(t *testing.T) {
 	job := `{"type":"job","job":{"id":"job-a","task":"task","status":"done","execution_mode":"live","workspace_id":"workspace-a","created_at":1}}`
 	valid := memoryExportFixture(t, 3, job)
