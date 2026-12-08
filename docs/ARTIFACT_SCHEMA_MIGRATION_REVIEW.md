@@ -96,3 +96,33 @@ The following tests now exercise the SQLite behaviors above using explicitly nam
 - `TestArtifactWALSnapshotAllowsConcurrentWriter` and `TestArtifactWALSlowExportSinkAllowsConcurrentWriters`: a reader snapshot remains stable while writers commit; a slow destination can delay checkpoint progress, which recovers after the reader closes.
 
 These are regression probes for SQLite semantics and proposed lifecycle invariants. They do not prove a future Artifact implementation uses the same transaction boundaries, and they do not satisfy the V4 parser/import/export implementation gates by themselves.
+
+
+## 8. Step dependency storage compatibility
+
+The live DAG API represents dependencies as an ordered `[]string`, but the current SQLite `steps.depends_on` column is a comma-joined string:
+
+- `SaveStep` writes `strings.Join(dependsOn, ",")`.
+- `LoadSteps` reads with `strings.Split(value, ",")`.
+- Therefore a dependency ID containing a comma cannot round-trip. For legacy rows, the original element boundaries are already lost and cannot be reconstructed reliably.
+
+Do not change the meaning of existing values by guessing whether a string is CSV or JSON. The compatibility migration must add an explicit discriminator:
+
+```sql
+ALTER TABLE steps
+  ADD COLUMN depends_on_format TEXT NOT NULL DEFAULT 'legacy_csv';
+```
+
+Migration and runtime rules:
+
+1. Existing rows receive `legacy_csv` by SQLite's constant default. Do not rewrite their `depends_on` text or infer boundaries.
+2. Every new `SaveStep` writes `depends_on_format='json_array'` and stores `json.Marshal(dependsOn)`. Empty dependencies are stored as `[]`, not NULL or an ambiguous empty string.
+3. `LoadSteps` decodes only `json_array` as a JSON string array and only `legacy_csv` with the historical comma-split rule. An unknown format is an error; never silently treat it as either encoding.
+4. JSON decoding must reject non-array values, non-string members, and trailing non-whitespace data. The JSON array order is authoritative.
+5. V4 export always emits `depends_on` as an ordered JSON array. For `json_array` rows, decode exactly. For `legacy_csv` rows, preserve the historical split result; no exporter can recover commas that were already ambiguous in old storage.
+6. V2/V3 compatibility export preserves `legacy_csv` values using the historical interpretation. A `json_array` row can be converted back to comma-joined form only if no dependency ID contains a comma; otherwise return an explicit lossy-export error instead of silently corrupting the graph.
+7. Import into the live store writes `json_array` format. The import validator already treats dependencies as a list, so no archive schema needs to encode this SQLite implementation detail.
+
+This is an additive, idempotent schema migration. Startup should inspect `PRAGMA table_info(steps)` (matching the existing `ensureStepInputColumn` pattern), add the column only when absent, and leave all historical values untouched. Tests must cover: migration of a pre-existing comma-delimited row; ordered JSON values including a comma-containing ID; empty arrays; unknown format; malformed JSON; V2/V3 lossy-export rejection; and repeated Open calls.
+
+The discriminator is necessary because a magic string prefix would collide with previously valid legacy dependency text, while attempting to parse all existing values as JSON would change the interpretation of historical rows. This migration is independent of Artifact Blob/Ref tables and should land with the live SQLite Store compatibility work before V4 export is implemented.
