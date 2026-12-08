@@ -423,3 +423,25 @@ The timestamp, `spent`, and `depends_on` findings above supersede earlier provis
 
 
 The existing Store implementation confirms the migration shape: `SaveStep` currently uses `strings.Join(dependsOn, ",")`; `LoadSteps` uses `strings.Split(dep, ",")`. A schema discriminator is the minimal collision-free way to distinguish new structured rows from old rows. A magic prefix is not safe because legacy dependency values were not reserved against such a prefix. This does not recover commas already lost by legacy persistence; it only makes new writes lossless.
+
+
+## Runtime DAG identity cross-check (2026-12-08)
+
+A source review found that the archive validator's identity contract was stricter than the live DAG constructor:
+
+- V2/V3 import validation rejects empty/all-whitespace Step IDs, NUL in Step IDs, and Job IDs containing colon or NUL.
+- `dag.New` previously rejected duplicate Step IDs and invalid dependencies, but accepted empty/whitespace IDs, NUL, and colon in Job IDs.
+- DAG child sessions are constructed as `jobID + ":" + stepID`; `eventlog.JobIDFromSessionID` splits only the first colon. An empty Step ID could therefore create a malformed `jobID:` session, while a colon in Job ID makes ownership ambiguous.
+- Colon remains valid in Step IDs because it is part of the opaque suffix after the first separator.
+
+### Correction on the shared Memory Import/DAG branch
+
+Commit `fe599cfda44b9fb45ce281261b0fe577e62e67c2` now validates IDs in `dag.New` before execution:
+
+- Job ID must be non-empty/non-whitespace and contain neither colon nor NUL.
+- Step ID must be non-empty/non-whitespace and contain no NUL.
+- Step IDs containing colon remain accepted.
+- Tests cover empty/whitespace values, Job-ID colon/NUL, Step-ID NUL, and colon-containing Step IDs.
+- Standard CI [47965570072](https://github.com/thkx/loom/actions/runs/47965570072) passed all 7 jobs, including race tests and six platform cross-builds.
+
+This is a runtime admission check, not a migration or rewrite. Existing persisted rows are not modified; if historical rows contain invalid IDs, resume/export must surface them rather than silently normalize them. PR #14 contains the implementation; PR #9 remains design-only. The V4 identity rule remains compatibility-oriented and does not require Job IDs to match the current random 12-hex generator.
