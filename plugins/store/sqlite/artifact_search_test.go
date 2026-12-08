@@ -30,13 +30,15 @@ func TestSearchArtifactsReturnsWorkspaceScopedMetadataOnly(t *testing.T) {
 	}
 	got := hits[0].Ref
 	if got.ID != "ref-a" || got.WorkspaceID != "artifact-search-a" ||
-		got.SourcePath != "reports/deploy.log" || got.FileName != "deploy.log" {
+		got.SourcePath != "reports/deploy.log" || got.FileName != "deploy.log" ||
+		got.Size != int64(len("secret payload should not be searchable")) {
 		t.Fatalf("unexpected artifact provenance: %+v", got)
 	}
 
 	other, err := s.SearchArtifacts(context.Background(), "artifact-search-b", "deploy.log", 10)
-	if err != nil || len(other) != 1 || other[0].Ref.ID != "ref-b" {
-		t.Fatalf("workspace B should only see its own artifact: hits=%+v err=%v", other, err)
+	if err != nil || len(other) != 1 || other[0].Ref.ID != "ref-b" ||
+		other[0].Ref.Size != int64(len("another private payload")) {
+		t.Fatalf("workspace B should only see its own artifact metadata: hits=%+v err=%v", other, err)
 	}
 	secret, err := s.SearchArtifacts(context.Background(), "artifact-search-a", "secret payload", 10)
 	if err != nil {
