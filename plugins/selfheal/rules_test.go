@@ -10,7 +10,9 @@ import (
 )
 
 func toolEvent(sessionID, name, result, action string, t time.Time) api.SessionEvent {
-	executed := action == "allow"
+	// The helper models an approved call by default. Tests for execution errors
+	// and pre-execution denials must use toolEventWithOutcome explicitly.
+	executed := action == "allow" || action == "confirm"
 	approved := executed
 	return toolEventWithOutcome(sessionID, name, result, action, executed, approved, t)
 }
@@ -37,9 +39,9 @@ func modelEvent(sessionID string, prompt, completion int, t time.Time) api.Sessi
 func TestConsecutiveToolFailureTriggersAtThreshold(t0 *testing.T) {
 	base := time.Now()
 	events := []api.SessionEvent{
-		toolEvent("job-1", "write_file", "", "confirm", base),
-		toolEvent("job-1", "write_file", "", "confirm", base.Add(time.Second)),
-		toolEvent("job-1", "write_file", "", "confirm", base.Add(2*time.Second)),
+		toolEventWithOutcome("job-1", "write_file", "error: failed", "allow", true, false, base),
+		toolEventWithOutcome("job-1", "write_file", "error: failed", "allow", true, false, base.Add(time.Second)),
+		toolEventWithOutcome("job-1", "write_file", "error: failed", "allow", true, false, base.Add(2*time.Second)),
 	}
 	r := ConsecutiveToolFailure{Threshold: 3}
 	sig, err := r.Check(events)
@@ -60,8 +62,8 @@ func TestConsecutiveToolFailureTriggersAtThreshold(t0 *testing.T) {
 func TestConsecutiveToolFailureDoesNotTriggerBelowThreshold(t0 *testing.T) {
 	base := time.Now()
 	events := []api.SessionEvent{
-		toolEvent("job-1", "write_file", "", "confirm", base),
-		toolEvent("job-1", "write_file", "", "confirm", base.Add(time.Second)),
+		toolEventWithOutcome("job-1", "write_file", "error: failed", "allow", true, false, base),
+		toolEventWithOutcome("job-1", "write_file", "error: failed", "allow", true, false, base.Add(time.Second)),
 	}
 	r := ConsecutiveToolFailure{Threshold: 3}
 	sig, err := r.Check(events)
@@ -76,10 +78,10 @@ func TestConsecutiveToolFailureDoesNotTriggerBelowThreshold(t0 *testing.T) {
 func TestConsecutiveToolFailureResetsOnSuccess(t0 *testing.T) {
 	base := time.Now()
 	events := []api.SessionEvent{
-		toolEvent("job-1", "write_file", "", "confirm", base),
-		toolEvent("job-1", "write_file", "", "confirm", base.Add(time.Second)),
+		toolEventWithOutcome("job-1", "write_file", "error: failed", "allow", true, false, base),
+		toolEventWithOutcome("job-1", "write_file", "error: failed", "allow", true, false, base.Add(time.Second)),
 		toolEvent("job-1", "write_file", "ok", "allow", base.Add(2*time.Second)), // success resets streak
-		toolEvent("job-1", "write_file", "", "confirm", base.Add(3*time.Second)),
+		toolEventWithOutcome("job-1", "write_file", "error: failed", "allow", true, false, base.Add(3*time.Second)),
 	}
 	r := ConsecutiveToolFailure{Threshold: 3}
 	sig, err := r.Check(events)
@@ -94,9 +96,9 @@ func TestConsecutiveToolFailureResetsOnSuccess(t0 *testing.T) {
 func TestConsecutiveToolFailureDifferentToolsDoNotAccumulate(t0 *testing.T) {
 	base := time.Now()
 	events := []api.SessionEvent{
-		toolEvent("job-1", "write_file", "", "confirm", base),
-		toolEvent("job-1", "run_command", "", "confirm", base.Add(time.Second)),
-		toolEvent("job-1", "write_file", "", "confirm", base.Add(2*time.Second)),
+		toolEventWithOutcome("job-1", "write_file", "error: failed", "allow", true, false, base),
+		toolEventWithOutcome("job-1", "run_command", "denied", "confirm", false, false, base.Add(time.Second)),
+		toolEventWithOutcome("job-1", "write_file", "error: failed", "allow", true, false, base.Add(2*time.Second)),
 	}
 	r := ConsecutiveToolFailure{Threshold: 3}
 	sig, err := r.Check(events)
@@ -124,6 +126,18 @@ func TestConsecutiveToolFailureCountsExecutionErrorAsFailure(t0 *testing.T) {
 	if sig == nil {
 		t0.Fatal("expected signal for executed tool errors, got nil")
 	}
+}
+
+func TestConsecutiveToolFailureIgnoresCallsRejectedBeforeExecution(t *testing.T) {
+	base := time.Now()
+	events := []api.SessionEvent{
+		toolEventWithOutcome("job-1", "write_file", "denied", "deny", false, false, base),
+		toolEventWithOutcome("job-1", "write_file", "user rejected", "confirm", false, false, base.Add(time.Second)),
+		toolEventWithOutcome("job-1", "write_file", "denied", "deny", false, false, base.Add(2*time.Second)),
+	}
+	sig, err := (ConsecutiveToolFailure{Threshold: 2}).Check(events)
+	if err != nil { t.Fatalf("unexpected error: %v", err) }
+	if sig != nil { t.Fatalf("pre-execution rejections must not count as tool failures: %+v", sig) }
 }
 
 func TestConsecutiveToolFailureTreatsApprovedEmptyResultAsSuccess(t0 *testing.T) {
@@ -179,8 +193,8 @@ func TestConsecutiveToolFailureSupportsLegacyEventsWithoutOutcomeFields(t0 *test
 func TestConsecutiveToolFailureDefaultThreshold(t0 *testing.T) {
 	base := time.Now()
 	events := []api.SessionEvent{
-		toolEvent("job-1", "write_file", "", "confirm", base),
-		toolEvent("job-1", "write_file", "", "confirm", base.Add(time.Second)),
+		toolEventWithOutcome("job-1", "write_file", "error: failed", "allow", true, false, base),
+		toolEventWithOutcome("job-1", "write_file", "error: failed", "allow", true, false, base.Add(time.Second)),
 	}
 	r := ConsecutiveToolFailure{} // Threshold left zero -> defaults to 3
 	sig, err := r.Check(events)
@@ -190,7 +204,7 @@ func TestConsecutiveToolFailureDefaultThreshold(t0 *testing.T) {
 	if sig != nil {
 		t0.Errorf("expected no signal with only 2 failures against default threshold 3, got %+v", sig)
 	}
-	events = append(events, toolEvent("job-1", "write_file", "", "confirm", base.Add(2*time.Second)))
+	events = append(events, toolEventWithOutcome("job-1", "write_file", "error: failed", "allow", true, false, base.Add(2*time.Second)))
 	sig, err = r.Check(events)
 	if err != nil {
 		t0.Fatalf("unexpected error: %v", err)
