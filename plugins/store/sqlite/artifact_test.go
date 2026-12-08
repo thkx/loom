@@ -339,7 +339,9 @@ func TestArtifactCaptureAndGCConcurrentConnectionsPreserveBlobClosure(t *testing
 	}
 	defer firstStore.Close()
 	secondStore, err := Open(dbPath)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer secondStore.Close()
 	const workers = 8
 	const iterations = 20
