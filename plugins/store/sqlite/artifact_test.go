@@ -445,6 +445,33 @@ func (w artifactExportErrorWriter) Write([]byte) (int, error) {
 	return 0, w.err
 }
 
+type artifactExportCancelWriter struct {
+	cancel context.CancelFunc
+	buf    bytes.Buffer
+}
+
+func (w *artifactExportCancelWriter) Write(p []byte) (int, error) {
+	n, err := w.buf.Write(p)
+	w.cancel()
+	return n, err
+}
+
+func TestExportArtifactArchiveStopsWhenContextIsCancelledBetweenRecords(t *testing.T) {
+	s := openArtifactTestStore(t)
+	if err := s.JobStart("job-export-cancel", "task", "ws-export-cancel", "/workspace"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	writer := &artifactExportCancelWriter{cancel: cancel}
+	if _, err := s.ExportArtifactArchive(ctx, "ws-export-cancel", "/workspace", writer); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context cancellation, got %v", err)
+	}
+	if writer.buf.Len() == 0 {
+		t.Fatal("expected the archive header to be written before cancellation")
+	}
+}
+
 func TestExportArtifactArchivePropagatesWriterFailure(t *testing.T) {
 	s := openArtifactTestStore(t)
 	if err := s.JobStart("job-writer-error", "task", "ws-writer-error", "/workspace"); err != nil {
