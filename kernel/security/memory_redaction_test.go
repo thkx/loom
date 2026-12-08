@@ -18,7 +18,7 @@ func TestRedactMemoryPayloadNormalizesSensitiveKeys(t *testing.T) {
 		t.Fatalf("redaction removed non-sensitive value: %s", got)
 	}
 	if strings.Count(got, RedactedValue) != 6 {
-		t.Fatalf("expected four redacted values, got %s", got)
+		t.Fatalf("expected six redacted values, got %s", got)
 	}
 }
 
