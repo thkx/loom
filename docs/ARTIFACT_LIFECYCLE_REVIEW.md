@@ -9,7 +9,7 @@ Reviewed against the Memory Import branch `feature/memory-import-apply`:
 - `jobs.id` is the primary key. `steps` has primary key `(job, id)`, but the current schema does not declare a foreign key from steps to jobs.
 - `session_events` is append-only through the Store API and is associated with jobs by the session ID convention: exact job ID or `jobID + ":" + child-session-suffix`. The current schema does not declare an ownership foreign key to jobs.
 - `PruneSessionEventsBefore` deletes eligible raw events in a transaction. The existing delete trigger removes the corresponding redacted projection/FTS row. It does not delete jobs, steps, or other memory data.
-- The original Memory Import branch review found that its SQLite DSN lacked `foreign_keys(ON)`. This was subsequently corrected on the Memory Import branch by commits `df41819` and `d146a36`; the latter adds a four-connection enforcement test. The PR #9 branch also carries the same DSN correction and multi-connection test. Both branch-level CI runs passed, but neither change is merged into `main` yet.
+- The Memory Import branch now enables `foreign_keys(ON)` in the SQLite DSN and includes a four-connection enforcement test. The PR #9 branch carries the same connection-level correction and test. Both branch-level CI runs have passed; neither branch is merged into `main`.
 - SQLite foreign-key enforcement remains connection-local. Any future branch integration or DSN refactor must preserve the pragma on every pooled connection and retain the multi-connection test.
 
 These details mean that proposed artifact provenance constraints are not currently guaranteed by the existing schema. They must be introduced explicitly in the eventual integrated implementation.
