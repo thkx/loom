@@ -136,8 +136,26 @@ func TestConsecutiveToolFailureIgnoresCallsRejectedBeforeExecution(t *testing.T)
 		toolEventWithOutcome("job-1", "write_file", "denied", "deny", false, false, base.Add(2*time.Second)),
 	}
 	sig, err := (ConsecutiveToolFailure{Threshold: 2}).Check(events)
-	if err != nil { t.Fatalf("unexpected error: %v", err) }
-	if sig != nil { t.Fatalf("pre-execution rejections must not count as tool failures: %+v", sig) }
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if sig != nil {
+		t.Fatalf("pre-execution rejections must not count as tool failures: %+v", sig)
+	}
+
+	// A rejected call breaks the consecutive execution-failure streak.
+	streak := []api.SessionEvent{
+		toolEventWithOutcome("job-1", "write_file", "error: failed", "allow", true, false, base),
+		toolEventWithOutcome("job-1", "write_file", "denied", "deny", false, false, base.Add(time.Second)),
+		toolEventWithOutcome("job-1", "write_file", "error: failed", "allow", true, false, base.Add(2*time.Second)),
+	}
+	sig, err = (ConsecutiveToolFailure{Threshold: 2}).Check(streak)
+	if err != nil {
+		t.Fatalf("unexpected error checking interrupted failure streak: %v", err)
+	}
+	if sig != nil {
+		t.Fatalf("a pre-execution rejection must interrupt the failure streak: %+v", sig)
+	}
 }
 
 func TestConsecutiveToolFailureTreatsApprovedEmptyResultAsSuccess(t0 *testing.T) {
@@ -187,6 +205,18 @@ func TestConsecutiveToolFailureSupportsLegacyEventsWithoutOutcomeFields(t0 *test
 	}
 	if sig == nil {
 		t0.Fatal("expected explicit legacy error results to trigger")
+	}
+
+	denials := []api.SessionEvent{
+		legacyEvent("denied", "deny", base),
+		legacyEvent("user rejected", "confirm", base.Add(time.Second)),
+	}
+	sig, err = r.Check(denials)
+	if err != nil {
+		t0.Fatalf("unexpected error for legacy denial events: %v", err)
+	}
+	if sig != nil {
+		t0.Fatalf("legacy permission/approval denials must not count as execution failures: %+v", sig)
 	}
 }
 
@@ -308,7 +338,9 @@ func TestTokenSpikeDoesNotRepeatHistoricalOutlierWhenLatestIsNormal(t0 *testing.
 		modelEvent("job-1", 110, 50, base.Add(4*time.Second)),
 	}
 	sig, err := (TokenSpike{Multiplier: 3, MinSamples: 3}).Check(events)
-	if err != nil { t.Fatalf("unexpected error: %v", err) }
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
 	if sig != nil {
 		t.Fatalf("historical outlier must not be re-reported after a normal latest call: %+v", sig)
 	}
