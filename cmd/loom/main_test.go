@@ -297,7 +297,6 @@ func TestArtifactCLIImportRequiresExplicitPositiveLimits(t *testing.T) {
 	}
 }
 
-
 func TestOpenPrivateTraceFileRestrictsNewAndExistingFiles(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows file access is governed by ACLs")
