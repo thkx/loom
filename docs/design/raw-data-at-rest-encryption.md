@@ -108,10 +108,7 @@ A future logical workspace purge should therefore be designed as a dry-run/previ
 
 ## Workspace identity and purge lifecycle constraints
 
-The current Store treats `workspace_id` as a caller-supplied grouping key, not as a registered lifecycle object:
-
-The CLI's current workspace resolver does define how its own caller-supplied ID is produced: it obtains an absolute path, resolves symlinks when `filepath.EvalSymlinks` succeeds, cleans the resulting path, and computes the lowercase hex SHA-256 of that path. This makes the ID stable for repeated launches against the same resolved path, but a move/rename (or a different resolved path) produces a different ID even if the directory contents are unchanged. The database itself does not enforce this derivation: lower-level Store methods still accept arbitrary non-empty IDs, and imported archive data can carry remapped workspace identities. Purge must therefore target the exact stored ID; it must not infer ownership from `workspace_path` or attempt to merge IDs based on similar paths.
-
+The current Store treats `workspace_id` as a caller-supplied grouping key, not as a registered lifecycle object. The CLI's current workspace resolver does define how its own caller-supplied ID is produced: it obtains an absolute path, resolves symlinks when `filepath.EvalSymlinks` succeeds, cleans the resulting path, and computes the lowercase hex SHA-256 of that path. This makes the ID stable for repeated launches against the same resolved path, but a move/rename (or a different resolved path) produces a different ID even if the directory contents are unchanged. The database itself does not enforce this derivation: lower-level Store methods still accept arbitrary non-empty IDs, and imported archive data can carry remapped workspace identities. Purge must therefore target the exact stored ID; it must not infer ownership from `workspace_path` or attempt to merge IDs based on similar paths.
 
 - `JobStart` writes the supplied workspace ID and path onto each Job. There is no unique workspace row, canonical path, or database constraint requiring all jobs with one workspace ID to use the same path.
 - Legacy jobs may retain the empty-string workspace ID because the column was added with an empty default. Such rows are not safely attributable to a named workspace and must not be swept into an arbitrary purge.
