@@ -211,3 +211,69 @@ func TestMemoryPruneEventsValidatesCutoffAndArguments(t *testing.T) {
 		})
 	}
 }
+
+func TestArtifactCLIExportImportRemapsWorkspace(t *testing.T) {
+	sourceRoot := t.TempDir()
+	sourceDB := filepath.Join(sourceRoot, "loom.db")
+	sourcePath, sourceID, err := resolveWorkspace(sourceRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := sqlite.Open(sourceDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.JobStart("cli-artifact-job", "CLI artifact archive acceptance", sourceID, sourcePath); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	archivePath := filepath.Join(sourceRoot, "artifacts.loomar")
+	if err := cmdArtifactExport([]string{"-db", sourceDB, "-workdir", sourceRoot, "-out", archivePath}); err != nil {
+		t.Fatalf("CLI export: %v", err)
+	}
+	if err := cmdArtifactExport([]string{"-db", sourceDB, "-workdir", sourceRoot, "-out", archivePath}); err == nil {
+		t.Fatal("CLI export must refuse to overwrite an existing archive")
+	}
+
+	destinationRoot := t.TempDir()
+	destinationDB := filepath.Join(destinationRoot, "loom.db")
+	args := []string{
+		"-db", destinationDB, "-workdir", destinationRoot, "-in", archivePath,
+		"-max-archive-bytes", "8388608", "-max-metadata-bytes", "1048576",
+		"-max-records", "100", "-max-event-bytes", "1048576",
+		"-max-total-event-bytes", "2097152", "-max-blob-bytes", "1048576",
+		"-max-total-blob-bytes", "2097152",
+	}
+	if err := cmdArtifactImport(args); err != nil {
+		t.Fatalf("CLI import: %v", err)
+	}
+	_, destinationID, err := resolveWorkspace(destinationRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err = sqlite.Open(destinationDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	var importedWorkspace, mode string
+	if err := store.DB.QueryRow(
+		"SELECT workspace_id,execution_mode FROM jobs WHERE id=?", "cli-artifact-job",
+	).Scan(&importedWorkspace, &mode); err != nil {
+		t.Fatal(err)
+	}
+	if importedWorkspace != destinationID || mode != "archive" {
+		t.Fatalf("CLI import workspace/mode = %q/%q, want %q/archive", importedWorkspace, mode, destinationID)
+	}
+}
+
+func TestArtifactCLIImportRequiresExplicitPositiveLimits(t *testing.T) {
+	root := t.TempDir()
+	err := cmdArtifactImport([]string{"-in", filepath.Join(root, "missing.loomar"), "-workdir", root})
+	if err == nil || !strings.Contains(err.Error(), "正整数限制") {
+		t.Fatalf("expected explicit positive resource limits error, got %v", err)
+	}
+}
