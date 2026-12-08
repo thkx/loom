@@ -261,11 +261,11 @@ func (s *Store) ImportArtifactArchive(
 		JOIN jobs j ON j.id=s.job WHERE j.workspace_id=?`, destinationWorkspaceID).Scan(&actual.Steps); err != nil {
 		return empty, err
 	}
-	const eventJobMatch = `e.session_id=j.id OR
-		(e.session_id>=j.id || ':' AND e.session_id<j.id || ';')`
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM jobs j
-		CROSS JOIN session_events e WHERE j.workspace_id=? AND (`+eventJobMatch+`)`,
-		destinationWorkspaceID).Scan(&actual.Events); err != nil {
+	const eventJobExpr = `CASE WHEN instr(e.session_id, ':') > 0
+		THEN substr(e.session_id, 1, instr(e.session_id, ':') - 1) ELSE e.session_id END`
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM session_events e
+		JOIN jobs j ON j.id=`+eventJobExpr+`
+		WHERE j.workspace_id=?`, destinationWorkspaceID).Scan(&actual.Events); err != nil {
 		return empty, err
 	}
 	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id=?", destinationWorkspaceID).Scan(&actual.Blobs); err != nil {
