@@ -145,7 +145,7 @@ Memory Export V3 在 job record 中增加 `execution_mode`，用于保留导出�
 - [x] 暴露最小 Search 接口，并接入 coder/researcher 的只读 `memory_search` 工具；没有 workspace 身份时拒绝检索，结果标记为不可信数据。工具层限制最多 10 条、每条 payload 最多 4,000 字符。
 - [x] 命中事件扩展同 session 前后各一条事件；去重命中和上下文 event ID；按 UTF-8 rune 边界实施 16,000 字符总 payload 预算（单条命中最多 4,000、上下文事件最多 2,000）。
 - [x] 返回 retrieval trace：query、workspace scope、检索策略、匹配/返回数量、上下文事件数量和截断状态；该工具输出也会进入 session event log。
-- [x] 建立第一版离线回归查询集：覆盖 PostgreSQL 连接池、SQLite WAL checkpoint、DAG resume、跨 workspace 和无关查询；断言预期结果集合完全匹配。它是确定性回归测试，不等同于广泛语义检索 benchmark。
+- [x] 建立并扩展第一版离线回归查询集：覆盖 PostgreSQL 连接池、SQLite WAL checkpoint、SQLite busy_timeout、DAG resume/idempotency、Docker sandbox 权限、跨 workspace 和无关查询；断言预期结果集合、重复项和宏平均 precision/recall。详细范围与局限见 [RAW-RAG Retrieval Evaluation](RAW_RAG_RETRIEVAL_EVAL.md)。它仍是确定性词法回归测试，不等同于真实任务 benchmark。
 - [ ] 用真实工程任务扩展查询集，评估 precision/recall、误召回和排序质量；再决定是否需要 token-aware 预算、自动上下文注入或引入 Embedding。
 - 验收：给定任务查询能返回正确 workspace 的原始证据，并且每条结果可回溯到 source ID。
 
