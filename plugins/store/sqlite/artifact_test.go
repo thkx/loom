@@ -541,6 +541,37 @@ func (w *artifactExportHookWriter) Write(p []byte) (int, error) {
 	return w.buf.Write(p)
 }
 
+func TestExportArtifactArchiveRejectsInvalidStoredRefMetadata(t *testing.T) {
+	s := openArtifactTestStore(t)
+	if err := s.JobStart("job-invalid-ref", "task", "ws-invalid-ref", "/workspace"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
+		WorkspaceID: "ws-invalid-ref", RefID: "ref-invalid", JobID: "job-invalid-ref",
+		SourcePath: "src/file", FileName: "file", Reader: strings.NewReader("payload"), MaxBytes: 1024,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec("UPDATE artifact_refs SET source_path=? WHERE workspace_id=? AND id=?",
+		"C:/outside", "ws-invalid-ref", "ref-invalid"); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if _, err := s.ExportArtifactArchive(context.Background(), "ws-invalid-ref", "/workspace", &out); err == nil ||
+		!strings.Contains(err.Error(), "invalid source path") {
+		t.Fatalf("expected invalid stored source path to fail export, got %v", err)
+	}
+	if _, err := s.DB.Exec("UPDATE artifact_refs SET source_path=?, file_name=? WHERE workspace_id=? AND id=?",
+		"src/file", "", "ws-invalid-ref", "ref-invalid"); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if _, err := s.ExportArtifactArchive(context.Background(), "ws-invalid-ref", "/workspace", &out); err == nil ||
+		!strings.Contains(err.Error(), "empty file name") {
+		t.Fatalf("expected empty stored file name to fail export, got %v", err)
+	}
+}
+
 func TestExportArtifactArchiveUsesOneReadSnapshot(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "artifact-export-snapshot.db")
 	exportStore, err := Open(dbPath)
