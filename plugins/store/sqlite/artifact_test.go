@@ -334,7 +334,9 @@ func TestDeleteWorkspaceArtifactsErasesOnlySelectedWorkspace(t *testing.T) {
 func TestArtifactCaptureAndGCConcurrentConnectionsPreserveBlobClosure(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "loom.db")
 	firstStore, err := Open(dbPath)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer firstStore.Close()
 	secondStore, err := Open(dbPath)
 	if err != nil { t.Fatal(err) }
