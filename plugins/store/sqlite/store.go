@@ -353,19 +353,19 @@ func (s *Store) LoadSteps(job string) (map[string]dag.StepRow, error) {
 	defer rows.Close()
 	out := map[string]dag.StepRow{}
 	for rows.Next() {
-		var id, input, status, dep, depFormat string
-		var agent, output, errMsg sql.NullString
+		var id, input, status, depFormat string
+		var agent, output, errMsg, dep sql.NullString
 		if err := rows.Scan(&id, &agent, &input, &status, &output, &errMsg, &dep, &depFormat); err != nil {
 			return nil, err
 		}
 		var deps []string
 		switch depFormat {
 		case "legacy_csv":
-			if dep != "" {
-				deps = strings.Split(dep, ",")
+			if dep.Valid && dep.String != "" {
+				deps = strings.Split(dep.String, ",")
 			}
 		case "json_array":
-			if err := json.Unmarshal([]byte(dep), &deps); err != nil {
+			if err := json.Unmarshal([]byte(dep.String), &deps); err != nil {
 				return nil, fmt.Errorf("decode dependencies for step %q: %w", id, err)
 			}
 			if deps == nil {
