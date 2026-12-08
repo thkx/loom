@@ -140,6 +140,31 @@ func TestCaptureArtifactRejectsUnsafePathsAndOversize(t *testing.T) {
 	}
 }
 
+func TestArtifactRefEventProvenanceRequiresJob(t *testing.T) {
+	s := openArtifactTestStore(t)
+	ref, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
+		WorkspaceID: "ws-event-check", RefID: "valid-ref", SourcePath: "src/file",
+		Reader: strings.NewReader("payload"), MaxBytes: 1024,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.DB.Exec(`INSERT INTO artifact_refs(
+		workspace_id,id,sha256,event_id,source_path,file_name,captured_at
+	) VALUES(?,?,?,?,?,?,?)`, ref.WorkspaceID, "invalid-event-ref", ref.SHA256,
+		"historical-event", "src/file", "file", time.Now().UnixMilli())
+	if err == nil {
+		t.Fatal("expected event provenance without job ID to be rejected")
+	}
+	var count int
+	if err := s.DB.QueryRow("SELECT COUNT(*) FROM artifact_refs WHERE workspace_id=?", ref.WorkspaceID).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("invalid ref must not be stored; got %d refs", count)
+	}
+}
+
 func TestArtifactSchemaMigrationIsIdempotent(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "loom.db")
 	s, err := Open(path)
