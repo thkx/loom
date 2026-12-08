@@ -76,7 +76,6 @@ type memoryExportEvent struct {
 	Payload   string    `json:"payload"`
 }
 
-
 // exportLegacyStepDependencies converts structured dependencies to the V2/V3
 // comma-delimited representation only when the conversion is lossless.
 func exportLegacyStepDependencies(stepID, stored, format string) (string, error) {
@@ -199,9 +198,14 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath 
 		}
 		if dependsOn.Valid {
 			format := "legacy_csv"
-			if dependsOnFormat.Valid { format = dependsOnFormat.String }
+			if dependsOnFormat.Valid {
+				format = dependsOnFormat.String
+			}
 			legacy, err := exportLegacyStepDependencies(step.ID, dependsOn.String, format)
-			if err != nil { steps.Close(); return summary, err }
+			if err != nil {
+				steps.Close()
+				return summary, err
+			}
 			step.DependsOn = legacy
 		}
 		if err := enc.Encode(memoryExportRecord{Type: "step", Step: &step}); err != nil {
