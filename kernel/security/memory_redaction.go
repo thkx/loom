@@ -17,7 +17,7 @@ var memorySecretPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\b(sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b`),
 	regexp.MustCompile(`(?i)\bAKIA[0-9A-Z]{16}\b`),
 	regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----`),
-	regexp.MustCompile(`(?i)(api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|cookie|password|passwd|authorization|private[_-]?key)\s*[:=]\s*["']?[^\s,"'};]+["']?`),
+	regexp.MustCompile(`(?i)(api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|token|cookie|password|passwd|authorization|private[_-]?key)\s*[:=]\s*["']?[^\s,"'};]+["']?`),
 }
 
 // RedactMemoryPayload produces a search/context-only view of a raw memory
