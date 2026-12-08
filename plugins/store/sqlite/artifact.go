@@ -253,3 +253,59 @@ func normalizeArtifactSourcePath(value string) (string, error) {
 	}
 	return value, nil
 }
+
+
+// DeleteArtifactRef removes one workspace-scoped reference and collects its
+// blob only when no references in that same workspace still point to it.
+func (s *Store) DeleteArtifactRef(ctx context.Context, workspaceID, refID string) (bool, error) {
+	if ctx == nil {
+		return false, errors.New("artifact deletion context is required")
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if strings.TrimSpace(workspaceID) == "" || strings.TrimSpace(refID) == "" {
+		return false, errors.New("artifact workspace ID and ref ID are required")
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+
+	var digest string
+	err = tx.QueryRowContext(ctx, "SELECT sha256 FROM artifact_refs WHERE workspace_id=? AND id=?",
+		workspaceID, refID).Scan(&digest)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	result, err := tx.ExecContext(ctx, "DELETE FROM artifact_refs WHERE workspace_id=? AND id=?", workspaceID, refID)
+	if err != nil {
+		return false, err
+	}
+	deleted, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	if deleted == 0 {
+		return false, nil
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM artifact_blobs
+		WHERE workspace_id=? AND sha256=?
+		AND NOT EXISTS (
+			SELECT 1 FROM artifact_refs
+			WHERE workspace_id=? AND sha256=?
+		)`, workspaceID, digest, workspaceID, digest); err != nil {
+		return false, fmt.Errorf("collect unreferenced artifact blob: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
+}
