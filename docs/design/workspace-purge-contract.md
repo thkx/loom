@@ -29,6 +29,9 @@ The preview must report unattributable NULL/orphan records separately and never 
 
 ## Apply transaction and concurrency
 
+- A connection-scoped helper now exists in `plugins/store/sqlite/immediate_tx.go`: it acquires one `*sql.Conn`, executes `BEGIN IMMEDIATE`, passes that same connection to the callback, and explicitly commits or rolls back. It deliberately does not alter the Store-wide DSN or ordinary `BeginTx` behavior. The helper is infrastructure only; no purge API calls it yet.
+- Tests in `immediate_tx_test.go` cover callback-error rollback and writer reservation against a second independent `*sql.DB` handle. These tests are committed but have not yet been run by CI; do not treat the concurrency guarantee as validated until they pass on the repository workflow.
+
 - Apply must acquire SQLite's writer reservation before taking its ownership snapshot. A normal `database/sql` `BeginTx(ctx, nil)` on the current driver starts a deferred transaction; reading first does not reserve the writer lock.
 - The pinned `modernc.org/sqlite v1.33.1` supports the DSN `_txlock=immediate` option. Applying it to Loom's existing Store DSN would change the begin mode for every transaction on that pool, not just purge. Do not make that global behavior change solely to support purge.
 - Prefer a dedicated `*sql.Conn` from the existing pool and issue `BEGIN IMMEDIATE` on that connection, then perform every preview re-check and delete through that same connection, followed by explicit `COMMIT`. On every error/cancellation path, attempt `ROLLBACK` on the held connection before returning it to the pool. Do not mix this manual transaction with `*sql.Tx` or use `*sql.DB` for statements inside it.
