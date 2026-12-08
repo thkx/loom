@@ -122,9 +122,9 @@ func TestImportArtifactArchiveRejectsInvalidBlobBeforeDestinationMutation(t *tes
 	}
 	var jobs, blobs, refs int
 	for query, target := range map[string]*int{
-		"SELECT COUNT(*) FROM jobs WHERE workspace_id='destination-ws'": &jobs,
+		"SELECT COUNT(*) FROM jobs WHERE workspace_id='destination-ws'":           &jobs,
 		"SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id='destination-ws'": &blobs,
-		"SELECT COUNT(*) FROM artifact_refs WHERE workspace_id='destination-ws'": &refs,
+		"SELECT COUNT(*) FROM artifact_refs WHERE workspace_id='destination-ws'":  &refs,
 	} {
 		if err := destination.DB.QueryRow(query).Scan(target); err != nil {
 			t.Fatal(err)
