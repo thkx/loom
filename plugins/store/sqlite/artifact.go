@@ -51,6 +51,32 @@ func (s *Store) CaptureArtifactFromWorkspace(ctx context.Context, workspaceRoot 
 	}
 	defer root.Close()
 
+	// A confined root is not necessarily the directory recorded for the job.
+	// Verify directory identity before reading bytes so a caller cannot attach
+	// another workspace's file to this job's provenance.
+	if in.JobID != "" {
+		var jobWorkspace, jobRoot string
+		if err := s.DB.QueryRowContext(ctx,
+			"SELECT workspace_id, workspace_path FROM jobs WHERE id=?", in.JobID,
+		).Scan(&jobWorkspace, &jobRoot); err != nil {
+			return zero, fmt.Errorf("validate artifact job workspace: %w", err)
+		}
+		if jobWorkspace != in.WorkspaceID {
+			return zero, fmt.Errorf("artifact job %q does not belong to workspace %q", in.JobID, in.WorkspaceID)
+		}
+		openedRootInfo, err := root.Stat(".")
+		if err != nil {
+			return zero, fmt.Errorf("stat opened artifact workspace root: %w", err)
+		}
+		storedRootInfo, err := os.Stat(jobRoot)
+		if err != nil {
+			return zero, fmt.Errorf("stat job workspace root: %w", err)
+		}
+		if !os.SameFile(openedRootInfo, storedRootInfo) {
+			return zero, errors.New("artifact root does not match the job workspace path")
+		}
+	}
+
 	file, err := root.Open(sourcePath)
 	if err != nil {
 		return zero, fmt.Errorf("open artifact source %q: %w", sourcePath, err)
