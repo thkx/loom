@@ -80,7 +80,10 @@ func (r ConsecutiveToolFailure) Check(events []api.SessionEvent) (*api.AnomalySi
 		}
 		failed := false
 		if p.Executed != nil && p.Approved != nil {
-			failed = !*p.Executed || !*p.Approved
+			// A policy/approval rejection means the tool did not run; it is not an
+			// execution failure. Only a tool that actually ran and returned an
+			// unsuccessful outcome contributes to the failure streak.
+			failed = *p.Executed && !*p.Approved
 		} else {
 			// 兼容缺少 Executed/Approved 字段的旧事件。旧格式无法精确区分
 			// 空结果成功与未执行，因此只识别明确拒绝和工具错误，宁可少报也不误报。
