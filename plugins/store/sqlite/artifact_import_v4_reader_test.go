@@ -157,6 +157,40 @@ func TestWalkArtifactV4ArchiveRejectsMalformedFrameMetadata(t *testing.T) {
 	}
 }
 
+func TestWalkArtifactV4ArchiveRejectsUnknownMetadataFields(t *testing.T) {
+	valid := makeArtifactV4ReaderArchive(t)
+	offset := len(artifactV4Magic)
+	metadataLength := int(binary.BigEndian.Uint32(valid[offset : offset+4]))
+	metadataStart := offset + 4
+	metadataEnd := metadataStart + metadataLength
+	cases := []struct {
+		name string
+		metadata []byte
+	}{
+		{name: "unknown envelope member", metadata: []byte(`{"type":"header","header":{"workspace_id":"reader-ws","exported_at_ms":1},"unexpected":true}`)},
+		{name: "unknown nested member", metadata: []byte(`{"type":"header","header":{"workspace_id":"reader-ws","exported_at_ms":1,"unexpected":true}}`)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var rebuilt bytes.Buffer
+			rebuilt.Write(valid[:offset])
+			var length [4]byte
+			binary.BigEndian.PutUint32(length[:], uint32(len(tc.metadata)))
+			rebuilt.Write(length[:])
+			rebuilt.Write(tc.metadata)
+			rebuilt.Write(valid[metadataEnd:])
+			data := rebuilt.Bytes()
+			trailerAt := len(data) - 4 - sha256.Size
+			digest := sha256.Sum256(data[:trailerAt])
+			copy(data[trailerAt+4:], digest[:])
+			if _, err := walkArtifactV4Archive(bytes.NewReader(data), testArtifactV4ReaderLimits(), nil); err == nil ||
+				!strings.Contains(err.Error(), "unknown field") {
+				t.Fatalf("expected unknown metadata field rejection, got %v", err)
+			}
+		})
+	}
+}
+
 func TestWalkArtifactV4ArchivePropagatesVisitorError(t *testing.T) {
 	archive := makeArtifactV4ReaderArchive(t)
 	want := errors.New("visitor failed")
