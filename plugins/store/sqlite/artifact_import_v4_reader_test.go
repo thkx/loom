@@ -164,7 +164,7 @@ func TestWalkArtifactV4ArchiveRejectsUnknownMetadataFields(t *testing.T) {
 	metadataStart := offset + 4
 	metadataEnd := metadataStart + metadataLength
 	cases := []struct {
-		name string
+		name     string
 		metadata []byte
 	}{
 		{name: "unknown envelope member", metadata: []byte(`{"type":"header","header":{"workspace_id":"reader-ws","exported_at_ms":1},"unexpected":true}`)},
