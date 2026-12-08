@@ -148,6 +148,9 @@ func (s *Store) CaptureArtifact(ctx context.Context, in ArtifactCapture) (Artifa
 	if err != nil {
 		return out, err
 	}
+	if strings.TrimSpace(in.FileName) == "" {
+		return out, errors.New("artifact file name is required")
+	}
 	if (in.StepID != "" || in.EventID != "") && in.JobID == "" {
 		return out, errors.New("artifact step or event provenance requires a job ID")
 	}
