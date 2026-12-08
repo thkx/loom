@@ -229,7 +229,7 @@ Therefore `["compile,linux", "test"]` and `["compile", "linux", "test"]` collaps
 ### Proposed compatibility direction (not yet implemented)
 
 1. **V4 wire:** represent `depends_on` as an ordered JSON string array. An array preserves the DAG model and removes delimiter ambiguity for new V4 archives.
-2. **SQLite storage:** introduce an explicitly versioned encoding for newly written dependency lists (for example, a reserved prefix plus JSON array). Keep legacy unprefixed rows readable with the current comma-split interpretation. Do not guess whether an arbitrary legacy string is JSON.
+2. **SQLite storage:** add an explicit `depends_on_format` discriminator. Existing rows default to legacy comma-delimited decoding; new rows use structured JSON-array decoding. Do not use a magic prefix, because legacy values were never reserved against collisions.
 3. **V3 compatibility:** leave the V2/V3 wire contract unchanged. The V3 exporter continues to carry the persisted legacy/storage string as its existing string field; the V3 importer continues to preserve that string. New V4 import/export paths translate between the structured array and the versioned SQLite representation.
 4. **Legacy limitation:** for rows already written with commas in IDs, the original boundaries are irrecoverable. V4 export can only capture the current interpreted list; it cannot promise to reconstruct the pre-persistence input.
 5. **Tests before adoption:** cover empty dependencies, one and multiple dependencies, commas and reserved-prefix-looking values in IDs, legacy rows, new encoded rows, V3 export/import round trips, V4 array round trips, and mixed legacy/new rows in one job.
