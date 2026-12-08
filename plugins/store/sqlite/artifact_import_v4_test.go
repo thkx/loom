@@ -8,6 +8,8 @@ import (
 	"encoding/hex"
 	"strings"
 	"testing"
+
+	"github.com/thkx/loom/kernel/eventlog"
 )
 
 func testArtifactV4ImportLimits() ArtifactImportLimits {
