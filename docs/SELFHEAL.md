@@ -33,7 +33,7 @@
   "发到事件总线做前端展示"这类设计文档提过的其他用途）的通用性。
 
 **结论**：selfheal 规则引擎订阅 `step.after` Hook 作为"该检查一下了"的触发信号，但规则
-真正要分析的数据从 `eventlog.Logger.LoadEvents`（或者更精确地，增量读最近几条，见第3节）
+真正要分析的数据从 `api.SessionLog.Load` 读取当前会话的事件
 读，不是从 `HookCtx.Data` 读。这是对设计文档原方案的一处修正：**Hook 负责时机，事件日志
 负责数据，两者不是一回事**。
 
@@ -82,7 +82,7 @@
    - 规则接口 `Rule interface { Check(ctx, events []api.SessionEvent) (*AnomalySignal, error) }`，
      规则本身只读事件日志，不碰 Hook。
    - `ConsecutiveToolFailure`（同工具连续失败 N 次，N 可配置）。
-   - `TokenSpike`/`SlowStep`（只评估最新一次模型调用，与此前调用的平均值比较；历史异常不会在后续步骤重复触发）。
+   - `TokenSpike`/`SlowStep`（只评估最新一次模型调用；TokenSpike 忽略缺失用量，SlowStep 忽略非正耗时；与此前有效样本的平均值比较，历史异常不会在后续步骤重复触发）。
    - 一个 `step.after` Hook 订阅者：收到触发信号后，调 `api.SessionLog.Load` 读
      这个会话目前的全部事件，跑完所有规则，命中就 `Hooks.Emit` 一次 `anomaly.detected`
      （这是 selfheal 内部自己触发自己订阅的另一个事件，不是外部谁在等这个事件——目前
