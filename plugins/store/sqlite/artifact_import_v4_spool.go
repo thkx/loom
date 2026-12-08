@@ -83,5 +83,3 @@ func spoolArtifactV4Archive(ctx context.Context, source io.Reader, maxBytes int6
 	failed = false
 	return spool, nil
 }
-
-const artifactV4MaxArchiveBytes int64 = 512 << 20 // 512 MiB total archive, including framing.
