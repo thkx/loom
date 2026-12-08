@@ -686,7 +686,7 @@ func cmdArtifactImport(args []string) error {
 		MaxEventBytes: *maxEvent, MaxAggregateEventBytes: *maxTotalEvent,
 		MaxBlobBytes: *maxBlob, MaxAggregateBlobBytes: *maxTotalBlob,
 	}
-	if limits.MaxArchiveBytes <= 0 || limits.MaxMetadataBytes == 0 || limits.MaxRecords <= 0 ||
+	if limits.MaxArchiveBytes <= 0 || *maxMetadata <= 0 || limits.MaxRecords <= 0 ||
 		limits.MaxEventBytes <= 0 || limits.MaxAggregateEventBytes <= 0 ||
 		limits.MaxBlobBytes <= 0 || limits.MaxAggregateBlobBytes <= 0 {
 		return fmt.Errorf("必须为所有 -max-* 参数提供正整数限制")
