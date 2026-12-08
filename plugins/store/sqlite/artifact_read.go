@@ -37,22 +37,25 @@ func (s *Store) ReadArtifact(ctx context.Context, workspaceID, refID string, max
 
 	var ref ArtifactRef
 	var jobID, stepID, eventID sql.NullString
-	var capturedAtMS, storedSize int64
+	var capturedAtMS, storedSize, actualSize int64
 	err = tx.QueryRowContext(ctx, `SELECT r.workspace_id,r.id,r.sha256,r.job_id,r.step_id,r.event_id,
-		r.source_path,r.file_name,r.captured_at,b.size
+		r.source_path,r.file_name,r.captured_at,b.size,length(b.payload)
 		FROM artifact_refs r
 		JOIN artifact_blobs b ON b.workspace_id=r.workspace_id AND b.sha256=r.sha256
 		WHERE r.workspace_id=? AND r.id=?`, workspaceID, refID).Scan(
 		&ref.WorkspaceID, &ref.ID, &ref.SHA256, &jobID, &stepID, &eventID,
-		&ref.SourcePath, &ref.FileName, &capturedAtMS, &storedSize)
+		&ref.SourcePath, &ref.FileName, &capturedAtMS, &storedSize, &actualSize)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return zero, nil, fmt.Errorf("artifact reference %q not found in workspace %q", refID, workspaceID)
 		}
 		return zero, nil, fmt.Errorf("read artifact metadata: %w", err)
 	}
-	if storedSize < 0 || storedSize > maxBytes {
-		return zero, nil, fmt.Errorf("artifact size %d exceeds read limit %d", storedSize, maxBytes)
+	if storedSize < 0 || actualSize < 0 || actualSize != storedSize {
+		return zero, nil, errors.New("artifact payload size does not match stored metadata")
+	}
+	if actualSize > maxBytes {
+		return zero, nil, fmt.Errorf("artifact size %d exceeds read limit %d", actualSize, maxBytes)
 	}
 	if jobID.Valid {
 		ref.JobID = jobID.String
