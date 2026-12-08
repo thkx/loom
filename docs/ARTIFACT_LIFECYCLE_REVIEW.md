@@ -87,3 +87,20 @@ The tests use isolated probe tables and real SQLite Store connections. They vali
 6. Run race, rollback, migration, and snapshot-vs-GC tests before considering any runtime API.
 
 PR #9 remains design-only. The review does not claim these schema constraints or runtime behaviors already exist.
+
+
+## 7. Concrete filesystem TOCTOU finding in the existing pack tools
+
+A source-level check confirms that the path-guard limitation is present in current call sites, not merely a hypothetical concern:
+
+- `pathguard.Resolve` performs lexical containment checks, resolves the workspace root and nearest existing ancestor with `EvalSymlinks`, then returns a pathname. Its own comment warns that path components can be replaced between validation and I/O.
+- `plugins/pack/code` then calls `os.ReadFile(full)`, and for writes calls `os.MkdirAll(filepath.Dir(full), ...)` followed by `os.WriteFile(full, ...)`.
+- `plugins/pack/files` similarly calls `os.ReadDir(full)` and `os.Stat(full)` after Resolve.
+
+Therefore the existing guard blocks ordinary lexical and symlink escapes, but it does not make the subsequent filesystem operation atomic with validation. A process able to mutate workspace path components concurrently may redirect the operation after the check. The current code and tests explicitly scope this out; do not describe the path guard as race-safe.
+
+For Artifact Capture, the implementation should not accept a pathname that it resolves and opens later. Open the workspace root once and perform the final open relative to that root (Go's `os.Root` APIs are available at the repository's Go 1.27 baseline), then pass the already-open file handle into the capture reader. This narrows the path-swap escape window and makes the opened file descriptor—not a re-resolved pathname—the object being read. Keep the workspace-relative source path separately as provenance metadata.
+
+This does **not** make a concurrently modified regular file an atomic content snapshot: another writer can still change bytes while the open descriptor is being read. The first implementation must either require that the selected output is no longer being written / the workspace has no untrusted concurrent writer, or add a separately justified snapshot/stability mechanism. A before/after stat check is useful diagnostics but should not be presented as a proof against a hostile writer. Capture must hash the exact bytes it stores and publish blob plus ref only after the read and validation succeed.
+
+This finding does not justify changing every existing pack tool in the Artifact design PR. It is an explicit implementation gate for the future capture API; any broader pathguard hardening should be a separately scoped change with cross-platform tests.
