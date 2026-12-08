@@ -354,3 +354,16 @@ This is a real persisted-model gap, not just a V4 wire concern. A duplicate sequ
 The exact rollout choice (fail-open versus fail-closed for legacy databases with duplicates) should be decided as a compatibility/migration policy before changing Store.Open. The safe default is to preserve the data and surface the conflict, not auto-repair it.
 
 V4's uniqueness rule should remain `(session_id, seq)` and should be enforced at both archive preflight and the destination database boundary. This finding should be addressed in the shared Memory Import/Store line before a production V4 importer is built on top of it.
+
+### Implementation follow-up (2026-12-08)
+
+The event-sequence gap identified above has now been addressed on the shared Store/Memory Import branch in PR #14:
+
+- `ensureSessionEventSequenceConstraint` audits legacy rows for duplicate `(session_id, seq)` groups before installing a unique SQLite index.
+- Existing duplicate groups are preserved and reported as an actionable startup integrity error. Startup does not delete, rewrite, or renumber historical events.
+- The legacy non-unique index is removed after the unique index is installed.
+- Tests cover rejection of a second event with a distinct ID but duplicate session sequence, acceptance of the same sequence in a different session, and preservation of duplicate legacy rows when Store.Open refuses to proceed.
+- Implementation head `2288b246618f077e94b41266a4dbcb90ea76be25`; CI [47950168114](https://github.com/thkx/loom/actions/runs/47950168114) passed all seven jobs, including race tests and six cross-build targets.
+- The million-record Memory Import performance workflow [47950157972](https://github.com/thkx/loom/actions/runs/47950157972) is still pending at the time of this note.
+
+This closes the identified runtime/database enforcement gap on the PR #14 branch, subject to the pending performance workflow and final review. It does not freeze all V4 uniqueness semantics or imply Blob/Ref production storage exists.
