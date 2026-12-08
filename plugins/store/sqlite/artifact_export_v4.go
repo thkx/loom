@@ -186,6 +186,10 @@ func (s *Store) ExportArtifactArchive(ctx context.Context, workspaceID, workspac
 		return summary, err
 	}
 	for jobs.Next() {
+		if err := ctx.Err(); err != nil {
+			jobs.Close()
+			return summary, err
+		}
 		var job artifactV4Job
 		var errMsg, result sql.NullString
 		var endedAt sql.NullInt64
@@ -230,6 +234,10 @@ func (s *Store) ExportArtifactArchive(ctx context.Context, workspaceID, workspac
 		return summary, err
 	}
 	for steps.Next() {
+		if err := ctx.Err(); err != nil {
+			steps.Close()
+			return summary, err
+		}
 		var step artifactV4Step
 		var agent, output, errMsg, dependsOn, dependsOnFormat sql.NullString
 		if err := steps.Scan(&step.JobID, &step.StepID, &agent, &step.Input, &step.Status,
@@ -292,6 +300,10 @@ func (s *Store) ExportArtifactArchive(ctx context.Context, workspaceID, workspac
 		return summary, err
 	}
 	for events.Next() {
+		if err := ctx.Err(); err != nil {
+			events.Close()
+			return summary, err
+		}
 		var event artifactV4Event
 		var payload []byte
 		if err := events.Scan(&event.EventID, &event.SessionID, &event.Seq, &event.Kind, &event.TimeMS, &payload); err != nil {
@@ -322,6 +334,10 @@ func (s *Store) ExportArtifactArchive(ctx context.Context, workspaceID, workspac
 		return summary, err
 	}
 	for blobs.Next() {
+		if err := ctx.Err(); err != nil {
+			blobs.Close()
+			return summary, err
+		}
 		var blob artifactV4Blob
 		var payload []byte
 		if err := blobs.Scan(&blob.SHA256, &blob.SizeBytes, &blob.MediaType, &payload); err != nil {
@@ -365,6 +381,10 @@ func (s *Store) ExportArtifactArchive(ctx context.Context, workspaceID, workspac
 		return summary, err
 	}
 	for refs.Next() {
+		if err := ctx.Err(); err != nil {
+			refs.Close()
+			return summary, err
+		}
 		var ref artifactV4Ref
 		var jobID, stepID, eventSession sql.NullString
 		var job, step, event sql.NullString
