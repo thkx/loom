@@ -309,7 +309,6 @@ func (s *Store) DeleteArtifactRef(ctx context.Context, workspaceID, refID string
 	return true, nil
 }
 
-
 // DeleteWorkspaceArtifacts explicitly erases all artifact refs and blobs for
 // one workspace. It does not delete jobs, steps, or session history.
 func (s *Store) DeleteWorkspaceArtifacts(ctx context.Context, workspaceID string) (int64, int64, error) {
