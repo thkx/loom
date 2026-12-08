@@ -31,25 +31,25 @@ type artifactV4Preflight struct {
 	header          *artifactV4Header
 	jobs            map[string]struct{}
 	steps           map[artifactV4StepKey][]string
-	events           map[string]string
-	eventSequences   map[artifactV4EventKey]struct{}
-	blobs            map[string]struct{}
-	referencedBlobs  map[string]struct{}
-	refs              map[string]struct{}
-	identityBytes    int64
-	phase            int
-	summary          ArtifactExportSummary
+	events          map[string]string
+	eventSequences  map[artifactV4EventKey]struct{}
+	blobs           map[string]struct{}
+	referencedBlobs map[string]struct{}
+	refs            map[string]struct{}
+	identityBytes   int64
+	phase           int
+	summary         ArtifactExportSummary
 }
 
 func newArtifactV4Preflight() *artifactV4Preflight {
 	return &artifactV4Preflight{
-		jobs: make(map[string]struct{}),
-		steps: make(map[artifactV4StepKey][]string),
-		events: make(map[string]string),
-		eventSequences: make(map[artifactV4EventKey]struct{}),
-		blobs: make(map[string]struct{}),
+		jobs:            make(map[string]struct{}),
+		steps:           make(map[artifactV4StepKey][]string),
+		events:          make(map[string]string),
+		eventSequences:  make(map[artifactV4EventKey]struct{}),
+		blobs:           make(map[string]struct{}),
 		referencedBlobs: make(map[string]struct{}),
-		refs: make(map[string]struct{}),
+		refs:            make(map[string]struct{}),
 	}
 }
 
