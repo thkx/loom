@@ -133,6 +133,7 @@ func (r TokenSpike) Check(events []api.SessionEvent) (*api.AnomalySignal, error)
 	var totals []int
 	var latest api.SessionEvent
 	var latestTotal int
+	hasLatest := false
 	for _, ev := range events {
 		if ev.Kind != api.EventModelCall {
 			continue
@@ -143,9 +144,10 @@ func (r TokenSpike) Check(events []api.SessionEvent) (*api.AnomalySignal, error)
 		}
 		total := p.Response.Usage.Prompt + p.Response.Usage.Completion
 		latest, latestTotal = ev, total
+		hasLatest = true
 		totals = append(totals, total)
 	}
-	if latest.ID == "" && latest.Time.IsZero() {
+	if !hasLatest {
 		return nil, nil
 	}
 	if len(totals)-1 < minSamples {
@@ -194,11 +196,13 @@ func (r SlowStep) Check(events []api.SessionEvent) (*api.AnomalySignal, error) {
 	var latest api.SessionEvent
 	var latestDuration float64
 	var latestDurationValid bool
+	var latestModelSeen bool
 	for _, ev := range events {
 		if ev.Kind != api.EventModelCall {
 			prevTime = ev.Time
 			continue
 		}
+		latest, latestModelSeen, latestDurationValid = ev, true, false
 		if prevTime.IsZero() {
 			prevTime = ev.Time
 			continue
@@ -206,13 +210,13 @@ func (r SlowStep) Check(events []api.SessionEvent) (*api.AnomalySignal, error) {
 		d := ev.Time.Sub(prevTime).Seconds()
 		prevTime = ev.Time
 		if d < 0 {
-			// 时钟回拨或者事件顺序不对：忽略这个样本，不让一个负数污染滑动平均。
+			// 时钟回拨或者事件顺序不对：忽略这个样本，不让一个负数污染历史平均。
 			continue
 		}
-		latest, latestDuration, latestDurationValid = ev, d, true
+		latestDuration, latestDurationValid = d, true
 		durations = append(durations, d)
 	}
-	if !latestDurationValid || len(durations)-1 < minSamples {
+	if !latestModelSeen || !latestDurationValid || len(durations)-1 < minSamples {
 		return nil, nil
 	}
 	avg := averageF(durations[:len(durations)-1])
@@ -234,11 +238,11 @@ func average(xs []int) float64 {
 	if len(xs) == 0 {
 		return 0
 	}
-	sum := 0
+	sum := 0.0
 	for _, x := range xs {
-		sum += x
+		sum += float64(x)
 	}
-	return float64(sum) / float64(len(xs))
+	return sum / float64(len(xs))
 }
 
 func averageF(xs []float64) float64 {
