@@ -133,17 +133,27 @@ func (p *Plugin) onStepAfter(ctx context.Context, hc *api.HookCtx, rules []Rule)
 // 不提前设计。
 
 func (p *Plugin) markSignalReported(sig *api.AnomalySignal) bool {
-	if sig == nil { return false }
+	if sig == nil {
+		return false
+	}
 	eventID, _ := sig.Evidence["event_id"].(string)
 	if eventID == "" {
-		if seq, ok := sig.Evidence["event_seq"]; ok { eventID = fmt.Sprint(seq) }
+		if seq, ok := sig.Evidence["event_seq"]; ok {
+			eventID = fmt.Sprint(seq)
+		}
 	}
-	if eventID == "" { eventID = sig.Description }
+	if eventID == "" {
+		eventID = sig.Description
+	}
 	key := sig.SessionID + "\x00" + string(sig.Kind)
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.lastSignals == nil { p.lastSignals = make(map[string]string) }
-	if p.lastSignals[key] == eventID { return false }
+	if p.lastSignals == nil {
+		p.lastSignals = make(map[string]string)
+	}
+	if p.lastSignals[key] == eventID {
+		return false
+	}
 	p.lastSignals[key] = eventID
 	return true
 }
