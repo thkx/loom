@@ -195,3 +195,33 @@ func TestImportArtifactArchiveRollsBackOnGlobalEventIDCollision(t *testing.T) {
 		t.Fatalf("pre-existing event changed: count=%d", existingEvents)
 	}
 }
+
+func TestImportArtifactArchiveAcceptsEmptyWorkspaceSnapshot(t *testing.T) {
+	source := openArtifactTestStore(t)
+	var archive bytes.Buffer
+	if _, err := source.ExportArtifactArchive(context.Background(), "empty-ws", "/empty", &archive); err != nil {
+		t.Fatal(err)
+	}
+
+	destination := openArtifactTestStore(t)
+	summary, err := destination.ImportArtifactArchive(
+		context.Background(), bytes.NewReader(archive.Bytes()), "destination-ws", "/destination",
+		testArtifactV4ImportLimits(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary != (ArtifactExportSummary{}) {
+		t.Fatalf("empty snapshot produced non-empty summary: %+v", summary)
+	}
+	for _, table := range []string{"jobs", "artifact_blobs", "artifact_refs"} {
+		var count int
+		query := "SELECT COUNT(*) FROM " + table + " WHERE workspace_id=?"
+		if err := destination.DB.QueryRow(query, "destination-ws").Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if count != 0 {
+			t.Fatalf("empty import inserted %d rows into %s", count, table)
+		}
+	}
+}
