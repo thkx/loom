@@ -7,8 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strings"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/thkx/loom/kernel/eventlog"
@@ -274,8 +274,16 @@ func (s *Store) ImportArtifactArchive(
 	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM artifact_refs WHERE workspace_id=?", destinationWorkspaceID).Scan(&actual.Refs); err != nil {
 		return empty, err
 	}
-	if actual != appliedSummary {
-		return empty, fmt.Errorf("artifact import verification mismatch: records=%+v actual=%+v", appliedSummary, actual)
+	var projections int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM session_event_search_projection p
+		JOIN session_events e ON e.id=p.event_id
+		JOIN jobs j ON j.id=CASE WHEN instr(e.session_id, ':') > 0
+			THEN substr(e.session_id, 1, instr(e.session_id, ':') - 1) ELSE e.session_id END
+		WHERE j.workspace_id=?`, destinationWorkspaceID).Scan(&projections); err != nil {
+		return empty, err
+	}
+	if actual != appliedSummary || projections != actual.Events {
+		return empty, fmt.Errorf("artifact import verification mismatch: records=%+v actual=%+v projections=%d", appliedSummary, actual, projections)
 	}
 	if err := ctx.Err(); err != nil {
 		return empty, err
