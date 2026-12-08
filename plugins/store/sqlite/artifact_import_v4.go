@@ -3,12 +3,12 @@ package sqlite
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"strings"
+	"sort"
 	"time"
 
 	"github.com/thkx/loom/kernel/eventlog"
@@ -114,8 +114,6 @@ func (s *Store) ImportArtifactArchive(
 
 	// Check global Job IDs against legacy tables and orphaned session records
 	// before inserting. The transaction keeps this guard atomic with replay.
-	ids := make([]string, 0, len(newArtifactV4Preflight().jobs))
-	_ = ids
 	// Preflight state is reconstructed from the same private spool so its
 	// identities are available without retaining a second archive in memory.
 	identityPreflight := newArtifactV4Preflight()
@@ -126,9 +124,13 @@ func (s *Store) ImportArtifactArchive(
 	if _, err := identityPreflight.finish(); err != nil {
 		return empty, err
 	}
-	ids = make([]string, 0, len(identityPreflight.jobs))
+	ids := make([]string, 0, len(identityPreflight.jobs))
 	for id := range identityPreflight.jobs {
 		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	if _, err := spool.file.Seek(0, io.SeekStart); err != nil {
+		return empty, err
 	}
 	for start := 0; start < len(ids); start += memoryImportJobCollisionBatchSize {
 		end := start + memoryImportJobCollisionBatchSize
@@ -283,6 +285,3 @@ func (s *Store) ImportArtifactArchive(
 	}
 	return actual, nil
 }
-
-// Ensure the import transaction uses the same SQLite connection for all writes.
-var _ = sql.ErrNoRows
