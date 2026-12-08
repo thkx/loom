@@ -676,3 +676,48 @@ func TestExportArtifactArchiveUsesOneReadSnapshot(t *testing.T) {
 		t.Fatalf("concurrent write should remain committed in the database, got %d jobs", jobs)
 	}
 }
+
+
+func TestCaptureArtifactFromWorkspaceRejectsDifferentJobRoot(t *testing.T) {
+	s := openArtifactTestStore(t)
+	jobRoot := t.TempDir()
+	callerRoot := t.TempDir()
+	for _, root := range []string{jobRoot, callerRoot} {
+		if err := os.WriteFile(filepath.Join(root, "result.txt"), []byte("payload"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.JobStart("job-root-identity", "task", "ws-root-identity", jobRoot); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := s.CaptureArtifactFromWorkspace(context.Background(), callerRoot, ArtifactCapture{
+		WorkspaceID: "ws-root-identity", RefID: "wrong-root-ref", JobID: "job-root-identity",
+		SourcePath: "result.txt", FileName: "result.txt", MaxBytes: 1024,
+	})
+	if err == nil || !strings.Contains(err.Error(), "does not match the job workspace path") {
+		t.Fatalf("expected job workspace root mismatch, got %v", err)
+	}
+
+	var refs, blobs int
+	if err := s.DB.QueryRow("SELECT COUNT(*) FROM artifact_refs").Scan(&refs); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DB.QueryRow("SELECT COUNT(*) FROM artifact_blobs").Scan(&blobs); err != nil {
+		t.Fatal(err)
+	}
+	if refs != 0 || blobs != 0 {
+		t.Fatalf("rejected root mismatch persisted artifacts: refs=%d blobs=%d", refs, blobs)
+	}
+
+	ref, err := s.CaptureArtifactFromWorkspace(context.Background(), jobRoot, ArtifactCapture{
+		WorkspaceID: "ws-root-identity", RefID: "correct-root-ref", JobID: "job-root-identity",
+		SourcePath: "result.txt", FileName: "result.txt", MaxBytes: 1024,
+	})
+	if err != nil {
+		t.Fatalf("matching job workspace root should capture: %v", err)
+	}
+	if ref.ID != "correct-root-ref" {
+		t.Fatalf("unexpected captured ref: %+v", ref)
+	}
+}
