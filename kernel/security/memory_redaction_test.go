@@ -6,10 +6,10 @@ import (
 )
 
 func TestRedactMemoryPayloadNormalizesSensitiveKeys(t *testing.T) {
-	input := `{"api_key":"key-secret","refresh-token":"refresh-secret","clientSecret":"client-secret","token_value":"token-secret","x-token-value":"header-token-secret","safe":"visible","nested":{"private_key":"private-secret"}}`
+	input := `{"api_key":"key-secret","refresh-token":"refresh-secret","clientSecret":"client-secret","token_value":"token-secret","x-token-value":"header-token-secret","Cookie":"session-cookie-secret","safe":"visible","nested":{"private_key":"private-secret"}} trailing cookie=plain-cookie-secret`
 	got := RedactMemoryPayload(input)
 
-	for _, secret := range []string{"key-secret", "refresh-secret", "client-secret", "token-secret", "header-token-secret", "private-secret"} {
+	for _, secret := range []string{"key-secret", "refresh-secret", "client-secret", "token-secret", "header-token-secret", "session-cookie-secret", "plain-cookie-secret", "private-secret"} {
 		if strings.Contains(got, secret) {
 			t.Fatalf("redacted payload contains %q: %s", secret, got)
 		}
@@ -17,8 +17,8 @@ func TestRedactMemoryPayloadNormalizesSensitiveKeys(t *testing.T) {
 	if !strings.Contains(got, "visible") {
 		t.Fatalf("redaction removed non-sensitive value: %s", got)
 	}
-	if strings.Count(got, RedactedValue) != 6 {
-		t.Fatalf("expected six redacted values, got %s", got)
+	if strings.Count(got, RedactedValue) != 8 {
+		t.Fatalf("expected eight redacted values, got %s", got)
 	}
 }
 
