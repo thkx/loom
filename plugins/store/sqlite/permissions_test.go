@@ -16,15 +16,23 @@ func TestOpenRestrictsDatabaseFilePermissions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open database: %v", err)
 	}
+	if err := store.JobStart("permission-check", "permission check", "workspace", t.TempDir()); err != nil {
+		t.Fatalf("write database: %v", err)
+	}
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		info, err := os.Stat(path + suffix)
+		if os.IsNotExist(err) && suffix != "" {
+			continue
+		}
+		if err != nil {
+			t.Fatalf("stat database%s: %v", suffix, err)
+		}
+		if got := info.Mode().Perm() & 0o077; got != 0 {
+			t.Errorf("database%s permissions expose data to group/other users: mode=%#o", suffix, info.Mode().Perm())
+		}
+	}
 	if err := store.Close(); err != nil {
 		t.Fatalf("close database: %v", err)
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatalf("stat database: %v", err)
-	}
-	if got := info.Mode().Perm() & 0o077; got != 0 {
-		t.Fatalf("database permissions expose data to group/other users: mode=%#o", info.Mode().Perm())
 	}
 }
 
