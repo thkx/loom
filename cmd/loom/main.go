@@ -138,13 +138,28 @@ func setupTracing() func() {
 		trace.SetDefaultExporter(trace.NewJSONLExporter(os.Stderr))
 		return func() {}
 	}
-	f, err := os.OpenFile(target, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := openPrivateTraceFile(target)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "警告：打开追踪日志文件失败，追踪已关闭：", err)
 		return func() {}
 	}
 	trace.SetDefaultExporter(trace.NewJSONLExporter(f))
 	return func() { f.Close() }
+}
+
+// openPrivateTraceFile keeps trace output owner-readable because spans may
+// contain task metadata, tool names, paths, and error details. Chmod also
+// tightens an existing file whose permissions were broader than 0600.
+func openPrivateTraceFile(path string) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := f.Chmod(0o600); err != nil {
+		_ = f.Close()
+		return nil, fmt.Errorf("restrict trace file permissions: %w", err)
+	}
+	return f, nil
 }
 
 // extractEnvFlag 在子命令自己的 flag.FlagSet 解析之前，先单独摘出全局的 -env <path>，
