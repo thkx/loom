@@ -462,6 +462,7 @@ func TestExportArtifactArchiveWritesSnapshotFramesAndOpaquePayloads(t *testing.T
 	var kinds []string
 	var gotEventPayload, gotBlobPayload []byte
 	var gotBlobDigest string
+	var gotDependencies []string
 	for offset < trailerAt {
 		if trailerAt-offset < 4 {
 			t.Fatal("truncated metadata length")
@@ -489,6 +490,14 @@ func TestExportArtifactArchiveWritesSnapshotFramesAndOpaquePayloads(t *testing.T
 		offset += int(payloadLen)
 		kinds = append(kinds, kind)
 		switch kind {
+		case "step":
+			var step map[string]json.RawMessage
+			if err := json.Unmarshal(envelope["step"], &step); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(step["depends_on"], &gotDependencies); err != nil {
+				t.Fatal(err)
+			}
 		case "session_event":
 			var event map[string]json.RawMessage
 			if err := json.Unmarshal(envelope["event"], &event); err != nil {
@@ -519,6 +528,9 @@ func TestExportArtifactArchiveWritesSnapshotFramesAndOpaquePayloads(t *testing.T
 	}
 	if !bytes.Equal(gotEventPayload, eventPayload) {
 		t.Fatalf("event payload bytes changed: %v", gotEventPayload)
+	}
+	if len(gotDependencies) != 2 || gotDependencies[0] != "dep-a" || gotDependencies[1] != "dep,b" {
+		t.Fatalf("V4 dependency array lost structured values: %v", gotDependencies)
 	}
 	wantBlob := []byte{0, 1, 2, 0xff}
 	if !bytes.Equal(gotBlobPayload, wantBlob) {
