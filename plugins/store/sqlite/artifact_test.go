@@ -505,3 +505,61 @@ func TestExportArtifactArchiveWritesSnapshotFramesAndOpaquePayloads(t *testing.T
 		t.Fatalf("blob digest mismatch: %s", gotBlobDigest)
 	}
 }
+
+
+type artifactExportHookWriter struct {
+	buf  bytes.Buffer
+	once sync.Once
+	hook func()
+}
+
+func (w *artifactExportHookWriter) Write(p []byte) (int, error) {
+	w.once.Do(w.hook)
+	return w.buf.Write(p)
+}
+
+func TestExportArtifactArchiveUsesOneReadSnapshot(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "artifact-export-snapshot.db")
+	exportStore, err := Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer exportStore.Close()
+	writerStore, err := Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writerStore.Close()
+
+	if err := exportStore.JobStart("job-before-export", "initial", "ws-snapshot", "/workspace"); err != nil {
+		t.Fatal(err)
+	}
+
+	writer := &artifactExportHookWriter{
+		hook: func() {
+			if err := writerStore.JobStart("job-during-export", "concurrent", "ws-snapshot", "/workspace"); err != nil {
+				t.Errorf("concurrent writer could not commit during export: %v", err)
+			}
+		},
+	}
+	summary, err := exportStore.ExportArtifactArchive(context.Background(), "ws-snapshot", "/workspace", writer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary.Jobs != 1 {
+		t.Fatalf("export should contain the initial snapshot only, got %+v", summary)
+	}
+	if !bytes.Contains(writer.buf.Bytes(), []byte("job-before-export")) {
+		t.Fatal("archive omitted the job present when the read snapshot began")
+	}
+	if bytes.Contains(writer.buf.Bytes(), []byte("job-during-export")) {
+		t.Fatal("archive included a job committed after the read snapshot began")
+	}
+	var jobs int
+	if err := exportStore.DB.QueryRow("SELECT COUNT(*) FROM jobs WHERE workspace_id='ws-snapshot'").Scan(&jobs); err != nil {
+		t.Fatal(err)
+	}
+	if jobs != 2 {
+		t.Fatalf("concurrent write should remain committed in the database, got %d jobs", jobs)
+	}
+}
