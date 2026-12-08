@@ -408,7 +408,9 @@ func TestSlowStepDoesNotReuseHistoricalOutlierWhenLatestTimestampRegresses(t0 *t
 		modelEvent("job-1", 10, 10, base.Add(62*time.Second)),
 	}
 	sig, err := (SlowStep{Multiplier: 3, MinSamples: 3}).Check(events)
-	if err != nil { t.Fatalf("unexpected error: %v", err) }
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
 	if sig != nil {
 		t.Fatalf("invalid latest timestamp must not re-report an earlier outlier: %+v", sig)
 	}
@@ -429,7 +431,9 @@ func TestSlowStepDoesNotRepeatHistoricalOutlierWhenLatestIsNormal(t0 *testing.T)
 		modelEvent("job-1", 10, 10, base.Add(68*time.Second)),
 	}
 	sig, err := (SlowStep{Multiplier: 3, MinSamples: 3}).Check(events)
-	if err != nil { t.Fatalf("unexpected error: %v", err) }
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
 	if sig != nil {
 		t.Fatalf("historical slow call must not be re-reported after a normal latest call: %+v", sig)
 	}
