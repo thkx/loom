@@ -678,12 +678,15 @@ func cmdArtifactImport(args []string) error {
 	if strings.TrimSpace(*inPath) == "" {
 		return fmt.Errorf("必须指定 -in 归档路径")
 	}
+	if *maxMetadata > int64(^uint32(0)) {
+		return fmt.Errorf("-max-metadata-bytes 不能超过 %d", uint64(^uint32(0)))
+	}
 	limits := sqlite.ArtifactImportLimits{
-		MaxArchiveBytes: *maxArchive, MaxMetadataBytes: *maxMetadata, MaxRecords: *maxRecords,
+		MaxArchiveBytes: *maxArchive, MaxMetadataBytes: uint32(*maxMetadata), MaxRecords: *maxRecords,
 		MaxEventBytes: *maxEvent, MaxAggregateEventBytes: *maxTotalEvent,
 		MaxBlobBytes: *maxBlob, MaxAggregateBlobBytes: *maxTotalBlob,
 	}
-	if limits.MaxArchiveBytes <= 0 || limits.MaxMetadataBytes <= 0 || limits.MaxRecords <= 0 ||
+	if limits.MaxArchiveBytes <= 0 || limits.MaxMetadataBytes == 0 || limits.MaxRecords <= 0 ||
 		limits.MaxEventBytes <= 0 || limits.MaxAggregateEventBytes <= 0 ||
 		limits.MaxBlobBytes <= 0 || limits.MaxAggregateBlobBytes <= 0 {
 		return fmt.Errorf("必须为所有 -max-* 参数提供正整数限制")
