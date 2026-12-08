@@ -34,8 +34,9 @@ type ArtifactCapture struct {
 
 // CaptureArtifactFromWorkspace opens sourcePath relative to workspaceRoot using
 // os.Root, so symlinks and path traversal cannot escape the workspace. The
-// opened file handle is passed directly to CaptureArtifact; the path is never
-// checked and then reopened by name.
+// opened file handle is passed directly to the bounded capture path; the path
+// is never checked and then reopened by name. Job-root identity is checked
+// against the stored workspace path inside the capture transaction.
 func (s *Store) CaptureArtifactFromWorkspace(ctx context.Context, workspaceRoot string, in ArtifactCapture) (ArtifactRef, error) {
 	var zero ArtifactRef
 	if strings.TrimSpace(workspaceRoot) == "" {
