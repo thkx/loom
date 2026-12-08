@@ -295,3 +295,41 @@ func TestArtifactCLIImportRequiresExplicitPositiveLimits(t *testing.T) {
 		t.Fatalf("expected negative metadata limit to be rejected, got %v", err)
 	}
 }
+
+
+func TestOpenPrivateTraceFileRestrictsNewAndExistingFiles(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows file access is governed by ACLs")
+	}
+	root := t.TempDir()
+	for _, tc := range []struct {
+		name string
+		mode os.FileMode
+	}{
+		{name: "new file", mode: 0},
+		{name: "existing permissive file", mode: 0o644},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(root, tc.name+".jsonl")
+			if tc.mode != 0 {
+				if err := os.WriteFile(path, []byte("existing trace\\n"), tc.mode); err != nil {
+					t.Fatalf("create existing trace file: %v", err)
+				}
+			}
+			f, err := openPrivateTraceFile(path)
+			if err != nil {
+				t.Fatalf("open private trace file: %v", err)
+			}
+			if err := f.Close(); err != nil {
+				t.Fatalf("close trace file: %v", err)
+			}
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatalf("stat trace file: %v", err)
+			}
+			if got := info.Mode().Perm(); got != 0o600 {
+				t.Fatalf("trace file mode = %#o, want 0600", got)
+			}
+		})
+	}
+}
