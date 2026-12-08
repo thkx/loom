@@ -225,3 +225,56 @@ func TestCaptureArtifactFromWorkspaceRejectsNonRegularFile(t *testing.T) {
 		t.Fatal("expected directory capture to be rejected")
 	}
 }
+
+
+func TestDeleteArtifactRefCollectsOnlyLastWorkspaceReference(t *testing.T) {
+	s := openArtifactTestStore(t)
+	payload := []byte("shared artifact")
+	capture := func(workspaceID, refID string) ArtifactRef {
+		t.Helper()
+		ref, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
+			WorkspaceID: workspaceID, RefID: refID, SourcePath: "src/file",
+			Reader: bytes.NewReader(payload), MaxBytes: 1024,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ref
+	}
+	first := capture("ws-a", "ref-a1")
+	capture("ws-a", "ref-a2")
+	capture("ws-b", "ref-b1")
+
+	deleted, err := s.DeleteArtifactRef(context.Background(), "ws-a", "ref-a1")
+	if err != nil || !deleted {
+		t.Fatalf("delete first ref: deleted=%v err=%v", deleted, err)
+	}
+	var count int
+	if err := s.DB.QueryRow("SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id='ws-a' AND sha256=?", first.SHA256).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatal("blob must remain while another ref exists")
+	}
+
+	deleted, err = s.DeleteArtifactRef(context.Background(), "ws-a", "ref-a2")
+	if err != nil || !deleted {
+		t.Fatalf("delete final ref: deleted=%v err=%v", deleted, err)
+	}
+	if err := s.DB.QueryRow("SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id='ws-a' AND sha256=?", first.SHA256).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatal("last reference deletion must collect the workspace blob")
+	}
+	if err := s.DB.QueryRow("SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id='ws-b' AND sha256=?", first.SHA256).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatal("collection in one workspace must not affect another workspace")
+	}
+	deleted, err = s.DeleteArtifactRef(context.Background(), "ws-a", "missing")
+	if err != nil || deleted {
+		t.Fatalf("missing ref should be a no-op: deleted=%v err=%v", deleted, err)
+	}
+}
