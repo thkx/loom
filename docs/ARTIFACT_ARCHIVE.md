@@ -53,7 +53,7 @@ Import fully spools and validates the archive before opening the destination tra
 
 The SQLite Store provides two workspace-scoped metadata/payload APIs:
 
-- `SearchArtifacts(ctx, workspaceID, query, limit)` performs a bounded substring search over filename, source path, provenance IDs, and digest. It returns provenance metadata only; it does not inspect Blob payloads. The result limit defaults to 10 when non-positive and is capped at 100.
+- `SearchArtifacts(ctx, workspaceID, query, limit)` performs a result-bounded substring search over filename, source path, provenance IDs, and digest. It returns provenance metadata only; it does not inspect Blob payloads. The result limit defaults to 10 when non-positive and is capped at 100. Matching is ASCII case-insensitive; non-ASCII text is matched exactly because SQLite's built-in `lower()` does not perform Unicode case folding. The query scans provenance rows in the requested workspace, so the result cap does not bound total scan work.
 - `ReadArtifact(ctx, workspaceID, refID, maxBytes)` retrieves one reference and its payload. A positive caller-supplied byte limit is mandatory. The read checks stored size against SQLite's actual BLOB length before loading bytes, then verifies SHA-256 before returning the payload. References are resolved only within the requested workspace.
 
 Search is not a content index. To inspect captured bytes, callers must first identify a reference and then explicitly call the bounded read API.
