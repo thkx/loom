@@ -2,11 +2,11 @@ package sqlite
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
