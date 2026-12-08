@@ -294,7 +294,6 @@ func TestArtifactV4ExportImportExportPreservesPayloadAndProvenance(t *testing.T)
 	}
 }
 
-
 func TestImportArtifactArchivePreservesRawEventAndRedactsSearchProjection(t *testing.T) {
 	const rawPayload = `{"type":"tool_result","api_key":"sk-test-secretvalue123456789","message":"deployment completed"}`
 	const secret = "sk-test-secretvalue123456789"
