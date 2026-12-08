@@ -1,8 +1,8 @@
 package sqlite
 
 import (
-	"bytes"
 	"bufio"
+	"bytes"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/binary"
