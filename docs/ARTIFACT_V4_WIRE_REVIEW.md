@@ -97,6 +97,14 @@ The probe validates record order and closure, but it does not implement destinat
 7. Trailer: `uint32_be(0xffffffff)`, then the raw 32-byte SHA-256 of magic plus every exact frame byte, then physical EOF. No bytes may follow.
 8. Resource limits: independent total archive, per-frame and aggregate metadata, per-event and aggregate event payload, per-Blob and aggregate Blob payload, record count, per-field identity, aggregate identity/cardinality, spool reservation, SQLite/WAL headroom, and concurrent-import limits. Numeric values remain open until end-to-end evidence supports them.
 
+## Session-event payload byte semantics (2026-12-08)
+
+The current API declares `SessionEvent.Payload` as `json.RawMessage`, and the normal `eventlog.Logger` path creates it with `json.Marshal`. However, the SQLite `Store.AppendEvent` path binds the supplied bytes directly as TEXT and does not call `json.Valid` or enforce UTF-8. The redaction projection attempts JSON decoding, but deliberately falls back to text redaction when decoding fails. Therefore the storage boundary does not guarantee that every historical payload is valid JSON or valid UTF-8.
+
+**V4 decision:** treat session-event payload frames as opaque stored bytes. Preserve the exact bytes; validate only the declared frame length and archive integrity digest. Do not parse, normalize, UTF-8-repair, or JSON-remarshal event payloads during export/import. The redacted search projection remains derived data and is rebuilt separately using the existing JSON-aware-then-text-fallback redaction behavior.
+
+This is deliberately different from V4 metadata, which remains strict UTF-8 JSON with duplicate-key and depth checks. It preserves unusual historical event bytes and avoids changing replay provenance. New event producers should continue to use the Logger's JSON-marshaled path; the archive format does not retroactively impose a stronger constraint on existing stored rows.
+
 ## Exit criteria before production implementation
 
 - Reconcile the timestamp rule and identity grammar with existing Loom IDs and session ownership helpers.
