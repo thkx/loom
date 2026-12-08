@@ -126,7 +126,6 @@ func TestExportV3RejectsLossyStructuredDependencies(t *testing.T) {
 	}
 }
 
-
 func TestStepDependenciesEmptyJSONArrayRoundTrips(t *testing.T) {
 	store, err := Open(filepath.Join(t.TempDir(), "empty-dependencies.db"))
 	if err != nil {
