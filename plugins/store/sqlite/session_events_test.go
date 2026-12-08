@@ -100,7 +100,6 @@ func TestLoadEventsForUnknownSessionReturnsEmptyNotError(t *testing.T) {
 	}
 }
 
-
 func TestAppendEventRejectsDuplicateSessionSequence(t *testing.T) {
 	st := newTestStore(t)
 	first := eventlog.Row{ID: "seq-first", SessionID: "job-seq", Seq: 4, Kind: "user_input", Payload: "{}"}
