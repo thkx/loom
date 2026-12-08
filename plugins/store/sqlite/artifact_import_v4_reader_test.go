@@ -9,6 +9,9 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/thkx/loom/kernel/eventlog"
 )
 
 func testArtifactV4ReaderLimits() artifactV4ReaderLimits {
@@ -26,6 +29,9 @@ func makeArtifactV4ReaderArchive(t *testing.T) []byte {
 	t.Helper()
 	store := openArtifactTestStore(t)
 	if err := store.JobStart("reader-job", "task", "reader-ws", "/workspace"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AppendEvent(eventlog.Row{ID: "reader-event", SessionID: "reader-job", Seq: 0, Kind: "raw", Time: time.UnixMilli(10), Payload: "event-payload"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.CaptureArtifact(context.Background(), ArtifactCapture{
@@ -64,13 +70,13 @@ func TestWalkArtifactV4ArchiveStreamsFramesAndPayloads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(types, ",") != "header,job,artifact_blob,artifact_ref" {
+	if strings.Join(types, ",") != "header,job,session_event,artifact_blob,artifact_ref" {
 		t.Fatalf("unexpected record order: %v", types)
 	}
 	if blobPayload != "blob-payload" {
 		t.Fatalf("unexpected blob payload %q", blobPayload)
 	}
-	if summary.Records != 4 || summary.Blobs != 1 || summary.BlobBytes != int64(len(blobPayload)) {
+	if summary.Records != 5 || summary.Events != 1 || summary.EventBytes != int64(len("event-payload")) || summary.Blobs != 1 || summary.BlobBytes != int64(len(blobPayload)) {
 		t.Fatalf("unexpected reader summary: %+v", summary)
 	}
 }
@@ -107,6 +113,13 @@ func TestWalkArtifactV4ArchiveEnforcesIndependentPayloadBudgets(t *testing.T) {
 	if _, err := walkArtifactV4Archive(bytes.NewReader(archive), limits, nil); err == nil ||
 		!strings.Contains(err.Error(), "blob payload budget") {
 		t.Fatalf("expected blob-specific budget error, got %v", err)
+	}
+
+	limits = testArtifactV4ReaderLimits()
+	limits.MaxEventBytes = 2
+	if _, err := walkArtifactV4Archive(bytes.NewReader(archive), limits, nil); err == nil ||
+		!strings.Contains(err.Error(), "event payload budget") {
+		t.Fatalf("expected event-specific budget error, got %v", err)
 	}
 
 	limits = testArtifactV4ReaderLimits()
