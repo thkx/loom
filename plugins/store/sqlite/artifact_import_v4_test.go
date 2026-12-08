@@ -11,8 +11,8 @@ import (
 
 func testArtifactV4ImportLimits() ArtifactImportLimits {
 	return ArtifactImportLimits{
-		MaxArchiveBytes:       8 << 20,
-		MaxMetadataBytes:      1 << 20,
+		MaxArchiveBytes:        8 << 20,
+		MaxMetadataBytes:       1 << 20,
 		MaxRecords:             100,
 		MaxEventBytes:          1 << 20,
 		MaxAggregateEventBytes: 2 << 20,
