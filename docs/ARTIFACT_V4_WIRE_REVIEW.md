@@ -167,7 +167,7 @@ This matrix makes the current full-record fixture's field contract reviewable in
 | Envelope | `type`, exactly one matching nested object | none | none |
 | `header` | `workspace_id` (non-empty string), `exported_at_ms` (int64) | `workspace_path` (non-empty string) | forbidden |
 | `job` | `id`, `execution_mode`, `workspace_id` (non-empty strings); `task`, `status` (strings); `spent` (finite JSON number); `created_at_unix_s` (int64) | `workspace_path`, `error`, `result` (non-empty strings); `ended_at_unix_s` (int64) | forbidden |
-| `step` | `job_id`, `step_id` (non-empty strings); `input`, `status` (strings); `updated_at_unix_s` (int64) | `agent`, `output`, `error`, `depends_on` (non-empty strings) | forbidden |
+| `step` | `job_id`, `step_id` (non-empty strings); `input`, `status` (strings); `updated_at_unix_s` (int64) | `agent`, `output`, `error` (non-empty strings); `depends_on` (ordered array of non-empty strings) | forbidden |
 | `session_event` | `event_id`, `session_id` (non-empty strings); `kind` (string); `seq`, `time_ms`, `payload_size_bytes` (int64) | none | raw event bytes; length must equal `payload_size_bytes` |
 | `artifact_blob` | `sha256`, `media_type` (non-empty strings); `size_bytes` (int64) | none | raw Blob bytes; size and SHA-256 must match |
 | `artifact_ref` | `id`, `source_path`, `file_name`, `sha256` (non-empty strings); `captured_at_ms` (int64) | `job_id`, `step_id`, `event_id` (non-empty strings when present) | forbidden |
@@ -184,7 +184,7 @@ This matrix makes the current full-record fixture's field contract reviewable in
 ### Decisions still required before freezing
 
 - Compare every candidate member against the actual persisted Job, Step, Event, Blob, and Ref models and SQL columns; explicitly mark fields as provenance-only, remapped, derived, or omitted on import.
-- Decide whether `depends_on` is a string encoding or a structured list, based on the real Step model rather than this fixture.
+- Align the test-only fixture with the runtime Step model: `depends_on` is an ordered list on V4 wire, with explicit legacy/new storage decoding.
 - Decide the representation and precision of `spent`; do not silently round a fractional value.
 - Define omitted-vs-null behavior, enum policy, and whether optional empty strings are permitted.
 - Define path normalization and byte limits separately from opaque ID limits.
@@ -397,3 +397,6 @@ The timestamp, `spent`, and `depends_on` findings above supersede earlier provis
 - `spent` remains a finite IEEE-754 binary64 semantic value, encoded as a JSON number that round-trips exactly to the same float64.
 - V4 `depends_on` is an ordered JSON string array. New SQLite rows need an explicit encoding-version discriminator (rather than a magic string prefix); legacy rows retain their current comma-split interpretation. V2/V3 wire semantics do not change.
 - The V4 production codec/importer remains blocked on the remaining open contract items and end-to-end resource measurements. These are design decisions, not authorization to implement a partial writer or importer.
+
+
+The existing Store implementation confirms the migration shape: `SaveStep` currently uses `strings.Join(dependsOn, ",")`; `LoadSteps` uses `strings.Split(dep, ",")`. A schema discriminator is the minimal collision-free way to distinguish new structured rows from old rows. A magic prefix is not safe because legacy dependency values were not reserved against such a prefix. This does not recover commas already lost by legacy persistence; it only makes new writes lossless.
