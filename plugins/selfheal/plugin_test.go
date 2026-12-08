@@ -68,7 +68,9 @@ func seedFailures(t *testing.T, log *memSessionLog, sessionID, tool string, n in
 	t.Helper()
 	base := time.Now()
 	for i := 0; i < n; i++ {
-		log.events[sessionID] = append(log.events[sessionID], toolEvent(sessionID, tool, "", "confirm", base.Add(time.Duration(i)*time.Second)))
+		log.events[sessionID] = append(log.events[sessionID], toolEventWithOutcome(
+			sessionID, tool, "error: failed", "allow", true, false, base.Add(time.Duration(i)*time.Second),
+		))
 	}
 }
 
@@ -166,7 +168,7 @@ func TestPluginReportsEachAnomalyEventOnlyOnce(t *testing.T) {
 		toolEvent("job-dedupe", "write_file", "ok", "allow", base))
 	for i := 0; i < 3; i++ {
 		log.events["job-dedupe"] = append(log.events["job-dedupe"],
-			toolEvent("job-dedupe", "write_file", "", "confirm", base.Add(time.Duration(i+1)*time.Second)))
+			toolEventWithOutcome("job-dedupe", "write_file", "error: failed", "allow", true, false, base.Add(time.Duration(i+1)*time.Second)))
 	}
 	if _, _, err := bus.Emit(context.Background(), hc); err != nil {
 		t.Fatalf("Emit after a new failure streak failed: %v", err)
