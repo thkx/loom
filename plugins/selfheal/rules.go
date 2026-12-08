@@ -145,12 +145,16 @@ func (r TokenSpike) Check(events []api.SessionEvent) (*api.AnomalySignal, error)
 		total := p.Response.Usage.Prompt + p.Response.Usage.Completion
 		latest, latestTotal = ev, total
 		hasLatest = true
-		totals = append(totals, total)
+		// Missing/zero usage is not a valid baseline sample. Some providers omit
+		// usage metadata; counting those as zero would distort the average.
+		if total > 0 {
+			totals = append(totals, total)
+		}
 	}
 	if !hasLatest {
 		return nil, nil
 	}
-	if len(totals)-1 < minSamples {
+	if latestTotal <= 0 || len(totals) < minSamples+1 {
 		return nil, nil
 	}
 	avg := average(totals[:len(totals)-1])
@@ -209,12 +213,12 @@ func (r SlowStep) Check(events []api.SessionEvent) (*api.AnomalySignal, error) {
 		}
 		d := ev.Time.Sub(prevTime).Seconds()
 		prevTime = ev.Time
-		if d < 0 {
-			// 时钟回拨或者事件顺序不对：忽略这个样本，不让一个负数污染历史平均。
+		if d <= 0 {
+			// 时钟回拨或时间戳精度不足：当前模型调用不能作为有效耗时样本。
 			continue
 		}
 		latestDuration, latestDurationValid = d, true
-		durations = append(durations, d)
+		durations = append(d)
 	}
 	if !latestModelSeen || !latestDurationValid || len(durations)-1 < minSamples {
 		return nil, nil
