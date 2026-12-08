@@ -9,7 +9,7 @@ specification.
 
 ## Framing
 
-- Magic: the eight bytes `LOOMAR4\\n`.
+- Magic: the eight bytes `LOOMAR4\n`.
 - Each record: a 4-byte big-endian metadata length, that many UTF-8 JSON
   metadata bytes, an 8-byte big-endian payload length, then exactly that many
   opaque payload bytes.
