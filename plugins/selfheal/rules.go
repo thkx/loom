@@ -218,7 +218,7 @@ func (r SlowStep) Check(events []api.SessionEvent) (*api.AnomalySignal, error) {
 			continue
 		}
 		latestDuration, latestDurationValid = d, true
-		durations = append(d)
+		durations = append(durations, d)
 	}
 	if !latestModelSeen || !latestDurationValid || len(durations)-1 < minSamples {
 		return nil, nil
