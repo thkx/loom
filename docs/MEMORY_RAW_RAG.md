@@ -113,6 +113,10 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 
 **安全边界：** 当前脱敏是 best-effort heuristic，不是完整 DLP，也不能保证识别所有秘密（例如任意编码、拆分或未知凭据格式）。不能把它当成 raw source 加密或防泄漏的替代品。下一步仍需评估静态加密、密钥生命周期、导出保护和 retention。保留/清理策略必须覆盖原始事件、派生索引和关联导出/备份；需要先定义明确的保留范围和 dry-run，再实现删除。
 
+### 6.3 Artifact capture 设计状态
+
+Artifact capture 的最小设计提案见 [RAW_ARTIFACT_CAPTURE.md](RAW_ARTIFACT_CAPTURE.md)。当前仅提出 SQLite BLOB + SHA-256 内容寻址 + provenance refs 的候选方案；尚未实现，不应将其描述为现有能力。必须先完成 retention 验证，并通过典型产物体积/性能测量确定对象大小上限；导出/import round-trip 也是稳定实现的前置条件。 当前 Memory Export V2 是单向 memory/history archive，不是完整工作区备份，也没有 importer。未来导入必须将任务标记为不可执行的 archive 记录：`loom resume` 必须拒绝，Store 启动恢复逻辑不得改写其历史状态；具体设计见 Artifact Capture 提案第 14–15 节。
+
 ## 7. 分阶段落地
 
 ### R1：Raw Foundation
