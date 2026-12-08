@@ -408,7 +408,6 @@ func TestMemorySearchProjectionRedactsSecretsButPreservesRawEvidence(t *testing.
 	}
 }
 
-
 func TestRebuildEventSearchIndexFailureRollsBackProjectionAndTriggers(t *testing.T) {
 	store := newTestStore(t)
 	if err := store.JobStart("job-rebuild-rollback", "rebuild rollback fixture", "workspace-rebuild-rollback", "/work/rebuild-rollback"); err != nil {
