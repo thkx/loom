@@ -49,6 +49,20 @@ The example values are an illustration, not universal production defaults. Choos
 
 Import fully spools and validates the archive before opening the destination transaction. The spool is a private temporary file (mode `0600`) and is removed when the operation ends. The destination workspace must contain no Jobs, Artifact Blobs, or Artifact Refs. Import remaps the archived workspace identity/path to the destination workspace and stores imported Jobs as archive-mode history. Any transactional replay failure rolls back the imported records.
 
+## Reading a captured artifact
+
+The SQLite Store exposes a bounded read API for callers that already have a workspace ID and artifact reference ID:
+
+```go
+ref, payload, err := store.ReadArtifact(ctx, workspaceID, refID, 16<<20)
+if err != nil {
+    return err
+}
+// ref contains the captured provenance; payload contains the verified bytes.
+```
+
+The byte limit is mandatory and checked against stored metadata before the BLOB is loaded. The read uses one SQLite read transaction and verifies both payload length and SHA-256 before returning. A reference is resolved only within the supplied workspace; a missing or cross-workspace reference is an error. The caller must choose a limit appropriate to its use case.
+
 ## Current resource characteristics and limitations
 
 - Capture buffers one bounded payload in memory.
