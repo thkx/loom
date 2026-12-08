@@ -90,3 +90,20 @@ func TestReadArtifactHonorsCanceledContext(t *testing.T) {
 		t.Fatal("expected canceled context to be rejected")
 	}
 }
+
+func TestReadArtifactSupportsEmptyPayload(t *testing.T) {
+	s := openArtifactTestStore(t)
+	if _, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
+		WorkspaceID: "empty-read-ws", RefID: "empty-read-ref", SourcePath: "out/empty",
+		FileName: "empty.bin", Reader: bytes.NewReader(nil), MaxBytes: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ref, payload, err := s.ReadArtifact(context.Background(), "empty-read-ws", "empty-read-ref", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ref.Size != 0 || len(payload) != 0 {
+		t.Fatalf("expected empty artifact, got size=%d payload=%v", ref.Size, payload)
+	}
+}
