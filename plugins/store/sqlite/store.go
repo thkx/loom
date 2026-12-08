@@ -182,7 +182,6 @@ func ensureStepInputColumn(db *sql.DB) error {
 	return err
 }
 
-
 // ensureSessionEventSequenceConstraint upgrades the legacy non-unique session/seq
 // index to a database-enforced invariant. Existing duplicate sequences are
 // preserved and reported; startup must never silently renumber or delete history.
