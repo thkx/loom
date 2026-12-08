@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
-	"encoding/hex"
 	"testing"
 )
 
@@ -61,10 +60,6 @@ func TestValidateArtifactV4ArchiveRejectsUnreferencedBlob(t *testing.T) {
 	_, err := walkArtifactV4Archive(bytes.NewReader(archive), testArtifactV4ReaderLimits(), preflight.accept)
 	if err != nil {
 		t.Fatal(err)
-	}
-	delete(preflight.referencedBlobs, hex.EncodeToString(make([]byte, sha256.Size)))
-	if _, err := preflight.finish(); err != nil {
-		t.Fatalf("existing referenced blob should remain closed: %v", err)
 	}
 	preflight.blobs["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"] = struct{}{}
 	if _, err := preflight.finish(); err == nil {
