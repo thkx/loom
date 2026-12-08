@@ -14,8 +14,10 @@ type ArtifactSearchHit struct {
 	Ref ArtifactRef
 }
 
-// SearchArtifacts performs a bounded, workspace-scoped substring search over
-// artifact provenance. It intentionally does not inspect or index Blob payloads.
+// SearchArtifacts performs a result-bounded, workspace-scoped substring search
+// over artifact provenance. Matching is ASCII case-insensitive; non-ASCII text
+// is matched exactly because SQLite lower() only folds ASCII by default. It
+// intentionally does not inspect or index Blob payloads.
 func (s *Store) SearchArtifacts(ctx context.Context, workspaceID, query string, limit int) ([]ArtifactSearchHit, error) {
 	if ctx == nil {
 		return nil, errors.New("artifact search context is required")
@@ -26,7 +28,7 @@ func (s *Store) SearchArtifacts(ctx context.Context, workspaceID, query string, 
 	if strings.TrimSpace(workspaceID) == "" {
 		return nil, errors.New("workspace_id is required for artifact search")
 	}
-	query = strings.ToLower(strings.TrimSpace(query))
+	query = asciiLower(strings.TrimSpace(query))
 	if query == "" {
 		return nil, nil
 	}
@@ -77,4 +79,16 @@ func (s *Store) SearchArtifacts(ctx context.Context, workspaceID, query string, 
 		hits = append(hits, hit)
 	}
 	return hits, rows.Err()
+}
+
+// asciiLower mirrors SQLite's built-in lower() behavior, which folds ASCII
+// letters only unless SQLite is built with an optional ICU extension.
+func asciiLower(value string) string {
+	b := []byte(value)
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			b[i] = c + ('a' - 'A')
+		}
+	}
+	return string(b)
 }
