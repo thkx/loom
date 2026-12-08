@@ -353,7 +353,8 @@ func (s *Store) LoadSteps(job string) (map[string]dag.StepRow, error) {
 	defer rows.Close()
 	out := map[string]dag.StepRow{}
 	for rows.Next() {
-		var id, agent, input, status, output, errMsg, dep, depFormat string
+		var id, input, status, dep, depFormat string
+		var agent, output, errMsg sql.NullString
 		if err := rows.Scan(&id, &agent, &input, &status, &output, &errMsg, &dep, &depFormat); err != nil {
 			return nil, err
 		}
@@ -373,7 +374,7 @@ func (s *Store) LoadSteps(job string) (map[string]dag.StepRow, error) {
 		default:
 			return nil, fmt.Errorf("step %q has unknown dependency format %q", id, depFormat)
 		}
-		out[id] = dag.StepRow{Agent: agent, Input: input, Status: status, Output: output, Error: errMsg, DependsOn: deps}
+		out[id] = dag.StepRow{Agent: agent.String, Input: input, Status: status, Output: output.String, Error: errMsg.String, DependsOn: deps}
 	}
 	return out, rows.Err()
 }
