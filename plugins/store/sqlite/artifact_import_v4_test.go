@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"strings"
 	"testing"
 )
 
@@ -288,5 +289,51 @@ func TestArtifactV4ExportImportExportPreservesPayloadAndProvenance(t *testing.T)
 	}
 	if refCount != 1 {
 		t.Fatalf("artifact provenance was not preserved: refs=%d", refCount)
+	}
+}
+
+
+func TestImportArtifactArchivePreservesRawEventAndRedactsSearchProjection(t *testing.T) {
+	const rawPayload = `{"type":"tool_result","api_key":"sk-test-secretvalue123456789","message":"deployment completed"}`
+	const secret = "sk-test-secretvalue123456789"
+
+	source := openArtifactTestStore(t)
+	if err := source.JobStart("redaction-job", "task", "source-ws", "/source"); err != nil {
+		t.Fatal(err)
+	}
+	if err := source.AppendEvent(eventlog.Row{
+		ID: "redaction-event", SessionID: "redaction-job", Seq: 0,
+		Kind: "tool_result", Payload: rawPayload,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var archive bytes.Buffer
+	if _, err := source.ExportArtifactArchive(context.Background(), "source-ws", "/source", &archive); err != nil {
+		t.Fatal(err)
+	}
+
+	destination := openArtifactTestStore(t)
+	if _, err := destination.ImportArtifactArchive(
+		context.Background(), bytes.NewReader(archive.Bytes()), "destination-ws", "/destination",
+		testArtifactV4ImportLimits(),
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	var storedRaw, projection string
+	if err := destination.DB.QueryRow(
+		"SELECT e.payload,p.payload FROM session_events e JOIN session_event_search_projection p ON p.event_id=e.id WHERE e.id=?",
+		"redaction-event",
+	).Scan(&storedRaw, &projection); err != nil {
+		t.Fatal(err)
+	}
+	if storedRaw != rawPayload {
+		t.Fatalf("authoritative raw event changed during import: got %q, want %q", storedRaw, rawPayload)
+	}
+	if strings.Contains(projection, secret) {
+		t.Fatalf("search projection leaked secret value: %q", projection)
+	}
+	if !strings.Contains(projection, "[REDACTED]") {
+		t.Fatalf("search projection did not contain redaction marker: %q", projection)
 	}
 }
