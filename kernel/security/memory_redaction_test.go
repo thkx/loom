@@ -22,10 +22,20 @@ func TestRedactMemoryPayloadNormalizesSensitiveKeys(t *testing.T) {
 	}
 }
 
-func TestRedactMemoryPayloadRedactsCookiesInPlainText(t *testing.T) {
-	got := RedactMemoryPayload("tool output: cookie=plain-cookie-secret")
-	if strings.Contains(got, "plain-cookie-secret") {
-		t.Fatalf("plain-text payload contains cookie secret: %s", got)
+func TestRedactMemoryPayloadRedactsSensitiveAssignmentsInPlainText(t *testing.T) {
+	for _, tc := range []struct {
+		name, input, secret string
+	}{
+		{"cookie", "tool output: cookie=plain-cookie-secret", "plain-cookie-secret"},
+		{"token", "tool output: token=plain-token-secret", "plain-token-secret"},
+		{"header token", "tool output: x-token: header-token-secret", "header-token-secret"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := RedactMemoryPayload(tc.input)
+			if strings.Contains(got, tc.secret) {
+				t.Fatalf("plain-text payload contains secret %q: %s", tc.secret, got)
+			}
+		})
 	}
 }
 
