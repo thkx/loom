@@ -129,6 +129,10 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	if err := ensureArtifactSchema(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("initialize artifact store: %w", err)
+	}
 	if err := ensureSessionEventFTS(db); err != nil {
 		db.Close()
 		return nil, err
