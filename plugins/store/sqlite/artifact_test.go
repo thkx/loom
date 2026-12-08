@@ -677,7 +677,6 @@ func TestExportArtifactArchiveUsesOneReadSnapshot(t *testing.T) {
 	}
 }
 
-
 func TestCaptureArtifactFromWorkspaceRejectsDifferentJobRoot(t *testing.T) {
 	s := openArtifactTestStore(t)
 	jobRoot := t.TempDir()
