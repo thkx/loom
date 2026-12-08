@@ -9,12 +9,20 @@ import (
 )
 
 func toolEvent(sessionID, name, result, action string, t time.Time) api.SessionEvent {
+	executed := action == "allow"
+	approved := executed
+	return toolEventWithOutcome(sessionID, name, result, action, executed, approved, t)
+}
+
+func toolEventWithOutcome(sessionID, name, result, action string, executed, approved bool, t time.Time) api.SessionEvent {
 	p, _ := json.Marshal(struct {
-		ID     string `json:"id"`
-		Name   string `json:"name"`
-		Result string `json:"result,omitempty"`
-		Action string `json:"action"`
-	}{ID: "tc-" + name, Name: name, Result: result, Action: action})
+		ID       string `json:"id"`
+		Name     string `json:"name"`
+		Result   string `json:"result"`
+		Executed bool   `json:"executed"`
+		Action   string `json:"action"`
+		Approved bool   `json:"approved"`
+	}{ID: "tc-" + name, Name: name, Result: result, Executed: executed, Action: action, Approved: approved})
 	return api.SessionEvent{SessionID: sessionID, Kind: api.EventToolCall, Time: t, Payload: p}
 }
 
@@ -100,13 +108,12 @@ func TestConsecutiveToolFailureDifferentToolsDoNotAccumulate(t0 *testing.T) {
 }
 
 func TestConsecutiveToolFailureCountsExecutionErrorAsFailure(t0 *testing.T) {
-	// action="allow" 但 result 是空字符串：这次调用真的被允许执行了，但一直失败
-	// （比如工具内部出错返回空结果）——这种情况也要算失败，不能只看 action。
+	// 工具实际执行但返回错误：Executed=true、Approved=false，即使 action 仍是 allow。
 	base := time.Now()
 	events := []api.SessionEvent{
-		toolEvent("job-1", "run_command", "", "allow", base),
-		toolEvent("job-1", "run_command", "", "allow", base.Add(time.Second)),
-		toolEvent("job-1", "run_command", "", "allow", base.Add(2*time.Second)),
+		toolEventWithOutcome("job-1", "run_command", "error: failed", "allow", true, false, base),
+		toolEventWithOutcome("job-1", "run_command", "error: failed", "allow", true, false, base.Add(time.Second)),
+		toolEventWithOutcome("job-1", "run_command", "error: failed", "allow", true, false, base.Add(2*time.Second)),
 	}
 	r := ConsecutiveToolFailure{Threshold: 3}
 	sig, err := r.Check(events)
@@ -114,7 +121,24 @@ func TestConsecutiveToolFailureCountsExecutionErrorAsFailure(t0 *testing.T) {
 		t0.Fatalf("unexpected error: %v", err)
 	}
 	if sig == nil {
-		t0.Fatal("expected signal for empty-result allowed calls, got nil")
+		t0.Fatal("expected signal for executed tool errors, got nil")
+	}
+}
+
+func TestConsecutiveToolFailureTreatsApprovedEmptyResultAsSuccess(t0 *testing.T) {
+	base := time.Now()
+	events := []api.SessionEvent{
+		toolEventWithOutcome("job-1", "write_file", "", "confirm", true, true, base),
+		toolEventWithOutcome("job-1", "write_file", "", "confirm", true, true, base.Add(time.Second)),
+		toolEventWithOutcome("job-1", "write_file", "", "allow", true, true, base.Add(2*time.Second)),
+	}
+	r := ConsecutiveToolFailure{Threshold: 3}
+	sig, err := r.Check(events)
+	if err != nil {
+		t0.Fatalf("unexpected error: %v", err)
+	}
+	if sig != nil {
+		t0.Fatalf("successful empty results and approved confirm calls must not trigger: %+v", sig)
 	}
 }
 
