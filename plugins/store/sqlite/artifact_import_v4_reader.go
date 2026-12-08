@@ -132,18 +132,19 @@ func walkArtifactV4Archive(
 			}
 		}
 
-		payload := io.TeeReader(io.LimitReader(reader, payloadSize), hasher)
+		payload := &artifactV4CountingReader{
+			reader: io.TeeReader(&io.LimitedReader{R: reader, N: payloadSize}, hasher),
+		}
 		if visit != nil {
 			if err := visit(envelope, payload, payloadSize); err != nil {
 				return summary, fmt.Errorf("visit artifact V4 record %d: %w", summary.Records+1, err)
 			}
 		}
-		consumed, err := io.Copy(io.Discard, payload)
-		if err != nil {
+		if _, err := io.Copy(io.Discard, payload); err != nil {
 			return summary, fmt.Errorf("read artifact V4 payload: %w", err)
 		}
-		if consumed != payloadSize {
-			return summary, fmt.Errorf("truncated artifact V4 payload: expected %d bytes, got %d", payloadSize, consumed)
+		if payload.read != payloadSize {
+			return summary, fmt.Errorf("truncated artifact V4 payload: expected %d bytes, got %d", payloadSize, payload.read)
 		}
 		summary.Records++
 	}
@@ -195,4 +196,15 @@ func validateArtifactV4EnvelopeShape(record artifactV4Envelope) error {
 		return fmt.Errorf("unknown record type %q", record.Type)
 	}
 	return nil
+}
+
+type artifactV4CountingReader struct {
+	reader io.Reader
+	read   int64
+}
+
+func (r *artifactV4CountingReader) Read(p []byte) (int, error) {
+	n, err := r.reader.Read(p)
+	r.read += int64(n)
+	return n, err
 }
