@@ -65,8 +65,7 @@ func ensureArtifactSchema(db *sql.DB) error {
 			source_path TEXT NOT NULL,
 			file_name TEXT NOT NULL,
 			captured_at INTEGER NOT NULL,
-			CHECK((job_id IS NULL AND step_id IS NULL) OR
-			      (job_id IS NOT NULL AND step_id IS NOT NULL)),
+			CHECK(step_id IS NULL OR job_id IS NOT NULL),
 			PRIMARY KEY(workspace_id, id),
 			FOREIGN KEY(workspace_id, sha256)
 				REFERENCES artifact_blobs(workspace_id, sha256) ON DELETE RESTRICT
