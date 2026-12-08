@@ -37,14 +37,15 @@ func (s *Store) SearchArtifacts(ctx context.Context, workspaceID, query string, 
 		limit = 100
 	}
 
-	rows, err := s.DB.QueryContext(ctx, `SELECT workspace_id,id,sha256,job_id,step_id,event_id,
-		source_path,file_name,captured_at
-		FROM artifact_refs
-		WHERE workspace_id=? AND instr(
-			lower(file_name || ' ' || source_path || ' ' ||
-				coalesce(job_id,'') || ' ' || coalesce(step_id,'') || ' ' ||
-				coalesce(event_id,'') || ' ' || sha256), ?) > 0
-		ORDER BY captured_at DESC,id
+	rows, err := s.DB.QueryContext(ctx, `SELECT r.workspace_id,r.id,r.sha256,r.job_id,r.step_id,r.event_id,
+		r.source_path,r.file_name,r.captured_at,b.size
+		FROM artifact_refs r
+		JOIN artifact_blobs b ON b.workspace_id=r.workspace_id AND b.sha256=r.sha256
+		WHERE r.workspace_id=? AND instr(
+			lower(r.file_name || ' ' || r.source_path || ' ' ||
+				coalesce(r.job_id,'') || ' ' || coalesce(r.step_id,'') || ' ' ||
+				coalesce(r.event_id,'') || ' ' || r.sha256), ?) > 0
+		ORDER BY r.captured_at DESC,r.id
 		LIMIT ?`, workspaceID, query, limit)
 	if err != nil {
 		return nil, err
@@ -59,7 +60,7 @@ func (s *Store) SearchArtifacts(ctx context.Context, workspaceID, query string, 
 		if err := rows.Scan(
 			&hit.Ref.WorkspaceID, &hit.Ref.ID, &hit.Ref.SHA256,
 			&jobID, &stepID, &eventID, &hit.Ref.SourcePath, &hit.Ref.FileName,
-			&capturedAtMS,
+			&capturedAtMS, &hit.Ref.Size,
 		); err != nil {
 			return nil, err
 		}
