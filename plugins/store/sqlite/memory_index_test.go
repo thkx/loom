@@ -120,13 +120,20 @@ func TestSearchEventsOfflineQuerySet(t *testing.T) {
 	}
 	defer store.Close()
 
+	// These fixtures model recurring engineering investigations. Each query
+	// has an explicit relevant set; unrelated records deliberately share some
+	// vocabulary to exercise false-positive control.
 	fixtures := []struct {
 		job, workspace, payload string
 	}{
-		{"job-pg", "workspace-a", `{"text":"PostgreSQL connection pool saturation and pgx limits"}`},
-		{"job-sqlite", "workspace-a", `{"text":"SQLite WAL checkpoint and database backup"}`},
-		{"job-dag", "workspace-a", `{"text":"DAG resume replays complete tool call rounds"}`},
-		{"job-other", "workspace-b", `{"text":"PostgreSQL connection pool configuration"}`},
+		{"job-pg-pool", "workspace-a", `{"text":"PostgreSQL connection pool saturation pgx MaxConns timeout investigation"}`},
+		{"job-pg-tuning", "workspace-a", `{"text":"PostgreSQL connection pool sizing and idle connection tuning"}`},
+		{"job-pg-index", "workspace-a", `{"text":"PostgreSQL query planner and composite index regression"}`},
+		{"job-sqlite-wal", "workspace-a", `{"text":"SQLite WAL checkpoint busy timeout and backup recovery"}`},
+		{"job-sqlite-lock", "workspace-a", `{"text":"SQLite database is locked busy_timeout transaction retry"}`},
+		{"job-dag-resume", "workspace-a", `{"text":"DAG resume retry idempotency after worker interruption"}`},
+		{"job-sandbox", "workspace-a", `{"text":"Docker sandbox permission denied workspace mount troubleshooting"}`},
+		{"job-other", "workspace-b", `{"text":"PostgreSQL connection pool saturation in another project"}`},
 	}
 	for i, fixture := range fixtures {
 		if err := store.JobStart(fixture.job, "offline retrieval fixture", fixture.workspace, "/work/"+fixture.workspace); err != nil {
@@ -145,12 +152,15 @@ func TestSearchEventsOfflineQuerySet(t *testing.T) {
 		name, workspace, query string
 		want                   []string
 	}{
-		{"postgres connection pool", "workspace-a", "PostgreSQL connection pool", []string{"event-job-pg"}},
-		{"sqlite checkpoint", "workspace-a", "SQLite WAL checkpoint", []string{"event-job-sqlite"}},
-		{"dag resume", "workspace-a", "DAG resume", []string{"event-job-dag"}},
-		{"other workspace", "workspace-b", "PostgreSQL connection pool", []string{"event-job-other"}},
+		{"pool saturation diagnosis", "workspace-a", "PostgreSQL connection pool", []string{"event-job-pg-pool", "event-job-pg-tuning"}},
+		{"wal checkpoint recovery", "workspace-a", "SQLite WAL checkpoint", []string{"event-job-sqlite-wal"}},
+		{"sqlite lock retry", "workspace-a", "SQLite busy_timeout", []string{"event-job-sqlite-lock"}},
+		{"dag interrupted resume", "workspace-a", "DAG resume retry idempotency", []string{"event-job-dag-resume"}},
+		{"sandbox mount permissions", "workspace-a", "Docker sandbox permission denied", []string{"event-job-sandbox"}},
+		{"workspace isolation", "workspace-b", "PostgreSQL connection pool saturation", []string{"event-job-other"}},
 		{"unrelated query", "workspace-a", "Redis vector database", nil},
 	}
+	var precisionSum, recallSum float64
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			hits, err := store.SearchEvents(context.Background(), tc.workspace, tc.query, 10)
@@ -164,15 +174,31 @@ func TestSearchEventsOfflineQuerySet(t *testing.T) {
 			if len(got) != len(hits) {
 				t.Fatalf("query returned duplicate event IDs: %+v", hits)
 			}
-			if len(got) != len(tc.want) {
-				t.Fatalf("precision/recall mismatch for %q: got %v want %v", tc.query, got, tc.want)
-			}
-			for _, want := range tc.want {
-				if _, ok := got[want]; !ok {
-					t.Fatalf("query %q missed expected evidence %q; got %v", tc.query, want, got)
+			truePositive := 0
+			want := make(map[string]struct{}, len(tc.want))
+			for _, id := range tc.want {
+				want[id] = struct{}{}
+				if _, ok := got[id]; ok {
+					truePositive++
 				}
 			}
+			precision, recall := 1.0, 1.0
+			if len(got) > 0 {
+				precision = float64(truePositive) / float64(len(got))
+			}
+			if len(want) > 0 {
+				recall = float64(truePositive) / float64(len(want))
+			}
+			if precision != 1 || recall != 1 {
+				t.Fatalf("precision/recall mismatch for %q: precision=%.2f recall=%.2f got=%v want=%v", tc.query, precision, recall, got, want)
+			}
+			precisionSum += precision
+			recallSum += recall
 		})
+	}
+	if precisionSum/float64(len(cases)) != 1 || recallSum/float64(len(cases)) != 1 {
+		t.Fatalf("offline set macro metrics must be 1.0: precision=%.3f recall=%.3f",
+			precisionSum/float64(len(cases)), recallSum/float64(len(cases)))
 	}
 }
 
