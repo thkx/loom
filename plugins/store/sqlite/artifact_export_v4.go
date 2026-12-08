@@ -142,7 +142,7 @@ func (s *Store) ExportArtifactArchive(ctx context.Context, workspaceID, workspac
 		if err != nil {
 			return err
 		}
-		if len(metadata) == 0 || uint64(len(metadata)) > math.MaxUint32 {
+		if len(metadata) == 0 || uint64(len(metadata)) > uint64(^uint32(0)) {
 			return errors.New("artifact metadata frame exceeds uint32 length")
 		}
 		var metadataLength [4]byte
