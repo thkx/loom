@@ -142,6 +142,39 @@ func TestConsecutiveToolFailureTreatsApprovedEmptyResultAsSuccess(t0 *testing.T)
 	}
 }
 
+func TestConsecutiveToolFailureSupportsLegacyEventsWithoutOutcomeFields(t0 *testing.T) {
+	base := time.Now()
+	legacyEvent := func(result, action string, at time.Time) api.SessionEvent {
+		payload := json.RawMessage(`{"id":"legacy","name":"run_command","result":"` + result + `","action":"` + action + `"}`)
+		return api.SessionEvent{SessionID: "job-1", Kind: api.EventToolCall, Time: at, Payload: payload}
+	}
+
+	r := ConsecutiveToolFailure{Threshold: 2}
+	successes := []api.SessionEvent{
+		legacyEvent("ok", "confirm", base),
+		legacyEvent("", "allow", base.Add(time.Second)),
+	}
+	sig, err := r.Check(successes)
+	if err != nil {
+		t0.Fatalf("unexpected error for legacy success events: %v", err)
+	}
+	if sig != nil {
+		t0.Fatalf("legacy successful calls must not trigger: %+v", sig)
+	}
+
+	failures := []api.SessionEvent{
+		legacyEvent("error: failed", "allow", base),
+		legacyEvent("error: failed", "allow", base.Add(time.Second)),
+	}
+	sig, err = r.Check(failures)
+	if err != nil {
+		t0.Fatalf("unexpected error for legacy failure events: %v", err)
+	}
+	if sig == nil {
+		t0.Fatal("expected explicit legacy error results to trigger")
+	}
+}
+
 func TestConsecutiveToolFailureDefaultThreshold(t0 *testing.T) {
 	base := time.Now()
 	events := []api.SessionEvent{
