@@ -276,8 +276,12 @@ func TestTokenSpikeIgnoresMissingUsageSamples(t0 *testing.T) {
 		modelEvent("job-1", 10000, 10000, base.Add(3*time.Second)),
 	}
 	sig, err := (TokenSpike{Multiplier: 3, MinSamples: 3}).Check(events)
-	if err != nil { t.Fatalf("unexpected error: %v", err) }
-	if sig != nil { t.Fatalf("missing usage must not count as baseline samples: %+v", sig) }
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if sig != nil {
+		t.Fatalf("missing usage must not count as baseline samples: %+v", sig)
+	}
 }
 
 func TestTokenSpikeDoesNotRepeatHistoricalOutlierWhenLatestIsNormal(t0 *testing.T) {
@@ -291,7 +295,9 @@ func TestTokenSpikeDoesNotRepeatHistoricalOutlierWhenLatestIsNormal(t0 *testing.
 	}
 	sig, err := (TokenSpike{Multiplier: 3, MinSamples: 3}).Check(events)
 	if err != nil { t.Fatalf("unexpected error: %v", err) }
-	if sig != nil { t.Fatalf("historical outlier must not be re-reported after a normal latest call: %+v", sig) }
+	if sig != nil {
+		t.Fatalf("historical outlier must not be re-reported after a normal latest call: %+v", sig)
+	}
 }
 
 func TestTokenSpikePropagatesUnmarshalError(t0 *testing.T) {
@@ -357,7 +363,9 @@ func TestSlowStepDoesNotReuseHistoricalOutlierWhenLatestTimestampRegresses(t0 *t
 	}
 	sig, err := (SlowStep{Multiplier: 3, MinSamples: 3}).Check(events)
 	if err != nil { t.Fatalf("unexpected error: %v", err) }
-	if sig != nil { t.Fatalf("invalid latest timestamp must not re-report an earlier outlier: %+v", sig) }
+	if sig != nil {
+		t.Fatalf("invalid latest timestamp must not re-report an earlier outlier: %+v", sig)
+	}
 }
 
 func TestSlowStepDoesNotRepeatHistoricalOutlierWhenLatestIsNormal(t0 *testing.T) {
@@ -376,7 +384,9 @@ func TestSlowStepDoesNotRepeatHistoricalOutlierWhenLatestIsNormal(t0 *testing.T)
 	}
 	sig, err := (SlowStep{Multiplier: 3, MinSamples: 3}).Check(events)
 	if err != nil { t.Fatalf("unexpected error: %v", err) }
-	if sig != nil { t.Fatalf("historical slow call must not be re-reported after a normal latest call: %+v", sig) }
+	if sig != nil {
+		t.Fatalf("historical slow call must not be re-reported after a normal latest call: %+v", sig)
+	}
 }
 
 func TestSlowStepIgnoresNegativeDuration(t0 *testing.T) {
