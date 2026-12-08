@@ -31,7 +31,7 @@ This means an absent event ID is an opaque historical claim, not a currently ver
 
 ## 3. Migration sequence
 
-1. Preserve the `foreign_keys(ON)` DSN option from PR #9 when the Memory Import branch is integrated. The current Memory Import branch does not yet carry it.
+1. The Memory Import and PR #9 branches both now carry the `foreign_keys(ON)` DSN option and multi-connection enforcement test. Preserve this connection-level setting when the branches are integrated; neither branch is merged into `main` yet.
 2. Create the unique `jobs(workspace_id, id)` index. Since `jobs.id` is already a primary key, duplicate pairs cannot exist; still fail startup if index creation reports an unexpected error.
 3. Create the new Artifact tables with the composite foreign keys and CHECK constraints. No rewrite of existing jobs or steps is required for these references.
 4. Before enabling any future foreign key from an existing table, run an explicit orphan audit and fail migration with actionable diagnostics rather than deleting or rewriting historical rows.
