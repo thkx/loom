@@ -99,7 +99,7 @@ func (s *Store) CaptureArtifact(ctx context.Context, in ArtifactCapture) (Artifa
 	if in.Reader == nil {
 		return out, errors.New("artifact reader is required")
 	}
-	if in.MaxBytes <= 0 {
+	if in.MaxBytes <= 0 || in.MaxBytes == (1<<63)-1 {
 		return out, errors.New("artifact max bytes must be positive")
 	}
 	sourcePath, err := normalizeArtifactSourcePath(in.SourcePath)
