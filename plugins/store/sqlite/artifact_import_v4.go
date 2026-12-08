@@ -18,13 +18,13 @@ import (
 // Every field is required and must be positive; callers choose budgets for
 // their workload rather than inheriting fixture-sized test limits.
 type ArtifactImportLimits struct {
-	MaxArchiveBytes         int64
-	MaxMetadataBytes        uint32
-	MaxRecords              int
-	MaxEventBytes            int64
-	MaxAggregateEventBytes   int64
-	MaxBlobBytes             int64
-	MaxAggregateBlobBytes    int64
+	MaxArchiveBytes        int64
+	MaxMetadataBytes       uint32
+	MaxRecords             int
+	MaxEventBytes          int64
+	MaxAggregateEventBytes int64
+	MaxBlobBytes           int64
+	MaxAggregateBlobBytes  int64
 }
 
 func (l ArtifactImportLimits) readerLimits() artifactV4ReaderLimits {
