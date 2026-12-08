@@ -102,7 +102,7 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 - `SearchEvents` 返回脱敏 projection；memory tool 对命中内容和相邻 raw events 再执行一次同一脱敏器，避免相邻上下文绕过 projection。原始事件仍可通过内部 `LoadEvents` 用于回放。
 - Memory Export V3 仍原样导出原始 payload，并在 job 记录中保留 `execution_mode` 作为来源 provenance；未来导入必须无条件将记录写为 `archive`，不能信任导出文件中的模式。SHA-256 trailer 只检测意外损坏/截断，不提供加密、访问控制或恶意篡改防护。
 - 模型供应商的 HTTP 认证头不属于 `api.Request`，当前这条日志路径不会主动记录传输层 Authorization header；但消息、工具内容和模型输出本身仍可能带有秘密。
-- 当前权限措施只覆盖 Unix-like 系统的 SQLite 主文件 chmod 0600；它不是静态加密，也不能替代对 WAL/备份/导出文件的独立保护。Windows 权限依赖文件 ACL。
+- 当前权限措施覆盖 Unix-like 系统的 SQLite 主文件和显式配置的 trace 日志文件（均为 0600）；它不是静态加密，也不能替代对 WAL/SHM、备份、导出和导入临时文件的独立保护。Windows 权限依赖文件 ACL。静态加密方案仍在评估，见 [Raw Data At-Rest Encryption](design/raw-data-at-rest-encryption.md)。
 
 **实现决策：不在当前原始事件上做不可逆的静默脱敏。** 这会改变 RAW source，损害回放和来源证据。也不把“正则扫描后提示用户”误称为数据保护，因为明文仍会进入 SQLite、FTS 和导出。
 
