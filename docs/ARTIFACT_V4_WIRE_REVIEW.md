@@ -144,18 +144,18 @@ The session ownership implementation is now at PR #14 head `534648cf31e8da25b3a5
 
 PR #9's benchmark document update `4e8ec64` was superseded by a documentation-only follow-up `b1ddc9e` that refreshed this cross-branch evidence. The six platform cross-build jobs for `b1ddc9e` passed; Go checks were still running archive-reader fuzzing at last inspection, and the artifact benchmark was also still running. Do not mark this documentation head green until both workflows finish.
 
-### Candidate compatibility decisions (not yet frozen)
+### Compatibility decisions and remaining gates
 
 | Concern | Compatibility-preserving candidate | Still requires |
 | --- | --- | --- |
 | Job ID | Preserve V3 acceptance: non-empty, no colon or NUL, bounded bytes; do not require today's 12-hex generator format | Explicit maximum bytes and tests against historical imports |
 | Step ID | Treat as opaque, non-empty, bounded identity; allow colon because it is the suffix after the first session delimiter | Confirm NUL policy and historical fixtures |
 | Event/session/ref IDs | Opaque, non-empty, bounded identities; do not normalize or case-fold values | Confirm legacy data constraints and per-kind limits |
-| JSON metadata | Reject duplicate and Unicode SimpleFold-equivalent keys; reject unknown fields per record type; accept non-canonical but unambiguous input | Decide whether extension fields require a new format version or a declared extension namespace |
-| Export determinism | Fixed record ordering, fixed field set, stable JSON encoder behavior, exact integer millisecond timestamps | Freeze omitted-vs-null rules and deterministic metadata field ordering expectations |
-| Time | Signed int64 with field-specific units: Job/Step Unix seconds, Event Unix milliseconds, Header/Ref Unix milliseconds | Keep units explicit in field names; preserve epoch 0; decide whether V4 retains the legacy event-only Go-zero-time exclusion |
+| JSON metadata | Strict UTF-8; reject duplicate and Unicode SimpleFold-equivalent keys, excessive depth, trailing data, and unknown envelope/record fields; accept non-canonical but unambiguous JSON | No extension namespace in V4; any new semantics require an explicitly specified versioned extension or a new archive version |
+| Export determinism | Fixed record ordering and field order; omission-only optional fields; stable escaping and number formatting; exact integer time values with field-specific units; finite binary64 `spent` round-trips unchanged | Finalize the production encoder and golden byte fixtures |
+| Time | Signed int64 with explicit units: Job/Step Unix seconds, Event Unix milliseconds, Header/Ref Unix milliseconds; epoch 0 is valid | Preserve exact source integers and validate ranges; V3 event export maps stored millisecond zero to Unix epoch, not Go zero-time omission |
 
-The unknown-field rule is intentionally stricter than the current V2/V3 Go struct decoder, which ignores unknown JSON members. V4 is a new wire version, so silent acceptance of fields with unrecognized semantics would make independent implementations disagree about what has been validated. Forward-compatible additions should be explicit (for example, a versioned extension namespace with rules), not accidental struct-decoder behavior.
+The unknown-field rule is intentionally stricter than the current V2/V3 Go struct decoder, which ignores unknown JSON members. V4 is a new wire version, so silent acceptance of fields with unrecognized semantics would make independent implementations disagree about what has been validated. V4 has no implicit extension namespace: additions must be explicitly specified and versioned, rather than accepted accidentally by a struct decoder.
 
 The identity candidate deliberately separates identifiers from filesystem paths. IDs are opaque protocol identities and must not be path-cleaned, Unicode-normalized, trimmed, or lowercased; source paths have their own normalized relative POSIX-path grammar. Limits must be checked before retaining values in maps and must include aggregate retained identity bytes and cardinality, not just per-field lengths.
 
