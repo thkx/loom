@@ -98,7 +98,7 @@ The current schema does not have a first-class `workspaces` table. A workspace i
 
 This mapping exposes several design constraints:
 
-- Workspace identity is currently job-derived, not independently registered. A workspace with no jobs has no row to purge or enumerate.
+- Workspace identity is not independently registered in a dedicated table. A workspace with no jobs cannot be discovered through the job ownership anchor alone, although artifact rows may still exist under that workspace ID; any preview must inspect both sources and must not equate “no jobs” with “no workspace data.”
 - Job-linked tables permit orphan or NULL ownership because the schema does not declare cascading foreign keys. A safe purge should preserve unattributable rows and report them, rather than broad-delete by a guessed path or session prefix.
 - Session-event ownership must use the established session-ID parsing rule exactly; matching arbitrary text prefixes could cross job boundaries.
 - The search projection and FTS index are derived data. Deleting raw events through the existing trigger path keeps them synchronized; direct FTS manipulation should not be a separate purge step.
