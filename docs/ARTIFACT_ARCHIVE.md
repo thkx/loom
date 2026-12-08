@@ -47,7 +47,7 @@ All seven limits are required and must be positive:
 
 The example values are an illustration, not universal production defaults. Choose limits based on the expected workspace size and available disk/memory. Event and Blob budgets are independent.
 
-Import fully spools and validates the archive before opening the destination transaction. The spool is a private temporary file (mode `0600`) and is removed when the operation ends. The destination workspace must contain no Jobs, Artifact Blobs, or Artifact Refs. Import remaps the archived workspace identity/path to the destination workspace and stores imported Jobs as archive-mode history. Any transactional replay failure rolls back the imported records.
+Import fully spools and validates the archive before opening the destination transaction. The spool is a private temporary file (mode `0600`) and is removed when the operation ends. The destination workspace must contain no Jobs, Artifact Blobs, or Artifact Refs. Import remaps the archived workspace identity/path to the destination workspace and stores imported Jobs as archive-mode history. Any transactional replay failure rolls back the imported records. Artifact refs may retain an `event_id` whose raw Session Event was previously pruned; in that case the ID is preserved as opaque historical provenance and is not recreated as an Event.
 
 ## Current resource characteristics and limitations
 
