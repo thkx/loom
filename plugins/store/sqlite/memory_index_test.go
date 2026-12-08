@@ -266,9 +266,19 @@ func TestRebuildEventSearchIndexRecoversFromMissingFTSEntries(t *testing.T) {
 		t.Fatalf("append event: %v", err)
 	}
 
-	// Simulate a stale derived index while its external-content projection remains.
-	if _, err := store.DB.Exec("INSERT INTO session_event_search_fts(session_event_search_fts) VALUES('delete-all')"); err != nil {
-		t.Fatalf("clear derived FTS entries: %v", err)
+	// Simulate a lost derived index while its external-content projection remains.
+	if _, err := store.DB.Exec("DROP TABLE session_event_search_fts"); err != nil {
+		t.Fatalf("drop derived FTS index: %v", err)
+	}
+	if _, err := store.DB.Exec(`CREATE VIRTUAL TABLE session_event_search_fts USING fts5(
+		session_id UNINDEXED,
+		kind UNINDEXED,
+		payload,
+		content='session_event_search_projection',
+		content_rowid='rowid',
+		tokenize='trigram'
+	)`); err != nil {
+		t.Fatalf("recreate empty derived FTS index: %v", err)
 	}
 	if err := store.RebuildEventSearchIndex(); err != nil {
 		t.Fatalf("rebuild stale FTS index: %v", err)
