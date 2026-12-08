@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path"
 	"strings"
 	"time"
@@ -29,6 +30,43 @@ type ArtifactCapture struct {
 	CapturedAt  time.Time
 	MaxBytes    int64
 	Reader      io.Reader
+}
+
+// CaptureArtifactFromWorkspace opens sourcePath relative to workspaceRoot using
+// os.Root, so symlinks and path traversal cannot escape the workspace. The
+// opened file handle is passed directly to CaptureArtifact; the path is never
+// checked and then reopened by name.
+func (s *Store) CaptureArtifactFromWorkspace(ctx context.Context, workspaceRoot string, in ArtifactCapture) (ArtifactRef, error) {
+	var zero ArtifactRef
+	if strings.TrimSpace(workspaceRoot) == "" {
+		return zero, errors.New("artifact workspace root is required")
+	}
+	sourcePath, err := normalizeArtifactSourcePath(in.SourcePath)
+	if err != nil {
+		return zero, err
+	}
+	root, err := os.OpenRoot(workspaceRoot)
+	if err != nil {
+		return zero, fmt.Errorf("open artifact workspace root: %w", err)
+	}
+	defer root.Close()
+
+	file, err := root.Open(sourcePath)
+	if err != nil {
+		return zero, fmt.Errorf("open artifact source %q: %w", sourcePath, err)
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return zero, fmt.Errorf("stat artifact source %q: %w", sourcePath, err)
+	}
+	if !info.Mode().IsRegular() {
+		return zero, fmt.Errorf("artifact source %q is not a regular file", sourcePath)
+	}
+
+	in.SourcePath = sourcePath
+	in.Reader = file
+	return s.CaptureArtifact(ctx, in)
 }
 
 // ArtifactRef is immutable provenance for bytes stored in a workspace.
