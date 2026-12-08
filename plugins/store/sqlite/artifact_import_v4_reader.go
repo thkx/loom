@@ -196,4 +196,3 @@ func validateArtifactV4EnvelopeShape(record artifactV4Envelope) error {
 	}
 	return nil
 }
-
