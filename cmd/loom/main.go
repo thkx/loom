@@ -37,10 +37,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -176,6 +178,7 @@ loom [-env loom.env] run -task "..." [-agent general] [-budget 1.0] [-ctl :8787]
   loom [-env loom.env] ask [-ctl :8787] <question_id> "回答内容"
   loom [-env loom.env] ope [-route code] [-days 30] [-lambda 0.3,0.5] [-strong M] [-cheap M] [-db loom.db]
   loom [-env loom.env] memory export [-db loom.db] [-workdir .] [-out loom-memory.jsonl]
+  loom [-env loom.env] memory import -db loom.db -workdir <existing-directory> -in loom-memory.jsonl
   loom [-env loom.env] memory prune-events -before <RFC3339> [-db loom.db] [-workdir .] [--apply]
        # 离线评估：用已经积累的决策日志回答"换一个选模型策略，奖励会怎么变"，见下方说明
 
@@ -601,6 +604,8 @@ func cmdMemory(args []string) {
 		err = cmdMemoryExport(args[1:])
 	case "prune-events":
 		err = cmdMemoryPruneEvents(args[1:])
+	case "import":
+		err = cmdMemoryImport(args[1:])
 	default:
 		usage()
 		os.Exit(1)
@@ -657,6 +662,59 @@ func cmdMemoryPruneEvents(args []string) error {
 	fmt.Fprintf(os.Stderr, "已清理 workspace=%s path=%s before=%s：删除 %d 条可清理的 session events。\n",
 		workspaceID, workspacePath, before.Format(time.RFC3339), deleted)
 	fmt.Fprintln(os.Stderr, "注意：jobs、steps、facts、usage 和已导出的文件/备份未被删除。")
+	return nil
+}
+
+func cmdMemoryImport(args []string) error {
+	fs := flag.NewFlagSet("memory import", flag.ExitOnError)
+	dbPath := fs.String("db", "loom.db", "SQLite 数据库文件路径")
+	workDir := fs.String("workdir", "", "导入目标工作区目录（必须显式指定且目录已存在）")
+	inPath := fs.String("in", "", "Memory Export V2/V3 JSONL 归档文件")
+	fs.Parse(args)
+	if fs.NArg() != 0 {
+		return fmt.Errorf("memory import 不接受额外参数: %v", fs.Args())
+	}
+	if strings.TrimSpace(*workDir) == "" {
+		return errors.New("memory import 必须显式指定 -workdir")
+	}
+	if strings.TrimSpace(*inPath) == "" {
+		return errors.New("memory import 必须指定 -in")
+	}
+
+	workspacePath, workspaceID, err := resolveWorkspace(*workDir)
+	if err != nil {
+		return err
+	}
+	info, err := os.Stat(workspacePath)
+	if err != nil {
+		return fmt.Errorf("检查目标工作区失败: %w", err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("导入目标工作区不是目录: %s", workspacePath)
+	}
+
+	in, err := os.Open(*inPath)
+	if err != nil {
+		return fmt.Errorf("打开记忆归档失败: %w", err)
+	}
+	defer in.Close()
+
+	store, err := sqlite.Open(*dbPath)
+	if err != nil {
+		return fmt.Errorf("打开 Loom 数据库失败: %w", err)
+	}
+	defer store.Close()
+
+	// Let Ctrl-C cancel the import so the store can roll back its transaction
+	// and remove the private spool instead of terminating mid-import.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	summary, err := store.ImportWorkspace(ctx, in, workspaceID, workspacePath)
+	if err != nil {
+		return fmt.Errorf("导入工作区记忆失败: %w", err)
+	}
+	fmt.Fprintf(os.Stderr, "已导入历史记忆到 workspace %s：jobs=%d steps=%d events=%d\n",
+		workspaceID, summary.Jobs, summary.Steps, summary.Events)
 	return nil
 }
 
