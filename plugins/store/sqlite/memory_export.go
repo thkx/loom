@@ -77,17 +77,28 @@ type memoryExportEvent struct {
 }
 
 
-// exportLegacyStepDependencies converts structured dependencies to the V2/V3 comma-delimited representation only when lossless.
+// exportLegacyStepDependencies converts structured dependencies to the V2/V3
+// comma-delimited representation only when the conversion is lossless.
 func exportLegacyStepDependencies(stepID, stored, format string) (string, error) {
 	switch format {
-	case "legacy_csv": return stored, nil
+	case "legacy_csv":
+		return stored, nil
 	case "json_array":
 		var dependencies []string
-		if err := json.Unmarshal([]byte(stored), &dependencies); err != nil { return "", fmt.Errorf("decode dependencies for step %q: %w", stepID, err) }
-		if dependencies == nil { return "", fmt.Errorf("decode dependencies for step %q: expected JSON array", stepID) }
-		for _, dependency := range dependencies { if strings.Contains(dependency, ",") { return "", fmt.Errorf("cannot export step %q dependencies to V2/V3: dependency ID %q contains comma", stepID, dependency) } }
+		if err := json.Unmarshal([]byte(stored), &dependencies); err != nil {
+			return "", fmt.Errorf("decode dependencies for step %q: %w", stepID, err)
+		}
+		if dependencies == nil {
+			return "", fmt.Errorf("decode dependencies for step %q: expected JSON array", stepID)
+		}
+		for _, dependency := range dependencies {
+			if strings.Contains(dependency, ",") {
+				return "", fmt.Errorf("cannot export step %q dependencies to V2/V3: dependency ID %q contains comma", stepID, dependency)
+			}
+		}
 		return strings.Join(dependencies, ","), nil
-	default: return "", fmt.Errorf("step %q has unknown dependency format %q", stepID, format)
+	default:
+		return "", fmt.Errorf("step %q has unknown dependency format %q", stepID, format)
 	}
 }
 
