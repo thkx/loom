@@ -37,10 +37,12 @@ type modelCallPayload struct {
 }
 
 type toolCallPayload struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Result string `json:"result,omitempty"`
-	Action string `json:"action"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Result   string `json:"result"`
+	Executed *bool  `json:"executed"`
+	Action   string `json:"action"`
+	Approved *bool  `json:"approved"`
 }
 
 // ConsecutiveToolFailure 检测"同一个工具连续失败 N 次"（docs/SELFHEAL.md 第2节
@@ -76,7 +78,16 @@ func (r ConsecutiveToolFailure) Check(events []api.SessionEvent) (*api.AnomalySi
 		if err := json.Unmarshal(ev.Payload, &p); err != nil {
 			return nil, err
 		}
-		failed := p.Result == "" || p.Action != "allow"
+		failed := false
+		if p.Executed != nil && p.Approved != nil {
+			failed = !*p.Executed || !*p.Approved
+		} else {
+			// 兼容缺少 Executed/Approved 字段的旧事件。旧格式无法精确区分
+			// 空结果成功与未执行，因此只识别明确拒绝和工具错误，宁可少报也不误报。
+			result := strings.TrimSpace(strings.ToLower(p.Result))
+			failed = p.Action == "deny" || strings.HasPrefix(result, "error:") ||
+				strings.HasPrefix(result, "denied")
+		}
 		if !failed {
 			lastTool, streak = "", 0
 			continue
