@@ -373,6 +373,14 @@ func (s *Store) ExportArtifactArchive(ctx context.Context, workspaceID, workspac
 			refs.Close()
 			return summary, err
 		}
+		if _, err := normalizeArtifactSourcePath(ref.SourcePath); err != nil {
+			refs.Close()
+			return summary, fmt.Errorf("artifact ref %q has invalid source path: %w", ref.ID, err)
+		}
+		if ref.FileName == "" {
+			refs.Close()
+			return summary, fmt.Errorf("artifact ref %q has an empty file name", ref.ID)
+		}
 		if job.Valid {
 			if !jobID.Valid {
 				refs.Close()
