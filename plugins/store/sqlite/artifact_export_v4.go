@@ -22,11 +22,11 @@ var artifactV4Magic = []byte("LOOMAR4\n")
 const artifactV4TrailerMarker uint32 = 0xffffffff
 
 type ArtifactExportSummary struct {
-	Jobs   int 
-	Steps  int 
-	Events int 
-	Blobs  int 
-	Refs   int 
+	Jobs   int
+	Steps  int
+	Events int
+	Blobs  int
+	Refs   int
 }
 
 type artifactV4Envelope struct {
