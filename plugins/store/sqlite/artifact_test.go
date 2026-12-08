@@ -141,6 +141,27 @@ func TestCaptureArtifactRejectsUnsafePathsAndOversize(t *testing.T) {
 	}
 }
 
+func TestCaptureArtifactRequiresFileName(t *testing.T) {
+	s := openArtifactTestStore(t)
+	_, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
+		WorkspaceID: "ws-file-name", RefID: "ref-empty-name", SourcePath: "src/file",
+		FileName: "  ", Reader: strings.NewReader("payload"), MaxBytes: 1024,
+	})
+	if err == nil || !strings.Contains(err.Error(), "file name is required") {
+		t.Fatalf("expected empty file name to be rejected, got %v", err)
+	}
+	var blobs, refs int
+	if err := s.DB.QueryRow("SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id=?", "ws-file-name").Scan(&blobs); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DB.QueryRow("SELECT COUNT(*) FROM artifact_refs WHERE workspace_id=?", "ws-file-name").Scan(&refs); err != nil {
+		t.Fatal(err)
+	}
+	if blobs != 0 || refs != 0 {
+		t.Fatalf("rejected capture persisted data: blobs=%d refs=%d", blobs, refs)
+	}
+}
+
 func TestArtifactRefEventProvenanceRequiresJob(t *testing.T) {
 	s := openArtifactTestStore(t)
 	ref, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
