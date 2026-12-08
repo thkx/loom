@@ -112,6 +112,8 @@ func main() {
 		cmdOPE(rest)
 	case "memory":
 		cmdMemory(rest)
+	case "artifact":
+		cmdArtifact(rest)
 	default:
 		usage()
 		os.Exit(1)
@@ -176,6 +178,8 @@ loom [-env loom.env] run -task "..." [-agent general] [-budget 1.0] [-ctl :8787]
   loom [-env loom.env] ask [-ctl :8787] <question_id> "回答内容"
   loom [-env loom.env] ope [-route code] [-days 30] [-lambda 0.3,0.5] [-strong M] [-cheap M] [-db loom.db]
   loom [-env loom.env] memory export [-db loom.db] [-workdir .] [-out loom-memory.jsonl]
+  loom [-env loom.env] artifact export [-db loom.db] [-workdir .] [-out loom-artifacts.loomar]
+  loom [-env loom.env] artifact import -in <archive> [-db loom.db] [-workdir .] -max-archive-bytes N -max-metadata-bytes N -max-records N -max-event-bytes N -max-total-event-bytes N -max-blob-bytes N -max-total-blob-bytes N
   loom [-env loom.env] memory prune-events -before <RFC3339> [-db loom.db] [-workdir .] [--apply]
        # 离线评估：用已经积累的决策日志回答"换一个选模型策略，奖励会怎么变"，见下方说明
 
@@ -588,6 +592,124 @@ func resolveWorkspace(workDir string) (string, string, error) {
 	workDir = filepath.Clean(absWorkDir)
 	workspaceHash := sha256.Sum256([]byte(workDir))
 	return workDir, hex.EncodeToString(workspaceHash[:]), nil
+}
+
+func cmdArtifact(args []string) {
+	if len(args) == 0 {
+		usage()
+		os.Exit(1)
+	}
+	var err error
+	switch args[0] {
+	case "export":
+		err = cmdArtifactExport(args[1:])
+	case "import":
+		err = cmdArtifactImport(args[1:])
+	default:
+		usage()
+		os.Exit(1)
+	}
+	if err != nil {
+		fatal(err)
+	}
+}
+
+func cmdArtifactExport(args []string) error {
+	fs := flag.NewFlagSet("artifact export", flag.ContinueOnError)
+	dbPath := fs.String("db", "loom.db", "SQLite 数据库文件路径")
+	workDir := fs.String("workdir", "", "要导出的工作区，默认当前目录")
+	outPath := fs.String("out", "loom-artifacts.loomar", "V4 Artifact 归档输出路径；文件已存在时拒绝覆盖")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return fmt.Errorf("artifact export 不接受额外参数: %v", fs.Args())
+	}
+	workspacePath, workspaceID, err := resolveWorkspace(*workDir)
+	if err != nil {
+		return err
+	}
+	store, err := sqlite.Open(*dbPath)
+	if err != nil {
+		return fmt.Errorf("打开 Loom 数据库失败: %w", err)
+	}
+	defer store.Close()
+
+	out, err := os.OpenFile(*outPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return fmt.Errorf("创建 Artifact 归档失败（不会覆盖已有文件）: %w", err)
+	}
+	summary, exportErr := store.ExportArtifactArchive(context.Background(), workspaceID, workspacePath, out)
+	syncErr := out.Sync()
+	closeErr := out.Close()
+	if exportErr != nil || syncErr != nil || closeErr != nil {
+		_ = os.Remove(*outPath)
+		if exportErr != nil {
+			return fmt.Errorf("导出 Artifact 归档失败: %w", exportErr)
+		}
+		if syncErr != nil {
+			return fmt.Errorf("同步 Artifact 归档失败: %w", syncErr)
+		}
+		return fmt.Errorf("关闭 Artifact 归档失败: %w", closeErr)
+	}
+	fmt.Fprintf(os.Stderr, "已导出 workspace %s：jobs=%d steps=%d events=%d blobs=%d refs=%d -> %s\n",
+		workspaceID, summary.Jobs, summary.Steps, summary.Events, summary.Blobs, summary.Refs, *outPath)
+	return nil
+}
+
+func cmdArtifactImport(args []string) error {
+	fs := flag.NewFlagSet("artifact import", flag.ContinueOnError)
+	dbPath := fs.String("db", "loom.db", "SQLite 数据库文件路径")
+	workDir := fs.String("workdir", "", "目标工作区，默认当前目录")
+	inPath := fs.String("in", "", "要导入的 V4 Artifact 归档")
+	maxArchive := fs.Int64("max-archive-bytes", 0, "归档最大字节数")
+	maxMetadata := fs.Int64("max-metadata-bytes", 0, "单条元数据最大字节数")
+	maxRecords := fs.Int("max-records", 0, "最大记录数")
+	maxEvent := fs.Int64("max-event-bytes", 0, "单条 Event 最大字节数")
+	maxTotalEvent := fs.Int64("max-total-event-bytes", 0, "Event 总最大字节数")
+	maxBlob := fs.Int64("max-blob-bytes", 0, "单个 Blob 最大字节数")
+	maxTotalBlob := fs.Int64("max-total-blob-bytes", 0, "Blob 总最大字节数")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return fmt.Errorf("artifact import 不接受额外参数: %v", fs.Args())
+	}
+	if strings.TrimSpace(*inPath) == "" {
+		return fmt.Errorf("必须指定 -in 归档路径")
+	}
+	limits := sqlite.ArtifactImportLimits{
+		MaxArchiveBytes: *maxArchive, MaxMetadataBytes: *maxMetadata, MaxRecords: *maxRecords,
+		MaxEventBytes: *maxEvent, MaxAggregateEventBytes: *maxTotalEvent,
+		MaxBlobBytes: *maxBlob, MaxAggregateBlobBytes: *maxTotalBlob,
+	}
+	if limits.MaxArchiveBytes <= 0 || limits.MaxMetadataBytes <= 0 || limits.MaxRecords <= 0 ||
+		limits.MaxEventBytes <= 0 || limits.MaxAggregateEventBytes <= 0 ||
+		limits.MaxBlobBytes <= 0 || limits.MaxAggregateBlobBytes <= 0 {
+		return fmt.Errorf("必须为所有 -max-* 参数提供正整数限制")
+	}
+	workspacePath, workspaceID, err := resolveWorkspace(*workDir)
+	if err != nil {
+		return err
+	}
+	in, err := os.Open(*inPath)
+	if err != nil {
+		return fmt.Errorf("打开 Artifact 归档失败: %w", err)
+	}
+	defer in.Close()
+	store, err := sqlite.Open(*dbPath)
+	if err != nil {
+		return fmt.Errorf("打开 Loom 数据库失败: %w", err)
+	}
+	defer store.Close()
+
+	summary, err := store.ImportArtifactArchive(context.Background(), in, workspaceID, workspacePath, limits)
+	if err != nil {
+		return fmt.Errorf("导入 Artifact 归档失败: %w", err)
+	}
+	fmt.Fprintf(os.Stderr, "已导入 workspace %s：jobs=%d steps=%d events=%d blobs=%d refs=%d\n",
+		workspaceID, summary.Jobs, summary.Steps, summary.Events, summary.Blobs, summary.Refs)
+	return nil
 }
 
 func cmdMemory(args []string) {
