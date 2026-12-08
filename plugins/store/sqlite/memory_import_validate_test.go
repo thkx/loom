@@ -103,6 +103,9 @@ func TestValidateMemoryExportRejectsInvalidRecords(t *testing.T) {
 		{name: "duplicate job", version: 3, records: []string{validJob, validJob}},
 		{name: "job ID contains session separator", version: 3, records: []string{strings.Replace(validJob, "job-a", "job:a", 1)}},
 		{name: "job ID contains NUL", version: 3, records: []string{strings.Replace(validJob, "job-a", "job\\u0000a", 1)}},
+		{name: "step ID contains NUL", version: 3, records: []string{validJob, strings.Replace(validStep, "inspect", "bad\\u0000id", 1)}},
+		{name: "event ID contains NUL", version: 3, records: []string{validJob, strings.Replace(validEvent, "event-a", "bad\\u0000id", 1)}},
+		{name: "session ID contains NUL", version: 3, records: []string{validJob, strings.Replace(validEvent, "job-a:inspect", "job-a:bad\\u0000id", 1)}},
 		{name: "wrong workspace", version: 3, records: []string{strings.Replace(validJob, "workspace-a", "workspace-b", 1)}},
 		{name: "v3 invalid mode", version: 3, records: []string{strings.Replace(validJob, "archive", "unknown", 1)}},
 		{name: "step references unknown job", version: 3, records: []string{validStep}},
@@ -129,6 +132,15 @@ func TestValidateMemoryExportRejectsInvalidRecords(t *testing.T) {
 				t.Fatal("expected invalid archive to be rejected")
 			}
 		})
+	}
+}
+
+func TestValidateMemoryExportRejectsInvalidUTF8(t *testing.T) {
+	validJob := `{"type":"job","job":{"id":"job-a","task":"task","status":"done","workspace_id":"workspace-a","created_at":1}}`
+	invalidID := strings.Replace(validJob, "job-a", string([]byte{'j', 0xff, 'b'}), 1)
+	input := memoryExportFixture(t, 3, invalidID)
+	if _, err := validateMemoryExport(strings.NewReader(input)); err == nil || !strings.Contains(err.Error(), "not valid UTF-8") {
+		t.Fatalf("expected invalid UTF-8 to be rejected, got %v", err)
 	}
 }
 
