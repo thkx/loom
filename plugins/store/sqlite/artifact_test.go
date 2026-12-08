@@ -277,3 +277,54 @@ func TestDeleteArtifactRefCollectsOnlyLastWorkspaceReference(t *testing.T) {
 		t.Fatalf("missing ref should be a no-op: deleted=%v err=%v", deleted, err)
 	}
 }
+
+
+func TestDeleteWorkspaceArtifactsErasesOnlySelectedWorkspace(t *testing.T) {
+	s := openArtifactTestStore(t)
+	capture := func(workspaceID, refID, payload string) {
+		t.Helper()
+		_, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
+			WorkspaceID: workspaceID, RefID: refID, SourcePath: "src/file",
+			Reader: strings.NewReader(payload), MaxBytes: 1024,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	capture("ws-delete", "ref-1", "one")
+	capture("ws-delete", "ref-2", "two")
+	capture("ws-keep", "ref-3", "one")
+
+	refs, blobs, err := s.DeleteWorkspaceArtifacts(context.Background(), "ws-delete")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refs != 2 || blobs != 2 {
+		t.Fatalf("expected 2 refs and 2 blobs erased, got refs=%d blobs=%d", refs, blobs)
+	}
+	var count int
+	if err := s.DB.QueryRow("SELECT COUNT(*) FROM artifact_refs WHERE workspace_id='ws-delete'").Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("workspace refs remain after erase: %d", count)
+	}
+	if err := s.DB.QueryRow("SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id='ws-delete'").Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("workspace blobs remain after erase: %d", count)
+	}
+	if err := s.DB.QueryRow("SELECT COUNT(*) FROM artifact_refs WHERE workspace_id='ws-keep'").Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("unrelated workspace ref was affected: %d", count)
+	}
+	if err := s.DB.QueryRow("SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id='ws-keep'").Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("unrelated workspace blob was affected: %d", count)
+	}
+}
