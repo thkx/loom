@@ -278,7 +278,6 @@ func TestDeleteArtifactRefCollectsOnlyLastWorkspaceReference(t *testing.T) {
 	}
 }
 
-
 func TestDeleteWorkspaceArtifactsErasesOnlySelectedWorkspace(t *testing.T) {
 	s := openArtifactTestStore(t)
 	capture := func(workspaceID, refID, payload string) {
