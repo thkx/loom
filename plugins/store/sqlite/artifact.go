@@ -308,3 +308,47 @@ func (s *Store) DeleteArtifactRef(ctx context.Context, workspaceID, refID string
 	}
 	return true, nil
 }
+
+
+// DeleteWorkspaceArtifacts explicitly erases all artifact refs and blobs for
+// one workspace. It does not delete jobs, steps, or session history.
+func (s *Store) DeleteWorkspaceArtifacts(ctx context.Context, workspaceID string) (int64, int64, error) {
+	if ctx == nil {
+		return 0, 0, errors.New("artifact workspace deletion context is required")
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, 0, err
+	}
+	if strings.TrimSpace(workspaceID) == "" {
+		return 0, 0, errors.New("artifact workspace ID is required")
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer tx.Rollback()
+
+	refResult, err := tx.ExecContext(ctx, "DELETE FROM artifact_refs WHERE workspace_id=?", workspaceID)
+	if err != nil {
+		return 0, 0, err
+	}
+	refCount, err := refResult.RowsAffected()
+	if err != nil {
+		return 0, 0, err
+	}
+	blobResult, err := tx.ExecContext(ctx, "DELETE FROM artifact_blobs WHERE workspace_id=?", workspaceID)
+	if err != nil {
+		return 0, 0, fmt.Errorf("delete workspace artifact blobs: %w", err)
+	}
+	blobCount, err := blobResult.RowsAffected()
+	if err != nil {
+		return 0, 0, err
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, 0, err
+	}
+	return refCount, blobCount, nil
+}
