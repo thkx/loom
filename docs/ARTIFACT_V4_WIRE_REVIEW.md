@@ -113,7 +113,7 @@ The probe validates record order and closure, but it does not implement destinat
 The cross-branch check was performed against the Memory Import/Export stack on `feature/memory-import-apply` (PR #14's branch), because those files are not present on the PR #9 design branch itself.
 
 - V3 export adds `execution_mode` to each job and writes version 3. The importer accepts V2 and V3; V3's `execution_mode` is provenance only and imported jobs are always written with `execution_mode='archive'`.
-- V3 job and step times are SQLite integer milliseconds. V3 session-event export currently converts the stored millisecond integer to `time.Time` and JSON-encodes RFC3339; V4's proposed `time_ms` should use the original stored integer.
+- Correction recorded below: Job and Step timestamps are stored as Unix seconds; only session-event timestamps are stored as Unix milliseconds. V3 exports the former as integer seconds and converts the latter to RFC3339.
 - V3 event identity validation requires non-empty event/session IDs, non-negative sequence, unique event IDs, and unique `(session_id, seq)`. It checks the session's owning job using the first-colon rule.
 - V3 identity budget is 1 KiB per retained identity field and 64 MiB aggregate retained identity bytes. The V4 proposal may refine this, but should not silently relax compatibility protections.
 - PR #14 now provides `eventlog.JobIDFromSessionID` as the shared Go parser, and V3 import validation uses it. The SQL exporter keeps its SQL-side first-colon expression for query efficiency; a regression test covers root and nested child sessions so the SQL result remains aligned with the helper's ownership rule. The DAG runtime still creates child IDs using the documented delimiter convention.
@@ -166,8 +166,8 @@ This matrix makes the current full-record fixture's field contract reviewable in
 |---|---|---|---|
 | Envelope | `type`, exactly one matching nested object | none | none |
 | `header` | `workspace_id` (non-empty string), `exported_at_ms` (int64) | `workspace_path` (non-empty string) | forbidden |
-| `job` | `id`, `execution_mode`, `workspace_id` (non-empty strings); `task`, `status` (strings); `spent` (finite JSON number); `created_at_ms` (int64) | `workspace_path`, `error`, `result` (non-empty strings); `ended_at_ms` (int64) | forbidden |
-| `step` | `job_id`, `step_id` (non-empty strings); `input`, `status` (strings); `updated_at_ms` (int64) | `agent`, `output`, `error`, `depends_on` (non-empty strings) | forbidden |
+| `job` | `id`, `execution_mode`, `workspace_id` (non-empty strings); `task`, `status` (strings); `spent` (finite JSON number); `created_at_unix_s` (int64) | `workspace_path`, `error`, `result` (non-empty strings); `ended_at_unix_s` (int64) | forbidden |
+| `step` | `job_id`, `step_id` (non-empty strings); `input`, `status` (strings); `updated_at_unix_s` (int64) | `agent`, `output`, `error`, `depends_on` (non-empty strings) | forbidden |
 | `session_event` | `event_id`, `session_id` (non-empty strings); `kind` (string); `seq`, `time_ms`, `payload_size_bytes` (int64) | none | raw event bytes; length must equal `payload_size_bytes` |
 | `artifact_blob` | `sha256`, `media_type` (non-empty strings); `size_bytes` (int64) | none | raw Blob bytes; size and SHA-256 must match |
 | `artifact_ref` | `id`, `source_path`, `file_name`, `sha256` (non-empty strings); `captured_at_ms` (int64) | `job_id`, `step_id`, `event_id` (non-empty strings when present) | forbidden |
@@ -205,7 +205,7 @@ This section supersedes the stale in-progress status statements above.
 
 The field matrix above now has a direct comparison against the live Memory Export structs and SQLite schema on PR #14's `feature/memory-import-apply` branch:
 
-- **Job:** persisted/exported fields are `id`, `task`, `status`, `execution_mode`, `workspace_id`, `workspace_path`, `spent` (SQLite REAL / Go float64), `error`, `result`, `created_at`, and nullable `ended_at`. The V4 candidate's `created_at_ms` / `ended_at_ms` names express the existing integer-millisecond values, but this is a wire-name change and must be explicit. Import always writes `execution_mode='archive'`; the source value is provenance, not authority.
+- **Job:** persisted/exported fields are `id`, `task`, `status`, `execution_mode`, `workspace_id`, `workspace_path`, `spent` (SQLite REAL / Go float64), `error`, `result`, `created_at`, and nullable `ended_at`. The earlier candidate's `created_at_ms` / `ended_at_ms` labels were incorrect: the current Store writes these values as Unix seconds. The revised V4 names `created_at_unix_s` / `ended_at_unix_s` make the existing unit explicit and avoid silently multiplying historical values by 1,000. Import always writes `execution_mode='archive'`; the source value is provenance, not authority.
 - **Step:** persisted/exported fields are `job_id`, `step_id`, nullable `agent`, `input`, `status`, nullable `output`, `error`, `depends_on`, and `updated_at`. SQLite stores `depends_on` as comma-separated text, while the DAG API exposes `[]string`. V4 must either preserve this exact encoded string for compatibility or define an unambiguous structured representation with explicit migration semantics; it must not pretend the current field is already a JSON array. Commas inside step identifiers/dependency values need an explicit compatibility decision before choosing a structured conversion.
 - **Session event:** the persisted row is `eventlog.Row`: ID, session ID, integer sequence, kind, `time.Time`, and payload as `json.RawMessage`; SQLite stores timestamp as Unix milliseconds and payload as text. V3 JSONL converts time to RFC3339 and serializes payload as a JSON string. V4's proposed `time_ms` avoids that timestamp round-trip; its raw payload frame should contain the exact stored payload bytes (the UTF-8 bytes of the stored JSON text), not a re-marshaled JSON value. The proposed `payload_size_bytes` must count those exact bytes.
 - **Blob/ref:** no production Artifact Blob/Ref table or model exists on the reviewed branch. Their candidate fields remain proposals and cannot be cross-validated against persisted columns yet.
@@ -367,3 +367,24 @@ The event-sequence gap identified above has now been addressed on the shared Sto
 - The million-record Memory Import performance workflow [47950157972](https://github.com/thkx/loom/actions/runs/47950157972) is still pending at the time of this note.
 
 This closes the identified runtime/database enforcement gap on the PR #14 branch, subject to the pending performance workflow and final review. It does not freeze all V4 uniqueness semantics or imply Blob/Ref production storage exists.
+
+## Persisted time-unit and numeric-precision correction (2026-12-08)
+
+A source-code cross-check found and corrects an earlier field-matrix error. The previous statement that Job and Step timestamps are stored as integer milliseconds was wrong.
+
+- Job `created_at` is written by `JobStart` using `time.Now().Unix()`; `ended_at` is written by `JobEnd` using `time.Now().Unix()`. These are Unix seconds.
+- Step `updated_at` is written by `SaveStep` using `time.Now().Unix()`. This is Unix seconds.
+- Session event `ts` is written by `appendEventTxExec` using `Time.UnixMilli()` and read back using `time.UnixMilli()`. This is Unix milliseconds.
+- V3 export copies Job/Step integer values directly into JSON fields `created_at`, `ended_at`, and `updated_at`; it does not convert them to milliseconds. Event export converts the stored millisecond value to `time.Time` and encodes it as RFC3339.
+
+The candidate V4 Job/Step field names are therefore corrected to `created_at_unix_s`, `ended_at_unix_s`, and `updated_at_unix_s`. Event `time_ms` remains milliseconds. Header `exported_at_ms` and Ref `captured_at_ms` are proposed V4 wire units, not claims about existing Job/Step storage. Any exporter must preserve the source units; multiplying Job/Step values by 1,000 would corrupt historical timestamps.
+
+### `spent` precision
+
+The current Job model stores `spent` in SQLite `REAL` and Go `float64`; it is not an integer duration. V4 should retain a finite IEEE-754 binary64 semantic value unless a separately versioned migration deliberately changes the model. Producers should emit a JSON decimal that round-trips to the same binary64 value; readers must reject non-finite or out-of-range values rather than silently clamp or round them. Do not replace this field with integer milliseconds without first changing and migrating the persisted model.
+
+### Event payload representation
+
+`eventlog.Row.Payload` is `json.RawMessage`; the Logger creates it with `json.Marshal`, and the SQLite append path binds those exact bytes. V3 export scans the stored payload into a Go string and JSON-encodes that string, so V3's wire value is a JSON string containing the original payload bytes, not a nested JSON object. V4's raw payload frame should preserve the exact bytes returned from the stored row and must not re-marshal them. The V4 contract still needs to state whether malformed/non-UTF-8 raw payloads are rejected; the storage append path itself does not establish a universal JSON-validity guarantee for every possible direct caller.
+
+These corrections are design-review findings grounded in the current Store write paths and V3 exporter. They supersede the earlier incorrect Job/Step millisecond statement and the earlier matrix labels; no V2/V3 wire behavior changes.
