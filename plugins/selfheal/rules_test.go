@@ -267,6 +267,19 @@ func TestTokenSpikeRequiresMinSamplesBeforeComparing(t0 *testing.T) {
 	}
 }
 
+func TestTokenSpikeIgnoresMissingUsageSamples(t0 *testing.T) {
+	base := time.Now()
+	events := []api.SessionEvent{
+		modelEvent("job-1", 0, 0, base),
+		modelEvent("job-1", 0, 0, base.Add(time.Second)),
+		modelEvent("job-1", 0, 0, base.Add(2*time.Second)),
+		modelEvent("job-1", 10000, 10000, base.Add(3*time.Second)),
+	}
+	sig, err := (TokenSpike{Multiplier: 3, MinSamples: 3}).Check(events)
+	if err != nil { t.Fatalf("unexpected error: %v", err) }
+	if sig != nil { t.Fatalf("missing usage must not count as baseline samples: %+v", sig) }
+}
+
 func TestTokenSpikeDoesNotRepeatHistoricalOutlierWhenLatestIsNormal(t0 *testing.T) {
 	base := time.Now()
 	events := []api.SessionEvent{
@@ -330,6 +343,21 @@ func TestSlowStepDoesNotTriggerWithinNormalRange(t0 *testing.T) {
 	if sig != nil {
 		t0.Errorf("expected no signal for steady cadence, got %+v", sig)
 	}
+}
+
+func TestSlowStepDoesNotReuseHistoricalOutlierWhenLatestTimestampRegresses(t0 *testing.T) {
+	base := time.Now()
+	events := []api.SessionEvent{
+		modelEvent("job-1", 10, 10, base),
+		modelEvent("job-1", 10, 10, base.Add(time.Second)),
+		modelEvent("job-1", 10, 10, base.Add(2*time.Second)),
+		modelEvent("job-1", 10, 10, base.Add(3*time.Second)),
+		modelEvent("job-1", 10, 10, base.Add(63*time.Second)),
+		modelEvent("job-1", 10, 10, base.Add(62*time.Second)),
+	}
+	sig, err := (SlowStep{Multiplier: 3, MinSamples: 3}).Check(events)
+	if err != nil { t.Fatalf("unexpected error: %v", err) }
+	if sig != nil { t.Fatalf("invalid latest timestamp must not re-report an earlier outlier: %+v", sig) }
 }
 
 func TestSlowStepDoesNotRepeatHistoricalOutlierWhenLatestIsNormal(t0 *testing.T) {
