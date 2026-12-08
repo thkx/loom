@@ -61,7 +61,7 @@ if err != nil {
 // ref contains the captured provenance; payload contains the verified bytes.
 ```
 
-The byte limit is mandatory and checked against stored metadata before the BLOB is loaded. The read uses one SQLite read transaction and verifies both payload length and SHA-256 before returning. A reference is resolved only within the supplied workspace; a missing or cross-workspace reference is an error. The caller must choose a limit appropriate to its use case.
+The byte limit is mandatory. The read checks the actual SQLite BLOB length against the stored size and caller limit before loading the payload, within one read transaction, then verifies SHA-256 before returning. A reference is resolved only within the supplied workspace; a missing or cross-workspace reference is an error. The caller must choose a limit appropriate to its use case.
 
 ## Current resource characteristics and limitations
 
