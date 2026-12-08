@@ -80,6 +80,32 @@ The export commands only know the exact output path they create during that invo
 
 This inventory is intentionally limited to verified CLI/Store paths. It is not a promise that arbitrary plugins, user tools, or external processes never create additional sensitive files.
 
+## Workspace-to-record ownership map
+
+The current schema does not have a first-class `workspaces` table. A workspace is represented indirectly by the `jobs.workspace_id` and `jobs.workspace_path` values. The related records are not protected by declared foreign-key cascades, so a future purge must enumerate and delete them explicitly in one transaction.
+
+| Record set | How workspace ownership is established | Purge consideration |
+|---|---|---|
+| `jobs` | Direct `workspace_id` column | This is the current ownership anchor. Capture the exact job IDs before deleting anything. |
+| `steps` | `steps.job = jobs.id` | Delete by the captured job IDs; there is no declared FK cascade. |
+| `facts` | `facts.job = jobs.id` | Delete by captured job IDs. |
+| `usage` | `usage.job = jobs.id` (nullable) | Delete rows for captured job IDs; rows with NULL or unknown job IDs cannot be attributed safely. |
+| Legacy `events` | `events.job = jobs.id` | Delete by captured job IDs if present. The schema comment says this table is unused, but it remains part of the persisted schema and should be checked rather than silently ignored. |
+| `decisions` | `decisions.job = jobs.id` (nullable) | Delete rows for captured job IDs; preserve NULL/unknown ownership unless a separate policy establishes ownership. |
+| `session_events` and search projection/FTS | The job ID is encoded as the prefix of `session_events.session_id` before the first `:`; the delete trigger removes the matching projection row, and the projection trigger removes its FTS entry. | Use the same exact ownership expression as memory search/retention. Preserve events whose job cannot be matched to a workspace. |
+| `artifact_refs` and `artifact_blobs` | Direct `workspace_id` on both tables | Delete refs before blobs, in the same transaction; do not infer ownership from source paths or job IDs. |
+| `users`, `policy_state`, `memory_index_meta` | No workspace ownership key | These are currently global Store records; a workspace purge must not delete them by assumption. |
+
+This mapping exposes several design constraints:
+
+- Workspace identity is currently job-derived, not independently registered. A workspace with no jobs has no row to purge or enumerate.
+- Job-linked tables permit orphan or NULL ownership because the schema does not declare cascading foreign keys. A safe purge should preserve unattributable rows and report them, rather than broad-delete by a guessed path or session prefix.
+- Session-event ownership must use the established session-ID parsing rule exactly; matching arbitrary text prefixes could cross job boundaries.
+- The search projection and FTS index are derived data. Deleting raw events through the existing trigger path keeps them synchronized; direct FTS manipulation should not be a separate purge step.
+- The legacy `events` table, nullable usage/decision rows, and records with missing jobs need explicit treatment in the acceptance tests.
+
+A future logical workspace purge should therefore be designed as a dry-run/preview plus an explicit apply operation. The apply phase should capture the target job IDs, report per-table counts and unattributable records, delete only records whose workspace ownership is proven, and commit atomically. It should leave global records and user-created files untouched. This is a logical database purge only; it must not claim secure erasure of SQLite pages, WAL history, exports, backups, or filesystem snapshots.
+
 ## Deletion and erasure semantics
 
 The current deletion APIs provide logical deletion, not a forensic-erasure guarantee:
