@@ -61,10 +61,11 @@ CREATE TABLE IF NOT EXISTS session_events (
 -- The unique (session_id, seq) index is installed after legacy-data audit in Open.
 
 -- steps：DAG 执行的步骤级状态，用于 resume（文档第 11.2 节、第 5.2 节）。
--- depends_on 以逗号分隔存成文本，骨架版本不需要专门的关系表。
+-- Legacy rows retain comma-delimited dependencies; new writes use an explicit JSON-array format.
 CREATE TABLE IF NOT EXISTS steps (
   job TEXT NOT NULL, id TEXT NOT NULL, agent TEXT, input TEXT NOT NULL DEFAULT '', status TEXT NOT NULL,
   output TEXT, error TEXT, depends_on TEXT,
+  depends_on_format TEXT NOT NULL DEFAULT 'legacy_csv',
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (job, id)
 );
@@ -115,6 +116,10 @@ func Open(path string) (*Store, error) {
 	if err := ensureStepInputColumn(db); err != nil {
 		db.Close()
 		return nil, err
+	}
+	if err := ensureColumn(db, "steps", "depends_on_format", "TEXT NOT NULL DEFAULT 'legacy_csv'"); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("upgrade step dependency format: %w", err)
 	}
 	if err := ensureJobWorkspaceColumns(db); err != nil {
 		db.Close()
@@ -323,31 +328,50 @@ func (s *Store) RecordUsage(job, agent, route, model string, in, out int, cost f
 // ---------------- Steps（dag.StepSaver 实现，用于 resume） ----------------
 
 func (s *Store) SaveStep(job, id, agent, input, status, output, errMsg string, dependsOn []string) error {
-	dep := strings.Join(dependsOn, ",")
-	_, err := s.DB.Exec(`INSERT INTO steps(job,id,agent,input,status,output,error,depends_on,updated_at)
-		VALUES(?,?,?,?,?,?,?,?,?)
+	if dependsOn == nil {
+		dependsOn = []string{}
+	}
+	dep, err := json.Marshal(dependsOn)
+	if err != nil {
+		return fmt.Errorf("encode step dependencies: %w", err)
+	}
+	_, err = s.DB.Exec(`INSERT INTO steps(job,id,agent,input,status,output,error,depends_on,depends_on_format,updated_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(job,id) DO UPDATE SET agent=excluded.agent, input=excluded.input,
 		status=excluded.status, output=excluded.output, error=excluded.error,
-		depends_on=excluded.depends_on, updated_at=excluded.updated_at`,
-		job, id, agent, input, status, output, errMsg, dep, time.Now().Unix())
+		depends_on=excluded.depends_on, depends_on_format=excluded.depends_on_format,
+		updated_at=excluded.updated_at`,
+		job, id, agent, input, status, output, errMsg, string(dep), "json_array", time.Now().Unix())
 	return err
 }
 
 func (s *Store) LoadSteps(job string) (map[string]dag.StepRow, error) {
-	rows, err := s.DB.Query(`SELECT id, agent, input, status, output, error, depends_on FROM steps WHERE job=?`, job)
+	rows, err := s.DB.Query(`SELECT id, agent, input, status, output, error, depends_on, depends_on_format FROM steps WHERE job=?`, job)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := map[string]dag.StepRow{}
 	for rows.Next() {
-		var id, agent, input, status, output, errMsg, dep string
-		if err := rows.Scan(&id, &agent, &input, &status, &output, &errMsg, &dep); err != nil {
+		var id, agent, input, status, output, errMsg, dep, depFormat string
+		if err := rows.Scan(&id, &agent, &input, &status, &output, &errMsg, &dep, &depFormat); err != nil {
 			return nil, err
 		}
 		var deps []string
-		if dep != "" {
-			deps = strings.Split(dep, ",")
+		switch depFormat {
+		case "legacy_csv":
+			if dep != "" {
+				deps = strings.Split(dep, ",")
+			}
+		case "json_array":
+			if err := json.Unmarshal([]byte(dep), &deps); err != nil {
+				return nil, fmt.Errorf("decode dependencies for step %q: %w", id, err)
+			}
+			if deps == nil {
+				return nil, fmt.Errorf("decode dependencies for step %q: expected JSON array, got null", id)
+			}
+		default:
+			return nil, fmt.Errorf("step %q has unknown dependency format %q", id, depFormat)
 		}
 		out[id] = dag.StepRow{Agent: agent, Input: input, Status: status, Output: output, Error: errMsg, DependsOn: deps}
 	}
