@@ -256,6 +256,10 @@ func normalizeArtifactSourcePath(value string) (string, error) {
 		value == "." || value == ".." || strings.HasPrefix(value, "../") {
 		return "", errors.New("artifact source path must be a normalized relative POSIX path")
 	}
+	first, _, _ := strings.Cut(value, "/")
+	if strings.Contains(first, ":") {
+		return "", errors.New("artifact source path must not use a volume-qualified first component")
+	}
 	return value, nil
 }
 
