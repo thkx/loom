@@ -2,6 +2,10 @@ package sqlite
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
 	"context"
 	"fmt"
 	"os"
@@ -383,5 +387,121 @@ func TestArtifactCaptureAndGCConcurrentConnectionsPreserveBlobClosure(t *testing
 	}
 	if danglingRefs != 0 {
 		t.Fatalf("concurrent capture/GC left %d refs without blobs", danglingRefs)
+	}
+}
+
+
+func TestExportArtifactArchiveWritesSnapshotFramesAndOpaquePayloads(t *testing.T) {
+	s := openArtifactTestStore(t)
+	if err := s.JobStart("job-export", "task", "ws-export", "/workspace"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveStep("job-export", "step-export", "agent", "input", "done", "output", "", []string{"dep-a", "dep,b"}); err != nil {
+		t.Fatal(err)
+	}
+	eventPayload := []byte{0xff, 0x00, 0x7b}
+	if err := s.AppendEvent(eventlog.Row{
+		ID: "event-export", SessionID: "job-export:step-export", Seq: 0,
+		Kind: "tool", Time: time.UnixMilli(1234), Payload: eventPayload,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ref, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
+		WorkspaceID: "ws-export", RefID: "ref-export", JobID: "job-export",
+		StepID: "step-export", EventID: "event-export", SourcePath: "out/result.bin",
+		FileName: "result.bin", Reader: bytes.NewReader([]byte{0, 1, 2, 0xff}), MaxBytes: 1024,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	summary, err := s.ExportArtifactArchive(context.Background(), "ws-export", "/workspace", &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary != (ArtifactExportSummary{Jobs: 1, Steps: 1, Events: 1, Blobs: 1, Refs: 1}) {
+		t.Fatalf("unexpected export summary: %+v", summary)
+	}
+	data := out.Bytes()
+	if !bytes.HasPrefix(data, artifactV4Magic) || len(data) < len(artifactV4Magic)+4+sha256.Size {
+		t.Fatal("missing V4 magic or trailer")
+	}
+	trailerAt := len(data) - 4 - sha256.Size
+	if binary.BigEndian.Uint32(data[trailerAt:trailerAt+4]) != artifactV4TrailerMarker {
+		t.Fatal("missing V4 trailer marker")
+	}
+	digest := sha256.Sum256(data[:trailerAt])
+	if !bytes.Equal(digest[:], data[trailerAt+4:]) {
+		t.Fatal("V4 archive checksum mismatch")
+	}
+	offset := len(artifactV4Magic)
+	var kinds []string
+	var gotEventPayload, gotBlobPayload []byte
+	var gotBlobDigest string
+	for offset < trailerAt {
+		if trailerAt-offset < 4 {
+			t.Fatal("truncated metadata length")
+		}
+		metadataLen := int(binary.BigEndian.Uint32(data[offset : offset+4]))
+		offset += 4
+		if metadataLen <= 0 || trailerAt-offset < metadataLen+8 {
+			t.Fatal("invalid metadata frame")
+		}
+		var envelope map[string]json.RawMessage
+		if err := json.Unmarshal(data[offset:offset+metadataLen], &envelope); err != nil {
+			t.Fatal(err)
+		}
+		var kind string
+		if err := json.Unmarshal(envelope["type"], &kind); err != nil {
+			t.Fatal(err)
+		}
+		offset += metadataLen
+		payloadLen := binary.BigEndian.Uint64(data[offset : offset+8])
+		offset += 8
+		if payloadLen > uint64(trailerAt-offset) {
+			t.Fatal("truncated payload frame")
+		}
+		payload := append([]byte(nil), data[offset:offset+int(payloadLen)]...)
+		offset += int(payloadLen)
+		kinds = append(kinds, kind)
+		switch kind {
+		case "session_event":
+			var event map[string]json.RawMessage
+			if err := json.Unmarshal(envelope["event"], &event); err != nil {
+				t.Fatal(err)
+			}
+			var declared int64
+			if err := json.Unmarshal(event["payload_size_bytes"], &declared); err != nil {
+				t.Fatal(err)
+			}
+			if declared != int64(len(payload)) {
+				t.Fatalf("event payload size mismatch: %d != %d", declared, len(payload))
+			}
+			gotEventPayload = payload
+		case "artifact_blob":
+			var blob map[string]json.RawMessage
+			if err := json.Unmarshal(envelope["blob"], &blob); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(blob["sha256"], &gotBlobDigest); err != nil {
+				t.Fatal(err)
+			}
+			gotBlobPayload = payload
+		}
+	}
+	wantKinds := []string{"header", "job", "step", "session_event", "artifact_blob", "artifact_ref"}
+	if strings.Join(kinds, ",") != strings.Join(wantKinds, ",") {
+		t.Fatalf("unexpected V4 record order: %v", kinds)
+	}
+	if !bytes.Equal(gotEventPayload, eventPayload) {
+		t.Fatalf("event payload bytes changed: %v", gotEventPayload)
+	}
+	wantBlob := []byte{0, 1, 2, 0xff}
+	if !bytes.Equal(gotBlobPayload, wantBlob) {
+		t.Fatalf("blob payload changed: %v", gotBlobPayload)
+	}
+	sum := sha256.Sum256(wantBlob)
+	if gotBlobDigest != hex.EncodeToString(sum[:]) || gotBlobDigest != ref.SHA256 {
+		t.Fatalf("blob digest mismatch: %s", gotBlobDigest)
 	}
 }
