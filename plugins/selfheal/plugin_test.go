@@ -17,7 +17,9 @@ type memSessionLog struct {
 	events map[string][]api.SessionEvent
 }
 
-func newMemSessionLog() *memSessionLog { return &memSessionLog{events: map[string][]api.SessionEvent{}} }
+func newMemSessionLog() *memSessionLog {
+	return &memSessionLog{events: map[string][]api.SessionEvent{}}
+}
 
 func (m *memSessionLog) Append(ctx context.Context, e api.SessionEvent) error {
 	m.events[e.SessionID] = append(m.events[e.SessionID], e)
@@ -141,8 +143,8 @@ func TestPluginReportsEachAnomalyEventOnlyOnce(t *testing.T) {
 
 	anomalyCount := 0
 	p := &Plugin{
-		Log: log,
-		Rules: []Rule{ConsecutiveToolFailure{Threshold: 3}},
+		Log:       log,
+		Rules:     []Rule{ConsecutiveToolFailure{Threshold: 3}},
 		OnAnomaly: func(api.AnomalySignal) { anomalyCount++ },
 	}
 	if err := p.Setup(&pluginContextForTest{host: host}); err != nil {
