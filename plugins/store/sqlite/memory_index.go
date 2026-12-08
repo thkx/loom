@@ -169,7 +169,7 @@ func rebuildMemorySearchProjectionTx(tx *sql.Tx) error {
 			return err
 		}
 		type projectionRow struct {
-			rowid int64
+			rowid                             int64
 			eventID, sessionID, kind, payload string
 		}
 		batch := make([]projectionRow, 0, batchSize)
