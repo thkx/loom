@@ -51,30 +51,9 @@ func (s *Store) CaptureArtifactFromWorkspace(ctx context.Context, workspaceRoot 
 	}
 	defer root.Close()
 
-	// A confined root is not necessarily the directory recorded for the job.
-	// Verify directory identity before reading bytes so a caller cannot attach
-	// another workspace's file to this job's provenance.
-	if in.JobID != "" {
-		var jobWorkspace, jobRoot string
-		if err := s.DB.QueryRowContext(ctx,
-			"SELECT workspace_id, workspace_path FROM jobs WHERE id=?", in.JobID,
-		).Scan(&jobWorkspace, &jobRoot); err != nil {
-			return zero, fmt.Errorf("validate artifact job workspace: %w", err)
-		}
-		if jobWorkspace != in.WorkspaceID {
-			return zero, fmt.Errorf("artifact job %q does not belong to workspace %q", in.JobID, in.WorkspaceID)
-		}
-		openedRootInfo, err := root.Stat(".")
-		if err != nil {
-			return zero, fmt.Errorf("stat opened artifact workspace root: %w", err)
-		}
-		storedRootInfo, err := os.Stat(jobRoot)
-		if err != nil {
-			return zero, fmt.Errorf("stat job workspace root: %w", err)
-		}
-		if !os.SameFile(openedRootInfo, storedRootInfo) {
-			return zero, errors.New("artifact root does not match the job workspace path")
-		}
+	openedRootInfo, err := root.Stat(".")
+	if err != nil {
+		return zero, fmt.Errorf("stat opened artifact workspace root: %w", err)
 	}
 
 	file, err := root.Open(sourcePath)
@@ -92,7 +71,7 @@ func (s *Store) CaptureArtifactFromWorkspace(ctx context.Context, workspaceRoot 
 
 	in.SourcePath = sourcePath
 	in.Reader = file
-	return s.CaptureArtifact(ctx, in)
+	return s.captureArtifact(ctx, in, openedRootInfo)
 }
 
 // ArtifactRef is immutable provenance for bytes stored in a workspace.
@@ -154,6 +133,10 @@ func ensureArtifactSchema(db *sql.DB) error {
 // The caller supplies an already-open Reader; path opening/confinement belongs
 // to the workspace capture boundary and must happen before this method.
 func (s *Store) CaptureArtifact(ctx context.Context, in ArtifactCapture) (ArtifactRef, error) {
+	return s.captureArtifact(ctx, in, nil)
+}
+
+func (s *Store) captureArtifact(ctx context.Context, in ArtifactCapture, workspaceRootInfo os.FileInfo) (ArtifactRef, error) {
 	var out ArtifactRef
 	if ctx == nil {
 		return out, errors.New("artifact capture context is required")
@@ -204,13 +187,28 @@ func (s *Store) CaptureArtifact(ctx context.Context, in ArtifactCapture) (Artifa
 	defer tx.Rollback()
 
 	if in.JobID != "" {
-		var exists int
-		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM jobs WHERE id=? AND workspace_id=?", in.JobID, in.WorkspaceID).Scan(&exists); err != nil {
+		var jobWorkspace, jobRoot string
+		if err := tx.QueryRowContext(ctx,
+			"SELECT workspace_id, workspace_path FROM jobs WHERE id=?", in.JobID,
+		).Scan(&jobWorkspace, &jobRoot); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return out, fmt.Errorf("artifact job %q does not belong to workspace %q", in.JobID, in.WorkspaceID)
+			}
 			return out, err
 		}
-		if exists != 1 {
+		if jobWorkspace != in.WorkspaceID {
 			return out, fmt.Errorf("artifact job %q does not belong to workspace %q", in.JobID, in.WorkspaceID)
 		}
+		if workspaceRootInfo != nil {
+			storedRootInfo, err := os.Stat(jobRoot)
+			if err != nil {
+				return out, fmt.Errorf("stat job workspace root: %w", err)
+			}
+			if !os.SameFile(workspaceRootInfo, storedRootInfo) {
+				return out, errors.New("artifact root does not match the job workspace path")
+			}
+		}
+		var exists int
 		if in.StepID != "" {
 			if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM steps WHERE job=? AND id=?", in.JobID, in.StepID).Scan(&exists); err != nil {
 				return out, err
