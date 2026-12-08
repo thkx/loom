@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -412,6 +413,31 @@ func TestArtifactCaptureAndGCConcurrentConnectionsPreserveBlobClosure(t *testing
 	}
 	if danglingRefs != 0 {
 		t.Fatalf("concurrent capture/GC left %d refs without blobs", danglingRefs)
+	}
+}
+
+type artifactExportErrorWriter struct {
+	err error
+}
+
+func (w artifactExportErrorWriter) Write([]byte) (int, error) {
+	return 0, w.err
+}
+
+func TestExportArtifactArchivePropagatesWriterFailure(t *testing.T) {
+	s := openArtifactTestStore(t)
+	if err := s.JobStart("job-writer-error", "task", "ws-writer-error", "/workspace"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
+		WorkspaceID: "ws-writer-error", RefID: "ref-writer-error", JobID: "job-writer-error",
+		SourcePath: "out/file", FileName: "file", Reader: strings.NewReader("payload"), MaxBytes: 1024,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	writeErr := errors.New("simulated destination failure")
+	if _, err := s.ExportArtifactArchive(context.Background(), "ws-writer-error", "/workspace", artifactExportErrorWriter{err: writeErr}); !errors.Is(err, writeErr) {
+		t.Fatalf("expected writer error to propagate, got %v", err)
 	}
 }
 
