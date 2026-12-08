@@ -38,7 +38,7 @@ func (s *Store) SearchArtifacts(ctx context.Context, workspaceID, query string, 
 	}
 
 	rows, err := s.DB.QueryContext(ctx, `SELECT workspace_id,id,sha256,job_id,step_id,event_id,
-		source_path,file_name,captured_at,0
+		source_path,file_name,captured_at
 		FROM artifact_refs
 		WHERE workspace_id=? AND instr(
 			lower(file_name || ' ' || source_path || ' ' ||
@@ -55,11 +55,11 @@ func (s *Store) SearchArtifacts(ctx context.Context, workspaceID, query string, 
 	for rows.Next() {
 		var hit ArtifactSearchHit
 		var jobID, stepID, eventID sql.NullString
-		var capturedAtMS, ignored int64
+		var capturedAtMS int64
 		if err := rows.Scan(
 			&hit.Ref.WorkspaceID, &hit.Ref.ID, &hit.Ref.SHA256,
 			&jobID, &stepID, &eventID, &hit.Ref.SourcePath, &hit.Ref.FileName,
-			&capturedAtMS, &ignored,
+			&capturedAtMS,
 		); err != nil {
 			return nil, err
 		}
