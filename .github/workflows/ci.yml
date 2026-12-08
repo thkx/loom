@@ -117,3 +117,21 @@ jobs:
 
       - name: Build commands
         run: go build ./cmd/loom ./cmd/plugin-demo
+
+  native-macos:
+    name: Native macOS tests
+    runs-on: macos-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Test on native macOS
+        run: go test -race ./...
