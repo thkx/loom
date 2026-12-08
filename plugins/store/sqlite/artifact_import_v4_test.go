@@ -152,3 +152,46 @@ func sha256Sum(value []byte) []byte {
 	sum := sha256.Sum256(value)
 	return sum[:]
 }
+
+func TestImportArtifactArchiveRollsBackOnGlobalEventIDCollision(t *testing.T) {
+	destination := openArtifactTestStore(t)
+	if _, err := destination.DB.Exec(`INSERT INTO session_events(id,session_id,seq,kind,ts,payload)
+		VALUES(?,?,?,?,?,?)`, "reader-event", "unrelated-job", 0, "existing", 1, "{}"); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := destination.ImportArtifactArchive(
+		context.Background(), bytes.NewReader(makeArtifactV4ReaderArchive(t)),
+		"destination-ws", "/destination", testArtifactV4ImportLimits(),
+	); err == nil {
+		t.Fatal("expected global event ID collision to reject import")
+	}
+
+	var importedJobs, importedSteps, importedEvents, importedBlobs, importedRefs int
+	checks := []struct {
+		query string
+		value *int
+	}{
+		{"SELECT COUNT(*) FROM jobs WHERE workspace_id='destination-ws'", &importedJobs},
+		{"SELECT COUNT(*) FROM steps s JOIN jobs j ON j.id=s.job WHERE j.workspace_id='destination-ws'", &importedSteps},
+		{"SELECT COUNT(*) FROM session_events WHERE session_id='reader-job'", &importedEvents},
+		{"SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id='destination-ws'", &importedBlobs},
+		{"SELECT COUNT(*) FROM artifact_refs WHERE workspace_id='destination-ws'", &importedRefs},
+	}
+	for _, check := range checks {
+		if err := destination.DB.QueryRow(check.query).Scan(check.value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if importedJobs != 0 || importedSteps != 0 || importedEvents != 0 || importedBlobs != 0 || importedRefs != 0 {
+		t.Fatalf("failed import left partial rows: jobs=%d steps=%d events=%d blobs=%d refs=%d",
+			importedJobs, importedSteps, importedEvents, importedBlobs, importedRefs)
+	}
+	var existingEvents int
+	if err := destination.DB.QueryRow("SELECT COUNT(*) FROM session_events WHERE id='reader-event'").Scan(&existingEvents); err != nil {
+		t.Fatal(err)
+	}
+	if existingEvents != 1 {
+		t.Fatalf("pre-existing event changed: count=%d", existingEvents)
+	}
+}
