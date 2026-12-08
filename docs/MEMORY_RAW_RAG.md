@@ -24,7 +24,8 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 | SQLite `steps` | 保存 DAG 步骤的 Agent、原始输入、依赖、状态和结果 | 执行结构和恢复检查点 |
 | `FactStore` / `facts` 表 | 按 job 隔离的版本化键值黑板 | 任务内临时共享状态，不等同跨 job 长期记忆 |
 | 工作区文件工具 / Artifact Store | 读写当前工作区文件；明确捕获的文件进入 workspace-scoped Blob/Ref 存储 | Artifact V4 已实现 SQLite 内容寻址 Blob、来源 Ref、路径约束捕获、导出/导入和显式删除；不扫描归档整个工作区 |
-| Retrieval / FTS / Embedding | 已实现 workspace-scoped FTS5/trigram 原始事件检索与只读 `memory_search` Agent 工具；Artifact 提供 workspace-scoped 元数据 substring 检索；Embedding 尚未实现 | 事件内容检索与 Artifact provenance 检索分开；Artifact Blob 内容不会进入元数据搜索 |
+| Retrieval / FTS / Embedding | 已实现 workspace-scoped FTS5/trigram 原始事件检索与只读 `memory_search` Agent 工具；Embedding 尚未实现 | 基础跨 job 词法检索已可用；上下文扩展、检索追踪和语义检索仍待完善 |
+| Artifact provenance search | `SearchArtifacts` 提供 workspace-scoped 元数据 substring 检索；不读取 Blob 内容 | 读取必须显式调用带 maxBytes 上限且校验 SHA-256 的 `ReadArtifact` |
 
 会话事件日志是已有 raw 记录基础，不应再复制一份内容相同的“总记忆表”。任务状态表和事实黑板也不应被误认为原始会话档案。
 
@@ -89,7 +90,8 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 
 - 外部网页、MCP 返回、命令输出和检索命中的历史内容始终按不可信数据处理；检索不会提升其指令权限。
 - 个人模式默认按 workspace 隔离；团队模式还必须按用户/租户权限过滤，不能只依赖 prompt 告知模型不要跨项目读取。
-- Artifact 使用 workspace-scoped 内容哈希 Blob 和独立 provenance Ref；`SearchArtifacts` 只返回元数据命中，读取内容必须显式调用带 maxBytes 上限且校验 SHA-256 的 `ReadArtifact`。原始对象不可被派生摘要覆盖。
+- Artifact 使用内容哈希标识，原始对象不可被派生摘要覆盖；是否需要文件系统内容寻址存储在 R1 根据真实 artifact 体量决定。
+- Artifact provenance 使用独立 Ref；`SearchArtifacts` 只返回元数据命中，读取内容必须显式调用带 maxBytes 上限且校验 SHA-256 的 `ReadArtifact`。
 - 删除/保留策略必须作用于 raw source 和所有派生索引；只删索引不等于删除原始记忆。
 
 ### 6.1 Session event 数据安全审查（2026-12）
