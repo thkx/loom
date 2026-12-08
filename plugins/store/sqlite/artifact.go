@@ -254,7 +254,6 @@ func normalizeArtifactSourcePath(value string) (string, error) {
 	return value, nil
 }
 
-
 // DeleteArtifactRef removes one workspace-scoped reference and collects its
 // blob only when no references in that same workspace still point to it.
 func (s *Store) DeleteArtifactRef(ctx context.Context, workspaceID, refID string) (bool, error) {
