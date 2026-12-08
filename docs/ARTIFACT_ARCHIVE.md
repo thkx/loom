@@ -49,6 +49,15 @@ The example values are an illustration, not universal production defaults. Choos
 
 Import fully spools and validates the archive before opening the destination transaction. The spool is a private temporary file (mode `0600`) and is removed when the operation ends. The destination workspace must contain no Jobs, Artifact Blobs, or Artifact Refs. Import remaps the archived workspace identity/path to the destination workspace and stores imported Jobs as archive-mode history. Any transactional replay failure rolls back the imported records.
 
+## Reading and searching captured artifacts
+
+The SQLite Store provides two workspace-scoped metadata/payload APIs:
+
+- `SearchArtifacts(ctx, workspaceID, query, limit)` performs a result-bounded substring search over filename, source path, provenance IDs, and digest. It returns provenance metadata only; it does not inspect Blob payloads. The result limit defaults to 10 when non-positive and is capped at 100. Matching is ASCII case-insensitive; non-ASCII text is matched exactly because SQLite's built-in `lower()` does not perform Unicode case folding. The query scans provenance rows in the requested workspace, so the result cap does not bound total scan work.
+- `ReadArtifact(ctx, workspaceID, refID, maxBytes)` retrieves one reference and its payload. A positive caller-supplied byte limit is mandatory. The read checks stored size against SQLite's actual BLOB length before loading bytes, then verifies SHA-256 before returning the payload. References are resolved only within the requested workspace.
+
+Search is not a content index. To inspect captured bytes, callers must first identify a reference and then explicitly call the bounded read API.
+
 ## Current resource characteristics and limitations
 
 - Capture buffers one bounded payload in memory.
@@ -56,6 +65,6 @@ Import fully spools and validates the archive before opening the destination tra
 - Import uses a bounded private disk spool, then materializes one bounded Event or Blob payload at a time during transactional replay.
 - Workspace-root file capture prevents path traversal and symlink escape, but cannot create an immutable snapshot if another process modifies the same file through a separate descriptor while capture is in progress. Capture stable files.
 - The current implementation is SQLite-backed. It is not yet a general-purpose database backup/restore mechanism.
-- GitHub Actions runs the test suite on a native macOS runner as well as cross-compiling supported targets. The current Artifact V4 CI run passed; testing on the user's own macOS environment remains a separate acceptance step.
+- GitHub Actions validation status is tracked on the related pull requests; cross-compilation and native macOS runtime tests are separate jobs. Testing on the user's own macOS environment remains a separate acceptance step.
 
 The wire-level contract and record validation rules are documented in [artifact-v4-import-contract.md](design/artifact-v4-import-contract.md).
