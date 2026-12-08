@@ -1,0 +1,218 @@
+package sqlite
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"path"
+	"strings"
+	"time"
+
+	"github.com/thkx/loom/kernel/eventlog"
+)
+
+// ArtifactCapture describes one explicit capture. MaxBytes is mandatory so a
+// caller must choose a bound appropriate to its capture workflow.
+type ArtifactCapture struct {
+	WorkspaceID string
+	RefID       string
+	JobID       string
+	StepID      string
+	EventID     string
+	SourcePath  string
+	FileName    string
+	CapturedAt  time.Time
+	MaxBytes    int64
+	Reader      io.Reader
+}
+
+// ArtifactRef is immutable provenance for bytes stored in a workspace.
+type ArtifactRef struct {
+	WorkspaceID string
+	ID          string
+	SHA256      string
+	Size        int64
+	JobID       string
+	StepID      string
+	EventID     string
+	SourcePath  string
+	FileName    string
+	CapturedAt  time.Time
+}
+
+func ensureArtifactSchema(db *sql.DB) error {
+	_, err := db.Exec(`
+		CREATE TABLE IF NOT EXISTS artifact_blobs (
+			workspace_id TEXT NOT NULL,
+			sha256 TEXT NOT NULL CHECK(length(sha256)=64),
+			size INTEGER NOT NULL CHECK(size>=0),
+			payload BLOB NOT NULL,
+			created_at INTEGER NOT NULL,
+			PRIMARY KEY(workspace_id, sha256)
+		);
+		CREATE TABLE IF NOT EXISTS artifact_refs (
+			workspace_id TEXT NOT NULL,
+			id TEXT NOT NULL,
+			sha256 TEXT NOT NULL,
+			job_id TEXT,
+			step_id TEXT,
+			event_id TEXT,
+			source_path TEXT NOT NULL,
+			file_name TEXT NOT NULL,
+			captured_at INTEGER NOT NULL,
+			CHECK((job_id IS NULL AND step_id IS NULL) OR
+			      (job_id IS NOT NULL AND step_id IS NOT NULL)),
+			PRIMARY KEY(workspace_id, id),
+			FOREIGN KEY(workspace_id, sha256)
+				REFERENCES artifact_blobs(workspace_id, sha256) ON DELETE RESTRICT
+		);
+		CREATE INDEX IF NOT EXISTS idx_artifact_refs_blob
+			ON artifact_refs(workspace_id, sha256);
+		CREATE INDEX IF NOT EXISTS idx_artifact_refs_job
+			ON artifact_refs(workspace_id, job_id, step_id);
+	`)
+	if err != nil {
+		return fmt.Errorf("create artifact schema: %w", err)
+	}
+	return nil
+}
+
+// CaptureArtifact stores bounded bytes and their provenance atomically.
+// The caller supplies an already-open Reader; path opening/confinement belongs
+// to the workspace capture boundary and must happen before this method.
+func (s *Store) CaptureArtifact(ctx context.Context, in ArtifactCapture) (ArtifactRef, error) {
+	var out ArtifactRef
+	if ctx == nil {
+		return out, errors.New("artifact capture context is required")
+	}
+	if err := ctx.Err(); err != nil {
+		return out, err
+	}
+	if strings.TrimSpace(in.WorkspaceID) == "" || strings.TrimSpace(in.RefID) == "" {
+		return out, errors.New("artifact workspace ID and ref ID are required")
+	}
+	if in.Reader == nil {
+		return out, errors.New("artifact reader is required")
+	}
+	if in.MaxBytes <= 0 {
+		return out, errors.New("artifact max bytes must be positive")
+	}
+	sourcePath, err := normalizeArtifactSourcePath(in.SourcePath)
+	if err != nil {
+		return out, err
+	}
+	if in.StepID != "" && in.JobID == "" {
+		return out, errors.New("artifact step provenance requires a job ID")
+	}
+	payload, err := io.ReadAll(io.LimitReader(in.Reader, in.MaxBytes+1))
+	if err != nil {
+		return out, fmt.Errorf("read artifact payload: %w", err)
+	}
+	if int64(len(payload)) > in.MaxBytes {
+		return out, fmt.Errorf("artifact exceeds %d-byte capture limit", in.MaxBytes)
+	}
+	if err := ctx.Err(); err != nil {
+		return out, err
+	}
+	digest := sha256.Sum256(payload)
+	digestHex := hex.EncodeToString(digest[:])
+	capturedAt := in.CapturedAt
+	if capturedAt.IsZero() {
+		capturedAt = time.Now().UTC()
+	}
+
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return out, err
+	}
+	defer tx.Rollback()
+
+	var workspaceExists int
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM jobs WHERE workspace_id=?", in.WorkspaceID).Scan(&workspaceExists); err != nil {
+		return out, err
+	}
+	// Empty workspaces are valid capture targets only when the caller is
+	// attaching a ref to a job; provenance is always checked below.
+	if in.JobID != "" {
+		var exists int
+		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM jobs WHERE id=? AND workspace_id=?", in.JobID, in.WorkspaceID).Scan(&exists); err != nil {
+			return out, err
+		}
+		if exists != 1 {
+			return out, fmt.Errorf("artifact job %q does not belong to workspace %q", in.JobID, in.WorkspaceID)
+		}
+		if in.StepID != "" {
+			if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM steps WHERE job=? AND id=?", in.JobID, in.StepID).Scan(&exists); err != nil {
+				return out, err
+			}
+			if exists != 1 {
+				return out, fmt.Errorf("artifact step %q does not belong to job %q", in.StepID, in.JobID)
+			}
+		}
+	}
+	if in.EventID != "" {
+		var sessionID string
+		err := tx.QueryRowContext(ctx, "SELECT session_id FROM session_events WHERE id=?", in.EventID).Scan(&sessionID)
+		if err == nil && eventlog.JobIDFromSessionID(sessionID) != in.JobID {
+			return out, fmt.Errorf("artifact event %q does not belong to job %q", in.EventID, in.JobID)
+		}
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return out, err
+		}
+		// A pruned event is retained as opaque historical provenance.
+	}
+
+	if _, err := tx.ExecContext(ctx, `INSERT INTO artifact_blobs(workspace_id,sha256,size,payload,created_at)
+		VALUES(?,?,?,?,?) ON CONFLICT(workspace_id,sha256) DO NOTHING`,
+		in.WorkspaceID, digestHex, len(payload), payload, time.Now().UnixMilli()); err != nil {
+		return out, fmt.Errorf("insert artifact blob: %w", err)
+	}
+	var storedSize int64
+	var storedPayload []byte
+	if err := tx.QueryRowContext(ctx, "SELECT size,payload FROM artifact_blobs WHERE workspace_id=? AND sha256=?",
+		in.WorkspaceID, digestHex).Scan(&storedSize, &storedPayload); err != nil {
+		return out, err
+	}
+	if storedSize != int64(len(payload)) || !bytes.Equal(storedPayload, payload) {
+		return out, errors.New("artifact digest collision or corrupt stored blob")
+	}
+	var jobValue, stepValue, eventValue any
+	if in.JobID != "" { jobValue = in.JobID }
+	if in.StepID != "" { stepValue = in.StepID }
+	if in.EventID != "" { eventValue = in.EventID }
+	if _, err := tx.ExecContext(ctx, `INSERT INTO artifact_refs(
+		workspace_id,id,sha256,job_id,step_id,event_id,source_path,file_name,captured_at
+	) VALUES(?,?,?,?,?,?,?,?,?)`, in.WorkspaceID, in.RefID, digestHex, jobValue, stepValue,
+		eventValue, sourcePath, in.FileName, capturedAt.UnixMilli()); err != nil {
+		return out, fmt.Errorf("insert artifact ref: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return out, err
+	}
+	if err := tx.Commit(); err != nil {
+		return out, err
+	}
+	out = ArtifactRef{
+		WorkspaceID: in.WorkspaceID, ID: in.RefID, SHA256: digestHex,
+		Size: int64(len(payload)), JobID: in.JobID, StepID: in.StepID,
+		EventID: in.EventID, SourcePath: sourcePath, FileName: in.FileName,
+		CapturedAt: capturedAt,
+	}
+	return out, nil
+}
+
+func normalizeArtifactSourcePath(value string) (string, error) {
+	if value == "" || strings.ContainsRune(value, 0) || strings.Contains(value, "\\") {
+		return "", errors.New("artifact source path must be a normalized relative POSIX path")
+	}
+	if strings.HasPrefix(value, "/") || path.IsAbs(value) || path.Clean(value) != value ||
+		value == "." || value == ".." || strings.HasPrefix(value, "../") {
+		return "", errors.New("artifact source path must be a normalized relative POSIX path")
+	}
+	return value, nil
+}
