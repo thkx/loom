@@ -62,6 +62,24 @@ The first viable implementation candidate is a separately tested SQLCipher-backe
 
 If that spike cannot preserve Loom's current cross-platform distribution goals, prefer documented OS full-disk encryption plus strict file permissions over a bespoke cryptographic storage layer. This is a deployment mitigation, not application-level database encryption.
 
+## Loom-managed file inventory
+
+The current CLI and Store code expose the following file lifecycle. “Managed” here means Loom creates or opens the file through a known code path; it does not mean Loom maintains a global registry of every copy.
+
+| File class | Creation / access behavior | Current cleanup and ownership boundary |
+|---|---|---|
+| SQLite database | The configured `-db` path (default `loom.db`). On Unix-like systems Loom creates/restricts the main file to mode `0600` before opening it. | Store close closes the DB handle; it is not a workspace purge. The database remains at the configured path. |
+| SQLite WAL / SHM | SQLite creates sidecars as needed in WAL mode. Loom attempts to chmod existing sidecars to `0600` on Unix-like systems after schema initialization. | SQLite manages their runtime lifecycle. Loom has no workspace-level sidecar deletion API. Windows skips the Unix chmod path and relies on platform file ACLs. |
+| Trace JSONL | Optional `LOOM_TRACE` path; opened append-only/create with mode `0600`, then chmodded to `0600` on supported platforms. | Closed on CLI process exit. No rotation, retention, or automatic deletion is implemented; the configured path remains user/operator-managed. `stderr` output is outside Loom file ownership. |
+| Memory JSONL export | Caller-selected `-out` path; created exclusively with mode `0600`, refusing overwrite. | On export/sync/close failure, the command attempts to remove the file it created. On success, it remains at the chosen path and is not tracked by the Store. |
+| Artifact V4 archive | Caller-selected `-out` path; created exclusively with mode `0600`, refusing overwrite. | On export/sync/close failure, the command attempts to remove the file it created. On success, it remains at the chosen path and is not tracked by the Store. |
+| Artifact import spool | A system-temp-directory file created with `os.CreateTemp`; bounded by the required archive byte limit. | Closed and unlinked on failure, and explicitly closed/unlinked before the destination transaction commits on success. This is lifecycle cleanup, not secure erasure. |
+| Workspace source files | Artifact capture opens a caller-selected file beneath the workspace root and copies its bytes into the Artifact Store. | The original workspace file is not created or owned by the Artifact Store and is not deleted when an artifact ref/blob is deleted. |
+
+The export commands only know the exact output path they create during that invocation. Loom does not maintain an inventory of previously exported archives/JSONL files, copies made by users, filesystem snapshots, or backups. A successful export therefore becomes an independently managed file outside the database lifecycle. Likewise, a captured workspace file remains the user's workspace file; deleting its stored artifact copy does not delete the source.
+
+This inventory is intentionally limited to verified CLI/Store paths. It is not a promise that arbitrary plugins, user tools, or external processes never create additional sensitive files.
+
 ## Deletion and erasure semantics
 
 The current deletion APIs provide logical deletion, not a forensic-erasure guarantee:
