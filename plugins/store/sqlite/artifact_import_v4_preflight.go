@@ -253,9 +253,6 @@ func (p *artifactV4Preflight) finish() (ArtifactExportSummary, error) {
 	if p.header == nil {
 		return ArtifactExportSummary{}, errors.New("artifact V4 archive is missing header")
 	}
-	if len(p.jobs) == 0 {
-		return ArtifactExportSummary{}, errors.New("artifact V4 archive contains no jobs")
-	}
 	for key, dependencies := range p.steps {
 		for _, dependency := range dependencies {
 			if _, exists := p.steps[artifactV4StepKey{jobID: key.jobID, stepID: dependency}]; !exists {
