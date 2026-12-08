@@ -23,6 +23,7 @@ package selfheal
 import (
 	"context"
 	"fmt"
+	"sync"
 
 	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/kernel/session"
@@ -50,6 +51,9 @@ type Plugin struct {
 	// 这不是 Level 0"记录"本身的替代，Level 0 就是"命中了但不改变任何行为"，
 	// 这个回调是调用方想额外知道的情况下才用。
 	OnAnomaly func(sig api.AnomalySignal)
+
+	mu          sync.Mutex
+	lastSignals map[string]string
 }
 
 func (p *Plugin) Manifest() api.Manifest {
@@ -104,6 +108,9 @@ func (p *Plugin) onStepAfter(ctx context.Context, hc *api.HookCtx, rules []Rule)
 			continue
 		}
 		sig.SessionID = hc.Session // 规则看到的 ev.SessionID 应该已经是这个值，这里兜底保证一致
+		if !p.markSignalReported(sig) {
+			continue
+		}
 		// 复用同一个 Hooks（通过 emit 一个新的 HookCtx）广播 anomaly.detected，
 		// 而不是在这里直接内联决策逻辑——这是 docs/SELFHEAL.md 第4节②特意要的
 		// "检测"和"决策"两段解耦，方便以后有其它订阅者也能收到这个信号，不用改
@@ -124,6 +131,23 @@ func (p *Plugin) onStepAfter(ctx context.Context, hc *api.HookCtx, rules []Rule)
 // anomaly.detected 订阅者，需要的是真正通过总线 Emit（那时 Plugin 需要在 Setup
 // 时保留一份 Hooks 引用），这里先不做这个扩展——没有第二个订阅者的具体需求，
 // 不提前设计。
+
+func (p *Plugin) markSignalReported(sig *api.AnomalySignal) bool {
+	if sig == nil { return false }
+	eventID, _ := sig.Evidence["event_id"].(string)
+	if eventID == "" {
+		if seq, ok := sig.Evidence["event_seq"]; ok { eventID = fmt.Sprint(seq) }
+	}
+	if eventID == "" { eventID = sig.Description }
+	key := sig.SessionID + "\x00" + string(sig.Kind)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.lastSignals == nil { p.lastSignals = make(map[string]string) }
+	if p.lastSignals[key] == eventID { return false }
+	p.lastSignals[key] = eventID
+	return true
+}
+
 func (p *Plugin) emit(ctx context.Context, _ *api.HookCtx, anomalyCtx *api.HookCtx) {
 	_ = p.onAnomalyDetected(ctx, anomalyCtx)
 }
