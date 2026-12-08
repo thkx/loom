@@ -97,9 +97,10 @@ type artifactV4Ref struct {
 	CapturedAtMS int64 `json:"captured_at_ms"`
 }
 
-// ExportArtifactArchive writes one deterministic V4 snapshot. All database
-// reads use one read transaction; payload frames are streamed directly from
-// SQLite rows to the caller's writer without Base64 or JSON payload copies.
+// ExportArtifactArchive writes one V4 snapshot with deterministic record ordering.
+// All database reads use one read transaction. Payloads are written as raw frames
+// without Base64 or JSON copies; SQLite materializes one BLOB at a time, so peak
+// payload memory is bounded by the largest exported blob, not constant-memory.
 func (s *Store) ExportArtifactArchive(ctx context.Context, workspaceID, workspacePath string, w io.Writer) (ArtifactExportSummary, error) {
 	var summary ArtifactExportSummary
 	if ctx == nil {
@@ -130,6 +131,17 @@ func (s *Store) ExportArtifactArchive(ctx context.Context, workspaceID, workspac
 	}
 	if totalBlobs != referencedBlobs {
 		return summary, fmt.Errorf("workspace %q contains %d orphan artifact blobs", workspaceID, totalBlobs-referencedBlobs)
+	}
+	var danglingRefs int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM artifact_refs r
+		WHERE r.workspace_id=? AND NOT EXISTS (
+			SELECT 1 FROM artifact_blobs b
+			WHERE b.workspace_id=r.workspace_id AND b.sha256=r.sha256
+		)`, workspaceID).Scan(&danglingRefs); err != nil {
+		return summary, err
+	}
+	if danglingRefs != 0 {
+		return summary, fmt.Errorf("workspace %q contains %d artifact refs without blobs", workspaceID, danglingRefs)
 	}
 
 	hasher := sha256.New()
