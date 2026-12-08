@@ -250,7 +250,6 @@ func TestDeletingRawEventRemovesDerivedSearchEntry(t *testing.T) {
 	}
 }
 
-
 func TestRebuildEventSearchIndexRecoversFromMissingFTSEntries(t *testing.T) {
 	store := newTestStore(t)
 	if err := store.JobStart("job-index-recovery", "index recovery fixture", "workspace-index-recovery", "/work/index-recovery"); err != nil {
