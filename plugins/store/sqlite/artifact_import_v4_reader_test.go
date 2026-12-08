@@ -35,7 +35,7 @@ func makeArtifactV4ReaderArchive(t *testing.T) []byte {
 		t.Fatal(err)
 	}
 	if _, err := store.CaptureArtifact(context.Background(), ArtifactCapture{
-		WorkspaceID: "reader-ws", RefID: "reader-ref", JobID: "reader-job",
+		WorkspaceID: "reader-ws", RefID: "reader-ref", JobID: "reader-job", EventID: "reader-event",
 		SourcePath: "out/file.bin", FileName: "file.bin",
 		Reader: strings.NewReader("blob-payload"), MaxBytes: 1024,
 	}); err != nil {
