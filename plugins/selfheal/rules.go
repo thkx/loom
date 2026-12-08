@@ -47,9 +47,9 @@ type toolCallPayload struct {
 }
 
 // ConsecutiveToolFailure 检测同一个工具连续失败 N 次。
-// 新事件优先使用 Executed/Approved：工具只有实际执行且获准才算成功；工具函数
-// 返回错误时 Executed=true、Approved=false。旧事件没有这两个字段时，只识别明确
-// 的 deny/error 标记，避免把合法的空结果或已批准的 confirm 调用误判为失败。
+// 新事件优先使用 Executed/Approved：只有实际执行的工具调用才可能构成执行失败；
+// 工具函数返回错误时 Executed=true、Approved=false。旧事件没有这两个字段时，
+// 只识别明确的工具错误前缀，避免把权限拒绝或审批拒绝误判为工具执行失败。
 //
 // "相似参数"（设计文档原话）这次简化成"同一个工具名"，不比较参数内容——参数
 // 相似度判断本身需要一个相似度算法（编辑距离、还是简单的字符串包含），引入这类
