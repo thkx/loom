@@ -137,6 +137,10 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	if err := ensureArtifactSchema(db); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if _, err := db.Exec("CREATE INDEX IF NOT EXISTS idx_jobs_workspace_created ON jobs(workspace_id, created_at DESC)"); err != nil {
 		db.Close()
 		return nil, err
