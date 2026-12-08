@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -56,5 +57,51 @@ func TestSearchArtifactsRequiresWorkspaceAndBoundsResults(t *testing.T) {
 	}
 	if hits, err := s.SearchArtifacts(context.Background(), "ws-empty", " ", 10); err != nil || len(hits) != 0 {
 		t.Fatalf("empty query should return no hits: hits=%+v err=%v", hits, err)
+	}
+}
+
+func TestSearchArtifactsMatchesNonASCIICaseExactly(t *testing.T) {
+	s := openArtifactTestStore(t)
+	_, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
+		WorkspaceID: "artifact-unicode-ws", RefID: "unicode-ref",
+		SourcePath: "reports/ÄReport.log", FileName: "ÄReport.log",
+		Reader: strings.NewReader("payload"), MaxBytes: 1024,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hits, err := s.SearchArtifacts(context.Background(), "artifact-unicode-ws", "ÄReport", 10)
+	if err != nil || len(hits) != 1 {
+		t.Fatalf("exact non-ASCII query should match: hits=%+v err=%v", hits, err)
+	}
+	folded, err := s.SearchArtifacts(context.Background(), "artifact-unicode-ws", "ärEPORT", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(folded) != 0 {
+		t.Fatalf("non-ASCII case folding is not provided by SQLite's built-in lower(): %+v", folded)
+	}
+}
+
+func TestSearchArtifactsCapsResultCountAndAppliesDefault(t *testing.T) {
+	s := openArtifactTestStore(t)
+	for i := 0; i < 105; i++ {
+		name := fmt.Sprintf("report-%03d.log", i)
+		_, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
+			WorkspaceID: "artifact-limit-ws", RefID: fmt.Sprintf("ref-%03d", i),
+			SourcePath: "reports/" + name, FileName: name,
+			Reader: strings.NewReader("payload"), MaxBytes: 1024,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	defaultHits, err := s.SearchArtifacts(context.Background(), "artifact-limit-ws", "report", 0)
+	if err != nil || len(defaultHits) != 10 {
+		t.Fatalf("non-positive limit should default to 10: got %d hits, err=%v", len(defaultHits), err)
+	}
+	cappedHits, err := s.SearchArtifacts(context.Background(), "artifact-limit-ws", "report", 500)
+	if err != nil || len(cappedHits) != 100 {
+		t.Fatalf("limit should be capped at 100: got %d hits, err=%v", len(cappedHits), err)
 	}
 }
