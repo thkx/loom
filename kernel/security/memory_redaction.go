@@ -60,10 +60,10 @@ func redactMemoryValue(value any) any {
 
 func isSensitiveMemoryKey(key string) bool {
 	key = strings.ToLower(memorySensitiveKeyNormalizer.Replace(key))
-	if key == "token" || strings.HasSuffix(key, "token") {
+	if key == "token" {
 		return true
 	}
-	for _, marker := range []string{"apikey", "accesstoken", "refreshtoken", "clientsecret", "password", "passwd", "authorization", "privatekey", "credential", "secret"} {
+	for _, marker := range []string{"token", "apikey", "accesstoken", "refreshtoken", "clientsecret", "password", "passwd", "authorization", "privatekey", "credential", "secret"} {
 		if strings.Contains(key, marker) {
 			return true
 		}
