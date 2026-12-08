@@ -154,3 +154,74 @@ func TestArtifactSchemaMigrationIsIdempotent(t *testing.T) {
 		t.Fatalf("expected artifact tables after migration, got %d", count)
 	}
 }
+
+
+func TestCaptureArtifactFromWorkspaceUsesOpenedRootedFile(t *testing.T) {
+	s := openArtifactTestStore(t)
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "src", "main.go"), []byte("package main"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ref, err := s.CaptureArtifactFromWorkspace(context.Background(), root, ArtifactCapture{
+		WorkspaceID: "ws-rooted", RefID: "rooted-ref",
+		SourcePath: "src/main.go", FileName: "main.go", MaxBytes: 1024,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ref.Size != int64(len("package main")) || ref.SourcePath != "src/main.go" {
+		t.Fatalf("unexpected captured file metadata: %+v", ref)
+	}
+	var payload []byte
+	if err := s.DB.QueryRow("SELECT payload FROM artifact_blobs WHERE workspace_id=? AND sha256=?",
+		ref.WorkspaceID, ref.SHA256).Scan(&payload); err != nil {
+		t.Fatal(err)
+	}
+	if string(payload) != "package main" {
+		t.Fatalf("unexpected payload %q", payload)
+	}
+}
+
+func TestCaptureArtifactFromWorkspaceRejectsSymlinkEscape(t *testing.T) {
+	s := openArtifactTestStore(t)
+	root := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "secret.txt")
+	if err := os.WriteFile(outside, []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "escape.txt")); err != nil {
+		t.Skipf("symlink creation unavailable: %v", err)
+	}
+	_, err := s.CaptureArtifactFromWorkspace(context.Background(), root, ArtifactCapture{
+		WorkspaceID: "ws-rooted", RefID: "escape-ref",
+		SourcePath: "escape.txt", MaxBytes: 1024,
+	})
+	if err == nil {
+		t.Fatal("expected workspace-rooted open to reject symlink escape")
+	}
+	var count int
+	if err := s.DB.QueryRow("SELECT COUNT(*) FROM artifact_refs").Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("rejected symlink capture must not create refs, got %d", count)
+	}
+}
+
+func TestCaptureArtifactFromWorkspaceRejectsNonRegularFile(t *testing.T) {
+	s := openArtifactTestStore(t)
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "directory"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.CaptureArtifactFromWorkspace(context.Background(), root, ArtifactCapture{
+		WorkspaceID: "ws-rooted", RefID: "directory-ref",
+		SourcePath: "directory", MaxBytes: 1024,
+	})
+	if err == nil {
+		t.Fatal("expected directory capture to be rejected")
+	}
+}
