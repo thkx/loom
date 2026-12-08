@@ -390,7 +390,6 @@ func TestArtifactCaptureAndGCConcurrentConnectionsPreserveBlobClosure(t *testing
 	}
 }
 
-
 func TestExportArtifactArchiveWritesSnapshotFramesAndOpaquePayloads(t *testing.T) {
 	s := openArtifactTestStore(t)
 	if err := s.JobStart("job-export", "task", "ws-export", "/workspace"); err != nil {
@@ -505,7 +504,6 @@ func TestExportArtifactArchiveWritesSnapshotFramesAndOpaquePayloads(t *testing.T
 		t.Fatalf("blob digest mismatch: %s", gotBlobDigest)
 	}
 }
-
 
 type artifactExportHookWriter struct {
 	buf  bytes.Buffer
