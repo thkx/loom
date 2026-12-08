@@ -183,33 +183,33 @@ func ensureStepInputColumn(db *sql.DB) error {
 }
 
 
- // ensureSessionEventSequenceConstraint upgrades the legacy non-unique session/seq
- // index to a database-enforced invariant. Existing duplicate sequences are
- // preserved and reported; startup must never silently renumber or delete history.
- func ensureSessionEventSequenceConstraint(db *sql.DB) error {
- 	var sessionID string
- 	var seq, count int
- 	err := db.QueryRow(`SELECT session_id, seq, COUNT(*)
- 		FROM session_events
- 		GROUP BY session_id, seq
- 		HAVING COUNT(*) > 1
- 		ORDER BY session_id, seq
- 		LIMIT 1`).Scan(&sessionID, &seq, &count)
- 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
- 		return fmt.Errorf("audit session event sequences: %w", err)
- 	}
- 	if err == nil {
- 		return fmt.Errorf("session event sequence integrity conflict: session %q has %d events at seq %d; preserve the rows and resolve the duplicate explicitly before reopening Loom", sessionID, count, seq)
- 	}
- 	if _, err := db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_session_events_session_seq_unique
- 		ON session_events(session_id, seq)`); err != nil {
- 		return fmt.Errorf("enforce unique session event sequence: %w", err)
- 	}
- 	if _, err := db.Exec("DROP INDEX IF EXISTS idx_session_events_session"); err != nil {
- 		return fmt.Errorf("remove legacy session event index: %w", err)
- 	}
- 	return nil
- }
+// ensureSessionEventSequenceConstraint upgrades the legacy non-unique session/seq
+// index to a database-enforced invariant. Existing duplicate sequences are
+// preserved and reported; startup must never silently renumber or delete history.
+func ensureSessionEventSequenceConstraint(db *sql.DB) error {
+	var sessionID string
+	var seq, count int
+	err := db.QueryRow(`SELECT session_id, seq, COUNT(*)
+		FROM session_events
+		GROUP BY session_id, seq
+		HAVING COUNT(*) > 1
+		ORDER BY session_id, seq
+		LIMIT 1`).Scan(&sessionID, &seq, &count)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("audit session event sequences: %w", err)
+	}
+	if err == nil {
+		return fmt.Errorf("session event sequence integrity conflict: session %q has %d events at seq %d; preserve the rows and resolve the duplicate explicitly before reopening Loom", sessionID, count, seq)
+	}
+	if _, err := db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_session_events_session_seq_unique
+		ON session_events(session_id, seq)`); err != nil {
+		return fmt.Errorf("enforce unique session event sequence: %w", err)
+	}
+	if _, err := db.Exec("DROP INDEX IF EXISTS idx_session_events_session"); err != nil {
+		return fmt.Errorf("remove legacy session event index: %w", err)
+	}
+	return nil
+}
 
 func (s *Store) Close() error { return s.DB.Close() }
 
