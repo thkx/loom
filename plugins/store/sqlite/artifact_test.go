@@ -78,7 +78,7 @@ func TestCaptureArtifactValidatesProvenanceAndRollsBack(t *testing.T) {
 	}
 	if err := s.AppendEvent(eventlog.Row{
 		ID: "event-1", SessionID: "another-job:step", Seq: 1,
-		Kind: "tool", Time: time.Now(), Payload: []byte("{}"),
+		Kind: "tool", Time: time.Now(), Payload: "{}",
 	}); err != nil {
 		t.Fatal(err)
 	}
