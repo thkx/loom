@@ -22,21 +22,21 @@ var artifactV4Magic = []byte("LOOMAR4\n")
 const artifactV4TrailerMarker uint32 = 0xffffffff
 
 type ArtifactExportSummary struct {
-	Jobs   int
-	Steps  int
-	Events int
-	Blobs  int
-	Refs   int
+	Jobs   int 
+	Steps  int 
+	Events int 
+	Blobs  int 
+	Refs   int 
 }
 
 type artifactV4Envelope struct {
-	Type  string             `json:"type"`
+	Type   string            `json:"type"`
 	Header *artifactV4Header `json:"header,omitempty"`
-	Job   *artifactV4Job    `json:"job,omitempty"`
-	Step  *artifactV4Step   `json:"step,omitempty"`
-	Event *artifactV4Event  `json:"event,omitempty"`
-	Blob  *artifactV4Blob   `json:"blob,omitempty"`
-	Ref   *artifactV4Ref    `json:"ref,omitempty"`
+	Job    *artifactV4Job    `json:"job,omitempty"`
+	Step   *artifactV4Step   `json:"step,omitempty"`
+	Event  *artifactV4Event  `json:"event,omitempty"`
+	Blob   *artifactV4Blob   `json:"blob,omitempty"`
+	Ref    *artifactV4Ref    `json:"ref,omitempty"`
 }
 
 type artifactV4Header struct {
@@ -46,38 +46,38 @@ type artifactV4Header struct {
 }
 
 type artifactV4Job struct {
-	ID            string  `json:"id"`
-	Task          string  `json:"task"`
-	Status        string  `json:"status"`
-	ExecutionMode string  `json:"execution_mode"`
-	WorkspaceID   string  `json:"workspace_id"`
-	WorkspacePath string  `json:"workspace_path,omitempty"`
-	Spent         float64 `json:"spent"`
-	Error         string  `json:"error,omitempty"`
-	Result        string  `json:"result,omitempty"`
-	CreatedAtUnixS int64  `json:"created_at_unix_s"`
-	EndedAtUnixS  *int64  `json:"ended_at_unix_s,omitempty"`
+	ID             string  `json:"id"`
+	Task           string  `json:"task"`
+	Status         string  `json:"status"`
+	ExecutionMode  string  `json:"execution_mode"`
+	WorkspaceID    string  `json:"workspace_id"`
+	WorkspacePath  string  `json:"workspace_path,omitempty"`
+	Spent          float64 `json:"spent"`
+	Error          string  `json:"error,omitempty"`
+	Result         string  `json:"result,omitempty"`
+	CreatedAtUnixS int64   `json:"created_at_unix_s"`
+	EndedAtUnixS   *int64  `json:"ended_at_unix_s,omitempty"`
 }
 
 type artifactV4Step struct {
-	JobID      string   `json:"job_id"`
-	StepID     string   `json:"step_id"`
-	Agent      string   `json:"agent,omitempty"`
-	Input      string   `json:"input"`
-	Status     string   `json:"status"`
-	Output     string   `json:"output,omitempty"`
-	Error      string   `json:"error,omitempty"`
-	DependsOn  []string `json:"depends_on"`
-	UpdatedAtUnixS int64 `json:"updated_at_unix_s"`
+	JobID          string   `json:"job_id"`
+	StepID         string   `json:"step_id"`
+	Agent          string   `json:"agent,omitempty"`
+	Input          string   `json:"input"`
+	Status         string   `json:"status"`
+	Output         string   `json:"output,omitempty"`
+	Error          string   `json:"error,omitempty"`
+	DependsOn      []string `json:"depends_on"`
+	UpdatedAtUnixS int64    `json:"updated_at_unix_s"`
 }
 
 type artifactV4Event struct {
-	EventID        string `json:"event_id"`
-	SessionID      string `json:"session_id"`
-	Seq            int    `json:"seq"`
-	Kind           string `json:"kind"`
-	TimeMS         int64  `json:"time_ms"`
-	PayloadSizeBytes int64 `json:"payload_size_bytes"`
+	EventID          string `json:"event_id"`
+	SessionID        string `json:"session_id"`
+	Seq              int    `json:"seq"`
+	Kind             string `json:"kind"`
+	TimeMS           int64  `json:"time_ms"`
+	PayloadSizeBytes int64  `json:"payload_size_bytes"`
 }
 
 type artifactV4Blob struct {
@@ -87,14 +87,14 @@ type artifactV4Blob struct {
 }
 
 type artifactV4Ref struct {
-	ID          string `json:"id"`
-	JobID       string `json:"job_id,omitempty"`
-	StepID      string `json:"step_id,omitempty"`
-	EventID     string `json:"event_id,omitempty"`
-	SourcePath  string `json:"source_path"`
-	FileName    string `json:"file_name"`
-	SHA256      string `json:"sha256"`
-	CapturedAtMS int64 `json:"captured_at_ms"`
+	ID           string `json:"id"`
+	JobID        string `json:"job_id,omitempty"`
+	StepID       string `json:"step_id,omitempty"`
+	EventID      string `json:"event_id,omitempty"`
+	SourcePath   string `json:"source_path"`
+	FileName     string `json:"file_name"`
+	SHA256       string `json:"sha256"`
+	CapturedAtMS int64  `json:"captured_at_ms"`
 }
 
 // ExportArtifactArchive writes one V4 snapshot with deterministic record ordering.
@@ -198,23 +198,37 @@ func (s *Store) ExportArtifactArchive(ctx context.Context, workspaceID, workspac
 			jobs.Close()
 			return summary, fmt.Errorf("job %q has non-finite spent value", job.ID)
 		}
-		if errMsg.Valid { job.Error = errMsg.String }
-		if result.Valid { job.Result = result.String }
-		if endedAt.Valid { ended := endedAt.Int64; job.EndedAtUnixS = &ended }
+		if errMsg.Valid {
+			job.Error = errMsg.String
+		}
+		if result.Valid {
+			job.Result = result.String
+		}
+		if endedAt.Valid {
+			ended := endedAt.Int64
+			job.EndedAtUnixS = &ended
+		}
 		if err := writeFrame(artifactV4Envelope{Type: "job", Job: &job}, nil); err != nil {
 			jobs.Close()
 			return summary, fmt.Errorf("write job %q: %w", job.ID, err)
 		}
 		summary.Jobs++
 	}
-	if err := jobs.Err(); err != nil { jobs.Close(); return summary, err }
-	if err := jobs.Close(); err != nil { return summary, err }
+	if err := jobs.Err(); err != nil {
+		jobs.Close()
+		return summary, err
+	}
+	if err := jobs.Close(); err != nil {
+		return summary, err
+	}
 
 	steps, err := tx.QueryContext(ctx, `SELECT s.job, s.id, s.agent, s.input, s.status,
 		s.output, s.error, s.depends_on, s.depends_on_format, s.updated_at
 		FROM steps s JOIN jobs j ON j.id=s.job
 		WHERE j.workspace_id=? ORDER BY s.job, s.id`, workspaceID)
-	if err != nil { return summary, err }
+	if err != nil {
+		return summary, err
+	}
 	for steps.Next() {
 		var step artifactV4Step
 		var agent, output, errMsg, dependsOn, dependsOnFormat sql.NullString
@@ -223,18 +237,32 @@ func (s *Store) ExportArtifactArchive(ctx context.Context, workspaceID, workspac
 			steps.Close()
 			return summary, err
 		}
-		if agent.Valid { step.Agent = agent.String }
-		if output.Valid { step.Output = output.String }
-		if errMsg.Valid { step.Error = errMsg.String }
+		if agent.Valid {
+			step.Agent = agent.String
+		}
+		if output.Valid {
+			step.Output = output.String
+		}
+		if errMsg.Valid {
+			step.Error = errMsg.String
+		}
 		format := "legacy_csv"
-		if dependsOnFormat.Valid { format = dependsOnFormat.String }
+		if dependsOnFormat.Valid {
+			format = dependsOnFormat.String
+		}
 		switch format {
 		case "legacy_csv":
-			if dependsOn.Valid && dependsOn.String != "" { step.DependsOn = strings.Split(dependsOn.String, ",") } else { step.DependsOn = []string{} }
+			if dependsOn.Valid && dependsOn.String != "" {
+				step.DependsOn = strings.Split(dependsOn.String, ",")
+			} else {
+				step.DependsOn = []string{}
+			}
 		case "json_array":
 			if err := json.Unmarshal([]byte(dependsOn.String), &step.DependsOn); err != nil || step.DependsOn == nil {
 				steps.Close()
-				if err == nil { err = errors.New("expected JSON array, got null") }
+				if err == nil {
+					err = errors.New("expected JSON array, got null")
+				}
 				return summary, fmt.Errorf("decode dependencies for step %q: %w", step.StepID, err)
 			}
 		default:
@@ -247,15 +275,22 @@ func (s *Store) ExportArtifactArchive(ctx context.Context, workspaceID, workspac
 		}
 		summary.Steps++
 	}
-	if err := steps.Err(); err != nil { steps.Close(); return summary, err }
-	if err := steps.Close(); err != nil { return summary, err }
+	if err := steps.Err(); err != nil {
+		steps.Close()
+		return summary, err
+	}
+	if err := steps.Close(); err != nil {
+		return summary, err
+	}
 
 	jobExpr := `CASE WHEN instr(e.session_id, ':') > 0
 		THEN substr(e.session_id, 1, instr(e.session_id, ':') - 1) ELSE e.session_id END`
 	events, err := tx.QueryContext(ctx, `SELECT e.id, e.session_id, e.seq, e.kind, e.ts, e.payload
 		FROM session_events e JOIN jobs j ON j.id=`+jobExpr+`
 		WHERE j.workspace_id=? ORDER BY e.session_id, e.seq`, workspaceID)
-	if err != nil { return summary, err }
+	if err != nil {
+		return summary, err
+	}
 	for events.Next() {
 		var event artifactV4Event
 		var payload []byte
@@ -270,15 +305,22 @@ func (s *Store) ExportArtifactArchive(ctx context.Context, workspaceID, workspac
 		}
 		summary.Events++
 	}
-	if err := events.Err(); err != nil { events.Close(); return summary, err }
-	if err := events.Close(); err != nil { return summary, err }
+	if err := events.Err(); err != nil {
+		events.Close()
+		return summary, err
+	}
+	if err := events.Close(); err != nil {
+		return summary, err
+	}
 
 	blobs, err := tx.QueryContext(ctx, `SELECT b.sha256, b.size, b.media_type, b.payload
 		FROM artifact_blobs b
 		WHERE b.workspace_id=? AND EXISTS (
 			SELECT 1 FROM artifact_refs r WHERE r.workspace_id=b.workspace_id AND r.sha256=b.sha256
 		) ORDER BY b.sha256`, workspaceID)
-	if err != nil { return summary, err }
+	if err != nil {
+		return summary, err
+	}
 	for blobs.Next() {
 		var blob artifactV4Blob
 		var payload []byte
@@ -301,8 +343,13 @@ func (s *Store) ExportArtifactArchive(ctx context.Context, workspaceID, workspac
 		}
 		summary.Blobs++
 	}
-	if err := blobs.Err(); err != nil { blobs.Close(); return summary, err }
-	if err := blobs.Close(); err != nil { return summary, err }
+	if err := blobs.Err(); err != nil {
+		blobs.Close()
+		return summary, err
+	}
+	if err := blobs.Close(); err != nil {
+		return summary, err
+	}
 
 	refs, err := tx.QueryContext(ctx, `SELECT r.id, r.job_id, r.step_id, r.event_id, r.source_path,
 		r.file_name, r.sha256, r.captured_at,
@@ -314,7 +361,9 @@ func (s *Store) ExportArtifactArchive(ctx context.Context, workspaceID, workspac
 		LEFT JOIN steps s ON s.job=r.job_id AND s.id=r.step_id
 		LEFT JOIN session_events e ON e.id=r.event_id
 		WHERE r.workspace_id=? ORDER BY r.id`, workspaceID)
-	if err != nil { return summary, err }
+	if err != nil {
+		return summary, err
+	}
 	for refs.Next() {
 		var ref artifactV4Ref
 		var jobID, stepID, eventSession sql.NullString
@@ -325,11 +374,17 @@ func (s *Store) ExportArtifactArchive(ctx context.Context, workspaceID, workspac
 			return summary, err
 		}
 		if job.Valid {
-			if !jobID.Valid { refs.Close(); return summary, fmt.Errorf("artifact ref %q has missing job provenance", ref.ID) }
+			if !jobID.Valid {
+				refs.Close()
+				return summary, fmt.Errorf("artifact ref %q has missing job provenance", ref.ID)
+			}
 			ref.JobID = job.String
 		}
 		if step.Valid {
-			if !stepID.Valid { refs.Close(); return summary, fmt.Errorf("artifact ref %q has missing step provenance", ref.ID) }
+			if !stepID.Valid {
+				refs.Close()
+				return summary, fmt.Errorf("artifact ref %q has missing step provenance", ref.ID)
+			}
 			ref.StepID = step.String
 		}
 		if event.Valid {
@@ -345,11 +400,20 @@ func (s *Store) ExportArtifactArchive(ctx context.Context, workspaceID, workspac
 		}
 		summary.Refs++
 	}
-	if err := refs.Err(); err != nil { refs.Close(); return summary, err }
-	if err := refs.Close(); err != nil { return summary, err }
+	if err := refs.Err(); err != nil {
+		refs.Close()
+		return summary, err
+	}
+	if err := refs.Close(); err != nil {
+		return summary, err
+	}
 
-	if err := ctx.Err(); err != nil { return summary, err }
-	if err := tx.Commit(); err != nil { return summary, err }
+	if err := ctx.Err(); err != nil {
+		return summary, err
+	}
+	if err := tx.Commit(); err != nil {
+		return summary, err
+	}
 	var trailer [4 + sha256.Size]byte
 	binary.BigEndian.PutUint32(trailer[:4], artifactV4TrailerMarker)
 	copy(trailer[4:], hasher.Sum(nil))
@@ -362,8 +426,12 @@ func (s *Store) ExportArtifactArchive(ctx context.Context, workspaceID, workspac
 func writeArtifactV4Bytes(w io.Writer, data []byte) error {
 	for len(data) > 0 {
 		n, err := w.Write(data)
-		if err != nil { return err }
-		if n <= 0 { return io.ErrShortWrite }
+		if err != nil {
+			return err
+		}
+		if n <= 0 {
+			return io.ErrShortWrite
+		}
 		data = data[n:]
 	}
 	return nil
