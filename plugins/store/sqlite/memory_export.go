@@ -196,18 +196,16 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath 
 		if errMsg.Valid {
 			step.Error = errMsg.String
 		}
-		if dependsOn.Valid {
-			format := "legacy_csv"
-			if dependsOnFormat.Valid {
-				format = dependsOnFormat.String
-			}
-			legacy, err := exportLegacyStepDependencies(step.ID, dependsOn.String, format)
-			if err != nil {
-				steps.Close()
-				return summary, err
-			}
-			step.DependsOn = legacy
+		format := "legacy_csv"
+		if dependsOnFormat.Valid {
+			format = dependsOnFormat.String
 		}
+		legacy, err := exportLegacyStepDependencies(step.ID, dependsOn.String, format)
+		if err != nil {
+			steps.Close()
+			return summary, err
+		}
+		step.DependsOn = legacy
 		if err := enc.Encode(memoryExportRecord{Type: "step", Step: &step}); err != nil {
 			steps.Close()
 			return summary, fmt.Errorf("write step %s/%s: %w", step.Job, step.ID, err)
