@@ -225,3 +225,68 @@ func TestImportArtifactArchiveAcceptsEmptyWorkspaceSnapshot(t *testing.T) {
 		}
 	}
 }
+
+func TestArtifactV4ExportImportExportPreservesPayloadAndProvenance(t *testing.T) {
+	first := openArtifactTestStore(t)
+	if _, err := first.ImportArtifactArchive(
+		context.Background(), bytes.NewReader(makeArtifactV4ReaderArchive(t)),
+		"first-ws", "/first", testArtifactV4ImportLimits(),
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	var exported bytes.Buffer
+	exportSummary, err := first.ExportArtifactArchive(context.Background(), "first-ws", "/first", &exported)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if exportSummary != (ArtifactExportSummary{Jobs: 1, Events: 1, Blobs: 1, Refs: 1}) {
+		t.Fatalf("unexpected re-export summary: %+v", exportSummary)
+	}
+	readSummary, archiveSummary, err := validateArtifactV4Archive(
+		bytes.NewReader(exported.Bytes()), testArtifactV4ReaderLimits(),
+	)
+	if err != nil {
+		t.Fatalf("re-exported archive failed validation: %v", err)
+	}
+	if readSummary.Records != 5 || archiveSummary != exportSummary {
+		t.Fatalf("re-export validation summary mismatch: read=%+v archive=%+v export=%+v",
+			readSummary, archiveSummary, exportSummary)
+	}
+
+	second := openArtifactTestStore(t)
+	if _, err := second.ImportArtifactArchive(
+		context.Background(), bytes.NewReader(exported.Bytes()),
+		"second-ws", "/second", testArtifactV4ImportLimits(),
+	); err != nil {
+		t.Fatalf("second import failed: %v", err)
+	}
+
+	var eventPayload []byte
+	if err := second.DB.QueryRow("SELECT payload FROM session_events WHERE id=?", "reader-event").Scan(&eventPayload); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(eventPayload, []byte("event-payload")) {
+		t.Fatalf("event payload changed across export/import: %q", eventPayload)
+	}
+	var blobPayload []byte
+	if err := second.DB.QueryRow(
+		"SELECT payload FROM artifact_blobs WHERE workspace_id=? AND sha256=?",
+		"second-ws", hex.EncodeToString(sha256Sum([]byte("blob-payload"))),
+	).Scan(&blobPayload); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(blobPayload, []byte("blob-payload")) {
+		t.Fatalf("blob payload changed across export/import: %q", blobPayload)
+	}
+	var refCount int
+	if err := second.DB.QueryRow(
+		"SELECT COUNT(*) FROM artifact_refs WHERE workspace_id=? AND id=? AND job_id=? AND event_id=?",
+		"second-ws", "reader-ref", "reader-job", "reader-event",
+	).Scan(&refCount); err != nil {
+		t.Fatal(err)
+	}
+	if refCount != 1 {
+		t.Fatalf("artifact provenance was not preserved: refs=%d", refCount)
+	}
+}
