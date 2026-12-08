@@ -2,6 +2,7 @@ package selfheal
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
@@ -23,14 +24,14 @@ func toolEventWithOutcome(sessionID, name, result, action string, executed, appr
 		Action   string `json:"action"`
 		Approved bool   `json:"approved"`
 	}{ID: "tc-" + name, Name: name, Result: result, Executed: executed, Action: action, Approved: approved})
-	return api.SessionEvent{SessionID: sessionID, Kind: api.EventToolCall, Time: t, Payload: p}
+	return api.SessionEvent{ID: fmt.Sprintf("%s-%d", name, t.UnixNano()), SessionID: sessionID, Kind: api.EventToolCall, Time: t, Payload: p}
 }
 
 func modelEvent(sessionID string, prompt, completion int, t time.Time) api.SessionEvent {
 	p, _ := json.Marshal(struct {
 		Response api.Response `json:"response"`
 	}{Response: api.Response{Usage: api.Usage{Prompt: prompt, Completion: completion}}})
-	return api.SessionEvent{SessionID: sessionID, Kind: api.EventModelCall, Time: t, Payload: p}
+	return api.SessionEvent{ID: fmt.Sprintf("model-%d", t.UnixNano()), SessionID: sessionID, Kind: api.EventModelCall, Time: t, Payload: p}
 }
 
 func TestConsecutiveToolFailureTriggersAtThreshold(t0 *testing.T) {
@@ -266,6 +267,20 @@ func TestTokenSpikeRequiresMinSamplesBeforeComparing(t0 *testing.T) {
 	}
 }
 
+func TestTokenSpikeDoesNotRepeatHistoricalOutlierWhenLatestIsNormal(t0 *testing.T) {
+	base := time.Now()
+	events := []api.SessionEvent{
+		modelEvent("job-1", 100, 50, base),
+		modelEvent("job-1", 100, 50, base.Add(time.Second)),
+		modelEvent("job-1", 100, 50, base.Add(2*time.Second)),
+		modelEvent("job-1", 5000, 5000, base.Add(3*time.Second)),
+		modelEvent("job-1", 110, 50, base.Add(4*time.Second)),
+	}
+	sig, err := (TokenSpike{Multiplier: 3, MinSamples: 3}).Check(events)
+	if err != nil { t.Fatalf("unexpected error: %v", err) }
+	if sig != nil { t.Fatalf("historical outlier must not be re-reported after a normal latest call: %+v", sig) }
+}
+
 func TestTokenSpikePropagatesUnmarshalError(t0 *testing.T) {
 	events := []api.SessionEvent{
 		{SessionID: "job-1", Kind: api.EventModelCall, Payload: json.RawMessage(`not json`)},
@@ -315,6 +330,26 @@ func TestSlowStepDoesNotTriggerWithinNormalRange(t0 *testing.T) {
 	if sig != nil {
 		t0.Errorf("expected no signal for steady cadence, got %+v", sig)
 	}
+}
+
+func TestSlowStepDoesNotRepeatHistoricalOutlierWhenLatestIsNormal(t0 *testing.T) {
+	base := time.Now()
+	events := []api.SessionEvent{
+		modelEvent("job-1", 10, 10, base),
+		toolEvent("job-1", "read_file", "ok", "allow", base.Add(time.Second)),
+		modelEvent("job-1", 10, 10, base.Add(2*time.Second)),
+		toolEvent("job-1", "read_file", "ok", "allow", base.Add(3*time.Second)),
+		modelEvent("job-1", 10, 10, base.Add(4*time.Second)),
+		toolEvent("job-1", "read_file", "ok", "allow", base.Add(5*time.Second)),
+		modelEvent("job-1", 10, 10, base.Add(6*time.Second)),
+		toolEvent("job-1", "read_file", "ok", "allow", base.Add(66*time.Second)),
+		modelEvent("job-1", 10, 10, base.Add(67*time.Second)),
+		toolEvent("job-1", "read_file", "ok", "allow", base.Add(68*time.Second)),
+		modelEvent("job-1", 10, 10, base.Add(69*time.Second)),
+	}
+	sig, err := (SlowStep{Multiplier: 3, MinSamples: 3}).Check(events)
+	if err != nil { t.Fatalf("unexpected error: %v", err) }
+	if sig != nil { t.Fatalf("historical slow call must not be re-reported after a normal latest call: %+v", sig) }
 }
 
 func TestSlowStepIgnoresNegativeDuration(t0 *testing.T) {
