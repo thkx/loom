@@ -106,6 +106,24 @@ This mapping exposes several design constraints:
 
 A future logical workspace purge should therefore be designed as a dry-run/preview plus an explicit apply operation. The apply phase should capture the target job IDs, report per-table counts and unattributable records, delete only records whose workspace ownership is proven, and commit atomically. It should leave global records and user-created files untouched. This is a logical database purge only; it must not claim secure erasure of SQLite pages, WAL history, exports, backups, or filesystem snapshots.
 
+## Workspace identity and purge lifecycle constraints
+
+The current Store treats `workspace_id` as a caller-supplied grouping key, not as a registered lifecycle object:
+
+- `JobStart` writes the supplied workspace ID and path onto each Job. There is no unique workspace row, canonical path, or database constraint requiring all jobs with one workspace ID to use the same path.
+- Legacy jobs may retain the empty-string workspace ID because the column was added with an empty default. Such rows are not safely attributable to a named workspace and must not be swept into an arbitrary purge.
+- Artifact capture requires a non-empty workspace ID, but permits artifact refs without a Job ID. This is why artifact-only workspaces must be discovered directly from artifact tables.
+- A successful purge transaction cannot prevent a later `JobStart` or artifact capture from writing new data under the same workspace ID. The current schema has no retired/deleted workspace state or tombstone.
+
+Consequently, a future API must distinguish two different intentions:
+
+1. **Clear existing workspace data:** remove the currently attributable rows atomically, while allowing later writes to the same workspace ID. This is a one-time data cleanup, not permanent workspace retirement.
+2. **Retire a workspace identity:** prevent future jobs and artifact captures from reusing the ID. This requires a durable workspace lifecycle/tombstone and coordinated write-path validation; it cannot be guaranteed by a one-off DELETE transaction against the current schema.
+
+Do not silently implement the second behavior as part of the first. It changes the write contract for `JobStart` and artifact capture and needs an explicit product decision.
+
+Session-event ownership also has a representation constraint. The canonical Go helper `eventlog.JobIDFromSessionID` is used by artifact provenance validation, while memory search and retention derive the Job ID in SQL by taking the substring before the first colon. Before a purge relies on this SQL expression, tests must prove that it matches the canonical helper for all accepted session-ID forms, including malformed IDs and IDs containing delimiters. If the formats cannot be guaranteed equivalent, persist an explicit `job_id` on new session-event rows and migrate legacy rows conservatively rather than broadening the SQL prefix match.
+
 ## Deletion and erasure semantics
 
 The current deletion APIs provide logical deletion, not a forensic-erasure guarantee:
