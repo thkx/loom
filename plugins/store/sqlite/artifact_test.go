@@ -401,7 +401,7 @@ func TestExportArtifactArchiveWritesSnapshotFramesAndOpaquePayloads(t *testing.T
 	eventPayload := []byte{0xff, 0x00, 0x7b}
 	if err := s.AppendEvent(eventlog.Row{
 		ID: "event-export", SessionID: "job-export:step-export", Seq: 0,
-		Kind: "tool", Time: time.UnixMilli(1234), Payload: eventPayload,
+		Kind: "tool", Time: time.UnixMilli(1234), Payload: string(eventPayload),
 	}); err != nil {
 		t.Fatal(err)
 	}
