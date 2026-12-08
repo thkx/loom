@@ -106,8 +106,8 @@ func (s *Store) CaptureArtifact(ctx context.Context, in ArtifactCapture) (Artifa
 	if err != nil {
 		return out, err
 	}
-	if in.StepID != "" && in.JobID == "" {
-		return out, errors.New("artifact step provenance requires a job ID")
+	if (in.StepID != "" || in.EventID != "") && in.JobID == "" {
+		return out, errors.New("artifact step or event provenance requires a job ID")
 	}
 	payload, err := io.ReadAll(io.LimitReader(in.Reader, in.MaxBytes+1))
 	if err != nil {
@@ -132,12 +132,6 @@ func (s *Store) CaptureArtifact(ctx context.Context, in ArtifactCapture) (Artifa
 	}
 	defer tx.Rollback()
 
-	var workspaceExists int
-	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM jobs WHERE workspace_id=?", in.WorkspaceID).Scan(&workspaceExists); err != nil {
-		return out, err
-	}
-	// Empty workspaces are valid capture targets only when the caller is
-	// attaching a ref to a job; provenance is always checked below.
 	if in.JobID != "" {
 		var exists int
 		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM jobs WHERE id=? AND workspace_id=?", in.JobID, in.WorkspaceID).Scan(&exists); err != nil {
