@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"runtime"
 	"strings"
@@ -33,6 +34,7 @@ CREATE TABLE IF NOT EXISTS usage (
   tok_in INTEGER, tok_out INTEGER, cost REAL, estimated INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_usage_day ON usage(day);
+CREATE INDEX IF NOT EXISTS idx_usage_job ON usage(job);
 
 CREATE TABLE IF NOT EXISTS facts (
   job TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, source TEXT, agent TEXT,
@@ -56,13 +58,14 @@ CREATE TABLE IF NOT EXISTS session_events (
   id TEXT PRIMARY KEY, session_id TEXT NOT NULL, seq INTEGER NOT NULL,
   kind TEXT NOT NULL, ts INTEGER NOT NULL, payload TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_session_events_session ON session_events(session_id, seq);
+-- The unique (session_id, seq) index is installed after legacy-data audit in Open.
 
 -- steps：DAG 执行的步骤级状态，用于 resume（文档第 11.2 节、第 5.2 节）。
--- depends_on 以逗号分隔存成文本，骨架版本不需要专门的关系表。
+-- Legacy rows retain comma-delimited dependencies; new writes use an explicit JSON-array format.
 CREATE TABLE IF NOT EXISTS steps (
   job TEXT NOT NULL, id TEXT NOT NULL, agent TEXT, input TEXT NOT NULL DEFAULT '', status TEXT NOT NULL,
   output TEXT, error TEXT, depends_on TEXT,
+  depends_on_format TEXT NOT NULL DEFAULT 'legacy_csv',
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (job, id)
 );
@@ -85,6 +88,7 @@ CREATE TABLE IF NOT EXISTS decisions (
   quality REAL, cost REAL, reward REAL
 );
 CREATE INDEX IF NOT EXISTS idx_dec_route_ts ON decisions(route, ts);
+CREATE INDEX IF NOT EXISTS idx_decisions_job ON decisions(job);
 
 -- users：team profile 的 basic 认证用户表。password_hash 使用标准库 crypto/pbkdf2
 -- 提供的 PBKDF2-HMAC-SHA256，哈希字段带算法前缀，salt/iterations 单独存储。
@@ -99,7 +103,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_users_name ON users(name);
 type Store struct{ DB *sql.DB }
 
 func Open(path string) (*Store, error) {
-	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"
+	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(ON)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -113,6 +117,10 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	if err := ensureColumn(db, "steps", "depends_on_format", "TEXT NOT NULL DEFAULT 'legacy_csv'"); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("upgrade step dependency format: %w", err)
+	}
 	if err := ensureJobWorkspaceColumns(db); err != nil {
 		db.Close()
 		return nil, err
@@ -122,6 +130,10 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	if err := ensureSessionEventFTS(db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := ensureSessionEventSequenceConstraint(db); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -173,6 +185,34 @@ func ensureStepInputColumn(db *sql.DB) error {
 	}
 	_, err = db.Exec("ALTER TABLE steps ADD COLUMN input TEXT NOT NULL DEFAULT ''")
 	return err
+}
+
+// ensureSessionEventSequenceConstraint upgrades the legacy non-unique session/seq
+// index to a database-enforced invariant. Existing duplicate sequences are
+// preserved and reported; startup must never silently renumber or delete history.
+func ensureSessionEventSequenceConstraint(db *sql.DB) error {
+	var sessionID string
+	var seq, count int
+	err := db.QueryRow(`SELECT session_id, seq, COUNT(*)
+		FROM session_events
+		GROUP BY session_id, seq
+		HAVING COUNT(*) > 1
+		ORDER BY session_id, seq
+		LIMIT 1`).Scan(&sessionID, &seq, &count)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("audit session event sequences: %w", err)
+	}
+	if err == nil {
+		return fmt.Errorf("session event sequence integrity conflict: session %q has %d events at seq %d; preserve the rows and resolve the duplicate explicitly before reopening Loom", sessionID, count, seq)
+	}
+	if _, err := db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_session_events_session_seq_unique
+		ON session_events(session_id, seq)`); err != nil {
+		return fmt.Errorf("enforce unique session event sequence: %w", err)
+	}
+	if _, err := db.Exec("DROP INDEX IF EXISTS idx_session_events_session"); err != nil {
+		return fmt.Errorf("remove legacy session event index: %w", err)
+	}
+	return nil
 }
 
 func (s *Store) Close() error { return s.DB.Close() }
@@ -288,33 +328,53 @@ func (s *Store) RecordUsage(job, agent, route, model string, in, out int, cost f
 // ---------------- Steps（dag.StepSaver 实现，用于 resume） ----------------
 
 func (s *Store) SaveStep(job, id, agent, input, status, output, errMsg string, dependsOn []string) error {
-	dep := strings.Join(dependsOn, ",")
-	_, err := s.DB.Exec(`INSERT INTO steps(job,id,agent,input,status,output,error,depends_on,updated_at)
-		VALUES(?,?,?,?,?,?,?,?,?)
+	if dependsOn == nil {
+		dependsOn = []string{}
+	}
+	dep, err := json.Marshal(dependsOn)
+	if err != nil {
+		return fmt.Errorf("encode step dependencies: %w", err)
+	}
+	_, err = s.DB.Exec(`INSERT INTO steps(job,id,agent,input,status,output,error,depends_on,depends_on_format,updated_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(job,id) DO UPDATE SET agent=excluded.agent, input=excluded.input,
 		status=excluded.status, output=excluded.output, error=excluded.error,
-		depends_on=excluded.depends_on, updated_at=excluded.updated_at`,
-		job, id, agent, input, status, output, errMsg, dep, time.Now().Unix())
+		depends_on=excluded.depends_on, depends_on_format=excluded.depends_on_format,
+		updated_at=excluded.updated_at`,
+		job, id, agent, input, status, output, errMsg, string(dep), "json_array", time.Now().Unix())
 	return err
 }
 
 func (s *Store) LoadSteps(job string) (map[string]dag.StepRow, error) {
-	rows, err := s.DB.Query(`SELECT id, agent, input, status, output, error, depends_on FROM steps WHERE job=?`, job)
+	rows, err := s.DB.Query(`SELECT id, agent, input, status, output, error, depends_on, depends_on_format FROM steps WHERE job=?`, job)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := map[string]dag.StepRow{}
 	for rows.Next() {
-		var id, agent, input, status, output, errMsg, dep string
-		if err := rows.Scan(&id, &agent, &input, &status, &output, &errMsg, &dep); err != nil {
+		var id, input, status, depFormat string
+		var agent, output, errMsg, dep sql.NullString
+		if err := rows.Scan(&id, &agent, &input, &status, &output, &errMsg, &dep, &depFormat); err != nil {
 			return nil, err
 		}
 		var deps []string
-		if dep != "" {
-			deps = strings.Split(dep, ",")
+		switch depFormat {
+		case "legacy_csv":
+			if dep.Valid && dep.String != "" {
+				deps = strings.Split(dep.String, ",")
+			}
+		case "json_array":
+			if err := json.Unmarshal([]byte(dep.String), &deps); err != nil {
+				return nil, fmt.Errorf("decode dependencies for step %q: %w", id, err)
+			}
+			if deps == nil {
+				return nil, fmt.Errorf("decode dependencies for step %q: expected JSON array, got null", id)
+			}
+		default:
+			return nil, fmt.Errorf("step %q has unknown dependency format %q", id, depFormat)
 		}
-		out[id] = dag.StepRow{Agent: agent, Input: input, Status: status, Output: output, Error: errMsg, DependsOn: deps}
+		out[id] = dag.StepRow{Agent: agent.String, Input: input, Status: status, Output: output.String, Error: errMsg.String, DependsOn: deps}
 	}
 	return out, rows.Err()
 }

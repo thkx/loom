@@ -8,6 +8,10 @@ import (
 
 const RedactedValue = "[REDACTED]"
 
+// Reuse the immutable replacer for every object key. Constructing a new
+// strings.Replacer per key rebuilt its internal lookup tables on every event.
+var memorySensitiveKeyNormalizer = strings.NewReplacer("-", "", "_", "")
+
 var memorySecretPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{8,}`),
 	regexp.MustCompile(`(?i)\b(sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b`),
@@ -55,7 +59,7 @@ func redactMemoryValue(value any) any {
 }
 
 func isSensitiveMemoryKey(key string) bool {
-	key = strings.ToLower(strings.NewReplacer("-", "", "_", "").Replace(key))
+	key = strings.ToLower(memorySensitiveKeyNormalizer.Replace(key))
 	if key == "token" || strings.HasSuffix(key, "token") {
 		return true
 	}

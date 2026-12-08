@@ -76,6 +76,31 @@ type memoryExportEvent struct {
 	Payload   string    `json:"payload"`
 }
 
+// exportLegacyStepDependencies converts structured dependencies to the V2/V3
+// comma-delimited representation only when the conversion is lossless.
+func exportLegacyStepDependencies(stepID, stored, format string) (string, error) {
+	switch format {
+	case "legacy_csv":
+		return stored, nil
+	case "json_array":
+		var dependencies []string
+		if err := json.Unmarshal([]byte(stored), &dependencies); err != nil {
+			return "", fmt.Errorf("decode dependencies for step %q: %w", stepID, err)
+		}
+		if dependencies == nil {
+			return "", fmt.Errorf("decode dependencies for step %q: expected JSON array", stepID)
+		}
+		for _, dependency := range dependencies {
+			if strings.Contains(dependency, ",") {
+				return "", fmt.Errorf("cannot export step %q dependencies to V2/V3: dependency ID %q contains comma", stepID, dependency)
+			}
+		}
+		return strings.Join(dependencies, ","), nil
+	default:
+		return "", fmt.Errorf("step %q has unknown dependency format %q", stepID, format)
+	}
+}
+
 // ExportWorkspace writes a versioned JSONL snapshot of one workspace's jobs,
 // DAG steps, and raw session events. The final checksum record contains a SHA-256
 // digest of every preceding JSONL line, including its newline. The FTS index is
@@ -148,7 +173,7 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath 
 	}
 
 	steps, err := tx.QueryContext(ctx, `SELECT s.job, s.id, s.agent, s.input, s.status,
-		s.output, s.error, s.depends_on, s.updated_at
+		s.output, s.error, s.depends_on, s.depends_on_format, s.updated_at
 		FROM steps s JOIN jobs j ON j.id=s.job
 		WHERE j.workspace_id=? ORDER BY s.job, s.id`, workspaceID)
 	if err != nil {
@@ -156,9 +181,9 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath 
 	}
 	for steps.Next() {
 		var step memoryExportStep
-		var agent, output, errMsg, dependsOn sql.NullString
+		var agent, output, errMsg, dependsOn, dependsOnFormat sql.NullString
 		if err := steps.Scan(&step.Job, &step.ID, &agent, &step.Input, &step.Status,
-			&output, &errMsg, &dependsOn, &step.UpdatedAt); err != nil {
+			&output, &errMsg, &dependsOn, &dependsOnFormat, &step.UpdatedAt); err != nil {
 			steps.Close()
 			return summary, err
 		}
@@ -171,9 +196,16 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath 
 		if errMsg.Valid {
 			step.Error = errMsg.String
 		}
-		if dependsOn.Valid {
-			step.DependsOn = dependsOn.String
+		format := "legacy_csv"
+		if dependsOnFormat.Valid {
+			format = dependsOnFormat.String
 		}
+		legacy, err := exportLegacyStepDependencies(step.ID, dependsOn.String, format)
+		if err != nil {
+			steps.Close()
+			return summary, err
+		}
+		step.DependsOn = legacy
 		if err := enc.Encode(memoryExportRecord{Type: "step", Step: &step}); err != nil {
 			steps.Close()
 			return summary, fmt.Errorf("write step %s/%s: %w", step.Job, step.ID, err)

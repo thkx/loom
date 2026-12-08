@@ -1,0 +1,94 @@
+name: Memory Import Performance
+
+on:
+  push:
+    branches:
+      - feature/memory-import-apply
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: memory-import-performance-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  import-heap:
+    name: Import heap benchmark (Linux amd64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Record environment
+        run: |
+          go version
+          git rev-parse HEAD
+          uname -a
+
+      - name: Run full-import heap benchmark
+        shell: bash
+        run: |
+          set -o pipefail
+          go test ./plugins/store/sqlite \
+            -run '^$' \
+            -bench '^BenchmarkImportWorkspaceHeapScales$' \
+            -benchmem -benchtime=1x -count=1 -timeout=40m 2>&1 | tee memory-import-heap-benchmark.log
+
+      - name: Compare duplicate-key JSON decoders
+        shell: bash
+        run: |
+          set -o pipefail
+          go test ./plugins/store/sqlite \
+            -run '^TestMemoryImportJSONScannerMatchesDuplicateKeyCorpus$' \
+            -bench '^BenchmarkDecodeMemoryImportJSON$' \
+            -benchmem -benchtime=2s -count=5 2>&1 | tee memory-import-json-decoder-benchmark.log
+
+      - name: Profile maximum-size import
+        shell: bash
+        run: |
+          set -o pipefail
+          go test ./plugins/store/sqlite \
+            -run '^$' \
+            -bench '^BenchmarkImportWorkspaceHeapScales/records_1000000$' \
+            -benchmem -benchtime=1x -count=1 -timeout=40m \
+            -cpuprofile=memory-import-cpu.prof \
+            -memprofile=memory-import-heap.prof 2>&1 | tee memory-import-profile.log
+
+      - name: Summarize profiles
+        if: always()
+        shell: bash
+        run: |
+          if [[ -f memory-import-cpu.prof ]]; then
+            go tool pprof -top -nodecount=30 memory-import-cpu.prof > memory-import-cpu-top.txt
+          fi
+          if [[ -f memory-import-heap.prof ]]; then
+            go tool pprof -top -alloc_space -nodecount=30 memory-import-heap.prof > memory-import-alloc-top.txt
+            go tool pprof -top -inuse_space -nodecount=30 memory-import-heap.prof > memory-import-inuse-top.txt
+          fi
+
+      - name: Upload benchmark and profiles
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: memory-import-performance-${{ github.sha }}
+          path: |
+            memory-import-heap-benchmark.log
+            memory-import-json-decoder-benchmark.log
+            memory-import-profile.log
+            memory-import-cpu.prof
+            memory-import-heap.prof
+            memory-import-cpu-top.txt
+            memory-import-alloc-top.txt
+            memory-import-inuse-top.txt
+          if-no-files-found: ignore
+          retention-days: 30
