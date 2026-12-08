@@ -134,8 +134,11 @@ func (p *artifactV4Preflight) accept(record artifactV4Envelope, payload io.Reade
 			}
 			seen[dependency] = struct{}{}
 		}
-		if err := p.addIdentity(step.JobID, step.StepID); err != nil {
-			return err
+		identities := make([]string, 0, 2+len(dependencies))
+		identities = append(identities, step.JobID, step.StepID)
+		identities = append(identities, dependencies...)
+		if err := p.addIdentity(identities...); err != nil {
+			return fmt.Errorf("step %q: %w", step.StepID, err)
 		}
 		p.steps[key] = dependencies
 		p.summary.Steps++
