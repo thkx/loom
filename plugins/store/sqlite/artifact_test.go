@@ -747,3 +747,68 @@ func TestCaptureArtifactFromWorkspaceRejectsDifferentJobRoot(t *testing.T) {
 		t.Fatalf("unexpected captured ref: %+v", ref)
 	}
 }
+
+func TestArtifactArchivePreservesOpaqueEventProvenanceAfterRawEventPruning(t *testing.T) {
+	source := openArtifactTestStore(t)
+	if err := source.JobStart("job-pruned-event", "task", "ws-pruned-event", "/workspace/source"); err != nil {
+		t.Fatal(err)
+	}
+	if err := source.AppendEvent(eventlog.Row{
+		ID: "event-pruned-provenance", SessionID: "job-pruned-event:session",
+		Seq: 0, Kind: "tool", Time: time.UnixMilli(1234), Payload: `{"text":"historical evidence"}`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := source.CaptureArtifact(context.Background(), ArtifactCapture{
+		WorkspaceID: "ws-pruned-event", RefID: "ref-pruned-event", JobID: "job-pruned-event",
+		EventID: "event-pruned-provenance", SourcePath: "out/result.bin", FileName: "result.bin",
+		Reader: strings.NewReader("artifact payload"), MaxBytes: 1024,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Retention may delete the raw event while keeping artifact provenance as
+	// an opaque historical reference. The archive must preserve that reference.
+	if _, err := source.DB.Exec("DELETE FROM session_events WHERE id=?", "event-pruned-provenance"); err != nil {
+		t.Fatal(err)
+	}
+	var remaining int
+	if err := source.DB.QueryRow("SELECT COUNT(*) FROM session_events WHERE id=?", "event-pruned-provenance").Scan(&remaining); err != nil {
+		t.Fatal(err)
+	}
+	if remaining != 0 {
+		t.Fatalf("raw event was not removed, count=%d", remaining)
+	}
+
+	var archive bytes.Buffer
+	summary, err := source.ExportArtifactArchive(context.Background(), "ws-pruned-event", "/workspace/source", &archive)
+	if err != nil {
+		t.Fatalf("export archive after event pruning: %v", err)
+	}
+	if summary.Events != 0 || summary.Refs != 1 || summary.Blobs != 1 {
+		t.Fatalf("unexpected archive summary after event pruning: %+v", summary)
+	}
+
+	destination := openArtifactTestStore(t)
+	imported, err := destination.ImportArtifactArchive(context.Background(), bytes.NewReader(archive.Bytes()),
+		"ws-pruned-event-destination", "/workspace/destination", ArtifactImportLimits{
+			MaxArchiveBytes: 1 << 20, MaxMetadataBytes: 1 << 16, MaxRecords: 100,
+			MaxEventBytes: 1 << 16, MaxAggregateEventBytes: 1 << 18,
+			MaxBlobBytes: 1 << 16, MaxAggregateBlobBytes: 1 << 18,
+		})
+	if err != nil {
+		t.Fatalf("import archive with opaque event provenance: %v", err)
+	}
+	if imported.Events != 0 || imported.Refs != 1 || imported.Blobs != 1 {
+		t.Fatalf("unexpected imported archive summary: %+v", imported)
+	}
+
+	var eventID string
+	if err := destination.DB.QueryRow("SELECT event_id FROM artifact_refs WHERE workspace_id=? AND id=?",
+		"ws-pruned-event-destination", "ref-pruned-event").Scan(&eventID); err != nil {
+		t.Fatalf("load imported artifact event provenance: %v", err)
+	}
+	if eventID != "event-pruned-provenance" {
+		t.Fatalf("opaque event provenance changed during round trip: got %q", eventID)
+	}
+}
