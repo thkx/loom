@@ -124,6 +124,8 @@ Do not silently implement the second behavior as part of the first. It changes t
 
 Session-event ownership also has a representation constraint. The canonical Go helper `eventlog.JobIDFromSessionID` is used by artifact provenance validation, while memory search and retention derive the Job ID in SQL by taking the substring before the first colon. Before a purge relies on this SQL expression, tests must prove that it matches the canonical helper for all accepted session-ID forms, including malformed IDs and IDs containing delimiters. If the formats cannot be guaranteed equivalent, persist an explicit `job_id` on new session-event rows and migrate legacy rows conservatively rather than broadening the SQL prefix match.
 
+The current DAG constructor narrows the valid runtime format: it rejects an empty Job ID and any Job ID containing `:` or NUL, then creates child session IDs as `<job-id>:<step-id>`. Step IDs may contain `:` but cannot contain NUL, so taking the prefix before the first colon still identifies the Job for these DAG sessions. The single-Agent path uses the Job ID itself as its session ID. However, `AppendEvent` accepts caller-supplied session IDs without applying this runtime validation, and legacy/imported rows may therefore be outside the runtime-generated domain. This is not sufficient evidence to purge every malformed or ambiguous historical row; those must remain unattributed unless the canonical helper and SQL expression are explicitly tested against the same edge-case table.
+
 ## Deletion and erasure semantics
 
 The current deletion APIs provide logical deletion, not a forensic-erasure guarantee:
