@@ -64,7 +64,7 @@ func TestCaptureArtifactStoresWorkspaceScopedBlobAndIndependentRefs(t *testing.T
 		t.Fatalf("want one deduplicated blob and two refs; got blobs=%d refs=%d", blobs, refs)
 	}
 	if _, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
-		WorkspaceID: "ws-2", RefID: "ref-1", SourcePath: "src/main.go",
+		WorkspaceID: "ws-2", RefID: "ref-1", SourcePath: "src/main.go", FileName: "artifact.bin",
 		Reader: bytes.NewReader(payload), MaxBytes: 1024,
 	}); err != nil {
 		t.Fatal(err)
@@ -93,7 +93,7 @@ func TestCaptureArtifactValidatesProvenanceAndRollsBack(t *testing.T) {
 	}
 	_, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
 		WorkspaceID: "ws-1", RefID: "ref-bad", JobID: "job-1",
-		EventID: "event-1", SourcePath: "src/main.go",
+		EventID: "event-1", SourcePath: "src/main.go", FileName: "artifact.bin",
 		Reader: strings.NewReader("bytes"), MaxBytes: 100,
 	})
 	if err == nil || !strings.Contains(err.Error(), "does not belong") {
@@ -107,7 +107,7 @@ func TestCaptureArtifactValidatesProvenanceAndRollsBack(t *testing.T) {
 	}
 	if _, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
 		WorkspaceID: "ws-1", RefID: "ref-step", JobID: "job-1",
-		StepID: "missing", SourcePath: "src/main.go",
+		StepID: "missing", SourcePath: "src/main.go", FileName: "artifact.bin",
 		Reader: strings.NewReader("bytes"), MaxBytes: 100,
 	}); err == nil {
 		t.Fatal("expected missing step to be rejected")
@@ -119,14 +119,14 @@ func TestCaptureArtifactRejectsUnsafePathsAndOversize(t *testing.T) {
 	for _, sourcePath := range []string{"", "../secret", "src/../secret", "/etc/passwd", "src\\main.go", "src//main.go", "C:/secret", "volume:relative/file"} {
 		_, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
 			WorkspaceID: "ws-1", RefID: "ref-" + strings.ReplaceAll(sourcePath, "/", "_"),
-			SourcePath: sourcePath, Reader: strings.NewReader("x"), MaxBytes: 10,
+			SourcePath: sourcePath, FileName: "artifact.bin", Reader: strings.NewReader("x"), MaxBytes: 10,
 		})
 		if err == nil {
 			t.Errorf("expected path %q to be rejected", sourcePath)
 		}
 	}
 	_, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
-		WorkspaceID: "ws-1", RefID: "too-large", SourcePath: "src/file",
+		WorkspaceID: "ws-1", RefID: "too-large", SourcePath: "src/file", FileName: "artifact.bin",
 		Reader: strings.NewReader("0123456789"), MaxBytes: 9,
 	})
 	if err == nil || !strings.Contains(err.Error(), "exceeds") {
@@ -165,7 +165,7 @@ func TestCaptureArtifactRequiresFileName(t *testing.T) {
 func TestArtifactRefEventProvenanceRequiresJob(t *testing.T) {
 	s := openArtifactTestStore(t)
 	ref, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
-		WorkspaceID: "ws-event-check", RefID: "valid-ref", SourcePath: "src/file",
+		WorkspaceID: "ws-event-check", RefID: "valid-ref", SourcePath: "src/file", FileName: "artifact.bin",
 		Reader: strings.NewReader("payload"), MaxBytes: 1024,
 	})
 	if err != nil {
@@ -251,7 +251,7 @@ func TestCaptureArtifactFromWorkspaceRejectsSymlinkEscape(t *testing.T) {
 	}
 	_, err := s.CaptureArtifactFromWorkspace(context.Background(), root, ArtifactCapture{
 		WorkspaceID: "ws-rooted", RefID: "escape-ref",
-		SourcePath: "escape.txt", MaxBytes: 1024,
+		SourcePath: "escape.txt", FileName: "artifact.bin", MaxBytes: 1024,
 	})
 	if err == nil {
 		t.Fatal("expected workspace-rooted open to reject symlink escape")
@@ -273,7 +273,7 @@ func TestCaptureArtifactFromWorkspaceRejectsNonRegularFile(t *testing.T) {
 	}
 	_, err := s.CaptureArtifactFromWorkspace(context.Background(), root, ArtifactCapture{
 		WorkspaceID: "ws-rooted", RefID: "directory-ref",
-		SourcePath: "directory", MaxBytes: 1024,
+		SourcePath: "directory", FileName: "artifact.bin", MaxBytes: 1024,
 	})
 	if err == nil {
 		t.Fatal("expected directory capture to be rejected")
@@ -286,7 +286,7 @@ func TestDeleteArtifactRefCollectsOnlyLastWorkspaceReference(t *testing.T) {
 	capture := func(workspaceID, refID string) ArtifactRef {
 		t.Helper()
 		ref, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
-			WorkspaceID: workspaceID, RefID: refID, SourcePath: "src/file",
+			WorkspaceID: workspaceID, RefID: refID, SourcePath: "src/file", FileName: "artifact.bin",
 			Reader: bytes.NewReader(payload), MaxBytes: 1024,
 		})
 		if err != nil {
@@ -337,7 +337,7 @@ func TestDeleteWorkspaceArtifactsErasesOnlySelectedWorkspace(t *testing.T) {
 	capture := func(workspaceID, refID, payload string) {
 		t.Helper()
 		_, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
-			WorkspaceID: workspaceID, RefID: refID, SourcePath: "src/file",
+			WorkspaceID: workspaceID, RefID: refID, SourcePath: "src/file", FileName: "artifact.bin",
 			Reader: strings.NewReader(payload), MaxBytes: 1024,
 		})
 		if err != nil {
@@ -408,7 +408,7 @@ func TestArtifactCaptureAndGCConcurrentConnectionsPreserveBlobClosure(t *testing
 			defer wg.Done()
 			for i := 0; i < iterations; i++ {
 				refID := fmt.Sprintf("ref-%d-%d", worker, i)
-				ref, err := store.CaptureArtifact(context.Background(), ArtifactCapture{WorkspaceID: "ws-concurrent", RefID: refID, SourcePath: "src/shared.bin", Reader: strings.NewReader("shared bytes"), MaxBytes: 1024})
+				ref, err := store.CaptureArtifact(context.Background(), ArtifactCapture{WorkspaceID: "ws-concurrent", RefID: refID, SourcePath: "src/shared.bin", FileName: "artifact.bin", Reader: strings.NewReader("shared bytes"), MaxBytes: 1024})
 				if err != nil {
 					continue
 				}
