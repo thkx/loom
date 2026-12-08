@@ -3,9 +3,12 @@ package sqlite
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -326,4 +329,42 @@ func TestDeleteWorkspaceArtifactsErasesOnlySelectedWorkspace(t *testing.T) {
 	if count != 1 {
 		t.Fatalf("unrelated workspace blob was affected: %d", count)
 	}
+}
+
+
+func TestArtifactCaptureAndGCConcurrentConnectionsPreserveBlobClosure(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "loom.db")
+	firstStore, err := Open(dbPath)
+	if err != nil { t.Fatal(err) }
+	defer firstStore.Close()
+	secondStore, err := Open(dbPath)
+	if err != nil { t.Fatal(err) }
+	defer secondStore.Close()
+	const workers = 8
+	const iterations = 20
+	var successes atomic.Int64
+	var wg sync.WaitGroup
+	for worker := 0; worker < workers; worker++ {
+		store := firstStore
+		if worker%2 == 1 { store = secondStore }
+		wg.Add(1)
+		go func(worker int, store *Store) {
+			defer wg.Done()
+			for i := 0; i < iterations; i++ {
+				refID := fmt.Sprintf("ref-%d-%d", worker, i)
+				ref, err := store.CaptureArtifact(context.Background(), ArtifactCapture{WorkspaceID: "ws-concurrent", RefID: refID, SourcePath: "src/shared.bin", Reader: strings.NewReader("shared bytes"), MaxBytes: 1024})
+				if err != nil { continue }
+				successes.Add(1)
+				_, _ = store.DeleteArtifactRef(context.Background(), ref.WorkspaceID, ref.ID)
+			}
+		}(worker, store)
+	}
+	wg.Wait()
+	if successes.Load() == 0 { t.Fatal("expected at least one concurrent capture to succeed") }
+	var orphanBlobs int
+	if err := firstStore.DB.QueryRow("SELECT COUNT(*) FROM artifact_blobs b WHERE b.workspace_id='ws-concurrent' AND NOT EXISTS (SELECT 1 FROM artifact_refs r WHERE r.workspace_id=b.workspace_id AND r.sha256=b.sha256)").Scan(&orphanBlobs); err != nil { t.Fatal(err) }
+	if orphanBlobs != 0 { t.Fatalf("concurrent capture/GC left %d unreferenced blobs", orphanBlobs) }
+	var danglingRefs int
+	if err := firstStore.DB.QueryRow("SELECT COUNT(*) FROM artifact_refs r LEFT JOIN artifact_blobs b ON b.workspace_id=r.workspace_id AND b.sha256=r.sha256 WHERE r.workspace_id='ws-concurrent' AND b.sha256 IS NULL").Scan(&danglingRefs); err != nil { t.Fatal(err) }
+	if danglingRefs != 0 { t.Fatalf("concurrent capture/GC left %d refs without blobs", danglingRefs) }
 }
