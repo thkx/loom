@@ -107,3 +107,23 @@ func TestReadArtifactSupportsEmptyPayload(t *testing.T) {
 		t.Fatalf("expected empty artifact, got size=%d payload=%v", ref.Size, payload)
 	}
 }
+
+func TestReadArtifactRejectsPayloadLargerThanStoredSizeBeforeLoading(t *testing.T) {
+	s := openArtifactTestStore(t)
+	ref, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
+		WorkspaceID: "read-size-tamper-ws", RefID: "read-size-tamper-ref",
+		SourcePath: "out/file", FileName: "file.bin",
+		Reader: strings.NewReader(strings.Repeat("x", 1024)), MaxBytes: 2048,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec("UPDATE artifact_blobs SET size=1 WHERE workspace_id=? AND sha256=?",
+		ref.WorkspaceID, ref.SHA256); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.ReadArtifact(context.Background(), ref.WorkspaceID, ref.ID, 1); err == nil ||
+		!strings.Contains(err.Error(), "size does not match") {
+		t.Fatalf("expected actual payload size mismatch before BLOB read, got %v", err)
+	}
+}
