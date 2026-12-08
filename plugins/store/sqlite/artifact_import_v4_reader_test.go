@@ -16,12 +16,12 @@ import (
 
 func testArtifactV4ReaderLimits() artifactV4ReaderLimits {
 	return artifactV4ReaderLimits{
-		MaxMetadataBytes: 1 << 20,
-		MaxRecords: 100,
-		MaxEventBytes: 1 << 20,
+		MaxMetadataBytes:       1 << 20,
+		MaxRecords:             100,
+		MaxEventBytes:          1 << 20,
 		MaxAggregateEventBytes: 2 << 20,
-		MaxBlobBytes: 1 << 20,
-		MaxAggregateBlobBytes: 2 << 20,
+		MaxBlobBytes:           1 << 20,
+		MaxAggregateBlobBytes:  2 << 20,
 	}
 }
 
