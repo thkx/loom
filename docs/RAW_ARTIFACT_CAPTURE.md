@@ -618,7 +618,7 @@ V4 不应为了“统一单位”而改变现有 Job/Step 的历史时间语义�
 - `header`：`type`, `workspace_id`, 可选 `workspace_path`, `exported_at_ms`。版本只由 magic 决定。
 - `job`：`type`, `job` 对象；字段对应当前 V3 job 记录：`id`, `task`, `status`, `execution_mode`, `workspace_id`, 可选 `workspace_path`, `spent`, 可选 `error`/`result`, `created_at_unix_s`, 可选 `ended_at_unix_s`。导入时 workspace identity/path 必须映射到显式 destination；execution_mode 一律写为 `archive`，不得恢复为可执行任务。
 - `step`：`type`, `step` 对象；字段对应当前 V3 step 记录：`job_id`, `step_id`, 可选 `agent`, `input`, `status`, 可选 `output`/`error`/`depends_on`, `updated_at_unix_s`。
-- `session_event`：`type`, `event` 对象；metadata 保存 `event_id`, `session_id`, `seq`, `kind`, `time_ms`, `payload_size_bytes`；frame payload 保存数据库中原始 payload 字符串的 UTF-8 bytes，导入时按原字节恢复，不重新 marshal JSON。
+- `session_event`：`type`, `event` 对象；metadata 保存 `event_id`, `session_id`, `seq`, `kind`, `time_ms`, `payload_size_bytes`；frame payload 保存数据库中原始 payload 字节；不假定它一定是有效 UTF-8 或 JSON，导入时按原字节恢复，不解析、修复或重新 marshal。
 - `artifact_blob`：`type`, `blob` 对象；metadata 保存 `sha256`, `size_bytes`, `media_type`；frame payload 保存原始 blob bytes。
 - `artifact_ref`：`type`, `ref` 对象；metadata 保存 `id`, 可选 `job_id`/`step_id`/`event_id`, `source_path`, `file_name`, `sha256`, `captured_at_ms`；frame payload 长度为 0。
 
@@ -664,7 +664,7 @@ V4 不应为了“统一单位”而改变现有 Job/Step 的历史时间语义�
 
 - 当前 V3 job created_at/ended_at 和 step updated_at 是 SQLite Unix seconds；V4 分别写入 created_at_unix_s、ended_at_unix_s、updated_at_unix_s，原样保留整数，不做单位换算。
 - 当前 V3 event exporter 将数据库 Unix milliseconds 转换为 time.Time 后编码为 RFC3339；V4 应从同一 SQLite snapshot 读取原始毫秒整数写入 time_ms，避免中间格式转换。
-- 当前 event payload 在 Store API 中表现为 Go string。V4 将其 UTF-8/raw bytes 放入 frame payload，payload_size_bytes 是实际写出的字节数；导入时按原始字节构造原 payload 值，不解析再 marshal JSON，也不把 payload 内容放入 metadata。
+- SQLite 的 session-event 写入边界直接绑定调用方提供的 payload 字节，不保证所有历史行都是有效 UTF-8 或 JSON。V4 frame payload 必须保留数据库读出的精确字节，payload_size_bytes 统计实际字节数；导入时原样恢复，不做 JSON 解析、UTF-8 修复或重新 marshal，也不把 payload 内容放入 metadata。
 - 空 event payload 合法：长度为 0，仍需输出 payload_size_bytes: 0，并保留 event record。
 - V4 metadata 生成必须使用固定 struct 与确定性字段顺序；reader 依据原始 frame bytes 校验 archive digest，不得通过重新 marshal metadata 计算摘要。
 
