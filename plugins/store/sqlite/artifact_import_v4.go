@@ -48,7 +48,7 @@ func (s *Store) ImportArtifactArchive(
 	destinationWorkspaceID string,
 	destinationWorkspacePath string,
 	limits ArtifactImportLimits,
-) (ArtifactExportSummary, error) {
+) (summary ArtifactExportSummary, retErr error) {
 	var empty ArtifactExportSummary
 	if ctx == nil {
 		return empty, errors.New("artifact import context is required")
@@ -79,7 +79,11 @@ func (s *Store) ImportArtifactArchive(
 	if err != nil {
 		return empty, err
 	}
-	defer spool.Close()
+	defer func() {
+		if closeErr := spool.Close(); closeErr != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("close artifact V4 spool: %w", closeErr))
+		}
+	}()
 
 	preflightRead, preflightSummary, err := validateArtifactV4Archive(contextReader{ctx: ctx, reader: spool.file}, readerLimits)
 	if err != nil {
@@ -284,6 +288,11 @@ func (s *Store) ImportArtifactArchive(
 	}
 	if actual != appliedSummary || projections != actual.Events {
 		return empty, fmt.Errorf("artifact import verification mismatch: records=%+v actual=%+v projections=%d", appliedSummary, actual, projections)
+	}
+	// Remove the private archive before committing destination mutations. If
+	// cleanup fails, the deferred transaction rollback keeps the import atomic.
+	if err := spool.Close(); err != nil {
+		return empty, fmt.Errorf("remove private artifact V4 spool before commit: %w", err)
 	}
 	if err := ctx.Err(); err != nil {
 		return empty, err
