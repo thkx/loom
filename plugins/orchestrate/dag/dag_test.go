@@ -11,6 +11,32 @@ import (
 	"github.com/thkx/loom/kernel/session"
 )
 
+func TestNewRejectsInvalidJobID(t *testing.T) {
+	for _, jobID := range []string{"", " \t\n", "job:child", "job\x00id"} {
+		t.Run(fmt.Sprintf("%q", jobID), func(t *testing.T) {
+			if _, err := New(jobID, []*Step{{ID: "step"}}); err == nil {
+				t.Fatalf("expected invalid job ID %q to be rejected", jobID)
+			}
+		})
+	}
+}
+
+func TestNewRejectsInvalidStepID(t *testing.T) {
+	for _, stepID := range []string{"", " \t\n", "step\x00id"} {
+		t.Run(fmt.Sprintf("%q", stepID), func(t *testing.T) {
+			if _, err := New("job", []*Step{{ID: stepID}}); err == nil {
+				t.Fatalf("expected invalid step ID %q to be rejected", stepID)
+			}
+		})
+	}
+}
+
+func TestNewAllowsColonInStepID(t *testing.T) {
+	if _, err := New("job", []*Step{{ID: "step:child"}}); err != nil {
+		t.Fatalf("step IDs may contain colons: %v", err)
+	}
+}
+
 func TestNewDetectsCycle(t *testing.T) {
 	_, err := New("job1", []*Step{
 		{ID: "a", DependsOn: []string{"b"}},
