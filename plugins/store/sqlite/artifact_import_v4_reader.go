@@ -2,12 +2,15 @@ package sqlite
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"unicode/utf8"
 )
 
 type artifactV4ReaderLimits struct {
@@ -96,7 +99,7 @@ func walkArtifactV4Archive(
 		_, _ = hasher.Write(metadata)
 
 		var envelope artifactV4Envelope
-		if err := decodeMemoryImportJSON(metadata, &envelope); err != nil {
+		if err := decodeArtifactV4JSON(metadata, &envelope); err != nil {
 			return summary, fmt.Errorf("decode artifact V4 record %d: %w", summary.Records+1, err)
 		}
 		if err := validateArtifactV4EnvelopeShape(envelope); err != nil {
@@ -148,6 +151,31 @@ func walkArtifactV4Archive(
 		}
 		summary.Records++
 	}
+}
+
+// decodeArtifactV4JSON rejects duplicate keys, invalid UTF-8, and unknown
+// fields. The V4 wire contract is deliberately strict so a producer cannot
+// smuggle ambiguous or silently ignored metadata into an imported archive.
+func decodeArtifactV4JSON(data []byte, dst any) error {
+	if !utf8.Valid(data) {
+		return errors.New("artifact V4 metadata is not valid UTF-8")
+	}
+	if err := scanMemoryImportJSONKeys(data); err != nil {
+		return err
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(dst); err != nil {
+		return err
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
+		if err == nil {
+			return errors.New("multiple JSON values")
+		}
+		return err
+	}
+	return nil
 }
 
 func validateArtifactV4EnvelopeShape(record artifactV4Envelope) error {
