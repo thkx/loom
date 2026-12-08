@@ -44,7 +44,7 @@
 | 信号 | 设计文档的检测方式 | 现有数据够不够 | 这次设计的结论 |
 |---|---|---|---|
 | 重复犯错 | 同一工具+相似参数连续失败 N 次 | ✅ 够——`tool_call` 事件记录 `name`、`executed` 和 `approved`；只有实际执行且获准的调用才算成功，空字符串可以是合法成功结果 | **做**：`ConsecutiveToolFailure` 规则 |
-| 资源异常 | 单步耗时、token 消耗突增 | ✅ 够——`model_call` 事件的 `Time` 字段能算耗时，`Response.Usage` 能算 token；需要一个"正常范围"的基线，但基线可以是"和同一会话前几次调用的简单滑动平均比"，不需要额外采集点 | **做**：`TokenSpike`/`SlowStep` 规则 |
+| 资源异常 | 单步耗时、token 消耗突增 | ✅ 够——`model_call` 事件的 `Time` 字段能算耗时，`Response.Usage` 能算 token；需要一个"正常范围"的基线，但基线可以是"和同一会话此前模型调用的平均值比"，不需要额外采集点；规则只评估最新一次模型调用，避免重复报告历史异常 | **做**：`TokenSpike`/`SlowStep` 规则 |
 | 偏离目标 | 每隔几步让 verifier 看一眼"当前动作是否还服务于原始任务" | ❌ 不够——这个检测方式本身要再调一次模型（verifier），不是"读现有数据就能判断"，是一个新的、有真实成本（延迟+费用）的动作。设计文档原话也承认这是"让 verifier 看一眼"，不是免费的规则匹配 | **这次不做**：标成需要决策的待办，见第4节 |
 | 状态不一致 | 用工作区 git diff / 测试结果校验，不只信模型自己的总结 | ❌ 不够——`code` 包的 `write_file`/`run_command` 没有接入任何 git 操作（`plugins/exec/*` 的沙箱执行器也没有 git 相关的快照机制，见下一节），现在没有"工作区快照"这个概念可以拿来对比 | **这次不做**：依赖第3节讨论的快照能力，那部分本身也还没有，不能先做依赖一个不存在能力的规则 |
 
@@ -71,6 +71,8 @@
 一部分顺带做掉。**这次（第7节）单独把这块设计补上**——补的是设计，不是代码，第7节会
 说明为什么不写代码的理由和这里一致。
 
+**重复检测约束**：`step.after` 每次都会读取完整会话事件，因此规则必须只评估最新的相关事件/当前失败 streak，不能每次都返回历史上第一次命中的异常。规则信号携带源事件 ID，插件按 Session + AnomalyKind 记住最近一次已报告的事件，避免同一事件在相邻 Hook 触发时重复注入 Steer；新事件形成的新异常仍可正常报告。
+
 ## 4. 这次设计做什么、不做什么
 
 **做**：
@@ -80,8 +82,8 @@
    - 规则接口 `Rule interface { Check(ctx, events []api.SessionEvent) (*AnomalySignal, error) }`，
      规则本身只读事件日志，不碰 Hook。
    - `ConsecutiveToolFailure`（同工具连续失败 N 次，N 可配置）。
-   - `TokenSpike`/`SlowStep`（和会话内此前几次调用的滑动平均比，超过阈值倍数触发）。
-   - 一个 `step.after` Hook 订阅者：收到触发信号后，调 `eventlog.Logger.LoadEvents` 读
+   - `TokenSpike`/`SlowStep`（只评估最新一次模型调用，与此前调用的平均值比较；历史异常不会在后续步骤重复触发）。
+   - 一个 `step.after` Hook 订阅者：收到触发信号后，调 `api.SessionLog.Load` 读
      这个会话目前的全部事件，跑完所有规则，命中就 `Hooks.Emit` 一次 `anomaly.detected`
      （这是 selfheal 内部自己触发自己订阅的另一个事件，不是外部谁在等这个事件——目前
      没有其他订阅者在等 `anomaly.detected`，这次设计里 selfheal 包自己订阅自己发的事件，
