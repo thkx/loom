@@ -88,13 +88,15 @@ The current schema does not have a first-class `workspaces` table. A workspace i
 |---|---|---|
 | `jobs` | Direct `workspace_id` column | This is the current ownership anchor. Capture the exact job IDs before deleting anything. |
 | `steps` | `steps.job = jobs.id` | Delete by the captured job IDs; there is no declared FK cascade. |
-| `facts` | `facts.job = jobs.id` | Delete by captured job IDs. |
-| `usage` | `usage.job = jobs.id` (nullable) | Delete rows for captured job IDs; rows with NULL or unknown job IDs cannot be attributed safely. |
-| Legacy `events` | `events.job = jobs.id` | Delete by captured job IDs if present. The schema comment says this table is unused, but it remains part of the persisted schema and should be checked rather than silently ignored. |
-| `decisions` | `decisions.job = jobs.id` (nullable) | Delete rows for captured job IDs; preserve NULL/unknown ownership unless a separate policy establishes ownership. |
+| `facts` | `facts.job = jobs.id` (non-null) | Delete by captured job IDs. Rows whose job ID has no matching Job are orphans and must be reported/preserved. |
+| `usage` | `usage.job = jobs.id` (nullable) | Delete rows for captured job IDs; NULL and orphan job IDs cannot be attributed safely. `RecordUsage` currently ignores insert errors, so it is not a reliable purge/audit signal. |
+| Legacy `events` | `events.job = jobs.id` | The schema comment records that no code path inserts or reads this table; it is a dead legacy schema, not an active event source. Confirm it remains unused before any purge implementation; do not confuse it with `session_events`. If historical rows exist, direct job-ID matches are attributable, while NULL/orphan job IDs remain unknown. |
+| `decisions` | `decisions.job = jobs.id` (nullable) | Delete rows for captured job IDs; preserve NULL/orphan ownership unless a separate policy establishes ownership. |
 | `session_events` and search projection/FTS | The job ID is encoded as the prefix of `session_events.session_id` before the first `:`; the delete trigger removes the matching projection row, and the projection trigger removes its FTS entry. | Use the same exact ownership expression as memory search/retention. Preserve events whose job cannot be matched to a workspace. |
 | `artifact_refs` and `artifact_blobs` | Direct `workspace_id` on both tables | Delete refs before blobs, in the same transaction; do not infer ownership from source paths or job IDs. |
 | `users`, `policy_state`, `memory_index_meta` | No workspace ownership key | These are currently global Store records; a workspace purge must not delete them by assumption. |
+
+The schema details matter for counting and preservation: `facts.job` is NOT NULL but can still reference a missing Job; `usage.job` and `decisions.job` are nullable and can also be orphaned. A NULL or unmatched value is not evidence that a row belongs to the requested workspace. The old `events` table is distinct from `session_events`; the schema comment says the repository has no INSERT/SELECT use for it. A purge should include a read-only inventory count for any rows found there, but must not treat it as the active session-event log.
 
 This mapping exposes several design constraints:
 
