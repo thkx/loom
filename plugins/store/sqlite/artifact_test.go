@@ -115,7 +115,7 @@ func TestCaptureArtifactValidatesProvenanceAndRollsBack(t *testing.T) {
 
 func TestCaptureArtifactRejectsUnsafePathsAndOversize(t *testing.T) {
 	s := openArtifactTestStore(t)
-	for _, sourcePath := range []string{"", "../secret", "src/../secret", "/etc/passwd", "src\\main.go", "src//main.go"} {
+	for _, sourcePath := range []string{"", "../secret", "src/../secret", "/etc/passwd", "src\\main.go", "src//main.go", "C:/secret", "volume:relative/file"} {
 		_, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
 			WorkspaceID: "ws-1", RefID: "ref-" + strings.ReplaceAll(sourcePath, "/", "_"),
 			SourcePath: sourcePath, Reader: strings.NewReader("x"), MaxBytes: 10,
