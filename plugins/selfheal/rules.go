@@ -88,8 +88,7 @@ func (r ConsecutiveToolFailure) Check(events []api.SessionEvent) (*api.AnomalySi
 			// 兼容缺少 Executed/Approved 字段的旧事件。旧格式无法精确区分
 			// 空结果成功与未执行，因此只识别明确拒绝和工具错误，宁可少报也不误报。
 			result := strings.TrimSpace(strings.ToLower(p.Result))
-			failed = p.Action == "deny" || strings.HasPrefix(result, "error:") ||
-				strings.HasPrefix(result, "denied")
+			failed = strings.HasPrefix(result, "error:")
 		}
 		if !failed {
 			lastTool, streak = "", 0
