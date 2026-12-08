@@ -155,7 +155,6 @@ func TestArtifactSchemaMigrationIsIdempotent(t *testing.T) {
 	}
 }
 
-
 func TestCaptureArtifactFromWorkspaceUsesOpenedRootedFile(t *testing.T) {
 	s := openArtifactTestStore(t)
 	root := t.TempDir()
@@ -225,7 +224,6 @@ func TestCaptureArtifactFromWorkspaceRejectsNonRegularFile(t *testing.T) {
 		t.Fatal("expected directory capture to be rejected")
 	}
 }
-
 
 func TestDeleteArtifactRefCollectsOnlyLastWorkspaceReference(t *testing.T) {
 	s := openArtifactTestStore(t)
