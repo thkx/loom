@@ -125,3 +125,79 @@ func TestExportV3RejectsLossyStructuredDependencies(t *testing.T) {
 		t.Fatalf("expected explicit lossy V3 export error, got %v", err)
 	}
 }
+
+
+func TestStepDependenciesEmptyJSONArrayRoundTrips(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "empty-dependencies.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	if err := store.SaveStep("job-a", "target", "", "", "pending", "", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.LoadSteps("job-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if deps := got["target"].DependsOn; len(deps) != 0 {
+		t.Fatalf("empty dependencies = %#v, want empty slice", deps)
+	}
+	var stored string
+	if err := store.DB.QueryRow("SELECT depends_on FROM steps WHERE job='job-a' AND id='target'").Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored != "[]" {
+		t.Fatalf("empty dependency storage = %q, want []", stored)
+	}
+}
+
+func TestLoadStepsRejectsMalformedJSONArray(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "malformed-dependencies.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	if err := store.SaveStep("job-a", "target", "", "", "pending", "", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.Exec("UPDATE steps SET depends_on='{\"not\":\"an array\"}' WHERE job='job-a'"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.LoadSteps("job-a"); err == nil || !strings.Contains(err.Error(), "decode dependencies") {
+		t.Fatalf("expected malformed dependency JSON error, got %v", err)
+	}
+}
+
+func TestExportLegacyDependencyConversion(t *testing.T) {
+	tests := []struct {
+		name, stored, format, want string
+		wantErr                    bool
+	}{
+		{name: "legacy value is preserved", stored: "first,second", format: "legacy_csv", want: "first,second"},
+		{name: "structured value converts losslessly", stored: "[\"first\",\"second\"]", format: "json_array", want: "first,second"},
+		{name: "structured empty array", stored: "[]", format: "json_array", want: ""},
+		{name: "comma in structured ID is rejected", stored: "[\"first,part\"]", format: "json_array", wantErr: true},
+		{name: "malformed structured value is rejected", stored: "{\"bad\":true}", format: "json_array", wantErr: true},
+		{name: "unknown format is rejected", stored: "first", format: "future", wantErr: true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := exportLegacyStepDependencies("step-a", test.stored, test.format)
+			if test.wantErr {
+				if err == nil {
+					t.Fatal("expected conversion error")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != test.want {
+				t.Fatalf("converted dependencies = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
