@@ -133,6 +133,47 @@ func TestPluginDoesNotInjectWhenNoAnomalyDetected(t *testing.T) {
 	}
 }
 
+func TestPluginReportsEachAnomalyEventOnlyOnce(t *testing.T) {
+	bus := hook.NewBus()
+	host := &plugin.Host{Hooks: bus}
+	log := newMemSessionLog()
+	seedFailures(t, log, "job-dedupe", "write_file", 3)
+
+	anomalyCount := 0
+	p := &Plugin{
+		Log: log,
+		Rules: []Rule{ConsecutiveToolFailure{Threshold: 3}},
+		OnAnomaly: func(api.AnomalySignal) { anomalyCount++ },
+	}
+	if err := p.Setup(&pluginContextForTest{host: host}); err != nil {
+		t.Fatalf("Setup failed: %v", err)
+	}
+
+	hc := &api.HookCtx{Event: api.HookStepAfter, Session: "job-dedupe"}
+	for i := 0; i < 2; i++ {
+		if _, _, err := bus.Emit(context.Background(), hc); err != nil {
+			t.Fatalf("Emit failed: %v", err)
+		}
+	}
+	if anomalyCount != 1 {
+		t.Fatalf("same anomaly event was reported %d times, want 1", anomalyCount)
+	}
+
+	base := time.Now().Add(10 * time.Second)
+	log.events["job-dedupe"] = append(log.events["job-dedupe"],
+		toolEvent("job-dedupe", "write_file", "ok", "allow", base))
+	for i := 0; i < 3; i++ {
+		log.events["job-dedupe"] = append(log.events["job-dedupe"],
+			toolEvent("job-dedupe", "write_file", "", "confirm", base.Add(time.Duration(i+1)*time.Second)))
+	}
+	if _, _, err := bus.Emit(context.Background(), hc); err != nil {
+		t.Fatalf("Emit after a new failure streak failed: %v", err)
+	}
+	if anomalyCount != 2 {
+		t.Fatalf("new anomaly event was suppressed; reports=%d, want 2", anomalyCount)
+	}
+}
+
 func TestPluginSkipsLevel1WhenSessNil(t *testing.T) {
 	bus := hook.NewBus()
 	host := &plugin.Host{Hooks: bus}
