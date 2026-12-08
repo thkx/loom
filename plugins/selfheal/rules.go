@@ -46,12 +46,10 @@ type toolCallPayload struct {
 	Approved *bool  `json:"approved"`
 }
 
-// ConsecutiveToolFailure 检测"同一个工具连续失败 N 次"（docs/SELFHEAL.md 第2节
-// 第一行）。"失败"的定义是 tool_call 事件的 Action 不是 "allow"，或者 Result
-// 为空——这和 kernel/eventlog.Logger.LogToolCall 注释里"没有 result 说明这次
-// 调用没有真正执行完"的语义一致：被拒绝、被挡、或者执行出错（execTool 记
-// action="allow" 但 result 是 "error: ..." 的情况——这种"工具真的跑了但返回
-// 了错误"也要算一次失败，不能只看 action）。
+// ConsecutiveToolFailure 检测同一个工具连续失败 N 次。
+// 新事件优先使用 Executed/Approved：工具只有实际执行且获准才算成功；工具函数
+// 返回错误时 Executed=true、Approved=false。旧事件没有这两个字段时，只识别明确
+// 的 deny/error 标记，避免把合法的空结果或已批准的 confirm 调用误判为失败。
 //
 // "相似参数"（设计文档原话）这次简化成"同一个工具名"，不比较参数内容——参数
 // 相似度判断本身需要一个相似度算法（编辑距离、还是简单的字符串包含），引入这类
@@ -71,6 +69,7 @@ func (r ConsecutiveToolFailure) Check(events []api.SessionEvent) (*api.AnomalySi
 
 	var lastTool string
 	var streak int
+	var latestSignal *api.AnomalySignal
 	for _, ev := range events {
 		if ev.Kind != api.EventToolCall {
 			continue
@@ -98,22 +97,24 @@ func (r ConsecutiveToolFailure) Check(events []api.SessionEvent) (*api.AnomalySi
 		} else {
 			lastTool, streak = p.Name, 1
 		}
-		if streak >= threshold {
-			return &api.AnomalySignal{
+		if streak == threshold {
+			latestSignal = &api.AnomalySignal{
 				Kind:        api.AnomalyConsecutiveToolFailure,
 				SessionID:   ev.SessionID,
 				Description: "工具 " + p.Name + " 连续失败",
-				Evidence:    map[string]any{"tool": p.Name, "streak": streak},
-			}, nil
+				Evidence: map[string]any{
+					"tool": p.Name, "streak": streak,
+					"event_id": ev.ID, "event_seq": ev.Seq,
+				},
+			}
 		}
 	}
-	return nil, nil
+	return latestSignal, nil
 }
 
-// TokenSpike 检测"token 消耗突增"（docs/SELFHEAL.md 第2节第二行）：和会话内此前
-// 几次模型调用的滑动平均比，这一次的 token 用量超过平均值的 Multiplier 倍就命中。
-// 至少要有 MinSamples 次之前的调用才开始比较——样本太少时"平均值"本身没有意义
-// （比如只有一次历史调用，这次比它高 N 倍只是正常的任务复杂度差异，不是异常）。
+// TokenSpike 只评估最新一条 model_call：将它与本会话此前模型调用的平均 token
+// 用量比较。只检查最新事件可避免每次 step.after 都重复报告历史上的同一次异常。
+// 至少需要 MinSamples 条历史调用作为基线；当前调用不计入基线。
 type TokenSpike struct {
 	Multiplier float64 // 零值当 3.0 处理
 	MinSamples int     // 零值当 3 处理
@@ -130,7 +131,8 @@ func (r TokenSpike) Check(events []api.SessionEvent) (*api.AnomalySignal, error)
 	}
 
 	var totals []int
-	var sessionID string
+	var latest api.SessionEvent
+	var latestTotal int
 	for _, ev := range events {
 		if ev.Kind != api.EventModelCall {
 			continue
@@ -139,22 +141,29 @@ func (r TokenSpike) Check(events []api.SessionEvent) (*api.AnomalySignal, error)
 		if err := json.Unmarshal(ev.Payload, &p); err != nil {
 			return nil, err
 		}
-		sessionID = ev.SessionID
 		total := p.Response.Usage.Prompt + p.Response.Usage.Completion
-		if len(totals) >= minSamples {
-			avg := average(totals)
-			if avg > 0 && float64(total) > avg*multiplier {
-				return &api.AnomalySignal{
-					Kind:        api.AnomalyTokenSpike,
-					SessionID:   sessionID,
-					Description: "本次模型调用的 token 用量远超此前平均水平",
-					Evidence:    map[string]any{"tokens": total, "average": avg, "multiplier": multiplier},
-				}, nil
-			}
-		}
+		latest, latestTotal = ev, total
 		totals = append(totals, total)
 	}
-	return nil, nil
+	if latest.ID == "" && latest.Time.IsZero() {
+		return nil, nil
+	}
+	if len(totals)-1 < minSamples {
+		return nil, nil
+	}
+	avg := average(totals[:len(totals)-1])
+	if avg <= 0 || float64(latestTotal) <= avg*multiplier {
+		return nil, nil
+	}
+	return &api.AnomalySignal{
+		Kind:        api.AnomalyTokenSpike,
+		SessionID:   latest.SessionID,
+		Description: "本次模型调用的 token 用量远超此前平均水平",
+		Evidence: map[string]any{
+			"tokens": latestTotal, "average": avg, "multiplier": multiplier,
+			"event_id": latest.ID, "event_seq": latest.Seq,
+		},
+	}, nil
 }
 
 // SlowStep 检测"单步耗时异常"（docs/SELFHEAL.md 第2节第二行，和 TokenSpike 共用
@@ -182,6 +191,9 @@ func (r SlowStep) Check(events []api.SessionEvent) (*api.AnomalySignal, error) {
 
 	var durations []float64
 	var prevTime time.Time
+	var latest api.SessionEvent
+	var latestDuration float64
+	var latestDurationValid bool
 	for _, ev := range events {
 		if ev.Kind != api.EventModelCall {
 			prevTime = ev.Time
@@ -197,20 +209,25 @@ func (r SlowStep) Check(events []api.SessionEvent) (*api.AnomalySignal, error) {
 			// 时钟回拨或者事件顺序不对：忽略这个样本，不让一个负数污染滑动平均。
 			continue
 		}
-		if len(durations) >= minSamples {
-			avg := averageF(durations)
-			if avg > 0 && d > avg*multiplier {
-				return &api.AnomalySignal{
-					Kind:        api.AnomalySlowStep,
-					SessionID:   ev.SessionID,
-					Description: "这一步模型调用耗时远超此前平均水平",
-					Evidence:    map[string]any{"seconds": d, "average_seconds": avg, "multiplier": multiplier},
-				}, nil
-			}
-		}
+		latest, latestDuration, latestDurationValid = ev, d, true
 		durations = append(durations, d)
 	}
-	return nil, nil
+	if !latestDurationValid || len(durations)-1 < minSamples {
+		return nil, nil
+	}
+	avg := averageF(durations[:len(durations)-1])
+	if avg <= 0 || latestDuration <= avg*multiplier {
+		return nil, nil
+	}
+	return &api.AnomalySignal{
+		Kind:        api.AnomalySlowStep,
+		SessionID:   latest.SessionID,
+		Description: "这一步模型调用耗时远超此前平均水平",
+		Evidence: map[string]any{
+			"seconds": latestDuration, "average_seconds": avg, "multiplier": multiplier,
+			"event_id": latest.ID, "event_seq": latest.Seq,
+		},
+	}, nil
 }
 
 func average(xs []int) float64 {
