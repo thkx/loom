@@ -250,6 +250,46 @@ func TestDeletingRawEventRemovesDerivedSearchEntry(t *testing.T) {
 	}
 }
 
+
+func TestRebuildEventSearchIndexRecoversFromMissingFTSEntries(t *testing.T) {
+	store := newTestStore(t)
+	if err := store.JobStart("job-index-recovery", "index recovery fixture", "workspace-index-recovery", "/work/index-recovery"); err != nil {
+		t.Fatalf("create job: %v", err)
+	}
+	if err := store.JobEnd("job-index-recovery", "done", 0, nil, ""); err != nil {
+		t.Fatalf("complete job: %v", err)
+	}
+	event := eventlog.Row{
+		ID: "event-index-recovery", SessionID: "job-index-recovery:session",
+		Seq: 0, Kind: "tool_call", Payload: `{"text":"recoverable projection marker"}`,
+	}
+	if err := store.AppendEvent(event); err != nil {
+		t.Fatalf("append event: %v", err)
+	}
+
+	// Simulate a stale derived index while its external-content projection remains.
+	if _, err := store.DB.Exec("INSERT INTO session_event_search_fts(session_event_search_fts) VALUES('delete-all')"); err != nil {
+		t.Fatalf("clear derived FTS entries: %v", err)
+	}
+	if err := store.RebuildEventSearchIndex(); err != nil {
+		t.Fatalf("rebuild stale FTS index: %v", err)
+	}
+	hits, err := store.SearchEvents(context.Background(), "workspace-index-recovery", "recoverable projection marker", 10)
+	if err != nil {
+		t.Fatalf("search rebuilt index: %v", err)
+	}
+	if len(hits) != 1 || hits[0].Event.ID != event.ID {
+		t.Fatalf("rebuilt index did not recover source event: %+v", hits)
+	}
+	loaded, err := store.LoadEvents(event.SessionID)
+	if err != nil {
+		t.Fatalf("load authoritative event: %v", err)
+	}
+	if len(loaded) != 1 || loaded[0].Payload != event.Payload {
+		t.Fatalf("index rebuild changed raw event payload: %+v", loaded)
+	}
+}
+
 func TestFTSVersionUpgradeRebuildsAwayStaleDeletedEvents(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "memory-upgrade.db")
 	store, err := Open(path)
