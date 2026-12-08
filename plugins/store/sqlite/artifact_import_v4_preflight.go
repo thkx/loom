@@ -148,7 +148,7 @@ func (p *artifactV4Preflight) accept(record artifactV4Envelope, payload io.Reade
 		event := record.Event
 		if strings.TrimSpace(event.EventID) == "" || strings.TrimSpace(event.SessionID) == "" ||
 			strings.ContainsRune(event.EventID, '\x00') || strings.ContainsRune(event.SessionID, '\x00') ||
-			event.Seq < 0 || event.TimeMS <= 0 || event.PayloadSizeBytes != payloadSize {
+			event.Seq < 0 || event.PayloadSizeBytes != payloadSize {
 			return fmt.Errorf("session event %q has invalid identity, timestamp, or payload size", event.EventID)
 		}
 		jobID := eventlog.JobIDFromSessionID(event.SessionID)
@@ -184,6 +184,9 @@ func (p *artifactV4Preflight) accept(record artifactV4Envelope, payload io.Reade
 		if blob.SizeBytes < 0 || blob.SizeBytes != payloadSize {
 			return fmt.Errorf("artifact blob %s has inconsistent payload size", blob.SHA256)
 		}
+		if err := p.addIdentity(blob.SHA256); err != nil {
+			return err
+		}
 		if _, exists := p.blobs[blob.SHA256]; exists {
 			return fmt.Errorf("duplicate artifact blob %s", blob.SHA256)
 		}
@@ -206,7 +209,7 @@ func (p *artifactV4Preflight) accept(record artifactV4Envelope, payload io.Reade
 		p.phase = 5
 		ref := record.Ref
 		if strings.TrimSpace(ref.ID) == "" || strings.TrimSpace(ref.FileName) == "" ||
-			strings.ContainsRune(ref.ID, '\x00') || ref.CapturedAtMS <= 0 || payloadSize != 0 {
+			strings.ContainsRune(ref.ID, '\x00') || payloadSize != 0 {
 			return fmt.Errorf("artifact ref %q has invalid identity, filename, or timestamp", ref.ID)
 		}
 		if _, exists := p.refs[ref.ID]; exists {
