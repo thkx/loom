@@ -176,9 +176,15 @@ func (s *Store) CaptureArtifact(ctx context.Context, in ArtifactCapture) (Artifa
 		return out, errors.New("artifact digest collision or corrupt stored blob")
 	}
 	var jobValue, stepValue, eventValue any
-	if in.JobID != "" { jobValue = in.JobID }
-	if in.StepID != "" { stepValue = in.StepID }
-	if in.EventID != "" { eventValue = in.EventID }
+	if in.JobID != "" {
+		jobValue = in.JobID
+	}
+	if in.StepID != "" {
+		stepValue = in.StepID
+	}
+	if in.EventID != "" {
+		eventValue = in.EventID
+	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO artifact_refs(
 		workspace_id,id,sha256,job_id,step_id,event_id,source_path,file_name,captured_at
 	) VALUES(?,?,?,?,?,?,?,?,?)`, in.WorkspaceID, in.RefID, digestHex, jobValue, stepValue,
