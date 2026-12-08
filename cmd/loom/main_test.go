@@ -272,8 +272,26 @@ func TestArtifactCLIExportImportRemapsWorkspace(t *testing.T) {
 
 func TestArtifactCLIImportRequiresExplicitPositiveLimits(t *testing.T) {
 	root := t.TempDir()
-	err := cmdArtifactImport([]string{"-in", filepath.Join(root, "missing.loomar"), "-workdir", root})
-	if err == nil || !strings.Contains(err.Error(), "正整数限制") {
+	base := []string{
+		"-in", filepath.Join(root, "missing.loomar"), "-workdir", root,
+		"-max-archive-bytes", "100", "-max-metadata-bytes", "10",
+		"-max-records", "10", "-max-event-bytes", "10",
+		"-max-total-event-bytes", "20", "-max-blob-bytes", "10",
+		"-max-total-blob-bytes", "20",
+	}
+	if err := cmdArtifactImport([]string{"-in", filepath.Join(root, "missing.loomar"), "-workdir", root}); err == nil ||
+		!strings.Contains(err.Error(), "正整数限制") {
 		t.Fatalf("expected explicit positive resource limits error, got %v", err)
+	}
+	negativeMetadata := append([]string(nil), base...)
+	for i := range negativeMetadata {
+		if negativeMetadata[i] == "-max-metadata-bytes" {
+			negativeMetadata[i+1] = "-1"
+			break
+		}
+	}
+	if err := cmdArtifactImport(negativeMetadata); err == nil ||
+		!strings.Contains(err.Error(), "正整数限制") {
+		t.Fatalf("expected negative metadata limit to be rejected, got %v", err)
 	}
 }
