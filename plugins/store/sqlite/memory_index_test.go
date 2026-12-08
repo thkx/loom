@@ -407,3 +407,59 @@ func TestMemorySearchProjectionRedactsSecretsButPreservesRawEvidence(t *testing.
 		t.Fatalf("rebuild reintroduced a secret into projection: %s", rebuilt)
 	}
 }
+
+
+func TestRebuildEventSearchIndexFailureRollsBackProjectionAndTriggers(t *testing.T) {
+	store := newTestStore(t)
+	if err := store.JobStart("job-rebuild-rollback", "rebuild rollback fixture", "workspace-rebuild-rollback", "/work/rebuild-rollback"); err != nil {
+		t.Fatalf("create job: %v", err)
+	}
+	first := eventlog.Row{
+		ID: "event-before-failed-rebuild", SessionID: "job-rebuild-rollback:session",
+		Seq: 0, Kind: "tool_call", Payload: `{"text":"existing projection survives failed rebuild"}`,
+	}
+	if err := store.AppendEvent(first); err != nil {
+		t.Fatalf("append initial event: %v", err)
+	}
+
+	// Force the projection replacement to fail after RebuildEventSearchIndex
+	// has transactionally dropped its maintenance triggers.
+	if _, err := store.DB.Exec(`CREATE TRIGGER fail_projection_rebuild
+		BEFORE INSERT ON session_event_search_projection
+		BEGIN
+			SELECT RAISE(ABORT, 'injected projection rebuild failure');
+		END`); err != nil {
+		t.Fatalf("install failure trigger: %v", err)
+	}
+	if err := store.RebuildEventSearchIndex(); err == nil {
+		t.Fatal("expected injected projection rebuild failure")
+	}
+
+	// The failed transaction must restore both the old projection/index and
+	// the projection maintenance triggers.
+	hits, err := store.SearchEvents(context.Background(), "workspace-rebuild-rollback", "existing projection survives", 10)
+	if err != nil {
+		t.Fatalf("search after failed rebuild: %v", err)
+	}
+	if len(hits) != 1 || hits[0].Event.ID != first.ID {
+		t.Fatalf("failed rebuild changed the previous searchable projection: %+v", hits)
+	}
+
+	if _, err := store.DB.Exec("DROP TRIGGER fail_projection_rebuild"); err != nil {
+		t.Fatalf("remove injected failure trigger: %v", err)
+	}
+	second := eventlog.Row{
+		ID: "event-after-failed-rebuild", SessionID: first.SessionID,
+		Seq: 1, Kind: "tool_call", Payload: `{"text":"append after failed rebuild"}`,
+	}
+	if err := store.AppendEvent(second); err != nil {
+		t.Fatalf("append event after failed rebuild: %v", err)
+	}
+	appended, err := store.SearchEvents(context.Background(), "workspace-rebuild-rollback", "append after failed rebuild", 10)
+	if err != nil {
+		t.Fatalf("search event appended after failed rebuild: %v", err)
+	}
+	if len(appended) != 1 || appended[0].Event.ID != second.ID {
+		t.Fatalf("projection maintenance trigger was not restored after rollback: %+v", appended)
+	}
+}
