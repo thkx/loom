@@ -388,7 +388,11 @@ func (s *Store) ExportArtifactArchive(ctx context.Context, workspaceID, workspac
 			ref.StepID = step.String
 		}
 		if event.Valid {
-			if job.Valid && eventSession.Valid && eventlog.JobIDFromSessionID(eventSession.String) != job.String {
+			if !job.Valid {
+				refs.Close()
+				return summary, fmt.Errorf("artifact ref %q has event provenance without job provenance", ref.ID)
+			}
+			if eventSession.Valid && eventlog.JobIDFromSessionID(eventSession.String) != job.String {
 				refs.Close()
 				return summary, fmt.Errorf("artifact ref %q event provenance belongs to another job", ref.ID)
 			}
