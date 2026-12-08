@@ -173,11 +173,26 @@ This matrix makes the current full-record fixture's field contract reviewable in
 | `artifact_ref` | `id`, `source_path`, `file_name`, `sha256` (non-empty strings); `captured_at_ms` (int64) | `job_id`, `step_id`, `event_id` (non-empty strings when present) | forbidden |
 
 ### Review findings from the matrix
+### Step dependency storage compatibility decision
+
+The current runtime type is `dag.Step.DependsOn []string`. SQLite persistence currently does `strings.Join(dependsOn, ",")` in `SaveStep` and `strings.Split(dep, ",")` in `LoadSteps`. Therefore a dependency ID containing a comma cannot round-trip through the existing storage representation. This is not merely a wire-format preference: V4's ordered string array would be silently corrupted if import continued to join it into the legacy column.
+
+**Recommended storage migration before V4 Apply:**
+
+1. Add `depends_on_format TEXT NOT NULL DEFAULT 'legacy_csv'` to `steps`. Existing rows retain the default and are interpreted exactly as they are today; do not attempt to infer whether a legacy comma was data or a separator.
+2. New writes serialize the ordered `[]string` as JSON and set `depends_on_format='json_array'`. Empty dependencies use the JSON representation of an empty array for new rows, so nil/empty semantics must be deliberately normalized and tested.
+3. Reads switch on the discriminator: `legacy_csv` uses the existing comma split; `json_array` strictly decodes a JSON string array; unknown formats fail with a contextual integrity error rather than guessing.
+4. V4 wire `depends_on` remains an ordered array. V4 import writes the structured representation without joining.
+5. V2/V3 compatibility export must render the historical comma-delimited string for legacy rows and join structured rows only when every dependency ID is representable without a comma. If a structured dependency contains a comma, V2/V3 export must return an explicit lossy-representation error instead of emitting an archive that cannot round-trip. V4 remains lossless.
+6. Migration tests must prove old rows keep their exact current interpretation, new comma-containing IDs round-trip, order is preserved, empty lists behave consistently, unknown discriminators fail closed, and V2/V3 export refuses lossy structured dependencies.
+
+This adds one small discriminator rather than a magic prefix in the data column. A prefix could collide with an existing legacy value because no prefix namespace was reserved. No migration should rewrite existing dependency values or guess their original boundaries.
+
 
 1. The current fixture uses a closed envelope: exactly two top-level members, `type` plus the matching nested object (`header`, `job`, `step`, `event`, `blob`, or `ref`). Unknown envelope or record members fail closed.
 2. Optional members are omission-only in this fixture. A producer must not emit explicit `null` unless the contract is deliberately changed to define null semantics.
 3. `spent` is the only non-integer numeric member in the current matrix. Current persistence is SQLite REAL / Go float64; the V4 semantic value should be finite IEEE-754 binary64 and the JSON decimal must round-trip to the same value. Do not silently round or change it to an integer duration.
-4. The fixture currently models `agent`, `output`, `error`, and `depends_on` as non-empty strings. In particular, `depends_on` is not yet a structured array in this candidate. Do not implement against this shape without checking the actual persisted Step representation and deciding whether the wire format should preserve structured dependencies.
+4. The wire matrix now proposes `depends_on` as an ordered array of non-empty step IDs. This is intentional: the runtime model is `[]string`, while the current SQLite representation is lossy comma-delimited text. The storage compatibility decision below must be implemented before V4 import can safely persist arbitrary dependency IDs.
 5. The matrix does not yet define semantic enums for job/step status or event kind, maximum string lengths, path byte limits, or a common identity grammar. The current fixture only checks `execution_mode` against `live|archive`; that check should be reconciled with the rule that imported jobs are always applied as archive history.
 6. Integer members must remain signed int64 on decode. Length/size members additionally require non-negative validation before conversion or allocation. The current in-memory fixture has a few weaker checks than this production requirement, so its acceptance behavior must not be copied verbatim.
 
