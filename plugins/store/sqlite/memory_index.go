@@ -280,11 +280,11 @@ func (s *Store) SearchEvents(ctx context.Context, workspaceID, query string, lim
 		limit = 100
 	}
 
-	jobExpr := `CASE
+	jobExpr := `NULLIF(CASE
 		WHEN instr(e.session_id, ':') > 0
 		THEN substr(e.session_id, 1, instr(e.session_id, ':') - 1)
 		ELSE e.session_id
-	END`
+	END, '')`
 	matchQuery := trigramMatchQuery(query)
 	var rows *sql.Rows
 	var err error
