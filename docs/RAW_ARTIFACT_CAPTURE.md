@@ -601,23 +601,23 @@ This is a compatibility rule for future implementation, not an implemented impor
 
 ### 时间统一建议
 
-V4 建议所有时间字段统一使用 **Unix milliseconds UTC 的有符号 64-bit 整数**：
+V4 不应为了“统一单位”而改变现有 Job/Step 的历史时间语义。字段单位必须显式区分：
 
-- Header：`exported_at_ms`
-- Job：`created_at_ms`、可选 `ended_at_ms`
-- Step：`updated_at_ms`
-- Session event：`time_ms`
-- Artifact ref：`captured_at_ms`
+- Header：`exported_at_ms`，V4 新增字段，Unix milliseconds UTC。
+- Job：`created_at_unix_s`、可选 `ended_at_unix_s`，保留当前 SQLite/V3 的 Unix seconds。
+- Step：`updated_at_unix_s`，保留当前 SQLite/V3 的 Unix seconds。
+- Session event：`time_ms`，保留当前 SQLite 的 Unix milliseconds。
+- Artifact ref：`captured_at_ms`，V4 新增字段，Unix milliseconds UTC。
 
-原因：当前 SQLite jobs/steps/session_events 已使用毫秒级整数时间；统一单位可避免秒/毫秒混淆、时区格式差异和 RFC3339 重新解析。现有 V2/V3 JSONL event 的 RFC3339 时间可在 V4 exporter 读取数据库原始毫秒值时转换，不改变 V2/V3 既有格式。所有时间字段必须检查整数范围；不得接受浮点时间或隐式单位。
+源码核对结果：Job 的 created_at/ended_at 和 Step 的 updated_at 由 `time.Now().Unix()` 写入；V3 exporter 原样输出这些整数。Session Event 则由 `Time.UnixMilli()` 写入，V3 exporter 转为 RFC3339。不得把 Job/Step 秒值乘以 1,000，也不得把 event 毫秒值再转换成秒。所有整数时间均需检查目标类型范围；不得接受浮点时间或隐式单位。
 
 ### 建议的 metadata 形状
 
 沿用 V2/V3 的 `type` + 同名嵌套对象风格，减少字段语义迁移：
 
 - `header`：`type`, `workspace_id`, 可选 `workspace_path`, `exported_at_ms`。版本只由 magic 决定。
-- `job`：`type`, `job` 对象；字段对应当前 V3 job 记录：`id`, `task`, `status`, `execution_mode`, `workspace_id`, 可选 `workspace_path`, `spent`, 可选 `error`/`result`, `created_at_ms`, 可选 `ended_at_ms`。导入时 workspace identity/path 必须映射到显式 destination；execution_mode 一律写为 `archive`，不得恢复为可执行任务。
-- `step`：`type`, `step` 对象；字段对应当前 V3 step 记录：`job_id`, `step_id`, 可选 `agent`, `input`, `status`, 可选 `output`/`error`/`depends_on`, `updated_at_ms`。
+- `job`：`type`, `job` 对象；字段对应当前 V3 job 记录：`id`, `task`, `status`, `execution_mode`, `workspace_id`, 可选 `workspace_path`, `spent`, 可选 `error`/`result`, `created_at_unix_s`, 可选 `ended_at_unix_s`。导入时 workspace identity/path 必须映射到显式 destination；execution_mode 一律写为 `archive`，不得恢复为可执行任务。
+- `step`：`type`, `step` 对象；字段对应当前 V3 step 记录：`job_id`, `step_id`, 可选 `agent`, `input`, `status`, 可选 `output`/`error`/`depends_on`, `updated_at_unix_s`。
 - `session_event`：`type`, `event` 对象；metadata 保存 `event_id`, `session_id`, `seq`, `kind`, `time_ms`, `payload_size_bytes`；frame payload 保存数据库中原始 payload 字符串的 UTF-8 bytes，导入时按原字节恢复，不重新 marshal JSON。
 - `artifact_blob`：`type`, `blob` 对象；metadata 保存 `sha256`, `size_bytes`, `media_type`；frame payload 保存原始 blob bytes。
 - `artifact_ref`：`type`, `ref` 对象；metadata 保存 `id`, 可选 `job_id`/`step_id`/`event_id`, `source_path`, `file_name`, `sha256`, `captured_at_ms`；frame payload 长度为 0。
@@ -644,8 +644,8 @@ V4 建议所有时间字段统一使用 **Unix milliseconds UTC 的有符号 64-
 | Record | 必需字段 | 可选字段 |
 |---|---|---|
 | header | workspace_id, exported_at_ms | workspace_path |
-| job | id, task, status, execution_mode, workspace_id, spent, created_at_ms | workspace_path, error, result, ended_at_ms |
-| step | job_id, step_id, input, status, updated_at_ms | agent, output, error, depends_on |
+| job | id, task, status, execution_mode, workspace_id, spent, created_at_unix_s | workspace_path, error, result, ended_at_unix_s |
+| step | job_id, step_id, input, status, updated_at_unix_s | agent, output, error, depends_on |
 | session_event | event_id, session_id, seq, kind, time_ms, payload_size_bytes | 无 |
 | artifact_blob | sha256, size_bytes, media_type | 无 |
 | artifact_ref | id, source_path, file_name, sha256, captured_at_ms | job_id, step_id, event_id |
@@ -656,14 +656,14 @@ V4 建议所有时间字段统一使用 **Unix milliseconds UTC 的有符号 64-
 
 - Optional 字段只允许“缺省”或“非空有效值”；显式 null、空字符串与缺省并存的多套表示均拒绝。
 - 为与当前 V3 exporter 的 omitempty 行为一致，空字符串 optional 字段导出时省略；导入时省略映射为当前 Store 的空/NULL 语义。V3 对 SQL NULL 与空字符串已不作区分，V4 不应声称恢复了这一区别。
-- ended_at_ms 只有在数据库值存在时输出；零是有效整数值，不能因为数值为零而省略。
+- ended_at_unix_s 只有在数据库值存在时输出；零是有效整数值，不能因为数值为零而省略。
 - job.workspace_id 是源 archive 内的归属声明，必须与 header workspace_id 完全一致；它不是 destination workspace ID。导入仍将 job workspace 映射到调用方明确指定的 destination。
 - execution_mode 在 archive 中保留导出时的历史值（当前合法值需由 V3 validator 的允许集合约束）；导入始终强制写入 archive。step status、job status、输入/输出和 spent 属于历史事实，不因导入而重写。
 
 ### 时间与 payload 的精确迁移
 
-- 当前 V3 job created_at/ended_at 和 step updated_at 已是 SQLite 毫秒整数；V4 直接映射为带 _ms 后缀的字段，不做单位换算。
-- 当前 V3 event exporter 将数据库毫秒值转换为 time.Time 后编码为 RFC3339；V4 应从同一 SQLite snapshot 读取原始毫秒整数写入 time_ms，避免中间格式转换。
+- 当前 V3 job created_at/ended_at 和 step updated_at 是 SQLite Unix seconds；V4 分别写入 created_at_unix_s、ended_at_unix_s、updated_at_unix_s，原样保留整数，不做单位换算。
+- 当前 V3 event exporter 将数据库 Unix milliseconds 转换为 time.Time 后编码为 RFC3339；V4 应从同一 SQLite snapshot 读取原始毫秒整数写入 time_ms，避免中间格式转换。
 - 当前 event payload 在 Store API 中表现为 Go string。V4 将其 UTF-8/raw bytes 放入 frame payload，payload_size_bytes 是实际写出的字节数；导入时按原始字节构造原 payload 值，不解析再 marshal JSON，也不把 payload 内容放入 metadata。
 - 空 event payload 合法：长度为 0，仍需输出 payload_size_bytes: 0，并保留 event record。
 - V4 metadata 生成必须使用固定 struct 与确定性字段顺序；reader 依据原始 frame bytes 校验 archive digest，不得通过重新 marshal metadata 计算摘要。
