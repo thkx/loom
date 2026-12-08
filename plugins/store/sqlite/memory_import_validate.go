@@ -153,7 +153,7 @@ func (s *memoryImportJSONScanner) stringEnd() (int, error) {
 
 // memoryImportUnicodeEscape parses one complete JSON \\uXXXX escape at offset.
 func memoryImportUnicodeEscape(data []byte, offset int) (uint16, int, error) {
-	if offset+6 > len(data) || data[offset] != '\\\\' || data[offset+1] != 'u' {
+	if offset+6 > len(data) || data[offset] != '\\' || data[offset+1] != 'u' {
 		return 0, offset, fmt.Errorf("invalid Unicode escape at byte %d", offset)
 	}
 	decoded, err := hex.DecodeString(string(data[offset+2 : offset+6]))
