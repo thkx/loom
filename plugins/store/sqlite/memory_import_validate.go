@@ -125,12 +125,42 @@ func (s *memoryImportJSONScanner) stringEnd() (int, error) {
 			s.pos++
 			return s.pos, nil
 		case '\\':
-			s.pos += 2
+			value, next, err := memoryImportUnicodeEscape(s.data, s.pos)
+			if err != nil {
+				if s.pos+1 < len(s.data) && s.data[s.pos+1] == 'u' {
+					return 0, err
+				}
+				s.pos += 2
+				continue
+			}
+			s.pos = next
+			switch {
+			case 0xD800 <= value && value <= 0xDBFF:
+				low, after, err := memoryImportUnicodeEscape(s.data, s.pos)
+				if err != nil || low < 0xDC00 || low > 0xDFFF {
+					return 0, fmt.Errorf("unpaired high surrogate in JSON string at byte %d", s.pos)
+				}
+				s.pos = after
+			case 0xDC00 <= value && value <= 0xDFFF:
+				return 0, fmt.Errorf("unpaired low surrogate in JSON string at byte %d", s.pos)
+			}
 		default:
 			s.pos++
 		}
 	}
 	return 0, fmt.Errorf("unterminated JSON string at byte %d", start)
+}
+
+// memoryImportUnicodeEscape parses one complete JSON \\uXXXX escape at offset.
+func memoryImportUnicodeEscape(data []byte, offset int) (uint16, int, error) {
+	if offset+6 > len(data) || data[offset] != '\\\\' || data[offset+1] != 'u' {
+		return 0, offset, fmt.Errorf("invalid Unicode escape at byte %d", offset)
+	}
+	decoded, err := hex.DecodeString(string(data[offset+2 : offset+6]))
+	if err != nil || len(decoded) != 2 {
+		return 0, offset, fmt.Errorf("invalid Unicode escape at byte %d", offset)
+	}
+	return uint16(decoded[0])<<8 | uint16(decoded[1]), offset + 6, nil
 }
 
 func (s *memoryImportJSONScanner) value(depth int) error {
