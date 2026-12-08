@@ -90,6 +90,7 @@ func ensureArtifactSchema(db *sql.DB) error {
 			sha256 TEXT NOT NULL CHECK(length(sha256)=64),
 			size INTEGER NOT NULL CHECK(size>=0),
 			payload BLOB NOT NULL,
+			media_type TEXT NOT NULL DEFAULT 'application/octet-stream',
 			created_at INTEGER NOT NULL,
 			PRIMARY KEY(workspace_id, sha256)
 		);
@@ -115,6 +116,9 @@ func ensureArtifactSchema(db *sql.DB) error {
 	`)
 	if err != nil {
 		return fmt.Errorf("create artifact schema: %w", err)
+	}
+	if err := ensureColumn(db, "artifact_blobs", "media_type", "TEXT NOT NULL DEFAULT 'application/octet-stream'"); err != nil {
+		return fmt.Errorf("upgrade artifact blob media type: %w", err)
 	}
 	return nil
 }
@@ -198,9 +202,9 @@ func (s *Store) CaptureArtifact(ctx context.Context, in ArtifactCapture) (Artifa
 		// A pruned event is retained as opaque historical provenance.
 	}
 
-	if _, err := tx.ExecContext(ctx, `INSERT INTO artifact_blobs(workspace_id,sha256,size,payload,created_at)
-		VALUES(?,?,?,?,?) ON CONFLICT(workspace_id,sha256) DO NOTHING`,
-		in.WorkspaceID, digestHex, len(payload), payload, time.Now().UnixMilli()); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO artifact_blobs(workspace_id,sha256,size,payload,media_type,created_at)
+		VALUES(?,?,?,?,?,?) ON CONFLICT(workspace_id,sha256) DO NOTHING`,
+		in.WorkspaceID, digestHex, len(payload), payload, "application/octet-stream", time.Now().UnixMilli()); err != nil {
 		return out, fmt.Errorf("insert artifact blob: %w", err)
 	}
 	var storedSize int64
