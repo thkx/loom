@@ -212,7 +212,7 @@ func (p *artifactV4Preflight) accept(record artifactV4Envelope, payload io.Reade
 		p.phase = 5
 		ref := record.Ref
 		if strings.TrimSpace(ref.ID) == "" || strings.TrimSpace(ref.FileName) == "" ||
-			strings.ContainsRune(ref.ID, '\x00') || payloadSize != 0 {
+			strings.ContainsRune(ref.ID, '\x00') || strings.ContainsRune(ref.FileName, '\x00') || payloadSize != 0 {
 			return fmt.Errorf("artifact ref %q has invalid identity, filename, or timestamp", ref.ID)
 		}
 		if _, exists := p.refs[ref.ID]; exists {
