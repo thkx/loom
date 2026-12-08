@@ -13,11 +13,11 @@ type SessionEventRetentionPreview struct {
 	Events      int64
 }
 
-const sessionEventJobIDExpr = `CASE
+const sessionEventJobIDExpr = `NULLIF(CASE
 	WHEN instr(e.session_id, ':') > 0
 	THEN substr(e.session_id, 1, instr(e.session_id, ':') - 1)
 	ELSE e.session_id
-END`
+END, '')`
 
 const sessionEventRetentionEligible = `
 	AND (
