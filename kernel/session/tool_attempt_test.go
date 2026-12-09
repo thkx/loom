@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/thkx/loom/kernel/api"
@@ -144,5 +145,48 @@ func TestExecToolPanicLeavesOutcomeUnknown(t *testing.T) {
 	}
 	if !result.Executed || result.Completed {
 		t.Fatalf("panic must be recorded as entered-but-not-completed: %+v", result)
+	}
+}
+
+func TestExecToolErrorLeavesOutcomeUnknown(t *testing.T) {
+	log := &memLog{}
+	gate := perm.NewGate(perm.PersonalIdentity())
+	gate.RegisterOwner("publish", func(string, json.RawMessage) (api.Action, string) {
+		return api.Allow, ""
+	})
+	agent := &Agent{
+		Def: api.AgentDef{Name: "worker"},
+		Tools: map[string]*api.Tool{
+			"publish": {
+				Name: "publish", Declared: true, DefaultAction: api.Allow, Irreversible: true,
+				Fn: func(context.Context, json.RawMessage) (string, error) {
+					return "", errors.New("remote request timed out after submission")
+				},
+			},
+		},
+		Gate: gate, Log: eventlog.New(log, "job-tool-error"),
+	}
+	_, err := agent.execTool(context.Background(), nil, api.ToolCall{
+		ID: "publish-1",
+		Function: struct {
+			Name      string `json:"name"`
+			Arguments string `json:"arguments"`
+		}{Name: "publish", Arguments: "{}"},
+	})
+	if err != nil {
+		t.Fatalf("execTool should return logging errors separately: %v", err)
+	}
+	if len(log.events) != 2 || log.events[0].Kind != api.EventToolAttemptStarted || log.events[1].Kind != api.EventToolCall {
+		t.Fatalf("expected durable start and result events, got %+v", log.events)
+	}
+	var outcome struct {
+		Executed  bool `json:"executed"`
+		Completed bool `json:"completed"`
+	}
+	if err := json.Unmarshal(log.events[1].Payload, &outcome); err != nil {
+		t.Fatalf("decode result event: %v", err)
+	}
+	if !outcome.Executed || outcome.Completed {
+		t.Fatalf("a tool error may follow an external side effect; outcome must remain unknown: %+v", outcome)
 	}
 }
