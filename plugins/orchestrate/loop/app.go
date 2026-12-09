@@ -92,9 +92,9 @@ type App struct {
 	// 字段存在之前完全一样。
 	JobLock coord.Locker
 
-	// EventLog 是会话事件日志的存储后端（docs/SESSION_LOG.md）。为 nil 时
-	// buildAgent 构造的 Agent.Log 也是 nil，行为和这个字段出现之前完全一样
-	// （eventlog.Logger 对 nil 底层 Log 的处理，见 kernel/eventlog 包）。
+	// EventLog 是会话事件日志的存储后端（docs/SESSION_LOG.md）。只要 Agent
+	// 声明了工具，buildAgent 就要求此后端非 nil：工具调用前必须先持久化 attempt-start，
+	// 否则崩溃恢复无法区分“未执行”和“副作用已发生但结果丢失”。无工具 Agent 不依赖它。
 	// 类型是 eventlog.Backend 而不是 App.Store 复用的 JobStore——两者是同一个
 	// *sqlite.Store 实例满足的两个不同的窄接口，分别覆盖各自消费者真正用到的方法，
 	// 不合并成一个大接口（docs/TEAM_PROFILE.md 第2.1节的教训）。
@@ -578,6 +578,9 @@ func (a *App) buildAgent(agentName, sessionID string) (*session.Agent, error) {
 		return nil, fmt.Errorf("unknown agent %q", agentName)
 	}
 	def := defRaw.(api.AgentDef)
+	if len(def.Tools) > 0 && a.EventLog == nil {
+		return nil, fmt.Errorf("agent %q declares tools but the durable event log is unavailable; refusing tool execution", agentName)
+	}
 	tools := map[string]*api.Tool{}
 	for _, name := range def.Tools {
 		raw, ok := a.Host.Slots.Get(api.SlotTool, name)
