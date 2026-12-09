@@ -115,7 +115,7 @@ func TestResolveToolAttemptReopensStepAfterAllUnknownCallsAreResolved(t *testing
 
 func TestResolveToolAttemptRejectsUnverifiedCallID(t *testing.T) {
 	store, backend, _ := reconciliationFixture(t, "publish-1")
-	app := &App{Store: store, EventLog: backend}
+	app := &App{Store: store, EventLog: backend, JobLock: &countingLock{allow: true}}
 	err := app.ResolveToolAttempt(context.Background(), "job-reconcile", "publish", "wrong-id",
 		"completed", "verified")
 	if err == nil {
@@ -128,7 +128,7 @@ func TestResolveToolAttemptRejectsUnverifiedCallID(t *testing.T) {
 
 func TestResolveToolAttemptRequiresExplicitVerificationDetail(t *testing.T) {
 	store, backend, _ := reconciliationFixture(t, "publish-1")
-	app := &App{Store: store, EventLog: backend}
+	app := &App{Store: store, EventLog: backend, JobLock: &countingLock{allow: true}}
 	err := app.ResolveToolAttempt(context.Background(), "job-reconcile", "publish", "publish-1", "not_executed", " ")
 	if err == nil || !strings.Contains(err.Error(), "detail is required") {
 		t.Fatalf("expected explicit verification detail to be required, got %v", err)
@@ -140,7 +140,7 @@ func TestResolveToolAttemptRequiresRecoveryBlockedStep(t *testing.T) {
 	row := store.steps["job-reconcile"]["publish"]
 	row.Error = "ordinary execution failure"
 	store.steps["job-reconcile"]["publish"] = row
-	app := &App{Store: store, EventLog: backend}
+	app := &App{Store: store, EventLog: backend, JobLock: &countingLock{allow: true}}
 	err := app.ResolveToolAttempt(context.Background(), "job-reconcile", "publish", "publish-1", "completed", "verified")
 	if err == nil || !strings.Contains(err.Error(), "recovery-blocked") {
 		t.Fatalf("expected ordinary failed step to reject reconciliation, got %v", err)
