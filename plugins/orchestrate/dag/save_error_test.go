@@ -190,4 +190,3 @@ func TestExecutorReturnsPersistenceBlockedWhenSuccessfulStepCannotBeSaved(t *tes
 		t.Fatalf("expected publish step to be returned as failed, got %+v", failed)
 	}
 }
-
