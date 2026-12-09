@@ -76,7 +76,7 @@ func (s *Store) ApplyWorkspacePurge(ctx context.Context, workspaceID string) (Wo
 			{"usage", `DELETE FROM usage WHERE job IN (SELECT id FROM loom_workspace_purge_job_ids)`, nil},
 			{"decisions", `DELETE FROM decisions WHERE job IN (SELECT id FROM loom_workspace_purge_job_ids)`, nil},
 			{"legacy events", `DELETE FROM events WHERE job IN (SELECT id FROM loom_workspace_purge_job_ids)`, nil},
-			{"session events", `DELETE FROM session_events WHERE ` + sessionEventWorkspaceJobIDExpr + ` IN (SELECT id FROM loom_workspace_purge_job_ids)`, nil},
+			{"session events", `DELETE FROM session_events WHERE id IN (SELECT e.id FROM session_events e WHERE ` + sessionEventWorkspaceJobIDExpr + ` IN (SELECT id FROM loom_workspace_purge_job_ids))`, nil},
 			{"artifact refs", `DELETE FROM artifact_refs WHERE workspace_id=?`, []any{workspaceID}},
 			{"artifact blobs", `DELETE FROM artifact_blobs WHERE workspace_id=?`, []any{workspaceID}},
 			{"jobs", `DELETE FROM jobs WHERE id IN (SELECT id FROM loom_workspace_purge_job_ids)`, nil},
