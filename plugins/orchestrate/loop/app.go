@@ -408,17 +408,15 @@ func (a *App) ResolveToolAttempt(ctx context.Context, jobID, stepID, callID, res
 	if a.JobLock == nil {
 		return fmt.Errorf("job lock is unavailable; refusing concurrent tool reconciliation")
 	}
-	{
-		holder := processHolderID()
-		ok, err := a.JobLock.Acquire(ctx, jobID, holder)
-		if err != nil {
-			return fmt.Errorf("reconcile %s: acquire job lock: %w", jobID, err)
-		}
-		if !ok {
-			return fmt.Errorf("job %s is currently locked by another process", jobID)
-		}
-		defer a.JobLock.Release(context.Background(), jobID, holder)
+	holder := processHolderID()
+	ok, err := a.JobLock.Acquire(ctx, jobID, holder)
+	if err != nil {
+		return fmt.Errorf("reconcile %s: acquire job lock: %w", jobID, err)
 	}
+	if !ok {
+		return fmt.Errorf("job %s is currently locked by another process", jobID)
+	}
+	defer a.JobLock.Release(context.Background(), jobID, holder)
 	if resolution != "completed" && resolution != "not_executed" {
 		return fmt.Errorf("unsupported resolution %q (use completed or not-executed)", resolution)
 	}
