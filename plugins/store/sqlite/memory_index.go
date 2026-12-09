@@ -224,11 +224,9 @@ func (s *Store) SearchEvents(ctx context.Context, workspaceID, query string, lim
 		THEN substr(e.session_id, 1, instr(e.session_id, ':') - 1)
 		ELSE e.session_id
 	END`
-	matchQuery := trigramMatchQuery(query)
-	var rows *sql.Rows
-	var err error
-	if matchQuery != "" {
-		rows, err = s.DB.QueryContext(ctx, `SELECT e.id, e.session_id, e.seq, e.kind, e.ts, p.payload,
+	strictQuery, relaxedQuery := trigramMatchQueries(query)
+	searchFTS := func(match string) ([]EventSearchHit, error) {
+		rows, err := s.DB.QueryContext(ctx, `SELECT e.id, e.session_id, e.seq, e.kind, e.ts, p.payload,
 			`+jobExpr+`, bm25(session_event_search_fts)
 			FROM session_event_search_fts f
 			JOIN session_event_search_projection p ON p.rowid=f.rowid
@@ -236,24 +234,52 @@ func (s *Store) SearchEvents(ctx context.Context, workspaceID, query string, lim
 			JOIN jobs j ON j.id=`+jobExpr+`
 			WHERE session_event_search_fts MATCH ? AND j.workspace_id=?
 			ORDER BY bm25(session_event_search_fts) ASC
-			LIMIT ?`, matchQuery, workspaceID, limit)
-	} else {
-		// FTS5 trigram requires at least three runes. Preserve useful behavior for
-		// shorter queries with a bounded, workspace-scoped substring scan.
-		rows, err = s.DB.QueryContext(ctx, `SELECT e.id, e.session_id, e.seq, e.kind, e.ts, p.payload,
-			`+jobExpr+`, 0.0
-			FROM session_events e
-			JOIN session_event_search_projection p ON p.event_id=e.id
-			JOIN jobs j ON j.id=`+jobExpr+`
-			WHERE j.workspace_id=? AND instr(p.payload, ?)>0
-			ORDER BY e.ts DESC
-			LIMIT ?`, workspaceID, query, limit)
+			LIMIT ?`, match, workspaceID, limit)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		var hits []EventSearchHit
+		for rows.Next() {
+			var hit EventSearchHit
+			var ts int64
+			if err := rows.Scan(&hit.Event.ID, &hit.Event.SessionID, &hit.Event.Seq, &hit.Event.Kind,
+				&ts, &hit.Event.Payload, &hit.JobID, &hit.Rank); err != nil {
+				return nil, err
+			}
+			hit.Event.Time = time.UnixMilli(ts)
+			hits = append(hits, hit)
+		}
+		return hits, rows.Err()
 	}
+
+	if strictQuery != "" {
+		hits, err := searchFTS(strictQuery)
+		if err != nil {
+			return nil, err
+		}
+		if len(hits) > 0 || relaxedQuery == "" || relaxedQuery == strictQuery {
+			return hits, nil
+		}
+		// A strict AND query is precise but brittle for natural-language
+		// questions. Only broaden to OR when it produces no evidence at all.
+		return searchFTS(relaxedQuery)
+	}
+
+	// FTS5 trigram requires at least three runes. If no searchable terms remain,
+	// preserve useful behavior with a bounded, workspace-scoped substring scan.
+	rows, err := s.DB.QueryContext(ctx, `SELECT e.id, e.session_id, e.seq, e.kind, e.ts, p.payload,
+		`+jobExpr+`, 0.0
+		FROM session_events e
+		JOIN session_event_search_projection p ON p.event_id=e.id
+		JOIN jobs j ON j.id=`+jobExpr+`
+		WHERE j.workspace_id=? AND instr(p.payload, ?)>0
+		ORDER BY e.ts DESC
+		LIMIT ?`, workspaceID, query, limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-
 	var hits []EventSearchHit
 	for rows.Next() {
 		var hit EventSearchHit
@@ -269,19 +295,33 @@ func (s *Store) SearchEvents(ctx context.Context, workspaceID, query string, lim
 }
 
 func trigramMatchQuery(query string) string {
+	strict, _ := trigramMatchQueries(query)
+	return strict
+}
+
+// trigramMatchQueries returns a precise AND query and a broader OR fallback.
+// Short stop words and surrounding punctuation are ignored because they add
+// little retrieval value and can make an otherwise useful natural query fail.
+func trigramMatchQueries(query string) (strict, relaxed string) {
 	terms := strings.Fields(query)
-	if len(terms) == 0 {
-		return ""
-	}
 	quoted := make([]string, 0, len(terms))
+	seen := make(map[string]struct{}, len(terms))
 	for _, term := range terms {
+		term = strings.Trim(term, `.,!?;:()[]{}"'``)
 		if utf8.RuneCountInString(term) < 3 {
-			return ""
+			continue
 		}
 		term = strings.ReplaceAll(term, `"`, `""`)
+		if _, ok := seen[term]; ok {
+			continue
+		}
+		seen[term] = struct{}{}
 		quoted = append(quoted, `"`+term+`"`)
 	}
-	return strings.Join(quoted, " AND ")
+	if len(quoted) == 0 {
+		return "", ""
+	}
+	return strings.Join(quoted, " AND "), strings.Join(quoted, " OR ")
 }
 
 // Search adapts redacted SQLite search hits to the kernel's workspace-scoped memory interface.
