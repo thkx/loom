@@ -28,9 +28,9 @@ func TestExecToolPersistsAttemptBeforeCallingToolFunction(t *testing.T) {
 		},
 	}
 	agent := &Agent{
-		Def: api.AgentDef{System: "sys", MaxSteps: 3, Tools: []string{"charge"}},
+		Def:   api.AgentDef{System: "sys", MaxSteps: 3, Tools: []string{"charge"}},
 		Tools: map[string]*api.Tool{"charge": tool}, Gate: gate,
-		Log: eventlog.New(log, "job-attempt"),
+		Log:  eventlog.New(log, "job-attempt"),
 		Call: scriptedToolCallThenAnswer("charge", `{"amount":25}`, "done"),
 	}
 	if _, err := agent.Run(context.Background(), nil, "charge the account"); err != nil {
