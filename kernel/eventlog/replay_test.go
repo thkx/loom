@@ -220,8 +220,12 @@ func TestReplayPreservesSuccessfullyExecutedEmptyResult(t *testing.T) {
 	tc := toolCall("empty-call", "write_file", "{}")
 	events := []api.SessionEvent{
 		modelCallEvent(t, 0, "", []api.ToolCall{tc}),
-		{Seq: 1, Kind: api.EventToolCall, Payload: mustJSON(t, map[string]any{
-			"id": "empty-call", "result": "", "executed": true,
+		{Seq: 1, Kind: api.EventToolAttemptStarted, Payload: mustJSON(t, map[string]any{
+			"id": "empty-call", "name": "write_file", "args": "{}",
+			"idempotent": true, "irreversible": false,
+		})},
+		{Seq: 2, Kind: api.EventToolCall, Payload: mustJSON(t, map[string]any{
+			"id": "empty-call", "result": "", "executed": true, "completed": true,
 		})},
 	}
 	got, err := Replay(events)
