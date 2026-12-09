@@ -24,16 +24,16 @@ type WorkspacePurgeCounts struct {
 // WorkspacePurgeUnattributable reports rows that cannot safely be assigned to
 // a workspace. These counts are database-wide diagnostics, not purge targets.
 type WorkspacePurgeUnattributable struct {
-	OrphanSteps             int64
-	OrphanFacts             int64
-	NullUsage               int64
-	OrphanUsage             int64
-	NullDecisions           int64
-	OrphanDecisions         int64
-	NullEvents              int64
-	OrphanEvents            int64
+	OrphanSteps              int64
+	OrphanFacts              int64
+	NullUsage                int64
+	OrphanUsage              int64
+	NullDecisions            int64
+	OrphanDecisions          int64
+	NullEvents               int64
+	OrphanEvents             int64
 	EmptyPrefixSessionEvents int64
-	OrphanSessionEvents     int64
+	OrphanSessionEvents      int64
 }
 
 // WorkspacePurgePreview is a read-only inventory. It is informational only:
