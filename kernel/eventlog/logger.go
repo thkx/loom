@@ -120,17 +120,24 @@ func (l *Logger) LogModelCall(ctx context.Context, req api.Request, resp api.Res
 	}{Request: req, Response: resp})
 }
 
-// LogToolCall 明确记录工具函数是否实际执行；空字符串也可以是合法执行结果。
+// LogToolCall 明确记录工具函数是否实际执行；兼容旧调用方，executed=true 也视为已返回。
 func (l *Logger) LogToolCall(ctx context.Context, id, name, args, result string, executed bool, action string, approved bool) error {
+	return l.LogToolCallOutcome(ctx, id, name, args, result, executed, executed, action, approved)
+}
+
+// LogToolCallOutcome distinguishes entering the tool function from returning from it.
+// A panic after a side effect has begun leaves completed=false and must be reconciled.
+func (l *Logger) LogToolCallOutcome(ctx context.Context, id, name, args, result string, executed, completed bool, action string, approved bool) error {
 	return l.append(ctx, api.EventToolCall, struct {
 		ID string `json:"id"`
 		Name string `json:"name"`
 		Args string `json:"args"`
 		Result string `json:"result"`
 		Executed bool `json:"executed"`
+		Completed bool `json:"completed"`
 		Action string `json:"action"`
 		Approved bool `json:"approved"`
-	}{ID:id, Name:name, Args:args, Result:result, Executed:executed, Action:action, Approved:approved})
+	}{ID:id, Name:name, Args:args, Result:result, Executed:executed, Completed:completed, Action:action, Approved:approved})
 }
 
 // LogToolAttemptStarted 在调用外部工具函数之前持久化执行意图。
