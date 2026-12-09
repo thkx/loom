@@ -1,0 +1,51 @@
+package eventlog
+
+import (
+	"testing"
+
+	"github.com/thkx/loom/kernel/api"
+)
+
+func TestReplayReportsStartedToolAttemptWithoutResultAsUnknown(t *testing.T) {
+	tc := toolCall("call-unknown", "charge_card", `{"amount":25}`)
+	started := api.SessionEvent{Seq: 2, Kind: api.EventToolAttemptStarted, Payload: mustJSON(t, map[string]any{
+		"id": "call-unknown", "name": "charge_card", "args": `{"amount":25}`,
+		"idempotent": false, "irreversible": true,
+	})}
+	got, err := Replay([]api.SessionEvent{
+		userInputEvent(t, 0, "make a payment"),
+		modelCallEvent(t, 1, "", []api.ToolCall{tc}),
+		started,
+	})
+	if err != nil {
+		t.Fatalf("Replay failed: %v", err)
+	}
+	if len(got.UnknownToolAttempts) != 1 {
+		t.Fatalf("expected one unknown attempt, got %+v", got.UnknownToolAttempts)
+	}
+	attempt := got.UnknownToolAttempts[0]
+	if attempt.ID != "call-unknown" || attempt.Name != "charge_card" || !attempt.Irreversible || attempt.Idempotent {
+		t.Fatalf("unexpected unknown attempt metadata: %+v", attempt)
+	}
+	if len(got.Messages) != 1 || got.Messages[0].Role != "user" {
+		t.Fatalf("incomplete tool round must not enter replay history: %+v", got.Messages)
+	}
+}
+
+func TestReplayClearsUnknownAttemptWhenDurableResultExists(t *testing.T) {
+	tc := toolCall("call-known", "write_file", `{"path":"x"}`)
+	started := api.SessionEvent{Seq: 2, Kind: api.EventToolAttemptStarted, Payload: mustJSON(t, map[string]any{
+		"id": "call-known", "name": "write_file", "args": `{"path":"x"}`, "idempotent": true,
+	})}
+	result := toolCallEvent(t, 3, "call-known", "written")
+	got, err := Replay([]api.SessionEvent{modelCallEvent(t, 0, "", []api.ToolCall{tc}), started, result})
+	if err != nil {
+		t.Fatalf("Replay failed: %v", err)
+	}
+	if len(got.UnknownToolAttempts) != 0 {
+		t.Fatalf("durable result should resolve the attempt: %+v", got.UnknownToolAttempts)
+	}
+	if len(got.Messages) != 2 || got.Messages[1].Content != "written" {
+		t.Fatalf("expected complete tool round in history, got %+v", got.Messages)
+	}
+}
