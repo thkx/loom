@@ -17,6 +17,10 @@ import (
 	"github.com/thkx/loom/kernel/trace"
 )
 
+// ErrToolOutcomeUnknown means a tool function may have caused an external side effect,
+// but Loom cannot prove its final outcome. Callers must not automatically replan/retry.
+var ErrToolOutcomeUnknown = errors.New("tool outcome unknown")
+
 // ModelCaller 是内核认识的唯一模型调用接口；具体实现（Router+KeyPool+Bandit）由
 // plugins/llm/router 提供，通过 Agent.Call 字段注入，内核不 import 该插件。
 type ModelCaller func(ctx context.Context, req api.Request) (*api.Response, error)
