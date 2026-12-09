@@ -18,8 +18,8 @@ This ledger records repository-verifiable progress. A task is not marked complet
 | Baseline architecture and risk audit | Documented on audit branch | See `docs/BASELINE_AUDIT_2026-12-09.md`; audit branch is separate from main |
 | Replay completion persistence failure | Implemented on PR branch; CI passed | PR #32, head `2c4a3a36d08b0d176203facd8e1bd825d82ee11a`; run 48206340158 success; open Draft, not merged |
 | JobEnd terminal persistence errors | Implemented on PR branch; CI passed | PR #34, head `409ddaa66add1ba236e1778f9686e2cf617c2a8b`; run 48208087625 success; open Draft, not merged |
-| Atomic DAG plan persistence | Audited; implementation not started | Current `persistPlan` loads rows then calls `SaveStep` per missing step. Add a bulk-save capability and SQLite transaction; preserve existing step states |
-| DAG plan completeness on Resume | Audited; implementation not started | Resume currently accepts any non-empty set of valid step rows; determine compatibility behavior for legacy jobs before adding completeness metadata |
+| Atomic DAG plan persistence | Implemented on PR branch; CI pending | PR #36, head `4c3516f02f8841b206cbfdf3601513e90c7131b9`; SQLite transaction, insert-missing semantics, conflict/extra-row checks, completeness marker, failure-injection rollback test. Draft, not merged; no workflow run returned yet |
+| DAG plan completeness on Resume | Implemented on PR branch; CI pending | PR #36 adds `dag_plans` marker validation before Resume reconstruction. Legacy jobs without markers remain on the prior compatibility path. Draft, not merged |
 | Tool side-effect outcome-unknown recovery | Design pending | A crash between external tool completion and durable result event can cause unsafe replay; define explicit unknown outcome and retry policy before changing event schema |
 | Context / Memory lifecycle | Not started in this reliability pass | Revisit after Harness reliability work |
 
