@@ -17,7 +17,9 @@ type memEventBackend struct {
 	rows map[string][]eventlog.Row
 }
 
-func newMemEventBackend() *memEventBackend { return &memEventBackend{rows: map[string][]eventlog.Row{}} }
+func newMemEventBackend() *memEventBackend {
+	return &memEventBackend{rows: map[string][]eventlog.Row{}}
+}
 
 func (b *memEventBackend) AppendEvent(e eventlog.Row) error {
 	b.rows[e.SessionID] = append(b.rows[e.SessionID], e)
