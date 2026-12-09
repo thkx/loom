@@ -2,8 +2,11 @@ package loop
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
+
+	"github.com/thkx/loom/plugins/orchestrate/dag"
 )
 
 // rejectingLock always fails Acquire -- used to verify that App.Resume gives up
@@ -64,4 +67,49 @@ func TestResumeWithNilJobLockSkipsLockingUnchanged(t *testing.T) {
 		}
 	}()
 	app.Resume(context.Background(), "job-x")
+}
+
+
+// releaseErrorLock acquires successfully but reports a failure when the caller
+// releases the lock. This models a distributed lock backend whose unlock RPC fails.
+type releaseErrorLock struct{ releaseErr error }
+
+func (l releaseErrorLock) Acquire(_ context.Context, _, _ string) (bool, error) {
+	return true, nil
+}
+func (l releaseErrorLock) Release(_ context.Context, _, _ string) error {
+	return l.releaseErr
+}
+func (l releaseErrorLock) Renew(_ context.Context, _, _ string, _ time.Duration) error {
+	return nil
+}
+
+type jobTaskErrorStore struct{ err error }
+
+func (s jobTaskErrorStore) JobStart(string, string, string, string) error { return nil }
+func (s jobTaskErrorStore) JobEnd(string, string, float64, any, string) error { return nil }
+func (s jobTaskErrorStore) JobTask(string) (string, error) { return "", s.err }
+func (s jobTaskErrorStore) JobWorkspace(string) (string, string, error) { return "", "", nil }
+func (s jobTaskErrorStore) LoadSteps(string) (map[string]dag.StepRow, error) {
+	return nil, nil
+}
+func (s jobTaskErrorStore) SaveStep(string, string, string, string, string, string, string, []string) error {
+	return nil
+}
+
+func TestResumeSurfacesJobLockReleaseErrorAlongsideExecutionError(t *testing.T) {
+	taskErr := errors.New("job lookup failed")
+	releaseErr := errors.New("unlock transport failed")
+	app := &App{
+		JobLock: releaseErrorLock{releaseErr: releaseErr},
+		Store:   jobTaskErrorStore{err: taskErr},
+	}
+
+	_, err := app.Resume(context.Background(), "job-x")
+	if !errors.Is(err, taskErr) {
+		t.Fatalf("expected original Resume error to remain discoverable, got %v", err)
+	}
+	if !errors.Is(err, releaseErr) {
+		t.Fatalf("expected lock release error to be surfaced, got %v", err)
+	}
 }
