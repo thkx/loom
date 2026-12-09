@@ -164,3 +164,13 @@ Scope/qualification:
 2. Complete the PR ancestry/diff comparison for the stacked memory and artifact lines; do not equate PR base metadata with full commit ancestry.
 3. Review the artifact lifecycle and RAW data lifecycle together, especially archive/purge semantics and the difference between local personal-mode protection and remote/team threat models.
 4. Only after those findings are validated, select the smallest implementation slice. Do not introduce a distributed queue, external database, vector store, or generic exactly-once framework as a speculative fix.
+
+### Existing test coverage checked after the source review
+
+- `plugins/orchestrate/dag/resume_replay_test.go` covers partial-history replay and the complete-answer fast path, but the complete-answer test uses no failing StepSaver.
+- `plugins/orchestrate/dag/save_error_test.go` covers persistence failure after an ordinary successful AgentRunner run, but not the `tryReplay` complete-answer branch.
+- `kernel/eventlog/replay_test.go` explicitly encodes the assumption that an incomplete tool event means the tool never ran. `kernel/session/loop_eventlog_test.go` covers allowed/denied logging and failure to write the initial user-input event, but does not inject a failure/crash between successful tool execution and tool-result event append.
+- The reviewed test set does not establish crash-atomic publication of a whole DAG plan or a persisted plan completeness marker.
+- The inspected App lifecycle tests cover workspace mismatch and Resume locking, but do not demonstrate that JobEnd persistence errors are surfaced to callers.
+
+These are coverage gaps in the inspected tests, not proof that no related test exists elsewhere in the repository. They define the next narrow search/test tasks.
