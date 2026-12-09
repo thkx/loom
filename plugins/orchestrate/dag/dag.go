@@ -44,16 +44,27 @@ import (
 // ErrRecoveryBlocked marks a failure whose external side-effect outcome is not safe to
 // resolve by ordinary replanning. Callers must require explicit reconciliation first.
 var ErrRecoveryBlocked = errors.New("DAG recovery blocked")
+var ErrPersistenceBlocked = errors.New("DAG persistence blocked")
 
-const recoveryBlockedPrefix = "[recovery-blocked] "
+const (
+	recoveryBlockedPrefix    = "[recovery-blocked] "
+	persistenceBlockedPrefix = "[persistence-blocked] "
+)
 
 func IsRecoveryBlockedError(message string) bool {
 	return strings.HasPrefix(message, recoveryBlockedPrefix)
 }
 
+func IsPersistenceBlockedError(message string) bool {
+	return strings.HasPrefix(message, persistenceBlockedPrefix)
+}
+
 func stepFailureError(step *Step) error {
-	if strings.HasPrefix(step.Error, recoveryBlockedPrefix) {
+	if IsRecoveryBlockedError(step.Error) {
 		return fmt.Errorf("%w: step %s: %s", ErrRecoveryBlocked, step.ID, strings.TrimPrefix(step.Error, recoveryBlockedPrefix))
+	}
+	if IsPersistenceBlockedError(step.Error) {
+		return fmt.Errorf("%w: step %s: %s", ErrPersistenceBlocked, step.ID, strings.TrimPrefix(step.Error, persistenceBlockedPrefix))
 	}
 	return fmt.Errorf("步骤 %s 失败: %s", step.ID, step.Error)
 }
@@ -452,8 +463,8 @@ func (e *Executor) runOne(ctx context.Context, d *DAG, st *Step) {
 		// 让 Executor.Run 的 d.Failed() 检查能捕到它、让整个任务停下来，而不是悄悄
 		// 带着一个只存在于内存、从未真正持久化的"成功"往后走。
 		if saveErr := e.save(d.JobID, st, Done, out, ""); saveErr != nil {
-			msg := fmt.Sprintf("步骤执行成功，但保存结果失败（resume 时会丢失这一步的进度）: %s", saveErr.Error())
-			stepErr = fmt.Errorf("save step after success: %w", saveErr)
+			msg := persistenceBlockedPrefix + fmt.Sprintf("步骤执行成功，但保存结果失败（resume 时会丢失这一步的进度）；禁止自动重新规划或重试: %s", saveErr.Error())
+			stepErr = fmt.Errorf("%w: save step after success: %v", ErrPersistenceBlocked, saveErr)
 			d.SetFailed(st.ID, msg)
 			e.reportSaveError(d.JobID, st.ID, saveErr)
 			// 把失败原因也落库一次：这次 save 同样可能失败（比如数据库已经不可写），
@@ -523,7 +534,7 @@ func (e *Executor) tryReplay(ctx context.Context, d *DAG, st *Step) (history []a
 	if result.Complete {
 		d.SetDone(st.ID, result.FinalAnswer)
 		if saveErr := e.save(d.JobID, st, Done, result.FinalAnswer, ""); saveErr != nil {
-			msg := fmt.Sprintf("步骤已从事件日志恢复完成，但保存结果失败: %s", saveErr.Error())
+			msg := persistenceBlockedPrefix + fmt.Sprintf("步骤已从事件日志恢复完成，但保存结果失败；禁止自动重新规划或重试: %s", saveErr.Error())
 			d.SetFailed(st.ID, msg)
 			e.reportSaveError(d.JobID, st.ID, saveErr)
 			e.saveOrWarn(d.JobID, st, Failed, "", msg)
