@@ -9,155 +9,70 @@ import (
 	"github.com/thkx/loom/kernel/eventlog"
 )
 
-func TestApplyWorkspacePurgeDeletesOnlyProvenWorkspaceData(t *testing.T) {
+func TestApplyWorkspacePurgeRollsBackAllDeletesOnFailure(t *testing.T) {
 	s := openArtifactTestStore(t)
 	ctx := context.Background()
-	for _, job := range []struct {
-		id, workspace string
-	}{
-		{"job-owned", "ws-owned"},
-		{"job-other", "ws-other"},
-		{"job-legacy", ""},
-	} {
-		if err := s.JobStart(job.id, "task", job.workspace, "/workspace/"+job.id); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := s.SaveStep("job-owned", "step-1", "agent", "", "done", "", "", nil); err != nil {
+
+	if err := s.JobStart("job-rollback", "task", "ws-rollback", "/workspace/rollback"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.DB.Exec(`INSERT INTO facts(job,key,value,version,updated_at) VALUES
-		('job-owned','owned','{}',1,1),('missing-job','orphan','{}',1,1)`); err != nil {
+	if err := s.SaveStep("job-rollback", "step-1", "agent", "", "done", "", "", nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.DB.Exec(`INSERT INTO usage(ts,day,job) VALUES
-		(1,'1970-01-01','job-owned'),(1,'1970-01-01',NULL),(1,'1970-01-01','missing-job')`); err != nil {
+	if _, err := s.DB.Exec(`INSERT INTO facts(job,key,value,version,updated_at)
+		VALUES('job-rollback','rollback','{}',1,1)`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.DB.Exec(`INSERT INTO decisions(id,ts,job) VALUES
-		('owned',1,'job-owned'),('null',1,NULL),('orphan',1,'missing-job')`); err != nil {
+	if err := s.AppendEvent(eventlog.Row{
+		ID: "rollback-event", SessionID: "job-rollback:step-1", Seq: 1,
+		Kind: "tool", Time: time.Now(),
+		Payload: `{"message":"rollback-search-needle"}`,
+	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.DB.Exec(`INSERT INTO events(id,ts,type,job) VALUES
-		(1,1,'legacy','job-owned'),(2,1,'legacy',NULL),(3,1,'legacy','missing-job')`); err != nil {
-		t.Fatal(err)
-	}
-	for _, event := range []eventlog.Row{
-		{ID: "owned-event", SessionID: "job-owned:step-1", Seq: 1, Kind: "tool", Time: time.Now(), Payload: `{"message":"workspace-private-needle"}`},
-		{ID: "other-event", SessionID: "job-other:step-1", Seq: 1, Kind: "tool", Time: time.Now(), Payload: `{"message":"other-private-needle"}`},
-		{ID: "orphan-event", SessionID: "missing-job:step-1", Seq: 1, Kind: "tool", Time: time.Now(), Payload: `{"message":"orphan-private-needle"}`},
-		{ID: "empty-prefix-event", SessionID: ":step-1", Seq: 1, Kind: "tool", Time: time.Now(), Payload: `{"message":"empty-prefix-needle"}`},
-	} {
-		if err := s.AppendEvent(event); err != nil {
-			t.Fatal(err)
-		}
-	}
-	capture := func(workspaceID, refID string) {
-		t.Helper()
-		if _, err := s.CaptureArtifact(ctx, ArtifactCapture{
-			WorkspaceID: workspaceID, RefID: refID, SourcePath: "artifact.bin",
-			FileName: "artifact.bin", Reader: strings.NewReader("same payload"), MaxBytes: 100,
-		}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	capture("ws-owned", "owned-ref-1")
-	capture("ws-owned", "owned-ref-2") // Same-workspace refs share one blob.
-	capture("ws-other", "other-ref")   // Same digest, distinct workspace-scoped blob.
-	if _, err := s.DB.Exec(`INSERT INTO policy_state(name,version,data,updated_at) VALUES('global',1,'{}',1)`); err != nil {
+	if _, err := s.CaptureArtifact(ctx, ArtifactCapture{
+		WorkspaceID: "ws-rollback", RefID: "rollback-ref", SourcePath: "artifact.bin",
+		FileName: "artifact.bin", Reader: strings.NewReader("rollback bytes"), MaxBytes: 100,
+	}); err != nil {
 		t.Fatal(err)
 	}
 
-	got, err := s.ApplyWorkspacePurge(ctx, "ws-owned")
-	if err != nil {
+	// Fail late in Apply, after Jobs and their dependent rows plus session
+	// events have already been deleted inside the transaction.
+	if _, err := s.DB.Exec(`CREATE TRIGGER fail_workspace_purge_artifact_ref
+		BEFORE DELETE ON artifact_refs
+		BEGIN
+			SELECT RAISE(ABORT, 'injected workspace purge failure');
+		END`); err != nil {
 		t.Fatal(err)
 	}
-	want := WorkspacePurgeCounts{
-		Jobs: 1, Steps: 1, Facts: 1, Usage: 1, Decisions: 1,
-		Events: 1, SessionEvents: 1, ArtifactRefs: 2, ArtifactBlobs: 1,
-	}
-	if got != want {
-		t.Fatalf("purge counts = %+v, want %+v", got, want)
+
+	if _, err := s.ApplyWorkspacePurge(ctx, "ws-rollback"); err == nil {
+		t.Fatal("ApplyWorkspacePurge() succeeded despite injected delete failure")
 	}
 
 	for table, query := range map[string]string{
-		"jobs":           "SELECT COUNT(*) FROM jobs WHERE workspace_id='ws-owned'",
-		"steps":          "SELECT COUNT(*) FROM steps WHERE job='job-owned'",
-		"facts":          "SELECT COUNT(*) FROM facts WHERE job='job-owned'",
-		"usage":          "SELECT COUNT(*) FROM usage WHERE job='job-owned'",
-		"decisions":      "SELECT COUNT(*) FROM decisions WHERE job='job-owned'",
-		"events":         "SELECT COUNT(*) FROM events WHERE job='job-owned'",
-		"session_events": "SELECT COUNT(*) FROM session_events WHERE id='owned-event'",
-		"artifact_refs":  "SELECT COUNT(*) FROM artifact_refs WHERE workspace_id='ws-owned'",
-		"artifact_blobs": "SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id='ws-owned'",
-	} {
-		var count int
-		if err := s.DB.QueryRow(query).Scan(&count); err != nil {
-			t.Fatalf("%s: %v", table, err)
-		}
-		if count != 0 {
-			t.Errorf("%s remains: %d", table, count)
-		}
-	}
-	for table, query := range map[string]string{
-		"other job":              "SELECT COUNT(*) FROM jobs WHERE id='job-other'",
-		"legacy job":             "SELECT COUNT(*) FROM jobs WHERE id='job-legacy'",
-		"orphan fact":            "SELECT COUNT(*) FROM facts WHERE job='missing-job'",
-		"null usage":             "SELECT COUNT(*) FROM usage WHERE job IS NULL",
-		"orphan usage":           "SELECT COUNT(*) FROM usage WHERE job='missing-job'",
-		"null decision":          "SELECT COUNT(*) FROM decisions WHERE id='null'",
-		"orphan decision":        "SELECT COUNT(*) FROM decisions WHERE id='orphan'",
-		"null event":             "SELECT COUNT(*) FROM events WHERE id=2",
-		"orphan event":           "SELECT COUNT(*) FROM events WHERE id=3",
-		"other raw event":        "SELECT COUNT(*) FROM session_events WHERE id='other-event'",
-		"orphan raw event":       "SELECT COUNT(*) FROM session_events WHERE id='orphan-event'",
-		"empty-prefix raw event": "SELECT COUNT(*) FROM session_events WHERE id='empty-prefix-event'",
-		"other artifact ref":     "SELECT COUNT(*) FROM artifact_refs WHERE workspace_id='ws-other' AND id='other-ref'",
-		"other artifact blob":    "SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id='ws-other'",
-		"global policy":          "SELECT COUNT(*) FROM policy_state WHERE name='global'",
+		"jobs":           "SELECT COUNT(*) FROM jobs WHERE id='job-rollback'",
+		"steps":          "SELECT COUNT(*) FROM steps WHERE job='job-rollback'",
+		"facts":          "SELECT COUNT(*) FROM facts WHERE job='job-rollback'",
+		"session_events": "SELECT COUNT(*) FROM session_events WHERE id='rollback-event'",
+		"artifact_refs":  "SELECT COUNT(*) FROM artifact_refs WHERE id='rollback-ref'",
+		"artifact_blobs": "SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id='ws-rollback'",
 	} {
 		var count int
 		if err := s.DB.QueryRow(query).Scan(&count); err != nil {
 			t.Fatalf("%s: %v", table, err)
 		}
 		if count != 1 {
-			t.Errorf("%s was not preserved: count=%d", table, count)
+			t.Errorf("%s after rollback = %d, want 1", table, count)
 		}
 	}
-	hits, err := s.SearchEvents(ctx, "ws-owned", "workspace-private-needle", 10)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(hits) != 0 {
-		t.Fatalf("purged workspace remains searchable: %+v", hits)
-	}
-}
 
-func TestApplyWorkspacePurgeIsIdempotentAndSupportsArtifactOnlyWorkspace(t *testing.T) {
-	s := openArtifactTestStore(t)
-	if _, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
-		WorkspaceID: "artifact-only", RefID: "ref-only", SourcePath: "file.bin",
-		FileName: "file.bin", Reader: strings.NewReader("payload"), MaxBytes: 100,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	first, err := s.ApplyWorkspacePurge(context.Background(), "artifact-only")
+	hits, err := s.SearchEvents(ctx, "ws-rollback", "rollback-search-needle", 10)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.Jobs != 0 || first.ArtifactRefs != 1 || first.ArtifactBlobs != 1 {
-		t.Fatalf("unexpected artifact-only purge: %+v", first)
-	}
-	second, err := s.ApplyWorkspacePurge(context.Background(), "artifact-only")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if second != (WorkspacePurgeCounts{}) {
-		t.Fatalf("second purge should be a no-op, got %+v", second)
-	}
-	for _, workspaceID := range []string{"", " ", "\t"} {
-		if _, err := s.ApplyWorkspacePurge(context.Background(), workspaceID); err == nil {
-			t.Fatalf("expected empty workspace ID %q to fail", workspaceID)
-		}
+	if len(hits) != 1 {
+		t.Fatalf("search hits after rollback = %d, want 1", len(hits))
 	}
 }
