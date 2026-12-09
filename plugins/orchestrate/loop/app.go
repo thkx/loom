@@ -330,6 +330,11 @@ func (a *App) Resume(parent context.Context, jobID string) (string, error) {
 	if len(rows) == 0 {
 		return "", fmt.Errorf("任务 %s 没有保存过任何步骤，无法 resume（可能不是 DAG 任务）", jobID)
 	}
+	if validator, ok := a.Store.(interface{ ValidatePlan(string, int) error }); ok {
+		if err := validator.ValidatePlan(jobID, len(rows)); err != nil {
+			return "", fmt.Errorf("任务 %s 的 DAG 计划完整性校验失败: %w", jobID, err)
+		}
+	}
 	var steps []*dag.Step
 	for id, row := range rows {
 		if strings.TrimSpace(row.Agent) == "" {
