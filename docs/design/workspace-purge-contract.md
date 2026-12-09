@@ -44,6 +44,10 @@ Global tables (`users`, `policy_state`, `memory_index_meta`) are outside workspa
 
 ## Deletion boundary
 
+- `DeleteArtifactRef(ctx, workspaceID, refID)` removes one artifact reference and collects its blob only when no other reference in that same workspace remains.
+- `DeleteWorkspaceArtifacts(ctx, workspaceID)` is the narrower artifact-only operation: it deletes that workspace's refs and blobs, but deliberately leaves Jobs, Steps, legacy Events, and Session Events untouched. It is suitable when artifact bytes/provenance alone must be removed while execution history remains.
+- `ApplyWorkspacePurge(ctx, workspaceID)` is the broader Store cleanup: it removes all proven workspace-owned execution/history rows as well as artifact refs/blobs in one transaction. It should not be substituted for artifact-only deletion.
+- These APIs have distinct scopes; callers should select the narrowest operation that matches the requested data lifecycle. None of them deletes source files in the workspace or external exports/backups.
 - Delete only records whose ownership is proven by the exact workspace ID or captured Job IDs.
 - Do not delete global state, source files in the user's workspace, successful exports, backups, snapshots, or copies outside the Store. Their lifecycle is not currently tracked, and their deletion policy has not been decided.
 - Describe the operation as logical deletion only. Do not claim secure erasure of SQLite free pages, WAL/SHM, snapshots, backups, filesystem history, or temporary storage.
