@@ -16,10 +16,21 @@
 | Repository baseline inspection | Complete | README, go.mod, PLAN.md, TODO.md reviewed on main |
 | Interview branch isolation | Complete | `release/interview-mvp` created from exact main SHA above |
 | Baseline CI lookup | Complete | GitHub Actions run 47025807626 succeeded for base SHA |
-| Runnable path audit | In progress | Next: inspect CLI/config/operations docs and verify commands |
-| Interview demo workflow | Pending | Requires verified runtime behavior |
-| Architecture and reliability docs | Pending | Must match implementation |
+| Static runnable-path audit | Complete | `go.mod`, `cmd/loom/main.go`, `docs/OPERATIONS.md`, `docs/RELEASING.md` inspected |
+| Runtime acceptance on interview branch | Pending | Must run on exact branch head; no claim made yet |
+| Interview demo workflow | Pending | Must use a real configured model and a real workspace |
+| Architecture and reliability docs | Pending | Must match implementation and verified behavior |
 | Resume-ready project summary | Pending | Generate only from completed work and recorded evidence |
+
+## Runtime constraints discovered during audit
+
+- Go toolchain requirement is Go 1.27.3 (from `go.mod` and operations guide).
+- The runnable path uses one OpenAI-compatible API base/key; real-model acceptance requires user-supplied credentials and cannot be proven by credential-free CI.
+- `-ctl` binds to loopback only, but the current personal-profile control API has no identity authentication. It must not be exposed through a reverse proxy, port forwarding, or a public interface.
+- The default `local` executor is not isolated and runs commands with Loom's process permissions. The demo must not describe it as a sandbox.
+- Docker/Podman, Linux bwrap, and macOS Seatbelt have different isolation boundaries and host prerequisites; each selected mode must pass its runtime self-check. Seatbelt has no CPU/memory/process limits and uses a deprecated macOS system interface.
+- Resume requires the operator to supply the same database, workspace, and relevant sandbox/plugin/selfheal settings. The complete startup configuration is not persisted automatically.
+- The current workflow `.github/workflows/ci.yml` runs on pushes to `main`, pull requests targeting `main`, and manual dispatch. It does not run on ordinary pushes to this feature branch. A draft PR targeting `main` will be opened when the first implementation changes are ready so the branch can receive CI; no PR is open yet.
 
 ## Rules
 
