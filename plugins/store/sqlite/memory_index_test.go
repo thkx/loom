@@ -361,7 +361,6 @@ func TestSearchEventsFallsBackForNaturalLanguageQueries(t *testing.T) {
 	}
 }
 
-
 func TestSearchEventsFallsBackForCJKNaturalLanguageQueries(t *testing.T) {
 	store, err := Open(filepath.Join(t.TempDir(), "memory-cjk-query.db"))
 	if err != nil {
