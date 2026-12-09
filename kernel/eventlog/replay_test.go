@@ -3,6 +3,7 @@ package eventlog
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/thkx/loom/kernel/api"
@@ -108,7 +109,10 @@ func TestReplayPreservesDeniedToolRoundWithoutReexecutingIt(t *testing.T) {
 	events := []api.SessionEvent{
 		userInputEvent(t, 0, "run echo hi"),
 		modelCallEvent(t, 1, "", []api.ToolCall{tc}),
-		toolCallEvent(t, 2, "call-1", ""), // executed=false: the tool was not invoked
+		{Seq: 2, Kind: api.EventToolCall, Payload: mustJSON(t, map[string]any{
+			"id": "call-1", "result": "", "executed": false, "completed": false,
+			"action": "deny", "approved": false,
+		})},
 	}
 	r, err := Replay(events)
 	if err != nil {
@@ -118,8 +122,8 @@ func TestReplayPreservesDeniedToolRoundWithoutReexecutingIt(t *testing.T) {
 		r.Messages[2].Role != "tool" || r.Messages[2].ToolCallID != "call-1" {
 		t.Fatalf("expected the denied tool round to remain paired in history, got %+v", r.Messages)
 	}
-	if r.Messages[2].Content == "" {
-		t.Fatal("expected an explicit not-executed explanation for the tool")
+	if !strings.Contains(r.Messages[2].Content, "do not retry") {
+		t.Fatalf("denial must not be presented as safe to retry: %q", r.Messages[2].Content)
 	}
 }
 
