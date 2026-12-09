@@ -53,7 +53,9 @@ func TestExecToolPersistsAttemptBeforeCallingToolFunction(t *testing.T) {
 	}
 }
 
-type failAttemptStartLog struct { events []api.SessionEvent }
+type failAttemptStartLog struct {
+	events []api.SessionEvent
+}
 
 func (f *failAttemptStartLog) Append(_ context.Context, ev api.SessionEvent) error {
 	if ev.Kind == api.EventToolAttemptStarted {
@@ -75,8 +77,15 @@ func TestExecToolDoesNotCallToolWhenAttemptStartCannotBePersisted(t *testing.T) 
 	toolCalled := false
 	agent := &Agent{
 		Def: api.AgentDef{System: "sys", MaxSteps: 3, Tools: []string{"write"}},
-		Tools: map[string]*api.Tool{"write": {Name: "write", Declared: true, DefaultAction: api.Allow,
-			Fn: func(context.Context, json.RawMessage) (string, error) { toolCalled = true; return "ok", nil }}},
+		Tools: map[string]*api.Tool{
+			"write": {
+				Name: "write", Declared: true, DefaultAction: api.Allow,
+				Fn: func(context.Context, json.RawMessage) (string, error) {
+					toolCalled = true
+					return "ok", nil
+				},
+			},
+		},
 		Gate: gate, Log: eventlog.New(log, "job-start-fail"),
 		Call: scriptedToolCallThenAnswer("write", "{}", "done"),
 	}
@@ -112,7 +121,7 @@ func TestExecToolPanicLeavesOutcomeUnknown(t *testing.T) {
 		}()
 		_, _ = agent.execTool(context.Background(), nil, api.ToolCall{
 			ID: "panic-call", Function: struct {
-				Name string `json:"name"`
+				Name      string `json:"name"`
 				Arguments string `json:"arguments"`
 			}{Name: "danger", Arguments: "{}"},
 		})
@@ -126,7 +135,10 @@ func TestExecToolPanicLeavesOutcomeUnknown(t *testing.T) {
 	if len(replayEvents) != 2 || replayEvents[0].Kind != api.EventToolAttemptStarted || replayEvents[1].Kind != api.EventToolCall {
 		t.Fatalf("expected start then incomplete result event, got %+v", replayEvents)
 	}
-	var result struct { Completed bool `json:"completed"`; Executed bool `json:"executed"` }
+	var result struct {
+		Completed bool `json:"completed"`
+		Executed  bool `json:"executed"`
+	}
 	if err := json.Unmarshal(replayEvents[1].Payload, &result); err != nil {
 		t.Fatalf("decode tool result event: %v", err)
 	}
