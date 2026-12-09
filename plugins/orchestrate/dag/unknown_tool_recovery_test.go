@@ -7,6 +7,7 @@ import (
 
 	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/kernel/eventlog"
+	"github.com/thkx/loom/kernel/session"
 )
 
 func TestRunOneFailsClosedWhenToolOutcomeIsUnknown(t *testing.T) {
@@ -40,5 +41,27 @@ func TestRunOneFailsClosedWhenToolOutcomeIsUnknown(t *testing.T) {
 	state, _ := d.State("a")
 	if state.Status != Failed || !strings.Contains(state.Error, "outcome unknown") {
 		t.Fatalf("expected failed step with explicit unknown-outcome reason, got %+v", state)
+	}
+}
+
+type unknownOutcomeRunner struct{}
+
+func (unknownOutcomeRunner) Run(context.Context, *session.Session, string) (string, error) {
+	return "", session.ErrToolOutcomeUnknown
+}
+
+func TestExecutorReturnsRecoveryBlockedForUnknownToolOutcome(t *testing.T) {
+	d, err := New("job-unknown-error", []*Step{{ID: "publish", Agent: "worker"}})
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+	exec := &Executor{Agents: map[string]AgentRunner{"worker": unknownOutcomeRunner{}}}
+	_, err = exec.Run(context.Background(), d)
+	if !errors.Is(err, ErrRecoveryBlocked) {
+		t.Fatalf("unknown tool outcome must block replanning, got %v", err)
+	}
+	state, ok := d.State("publish")
+	if !ok || state.Status != Failed || !IsRecoveryBlockedError(state.Error) {
+		t.Fatalf("expected durable recovery-blocked step state, got %+v", state)
 	}
 }
