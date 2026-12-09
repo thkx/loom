@@ -282,14 +282,20 @@ func (s *Store) SaveStep(job, id, agent, input, status, output, errMsg string, d
 // Existing step states are preserved; only missing rows are inserted.
 func (s *Store) SavePlan(job string, plan []dag.PlanStep) error {
 	tx, err := s.DB.Begin()
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	defer tx.Rollback()
+
 	for _, step := range plan {
 		dep := strings.Join(step.DependsOn, ",")
 		_, err := tx.Exec(`INSERT INTO steps(job,id,agent,input,status,output,error,depends_on,updated_at)
 			VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(job,id) DO NOTHING`,
 			job, step.ID, step.Agent, step.Input, string(dag.Pending), "", "", dep, time.Now().Unix())
-		if err != nil { return fmt.Errorf("insert plan step %s: %w", step.ID, err) }
+		if err != nil {
+			return fmt.Errorf("insert plan step %s: %w", step.ID, err)
+		}
+
 		var agent, input, dependsOn string
 		if err := tx.QueryRow(`SELECT agent,input,depends_on FROM steps WHERE job=? AND id=?`, job, step.ID).
 			Scan(&agent, &input, &dependsOn); err != nil {
@@ -299,6 +305,7 @@ func (s *Store) SavePlan(job string, plan []dag.PlanStep) error {
 			return fmt.Errorf("persisted step %s conflicts with requested DAG plan", step.ID)
 		}
 	}
+
 	var persistedCount int
 	if err := tx.QueryRow(`SELECT COUNT(*) FROM steps WHERE job=?`, job).Scan(&persistedCount); err != nil {
 		return fmt.Errorf("count persisted DAG steps: %w", err)
@@ -319,8 +326,12 @@ func (s *Store) SavePlan(job string, plan []dag.PlanStep) error {
 func (s *Store) ValidatePlan(job string, actualSteps int) error {
 	var expected int
 	err := s.DB.QueryRow(`SELECT step_count FROM dag_plans WHERE job=?`, job).Scan(&expected)
-	if errors.Is(err, sql.ErrNoRows) { return nil }
-	if err != nil { return err }
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
 	if expected != actualSteps {
 		return fmt.Errorf("DAG plan %s is incomplete: expected %d steps, found %d", job, expected, actualSteps)
 	}
