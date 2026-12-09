@@ -431,6 +431,38 @@ func (a *App) ResolveToolAttempt(ctx context.Context, jobID, stepID, callID, res
 		}
 	}
 	alreadyResolved := false
+	if foundUnknown {
+		modelCallIndex, startIndex := -1, -1
+		for i, event := range events {
+			if event.Kind == api.EventModelCall {
+				var payload struct {
+					Response api.Response `json:"response"`
+				}
+				if err := json.Unmarshal(event.Payload, &payload); err != nil {
+					return fmt.Errorf("decode model call while validating reconciliation target: %w", err)
+				}
+				for _, toolCall := range payload.Response.ToolCalls {
+					if toolCall.ID == callID {
+						modelCallIndex = i
+					}
+				}
+			}
+			if event.Kind == api.EventToolAttemptStarted {
+				var attempt struct {
+					ID string `json:"id"`
+				}
+				if err := json.Unmarshal(event.Payload, &attempt); err != nil {
+					return fmt.Errorf("decode tool attempt while validating reconciliation target: %w", err)
+				}
+				if attempt.ID == callID {
+					startIndex = i
+				}
+			}
+		}
+		if modelCallIndex < 0 || startIndex <= modelCallIndex {
+			return fmt.Errorf("tool call %s has no matching model call and durable attempt-start event; refusing reconciliation", callID)
+		}
+	}
 	if !foundUnknown {
 		for _, event := range events {
 			if event.Kind != api.EventToolAttemptReconciled {
