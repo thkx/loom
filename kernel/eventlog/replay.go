@@ -78,9 +78,14 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			if err := json.Unmarshal(ev.Payload, &p); err != nil {
 				return ReplayResult{}, err
 			}
+			if pending != nil {
+				if len(started) > 0 {
+					return ReplayResult{Messages: msgs, UnknownToolAttempts: unknownToolAttempts(started)}, nil
+				}
+				msgs = appendPartialToolRound(msgs, pending)
+				pending = nil
+			}
 			if len(p.Response.ToolCalls) == 0 {
-				// 没有工具调用：这是最终答案，回放到这里就该停——不纳入 msgs
-				// （调用方不需要、也不应该把最终答案当成历史继续喂给模型）。
 				return ReplayResult{Messages: msgs, Complete: true, FinalAnswer: p.Response.Content}, nil
 			}
 			pending = &pendingToolRound{
@@ -153,31 +158,36 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 	// 走到这里，要么日志正常结束时没有未凑齐的工具轮次，要么有（最常见的情况：
 	// 进程在等工具执行结果时被中断）——两种情况都一样：按设计丢弃任何不完整的轮次，
 	// 回放到最后一个完整状态为止，pending 本身（如果非 nil）不需要再特殊处理。
-	unknown := make([]UnknownToolAttempt, 0, len(started))
-	if pending != nil {
-		for _, tc := range pending.assistant.ToolCalls {
-			if attempt, ok := started[tc.ID]; ok {
-				unknown = append(unknown, attempt)
-				delete(started, tc.ID)
-			}
-		}
+	unknown := unknownToolAttempts(started)
+	if len(unknown) == 0 {
+		msgs = appendPartialToolRound(msgs, pending)
 	}
+	return ReplayResult{Messages: msgs, Complete: false, UnknownToolAttempts: unknown}, nil
+}
+
+func unknownToolAttempts(started map[string]UnknownToolAttempt) []UnknownToolAttempt {
+	unknown := make([]UnknownToolAttempt, 0, len(started))
 	for _, attempt := range started {
 		unknown = append(unknown, attempt)
 	}
-	if len(unknown) == 0 && pending != nil && len(pending.results) > 0 {
-		// Preserve already completed tool results in a partially finished parallel round.
-		// Reissuing the whole assistant round would repeat those successful side effects.
-		msgs = append(msgs, pending.assistant)
-		for _, tc := range pending.assistant.ToolCalls {
-			result, ok := pending.results[tc.ID]
-			if !ok {
-				result = "tool was not executed before interruption; it is safe to reconsider this call"
-			}
-			msgs = append(msgs, api.Message{Role: "tool", ToolCallID: tc.ID, Content: result})
-		}
+	return unknown
+}
+
+// appendPartialToolRound keeps known successful calls paired with their original assistant
+// message. Replaying the entire round would repeat completed side effects.
+func appendPartialToolRound(msgs []api.Message, pending *pendingToolRound) []api.Message {
+	if pending == nil || len(pending.results) == 0 {
+		return msgs
 	}
-	return ReplayResult{Messages: msgs, Complete: false, UnknownToolAttempts: unknown}, nil
+	msgs = append(msgs, pending.assistant)
+	for _, tc := range pending.assistant.ToolCalls {
+		result, ok := pending.results[tc.ID]
+		if !ok {
+			result = "tool was not executed before interruption; it is safe to reconsider this call"
+		}
+		msgs = append(msgs, api.Message{Role: "tool", ToolCallID: tc.ID, Content: result})
+	}
+	return msgs
 }
 
 type pendingToolRound struct {
