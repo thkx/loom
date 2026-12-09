@@ -57,9 +57,11 @@ func TestPreviewWorkspacePurgeReportsOwnedAndUnattributableRowsReadOnly(t *testi
 
 	before := make(map[string]int)
 	for _, table := range []string{"jobs", "steps", "facts", "usage", "decisions", "events", "session_events", "artifact_refs", "artifact_blobs"} {
-		if err := s.DB.QueryRow("SELECT COUNT(*) FROM " + table).Scan(&before[table]); err != nil {
+		var count int
+		if err := s.DB.QueryRow("SELECT COUNT(*) FROM " + table).Scan(&count); err != nil {
 			t.Fatal(err)
 		}
+		before[table] = count
 	}
 
 	got, err := s.PreviewWorkspacePurge(ctx, "ws-owned")
