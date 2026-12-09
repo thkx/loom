@@ -23,7 +23,11 @@
 | CI on code checkpoint | Passed | Code checkpoint `4500700a4e675f0e91b894fb9974d60bcdb215aa`: push Interview CI [48279573191](https://github.com/thkx/loom/actions/runs/48279573191), PR Interview CI [48279583860](https://github.com/thkx/loom/actions/runs/48279583860), repository CI [48279583864](https://github.com/thkx/loom/actions/runs/48279583864); all successful |
 | Architecture overview | Added | `docs/INTERVIEW_ARCHITECTURE.md`; maps actual component boundaries, task lifecycle, security/recovery limits, and non-goals |
 | Engineering story bank | Added | `docs/INTERVIEW_STORY_BANK.md`; records implementation-backed stories on Plan Mode, persistence failure, replay boundaries, RAW-RAG, and self-heal |
-| Current documentation head CI | Pending | The documentation additions after `4500700a` require fresh CI on the final head; do not reuse earlier green runs as evidence for a later SHA |
+| Current head CI before preflight addition | Passed | Head `54eecf1fb54e16c7401f232b94cb154e99b978f8`: Interview push [48282109635](https://github.com/thkx/loom/actions/runs/48282109635), Interview PR [48282116220](https://github.com/thkx/loom/actions/runs/48282116220), repository CI [48282116209](https://github.com/thkx/loom/actions/runs/48282116209); all successful |
+| Local preflight script | Added | `scripts/interview-preflight.sh` checks ignored config/key presence without printing secrets, Go 1.27.3, vet, race tests, command builds, and the deliberate fixture failure |
+| Preflight runbook integration | Added | `docs/INTERVIEW_DEMO.md` documents `bash scripts/interview-preflight.sh` and its limits |
+| Preflight shell syntax in CI | Added | Interview workflow now runs `bash -n scripts/interview-preflight.sh` |
+| Current preflight-enabled head CI | Running | Head `acc348250d1737b720c27cdcf60c50e5466c2c31`: Interview push [48286608160](https://github.com/thkx/loom/actions/runs/48286608160), Interview PR [48286614460](https://github.com/thkx/loom/actions/runs/48286614460), repository CI [48286614549](https://github.com/thkx/loom/actions/runs/48286614549); results not yet confirmed |
 | Real-model end-to-end task | Pending | Requires a configured OpenAI-compatible endpoint/key and a disposable local workspace |
 | Approval behavior in a real run | Pending | Runbook exists; must retain actual approval requests and decisions |
 | Actual interruption/resume demonstration | Pending | Runbook exists; must retain job/event/step evidence |
