@@ -2,13 +2,14 @@ package eventlog
 
 import (
 	"testing"
+	"time"
 
 	"github.com/thkx/loom/kernel/api"
 )
 
 func TestReplayReportsStartedToolAttemptWithoutResultAsUnknown(t *testing.T) {
 	tc := toolCall("call-unknown", "charge_card", `{"amount":25}`)
-	started := api.SessionEvent{Seq: 2, Kind: api.EventToolAttemptStarted, Payload: mustJSON(t, map[string]any{
+	started := api.SessionEvent{Seq: 2, Time: time.Date(2026, 12, 9, 12, 30, 0, 0, time.UTC), Kind: api.EventToolAttemptStarted, Payload: mustJSON(t, map[string]any{
 		"id": "call-unknown", "name": "charge_card", "args": `{"amount":25}`,
 		"idempotent": false, "irreversible": true,
 	})}
@@ -24,7 +25,8 @@ func TestReplayReportsStartedToolAttemptWithoutResultAsUnknown(t *testing.T) {
 		t.Fatalf("expected one unknown attempt, got %+v", got.UnknownToolAttempts)
 	}
 	attempt := got.UnknownToolAttempts[0]
-	if attempt.ID != "call-unknown" || attempt.Name != "charge_card" || !attempt.Irreversible || attempt.Idempotent {
+	if attempt.ID != "call-unknown" || attempt.Name != "charge_card" || !attempt.Irreversible || attempt.Idempotent ||
+		!attempt.StartedAt.Equal(started.Time) {
 		t.Fatalf("unexpected unknown attempt metadata: %+v", attempt)
 	}
 	if len(got.Messages) != 1 || got.Messages[0].Role != "user" {
