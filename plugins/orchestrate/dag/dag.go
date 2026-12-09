@@ -478,9 +478,8 @@ func (e *Executor) sessionFor(ctx context.Context, job, stepID string) (context.
 //     （调用方应该把它放进 ctx 再调 ag.Run）；为 nil 表示没有历史（全新步骤，或者
 //     日志为空），调用方按原来的路径从 {system, user} 开始。
 //
-// 读/解析日志出错时不让整个步骤失败——resume 重放是"锦上添花"的优化，不是步骤能不能
-// 跑的前提条件；读失败就当作没有历史，退回原来"从头开始"的行为，不把一个可能跑得通的
-// 任务卡在"历史读不出来"这种次要问题上。
+// 事件日志读取或解析失败时必须 fail closed：日志可能包含已经开始但结果未知的工具副作用，
+// 把它当成没有历史从头运行可能重复外部操作。只有明确读取成功且日志为空时才按新步骤运行。
 func (e *Executor) tryReplay(ctx context.Context, d *DAG, st *Step) (history []api.Message, handled bool) {
 	sessionID := d.JobID + ":" + st.ID
 	events, err := (eventlog.StoreAdapter{Backend: e.EventLog}).Load(ctx, sessionID)
