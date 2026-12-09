@@ -5,6 +5,7 @@ package eventlog
 
 import (
 	"encoding/json"
+	"sort"
 
 	"github.com/thkx/loom/kernel/api"
 )
@@ -37,12 +38,10 @@ type UnknownToolAttempt struct {
 	Irreversible bool
 }
 
-// Replay 把一个会话的事件日志重放成消息历史。核心的边界判断（docs/SESSION_LOG.md
-// 2.5节）：一个 model_call 事件如果带了 ToolCalls，它对应的 assistant 消息只有在
-// 它的每一个 tool_call 都有 Result（已经执行完）时才能被纳入回放结果——如果中断
-// 发生在"模型决定调用工具，但工具还没跑完"的中间状态，这条 assistant 消息连同它
-// 残缺的工具调用一起丢弃，让调用方从上一个完整状态重新发起这次模型调用（工具没有
-// 真的执行过，重新调一次不会产生第二次副作用）。
+// Replay 重建最后一个可信的模型消息边界。调用开始事件存在但没有 completed 结果时，
+// 工具可能已经产生外部副作用，必须报告 UnknownToolAttempts；不能把它当成未执行后重试。
+// 对于没有开始事件的调用，可以安全地重新考虑；并行轮次中已经完成的调用结果必须保留，
+// 避免重新发起整个 assistant 工具轮次而重复执行已完成的副作用。
 func Replay(events []api.SessionEvent) (ReplayResult, error) {
 	var msgs []api.Message
 	// pending 是"看到了一个带 ToolCalls 的 model_call，正在等它的 tool_call 事件
@@ -173,6 +172,7 @@ func unknownToolAttempts(started map[string]UnknownToolAttempt) []UnknownToolAtt
 	for _, attempt := range started {
 		unknown = append(unknown, attempt)
 	}
+	sort.Slice(unknown, func(i, j int) bool { return unknown[i].ID < unknown[j].ID })
 	return unknown
 }
 
