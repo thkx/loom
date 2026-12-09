@@ -74,9 +74,11 @@ func TestMemoryRetrievalTaskDerivedEvaluation(t *testing.T) {
 					break
 				}
 			}
+			// Precision@k uses k as the denominator even when fewer than k
+			// results are returned; this keeps scores comparable across queries.
 			precision := 0.0
-			if len(hits) > 0 && found {
-				precision = 1.0 / float64(len(hits))
+			if found {
+				precision = 1.0 / float64(k)
 			}
 			recall := 0.0
 			if found {
