@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/thkx/loom/kernel/api"
@@ -173,8 +174,8 @@ func TestExecToolErrorLeavesOutcomeUnknown(t *testing.T) {
 			Arguments string `json:"arguments"`
 		}{Name: "publish", Arguments: "{}"},
 	})
-	if err != nil {
-		t.Fatalf("execTool should return logging errors separately: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "outcome is unknown") {
+		t.Fatalf("tool errors must stop the agent with an unknown-outcome error, got %v", err)
 	}
 	if len(log.events) != 2 || log.events[0].Kind != api.EventToolAttemptStarted || log.events[1].Kind != api.EventToolCall {
 		t.Fatalf("expected durable start and result events, got %+v", log.events)
