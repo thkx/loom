@@ -101,19 +101,28 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 				ID string `json:"id"`
 				Result string `json:"result"`
 				Executed *bool `json:"executed"`
+				Completed *bool `json:"completed"`
 			}
 			if err := json.Unmarshal(ev.Payload, &p); err != nil {
 				return ReplayResult{}, err
 			}
-			delete(started, p.ID)
+			executed := p.Result != ""
+			if p.Executed != nil {
+				executed = *p.Executed
+			}
+			completed := executed // legacy event compatibility: old records were emitted only on function return
+			if p.Completed != nil {
+				completed = *p.Completed
+			}
+			if completed {
+				delete(started, p.ID)
+			}
 			if pending == nil {
 				// 没有对应的 model_call 在等——日志顺序不对，忽略这条，不中断整个回放
 				// （理由同上：优先返回一个可用的部分结果）。
 				continue
 			}
-			executed := p.Result != ""
-			if p.Executed != nil { executed = *p.Executed }
-			if !executed {
+			if !completed || !executed {
 				pending.incomplete = true
 				continue
 			}
