@@ -288,13 +288,14 @@ func (a *Agent) execTool(ctx context.Context, sess *Session, tc api.ToolCall) (r
 	// 从调用边界开始就视为已进入外部函数；即使函数 panic，恢复也不能假设它没有副作用。
 	ranFn = true
 	out, err := t.Fn(toolCtx, json.RawMessage(args))
-	fnReturned = true
-	a.emitHook(ctx, sess, api.HookToolAfter, map[string]any{"tool": name, "ok": err == nil})
 	if err != nil {
 		toolErr = err
 		action, approved = "allow", false
+		a.emitHook(ctx, sess, api.HookToolAfter, map[string]any{"tool": name, "ok": false})
 		return "error: " + err.Error(), nil
 	}
+	fnReturned = true
+	a.emitHook(ctx, sess, api.HookToolAfter, map[string]any{"tool": name, "ok": true})
 	return out, nil
 }
 
