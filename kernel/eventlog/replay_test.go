@@ -169,22 +169,16 @@ func TestReplayPreservesToolMessageOrderMatchingOriginalToolCalls(t *testing.T) 
 	}
 }
 
-func TestReplayIgnoresOrphanToolCallEventWithNoPendingModelCall(t *testing.T) {
-	// A tool_call event with no preceding model_call is a malformed log -- Replay
-	// must not crash or error out, just skip it and keep going (see the function's
-	// "optimistically return the usable part" philosophy).
+func TestReplayRejectsOrphanExecutedToolCallWithoutModelCall(t *testing.T) {
 	events := []api.SessionEvent{
 		toolCallEvent(t, 0, "orphan", "some result"),
 		userInputEvent(t, 1, "hello"),
 	}
-	r, err := Replay(events)
-	if err != nil {
-		t.Fatalf("Replay failed: %v", err)
-	}
-	if len(r.Messages) != 1 || r.Messages[0].Content != "hello" {
-		t.Errorf("expected only the user_input to survive, got %+v", r.Messages)
+	if _, err := Replay(events); err == nil {
+		t.Fatal("expected an orphan executed tool result to block replay")
 	}
 }
+
 
 func TestReplayMalformedPayloadReturnsError(t *testing.T) {
 	events := []api.SessionEvent{
