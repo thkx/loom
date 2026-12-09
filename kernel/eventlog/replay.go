@@ -15,6 +15,9 @@ import (
 // 不是整个 msgs，所以回放不能指望从日志里找到 system 消息）。
 type ReplayResult struct {
 	Messages []api.Message
+	// UnknownToolAttempts lists tool functions whose durable start event has no durable result.
+	// Such calls may have produced external side effects and must never be replayed automatically.
+	UnknownToolAttempts []UnknownToolAttempt
 	// Complete 为 true 表示日志显示这个会话已经跑到了最终答案（最后一条 model_call
 	// 事件的 Response 没有 ToolCalls）——调用方应该把这个当成"不需要 resume，这一步
 	// 已经做完了"，而不是把 Messages 喂给 RunHistory 再跑一轮（那样会让模型看到自己
@@ -22,6 +25,16 @@ type ReplayResult struct {
 	Complete bool
 	// FinalAnswer 在 Complete 为 true 时是那条最终答案的内容。
 	FinalAnswer string
+}
+
+// UnknownToolAttempt describes a tool invocation that may have completed externally
+// but whose result was not durably recorded before interruption.
+type UnknownToolAttempt struct {
+	ID           string
+	Name         string
+	Args         string
+	Idempotent   bool
+	Irreversible bool
 }
 
 // Replay 把一个会话的事件日志重放成消息历史。核心的边界判断（docs/SESSION_LOG.md
@@ -38,6 +51,7 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 	// 消息才会一起被提交进 msgs——提交是原子的，不会出现"assistant 消息进了 msgs，
 	// 但对应的 tool 消息没凑齐"这种半成品状态。
 	var pending *pendingToolRound
+	started := map[string]UnknownToolAttempt{}
 
 	for _, ev := range events {
 		switch ev.Kind {
@@ -75,6 +89,13 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 				results:   map[string]string{},
 			}
 
+		case api.EventToolAttemptStarted:
+			var p UnknownToolAttempt
+			if err := json.Unmarshal(ev.Payload, &p); err != nil {
+				return ReplayResult{}, err
+			}
+			started[p.ID] = p
+
 		case api.EventToolCall:
 			var p struct {
 				ID string `json:"id"`
@@ -84,6 +105,7 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			if err := json.Unmarshal(ev.Payload, &p); err != nil {
 				return ReplayResult{}, err
 			}
+			delete(started, p.ID)
 			if pending == nil {
 				// 没有对应的 model_call 在等——日志顺序不对，忽略这条，不中断整个回放
 				// （理由同上：优先返回一个可用的部分结果）。
@@ -91,9 +113,12 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			}
 			executed := p.Result != ""
 			if p.Executed != nil { executed = *p.Executed }
-			if !executed { return ReplayResult{Messages: msgs, Complete: false}, nil }
+			if !executed {
+				pending.incomplete = true
+				continue
+			}
 			pending.results[p.ID] = p.Result
-			if len(pending.results) == pending.want {
+			if len(pending.results) == pending.want && !pending.incomplete {
 				// 这一轮的工具调用全部有结果，提交：assistant 消息 + 每个工具调用
 				// 对应的 tool 消息（顺序按 assistant.ToolCalls 原始顺序，不是
 				// map 遍历顺序——tool 消息的顺序理论上不影响模型理解，但保持和
@@ -113,11 +138,24 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 	// 走到这里，要么日志正常结束时没有未凑齐的工具轮次，要么有（最常见的情况：
 	// 进程在等工具执行结果时被中断）——两种情况都一样：按设计丢弃任何不完整的轮次，
 	// 回放到最后一个完整状态为止，pending 本身（如果非 nil）不需要再特殊处理。
-	return ReplayResult{Messages: msgs, Complete: false}, nil
+	unknown := make([]UnknownToolAttempt, 0, len(started))
+	if pending != nil {
+		for _, tc := range pending.assistant.ToolCalls {
+			if attempt, ok := started[tc.ID]; ok {
+				unknown = append(unknown, attempt)
+				delete(started, tc.ID)
+			}
+		}
+	}
+	for _, attempt := range started {
+		unknown = append(unknown, attempt)
+	}
+	return ReplayResult{Messages: msgs, Complete: false, UnknownToolAttempts: unknown}, nil
 }
 
 type pendingToolRound struct {
 	assistant api.Message
 	want      int
 	results   map[string]string // tool_call_id -> result
+	incomplete bool
 }
