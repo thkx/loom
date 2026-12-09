@@ -1,0 +1,90 @@
+name: Interview Edition CI
+
+on:
+  push:
+    branches:
+      - release/interview-mvp
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: interview-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go-checks:
+    name: Go checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Check formatting of changed Go files
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_BEFORE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            base="$PR_BASE"
+          elif [[ -n "$EVENT_BEFORE" && "$EVENT_BEFORE" != "0000000000000000000000000000000000000000" ]]; then
+            base="$EVENT_BEFORE"
+          else
+            base="$(git rev-parse HEAD^)"
+          fi
+
+          changed="$(git diff --name-only "$base" HEAD -- '*.go')"
+          if [[ -z "$changed" ]]; then
+            echo "No changed Go files."
+            exit 0
+          fi
+
+          unformatted="$(printf '%s\n' "$changed" | xargs -r gofmt -l)"
+          if [[ -n "$unformatted" ]]; then
+            echo "The following changed Go files need gofmt:"
+            echo "$unformatted"
+            while IFS= read -r file; do
+              gofmt -d "$file"
+            done <<< "$unformatted"
+            exit 1
+          fi
+
+      - name: Validate interview preflight script
+        run: bash -n scripts/interview-preflight.sh
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test with race detector
+        run: go test -race ./...
+
+      - name: Build commands
+        run: go build ./cmd/loom ./cmd/plugin-demo
+
+      - name: Verify interview fixture is intentionally failing
+        shell: bash
+        run: |
+          cd examples/interview-workspace
+          output="$(mktemp)"
+          if go test ./... >"$output" 2>&1; then
+            cat "$output"
+            echo "The interview fixture unexpectedly passes; refresh the deliberate defect."
+            exit 1
+          fi
+          cat "$output"
+          grep -F 'Backoff(1)' "$output"
