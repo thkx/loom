@@ -176,6 +176,15 @@ func TestApplyWorkspacePurgeRollsBackAllDeletesOnFailure(t *testing.T) {
 		VALUES('job-rollback','rollback','{}',1,1)`); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.DB.Exec(`INSERT INTO usage(ts,day,job) VALUES(1,'1970-01-01','job-rollback')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`INSERT INTO decisions(id,ts,job) VALUES('rollback-decision',1,'job-rollback')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`INSERT INTO events(id,ts,type,job) VALUES(99,1,'rollback','job-rollback')`); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.AppendEvent(eventlog.Row{
 		ID: "rollback-event", SessionID: "job-rollback:step-1", Seq: 1,
 		Kind: "tool", Time: time.Now(),
@@ -190,8 +199,8 @@ func TestApplyWorkspacePurgeRollsBackAllDeletesOnFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Fail late in Apply, after Jobs and their dependent rows plus session
-	// events have already been deleted inside the transaction.
+	// Fail late in Apply, after dependent rows and session events have
+	// already been deleted inside the transaction.
 	if _, err := s.DB.Exec(`CREATE TRIGGER fail_workspace_purge_artifact_ref
 		BEFORE DELETE ON artifact_refs
 		BEGIN
@@ -208,6 +217,9 @@ func TestApplyWorkspacePurgeRollsBackAllDeletesOnFailure(t *testing.T) {
 		"jobs":           "SELECT COUNT(*) FROM jobs WHERE id='job-rollback'",
 		"steps":          "SELECT COUNT(*) FROM steps WHERE job='job-rollback'",
 		"facts":          "SELECT COUNT(*) FROM facts WHERE job='job-rollback'",
+		"usage":          "SELECT COUNT(*) FROM usage WHERE job='job-rollback'",
+		"decisions":      "SELECT COUNT(*) FROM decisions WHERE id='rollback-decision'",
+		"legacy events":  "SELECT COUNT(*) FROM events WHERE id=99",
 		"session_events": "SELECT COUNT(*) FROM session_events WHERE id='rollback-event'",
 		"artifact_refs":  "SELECT COUNT(*) FROM artifact_refs WHERE id='rollback-ref'",
 		"artifact_blobs": "SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id='ws-rollback'",
