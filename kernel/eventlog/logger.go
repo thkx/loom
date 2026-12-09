@@ -133,6 +133,18 @@ func (l *Logger) LogToolCall(ctx context.Context, id, name, args, result string,
 	}{ID:id, Name:name, Args:args, Result:result, Executed:executed, Action:action, Approved:approved})
 }
 
+// LogToolAttemptStarted 在调用外部工具函数之前持久化执行意图。
+// 如果进程随后中断且没有对应的 EventToolCall，恢复必须将结果视为未知，不能自动重试。
+func (l *Logger) LogToolAttemptStarted(ctx context.Context, id, name, args string, idempotent, irreversible bool) error {
+	return l.append(ctx, api.EventToolAttemptStarted, struct {
+		ID           string `json:"id"`
+		Name         string `json:"name"`
+		Args         string `json:"args"`
+		Idempotent   bool   `json:"idempotent"`
+		Irreversible bool   `json:"irreversible"`
+	}{ID: id, Name: name, Args: args, Idempotent: idempotent, Irreversible: irreversible})
+}
+
 // LogStepBoundary 记一个 ReAct 循环的步数边界，纯粹的标记，不影响重放逻辑，
 // 只用来在回放 UI 里分段显示。
 func (l *Logger) LogStepBoundary(ctx context.Context, step int) error {
