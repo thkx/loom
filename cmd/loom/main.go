@@ -760,7 +760,7 @@ func cmdReconcile(args []string) {
 	defer st.Close()
 	app := &loop.App{
 		WorkspaceID: workspaceID, WorkspacePath: root,
-		Store: st, EventLog: st,
+		Store: st, EventLog: st, JobLock: coord.NewInProcessLock(),
 	}
 
 	if len(rest) == 3 && rest[2] == "list" {
@@ -789,6 +789,9 @@ func cmdReconcile(args []string) {
 	}
 	if *confirmNoSideEffect && resolution != "not-executed" {
 		fatal(fmt.Errorf("-confirm-no-side-effect 只能与 not-executed 一起使用"))
+	}
+	if resolution == "not-executed" {
+		fmt.Fprintln(os.Stderr, "警告：仅当你已独立核实外部副作用确实没有发生时才能继续；请确保没有其他进程正在续跑此任务。")
 	}
 	if err := app.ResolveToolAttempt(context.Background(), jobID, stepID, callID,
 		strings.ReplaceAll(resolution, "-", "_"), detail); err != nil {
