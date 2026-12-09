@@ -112,5 +112,5 @@ For code changes, record the branch, PR, exact head SHA, and CI run/result separ
 
 - Created Draft PR #44 from `integration/reliability-mainline-20261210`, based directly on main `e3239da` (23 commits ahead, 0 behind at PR creation).
 - Combined PR #38 tool outcome recovery/reconciliation, PR #36 atomic DAG plan persistence, PR #34 terminal JobEnd error propagation, and PR #43 Resume lock-release error handling. Overlapping `dag.go` and `app.go` changes were combined manually rather than merging source branches wholesale.
-- Exact-head hosted CI run `48346317863`: formatting and vet passed; all six cross-build jobs passed; Go race test is still in progress. Do not call the combined candidate green until the full Go checks job completes.
+- Exact-head hosted CI run `48346317863` completed successfully: Go formatting, vet, race tests, command builds, and all six cross-build jobs passed.
 - PR #44 is Draft and unmerged. No local Go tests or real-model acceptance are claimed.
