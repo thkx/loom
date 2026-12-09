@@ -31,6 +31,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/thkx/loom/kernel/api"
@@ -490,6 +491,23 @@ func (e *Executor) tryReplay(ctx context.Context, d *DAG, st *Step) (history []a
 	if result.Complete {
 		d.SetDone(st.ID, result.FinalAnswer)
 		e.saveOrWarn(d.JobID, st, Done, result.FinalAnswer, "")
+		return nil, true
+	}
+	if len(result.UnknownToolAttempts) > 0 {
+		var details []string
+		for _, attempt := range result.UnknownToolAttempts {
+			policy := "not declared idempotent"
+			if attempt.Idempotent {
+				policy = "declared idempotent"
+			}
+			if attempt.Irreversible {
+				policy += ", irreversible"
+			}
+			details = append(details, fmt.Sprintf("%s (%s; %s)", attempt.Name, attempt.ID, policy))
+		}
+		msg := "tool outcome unknown; automatic replay is blocked pending reconciliation: " + strings.Join(details, "; ")
+		d.SetFailed(st.ID, msg)
+		e.saveOrWarn(d.JobID, st, Failed, "", msg)
 		return nil, true
 	}
 	return result.Messages, false
