@@ -20,8 +20,8 @@ For code changes, record the branch, PR, exact head SHA, and CI run/result separ
 |---|---|---|---|
 | H-00 | Baseline repository and architecture audit | Done | `docs/BASELINE_AUDIT_2026-12-09.md`, commit `d737f8b3a4741dd9c555cfdcc78119b344d86339` |
 | H-01 | Replay final-answer persistence must fail closed | Done — CI passed; awaiting review | PR #32, branch `fix/dag-replay-save-failure`, head `2c4a3a36d08b0d176203facd8e1bd825d82ee11a`; PR CI run #928 / `48206340158` succeeded |
-| H-02 | JobEnd terminal persistence errors must reach callers | Waiting for CI | PR #34, branch `fix/job-end-persistence-main`, head `409ddaa66add1ba236e1778f9686e2cf617c2a8b`; CI run #929 / `48208087625` was in progress at ledger update |
-| H-03 | Atomic DAG plan persistence and completeness validation | In progress — design audit | Confirmed incremental per-step writes and no persisted plan manifest; next add mid-write failure coverage and define backward-compatible completeness validation |
+| H-02 | JobEnd terminal persistence errors must reach callers | Done — exact-head CI passed; awaiting review | PR #34, branch `fix/job-end-persistence-main`, head `409ddaa66add1ba236e1778f9686e2cf617c2a8b`; CI run #929 / `48208087625` succeeded |
+| H-03 | Atomic DAG plan persistence and completeness validation | In progress — failure-injection test awaiting CI | PR #35, branch `test/dag-plan-partial-write`, latest head `865b749f1d13224c010e194f789e2112760a626b`; run #930 was triggered on prior head `4c8a8af0cbe12a0ccfe502e941613e2eb16eb188`; latest head needs its own CI run |
 | H-04 | Tool side-effect outcome-unknown recovery contract | Planned | Design separately; preserve historical event replay compatibility; never assume arbitrary external tools are exactly-once |
 | H-05 | Resume lock-release error handling and recovery observability | Planned | Revisit after terminal state handling; keep scope narrow |
 
@@ -54,7 +54,7 @@ For code changes, record the branch, PR, exact head SHA, and CI run/result separ
 
 - Completed baseline audit and recorded architecture/runtime findings in `BASELINE_AUDIT_2026-12-09.md`.
 - Added Replay completion persistence regression coverage and fail-closed behavior. PR #32 exact-head CI passed (run `48206340158`).
-- Implemented checked terminal JobEnd persistence for single-agent, DAG, and Resume completion/failure paths. Added tests for persistence failure, combined execution+persistence failure, and preserving the original execution error. PR #34 created; exact-head CI run `48208087625` was in progress at this update.
+- Implemented checked terminal JobEnd persistence for single-agent, DAG, and Resume completion/failure paths. Added tests for persistence failure, combined execution+persistence failure, and preserving the original execution error. PR #34 exact-head CI run `48208087625` passed all jobs.
 - Discovered the CI workflow only triggers pull-request runs when the base is `main`. A temporary stacked PR #33 was closed unmerged; the independent main-based PR #34 is the validation path. No PR was merged.
 - Local test execution was not possible from the current environment because GitHub could not be resolved from the container. Do not treat that as a test pass; rely on the exact-head GitHub Actions result when complete.
 
@@ -65,3 +65,6 @@ For code changes, record the branch, PR, exact head SHA, and CI run/result separ
 - `App.Resume` reconstructs the DAG from every row returned by `LoadSteps`; current validation rejects zero rows and blank Agent values, but has no expected step count, plan hash, or completion marker to prove the row set is complete.
 - Existing `plan_persist_test.go` proves all plan rows are visible before the first agent starts on the happy path. It does not inject a failure after one successful step-row write.
 - Design implication: a transaction-backed bulk write addresses new partial publications, but by itself does not prove completeness for legacy or previously partial row sets. The recovery contract likely needs a small persisted plan manifest/completion marker written atomically with the rows, plus an explicit compatibility policy for jobs created before that marker existed. Do not implement a schema/API expansion until the failure-injection test and legacy behavior are specified.
+
+- Added PR #35 characterization test for a failure during the second DAG plan row write. It asserts no agent starts and documents that one partial row remains. Latest head is `865b749f1d13224c010e194f789e2112760a626b`; run #930 was triggered against the earlier head before a test-import correction, so the latest head is not yet validated.
+- Confirmed current SQLite `SaveStep` performs one standalone upsert per row. The safe forward design is an atomic plan-publication operation plus a manifest (expected count + deterministic plan metadata hash) for newly published plans. Existing pre-manifest jobs must remain explicitly legacy/unverified; do not silently backfill a manifest from whatever rows happen to exist, because that would certify potentially incomplete plans.
