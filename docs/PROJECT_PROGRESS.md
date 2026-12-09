@@ -20,7 +20,7 @@ This ledger records repository-verifiable progress. A task is not marked complet
 | JobEnd terminal persistence errors | Implemented on PR branch; CI passed | PR #34, head `409ddaa66add1ba236e1778f9686e2cf617c2a8b`; run 48208087625 success; open Draft, not merged |
 | Atomic DAG plan persistence | Implemented on PR branch; CI pending | PR #36, latest head `c3384a411164bba6fd04ced2256a4e6f52db9757`; SQLite transaction, insert-missing semantics, conflict/extra-row checks, completeness marker, failure-injection rollback test. Draft, not merged. Earlier run 48213990063 failed because SQL schema comments used `//`; corrected on latest head. Run 48214276883 passed for exact SHA `c3384a411164bba6fd04ced2256a4e6f52db9757`. PR remains Draft, not merged |
 | DAG plan completeness on Resume | Implemented on PR branch; CI pending | PR #36 adds `dag_plans` marker validation before Resume reconstruction. Legacy jobs without markers remain on the prior compatibility path. Draft, not merged |
-| Tool side-effect outcome-unknown recovery | Implemented on PR branch; CI pending | PR #38, current head `43b35465949cd964cd32e928fd6ba56ce5336609` (adds operator reconciliation CLI and audit event): durable `tool_attempt_started` before Fn, `executed` vs `completed` distinction, stop same-run retries after ambiguous tool errors, unknown-outcome and malformed-history fail-closed resume, preserve completed results in partial parallel rounds and explicit denial semantics, legacy event compatibility; Draft, CI run 48220863068 passed for earlier head `798a54888f27874e94550ef2efd8b185571214dd`; current head revalidation run 48221454521 pending. Superseded PR #37 closed unmerged |
+| Tool side-effect outcome-unknown recovery | Implemented on PR branch; CI revalidation in progress | PR #38, current branch head `60cfb4ac08593b599404a7dd5bbd846ea713e15e`; durable `tool_attempt_started` before Fn, executed/completed distinction, typed recovery-blocked propagation that suppresses automatic replan, fail-closed replay, partial parallel result preservation, explicit reconciliation CLI and audit event. Follow-up fixes preserve legitimate empty tool results, require durable event storage for tool-enabled orchestrated agents, and show attempt start timestamps in reconciliation listing. Draft, not merged. Exact-head CI run `48240949550`: formatting and vet passed, six cross-build jobs running/passed so far, race test in progress. Previous run `48240727174` failed only because a Plan Mode test fixture omitted the now-required event backend; fixture corrected on current head. |
 | Context / Memory lifecycle | Not started in this reliability pass | Revisit after Harness reliability work |
 
 ## Verification rules
@@ -34,8 +34,7 @@ This ledger records repository-verifiable progress. A task is not marked complet
 
 ## Current execution sequence
 
-1. Complete DAG plan persistence design and failure-injection tests.
-2. Implement transactional bulk plan persistence without overwriting already-progressed steps.
-3. Define how Resume distinguishes complete new plans from legacy/incomplete plan records.
-4. Design tool-attempt outcome-unknown semantics and backward-compatible replay behavior.
-5. Return to Context / Memory lifecycle review.
+1. Finish exact-head CI validation for PR #38 and resolve any remaining failures.
+2. Complete the event-log-unavailable and operator-reconciliation safety review.
+3. Recheck PR #36 DAG plan persistence and Resume behavior against its exact current head.
+4. Return to Context / Memory lifecycle review after execution and recovery reliability are verified.
