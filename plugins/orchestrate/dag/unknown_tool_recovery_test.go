@@ -9,7 +9,6 @@ import (
 	"github.com/thkx/loom/kernel/eventlog"
 )
 
-
 func TestRunOneFailsClosedWhenToolOutcomeIsUnknown(t *testing.T) {
 	d, err := New("job-unknown", []*Step{{ID: "a", Agent: "worker"}})
 	if err != nil {
@@ -20,7 +19,7 @@ func TestRunOneFailsClosedWhenToolOutcomeIsUnknown(t *testing.T) {
 	backend.rows[sessionID] = []eventlog.Row{
 		{ID: "m1", SessionID: sessionID, Seq: 0, Kind: "model_call",
 			Payload: mustMarshal(t, struct {
-				Request api.Request `json:"request"`
+				Request  api.Request  `json:"request"`
 				Response api.Response `json:"response"`
 			}{Response: api.Response{ToolCalls: []api.ToolCall{{ID: "pay-1", Type: "function", Function: struct {
 				Name      string `json:"name"`
