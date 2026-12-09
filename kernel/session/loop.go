@@ -257,6 +257,13 @@ func (a *Agent) execTool(ctx context.Context, sess *Session, tc api.ToolCall) (r
 	if api.JobIDFrom(ctx) == "" {
 		toolCtx = api.WithJobID(ctx, sessID(sess))
 	}
+	// 在进入可能产生外部副作用的函数前，先持久化执行意图。写入失败时绝不调用工具；
+	// 若进程在此事件之后、结果事件之前退出，Replay 会将这次调用判定为 outcome-unknown。
+	if err := a.Log.LogToolAttemptStarted(ctx, tc.ID, name, args, t.Idempotent, t.Irreversible); err != nil {
+		toolErr = err
+		action, approved = "allow", false
+		return "error: unable to durably record tool attempt: " + err.Error(), nil
+	}
 	out, err := t.Fn(toolCtx, json.RawMessage(args))
 	// 工具真的被调用了（不管成功还是报错）：往下走到这一行，前面的 Gate/Hook/审批
 	// 分支全部放行过了，result 从这里往后不能再被 defer 里的逻辑清空成空字符串。
