@@ -436,8 +436,12 @@ func (e *Executor) runOne(ctx context.Context, d *DAG, st *Step) {
 	out, err := ag.Run(ctx, sess, input)
 	if err != nil {
 		stepErr = err
-		d.SetFailed(st.ID, err.Error())
-		e.saveOrWarn(d.JobID, st, Failed, "", err.Error())
+		errMsg := err.Error()
+		if errors.Is(err, session.ErrToolOutcomeUnknown) {
+			errMsg = recoveryBlockedPrefix + errMsg
+		}
+		d.SetFailed(st.ID, errMsg)
+		e.saveOrWarn(d.JobID, st, Failed, "", errMsg)
 	} else {
 		d.SetDone(st.ID, out)
 		// 这是用户报告的那个真实缺陷修复的地方：agent 本身跑成功了，但如果落库失败，
