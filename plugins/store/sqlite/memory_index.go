@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/thkx/loom/kernel/api"
@@ -302,28 +303,51 @@ func trigramMatchQuery(query string) string {
 // trigramMatchQueries returns a precise AND query and a broader OR fallback.
 // Short stop words and surrounding punctuation are ignored because they add
 // little retrieval value and can make an otherwise useful natural query fail.
+// trigramMatchQueries returns a precise AND query and a bounded pairwise
+// fallback. Whitespace-separated terms work for languages such as English;
+// CJK runs are split into overlapping three-rune terms for queries without
+// spaces, matching SQLite's trigram tokenizer.
 func trigramMatchQueries(query string) (strict, relaxed string) {
-	terms := strings.Fields(query)
-	quoted := make([]string, 0, len(terms))
-	seen := make(map[string]struct{}, len(terms))
-	for _, term := range terms {
-		term = strings.Trim(term, ".,!?;:()[]{}\"'\x60")
+	rawTerms := make([]string, 0, len(strings.Fields(query)))
+	for _, field := range strings.Fields(query) {
+		field = strings.Trim(field, ".,!?;:()[]{}\\\"'\x60，。！？；：、（）")
+		if field == "" {
+			continue
+		}
+		if containsCJK(field) {
+			rawTerms = append(rawTerms, splitCJKQueryTerms(field)...)
+		} else if utf8.RuneCountInString(field) >= 3 {
+			rawTerms = append(rawTerms, field)
+		}
+	}
+
+	seen := make(map[string]struct{}, len(rawTerms))
+	terms := make([]string, 0, len(rawTerms))
+	for _, term := range rawTerms {
 		if utf8.RuneCountInString(term) < 3 {
 			continue
 		}
-		term = strings.ReplaceAll(term, `"`, `""`)
 		if _, ok := seen[term]; ok {
 			continue
 		}
 		seen[term] = struct{}{}
-		quoted = append(quoted, `"`+term+`"`)
+		terms = append(terms, term)
 	}
-	if len(quoted) == 0 {
+	// Bound strict and fallback query sizes while sampling across long queries.
+	if len(terms) > 12 {
+		limited := make([]string, 0, 12)
+		for i := 0; i < 12; i++ {
+			index := i * (len(terms) - 1) / 11
+			limited = append(limited, terms[index])
+		}
+		terms = limited
+	}
+	if len(terms) == 0 {
 		return "", ""
 	}
-	// Bound the pairwise fallback query for unusually long user input.
-	if len(quoted) > 12 {
-		quoted = quoted[:12]
+	quoted := make([]string, 0, len(terms))
+	for _, term := range terms {
+		quoted = append(quoted, "\""+strings.ReplaceAll(term, "\"", "\"\"")+"\"")
 	}
 	strict = strings.Join(quoted, " AND ")
 	if len(quoted) < 3 {
@@ -338,6 +362,58 @@ func trigramMatchQueries(query string) (strict, relaxed string) {
 		}
 	}
 	return strict, strings.Join(pairs, " OR ")
+}
+
+func containsCJK(value string) bool {
+	for _, r := range value {
+		if isCJKRune(r) {
+			return true
+		}
+	}
+	return false
+}
+
+func isCJKRune(r rune) bool {
+	return unicode.Is(unicode.Han, r) ||
+		unicode.Is(unicode.Hiragana, r) ||
+		unicode.Is(unicode.Katakana, r) ||
+		unicode.Is(unicode.Hangul, r)
+}
+
+// splitCJKQueryTerms extracts overlapping trigrams from CJK runs and retains
+// ordinary non-CJK words in mixed-language queries.
+func splitCJKQueryTerms(value string) []string {
+	var terms []string
+	var run []rune
+	var runIsCJK bool
+	flush := func() {
+		if len(run) >= 3 {
+			if runIsCJK {
+				for i := 0; i+3 <= len(run); i++ {
+					terms = append(terms, string(run[i:i+3]))
+				}
+			} else {
+				terms = append(terms, string(run))
+			}
+		}
+		run = nil
+	}
+	for _, r := range value {
+		if unicode.IsPunct(r) || unicode.IsSpace(r) {
+			flush()
+			continue
+		}
+		isCJK := isCJKRune(r)
+		if len(run) > 0 && isCJK != runIsCJK {
+			flush()
+		}
+		if len(run) == 0 {
+			runIsCJK = isCJK
+		}
+		run = append(run, r)
+	}
+	flush()
+	return terms
 }
 
 // Search adapts redacted SQLite search hits to the kernel's workspace-scoped memory interface.
