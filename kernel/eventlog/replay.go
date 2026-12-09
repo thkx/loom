@@ -75,10 +75,10 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			if err := json.Unmarshal(ev.Payload, &p); err != nil {
 				return ReplayResult{}, err
 			}
+			if len(started) > 0 {
+				return ReplayResult{Messages: msgs, UnknownToolAttempts: unknownToolAttempts(started)}, nil
+			}
 			if pending != nil {
-				if len(started) > 0 {
-					return ReplayResult{Messages: msgs, UnknownToolAttempts: unknownToolAttempts(started)}, nil
-				}
 				msgs = appendPartialToolRound(msgs, pending)
 				pending = nil
 			}
