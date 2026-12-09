@@ -161,3 +161,22 @@ func TestListUnknownToolAttemptsReturnsOnlyUnresolvedCalls(t *testing.T) {
 		t.Fatalf("expected both unknown attempts in stable order, got %+v", attempts)
 	}
 }
+
+func TestResolveToolAttemptSurfacesJobLockReleaseError(t *testing.T) {
+	store, backend, _ := reconciliationFixture(t, "publish-1")
+	releaseErr := errors.New("unlock transport failed")
+	app := &App{
+		Store: store, EventLog: backend,
+		JobLock: releaseErrorLock{releaseErr: releaseErr},
+	}
+
+	err := app.ResolveToolAttempt(context.Background(), "job-reconcile", "publish", "publish-1",
+		"completed", "provider dashboard confirms the release is visible")
+	if !errors.Is(err, releaseErr) {
+		t.Fatalf("expected reconciliation lock release error to be surfaced, got %v", err)
+	}
+	if store.steps["job-reconcile"]["publish"].Status != string(dag.Pending) {
+		t.Fatal("reconciliation should remain durably applied even when lock release reports an error")
+	}
+}
+
