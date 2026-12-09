@@ -87,3 +87,50 @@ func TestExecToolDoesNotCallToolWhenAttemptStartCannotBePersisted(t *testing.T) 
 		t.Fatal("tool function must not run if its attempt-start event was not durable")
 	}
 }
+
+func TestExecToolPanicLeavesOutcomeUnknown(t *testing.T) {
+	log := &memLog{}
+	gate := perm.NewGate(perm.PersonalIdentity())
+	gate.RegisterOwner("danger", func(string, json.RawMessage) (api.Action, string) {
+		return api.Allow, ""
+	})
+	agent := &Agent{
+		Def: api.AgentDef{Name: "worker"},
+		Tools: map[string]*api.Tool{"danger": {
+			Name: "danger", Declared: true, DefaultAction: api.Allow, Irreversible: true,
+			Fn: func(context.Context, json.RawMessage) (string, error) {
+				panic("simulated crash after side effect may have started")
+			},
+		}},
+		Gate: gate, Log: eventlog.New(log, "job-panic"),
+	}
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("expected tool panic")
+			}
+		}()
+		_, _ = agent.execTool(context.Background(), nil, api.ToolCall{
+			ID: "panic-call", Function: struct {
+				Name string `json:"name"`
+				Arguments string `json:"arguments"`
+			}{Name: "danger", Arguments: "{}"},
+		})
+	}()
+	var replayEvents []api.SessionEvent
+	for _, ev := range log.events {
+		if ev.Kind == api.EventToolAttemptStarted || ev.Kind == api.EventToolCall {
+			replayEvents = append(replayEvents, ev)
+		}
+	}
+	if len(replayEvents) != 2 || replayEvents[0].Kind != api.EventToolAttemptStarted || replayEvents[1].Kind != api.EventToolCall {
+		t.Fatalf("expected start then incomplete result event, got %+v", replayEvents)
+	}
+	var result struct { Completed bool `json:"completed"`; Executed bool `json:"executed"` }
+	if err := json.Unmarshal(replayEvents[1].Payload, &result); err != nil {
+		t.Fatalf("decode tool result event: %v", err)
+	}
+	if !result.Executed || result.Completed {
+		t.Fatalf("panic must be recorded as entered-but-not-completed: %+v", result)
+	}
+}
