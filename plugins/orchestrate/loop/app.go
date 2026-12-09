@@ -15,6 +15,7 @@ package loop
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	mathrand "math/rand"
 	"os"
@@ -237,6 +238,9 @@ func (a *App) execWithReplan(ctx context.Context, d *dag.DAG, task string) (stri
 		failed, err := exec.Run(ctx, d)
 		if err == nil {
 			return lastOutput(d), nil
+		}
+		if errors.Is(err, dag.ErrRecoveryBlocked) {
+			return "", err
 		}
 		if failed == nil || attempt >= max {
 			return "", err
