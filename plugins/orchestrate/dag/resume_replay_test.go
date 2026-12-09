@@ -143,9 +143,8 @@ func TestRunOneFinishesImmediatelyWhenLogShowsCompleteAnswer(t *testing.T) {
 	}
 }
 
-func TestRunOneTreatsMalformedEventLogAsNoHistory(t *testing.T) {
-	// Reading/parsing the log must never fail the step -- resume replay is an
-	// optimization, not a precondition (see tryReplay's doc comment).
+func TestRunOneFailsClosedWhenEventLogIsMalformed(t *testing.T) {
+	// A malformed log may hide a durable tool-attempt start; replaying from scratch could duplicate side effects.
 	d, err := New("job5", []*Step{{ID: "a", Agent: "ok"}})
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
