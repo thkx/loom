@@ -44,11 +44,8 @@ type UnknownToolAttempt struct {
 // 避免重新发起整个 assistant 工具轮次而重复执行已完成的副作用。
 func Replay(events []api.SessionEvent) (ReplayResult, error) {
 	var msgs []api.Message
-	// pending 是"看到了一个带 ToolCalls 的 model_call，正在等它的 tool_call 事件
-	// 全部到齐"的临时状态；complete 记录已经凑齐的 tool_call 数量是否达到了
-	// pending 期望的数量。只有凑齐之后，pending 里的 assistant 消息和这些 tool
-	// 消息才会一起被提交进 msgs——提交是原子的，不会出现"assistant 消息进了 msgs，
-	// 但对应的 tool 消息没凑齐"这种半成品状态。
+	// pending 保存当前工具轮次。完整结果可直接提交；部分结果只在没有未知副作用时
+	// 以占位工具消息补齐，避免重放已经成功执行过的并行调用。
 	var pending *pendingToolRound
 	started := map[string]UnknownToolAttempt{}
 
@@ -157,9 +154,8 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 		}
 	}
 
-	// 走到这里，要么日志正常结束时没有未凑齐的工具轮次，要么有（最常见的情况：
-	// 进程在等工具执行结果时被中断）——两种情况都一样：按设计丢弃任何不完整的轮次，
-	// 回放到最后一个完整状态为止，pending 本身（如果非 nil）不需要再特殊处理。
+	// 日志结束时若仍有未完成的轮次，只保留已知结果；若存在未完成的开始事件，则返回
+	// UnknownToolAttempts，让调用方 fail closed。
 	unknown := unknownToolAttempts(started)
 	if len(unknown) == 0 {
 		msgs = appendPartialToolRound(msgs, pending)
