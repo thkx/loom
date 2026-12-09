@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/thkx/loom/kernel/api"
+	"github.com/thkx/loom/kernel/eventlog"
 	"github.com/thkx/loom/kernel/perm"
 	"github.com/thkx/loom/kernel/plugin"
 )
@@ -37,7 +38,10 @@ func TestBuildAgentRegistersReadOnlyFlagForPlanMode(t *testing.T) {
 	}
 
 	gate := perm.NewGate(perm.PersonalIdentity())
-	app := &App{Host: host, Gate: gate}
+	app := &App{
+		Host: host, Gate: gate,
+		EventLog: &fakeEventBackend{rows: map[string][]eventlog.Row{}},
+	}
 
 	if _, err := app.buildAgent("agent", "job-1"); err != nil {
 		t.Fatalf("buildAgent failed: %v", err)
