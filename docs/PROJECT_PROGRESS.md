@@ -114,3 +114,6 @@ For code changes, record the branch, PR, exact head SHA, and CI run/result separ
 - Combined PR #38 tool outcome recovery/reconciliation, PR #36 atomic DAG plan persistence, PR #34 terminal JobEnd error propagation, and PR #43 Resume lock-release error handling. Overlapping `dag.go` and `app.go` changes were combined manually rather than merging source branches wholesale.
 - Exact-head hosted CI run `48346317863` completed successfully: Go formatting, vet, race tests, command builds, and all six cross-build jobs passed.
 - PR #44 is Draft and unmerged. No local Go tests or real-model acceptance are claimed.
+
+
+- Added `docs/MULTI_AGENT_MVP_PLAN_2026-12-10.md`: a bounded implementation plan for a main-Agent-owned delegation path, explicit child contracts/reports, reuse of DAG/session infrastructure, and durable lifecycle/recovery. It explicitly defers org charts, arbitrary recursion, always-on agents, multi-user, and distributed runners.
