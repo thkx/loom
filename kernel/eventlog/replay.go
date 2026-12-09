@@ -89,7 +89,7 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 				assistant:   api.Message{Role: "assistant", Content: p.Response.Content, ToolCalls: p.Response.ToolCalls},
 				want:        len(p.Response.ToolCalls),
 				results:     map[string]string{},
-				notExecuted: map[string]bool{},
+				notExecuted: map[string]string{},
 			}
 
 		case api.EventToolAttemptStarted:
@@ -105,6 +105,8 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 				Result    string `json:"result"`
 				Executed  *bool  `json:"executed"`
 				Completed *bool  `json:"completed"`
+				Action    string `json:"action"`
+				Approved  *bool  `json:"approved"`
 			}
 			if err := json.Unmarshal(ev.Payload, &p); err != nil {
 				return ReplayResult{}, err
@@ -144,13 +146,13 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			if !completed {
 				pending.incomplete = true
 				if !executed {
-					pending.notExecuted[p.ID] = true
+					pending.notExecuted[p.ID] = notExecutedReason(p.Action, p.Approved)
 				}
 				continue
 			}
 			if !executed {
 				pending.incomplete = true
-				pending.notExecuted[p.ID] = true
+				pending.notExecuted[p.ID] = notExecutedReason(p.Action, p.Approved)
 				continue
 			}
 			pending.results[p.ID] = p.Result
@@ -180,6 +182,16 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 	return ReplayResult{Messages: msgs, Complete: false, UnknownToolAttempts: unknown}, nil
 }
 
+func notExecutedReason(action string, approved *bool) string {
+	if action == "deny" || (action == "confirm" && approved != nil && !*approved) {
+		return "tool execution was denied or not approved; do not retry unless the user explicitly authorizes it"
+	}
+	if action == "allow" && approved != nil && !*approved {
+		return "tool function was not invoked because the attempt-start event could not be durably recorded; retry is safe after storage recovers"
+	}
+	return ""
+}
+
 func unknownToolAttempts(started map[string]UnknownToolAttempt) []UnknownToolAttempt {
 	unknown := make([]UnknownToolAttempt, 0, len(started))
 	for _, attempt := range started {
@@ -199,7 +211,10 @@ func appendPartialToolRound(msgs []api.Message, pending *pendingToolRound) []api
 	for _, tc := range pending.assistant.ToolCalls {
 		result, ok := pending.results[tc.ID]
 		if !ok {
-			result = "tool was not executed before interruption; it is safe to reconsider this call"
+			result = pending.notExecuted[tc.ID]
+			if result == "" {
+				result = "tool was not executed before interruption; it is safe to reconsider this call"
+			}
 		}
 		msgs = append(msgs, api.Message{Role: "tool", ToolCallID: tc.ID, Content: result})
 	}
@@ -210,6 +225,6 @@ type pendingToolRound struct {
 	assistant   api.Message
 	want        int
 	results     map[string]string // tool_call_id -> completed result
-	notExecuted map[string]bool
+	notExecuted map[string]string
 	incomplete  bool
 }
