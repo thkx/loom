@@ -23,7 +23,7 @@ For code changes, record the branch, PR, exact head SHA, and CI run/result separ
 | H-02 | JobEnd terminal persistence errors must reach callers | Done — exact-head CI passed; awaiting review | PR #34, branch `fix/job-end-persistence-main`, head `409ddaa66add1ba236e1778f9686e2cf617c2a8b`; CI run #929 / `48208087625` succeeded |
 | H-03 | Atomic DAG plan persistence and completeness validation | Implemented; exact-head CI passed; integration review required | PR #36, head `c3384a411164bba6fd04ced2256a4e6f52db9757`; CI run `48214276883` succeeded. PR #35 characterization head `865b749f1d13224c010e194f789e2112760a626b` also passed run `48208696728`; #36 is the solution candidate. Marker currently validates expected step count, not a content hash. |
 | H-04 | Tool side-effect outcome-unknown recovery contract | Implemented on PR #38; exact-head CI passed; integration review required | PR #38, head `85b2d48075dc7d59cc4f683ecf072df06d86d776`; CI run `48242063000` succeeded. Adds durable attempt-start/result/reconciliation events, fail-closed Resume, typed recovery-blocked errors, and `loom reconcile`. PR #38 is a 53-commit branch that diverges from PR #36 and does not contain #36's atomic-plan implementation; do not integrate as-is. |
-| H-05 | Resume lock-release error handling and recovery observability | Planned | Revisit after terminal state handling; keep scope narrow |
+| H-05 | Resume lock-release error handling and recovery observability | Implemented; exact-head CI pending | PR #43, branch `fix/resume-lock-release-error`, head `8ff8cb078cf20973d9743420b3d596b954be1fa4`; returns the release error while preserving the original Resume error via `errors.Join`; regression test covers both errors. |
 
 ## Project roadmap
 
@@ -87,3 +87,11 @@ For code changes, record the branch, PR, exact head SHA, and CI run/result separ
 - PR #39/#40 are separate retrieval evaluation/query improvements. Both exact-head CI runs passed, but they should follow the reliability integration and be reviewed as one retrieval slice rather than mixed into the runtime recovery branch.
 - Remaining H-05: inspect JobLock release semantics and error propagation; do not broaden this into distributed lease infrastructure without a concrete multi-process requirement.
 - Local native execution and real-model acceptance are still separate from hosted GitHub CI and remain unclaimed.
+
+
+### H-05 implementation slice (2026-12-09)
+
+- Source review confirmed `App.Resume` acquired `JobLock` and correctly used an independent background context for deferred release, but discarded the returned `Release` error. This made a future distributed lock backend's unlock failure invisible to the caller.
+- Added a narrow main-based fix in PR #43: `Resume` now uses named return values and joins a release failure with any existing execution error using `errors.Join`. The original task/execution error remains discoverable with `errors.Is`; successful work is not reported as fully successful if the lock release failed.
+- Added `TestResumeSurfacesJobLockReleaseErrorAlongsideExecutionError` with a lock fake that acquires successfully but fails on release, and a Store fake that returns an independent task lookup error.
+- PR #43 head: `8ff8cb078cf20973d9743420b3d596b954be1fa4`. Hosted exact-head CI has not yet appeared at the time of this ledger update. No local Go test is claimed.
