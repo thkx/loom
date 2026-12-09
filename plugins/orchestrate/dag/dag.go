@@ -406,6 +406,9 @@ func (e *Executor) runOne(ctx context.Context, d *DAG, st *Step) {
 	if e.EventLog != nil {
 		replayed, handled := e.tryReplay(ctx, d, st)
 		if handled {
+			if state, ok := d.State(st.ID); ok && state.Status == Failed {
+				stepErr = errors.New(state.Error)
+			}
 			e.notifyDone(d, st.ID)
 			return
 		}
@@ -481,12 +484,21 @@ func (e *Executor) sessionFor(ctx context.Context, job, stepID string) (context.
 func (e *Executor) tryReplay(ctx context.Context, d *DAG, st *Step) (history []api.Message, handled bool) {
 	sessionID := d.JobID + ":" + st.ID
 	events, err := (eventlog.StoreAdapter{Backend: e.EventLog}).Load(ctx, sessionID)
-	if err != nil || len(events) == 0 {
+	if err != nil {
+		msg := "unable to read prior session events; refusing automatic replay because prior tool side effects cannot be ruled out: " + err.Error()
+		d.SetFailed(st.ID, msg)
+		e.saveOrWarn(d.JobID, st, Failed, "", msg)
+		return nil, true
+	}
+	if len(events) == 0 {
 		return nil, false
 	}
 	result, err := eventlog.Replay(events)
 	if err != nil {
-		return nil, false
+		msg := "prior session event log is malformed; refusing automatic replay because prior tool side effects cannot be ruled out: " + err.Error()
+		d.SetFailed(st.ID, msg)
+		e.saveOrWarn(d.JobID, st, Failed, "", msg)
+		return nil, true
 	}
 	if result.Complete {
 		d.SetDone(st.ID, result.FinalAnswer)
