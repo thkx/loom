@@ -29,6 +29,7 @@
 | Preflight 前一代码检查点 CI | 已通过 | `54eecf1fb54e16c7401f232b94cb154e99b978f8`：Interview push [48282109635](https://github.com/thkx/loom/actions/runs/48282109635)、Interview PR [48282116220](https://github.com/thkx/loom/actions/runs/48282116220)、仓库 CI [48282116209](https://github.com/thkx/loom/actions/runs/48282116209)，全部成功 |
 | Preflight 版本代码检查点 CI | 已通过 | `26abf4ec7db583a2b3768d887d41f7e966af1cf8`：Interview push [48286672421](https://github.com/thkx/loom/actions/runs/48286672421)、Interview PR [48286678810](https://github.com/thkx/loom/actions/runs/48286678810)、仓库 CI [48286678830](https://github.com/thkx/loom/actions/runs/48286678830)，三项均为 `success` |
 | Interview Edition 文档中文化 | 已完成 | `INTERVIEW_EDITION_PLAN.md`、`INTERVIEW_PROGRESS.md`、`INTERVIEW_DEMO.md`、`INTERVIEW_ARCHITECTURE.md`、`INTERVIEW_STORY_BANK.md` 已统一中文化；代码、命令、路径和技术标识保留原样 |
+| Resume MCP 配置恢复能力 | 已修复 | 静态审查发现 `cmdResume` 未接收 MCP 参数，与恢复手册不一致；已在 `cmd/loom/main.go` 增加可重复的 `-mcp` 参数并传入 `buildApp`，同时更新 CLI usage 和演示手册。等待当前 HEAD CI 验证 |
 | Interview 文档中文化后的 CI | 待确认 | 翻译提交后需检查精确 HEAD 对应的 Interview push、Interview PR 和仓库 CI |
 | 真实模型端到端任务 | 待完成 | 需要配置 OpenAI-compatible endpoint/key，并准备一次性本地 workspace |
 | 真实运行中的审批行为 | 待完成 | 已有演示手册；仍需保留真实审批请求和决策记录 |
