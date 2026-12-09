@@ -51,7 +51,9 @@ func TestSavePlanIsAtomicAndPreservesExistingStepState(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load successful plan: %v", err)
 	}
-	if len(rows) != 2 { t.Fatalf("expected two rows after commit, got %d", len(rows)) }
+	if len(rows) != 2 {
+		t.Fatalf("expected two rows after commit, got %d", len(rows))
+	}
 	if rows["completed"].Status != string(dag.Done) || rows["completed"].Output != "already done" {
 		t.Fatalf("atomic plan save overwrote completed state: %+v", rows["completed"])
 	}
