@@ -117,6 +117,11 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			if p.Completed != nil {
 				completed = *p.Completed
 			}
+			if !completed && executed {
+				if _, ok := started[p.ID]; !ok {
+					return ReplayResult{}, fmt.Errorf("incomplete executed tool result %q has no durable attempt-start event", p.ID)
+				}
+			}
 			if completed {
 				delete(started, p.ID)
 			}
