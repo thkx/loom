@@ -1,0 +1,181 @@
+package loop
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/thkx/loom/kernel/api"
+	"github.com/thkx/loom/kernel/eventlog"
+	"github.com/thkx/loom/plugins/orchestrate/dag"
+)
+
+type fakeEventBackend struct {
+	rows map[string][]eventlog.Row
+}
+
+func (f *fakeEventBackend) AppendEvent(row eventlog.Row) error {
+	f.rows[row.SessionID] = append(f.rows[row.SessionID], row)
+	return nil
+}
+
+func (f *fakeEventBackend) LoadEvents(sessionID string) ([]eventlog.Row, error) {
+	return append([]eventlog.Row(nil), f.rows[sessionID]...), nil
+}
+
+func reconciliationFixture(t *testing.T, callIDs ...string) (*fakeJobStore, *fakeEventBackend, string) {
+	t.Helper()
+	const jobID, stepID = "job-reconcile", "publish"
+	store := newFakeJobStore()
+	store.tasks[jobID] = "publish a release"
+	store.steps[jobID] = map[string]dag.StepRow{
+		stepID: {
+			Agent: "worker", Input: "publish release", Status: string(dag.Failed),
+			Error: "[recovery-blocked] tool outcome unknown; operator reconciliation required",
+		},
+	}
+	sessionID := jobID + ":" + stepID
+	backend := &fakeEventBackend{rows: map[string][]eventlog.Row{}}
+	calls := make([]api.ToolCall, 0, len(callIDs))
+	for _, id := range callIDs {
+		calls = append(calls, api.ToolCall{
+			ID: id, Type: "function",
+			Function: struct {
+				Name      string `json:"name"`
+				Arguments string `json:"arguments"`
+			}{Name: "publish_release", Arguments: "{}"},
+		})
+	}
+	modelPayload, err := json.Marshal(struct {
+		Response api.Response `json:"response"`
+	}{Response: api.Response{ToolCalls: calls}})
+	if err != nil {
+		t.Fatalf("marshal model event: %v", err)
+	}
+	backend.rows[sessionID] = append(backend.rows[sessionID], eventlog.Row{
+		ID: "model-1", SessionID: sessionID, Seq: 0, Kind: string(api.EventModelCall), Payload: string(modelPayload),
+	})
+	for i, id := range callIDs {
+		payload, err := json.Marshal(map[string]any{
+			"id": id, "name": "publish_release", "args": "{}", "idempotent": false, "irreversible": true,
+		})
+		if err != nil {
+			t.Fatalf("marshal attempt event: %v", err)
+		}
+		backend.rows[sessionID] = append(backend.rows[sessionID], eventlog.Row{
+			ID: "start-" + id, SessionID: sessionID, Seq: i + 1,
+			Kind: string(api.EventToolAttemptStarted), Payload: string(payload),
+		})
+	}
+	return store, backend, sessionID
+}
+
+func TestResolveToolAttemptReopensStepAfterAllUnknownCallsAreResolved(t *testing.T) {
+	store, backend, sessionID := reconciliationFixture(t, "publish-1", "publish-2")
+	lock := &countingLock{allow: true}
+	app := &App{Store: store, EventLog: backend, JobLock: lock}
+
+	if err := app.ResolveToolAttempt(context.Background(), "job-reconcile", "publish", "publish-1",
+		"completed", "provider dashboard confirms release v1.2.3 is visible"); err == nil ||
+		!strings.Contains(err.Error(), "still require operator review") {
+		t.Fatalf("first resolution should leave the step blocked while another attempt remains, got %v", err)
+	}
+	if store.steps["job-reconcile"]["publish"].Status != string(dag.Failed) {
+		t.Fatal("step must remain failed until every unknown attempt is reconciled")
+	}
+
+	if err := app.ResolveToolAttempt(context.Background(), "job-reconcile", "publish", "publish-2",
+		"not_executed", "provider dashboard confirms no second release was created"); err != nil {
+		t.Fatalf("resolve final unknown attempt: %v", err)
+	}
+	row := store.steps["job-reconcile"]["publish"]
+	if row.Status != string(dag.Pending) || row.Error != "" {
+		t.Fatalf("step should be reopened only after all attempts are resolved: %+v", row)
+	}
+	if lock.acquireCalls != 2 || lock.releaseCalls != 2 {
+		t.Fatalf("expected lock around each reconciliation, got acquire=%d release=%d", lock.acquireCalls, lock.releaseCalls)
+	}
+	events, err := (eventlog.StoreAdapter{Backend: backend}).Load(context.Background(), sessionID)
+	if err != nil {
+		t.Fatalf("load reconciled events: %v", err)
+	}
+	replayed, err := eventlog.Replay(events)
+	if err != nil {
+		t.Fatalf("replay reconciled events: %v", err)
+	}
+	if len(replayed.UnknownToolAttempts) != 0 {
+		t.Fatalf("all unknown attempts should be resolved: %+v", replayed.UnknownToolAttempts)
+	}
+	if len(replayed.Messages) != 3 || !strings.Contains(replayed.Messages[2].Content, "operator verified") {
+		t.Fatalf("replay should preserve both operator decisions: %+v", replayed.Messages)
+	}
+}
+
+func TestResolveToolAttemptRejectsUnverifiedCallID(t *testing.T) {
+	store, backend, _ := reconciliationFixture(t, "publish-1")
+	app := &App{Store: store, EventLog: backend, JobLock: &countingLock{allow: true}}
+	err := app.ResolveToolAttempt(context.Background(), "job-reconcile", "publish", "wrong-id",
+		"completed", "verified")
+	if err == nil {
+		t.Fatal("expected unknown tool call id to be rejected")
+	}
+	if store.steps["job-reconcile"]["publish"].Status != string(dag.Failed) {
+		t.Fatal("invalid reconciliation must not reopen the step")
+	}
+}
+
+func TestResolveToolAttemptRequiresExplicitVerificationDetail(t *testing.T) {
+	store, backend, _ := reconciliationFixture(t, "publish-1")
+	app := &App{Store: store, EventLog: backend, JobLock: &countingLock{allow: true}}
+	err := app.ResolveToolAttempt(context.Background(), "job-reconcile", "publish", "publish-1", "not_executed", " ")
+	if err == nil || !strings.Contains(err.Error(), "detail is required") {
+		t.Fatalf("expected explicit verification detail to be required, got %v", err)
+	}
+}
+
+func TestResolveToolAttemptRequiresRecoveryBlockedStep(t *testing.T) {
+	store, backend, _ := reconciliationFixture(t, "publish-1")
+	row := store.steps["job-reconcile"]["publish"]
+	row.Error = "ordinary execution failure"
+	store.steps["job-reconcile"]["publish"] = row
+	app := &App{Store: store, EventLog: backend, JobLock: &countingLock{allow: true}}
+	err := app.ResolveToolAttempt(context.Background(), "job-reconcile", "publish", "publish-1", "completed", "verified")
+	if err == nil || !strings.Contains(err.Error(), "recovery-blocked") {
+		t.Fatalf("expected ordinary failed step to reject reconciliation, got %v", err)
+	}
+	if errors.Is(err, dag.ErrRecoveryBlocked) {
+		t.Fatal("reconciliation validation should return an operator input error, not a recovery sentinel")
+	}
+}
+
+func TestListUnknownToolAttemptsReturnsOnlyUnresolvedCalls(t *testing.T) {
+	store, backend, _ := reconciliationFixture(t, "publish-1", "publish-2")
+	app := &App{Store: store, EventLog: backend}
+	attempts, err := app.ListUnknownToolAttempts(context.Background(), "job-reconcile", "publish")
+	if err != nil {
+		t.Fatalf("list unresolved tool attempts: %v", err)
+	}
+	if len(attempts) != 2 || attempts[0].ID != "publish-1" || attempts[1].ID != "publish-2" {
+		t.Fatalf("expected both unknown attempts in stable order, got %+v", attempts)
+	}
+}
+
+func TestResolveToolAttemptSurfacesJobLockReleaseError(t *testing.T) {
+	store, backend, _ := reconciliationFixture(t, "publish-1")
+	releaseErr := errors.New("unlock transport failed")
+	app := &App{
+		Store: store, EventLog: backend,
+		JobLock: releaseErrorLock{releaseErr: releaseErr},
+	}
+
+	err := app.ResolveToolAttempt(context.Background(), "job-reconcile", "publish", "publish-1",
+		"completed", "provider dashboard confirms the release is visible")
+	if !errors.Is(err, releaseErr) {
+		t.Fatalf("expected reconciliation lock release error to be surfaced, got %v", err)
+	}
+	if store.steps["job-reconcile"]["publish"].Status != string(dag.Pending) {
+		t.Fatal("reconciliation should remain durably applied even when lock release reports an error")
+	}
+}
