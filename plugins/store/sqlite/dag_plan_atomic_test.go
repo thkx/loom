@@ -8,7 +8,9 @@ import (
 
 func TestSavePlanIsAtomicAndPreservesExistingStepState(t *testing.T) {
 	store, err := Open(":memory:")
-	if err != nil { t.Fatalf("open store: %v", err) }
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
 	defer store.Close()
 
 	const job = "atomic-plan-job"
@@ -29,7 +31,9 @@ func TestSavePlanIsAtomicAndPreservesExistingStepState(t *testing.T) {
 		t.Fatal("expected injected insert failure")
 	}
 	rows, err := store.LoadSteps(job)
-	if err != nil { t.Fatalf("load rows after rollback: %v", err) }
+	if err != nil {
+		t.Fatalf("load rows after rollback: %v", err)
+	}
 	if len(rows) != 1 || rows["completed"].Status != string(dag.Done) || rows["completed"].Output != "already done" {
 		t.Fatalf("failed transaction changed existing state or left partial rows: %+v", rows)
 	}
@@ -44,7 +48,9 @@ func TestSavePlanIsAtomicAndPreservesExistingStepState(t *testing.T) {
 		t.Fatalf("save complete plan: %v", err)
 	}
 	rows, err = store.LoadSteps(job)
-	if err != nil { t.Fatalf("load successful plan: %v", err) }
+	if err != nil {
+		t.Fatalf("load successful plan: %v", err)
+	}
 	if len(rows) != 2 { t.Fatalf("expected two rows after commit, got %d", len(rows)) }
 	if rows["completed"].Status != string(dag.Done) || rows["completed"].Output != "already done" {
 		t.Fatalf("atomic plan save overwrote completed state: %+v", rows["completed"])
