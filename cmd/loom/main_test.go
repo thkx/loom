@@ -106,7 +106,6 @@ func TestMemoryExportCommandIsWorkspaceScopedAndRefusesOverwrite(t *testing.T) {
 	}
 }
 
-
 func TestMCPFlagsSetSupportsStdioAndHTTPServers(t *testing.T) {
 	t.Setenv("LOOM_MCP_HTTP_HEADERS_REMOTE", "Authorization: Bearer test-token||X-Trace: interview")
 
