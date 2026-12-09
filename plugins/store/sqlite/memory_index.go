@@ -321,7 +321,19 @@ func trigramMatchQueries(query string) (strict, relaxed string) {
 	if len(quoted) == 0 {
 		return "", ""
 	}
-	return strings.Join(quoted, " AND "), strings.Join(quoted, " OR ")
+	strict = strings.Join(quoted, " AND ")
+	if len(quoted) < 3 {
+		return strict, strict
+	}
+	// Require at least two distinct terms in the fallback. A plain OR query
+	// is too permissive: one generic word can surface unrelated records.
+	pairs := make([]string, 0, len(quoted)*(len(quoted)-1)/2)
+	for i := 0; i < len(quoted); i++ {
+		for j := i + 1; j < len(quoted); j++ {
+			pairs = append(pairs, "("+quoted[i]+" AND "+quoted[j]+")")
+		}
+	}
+	return strict, strings.Join(pairs, " OR ")
 }
 
 // Search adapts redacted SQLite search hits to the kernel's workspace-scoped memory interface.
