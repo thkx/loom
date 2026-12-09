@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -207,6 +208,127 @@ func TestMemoryPruneEventsValidatesCutoffAndArguments(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if err := cmdMemoryPruneEvents(tt.args); err == nil {
 				t.Fatalf("expected invalid arguments to be rejected: %v", tt.args)
+			}
+		})
+	}
+}
+
+func TestArtifactCLIExportImportRemapsWorkspace(t *testing.T) {
+	sourceRoot := t.TempDir()
+	sourceDB := filepath.Join(sourceRoot, "loom.db")
+	sourcePath, sourceID, err := resolveWorkspace(sourceRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := sqlite.Open(sourceDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.JobStart("cli-artifact-job", "CLI artifact archive acceptance", sourceID, sourcePath); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	archivePath := filepath.Join(sourceRoot, "artifacts.loomar")
+	if err := cmdArtifactExport([]string{"-db", sourceDB, "-workdir", sourceRoot, "-out", archivePath}); err != nil {
+		t.Fatalf("CLI export: %v", err)
+	}
+	if err := cmdArtifactExport([]string{"-db", sourceDB, "-workdir", sourceRoot, "-out", archivePath}); err == nil {
+		t.Fatal("CLI export must refuse to overwrite an existing archive")
+	}
+
+	destinationRoot := t.TempDir()
+	destinationDB := filepath.Join(destinationRoot, "loom.db")
+	args := []string{
+		"-db", destinationDB, "-workdir", destinationRoot, "-in", archivePath,
+		"-max-archive-bytes", "8388608", "-max-metadata-bytes", "1048576",
+		"-max-records", "100", "-max-event-bytes", "1048576",
+		"-max-total-event-bytes", "2097152", "-max-blob-bytes", "1048576",
+		"-max-total-blob-bytes", "2097152",
+	}
+	if err := cmdArtifactImport(args); err != nil {
+		t.Fatalf("CLI import: %v", err)
+	}
+	_, destinationID, err := resolveWorkspace(destinationRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err = sqlite.Open(destinationDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	var importedWorkspace, mode string
+	if err := store.DB.QueryRow(
+		"SELECT workspace_id,execution_mode FROM jobs WHERE id=?", "cli-artifact-job",
+	).Scan(&importedWorkspace, &mode); err != nil {
+		t.Fatal(err)
+	}
+	if importedWorkspace != destinationID || mode != "archive" {
+		t.Fatalf("CLI import workspace/mode = %q/%q, want %q/archive", importedWorkspace, mode, destinationID)
+	}
+}
+
+func TestArtifactCLIImportRequiresExplicitPositiveLimits(t *testing.T) {
+	root := t.TempDir()
+	base := []string{
+		"-in", filepath.Join(root, "missing.loomar"), "-workdir", root,
+		"-max-archive-bytes", "100", "-max-metadata-bytes", "10",
+		"-max-records", "10", "-max-event-bytes", "10",
+		"-max-total-event-bytes", "20", "-max-blob-bytes", "10",
+		"-max-total-blob-bytes", "20",
+	}
+	if err := cmdArtifactImport([]string{"-in", filepath.Join(root, "missing.loomar"), "-workdir", root}); err == nil ||
+		!strings.Contains(err.Error(), "正整数限制") {
+		t.Fatalf("expected explicit positive resource limits error, got %v", err)
+	}
+	negativeMetadata := append([]string(nil), base...)
+	for i := range negativeMetadata {
+		if negativeMetadata[i] == "-max-metadata-bytes" {
+			negativeMetadata[i+1] = "-1"
+			break
+		}
+	}
+	if err := cmdArtifactImport(negativeMetadata); err == nil ||
+		!strings.Contains(err.Error(), "正整数限制") {
+		t.Fatalf("expected negative metadata limit to be rejected, got %v", err)
+	}
+}
+
+func TestOpenPrivateTraceFileRestrictsNewAndExistingFiles(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows file access is governed by ACLs")
+	}
+	root := t.TempDir()
+	for _, tc := range []struct {
+		name string
+		mode os.FileMode
+	}{
+		{name: "new file", mode: 0},
+		{name: "existing permissive file", mode: 0o644},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(root, tc.name+".jsonl")
+			if tc.mode != 0 {
+				if err := os.WriteFile(path, []byte("existing trace\n"), tc.mode); err != nil {
+					t.Fatalf("create existing trace file: %v", err)
+				}
+			}
+			f, err := openPrivateTraceFile(path)
+			if err != nil {
+				t.Fatalf("open private trace file: %v", err)
+			}
+			if err := f.Close(); err != nil {
+				t.Fatalf("close trace file: %v", err)
+			}
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatalf("stat trace file: %v", err)
+			}
+			if got := info.Mode().Perm(); got != 0o600 {
+				t.Fatalf("trace file mode = %#o, want 0600", got)
 			}
 		})
 	}

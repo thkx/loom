@@ -2,6 +2,7 @@ package selfheal
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
@@ -9,28 +10,38 @@ import (
 )
 
 func toolEvent(sessionID, name, result, action string, t time.Time) api.SessionEvent {
+	// The helper models an approved call by default. Tests for execution errors
+	// and pre-execution denials must use toolEventWithOutcome explicitly.
+	executed := action == "allow" || action == "confirm"
+	approved := executed
+	return toolEventWithOutcome(sessionID, name, result, action, executed, approved, t)
+}
+
+func toolEventWithOutcome(sessionID, name, result, action string, executed, approved bool, t time.Time) api.SessionEvent {
 	p, _ := json.Marshal(struct {
-		ID     string `json:"id"`
-		Name   string `json:"name"`
-		Result string `json:"result,omitempty"`
-		Action string `json:"action"`
-	}{ID: "tc-" + name, Name: name, Result: result, Action: action})
-	return api.SessionEvent{SessionID: sessionID, Kind: api.EventToolCall, Time: t, Payload: p}
+		ID       string `json:"id"`
+		Name     string `json:"name"`
+		Result   string `json:"result"`
+		Executed bool   `json:"executed"`
+		Action   string `json:"action"`
+		Approved bool   `json:"approved"`
+	}{ID: "tc-" + name, Name: name, Result: result, Executed: executed, Action: action, Approved: approved})
+	return api.SessionEvent{ID: fmt.Sprintf("%s-%d", name, t.UnixNano()), SessionID: sessionID, Kind: api.EventToolCall, Time: t, Payload: p}
 }
 
 func modelEvent(sessionID string, prompt, completion int, t time.Time) api.SessionEvent {
 	p, _ := json.Marshal(struct {
 		Response api.Response `json:"response"`
 	}{Response: api.Response{Usage: api.Usage{Prompt: prompt, Completion: completion}}})
-	return api.SessionEvent{SessionID: sessionID, Kind: api.EventModelCall, Time: t, Payload: p}
+	return api.SessionEvent{ID: fmt.Sprintf("model-%d", t.UnixNano()), SessionID: sessionID, Kind: api.EventModelCall, Time: t, Payload: p}
 }
 
 func TestConsecutiveToolFailureTriggersAtThreshold(t0 *testing.T) {
 	base := time.Now()
 	events := []api.SessionEvent{
-		toolEvent("job-1", "write_file", "", "confirm", base),
-		toolEvent("job-1", "write_file", "", "confirm", base.Add(time.Second)),
-		toolEvent("job-1", "write_file", "", "confirm", base.Add(2*time.Second)),
+		toolEventWithOutcome("job-1", "write_file", "error: failed", "allow", true, false, base),
+		toolEventWithOutcome("job-1", "write_file", "error: failed", "allow", true, false, base.Add(time.Second)),
+		toolEventWithOutcome("job-1", "write_file", "error: failed", "allow", true, false, base.Add(2*time.Second)),
 	}
 	r := ConsecutiveToolFailure{Threshold: 3}
 	sig, err := r.Check(events)
@@ -51,8 +62,8 @@ func TestConsecutiveToolFailureTriggersAtThreshold(t0 *testing.T) {
 func TestConsecutiveToolFailureDoesNotTriggerBelowThreshold(t0 *testing.T) {
 	base := time.Now()
 	events := []api.SessionEvent{
-		toolEvent("job-1", "write_file", "", "confirm", base),
-		toolEvent("job-1", "write_file", "", "confirm", base.Add(time.Second)),
+		toolEventWithOutcome("job-1", "write_file", "error: failed", "allow", true, false, base),
+		toolEventWithOutcome("job-1", "write_file", "error: failed", "allow", true, false, base.Add(time.Second)),
 	}
 	r := ConsecutiveToolFailure{Threshold: 3}
 	sig, err := r.Check(events)
@@ -67,10 +78,10 @@ func TestConsecutiveToolFailureDoesNotTriggerBelowThreshold(t0 *testing.T) {
 func TestConsecutiveToolFailureResetsOnSuccess(t0 *testing.T) {
 	base := time.Now()
 	events := []api.SessionEvent{
-		toolEvent("job-1", "write_file", "", "confirm", base),
-		toolEvent("job-1", "write_file", "", "confirm", base.Add(time.Second)),
+		toolEventWithOutcome("job-1", "write_file", "error: failed", "allow", true, false, base),
+		toolEventWithOutcome("job-1", "write_file", "error: failed", "allow", true, false, base.Add(time.Second)),
 		toolEvent("job-1", "write_file", "ok", "allow", base.Add(2*time.Second)), // success resets streak
-		toolEvent("job-1", "write_file", "", "confirm", base.Add(3*time.Second)),
+		toolEventWithOutcome("job-1", "write_file", "error: failed", "allow", true, false, base.Add(3*time.Second)),
 	}
 	r := ConsecutiveToolFailure{Threshold: 3}
 	sig, err := r.Check(events)
@@ -85,9 +96,9 @@ func TestConsecutiveToolFailureResetsOnSuccess(t0 *testing.T) {
 func TestConsecutiveToolFailureDifferentToolsDoNotAccumulate(t0 *testing.T) {
 	base := time.Now()
 	events := []api.SessionEvent{
-		toolEvent("job-1", "write_file", "", "confirm", base),
-		toolEvent("job-1", "run_command", "", "confirm", base.Add(time.Second)),
-		toolEvent("job-1", "write_file", "", "confirm", base.Add(2*time.Second)),
+		toolEventWithOutcome("job-1", "write_file", "error: failed", "allow", true, false, base),
+		toolEventWithOutcome("job-1", "run_command", "denied", "confirm", false, false, base.Add(time.Second)),
+		toolEventWithOutcome("job-1", "write_file", "error: failed", "allow", true, false, base.Add(2*time.Second)),
 	}
 	r := ConsecutiveToolFailure{Threshold: 3}
 	sig, err := r.Check(events)
@@ -100,13 +111,12 @@ func TestConsecutiveToolFailureDifferentToolsDoNotAccumulate(t0 *testing.T) {
 }
 
 func TestConsecutiveToolFailureCountsExecutionErrorAsFailure(t0 *testing.T) {
-	// action="allow" 但 result 是空字符串：这次调用真的被允许执行了，但一直失败
-	// （比如工具内部出错返回空结果）——这种情况也要算失败，不能只看 action。
+	// 工具实际执行但返回错误：Executed=true、Approved=false，即使 action 仍是 allow。
 	base := time.Now()
 	events := []api.SessionEvent{
-		toolEvent("job-1", "run_command", "", "allow", base),
-		toolEvent("job-1", "run_command", "", "allow", base.Add(time.Second)),
-		toolEvent("job-1", "run_command", "", "allow", base.Add(2*time.Second)),
+		toolEventWithOutcome("job-1", "run_command", "error: failed", "allow", true, false, base),
+		toolEventWithOutcome("job-1", "run_command", "error: failed", "allow", true, false, base.Add(time.Second)),
+		toolEventWithOutcome("job-1", "run_command", "error: failed", "allow", true, false, base.Add(2*time.Second)),
 	}
 	r := ConsecutiveToolFailure{Threshold: 3}
 	sig, err := r.Check(events)
@@ -114,15 +124,107 @@ func TestConsecutiveToolFailureCountsExecutionErrorAsFailure(t0 *testing.T) {
 		t0.Fatalf("unexpected error: %v", err)
 	}
 	if sig == nil {
-		t0.Fatal("expected signal for empty-result allowed calls, got nil")
+		t0.Fatal("expected signal for executed tool errors, got nil")
+	}
+}
+
+func TestConsecutiveToolFailureIgnoresCallsRejectedBeforeExecution(t *testing.T) {
+	base := time.Now()
+	events := []api.SessionEvent{
+		toolEventWithOutcome("job-1", "write_file", "denied", "deny", false, false, base),
+		toolEventWithOutcome("job-1", "write_file", "user rejected", "confirm", false, false, base.Add(time.Second)),
+		toolEventWithOutcome("job-1", "write_file", "denied", "deny", false, false, base.Add(2*time.Second)),
+	}
+	sig, err := (ConsecutiveToolFailure{Threshold: 2}).Check(events)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if sig != nil {
+		t.Fatalf("pre-execution rejections must not count as tool failures: %+v", sig)
+	}
+
+	// A rejected call breaks the consecutive execution-failure streak.
+	streak := []api.SessionEvent{
+		toolEventWithOutcome("job-1", "write_file", "error: failed", "allow", true, false, base),
+		toolEventWithOutcome("job-1", "write_file", "denied", "deny", false, false, base.Add(time.Second)),
+		toolEventWithOutcome("job-1", "write_file", "error: failed", "allow", true, false, base.Add(2*time.Second)),
+	}
+	sig, err = (ConsecutiveToolFailure{Threshold: 2}).Check(streak)
+	if err != nil {
+		t.Fatalf("unexpected error checking interrupted failure streak: %v", err)
+	}
+	if sig != nil {
+		t.Fatalf("a pre-execution rejection must interrupt the failure streak: %+v", sig)
+	}
+}
+
+func TestConsecutiveToolFailureTreatsApprovedEmptyResultAsSuccess(t0 *testing.T) {
+	base := time.Now()
+	events := []api.SessionEvent{
+		toolEventWithOutcome("job-1", "write_file", "", "confirm", true, true, base),
+		toolEventWithOutcome("job-1", "write_file", "", "confirm", true, true, base.Add(time.Second)),
+		toolEventWithOutcome("job-1", "write_file", "", "allow", true, true, base.Add(2*time.Second)),
+	}
+	r := ConsecutiveToolFailure{Threshold: 3}
+	sig, err := r.Check(events)
+	if err != nil {
+		t0.Fatalf("unexpected error: %v", err)
+	}
+	if sig != nil {
+		t0.Fatalf("successful empty results and approved confirm calls must not trigger: %+v", sig)
+	}
+}
+
+func TestConsecutiveToolFailureSupportsLegacyEventsWithoutOutcomeFields(t0 *testing.T) {
+	base := time.Now()
+	legacyEvent := func(result, action string, at time.Time) api.SessionEvent {
+		payload := json.RawMessage(`{"id":"legacy","name":"run_command","result":"` + result + `","action":"` + action + `"}`)
+		return api.SessionEvent{SessionID: "job-1", Kind: api.EventToolCall, Time: at, Payload: payload}
+	}
+
+	r := ConsecutiveToolFailure{Threshold: 2}
+	successes := []api.SessionEvent{
+		legacyEvent("ok", "confirm", base),
+		legacyEvent("", "allow", base.Add(time.Second)),
+	}
+	sig, err := r.Check(successes)
+	if err != nil {
+		t0.Fatalf("unexpected error for legacy success events: %v", err)
+	}
+	if sig != nil {
+		t0.Fatalf("legacy successful calls must not trigger: %+v", sig)
+	}
+
+	failures := []api.SessionEvent{
+		legacyEvent("error: failed", "allow", base),
+		legacyEvent("error: failed", "allow", base.Add(time.Second)),
+	}
+	sig, err = r.Check(failures)
+	if err != nil {
+		t0.Fatalf("unexpected error for legacy failure events: %v", err)
+	}
+	if sig == nil {
+		t0.Fatal("expected explicit legacy error results to trigger")
+	}
+
+	denials := []api.SessionEvent{
+		legacyEvent("denied", "deny", base),
+		legacyEvent("user rejected", "confirm", base.Add(time.Second)),
+	}
+	sig, err = r.Check(denials)
+	if err != nil {
+		t0.Fatalf("unexpected error for legacy denial events: %v", err)
+	}
+	if sig != nil {
+		t0.Fatalf("legacy permission/approval denials must not count as execution failures: %+v", sig)
 	}
 }
 
 func TestConsecutiveToolFailureDefaultThreshold(t0 *testing.T) {
 	base := time.Now()
 	events := []api.SessionEvent{
-		toolEvent("job-1", "write_file", "", "confirm", base),
-		toolEvent("job-1", "write_file", "", "confirm", base.Add(time.Second)),
+		toolEventWithOutcome("job-1", "write_file", "error: failed", "allow", true, false, base),
+		toolEventWithOutcome("job-1", "write_file", "error: failed", "allow", true, false, base.Add(time.Second)),
 	}
 	r := ConsecutiveToolFailure{} // Threshold left zero -> defaults to 3
 	sig, err := r.Check(events)
@@ -132,7 +234,7 @@ func TestConsecutiveToolFailureDefaultThreshold(t0 *testing.T) {
 	if sig != nil {
 		t0.Errorf("expected no signal with only 2 failures against default threshold 3, got %+v", sig)
 	}
-	events = append(events, toolEvent("job-1", "write_file", "", "confirm", base.Add(2*time.Second)))
+	events = append(events, toolEventWithOutcome("job-1", "write_file", "error: failed", "allow", true, false, base.Add(2*time.Second)))
 	sig, err = r.Check(events)
 	if err != nil {
 		t0.Fatalf("unexpected error: %v", err)
@@ -209,6 +311,41 @@ func TestTokenSpikeRequiresMinSamplesBeforeComparing(t0 *testing.T) {
 	}
 }
 
+func TestTokenSpikeIgnoresMissingUsageSamples(t0 *testing.T) {
+	base := time.Now()
+	events := []api.SessionEvent{
+		modelEvent("job-1", 0, 0, base),
+		modelEvent("job-1", 0, 0, base.Add(time.Second)),
+		modelEvent("job-1", 0, 0, base.Add(2*time.Second)),
+		modelEvent("job-1", 10000, 10000, base.Add(3*time.Second)),
+	}
+	sig, err := (TokenSpike{Multiplier: 3, MinSamples: 3}).Check(events)
+	if err != nil {
+		t0.Fatalf("unexpected error: %v", err)
+	}
+	if sig != nil {
+		t0.Fatalf("missing usage must not count as baseline samples: %+v", sig)
+	}
+}
+
+func TestTokenSpikeDoesNotRepeatHistoricalOutlierWhenLatestIsNormal(t0 *testing.T) {
+	base := time.Now()
+	events := []api.SessionEvent{
+		modelEvent("job-1", 100, 50, base),
+		modelEvent("job-1", 100, 50, base.Add(time.Second)),
+		modelEvent("job-1", 100, 50, base.Add(2*time.Second)),
+		modelEvent("job-1", 5000, 5000, base.Add(3*time.Second)),
+		modelEvent("job-1", 110, 50, base.Add(4*time.Second)),
+	}
+	sig, err := (TokenSpike{Multiplier: 3, MinSamples: 3}).Check(events)
+	if err != nil {
+		t0.Fatalf("unexpected error: %v", err)
+	}
+	if sig != nil {
+		t0.Fatalf("historical outlier must not be re-reported after a normal latest call: %+v", sig)
+	}
+}
+
 func TestTokenSpikePropagatesUnmarshalError(t0 *testing.T) {
 	events := []api.SessionEvent{
 		{SessionID: "job-1", Kind: api.EventModelCall, Payload: json.RawMessage(`not json`)},
@@ -257,6 +394,48 @@ func TestSlowStepDoesNotTriggerWithinNormalRange(t0 *testing.T) {
 	}
 	if sig != nil {
 		t0.Errorf("expected no signal for steady cadence, got %+v", sig)
+	}
+}
+
+func TestSlowStepDoesNotReuseHistoricalOutlierWhenLatestTimestampRegresses(t0 *testing.T) {
+	base := time.Now()
+	events := []api.SessionEvent{
+		modelEvent("job-1", 10, 10, base),
+		modelEvent("job-1", 10, 10, base.Add(time.Second)),
+		modelEvent("job-1", 10, 10, base.Add(2*time.Second)),
+		modelEvent("job-1", 10, 10, base.Add(3*time.Second)),
+		modelEvent("job-1", 10, 10, base.Add(63*time.Second)),
+		modelEvent("job-1", 10, 10, base.Add(62*time.Second)),
+	}
+	sig, err := (SlowStep{Multiplier: 3, MinSamples: 3}).Check(events)
+	if err != nil {
+		t0.Fatalf("unexpected error: %v", err)
+	}
+	if sig != nil {
+		t0.Fatalf("invalid latest timestamp must not re-report an earlier outlier: %+v", sig)
+	}
+}
+
+func TestSlowStepDoesNotRepeatHistoricalOutlierWhenLatestIsNormal(t0 *testing.T) {
+	base := time.Now()
+	events := []api.SessionEvent{
+		modelEvent("job-1", 10, 10, base),
+		toolEvent("job-1", "read_file", "ok", "allow", base.Add(time.Second)),
+		modelEvent("job-1", 10, 10, base.Add(2*time.Second)),
+		toolEvent("job-1", "read_file", "ok", "allow", base.Add(3*time.Second)),
+		modelEvent("job-1", 10, 10, base.Add(4*time.Second)),
+		toolEvent("job-1", "read_file", "ok", "allow", base.Add(5*time.Second)),
+		modelEvent("job-1", 10, 10, base.Add(6*time.Second)),
+		modelEvent("job-1", 10, 10, base.Add(66*time.Second)),
+		toolEvent("job-1", "read_file", "ok", "allow", base.Add(67*time.Second)),
+		modelEvent("job-1", 10, 10, base.Add(68*time.Second)),
+	}
+	sig, err := (SlowStep{Multiplier: 3, MinSamples: 3}).Check(events)
+	if err != nil {
+		t0.Fatalf("unexpected error: %v", err)
+	}
+	if sig != nil {
+		t0.Fatalf("historical slow call must not be re-reported after a normal latest call: %+v", sig)
 	}
 }
 

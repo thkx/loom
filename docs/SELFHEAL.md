@@ -33,8 +33,7 @@
   "发到事件总线做前端展示"这类设计文档提过的其他用途）的通用性。
 
 **结论**：selfheal 规则引擎订阅 `step.after` Hook 作为"该检查一下了"的触发信号，但规则
-真正要分析的数据从 `eventlog.Logger.LoadEvents`（或者更精确地，增量读最近几条，见第3节）
-读，不是从 `HookCtx.Data` 读。这是对设计文档原方案的一处修正：**Hook 负责时机，事件日志
+真正要分析的数据从 `api.SessionLog.Load` 读取当前会话的事件，不是从 `HookCtx.Data` 读。这是对设计文档原方案的一处修正：**Hook 负责时机，事件日志
 负责数据，两者不是一回事**。
 
 ## 2. 检测规则：只做日志里已经有数据支撑的，不做需要新采集点的
@@ -43,8 +42,8 @@
 
 | 信号 | 设计文档的检测方式 | 现有数据够不够 | 这次设计的结论 |
 |---|---|---|---|
-| 重复犯错 | 同一工具+相似参数连续失败 N 次 | ✅ 够——`tool_call` 事件的 `name`/`args`/`action` 字段就是这个规则需要的全部数据，`action != "allow"` 或 `result` 为空表示这次调用没有成功执行 | **做**：`ConsecutiveToolFailure` 规则 |
-| 资源异常 | 单步耗时、token 消耗突增 | ✅ 够——`model_call` 事件的 `Time` 字段能算耗时，`Response.Usage` 能算 token；需要一个"正常范围"的基线，但基线可以是"和同一会话前几次调用的简单滑动平均比"，不需要额外采集点 | **做**：`TokenSpike`/`SlowStep` 规则 |
+| 重复犯错 | 同一工具+相似参数连续失败 N 次 | ✅ 够——`tool_call` 事件记录 `name`、`executed` 和 `approved`；只有实际执行且获准的调用才算成功，空字符串可以是合法成功结果 | **做**：`ConsecutiveToolFailure` 规则 |
+| 资源异常 | 单步耗时、token 消耗突增 | ✅ 够——`model_call` 事件的 `Time` 字段能算耗时，`Response.Usage` 能算 token；需要一个"正常范围"的基线，但基线可以是"和同一会话此前模型调用的平均值比"，不需要额外采集点；规则只评估最新一次模型调用，避免重复报告历史异常 | **做**：`TokenSpike`/`SlowStep` 规则 |
 | 偏离目标 | 每隔几步让 verifier 看一眼"当前动作是否还服务于原始任务" | ❌ 不够——这个检测方式本身要再调一次模型（verifier），不是"读现有数据就能判断"，是一个新的、有真实成本（延迟+费用）的动作。设计文档原话也承认这是"让 verifier 看一眼"，不是免费的规则匹配 | **这次不做**：标成需要决策的待办，见第4节 |
 | 状态不一致 | 用工作区 git diff / 测试结果校验，不只信模型自己的总结 | ❌ 不够——`code` 包的 `write_file`/`run_command` 没有接入任何 git 操作（`plugins/exec/*` 的沙箱执行器也没有 git 相关的快照机制，见下一节），现在没有"工作区快照"这个概念可以拿来对比 | **这次不做**：依赖第3节讨论的快照能力，那部分本身也还没有，不能先做依赖一个不存在能力的规则 |
 
@@ -71,6 +70,8 @@
 一部分顺带做掉。**这次（第7节）单独把这块设计补上**——补的是设计，不是代码，第7节会
 说明为什么不写代码的理由和这里一致。
 
+**重复检测约束**：`step.after` 每次都会读取完整会话事件，因此规则必须只评估最新的相关事件/当前失败 streak，不能每次都返回历史上第一次命中的异常。规则信号携带源事件 ID，插件按 Session + AnomalyKind 记住最近一次已报告的事件，避免同一事件在相邻 Hook 触发时重复注入 Steer；新事件形成的新异常仍可正常报告。
+
 ## 4. 这次设计做什么、不做什么
 
 **做**：
@@ -80,8 +81,8 @@
    - 规则接口 `Rule interface { Check(ctx, events []api.SessionEvent) (*AnomalySignal, error) }`，
      规则本身只读事件日志，不碰 Hook。
    - `ConsecutiveToolFailure`（同工具连续失败 N 次，N 可配置）。
-   - `TokenSpike`/`SlowStep`（和会话内此前几次调用的滑动平均比，超过阈值倍数触发）。
-   - 一个 `step.after` Hook 订阅者：收到触发信号后，调 `eventlog.Logger.LoadEvents` 读
+   - `TokenSpike`/`SlowStep`（只评估最新一次模型调用；TokenSpike 忽略缺失用量，SlowStep 忽略非正耗时；与此前有效样本的平均值比较，历史异常不会在后续步骤重复触发）。
+   - 一个 `step.after` Hook 订阅者：收到触发信号后，调 `api.SessionLog.Load` 读
      这个会话目前的全部事件，跑完所有规则，命中就 `Hooks.Emit` 一次 `anomaly.detected`
      （这是 selfheal 内部自己触发自己订阅的另一个事件，不是外部谁在等这个事件——目前
      没有其他订阅者在等 `anomaly.detected`，这次设计里 selfheal 包自己订阅自己发的事件，
@@ -201,58 +202,43 @@ type Snapshot interface {
 }
 ```
 
-### 7.3 具体实现形状：`plugins/snapshot/git`
+### 7.3 快照实现方案审查：原 stash 方案不能恢复到检查点
 
-```go
-// plugins/snapshot/git 实现 Snapshot 接口，用 git 的 commit 对象当句柄。
-// 只在 workDir 已经是 git 仓库时工作（exec.Command("git", "rev-parse", "--git-dir")
-// 判断），不是就返回 ok=false，不报错——"这个目录没法快照"是正常情况，不是异常。
-```
+**结论：原先提出的 `git stash create` + `git stash apply <hash>` 方案是错误的，不能作为 Snapshot.Restore 的实现。**
 
-**Capture 的具体做法**：不创建新 commit 到当前分支（会污染用户自己的提交历史，
-用户下次 `git log` 会看到一堆 selfheal 自动生成的提交，这是不可接受的）。改用
-`git stash create`（创建一个 stash 对象但不应用、不改变工作区、不出现在
-`git stash list` 里，只返回一个可以之后 `git stash apply <hash>` 的哈希）——
-这正好是"记录当前状态，不打扰用户正常工作流"这个要求的现成解法，不需要发明新机制。
-未跟踪的新文件（`git stash create` 默认不包含）需要额外处理：如果发现 Capture 时
-有未跟踪文件，一并记录文件列表到句柄里（比如 `handle = stashHash + ":" + 文件列表的
-清单文件路径`），Restore 时除了 `git stash apply` 还要恢复这些文件——这是实现时
-需要补的一个细节，这次设计先把问题点出来，具体编码留给真正写代码的时候做。
+原因：
 
-**Restore 的具体做法**：`git stash apply <hash>`（不用 `git stash pop`，因为 pop
-会从 stash 列表删除——这个句柄根本不在列表里，pop 语义不适用；`apply` 不删除，
-可以被多次使用，万一同一个句柄需要被用来恢复多次也不会出错）。
+- `git stash create` 只创建一个 stash-like commit 对象，不会改变当前工作区。
+- `git stash apply <hash>` 的语义是把该对象记录的改动重新应用到当前工作区；它不是把工作区替换成快照时的状态。
+- 如果 Agent 在 Capture 之后修改了文件，Restore 时再 apply 旧快照，只会尝试把快照时相对 HEAD 的改动叠加到当前内容上，可能冲突，也不能保证移除 Agent 新增或修改的内容。
+- 默认 stash 也不包含未跟踪文件；单独记录文件名清单仍不足以恢复这些文件在 Capture 时的内容。
+- 即使使用 `git stash apply --index`，也只是尝试恢复快照中的 staged 状态，不会改变 apply 的叠加语义。
 
-### 7.4 Level 3 的分级决策怎么接进来
+因此，不能把 `git stash apply` 描述成回滚，也不能据此开始实现 `plugins/snapshot/git`。此前第 7.3 节的方案撤回。
 
-设计文档第 11.2 节 Level 3 的原话是"回滚到上一个检查点，丢弃这一步改动，换思路重来"。
-这次设计把"检查点"具体化成"每个 DAG 步骤/ReAct 步骤开始前的一次 `Capture`"：
+**后续候选方向（尚未选定）：**
 
-- `dag.Executor.runOne` 在调用 `ag.Run`/`ag.RunHistory` **之前**调一次 `Capture`，
-  把句柄和这一步的结果一起存（复用 `StepSaver` 已有的落库路径，不需要新表——句柄
-  是一个字符串，塞进 `StepRow` 新增一个字段就够）。
-- selfheal 的决策层（`plugins/selfheal/plugin.go` 的 `onAnomalyDetected`）升级到
-  Level 3 时，调 `Restore(ctx, workDir, 这一步 Capture 时存的句柄)`，再按 Level 2
-  的方式重新规划——"丢弃这一步改动，换思路重来"里"丢弃改动"这部分现在有了真实的
-  实现，不再是空话。
-- **这次设计不实现 Level 3 的决策逻辑本身**（`plugins/selfheal` 目前只接了
-  Level 0/1，见本文档第4节），这里只设计 Snapshot 接口和它怎么嵌入
-  `dag.Executor` 的调用点，不展开"selfheal 什么时候应该触发 Level 3"的判断规则——
-  那是检测规则本身的问题（第2节已经收窄到"连续失败"和"token/耗时异常"两类，
-  这两类信号目前都只触发 Level 0/1，没有一条规则的严重程度设计成直接跳到
-  Level 3，这次也不新增这样的规则，保持范围聚焦）。
+1. 让 Agent 从一开始就在独立 Git worktree 中工作，以独立工作区/提交对象表达步骤检查点，避免直接改动用户当前 worktree。
+2. 若继续支持直接在现有 worktree 上执行，则必须明确保存并恢复 HEAD、index、已跟踪文件的 staged/unstaged 状态、未跟踪文件内容，以及必要的子模块状态；同时要处理 ignored 文件、冲突状态、外部并发修改和进程崩溃。单纯保存一个 stash hash 不够。
+
+无论选择哪条路线，都必须先定义工作区独占/并发修改策略和崩溃恢复行为，再实现 Snapshot 接口。快照句柄还必须能在进程重启后解析，不能只保存在内存里。
+
+### 7.4 Level 3 与 DAG 的集成仍然是待设计项
+
+设计文档第 11.2 节 Level 3 的原话是“回滚到上一个检查点，丢弃这一步改动，换思路重来”。但上一节已经确认，当前 stash 方案无法兑现这个承诺，因此暂时不能把 Capture/Restore 接进 `dag.Executor.runOne`，也不应为了存储一个尚无可靠语义的字符串而给 `StepRow` 增加字段。
+
+正确顺序应当是：
+
+1. 先选定并验证快照实现，证明 Restore 能在失败和重启场景下恢复到精确检查点。
+2. 明确并发用户编辑、ignored/untracked 文件、子模块和外部副作用的边界。
+3. 再定义快照句柄的持久化位置、生命周期和清理策略。
+4. 最后才把 Capture 接入 DAG/ReAct 步骤边界，并让 selfheal 在策略允许时调用 Restore。
+
+selfheal 当前只接 Level 0/1。Level 3 不因有设计文档就视为已实现；在快照语义通过独立验收之前，异常处理只能继续使用现有重试/replan/人工介入路径。
 
 ### 7.5 明确排除的部分
 
-- **overlay 文件系统快照**（设计文档原方案的另一个选项）：这次只做 git stash 这
-  一种实现。overlay 快照的好处是不要求工作目录是 git 仓库，但代价是需要操作系统
-  级的 overlay 文件系统支持（Linux 的 OverlayFS，macOS 没有直接对应物），跨平台
-  实现复杂度远高于"调用已经在 PATH 里的 git 命令"，而且 Loom 本来就已经要求用户
-  装了 git（`plugins/exec/*` 的 `.git` 只读挂载逻辑已经假设它可能存在）。
-- **非 git 仓库的回滚支持**：第7.1节已经确定不自动 `git init`，所以这类工作目录
-  永远拿到 `ok=false`，selfheal 的 Level 3 在这种情况下应该直接退化成 Level 2
-  （replan，不尝试回滚）——这不是这次要解决的缺口，是诚实反映"回滚能力有前提
-  条件，不满足就该降级，不该假装能做到"。
-- **`run_command` 副作用的任何形式的回滚或补偿机制**（比如记录"这一步调用过哪些
-  外部 API，失败时尝试调用反向操作"）：第7.2节已经说明这是结构性做不到的事，不是
-  这次设计范围收窄的问题。
+- **把 `git stash apply` 当作 Restore**：已在第 7.3 节判定不正确，禁止按旧方案实现。
+- **非 Git 工作区的通用快照**：仍未解决。不能自动对用户目录执行 `git init`，也不能假设 Git 快照覆盖 Git 忽略的文件。
+- **`run_command` 的外部副作用回滚或补偿**：工作区文件快照无法撤销邮件发送、外部 API 调用、数据库写入等工作区之外的副作用。不可逆工具仍需要独立的权限/幂等策略。
+

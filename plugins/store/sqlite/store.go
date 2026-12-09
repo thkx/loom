@@ -103,6 +103,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_users_name ON users(name);
 type Store struct{ DB *sql.DB }
 
 func Open(path string) (*Store, error) {
+	if err := secureSQLiteFilePermissions(path, true); err != nil {
+		return nil, fmt.Errorf("secure SQLite file permissions before open: %w", err)
+	}
 	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(ON)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -137,19 +140,52 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	if err := ensureArtifactSchema(db); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if _, err := db.Exec("CREATE INDEX IF NOT EXISTS idx_jobs_workspace_created ON jobs(workspace_id, created_at DESC)"); err != nil {
 		db.Close()
 		return nil, err
 	}
-	// Raw session events may contain user code and tool output. Keep the local
-	// database owner-readable only on Unix-like systems; Windows uses its ACLs.
-	if runtime.GOOS != "windows" && path != ":memory:" && !strings.HasPrefix(path, "file:") {
-		if err := os.Chmod(path, 0o600); err != nil {
-			db.Close()
-			return nil, err
-		}
+	// Raw session events may contain user code and tool output. Tighten the
+	// database and any active WAL/SHM sidecars; Windows uses its file ACLs.
+	if err := secureSQLiteFilePermissions(path, false); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("secure SQLite file permissions: %w", err)
 	}
 	return &Store{DB: db}, nil
+}
+
+// secureSQLiteFilePermissions applies owner-only permissions to a file-backed
+// SQLite database and its WAL/SHM sidecars. Creating the main file before
+// SQLite opens it avoids a window where a newly created database is broader
+// than intended. URI and in-memory DSNs are left to the caller.
+func secureSQLiteFilePermissions(path string, createMain bool) error {
+	if runtime.GOOS == "windows" || path == ":memory:" || strings.HasPrefix(path, "file:") {
+		return nil
+	}
+	mainFlags := os.O_RDWR
+	if createMain {
+		mainFlags |= os.O_CREATE
+	}
+	main, err := os.OpenFile(path, mainFlags, 0o600)
+	if err != nil {
+		return err
+	}
+	if err := main.Chmod(0o600); err != nil {
+		_ = main.Close()
+		return err
+	}
+	if err := main.Close(); err != nil {
+		return err
+	}
+	for _, suffix := range []string{"-wal", "-shm"} {
+		if err := os.Chmod(path+suffix, 0o600); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
 }
 
 // ensureStepInputColumn upgrades databases created before DAG steps persisted

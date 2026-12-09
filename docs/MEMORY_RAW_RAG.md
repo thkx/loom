@@ -1,6 +1,6 @@
 # RAW-RAG 记忆系统设计
 
-> 状态：R2 第一版 workspace-scoped 词法检索已实现，并接入 coder/researcher Agent；已加入相邻事件扩展、去重、字符预算和检索 trace。R1 数据治理与 R2 离线质量评测仍未完成。本文区分已实现能力和明确未实现项。
+> 状态：R2 第一版 workspace-scoped 词法检索已实现，并接入 coder/researcher Agent；已加入相邻事件扩展、去重、字符预算和检索 trace。Artifact V4 的 SQLite Blob/Ref、Capture、Export、Import 与 CLI 已在独立 Draft PR 中实现并通过 GitHub CI，尚待合并；GitHub 原生 macOS Runner 已通过本轮测试，用户自己的 macOS 环境验收仍待完成。R1 数据治理与 R2 真实任务质量评测仍未完成。本文区分已实现能力和明确未实现项。
 
 ## 1. 目标与原则
 
@@ -23,7 +23,7 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 | SQLite `jobs` | 保存任务标题、状态、结果、错误、workspace_id 和规范化 workspace_path | 任务级元数据，状态字段可变，不是只追加事件日志；workspace_id 由 CLI 对规范化工作区绝对路径做 SHA-256 得到 |
 | SQLite `steps` | 保存 DAG 步骤的 Agent、原始输入、依赖、状态和结果 | 执行结构和恢复检查点 |
 | `FactStore` / `facts` 表 | 按 job 隔离的版本化键值黑板 | 任务内临时共享状态，不等同跨 job 长期记忆 |
-| 工作区文件工具 | 读写当前工作区文件 | 当前没有独立的不可变 artifact archive；部分内容会通过工具事件进入 session log |
+| 工作区文件工具 / Artifact Store | 读写当前工作区文件；明确捕获的文件进入 workspace-scoped Blob/Ref 存储 | Artifact V4 已实现 SQLite 内容寻址 Blob、来源 Ref、路径约束捕获、导出/导入和显式删除；不扫描归档整个工作区 |
 | Retrieval / FTS / Embedding | 已实现 workspace-scoped FTS5/trigram 原始事件检索与只读 `memory_search` Agent 工具；Embedding 尚未实现 | 基础跨 job 词法检索已可用；上下文扩展、检索追踪和语义检索仍待完善 |
 
 会话事件日志是已有 raw 记录基础，不应再复制一份内容相同的“总记忆表”。任务状态表和事实黑板也不应被误认为原始会话档案。
@@ -102,7 +102,7 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 - `SearchEvents` 返回脱敏 projection；memory tool 对命中内容和相邻 raw events 再执行一次同一脱敏器，避免相邻上下文绕过 projection。原始事件仍可通过内部 `LoadEvents` 用于回放。
 - Memory Export V3 仍原样导出原始 payload，并在 job 记录中保留 `execution_mode` 作为来源 provenance；未来导入必须无条件将记录写为 `archive`，不能信任导出文件中的模式。SHA-256 trailer 只检测意外损坏/截断，不提供加密、访问控制或恶意篡改防护。
 - 模型供应商的 HTTP 认证头不属于 `api.Request`，当前这条日志路径不会主动记录传输层 Authorization header；但消息、工具内容和模型输出本身仍可能带有秘密。
-- 当前权限措施只覆盖 Unix-like 系统的 SQLite 主文件 chmod 0600；它不是静态加密，也不能替代对 WAL/备份/导出文件的独立保护。Windows 权限依赖文件 ACL。
+- 当前权限措施覆盖 Unix-like 系统的 SQLite 主文件和显式配置的 trace 日志文件（均为 0600）；它不是静态加密，也不能替代对 WAL/SHM、备份、导出和导入临时文件的独立保护。Windows 权限依赖文件 ACL。静态加密方案仍在评估，见 [Raw Data At-Rest Encryption](design/raw-data-at-rest-encryption.md)。
 
 **实现决策：不在当前原始事件上做不可逆的静默脱敏。** 这会改变 RAW source，损害回放和来源证据。也不把“正则扫描后提示用户”误称为数据保护，因为明文仍会进入 SQLite、FTS 和导出。
 
@@ -134,7 +134,7 @@ Memory Export V3 在 job record 中增加 `execution_mode`，用于保留导出�
 - [x] 完成 session event payload 写入、检索和导出链路安全审查。
 - [x] 将 Agent 检索改为独立脱敏 projection，原始 session event 保持不变；启发式脱敏不等于完整 DLP 或静态加密。
 - [ ] 设计并实现 raw SQLite 数据静态加密与密钥生命周期。
-- 定义 artifact capture 的最小入口与内容哈希；只归档明确产生/引用的工程产物，不扫描复制整个工作区。
+- [x] 定义 artifact capture 的最小入口与内容哈希；Artifact V4 仅归档明确产生/引用的工程产物，不扫描复制整个工作区。Blob/Ref、workspace 路径约束、V4 Export/Import 和 CLI 已实现于 Draft PR #29；尚待合并；GitHub 原生 macOS Runner 已通过本轮测试，用户自己的 macOS 环境验收仍待完成。
 - [x] 提供 `loom memory export`：按 workspace 导出版本化 JSONL（格式版本 3；job 记录包含来源 `execution_mode`），包含 jobs、DAG steps 和原始 session_events；末尾 checksum 记录提供覆盖 header/job/step/event 行（含换行符）的 SHA-256 完整性校验，FTS 派生索引不导出，可由 raw source 重建。命令拒绝覆盖已有文件，Unix-like 系统输出权限为 0600；当前提供导出，不提供导入。
 - 验收：跨 job 的原始事件和 artifact 能按 workspace 查询；索引删除后可以重建；来源定位不丢失；不同 workspace 之间无交叉结果。
 
@@ -145,7 +145,7 @@ Memory Export V3 在 job record 中增加 `execution_mode`，用于保留导出�
 - [x] 暴露最小 Search 接口，并接入 coder/researcher 的只读 `memory_search` 工具；没有 workspace 身份时拒绝检索，结果标记为不可信数据。工具层限制最多 10 条、每条 payload 最多 4,000 字符。
 - [x] 命中事件扩展同 session 前后各一条事件；去重命中和上下文 event ID；按 UTF-8 rune 边界实施 16,000 字符总 payload 预算（单条命中最多 4,000、上下文事件最多 2,000）。
 - [x] 返回 retrieval trace：query、workspace scope、检索策略、匹配/返回数量、上下文事件数量和截断状态；该工具输出也会进入 session event log。
-- [x] 建立第一版离线回归查询集：覆盖 PostgreSQL 连接池、SQLite WAL checkpoint、DAG resume、跨 workspace 和无关查询；断言预期结果集合完全匹配。它是确定性回归测试，不等同于广泛语义检索 benchmark。
+- [x] 建立并扩展第一版离线回归查询集：覆盖 PostgreSQL 连接池、SQLite WAL checkpoint、SQLite busy_timeout、DAG resume/idempotency、Docker sandbox 权限、跨 workspace 和无关查询；断言预期结果集合、重复项和宏平均 precision/recall。详细范围与局限见 [RAW-RAG Retrieval Evaluation](RAW_RAG_RETRIEVAL_EVAL.md)。它仍是确定性词法回归测试，不等同于真实任务 benchmark。
 - [ ] 用真实工程任务扩展查询集，评估 precision/recall、误召回和排序质量；再决定是否需要 token-aware 预算、自动上下文注入或引入 Embedding。
 - 验收：给定任务查询能返回正确 workspace 的原始证据，并且每条结果可回溯到 source ID。
 

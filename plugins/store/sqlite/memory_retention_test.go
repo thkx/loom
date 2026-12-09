@@ -167,6 +167,64 @@ func TestSessionEventRetentionIsWorkspaceScopedAndKeepsDerivedIndexConsistent(t 
 	}
 }
 
+func TestEmptySessionJobPrefixIsNeverAttributed(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(filepath.Join(t.TempDir(), "memory-empty-owner.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	// JobStart currently accepts an empty ID even though normal orchestration
+	// generates non-empty IDs. Historical/malformed ":step" sessions must not
+	// become attributable merely because an empty-ID jobs row exists.
+	if err := store.JobStart("", "malformed ownership fixture", "workspace-empty", "/work/empty"); err != nil {
+		t.Fatalf("create empty-ID legacy fixture: %v", err)
+	}
+	if err := store.JobEnd("", "done", 0, nil, ""); err != nil {
+		t.Fatalf("complete empty-ID legacy fixture: %v", err)
+	}
+	event := eventlog.Row{
+		ID: "event-empty-owner", SessionID: ":step", Seq: 0,
+		Kind: "tool_call", Time: time.Unix(100, 0),
+		Payload: `{"text":"malformed ownership marker"}`,
+	}
+	if err := store.AppendEvent(event); err != nil {
+		t.Fatalf("append malformed session event: %v", err)
+	}
+
+	hits, err := store.SearchEvents(ctx, "workspace-empty", "malformed ownership marker", 10)
+	if err != nil {
+		t.Fatalf("search malformed session event: %v", err)
+	}
+	if len(hits) != 0 {
+		t.Fatalf("empty derived Job ID must not expose search evidence: %+v", hits)
+	}
+
+	cutoff := time.Unix(200, 0)
+	preview, err := store.PreviewSessionEventRetention(ctx, "workspace-empty", cutoff)
+	if err != nil {
+		t.Fatalf("preview malformed session event: %v", err)
+	}
+	if preview.Events != 0 {
+		t.Fatalf("empty derived Job ID must not be eligible for retention: %+v", preview)
+	}
+	deleted, err := store.PruneSessionEventsBefore(ctx, "workspace-empty", cutoff)
+	if err != nil {
+		t.Fatalf("prune malformed session event: %v", err)
+	}
+	if deleted != 0 {
+		t.Fatalf("empty derived Job ID must remain unattributed, deleted=%d", deleted)
+	}
+	var remaining int
+	if err := store.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM session_events WHERE id=?", event.ID).Scan(&remaining); err != nil {
+		t.Fatalf("count preserved malformed event: %v", err)
+	}
+	if remaining != 1 {
+		t.Fatalf("unattributed event must be preserved, count=%d", remaining)
+	}
+}
+
 func TestSessionEventRetentionRejectsMissingScopeAndCutoff(t *testing.T) {
 	store, err := Open(filepath.Join(t.TempDir(), "memory-retention-validation.db"))
 	if err != nil {

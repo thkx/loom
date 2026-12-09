@@ -120,13 +120,20 @@ func TestSearchEventsOfflineQuerySet(t *testing.T) {
 	}
 	defer store.Close()
 
+	// These fixtures model recurring engineering investigations. Each query
+	// has an explicit relevant set; unrelated records deliberately share some
+	// vocabulary to exercise false-positive control.
 	fixtures := []struct {
 		job, workspace, payload string
 	}{
-		{"job-pg", "workspace-a", `{"text":"PostgreSQL connection pool saturation and pgx limits"}`},
-		{"job-sqlite", "workspace-a", `{"text":"SQLite WAL checkpoint and database backup"}`},
-		{"job-dag", "workspace-a", `{"text":"DAG resume replays complete tool call rounds"}`},
-		{"job-other", "workspace-b", `{"text":"PostgreSQL connection pool configuration"}`},
+		{"job-pg-pool", "workspace-a", `{"text":"PostgreSQL connection pool saturation pgx MaxConns timeout investigation"}`},
+		{"job-pg-tuning", "workspace-a", `{"text":"PostgreSQL connection pool sizing and idle connection tuning"}`},
+		{"job-pg-index", "workspace-a", `{"text":"PostgreSQL query planner and composite index regression"}`},
+		{"job-sqlite-wal", "workspace-a", `{"text":"SQLite WAL checkpoint busy timeout and backup recovery"}`},
+		{"job-sqlite-lock", "workspace-a", `{"text":"SQLite database is locked busy_timeout transaction retry"}`},
+		{"job-dag-resume", "workspace-a", `{"text":"DAG resume retry idempotency after worker interruption"}`},
+		{"job-sandbox", "workspace-a", `{"text":"Docker sandbox permission denied workspace mount troubleshooting"}`},
+		{"job-other", "workspace-b", `{"text":"PostgreSQL connection pool saturation in another project"}`},
 	}
 	for i, fixture := range fixtures {
 		if err := store.JobStart(fixture.job, "offline retrieval fixture", fixture.workspace, "/work/"+fixture.workspace); err != nil {
@@ -145,12 +152,15 @@ func TestSearchEventsOfflineQuerySet(t *testing.T) {
 		name, workspace, query string
 		want                   []string
 	}{
-		{"postgres connection pool", "workspace-a", "PostgreSQL connection pool", []string{"event-job-pg"}},
-		{"sqlite checkpoint", "workspace-a", "SQLite WAL checkpoint", []string{"event-job-sqlite"}},
-		{"dag resume", "workspace-a", "DAG resume", []string{"event-job-dag"}},
-		{"other workspace", "workspace-b", "PostgreSQL connection pool", []string{"event-job-other"}},
+		{"pool saturation diagnosis", "workspace-a", "PostgreSQL connection pool", []string{"event-job-pg-pool", "event-job-pg-tuning"}},
+		{"wal checkpoint recovery", "workspace-a", "SQLite WAL checkpoint", []string{"event-job-sqlite-wal"}},
+		{"sqlite lock retry", "workspace-a", "SQLite busy_timeout", []string{"event-job-sqlite-lock"}},
+		{"dag interrupted resume", "workspace-a", "DAG resume retry idempotency", []string{"event-job-dag-resume"}},
+		{"sandbox mount permissions", "workspace-a", "Docker sandbox permission denied", []string{"event-job-sandbox"}},
+		{"workspace isolation", "workspace-b", "PostgreSQL connection pool saturation", []string{"event-job-other"}},
 		{"unrelated query", "workspace-a", "Redis vector database", nil},
 	}
+	var precisionSum, recallSum float64
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			hits, err := store.SearchEvents(context.Background(), tc.workspace, tc.query, 10)
@@ -164,15 +174,31 @@ func TestSearchEventsOfflineQuerySet(t *testing.T) {
 			if len(got) != len(hits) {
 				t.Fatalf("query returned duplicate event IDs: %+v", hits)
 			}
-			if len(got) != len(tc.want) {
-				t.Fatalf("precision/recall mismatch for %q: got %v want %v", tc.query, got, tc.want)
-			}
-			for _, want := range tc.want {
-				if _, ok := got[want]; !ok {
-					t.Fatalf("query %q missed expected evidence %q; got %v", tc.query, want, got)
+			truePositive := 0
+			want := make(map[string]struct{}, len(tc.want))
+			for _, id := range tc.want {
+				want[id] = struct{}{}
+				if _, ok := got[id]; ok {
+					truePositive++
 				}
 			}
+			precision, recall := 1.0, 1.0
+			if len(got) > 0 {
+				precision = float64(truePositive) / float64(len(got))
+			}
+			if len(want) > 0 {
+				recall = float64(truePositive) / float64(len(want))
+			}
+			if precision != 1 || recall != 1 {
+				t.Fatalf("precision/recall mismatch for %q: precision=%.2f recall=%.2f got=%v want=%v", tc.query, precision, recall, got, want)
+			}
+			precisionSum += precision
+			recallSum += recall
 		})
+	}
+	if precisionSum/float64(len(cases)) != 1 || recallSum/float64(len(cases)) != 1 {
+		t.Fatalf("offline set macro metrics must be 1.0: precision=%.3f recall=%.3f",
+			precisionSum/float64(len(cases)), recallSum/float64(len(cases)))
 	}
 }
 
@@ -221,6 +247,55 @@ func TestDeletingRawEventRemovesDerivedSearchEntry(t *testing.T) {
 	}
 	if len(afterRebuild) != 0 {
 		t.Fatalf("deleted raw event reappeared after index rebuild: %+v", afterRebuild)
+	}
+}
+
+func TestRebuildEventSearchIndexRecoversFromMissingFTSEntries(t *testing.T) {
+	store := newTestStore(t)
+	if err := store.JobStart("job-index-recovery", "index recovery fixture", "workspace-index-recovery", "/work/index-recovery"); err != nil {
+		t.Fatalf("create job: %v", err)
+	}
+	if err := store.JobEnd("job-index-recovery", "done", 0, nil, ""); err != nil {
+		t.Fatalf("complete job: %v", err)
+	}
+	event := eventlog.Row{
+		ID: "event-index-recovery", SessionID: "job-index-recovery:session",
+		Seq: 0, Kind: "tool_call", Payload: `{"text":"recoverable projection marker"}`,
+	}
+	if err := store.AppendEvent(event); err != nil {
+		t.Fatalf("append event: %v", err)
+	}
+
+	// Simulate a lost derived index while its external-content projection remains.
+	if _, err := store.DB.Exec("DROP TABLE session_event_search_fts"); err != nil {
+		t.Fatalf("drop derived FTS index: %v", err)
+	}
+	if _, err := store.DB.Exec(`CREATE VIRTUAL TABLE session_event_search_fts USING fts5(
+		session_id UNINDEXED,
+		kind UNINDEXED,
+		payload,
+		content='session_event_search_projection',
+		content_rowid='rowid',
+		tokenize='trigram'
+	)`); err != nil {
+		t.Fatalf("recreate empty derived FTS index: %v", err)
+	}
+	if err := store.RebuildEventSearchIndex(); err != nil {
+		t.Fatalf("rebuild stale FTS index: %v", err)
+	}
+	hits, err := store.SearchEvents(context.Background(), "workspace-index-recovery", "recoverable projection marker", 10)
+	if err != nil {
+		t.Fatalf("search rebuilt index: %v", err)
+	}
+	if len(hits) != 1 || hits[0].Event.ID != event.ID {
+		t.Fatalf("rebuilt index did not recover source event: %+v", hits)
+	}
+	loaded, err := store.LoadEvents(event.SessionID)
+	if err != nil {
+		t.Fatalf("load authoritative event: %v", err)
+	}
+	if len(loaded) != 1 || loaded[0].Payload != event.Payload {
+		t.Fatalf("index rebuild changed raw event payload: %+v", loaded)
 	}
 }
 
@@ -330,5 +405,60 @@ func TestMemorySearchProjectionRedactsSecretsButPreservesRawEvidence(t *testing.
 	}
 	if strings.Contains(rebuilt, "sk-1234567890abcdefghijkl") {
 		t.Fatalf("rebuild reintroduced a secret into projection: %s", rebuilt)
+	}
+}
+
+func TestRebuildEventSearchIndexFailureRollsBackProjectionAndTriggers(t *testing.T) {
+	store := newTestStore(t)
+	if err := store.JobStart("job-rebuild-rollback", "rebuild rollback fixture", "workspace-rebuild-rollback", "/work/rebuild-rollback"); err != nil {
+		t.Fatalf("create job: %v", err)
+	}
+	first := eventlog.Row{
+		ID: "event-before-failed-rebuild", SessionID: "job-rebuild-rollback:session",
+		Seq: 0, Kind: "tool_call", Payload: `{"text":"existing projection survives failed rebuild"}`,
+	}
+	if err := store.AppendEvent(first); err != nil {
+		t.Fatalf("append initial event: %v", err)
+	}
+
+	// Force the projection replacement to fail after RebuildEventSearchIndex
+	// has transactionally dropped its maintenance triggers.
+	if _, err := store.DB.Exec(`CREATE TRIGGER fail_projection_rebuild
+		BEFORE INSERT ON session_event_search_projection
+		BEGIN
+			SELECT RAISE(ABORT, 'injected projection rebuild failure');
+		END`); err != nil {
+		t.Fatalf("install failure trigger: %v", err)
+	}
+	if err := store.RebuildEventSearchIndex(); err == nil {
+		t.Fatal("expected injected projection rebuild failure")
+	}
+
+	// The failed transaction must restore both the old projection/index and
+	// the projection maintenance triggers.
+	hits, err := store.SearchEvents(context.Background(), "workspace-rebuild-rollback", "existing projection survives", 10)
+	if err != nil {
+		t.Fatalf("search after failed rebuild: %v", err)
+	}
+	if len(hits) != 1 || hits[0].Event.ID != first.ID {
+		t.Fatalf("failed rebuild changed the previous searchable projection: %+v", hits)
+	}
+
+	if _, err := store.DB.Exec("DROP TRIGGER fail_projection_rebuild"); err != nil {
+		t.Fatalf("remove injected failure trigger: %v", err)
+	}
+	second := eventlog.Row{
+		ID: "event-after-failed-rebuild", SessionID: first.SessionID,
+		Seq: 1, Kind: "tool_call", Payload: `{"text":"append after failed rebuild"}`,
+	}
+	if err := store.AppendEvent(second); err != nil {
+		t.Fatalf("append event after failed rebuild: %v", err)
+	}
+	appended, err := store.SearchEvents(context.Background(), "workspace-rebuild-rollback", "append after failed rebuild", 10)
+	if err != nil {
+		t.Fatalf("search event appended after failed rebuild: %v", err)
+	}
+	if len(appended) != 1 || appended[0].Event.ID != second.ID {
+		t.Fatalf("projection maintenance trigger was not restored after rollback: %+v", appended)
 	}
 }

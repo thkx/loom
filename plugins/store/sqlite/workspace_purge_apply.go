@@ -1,0 +1,99 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+)
+
+// ApplyWorkspacePurge takes a fresh ownership snapshot while holding SQLite's
+// writer reservation, then deletes only rows attributable to that exact
+// workspace. Preview results are never accepted as deletion authority.
+func (s *Store) ApplyWorkspacePurge(ctx context.Context, workspaceID string) (WorkspacePurgeCounts, error) {
+	var counts WorkspacePurgeCounts
+	if ctx == nil {
+		return counts, errors.New("workspace purge apply context is required")
+	}
+	if err := ctx.Err(); err != nil {
+		return counts, err
+	}
+	if strings.TrimSpace(workspaceID) == "" {
+		return counts, errors.New("workspace ID is required for purge apply")
+	}
+
+	err := withImmediateConnTx(ctx, s.DB, func(conn *sql.Conn) error {
+		// A connection-local table captures the exact Job ID set before any
+		// deletion. It also avoids SQLite's host-parameter limit for large workspaces.
+		if _, err := conn.ExecContext(ctx, `CREATE TEMP TABLE IF NOT EXISTS loom_workspace_purge_job_ids (
+			id TEXT PRIMARY KEY
+		)`); err != nil {
+			return fmt.Errorf("create workspace purge job snapshot: %w", err)
+		}
+		if _, err := conn.ExecContext(ctx, "DELETE FROM loom_workspace_purge_job_ids"); err != nil {
+			return fmt.Errorf("reset workspace purge job snapshot: %w", err)
+		}
+		if _, err := conn.ExecContext(ctx, `INSERT INTO loom_workspace_purge_job_ids(id)
+			SELECT id FROM jobs WHERE workspace_id=?`, workspaceID); err != nil {
+			return fmt.Errorf("capture workspace purge job IDs: %w", err)
+		}
+
+		countsByQuery := []struct {
+			query string
+			dest  *int64
+		}{
+			{`SELECT COUNT(*) FROM loom_workspace_purge_job_ids`, &counts.Jobs},
+			{`SELECT COUNT(*) FROM steps WHERE job IN (SELECT id FROM loom_workspace_purge_job_ids)`, &counts.Steps},
+			{`SELECT COUNT(*) FROM facts WHERE job IN (SELECT id FROM loom_workspace_purge_job_ids)`, &counts.Facts},
+			{`SELECT COUNT(*) FROM usage WHERE job IN (SELECT id FROM loom_workspace_purge_job_ids)`, &counts.Usage},
+			{`SELECT COUNT(*) FROM decisions WHERE job IN (SELECT id FROM loom_workspace_purge_job_ids)`, &counts.Decisions},
+			{`SELECT COUNT(*) FROM events WHERE job IN (SELECT id FROM loom_workspace_purge_job_ids)`, &counts.Events},
+			{`SELECT COUNT(*) FROM session_events e WHERE ` + sessionEventWorkspaceJobIDExpr + ` IN (SELECT id FROM loom_workspace_purge_job_ids)`, &counts.SessionEvents},
+			{`SELECT COUNT(*) FROM artifact_refs WHERE workspace_id=?`, &counts.ArtifactRefs},
+			{`SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id=?`, &counts.ArtifactBlobs},
+		}
+		for i, item := range countsByQuery {
+			var err error
+			if i >= 7 {
+				err = conn.QueryRowContext(ctx, item.query, workspaceID).Scan(item.dest)
+			} else {
+				err = conn.QueryRowContext(ctx, item.query).Scan(item.dest)
+			}
+			if err != nil {
+				return fmt.Errorf("count workspace purge targets: %w", err)
+			}
+		}
+
+		// Delete dependent rows before Jobs. Raw session event deletion invokes
+		// the existing trigger that removes its redacted projection and FTS entry.
+		deletes := []struct {
+			name  string
+			query string
+			args  []any
+		}{
+			{"steps", `DELETE FROM steps WHERE job IN (SELECT id FROM loom_workspace_purge_job_ids)`, nil},
+			{"facts", `DELETE FROM facts WHERE job IN (SELECT id FROM loom_workspace_purge_job_ids)`, nil},
+			{"usage", `DELETE FROM usage WHERE job IN (SELECT id FROM loom_workspace_purge_job_ids)`, nil},
+			{"decisions", `DELETE FROM decisions WHERE job IN (SELECT id FROM loom_workspace_purge_job_ids)`, nil},
+			{"legacy events", `DELETE FROM events WHERE job IN (SELECT id FROM loom_workspace_purge_job_ids)`, nil},
+			{"session events", `DELETE FROM session_events WHERE id IN (SELECT e.id FROM session_events e WHERE ` + sessionEventWorkspaceJobIDExpr + ` IN (SELECT id FROM loom_workspace_purge_job_ids))`, nil},
+			{"artifact refs", `DELETE FROM artifact_refs WHERE workspace_id=?`, []any{workspaceID}},
+			{"artifact blobs", `DELETE FROM artifact_blobs WHERE workspace_id=?`, []any{workspaceID}},
+			{"jobs", `DELETE FROM jobs WHERE id IN (SELECT id FROM loom_workspace_purge_job_ids)`, nil},
+		}
+		for _, item := range deletes {
+			if _, err := conn.ExecContext(ctx, item.query, item.args...); err != nil {
+				return fmt.Errorf("delete workspace %s: %w", item.name, err)
+			}
+		}
+		if _, err := conn.ExecContext(ctx, "DROP TABLE loom_workspace_purge_job_ids"); err != nil {
+			return fmt.Errorf("drop workspace purge job snapshot: %w", err)
+		}
+		return ctx.Err()
+	})
+	if err != nil {
+		return WorkspacePurgeCounts{}, err
+	}
+	return counts, nil
+}
