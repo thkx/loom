@@ -375,7 +375,7 @@ func (e *Executor) Run(parent context.Context, d *DAG) (failed *Step, err error)
 		}
 		wg.Wait()
 		if f := d.Failed(); f != nil {
-			failed, err = f, fmt.Errorf("步骤 %s 失败: %s", f.ID, f.Error)
+			failed, err = f, stepFailureError(f)
 			return
 		}
 	}
