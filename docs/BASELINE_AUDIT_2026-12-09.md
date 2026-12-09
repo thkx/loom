@@ -8,7 +8,7 @@ This document records repository facts checked on 2026-12-09 before further impl
 
 - Default branch: `main`.
 - `main` HEAD at inspection: `e3239da99c1c945ff3bfe64a32d4057bb9f6106f` (`feat: separate redacted RAW-RAG search projection from raw events`).
-- The repository had 19 open pull requests at inspection time. Most were Draft and several form stacked branches rather than independent changes.
+- The repository had 18 open pull requests at the latest re-check on 2026-12-09 (the initial count of 19 was stale). Most are Draft and several form stacked branches rather than independent changes.
 - PR #29 is based on `feature/memory-import-apply` (the current head of PR #14), not directly on `main`. It contains 205 commits and changes 40 files (+5,511/-216).
 - PR #31 is based on `feature/raw-artifact-store-v1` / PR #29. PR #30 is an earlier alternative read-API line based on the same artifact branch.
 - PR #28 is an earlier artifact-capture line. PR #29 is the newer artifact-store line.
@@ -69,7 +69,7 @@ This audit does not yet conclude that all of this scope is required. The next re
 
 ### Finding A — Integration backlog is currently harder to reason about than the mainline itself
 
-There are 19 open PRs, multiple stacked branches, and overlapping alternatives in memory-import CLI and artifact capture/read work. The default branch remains at the RAW-RAG projection commit while newer work sits in stacked branches.
+There are 18 open PRs, multiple stacked branches, and overlapping alternatives in memory-import CLI and artifact capture/read work. The default branch remains at the RAW-RAG projection commit while newer work sits in stacked branches.
 
 Risk: it is easy to mistake a passing leaf PR for an integrated project capability, or continue extending a branch whose base has not been accepted.
 
@@ -113,3 +113,54 @@ Action: review the artifact model, archive semantics, purge concurrency, and rea
 - Do not call a feature complete based solely on type declarations, design documents, or passing tests.
 - Do not add distributed infrastructure, vector databases, encryption dependencies, or new UI surfaces without a demonstrated requirement and verification path.
 - Prefer the smallest change that closes a verified gap.
+
+
+## 3.1 Open-PR dependency and supersession map (re-check 2026-12-09)
+
+| PR | Classification | Relationship / current assessment |
+|---|---|---|
+| #5 | Design investigation | At-rest encryption threat model and options; no production implementation selected. Keep as a design reference, not a delivery prerequisite. |
+| #6 | Alternative experiment | Isolated Vault POC using rollback-journal mode; explicitly not compatible evidence for the current WAL production configuration. |
+| #7 | Alternative experiment | Isolated SQLCipher POC with CGo/OpenSSL; parallel candidate to #6, not a production decision. Compare evidence before selecting either; neither authorizes a driver change. |
+| #9 | Design reference | Artifact capture design; the later #29 implementation has materially advanced beyond this proposal. Preserve as rationale, but reconcile status/docs before calling it current implementation guidance. |
+| #10–#14 | Stacked memory-history sequence | Execution-mode boundary, retention/provenance, validation, then transactional import. #14 is the current import-apply base used by later work. #12's body says it carries #11's retention work even though branch base metadata points at #10; verify actual ancestry/diff before treating PR base fields as the complete dependency graph. |
+| #23 | Superseded CLI candidate | Older memory-import CLI line. #27 is the later synchronized CLI line based on current #14 head. Do not continue both implementations. |
+| #24 | Independent correctness fix | Atomic publication of workspace memory exports; separate from import stack and potentially valuable on mainline, subject to review of filesystem portability/durability limits documented in the PR. |
+| #25 | Independent CI fix | Removes pull-request base-branch allowlist that can silently exclude future stacked PRs. Non-Draft; runtime CI validation remains its stated gate. |
+| #26 | Supplementary validation tooling | Local validation runner; does not repair GitHub runner provisioning and does not replace exact-SHA CI evidence. |
+| #27 | Current CLI candidate | Later Memory Import CLI implementation stacked on #14; its body records synchronization to the current #14 SHA. Prefer this line over #23 for review, not automatic merge. |
+| #28 | Superseded capture candidate | Earlier parallel artifact capture implementation on the memory-import base. #29 is the more complete successor line. |
+| #29 | Canonical current artifact implementation candidate | Workspace-scoped Blob/Ref capture plus V4 archive/export/import and CLI, stacked on #14. Large scope; review necessity and lifecycle before integration. |
+| #30 | Superseded read-API candidate | Stale read API branch on the artifact base. |
+| #31 | Canonical current read-API candidate | Rebased read/search API on current #29 head; latest of the two read API alternatives. |
+
+Recommended review order (not merge authorization): verify #10–#14 ancestry and safety contracts; review #27 against #23; review #29 as the sole artifact implementation candidate against #28; review #31 against #30; then assess independent #24/#25 and keep #6/#7 as competing experiments. No branch has been closed, rebased, or merged by this audit.
+
+## 3.2 Runtime execution lifecycle — source-level findings on main
+
+Reviewed source paths on `main`: `plugins/orchestrate/loop/app.go`, `plugins/orchestrate/dag/dag.go`, `kernel/session/loop.go`, `kernel/eventlog/logger.go`, `kernel/eventlog/replay.go`, and `plugins/store/sqlite/session_events.go`.
+
+Confirmed positive foundations:
+- A DAG plan is persisted before agents execute; step status writes are checked on the ordinary success path, and a failed save downgrades the in-memory step rather than allowing the executor to report a false success.
+- Resume is workspace-aware when the App has a WorkspaceID, and an injected JobLock can prevent concurrent Resume of the same job.
+- Session event writes atomically append the raw event and its redacted search projection in one SQLite transaction.
+- Replay only restores complete model/tool rounds, and the tool event explicitly distinguishes an executed empty result from a denied/non-executed call.
+
+High-priority correctness risks requiring a focused regression test and fix:
+1. **External side-effect ambiguity on crash.** In `kernel/session/loop.go`, `execTool` invokes `t.Fn` before its deferred `LogToolCall` append. If the process exits after the external side effect but before the event is durably appended, `kernel/eventlog/replay.go` sees an incomplete tool round and discards it, assuming the tool did not execute. That assumption is not guaranteed by the actual ordering. Resume may issue the model/tool call again and duplicate an external side effect. Event logging failure after a successful `t.Fn` also returns an error, but cannot undo the side effect. This is the most important execution-reliability gap found so far. A safe design needs explicit intent/start/result states and a tool-specific idempotency or reconciliation contract; a generic exactly-once claim is not realistic for arbitrary external tools.
+2. **Replay-complete persistence failure is ignored.** In `plugins/orchestrate/dag/dag.go`, `tryReplay` calls `d.SetDone` and then `saveOrWarn`; it returns `handled=true` even if persisting Done fails. The normal `runOne` success path explicitly downgrades the in-memory step when SaveStep fails. The replay-complete path should follow the same fail-closed rule, otherwise downstream steps can execute on an unpersisted completion.
+3. **Plan persistence is incremental, not atomic.** `persistPlan` inserts missing steps one by one before execution. A crash during this loop can leave a partial persisted DAG. `Resume` reconstructs its plan from whatever rows exist, but the reviewed path does not compare the persisted step set against an immutable plan manifest/hash. A partial plan could therefore be mistaken for the whole plan. Need a crash-injection test and either atomic plan publication or an explicit plan-completeness marker/hash before resume is trusted.
+4. **Job-level terminal writes are not consistently checked.** `App.runSingleAgent`, `runDAG`, and `Resume` call `JobEnd` while discarding its error. This can return a successful result while durable job status remains stale (or hide failure-state persistence). The step-level save handling is stronger than the job-level lifecycle handling.
+
+Scope/qualification:
+- These are source-level findings, not claims that a production incident has occurred.
+- A JobLock is optional in `App`; the default single-process personal profile may be safe without a distributed lock, but multi-process/multi-device Resume must not silently rely on a nil lock.
+- Tier0 direct-answer path does not create a persisted Job/session in the reviewed `runDirect` implementation. Confirm whether this is an intentional ephemeral interaction or a history/continuity gap before changing it.
+- This audit has not yet established that all four issues are untested; the next step is to inspect existing regression coverage and add narrow crash/failure-injection tests before refactoring.
+
+## 3.3 Revised immediate priorities
+
+1. Close the execution-reliability review with targeted tests for tool side-effect crash windows, replay completion save failures, partial plan persistence, and JobEnd failures.
+2. Complete the PR ancestry/diff comparison for the stacked memory and artifact lines; do not equate PR base metadata with full commit ancestry.
+3. Review the artifact lifecycle and RAW data lifecycle together, especially archive/purge semantics and the difference between local personal-mode protection and remote/team threat models.
+4. Only after those findings are validated, select the smallest implementation slice. Do not introduce a distributed queue, external database, vector store, or generic exactly-once framework as a speculative fix.
