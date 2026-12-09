@@ -79,6 +79,7 @@ RAW-RAG 记忆采用 workspace scope，并通过 SQLite FTS5 对原始 Session E
 
 - Resume 需要相同数据库和 workspace identity。
 - 相关启动参数（例如 sandbox、MCP/process plugins 和 self-heal flags）必须由操作者保持一致；完整启动配置不会自动持久化。
+- Resume 也支持重新指定 `-no-linucb`，以保持模型路由配置一致。`-budget` 只设置续跑进程的新预算上限；预算消耗不会跨进程恢复，因此不构成整个 Job 的累计预算保证。
 - 工具可能在中断前已产生外部副作用，但其完成状态尚未记录；根据持久化状态和 replay boundary，恢复时可能再次执行。
 - 不保证外部副作用 exactly-once。
 
