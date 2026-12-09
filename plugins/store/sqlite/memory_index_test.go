@@ -333,7 +333,6 @@ func TestMemorySearchProjectionRedactsSecretsButPreservesRawEvidence(t *testing.
 	}
 }
 
-
 func TestSearchEventsFallsBackForNaturalLanguageQueries(t *testing.T) {
 	store, err := Open(filepath.Join(t.TempDir(), "memory-natural-query.db"))
 	if err != nil {
@@ -346,7 +345,7 @@ func TestSearchEventsFallsBackForNaturalLanguageQueries(t *testing.T) {
 	}
 	if err := store.AppendEvent(eventlog.Row{
 		ID: "event-recovery", SessionID: "job-recovery:step", Seq: 0, Kind: "tool_call",
-		Time: time.Unix(100, 0),
+		Time:    time.Unix(100, 0),
 		Payload: `{"text":"tool_attempt_started executed completed unknown tool outcome must block automatic retry to avoid duplicate side effects"}`,
 	}); err != nil {
 		t.Fatalf("append recovery event: %v", err)
