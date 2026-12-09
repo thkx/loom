@@ -307,7 +307,7 @@ func trigramMatchQueries(query string) (strict, relaxed string) {
 	quoted := make([]string, 0, len(terms))
 	seen := make(map[string]struct{}, len(terms))
 	for _, term := range terms {
-		term = strings.Trim(term, ".,!?;:()[]{}\\\"'\\x60")
+		term = strings.Trim(term, ".,!?;:()[]{}\"'\x60")
 		if utf8.RuneCountInString(term) < 3 {
 			continue
 		}
