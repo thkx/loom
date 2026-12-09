@@ -149,3 +149,15 @@ func TestResolveToolAttemptRequiresRecoveryBlockedStep(t *testing.T) {
 		t.Fatal("reconciliation validation should return an operator input error, not a recovery sentinel")
 	}
 }
+
+func TestListUnknownToolAttemptsReturnsOnlyUnresolvedCalls(t *testing.T) {
+	store, backend, _ := reconciliationFixture(t, "publish-1", "publish-2")
+	app := &App{Store: store, EventLog: backend}
+	attempts, err := app.ListUnknownToolAttempts(context.Background(), "job-reconcile", "publish")
+	if err != nil {
+		t.Fatalf("list unresolved tool attempts: %v", err)
+	}
+	if len(attempts) != 2 || attempts[0].ID != "publish-1" || attempts[1].ID != "publish-2" {
+		t.Fatalf("expected both unknown attempts in stable order, got %+v", attempts)
+	}
+}
