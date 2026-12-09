@@ -21,8 +21,8 @@ For code changes, record the branch, PR, exact head SHA, and CI run/result separ
 | H-00 | Baseline repository and architecture audit | Done | `docs/BASELINE_AUDIT_2026-12-09.md`, commit `d737f8b3a4741dd9c555cfdcc78119b344d86339` |
 | H-01 | Replay final-answer persistence must fail closed | Done — CI passed; awaiting review | PR #32, branch `fix/dag-replay-save-failure`, head `2c4a3a36d08b0d176203facd8e1bd825d82ee11a`; PR CI run #928 / `48206340158` succeeded |
 | H-02 | JobEnd terminal persistence errors must reach callers | Done — exact-head CI passed; awaiting review | PR #34, branch `fix/job-end-persistence-main`, head `409ddaa66add1ba236e1778f9686e2cf617c2a8b`; CI run #929 / `48208087625` succeeded |
-| H-03 | Atomic DAG plan persistence and completeness validation | In progress — failure-injection test awaiting CI | PR #35, branch `test/dag-plan-partial-write`, latest head `865b749f1d13224c010e194f789e2112760a626b`; run #930 was triggered on prior head `4c8a8af0cbe12a0ccfe502e941613e2eb16eb188`; latest head needs its own CI run |
-| H-04 | Tool side-effect outcome-unknown recovery contract | Planned | Design separately; preserve historical event replay compatibility; never assume arbitrary external tools are exactly-once |
+| H-03 | Atomic DAG plan persistence and completeness validation | Implemented; exact-head CI passed; integration review required | PR #36, head `c3384a411164bba6fd04ced2256a4e6f52db9757`; CI run `48214276883` succeeded. PR #35 characterization head `865b749f1d13224c010e194f789e2112760a626b` also passed run `48208696728`; #36 is the solution candidate. Marker currently validates expected step count, not a content hash. |
+| H-04 | Tool side-effect outcome-unknown recovery contract | Implemented on PR #38; exact-head CI passed; integration review required | PR #38, head `85b2d48075dc7d59cc4f683ecf072df06d86d776`; CI run `48242063000` succeeded. Adds durable attempt-start/result/reconciliation events, fail-closed Resume, typed recovery-blocked errors, and `loom reconcile`. PR #38 is a 53-commit branch that diverges from PR #36 and does not contain #36's atomic-plan implementation; do not integrate as-is. |
 | H-05 | Resume lock-release error handling and recovery observability | Planned | Revisit after terminal state handling; keep scope narrow |
 
 ## Project roadmap
@@ -30,7 +30,7 @@ For code changes, record the branch, PR, exact head SHA, and CI run/result separ
 | Stage | Scope | Status | Exit criteria |
 |---|---|---|---|
 | 0. Baseline audit | Repository inventory, PR/dependency map, current architecture, identity/data boundaries, execution risks | Done | Risks and existing foundations documented with source evidence |
-| 1. Harness reliability | Replay, terminal job writes, DAG plan durability, resume correctness, tool side-effect recovery | In progress | Failure paths are covered by tests; persistence ambiguity is explicit; exact-head CI passes |
+| 1. Harness reliability | Replay, terminal job writes, DAG plan durability, resume correctness, tool side-effect recovery | In progress — implementation candidates exist; integration is the blocker | #32/#34/#36/#38 have exact-head CI successes. Need a coherent main-based integration line, focused review of #38's broad diff, and remaining Resume lock-release handling. No PR merged. |
 | 2. Context and memory lifecycle | Session/history model, RAW-RAG boundaries, provenance, retention, import/export, deletion and recovery | Planned | Clear lifecycle and ownership semantics; retrieval choices justified by measured quality |
 | 3. Domain capability expansion | Skills, plugins, MCP/tools, browser and external service capabilities | Planned | Capabilities are composable, permissioned, observable, and not hard-coded to coding |
 | 4. Personal Workspace | Unified interaction, user context, resource integration, planning, execution, proactive assistance | Planned | A person can delegate real multi-step work and inspect/control the result |
@@ -68,3 +68,22 @@ For code changes, record the branch, PR, exact head SHA, and CI run/result separ
 
 - Added PR #35 characterization test for a failure during the second DAG plan row write. It asserts no agent starts and documents that one partial row remains. Latest head is `865b749f1d13224c010e194f789e2112760a626b`; run #930 was triggered against the earlier head before a test-import correction, so the latest head is not yet validated.
 - Confirmed current SQLite `SaveStep` performs one standalone upsert per row. The safe forward design is an atomic plan-publication operation plus a manifest (expected count + deterministic plan metadata hash) for newly published plans. Existing pre-manifest jobs must remain explicitly legacy/unverified; do not silently backfill a manifest from whatever rows happen to exist, because that would certify potentially incomplete plans.
+
+
+### Mainline return review (2026-12-09, second pass)
+
+- Rechecked current `main`: still `e3239da99c1c945ff3bfe64a32d4057bb9f6106f`. Interview Edition remains isolated in PR #41; no mainline PR was merged or retargeted.
+- Exact-head CI recheck:
+  - PR #32 `2c4a3a36d08b0d176203facd8e1bd825d82ee11a`: run `48206340158` succeeded.
+  - PR #34 `409ddaa66add1ba236e1778f9686e2cf617c2a8b`: run `48208087625` succeeded.
+  - PR #35 `865b749f1d13224c010e194f789e2112760a626b`: run `48208696728` succeeded.
+  - PR #36 `c3384a411164bba6fd04ced2256a4e6f52db9757`: run `48214276883` succeeded.
+  - PR #38 `85b2d48075dc7d59cc4f683ecf072df06d86d776`: run `48242063000` succeeded.
+  - PR #39 `e4ee96bc10c1c9078c3d2425ea0e0ff25d6a84d1`: run `48251722364` succeeded.
+  - PR #40 `7d495ca281876a95d5152c03d6a43bb67a716136`: run `48274835474` succeeded.
+- H-03 implementation review: PR #36 adds `AtomicPlanSaver`, SQLite transaction-backed `SavePlan`, and a `dag_plans.step_count` marker. `App.Resume` calls `ValidatePlan` when supported; legacy jobs without markers remain readable. The marker detects row-count incompleteness but is not a plan-content hash. PR #35 is a passing characterization test and is superseded as the implementation path by #36.
+- H-04 implementation review: PR #38 adds `tool_attempt_started` before calling the tool, records the result after invocation, and treats missing/failed outcomes as unknown. It blocks automatic replan/retry, requires explicit reconciliation, records an audit event, and documents that idempotency metadata alone is not proof that a side effect did not occur.
+- Critical integration finding: PR #38 and PR #36 are not a linear stack. Comparing #36 head `c3384a4` with #38 head `85b2d48` reports divergence (53 commits ahead, 10 behind, common base `main`). PR #38's DAG changes include recovery-blocked behavior but do not include #36's `AtomicPlanSaver` / SQLite `SavePlan`. A passing leaf PR is therefore not evidence that the combined reliability path is ready. The next code task is to create one clean integration branch from current main and port the smallest reviewed changes in dependency order, preserving all tests; do not merge #38 as-is.
+- PR #39/#40 are separate retrieval evaluation/query improvements. Both exact-head CI runs passed, but they should follow the reliability integration and be reviewed as one retrieval slice rather than mixed into the runtime recovery branch.
+- Remaining H-05: inspect JobLock release semantics and error propagation; do not broaden this into distributed lease infrastructure without a concrete multi-process requirement.
+- Local native execution and real-model acceptance are still separate from hosted GitHub CI and remain unclaimed.
