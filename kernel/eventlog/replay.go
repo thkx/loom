@@ -120,8 +120,10 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			delete(started, p.ID)
 			switch p.Resolution {
 			case "completed":
+				delete(pending.notExecuted, p.ID)
 				pending.results[p.ID] = p.Detail
 			case "not_executed":
+				delete(pending.results, p.ID)
 				pending.notExecuted[p.ID] = "operator verified that no external side effect occurred: " + p.Detail + "; it is safe to reconsider this tool call"
 			default:
 				return ReplayResult{}, fmt.Errorf("unsupported tool reconciliation resolution %q", p.Resolution)
