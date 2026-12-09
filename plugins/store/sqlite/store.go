@@ -68,8 +68,8 @@ CREATE TABLE IF NOT EXISTS steps (
 );
 CREATE INDEX IF NOT EXISTS idx_steps_job ON steps(job);
 
-// dag_plans marks plans written through the atomic path. Legacy jobs without a
-// marker remain readable; marked jobs must have exactly the declared row count.
+-- dag_plans marks plans written through the atomic path. Legacy jobs without a
+-- marker remain readable; marked jobs must have exactly the declared row count.
 CREATE TABLE IF NOT EXISTS dag_plans (
   job TEXT PRIMARY KEY, step_count INTEGER NOT NULL, created_at INTEGER NOT NULL
 );
