@@ -287,6 +287,57 @@ func (s *Store) SavePlan(job string, plan []dag.PlanStep) error {
 	}
 	defer tx.Rollback()
 
+	planByID := make(map[string]dag.PlanStep, len(plan))
+	for _, step := range plan {
+		if step.ID == "" {
+			return fmt.Errorf("DAG plan contains an empty step ID")
+		}
+		if _, exists := planByID[step.ID]; exists {
+			return fmt.Errorf("DAG plan contains duplicate step ID %q", step.ID)
+		}
+		planByID[step.ID] = step
+	}
+
+	// Replans replace failed/pending work while retaining completed work.
+	// Remove superseded non-terminal rows inside the same transaction. A completed
+	// step may neither disappear nor silently change its definition.
+	rows, err := tx.Query(`SELECT id,agent,input,depends_on,status FROM steps WHERE job=?`, job)
+	if err != nil {
+		return fmt.Errorf("inspect existing DAG steps: %w", err)
+	}
+	type existingStep struct {
+		id, agent, input, dependsOn, status string
+	}
+	var existing []existingStep
+	for rows.Next() {
+		var step existingStep
+		if err := rows.Scan(&step.id, &step.agent, &step.input, &step.dependsOn, &step.status); err != nil {
+			rows.Close()
+			return fmt.Errorf("read existing DAG step: %w", err)
+		}
+		existing = append(existing, step)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return fmt.Errorf("iterate existing DAG steps: %w", err)
+	}
+	if err := rows.Close(); err != nil {
+		return fmt.Errorf("close existing DAG steps: %w", err)
+	}
+	for _, old := range existing {
+		step, retained := planByID[old.id]
+		dep := strings.Join(step.DependsOn, ",")
+		changed := retained && (old.agent != step.Agent || old.input != step.Input || old.dependsOn != dep)
+		if !retained || changed {
+			if old.status == string(dag.Done) {
+				return fmt.Errorf("replan cannot remove or change completed step %s", old.id)
+			}
+			if _, err := tx.Exec(`DELETE FROM steps WHERE job=? AND id=?`, job, old.id); err != nil {
+				return fmt.Errorf("remove superseded DAG step %s: %w", old.id, err)
+			}
+		}
+	}
+
 	for _, step := range plan {
 		dep := strings.Join(step.DependsOn, ",")
 		_, err := tx.Exec(`INSERT INTO steps(job,id,agent,input,status,output,error,depends_on,updated_at)
