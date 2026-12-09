@@ -288,7 +288,8 @@ func (a *Agent) execTool(ctx context.Context, sess *Session, tc api.ToolCall) (r
 	if err := a.Log.LogToolAttemptStarted(ctx, tc.ID, name, args, t.Idempotent, t.Irreversible); err != nil {
 		toolErr = err
 		action, approved = "allow", false
-		return "error: unable to durably record tool attempt: " + err.Error(), nil
+		logErr = fmt.Errorf("unable to durably record tool attempt; tool was not invoked: %w", err)
+		return "error: unable to durably record tool attempt: " + err.Error(), logErr
 	}
 	// 从调用边界开始就视为已进入外部函数；即使函数 panic，恢复也不能假设它没有副作用。
 	ranFn = true
