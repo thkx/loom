@@ -16,11 +16,11 @@ This ledger records repository-verifiable progress. A task is not marked complet
 | Work item | Status | Evidence / next action |
 |---|---|---|
 | Baseline architecture and risk audit | Documented on audit branch | See `docs/BASELINE_AUDIT_2026-12-09.md`; audit branch is separate from main |
-| Replay completion persistence failure | Implemented on PR branch; CI passed | PR #32, head `2c4a3a36d08b0d176203facd8e1bd825d82ee11a`; run 48206340158 success; open Draft, not merged; CI run 48220289444: formatting and vet passed; race tests and cross-builds in progress for exact current head |
+| Replay completion persistence failure | Implemented on PR branch; CI passed | PR #32, head `2c4a3a36d08b0d176203facd8e1bd825d82ee11a`; run 48206340158 success; open Draft, not merged; CI run 48220532494 queued for exact current head; previous run passed formatting/vet but exposed replay-fixture and start-log-failure test issues, both corrected |
 | JobEnd terminal persistence errors | Implemented on PR branch; CI passed | PR #34, head `409ddaa66add1ba236e1778f9686e2cf617c2a8b`; run 48208087625 success; open Draft, not merged |
 | Atomic DAG plan persistence | Implemented on PR branch; CI pending | PR #36, latest head `c3384a411164bba6fd04ced2256a4e6f52db9757`; SQLite transaction, insert-missing semantics, conflict/extra-row checks, completeness marker, failure-injection rollback test. Draft, not merged. Earlier run 48213990063 failed because SQL schema comments used `//`; corrected on latest head. Run 48214276883 passed for exact SHA `c3384a411164bba6fd04ced2256a4e6f52db9757`. PR remains Draft, not merged |
 | DAG plan completeness on Resume | Implemented on PR branch; CI pending | PR #36 adds `dag_plans` marker validation before Resume reconstruction. Legacy jobs without markers remain on the prior compatibility path. Draft, not merged |
-| Tool side-effect outcome-unknown recovery | Implemented on PR branch; CI pending | PR #37, head `c69595f6fccb492f2660c301a8b05f2de978ab95`: durable `tool_attempt_started` before Fn, `executed` vs `completed` distinction, unknown-outcome fail-closed resume, malformed-history fail-closed, preserve completed results in partial parallel rounds, legacy event compatibility; Draft, not merged |
+| Tool side-effect outcome-unknown recovery | Implemented on PR branch; CI pending | PR #37, head `66c5ccf4e3bdbd24fa8f790ae3c10d624fe893cc`: durable `tool_attempt_started` before Fn, `executed` vs `completed` distinction, unknown-outcome fail-closed resume, malformed-history fail-closed, preserve completed results in partial parallel rounds, legacy event compatibility; Draft, not merged |
 | Context / Memory lifecycle | Not started in this reliability pass | Revisit after Harness reliability work |
 
 ## Verification rules
