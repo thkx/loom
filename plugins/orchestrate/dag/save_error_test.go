@@ -173,6 +173,19 @@ func TestRunOneReportsSaveErrorOnAgentFailurePathToo(t *testing.T) {
 	}
 }
 
+type failDoneSaver struct{}
+
+func (s *failDoneSaver) SaveStep(job, id, agent, input, status, output, errMsg string, dependsOn []string) error {
+	if status == string(Done) {
+		return errors.New("simulated disk full after execution")
+	}
+	return nil
+}
+
+func (s *failDoneSaver) LoadSteps(job string) (map[string]StepRow, error) {
+	return nil, nil
+}
+
 func TestExecutorReturnsPersistenceBlockedWhenSuccessfulStepCannotBeSaved(t *testing.T) {
 	d, err := New("job-persistence-blocked", []*Step{{ID: "publish", Agent: "ok"}})
 	if err != nil {
@@ -180,7 +193,7 @@ func TestExecutorReturnsPersistenceBlockedWhenSuccessfulStepCannotBeSaved(t *tes
 	}
 	exec := &Executor{
 		Agents: map[string]AgentRunner{"ok": fakeRunner{}},
-		Saver:  &failingSaver{},
+		Saver:  &failDoneSaver{},
 	}
 	failed, err := exec.Run(context.Background(), d)
 	if !errors.Is(err, ErrPersistenceBlocked) {
