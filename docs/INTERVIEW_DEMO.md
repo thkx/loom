@@ -100,7 +100,9 @@ cd ../..
 5. 执行 `go run ./cmd/loom resume -ctl :8787 -db ../loom-interview-data/loom.db -workdir ./examples/interview-workspace <job_id>`。
 6. 检查持久化事件和 step 状态，确认哪些状态被复用、哪些工作被重新执行。
 
-如果原任务使用了 MCP 服务器或 process 级插件，续跑时需要重新传入相同配置，例如重复使用 `-mcp name=command arg1 arg2` 和 `-plugin name=command arg1 arg2`。Resume 子命令支持这两类参数；HTTP MCP 服务器所需的鉴权头仍通过对应的 `LOOM_MCP_HTTP_HEADERS_<NAME>` 环境变量提供。
+如果原任务使用了 MCP 服务器或 process 级插件，续跑时需要重新传入相同配置，例如重复使用 `-mcp name=command arg1 arg2` 和 `-plugin name=command arg1 arg2`。Resume 子命令支持这两类参数；HTTP MCP 服务器所需的鉴权头仍通过对应的 `LOOM_MCP_HTTP_HEADERS_<NAME>` 环境变量提供。 如果原任务关闭了 LinUCB，续跑时也要传入 `-no-linucb`，保持模型路由行为一致。
+
+Resume 支持 `-budget` 设置续跑进程的预算上限，但预算使用量不会跨进程持久化；因此它是续跑进程的新额度，不是整个 Job 的累计预算保证。若原任务使用预算控制，必须把这一限制纳入风险判断，不能把新额度误认为剩余额度。
 
 不要宣称工具副作用 exactly-once。恢复保证受持久化状态和工具实际副作用约束。Resume 还要求操作者重新提供相关启动参数；当前版本不会自动持久化完整运行时配置。
 
