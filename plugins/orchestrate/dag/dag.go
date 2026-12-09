@@ -285,6 +285,18 @@ type StepSaver interface {
 	LoadSteps(job string) (map[string]StepRow, error)
 }
 
+// PlanStep is the immutable definition of one node in a persisted DAG plan.
+type PlanStep struct {
+	ID, Agent, Input string
+	DependsOn        []string
+}
+
+// AtomicPlanSaver persists a complete plan as one transaction. Implementations must
+// preserve existing execution state and reject conflicting step definitions.
+type AtomicPlanSaver interface {
+	SavePlan(job string, steps []PlanStep) error
+}
+
 // Executor 顺序/按依赖执行 DAG：没有依赖关系的步骤理论上可以并发，
 // 同批次步骤真的并发执行；批次内的所有 Step 字段读写都通过 DAG 的方法（见包注释），
 // 不直接触碰 *Step 的字段。
@@ -316,6 +328,18 @@ func (e *Executor) persistPlan(d *DAG) error {
 	if e.Saver == nil {
 		return nil
 	}
+	if saver, ok := e.Saver.(AtomicPlanSaver); ok {
+		plan := make([]PlanStep, 0, len(d.Steps))
+		for _, st := range d.Steps {
+			plan = append(plan, PlanStep{ID: st.ID, Agent: st.Agent, Input: st.Input, DependsOn: append([]string(nil), st.DependsOn...)})
+		}
+		if err := saver.SavePlan(d.JobID, plan); err != nil {
+			e.reportSaveError(d.JobID, "", err)
+			return fmt.Errorf("persist complete DAG plan atomically: %w", err)
+		}
+		return nil
+	}
+	// Compatibility path for third-party/legacy StepSaver implementations.
 	rows, err := e.Saver.LoadSteps(d.JobID)
 	if err != nil {
 		return fmt.Errorf("load persisted DAG steps: %w", err)
