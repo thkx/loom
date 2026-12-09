@@ -248,9 +248,10 @@ func (a *App) execWithReplan(ctx context.Context, d *dag.DAG, task string) (stri
 		if a.Plan == nil {
 			return "", fmt.Errorf("%w; planner 未配置，无法自动重新规划", err)
 		}
+		originalErr := err
 		d, err = a.Plan.Replan(ctx, d, failed, task)
 		if err != nil {
-			return "", fmt.Errorf("replan 失败: %w（原始错误: %v）", err, err)
+			return "", fmt.Errorf("replan 失败: %w（原始执行错误: %v）", err, originalErr)
 		}
 	}
 }
