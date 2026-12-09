@@ -5,6 +5,7 @@ package eventlog
 
 import (
 	"encoding/json"
+	"fmt"
 	"sort"
 
 	"github.com/thkx/loom/kernel/api"
@@ -120,9 +121,20 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 				delete(started, p.ID)
 			}
 			if pending == nil {
-				// 没有对应的 model_call 在等——日志顺序不对，忽略这条，不中断整个回放
-				// （理由同上：优先返回一个可用的部分结果）。
+				if completed && executed {
+					return ReplayResult{}, fmt.Errorf("executed tool result %q has no matching model_call", p.ID)
+				}
 				continue
+			}
+			matched := false
+			for _, tc := range pending.assistant.ToolCalls {
+				if tc.ID == p.ID {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				return ReplayResult{}, fmt.Errorf("tool result %q does not match the pending model_call", p.ID)
 			}
 			if !completed {
 				pending.incomplete = true
