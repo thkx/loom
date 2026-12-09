@@ -94,3 +94,20 @@ func TestReplayKeepsPartialToolRoundBeforeFollowingModelCall(t *testing.T) {
 		t.Fatalf("partial round must remain paired before next model call: %+v", got.Messages)
 	}
 }
+
+func TestReplayDoesNotLetLaterFinalAnswerHideOrphanAttemptStart(t *testing.T) {
+	started := api.SessionEvent{
+		Seq: 0, Kind: api.EventToolAttemptStarted,
+		Payload: mustJSON(t, map[string]any{
+			"id": "orphan-start", "name": "publish_release", "args": "{}",
+			"irreversible": true,
+		}),
+	}
+	got, err := Replay([]api.SessionEvent{started, modelCallEvent(t, 1, "finished", nil)})
+	if err != nil {
+		t.Fatalf("Replay failed: %v", err)
+	}
+	if got.Complete || len(got.UnknownToolAttempts) != 1 || got.UnknownToolAttempts[0].ID != "orphan-start" {
+		t.Fatalf("later final answer must not hide unresolved attempt: %+v", got)
+	}
+}
