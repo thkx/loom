@@ -489,7 +489,12 @@ func (e *Executor) tryReplay(ctx context.Context, d *DAG, st *Step) (history []a
 	}
 	if result.Complete {
 		d.SetDone(st.ID, result.FinalAnswer)
-		e.saveOrWarn(d.JobID, st, Done, result.FinalAnswer, "")
+		if saveErr := e.save(d.JobID, st, Done, result.FinalAnswer, ""); saveErr != nil {
+			msg := fmt.Sprintf("步骤已从事件日志恢复完成，但保存结果失败: %s", saveErr.Error())
+			d.SetFailed(st.ID, msg)
+			e.reportSaveError(d.JobID, st.ID, saveErr)
+			e.saveOrWarn(d.JobID, st, Failed, "", msg)
+		}
 		return nil, true
 	}
 	return result.Messages, false
