@@ -574,7 +574,6 @@ func configureControlServer(app *loop.App, approver *approval.Approver, asker *a
 	return nil
 }
 
-
 func resolveWorkspace(workDir string) (string, string, error) {
 	if workDir == "" {
 		var err error
