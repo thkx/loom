@@ -174,7 +174,7 @@ func TestExecToolErrorLeavesOutcomeUnknown(t *testing.T) {
 			Arguments string `json:"arguments"`
 		}{Name: "publish", Arguments: "{}"},
 	})
-	if err == nil || !errors.Is(err, ErrToolOutcomeUnknown) || !strings.Contains(err.Error(), "outcome is unknown") {
+	if err == nil || !errors.Is(err, ErrToolOutcomeUnknown) || !strings.Contains(err.Error(), "tool outcome unknown") {
 		t.Fatalf("tool errors must stop the agent with an unknown-outcome error, got %v", err)
 	}
 	if len(log.events) != 2 || log.events[0].Kind != api.EventToolAttemptStarted || log.events[1].Kind != api.EventToolCall {
