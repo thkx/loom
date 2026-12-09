@@ -54,7 +54,7 @@ jobs:
             exit 0
           fi
 
-          unformatted="$(printf '%s\\n' "$changed" | xargs -r gofmt -l)"
+          unformatted="$(printf '%s\n' "$changed" | xargs -r gofmt -l)"
           if [[ -n "$unformatted" ]]; then
             echo "The following changed Go files need gofmt:"
             echo "$unformatted"
