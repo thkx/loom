@@ -6,39 +6,51 @@
 - Base branch: `main`
 - Base commit: `e3239da99c1c945ff3bfe64a32d4057bb9f6106f`
 - Base commit subject: `feat: separate redacted RAW-RAG search projection from raw events (#4)`
-- Base CI: run `47025807626`, conclusion `success` (push event for the base commit)
+- Base CI: run [47025807626](https://github.com/thkx/loom/actions/runs/47025807626), conclusion `success`
 - Branch created: 2026-12-09
 - Draft PR: [#41 — prepare Loom interview edition](https://github.com/thkx/loom/pull/41), base `main`; not merged.
-- Latest recorded branch commit: `260393c5f3805b7b875437e144f79493d2533c9b`
+- Interview branch is isolated; no merge or retarget of other Draft PRs is part of this work.
 
 ## Progress ledger
 
 | Stage | Status | Evidence |
 |---|---|---|
 | Repository baseline inspection | Complete | README, go.mod, PLAN.md, TODO.md reviewed on main |
-| Interview branch isolation | Complete | release/interview-mvp created from exact main SHA above |
-| Baseline CI lookup | Complete | GitHub Actions run 47025807626 succeeded for base SHA |
-| Static runnable-path audit | Complete | go.mod, cmd/loom/main.go, docs/OPERATIONS.md, docs/RELEASING.md inspected |
-| Interview fixture and runbook | Drafted | Nested Go module with deliberate retry backoff defect; docs/INTERVIEW_DEMO.md documents setup, approval, verification and recovery |
-| Branch-specific CI workflow | Added; execution pending | .github/workflows/interview-ci.yml covers Go vet, race tests, command build, and expected initial fixture failure |
-| Runtime acceptance on interview branch | Pending | Must run on exact branch head with a real configured model |
-| CI on interview branch | Pending | No workflow run is visible for connector-created commits yet; API writes did not produce an observable run |
-| Architecture and reliability docs | Pending | Must match implementation and verified behavior |
-| Resume-ready project summary | Pending | Generate only from completed work and recorded evidence |
+| Interview branch isolation | Complete | `release/interview-mvp` created from exact main SHA above |
+| Static runnable-path and safety audit | Complete | `cmd/loom/main.go`, `docs/OPERATIONS.md`, `docs/RELEASING.md`, README inspected |
+| Interview task fixture and runbook | Added | Nested Go module with deliberate retry backoff off-by-one defect; `docs/INTERVIEW_DEMO.md` covers setup, approvals, verification, and controlled recovery |
+| Branch-specific CI workflow | Added and verified | `go vet ./...`, `go test -race ./...`, command build, and expected fixture-failure assertion |
+| CI on code checkpoint | Passed | Code checkpoint `4500700a4e675f0e91b894fb9974d60bcdb215aa`: push Interview CI [48279573191](https://github.com/thkx/loom/actions/runs/48279573191), PR Interview CI [48279583860](https://github.com/thkx/loom/actions/runs/48279583860), repository CI [48279583864](https://github.com/thkx/loom/actions/runs/48279583864); all successful |
+| Architecture overview | Added; new-head CI pending | `docs/INTERVIEW_ARCHITECTURE.md` added in commit `78646941705fc5e027d40beecfc8103eb0db440a`; describes implementation boundaries and explicit non-goals |
+| Real-model end-to-end task | Pending | Requires a configured OpenAI-compatible endpoint/key and a disposable local workspace |
+| Approval behavior in a real run | Pending | Runbook exists; must retain actual approval requests and decisions |
+| Actual interruption/resume demonstration | Pending | Runbook exists; must retain job/event/step evidence |
+| Interview talk track and resume-ready summary | Pending | Produce after real runtime acceptance; do not claim unverified behavior |
 
 ## Runtime constraints discovered during audit
 
-- Go toolchain requirement is Go 1.27.3 (from go.mod and operations guide).
-- The runnable path uses one OpenAI-compatible API base/key; real-model acceptance requires user-supplied credentials and cannot be proven by credential-free CI.
-- -ctl binds to loopback only, but the current personal-profile control API has no identity authentication. It must not be exposed through a reverse proxy, port forwarding, or a public interface.
-- The default local executor is not isolated and runs commands with Loom's process permissions. The demo must not describe it as a sandbox.
+- Go toolchain requirement is Go 1.27.3 (from `go.mod` and operations guide).
+- The runnable path currently configures one OpenAI-compatible API base/key; model aliases distinguish ordinary, planning, and review calls.
+- `-ctl` binds to loopback only, but the current personal-profile control API has no identity authentication. Do not expose it through a reverse proxy, port forwarding, or a public interface.
+- The default `local` executor is not isolated and runs commands with Loom's process permissions. Approval is not OS-level isolation.
 - Docker/Podman, Linux bwrap, and macOS Seatbelt have different isolation boundaries and host prerequisites; each selected mode must pass its runtime self-check. Seatbelt has no CPU/memory/process limits and uses a deprecated macOS system interface.
-- Resume requires the operator to supply the same database, workspace, and relevant sandbox/plugin/selfheal settings. The complete startup configuration is not persisted automatically.
-- The repository's original .github/workflows/ci.yml runs on pushes to main, PRs targeting main, and manual dispatch. The interview branch now has its own push/PR workflow. A real workflow result is still required before claiming the branch passes CI.
+- Resume requires the operator to supply the same database, workspace, and relevant sandbox/plugin/self-heal settings. The complete startup configuration is not persisted automatically.
+- CI cross-compilation does not establish runtime acceptance on every target operating system.
+- The real-model acceptance cannot be proven by credential-free CI. Secrets must remain local/untracked and must not be committed to GitHub.
+
+## Exact code-checkpoint CI details
+
+At `4500700a4e675f0e91b894fb9974d60bcdb215aa`:
+
+- Interview push run [48279573191](https://github.com/thkx/loom/actions/runs/48279573191): Go checks, vet, race tests, command build, and deliberate-fixture failure assertion all succeeded.
+- Interview pull-request run [48279583860](https://github.com/thkx/loom/actions/runs/48279583860): same Go checks all succeeded.
+- Repository PR CI [48279583864](https://github.com/thkx/loom/actions/runs/48279583864): formatting, vet, race tests, command build, and six OS/architecture cross-build jobs all succeeded.
+
+These results apply to the exact code checkpoint above. A documentation-only commit was added afterwards; its exact head still requires fresh CI before it is described as green.
 
 ## Rules
 
 - Never describe an unverified feature as complete.
 - Record exact commit SHAs for all test and CI claims.
-- Do not merge any PR or change main as part of this branch without explicit approval.
+- Do not merge this PR, merge other Draft PRs, or change `main` without explicit user approval.
 - Update this ledger after each meaningful milestone.
