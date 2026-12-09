@@ -122,12 +122,17 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 				// （理由同上：优先返回一个可用的部分结果）。
 				continue
 			}
-			if !completed || !executed {
+			if !completed {
 				pending.incomplete = true
 				continue
 			}
+			if !executed {
+				pending.incomplete = true
+				pending.notExecuted[p.ID] = true
+				continue
+			}
 			pending.results[p.ID] = p.Result
-			if len(pending.results) == pending.want && !pending.incomplete {
+			if len(pending.results)+len(pending.notExecuted) == pending.want && !pending.incomplete {
 				// 这一轮的工具调用全部有结果，提交：assistant 消息 + 每个工具调用
 				// 对应的 tool 消息（顺序按 assistant.ToolCalls 原始顺序，不是
 				// map 遍历顺序——tool 消息的顺序理论上不影响模型理解，但保持和
@@ -159,12 +164,25 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 	for _, attempt := range started {
 		unknown = append(unknown, attempt)
 	}
+	if len(unknown) == 0 && pending != nil && len(pending.results) > 0 {
+		// Preserve already completed tool results in a partially finished parallel round.
+		// Reissuing the whole assistant round would repeat those successful side effects.
+		msgs = append(msgs, pending.assistant)
+		for _, tc := range pending.assistant.ToolCalls {
+			result, ok := pending.results[tc.ID]
+			if !ok {
+				result = "tool was not executed before interruption; it is safe to reconsider this call"
+			}
+			msgs = append(msgs, api.Message{Role: "tool", ToolCallID: tc.ID, Content: result})
+		}
+	}
 	return ReplayResult{Messages: msgs, Complete: false, UnknownToolAttempts: unknown}, nil
 }
 
 type pendingToolRound struct {
 	assistant api.Message
 	want      int
-	results   map[string]string // tool_call_id -> result
+	results     map[string]string // tool_call_id -> completed result
+	notExecuted map[string]bool
 	incomplete bool
 }
