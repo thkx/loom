@@ -772,8 +772,12 @@ func cmdReconcile(args []string) {
 			return
 		}
 		for _, attempt := range attempts {
-			fmt.Printf("id=%s tool=%s idempotent=%t irreversible=%t\n  args: %s\n",
-				attempt.ID, attempt.Name, attempt.Idempotent, attempt.Irreversible, attempt.Args)
+			startedAt := "unknown"
+			if !attempt.StartedAt.IsZero() {
+				startedAt = attempt.StartedAt.Format(time.RFC3339)
+			}
+			fmt.Printf("id=%s tool=%s started_at=%s idempotent=%t irreversible=%t\n  args: %s\n",
+				attempt.ID, attempt.Name, startedAt, attempt.Idempotent, attempt.Irreversible, attempt.Args)
 		}
 		return
 	}
