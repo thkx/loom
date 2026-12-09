@@ -179,4 +179,3 @@ func TestResolveToolAttemptSurfacesJobLockReleaseError(t *testing.T) {
 		t.Fatal("reconciliation should remain durably applied even when lock release reports an error")
 	}
 }
-
