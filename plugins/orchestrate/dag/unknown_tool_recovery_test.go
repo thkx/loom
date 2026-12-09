@@ -1,7 +1,5 @@
 package dag
 
-package dag
-
 import (
 	"context"
 	"encoding/json"
@@ -10,7 +8,6 @@ import (
 
 	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/kernel/eventlog"
-	"github.com/thkx/loom/kernel/session"
 )
 
 
@@ -29,7 +26,10 @@ func TestRunOneFailsClosedWhenToolOutcomeIsUnknown(t *testing.T) {
 				Arguments string `json:"arguments"`
 			}{Name: "charge_card", Arguments: `{"amount":25}`}}}}})},
 		{ID: "s1", SessionID: sessionID, Seq: 1, Kind: "tool_attempt_started",
-			Payload: `{"id":"pay-1","name":"charge_card","args":"{\\"amount\\":25}","idempotent":false,"irreversible":true}`},
+			Payload: mustMarshal(t, map[string]any{
+				"id": "pay-1", "name": "charge_card", "args": `{"amount":25}`,
+				"idempotent": false, "irreversible": true,
+			})},
 	}
 	runner := &recordingRunner{out: "must not execute"}
 	exec := &Executor{Agents: map[string]AgentRunner{"worker": runner}, EventLog: backend}
