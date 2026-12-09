@@ -29,54 +29,54 @@ func TestPlanValidateRejectsInvalidBoundaries(t *testing.T) {
 		wantErr string
 	}{
 		{
-			name: "unsupported version",
+			name:   "unsupported version",
 			mutate: func(p *Plan) { p.Version++ },
-			max: 2, wantErr: "unsupported delegation contract version",
+			max:    2, wantErr: "unsupported delegation contract version",
 		},
 		{
-			name: "empty task list",
+			name:   "empty task list",
 			mutate: func(p *Plan) { p.Tasks = nil },
-			max: 2, wantErr: "at least one task",
+			max:    2, wantErr: "at least one task",
 		},
 		{
-			name: "task limit",
+			name:   "task limit",
 			mutate: func(p *Plan) { p.Tasks = append(p.Tasks, Task{ID: "third", Agent: "worker", Objective: "Do work"}) },
-			max: 2, wantErr: "limit is 2",
+			max:    2, wantErr: "limit is 2",
 		},
 		{
-			name: "duplicate ID",
+			name:   "duplicate ID",
 			mutate: func(p *Plan) { p.Tasks[1].ID = p.Tasks[0].ID },
-			max: 2, wantErr: "duplicate delegation task ID",
+			max:    2, wantErr: "duplicate delegation task ID",
 		},
 		{
-			name: "missing agent",
+			name:   "missing agent",
 			mutate: func(p *Plan) { p.Tasks[0].Agent = " " },
-			max: 2, wantErr: "agent is required",
+			max:    2, wantErr: "agent is required",
 		},
 		{
-			name: "missing objective",
+			name:   "missing objective",
 			mutate: func(p *Plan) { p.Tasks[0].Objective = " " },
-			max: 2, wantErr: "objective is required",
+			max:    2, wantErr: "objective is required",
 		},
 		{
-			name: "unknown dependency",
+			name:   "unknown dependency",
 			mutate: func(p *Plan) { p.Tasks[0].DependsOn = []string{"missing"} },
-			max: 2, wantErr: "depends on unknown task",
+			max:    2, wantErr: "depends on unknown task",
 		},
 		{
-			name: "self dependency",
+			name:   "self dependency",
 			mutate: func(p *Plan) { p.Tasks[0].DependsOn = []string{"research"} },
-			max: 2, wantErr: "cannot depend on itself",
+			max:    2, wantErr: "cannot depend on itself",
 		},
 		{
-			name: "duplicate dependency",
+			name:   "duplicate dependency",
 			mutate: func(p *Plan) { p.Tasks[1].DependsOn = []string{"research", "research"} },
-			max: 2, wantErr: "repeats dependency",
+			max:    2, wantErr: "repeats dependency",
 		},
 		{
-			name: "negative budget",
+			name:   "negative budget",
 			mutate: func(p *Plan) { p.Tasks[0].BudgetUSD = -0.1 },
-			max: 2, wantErr: "finite non-negative",
+			max:    2, wantErr: "finite non-negative",
 		},
 	}
 	for _, tt := range tests {
@@ -94,12 +94,12 @@ func TestPlanValidateRejectsInvalidBoundaries(t *testing.T) {
 func TestReportValidateChecksAssignmentAndStructure(t *testing.T) {
 	task := Task{ID: "research", Agent: "researcher"}
 	report := Report{
-		Version: ContractVersion,
-		TaskID:  "research",
-		Agent:   "researcher",
-		Status:  ReportCompleted,
-		Summary: "Found the required behavior.",
-		Artifacts: []Artifact{{Kind: "document", Ref: "workspace://reports/research.md"}},
+		Version:      ContractVersion,
+		TaskID:       "research",
+		Agent:        "researcher",
+		Status:       ReportCompleted,
+		Summary:      "Found the required behavior.",
+		Artifacts:    []Artifact{{Kind: "document", Ref: "workspace://reports/research.md"}},
 		Verification: []Evidence{{Check: "source review", Result: "confirmed"}},
 	}
 	if err := report.Validate(task); err != nil {
