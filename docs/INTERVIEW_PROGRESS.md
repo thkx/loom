@@ -8,6 +8,7 @@
 - Base commit subject: `feat: separate redacted RAW-RAG search projection from raw events (#4)`
 - Base CI: run `47025807626`, conclusion `success` (push event for the base commit)
 - Branch created: 2026-12-09
+- Draft PR: [#41 — prepare Loom interview edition](https://github.com/thkx/loom/pull/41), base `main`; not merged.
 
 ## Progress ledger
 
@@ -17,8 +18,9 @@
 | Interview branch isolation | Complete | `release/interview-mvp` created from exact main SHA above |
 | Baseline CI lookup | Complete | GitHub Actions run 47025807626 succeeded for base SHA |
 | Static runnable-path audit | Complete | `go.mod`, `cmd/loom/main.go`, `docs/OPERATIONS.md`, `docs/RELEASING.md` inspected |
+| Interview fixture and runbook | Drafted | Nested Go module with deliberate retry backoff defect; `docs/INTERVIEW_DEMO.md` documents setup, approval, verification and recovery |
 | Runtime acceptance on interview branch | Pending | Must run on exact branch head; no claim made yet |
-| Interview demo workflow | Pending | Must use a real configured model and a real workspace |
+| CI on interview branch | Pending | PR #41 created to trigger the repository's PR CI; no run result recorded yet |
 | Architecture and reliability docs | Pending | Must match implementation and verified behavior |
 | Resume-ready project summary | Pending | Generate only from completed work and recorded evidence |
 
@@ -30,7 +32,7 @@
 - The default `local` executor is not isolated and runs commands with Loom's process permissions. The demo must not describe it as a sandbox.
 - Docker/Podman, Linux bwrap, and macOS Seatbelt have different isolation boundaries and host prerequisites; each selected mode must pass its runtime self-check. Seatbelt has no CPU/memory/process limits and uses a deprecated macOS system interface.
 - Resume requires the operator to supply the same database, workspace, and relevant sandbox/plugin/selfheal settings. The complete startup configuration is not persisted automatically.
-- The current workflow `.github/workflows/ci.yml` runs on pushes to `main`, pull requests targeting `main`, and manual dispatch. It does not run on ordinary pushes to this feature branch. A draft PR targeting `main` will be opened when the first implementation changes are ready so the branch can receive CI; no PR is open yet.
+- The current workflow `.github/workflows/ci.yml` runs on pushes to `main`, pull requests targeting `main`, and manual dispatch. It does not run on ordinary pushes to this feature branch. PR #41 provides the CI trigger; no merge is authorized or planned by this task.
 
 ## Rules
 
