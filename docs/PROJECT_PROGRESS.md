@@ -31,22 +31,24 @@ For code changes, record the branch, PR, exact head SHA, and CI run/result separ
 |---|---|---|---|
 | 0. Baseline audit | Repository inventory, PR/dependency map, current architecture, identity/data boundaries, execution risks | Done | Risks and existing foundations documented with source evidence |
 | 1. Harness reliability | Replay, terminal job writes, DAG plan durability, resume correctness, tool side-effect recovery | In progress — implementation candidates exist; integration is the blocker | #32/#34/#36/#38/#43 have exact-head CI successes. Need a coherent main-based integration line and focused review of #38's broad diff. No PR merged. |
-| 2. Context and memory lifecycle | Session/history model, RAW-RAG boundaries, provenance, retention, import/export, deletion and recovery | Planned | Clear lifecycle and ownership semantics; retrieval choices justified by measured quality |
-| 3. Domain capability expansion | Skills, plugins, MCP/tools, browser and external service capabilities | Planned | Capabilities are composable, permissioned, observable, and not hard-coded to coding |
-| 4. Personal Workspace | Unified interaction, user context, resource integration, planning, execution, proactive assistance | Planned | A person can delegate real multi-step work and inspect/control the result |
-| 5. Team and multi-user collaboration | Identity, ownership, shared/private context, authorization, approvals, audit, collaboration | Planned | Tenant and personal-data boundaries are enforced end-to-end |
-| 6. Product surface and ecosystem | Web/CLI/API/SDK, workflows, extension points, onboarding | Planned | Consistent user-facing entry points over the same core execution model |
-| 7. Production hardening | Reliability, security model, backup/restore, observability, scaling and operations | Planned | Production requirements are evidence-based and validated without premature infrastructure |
+| 2. Dynamic Multi-Agent orchestration | Main Agent delegation, reusable/temporary child instances, parallel execution, structured handoff and aggregation | Next after reliability integration | A main Agent delegates independent work to short-lived children, verifies structured results, and returns one accepted outcome |
+| 3. Agent lifecycle and recovery | Definition/instance/execution separation, bounded nested delegation, cancellation, resume, resource release | Planned | Ephemeral runtime instances can stop without losing durable task/event/deliverable records |
+| 4. Context, memory and User Intelligence | RAW-RAG boundaries, provenance, retention, user/project context and on-demand specialist analysis | Planned | Context is scoped, traceable, correctable, and selectively supplied to tasks |
+| 5. Domain capability expansion and validation | Skills, plugins, MCP/tools, browser and real software/travel/research tasks | Planned | Capabilities are composable, permissioned, observable, and validated beyond coding |
+| 6. Product surface and collaboration | Personal Workspace, Web/CLI/API/SDK, approvals, optional team/multi-user boundaries | Planned | Consistent user-facing entry points with explicit personal/shared data boundaries |
+| 7. Production hardening | Security, backup/restore, observability, scaling and operations | Planned | Production requirements are evidence-based and validated without premature infrastructure |
 
 ## Decision principles
 
 1. Keep Loom a general autonomous workspace; do not reduce the product to a coding agent or a narrow personal assistant.
-2. Distinguish multi-agent execution from multi-user collaboration. They are separate engineering concerns.
-3. Treat personal, project, and organization context as separate scopes with explicit access rules.
-4. Prefer the smallest verifiable change. Do not add distributed infrastructure, vector databases, or new abstractions without evidence.
-5. Review existing code and open PRs before starting parallel work. Avoid duplicate branches and duplicate fixes.
-6. Keep implementation, CI validation, merge, and user acceptance as distinct states.
-7. Re-evaluate this roadmap when evidence changes; the stage order is a working plan, not an immutable specification.
+2. The main Agent owns the user-facing task and final acceptance; child agents are invoked on demand, reusable or temporary, and may be released after execution.
+3. Distinguish Agent Definition, running Instance, Task/Delegation, and durable Execution Record; do not conflate their lifecycles.
+4. Distinguish multi-agent execution from multi-user collaboration. They are separate engineering concerns.
+5. Treat personal, project, and organization context as separate scopes with explicit access rules.
+6. Prefer the smallest verifiable change. Do not add distributed infrastructure, vector databases, or new abstractions without evidence.
+7. Review existing code and open PRs before starting parallel work. Avoid duplicate branches and duplicate fixes.
+8. Keep implementation, CI validation, merge, and user acceptance as distinct states.
+9. Re-evaluate this roadmap when evidence changes; the stage order is a working plan, not an immutable specification.
 
 ## Progress log
 
@@ -95,3 +97,12 @@ For code changes, record the branch, PR, exact head SHA, and CI run/result separ
 - Added a narrow main-based fix in PR #43: `Resume` now uses named return values and joins a release failure with any existing execution error using `errors.Join`. The original task/execution error remains discoverable with `errors.Is`; successful work is not reported as fully successful if the lock release failed.
 - Added `TestResumeSurfacesJobLockReleaseErrorAlongsideExecutionError` with a lock fake that acquires successfully but fails on release, and a Store fake that returns an independent task lookup error.
 - PR #43 updated head: `7c9c93ab4a6761b2cf97bb895a2bd8ed8e46619f`. First CI run `48336713104` found only gofmt alignment/spacing; corrected. Exact-head run `48336920568` succeeded across Go formatting, vet, race tests, command builds, and six cross-build targets (linux/darwin/windows, amd64/arm64). No local Go test is claimed.
+
+
+### Multi-Agent baseline review (2026-12-10)
+
+- Confirmed that main already has a useful static multi-agent foundation: `AgentDef`, model-planned DAG steps with named agents, concurrent execution of independent ready steps, per-step session construction, a process-local session registry, and durable job/step/event storage.
+- Confirmed the key gap: the current planner chooses only pre-registered agent names and is a separate planning call. It does not yet implement the intended main-Agent-owned task conversation, dynamic child creation/reuse, explicit parent-child delegation, structured child reports, or first-class definition/instance/execution lifecycle separation.
+- Recorded the source-level review and MVP boundary in `docs/MULTI_AGENT_BASELINE_2026-12-10.md`. No production code changed and no local Go or real-model acceptance is claimed.
+- Roadmap order now places Dynamic Multi-Agent orchestration immediately after reliability integration, with lifecycle/recovery and User Intelligence following it. This is a prioritization update, not an immediate runtime rewrite.
+- Reconfirmed branch divergence precisely: comparing PR #36 head `c3384a4` to PR #38 head `85b2d48` reports 53 commits ahead and 10 behind from common base `e3239da`; do not merge #38 as-is.
