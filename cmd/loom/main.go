@@ -167,7 +167,7 @@ loom [-env loom.env] run -task "..." [-agent general] [-budget 1.0] [-ctl :8787]
        [-mcp name=command arg1 arg2 ...] [-plugin name=command arg1 arg2 ...] [-no-linucb] \
        [-sandbox local|docker|podman|bwrap|seatbelt] [-image IMG] [-mem 1g] [-cpus 2] [-pids 256] [-net none] [-selfheal]
        # -mcp、-plugin 都可重复传多次
-  loom [-env loom.env] resume [-ctl :8787] [-db loom.db] [-workdir .] [-sandbox ...] [-image ...] [-selfheal] [-mcp ...] [-plugin ...] <job_id>
+  loom [-env loom.env] resume [-ctl :8787] [-db loom.db] [-workdir .] [-budget 1.0] [-no-linucb] [-sandbox ...] [-image ...] [-selfheal] [-mcp ...] [-plugin ...] <job_id>
   loom [-env loom.env] steer [-ctl :8787] [-interrupt] [-step <step_id>] <job_id> ["新的指令"]
 
   loom [-env loom.env] approve [-ctl :8787] <request_id> yes  # 批准
@@ -693,7 +693,9 @@ func cmdResume(args []string) {
 	fs := flag.NewFlagSet("resume", flag.ExitOnError)
 	dbPath := fs.String("db", "loom.db", "SQLite 数据库文件路径")
 	workDir := fs.String("workdir", "", "code 包读写文件、跑命令的根目录，默认当前目录")
+	budgetUSD := fs.Float64("budget", 0, "续跑进程的预算上限（美元），0 表示不限额；预算累计不会跨进程恢复")
 	ctlAddr := fs.String("ctl", "", "可选：开启控制端口，允许续跑任务进行人工审批")
+	noLinUCB := fs.Bool("no-linucb", false, "关闭 LinUCB 模型路由学习，和 run 的同名参数含义一致")
 	sandboxMode := fs.String("sandbox", "local", "run_command 的执行隔离：local（默认，不隔离）/ docker / podman / bwrap / seatbelt")
 	sandboxImage := fs.String("image", "", "-sandbox docker/podman 时必须指定的镜像")
 	sandboxMem := fs.String("mem", "", "-sandbox docker/podman/bwrap 时的内存上限")
@@ -715,7 +717,7 @@ func cmdResume(args []string) {
 	jobID := rest[0]
 	sandbox := sandboxOpts{Mode: *sandboxMode, Image: *sandboxImage, Memory: *sandboxMem,
 		CPUs: *sandboxCPUs, Pids: *sandboxPids, Network: *sandboxNet}
-	app, approver, asker, closeFn := buildApp(*dbPath, *workDir, 0, mcpServers, pluginProcs, false, sandbox, *enableSelfheal)
+	app, approver, asker, closeFn := buildApp(*dbPath, *workDir, *budgetUSD, mcpServers, pluginProcs, *noLinUCB, sandbox, *enableSelfheal)
 	defer closeFn()
 	if err := configureControlServer(app, approver, asker, *ctlAddr); err != nil {
 		fatal(err)
