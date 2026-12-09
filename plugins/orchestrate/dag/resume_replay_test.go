@@ -16,7 +16,9 @@ type memEventBackend struct {
 	rows map[string][]eventlog.Row
 }
 
-func newMemEventBackend() *memEventBackend { return &memEventBackend{rows: map[string][]eventlog.Row{}} }
+func newMemEventBackend() *memEventBackend {
+	return &memEventBackend{rows: map[string][]eventlog.Row{}}
+}
 
 func (b *memEventBackend) AppendEvent(e eventlog.Row) error {
 	b.rows[e.SessionID] = append(b.rows[e.SessionID], e)
@@ -160,9 +162,9 @@ func TestRunOneFailsClosedWhenReplayCompletionCannotBeSaved(t *testing.T) {
 	saver := &failingSaver{}
 	var reported int
 	exec := &Executor{
-		Agents: map[string]AgentRunner{"ok": runner},
-		EventLog: backend,
-		Saver: saver,
+		Agents:      map[string]AgentRunner{"ok": runner},
+		EventLog:    backend,
+		Saver:       saver,
 		OnSaveError: func(job, stepID string, err error) { reported++ },
 	}
 
