@@ -239,7 +239,7 @@ func (a *App) execWithReplan(ctx context.Context, d *dag.DAG, task string) (stri
 		if err == nil {
 			return lastOutput(d), nil
 		}
-		if errors.Is(err, dag.ErrRecoveryBlocked) {
+		if errors.Is(err, dag.ErrRecoveryBlocked) || errors.Is(err, dag.ErrPersistenceBlocked) {
 			return "", err
 		}
 		if failed == nil || attempt >= max {
