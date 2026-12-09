@@ -321,6 +321,10 @@ func trigramMatchQueries(query string) (strict, relaxed string) {
 	if len(quoted) == 0 {
 		return "", ""
 	}
+	// Bound the pairwise fallback query for unusually long user input.
+	if len(quoted) > 12 {
+		quoted = quoted[:12]
+	}
 	strict = strings.Join(quoted, " AND ")
 	if len(quoted) < 3 {
 		return strict, strict
