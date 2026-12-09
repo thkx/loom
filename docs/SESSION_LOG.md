@@ -80,7 +80,7 @@ type SessionEvent struct {
 - `model_call`：`{"request": api.Request, "response": api.Response}`（完整请求和响应，
   包括工具定义列表——这样回放时能知道当时模型能看到哪些工具，不只是对话文本）
 - `tool_attempt_started`：`{"id": "...", "name": "...", "args": "...", "idempotent": false, "irreversible": true}`。在调用外部工具函数之前持久化；存在此事件但没有对应的已完成 `tool_call` 时，外部副作用结果未知，恢复必须停止自动重试并要求核对。
-- `tool_call`：`{"id": "...", "name": "...", "args": "...", "result": "...", "executed": true, "completed": true, "action": "allow|confirm|deny", "approved": true}`。新事件用 `executed` 表示是否进入过工具函数，用 `completed` 表示函数是否正常返回；`completed=false` 是未知结果。旧事件没有 `completed` 字段，按旧语义兼容处理。`executed` 明确表示工具函数是否实际开始执行；即使成功结果是空字符串，也必须记录 `executed: true`。
+- `tool_call`：`{"id": "...", "name": "...", "args": "...", "result": "...", "executed": true, "completed": true, "action": "allow|confirm|deny", "approved": true}`。新事件用 `executed` 表示是否进入过工具函数，用 `completed` 表示工具是否成功返回可用结果；工具返回错误或 panic 时 `completed=false`，结果按未知处理。旧事件没有 `completed` 字段，按旧语义兼容处理。`executed` 明确表示工具函数是否实际开始执行；即使成功结果是空字符串，也必须记录 `executed: true`。
 - `step_boundary`：`{"step": 3}`（纯粹的标记，回放 UI 用它分段显示，不影响重放逻辑）
 
 **为什么不是更细粒度的"每个字段单独一条事件"（dsh 的实际做法可能更细）**：Loom 现在的
@@ -156,7 +156,7 @@ type SessionLog interface {
   outcome-unknown 并阻止自动重试；不能根据 `Idempotent` 标志自行猜测外部系统是否
   接受了幂等键。
 - `tool_call.executed` 表示是否进入过工具函数，`completed` 表示函数是否正常返回。
-  正常返回的空字符串仍是有效结果；panic 或结果事件写入失败都不能被当成"未执行"。
+  成功返回的空字符串仍是有效结果；工具返回错误、panic 或结果事件写入失败都不能被当成"未执行"。
 - 没有开始事件的工具调用可以安全地重新考虑。并行工具轮次如果已有部分调用完成，
   回放必须保留已完成调用的结果，并为未执行调用提供占位工具消息，不能重放整个
   assistant 工具轮次，否则会重复已经成功的副作用。
