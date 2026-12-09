@@ -3,6 +3,7 @@ package dag
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/thkx/loom/kernel/api"
@@ -16,7 +17,9 @@ type memEventBackend struct {
 	rows map[string][]eventlog.Row
 }
 
-func newMemEventBackend() *memEventBackend { return &memEventBackend{rows: map[string][]eventlog.Row{}} }
+func newMemEventBackend() *memEventBackend {
+	return &memEventBackend{rows: map[string][]eventlog.Row{}}
+}
 
 func (b *memEventBackend) AppendEvent(e eventlog.Row) error {
 	b.rows[e.SessionID] = append(b.rows[e.SessionID], e)
@@ -143,9 +146,48 @@ func TestRunOneFinishesImmediatelyWhenLogShowsCompleteAnswer(t *testing.T) {
 	}
 }
 
-func TestRunOneTreatsMalformedEventLogAsNoHistory(t *testing.T) {
-	// Reading/parsing the log must never fail the step -- resume replay is an
-	// optimization, not a precondition (see tryReplay's doc comment).
+func TestRunOneFailsClosedWhenReplayCompletionCannotBeSaved(t *testing.T) {
+	d, err := New("job6", []*Step{{ID: "a", Agent: "ok"}})
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+	backend := newMemEventBackend()
+	backend.rows["job6:a"] = []eventlog.Row{
+		{ID: "e1", SessionID: "job6:a", Seq: 0, Kind: "model_call",
+			Payload: mustMarshal(t, struct {
+				Request  api.Request  `json:"request"`
+				Response api.Response `json:"response"`
+			}{Response: api.Response{Content: "already finished"}})},
+	}
+	runner := &recordingRunner{out: "SHOULD NOT BE USED"}
+	saver := &failingSaver{}
+	var reported int
+	exec := &Executor{
+		Agents:      map[string]AgentRunner{"ok": runner},
+		EventLog:    backend,
+		Saver:       saver,
+		OnSaveError: func(job, stepID string, err error) { reported++ },
+	}
+
+	exec.runOne(context.Background(), d, d.Steps[0])
+
+	if runner.lastCtx != nil {
+		t.Fatal("runner must not execute again when replay already has a final answer")
+	}
+	st, _ := d.State("a")
+	if st.Status != Failed {
+		t.Fatalf("expected Failed when replay completion cannot be persisted, got %s", st.Status)
+	}
+	if st.Error == "" {
+		t.Fatal("expected a persistence failure reason")
+	}
+	if reported == 0 {
+		t.Fatal("expected persistence failure to be reported")
+	}
+}
+
+func TestRunOneFailsClosedWhenEventLogIsMalformed(t *testing.T) {
+	// A malformed log may hide a durable tool-attempt start; replaying from scratch could duplicate side effects.
 	d, err := New("job5", []*Step{{ID: "a", Agent: "ok"}})
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
@@ -159,9 +201,12 @@ func TestRunOneTreatsMalformedEventLogAsNoHistory(t *testing.T) {
 
 	exec.runOne(context.Background(), d, d.Steps[0])
 
+	if runner.lastCtx != nil {
+		t.Fatal("runner must not execute when prior event history is malformed")
+	}
 	st, _ := d.State("a")
-	if st.Status != Done {
-		t.Errorf("expected the step to still succeed despite the malformed log, got %s", st.Status)
+	if st.Status != Failed || !strings.Contains(st.Error, "event log is malformed") {
+		t.Errorf("expected the step to fail closed on malformed history, got %+v", st)
 	}
 }
 
