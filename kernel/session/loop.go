@@ -186,13 +186,13 @@ func (a *Agent) execTool(ctx context.Context, sess *Session, tc api.ToolCall) (r
 	// 空字符串，不影响 result 本身继续原样返回给模型（模型需要看到可读的拒绝原因，
 	// 这个变量的"双重职责"问题不是靠改模型看到的内容解决的）。
 	action, approved := "allow", true
-	var ranFn bool
+	var ranFn, fnReturned bool
 	defer func() {
 		logResult := result
-		if !ranFn {
+		if !fnReturned {
 			logResult = ""
 		}
-		logErr = a.Log.LogToolCall(ctx, tc.ID, name, tc.Function.Arguments, logResult, ranFn, action, approved)
+		logErr = a.Log.LogToolCallOutcome(ctx, tc.ID, name, tc.Function.Arguments, logResult, ranFn, fnReturned, action, approved)
 	}()
 
 	if err := Checkpoint(ctx); err != nil {
@@ -264,10 +264,10 @@ func (a *Agent) execTool(ctx context.Context, sess *Session, tc api.ToolCall) (r
 		action, approved = "allow", false
 		return "error: unable to durably record tool attempt: " + err.Error(), nil
 	}
-	out, err := t.Fn(toolCtx, json.RawMessage(args))
-	// 工具真的被调用了（不管成功还是报错）：往下走到这一行，前面的 Gate/Hook/审批
-	// 分支全部放行过了，result 从这里往后不能再被 defer 里的逻辑清空成空字符串。
+	// 从调用边界开始就视为已进入外部函数；即使函数 panic，恢复也不能假设它没有副作用。
 	ranFn = true
+	out, err := t.Fn(toolCtx, json.RawMessage(args))
+	fnReturned = true
 	a.emitHook(ctx, sess, api.HookToolAfter, map[string]any{"tool": name, "ok": err == nil})
 	if err != nil {
 		toolErr = err
