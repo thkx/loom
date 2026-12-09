@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/thkx/loom/kernel/api"
 )
@@ -38,6 +39,7 @@ type UnknownToolAttempt struct {
 	Args         string
 	Idempotent   bool
 	Irreversible bool
+	StartedAt    time.Time `json:"-"`
 }
 
 // Replay 重建最后一个可信的模型消息边界。调用开始事件存在但没有 completed 结果时，
@@ -98,6 +100,7 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			if err := json.Unmarshal(ev.Payload, &p); err != nil {
 				return ReplayResult{}, err
 			}
+			p.StartedAt = ev.Time
 			started[p.ID] = p
 
 		case api.EventToolAttemptReconciled:
