@@ -31,6 +31,9 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      - name: Validate interview preflight script
+        run: bash -n scripts/interview-preflight.sh
+
       - name: Vet
         run: go vet ./...
 
