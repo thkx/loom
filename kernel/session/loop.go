@@ -219,6 +219,9 @@ func (a *Agent) execTool(ctx context.Context, sess *Session, tc api.ToolCall) (r
 		} else if writeErr != nil {
 			logErr = writeErr
 		}
+		if ranFn && logErr != nil {
+			logErr = fmt.Errorf("%w: tool %s result could not be durably recorded: %v", ErrToolOutcomeUnknown, name, logErr)
+		}
 	}()
 
 	if err := Checkpoint(ctx); err != nil {
@@ -298,7 +301,7 @@ func (a *Agent) execTool(ctx context.Context, sess *Session, tc api.ToolCall) (r
 		toolErr = err
 		action, approved = "allow", false
 		a.emitHook(ctx, sess, api.HookToolAfter, map[string]any{"tool": name, "ok": false})
-		logErr = fmt.Errorf("tool %s returned an error after invocation; outcome is unknown: %w", name, err)
+		logErr = fmt.Errorf("%w: tool %s returned an error after invocation: %v", ErrToolOutcomeUnknown, name, err)
 		return "error: " + err.Error(), logErr
 	}
 	fnReturned = true
