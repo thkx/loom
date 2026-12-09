@@ -127,7 +127,7 @@ func (l *Logger) LogToolCall(ctx context.Context, id, name, args, result string,
 }
 
 // LogToolCallOutcome distinguishes entering the tool function from returning from it.
-// A panic after a side effect has begun leaves completed=false and must be reconciled.
+// A panic or tool error after a side effect may have begun leaves completed=false and must be reconciled.
 func (l *Logger) LogToolCallOutcome(ctx context.Context, id, name, args, result string, executed, completed bool, action string, approved bool) error {
 	return l.append(ctx, api.EventToolCall, struct {
 		ID        string `json:"id"`
