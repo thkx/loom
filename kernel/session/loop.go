@@ -160,7 +160,7 @@ func (a *Agent) execAll(ctx context.Context, sess *Session, calls []api.ToolCall
 		if err != nil {
 			errMu.Lock()
 			if firstErr == nil {
-				firstErr = fmt.Errorf("log tool call %s: %w", tc.ID, err)
+				firstErr = fmt.Errorf("tool call %s failed or has an unknown outcome: %w", tc.ID, err)
 			}
 			errMu.Unlock()
 		}
@@ -213,7 +213,12 @@ func (a *Agent) execTool(ctx context.Context, sess *Session, tc api.ToolCall) (r
 		if !fnReturned {
 			logResult = ""
 		}
-		logErr = a.Log.LogToolCallOutcome(ctx, tc.ID, name, tc.Function.Arguments, logResult, ranFn, fnReturned, action, approved)
+		writeErr := a.Log.LogToolCallOutcome(ctx, tc.ID, name, tc.Function.Arguments, logResult, ranFn, fnReturned, action, approved)
+		if logErr != nil && writeErr != nil {
+			logErr = errors.Join(logErr, writeErr)
+		} else if writeErr != nil {
+			logErr = writeErr
+		}
 	}()
 
 	if err := Checkpoint(ctx); err != nil {
@@ -292,7 +297,8 @@ func (a *Agent) execTool(ctx context.Context, sess *Session, tc api.ToolCall) (r
 		toolErr = err
 		action, approved = "allow", false
 		a.emitHook(ctx, sess, api.HookToolAfter, map[string]any{"tool": name, "ok": false})
-		return "error: " + err.Error(), nil
+		logErr = fmt.Errorf("tool %s returned an error after invocation; outcome is unknown: %w", name, err)
+		return "error: " + err.Error(), logErr
 	}
 	fnReturned = true
 	a.emitHook(ctx, sess, api.HookToolAfter, map[string]any{"tool": name, "ok": true})
