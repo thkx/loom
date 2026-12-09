@@ -365,6 +365,42 @@ func (a *App) Resume(parent context.Context, jobID string) (string, error) {
 	return out, nil
 }
 
+// ListUnknownToolAttempts returns the tool calls that still require operator reconciliation.
+func (a *App) ListUnknownToolAttempts(ctx context.Context, jobID, stepID string) ([]eventlog.UnknownToolAttempt, error) {
+	if a.EventLog == nil {
+		return nil, fmt.Errorf("event log is unavailable")
+	}
+	if a.WorkspaceID != "" {
+		workspaceID, workspacePath, err := a.Store.JobWorkspace(jobID)
+		if err != nil {
+			return nil, fmt.Errorf("read job workspace: %w", err)
+		}
+		if workspaceID != a.WorkspaceID {
+			return nil, fmt.Errorf("job %s belongs to workspace %q, not current workspace %q", jobID, workspacePath, a.WorkspacePath)
+		}
+	}
+	rows, err := a.Store.LoadSteps(jobID)
+	if err != nil {
+		return nil, fmt.Errorf("load job steps: %w", err)
+	}
+	row, ok := rows[stepID]
+	if !ok {
+		return nil, fmt.Errorf("job %s has no step %s", jobID, stepID)
+	}
+	if !dag.IsRecoveryBlockedError(row.Error) {
+		return nil, fmt.Errorf("step %s is not recovery-blocked", stepID)
+	}
+	events, err := (eventlog.StoreAdapter{Backend: a.EventLog}).Load(ctx, jobID+":"+stepID)
+	if err != nil {
+		return nil, fmt.Errorf("load session events: %w", err)
+	}
+	replay, err := eventlog.Replay(events)
+	if err != nil {
+		return nil, fmt.Errorf("event history cannot be safely inspected: %w", err)
+	}
+	return replay.UnknownToolAttempts, nil
+}
+
 // ResolveToolAttempt records an explicit operator reconciliation for one unknown tool outcome.
 // "completed" means the external side effect was independently verified as complete;
 // "not_executed" means the operator verified that no external side effect occurred.
