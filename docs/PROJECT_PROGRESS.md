@@ -16,12 +16,19 @@ This ledger records repository-verifiable progress. A task is not marked complet
 | Work item | Status | Evidence / next action |
 |---|---|---|
 | Baseline architecture and risk audit | Documented on audit branch | See `docs/BASELINE_AUDIT_2026-12-09.md`; audit branch is separate from main |
-| Replay completion persistence failure | Implemented on PR branch; CI passed | PR #32, head `2c4a3a36d08b0d176203facd8e1bd825d82ee11a`; run 48206340158 success; open Draft, not merged; Prior equivalent head `66c5ccf4e3bdbd24fa8f790ae3c10d624fe893cc` passed full CI run 48220532494; clean one-commit PR #38 is being revalidated on its own exact SHA |
+| Replay completion persistence failure | Implemented; exact-head CI passed | PR #32, head `2c4a3a36d08b0d176203facd8e1bd825d82ee11a`; run `48206340158` succeeded; Draft, open, unmerged. The same behavior and regression test are also preserved in PR #38 to avoid a later overlapping DAG change reverting this fix |
 | JobEnd terminal persistence errors | Implemented on PR branch; CI passed | PR #34, head `409ddaa66add1ba236e1778f9686e2cf617c2a8b`; run 48208087625 success; open Draft, not merged |
 | Atomic DAG plan persistence | Implemented; exact-head CI passed | PR #36, head `c3384a411164bba6fd04ced2256a4e6f52db9757`; SQLite transaction, insert-missing semantics, definition conflict and extra-row checks, completeness marker, failure-injection rollback test. Exact-head run `48214276883` passed (`go vet`, race tests, command build, six cross-builds). PR remains Draft, open, and unmerged |
 | DAG plan completeness on Resume | Implemented; exact-head CI passed | PR #36 validates the atomic plan marker before Resume reconstructs a DAG; legacy jobs without markers remain on the compatibility path. Covered by the same exact-head run `48214276883`. Draft, not merged |
 | Tool side-effect outcome-unknown recovery | Implemented; integration hardening exact-head CI passed | PR #38, head `85b2d48075dc7d59cc4f683ecf072df06d86d776`. Includes durable tool-attempt starts, unknown-outcome replay blocking, operator reconciliation CLI/audit trail/timestamps, durable-log requirement for tool-enabled orchestrated agents, empty-result preservation, preservation of PR #32's replay-completion persistence fix, and a separate persistence-blocked sentinel that prevents replanning after successful execution cannot be saved. Reconciliation methods isolated in `app_reconcile.go` to reduce overlap with PR #34. Exact-head run `48242063000` succeeded: formatting, vet, race tests, command build, and all six cross-builds. PR remains Draft, open, and unmerged. |
 | Context / Memory lifecycle | Not started in this reliability pass | Revisit after Harness reliability work |
+
+## Integration notes
+
+- PRs #32, #34, #36, and #38 are all open Draft PRs targeting the same baseline `main` commit `e3239da99c1c945ff3bfe64a32d4057bb9f6106f`; each has a successful workflow for its current exact head and currently reports GitHub mergeability as clean against main.
+- They touch some of the same files. PR #38 now carries PR #32's replay-completion persistence fix and regression test. Its reconciliation methods were moved into `app_reconcile.go` to reduce insertion-point overlap with PR #34.
+- Suggested integration order if/when explicitly authorized: #34 (terminal JobEnd persistence), #32 (replay completion persistence), #36 (atomic plan persistence/Resume marker), then #38 (unknown tool outcomes and persistence-blocked replan guard). Re-check mergeability and exact-head CI after each integration.
+- No PR has been merged. Do not infer merge authorization from passing CI or a clean mergeability state.
 
 ## Verification rules
 
@@ -34,7 +41,6 @@ This ledger records repository-verifiable progress. A task is not marked complet
 
 ## Current execution sequence
 
-1. Finish exact-head CI validation for PR #38 and resolve any remaining failures.
-2. Complete the event-log-unavailable and operator-reconciliation safety review.
-3. Recheck PR #36 DAG plan persistence and Resume behavior against its exact current head.
-4. Return to Context / Memory lifecycle review after execution and recovery reliability are verified.
+1. Finish the cross-PR integration review and preserve the suggested ordering above; do not merge without explicit authorization.
+2. Once reliability changes are integrated, run a single exact-mainline validation pass and verify existing SQLite/legacy event-log compatibility.
+3. Resume Context / Memory lifecycle review and evaluate whether current retrieval/context mechanisms still justify a separate RAG subsystem.
