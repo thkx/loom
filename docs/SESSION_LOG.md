@@ -164,7 +164,19 @@ type SessionLog interface {
   旧事件中空结果是否已执行仍无法从历史数据恢复。
 
 如果事件日志无法读取或解析，也必须 fail closed：继续从头运行可能隐藏已经发生的
-外部副作用。后续需要增加明确的人工核对/解除入口；在此之前，不提供自动重试。
+外部副作用。恢复阻断状态不能触发 Planner 自动 Replan；必须先由操作员核对并记录结果。
+
+人工核对入口（CLI）：
+- `loom reconcile -db loom.db -workdir . <job_id> <step_id> list` 列出未知工具调用的
+  ID、名称、参数以及幂等/不可逆声明。
+- `loom reconcile ... <tool_call_id> completed "核对结果"` 表示操作员独立确认副作用已完成；
+  这段文字会作为该工具的历史结果交给模型。
+- `loom reconcile ... -confirm-no-side-effect <job_id> <step_id> <tool_call_id> not-executed "核对依据"`
+  只有在独立核实副作用确实没有发生时才允许使用；它会让模型在恢复时重新考虑该调用。
+- 每次核对都会追加 `tool_attempt_reconciled` 审计事件。只有该步骤所有未知调用都已核对，
+  才会将步骤重新置为 Pending；之后运行 `loom resume <job_id>` 继续任务。
+- 必须在任务没有其他进程正在续跑时执行核对。不能仅凭超时、错误消息或工具的
+  `Idempotent` 声明就选择 `not-executed`。
 ## 3. 不是这次要做的事（明确排除）
 
 - **不实现 Fork**：第1节分析过，没有具体场景在等它。接口形状（`Load` 返回事件列表，
