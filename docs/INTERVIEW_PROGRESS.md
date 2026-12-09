@@ -44,7 +44,7 @@
 |---|---|---|
 | 通用 CI 格式检查失败定位与修复 | 已修复 | `48332546596` 的 Go checks 因 `cmd/loom/main.go` 多余空行未通过 gofmt；其余六个平台交叉编译成功。已在 `ad171b88300c39377897beda4b2ab87326d78caf` 删除多余空行 |
 | Interview CI 格式检查补齐 | 已添加 | 增加 changed-Go-files gofmt 检查，并启用完整 Git 历史以比较 PR base / push before SHA |
-| Interview CI 检查脚本格式修正 | 已修复 | 检查命令使用 `printf '%s\\n'` 逐行传递变更文件名；最终 workflow 仍需在 GitHub Actions 中执行确认 |
+| Interview CI 检查脚本格式修正 | 已修复 | 检查命令使用 `printf '%s\n'` 逐行传递变更文件名；最终 workflow 仍需在 GitHub Actions 中执行确认 |
 | 最新检查点 | 等待 CI | 后续应取得最新分支 HEAD 对应的 Interview push、Interview PR 和 Repository CI 结果，不能沿用旧 SHA 的绿灯 |
 
 ## 审查发现的运行时约束
