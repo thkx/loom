@@ -129,15 +129,18 @@ func (l *Logger) LogToolCall(ctx context.Context, id, name, args, result string,
 // A panic after a side effect has begun leaves completed=false and must be reconciled.
 func (l *Logger) LogToolCallOutcome(ctx context.Context, id, name, args, result string, executed, completed bool, action string, approved bool) error {
 	return l.append(ctx, api.EventToolCall, struct {
-		ID string `json:"id"`
-		Name string `json:"name"`
-		Args string `json:"args"`
-		Result string `json:"result"`
-		Executed bool `json:"executed"`
-		Completed bool `json:"completed"`
-		Action string `json:"action"`
-		Approved bool `json:"approved"`
-	}{ID:id, Name:name, Args:args, Result:result, Executed:executed, Completed:completed, Action:action, Approved:approved})
+		ID        string `json:"id"`
+		Name      string `json:"name"`
+		Args      string `json:"args"`
+		Result    string `json:"result"`
+		Executed  bool   `json:"executed"`
+		Completed bool   `json:"completed"`
+		Action    string `json:"action"`
+		Approved  bool   `json:"approved"`
+	}{
+		ID: id, Name: name, Args: args, Result: result,
+		Executed: executed, Completed: completed, Action: action, Approved: approved,
+	})
 }
 
 // LogToolAttemptStarted 在调用外部工具函数之前持久化执行意图。
