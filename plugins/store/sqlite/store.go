@@ -299,6 +299,13 @@ func (s *Store) SavePlan(job string, plan []dag.PlanStep) error {
 			return fmt.Errorf("persisted step %s conflicts with requested DAG plan", step.ID)
 		}
 	}
+	var persistedCount int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM steps WHERE job=?`, job).Scan(&persistedCount); err != nil {
+		return fmt.Errorf("count persisted DAG steps: %w", err)
+	}
+	if persistedCount != len(plan) {
+		return fmt.Errorf("persisted DAG plan has %d rows, requested plan has %d steps", persistedCount, len(plan))
+	}
 	if _, err := tx.Exec(`INSERT INTO dag_plans(job,step_count,created_at) VALUES(?,?,?)
 		ON CONFLICT(job) DO UPDATE SET step_count=excluded.step_count, created_at=excluded.created_at`,
 		job, len(plan), time.Now().Unix()); err != nil {
