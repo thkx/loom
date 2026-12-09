@@ -29,7 +29,15 @@ LOOM_MODEL=gpt-4o-mini
 LOOM_PLAN_MODEL=gpt-4o
 ```
 
-Use model names supported by the configured endpoint. Keep this file and the database out of Git.
+Use model names supported by the configured endpoint. Keep this file and the database out of Git. The repository `.gitignore` already excludes `loom.env` and SQLite database files.
+
+Before starting the live demo, run the repeatable local checks from the repository root:
+
+```sh
+bash scripts/interview-preflight.sh
+```
+
+The script checks the Go 1.27.3 toolchain, confirms the model key is configured without printing it, verifies the config file is Git-ignored, runs vet/race tests/build, and confirms the fixture fails for the intended `Backoff(1)` assertion. It does not call the model API or prove an end-to-end Agent run.
 
 ## Verify the fixture's initial failure
 
