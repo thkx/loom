@@ -130,6 +130,9 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			}
 			if !completed {
 				pending.incomplete = true
+				if !executed {
+					pending.notExecuted[p.ID] = true
+				}
 				continue
 			}
 			if !executed {
@@ -176,7 +179,7 @@ func unknownToolAttempts(started map[string]UnknownToolAttempt) []UnknownToolAtt
 // appendPartialToolRound keeps known successful calls paired with their original assistant
 // message. Replaying the entire round would repeat completed side effects.
 func appendPartialToolRound(msgs []api.Message, pending *pendingToolRound) []api.Message {
-	if pending == nil || len(pending.results) == 0 {
+	if pending == nil || (len(pending.results) == 0 && len(pending.notExecuted) == 0) {
 		return msgs
 	}
 	msgs = append(msgs, pending.assistant)
