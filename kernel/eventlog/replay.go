@@ -258,9 +258,9 @@ func appendToolRound(msgs []api.Message, pending *pendingToolRound) []api.Messag
 	for _, tc := range pending.assistant.ToolCalls {
 		result, ok := pending.results[tc.ID]
 		if !ok {
-			result = pending.notExecuted[tc.ID]
+			result, ok = pending.notExecuted[tc.ID]
 		}
-		if result == "" {
+		if !ok {
 			result = "tool was not executed before interruption; it is safe to reconsider this call"
 		}
 		msgs = append(msgs, api.Message{Role: "tool", ToolCallID: tc.ID, Content: result})
@@ -276,10 +276,10 @@ func appendPartialToolRound(msgs []api.Message, pending *pendingToolRound) []api
 	for _, tc := range pending.assistant.ToolCalls {
 		result, ok := pending.results[tc.ID]
 		if !ok {
-			result = pending.notExecuted[tc.ID]
-			if result == "" {
-				result = "tool was not executed before interruption; it is safe to reconsider this call"
-			}
+			result, ok = pending.notExecuted[tc.ID]
+		}
+		if !ok {
+			result = "tool was not executed before interruption; it is safe to reconsider this call"
 		}
 		msgs = append(msgs, api.Message{Role: "tool", ToolCallID: tc.ID, Content: result})
 	}
