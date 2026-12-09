@@ -75,7 +75,9 @@ func (a *Agent) RunHistory(ctx context.Context, sess *Session, msgs []api.Messag
 	// 进来的调用方，msgs 的最后一条也应该是 user 角色的任务/修改意见），不是把整个
 	// msgs 都当成"初始输入"记一遍——系统消息和之前轮次的消息不是"这次调用的输入"。
 	if len(msgs) > 0 && msgs[len(msgs)-1].Role == "user" {
-		if err := a.Log.LogUserInput(ctx, msgs[len(msgs)-1].Content, "queue"); err != nil { return "", fmt.Errorf("log user input: %w", err) }
+		if err := a.Log.LogUserInput(ctx, msgs[len(msgs)-1].Content, "queue"); err != nil {
+			return "", fmt.Errorf("log user input: %w", err)
+		}
 	}
 
 	for step := 0; step < max; step++ {
@@ -89,7 +91,9 @@ func (a *Agent) RunHistory(ctx context.Context, sess *Session, msgs []api.Messag
 				case Steer, Queue:
 					msgs = append(msgs, api.Message{Role: "user", Content: in.Text})
 					a.emitHook(ctx, sess, api.HookSteerReceived, map[string]any{"text": in.Text, "mode": int(in.Mode)})
-					if err := a.Log.LogUserInput(ctx, in.Text, inputModeString(in.Mode)); err != nil { return "", fmt.Errorf("log queued input: %w", err) }
+					if err := a.Log.LogUserInput(ctx, in.Text, inputModeString(in.Mode)); err != nil {
+						return "", fmt.Errorf("log queued input: %w", err)
+					}
 				case Interrupt:
 					return "", fmt.Errorf("%w: %s", ErrInterrupted, in.Text)
 				}
@@ -110,17 +114,23 @@ func (a *Agent) RunHistory(ctx context.Context, sess *Session, msgs []api.Messag
 			return "", err
 		}
 		a.emitHook(ctx, sess, api.HookModelAfter, map[string]any{"route": route, "model": resp.Model})
-		if err := a.Log.LogModelCall(ctx, req, *resp); err != nil { return "", fmt.Errorf("log model call: %w", err) }
+		if err := a.Log.LogModelCall(ctx, req, *resp); err != nil {
+			return "", fmt.Errorf("log model call: %w", err)
+		}
 
 		if len(resp.ToolCalls) == 0 || len(toolDefs) == 0 {
 			return resp.Content, nil
 		}
 		msgs = append(msgs, api.Message{Role: "assistant", Content: resp.Content, ToolCalls: resp.ToolCalls})
 		toolMessages, err := a.execAll(ctx, sess, resp.ToolCalls)
-		if err != nil { return "", err }
+		if err != nil {
+			return "", err
+		}
 		msgs = append(msgs, toolMessages...)
 		a.emitHook(ctx, sess, api.HookStepAfter, map[string]any{"step": step})
-		if err := a.Log.LogStepBoundary(ctx, step); err != nil { return "", fmt.Errorf("log step boundary: %w", err) }
+		if err := a.Log.LogStepBoundary(ctx, step); err != nil {
+			return "", fmt.Errorf("log step boundary: %w", err)
+		}
 	}
 
 	// 步数用完：不直接失败，让模型总结进度（原 agentflow 行为保留）
@@ -147,10 +157,21 @@ func (a *Agent) execAll(ctx context.Context, sess *Session, calls []api.ToolCall
 	run := func(i int, tc api.ToolCall) {
 		content, err := a.execTool(ctx, sess, tc)
 		results[i] = api.Message{Role: "tool", ToolCallID: tc.ID, Content: content}
-		if err != nil { errMu.Lock(); if firstErr == nil { firstErr = fmt.Errorf("log tool call %s: %w", tc.ID, err) }; errMu.Unlock() }
+		if err != nil {
+			errMu.Lock()
+			if firstErr == nil {
+				firstErr = fmt.Errorf("tool call %s failed or has an unknown outcome: %w", tc.ID, err)
+			}
+			errMu.Unlock()
+		}
 	}
 	if serial {
-		for i, tc := range calls { run(i, tc); if firstErr != nil { return results, firstErr } }
+		for i, tc := range calls {
+			run(i, tc)
+			if firstErr != nil {
+				return results, firstErr
+			}
+		}
 		return results, nil
 	}
 	var wg sync.WaitGroup
@@ -186,13 +207,18 @@ func (a *Agent) execTool(ctx context.Context, sess *Session, tc api.ToolCall) (r
 	// 空字符串，不影响 result 本身继续原样返回给模型（模型需要看到可读的拒绝原因，
 	// 这个变量的"双重职责"问题不是靠改模型看到的内容解决的）。
 	action, approved := "allow", true
-	var ranFn bool
+	var ranFn, fnReturned bool
 	defer func() {
 		logResult := result
-		if !ranFn {
+		if !fnReturned {
 			logResult = ""
 		}
-		logErr = a.Log.LogToolCall(ctx, tc.ID, name, tc.Function.Arguments, logResult, ranFn, action, approved)
+		writeErr := a.Log.LogToolCallOutcome(ctx, tc.ID, name, tc.Function.Arguments, logResult, ranFn, fnReturned, action, approved)
+		if logErr != nil && writeErr != nil {
+			logErr = errors.Join(logErr, writeErr)
+		} else if writeErr != nil {
+			logErr = writeErr
+		}
 	}()
 
 	if err := Checkpoint(ctx); err != nil {
@@ -257,16 +283,26 @@ func (a *Agent) execTool(ctx context.Context, sess *Session, tc api.ToolCall) (r
 	if api.JobIDFrom(ctx) == "" {
 		toolCtx = api.WithJobID(ctx, sessID(sess))
 	}
-	out, err := t.Fn(toolCtx, json.RawMessage(args))
-	// 工具真的被调用了（不管成功还是报错）：往下走到这一行，前面的 Gate/Hook/审批
-	// 分支全部放行过了，result 从这里往后不能再被 defer 里的逻辑清空成空字符串。
+	// 在进入可能产生外部副作用的函数前，先持久化执行意图。写入失败时绝不调用工具；
+	// 若进程在此事件之后、结果事件之前退出，Replay 会将这次调用判定为 outcome-unknown。
+	if err := a.Log.LogToolAttemptStarted(ctx, tc.ID, name, args, t.Idempotent, t.Irreversible); err != nil {
+		toolErr = err
+		action, approved = "allow", false
+		logErr = fmt.Errorf("unable to durably record tool attempt; tool was not invoked: %w", err)
+		return "error: unable to durably record tool attempt: " + err.Error(), logErr
+	}
+	// 从调用边界开始就视为已进入外部函数；即使函数 panic，恢复也不能假设它没有副作用。
 	ranFn = true
-	a.emitHook(ctx, sess, api.HookToolAfter, map[string]any{"tool": name, "ok": err == nil})
+	out, err := t.Fn(toolCtx, json.RawMessage(args))
 	if err != nil {
 		toolErr = err
 		action, approved = "allow", false
-		return "error: " + err.Error(), nil
+		a.emitHook(ctx, sess, api.HookToolAfter, map[string]any{"tool": name, "ok": false})
+		logErr = fmt.Errorf("tool %s returned an error after invocation; outcome is unknown: %w", name, err)
+		return "error: " + err.Error(), logErr
 	}
+	fnReturned = true
+	a.emitHook(ctx, sess, api.HookToolAfter, map[string]any{"tool": name, "ok": true})
 	return out, nil
 }
 

@@ -3,6 +3,7 @@ package eventlog
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/thkx/loom/kernel/api"
@@ -101,28 +102,28 @@ func TestReplayCompletesAFullToolRoundIntoAssistantAndToolMessages(t *testing.T)
 	}
 }
 
-func TestReplayDiscardsIncompleteToolRoundWithNoResult(t *testing.T) {
-	// This is the core boundary case from docs/SESSION_LOG.md 第2.5节: a tool_call
-	// event with no result means the tool never actually ran (denied, or the
-	// process was interrupted mid-execution) -- the whole round, including the
-	// assistant message that proposed it, must be dropped so the caller re-issues
-	// that model call instead of resuming into a half-finished state.
+func TestReplayPreservesDeniedToolRoundWithoutReexecutingIt(t *testing.T) {
+	// A durable executed=false result proves the tool function did not run. Keep the
+	// assistant/tool pair so a resumed model sees the denial instead of reissuing blindly.
 	tc := toolCall("call-1", "run_command", `{"cmd":"echo hi"}`)
 	events := []api.SessionEvent{
 		userInputEvent(t, 0, "run echo hi"),
 		modelCallEvent(t, 1, "", []api.ToolCall{tc}),
-		toolCallEvent(t, 2, "call-1", ""), // no result: never actually executed
+		{Seq: 2, Kind: api.EventToolCall, Payload: mustJSON(t, map[string]any{
+			"id": "call-1", "result": "", "executed": false, "completed": false,
+			"action": "deny", "approved": false,
+		})},
 	}
 	r, err := Replay(events)
 	if err != nil {
 		t.Fatalf("Replay failed: %v", err)
 	}
-	if len(r.Messages) != 1 {
-		t.Fatalf("expected only the user_input message to survive (the incomplete "+
-			"tool round must be dropped entirely), got %d: %+v", len(r.Messages), r.Messages)
+	if len(r.Messages) != 3 || r.Messages[1].Role != "assistant" ||
+		r.Messages[2].Role != "tool" || r.Messages[2].ToolCallID != "call-1" {
+		t.Fatalf("expected the denied tool round to remain paired in history, got %+v", r.Messages)
 	}
-	if r.Messages[0].Role != "user" {
-		t.Errorf("expected the surviving message to be the user_input, got %+v", r.Messages[0])
+	if !strings.Contains(r.Messages[2].Content, "do not retry") {
+		t.Fatalf("denial must not be presented as safe to retry: %q", r.Messages[2].Content)
 	}
 }
 
@@ -172,20 +173,13 @@ func TestReplayPreservesToolMessageOrderMatchingOriginalToolCalls(t *testing.T) 
 	}
 }
 
-func TestReplayIgnoresOrphanToolCallEventWithNoPendingModelCall(t *testing.T) {
-	// A tool_call event with no preceding model_call is a malformed log -- Replay
-	// must not crash or error out, just skip it and keep going (see the function's
-	// "optimistically return the usable part" philosophy).
+func TestReplayRejectsOrphanExecutedToolCallWithoutModelCall(t *testing.T) {
 	events := []api.SessionEvent{
 		toolCallEvent(t, 0, "orphan", "some result"),
 		userInputEvent(t, 1, "hello"),
 	}
-	r, err := Replay(events)
-	if err != nil {
-		t.Fatalf("Replay failed: %v", err)
-	}
-	if len(r.Messages) != 1 || r.Messages[0].Content != "hello" {
-		t.Errorf("expected only the user_input to survive, got %+v", r.Messages)
+	if _, err := Replay(events); err == nil {
+		t.Fatal("expected an orphan executed tool result to block replay")
 	}
 }
 
@@ -223,5 +217,21 @@ func TestLoggerLoadEventsOnNilLoggerReturnsEmptyNotError(t *testing.T) {
 }
 
 func TestReplayPreservesSuccessfullyExecutedEmptyResult(t *testing.T) {
- tc:=toolCall("empty-call","write_file","{}"); events:=[]api.SessionEvent{modelCallEvent(t,0,"",[]api.ToolCall{tc}),{Seq:1,Kind:api.EventToolCall,Payload:mustJSON(t,map[string]any{"id":"empty-call","result":"","executed":true})}}; got,err:=Replay(events); if err!=nil { t.Fatal(err) }; if len(got.Messages)!=2 { t.Fatalf("expected assistant and tool messages, got %+v",got.Messages) }; if got.Messages[1].Role!="tool" || got.Messages[1].ToolCallID!="empty-call" || got.Messages[1].Content!="" { t.Fatalf("empty result not replayed: %+v",got.Messages[1]) }
+	tc := toolCall("empty-call", "write_file", "{}")
+	events := []api.SessionEvent{
+		modelCallEvent(t, 0, "", []api.ToolCall{tc}),
+		{Seq: 1, Kind: api.EventToolCall, Payload: mustJSON(t, map[string]any{
+			"id": "empty-call", "result": "", "executed": true,
+		})},
+	}
+	got, err := Replay(events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Messages) != 2 {
+		t.Fatalf("expected assistant and tool messages, got %+v", got.Messages)
+	}
+	if got.Messages[1].Role != "tool" || got.Messages[1].ToolCallID != "empty-call" || got.Messages[1].Content != "" {
+		t.Fatalf("empty result not replayed: %+v", got.Messages[1])
+	}
 }

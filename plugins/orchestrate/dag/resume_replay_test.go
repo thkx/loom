@@ -3,6 +3,7 @@ package dag
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/thkx/loom/kernel/api"
@@ -16,7 +17,9 @@ type memEventBackend struct {
 	rows map[string][]eventlog.Row
 }
 
-func newMemEventBackend() *memEventBackend { return &memEventBackend{rows: map[string][]eventlog.Row{}} }
+func newMemEventBackend() *memEventBackend {
+	return &memEventBackend{rows: map[string][]eventlog.Row{}}
+}
 
 func (b *memEventBackend) AppendEvent(e eventlog.Row) error {
 	b.rows[e.SessionID] = append(b.rows[e.SessionID], e)
@@ -143,9 +146,8 @@ func TestRunOneFinishesImmediatelyWhenLogShowsCompleteAnswer(t *testing.T) {
 	}
 }
 
-func TestRunOneTreatsMalformedEventLogAsNoHistory(t *testing.T) {
-	// Reading/parsing the log must never fail the step -- resume replay is an
-	// optimization, not a precondition (see tryReplay's doc comment).
+func TestRunOneFailsClosedWhenEventLogIsMalformed(t *testing.T) {
+	// A malformed log may hide a durable tool-attempt start; replaying from scratch could duplicate side effects.
 	d, err := New("job5", []*Step{{ID: "a", Agent: "ok"}})
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
@@ -159,9 +161,12 @@ func TestRunOneTreatsMalformedEventLogAsNoHistory(t *testing.T) {
 
 	exec.runOne(context.Background(), d, d.Steps[0])
 
+	if runner.lastCtx != nil {
+		t.Fatal("runner must not execute when prior event history is malformed")
+	}
 	st, _ := d.State("a")
-	if st.Status != Done {
-		t.Errorf("expected the step to still succeed despite the malformed log, got %s", st.Status)
+	if st.Status != Failed || !strings.Contains(st.Error, "event log is malformed") {
+		t.Errorf("expected the step to fail closed on malformed history, got %+v", st)
 	}
 }
 

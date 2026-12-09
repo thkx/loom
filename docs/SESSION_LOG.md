@@ -60,8 +60,9 @@ type SessionEventKind string
 const (
     EventUserInput   SessionEventKind = "user_input"   // 用户/上游传入的消息（包括 Steer）
     EventModelCall   SessionEventKind = "model_call"    // 一次模型请求+响应
-    EventToolCall    SessionEventKind = "tool_call"      // 一次工具调用+结果（含被拒绝/被审批的情况）
-    EventStepBoundary SessionEventKind = "step_boundary" // ReAct 循环的步数边界，方便回放时定位
+    EventToolCall          SessionEventKind = "tool_call"           // 一次工具调用+结果（含被拒绝/被审批的情况）
+    EventToolAttemptStarted SessionEventKind = "tool_attempt_started" // 调用外部函数前的持久化执行意图
+    EventStepBoundary       SessionEventKind = "step_boundary"         // ReAct 循环的步数边界，方便回放时定位
 )
 
 type SessionEvent struct {
@@ -78,7 +79,8 @@ type SessionEvent struct {
 - `user_input`：`{"text": "...", "mode": "queue|steer|interrupt"}`
 - `model_call`：`{"request": api.Request, "response": api.Response}`（完整请求和响应，
   包括工具定义列表——这样回放时能知道当时模型能看到哪些工具，不只是对话文本）
-- `tool_call`：`{"id": "...", "name": "...", "args": "...", "result": "...", "executed": true, "action": "allow|confirm|deny", "approved": true}`。`executed` 明确表示工具函数是否实际开始执行；即使成功结果是空字符串，也必须记录 `executed: true`。
+- `tool_attempt_started`：`{"id": "...", "name": "...", "args": "...", "idempotent": false, "irreversible": true}`。在调用外部工具函数之前持久化；存在此事件但没有对应的已完成 `tool_call` 时，外部副作用结果未知，恢复必须停止自动重试并要求核对。
+- `tool_call`：`{"id": "...", "name": "...", "args": "...", "result": "...", "executed": true, "completed": true, "action": "allow|confirm|deny", "approved": true}`。新事件用 `executed` 表示是否进入过工具函数，用 `completed` 表示工具是否成功返回可用结果；工具返回错误或 panic 时 `completed=false`，结果按未知处理。旧事件没有 `completed` 字段，按旧语义兼容处理。`executed` 明确表示工具函数是否实际开始执行；即使成功结果是空字符串，也必须记录 `executed: true`。
 - `step_boundary`：`{"step": 3}`（纯粹的标记，回放 UI 用它分段显示，不影响重放逻辑）
 
 **为什么不是更细粒度的"每个字段单独一条事件"（dsh 的实际做法可能更细）**：Loom 现在的
@@ -146,16 +148,23 @@ type SessionLog interface {
 
 **这一步的真实复杂度**：`RunHistory` 目前的签名是 `(ctx, sess, msgs []api.Message)`，
 重放出来的历史可以直接作为 `msgs` 传进去，*接口层面*改动很小；真正的复杂度在于
-"重放到哪一步该停下、从哪一步继续正常跑"的边界判断——如果重放到的最后一条事件是
-`tool_call`，下一步应该是模型根据工具结果继续；如果是 `model_call` 且带了未执行完的
-`tool_call`，说明中断发生在"模型决定调用工具，但工具还没执行完"的中间状态，这种情况
-简化处理成"从这个模型调用重新开始"（工具调用没发生过，不是"工具调用的结果丢失"，
-重新调一次不会产生重复副作用——前提是工具本身是幂等的或者还没真正执行，这个边界要在
-实现时用 `tool_call.executed` 判断是否实际调用了工具函数：`false` 表示工具函数尚未执行，
-可以重新发起该轮；`true` 表示工具函数已经开始执行，必须使用记录的 `result`（允许为空字符串），
-不能再次调用以免产生重复副作用。旧版事件没有 `executed` 字段，回放暂时按旧规则以非空 `result`
-兼容；旧事件中空结果是否已执行无法从历史数据恢复。
+"重放到哪一步该停下、从哪一步继续正常跑"的边界判断。
 
+新事件使用两条事件表示工具执行边界：
+- `tool_attempt_started` 在调用外部函数前持久化。若存在开始事件但没有对应的
+  `tool_call.completed=true` 结果事件，工具可能已经产生外部副作用，必须报告
+  outcome-unknown 并阻止自动重试；不能根据 `Idempotent` 标志自行猜测外部系统是否
+  接受了幂等键。
+- `tool_call.executed` 表示是否进入过工具函数，`completed` 表示函数是否正常返回。
+  成功返回的空字符串仍是有效结果；工具返回错误、panic 或结果事件写入失败都不能被当成"未执行"。
+- 没有开始事件的工具调用可以安全地重新考虑。并行工具轮次如果已有部分调用完成，
+  回放必须保留已完成调用的结果，并为未执行调用提供占位工具消息，不能重放整个
+  assistant 工具轮次，否则会重复已经成功的副作用。
+- 旧事件没有 `completed` 字段，按旧语义将 `executed=true` 视为函数已返回；
+  旧事件中空结果是否已执行仍无法从历史数据恢复。
+
+如果事件日志无法读取或解析，也必须 fail closed：继续从头运行可能隐藏已经发生的
+外部副作用。后续需要增加明确的人工核对/解除入口；在此之前，不提供自动重试。
 ## 3. 不是这次要做的事（明确排除）
 
 - **不实现 Fork**：第1节分析过，没有具体场景在等它。接口形状（`Load` 返回事件列表，

@@ -31,6 +31,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/thkx/loom/kernel/api"
@@ -405,6 +406,9 @@ func (e *Executor) runOne(ctx context.Context, d *DAG, st *Step) {
 	if e.EventLog != nil {
 		replayed, handled := e.tryReplay(ctx, d, st)
 		if handled {
+			if state, ok := d.State(st.ID); ok && state.Status == Failed {
+				stepErr = errors.New(state.Error)
+			}
 			e.notifyDone(d, st.ID)
 			return
 		}
@@ -474,22 +478,47 @@ func (e *Executor) sessionFor(ctx context.Context, job, stepID string) (context.
 //     （调用方应该把它放进 ctx 再调 ag.Run）；为 nil 表示没有历史（全新步骤，或者
 //     日志为空），调用方按原来的路径从 {system, user} 开始。
 //
-// 读/解析日志出错时不让整个步骤失败——resume 重放是"锦上添花"的优化，不是步骤能不能
-// 跑的前提条件；读失败就当作没有历史，退回原来"从头开始"的行为，不把一个可能跑得通的
-// 任务卡在"历史读不出来"这种次要问题上。
+// 事件日志读取或解析失败时必须 fail closed：日志可能包含已经开始但结果未知的工具副作用，
+// 把它当成没有历史从头运行可能重复外部操作。只有明确读取成功且日志为空时才按新步骤运行。
 func (e *Executor) tryReplay(ctx context.Context, d *DAG, st *Step) (history []api.Message, handled bool) {
 	sessionID := d.JobID + ":" + st.ID
 	events, err := (eventlog.StoreAdapter{Backend: e.EventLog}).Load(ctx, sessionID)
-	if err != nil || len(events) == 0 {
+	if err != nil {
+		msg := "unable to read prior session events; refusing automatic replay because prior tool side effects cannot be ruled out: " + err.Error()
+		d.SetFailed(st.ID, msg)
+		e.saveOrWarn(d.JobID, st, Failed, "", msg)
+		return nil, true
+	}
+	if len(events) == 0 {
 		return nil, false
 	}
 	result, err := eventlog.Replay(events)
 	if err != nil {
-		return nil, false
+		msg := "prior session event log is malformed; refusing automatic replay because prior tool side effects cannot be ruled out: " + err.Error()
+		d.SetFailed(st.ID, msg)
+		e.saveOrWarn(d.JobID, st, Failed, "", msg)
+		return nil, true
 	}
 	if result.Complete {
 		d.SetDone(st.ID, result.FinalAnswer)
 		e.saveOrWarn(d.JobID, st, Done, result.FinalAnswer, "")
+		return nil, true
+	}
+	if len(result.UnknownToolAttempts) > 0 {
+		var details []string
+		for _, attempt := range result.UnknownToolAttempts {
+			policy := "not declared idempotent"
+			if attempt.Idempotent {
+				policy = "declared idempotent"
+			}
+			if attempt.Irreversible {
+				policy += ", irreversible"
+			}
+			details = append(details, fmt.Sprintf("%s (%s; %s)", attempt.Name, attempt.ID, policy))
+		}
+		msg := "tool outcome unknown; automatic replay is blocked pending reconciliation: " + strings.Join(details, "; ")
+		d.SetFailed(st.ID, msg)
+		e.saveOrWarn(d.JobID, st, Failed, "", msg)
 		return nil, true
 	}
 	return result.Messages, false
