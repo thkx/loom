@@ -191,3 +191,43 @@ func TestExecToolErrorLeavesOutcomeUnknown(t *testing.T) {
 		t.Fatalf("a tool error may follow an external side effect; outcome must remain unknown: %+v", outcome)
 	}
 }
+
+func TestAgentDoesNotRetryToolAfterUnknownErrorInSameRun(t *testing.T) {
+	log := &memLog{}
+	gate := perm.NewGate(perm.PersonalIdentity())
+	gate.RegisterOwner("publish", func(string, json.RawMessage) (api.Action, string) {
+		return api.Allow, ""
+	})
+	modelCalls := 0
+	agent := &Agent{
+		Def: api.AgentDef{System: "sys", MaxSteps: 3, Tools: []string{"publish"}},
+		Tools: map[string]*api.Tool{
+			"publish": {
+				Name: "publish", Declared: true, DefaultAction: api.Allow, Irreversible: true,
+				Fn: func(context.Context, json.RawMessage) (string, error) {
+					return "", errors.New("remote request timed out after submission")
+				},
+			},
+		},
+		Gate: gate, Log: eventlog.New(log, "job-no-retry"),
+		Call: func(context.Context, api.Request) (*api.Response, error) {
+			modelCalls++
+			return &api.Response{
+				ToolCalls: []api.ToolCall{{
+					ID: "publish-1", Type: "function",
+					Function: struct {
+						Name      string `json:"name"`
+						Arguments string `json:"arguments"`
+					}{Name: "publish", Arguments: "{}"},
+				}},
+				Model: "test-model",
+			}, nil
+		},
+	}
+	if _, err := agent.Run(context.Background(), nil, "publish release"); err == nil {
+		t.Fatal("expected unknown tool outcome to stop the run")
+	}
+	if modelCalls != 1 {
+		t.Fatalf("model was called %d times; it must not automatically retry an unknown tool outcome", modelCalls)
+	}
+}
