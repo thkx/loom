@@ -332,3 +332,32 @@ func TestMemorySearchProjectionRedactsSecretsButPreservesRawEvidence(t *testing.
 		t.Fatalf("rebuild reintroduced a secret into projection: %s", rebuilt)
 	}
 }
+
+
+func TestSearchEventsFallsBackForNaturalLanguageQueries(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "memory-natural-query.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	if err := store.JobStart("job-recovery", "recover interrupted tool", "workspace-a", "/work/a"); err != nil {
+		t.Fatalf("create recovery job: %v", err)
+	}
+	if err := store.AppendEvent(eventlog.Row{
+		ID: "event-recovery", SessionID: "job-recovery:step", Seq: 0, Kind: "tool_call",
+		Time: time.Unix(100, 0),
+		Payload: `{"text":"tool_attempt_started executed completed unknown tool outcome must block automatic retry to avoid duplicate side effects"}`,
+	}); err != nil {
+		t.Fatalf("append recovery event: %v", err)
+	}
+
+	query := "How does Loom prevent duplicate tool side effects after an interrupted tool call?"
+	hits, err := store.SearchEvents(context.Background(), "workspace-a", query, 5)
+	if err != nil {
+		t.Fatalf("search natural-language query: %v", err)
+	}
+	if len(hits) != 1 || hits[0].Event.ID != "event-recovery" {
+		t.Fatalf("expected relaxed lexical fallback to find recovery evidence, got %+v", hits)
+	}
+}
