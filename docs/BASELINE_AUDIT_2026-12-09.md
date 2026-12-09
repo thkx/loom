@@ -186,3 +186,14 @@ A follow-up comparison of `kernel/api/types.go`, `kernel/session/loop.go`, `kern
 - The event schema currently has only `EventToolCall` and a single result-shaped payload. A minimal next design should determine whether to evolve that payload compatibly (attempt/state fields) or add narrowly scoped tool-attempt events. It must preserve old-event replay behavior and must not claim exactly-once execution for arbitrary external tools.
 
 This confirms a mismatch between an existing documented invariant and the actual crash window; it is not a request to introduce a generic workflow engine.
+
+### 3.5 Resume reconstruction and terminal job-state persistence
+
+A direct read of `App.Resume` confirms two additional details:
+
+- Resume reconstructs the DAG from every row returned by `LoadSteps(jobID)`; it rejects an empty set and rows without Agent metadata, but there is no persisted plan manifest/count/hash to prove that the loaded rows are the complete originally planned step set. This makes the incremental `persistPlan` crash window materially relevant: a non-empty partial set can pass the current structural checks.
+- Resume converts persisted `Running` steps to `Pending` in memory, relying on SQLite's startup recovery path for normal local recovery. That is a reasonable single-process/local-store fallback, but it is not a substitute for resolving whether an external tool side effect happened before the process stopped.
+- `runSingleAgent`, `runDAG`, and `Resume` ignore the return value from terminal `JobEnd` writes. A successful agent/DAG result can therefore be returned to the caller even when the durable job status/result update failed. Failure-path JobEnd errors are also discarded, potentially hiding the original terminal persistence failure.
+- `Resume` also defers `JobLock.Release` without observing its error. This is a secondary observability/recovery concern; lease expiry may mitigate some implementations, but callers currently cannot distinguish a clean release from a failed release.
+
+The next implementation slice should remain narrow: first add regression tests with injected StepSaver/JobStore failures and a partial-plan fixture; then decide the smallest fail-closed changes. For tool side effects, design the event/state contract separately because it changes persisted event semantics and requires backward-compatible replay.
