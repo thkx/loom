@@ -29,9 +29,9 @@ type Logger struct {
 	Log       api.SessionLog
 	SessionID string
 
-	mu sync.Mutex
+	mu          sync.Mutex
 	initialized bool
-	seq int
+	seq         int
 }
 
 // LoadEvents 读出这个 Logger 绑定会话的全部历史事件，按 Seq 升序（委托给底层
@@ -101,6 +101,7 @@ func (l *Logger) append(ctx context.Context, kind api.SessionEventKind, payload 
 	l.seq++
 	return nil
 }
+
 // LogUserInput 记一条用户/上游输入事件。mode 是字符串而不是 session.InputMode
 // （见包注释：避免循环 import），调用方传 "queue"/"steer"/"interrupt" 这几个值，
 // 和 kernel/session.InputMode 的三个取值对应，但这个包本身不认识 session 包的类型。
