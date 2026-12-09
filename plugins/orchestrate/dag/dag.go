@@ -47,6 +47,10 @@ var ErrRecoveryBlocked = errors.New("DAG recovery blocked")
 
 const recoveryBlockedPrefix = "[recovery-blocked] "
 
+func IsRecoveryBlockedError(message string) bool {
+	return strings.HasPrefix(message, recoveryBlockedPrefix)
+}
+
 func stepFailureError(step *Step) error {
 	if strings.HasPrefix(step.Error, recoveryBlockedPrefix) {
 		return fmt.Errorf("%w: step %s: %s", ErrRecoveryBlocked, step.ID, strings.TrimPrefix(step.Error, recoveryBlockedPrefix))
