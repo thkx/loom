@@ -405,7 +405,10 @@ func (a *App) ListUnknownToolAttempts(ctx context.Context, jobID, stepID string)
 // "completed" means the external side effect was independently verified as complete;
 // "not_executed" means the operator verified that no external side effect occurred.
 func (a *App) ResolveToolAttempt(ctx context.Context, jobID, stepID, callID, resolution, detail string) error {
-	if a.JobLock != nil {
+	if a.JobLock == nil {
+		return fmt.Errorf("job lock is unavailable; refusing concurrent tool reconciliation")
+	}
+	{
 		holder := processHolderID()
 		ok, err := a.JobLock.Acquire(ctx, jobID, holder)
 		if err != nil {
