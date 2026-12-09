@@ -106,3 +106,11 @@ For code changes, record the branch, PR, exact head SHA, and CI run/result separ
 - Recorded the source-level review and MVP boundary in `docs/MULTI_AGENT_BASELINE_2026-12-10.md`. No production code changed and no local Go or real-model acceptance is claimed.
 - Roadmap order now places Dynamic Multi-Agent orchestration immediately after reliability integration, with lifecycle/recovery and User Intelligence following it. This is a prioritization update, not an immediate runtime rewrite.
 - Reconfirmed branch divergence precisely: comparing PR #36 head `c3384a4` to PR #38 head `85b2d48` reports 53 commits ahead and 10 behind from common base `e3239da`; do not merge #38 as-is.
+
+
+### Reliability integration candidate (2026-12-10)
+
+- Created Draft PR #44 from `integration/reliability-mainline-20261210`, based directly on main `e3239da` (23 commits ahead, 0 behind at PR creation).
+- Combined PR #38 tool outcome recovery/reconciliation, PR #36 atomic DAG plan persistence, PR #34 terminal JobEnd error propagation, and PR #43 Resume lock-release error handling. Overlapping `dag.go` and `app.go` changes were combined manually rather than merging source branches wholesale.
+- Exact-head hosted CI run `48346317863`: formatting and vet passed; all six cross-build jobs passed; Go race test is still in progress. Do not call the combined candidate green until the full Go checks job completes.
+- PR #44 is Draft and unmerged. No local Go tests or real-model acceptance are claimed.
