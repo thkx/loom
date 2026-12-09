@@ -113,8 +113,8 @@ type Artifact struct {
 
 // Evidence records what was checked and where the parent can inspect the evidence.
 type Evidence struct {
-	Check   string `json:"check"`
-	Result  string `json:"result"`
+	Check       string `json:"check"`
+	Result      string `json:"result"`
 	EvidenceRef string `json:"evidence_ref,omitempty"`
 }
 
