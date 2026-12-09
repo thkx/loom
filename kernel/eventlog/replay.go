@@ -98,10 +98,10 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 
 		case api.EventToolCall:
 			var p struct {
-				ID string `json:"id"`
-				Result string `json:"result"`
-				Executed *bool `json:"executed"`
-				Completed *bool `json:"completed"`
+				ID        string `json:"id"`
+				Result    string `json:"result"`
+				Executed  *bool  `json:"executed"`
+				Completed *bool  `json:"completed"`
 			}
 			if err := json.Unmarshal(ev.Payload, &p); err != nil {
 				return ReplayResult{}, err
@@ -180,9 +180,9 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 }
 
 type pendingToolRound struct {
-	assistant api.Message
-	want      int
+	assistant   api.Message
+	want        int
 	results     map[string]string // tool_call_id -> completed result
 	notExecuted map[string]bool
-	incomplete bool
+	incomplete  bool
 }
