@@ -21,11 +21,13 @@
 | Interview task fixture and runbook | Added | Nested Go module with deliberate retry backoff off-by-one defect; `docs/INTERVIEW_DEMO.md` covers setup, approvals, verification, and controlled recovery |
 | Branch-specific CI workflow | Added and verified | `go vet ./...`, `go test -race ./...`, command build, and expected fixture-failure assertion |
 | CI on code checkpoint | Passed | Code checkpoint `4500700a4e675f0e91b894fb9974d60bcdb215aa`: push Interview CI [48279573191](https://github.com/thkx/loom/actions/runs/48279573191), PR Interview CI [48279583860](https://github.com/thkx/loom/actions/runs/48279583860), repository CI [48279583864](https://github.com/thkx/loom/actions/runs/48279583864); all successful |
-| Architecture overview | Added; new-head CI pending | `docs/INTERVIEW_ARCHITECTURE.md` added in commit `78646941705fc5e027d40beecfc8103eb0db440a`; describes implementation boundaries and explicit non-goals |
+| Architecture overview | Added | `docs/INTERVIEW_ARCHITECTURE.md`; maps actual component boundaries, task lifecycle, security/recovery limits, and non-goals |
+| Engineering story bank | Added | `docs/INTERVIEW_STORY_BANK.md`; records implementation-backed stories on Plan Mode, persistence failure, replay boundaries, RAW-RAG, and self-heal |
+| Current documentation head CI | Pending | The documentation additions after `4500700a` require fresh CI on the final head; do not reuse earlier green runs as evidence for a later SHA |
 | Real-model end-to-end task | Pending | Requires a configured OpenAI-compatible endpoint/key and a disposable local workspace |
 | Approval behavior in a real run | Pending | Runbook exists; must retain actual approval requests and decisions |
 | Actual interruption/resume demonstration | Pending | Runbook exists; must retain job/event/step evidence |
-| Interview talk track and resume-ready summary | Pending | Produce after real runtime acceptance; do not claim unverified behavior |
+| Resume-ready project summary | Pending | Produce after runtime acceptance; distinguish verified behavior from planned capability |
 
 ## Runtime constraints discovered during audit
 
@@ -46,7 +48,7 @@ At `4500700a4e675f0e91b894fb9974d60bcdb215aa`:
 - Interview pull-request run [48279583860](https://github.com/thkx/loom/actions/runs/48279583860): same Go checks all succeeded.
 - Repository PR CI [48279583864](https://github.com/thkx/loom/actions/runs/48279583864): formatting, vet, race tests, command build, and six OS/architecture cross-build jobs all succeeded.
 
-These results apply to the exact code checkpoint above. A documentation-only commit was added afterwards; its exact head still requires fresh CI before it is described as green.
+These results apply only to the exact code checkpoint above. Documentation-only commits were added afterwards and require their own exact-head CI result.
 
 ## Rules
 
