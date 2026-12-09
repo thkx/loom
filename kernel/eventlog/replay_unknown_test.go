@@ -54,8 +54,9 @@ func TestReplayPreservesCompletedCallWhenParallelRoundIsPartial(t *testing.T) {
 	first := toolCall("done-1", "write_file", `{"path":"a"}`)
 	second := toolCall("not-started-2", "write_file", `{"path":"b"}`)
 	got, err := Replay([]api.SessionEvent{
-		modelCallEvent(t, 0, "", []api.ToolCall{first, second}),
-		toolCallEvent(t, 1, "done-1", "file a written"),
+		userInputEvent(t, 0, "write both files"),
+		modelCallEvent(t, 1, "", []api.ToolCall{first, second}),
+		toolCallEvent(t, 2, "done-1", "file a written"),
 	})
 	if err != nil {
 		t.Fatalf("Replay failed: %v", err)
@@ -63,11 +64,11 @@ func TestReplayPreservesCompletedCallWhenParallelRoundIsPartial(t *testing.T) {
 	if len(got.UnknownToolAttempts) != 0 {
 		t.Fatalf("unstarted second call is safe to reconsider: %+v", got.UnknownToolAttempts)
 	}
-	if len(got.Messages) != 3 || got.Messages[1].Role != "assistant" ||
-		got.Messages[2].ToolCallID != "not-started-2" {
+	if len(got.Messages) != 4 || got.Messages[1].Role != "assistant" ||
+		got.Messages[2].ToolCallID != "done-1" || got.Messages[3].ToolCallID != "not-started-2" {
 		t.Fatalf("expected assistant round and both paired tool messages, got %+v", got.Messages)
 	}
-	if got.Messages[1].ToolCalls[0].ID != "done-1" || got.Messages[2].Content == "" {
+	if got.Messages[1].ToolCalls[0].ID != "done-1" || got.Messages[3].Content == "" {
 		t.Fatalf("completed result or synthetic not-executed result missing: %+v", got.Messages)
 	}
 }
