@@ -179,7 +179,6 @@ func TestReplayRejectsOrphanExecutedToolCallWithoutModelCall(t *testing.T) {
 	}
 }
 
-
 func TestReplayMalformedPayloadReturnsError(t *testing.T) {
 	events := []api.SessionEvent{
 		{Seq: 0, Kind: api.EventUserInput, Payload: json.RawMessage(`not valid json`)},
