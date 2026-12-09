@@ -41,6 +41,19 @@ import (
 )
 
 // Status 是一个步骤的执行状态，持久化到 Store，用于 resume 时判断要不要跳过。
+// ErrRecoveryBlocked marks a failure whose external side-effect outcome is not safe to
+// resolve by ordinary replanning. Callers must require explicit reconciliation first.
+var ErrRecoveryBlocked = errors.New("DAG recovery blocked")
+
+const recoveryBlockedPrefix = "[recovery-blocked] "
+
+func stepFailureError(step *Step) error {
+	if strings.HasPrefix(step.Error, recoveryBlockedPrefix) {
+		return fmt.Errorf("%w: step %s: %s", ErrRecoveryBlocked, step.ID, strings.TrimPrefix(step.Error, recoveryBlockedPrefix))
+	}
+	return fmt.Errorf("步骤 %s 失败: %s", step.ID, step.Error)
+}
+
 type Status string
 
 const (
@@ -345,7 +358,7 @@ func (e *Executor) Run(parent context.Context, d *DAG) (failed *Step, err error)
 		batch := d.Ready()
 		if len(batch) == 0 {
 			if f := d.Failed(); f != nil {
-				failed, err = f, fmt.Errorf("步骤 %s 失败: %s", f.ID, f.Error)
+				failed, err = f, stepFailureError(f)
 				return
 			}
 			err = fmt.Errorf("DAG 卡住：没有可执行的步骤，但也没有全部完成（可能存在未处理的失败）")
@@ -484,7 +497,7 @@ func (e *Executor) tryReplay(ctx context.Context, d *DAG, st *Step) (history []a
 	sessionID := d.JobID + ":" + st.ID
 	events, err := (eventlog.StoreAdapter{Backend: e.EventLog}).Load(ctx, sessionID)
 	if err != nil {
-		msg := "unable to read prior session events; refusing automatic replay because prior tool side effects cannot be ruled out: " + err.Error()
+		msg := recoveryBlockedPrefix + "unable to read prior session events; refusing automatic replay because prior tool side effects cannot be ruled out: " + err.Error()
 		d.SetFailed(st.ID, msg)
 		e.saveOrWarn(d.JobID, st, Failed, "", msg)
 		return nil, true
@@ -494,7 +507,7 @@ func (e *Executor) tryReplay(ctx context.Context, d *DAG, st *Step) (history []a
 	}
 	result, err := eventlog.Replay(events)
 	if err != nil {
-		msg := "prior session event log is malformed; refusing automatic replay because prior tool side effects cannot be ruled out: " + err.Error()
+		msg := recoveryBlockedPrefix + "prior session event log is malformed; refusing automatic replay because prior tool side effects cannot be ruled out: " + err.Error()
 		d.SetFailed(st.ID, msg)
 		e.saveOrWarn(d.JobID, st, Failed, "", msg)
 		return nil, true
@@ -516,7 +529,7 @@ func (e *Executor) tryReplay(ctx context.Context, d *DAG, st *Step) (history []a
 			}
 			details = append(details, fmt.Sprintf("%s (%s; %s)", attempt.Name, attempt.ID, policy))
 		}
-		msg := "tool outcome unknown; automatic replay is blocked pending reconciliation: " + strings.Join(details, "; ")
+		msg := recoveryBlockedPrefix + "tool outcome unknown; automatic replay is blocked pending reconciliation: " + strings.Join(details, "; ")
 		d.SetFailed(st.ID, msg)
 		e.saveOrWarn(d.JobID, st, Failed, "", msg)
 		return nil, true
