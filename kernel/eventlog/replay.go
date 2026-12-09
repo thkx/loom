@@ -99,6 +99,38 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			}
 			started[p.ID] = p
 
+		case api.EventToolAttemptReconciled:
+			var p struct {
+				ID         string `json:"id"`
+				Resolution string `json:"resolution"`
+				Detail     string `json:"detail"`
+			}
+			if err := json.Unmarshal(ev.Payload, &p); err != nil {
+				return ReplayResult{}, err
+			}
+			if pending == nil || !pendingHasCall(pending, p.ID) {
+				return ReplayResult{}, fmt.Errorf("reconciliation for tool call %q has no matching pending model_call", p.ID)
+			}
+			if _, ok := started[p.ID]; !ok {
+				return ReplayResult{}, fmt.Errorf("tool call %q has no unresolved attempt to reconcile", p.ID)
+			}
+			if strings.TrimSpace(p.Detail) == "" {
+				return ReplayResult{}, fmt.Errorf("tool call %q reconciliation detail is required", p.ID)
+			}
+			delete(started, p.ID)
+			switch p.Resolution {
+			case "completed":
+				pending.results[p.ID] = p.Detail
+			case "not_executed":
+				pending.notExecuted[p.ID] = "operator verified that no external side effect occurred: " + p.Detail + "; it is safe to reconsider this tool call"
+			default:
+				return ReplayResult{}, fmt.Errorf("unsupported tool reconciliation resolution %q", p.Resolution)
+			}
+			if toolRoundComplete(pending, started) {
+				msgs = appendToolRound(msgs, pending)
+				pending = nil
+			}
+
 		case api.EventToolCall:
 			var p struct {
 				ID        string `json:"id"`
@@ -143,28 +175,16 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			if !matched {
 				return ReplayResult{}, fmt.Errorf("tool result %q does not match the pending model_call", p.ID)
 			}
-			if !completed {
-				pending.incomplete = true
-				if !executed {
-					pending.notExecuted[p.ID] = notExecutedReason(p.Action, p.Approved)
-				}
+			if !completed && executed {
 				continue
 			}
 			if !executed {
-				pending.incomplete = true
 				pending.notExecuted[p.ID] = notExecutedReason(p.Action, p.Approved)
-				continue
+			} else {
+				pending.results[p.ID] = p.Result
 			}
-			pending.results[p.ID] = p.Result
-			if len(pending.results)+len(pending.notExecuted) == pending.want && !pending.incomplete {
-				// 这一轮的工具调用全部有结果，提交：assistant 消息 + 每个工具调用
-				// 对应的 tool 消息（顺序按 assistant.ToolCalls 原始顺序，不是
-				// map 遍历顺序——tool 消息的顺序理论上不影响模型理解，但保持和
-				// 原始调用顺序一致更利于回放结果可读、可测试）。
-				msgs = append(msgs, pending.assistant)
-				for _, tc := range pending.assistant.ToolCalls {
-					msgs = append(msgs, api.Message{Role: "tool", ToolCallID: tc.ID, Content: pending.results[tc.ID]})
-				}
+			if toolRoundComplete(pending, started) {
+				msgs = appendToolRound(msgs, pending)
 				pending = nil
 			}
 
@@ -203,6 +223,48 @@ func unknownToolAttempts(started map[string]UnknownToolAttempt) []UnknownToolAtt
 
 // appendPartialToolRound keeps known successful calls paired with their original assistant
 // message. Replaying the entire round would repeat completed side effects.
+func pendingHasCall(pending *pendingToolRound, id string) bool {
+	if pending == nil {
+		return false
+	}
+	for _, tc := range pending.assistant.ToolCalls {
+		if tc.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+func toolRoundComplete(pending *pendingToolRound, started map[string]UnknownToolAttempt) bool {
+	if pending == nil || len(pending.results)+len(pending.notExecuted) != pending.want {
+		return false
+	}
+	for _, tc := range pending.assistant.ToolCalls {
+		if _, ok := started[tc.ID]; ok {
+			return false
+		}
+	}
+	return true
+}
+
+func appendToolRound(msgs []api.Message, pending *pendingToolRound) []api.Message {
+	if pending == nil {
+		return msgs
+	}
+	msgs = append(msgs, pending.assistant)
+	for _, tc := range pending.assistant.ToolCalls {
+		result, ok := pending.results[tc.ID]
+		if !ok {
+			result = pending.notExecuted[tc.ID]
+		}
+		if result == "" {
+			result = "tool was not executed before interruption; it is safe to reconsider this call"
+		}
+		msgs = append(msgs, api.Message{Role: "tool", ToolCallID: tc.ID, Content: result})
+	}
+	return msgs
+}
+
 func appendPartialToolRound(msgs []api.Message, pending *pendingToolRound) []api.Message {
 	if pending == nil || (len(pending.results) == 0 && len(pending.notExecuted) == 0) {
 		return msgs
@@ -226,5 +288,4 @@ type pendingToolRound struct {
 	want        int
 	results     map[string]string // tool_call_id -> completed result
 	notExecuted map[string]string
-	incomplete  bool
 }
