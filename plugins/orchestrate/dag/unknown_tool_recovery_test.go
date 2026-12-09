@@ -12,7 +12,9 @@ import (
 
 func TestRunOneFailsClosedWhenToolOutcomeIsUnknown(t *testing.T) {
 	d, err := New("job-unknown", []*Step{{ID: "a", Agent: "worker"}})
-	if err != nil { t.Fatalf("New failed: %v", err) }
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
 	backend := newMemEventBackend()
 	sessionID := "job-unknown:a"
 	backend.rows[sessionID] = []eventlog.Row{
@@ -21,7 +23,7 @@ func TestRunOneFailsClosedWhenToolOutcomeIsUnknown(t *testing.T) {
 				Request api.Request `json:"request"`
 				Response api.Response `json:"response"`
 			}{Response: api.Response{ToolCalls: []api.ToolCall{{ID: "pay-1", Type: "function", Function: struct {
-				Name string `json:"name"`
+				Name      string `json:"name"`
 				Arguments string `json:"arguments"`
 			}{Name: "charge_card", Arguments: `{"amount":25}`}}}}})},
 		{ID: "s1", SessionID: sessionID, Seq: 1, Kind: "tool_attempt_started",
