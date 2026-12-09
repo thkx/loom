@@ -218,10 +218,11 @@ func (a *App) runDAG(parent context.Context, task string) (string, error) {
 	out, err := a.execWithReplan(ctx, d, task)
 	spent := a.sessionSpent()
 	if err != nil {
-		a.Store.JobEnd(jobID, "failed", spent, nil, err.Error())
+		return "", a.finishJob(jobID, "failed", spent, nil, err)
+	}
+	if err := a.finishJob(jobID, "done", spent, out, nil); err != nil {
 		return "", err
 	}
-	a.Store.JobEnd(jobID, "done", spent, out, "")
 	return out, nil
 }
 
