@@ -2,6 +2,7 @@ package dag
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
