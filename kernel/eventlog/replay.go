@@ -88,7 +88,7 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 				return ReplayResult{Messages: msgs, Complete: true, FinalAnswer: p.Response.Content}, nil
 			}
 			pending = &pendingToolRound{
-				assistant: api.Message{Role: "assistant", Content: p.Response.Content, ToolCalls: p.Response.ToolCalls},
+				assistant:   api.Message{Role: "assistant", Content: p.Response.Content, ToolCalls: p.Response.ToolCalls},
 				want:        len(p.Response.ToolCalls),
 				results:     map[string]string{},
 				notExecuted: map[string]bool{},
