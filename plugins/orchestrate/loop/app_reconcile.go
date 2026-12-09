@@ -2,6 +2,7 @@ package loop
 
 import (
 	"context"
+	"errors"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -52,7 +53,7 @@ func (a *App) ListUnknownToolAttempts(ctx context.Context, jobID, stepID string)
 // ResolveToolAttempt records an explicit operator reconciliation for one unknown tool outcome.
 // "completed" means the external side effect was independently verified as complete;
 // "not_executed" means the operator verified that no external side effect occurred.
-func (a *App) ResolveToolAttempt(ctx context.Context, jobID, stepID, callID, resolution, detail string) error {
+func (a *App) ResolveToolAttempt(ctx context.Context, jobID, stepID, callID, resolution, detail string) (retErr error) {
 	if a.JobLock == nil {
 		return fmt.Errorf("job lock is unavailable; refusing concurrent tool reconciliation")
 	}
@@ -64,7 +65,11 @@ func (a *App) ResolveToolAttempt(ctx context.Context, jobID, stepID, callID, res
 	if !ok {
 		return fmt.Errorf("job %s is currently locked by another process", jobID)
 	}
-	defer a.JobLock.Release(context.Background(), jobID, holder)
+	defer func() {
+		if releaseErr := a.JobLock.Release(context.Background(), jobID, holder); releaseErr != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("reconcile %s: release job lock: %w", jobID, releaseErr))
+		}
+	}()
 	if resolution != "completed" && resolution != "not_executed" {
 		return fmt.Errorf("unsupported resolution %q (use completed or not-executed)", resolution)
 	}
