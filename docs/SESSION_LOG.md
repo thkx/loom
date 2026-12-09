@@ -60,8 +60,9 @@ type SessionEventKind string
 const (
     EventUserInput   SessionEventKind = "user_input"   // 用户/上游传入的消息（包括 Steer）
     EventModelCall   SessionEventKind = "model_call"    // 一次模型请求+响应
-    EventToolCall    SessionEventKind = "tool_call"      // 一次工具调用+结果（含被拒绝/被审批的情况）
-    EventStepBoundary SessionEventKind = "step_boundary" // ReAct 循环的步数边界，方便回放时定位
+    EventToolCall          SessionEventKind = "tool_call"           // 一次工具调用+结果（含被拒绝/被审批的情况）
+    EventToolAttemptStarted SessionEventKind = "tool_attempt_started" // 调用外部函数前的持久化执行意图
+    EventStepBoundary       SessionEventKind = "step_boundary"         // ReAct 循环的步数边界，方便回放时定位
 )
 
 type SessionEvent struct {
@@ -78,7 +79,8 @@ type SessionEvent struct {
 - `user_input`：`{"text": "...", "mode": "queue|steer|interrupt"}`
 - `model_call`：`{"request": api.Request, "response": api.Response}`（完整请求和响应，
   包括工具定义列表——这样回放时能知道当时模型能看到哪些工具，不只是对话文本）
-- `tool_call`：`{"id": "...", "name": "...", "args": "...", "result": "...", "executed": true, "action": "allow|confirm|deny", "approved": true}`。`executed` 明确表示工具函数是否实际开始执行；即使成功结果是空字符串，也必须记录 `executed: true`。
+- `tool_attempt_started`：`{"id": "...", "name": "...", "args": "...", "idempotent": false, "irreversible": true}`。在调用外部工具函数之前持久化；存在此事件但没有对应的已完成 `tool_call` 时，外部副作用结果未知，恢复必须停止自动重试并要求核对。
+- `tool_call`：`{"id": "...", "name": "...", "args": "...", "result": "...", "executed": true, "completed": true, "action": "allow|confirm|deny", "approved": true}`。新事件用 `executed` 表示是否进入过工具函数，用 `completed` 表示函数是否正常返回；`completed=false` 是未知结果。旧事件没有 `completed` 字段，按旧语义兼容处理。`executed` 明确表示工具函数是否实际开始执行；即使成功结果是空字符串，也必须记录 `executed: true`。
 - `step_boundary`：`{"step": 3}`（纯粹的标记，回放 UI 用它分段显示，不影响重放逻辑）
 
 **为什么不是更细粒度的"每个字段单独一条事件"（dsh 的实际做法可能更细）**：Loom 现在的
