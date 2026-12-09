@@ -102,6 +102,8 @@ func main() {
 		cmdRun(rest)
 	case "resume":
 		cmdResume(rest)
+	case "reconcile":
+		cmdReconcile(rest)
 	case "steer":
 		cmdSteer(rest)
 	case "approve":
@@ -168,6 +170,9 @@ loom [-env loom.env] run -task "..." [-agent general] [-budget 1.0] [-ctl :8787]
        [-sandbox local|docker|podman|bwrap|seatbelt] [-image IMG] [-mem 1g] [-cpus 2] [-pids 256] [-net none] [-selfheal]
        # -mcp、-plugin 都可重复传多次
   loom [-env loom.env] resume [-ctl :8787] [-db loom.db] [-workdir .] [-sandbox ...] [-image ...] [-selfheal] [-plugin ...] <job_id>
+  loom [-env loom.env] reconcile [-db loom.db] [-workdir .] <job_id> <step_id> list
+  loom [-env loom.env] reconcile [-db loom.db] [-workdir .] <job_id> <step_id> <tool_call_id> completed "<verification detail>"
+  loom [-env loom.env] reconcile [-db loom.db] [-workdir .] -confirm-no-side-effect <job_id> <step_id> <tool_call_id> not-executed "<verification detail>"
   loom [-env loom.env] steer [-ctl :8787] [-interrupt] [-step <step_id>] <job_id> ["新的指令"]
 
   loom [-env loom.env] approve [-ctl :8787] <request_id> yes  # 批准
@@ -727,6 +732,69 @@ func cmdResume(args []string) {
 		fatal(err)
 	}
 	fmt.Println(out)
+}
+
+func cmdReconcile(args []string) {
+	fs := flag.NewFlagSet("reconcile", flag.ExitOnError)
+	dbPath := fs.String("db", "loom.db", "SQLite 数据库文件路径")
+	workDir := fs.String("workdir", "", "当前 workspace 根目录")
+	confirmNoSideEffect := fs.Bool("confirm-no-side-effect", false, "确认你已独立核实外部副作用没有发生")
+	fs.Parse(args)
+	rest := fs.Args()
+	if len(rest) == 3 && rest[2] == "list" {
+		// list path
+	} else if len(rest) < 5 {
+		usage()
+		os.Exit(1)
+	}
+	jobID, stepID := rest[0], rest[1]
+
+	root, workspaceID, err := resolveWorkspace(*workDir)
+	if err != nil {
+		fatal(err)
+	}
+	st, err := sqlite.Open(*dbPath)
+	if err != nil {
+		fatal(err)
+	}
+	defer st.Close()
+	app := &loop.App{
+		WorkspaceID: workspaceID, WorkspacePath: root,
+		Store: st, EventLog: st,
+	}
+
+	if len(rest) == 3 && rest[2] == "list" {
+		attempts, err := app.ListUnknownToolAttempts(context.Background(), jobID, stepID)
+		if err != nil {
+			fatal(err)
+		}
+		if len(attempts) == 0 {
+			fmt.Println("当前步骤没有待核对的工具调用")
+			return
+		}
+		for _, attempt := range attempts {
+			fmt.Printf("id=%s tool=%s idempotent=%t irreversible=%t\n  args: %s\n",
+				attempt.ID, attempt.Name, attempt.Idempotent, attempt.Irreversible, attempt.Args)
+		}
+		return
+	}
+
+	callID, resolution := rest[2], rest[3]
+	detail := strings.Join(rest[4:], " ")
+	if resolution == "not-executed" && !*confirmNoSideEffect {
+		fatal(fmt.Errorf("not-executed 需要显式传入 -confirm-no-side-effect；只有独立核实副作用确实没有发生时才能这样选择"))
+	}
+	if resolution != "completed" && resolution != "not-executed" {
+		fatal(fmt.Errorf("resolution 必须是 completed 或 not-executed"))
+	}
+	if *confirmNoSideEffect && resolution != "not-executed" {
+		fatal(fmt.Errorf("-confirm-no-side-effect 只能与 not-executed 一起使用"))
+	}
+	if err := app.ResolveToolAttempt(context.Background(), jobID, stepID, callID,
+		strings.ReplaceAll(resolution, "-", "_"), detail); err != nil {
+		fatal(err)
+	}
+	fmt.Printf("已记录工具调用 %s 的核对结果，步骤 %s 已重新开放。运行 loom resume %s 继续任务。\n", callID, stepID, jobID)
 }
 
 func cmdSteer(args []string) {
