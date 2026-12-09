@@ -2,6 +2,8 @@ package dag
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"sync"
 	"testing"
 
@@ -85,5 +87,55 @@ func TestExecutorPersistsCompletePlanBeforeRunningAgents(t *testing.T) {
 	}
 	if rows["inspect"].Status != string(Done) || rows["later"].Status != string(Done) {
 		t.Fatalf("expected both steps to be persisted as done: %+v", rows)
+	}
+}
+
+type failAfterPlanWrites struct {
+	*planRecorder
+	failAt int
+	writes int
+}
+
+func (s *failAfterPlanWrites) SaveStep(job, id, agent, input, status, output, errMsg string, dependsOn []string) error {
+	s.writes++
+	if s.writes == s.failAt {
+		return errors.New("injected plan persistence failure")
+	}
+	return s.planRecorder.SaveStep(job, id, agent, input, status, output, errMsg, dependsOn)
+}
+
+type countingPlanRunner struct{ calls int }
+
+func (r *countingPlanRunner) Run(context.Context, *session.Session, string) (string, error) {
+	r.calls++
+	return "unexpected execution", nil
+}
+
+func TestExecutorStopsAfterPartialPlanPersistenceFailure(t *testing.T) {
+	recorder := &failAfterPlanWrites{planRecorder: newPlanRecorder(), failAt: 2}
+	runner := &countingPlanRunner{}
+	d, err := New("partial-plan-job", []*Step{
+		{ID: "first", Agent: "worker", Input: "first task"},
+		{ID: "second", Agent: "worker", Input: "second task", DependsOn: []string{"first"}},
+		{ID: "third", Agent: "worker", Input: "third task", DependsOn: []string{"second"}},
+	})
+	if err != nil {
+		t.Fatalf("create DAG: %v", err)
+	}
+
+	exec := &Executor{Agents: map[string]AgentRunner{"worker": runner}, Saver: recorder}
+	_, err = exec.Run(context.Background(), d)
+	if err == nil || !strings.Contains(err.Error(), "injected plan persistence failure") {
+		t.Fatalf("expected injected plan persistence error, got %v", err)
+	}
+	if runner.calls != 0 {
+		t.Fatalf("agent execution started before plan publication completed: calls=%d", runner.calls)
+	}
+	rows, err := recorder.LoadSteps("partial-plan-job")
+	if err != nil {
+		t.Fatalf("load partial persisted plan: %v", err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("expected the failure injection to leave one partial row, got %d", len(rows))
 	}
 }
