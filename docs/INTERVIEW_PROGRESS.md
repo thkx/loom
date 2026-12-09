@@ -37,6 +37,10 @@
 | 实际中断/恢复演示 | 待完成 | 已有演示手册；仍需保留 job/event/step 证据 |
 | 可用于简历的最终项目总结 | 待完成 | Runtime 验收后生成，并区分已验证行为与计划能力 |
 
+| 通用 CI 格式检查失败定位与修复 | 已修复 | `48332546596` 的 Go checks 因 `cmd/loom/main.go` 多余空行未通过 gofmt；其余六个平台交叉编译成功。已在 `ad171b88300c39377897beda4b2ab87326d78caf` 删除多余空行 |
+| Interview CI 格式检查补齐 | 已添加，待精确 HEAD CI | `3ce76895871c858b999091b286b6453301eef26e` 增加 changed-Go-files gofmt 检查，并启用完整 Git 历史以比较 PR base / push before SHA |
+| 最新检查点 | 等待 CI | 当前分支最新已知提交为 `3ce76895871c858b999091b286b6453301eef26e`；必须取得该 SHA 对应的 Interview push、Interview PR 和 Repository CI 结果后，才能记录为通过 |
+
 ## 审查发现的运行时约束
 
 - Go 工具链要求 Go 1.27.3（依据 `go.mod` 和运维指南）。
