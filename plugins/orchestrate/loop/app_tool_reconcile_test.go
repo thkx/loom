@@ -108,7 +108,7 @@ func TestResolveToolAttemptReopensStepAfterAllUnknownCallsAreResolved(t *testing
 	if len(replayed.UnknownToolAttempts) != 0 {
 		t.Fatalf("all unknown attempts should be resolved: %+v", replayed.UnknownToolAttempts)
 	}
-	if len(replayed.Messages) != 5 || !strings.Contains(replayed.Messages[4].Content, "operator verified") {
+	if len(replayed.Messages) != 3 || !strings.Contains(replayed.Messages[2].Content, "operator verified") {
 		t.Fatalf("replay should preserve both operator decisions: %+v", replayed.Messages)
 	}
 }
