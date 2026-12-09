@@ -174,3 +174,15 @@ Scope/qualification:
 - The inspected App lifecycle tests cover workspace mismatch and Resume locking, but do not demonstrate that JobEnd persistence errors are surfaced to callers.
 
 These are coverage gaps in the inspected tests, not proof that no related test exists elsewhere in the repository. They define the next narrow search/test tasks.
+
+### 3.4 Tool side-effect metadata and documented recovery contract
+
+A follow-up comparison of `kernel/api/types.go`, `kernel/session/loop.go`, `kernel/eventlog/logger.go`, `kernel/eventlog/replay.go`, and `docs/SESSION_LOG.md` sharpens finding #1:
+
+- `api.Tool` already declares `Idempotent` and `Irreversible` metadata. The current `execTool` path does not consult either field when recording or recovering a tool call.
+- The session-log design explicitly says that an executed tool with an empty result must not be invoked again, while an unexecuted/denied call may be safely retried. The implementation records `executed=true` only in the deferred `LogToolCall`, after `t.Fn` has returned.
+- Consequently, the documented `executed=true` contract protects only calls whose result event made it to durable storage. A crash after the external side effect but before the deferred append leaves no durable evidence of execution; Replay discards the incomplete tool round and the next model run may request the same operation again.
+- Merely appending a `started` event before calling the tool would narrow the blind spot but would not establish whether the external operation committed. Recovery needs a first-class `outcome unknown` state. The safe action depends on tool capability: retry only when the operation is explicitly idempotent (ideally with a stable idempotency key understood by the external system); otherwise stop for reconciliation or explicit human decision. `Irreversible` should prohibit automatic retry, not be treated as equivalent to `Idempotent=false` without a policy.
+- The event schema currently has only `EventToolCall` and a single result-shaped payload. A minimal next design should determine whether to evolve that payload compatibly (attempt/state fields) or add narrowly scoped tool-attempt events. It must preserve old-event replay behavior and must not claim exactly-once execution for arbitrary external tools.
+
+This confirms a mismatch between an existing documented invariant and the actual crash window; it is not a request to introduce a generic workflow engine.
