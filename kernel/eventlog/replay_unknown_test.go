@@ -71,3 +71,26 @@ func TestReplayPreservesCompletedCallWhenParallelRoundIsPartial(t *testing.T) {
 		t.Fatalf("completed result or synthetic not-executed result missing: %+v", got.Messages)
 	}
 }
+
+func TestReplayKeepsPartialToolRoundBeforeFollowingModelCall(t *testing.T) {
+	first := toolCall("completed", "write_file", `{"path":"a"}`)
+	second := toolCall("denied", "write_file", `{"path":"b"}`)
+	got, err := Replay([]api.SessionEvent{
+		userInputEvent(t, 0, "write both files"),
+		modelCallEvent(t, 1, "", []api.ToolCall{first, second}),
+		toolCallEvent(t, 2, "completed", "file a written"),
+		toolCallEvent(t, 3, "denied", ""),
+		modelCallEvent(t, 4, "done", nil),
+	})
+	if err != nil {
+		t.Fatalf("Replay failed: %v", err)
+	}
+	if !got.Complete || got.FinalAnswer != "done" {
+		t.Fatalf("expected final answer after partial tool round, got %+v", got)
+	}
+	if len(got.Messages) != 4 || got.Messages[1].Role != "assistant" ||
+		got.Messages[2].ToolCallID != "completed" || got.Messages[2].Content != "file a written" ||
+		got.Messages[3].ToolCallID != "denied" {
+		t.Fatalf("partial round must remain paired before next model call: %+v", got.Messages)
+	}
+}
