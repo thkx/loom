@@ -221,7 +221,7 @@ type Fetcher interface {
 // ---------------- 会话事件日志（docs/SESSION_LOG.md） ----------------
 
 // SessionEventKind 区分一条会话事件记录的是什么（docs/SESSION_LOG.md 第2.1节）。
-// 四种粒度（用户输入/模型调用/工具调用/步数边界）对应当前已知的消费场景
+// 五种粒度（用户输入/模型调用/工具调用开始/工具调用结果/步数边界）对应当前已知的消费场景
 // （调试、resume 恢复步骤内部历史）；更细的粒度（比如流式 token）目前没有消费者在等，
 // 不提前做——这是 docs/TEAM_PROFILE.md 里 JobStore 教训的延续：先看真实需要什么。
 type SessionEventKind string
