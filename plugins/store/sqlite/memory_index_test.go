@@ -360,3 +360,22 @@ func TestSearchEventsFallsBackForNaturalLanguageQueries(t *testing.T) {
 		t.Fatalf("expected relaxed lexical fallback to find recovery evidence, got %+v", hits)
 	}
 }
+
+
+func TestSearchEventsFallsBackForCJKNaturalLanguageQueries(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "memory-cjk-query.db"))
+	if err != nil { t.Fatalf("open store: %v", err) }
+	defer store.Close()
+	fixtures := []struct { job, id, payload string }{
+		{"job-cjk-recovery", "event-cjk-recovery", `{"text":"未知工具执行结果时必须阻止自动重试，防止重复副作用"}`},
+		{"job-cjk-decoy", "event-cjk-decoy", `{"text":"只记录副作用信息，不执行重试"}`},
+	}
+	for _, fixture := range fixtures {
+		if err := store.JobStart(fixture.job, "CJK retrieval fixture", "workspace-cjk", "/work/cjk"); err != nil { t.Fatalf("create job %s: %v", fixture.job, err) }
+		if err := store.AppendEvent(eventlog.Row{ID: fixture.id, SessionID: fixture.job + ":step", Seq: 0, Kind: "tool_call", Time: time.Unix(100, 0), Payload: fixture.payload}); err != nil { t.Fatalf("append event %s: %v", fixture.id, err) }
+	}
+	query := "工具调用中断后如何避免重复副作用"
+	hits, err := store.SearchEvents(context.Background(), "workspace-cjk", query, 5)
+	if err != nil { t.Fatalf("search CJK natural-language query: %v", err) }
+	if len(hits) != 1 || hits[0].Event.ID != "event-cjk-recovery" { t.Fatalf("expected CJK pairwise fallback to find only recovery evidence, got %+v", hits) }
+}
