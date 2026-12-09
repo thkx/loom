@@ -3,6 +3,7 @@ package dag
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/thkx/loom/kernel/api"
@@ -158,9 +159,12 @@ func TestRunOneFailsClosedWhenEventLogIsMalformed(t *testing.T) {
 
 	exec.runOne(context.Background(), d, d.Steps[0])
 
+	if runner.lastCtx != nil {
+		t.Fatal("runner must not execute when prior event history is malformed")
+	}
 	st, _ := d.State("a")
-	if st.Status != Done {
-		t.Errorf("expected the step to still succeed despite the malformed log, got %s", st.Status)
+	if st.Status != Failed || !strings.Contains(st.Error, "event log is malformed") {
+		t.Errorf("expected the step to fail closed on malformed history, got %+v", st)
 	}
 }
 
