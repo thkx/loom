@@ -17,7 +17,7 @@ func (l *rejectingLock) Acquire(_ context.Context, _, _ string) (bool, error) {
 	l.acquireCalls++
 	return false, nil
 }
-func (l *rejectingLock) Release(_ context.Context, _, _ string) error { return nil }
+func (l *rejectingLock) Release(_ context.Context, _, _ string) error                { return nil }
 func (l *rejectingLock) Renew(_ context.Context, _, _ string, _ time.Duration) error { return nil }
 
 func TestResumeRejectsWhenJobLockHeldByAnotherProcess(t *testing.T) {
@@ -41,7 +41,7 @@ type erroringLock struct{}
 func (erroringLock) Acquire(_ context.Context, _, _ string) (bool, error) {
 	return false, context.DeadlineExceeded
 }
-func (erroringLock) Release(_ context.Context, _, _ string) error { return nil }
+func (erroringLock) Release(_ context.Context, _, _ string) error                { return nil }
 func (erroringLock) Renew(_ context.Context, _, _ string, _ time.Duration) error { return nil }
 
 func TestResumePropagatesJobLockAcquireError(t *testing.T) {
@@ -69,7 +69,6 @@ func TestResumeWithNilJobLockSkipsLockingUnchanged(t *testing.T) {
 	app.Resume(context.Background(), "job-x")
 }
 
-
 // releaseErrorLock acquires successfully but reports a failure when the caller
 // releases the lock. This models a distributed lock backend whose unlock RPC fails.
 type releaseErrorLock struct{ releaseErr error }
@@ -86,10 +85,10 @@ func (l releaseErrorLock) Renew(_ context.Context, _, _ string, _ time.Duration)
 
 type jobTaskErrorStore struct{ err error }
 
-func (s jobTaskErrorStore) JobStart(string, string, string, string) error { return nil }
+func (s jobTaskErrorStore) JobStart(string, string, string, string) error     { return nil }
 func (s jobTaskErrorStore) JobEnd(string, string, float64, any, string) error { return nil }
-func (s jobTaskErrorStore) JobTask(string) (string, error) { return "", s.err }
-func (s jobTaskErrorStore) JobWorkspace(string) (string, string, error) { return "", "", nil }
+func (s jobTaskErrorStore) JobTask(string) (string, error)                    { return "", s.err }
+func (s jobTaskErrorStore) JobWorkspace(string) (string, string, error)       { return "", "", nil }
 func (s jobTaskErrorStore) LoadSteps(string) (map[string]dag.StepRow, error) {
 	return nil, nil
 }
