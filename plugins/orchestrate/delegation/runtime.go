@@ -102,20 +102,30 @@ func (r *Runtime) Execute(ctx context.Context, parentJobID, toolCallID string, p
 	for len(reports) < len(plan.Tasks) {
 		// First resolve dependency failures. A dependent task is terminally blocked
 		// without creating a child Job if any prerequisite did not complete.
-		for _, task := range plan.Tasks {
-			if _, done := reports[task.ID]; done {
-				continue
-			}
-			for _, depID := range task.DependsOn {
-				if dep, terminal := reports[depID]; terminal && dep.Status != ReportCompleted {
-					report := Report{Version: ContractVersion, TaskID: task.ID, Agent: task.Agent,
-						Status: ReportBlocked, Summary: "blocked because prerequisite task " + depID + " did not complete"}
-					if err := r.Store.UpdateDelegationExecution(parentJobID, toolCallID, task.ID, ExecutionBlocked, &report); err != nil {
-						return nil, fmt.Errorf("persist blocked task %s: %w", task.ID, err)
-					}
-					reports[task.ID] = report
-					break
+		// Propagate blocked dependencies to a fixed point before selecting ready work.
+		// Plan order is model-authored and must not affect whether a transitive dependent
+		// is incorrectly launched in the same scheduling wave.
+		for {
+			changed := false
+			for _, task := range plan.Tasks {
+				if _, done := reports[task.ID]; done {
+					continue
 				}
+				for _, depID := range task.DependsOn {
+					if dep, terminal := reports[depID]; terminal && dep.Status != ReportCompleted {
+						report := Report{Version: ContractVersion, TaskID: task.ID, Agent: task.Agent,
+							Status: ReportBlocked, Summary: "blocked because prerequisite task " + depID + " did not complete"}
+						if err := r.Store.UpdateDelegationExecution(parentJobID, toolCallID, task.ID, ExecutionBlocked, &report); err != nil {
+							return nil, fmt.Errorf("persist blocked task %s: %w", task.ID, err)
+						}
+						reports[task.ID] = report
+						changed = true
+						break
+					}
+				}
+			}
+			if !changed {
+				break
 			}
 		}
 		if len(reports) == len(plan.Tasks) {
