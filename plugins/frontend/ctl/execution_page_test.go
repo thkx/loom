@@ -129,7 +129,7 @@ func TestBuildExecutionTimelineCombinesAndSortsAgents(t *testing.T) {
 			Children: []executionview.Child{{
 				Execution: delegation.Execution{
 					ChildJobID: "child-job",
-					Task: delegation.Task{Agent: "researcher"},
+					Task:       delegation.Task{Agent: "researcher"},
 				},
 				Events: []executionview.Event{{SessionID: "child-job", Seq: 1, Time: childTime, Summary: "child event"}},
 			}},
