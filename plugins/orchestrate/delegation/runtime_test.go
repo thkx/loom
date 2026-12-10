@@ -293,11 +293,15 @@ func TestRuntimeResumesPartiallyCompletedParallelWave(t *testing.T) {
 		{ID: "a", Agent: "worker", Objective: "parallel task A"},
 		{ID: "b", Agent: "worker", Objective: "parallel task B"},
 	}}
+	nextJobID := 0
 	runtime := Runtime{
 		Store: store, Children: children,
 		Policy: RuntimePolicy{MaxTasks: 4, MaxConcurrent: 2},
 		ValidateAgent: func(string) error { return nil },
-		NewJobID:      func() string { return "stable-child" },
+		NewJobID: func() string {
+			nextJobID++
+			return fmt.Sprintf("stable-child-%d", nextJobID)
+		},
 	}
 
 	if _, err := runtime.Execute(context.Background(), "parent", "parallel-call", plan); err == nil {
