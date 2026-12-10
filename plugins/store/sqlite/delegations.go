@@ -302,8 +302,16 @@ func (s *Store) EnsureDelegatedJob(
 		if existingTask != task.Objective || existingWorkspaceID != workspaceID || existingWorkspacePath != workspacePath {
 			return "", "", false, fmt.Errorf("child job ID %s already exists with different task or workspace identity", childID)
 		}
-		if executionStatus == string(delegation.ExecutionPlanned) && existingStatus != "running" {
-			return "", "", false, fmt.Errorf("delegated task %s is planned but child job %s is already %s", taskID, childID, existingStatus)
+		if executionStatus == string(delegation.ExecutionPlanned) {
+			if existingStatus != "running" {
+				return "", "", false, fmt.Errorf("delegated task %s is planned but child job %s is already %s", taskID, childID, existingStatus)
+			}
+			now := time.Now().Unix()
+			if _, err := tx.Exec(`UPDATE delegation_tasks SET status=?,updated_at=?
+				WHERE parent_job=? AND tool_call_id=? AND task_id=? AND status=?`,
+				string(delegation.ExecutionRunning), now, parentJobID, toolCallID, taskID, string(delegation.ExecutionPlanned)); err != nil {
+				return "", "", false, fmt.Errorf("mark existing child job %s running: %w", childID, err)
+			}
 		}
 		if err := tx.Commit(); err != nil {
 			return "", "", false, fmt.Errorf("commit existing delegated job lookup: %w", err)
