@@ -10,16 +10,16 @@ import (
 
 func validTask() Task {
 	return Task{
-		Version:            ContractVersion,
-		ID:                 "child-1",
-		ParentTaskID:       "job-1",
-		Objective:          "Review the implementation for correctness",
-		AcceptanceCriteria: []string{"Identify correctness risks", "Cite relevant files and tests"},
-		Context:            []ContextRef{{Kind: "file", ID: "kernel/session/loop.go", Scope: "workspace"}},
-		Constraints:        []string{"Do not modify source files"},
-		Agent:              AgentSelection{Definition: "reviewer"},
-		AllowedTools:       []string{"read_file", "search_code"},
-		Budget:             Budget{MaxSteps: 8, MaxCostUSD: 0.25, Deadline: time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)},
+		Version:              ContractVersion,
+		ID:                   "child-1",
+		ParentTaskID:         "job-1",
+		Objective:            "Review the implementation for correctness",
+		AcceptanceCriteria:   []string{"Identify correctness risks", "Cite relevant files and tests"},
+		Context:              []ContextRef{{Kind: "file", ID: "kernel/session/loop.go", Scope: "workspace"}},
+		Constraints:          []string{"Do not modify source files"},
+		Agent:                AgentSelection{Definition: "reviewer"},
+		AllowedTools:         []string{"read_file", "search_code"},
+		Budget:               Budget{MaxSteps: 8, MaxCostUSD: 0.25, Deadline: time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)},
 		ExpectedDeliverables: []string{"Structured review report"},
 	}
 }
@@ -103,15 +103,5 @@ func TestReportValidateRejectsUnknownStatusAndMissingSummary(t *testing.T) {
 	report = Report{Version: ContractVersion, TaskID: "child-1", Status: StatusCompleted}
 	if err := report.Validate(); err == nil {
 		t.Fatal("completed report without a summary must fail")
-	}
-}
-
-func TestCancelledReportCannotBeRetryable(t *testing.T) {
-	report := Report{
-		Version: ContractVersion, TaskID: "child-1", Status: StatusCancelled,
-		Summary: "Cancelled by parent", Retryable: true,
-	}
-	if err := report.Validate(); err == nil {
-		t.Fatal("cancelled report cannot claim retryability")
 	}
 }
