@@ -35,7 +35,8 @@ func TestBuildAgentWithExtraToolsScopesToolToOneInvocation(t *testing.T) {
 	defer store.Close()
 
 	app := &App{
-		Host: host, Router: router.New(),
+		Host:     host,
+		Router:   router.New(),
 		Gate:     perm.NewGate(perm.PersonalIdentity()),
 		EventLog: store,
 	}
@@ -292,7 +293,6 @@ func TestSimpleRunTaskCompletesWithoutDelegating(t *testing.T) {
 		t.Fatalf("simple task created %d child Jobs, want none", childJobs)
 	}
 }
-
 
 func TestBuildAgentWithExtraToolsRejectsGlobalRegistryCollision(t *testing.T) {
 	host := plugin.NewHost()
