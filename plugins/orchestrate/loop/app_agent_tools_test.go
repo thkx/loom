@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/thkx/loom/kernel/api"
@@ -34,7 +35,8 @@ func TestBuildAgentWithExtraToolsScopesToolToOneInvocation(t *testing.T) {
 	defer store.Close()
 
 	app := &App{
-		Host: host, Router: router.New(),
+		Host:     host,
+		Router:   router.New(),
 		Gate:     perm.NewGate(perm.PersonalIdentity()),
 		EventLog: store,
 	}
@@ -140,12 +142,18 @@ func TestResumeDoesNotGiveDelegatedChildParentOnlyTool(t *testing.T) {
 	if _, ok := parent.Tools["delegate_tasks"]; !ok {
 		t.Fatal("restored parent Agent lost its delegation capability")
 	}
+	if _, ok := parent.Tools["list_agents"]; !ok {
+		t.Fatal("restored parent Agent lost its capability-discovery tool")
+	}
 	child, err := app.buildParentAgentFromJob("child-job")
 	if err != nil {
 		t.Fatalf("restore child Agent: %v", err)
 	}
 	if _, ok := child.Tools["delegate_tasks"]; ok {
 		t.Fatal("restored child Agent inherited the parent-only delegation tool")
+	}
+	if _, ok := child.Tools["list_agents"]; ok {
+		t.Fatal("restored child Agent inherited the parent-only capability-discovery tool")
 	}
 }
 
@@ -163,13 +171,17 @@ func TestComplexRunTaskLetsParentAgentChooseDelegation(t *testing.T) {
 	defer store.Close()
 
 	sawDelegationTool := false
+	sawListAgentsTool := false
 	llm := router.New()
 	if err := llm.Apply(router.Config{
 		Providers: map[string]router.ChatFunc{
 			"test": func(_ context.Context, _, model string, req api.Request) (*api.Response, error) {
 				for _, tool := range req.Tools {
-					if tool.Function.Name == "delegate_tasks" {
+					switch tool.Function.Name {
+					case "delegate_tasks":
 						sawDelegationTool = true
+					case "list_agents":
+						sawListAgentsTool = true
 					}
 				}
 				return &api.Response{Content: "main Agent handled the task", Model: model}, nil
@@ -201,6 +213,9 @@ func TestComplexRunTaskLetsParentAgentChooseDelegation(t *testing.T) {
 	}
 	if !sawDelegationTool {
 		t.Fatal("complex task bypassed the parent Agent's delegation capability")
+	}
+	if !sawListAgentsTool {
+		t.Fatal("parent Agent was not given the capability-discovery tool")
 	}
 }
 
@@ -276,5 +291,40 @@ func TestSimpleRunTaskCompletesWithoutDelegating(t *testing.T) {
 	}
 	if childJobs != 0 {
 		t.Fatalf("simple task created %d child Jobs, want none", childJobs)
+	}
+}
+
+func TestBuildAgentWithExtraToolsRejectsGlobalRegistryCollision(t *testing.T) {
+	host := plugin.NewHost()
+	if err := host.Slots.Provide(api.SlotAgentDef, "parent", api.AgentDef{
+		Name: "parent", System: "test", MaxSteps: 1,
+	}); err != nil {
+		t.Fatalf("register AgentDef: %v", err)
+	}
+	global := &api.Tool{Name: "list_agents", Description: "Globally registered tool."}
+	if err := host.Slots.Provide(api.SlotTool, global.Name, global); err != nil {
+		t.Fatalf("register global tool: %v", err)
+	}
+	store, err := sqlite.Open(filepath.Join(t.TempDir(), "agent-tools-collision.db"))
+	if err != nil {
+		t.Fatalf("open event store: %v", err)
+	}
+	defer store.Close()
+
+	app := &App{
+		Host:     host,
+		Router:   router.New(),
+		Gate:     perm.NewGate(perm.PersonalIdentity()),
+		EventLog: store,
+	}
+	local := &api.Tool{Name: "list_agents"}
+	_, err = app.buildAgentWithExtraTools("parent", "parent-session", map[string]*api.Tool{
+		"list_agents": local,
+	})
+	if err == nil {
+		t.Fatal("expected invocation-scoped tool to reject a global registry collision")
+	}
+	if got := err.Error(); !strings.Contains(got, "globally registered tool") {
+		t.Fatalf("unexpected collision error: %v", err)
 	}
 }

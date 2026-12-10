@@ -495,6 +495,9 @@ func (a *App) buildAgentWithExtraTools(agentName, sessionID string, extraTools m
 		if strings.TrimSpace(name) == "" || tool == nil {
 			return nil, fmt.Errorf("invocation-scoped tool name and implementation are required")
 		}
+		if _, exists := a.Host.Slots.Get(api.SlotTool, name); exists {
+			return nil, fmt.Errorf("invocation-scoped tool %q conflicts with a globally registered tool", name)
+		}
 		if tool.Name != name {
 			return nil, fmt.Errorf("invocation-scoped tool key %q does not match implementation name %q", name, tool.Name)
 		}

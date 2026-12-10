@@ -60,7 +60,8 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 	tool := &api.Tool{
 		Name: "delegate_tasks",
 		Description: "Delegate a dynamically sized set of dependent or independent tasks to registered child Agents. " +
-			"Use only when delegation improves reliability or throughput; simple work should be done directly. " +
+			"Use list_agents first to inspect registered Agent names and their allowlisted tools; never guess an Agent name. " +
+			"Delegate only when it improves reliability or throughput; simple work should be done directly. " +
 			"Wait for structured child reports and remain responsible for validating the overall goal.",
 		Schema:        delegateTasksSchema,
 		Irreversible:  true,
@@ -72,6 +73,7 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 	}
 	return a.buildAgentWithExtraTools(agentName, sessionID, map[string]*api.Tool{
 		"delegate_tasks": tool,
+		"list_agents":    newListAgentsTool(a.Host, agentName),
 	})
 }
 
