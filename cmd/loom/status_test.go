@@ -1,0 +1,95 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/thkx/loom/kernel/api"
+	"github.com/thkx/loom/kernel/eventlog"
+	"github.com/thkx/loom/plugins/orchestrate/delegation"
+	"github.com/thkx/loom/plugins/orchestrate/executionview"
+	"github.com/thkx/loom/plugins/store/sqlite"
+)
+
+func TestReadExecutionViewFromSQLiteAndRenderText(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "status.db")
+	store, err := sqlite.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.JobStart("parent", "inspect workspace", "workspace", "/workspace"); err != nil {
+		t.Fatal(err)
+	}
+	log := eventlog.StoreAdapter{Backend: store}
+	if err := log.Append(context.Background(), api.SessionEvent{
+		ID: "input-1", SessionID: "parent", Seq: 0, Kind: api.EventUserInput,
+		Time: time.Unix(100, 0), Payload: json.RawMessage(`{"text":"private user prompt"}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	view, err := readExecutionView(path, "parent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	if err := renderExecutionView(&output, view, false); err != nil {
+		t.Fatal(err)
+	}
+	got := output.String()
+	for _, expected := range []string{"Job parent [running]", "inspect workspace", "Timeline (1 events)", "input received"} {
+		if !strings.Contains(got, expected) {
+			t.Fatalf("status output missing %q:\n%s", expected, got)
+		}
+	}
+	if strings.Contains(got, "private user prompt") {
+		t.Fatalf("status output leaked raw event content: %s", got)
+	}
+}
+
+func TestRenderExecutionViewJSONAndUnresolvedWarnings(t *testing.T) {
+	view := executionview.View{
+		Parent: executionview.Job{ID: "parent", Task: "ship feature", Status: "running"},
+		UnresolvedAttempts: []executionview.UnresolvedToolAttempt{{
+			ToolCallID: "call-1", ToolName: "write_file", Irreversible: true, StartedAt: time.Unix(101, 0),
+		}},
+		Delegations: []executionview.Delegation{{
+			ToolCallID: "delegate-1",
+			Children: []executionview.Child{{
+				Execution: delegation.Execution{
+					ParentJobID: "parent", ToolCallID: "delegate-1", ChildJobID: "child-1",
+					Task: delegation.Task{ID: "task-1", Agent: "researcher", Objective: "research"},
+					Status: delegation.ExecutionCompleted,
+					Report: &delegation.Report{Version: delegation.ContractVersion, TaskID: "task-1", Agent: "researcher", Status: delegation.ReportCompleted, Summary: "research complete"},
+				},
+			}},
+		}},
+	}
+	var textOutput bytes.Buffer
+	if err := renderExecutionView(&textOutput, view, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{"Tool call delegate-1", "task-1", "research complete", "unresolved tool attempt call-1"} {
+		if !strings.Contains(textOutput.String(), expected) {
+			t.Fatalf("text output missing %q:\n%s", expected, textOutput.String())
+		}
+	}
+	var jsonOutput bytes.Buffer
+	if err := renderExecutionView(&jsonOutput, view, true); err != nil {
+		t.Fatal(err)
+	}
+	if !json.Valid(jsonOutput.Bytes()) {
+		t.Fatalf("JSON output is invalid: %s", jsonOutput.String())
+	}
+	if !strings.Contains(jsonOutput.String(), "unresolved_tool_attempts") {
+		t.Fatalf("JSON output omitted unresolved attempts: %s", jsonOutput.String())
+	}
+}
