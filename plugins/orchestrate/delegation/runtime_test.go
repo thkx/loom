@@ -261,11 +261,10 @@ func TestTaskValidateIdentityChecksCompleteTaskDefinition(t *testing.T) {
 	}
 }
 
-
 type partialWaveChildren struct {
-	mu       sync.Mutex
-	runs     map[string]int
-	failedB  bool
+	mu      sync.Mutex
+	runs    map[string]int
+	failedB bool
 }
 
 func (f *partialWaveChildren) RecoverChild(context.Context, Execution) (Report, bool, error) {
@@ -296,7 +295,7 @@ func TestRuntimeResumesPartiallyCompletedParallelWave(t *testing.T) {
 	nextJobID := 0
 	runtime := Runtime{
 		Store: store, Children: children,
-		Policy: RuntimePolicy{MaxTasks: 4, MaxConcurrent: 2},
+		Policy:        RuntimePolicy{MaxTasks: 4, MaxConcurrent: 2},
 		ValidateAgent: func(string) error { return nil },
 		NewJobID: func() string {
 			nextJobID++
