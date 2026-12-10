@@ -9,7 +9,7 @@ CLI 的 `-env` 可以放在子命令前或后；`loom resume -ctl :8787 <job_id>
 一个"万物皆插件"的 Agent Harness 微内核骨架（personal profile 可运行版本，含 M3 编排能力）。
 
 设计文档见 [docs/Loom_架构重设计.md](docs/Loom_架构重设计.md)。
-动态编排设计基线见 [docs/DYNAMIC_ORCHESTRATION.md](docs/DYNAMIC_ORCHESTRATION.md)：当前以顶层 Agent 作为编排者，复用工具调用、持久化委派 DAG 和 Session Event Log；D1 只读执行视图已实现：按 parent Job 聚合 Session Event Log、委派 DAG、child Job 与报告，并显式暴露未知工具副作用；下一步是 D2 进度消费。
+动态编排设计基线见 [docs/DYNAMIC_ORCHESTRATION.md](docs/DYNAMIC_ORCHESTRATION.md)：当前以顶层 Agent 作为编排者，复用工具调用、持久化委派 DAG 和 Session Event Log；D1 只读执行视图已实现：按 parent Job 聚合 Session Event Log、委派 DAG、child Job 与报告，并显式暴露未知工具副作用；D2 已增加受现有控制 API 认证保护的 `GET /execution?job=<job_id>` JSON 查询端点。
 长期记忆采用 RAW-RAG 方向，设计与实现状态见 [docs/MEMORY_RAW_RAG.md](docs/MEMORY_RAW_RAG.md)。当前已实现 workspace-scoped FTS5 原始事件检索，并向 coder/researcher 提供 `memory_search`；结果带来源 ID、相邻事件上下文、去重、字符预算和检索 trace。离线检索质量评测、token-aware 预算、敏感数据治理与 artifact 归档仍在推进；暂不引入 Embedding。
 各扩展点（Slot/接口）的接口定义者/实现者/消费者分离现状，以及哪些是动态插件化、
 哪些只是构造期手工装配，见 [docs/SEAMS.md](docs/SEAMS.md)——如实记录差距，不只是理想状态。
