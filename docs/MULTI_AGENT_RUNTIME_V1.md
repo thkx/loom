@@ -9,7 +9,7 @@ Close the parent-Agent -> durable child tasks -> parent-Agent loop using the exi
 ## Non-negotiable semantics
 
 1. The parent decides whether delegation is useful and chooses the task decomposition, task count, dependencies, and registered Agent assignments.
-2. Task count is dynamic. Runtime configuration supplies safety budgets (maximum tasks per invocation, maximum concurrent children, and optional cost/time budgets); these are resource guards, not a product-defined fixed Agent count.
+2. Task count is dynamic. Runtime configuration supplies the V1 safety budgets (maximum tasks per invocation and maximum concurrent children); these are resource guards, not a product-defined fixed Agent count. Per-task cost budgets and context-reference resolution are not supported in V1 and are rejected rather than silently ignored.
 3. Validate every assigned Agent against registered Agent definitions before persisting or launching work. A child receives only tools in its AgentDef allowlist. Parent-only delegation capability is never inherited.
 4. Persist the complete plan and stable child Job IDs before launching any child. The identity key is (parent Job ID, model ToolCallID, task ID).
 5. Child Jobs inherit the parent workspace identity. Child execution records and terminal reports outlive ephemeral Agent instances.
@@ -57,7 +57,7 @@ Before calling the runtime complete, tests must cover:
 - Idempotent duplicate ToolCallID invocation returning the original child identities.
 - Crash after plan persistence, after child Job creation, after child terminal JobEnd but before report persistence, and after all reports but before parent tool-result persistence.
 - Recovery of terminal children without rerunning them.
-- A child with unknown external tool outcome remaining blocked pending reconciliation.
+- A child with an unknown external tool outcome remaining non-terminal and preventing parent completion until operator reconciliation.
 - Parent Resume and parent Inbox steering.
 - Exact-head CI plus a real-model end-to-end acceptance run.
 
