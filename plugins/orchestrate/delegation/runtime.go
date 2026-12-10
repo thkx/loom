@@ -214,8 +214,9 @@ func (r *Runtime) executeOne(ctx context.Context, parentJobID, toolCallID string
 
 	report, runErr := r.Children.RunChild(ctx, execution, dependencies)
 	if runErr != nil {
-		report = Report{Version: ContractVersion, TaskID: execution.Task.ID, Agent: execution.Task.Agent,
-			Status: ReportFailed, Summary: "child execution failed: " + runErr.Error()}
+		// Infrastructure and persistence errors are not child task outcomes. Do not
+		// fabricate a terminal report or make dependent tasks believe the child failed.
+		return Report{}, fmt.Errorf("run child task %s: %w", execution.Task.ID, runErr)
 	}
 	if err := report.Validate(execution.Task); err != nil {
 		return Report{}, fmt.Errorf("validate child report for task %s: %w", execution.Task.ID, err)
