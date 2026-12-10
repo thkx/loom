@@ -33,11 +33,11 @@ func New(baseURL string) *Provider {
 }
 
 type wireReq struct {
-	Model       string          `json:"model"`
-	Messages    []api.Message   `json:"messages"`
-	Tools       []api.ToolDef   `json:"tools,omitempty"`
-	Temperature float32         `json:"temperature,omitempty"`
-	MaxTokens   int             `json:"max_tokens,omitempty"`
+	Model       string        `json:"model"`
+	Messages    []api.Message `json:"messages"`
+	Tools       []api.ToolDef `json:"tools,omitempty"`
+	Temperature float32       `json:"temperature,omitempty"`
+	MaxTokens   int           `json:"max_tokens,omitempty"`
 }
 
 func (p *Provider) Chat(ctx context.Context, key string, model string, req api.Request) (*api.Response, error) {
