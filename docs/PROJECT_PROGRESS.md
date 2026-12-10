@@ -24,6 +24,7 @@ For code changes, record the branch, PR, exact head SHA, and CI run/result separ
 | H-03 | Atomic DAG plan persistence and completeness validation | Implemented; exact-head CI passed; integration review required | PR #36, head `c3384a411164bba6fd04ced2256a4e6f52db9757`; CI run `48214276883` succeeded. PR #35 characterization head `865b749f1d13224c010e194f789e2112760a626b` also passed run `48208696728`; #36 is the solution candidate. Marker currently validates expected step count, not a content hash. |
 | H-04 | Tool side-effect outcome-unknown recovery contract | Implemented on PR #38; exact-head CI passed; integration review required | PR #38, head `85b2d48075dc7d59cc4f683ecf072df06d86d776`; CI run `48242063000` succeeded. Adds durable attempt-start/result/reconciliation events, fail-closed Resume, typed recovery-blocked errors, and `loom reconcile`. PR #38 is a 53-commit branch that diverges from PR #36 and does not contain #36's atomic-plan implementation; do not integrate as-is. |
 | H-05 | Resume lock-release error handling and recovery observability | Implemented; exact-head CI passed; awaiting review | PR #43, branch `fix/resume-lock-release-error`, head `7c9c93ab4a6761b2cf97bb895a2bd8ed8e46619f`; exact-head CI run `48336920568` succeeded: Go formatting, vet, race tests, command builds, and linux/darwin/windows amd64/arm64 cross-builds all passed. |
+| H-06 | Durable child-job result lookup for delegation recovery | Implemented; exact-head CI running | PR #52, branch `feature/sqlite-job-result-snapshot`, head `ffeb1eefb7790a6a37a0bb2b9051bfa6cd825422`; run `48482503015` queued/in progress at last check. Adds `JobResult` with JSON validation and completed/failed/missing/corrupt snapshot tests |
 | MA-01 | Versioned parent-child delegation contract | Implemented; stacked Draft PR; validation pending | PR #48, branch `feature/delegation-contract-v1`, head `75f922f9852bd8a1e4d403ae2c8ab81551657040`; adds validated task/report contracts, explicit JSON schema, tool allowlist and budget checks. Runtime wiring and CI validation remain pending. |
 
 ## Project roadmap
@@ -197,3 +198,12 @@ For code changes, record the branch, PR, exact head SHA, and CI run/result separ
 7. Only after these deterministic recovery tests pass, run a real-model end-to-end delegation acceptance task.
 
 These are source-review findings and implementation requirements, not claims that runtime behavior has already been implemented.
+
+
+### Durable child-job result lookup slice (2026-12-10)
+
+- Added PR #52 from current main: `feature/sqlite-job-result-snapshot`, head `ffeb1eefb7790a6a37a0bb2b9051bfa6cd825422`.
+- Adds `Store.JobResult` to retrieve the persisted job status, result JSON, and error. Malformed persisted JSON is rejected rather than passed into recovery logic.
+- Tests cover successful terminal results, failed terminal results, missing jobs, and malformed persisted JSON.
+- Exact-head CI run `48482503015` was queued and then running at the time of this ledger update. No local test result is claimed.
+- This is a narrow storage prerequisite for the runtime to reconstruct a child report if the child JobEnd succeeded but the delegation report write was interrupted. It does not itself implement child launch, resume, or report reconciliation.
