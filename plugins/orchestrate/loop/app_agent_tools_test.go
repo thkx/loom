@@ -204,7 +204,6 @@ func TestComplexRunTaskLetsParentAgentChooseDelegation(t *testing.T) {
 	}
 }
 
-
 func TestSimpleRunTaskCompletesWithoutDelegating(t *testing.T) {
 	host := plugin.NewHost()
 	if err := host.Slots.Provide(api.SlotAgentDef, "parent", api.AgentDef{
