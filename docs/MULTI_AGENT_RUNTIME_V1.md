@@ -43,7 +43,7 @@ This is intentionally narrower than weakening generic replay rules. Other tools 
 
 - Parent Resume restores the persisted single-Agent identity, runs delegation recovery first, then performs ordinary event-log replay.
 - Child Resume uses the same stable child Job ID and workspace identity.
-- Operator reconciliation supports both DAG step sessions and single-Agent Job sessions (selected as `main` by the CLI). A child with an unknown side-effect outcome remains non-terminal; it must be explicitly reconciled before the parent can resume that delegation.
+- Operator reconciliation supports both DAG step sessions and single-Agent Job sessions (selected as `main` by the CLI). A child with an unknown side-effect outcome remains non-terminal; the parent resume error identifies the child Job ID, after which the operator can run `loom reconcile <child_job_id> main list`, reconcile the reported tool call, and resume the parent again.
 - Parent user input is delivered to the parent `main` session Inbox. It must not be confused with ordinary DAG step-reset steering.
 - Child task progress is reported to the parent through durable reports, not by sharing child session objects or mutable in-memory state.
 
