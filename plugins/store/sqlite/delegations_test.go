@@ -1,6 +1,7 @@
 package sqlite
 
 import (
+	"path/filepath"
 	"testing"
 
 	"github.com/thkx/loom/plugins/orchestrate/delegation"
@@ -236,5 +237,52 @@ func TestUpdateDelegationExecutionMakesTerminalReportImmutable(t *testing.T) {
 	// Replaying the exact same terminal write is safe and idempotent.
 	if err := store.UpdateDelegationExecution("parent-1", "call-1", "research", delegation.ExecutionCompleted, report); err != nil {
 		t.Fatalf("repeat identical terminal write: %v", err)
+	}
+}
+
+func TestDelegationExecutionsSurviveStoreReopen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "loom.db")
+	store, err := Open(path)
+	if err != nil {
+		t.Fatalf("open initial store: %v", err)
+	}
+	plan := delegationPlanForStore()
+	created, err := store.CreateDelegationPlan("parent-restart", "call-restart", plan, map[string]string{
+		"research": "stable-child-a",
+		"review":   "stable-child-b",
+	})
+	if err != nil {
+		store.Close()
+		t.Fatalf("create persistent delegation plan: %v", err)
+	}
+	report := &delegation.Report{
+		Version: delegation.ContractVersion, TaskID: "research", Agent: "researcher",
+		Status: delegation.ReportCompleted, Summary: "Persisted before process restart.",
+	}
+	if err := store.UpdateDelegationExecution("parent-restart", "call-restart", "research", delegation.ExecutionCompleted, report); err != nil {
+		store.Close()
+		t.Fatalf("persist child report: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close initial store: %v", err)
+	}
+
+	reopened, err := Open(path)
+	if err != nil {
+		t.Fatalf("reopen store: %v", err)
+	}
+	defer reopened.Close()
+	loaded, err := reopened.ListDelegationExecutions("parent-restart", "call-restart")
+	if err != nil {
+		t.Fatalf("load delegation records after reopen: %v", err)
+	}
+	if len(loaded) != len(created) {
+		t.Fatalf("reopened store returned %d records, want %d", len(loaded), len(created))
+	}
+	if loaded[0].ChildJobID != "stable-child-a" || loaded[0].Status != delegation.ExecutionCompleted {
+		t.Fatalf("child identity/status did not survive reopen: %+v", loaded[0])
+	}
+	if loaded[0].Report == nil || loaded[0].Report.Summary != report.Summary {
+		t.Fatalf("child report did not survive reopen: %+v", loaded[0].Report)
 	}
 }
