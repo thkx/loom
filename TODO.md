@@ -87,6 +87,11 @@ Loom 是对 [agentflow](kg://entity:02f1833e5435)（`github.com/thkx/agentflow`�
       （DAG 任务不带 `-step` 调用 Steer 之前会静默无效，现在会报错）和一个独立的并发
       安全问题（`runningDAGs` 之前跨 goroutine 读写没加锁），详见 `README.md`
       "关于 Steer 统一" 和 `PLAN.md` 阶段二 2.2 的设计说明
+- [x] **单 Agent 并行工具调用缺少资源上限**——已完成（PR #59）：`execAll` 原来为模型响应中的
+      每个工具调用直接创建 goroutine，没有单 Agent 级并发预算。改为固定 Worker Pool，默认最多
+      同时执行 4 个工具函数；`loop.App.MaxConcurrentTools` 可由宿主调整。保留确认/不可逆工具
+      串行规则和结果顺序，新增并发上限、结果顺序、配置传递测试。该预算与委派任务数、
+      Multi-Agent 子任务并发预算相互独立。CI：run 48544503704。
 
 ### 1.4 未迁移的更大能力（后续阶段）
 
