@@ -29,7 +29,7 @@ type toolCapability struct {
 // newListAgentsTool gives only the top-level Agent a read-only view of the
 // registered Agent catalog and each Agent's allowlisted tools. It exposes
 // capability metadata, never tool implementations or plugin internals.
-func newListAgentsTool(host *plugin.Host) *api.Tool {
+func newListAgentsTool(host *plugin.Host, parentAgentName string) *api.Tool {
 	return &api.Tool{
 		Name:          "list_agents",
 		Description:   "List registered Agents and their declared tool capabilities. The declared_action is metadata only, not effective authorization; the permission gate evaluates each invocation. Call this before delegation to choose an Agent based on its registered capabilities.",
@@ -47,6 +47,9 @@ func newListAgentsTool(host *plugin.Host) *api.Tool {
 			toolEntries := host.Slots.All(api.SlotTool)
 			agents := make([]agentCapability, 0, len(agentEntries))
 			for name, raw := range agentEntries {
+				if name == parentAgentName {
+					continue
+				}
 				def, ok := raw.(api.AgentDef)
 				if !ok {
 					return "", fmt.Errorf("registered Agent %q has an invalid definition type", name)
