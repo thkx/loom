@@ -157,3 +157,6 @@ For code changes, record the branch, PR, exact head SHA, and CI run/result separ
 - Reliability candidate PR #44 latest head `e611f645ac0cd33046d83de2dfd80afdf597de5b` has now passed exact-head GitHub Actions run `48352677319`: formatting, vet, race tests, command builds, and all six Linux/Darwin/Windows amd64/arm64 cross-builds succeeded. PR #44 remains Draft/Open/Unmerged pending code review and explicit acceptance.
 - Closed duplicate PR #48 as superseded by PR #46; no code was merged from #48. PR #46 is the sole active Multi-Agent contract/persistence implementation branch.
 - PR #46's first persistence CI attempt exposed formatting-only failures; formatting corrections were committed at `26ca3aa838fe47377849fccba3e585b02f1feb9e`. Exact-head CI for that correction is still pending.
+
+
+- PR #46 latest head is now `7557205c8aad6d376332e64fd5b0f3c107685d0a`. Exact-head CI run `48440859002` has passed changed-file formatting and `go vet`, and all six platform cross-builds; `go test -race ./...` is still running. A disk-backed close/reopen test was added for durable child records. No final CI pass is claimed yet.
