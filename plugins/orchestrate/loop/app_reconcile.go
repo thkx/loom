@@ -109,15 +109,26 @@ func (a *App) ResolveToolAttempt(ctx context.Context, jobID, stepID, callID, res
 	if err != nil {
 		return fmt.Errorf("load job steps: %w", err)
 	}
-	row, ok := rows[stepID]
-	if !ok {
-		return fmt.Errorf("job %s has no step %s", jobID, stepID)
-	}
-	if dag.Status(row.Status) != dag.Failed || !dag.IsRecoveryBlockedError(row.Error) {
-		return fmt.Errorf("step %s is not in a recovery-blocked state", stepID)
-	}
-
+	row, hasStep := rows[stepID]
+	singleAgent := stepID == "main" && !hasStep
 	sessionID := jobID + ":" + stepID
+	if singleAgent {
+		lookup, ok := a.Store.(interface{ JobAgent(string) (string, error) })
+		if !ok {
+			return fmt.Errorf("job store cannot identify single-Agent sessions")
+		}
+		if _, err := lookup.JobAgent(jobID); err != nil {
+			return fmt.Errorf("job %s is not a resumable single-Agent session: %w", jobID, err)
+		}
+		sessionID = jobID
+	} else {
+		if !hasStep {
+			return fmt.Errorf("job %s has no step %s", jobID, stepID)
+		}
+		if dag.Status(row.Status) != dag.Failed || !dag.IsRecoveryBlockedError(row.Error) {
+			return fmt.Errorf("step %s is not in a recovery-blocked state", stepID)
+		}
+	}
 	loadEvents := func() ([]api.SessionEvent, error) {
 		return (eventlog.StoreAdapter{Backend: a.EventLog}).Load(ctx, sessionID)
 	}
@@ -227,8 +238,10 @@ func (a *App) ResolveToolAttempt(ctx context.Context, jobID, stepID, callID, res
 	if len(replay.UnknownToolAttempts) > 0 {
 		return fmt.Errorf("recorded reconciliation for %s; %d other tool attempt(s) still require operator review", callID, len(replay.UnknownToolAttempts))
 	}
-	if err := a.Store.SaveStep(jobID, stepID, row.Agent, row.Input, string(dag.Pending), "", "", row.DependsOn); err != nil {
-		return fmt.Errorf("reconciliation recorded, but could not reopen step %s: %w", stepID, err)
+	if !singleAgent {
+		if err := a.Store.SaveStep(jobID, stepID, row.Agent, row.Input, string(dag.Pending), "", "", row.DependsOn); err != nil {
+			return fmt.Errorf("reconciliation recorded, but could not reopen step %s: %w", stepID, err)
+		}
 	}
 	return nil
 }
