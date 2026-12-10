@@ -155,6 +155,54 @@ func TestSteerDAGPersistsResetAtomically(t *testing.T) {
 	}
 }
 
+func TestSteerDAGPersistenceFailureRollsBackMemoryAndDatabase(t *testing.T) {
+	store, err := sqlite.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+	const jobID = "job-steer-rollback"
+	if err := store.JobStart(jobID, "task", "", ""); err != nil {
+		t.Fatalf("start job: %v", err)
+	}
+	if err := store.SaveStep(jobID, "a", "coder", "A", "done", "a-output", "", nil); err != nil {
+		t.Fatalf("save a: %v", err)
+	}
+	// Deliberately make the persisted definition disagree with the in-memory DAG.
+	if err := store.SaveStep(jobID, "b", "different-agent", "B", "done", "b-output", "", []string{"a"}); err != nil {
+		t.Fatalf("save b: %v", err)
+	}
+	d, err := dag.New(jobID, []*dag.Step{
+		{ID: "a", Agent: "coder", Input: "A"},
+		{ID: "b", Agent: "tester", Input: "B", DependsOn: []string{"a"}},
+	})
+	if err != nil {
+		t.Fatalf("new DAG: %v", err)
+	}
+	d.SetDone("a", "a-output")
+	d.SetDone("b", "b-output")
+	app := &App{Store: store}
+	app.trackDAG(jobID, d)
+	defer app.untrackDAG(jobID)
+
+	if err := app.Steer(jobID, SteerOptions{Step: "a"}); err == nil {
+		t.Fatal("expected Steer to fail when persisted step definition differs")
+	}
+	rows, err := store.LoadSteps(jobID)
+	if err != nil {
+		t.Fatalf("load steps: %v", err)
+	}
+	if rows["a"].Status != string(dag.Done) || rows["a"].Output != "a-output" {
+		t.Fatalf("database reset was not rolled back atomically: %+v", rows["a"])
+	}
+	for _, id := range []string{"a", "b"} {
+		state, _ := d.State(id)
+		if state.Status != dag.Done {
+			t.Fatalf("failed persistence mutated in-memory step %s: %+v", id, state)
+		}
+	}
+}
+
 func TestSteerDAGCompatibilityWrapper(t *testing.T) {
 	app, _ := newTestAppWithSession()
 	d, err := dag.New("job4", []*dag.Step{{ID: "a"}})
