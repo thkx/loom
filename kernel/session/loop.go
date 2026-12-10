@@ -15,6 +15,7 @@ import (
 	"github.com/thkx/loom/kernel/hook"
 	"github.com/thkx/loom/kernel/perm"
 	"github.com/thkx/loom/kernel/trace"
+	"github.com/thkx/loom/kernel/toolcontract"
 )
 
 // ErrToolOutcomeUnknown means a tool function may have caused an external side effect,
@@ -36,6 +37,14 @@ type Agent struct {
 	// LogXxx 调用全部是零开销跳过（见 eventlog.Logger 的 nil 接收者处理），
 	// RunHistory/execTool 不需要先判断 a.Log 是否非 nil 再决定要不要调用。
 	Log *eventlog.Logger
+
+	validatorOnce sync.Once
+	validator     *toolcontract.Validator
+}
+
+func (a *Agent) inputValidator() *toolcontract.Validator {
+	a.validatorOnce.Do(func() { a.validator = toolcontract.NewValidator() })
+	return a.validator
 }
 
 // Run 执行一次 ReAct 循环，并在每一步开始时检查 Inbox（Steer/Interrupt，文档第 4 节）。
@@ -63,11 +72,15 @@ func (a *Agent) RunHistory(ctx context.Context, sess *Session, msgs []api.Messag
 	}
 
 	var toolDefs []api.ToolDef
+	validator := a.inputValidator()
 	for _, name := range a.Def.Tools {
 		if t, ok := a.Tools[name]; ok {
 			schema := strings.TrimSpace(t.Schema)
 			if schema == "" {
 				schema = "{}"
+			}
+			if err := validator.Compile(schema); err != nil {
+				return "", fmt.Errorf("agent %s tool %s has invalid input schema: %w", a.Def.Name, t.Name, err)
 			}
 			toolDefs = append(toolDefs, api.ToolDef{Type: "function", Function: api.FunctionDef{
 				Name: t.Name, Description: t.Description, Parameters: json.RawMessage(schema)}})
@@ -242,6 +255,15 @@ func (a *Agent) execTool(ctx context.Context, sess *Session, tc api.ToolCall) (r
 	if args == "" {
 		args = "{}"
 	}
+	t, ok := a.Tools[name]
+	if !ok {
+		action, approved = "deny", false
+		return "unknown tool " + name, nil
+	}
+	if err := a.inputValidator().Validate(t.Schema, args); err != nil {
+		action, approved = "deny", false
+		return "invalid arguments for tool " + name + ": " + err.Error(), nil
+	}
 	hc := &api.HookCtx{Event: api.HookToolBefore, Session: sessID(sess), Agent: a.Def.Name,
 		Data: map[string]any{"tool": name, "args": args}}
 	if blocked, reason, err := a.emit(ctx, hc); err != nil {
@@ -282,11 +304,6 @@ func (a *Agent) execTool(ctx context.Context, sess *Session, tc api.ToolCall) (r
 		// 批准后继续往下走，正常执行工具
 	}
 
-	t, ok := a.Tools[name]
-	if !ok {
-		action, approved = "deny", false
-		return "unknown tool " + name, nil
-	}
 	// 如果调用方（loop.App）已经在 ctx 里放了顶层任务 ID（见 kernel/api.WithJobID），
 	// 原样往下传；没有放过就退回这个子会话自己的 ID。这里不能自己用 sessID(sess) 兜底
 	// 覆盖掉已经设置的值：DAG 的每个步骤都跑在一个 "job:step" 的子会话里，如果每次都用
