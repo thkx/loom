@@ -54,14 +54,14 @@ func TestRunHistoryPersistsFinalSummaryModelUsage(t *testing.T) {
 				call.Function.Arguments = "{}"
 				return &api.Response{
 					ToolCalls: []api.ToolCall{call},
-					Usage: api.Usage{Prompt: 5, Completion: 1, TokenUsageAvailable: true},
-					Model: "test-model",
+					Usage:     api.Usage{Prompt: 5, Completion: 1, TokenUsageAvailable: true},
+					Model:     "test-model",
 				}, nil
 			}
 			return &api.Response{
 				Content: "partial progress",
-				Usage: api.Usage{Prompt: 7, Completion: 2, TokenUsageAvailable: true},
-				Model: "test-model",
+				Usage:   api.Usage{Prompt: 7, Completion: 2, TokenUsageAvailable: true},
+				Model:   "test-model",
 			}, nil
 		},
 	}
