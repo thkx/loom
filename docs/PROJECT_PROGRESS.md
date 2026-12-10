@@ -127,3 +127,11 @@ For code changes, record the branch, PR, exact head SHA, and CI run/result separ
 - Validation rejects missing/ambivalent Agent selection, invalid budgets, temporary Agent limits beyond the parent task budget, tools outside the delegation allowlist, incomplete context references, and malformed reports. Added focused unit tests including stable JSON field-name round-trip.
 - Draft PR #48 targets `integration/reliability-mainline-20261210`; it changes only the new delegation package. It is intentionally not wired into runtime or persistence yet.
 - PR #48 does not trigger the repository CI because the current workflow only runs PR checks against `main`. No local Go test/gofmt run is claimed; automated validation is pending. Do not treat this contract slice as a usable Multi-Agent feature yet.
+
+
+### Delegation recovery boundary review (2026-12-10)
+
+- Source inspection found that the existing `App.Resume` path is DAG-step oriented; normal single-Agent jobs have no step rows and are not resumable through it.
+- Reusing the parent job's DAG step rows for child tasks would conflate parent conversation recovery with child execution recovery. The parent needs a durable link to child execution records, and Resume must explicitly restore the parent Agent conversation.
+- A parent delegation tool call can be interrupted after child execution starts but before its result is durably recorded. Child creation therefore needs a stable idempotency key and durable lookup/recovery semantics, or explicit operator reconciliation. The current step-scoped reconciliation API is not yet sufficient for a parent single-Agent session.
+- Added this constraint and required failure-injection scenarios to `docs/MULTI_AGENT_MVP_PLAN_2026-12-10.md`. Runtime delegation wiring remains deliberately unstarted until this boundary is designed and tested.
