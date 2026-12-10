@@ -81,10 +81,10 @@ type Request struct {
 }
 
 type Usage struct {
-	Prompt        int
-	Completion    int
-	CacheHit      int
-	CacheMiss     int
+	Prompt         int
+	Completion     int
+	CacheHit       int
+	CacheMiss      int
 	CacheAvailable bool
 }
 
