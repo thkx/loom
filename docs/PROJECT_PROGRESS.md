@@ -135,3 +135,6 @@ For code changes, record the branch, PR, exact head SHA, and CI run/result separ
 - Reusing the parent job's DAG step rows for child tasks would conflate parent conversation recovery with child execution recovery. The parent needs a durable link to child execution records, and Resume must explicitly restore the parent Agent conversation.
 - A parent delegation tool call can be interrupted after child execution starts but before its result is durably recorded. Child creation therefore needs a stable idempotency key and durable lookup/recovery semantics, or explicit operator reconciliation. The current step-scoped reconciliation API is not yet sufficient for a parent single-Agent session.
 - Added this constraint and required failure-injection scenarios to `docs/MULTI_AGENT_MVP_PLAN_2026-12-10.md`. Runtime delegation wiring remains deliberately unstarted until this boundary is designed and tested.
+
+
+- Follow-up design decision: prefer a one-step `main` DAG for the parent conversation, with child executions in separate durable jobs linked by delegation records. Do not put child steps into the parent's DAG. This preserves the existing Resume substrate while keeping parent conversation and child execution lifecycles distinct; Steer must route to the parent `job:main` session.
