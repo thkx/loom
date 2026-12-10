@@ -152,3 +152,8 @@ For code changes, record the branch, PR, exact head SHA, and CI run/result separ
 - Added tests for plan ordering, idempotent retry, conflicting plan reuse, transaction rollback on child-ID uniqueness conflict, report ownership, status consistency, and terminal immutability.
 - Latest PR #46 head: `c2a6103029057c71eb3ea76a1b2859325a88a274`; exact-head CI run `48440536357` is queued. The earlier contract-only head passed CI run `48353732068`; that result does not validate the newer persistence code.
 - This slice persists child identities and outcomes but does not yet launch Agents or expose a delegation tool. Runtime integration and recovery tests remain outstanding.
+
+
+- Reliability candidate PR #44 latest head `e611f645ac0cd33046d83de2dfd80afdf597de5b` has now passed exact-head GitHub Actions run `48352677319`: formatting, vet, race tests, command builds, and all six Linux/Darwin/Windows amd64/arm64 cross-builds succeeded. PR #44 remains Draft/Open/Unmerged pending code review and explicit acceptance.
+- Closed duplicate PR #48 as superseded by PR #46; no code was merged from #48. PR #46 is the sole active Multi-Agent contract/persistence implementation branch.
+- PR #46's first persistence CI attempt exposed formatting-only failures; formatting corrections were committed at `26ca3aa838fe47377849fccba3e585b02f1feb9e`. Exact-head CI for that correction is still pending.
