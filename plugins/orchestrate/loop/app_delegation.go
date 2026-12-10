@@ -257,16 +257,12 @@ func (e delegatedChildExecutor) RunChild(ctx context.Context, execution delegati
 		if errors.Is(err, session.ErrToolOutcomeUnknown) {
 			// An interrupted tool may have produced an external side effect. Keep it
 			// unresolved until explicit reconciliation rather than recording cancellation.
-		} else if errors.Is(err, context.Canceled) ||
+			return delegation.Report{}, err
+		}
+		if errors.Is(err, context.Canceled) ||
 			errors.Is(err, session.ErrCanceledByUser) ||
 			errors.Is(err, session.ErrInterrupted) {
 			return e.finishChild(execution, "", err, delegation.ReportCancelled)
-		}
-		if errors.Is(err, session.ErrToolOutcomeUnknown) {
-			// Keep the child Job non-terminal so it can resume after explicit
-			// operator reconciliation; never freeze an unresolved side effect
-			// into an immutable terminal delegation report.
-			return delegation.Report{}, err
 		}
 		return e.finishChild(execution, "", err, delegation.ReportFailed)
 	}
