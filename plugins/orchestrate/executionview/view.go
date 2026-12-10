@@ -172,9 +172,14 @@ func (b Builder) Build(ctx context.Context, parentJobID string) (View, error) {
 				return View{}, fmt.Errorf("load child job %s: %w", execution.ChildJobID, err)
 			}
 			if !exists {
-				view.IntegrityIssues = append(view.IntegrityIssues,
-					fmt.Sprintf("delegation %s task %s references missing child job %s",
-						invocation.ToolCallID, execution.Task.ID, execution.ChildJobID))
+				// A planned child has a reserved stable ID but is intentionally not
+				// materialized until the scheduler claims it. Missing Jobs in later
+				// states indicate broken durable linkage.
+				if execution.Status != delegation.ExecutionPlanned {
+					view.IntegrityIssues = append(view.IntegrityIssues,
+						fmt.Sprintf("delegation %s task %s references missing child job %s",
+							invocation.ToolCallID, execution.Task.ID, execution.ChildJobID))
+				}
 			} else {
 				if job.ID != execution.ChildJobID {
 					return View{}, fmt.Errorf("store returned child job %q for requested job %q", job.ID, execution.ChildJobID)
