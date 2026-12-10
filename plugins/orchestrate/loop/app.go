@@ -220,7 +220,6 @@ func (a *App) runSingleAgentWithTrace(parent context.Context, agentName, task st
 	return out, nil
 }
 
-
 func (a *App) logClassificationTrace(ctx context.Context, jobID string, trace *intent.ClassificationTrace) error {
 	if trace == nil || a.EventLog == nil {
 		return nil
