@@ -130,7 +130,7 @@ D1 完成时必须证明：
 - 缺失 child Job、缺少对应 parent invocation event 作为 integrity issue；日志序号损坏、payload 无法解析、委派身份不匹配、未知 execution status、无效 report 直接报错。
 - 对仍处于 `planned` 的 child，稳定 Job ID 已预留但 scheduler 可能尚未物化 Job 行；这是合法的短暂状态，不误报为数据损坏。终态执行必须有与 execution status 一致的结构化 report；非终态不得提前附带最终 report。
 - 测试覆盖多次委派按 parent event 顺序重建、隐私字段不进入事件摘要、未知工具结果保持 unresolved、缺失 child Job 告警，以及 SQLite 关闭并重新打开后仍能重建部分完成的任务。
-- 当前没有 CLI/HTTP/UI 消费者；D2 负责选择合适的展示入口，展示层不得写入第二份状态。
+- D2 的第一种消费入口由 PR #65 提供：受现有控制 API 认证与 loopback 边界保护的只读 HTTP JSON 端点；当前仍没有专门的可视化前端。
 
 
 
