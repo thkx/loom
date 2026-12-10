@@ -10,6 +10,7 @@ import (
 	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/kernel/eventlog"
 	"github.com/thkx/loom/kernel/session"
+	"github.com/thkx/loom/kernel/plugin"
 	"github.com/thkx/loom/plugins/orchestrate/delegation"
 	"github.com/thkx/loom/plugins/store/sqlite"
 )
@@ -84,5 +85,48 @@ func TestRecoverChildKeepsUnknownOutcomeResumableAfterReconciliation(t *testing.
 	_, recovered, err = executor.RecoverChild(context.Background(), execution)
 	if err != nil || recovered {
 		t.Fatalf("reconciled child should resume same Job, recovered=%v err=%v", recovered, err)
+	}
+}
+
+
+func TestRunChildKeepsMalformedHistoryNonTerminal(t *testing.T) {
+	store, err := sqlite.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+	if err := store.JobStart("child-job", "inspect malformed history", "", ""); err != nil {
+		t.Fatalf("start child job: %v", err)
+	}
+
+	host := plugin.NewHost()
+	if err := host.Slots.Provide(api.SlotAgentDef, "worker", api.AgentDef{
+		Name: "worker", System: "You are a worker.",
+	}); err != nil {
+		t.Fatalf("register worker Agent: %v", err)
+	}
+	backend := &fakeEventBackend{rows: map[string][]eventlog.Row{
+		"child-job": {{
+			ID: "malformed", SessionID: "child-job", Seq: 0,
+			Kind: string(api.EventModelCall), Payload: "{",
+		}},
+	}}
+	executor := delegatedChildExecutor{app: &App{
+		Store: store, EventLog: backend, Host: host, Sess: session.NewRegistry(),
+	}}
+	execution := delegation.Execution{
+		ParentJobID: "parent-job", ToolCallID: "delegate-call", ChildJobID: "child-job",
+		Task: delegation.Task{ID: "inspect", Agent: "worker", Objective: "inspect malformed history"},
+	}
+
+	if _, err := executor.RunChild(context.Background(), execution, nil); err == nil {
+		t.Fatal("malformed history must block automatic child execution")
+	}
+	status, _, _, err := store.JobResult("child-job")
+	if err != nil {
+		t.Fatalf("read child JobResult: %v", err)
+	}
+	if status != "running" {
+		t.Fatalf("malformed history made child terminal with status %q; want running for reconciliation", status)
 	}
 }

@@ -235,7 +235,10 @@ func (e delegatedChildExecutor) RunChild(ctx context.Context, execution delegati
 		}
 		replayed, replayErr := eventlog.Replay(events)
 		if replayErr != nil {
-			return e.finishChild(execution, "", fmt.Errorf("recovery blocked: child session history is not replayable: %w", replayErr), delegation.ReportBlocked)
+			// A malformed history cannot prove whether an earlier tool side effect
+			// completed. Keep the Job non-terminal for inspection/reconciliation;
+			// persisting a blocked report here would make that uncertainty immutable.
+			return delegation.Report{}, fmt.Errorf("recovery blocked: child session history is not replayable: %w", replayErr)
 		}
 		if len(replayed.UnknownToolAttempts) > 0 {
 			// Do not persist a terminal blocked report here. The operator may reconcile
