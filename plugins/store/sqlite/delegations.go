@@ -347,3 +347,18 @@ func (s *Store) IsDelegatedChildJob(jobID string) (bool, error) {
 	err := s.DB.QueryRow("SELECT EXISTS(SELECT 1 FROM delegation_tasks WHERE child_job=?)", jobID).Scan(&exists)
 	return exists == 1, err
 }
+ 
+// HasDelegationPlan distinguishes a missing plan from an inconsistent persisted
+// plan whose child execution rows are unexpectedly absent.
+func (s *Store) HasDelegationPlan(parentJobID, toolCallID string) (bool, error) {
+	if strings.TrimSpace(parentJobID) == "" || strings.TrimSpace(toolCallID) == "" {
+		return false, fmt.Errorf("parent job ID and tool call ID are required")
+	}
+	var exists int
+	if err := s.DB.QueryRow(`SELECT EXISTS(
+		SELECT 1 FROM delegation_plans WHERE parent_job=? AND tool_call_id=?
+	)`, parentJobID, toolCallID).Scan(&exists); err != nil {
+		return false, fmt.Errorf("check delegation plan existence: %w", err)
+	}
+	return exists == 1, nil
+}
