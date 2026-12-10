@@ -60,6 +60,13 @@ func (s *Server) Listen() (net.Listener, error) {
 
 // Serve 使用已经绑定的本机 listener 启动控制 API。
 func (s *Server) Serve(listener net.Listener) error {
+	if listener == nil {
+		return fmt.Errorf("control server requires a pre-bound loopback listener")
+	}
+	tcpAddr, ok := listener.Addr().(*net.TCPAddr)
+	if !ok || tcpAddr.IP == nil || !tcpAddr.IP.IsLoopback() {
+		return fmt.Errorf("control server refuses a non-loopback listener: %s", listener.Addr())
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/steer", s.handleSteer)
 	mux.HandleFunc("/pending", s.handlePending)
