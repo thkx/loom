@@ -45,6 +45,8 @@ func (a *App) ListUnknownToolAttempts(ctx context.Context, jobID, stepID string)
 			sessionID = jobID
 		} else if !dag.IsRecoveryBlockedError(rows[stepID].Error) {
 			return nil, fmt.Errorf("step %s is not recovery-blocked", stepID)
+		} else {
+			sessionID = dag.StepSessionID(jobID, stepID, rows[stepID].Generation)
 		}
 	} else {
 		row, ok := rows[stepID]
@@ -54,6 +56,7 @@ func (a *App) ListUnknownToolAttempts(ctx context.Context, jobID, stepID string)
 		if !dag.IsRecoveryBlockedError(row.Error) {
 			return nil, fmt.Errorf("step %s is not recovery-blocked", stepID)
 		}
+		sessionID = dag.StepSessionID(jobID, stepID, row.Generation)
 	}
 	events, err := (eventlog.StoreAdapter{Backend: a.EventLog}).Load(ctx, sessionID)
 	if err != nil {
@@ -128,6 +131,7 @@ func (a *App) ResolveToolAttempt(ctx context.Context, jobID, stepID, callID, res
 		if dag.Status(row.Status) != dag.Failed || !dag.IsRecoveryBlockedError(row.Error) {
 			return fmt.Errorf("step %s is not in a recovery-blocked state", stepID)
 		}
+		sessionID = dag.StepSessionID(jobID, stepID, row.Generation)
 	}
 	loadEvents := func() ([]api.SessionEvent, error) {
 		return (eventlog.StoreAdapter{Backend: a.EventLog}).Load(ctx, sessionID)

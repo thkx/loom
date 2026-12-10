@@ -603,12 +603,18 @@ func (e *Executor) reportSaveError(job, id string, err error) {
 		e.OnSaveError(job, id, err)
 	}
 }
-func stepSessionID(job string, step *Step) string {
-	if step.Generation <= 0 {
-		// Preserve compatibility with pre-generation event logs.
-		return job + ":" + step.ID
+// StepSessionID returns the durable event-log session for one DAG step generation.
+// Generation zero preserves compatibility with event logs written before generation
+// isolation was introduced.
+func StepSessionID(job, stepID string, generation int64) string {
+	if generation <= 0 {
+		return job + ":" + stepID
 	}
-	return fmt.Sprintf("%s:%s:attempt:%d", job, step.ID, step.Generation)
+	return fmt.Sprintf("%s:%s:attempt:%d", job, stepID, generation)
+}
+
+func stepSessionID(job string, step *Step) string {
+	return StepSessionID(job, step.ID, step.Generation)
 }
 
 func (e *Executor) sessionFor(ctx context.Context, job string, step *Step) (context.Context, *session.Session, error) {

@@ -265,3 +265,33 @@ func TestResolveToolAttemptRejectsWhileJobIsOwnedByAnotherExecution(t *testing.T
 		t.Fatalf("rejected reconciliation appended %d events, want no mutation (2 original events)", got)
 	}
 }
+
+func TestReconcileUsesCurrentStepGenerationSession(t *testing.T) {
+	store, backend, legacySessionID := reconciliationFixture(t, "publish-current")
+	row := store.steps["job-reconcile"]["publish"]
+	row.Generation = 3
+	store.steps["job-reconcile"]["publish"] = row
+
+	currentSessionID := dag.StepSessionID("job-reconcile", "publish", row.Generation)
+	backend.rows[currentSessionID] = backend.rows[legacySessionID]
+	delete(backend.rows, legacySessionID)
+
+	app := &App{Store: store, EventLog: backend, JobLock: &countingLock{allow: true}}
+	attempts, err := app.ListUnknownToolAttempts(context.Background(), "job-reconcile", "publish")
+	if err != nil {
+		t.Fatalf("list current-generation attempts: %v", err)
+	}
+	if len(attempts) != 1 || attempts[0].ID != "publish-current" {
+		t.Fatalf("unexpected current-generation attempts: %+v", attempts)
+	}
+	if err := app.ResolveToolAttempt(context.Background(), "job-reconcile", "publish", "publish-current",
+		"completed", "provider confirms the current attempt completed"); err != nil {
+		t.Fatalf("resolve current-generation attempt: %v", err)
+	}
+	if len(backend.rows[currentSessionID]) != 3 {
+		t.Fatalf("current-generation session has %d events, want original two plus reconciliation", len(backend.rows[currentSessionID]))
+	}
+	if len(backend.rows[legacySessionID]) != 0 {
+		t.Fatalf("legacy session unexpectedly received current-generation events: %+v", backend.rows[legacySessionID])
+	}
+}
