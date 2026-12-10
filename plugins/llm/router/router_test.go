@@ -264,3 +264,48 @@ func (m *memDecisionSink) WriteDecision(d *bandit.DecisionLog) error {
 	return nil
 }
 
+
+func TestDoReportsUsageWithJobAndAgentContext(t *testing.T) {
+	r := newTestRouter(t, func(ctx context.Context, key, model string, req api.Request) (*api.Response, error) {
+		return &api.Response{Content: "ok", Usage: api.Usage{Prompt: 100, Completion: 20, CacheHit: 60, CacheMiss: 40, CacheAvailable: true}}, nil
+	})
+	var gotCtx context.Context
+	var gotUsage api.Usage
+	var gotEstimated bool
+	r.OnUsage = func(ctx context.Context, route, model string, usage api.Usage, cost float64, estimated bool) {
+		gotCtx, gotUsage, gotEstimated = ctx, usage, estimated
+	}
+	ctx := api.WithJobID(context.Background(), "job-123")
+	ctx = api.WithAgentID(ctx, "researcher")
+	if _, err := r.Do(ctx, api.Request{Route: "default"}); err != nil {
+		t.Fatalf("Do failed: %v", err)
+	}
+	if api.JobIDFrom(gotCtx) != "job-123" || api.AgentIDFrom(gotCtx) != "researcher" {
+		t.Fatalf("usage callback lost execution identity: job=%q agent=%q", api.JobIDFrom(gotCtx), api.AgentIDFrom(gotCtx))
+	}
+	if gotUsage.Prompt != 100 || gotUsage.Completion != 20 || gotUsage.CacheHit != 60 || gotUsage.CacheMiss != 40 || !gotUsage.CacheAvailable {
+		t.Fatalf("unexpected usage: %+v", gotUsage)
+	}
+	if gotEstimated {
+		t.Fatal("provider-reported usage must not be marked estimated")
+	}
+}
+
+func TestDoMarksFallbackUsageAsEstimated(t *testing.T) {
+	r := newTestRouter(t, func(ctx context.Context, key, model string, req api.Request) (*api.Response, error) {
+		return &api.Response{Content: "generated"}, nil
+	})
+	var estimated bool
+	r.OnUsage = func(ctx context.Context, route, model string, usage api.Usage, cost float64, isEstimated bool) {
+		estimated = isEstimated
+		if usage.Prompt <= 0 || usage.Completion <= 0 {
+			t.Fatalf("fallback usage should contain estimates: %+v", usage)
+		}
+	}
+	if _, err := r.Do(context.Background(), api.Request{Route: "default", Messages: []api.Message{{Role: "user", Content: "hello"}}}); err != nil {
+		t.Fatalf("Do failed: %v", err)
+	}
+	if !estimated {
+		t.Fatal("fallback usage must be marked estimated")
+	}
+}
