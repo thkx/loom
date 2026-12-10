@@ -365,3 +365,51 @@ func TestEnsureDelegatedJobRequiresExistingParent(t *testing.T) {
 		t.Fatalf("failed ensure created %d child job rows, want zero", count)
 	}
 }
+
+func TestEnsureDelegatedJobReturnsTerminalJobWithoutRecreatingIt(t *testing.T) {
+	store := openDelegationStore(t)
+	if err := store.JobStart("parent-job", "parent task", "workspace-a", "/workspace/a"); err != nil {
+		t.Fatalf("create parent job: %v", err)
+	}
+	plan := delegation.Plan{
+		Version: delegation.ContractVersion,
+		Tasks: []delegation.Task{{
+			ID: "research", Agent: "researcher", Objective: "Research the API behavior.",
+		}},
+	}
+	if _, err := store.CreateDelegationPlan("parent-job", "tool-call-1", plan, map[string]string{
+		"research": "stable-child-job",
+	}); err != nil {
+		t.Fatalf("create delegation plan: %v", err)
+	}
+	if _, _, _, err := store.EnsureDelegatedJob("parent-job", "tool-call-1", "research"); err != nil {
+		t.Fatalf("materialize child job: %v", err)
+	}
+	if err := store.JobEnd("stable-child-job", "done", 0, "completed research", ""); err != nil {
+		t.Fatalf("persist completed child job: %v", err)
+	}
+
+	childID, status, created, err := store.EnsureDelegatedJob("parent-job", "tool-call-1", "research")
+	if err != nil {
+		t.Fatalf("recover existing terminal child job: %v", err)
+	}
+	if childID != "stable-child-job" || status != "done" || created {
+		t.Fatalf("ensure terminal child = (%q, %q, %v), want stable ID, done, created=false",
+			childID, status, created)
+	}
+
+	records, err := store.ListDelegationExecutions("parent-job", "tool-call-1")
+	if err != nil {
+		t.Fatalf("load delegation records: %v", err)
+	}
+	if len(records) != 1 || records[0].Status != delegation.ExecutionRunning || records[0].Report != nil {
+		t.Fatalf("terminal Job must remain available for report reconstruction, not be relaunched or silently finalized: %+v", records)
+	}
+	var count int
+	if err := store.DB.QueryRow(`SELECT COUNT(*) FROM jobs WHERE id=?`, childID).Scan(&count); err != nil {
+		t.Fatalf("count child job rows: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("child job row count = %d, want exactly one", count)
+	}
+}
