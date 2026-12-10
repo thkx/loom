@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/thkx/loom/kernel/api"
 )
 
 func validTask() Task {
@@ -38,7 +37,7 @@ func TestTaskValidateRequiresExactlyOneAgentSelection(t *testing.T) {
 	}
 
 	task = validTask()
-	task.Agent.Temporary = &api.AgentDef{Name: "temporary-reviewer", MaxSteps: 4}
+	task.Agent.Temporary = &TemporaryAgent{Name: "temporary-reviewer", MaxSteps: 4}
 	if err := task.Validate(); err == nil || !strings.Contains(err.Error(), "exactly one") {
 		t.Fatalf("expected conflicting Agent selections to fail, got %v", err)
 	}
@@ -103,5 +102,15 @@ func TestReportValidateRejectsUnknownStatusAndMissingSummary(t *testing.T) {
 	report = Report{Version: ContractVersion, TaskID: "child-1", Status: StatusCompleted}
 	if err := report.Validate(); err == nil {
 		t.Fatal("completed report without a summary must fail")
+	}
+}
+
+func TestTaskValidateRejectsTemporaryAgentExceedingTaskBudget(t *testing.T) {
+	task := validTask()
+	task.Agent = AgentSelection{Temporary: &TemporaryAgent{
+		Name: "task:reviewer", MaxSteps: 9, BudgetUSD: 0.5,
+	}}
+	if err := task.Validate(); err == nil {
+		t.Fatal("temporary Agent limits cannot exceed the parent delegation budget")
 	}
 }
