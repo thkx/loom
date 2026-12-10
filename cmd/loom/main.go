@@ -801,7 +801,11 @@ func cmdReconcile(args []string) {
 		strings.ReplaceAll(resolution, "-", "_"), detail); err != nil {
 		fatal(err)
 	}
-	fmt.Printf("已记录工具调用 %s 的核对结果，步骤 %s 已重新开放。运行 loom resume %s 继续任务。\n", callID, stepID, jobID)
+	if stepID == "main" {
+		fmt.Printf("已记录工具调用 %s 的核对结果。运行 loom resume %s 继续任务。\n", callID, jobID)
+	} else {
+		fmt.Printf("已记录工具调用 %s 的核对结果，步骤 %s 已重新开放。运行 loom resume %s 继续任务。\n", callID, stepID, jobID)
+	}
 }
 
 func cmdSteer(args []string) {
