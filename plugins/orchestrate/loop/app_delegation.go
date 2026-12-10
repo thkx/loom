@@ -186,6 +186,13 @@ func (e delegatedChildExecutor) RunChild(ctx context.Context, execution delegati
 	childCtx, sess := a.Sess.Start(ctx, execution.ChildJobID)
 	childCtx = api.WithJobID(childCtx, execution.ChildJobID)
 	defer a.Sess.Done(execution.ChildJobID)
+	setter, ok := a.Store.(interface{ SetJobAgent(string, string) error })
+	if !ok {
+		return delegation.Report{}, fmt.Errorf("job store cannot persist child Agent identity")
+	}
+	if err := setter.SetJobAgent(execution.ChildJobID, execution.Task.Agent); err != nil {
+		return delegation.Report{}, fmt.Errorf("persist child Agent identity: %w", err)
+	}
 
 	agent, err := a.buildAgent(execution.Task.Agent, execution.ChildJobID)
 	if err != nil {
@@ -358,6 +365,9 @@ func (a *App) buildParentAgentFromJob(jobID string) (*session.Agent, error) {
 	}
 	if taskAgent == "" {
 		return nil, fmt.Errorf("parent Agent identity is not persisted for job %s; refusing to resume with an arbitrary Agent", jobID)
+	}
+	if cfg, ok := a.ReviewedAgents[taskAgent]; ok {
+		return a.buildReviewedAgent(cfg, jobID)
 	}
 	return a.buildParentAgent(taskAgent, jobID)
 }
