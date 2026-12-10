@@ -145,7 +145,7 @@ func TestDoBudgetDowngradeSkipsPolicyOrdering(t *testing.T) {
 		}},
 		Keys: map[string][]keypool.KeyEntry{"p": {{ID: "k1", Value: "key-1"}}},
 		Models: map[string]ModelSpec{
-			"cheap":    {Provider: "p", Name: "cheap-model"},
+			"cheap":     {Provider: "p", Name: "cheap-model"},
 			"expensive": {Provider: "p", Name: "expensive-model"},
 		},
 		Prices: map[string]Price{"cheap": {Out: 0.1}, "expensive": {Out: 10}},
@@ -251,7 +251,8 @@ func (p *recordingPolicy) Order(ctx context.Context, route string, cands []strin
 	return cands
 }
 
-func (p *recordingPolicy) Feedback(ctx context.Context, route, model string, reward, cost, weight float64) {}
+func (p *recordingPolicy) Feedback(ctx context.Context, route, model string, reward, cost, weight float64) {
+}
 
 // memDecisionSink is an in-memory bandit.DecisionSink that records every write (including
 // the same ID written twice, as Router does for the pending-then-backfilled pattern).
