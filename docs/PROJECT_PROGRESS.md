@@ -1,6 +1,6 @@
 # Loom Project Progress Ledger
 
-Last updated: 2026-12-09 (UTC)
+Last updated: 2026-12-10 (UTC)
 
 This is the working engineering ledger for Loom. Update it after each meaningful delivery. A task is not marked complete merely because it was discussed or planned.
 
@@ -24,6 +24,7 @@ For code changes, record the branch, PR, exact head SHA, and CI run/result separ
 | H-03 | Atomic DAG plan persistence and completeness validation | Implemented; exact-head CI passed; integration review required | PR #36, head `c3384a411164bba6fd04ced2256a4e6f52db9757`; CI run `48214276883` succeeded. PR #35 characterization head `865b749f1d13224c010e194f789e2112760a626b` also passed run `48208696728`; #36 is the solution candidate. Marker currently validates expected step count, not a content hash. |
 | H-04 | Tool side-effect outcome-unknown recovery contract | Implemented on PR #38; exact-head CI passed; integration review required | PR #38, head `85b2d48075dc7d59cc4f683ecf072df06d86d776`; CI run `48242063000` succeeded. Adds durable attempt-start/result/reconciliation events, fail-closed Resume, typed recovery-blocked errors, and `loom reconcile`. PR #38 is a 53-commit branch that diverges from PR #36 and does not contain #36's atomic-plan implementation; do not integrate as-is. |
 | H-05 | Resume lock-release error handling and recovery observability | Implemented; exact-head CI passed; awaiting review | PR #43, branch `fix/resume-lock-release-error`, head `7c9c93ab4a6761b2cf97bb895a2bd8ed8e46619f`; exact-head CI run `48336920568` succeeded: Go formatting, vet, race tests, command builds, and linux/darwin/windows amd64/arm64 cross-builds all passed. |
+| MA-01 | Versioned parent-child delegation contract | Implemented; stacked Draft PR; validation pending | PR #48, branch `feature/delegation-contract-v1`, head `db211547110784874258915c3ddc75d39ac7ceeb`; adds validated task/report contracts, explicit JSON schema, tool allowlist and budget checks. Runtime wiring and CI validation remain pending. |
 
 ## Project roadmap
 
@@ -31,7 +32,7 @@ For code changes, record the branch, PR, exact head SHA, and CI run/result separ
 |---|---|---|---|
 | 0. Baseline audit | Repository inventory, PR/dependency map, current architecture, identity/data boundaries, execution risks | Done | Risks and existing foundations documented with source evidence |
 | 1. Harness reliability | Replay, terminal job writes, DAG plan durability, resume correctness, tool side-effect recovery | In progress — implementation candidates exist; integration is the blocker | #32/#34/#36/#38/#43 have exact-head CI successes. Need a coherent main-based integration line and focused review of #38's broad diff. No PR merged. |
-| 2. Dynamic Multi-Agent orchestration | Main Agent delegation, reusable/temporary child instances, parallel execution, structured handoff and aggregation | Next after reliability integration | A main Agent delegates independent work to short-lived children, verifies structured results, and returns one accepted outcome |
+| 2. Dynamic Multi-Agent orchestration | Main Agent delegation, reusable/temporary child instances, parallel execution, structured handoff and aggregation | In progress — contract-only slice in PR #48; runtime not wired | A main Agent delegates independent work to short-lived children, verifies structured results, and returns one accepted outcome |
 | 3. Agent lifecycle and recovery | Definition/instance/execution separation, bounded nested delegation, cancellation, resume, resource release | Planned | Ephemeral runtime instances can stop without losing durable task/event/deliverable records |
 | 4. Context, memory and User Intelligence | RAW-RAG boundaries, provenance, retention, user/project context and on-demand specialist analysis | Planned | Context is scoped, traceable, correctable, and selectively supplied to tasks |
 | 5. Domain capability expansion and validation | Skills, plugins, MCP/tools, browser and real software/travel/research tasks | Planned | Capabilities are composable, permissioned, observable, and validated beyond coding |
@@ -117,3 +118,12 @@ For code changes, record the branch, PR, exact head SHA, and CI run/result separ
 
 
 - Added `docs/MULTI_AGENT_MVP_PLAN_2026-12-10.md`: a bounded implementation plan for a main-Agent-owned delegation path, explicit child contracts/reports, reuse of DAG/session infrastructure, and durable lifecycle/recovery. It explicitly defers org charts, arbitrary recursion, always-on agents, multi-user, and distributed runners.
+
+
+### Multi-Agent contract slice (2026-12-10)
+
+- Started the first production-code slice on branch `feature/delegation-contract-v1`, stacked on reliability integration PR #44 rather than changing main.
+- Added `plugins/orchestrate/delegation`: versioned task contract, reusable or task-scoped Agent selection, context references, explicit acceptance criteria, tool allowlist, bounded step/cost/deadline fields, and structured child reports with status, artifacts, verification evidence, unresolved issues, and retryability.
+- Validation rejects missing/ambivalent Agent selection, invalid budgets, temporary Agent limits beyond the parent task budget, tools outside the delegation allowlist, incomplete context references, and malformed reports. Added focused unit tests including stable JSON field-name round-trip.
+- Draft PR #48 targets `integration/reliability-mainline-20261210`; it changes only the new delegation package. It is intentionally not wired into runtime or persistence yet.
+- PR #48 does not trigger the repository CI because the current workflow only runs PR checks against `main`. No local Go test/gofmt run is claimed; automated validation is pending. Do not treat this contract slice as a usable Multi-Agent feature yet.
