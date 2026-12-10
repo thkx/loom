@@ -18,9 +18,28 @@ type executionTimelineEntry struct {
 	Summary   string
 }
 
+type executionUsage struct {
+	Calls int
+	Prompt int
+	Completion int
+	CacheHit int
+	CacheMiss int
+	Reasoning int
+	TokensAvailable bool
+	CacheAvailable bool
+	ReasoningAvailable bool
+}
+
+type executionAgentUsage struct {
+	Agent string
+	executionUsage
+}
+
 type executionPageData struct {
 	executionview.View
 	Timeline []executionTimelineEntry
+	Usage executionUsage
+	AgentUsage []executionAgentUsage
 }
 
 func buildExecutionTimeline(view executionview.View) []executionTimelineEntry {
@@ -59,7 +78,46 @@ func buildExecutionTimeline(view executionview.View) []executionTimelineEntry {
 	return entries
 }
 
-var executionPageTemplate = template.Must(template.New("execution").Parse(`<!doctype html>
+func aggregateUsage(view executionview.View) (executionUsage, []executionAgentUsage) {
+	byAgent := make(map[string]*executionUsage)
+	total := executionUsage{TokensAvailable:true, CacheAvailable:true, ReasoningAvailable:true}
+	add := func(agent string, events []executionview.Event) {
+		for _, event := range events {
+			if event.Kind != "model_call" { continue }
+			u := event.Usage
+			total.Calls++
+			if u.TokenUsageAvailable { total.Prompt += u.Prompt; total.Completion += u.Completion } else { total.TokensAvailable = false }
+			if u.CacheUsageAvailable { total.CacheHit += u.CacheHit; total.CacheMiss += u.CacheMiss } else { total.CacheAvailable = false }
+			if u.ReasoningUsageAvailable { total.Reasoning += u.Reasoning } else { total.ReasoningAvailable = false }
+			entry := byAgent[agent]
+			if entry == nil {
+				entry = &executionUsage{TokensAvailable:true, CacheAvailable:true, ReasoningAvailable:true}
+				byAgent[agent] = entry
+			}
+			entry.Calls++
+			if u.TokenUsageAvailable { entry.Prompt += u.Prompt; entry.Completion += u.Completion } else { entry.TokensAvailable = false }
+			if u.CacheUsageAvailable { entry.CacheHit += u.CacheHit; entry.CacheMiss += u.CacheMiss } else { entry.CacheAvailable = false }
+			if u.ReasoningUsageAvailable { entry.Reasoning += u.Reasoning } else { entry.ReasoningAvailable = false }
+		}
+	}
+	parentAgent := view.Parent.Agent
+	if parentAgent == "" { parentAgent = "Parent Agent" }
+	add(parentAgent, view.Events)
+	for _, delegation := range view.Delegations {
+		for _, child := range delegation.Children {
+			agent := child.Execution.Task.Agent
+			if agent == "" { agent = "Child Agent" }
+			add(agent, child.Events)
+		}
+	}
+	if total.Calls == 0 { total.TokensAvailable=false; total.CacheAvailable=false; total.ReasoningAvailable=false }
+	agents := make([]executionAgentUsage, 0, len(byAgent))
+	for name, stats := range byAgent { agents = append(agents, executionAgentUsage{Agent:name, executionUsage:*stats}) }
+	sort.Slice(agents, func(i,j int) bool { return agents[i].Agent < agents[j].Agent })
+	return total, agents
+}
+
+var executionPageTemplate = template.Must(template.New("execution").Funcs(template.FuncMap{"add": func(a,b int) int { return a+b }}).Parse(`<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
@@ -95,6 +153,17 @@ ul{padding-left:20px}.issue{color:var(--red)}a{color:var(--accent)}footer{margin
 <p class="muted">Job: {{.Execution.ChildJobID}}</p>
 </div>{{end}}</div>{{end}}{{else}}<p class="muted">No delegated tasks recorded for this execution.</p>{{end}}
 </section>
+<section class="panel"><h2>Token usage</h2>
+{{if .Usage.TokensAvailable}}<div class="grid">
+<div><div class="muted">Input</div><strong>{{.Usage.Prompt}}</strong></div>
+<div><div class="muted">Output</div><strong>{{.Usage.Completion}}</strong></div>
+<div><div class="muted">Total</div><strong>{{add .Usage.Prompt .Usage.Completion}}</strong></div>
+<div><div class="muted">Model calls</div><strong>{{.Usage.Calls}}</strong></div>
+</div>{{else}}<p class="muted">Token usage unavailable or incomplete for this execution.</p>{{end}}
+{{if .Usage.CacheAvailable}}<p>Cache hit {{.Usage.CacheHit}} · Cache miss {{.Usage.CacheMiss}}</p>{{else}}<p class="muted">Cache metrics not reported for every model call.</p>{{end}}
+{{if .Usage.ReasoningAvailable}}<p>Reasoning tokens {{.Usage.Reasoning}}</p>{{end}}
+{{if .AgentUsage}}<h3>Usage by agent</h3>{{range .AgentUsage}}<div class="event"><strong>{{.Agent}}</strong><span>{{if .TokensAvailable}}Input {{.Prompt}} · Output {{.Completion}}{{else}}Token usage unavailable{{end}}{{if .CacheAvailable}} · Cache hit {{.CacheHit}} / miss {{.CacheMiss}}{{else}} · Cache unavailable{{end}}</span></div>{{end}}{{end}}
+</section>
 <section class="panel"><h2>Activity · all agents</h2>{{if .Timeline}}{{range .Timeline}}<div class="event"><span class="muted">{{.Time.Format "15:04:05"}} · {{.Agent}} · #{{.Seq}}</span><span>{{.Summary}}</span></div>{{end}}{{else}}<p class="muted">No activity recorded.</p>{{end}}</section>
 {{if .IntegrityIssues}}<section class="panel"><h2 class="issue">Integrity issues</h2><ul>{{range .IntegrityIssues}}<li class="issue">{{.}}</li>{{end}}</ul></section>{{end}}
 {{if .UnresolvedAttempts}}<section class="panel"><h2 class="issue">Unresolved tool attempts</h2><ul>{{range .UnresolvedAttempts}}<li>{{.ToolName}} · {{.ToolCallID}} (idempotent={{.Idempotent}}, irreversible={{.Irreversible}})</li>{{end}}</ul></section>{{end}}
@@ -126,7 +195,9 @@ func (s *Server) handleExecutionPage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	data := executionPageData{View: view, Timeline: buildExecutionTimeline(view)}
+	timeline := buildExecutionTimeline(view)
+	usage, agentUsage := aggregateUsage(view)
+	data := executionPageData{View: view, Timeline: timeline, Usage: usage, AgentUsage: agentUsage}
 	if err := executionPageTemplate.Execute(w, data); err != nil {
 		return
 	}
