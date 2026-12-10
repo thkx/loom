@@ -500,7 +500,11 @@ func TestRunTaskCompletesParentDelegationChildAndIntegrationLoop(t *testing.T) {
 			"child-model":  {Provider: "test", Name: "child-model"},
 		},
 		Prices: map[string]router.Price{"parent-model": {}, "child-model": {}},
-		Routes: map[string][]string{"parent": {"parent-model"}, "child": {"child-model"}},
+		Routes: map[string][]string{
+			"default": {"parent-model"},
+			"parent":  {"parent-model"},
+			"child":   {"child-model"},
+		},
 	}); err != nil {
 		t.Fatalf("configure test router: %v", err)
 	}
