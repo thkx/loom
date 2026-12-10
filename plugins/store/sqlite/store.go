@@ -459,7 +459,7 @@ func (s *Store) SavePlan(job string, plan []dag.PlanStep) error {
 	}
 	type existingStep struct {
 		id, agent, input, dependsOn, status string
-		generation int64
+		generation                          int64
 	}
 	var existing []existingStep
 	for rows.Next() {
