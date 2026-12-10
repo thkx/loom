@@ -344,7 +344,7 @@ func TestExecutionViewSurvivesStoreReopen(t *testing.T) {
 
 func TestDelegationInvocationStatusRejectsInconsistentTerminalReport(t *testing.T) {
 	records := []delegation.Execution{{
-		Task: delegation.Task{ID: "task-1", Agent: "researcher", Objective: "Research."},
+		Task:   delegation.Task{ID: "task-1", Agent: "researcher", Objective: "Research."},
 		Status: delegation.ExecutionCompleted,
 	}}
 	if _, err := delegationInvocationStatus(records); err == nil {
