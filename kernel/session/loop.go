@@ -75,7 +75,9 @@ func (a *Agent) RunHistory(ctx context.Context, sess *Session, msgs []api.Messag
 	// 进来的调用方，msgs 的最后一条也应该是 user 角色的任务/修改意见），不是把整个
 	// msgs 都当成"初始输入"记一遍——系统消息和之前轮次的消息不是"这次调用的输入"。
 	if len(msgs) > 0 && msgs[len(msgs)-1].Role == "user" {
-		if err := a.Log.LogUserInput(ctx, msgs[len(msgs)-1].Content, "queue"); err != nil { return "", fmt.Errorf("log user input: %w", err) }
+		if err := a.Log.LogUserInput(ctx, msgs[len(msgs)-1].Content, "queue"); err != nil {
+			return "", fmt.Errorf("log user input: %w", err)
+		}
 	}
 
 	for step := 0; step < max; step++ {
@@ -89,7 +91,9 @@ func (a *Agent) RunHistory(ctx context.Context, sess *Session, msgs []api.Messag
 				case Steer, Queue:
 					msgs = append(msgs, api.Message{Role: "user", Content: in.Text})
 					a.emitHook(ctx, sess, api.HookSteerReceived, map[string]any{"text": in.Text, "mode": int(in.Mode)})
-					if err := a.Log.LogUserInput(ctx, in.Text, inputModeString(in.Mode)); err != nil { return "", fmt.Errorf("log queued input: %w", err) }
+					if err := a.Log.LogUserInput(ctx, in.Text, inputModeString(in.Mode)); err != nil {
+						return "", fmt.Errorf("log queued input: %w", err)
+					}
 				case Interrupt:
 					return "", fmt.Errorf("%w: %s", ErrInterrupted, in.Text)
 				}
@@ -110,17 +114,23 @@ func (a *Agent) RunHistory(ctx context.Context, sess *Session, msgs []api.Messag
 			return "", err
 		}
 		a.emitHook(ctx, sess, api.HookModelAfter, map[string]any{"route": route, "model": resp.Model})
-		if err := a.Log.LogModelCall(ctx, req, *resp); err != nil { return "", fmt.Errorf("log model call: %w", err) }
+		if err := a.Log.LogModelCall(ctx, req, *resp); err != nil {
+			return "", fmt.Errorf("log model call: %w", err)
+		}
 
 		if len(resp.ToolCalls) == 0 || len(toolDefs) == 0 {
 			return resp.Content, nil
 		}
 		msgs = append(msgs, api.Message{Role: "assistant", Content: resp.Content, ToolCalls: resp.ToolCalls})
 		toolMessages, err := a.execAll(ctx, sess, resp.ToolCalls)
-		if err != nil { return "", err }
+		if err != nil {
+			return "", err
+		}
 		msgs = append(msgs, toolMessages...)
 		a.emitHook(ctx, sess, api.HookStepAfter, map[string]any{"step": step})
-		if err := a.Log.LogStepBoundary(ctx, step); err != nil { return "", fmt.Errorf("log step boundary: %w", err) }
+		if err := a.Log.LogStepBoundary(ctx, step); err != nil {
+			return "", fmt.Errorf("log step boundary: %w", err)
+		}
 	}
 
 	// 步数用完：不直接失败，让模型总结进度（原 agentflow 行为保留）
@@ -147,10 +157,21 @@ func (a *Agent) execAll(ctx context.Context, sess *Session, calls []api.ToolCall
 	run := func(i int, tc api.ToolCall) {
 		content, err := a.execTool(ctx, sess, tc)
 		results[i] = api.Message{Role: "tool", ToolCallID: tc.ID, Content: content}
-		if err != nil { errMu.Lock(); if firstErr == nil { firstErr = fmt.Errorf("log tool call %s: %w", tc.ID, err) }; errMu.Unlock() }
+		if err != nil {
+			errMu.Lock()
+			if firstErr == nil {
+				firstErr = fmt.Errorf("log tool call %s: %w", tc.ID, err)
+			}
+			errMu.Unlock()
+		}
 	}
 	if serial {
-		for i, tc := range calls { run(i, tc); if firstErr != nil { return results, firstErr } }
+		for i, tc := range calls {
+			run(i, tc)
+			if firstErr != nil {
+				return results, firstErr
+			}
+		}
 		return results, nil
 	}
 	var wg sync.WaitGroup
