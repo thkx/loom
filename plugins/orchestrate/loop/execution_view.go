@@ -67,8 +67,7 @@ type executionViewJobReader interface {
 }
 
 type executionViewDelegationReader interface {
-	ListDelegationExecutions(parentJobID, toolCallID string) ([]delegation.Execution, error)
-	HasDelegationPlan(parentJobID, toolCallID string) (bool, error)
+	ReadDelegationExecutions(parentJobID, toolCallID string) (bool, []delegation.Execution, error)
 }
 
 // ExecutionView returns a read-only, rebuildable view of a parent Job.
@@ -213,11 +212,7 @@ func (a *App) loadDelegationInvocation(
 	store executionViewDelegationReader,
 	parentJobID, toolCallID string,
 ) (DelegationInvocationView, error) {
-	exists, err := store.HasDelegationPlan(parentJobID, toolCallID)
-	if err != nil {
-		return DelegationInvocationView{}, err
-	}
-	records, err := store.ListDelegationExecutions(parentJobID, toolCallID)
+	exists, records, err := store.ReadDelegationExecutions(parentJobID, toolCallID)
 	if err != nil {
 		return DelegationInvocationView{}, err
 	}
@@ -227,14 +222,8 @@ func (a *App) loadDelegationInvocation(
 		Tasks:      make([]DelegatedTaskView, 0, len(records)),
 	}
 	if !exists {
-		if len(records) != 0 {
-			return DelegationInvocationView{}, fmt.Errorf("delegation executions exist without a persisted plan")
-		}
 		view.Status = "not_persisted"
 		return view, nil
-	}
-	if len(records) == 0 {
-		return DelegationInvocationView{}, fmt.Errorf("persisted delegation plan has no child execution records")
 	}
 	for _, record := range records {
 		child := DelegatedTaskView{
