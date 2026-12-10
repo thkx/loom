@@ -61,7 +61,7 @@ func TestListAgentsToolReturnsSortedAllowlistedCapabilities(t *testing.T) {
 		t.Fatalf("child Agents are not complete and sorted or parent was not excluded: %+v", got)
 	}
 	if len(got[0].Tools) != 4 {
-		t.Fatalf("coder tool allowlist length = %d, want 3: %+v", len(got[0].Tools), got[0].Tools)
+		t.Fatalf("coder tool allowlist length = %d, want 4: %+v", len(got[0].Tools), got[0].Tools)
 	}
 	if got[0].Tools[0].Name != "legacy_tool" || !got[0].Tools[0].Registered || got[0].Tools[0].ActionDeclared || got[0].Tools[0].DeclaredAction != "" {
 		t.Fatalf("undeclared action must not be presented as a declared action: %+v", got[0].Tools[0])
