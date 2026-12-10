@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/thkx/loom/kernel/api"
+	"github.com/thkx/loom/plugins/orchestrate/intent"
 	"github.com/thkx/loom/plugins/store/sqlite"
 )
 
@@ -42,5 +44,38 @@ func TestAppExecutionViewRejectsOtherWorkspace(t *testing.T) {
 	app := &App{WorkspaceID: "workspace-current", Store: store, EventLog: store}
 	if _, err := app.ExecutionView(context.Background(), "foreign-parent"); err == nil {
 		t.Fatal("execution view must reject a Job from another workspace")
+	}
+}
+
+
+func TestAppLogsClassifierUsageIntoExecutionView(t *testing.T) {
+	store, err := sqlite.Open(filepath.Join(t.TempDir(), "app-classifier-usage.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.JobStart("parent", "unmatched task", "workspace", "/workspace"); err != nil {
+		t.Fatal(err)
+	}
+	app := &App{WorkspaceID: "workspace", Store: store, EventLog: store}
+	trace := &intent.ClassificationTrace{
+		Request: api.Request{Route: "default", Messages: []api.Message{{Role: "user", Content: "unmatched task"}}},
+		Response: api.Response{
+			Model: "classifier-model",
+			Usage: api.Usage{Prompt: 12, Completion: 2, TokenUsageAvailable: true},
+		},
+	}
+	if err := app.logClassificationTrace(context.Background(), "parent", trace); err != nil {
+		t.Fatalf("log classifier usage: %v", err)
+	}
+	view, err := app.ExecutionView(context.Background(), "parent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(view.Events) != 1 || view.Events[0].Kind != "model_call" {
+		t.Fatalf("expected one classifier model-call event, got %#v", view.Events)
+	}
+	if !view.Events[0].Usage.TokenUsageAvailable || view.Events[0].Usage.Prompt != 12 || view.Events[0].Usage.Completion != 2 {
+		t.Fatalf("classifier usage missing from execution view: %#v", view.Events[0].Usage)
 	}
 }
