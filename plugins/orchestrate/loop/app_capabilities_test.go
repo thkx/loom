@@ -32,6 +32,7 @@ func TestListAgentsToolReturnsSortedAllowlistedCapabilities(t *testing.T) {
 	}
 	defs := []api.AgentDef{
 		{Name: "researcher", Description: "Research the web.", Tools: []string{"web_search"}},
+		{Name: "coordinator", Description: "Top-level coordinator.", Tools: []string{"read_file"}},
 		{Name: "coder", Description: "Work with source code.", Tools: []string{"run_command", "read_file", "missing_tool"}},
 	}
 	for _, def := range defs {
@@ -40,7 +41,7 @@ func TestListAgentsToolReturnsSortedAllowlistedCapabilities(t *testing.T) {
 		}
 	}
 
-	tool := newListAgentsTool(host)
+	tool := newListAgentsTool(host, "coordinator")
 	if !tool.ReadOnly || !tool.Idempotent || tool.DefaultAction != api.Allow || !tool.Declared {
 		t.Fatalf("list_agents must be an explicitly read-only, allowed, idempotent tool: %+v", tool)
 	}
@@ -53,7 +54,7 @@ func TestListAgentsToolReturnsSortedAllowlistedCapabilities(t *testing.T) {
 		t.Fatalf("decode capability catalog: %v; output=%s", err, raw)
 	}
 	if len(got) != 2 || got[0].Name != "coder" || got[1].Name != "researcher" {
-		t.Fatalf("Agents are not complete and sorted: %+v", got)
+		t.Fatalf("child Agents are not complete and sorted or parent was not excluded: %+v", got)
 	}
 	if len(got[0].Tools) != 3 {
 		t.Fatalf("coder tool allowlist length = %d, want 3: %+v", len(got[0].Tools), got[0].Tools)
@@ -75,7 +76,7 @@ func TestListAgentsToolReturnsSortedAllowlistedCapabilities(t *testing.T) {
 }
 
 func TestListAgentsToolRejectsMissingRegistry(t *testing.T) {
-	tool := newListAgentsTool(nil)
+	tool := newListAgentsTool(nil, "")
 	if _, err := tool.Fn(context.Background(), json.RawMessage(`{}`)); err == nil {
 		t.Fatal("expected missing registry error")
 	}
