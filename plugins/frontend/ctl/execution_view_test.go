@@ -92,7 +92,6 @@ func TestHandleExecutionViewUsesServerAuthentication(t *testing.T) {
 	}
 }
 
-
 func TestServeRegistersExecutionViewRoute(t *testing.T) {
 	store, err := sqlite.Open(filepath.Join(t.TempDir(), "loom.db"))
 	if err != nil {
