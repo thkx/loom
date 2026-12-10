@@ -61,6 +61,19 @@ Child result must report:
 
 Do not persist full prompt/context copies unnecessarily; use references to existing task/session records where possible.
 
+### Slice A2 — Durable child execution identity
+
+The first persistence slice is now implemented in PR #46:
+
+- A parent delegation plan is keyed by `(parent_job_id, tool_call_id)`.
+- Each child task receives one stable child job ID and an ordered durable execution record.
+- The entire plan and all child identities are committed in one SQLite transaction.
+- Replaying the same parent/tool-call pair returns the original child IDs; reusing that identity with a different plan is rejected.
+- Child execution state progresses from planned/running to one terminal status.
+- A terminal report is validated against the assigned task/Agent and cannot be silently replaced.
+
+This is intentionally not yet a complete recovery protocol: runtime launch, parent tool-call ID propagation, child-job creation/resume, and process-interruption tests still need to be wired and verified.
+
 ### Slice B — Main Agent delegation
 
 Add one explicit delegation capability to the main Agent. The main Agent can:
