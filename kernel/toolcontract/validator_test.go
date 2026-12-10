@@ -51,6 +51,8 @@ func TestCompileRejectsInvalidAndRemoteSchemas(t *testing.T) {
 		{name: "malformed schema", raw: `{"type":`, want: "compile"},
 		{name: "external reference", raw: `{"$ref":"https://example.com/schema.json"}`, want: "external"},
 		{name: "external dynamic reference", raw: `{"$dynamicRef":"file:///tmp/schema.json"}`, want: "external"},
+		{name: "external recursive reference", raw: `{"$recursiveRef":"https://example.com/schema.json"}`, want: "external"},
+		{name: "remote meta-schema", raw: `{"$schema":"https://example.com/meta/schema","type":"object"}`, want: "external schema resource loading is disabled"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
