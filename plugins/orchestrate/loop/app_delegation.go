@@ -388,7 +388,7 @@ func (a *App) resumeSingleAgent(parent context.Context, jobID, task string) (str
 		output, err = agent.Run(ctx, sess, task)
 	}
 	if err != nil {
-		return "", a.finishJob(jobID, "failed", a.sessionSpent(), nil, err)
+		return "", a.finishJob(jobID, terminalJobStatus(err), a.sessionSpent(), nil, err)
 	}
 	if err := a.finishJob(jobID, "done", a.sessionSpent(), output, nil); err != nil {
 		return "", err

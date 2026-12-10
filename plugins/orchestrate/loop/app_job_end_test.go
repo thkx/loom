@@ -1,9 +1,13 @@
 package loop
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/thkx/loom/kernel/session"
 )
 
 type jobEndErrorStore struct {
@@ -20,6 +24,28 @@ func (s *jobEndErrorStore) JobEnd(id, status string, _ float64, _ any, errMsg st
 	s.lastErrMsg = errMsg
 	s.ended = append(s.ended, id+":"+status)
 	return s.endErr
+}
+
+func TestTerminalJobStatusDistinguishesCancellationFromFailure(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{name: "context cancellation", err: context.Canceled, want: "cancelled"},
+		{name: "wrapped context cancellation", err: fmt.Errorf("worker stopped: %w", context.Canceled), want: "cancelled"},
+		{name: "user cancellation", err: session.ErrCanceledByUser, want: "cancelled"},
+		{name: "interruption", err: session.ErrInterrupted, want: "cancelled"},
+		{name: "deadline remains failure", err: context.DeadlineExceeded, want: "failed"},
+		{name: "ordinary error", err: errors.New("provider unavailable"), want: "failed"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := terminalJobStatus(tt.err); got != tt.want {
+				t.Fatalf("terminalJobStatus(%v) = %q, want %q", tt.err, got, tt.want)
+			}
+		})
+	}
 }
 
 func TestFinishJobReturnsTerminalPersistenceError(t *testing.T) {

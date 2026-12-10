@@ -193,7 +193,7 @@ func (a *App) runSingleAgent(parent context.Context, agentName, task string) (re
 		ag, err = a.buildParentAgent(agentName, jobID)
 	}
 	if err != nil {
-		return "", a.finishJob(jobID, "failed", 0, nil, err)
+		return "", a.finishJob(jobID, terminalJobStatus(err), 0, nil, err)
 	}
 
 	start := time.Now()
@@ -202,7 +202,7 @@ func (a *App) runSingleAgent(parent context.Context, agentName, task string) (re
 	_ = time.Since(start)
 
 	if err != nil {
-		return "", a.finishJob(jobID, "failed", spent, nil, err)
+		return "", a.finishJob(jobID, terminalJobStatus(err), spent, nil, err)
 	}
 	if err := a.finishJob(jobID, "done", spent, out, nil); err != nil {
 		return "", err
@@ -235,7 +235,7 @@ func (a *App) runDAG(parent context.Context, task string) (result string, retErr
 
 	d, err := a.Plan.Plan(ctx, jobID, task)
 	if err != nil {
-		return "", a.finishJob(jobID, "failed", 0, nil, err)
+		return "", a.finishJob(jobID, terminalJobStatus(err), 0, nil, err)
 	}
 	a.trackDAG(jobID, d)
 	defer a.untrackDAG(jobID)
@@ -243,7 +243,7 @@ func (a *App) runDAG(parent context.Context, task string) (result string, retErr
 	out, err := a.execWithReplan(ctx, d, task)
 	spent := a.sessionSpent()
 	if err != nil {
-		return "", a.finishJob(jobID, "failed", spent, nil, err)
+		return "", a.finishJob(jobID, terminalJobStatus(err), spent, nil, err)
 	}
 	if err := a.finishJob(jobID, "done", spent, out, nil); err != nil {
 		return "", err
@@ -422,12 +422,23 @@ func (a *App) Resume(parent context.Context, jobID string) (result string, retEr
 
 	out, err := a.execWithReplan(ctx, d, task)
 	if err != nil {
-		return "", a.finishJob(jobID, "failed", 0, nil, err)
+		return "", a.finishJob(jobID, terminalJobStatus(err), 0, nil, err)
 	}
 	if err := a.finishJob(jobID, "done", 0, out, nil); err != nil {
 		return "", err
 	}
 	return out, nil
+}
+
+// terminalJobStatus distinguishes confirmed cancellation from ordinary execution failure.
+// Deadlines remain failures: only explicit cancellation/interruption is terminally cancelled.
+func terminalJobStatus(err error) string {
+	if errors.Is(err, context.Canceled) ||
+		errors.Is(err, session.ErrCanceledByUser) ||
+		errors.Is(err, session.ErrInterrupted) {
+		return "cancelled"
+	}
+	return "failed"
 }
 
 // finishJob persists a terminal job state and never hides a persistence failure.
