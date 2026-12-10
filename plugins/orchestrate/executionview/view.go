@@ -17,14 +17,14 @@ import (
 
 // Job is the durable, non-secret execution metadata needed by the view.
 type Job struct {
-	ID        string          `json:"id"`
-	Task      string          `json:"task"`
-	Agent     string          `json:"agent,omitempty"`
-	Status    string          `json:"status"`
-	Spent     float64         `json:"spent"`
-	Error     string          `json:"error,omitempty"`
-	StartedAt time.Time       `json:"started_at"`
-	EndedAt   *time.Time      `json:"ended_at,omitempty"`
+	ID        string     `json:"id"`
+	Task      string     `json:"task"`
+	Agent     string     `json:"agent,omitempty"`
+	Status    string     `json:"status"`
+	Spent     float64    `json:"spent"`
+	Error     string     `json:"error,omitempty"`
+	StartedAt time.Time  `json:"started_at"`
+	EndedAt   *time.Time `json:"ended_at,omitempty"`
 }
 
 // Invocation is one persisted delegate_tasks tool invocation.
@@ -67,9 +67,9 @@ type UnresolvedToolAttempt struct {
 }
 
 type Child struct {
-	Execution          delegation.Execution  `json:"execution"`
-	Job                *Job                  `json:"job,omitempty"`
-	Events             []Event               `json:"events"`
+	Execution          delegation.Execution    `json:"execution"`
+	Job                *Job                    `json:"job,omitempty"`
+	Events             []Event                 `json:"events"`
 	UnresolvedAttempts []UnresolvedToolAttempt `json:"unresolved_tool_attempts,omitempty"`
 }
 
@@ -83,11 +83,11 @@ type Delegation struct {
 
 // View is rebuilt from existing durable records on every read.
 type View struct {
-	Parent          Job          `json:"parent"`
-	Events          []Event      `json:"events"`
+	Parent             Job                     `json:"parent"`
+	Events             []Event                 `json:"events"`
 	UnresolvedAttempts []UnresolvedToolAttempt `json:"unresolved_tool_attempts,omitempty"`
-	Delegations     []Delegation `json:"delegations"`
-	IntegrityIssues []string     `json:"integrity_issues,omitempty"`
+	Delegations        []Delegation            `json:"delegations"`
+	IntegrityIssues    []string                `json:"integrity_issues,omitempty"`
 }
 
 // Builder has no write-capable dependencies.
@@ -149,8 +149,8 @@ func (b Builder) Build(ctx context.Context, parentJobID string) (View, error) {
 		}
 		delegationView := Delegation{
 			ToolCallID: invocation.ToolCallID,
-			CreatedAt: invocation.CreatedAt,
-			Children:  make([]Child, 0, len(invocation.Executions)),
+			CreatedAt:  invocation.CreatedAt,
+			Children:   make([]Child, 0, len(invocation.Executions)),
 		}
 		if seq, ok := eventSeq[invocation.ToolCallID]; ok {
 			seqCopy := seq
@@ -295,7 +295,7 @@ func summarizeEvent(event api.SessionEvent) (Event, error) {
 		out.Summary = fmt.Sprintf("tool call outcome: action=%s approved=%t", payload.Action, payload.Approved)
 	case api.EventToolAttemptReconciled:
 		var payload struct {
-			ID string `json:"id"`
+			ID         string `json:"id"`
 			Resolution string `json:"resolution"`
 		}
 		if err := json.Unmarshal(event.Payload, &payload); err != nil {
