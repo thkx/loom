@@ -424,12 +424,12 @@ func (s *Store) RecordUsage(job, agent, route, model string, usage api.Usage, co
 // and CacheUnavailableCount preserve provider capability instead of treating
 // missing cache metrics as zero-hit observations.
 type UsageAggregate struct {
-	Job, Agent, Route, Model string
-	InputTokens, OutputTokens int64
-	CacheHitTokens, CacheMissTokens int64
+	Job, Agent, Route, Model                   string
+	InputTokens, OutputTokens                  int64
+	CacheHitTokens, CacheMissTokens            int64
 	CacheAvailableCount, CacheUnavailableCount int64
-	EstimatedCount, CallCount int64
-	Cost float64
+	EstimatedCount, CallCount                  int64
+	Cost                                       float64
 }
 
 // UsageAggregates returns raw-call usage grouped by execution and model identity.
