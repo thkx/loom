@@ -55,6 +55,7 @@ type Event struct {
 	Executed   *bool                `json:"executed,omitempty"`
 	Completed  *bool                `json:"completed,omitempty"`
 	Summary    string               `json:"summary"`
+	Usage      api.Usage            `json:"usage,omitempty"`
 }
 
 // Child combines a delegated execution record with its durable Job and event history.
@@ -261,6 +262,7 @@ func summarizeEvent(event api.SessionEvent) (Event, error) {
 			return Event{}, err
 		}
 		out.Summary = "model response"
+		out.Usage = payload.Response.Usage
 		if payload.Response.Model != "" {
 			out.Summary += " from " + payload.Response.Model
 		}
