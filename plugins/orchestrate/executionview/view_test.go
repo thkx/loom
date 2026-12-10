@@ -60,9 +60,9 @@ func TestBuildReconstructsMultipleDelegationsInParentEventOrder(t *testing.T) {
 		return delegation.Task{ID: id, Agent: agent, Objective: objective}
 	}
 	invocations := []Invocation{
-		{ParentJobID: "parent", ToolCallID: "call-later", CreatedAt: time.Unix(10, 0),
+		{ParentJobID: "parent", ToolCallID: "call-later", PlanVersion: delegation.ContractVersion, TaskCount: 1, CreatedAt: time.Unix(10, 0),
 			Executions: []delegation.Execution{{ParentJobID: "parent", ToolCallID: "call-later", Task: plan("b", "coder", "implement"), ChildJobID: "child-b", Status: delegation.ExecutionRunning}}},
-		{ParentJobID: "parent", ToolCallID: "call-first", CreatedAt: time.Unix(11, 0),
+		{ParentJobID: "parent", ToolCallID: "call-first", PlanVersion: delegation.ContractVersion, TaskCount: 1, CreatedAt: time.Unix(11, 0),
 			Executions: []delegation.Execution{{ParentJobID: "parent", ToolCallID: "call-first", Task: plan("a", "researcher", "research"), ChildJobID: "child-a", Status: delegation.ExecutionCompleted,
 				Report: &delegation.Report{Version: delegation.ContractVersion, TaskID: "a", Agent: "researcher", Status: delegation.ReportCompleted, Summary: "research complete"}}}},
 	}
@@ -115,7 +115,7 @@ func TestBuildReconstructsMultipleDelegationsInParentEventOrder(t *testing.T) {
 }
 
 func TestBuildReportsMissingChildJobWithoutInventingSuccess(t *testing.T) {
-	invocation := Invocation{ParentJobID: "parent", ToolCallID: "call-1", Executions: []delegation.Execution{{
+	invocation := Invocation{ParentJobID: "parent", ToolCallID: "call-1", PlanVersion: delegation.ContractVersion, TaskCount: 1, Executions: []delegation.Execution{{
 		ParentJobID: "parent", ToolCallID: "call-1",
 		Task: delegation.Task{ID: "task-1", Agent: "researcher", Objective: "research"},
 		ChildJobID: "missing-child", Status: delegation.ExecutionRunning,
