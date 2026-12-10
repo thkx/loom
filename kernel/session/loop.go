@@ -160,12 +160,32 @@ func (a *Agent) RunHistory(ctx context.Context, sess *Session, msgs []api.Messag
 		}
 	}
 
-	// 步数用完：不直接失败，让模型总结进度（原 agentflow 行为保留）
+	// 步数用完：不直接失败，让模型总结进度（原 agentflow 行为保留）。
+	// 这仍然是一次真实模型调用，必须走同样的 Hook 和持久化路径，否则执行页的
+	// Token/缓存统计会漏掉最后一次总结调用。
 	toolDefs = nil
 	msgs = append(msgs, api.Message{Role: "user", Content: fmt.Sprintf(
 		"工具调用次数已达上限（%d 步），不能再调用工具。请直接总结：已经做了什么、还有哪些没完成。", max)})
-	resp, err := a.Call(ctx, api.Request{Route: route, Messages: msgs})
-	if err != nil || strings.TrimSpace(resp.Content) == "" {
+	finalReq := api.Request{Route: route, Messages: msgs}
+	finalHook := &api.HookCtx{Event: api.HookModelBefore, Session: sessID(sess), Agent: a.Def.Name,
+		Data: map[string]any{"route": route, "step": max, "final_summary": true}}
+	if blocked, reason, err := a.emit(ctx, finalHook); err != nil {
+		return "", err
+	} else if blocked {
+		return "", fmt.Errorf("final summary model call blocked by hook: %s", reason)
+	}
+	resp, err := a.Call(ctx, finalReq)
+	if err != nil {
+		return "", fmt.Errorf("agent %s final summary call: %w", a.Def.Name, err)
+	}
+	if resp == nil {
+		return "", fmt.Errorf("agent %s final summary call returned an empty response", a.Def.Name)
+	}
+	a.emitHook(ctx, sess, api.HookModelAfter, map[string]any{"route": route, "model": resp.Model})
+	if err := a.Log.LogModelCall(ctx, finalReq, *resp); err != nil {
+		return "", fmt.Errorf("log final summary model call: %w", err)
+	}
+	if strings.TrimSpace(resp.Content) == "" {
 		return "", fmt.Errorf("agent %s exceeded %d tool steps", a.Def.Name, max)
 	}
 	return fmt.Sprintf("（注意：已用完 %d 步工具调用，以下是当前进度，任务可能没有完成）\n\n%s", max, resp.Content), nil
