@@ -244,3 +244,25 @@ func TestResolveToolAttemptSupportsSingleAgentJobSession(t *testing.T) {
 		t.Fatalf("single-Agent session still has unknown attempts: %+v", replayed.UnknownToolAttempts)
 	}
 }
+
+
+func TestResolveToolAttemptRejectsWhileJobIsOwnedByAnotherExecution(t *testing.T) {
+	store, backend, sessionID := reconciliationFixture(t, "publish-1")
+	lock := &rejectingLock{}
+	app := &App{Store: store, EventLog: backend, JobLock: lock}
+
+	err := app.ResolveToolAttempt(context.Background(), "job-reconcile", "publish", "publish-1",
+		"completed", "provider dashboard confirms release v1.2.3 is visible")
+	if err == nil || !strings.Contains(err.Error(), "locked by another process") {
+		t.Fatalf("expected reconciliation to reject an owned Job, got %v", err)
+	}
+	if lock.acquireCalls != 1 {
+		t.Fatalf("Job lock Acquire calls = %d, want 1", lock.acquireCalls)
+	}
+	if store.steps["job-reconcile"]["publish"].Status != string(dag.Failed) {
+		t.Fatal("rejected reconciliation must not reopen the recovery-blocked step")
+	}
+	if got := len(backend.rows[sessionID]); got != 2 {
+		t.Fatalf("rejected reconciliation appended %d events, want no mutation (2 original events)", got)
+	}
+}
