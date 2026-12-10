@@ -202,7 +202,10 @@ type failingChildren struct {
 
 func (f failingChildren) RunChild(ctx context.Context, execution Execution, deps map[string]Report) (Report, error) {
 	if execution.Task.ID == "a" {
-		return Report{}, fmt.Errorf("simulated failure")
+		return Report{
+			Version: ContractVersion, TaskID: execution.Task.ID, Agent: execution.Task.Agent,
+			Status: ReportFailed, Summary: "simulated child failure",
+		}, nil
 	}
 	return f.fakeChildren.RunChild(ctx, execution, deps)
 }
