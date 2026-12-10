@@ -67,15 +67,15 @@ func TestListAgentsToolReturnsSortedAllowlistedCapabilities(t *testing.T) {
 		t.Fatalf("undeclared action must not be presented as a declared action: %+v", got[0].Tools[0])
 	}
 	if got[0].Tools[1].Name != "missing_tool" || got[0].Tools[1].Registered || got[0].Tools[1].ActionDeclared || got[0].Tools[1].DeclaredAction != "" {
-		t.Fatalf("missing tool should be visible as unregistered: %+v", got[0].Tools[0])
+		t.Fatalf("missing tool should be visible as unregistered: %+v", got[0].Tools[1])
 	}
 	if got[0].Tools[2].Name != "read_file" || !got[0].Tools[2].Registered || !got[0].Tools[2].ActionDeclared ||
 		!got[0].Tools[2].ReadOnly || !got[0].Tools[2].Idempotent || got[0].Tools[2].DeclaredAction != "allow" {
-		t.Fatalf("read_file metadata was not preserved: %+v", got[0].Tools[1])
+		t.Fatalf("read_file metadata was not preserved: %+v", got[0].Tools[2])
 	}
 	if got[0].Tools[3].Name != "run_command" || !got[0].Tools[3].ActionDeclared || got[0].Tools[3].DeclaredAction != "confirm" ||
 		got[0].Tools[3].ReadOnly {
-		t.Fatalf("run_command metadata was not preserved: %+v", got[0].Tools[2])
+		t.Fatalf("run_command metadata was not preserved: %+v", got[0].Tools[3])
 	}
 	if len(got[1].Tools) != 1 || got[1].Tools[0].Name != "web_search" || got[1].Tools[0].Registered {
 		t.Fatalf("researcher allowlist should remain scoped and report missing registration: %+v", got[1])
