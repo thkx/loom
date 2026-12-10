@@ -32,7 +32,7 @@ type toolCapability struct {
 func newListAgentsTool(host *plugin.Host) *api.Tool {
 	return &api.Tool{
 		Name:          "list_agents",
-		Description:   "List registered child Agents and their declared tool capabilities. The declared_action is metadata only, not effective authorization; the permission gate evaluates each invocation. Call this before delegation to choose an Agent based on its registered capabilities.",
+		Description:   "List registered Agents and their declared tool capabilities. The declared_action is metadata only, not effective authorization; the permission gate evaluates each invocation. Call this before delegation to choose an Agent based on its registered capabilities.",
 		Schema:        `{"type":"object","additionalProperties":false}`,
 		Idempotent:    true,
 		DefaultAction: api.Allow,
