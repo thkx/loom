@@ -179,3 +179,88 @@ func TestExecutionViewRequiresDurableSources(t *testing.T) {
 		t.Fatal("expected blank Job ID to be rejected")
 	}
 }
+
+
+func TestExecutionViewDistinguishesUnpersistedDelegation(t *testing.T) {
+	store, err := sqlite.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+	if err := store.JobStart("parent-unpersisted", "task", "", ""); err != nil {
+		t.Fatalf("start parent: %v", err)
+	}
+	logger := eventlog.New(eventlog.StoreAdapter{Backend: store}, "parent-unpersisted")
+	if err := logger.LogModelCall(context.Background(), api.Request{}, api.Response{
+		ToolCalls: []api.ToolCall{executionViewToolCall("call-not-started", "delegate_tasks")},
+	}); err != nil {
+		t.Fatalf("log delegation model call: %v", err)
+	}
+	if err := store.JobEnd("parent-unpersisted", "running", 0, nil, ""); err != nil {
+		t.Fatalf("persist parent snapshot: %v", err)
+	}
+	view, err := (&App{Store: store, EventLog: store}).ExecutionView(context.Background(), "parent-unpersisted")
+	if err != nil {
+		t.Fatalf("build execution view: %v", err)
+	}
+	if len(view.Delegations) != 1 || view.Delegations[0].Status != "not_persisted" || len(view.Delegations[0].Tasks) != 0 {
+		t.Fatalf("unpersisted delegation was misrepresented: %+v", view.Delegations)
+	}
+}
+
+func TestExecutionViewRejectsPersistedPlanWithoutTaskRows(t *testing.T) {
+	store, err := sqlite.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+	if err := store.JobStart("parent-corrupt", "task", "", ""); err != nil {
+		t.Fatalf("start parent: %v", err)
+	}
+	logger := eventlog.New(eventlog.StoreAdapter{Backend: store}, "parent-corrupt")
+	if err := logger.LogModelCall(context.Background(), api.Request{}, api.Response{
+		ToolCalls: []api.ToolCall{executionViewToolCall("call-corrupt", "delegate_tasks")},
+	}); err != nil {
+		t.Fatalf("log delegation model call: %v", err)
+	}
+	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{
+		{ID: "child", Agent: "researcher", Objective: "Inspect the source."},
+	}}
+	if _, err := store.CreateDelegationPlan("parent-corrupt", "call-corrupt", plan, map[string]string{"child": "child-corrupt"}); err != nil {
+		t.Fatalf("persist delegation plan: %v", err)
+	}
+	if _, err := store.DB.Exec("DELETE FROM delegation_tasks WHERE parent_job=? AND tool_call_id=?", "parent-corrupt", "call-corrupt"); err != nil {
+		t.Fatalf("corrupt delegation task rows: %v", err)
+	}
+	if err := store.JobEnd("parent-corrupt", "running", 0, nil, ""); err != nil {
+		t.Fatalf("persist parent snapshot: %v", err)
+	}
+	if _, err := (&App{Store: store, EventLog: store}).ExecutionView(context.Background(), "parent-corrupt"); err == nil {
+		t.Fatal("expected missing task rows under a persisted plan to fail closed")
+	}
+}
+
+func TestExecutionViewMarksUnknownToolOutcome(t *testing.T) {
+	store, err := sqlite.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+	if err := store.JobStart("parent-unknown", "task", "", ""); err != nil {
+		t.Fatalf("start parent: %v", err)
+	}
+	logger := eventlog.New(eventlog.StoreAdapter{Backend: store}, "parent-unknown")
+	if err := logger.LogToolCallOutcome(context.Background(), "call-unknown", "external_write", "{}", "", true, false, "allow", true); err != nil {
+		t.Fatalf("log incomplete tool outcome: %v", err)
+	}
+	if err := store.JobEnd("parent-unknown", "failed", 0, nil, "recovery blocked: unresolved tool outcome"); err != nil {
+		t.Fatalf("persist parent snapshot: %v", err)
+	}
+	view, err := (&App{Store: store, EventLog: store}).ExecutionView(context.Background(), "parent-unknown")
+	if err != nil {
+		t.Fatalf("build execution view: %v", err)
+	}
+	if len(view.Events) != 1 || view.Events[0].Outcome != "unknown" {
+		t.Fatalf("unknown tool outcome was not preserved: %+v", view.Events)
+	}
+}
