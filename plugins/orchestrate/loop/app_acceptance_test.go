@@ -467,7 +467,7 @@ func TestRunTaskCompletesParentDelegationChildAndIntegrationLoop(t *testing.T) {
 							ToolCalls: []api.ToolCall{{
 								ID: "delegate-call-1", Type: "function",
 								Function: struct {
-									Name string `json:"name"`
+									Name      string `json:"name"`
 									Arguments string `json:"arguments"`
 								}{Name: "delegate_tasks", Arguments: string(planJSON)},
 							}},
