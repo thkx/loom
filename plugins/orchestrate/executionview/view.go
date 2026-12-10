@@ -23,7 +23,6 @@ type Job struct {
 	Status    string          `json:"status"`
 	Spent     float64         `json:"spent"`
 	Error     string          `json:"error,omitempty"`
-	Result    json.RawMessage `json:"result,omitempty"`
 	StartedAt time.Time       `json:"started_at"`
 	EndedAt   *time.Time      `json:"ended_at,omitempty"`
 }
