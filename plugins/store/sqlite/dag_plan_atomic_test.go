@@ -142,3 +142,48 @@ func TestSavePlanCannotDropOrRewriteCompletedStep(t *testing.T) {
 		t.Fatalf("rejected replan changed completed state: %+v", rows)
 	}
 }
+
+func TestSavePlanPreservesGenerationAcrossChangedAndReintroducedIDs(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	const job = "generation-ledger-job"
+	if err := store.SavePlan(job, []dag.PlanStep{{ID: "retry", Agent: "worker", Input: "v1"}}); err != nil {
+		t.Fatalf("save initial plan: %v", err)
+	}
+	rows, err := store.LoadSteps(job)
+	if err != nil {
+		t.Fatalf("load initial plan: %v", err)
+	}
+	if rows["retry"].Generation != 0 {
+		t.Fatalf("initial generation = %d, want 0", rows["retry"].Generation)
+	}
+
+	if err := store.SavePlan(job, []dag.PlanStep{{ID: "retry", Agent: "worker", Input: "v2"}}); err != nil {
+		t.Fatalf("save changed plan: %v", err)
+	}
+	rows, err = store.LoadSteps(job)
+	if err != nil {
+		t.Fatalf("load changed plan: %v", err)
+	}
+	if rows["retry"].Generation != 1 || rows["retry"].Input != "v2" {
+		t.Fatalf("changed step did not advance generation: %+v", rows["retry"])
+	}
+
+	if err := store.SavePlan(job, []dag.PlanStep{{ID: "replacement", Agent: "worker", Input: "other"}}); err != nil {
+		t.Fatalf("remove old step: %v", err)
+	}
+	if err := store.SavePlan(job, []dag.PlanStep{{ID: "retry", Agent: "worker", Input: "v3"}}); err != nil {
+		t.Fatalf("reintroduce old step ID: %v", err)
+	}
+	rows, err = store.LoadSteps(job)
+	if err != nil {
+		t.Fatalf("load reintroduced plan: %v", err)
+	}
+	if rows["retry"].Generation != 2 || rows["retry"].Input != "v3" {
+		t.Fatalf("reintroduced step reused an old generation: %+v", rows["retry"])
+	}
+}

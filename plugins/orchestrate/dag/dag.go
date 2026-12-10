@@ -182,6 +182,22 @@ func (d *DAG) State(id string) (StepState, bool) {
 	return StepState{Status: s.Status, Output: s.Output, Error: s.Error}, true
 }
 
+// SetGeneration applies the durable event-history generation loaded after an atomic
+// plan save. It is used before execution starts, never while a step is running.
+func (d *DAG) SetGeneration(id string, generation int64) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	s, ok := d.index[id]
+	if !ok {
+		return fmt.Errorf("unknown DAG step %q", id)
+	}
+	if s.Status == Running {
+		return fmt.Errorf("cannot change generation of running DAG step %q", id)
+	}
+	s.Generation = generation
+	return nil
+}
+
 // SetRunning/SetDone/SetFailed 是 Step 状态转换的唯一入口（配合包注释），Executor 用它们
 // 代替直接给 *Step 的字段赋值。
 func (d *DAG) SetRunning(id string) {
@@ -421,6 +437,19 @@ func (e *Executor) persistPlan(d *DAG) error {
 		if err := saver.SavePlan(d.JobID, plan); err != nil {
 			e.reportSaveError(d.JobID, "", err)
 			return fmt.Errorf("persist complete DAG plan atomically: %w", err)
+		}
+		rows, err := e.Saver.LoadSteps(d.JobID)
+		if err != nil {
+			return fmt.Errorf("load persisted DAG generations: %w", err)
+		}
+		for _, step := range d.Steps {
+			row, ok := rows[step.ID]
+			if !ok {
+				return fmt.Errorf("persisted DAG plan is missing step %s after save", step.ID)
+			}
+			if err := d.SetGeneration(step.ID, row.Generation); err != nil {
+				return fmt.Errorf("apply persisted generation for step %s: %w", step.ID, err)
+			}
 		}
 		return nil
 	}
