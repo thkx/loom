@@ -151,7 +151,6 @@ func (r Report) Validate(task Task) error {
 	return nil
 }
 
-
 // ExecutionStatus is the durable lifecycle of one delegated child execution.
 type ExecutionStatus string
 
