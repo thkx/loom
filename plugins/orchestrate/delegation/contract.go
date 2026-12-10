@@ -46,6 +46,9 @@ type ContextRef struct {
 	Scope string `json:"scope"`
 }
 
+// Budget is the hard ceiling for the child execution. Runtime construction must clamp
+// reusable or temporary Agent defaults to these limits; zero in an Agent definition must
+// never be interpreted as permission to exceed this task budget.
 type Budget struct {
 	MaxSteps   int       `json:"max_steps"`
 	MaxCostUSD float64   `json:"max_cost_usd"`
@@ -62,6 +65,7 @@ type Task struct {
 	Context              []ContextRef   `json:"context,omitempty"`
 	Constraints          []string       `json:"constraints,omitempty"`
 	Agent                AgentSelection `json:"agent"`
+	// AllowedTools is the effective task-level tool allowlist; an empty list grants no tools.
 	AllowedTools         []string       `json:"allowed_tools,omitempty"`
 	Budget               Budget         `json:"budget"`
 	ExpectedDeliverables []string       `json:"expected_deliverables"`
