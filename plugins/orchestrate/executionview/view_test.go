@@ -130,6 +130,25 @@ func TestBuildReportsMissingChildJobWithoutInventingSuccess(t *testing.T) {
 	}
 }
 
+func TestBuildAllowsReservedChildBeforeSchedulerMaterializesJob(t *testing.T) {
+	invocation := Invocation{ParentJobID: "parent", ToolCallID: "call-planned",
+		PlanVersion: delegation.ContractVersion, TaskCount: 1,
+		Executions: []delegation.Execution{{
+			ParentJobID: "parent", ToolCallID: "call-planned",
+			Task: delegation.Task{ID: "task-1", Agent: "researcher", Objective: "research"},
+			ChildJobID: "reserved-child", Status: delegation.ExecutionPlanned,
+		}},
+	}
+	log := memoryLog{"parent": {event(t, "parent", 0, api.EventToolAttemptStarted, map[string]any{"id": "call-planned", "name": "delegate_tasks"})}}
+	view, err := (Builder{Store: memoryStore{jobs: map[string]Job{"parent": {ID: "parent", Status: "running"}}, invocations: []Invocation{invocation}}, Log: log}).Build(context.Background(), "parent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(view.IntegrityIssues) != 0 || view.Delegations[0].Children[0].Job != nil {
+		t.Fatalf("reserved planned child was incorrectly treated as corruption: %#v", view)
+	}
+}
+
 func TestBuildRejectsCorruptSessionOrderingAndMalformedPayload(t *testing.T) {
 	parent := Job{ID: "parent", Status: "running"}
 	store := memoryStore{jobs: map[string]Job{"parent": parent}}
