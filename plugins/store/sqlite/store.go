@@ -379,6 +379,38 @@ func (s *Store) RecordUsage(job, agent, route, model string, in, out int, cost f
 
 // ---------------- Steps（dag.StepSaver 实现，用于 resume） ----------------
 
+// ResetSteps atomically persists a Steer reset for the target step and all downstream steps.
+func (s *Store) ResetSteps(job string, steps []dag.StepReset) error {
+	if len(steps) == 0 {
+		return fmt.Errorf("DAG step reset is empty")
+	}
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := time.Now().Unix()
+	for _, step := range steps {
+		res, err := tx.Exec(`UPDATE steps SET status=?, output='', error='', updated_at=?
+			WHERE job=? AND id=? AND agent=? AND input=? AND depends_on=?`,
+			string(dag.Pending), now, job, step.ID, step.Agent, step.Input, strings.Join(step.DependsOn, ","))
+		if err != nil {
+			return fmt.Errorf("reset DAG step %s: %w", step.ID, err)
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("verify reset DAG step %s: %w", step.ID, err)
+		}
+		if n != 1 {
+			return fmt.Errorf("reset DAG step %s: persisted step is missing or its definition changed", step.ID)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit DAG step reset: %w", err)
+	}
+	return nil
+}
+
 func (s *Store) SaveStep(job, id, agent, input, status, output, errMsg string, dependsOn []string) error {
 	dep := strings.Join(dependsOn, ",")
 	_, err := s.DB.Exec(`INSERT INTO steps(job,id,agent,input,status,output,error,depends_on,updated_at)
