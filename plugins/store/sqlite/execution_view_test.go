@@ -69,6 +69,17 @@ func TestLoadExecutionViewContainsSafeDurableProgress(t *testing.T) {
 	}
 }
 
+func TestLoadExecutionViewRequiresJobID(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer store.Close()
+	if _, err := store.LoadExecutionView("  "); err == nil {
+		t.Fatal("expected empty job ID to be rejected")
+	}
+}
+
 func TestListExecutionJobsIsBoundedAndOmitsRawTask(t *testing.T) {
 	store, err := Open(":memory:")
 	if err != nil {
