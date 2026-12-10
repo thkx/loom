@@ -127,7 +127,7 @@ func (s *Server) handleExecutionPage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	data := executionPageData{View: view, Timeline: buildExecutionTimeline(view)}
-\tif err := executionPageTemplate.Execute(w, data); err != nil {
+	if err := executionPageTemplate.Execute(w, data); err != nil {
 		return
 	}
 }
