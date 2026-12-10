@@ -35,7 +35,7 @@ func TestHandleExecutionPageRendersSQLiteExecutionView(t *testing.T) {
 		Reasoning: 12, ReasoningUsageAvailable: true,
 	}
 	payload, err := json.Marshal(map[string]any{
-		"request": api.Request{Messages: []api.Message{{Role: "user", Content: "private model prompt"}}},
+		"request":  api.Request{Messages: []api.Message{{Role: "user", Content: "private model prompt"}}},
 		"response": api.Response{Content: "private model output", Model: "test-model", Usage: usage},
 	})
 	if err != nil {
