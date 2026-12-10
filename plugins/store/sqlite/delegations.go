@@ -22,7 +22,7 @@ func (s *Store) CreateDelegationPlan(
 	if strings.TrimSpace(parentJobID) == "" || strings.TrimSpace(toolCallID) == "" {
 		return nil, fmt.Errorf("parent job ID and tool call ID are required")
 	}
-	if err := plan.Validate(len(plan.Tasks)); err != nil {
+	if err := delegation.ValidateGraph(plan, len(plan.Tasks)); err != nil {
 		return nil, fmt.Errorf("validate delegation plan: %w", err)
 	}
 	if len(childJobIDs) != len(plan.Tasks) {
