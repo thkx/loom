@@ -210,3 +210,37 @@ func (f failingChildren) RunChild(ctx context.Context, execution Execution, deps
 	}
 	return f.fakeChildren.RunChild(ctx, execution, deps)
 }
+
+func TestRuntimeReusesPersistedTerminalReportWithoutRerunningChild(t *testing.T) {
+	store := newMemoryRuntimeStore()
+	children := &fakeChildren{runs: map[string]int{}}
+	plan := Plan{Version: ContractVersion, Tasks: []Task{
+		{ID: "a", Agent: "worker", Objective: "already completed"},
+	}}
+	if _, err := store.CreateDelegationPlan("parent", "call", plan, map[string]string{"a": "child-a"}); err != nil {
+		t.Fatalf("persist initial plan: %v", err)
+	}
+	report := &Report{
+		Version: ContractVersion, TaskID: "a", Agent: "worker",
+		Status: ReportCompleted, Summary: "durable result",
+	}
+	if err := store.UpdateDelegationExecution("parent", "call", "a", ExecutionCompleted, report); err != nil {
+		t.Fatalf("persist terminal report: %v", err)
+	}
+	runtime := Runtime{
+		Store: store, Children: children,
+		Policy: RuntimePolicy{MaxTasks: 4, MaxConcurrent: 2},
+		ValidateAgent: func(name string) error { return nil },
+		NewJobID: func() string { return "unused-child-id" },
+	}
+	reports, err := runtime.Execute(context.Background(), "parent", "call", plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reports) != 1 || reports[0].Summary != "durable result" {
+		t.Fatalf("reports = %#v, want persisted terminal report", reports)
+	}
+	if children.runs["a"] != 0 {
+		t.Fatal("terminal child was rerun despite an immutable persisted report")
+	}
+}
