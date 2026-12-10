@@ -100,7 +100,6 @@ func TestEscalate(t *testing.T) {
 	}
 }
 
-
 func TestClassifyWithTraceReturnsSuccessfulFallbackUsage(t *testing.T) {
 	c := &Classifier{
 		FallbackRoute: "fast",
@@ -110,8 +109,8 @@ func TestClassifyWithTraceReturnsSuccessfulFallbackUsage(t *testing.T) {
 			}
 			return &api.Response{
 				Content: "dynamic_plan",
-				Model: "classifier-model",
-				Usage: api.Usage{Prompt: 12, Completion: 2, TokenUsageAvailable: true},
+				Model:   "classifier-model",
+				Usage:   api.Usage{Prompt: 12, Completion: 2, TokenUsageAvailable: true},
 			}, nil
 		},
 	}
@@ -129,7 +128,7 @@ func TestClassifyWithTracePreservesUsageEvenWhenOutputFallsBack(t *testing.T) {
 		FallbackCall: func(context.Context, api.Request) (*api.Response, error) {
 			return &api.Response{
 				Content: "unrecognized response",
-				Usage: api.Usage{Prompt: 8, Completion: 3, TokenUsageAvailable: true},
+				Usage:   api.Usage{Prompt: 8, Completion: 3, TokenUsageAvailable: true},
 			}, nil
 		},
 	}
