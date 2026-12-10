@@ -28,8 +28,8 @@ func TestHandleExecutionPageRendersSQLiteExecutionView(t *testing.T) {
 	if got := w.Header().Get("Content-Type"); got != "text/html; charset=utf-8" { t.Fatalf("unexpected content type %q", got) }
 	if got := w.Header().Get("Cache-Control"); got != "no-store" { t.Fatalf("unexpected cache policy %q", got) }
 	body := w.Body.String()
-	if !strings.Contains(body, "&lt;inspect &amp; verify&gt;") { t.Fatalf("task was not HTML-escaped: %s", body) }
-	if strings.Contains(body, "<inspect") { t.Fatalf("unescaped task content found: %s", body) }
+	if !strings.Contains(body, "<h1>Execution details</h1>") { t.Fatalf("generic execution heading missing: %s", body) }
+	if strings.Contains(body, "inspect") { t.Fatalf("raw job task leaked into execution page: %s", body) }
 	job, found, err := store.ExecutionJob(req.Context(), "page-job")
 	if err != nil || !found { t.Fatalf("reload job: found=%t err=%v", found, err) }
 	if job.Status != "running" { t.Fatalf("read-only page mutated job status to %q", job.Status) }
