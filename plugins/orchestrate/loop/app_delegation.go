@@ -192,6 +192,11 @@ func (e delegatedChildExecutor) RecoverChild(ctx context.Context, execution dele
 			Version: delegation.ContractVersion, TaskID: execution.Task.ID, Agent: execution.Task.Agent,
 			Status: delegation.ReportFailed, Summary: nonEmptySummary(errMsg, "child Job failed"),
 		}, true, nil
+	case "cancelled":
+		return delegation.Report{
+			Version: delegation.ContractVersion, TaskID: execution.Task.ID, Agent: execution.Task.Agent,
+			Status: delegation.ReportCancelled, Summary: nonEmptySummary(errMsg, "child Job was cancelled"),
+		}, true, nil
 	case "running":
 		return delegation.Report{}, false, nil
 	default:
@@ -250,6 +255,14 @@ func (e delegatedChildExecutor) RunChild(ctx context.Context, execution delegati
 	}
 	if err != nil {
 		if errors.Is(err, session.ErrToolOutcomeUnknown) {
+			// An interrupted tool may have produced an external side effect. Keep it
+			// unresolved until explicit reconciliation rather than recording cancellation.
+		} else if errors.Is(err, context.Canceled) ||
+			errors.Is(err, session.ErrCanceledByUser) ||
+			errors.Is(err, session.ErrInterrupted) {
+			return e.finishChild(execution, "", err, delegation.ReportCancelled)
+		}
+		if errors.Is(err, session.ErrToolOutcomeUnknown) {
 			// Keep the child Job non-terminal so it can resume after explicit
 			// operator reconciliation; never freeze an unresolved side effect
 			// into an immutable terminal delegation report.
@@ -266,6 +279,9 @@ func (e delegatedChildExecutor) finishChild(execution delegation.Execution, outp
 	if executionErr != nil {
 		errMsg = executionErr.Error()
 		jobStatus = "failed"
+	}
+	if status == delegation.ReportCancelled {
+		jobStatus = "cancelled"
 	}
 	if err := e.app.Store.JobEnd(execution.ChildJobID, jobStatus, e.app.sessionSpent(), output, errMsg); err != nil {
 		return delegation.Report{}, fmt.Errorf("persist child JobEnd %s: %w", execution.ChildJobID, err)
