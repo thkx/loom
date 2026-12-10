@@ -141,6 +141,10 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	if err := ensureColumn(db, "jobs", "agent", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if err := ensureSessionEventFTS(db); err != nil {
 		db.Close()
 		return nil, err
@@ -221,6 +225,37 @@ func (s *Store) JobWorkspace(id string) (string, string, error) {
 	var workspaceID, workspacePath string
 	err := s.DB.QueryRow("SELECT workspace_id, workspace_path FROM jobs WHERE id=?", id).Scan(&workspaceID, &workspacePath)
 	return workspaceID, workspacePath, err
+}
+
+// SetJobAgent persists the Agent definition name needed to resume a single-Agent Job.
+func (s *Store) SetJobAgent(id, agent string) error {
+	if strings.TrimSpace(id) == "" || strings.TrimSpace(agent) == "" {
+		return fmt.Errorf("job ID and Agent name are required")
+	}
+	result, err := s.DB.Exec("UPDATE jobs SET agent=? WHERE id=?", agent, id)
+	if err != nil {
+		return err
+	}
+	updated, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if updated == 0 {
+		return fmt.Errorf("job %s does not exist", id)
+	}
+	return nil
+}
+
+// JobAgent returns the persisted Agent definition name for a Job.
+func (s *Store) JobAgent(id string) (string, error) {
+	var agent string
+	if err := s.DB.QueryRow("SELECT agent FROM jobs WHERE id=?", id).Scan(&agent); err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(agent) == "" {
+		return "", fmt.Errorf("job %s has no persisted Agent identity", id)
+	}
+	return agent, nil
 }
 
 func ensureJobWorkspaceColumns(db *sql.DB) error {
