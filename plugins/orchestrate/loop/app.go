@@ -341,7 +341,7 @@ func (a *App) Resume(parent context.Context, jobID string) (result string, retEr
 		return "", err
 	}
 	if len(rows) == 0 {
-		return "", fmt.Errorf("任务 %s 没有保存过任何步骤，无法 resume（可能不是 DAG 任务）", jobID)
+		return a.resumeSingleAgent(parent, jobID, task)
 	}
 	if validator, ok := a.Store.(interface{ ValidatePlan(string, int) error }); ok {
 		if err := validator.ValidatePlan(jobID, len(rows)); err != nil {
