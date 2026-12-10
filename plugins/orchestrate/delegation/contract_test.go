@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
 )
 
 func validTask() Task {
@@ -45,7 +44,7 @@ func TestTaskValidateRequiresExactlyOneAgentSelection(t *testing.T) {
 
 func TestTaskValidateEnforcesTemporaryAgentToolAllowlist(t *testing.T) {
 	task := validTask()
-	task.Agent = AgentSelection{Temporary: &api.AgentDef{
+	task.Agent = AgentSelection{Temporary: &TemporaryAgent{
 		Name: "task:reviewer", MaxSteps: 4, Tools: []string{"read_file", "write_file"},
 	}}
 	if err := task.Validate(); err == nil || !strings.Contains(err.Error(), "not in the delegation allowlist") {
