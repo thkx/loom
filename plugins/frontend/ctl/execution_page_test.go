@@ -267,6 +267,8 @@ func TestPublicExecutionViewOmitsTaskAndReportContent(t *testing.T) {
 					Task: delegation.Task{
 						ID: "task-1", Agent: "researcher", Objective: secretChild,
 						AcceptanceCriteria: []string{"private acceptance criteria"},
+						DependsOn: []string{"task-0"},
+						DependsOn: []string{"prerequisite-task"},
 					},
 					ChildJobID: "child-1",
 					Status:     delegation.ExecutionCompleted,
@@ -286,7 +288,7 @@ func TestPublicExecutionViewOmitsTaskAndReportContent(t *testing.T) {
 			t.Fatalf("public execution view leaked %q: %s", secret, body)
 		}
 	}
-	for _, expected := range []string{"\"task_id\":\"task-1\"", "\"agent\":\"researcher\"", "\"report_status\":\"completed\"", "\"status\":\"done\""} {
+	for _, expected := range []string{"\"task_id\":\"task-1\"", "\"agent\":\"researcher\"", "\"depends_on\":[\"task-0\"]", "\"report_status\":\"completed\"", "\"status\":\"done\""} {
 		if !strings.Contains(body, expected) {
 			t.Fatalf("public execution view missing safe field %q: %s", expected, body)
 		}
@@ -330,7 +332,8 @@ func TestExecutionPageDoesNotRenderPrivateChildContent(t *testing.T) {
 			t.Fatalf("execution page leaked private child content %q: %s", secret, body.String())
 		}
 	}
-	if !strings.Contains(body.String(), "researcher") || !strings.Contains(body.String(), "task-1") {
+	if !strings.Contains(body.String(), "researcher") || !strings.Contains(body.String(), "task-1") ||
+		!strings.Contains(body.String(), "Depends on: prerequisite-task") {
 		t.Fatalf("safe child identity/status metadata missing: %s", body.String())
 	}
 }
