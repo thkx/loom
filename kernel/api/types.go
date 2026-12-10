@@ -30,6 +30,19 @@ func JobIDFrom(ctx context.Context) string {
 	return id
 }
 
+// toolCallIDKeyType stores the model-issued identity of the current tool invocation.
+type toolCallIDKeyType struct{}
+
+func WithToolCallID(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, toolCallIDKeyType{}, id)
+}
+
+// ToolCallIDFrom returns the current model-issued tool-call ID, or an empty string.
+func ToolCallIDFrom(ctx context.Context) string {
+	id, _ := ctx.Value(toolCallIDKeyType{}).(string)
+	return id
+}
+
 // ---------------- 模型消息（原 agentflow internal/llm.Message 等） ----------------
 
 type ToolCall struct {
