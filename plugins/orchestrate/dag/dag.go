@@ -191,6 +191,25 @@ func (d *DAG) SetRunning(id string) {
 	}
 }
 
+// TrySetRunning atomically claims a pending step only while all dependencies remain
+// complete. This prevents a stale Ready() snapshot from launching a step after Steer
+// has reset it or one of its prerequisites.
+func (d *DAG) TrySetRunning(id string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	s, ok := d.index[id]
+	if !ok || s.Status != Pending {
+		return false
+	}
+	for _, dep := range s.DependsOn {
+		if d.index[dep].Status != Done {
+			return false
+		}
+	}
+	s.Status = Running
+	return true
+}
+
 func (d *DAG) SetDone(id, output string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -285,15 +304,24 @@ func (d *DAG) Downstream(id string) []*Step {
 }
 
 // Reset 对应 Steer：把一个步骤及其下游重置为 Pending，重新执行。
-func (d *DAG) Reset(id string) {
+func (d *DAG) Reset(id string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if s, ok := d.index[id]; ok {
+	if _, ok := d.index[id]; !ok {
+		return fmt.Errorf("unknown DAG step %q", id)
+	}
+	affected := append([]*Step{d.index[id]}, d.Downstream(id)...)
+	// Never reset a step while its runner is still active: its eventual result
+	// would otherwise overwrite the reset and silently lose the operator's intent.
+	for _, s := range affected {
+		if s.Status == Running {
+			return fmt.Errorf("cannot reset step %q while affected step %q is running", id, s.ID)
+		}
+	}
+	for _, s := range affected {
 		s.Status, s.Output, s.Error = Pending, "", ""
 	}
-	for _, s := range d.Downstream(id) {
-		s.Status, s.Output, s.Error = Pending, "", ""
-	}
+	return nil
 }
 
 // AgentRunner 是执行一个步骤需要的能力：内核 session.Agent 的最小子集。
@@ -405,7 +433,9 @@ func (e *Executor) Run(parent context.Context, d *DAG) (failed *Step, err error)
 		}
 		var wg sync.WaitGroup
 		for _, step := range batch {
-			d.SetRunning(step.ID)
+			if !d.TrySetRunning(step.ID) {
+				continue
+			}
 			wg.Add(1)
 			go func(st *Step) {
 				defer wg.Done()
