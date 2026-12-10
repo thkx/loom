@@ -3,6 +3,7 @@ package delegation
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"strings"
 	"sync"
 )
@@ -257,7 +258,7 @@ func (r *Runtime) persistReport(parentJobID, toolCallID, taskID string, report R
 func (t Task) ValidateIdentity(plan Plan) error {
 	for _, expected := range plan.Tasks {
 		if expected.ID == t.ID {
-			if expected.Agent != t.Agent || expected.Objective != t.Objective {
+			if !reflect.DeepEqual(expected, t) {
 				return fmt.Errorf("persisted task %q does not match submitted plan", t.ID)
 			}
 			return nil
