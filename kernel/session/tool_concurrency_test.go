@@ -19,6 +19,8 @@ func TestExecAllBoundsParallelToolCallsAndPreservesOrder(t *testing.T) {
 	var active, maximum atomic.Int32
 
 	agent := &Agent{MaxConcurrentTools: limit, Gate: perm.NewGate(perm.PersonalIdentity())}
+	// RunHistory initializes the validator before dispatching parallel tool calls.
+	agent.inputValidator()
 	agent.Tools = make(map[string]*api.Tool, 3)
 	calls := make([]api.ToolCall, 0, 3)
 	for i := 0; i < 3; i++ {
