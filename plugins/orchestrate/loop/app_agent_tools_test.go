@@ -9,7 +9,9 @@ import (
 	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/kernel/perm"
 	"github.com/thkx/loom/kernel/plugin"
+	"github.com/thkx/loom/kernel/session"
 	"github.com/thkx/loom/plugins/llm/router"
+	"github.com/thkx/loom/plugins/orchestrate/intent"
 	"github.com/thkx/loom/plugins/orchestrate/delegation"
 	"github.com/thkx/loom/plugins/store/sqlite"
 )
@@ -143,5 +145,60 @@ func TestResumeDoesNotGiveDelegatedChildParentOnlyTool(t *testing.T) {
 	}
 	if _, ok := child.Tools["delegate_tasks"]; ok {
 		t.Fatal("restored child Agent inherited the parent-only delegation tool")
+	}
+}
+
+func TestComplexRunTaskLetsParentAgentChooseDelegation(t *testing.T) {
+	host := plugin.NewHost()
+	if err := host.Slots.Provide(api.SlotAgentDef, "parent", api.AgentDef{
+		Name: "parent", System: "You are the main Agent.", MaxSteps: 1,
+	}); err != nil {
+		t.Fatalf("register parent AgentDef: %v", err)
+	}
+	store, err := sqlite.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	sawDelegationTool := false
+	llm := router.New()
+	if err := llm.Apply(router.Config{
+		Providers: map[string]router.ChatFunc{
+			"test": func(_ context.Context, _, model string, req api.Request) (*api.Response, error) {
+				for _, tool := range req.Tools {
+					if tool.Function.Name == "delegate_tasks" {
+						sawDelegationTool = true
+					}
+				}
+				return &api.Response{Content: "main Agent handled the task", Model: model}, nil
+			},
+		},
+		Keys: map[string][]keypool.KeyEntry{"test": {{ID: "test-key", Value: "test-key"}}},
+		Models: map[string]router.ModelSpec{
+			"default": {Provider: "test", Name: "test-model"},
+		},
+		Prices: map[string]router.Price{"default": {}},
+		Routes: map[string][]string{"default": {"default"}},
+	}); err != nil {
+		t.Fatalf("configure test router: %v", err)
+	}
+
+	app := &App{
+		Host: host, Router: llm, Store: store, EventLog: store,
+		Gate: perm.NewGate(perm.PersonalIdentity()), Sess: session.NewRegistry(),
+		Classify: &intent.Classifier{Rules: []intent.Rule{{
+			Keywords: []string{"complex"}, Tier: intent.Tier3Dynamic,
+		}}},
+	}
+	got, err := app.RunTask(context.Background(), "parent", "complex multi-step task")
+	if err != nil {
+		t.Fatalf("RunTask: %v", err)
+	}
+	if got != "main Agent handled the task" {
+		t.Fatalf("unexpected result: %q", got)
+	}
+	if !sawDelegationTool {
+		t.Fatal("complex task bypassed the parent Agent's delegation capability")
 	}
 }
