@@ -69,9 +69,13 @@ func TestBuildReconstructsMultipleDelegationsInParentEventOrder(t *testing.T) {
 	log := memoryLog{
 		"parent": {
 			event(t, "parent", 0, api.EventUserInput, map[string]any{"text": "private prompt"}),
-			event(t, "parent", 1, api.EventToolAttemptStarted, map[string]any{"id": "call-first", "name": "delegate_tasks", "args": "private args"}),
-			event(t, "parent", 2, api.EventToolCall, map[string]any{"id": "call-first", "name": "delegate_tasks", "result": "private result", "executed": true, "completed": true}),
-			event(t, "parent", 3, api.EventToolAttemptStarted, map[string]any{"id": "call-later", "name": "delegate_tasks"}),
+			event(t, "parent", 1, api.EventModelCall, map[string]any{
+				"request": api.Request{},
+				"response": api.Response{ToolCalls: []api.ToolCall{{ID: "call-first"}}},
+			}),
+			event(t, "parent", 2, api.EventToolAttemptStarted, map[string]any{"id": "call-first", "name": "delegate_tasks", "args": "private args"}),
+			event(t, "parent", 3, api.EventToolCall, map[string]any{"id": "call-first", "name": "delegate_tasks", "result": "private result", "executed": true, "completed": true}),
+			event(t, "parent", 4, api.EventToolAttemptStarted, map[string]any{"id": "call-later", "name": "delegate_tasks"}),
 		},
 		"child-a": {event(t, "child-a", 0, api.EventUserInput, map[string]any{"text": "private child prompt"})},
 		"child-b": {},
@@ -84,13 +88,13 @@ func TestBuildReconstructsMultipleDelegationsInParentEventOrder(t *testing.T) {
 	if len(view.Delegations) != 2 || view.Delegations[0].ToolCallID != "call-first" || view.Delegations[1].ToolCallID != "call-later" {
 		t.Fatalf("delegations are not ordered by parent event sequence: %#v", view.Delegations)
 	}
-	if view.Delegations[0].EventSeq == nil || *view.Delegations[0].EventSeq != 1 {
+	if view.Delegations[0].EventSeq == nil || *view.Delegations[0].EventSeq != 2 {
 		t.Fatalf("first invocation event sequence = %#v", view.Delegations[0].EventSeq)
 	}
 	if len(view.Delegations[0].Children) != 1 || view.Delegations[0].Children[0].Execution.Report == nil {
 		t.Fatalf("completed child report missing: %#v", view.Delegations[0].Children)
 	}
-	if len(view.Events) != 4 || len(view.Delegations[1].Children[0].Events) != 0 {
+	if len(view.Events) != 5 || len(view.Delegations[1].Children[0].Events) != 0 {
 		t.Fatalf("event history was not reconstructed")
 	}
 	encoded, err := json.Marshal(view)
@@ -104,6 +108,9 @@ func TestBuildReconstructsMultipleDelegationsInParentEventOrder(t *testing.T) {
 	}
 	if len(view.IntegrityIssues) != 0 {
 		t.Fatalf("unexpected integrity issues: %v", view.IntegrityIssues)
+	}
+	if len(view.UnresolvedAttempts) != 1 || view.UnresolvedAttempts[0].ToolCallID != "call-later" {
+		t.Fatalf("unknown tool side effect was not preserved as unresolved: %#v", view.UnresolvedAttempts)
 	}
 }
 
