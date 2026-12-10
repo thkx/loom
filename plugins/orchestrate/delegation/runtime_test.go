@@ -181,19 +181,22 @@ func TestRuntimeBlocksDependentsAfterFailure(t *testing.T) {
 		ValidateAgent: func(name string) error { return nil },
 		NewJobID:      func() string { return "child" },
 	}
+	// Put dependents before their prerequisites to prove propagation is independent
+	// of the model-authored task order.
 	plan := Plan{Version: ContractVersion, Tasks: []Task{
-		{ID: "a", Agent: "worker", Objective: "fail"},
+		{ID: "c", Agent: "worker", Objective: "transitive dependent", DependsOn: []string{"b"}},
 		{ID: "b", Agent: "worker", Objective: "depends", DependsOn: []string{"a"}},
+		{ID: "a", Agent: "worker", Objective: "fail"},
 	}}
 	reports, err := runtime.Execute(context.Background(), "parent", "call", plan)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if reports[0].Status != ReportFailed || reports[1].Status != ReportBlocked {
+	if reports[0].Status != ReportBlocked || reports[1].Status != ReportBlocked || reports[2].Status != ReportFailed {
 		t.Fatalf("unexpected reports: %#v", reports)
 	}
-	if children.runs["b"] != 0 {
-		t.Fatal("dependent task ran despite failed prerequisite")
+	if children.runs["b"] != 0 || children.runs["c"] != 0 {
+		t.Fatal("dependent task ran despite a failed transitive prerequisite")
 	}
 }
 
