@@ -247,3 +247,16 @@ func TestRuntimeReusesPersistedTerminalReportWithoutRerunningChild(t *testing.T)
 		t.Fatal("terminal child was rerun despite an immutable persisted report")
 	}
 }
+
+func TestTaskValidateIdentityChecksCompleteTaskDefinition(t *testing.T) {
+	plan := Plan{Version: ContractVersion, Tasks: []Task{{
+		ID: "review", Agent: "reviewer", Objective: "review implementation",
+		AcceptanceCriteria: []string{"check tests"}, ContextRefs: []string{"artifact:diff"},
+		DependsOn: []string{"implement"},
+	}}}
+	changed := plan.Tasks[0]
+	changed.DependsOn = nil
+	if err := changed.ValidateIdentity(plan); err == nil {
+		t.Fatal("changed dependency graph must not match the persisted task identity")
+	}
+}
