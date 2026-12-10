@@ -9,6 +9,7 @@ on:
       - main
       - 'integration/multi-agent-runtime-*'
       - 'feature/dynamic-orchestration-design-*'
+      - 'feature/execution-view-*'
   workflow_dispatch:
 
 permissions:

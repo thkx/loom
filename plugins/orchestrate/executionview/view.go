@@ -1,0 +1,351 @@
+// Package executionview builds a read-only projection of one parent Job and
+// its durable child delegations. It does not execute tools or mutate Job state.
+package executionview
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/thkx/loom/kernel/api"
+	"github.com/thkx/loom/kernel/eventlog"
+	"github.com/thkx/loom/plugins/orchestrate/delegation"
+)
+
+// Job is the durable, non-secret execution metadata needed by the view.
+type Job struct {
+	ID        string     `json:"id"`
+	Task      string     `json:"task"`
+	Agent     string     `json:"agent,omitempty"`
+	Status    string     `json:"status"`
+	Spent     float64    `json:"spent"`
+	Error     string     `json:"error,omitempty"`
+	StartedAt time.Time  `json:"started_at"`
+	EndedAt   *time.Time `json:"ended_at,omitempty"`
+}
+
+// Invocation is one persisted delegate_tasks tool invocation.
+type Invocation struct {
+	ParentJobID string                 `json:"parent_job_id"`
+	ToolCallID  string                 `json:"tool_call_id"`
+	PlanVersion int                    `json:"plan_version"`
+	TaskCount   int                    `json:"task_count"`
+	CreatedAt   time.Time              `json:"created_at"`
+	Executions  []delegation.Execution `json:"executions"`
+}
+
+// Store is the narrow read-only persistence boundary for this projection.
+type Store interface {
+	ExecutionJob(ctx context.Context, jobID string) (job Job, found bool, err error)
+	ExecutionDelegations(ctx context.Context, parentJobID string) ([]Invocation, error)
+}
+
+// Event is a privacy-conscious summary. Raw prompts, arguments, tool output and
+// model content are intentionally not copied into the projection.
+type Event struct {
+	SessionID  string               `json:"session_id"`
+	Seq        int                  `json:"seq"`
+	Kind       api.SessionEventKind `json:"kind"`
+	Time       time.Time            `json:"time"`
+	ToolCallID string               `json:"tool_call_id,omitempty"`
+	ToolName   string               `json:"tool_name,omitempty"`
+	Executed   *bool                `json:"executed,omitempty"`
+	Completed  *bool                `json:"completed,omitempty"`
+	Summary    string               `json:"summary"`
+}
+
+// Child combines a delegated execution record with its durable Job and event history.
+type UnresolvedToolAttempt struct {
+	ToolCallID   string    `json:"tool_call_id"`
+	ToolName     string    `json:"tool_name"`
+	Idempotent   bool      `json:"idempotent"`
+	Irreversible bool      `json:"irreversible"`
+	StartedAt    time.Time `json:"started_at"`
+}
+
+type Child struct {
+	Execution          delegation.Execution    `json:"execution"`
+	Job                *Job                    `json:"job,omitempty"`
+	Events             []Event                 `json:"events"`
+	UnresolvedAttempts []UnresolvedToolAttempt `json:"unresolved_tool_attempts,omitempty"`
+}
+
+// Delegation groups child executions under the exact parent tool-call identity.
+type Delegation struct {
+	ToolCallID string    `json:"tool_call_id"`
+	CreatedAt  time.Time `json:"created_at"`
+	EventSeq   *int      `json:"event_seq,omitempty"`
+	Children   []Child   `json:"children"`
+}
+
+// View is rebuilt from existing durable records on every read.
+type View struct {
+	Parent             Job                     `json:"parent"`
+	Events             []Event                 `json:"events"`
+	UnresolvedAttempts []UnresolvedToolAttempt `json:"unresolved_tool_attempts,omitempty"`
+	Delegations        []Delegation            `json:"delegations"`
+	IntegrityIssues    []string                `json:"integrity_issues,omitempty"`
+}
+
+// Builder has no write-capable dependencies.
+type Builder struct {
+	Store Store
+	Log   api.SessionLog
+}
+
+func (b Builder) Build(ctx context.Context, parentJobID string) (View, error) {
+	if b.Store == nil || b.Log == nil {
+		return View{}, fmt.Errorf("execution view requires a read store and session log")
+	}
+	if strings.TrimSpace(parentJobID) == "" {
+		return View{}, fmt.Errorf("parent job ID is required")
+	}
+	parent, found, err := b.Store.ExecutionJob(ctx, parentJobID)
+	if err != nil {
+		return View{}, fmt.Errorf("load parent job %s: %w", parentJobID, err)
+	}
+	if !found {
+		return View{}, fmt.Errorf("parent job %s not found", parentJobID)
+	}
+	if parent.ID != parentJobID {
+		return View{}, fmt.Errorf("store returned job %q for requested parent %q", parent.ID, parentJobID)
+	}
+	parentEvents, parentUnknown, err := b.loadEvents(ctx, parentJobID)
+	if err != nil {
+		return View{}, fmt.Errorf("load parent session events: %w", err)
+	}
+	view := View{Parent: parent, Events: parentEvents, UnresolvedAttempts: parentUnknown, Delegations: []Delegation{}}
+	eventSeq := make(map[string]int)
+	for _, event := range parentEvents {
+		if event.ToolCallID != "" {
+			if _, exists := eventSeq[event.ToolCallID]; !exists {
+				eventSeq[event.ToolCallID] = event.Seq
+			}
+		}
+	}
+
+	invocations, err := b.Store.ExecutionDelegations(ctx, parentJobID)
+	if err != nil {
+		return View{}, fmt.Errorf("load parent delegations: %w", err)
+	}
+	seenCalls := make(map[string]struct{}, len(invocations))
+	for _, invocation := range invocations {
+		if invocation.ParentJobID != parentJobID || strings.TrimSpace(invocation.ToolCallID) == "" {
+			return View{}, fmt.Errorf("store returned delegation with invalid parent or tool-call identity")
+		}
+		if _, exists := seenCalls[invocation.ToolCallID]; exists {
+			return View{}, fmt.Errorf("duplicate delegation invocation %q", invocation.ToolCallID)
+		}
+		seenCalls[invocation.ToolCallID] = struct{}{}
+		if invocation.PlanVersion != delegation.ContractVersion {
+			return View{}, fmt.Errorf("delegation %s has unsupported plan version %d", invocation.ToolCallID, invocation.PlanVersion)
+		}
+		if invocation.TaskCount <= 0 || invocation.TaskCount != len(invocation.Executions) {
+			return View{}, fmt.Errorf("delegation %s is incomplete: plan declares %d task(s), found %d execution record(s)",
+				invocation.ToolCallID, invocation.TaskCount, len(invocation.Executions))
+		}
+		delegationView := Delegation{
+			ToolCallID: invocation.ToolCallID,
+			CreatedAt:  invocation.CreatedAt,
+			Children:   make([]Child, 0, len(invocation.Executions)),
+		}
+		if seq, ok := eventSeq[invocation.ToolCallID]; ok {
+			seqCopy := seq
+			delegationView.EventSeq = &seqCopy
+		} else {
+			view.IntegrityIssues = append(view.IntegrityIssues,
+				fmt.Sprintf("delegation %s has no matching parent session event", invocation.ToolCallID))
+		}
+		for _, execution := range invocation.Executions {
+			if execution.ParentJobID != parentJobID || execution.ToolCallID != invocation.ToolCallID {
+				return View{}, fmt.Errorf("delegation %s contains a child with mismatched identity", invocation.ToolCallID)
+			}
+			if err := validateExecution(execution); err != nil {
+				return View{}, err
+			}
+			child := Child{Execution: execution, Events: []Event{}}
+			job, exists, err := b.Store.ExecutionJob(ctx, execution.ChildJobID)
+			if err != nil {
+				return View{}, fmt.Errorf("load child job %s: %w", execution.ChildJobID, err)
+			}
+			if !exists {
+				// A planned child has a reserved stable ID but is intentionally not
+				// materialized until the scheduler claims it. Missing Jobs in later
+				// states indicate broken durable linkage.
+				if execution.Status != delegation.ExecutionPlanned {
+					view.IntegrityIssues = append(view.IntegrityIssues,
+						fmt.Sprintf("delegation %s task %s references missing child job %s",
+							invocation.ToolCallID, execution.Task.ID, execution.ChildJobID))
+				}
+			} else {
+				if job.ID != execution.ChildJobID {
+					return View{}, fmt.Errorf("store returned child job %q for requested job %q", job.ID, execution.ChildJobID)
+				}
+				child.Job = &job
+				child.Events, child.UnresolvedAttempts, err = b.loadEvents(ctx, execution.ChildJobID)
+				if err != nil {
+					return View{}, fmt.Errorf("load child session events %s: %w", execution.ChildJobID, err)
+				}
+			}
+			delegationView.Children = append(delegationView.Children, child)
+		}
+		view.Delegations = append(view.Delegations, delegationView)
+	}
+	sort.SliceStable(view.Delegations, func(i, j int) bool {
+		a, aOK := eventSeq[view.Delegations[i].ToolCallID]
+		c, cOK := eventSeq[view.Delegations[j].ToolCallID]
+		if aOK != cOK {
+			return aOK
+		}
+		if aOK && a != c {
+			return a < c
+		}
+		if !view.Delegations[i].CreatedAt.Equal(view.Delegations[j].CreatedAt) {
+			return view.Delegations[i].CreatedAt.Before(view.Delegations[j].CreatedAt)
+		}
+		return view.Delegations[i].ToolCallID < view.Delegations[j].ToolCallID
+	})
+	sort.Strings(view.IntegrityIssues)
+	return view, nil
+}
+
+func (b Builder) loadEvents(ctx context.Context, sessionID string) ([]Event, []UnresolvedToolAttempt, error) {
+	raw, err := b.Log.Load(ctx, sessionID)
+	if err != nil {
+		return nil, nil, err
+	}
+	out := make([]Event, 0, len(raw))
+	lastSeq := -1
+	for _, event := range raw {
+		if event.SessionID != sessionID {
+			return nil, nil, fmt.Errorf("session log returned event for session %q while reading %q", event.SessionID, sessionID)
+		}
+		if event.Seq <= lastSeq {
+			return nil, nil, fmt.Errorf("session %s events are not strictly ordered at sequence %d", sessionID, event.Seq)
+		}
+		lastSeq = event.Seq
+		summary, err := summarizeEvent(event)
+		if err != nil {
+			return nil, nil, fmt.Errorf("decode session %s event %d (%s): %w", sessionID, event.Seq, event.Kind, err)
+		}
+		out = append(out, summary)
+	}
+	replay, err := eventlog.Replay(raw)
+	if err != nil {
+		return nil, nil, fmt.Errorf("replay session %s for unresolved tool attempts: %w", sessionID, err)
+	}
+	unknown := make([]UnresolvedToolAttempt, 0, len(replay.UnknownToolAttempts))
+	for _, attempt := range replay.UnknownToolAttempts {
+		unknown = append(unknown, UnresolvedToolAttempt{
+			ToolCallID: attempt.ID, ToolName: attempt.Name,
+			Idempotent: attempt.Idempotent, Irreversible: attempt.Irreversible,
+			StartedAt: attempt.StartedAt,
+		})
+	}
+	return out, unknown, nil
+}
+
+func summarizeEvent(event api.SessionEvent) (Event, error) {
+	out := Event{SessionID: event.SessionID, Seq: event.Seq, Kind: event.Kind, Time: event.Time}
+	switch event.Kind {
+	case api.EventUserInput:
+		out.Summary = "input received"
+	case api.EventModelCall:
+		var payload struct {
+			Response api.Response `json:"response"`
+		}
+		if err := json.Unmarshal(event.Payload, &payload); err != nil {
+			return Event{}, err
+		}
+		out.Summary = "model response"
+		if payload.Response.Model != "" {
+			out.Summary += " from " + payload.Response.Model
+		}
+		if n := len(payload.Response.ToolCalls); n > 0 {
+			out.Summary += fmt.Sprintf("; %d tool call(s) requested", n)
+		}
+	case api.EventToolAttemptStarted:
+		var payload struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		}
+		if err := json.Unmarshal(event.Payload, &payload); err != nil {
+			return Event{}, err
+		}
+		out.ToolCallID, out.ToolName = payload.ID, payload.Name
+		out.Summary = "tool execution attempt started"
+	case api.EventToolCall:
+		var payload struct {
+			ID        string `json:"id"`
+			Name      string `json:"name"`
+			Executed  bool   `json:"executed"`
+			Completed bool   `json:"completed"`
+			Action    string `json:"action"`
+			Approved  bool   `json:"approved"`
+		}
+		if err := json.Unmarshal(event.Payload, &payload); err != nil {
+			return Event{}, err
+		}
+		out.ToolCallID, out.ToolName = payload.ID, payload.Name
+		executed, completed := payload.Executed, payload.Completed
+		out.Executed, out.Completed = &executed, &completed
+		out.Summary = fmt.Sprintf("tool call outcome: action=%s approved=%t", payload.Action, payload.Approved)
+	case api.EventToolAttemptReconciled:
+		var payload struct {
+			ID         string `json:"id"`
+			Resolution string `json:"resolution"`
+		}
+		if err := json.Unmarshal(event.Payload, &payload); err != nil {
+			return Event{}, err
+		}
+		out.ToolCallID = payload.ID
+		out.Summary = "tool attempt reconciled: " + payload.Resolution
+	case api.EventStepBoundary:
+		out.Summary = "agent step boundary"
+	default:
+		out.Summary = "unrecognized event kind"
+	}
+	return out, nil
+}
+
+func validateExecution(execution delegation.Execution) error {
+	if strings.TrimSpace(execution.ChildJobID) == "" || strings.TrimSpace(execution.Task.ID) == "" {
+		return fmt.Errorf("delegation %s contains a child without stable task/job identity", execution.ToolCallID)
+	}
+	switch execution.Status {
+	case delegation.ExecutionPlanned, delegation.ExecutionRunning,
+		delegation.ExecutionCompleted, delegation.ExecutionFailed,
+		delegation.ExecutionBlocked, delegation.ExecutionCancelled:
+	default:
+		return fmt.Errorf("delegation %s task %s has unknown status %q",
+			execution.ToolCallID, execution.Task.ID, execution.Status)
+	}
+	expectedReport := map[delegation.ExecutionStatus]delegation.ReportStatus{
+		delegation.ExecutionCompleted: delegation.ReportCompleted,
+		delegation.ExecutionFailed:    delegation.ReportFailed,
+		delegation.ExecutionBlocked:   delegation.ReportBlocked,
+		delegation.ExecutionCancelled: delegation.ReportCancelled,
+	}[execution.Status]
+	if expectedReport == "" && execution.Report != nil {
+		return fmt.Errorf("non-terminal delegation %s task %s unexpectedly has a final report",
+			execution.ToolCallID, execution.Task.ID)
+	}
+	if expectedReport != "" {
+		if execution.Report == nil {
+			return fmt.Errorf("terminal delegation %s task %s is missing its final report",
+				execution.ToolCallID, execution.Task.ID)
+		}
+		if err := execution.Report.Validate(execution.Task); err != nil {
+			return fmt.Errorf("delegation %s task %s has invalid persisted report: %w",
+				execution.ToolCallID, execution.Task.ID, err)
+		}
+		if execution.Report.Status != expectedReport {
+			return fmt.Errorf("delegation %s task %s report status %q does not match execution status %q",
+				execution.ToolCallID, execution.Task.ID, execution.Report.Status, execution.Status)
+		}
+	}
+	return nil
+}
