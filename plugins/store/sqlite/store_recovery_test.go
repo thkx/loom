@@ -13,7 +13,7 @@ func TestRecoverJobDoesNotMutateOtherRunningJobs(t *testing.T) {
 	}
 	defer store.Close()
 
-	for _, id := range []string{"interrupted", "still-running"} {
+	for _, id := range []string{"interrupted", "still-running", "completed"} {
 		if err := store.JobStart(id, "task", "", ""); err != nil {
 			t.Fatal(err)
 		}
@@ -24,6 +24,9 @@ func TestRecoverJobDoesNotMutateOtherRunningJobs(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := store.JobEnd("completed", "done", 0, nil, ""); err != nil {
+		t.Fatalf("mark completed Job: %v", err)
+	}
 
 	recovered, err := store.RecoverJob("interrupted")
 	if err != nil {
@@ -33,11 +36,14 @@ func TestRecoverJobDoesNotMutateOtherRunningJobs(t *testing.T) {
 		t.Fatalf("recovered = %d, want 1", recovered)
 	}
 
-	var targetStatus, otherStatus, targetStep, otherStep string
+	var targetStatus, otherStatus, completedStatus, targetStep, otherStep, completedStep string
 	if err := store.DB.QueryRow("SELECT status FROM jobs WHERE id='interrupted'").Scan(&targetStatus); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.DB.QueryRow("SELECT status FROM jobs WHERE id='still-running'").Scan(&otherStatus); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.DB.QueryRow("SELECT status FROM jobs WHERE id='completed'").Scan(&completedStatus); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.DB.QueryRow("SELECT status FROM steps WHERE job='interrupted' AND id='step'").Scan(&targetStep); err != nil {
@@ -46,10 +52,16 @@ func TestRecoverJobDoesNotMutateOtherRunningJobs(t *testing.T) {
 	if err := store.DB.QueryRow("SELECT status FROM steps WHERE job='still-running' AND id='step'").Scan(&otherStep); err != nil {
 		t.Fatal(err)
 	}
+	if err := store.DB.QueryRow("SELECT status FROM steps WHERE job='completed' AND id='step'").Scan(&completedStep); err != nil {
+		t.Fatal(err)
+	}
 	if targetStatus != "failed" || targetStep != "pending" {
 		t.Fatalf("target recovery = job %q, step %q; want failed/pending", targetStatus, targetStep)
 	}
 	if otherStatus != "running" || otherStep != "running" {
 		t.Fatalf("unrelated job was mutated: job %q, step %q; want running/running", otherStatus, otherStep)
+	}
+	if completedStatus != "done" || completedStep != "running" {
+		t.Fatalf("completed Job was mutated: job %q, step %q; want done/running", completedStatus, completedStep)
 	}
 }

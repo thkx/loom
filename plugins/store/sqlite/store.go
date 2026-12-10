@@ -223,7 +223,11 @@ func (s *Store) RecoverJob(jobID string) (int64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("count recovered job %s: %w", jobID, err)
 	}
-	if _, err := tx.Exec(`UPDATE steps SET status='pending' WHERE job=? AND status='running'`, jobID); err != nil {
+	// Only reopen running steps while the Job is resumable. A completed or
+	// cancelled Job must remain immutable even if stale step rows are present.
+	if _, err := tx.Exec(`UPDATE steps SET status='pending'
+		WHERE job=? AND status='running'
+		AND EXISTS (SELECT 1 FROM jobs WHERE id=? AND status IN ('running','failed'))`, jobID, jobID); err != nil {
 		return 0, fmt.Errorf("reset running steps for job %s: %w", jobID, err)
 	}
 	if err := tx.Commit(); err != nil {
