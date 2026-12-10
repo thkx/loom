@@ -261,7 +261,6 @@ func (s *Store) UpdateDelegationExecution(
 	return tx.Commit()
 }
 
-
 // EnsureDelegatedJob materializes the stable child-job identity reserved by a
 // delegation plan. Creation of the jobs row and the planned->running transition
 // are one transaction, so a retry cannot observe only half of the transition.
