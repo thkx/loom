@@ -83,6 +83,7 @@ type Request struct {
 type Usage struct {
 	Prompt     int
 	Completion int
+	TokenUsageAvailable bool
 
 	// CacheHit and CacheMiss are subsets of Prompt, not additional tokens.
 	// CacheUsageAvailable distinguishes unsupported/unreported cache metrics from zero.
