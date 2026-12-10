@@ -64,26 +64,42 @@ func DefaultRules() []Rule {
 // 因为分类这一步本身就应该快，用户已经在等结果，不值得为了分类重试拖慢整个任务。
 const fallbackMaxRetries = 1
 
+// ClassificationTrace preserves the fallback model exchange so the owning Job can
+// include its tokens in execution usage after the Job has been created.
+type ClassificationTrace struct {
+	Request  api.Request
+	Response api.Response
+}
+
 func (c *Classifier) Classify(ctx context.Context, task string) Tier {
+	tier, _ := c.ClassifyWithTrace(ctx, task)
+	return tier
+}
+
+// ClassifyWithTrace applies the same conservative classification policy as Classify,
+// and returns the successful fallback exchange when one was needed.
+func (c *Classifier) ClassifyWithTrace(ctx context.Context, task string) (Tier, *ClassificationTrace) {
 	for _, r := range c.Rules {
 		for _, kw := range r.Keywords {
 			if strings.Contains(task, kw) {
-				return r.Tier
+				return r.Tier, nil
 			}
 		}
 	}
 	if c.FallbackCall == nil {
-		return Tier1Single
+		return Tier1Single, nil
 	}
 	var resp *api.Response
+	var req api.Request
 	var err error
 	for attempt := 0; attempt <= fallbackMaxRetries; attempt++ {
-		resp, err = c.FallbackCall(ctx, api.Request{Route: c.FallbackRoute, Messages: []api.Message{
+		req = api.Request{Route: c.FallbackRoute, Messages: []api.Message{
 			{Role: "system", Content: "判断下面这句话属于哪一档，只回答一个词：direct / single_agent / dynamic_plan。" +
 				"direct：闲聊或概念问答，不需要工具。single_agent：需要查资料或跑一两个工具就能完成。" +
 				"dynamic_plan：需要拆成多个有依赖关系的步骤才能完成，由主 Agent 自主规划并按需委派。不要输出任何其它文字或标点，只输出这一个词。"},
 			{Role: "user", Content: task},
-		}})
+		}}
+		resp, err = c.FallbackCall(ctx, req)
 		if err == nil {
 			break
 		}
@@ -97,13 +113,14 @@ func (c *Classifier) Classify(ctx context.Context, task string) Tier {
 			}
 		}
 	}
-	if err != nil {
-		return Tier1Single // 模型调用始终失败：退回最安全的默认档，不阻塞任务执行
+	if err != nil || resp == nil {
+		return Tier1Single, nil // 模型调用失败或没有响应：退回最安全的默认档
 	}
+	trace := &ClassificationTrace{Request: req, Response: *resp}
 	if tier, ok := parseTierWord(resp.Content); ok {
-		return tier
+		return tier, trace
 	}
-	return Tier1Single // 解析不出任何已知词：同样退回默认档，而不是报错
+	return Tier1Single, trace // 解析失败仍保留真实调用，不能漏掉它的 Token 用量
 }
 
 // parseTierWord 从模型输出里找 direct/single_agent/dynamic_plan 三个词之一，容忍模型
