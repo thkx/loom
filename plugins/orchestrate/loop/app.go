@@ -173,6 +173,11 @@ func (a *App) runSingleAgent(parent context.Context, agentName, task string) (st
 	if err := a.Store.JobStart(jobID, task, a.WorkspaceID, a.WorkspacePath); err != nil {
 		return "", err
 	}
+	if setter, ok := a.Store.(interface{ SetJobAgent(string, string) error }); ok {
+		if err := setter.SetJobAgent(jobID, agentName); err != nil {
+			return "", a.finishJob(jobID, "failed", 0, nil, fmt.Errorf("persist parent Agent identity: %w", err))
+		}
+	}
 	var ag dag.AgentRunner
 	var err error
 	if cfg, ok := a.ReviewedAgents[agentName]; ok {
