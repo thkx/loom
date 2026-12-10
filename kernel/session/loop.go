@@ -38,6 +38,9 @@ type Agent struct {
 	// RunHistory/execTool 不需要先判断 a.Log 是否非 nil 再决定要不要调用。
 	Log *eventlog.Logger
 
+	// MaxConcurrentTools bounds parallel tool functions for this Agent. Zero uses the safe default.
+	MaxConcurrentTools int
+
 	validatorState *agentValidatorState
 }
 
@@ -157,12 +160,32 @@ func (a *Agent) RunHistory(ctx context.Context, sess *Session, msgs []api.Messag
 		}
 	}
 
-	// 步数用完：不直接失败，让模型总结进度（原 agentflow 行为保留）
+	// 步数用完：不直接失败，让模型总结进度（原 agentflow 行为保留）。
+	// 这仍然是一次真实模型调用，必须走同样的 Hook 和持久化路径，否则执行页的
+	// Token/缓存统计会漏掉最后一次总结调用。
 	toolDefs = nil
 	msgs = append(msgs, api.Message{Role: "user", Content: fmt.Sprintf(
 		"工具调用次数已达上限（%d 步），不能再调用工具。请直接总结：已经做了什么、还有哪些没完成。", max)})
-	resp, err := a.Call(ctx, api.Request{Route: route, Messages: msgs})
-	if err != nil || strings.TrimSpace(resp.Content) == "" {
+	finalReq := api.Request{Route: route, Messages: msgs}
+	finalHook := &api.HookCtx{Event: api.HookModelBefore, Session: sessID(sess), Agent: a.Def.Name,
+		Data: map[string]any{"route": route, "step": max, "final_summary": true}}
+	if blocked, reason, err := a.emit(ctx, finalHook); err != nil {
+		return "", err
+	} else if blocked {
+		return "", fmt.Errorf("final summary model call blocked by hook: %s", reason)
+	}
+	resp, err := a.Call(ctx, finalReq)
+	if err != nil {
+		return "", fmt.Errorf("agent %s final summary call: %w", a.Def.Name, err)
+	}
+	if resp == nil {
+		return "", fmt.Errorf("agent %s final summary call returned an empty response", a.Def.Name)
+	}
+	a.emitHook(ctx, sess, api.HookModelAfter, map[string]any{"route": route, "model": resp.Model})
+	if err := a.Log.LogModelCall(ctx, finalReq, *resp); err != nil {
+		return "", fmt.Errorf("log final summary model call: %w", err)
+	}
+	if strings.TrimSpace(resp.Content) == "" {
 		return "", fmt.Errorf("agent %s exceeded %d tool steps", a.Def.Name, max)
 	}
 	return fmt.Sprintf("（注意：已用完 %d 步工具调用，以下是当前进度，任务可能没有完成）\n\n%s", max, resp.Content), nil
@@ -204,11 +227,38 @@ func (a *Agent) execAll(ctx context.Context, sess *Session, calls []api.ToolCall
 		}
 		return results, nil
 	}
-	var wg sync.WaitGroup
-	for i, tc := range calls {
-		wg.Add(1)
-		go func(i int, tc api.ToolCall) { defer wg.Done(); run(i, tc) }(i, tc)
+	if len(calls) == 0 {
+		return results, nil
 	}
+	limit := a.MaxConcurrentTools
+	if limit <= 0 {
+		limit = 4
+	}
+	if limit > len(calls) {
+		limit = len(calls)
+	}
+
+	// A fixed worker pool bounds both active tool functions and goroutine count.
+	// Results remain indexed by the model's original tool-call order.
+	type queuedCall struct {
+		index int
+		call  api.ToolCall
+	}
+	queue := make(chan queuedCall)
+	var wg sync.WaitGroup
+	for worker := 0; worker < limit; worker++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for item := range queue {
+				run(item.index, item.call)
+			}
+		}()
+	}
+	for i, tc := range calls {
+		queue <- queuedCall{index: i, call: tc}
+	}
+	close(queue)
 	wg.Wait()
 	return results, firstErr
 }

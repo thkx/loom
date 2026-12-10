@@ -225,6 +225,33 @@
 
 还没做本地验证（环境没有 Go 工具链），只做了静态审查。
 
+### 2.5 单 Agent 并行工具调用资源上限 —— ✅ 已完成（PR #59）
+
+**问题**：`session.Agent.execAll` 原来对模型一次返回的每个工具调用都创建一个 goroutine。
+Multi-Agent 子任务有独立的 `MaxConcurrentChildren` 资源预算，但单个 Agent 内部的并行
+工具调用没有对应限制；模型返回异常大的工具调用轮次时，会无界放大活跃工具函数和 goroutine 数量。
+
+**实现**：
+1. `session.Agent` 新增 `MaxConcurrentTools`，`loop.App` 提供同名装配字段。零值或负值
+   使用保守默认值 4；显式正值可由宿主装配时调整。
+2. 并行工具轮次改为固定 Worker Pool，worker 数不超过配置值和本轮调用数的较小者。
+   结果写入原始调用索引，保持模型要求的 tool result 顺序。
+3. 需要人工确认或标记为不可逆的工具轮次仍沿用原来的串行路径；没有改变权限判定、
+   副作用语义、工具任务数量或主 Agent 的委派决策。
+4. 新增 session 测试验证最大活跃工具数不超过预算、排队调用在 worker 释放后执行、
+   返回顺序保持不变；新增 orchestrate 测试验证 App 配置确实传递给构造出的 Agent。
+
+**取舍**：并发预算按 Agent 实例设置，而不是做全局 semaphore 或复用
+`MaxConcurrentChildren`。前者避免不同任务/Agent 之间无意争抢一个新引入的全局锁；
+后者是不同资源维度（子 Agent 数量 vs 单 Agent 工具调用数），不能混为一个限制。
+默认值只约束资源，不是产品级 Agent 数量或工具调用数量限制。
+
+**验证**：PR #59 精确 HEAD `e61ee2c65ab5b15e61eae69305b91cc586a75ae8`，
+GitHub Actions [run 48544503704](https://github.com/thkx/loom/actions/runs/48544503704)
+全部 7 个 Job 通过，包括 changed-file gofmt、`go vet ./...`、`go test -race ./...`、
+命令构建和 Linux/macOS/Windows 六个平台交叉构建。没有声称本地 Go 测试通过；
+真实模型 E2E 不属于此项验收范围。
+
 ---
 
 ## 阶段三：未迁移的能力（优先级：低，按需）—— ✅ 已完成
