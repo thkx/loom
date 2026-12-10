@@ -41,8 +41,8 @@ func TestExecAllBoundsParallelToolCallsAndPreservesOrder(t *testing.T) {
 			return toolName, nil
 		}}
 		calls = append(calls, api.ToolCall{ID: name, Type: "function", Function: struct {
-			Name      string
-			Arguments string
+			Name      string `json:"name"`
+			Arguments string `json:"arguments"`
 		}{Name: name, Arguments: "{}"}})
 	}
 
@@ -93,7 +93,7 @@ func TestExecAllBoundsParallelToolCallsAndPreservesOrder(t *testing.T) {
 				t.Fatalf("result[%d] = %+v, want tool-call %q in original order", i, message, want)
 			}
 		}
-	default:
+	case <-time.After(2 * time.Second):
 		t.Fatal("execAll did not finish after all tool calls were released")
 	}
 	if got := maximum.Load(); got > limit {
