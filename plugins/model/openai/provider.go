@@ -74,8 +74,8 @@ func (p *Provider) Chat(ctx context.Context, key string, model string, req api.R
 			FinishReason string      `json:"finish_reason"`
 		} `json:"choices"`
 		Usage struct {
-			PromptTokens     int  `json:"prompt_tokens"`
-			CompletionTokens int  `json:"completion_tokens"`
+			PromptTokens     *int `json:"prompt_tokens"`
+			CompletionTokens *int `json:"completion_tokens"`
 			PromptCacheHit   *int `json:"prompt_cache_hit_tokens"`
 			PromptCacheMiss  *int `json:"prompt_cache_miss_tokens"`
 			PromptDetails    struct {
@@ -93,7 +93,12 @@ func (p *Provider) Chat(ctx context.Context, key string, model string, req api.R
 		return nil, fmt.Errorf("empty choices")
 	}
 	c := out.Choices[0]
-	usage := api.Usage{Prompt: out.Usage.PromptTokens, Completion: out.Usage.CompletionTokens}
+	usage := api.Usage{}
+	if out.Usage.PromptTokens != nil && out.Usage.CompletionTokens != nil {
+		usage.Prompt = *out.Usage.PromptTokens
+		usage.Completion = *out.Usage.CompletionTokens
+		usage.TokenUsageAvailable = true
+	}
 	cacheHit := out.Usage.PromptCacheHit
 	if cacheHit == nil {
 		cacheHit = out.Usage.PromptDetails.CachedTokens
@@ -103,8 +108,10 @@ func (p *Provider) Chat(ctx context.Context, key string, model string, req api.R
 		usage.CacheUsageAvailable = true
 		if out.Usage.PromptCacheMiss != nil {
 			usage.CacheMiss = *out.Usage.PromptCacheMiss
-		} else if usage.Prompt >= usage.CacheHit {
+		} else if usage.TokenUsageAvailable && usage.Prompt >= usage.CacheHit {
 			usage.CacheMiss = usage.Prompt - usage.CacheHit
+		} else {
+			usage.CacheUsageAvailable = false
 		}
 	}
 	if out.Usage.PromptCacheMiss != nil {
