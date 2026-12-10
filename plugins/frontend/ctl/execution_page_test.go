@@ -7,7 +7,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
-	"testing"
+	"testing"\n\t"time"\n\n\t"github.com/thkx/loom/plugins/orchestrate/delegation"\n\t"github.com/thkx/loom/plugins/orchestrate/executionview"
 
 	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/plugins/orchestrate/loop"
@@ -112,5 +112,32 @@ func TestServeRegistersExecutionPageRoute(t *testing.T) {
 	}
 	if got := resp.Header.Get("Content-Type"); got != "text/html; charset=utf-8" {
 		t.Fatalf("unexpected content type %q", got)
+	}
+}
+\nfunc TestBuildExecutionTimelineCombinesAndSortsAgents(t *testing.T) {
+	parentTime := time.Date(2026, 12, 10, 10, 0, 2, 0, time.UTC)
+	childTime := parentTime.Add(-time.Second)
+	view := executionview.View{
+		Parent: executionview.Job{ID: "parent-job", Agent: "planner"},
+		Events: []executionview.Event{{SessionID: "parent-job", Seq: 2, Time: parentTime, Summary: "parent event"}},
+		Delegations: []executionview.Delegation{{
+			Children: []executionview.Child{{
+				Execution: delegation.Execution{
+					ChildJobID: "child-job",
+					Task: delegation.Task{Agent: "researcher"},
+				},
+				Events: []executionview.Event{{SessionID: "child-job", Seq: 1, Time: childTime, Summary: "child event"}},
+			}},
+		}},
+	}
+	got := buildExecutionTimeline(view)
+	if len(got) != 2 {
+		t.Fatalf("expected 2 combined events, got %d", len(got))
+	}
+	if got[0].Agent != "researcher" || got[0].Summary != "child event" {
+		t.Fatalf("child event should sort first: %#v", got[0])
+	}
+	if got[1].Agent != "planner" || got[1].Summary != "parent event" {
+		t.Fatalf("parent event should sort second: %#v", got[1])
 	}
 }
