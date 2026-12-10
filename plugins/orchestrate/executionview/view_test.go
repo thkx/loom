@@ -70,7 +70,7 @@ func TestBuildReconstructsMultipleDelegationsInParentEventOrder(t *testing.T) {
 		"parent": {
 			event(t, "parent", 0, api.EventUserInput, map[string]any{"text": "private prompt"}),
 			event(t, "parent", 1, api.EventModelCall, map[string]any{
-				"request": api.Request{},
+				"request":  api.Request{},
 				"response": api.Response{ToolCalls: []api.ToolCall{{ID: "call-first"}}},
 			}),
 			event(t, "parent", 2, api.EventToolAttemptStarted, map[string]any{"id": "call-first", "name": "delegate_tasks", "args": "private args"}),
@@ -117,7 +117,7 @@ func TestBuildReconstructsMultipleDelegationsInParentEventOrder(t *testing.T) {
 func TestBuildReportsMissingChildJobWithoutInventingSuccess(t *testing.T) {
 	invocation := Invocation{ParentJobID: "parent", ToolCallID: "call-1", PlanVersion: delegation.ContractVersion, TaskCount: 1, Executions: []delegation.Execution{{
 		ParentJobID: "parent", ToolCallID: "call-1",
-		Task: delegation.Task{ID: "task-1", Agent: "researcher", Objective: "research"},
+		Task:       delegation.Task{ID: "task-1", Agent: "researcher", Objective: "research"},
 		ChildJobID: "missing-child", Status: delegation.ExecutionRunning,
 	}}}
 	log := memoryLog{"parent": {event(t, "parent", 0, api.EventToolAttemptStarted, map[string]any{"id": "call-1", "name": "delegate_tasks"})}}
