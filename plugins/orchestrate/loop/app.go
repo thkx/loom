@@ -297,7 +297,19 @@ func (a *App) Steer(jobID string, opts SteerOptions) error {
 		if opts.Step == "" {
 			return fmt.Errorf("job %s 是动态规划任务，Steer 必须指定要重置的步骤（-step）", jobID)
 		}
-		if err := d.Reset(opts.Step); err != nil {
+		var persist func([]dag.StepReset) error
+		if a.Store != nil {
+			resetter, ok := a.Store.(interface {
+				ResetSteps(job string, steps []dag.StepReset) error
+			})
+			if !ok {
+				return fmt.Errorf("job store does not support atomic DAG step reset; refusing an in-memory-only Steer")
+			}
+			persist = func(steps []dag.StepReset) error {
+				return resetter.ResetSteps(jobID, steps)
+			}
+		}
+		if err := d.ResetWith(opts.Step, persist); err != nil {
 			return err
 		}
 		return nil
