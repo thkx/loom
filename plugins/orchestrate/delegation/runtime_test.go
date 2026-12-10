@@ -79,8 +79,8 @@ func (s *memoryRuntimeStore) UpdateDelegationExecution(parent, call, task string
 }
 
 type fakeChildren struct {
-	mu               sync.Mutex
-	runs             map[string]int
+	mu                sync.Mutex
+	runs              map[string]int
 	active, maxActive int
 }
 
@@ -118,7 +118,7 @@ func TestRuntimeSchedulesDynamicPlanWithinConcurrencyBudget(t *testing.T) {
 	next := 0
 	runtime := Runtime{
 		Store: store, Children: children,
-		Policy: RuntimePolicy{MaxTasks: 8, MaxConcurrent: 2},
+		Policy:        RuntimePolicy{MaxTasks: 8, MaxConcurrent: 2},
 		ValidateAgent: func(name string) error { return nil },
 		NewJobID: func() string {
 			next++
@@ -153,9 +153,9 @@ func TestRuntimeRejectsOverBudgetBeforePersistenceOrLaunch(t *testing.T) {
 	children := &fakeChildren{runs: map[string]int{}}
 	runtime := Runtime{
 		Store: store, Children: children,
-		Policy: RuntimePolicy{MaxTasks: 1, MaxConcurrent: 1},
+		Policy:        RuntimePolicy{MaxTasks: 1, MaxConcurrent: 1},
 		ValidateAgent: func(name string) error { return nil },
-		NewJobID: func() string { return "child" },
+		NewJobID:      func() string { return "child" },
 	}
 	plan := Plan{Version: ContractVersion, Tasks: []Task{
 		{ID: "a", Agent: "a", Objective: "one"},
