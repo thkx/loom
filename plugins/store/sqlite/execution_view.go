@@ -14,11 +14,11 @@ import (
 // ExecutionJob returns persisted metadata. Missing jobs are distinct from storage errors.
 func (s *Store) ExecutionJob(_ context.Context, jobID string) (executionview.Job, bool, error) {
 	var job executionview.Job
-	var result, errMsg sql.NullString
+	var errMsg sql.NullString
 	var startedAt int64
 	var endedAt sql.NullInt64
-	err := s.DB.QueryRow("SELECT id,task,agent,status,spent,error,result,created_at,ended_at FROM jobs WHERE id=?", jobID).Scan(
-		&job.ID, &job.Task, &job.Agent, &job.Status, &job.Spent, &errMsg, &result, &startedAt, &endedAt,
+	err := s.DB.QueryRow("SELECT id,task,agent,status,spent,error,created_at,ended_at FROM jobs WHERE id=?", jobID).Scan(
+		&job.ID, &job.Task, &job.Agent, &job.Status, &job.Spent, &errMsg, &startedAt, &endedAt,
 	)
 	if err == sql.ErrNoRows {
 		return executionview.Job{}, false, nil
@@ -34,12 +34,7 @@ func (s *Store) ExecutionJob(_ context.Context, jobID string) (executionview.Job
 	if errMsg.Valid {
 		job.Error = errMsg.String
 	}
-	if result.Valid {
-		if !json.Valid([]byte(result.String)) {
-			return executionview.Job{}, false, fmt.Errorf("job %s has invalid result JSON", jobID)
-		}
-		job.Result = json.RawMessage(result.String)
-	}
+
 	return job, true, nil
 }
 
