@@ -91,9 +91,9 @@ func (s *Store) ListExecutionJobs(limit int) ([]ExecutionJob, error) {
 	return out, rows.Err()
 }
 
-// LoadExecutionView assembles one Job's current durable state. It does not
-// mutate runtime state and does not infer progress percentages from incomplete
-// information.
+// LoadExecutionView assembles one Job's current durable state in a single
+// SQLite read transaction. It does not mutate runtime state or infer progress
+// percentages from incomplete information.
 func (s *Store) LoadExecutionView(jobID string) (ExecutionView, error) {
 	if strings.TrimSpace(jobID) == "" {
 		return ExecutionView{}, fmt.Errorf("job ID is required")
@@ -127,7 +127,7 @@ func (s *Store) LoadExecutionView(jobID string) (ExecutionView, error) {
 		var step ExecutionStep
 		var depends string
 		var updated int64
-		if err := stepRows.Scan(&step.ID,&step.Agent,&step.Status,&depends,&step.Generation,&updated); err != nil {
+		if err := stepRows.Scan(&step.ID, &step.Agent, &step.Status, &depends, &step.Generation, &updated); err != nil {
 			stepRows.Close()
 			return ExecutionView{}, err
 		}
@@ -154,7 +154,7 @@ func (s *Store) LoadExecutionView(jobID string) (ExecutionView, error) {
 		var item ExecutionDelegation
 		var taskJSON string
 		var created, updated int64
-		if err := delegationRows.Scan(&item.ToolCallID,&item.TaskID,&taskJSON,&item.ChildJobID,&item.Status,&created,&updated); err != nil {
+		if err := delegationRows.Scan(&item.ToolCallID, &item.TaskID, &taskJSON, &item.ChildJobID, &item.Status, &created, &updated); err != nil {
 			delegationRows.Close()
 			return ExecutionView{}, err
 		}
@@ -238,8 +238,8 @@ func scanExecutionJob(row executionJobScanner) (ExecutionJob, error) {
 	var job ExecutionJob
 	var created int64
 	var ended sql.NullInt64
-	if err := row.Scan(&job.ID,&job.Status,&job.Agent,&created,&ended,&job.SpentUSD,
-		&job.StepCount,&job.DoneSteps,&job.FailedSteps); err != nil {
+	if err := row.Scan(&job.ID, &job.Status, &job.Agent, &created, &ended, &job.SpentUSD,
+		&job.StepCount, &job.DoneSteps, &job.FailedSteps); err != nil {
 		return ExecutionJob{}, err
 	}
 	job.CreatedAt = time.Unix(created, 0)
