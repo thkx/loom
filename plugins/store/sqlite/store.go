@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"runtime"
 	"strings"
@@ -246,10 +247,34 @@ func ensureColumn(db *sql.DB, table, column, definition string) error {
 }
 
 func (s *Store) JobEnd(id, status string, spent float64, result any, errMsg string) error {
-	b, _ := json.Marshal(result)
-	_, err := s.DB.Exec(`UPDATE jobs SET status=?,spent=?,result=?,error=?,ended_at=? WHERE id=?`,
+	b, err := json.Marshal(result)
+	if err != nil {
+		return fmt.Errorf("encode job %s result: %w", id, err)
+	}
+	_, err = s.DB.Exec(`UPDATE jobs SET status=?,spent=?,result=?,error=?,ended_at=? WHERE id=?`,
 		status, spent, string(b), errMsg, time.Now().Unix(), id)
 	return err
+}
+
+// JobResult returns the durable terminal snapshot needed to reconcile a child
+// execution after its process or parent delegation was interrupted.
+func (s *Store) JobResult(id string) (status string, result json.RawMessage, errMsg string, err error) {
+	var storedResult, storedError sql.NullString
+	err = s.DB.QueryRow(`SELECT status,result,error FROM jobs WHERE id=?`, id).
+		Scan(&status, &storedResult, &storedError)
+	if err != nil {
+		return "", nil, "", err
+	}
+	if storedResult.Valid {
+		result = json.RawMessage(storedResult.String)
+		if !json.Valid(result) {
+			return "", nil, "", fmt.Errorf("job %s has invalid persisted result JSON", id)
+		}
+	}
+	if storedError.Valid {
+		errMsg = storedError.String
+	}
+	return status, result, errMsg, nil
 }
 
 func (s *Store) RecordUsage(job, agent, route, model string, in, out int, cost float64, estimated bool) {
