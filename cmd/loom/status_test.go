@@ -67,7 +67,7 @@ func TestRenderExecutionViewJSONAndUnresolvedWarnings(t *testing.T) {
 			Children: []executionview.Child{{
 				Execution: delegation.Execution{
 					ParentJobID: "parent", ToolCallID: "delegate-1", ChildJobID: "child-1",
-					Task: delegation.Task{ID: "task-1", Agent: "researcher", Objective: "research"},
+					Task:   delegation.Task{ID: "task-1", Agent: "researcher", Objective: "research"},
 					Status: delegation.ExecutionCompleted,
 					Report: &delegation.Report{Version: delegation.ContractVersion, TaskID: "task-1", Agent: "researcher", Status: delegation.ReportCompleted, Summary: "research complete"},
 				},
