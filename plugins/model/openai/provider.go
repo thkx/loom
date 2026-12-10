@@ -33,11 +33,11 @@ func New(baseURL string) *Provider {
 }
 
 type wireReq struct {
-	Model       string          `json:"model"`
-	Messages    []api.Message   `json:"messages"`
-	Tools       []api.ToolDef   `json:"tools,omitempty"`
-	Temperature float32         `json:"temperature,omitempty"`
-	MaxTokens   int             `json:"max_tokens,omitempty"`
+	Model       string        `json:"model"`
+	Messages    []api.Message `json:"messages"`
+	Tools       []api.ToolDef `json:"tools,omitempty"`
+	Temperature float32       `json:"temperature,omitempty"`
+	MaxTokens   int           `json:"max_tokens,omitempty"`
 }
 
 func (p *Provider) Chat(ctx context.Context, key string, model string, req api.Request) (*api.Response, error) {
@@ -74,8 +74,13 @@ func (p *Provider) Chat(ctx context.Context, key string, model string, req api.R
 			FinishReason string      `json:"finish_reason"`
 		} `json:"choices"`
 		Usage struct {
-			PromptTokens     int `json:"prompt_tokens"`
-			CompletionTokens int `json:"completion_tokens"`
+			PromptTokens          int  `json:"prompt_tokens"`
+			CompletionTokens      int  `json:"completion_tokens"`
+			PromptCacheHitTokens  *int `json:"prompt_cache_hit_tokens"`
+			PromptCacheMissTokens *int `json:"prompt_cache_miss_tokens"`
+			PromptTokensDetails   *struct {
+				CachedTokens *int `json:"cached_tokens"`
+			} `json:"prompt_tokens_details"`
 		} `json:"usage"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
@@ -85,8 +90,27 @@ func (p *Provider) Chat(ctx context.Context, key string, model string, req api.R
 		return nil, fmt.Errorf("empty choices")
 	}
 	c := out.Choices[0]
+	usage := api.Usage{Prompt: out.Usage.PromptTokens, Completion: out.Usage.CompletionTokens}
+	if out.Usage.PromptCacheHitTokens != nil {
+		usage.CacheHit = *out.Usage.PromptCacheHitTokens
+		usage.CacheAvailable = true
+	}
+	if out.Usage.PromptCacheMissTokens != nil {
+		usage.CacheMiss = *out.Usage.PromptCacheMissTokens
+		usage.CacheAvailable = true
+	}
+	if out.Usage.PromptTokensDetails != nil && out.Usage.PromptTokensDetails.CachedTokens != nil {
+		usage.CacheHit = *out.Usage.PromptTokensDetails.CachedTokens
+		usage.CacheAvailable = true
+	}
+	if usage.CacheAvailable && out.Usage.PromptCacheMissTokens == nil {
+		usage.CacheMiss = usage.Prompt - usage.CacheHit
+		if usage.CacheMiss < 0 {
+			usage.CacheMiss = 0
+		}
+	}
 	return &api.Response{
 		Content: c.Message.Content, ToolCalls: c.Message.ToolCalls, FinishReason: c.FinishReason,
-		Usage: api.Usage{Prompt: out.Usage.PromptTokens, Completion: out.Usage.CompletionTokens}, Model: model,
+		Usage: usage, Model: model,
 	}, nil
 }

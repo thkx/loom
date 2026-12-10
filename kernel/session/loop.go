@@ -113,7 +113,8 @@ func (a *Agent) RunHistory(ctx context.Context, sess *Session, msgs []api.Messag
 		}
 
 		req := api.Request{Route: route, Messages: msgs, Tools: toolDefs, Temperature: a.Def.Temp}
-		resp, err := a.Call(ctx, req)
+		callCtx := api.WithAgentID(ctx, a.Def.Name)
+		resp, err := a.Call(callCtx, req)
 		if err != nil {
 			return "", err
 		}
