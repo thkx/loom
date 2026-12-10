@@ -10,6 +10,7 @@ import (
 	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/kernel/eventlog"
 	"github.com/thkx/loom/plugins/orchestrate/dag"
+	"github.com/thkx/loom/plugins/store/sqlite"
 )
 
 type fakeEventBackend struct {
@@ -177,5 +178,69 @@ func TestResolveToolAttemptSurfacesJobLockReleaseError(t *testing.T) {
 	}
 	if store.steps["job-reconcile"]["publish"].Status != string(dag.Pending) {
 		t.Fatal("reconciliation should remain durably applied even when lock release reports an error")
+	}
+}
+
+func TestResolveToolAttemptSupportsSingleAgentJobSession(t *testing.T) {
+	store, err := sqlite.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+	if err := store.JobStart("child-job", "perform delegated task", "", ""); err != nil {
+		t.Fatalf("start job: %v", err)
+	}
+	if err := store.SetJobAgent("child-job", "worker"); err != nil {
+		t.Fatalf("set Agent identity: %v", err)
+	}
+
+	backend := &fakeEventBackend{rows: map[string][]eventlog.Row{}}
+	callID := "tool-call-1"
+	modelPayload, err := json.Marshal(struct {
+		Response api.Response `json:"response"`
+	}{Response: api.Response{ToolCalls: []api.ToolCall{{
+		ID: callID, Type: "function",
+		Function: struct {
+			Name string `json:"name"`
+			Arguments string `json:"arguments"`
+		}{Name: "publish_release", Arguments: "{}"},
+	}}}})
+	if err != nil {
+		t.Fatalf("marshal model event: %v", err)
+	}
+	attemptPayload, err := json.Marshal(map[string]any{
+		"id": callID, "name": "publish_release", "args": "{}",
+		"idempotent": false, "irreversible": true,
+	})
+	if err != nil {
+		t.Fatalf("marshal attempt event: %v", err)
+	}
+	backend.rows["child-job"] = []eventlog.Row{
+		{ID: "model-1", SessionID: "child-job", Seq: 0, Kind: string(api.EventModelCall), Payload: string(modelPayload)},
+		{ID: "attempt-1", SessionID: "child-job", Seq: 1, Kind: string(api.EventToolAttemptStarted), Payload: string(attemptPayload)},
+	}
+	app := &App{Store: store, EventLog: backend, JobLock: &countingLock{allow: true}}
+
+	attempts, err := app.ListUnknownToolAttempts(context.Background(), "child-job", "main")
+	if err != nil {
+		t.Fatalf("list single-Agent attempts: %v", err)
+	}
+	if len(attempts) != 1 || attempts[0].ID != callID {
+		t.Fatalf("unexpected single-Agent attempts: %+v", attempts)
+	}
+	if err := app.ResolveToolAttempt(context.Background(), "child-job", "main", callID,
+		"completed", "provider confirms the side effect completed"); err != nil {
+		t.Fatalf("resolve single-Agent attempt: %v", err)
+	}
+	events, err := (eventlog.StoreAdapter{Backend: backend}).Load(context.Background(), "child-job")
+	if err != nil {
+		t.Fatalf("reload child session: %v", err)
+	}
+	replayed, err := eventlog.Replay(events)
+	if err != nil {
+		t.Fatalf("replay reconciled child session: %v", err)
+	}
+	if len(replayed.UnknownToolAttempts) != 0 {
+		t.Fatalf("single-Agent session still has unknown attempts: %+v", replayed.UnknownToolAttempts)
 	}
 }
