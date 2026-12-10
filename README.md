@@ -184,6 +184,10 @@ resume 时用这份过期数据重建 DAG 会和内存里真实发生过的事�
   就拒绝执行任务。
 - **DAG 执行引擎**（`plugins/orchestrate/dag`）：步骤依赖校验（含环检测）、按依赖批次并发执行、
   落 Store、Steer 的"受影响下游节点"计算（文档第 5.2 节"双轨执行引擎"）。
+- **单 Agent 工具并发预算**：一个模型响应包含多个并行工具调用时，`session.Agent` 使用固定
+  Worker Pool 限制同时执行的工具函数数，默认上限为 4；`loop.App.MaxConcurrentTools`
+  可由宿主装配时调整。需要确认或声明为不可逆的工具调用仍按原规则串行，结果按模型原始调用顺序
+  返回。该预算独立于 Multi-Agent 子任务并发预算，不限制主 Agent 动态决定的委派任务数量。
 - **动态规划器**（`plugins/orchestrate/planner`）：调用一次模型把任务拆成 JSON 步骤列表；
   失败后 `Replan` 把已完成步骤的结果和失败原因喂回模型，重新规划剩余步骤
   （文档第 11.2 节 Level 2，纠正动作走和普通步骤一样的 agent/权限路径）。
