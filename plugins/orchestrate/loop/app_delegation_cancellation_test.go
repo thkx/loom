@@ -1,10 +1,9 @@
 package loop
 
 import (
-	"errors"
 	"testing"
 
-	"github.com/thkx/loom/kernel/router"
+	"github.com/thkx/loom/plugins/llm/router"
 	"github.com/thkx/loom/kernel/session"
 	"github.com/thkx/loom/plugins/orchestrate/delegation"
 	"github.com/thkx/loom/plugins/store/sqlite"
@@ -47,7 +46,7 @@ func TestCancelledChildJobRemainsCancelledAcrossRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read cancelled child snapshot: %v", err)
 	}
-	if status != "cancelled" || !errors.Is(errors.New(errMsg), session.ErrCanceledByUser) {
+	if status != "cancelled" || errMsg != session.ErrCanceledByUser.Error() {
 		t.Fatalf("child snapshot = (%q, %q), want cancelled/user cancellation", status, errMsg)
 	}
 
