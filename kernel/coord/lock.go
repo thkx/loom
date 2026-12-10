@@ -12,9 +12,16 @@ package coord
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/gofrs/flock"
 )
 
 // Locker 是 JobLock 的接口契约（对应设计文档的 JobLock 类型）。命名为 Locker 而不是
@@ -80,4 +87,113 @@ func (l *InProcessLock) Release(_ context.Context, jobID, holder string) error {
 
 func (l *InProcessLock) Renew(_ context.Context, _, _ string, _ time.Duration) error {
 	return nil // 见类型注释：内存实现没有超时概念，续期无意义
+}
+
+
+// FileLock coordinates Job execution between independent Loom processes sharing
+// the same local SQLite database. The lock directory is derived from the canonical
+// database path so different working directories cannot create independent lock sets.
+type FileLock struct {
+	mu      sync.Mutex
+	root    string
+	holders map[string]fileLockHolder
+}
+
+type fileLockHolder struct {
+	holder string
+	lock   *flock.Flock
+}
+
+// NewFileLock creates a process-shared lock set for an existing SQLite database file.
+// Network filesystems and hard-link aliases are outside this local-process guarantee.
+func NewFileLock(databasePath string) (*FileLock, error) {
+	if strings.TrimSpace(databasePath) == "" || databasePath == ":memory:" || strings.HasPrefix(databasePath, "file:") {
+		return nil, fmt.Errorf("coord: file JobLock requires a filesystem SQLite database path")
+	}
+	absolute, err := filepath.Abs(databasePath)
+	if err != nil {
+		return nil, fmt.Errorf("coord: resolve database path: %w", err)
+	}
+	canonical, err := filepath.EvalSymlinks(absolute)
+	if err != nil {
+		return nil, fmt.Errorf("coord: canonicalize database path %q: %w", absolute, err)
+	}
+	info, err := os.Stat(canonical)
+	if err != nil {
+		return nil, fmt.Errorf("coord: inspect database path %q: %w", canonical, err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("coord: database path %q is not a regular file", canonical)
+	}
+	root := canonical + ".locks"
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return nil, fmt.Errorf("coord: create JobLock directory: %w", err)
+	}
+	if err := os.Chmod(root, 0o700); err != nil {
+		return nil, fmt.Errorf("coord: secure JobLock directory: %w", err)
+	}
+	return &FileLock{root: root, holders: make(map[string]fileLockHolder)}, nil
+}
+
+func (l *FileLock) lockPath(jobID string) string {
+	sum := sha256.Sum256([]byte(jobID))
+	return filepath.Join(l.root, hex.EncodeToString(sum[:])+".lock")
+}
+
+func (l *FileLock) Acquire(ctx context.Context, jobID, holder string) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, context.Cause(ctx)
+	}
+	if strings.TrimSpace(jobID) == "" || strings.TrimSpace(holder) == "" {
+		return false, fmt.Errorf("coord: job ID and holder are required")
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if _, exists := l.holders[jobID]; exists {
+		return false, nil
+	}
+	lock := flock.New(l.lockPath(jobID), flock.SetPermissions(0o600))
+	ok, err := lock.TryLock()
+	if err != nil {
+		_ = lock.Unlock()
+		return false, fmt.Errorf("coord: acquire file lock for job %q: %w", jobID, err)
+	}
+	if !ok {
+		_ = lock.Unlock()
+		return false, nil
+	}
+	l.holders[jobID] = fileLockHolder{holder: holder, lock: lock}
+	return true, nil
+}
+
+func (l *FileLock) Release(_ context.Context, jobID, holder string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	current, ok := l.holders[jobID]
+	if !ok {
+		return fmt.Errorf("coord: job %q is not held by this FileLock", jobID)
+	}
+	if current.holder != holder {
+		return fmt.Errorf("coord: job %q holder mismatch: have %q, got %q", jobID, current.holder, holder)
+	}
+	if err := current.lock.Unlock(); err != nil {
+		return fmt.Errorf("coord: release file lock for job %q: %w", jobID, err)
+	}
+	delete(l.holders, jobID)
+	return nil
+}
+
+// Renew has no lease to extend for an OS file lock. It verifies that this instance
+// still owns a live lock; the kernel releases the lock automatically on process exit.
+func (l *FileLock) Renew(_ context.Context, jobID, holder string, _ time.Duration) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	current, ok := l.holders[jobID]
+	if !ok || current.holder != holder {
+		return fmt.Errorf("coord: cannot renew unowned job lock %q", jobID)
+	}
+	if !current.lock.Locked() {
+		return fmt.Errorf("coord: OS lock for job %q is no longer held", jobID)
+	}
+	return nil
 }

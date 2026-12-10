@@ -99,6 +99,7 @@ func (a *App) delegationRuntime() (*delegation.Runtime, error) {
 	return &delegation.Runtime{
 		Store:    store,
 		Children: delegatedChildExecutor{app: a},
+		JobLock:  a.JobLock,
 		Policy:   delegation.RuntimePolicy{MaxTasks: maxTasks, MaxConcurrent: maxConcurrent},
 		NewJobID: session.NewID,
 		ValidateAgent: func(name string) error {

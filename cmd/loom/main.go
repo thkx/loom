@@ -366,6 +366,11 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 	if err != nil {
 		fatal(err)
 	}
+	jobLock, err := coord.NewFileLock(dbPath)
+	if err != nil {
+		st.Close()
+		fatal(fmt.Errorf("初始化跨进程任务锁失败: %w", err))
+	}
 	// Do not recover all running Jobs at startup. Another Loom process may still own them;
 	// interrupted Jobs are recovered lazily by Resume while holding their Job execution lock.
 	factStore := facts.Adapter{Backend: st}
@@ -526,11 +531,8 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 	app := &loop.App{WorkspaceID: workspaceID, WorkspacePath: workDir,
 		Host: host, Router: r, Store: st, Gate: gate, Sess: sess,
 		Classify: classifier, Plan: pl, MaxReplan: 2, Approver: approver, ReviewedAgents: reviewed,
-		// personal profile 默认值：单进程内存锁（docs/TEAM_PROFILE.md 第2.3节落地顺序第②步）。
-		// 只有 App.Resume 真的会调用它（run 路径每次生成全新 jobID，不存在跨进程冲突，
-		// App.RunTask/runSingleAgent/runDAG 完全不碰这个字段）——这里统一装配一次，
-		// 不需要按命令分别判断要不要传。
-		JobLock: coord.NewInProcessLock(),
+		// Resume, child Jobs, and Reconcile share one canonical database-derived lock set.
+		JobLock: jobLock,
 		// EventLog 默认开启（docs/SESSION_LOG.md 第4节第6步的建议：会话日志承担 resume
 		// 恢复步骤内部历史这个核心功能，不该默认关闭）。st 是 *sqlite.Store，隐式满足
 		// eventlog.Backend（AppendEvent/LoadEvents 操作的就是 eventlog.Row）。
@@ -757,9 +759,13 @@ func cmdReconcile(args []string) {
 		fatal(err)
 	}
 	defer st.Close()
+	jobLock, err := coord.NewFileLock(*dbPath)
+	if err != nil {
+		fatal(fmt.Errorf("初始化跨进程任务锁失败: %w", err))
+	}
 	app := &loop.App{
 		WorkspaceID: workspaceID, WorkspacePath: root,
-		Store: st, EventLog: st, JobLock: coord.NewInProcessLock(),
+		Store: st, EventLog: st, JobLock: jobLock,
 	}
 
 	if len(rest) == 3 && rest[2] == "list" {

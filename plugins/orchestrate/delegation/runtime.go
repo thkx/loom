@@ -2,9 +2,12 @@ package delegation
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
+
+	"github.com/thkx/loom/kernel/coord"
 	"sync"
 )
 
@@ -40,6 +43,7 @@ type Runtime struct {
 	Policy        RuntimePolicy
 	NewJobID      func() string
 	ValidateAgent func(name string) error
+	JobLock       coord.Locker
 }
 
 // Execute persists the complete plan before launching any child. Task count is dynamic
@@ -189,7 +193,7 @@ func (r *Runtime) Execute(ctx context.Context, parentJobID, toolCallID string, p
 	return out, nil
 }
 
-func (r *Runtime) executeOne(ctx context.Context, parentJobID, toolCallID string, execution Execution, allReports map[string]Report) (Report, error) {
+func (r *Runtime) executeOne(ctx context.Context, parentJobID, toolCallID string, execution Execution, allReports map[string]Report) (result Report, retErr error) {
 	// A previously persisted terminal report is authoritative. Do not reconstruct or
 	// rewrite it: the child Job may have been compacted or its result snapshot expired.
 	if execution.Report != nil {
@@ -204,6 +208,24 @@ func (r *Runtime) executeOne(ctx context.Context, parentJobID, toolCallID string
 		return Report{}, fmt.Errorf("ensure child job for task %s: %w", execution.Task.ID, err)
 	}
 	execution.ChildJobID = childID
+
+	// Child ownership covers recovery inspection, execution, terminal JobEnd, and
+	// report persistence. Direct Resume uses the same database-derived JobLock.
+	if r.JobLock != nil {
+		holder := fmt.Sprintf("delegation:%p", r)
+		ok, err := r.JobLock.Acquire(ctx, childID, holder)
+		if err != nil {
+			return Report{}, fmt.Errorf("acquire child Job lock %s: %w", childID, err)
+		}
+		if !ok {
+			return Report{}, fmt.Errorf("child Job %s is already owned by another execution", childID)
+		}
+		defer func() {
+			if err := r.JobLock.Release(context.Background(), childID, holder); err != nil {
+				retErr = errors.Join(retErr, fmt.Errorf("release child Job lock %s: %w", childID, err))
+			}
+		}()
+	}
 	if execution.Status == ExecutionPlanned {
 		execution.Status = ExecutionRunning
 	}
