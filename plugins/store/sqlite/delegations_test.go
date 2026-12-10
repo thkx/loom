@@ -458,6 +458,9 @@ func TestIsDelegatedChildJob(t *testing.T) {
 	if err := store.JobStart("ordinary", "ordinary task", "workspace", "/workspace"); err != nil {
 		t.Fatalf("start ordinary job: %v", err)
 	}
+	if err := store.JobStart("child", "child task", "workspace", "/workspace"); err != nil {
+		t.Fatalf("start child job: %v", err)
+	}
 	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{
 		{ID: "child-task", Agent: "worker", Objective: "child objective"},
 	}}
