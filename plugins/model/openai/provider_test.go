@@ -23,12 +23,12 @@ func TestChatParsesProviderUsageDetails(t *testing.T) {
 		{
 			name:  "OpenAI cached tokens and derived miss",
 			usage: `{"prompt_tokens":100,"completion_tokens":20,"prompt_tokens_details":{"cached_tokens":60},"completion_tokens_details":{"reasoning_tokens":8}}`,
-			want: api.Usage{Prompt: 100, Completion: 20, CacheHit: 60, CacheMiss: 40, CacheUsageAvailable: true, Reasoning: 8, ReasoningUsageAvailable: true},
+			want:  api.Usage{Prompt: 100, Completion: 20, CacheHit: 60, CacheMiss: 40, CacheUsageAvailable: true, Reasoning: 8, ReasoningUsageAvailable: true},
 		},
 		{
 			name:  "provider without optional metrics",
 			usage: `{"prompt_tokens":100,"completion_tokens":20}`,
-			want: api.Usage{Prompt: 100, Completion: 20},
+			want:  api.Usage{Prompt: 100, Completion: 20},
 		},
 	}
 
