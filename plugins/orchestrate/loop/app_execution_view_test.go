@@ -30,7 +30,6 @@ func TestAppExecutionViewUsesConfiguredReadStoreAndEventLog(t *testing.T) {
 	}
 }
 
-
 func TestAppExecutionViewRejectsOtherWorkspace(t *testing.T) {
 	store, err := sqlite.Open(filepath.Join(t.TempDir(), "app-execution-view-workspace.db"))
 	if err != nil {
