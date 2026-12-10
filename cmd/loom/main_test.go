@@ -106,7 +106,6 @@ func TestMemoryExportCommandIsWorkspaceScopedAndRefusesOverwrite(t *testing.T) {
 	}
 }
 
-
 func TestInspectExecutionViewReadsExistingJobWithoutModelConfiguration(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "loom.db")
 	store, err := sqlite.Open(dbPath)
