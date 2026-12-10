@@ -339,3 +339,12 @@ func (s *Store) EnsureDelegatedJob(
 	}
 	return childID, "running", true, nil
 }
+
+
+// IsDelegatedChildJob reports whether a Job was created as a child of a durable
+// delegation invocation. Such Jobs must never receive the parent-only delegation tool.
+func (s *Store) IsDelegatedChildJob(jobID string) (bool, error) {
+	var exists int
+	err := s.DB.QueryRow("SELECT EXISTS(SELECT 1 FROM delegation_tasks WHERE child_job=?)", jobID).Scan(&exists)
+	return exists == 1, err
+}
