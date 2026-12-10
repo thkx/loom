@@ -178,7 +178,6 @@ func TestBuildRequiresExistingParentAndReadDependencies(t *testing.T) {
 	}
 }
 
-
 func TestSummarizeModelCallProjectsUsageWithoutModelContent(t *testing.T) {
 	usage := api.Usage{
 		Prompt: 120, Completion: 30, TokenUsageAvailable: true,
