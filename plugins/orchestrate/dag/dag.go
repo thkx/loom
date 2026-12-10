@@ -329,7 +329,7 @@ func (d *DAG) ResetWith(id string, persist func([]StepReset) error) error {
 		}
 		resets = append(resets, StepReset{
 			ID: s.ID, Agent: s.Agent, Input: s.Input,
-			DependsOn: append([]string(nil), s.DependsOn...),
+			DependsOn:  append([]string(nil), s.DependsOn...),
 			Generation: s.Generation,
 		})
 	}

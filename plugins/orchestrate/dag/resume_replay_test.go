@@ -221,7 +221,7 @@ func TestRunOneUsesFreshSessionAfterSteerGeneration(t *testing.T) {
 	backend.rows["job-steered:a"] = []eventlog.Row{
 		{ID: "old-final", SessionID: "job-steered:a", Seq: 0, Kind: "model_call",
 			Payload: mustMarshal(t, struct {
-				Request api.Request `json:"request"`
+				Request  api.Request  `json:"request"`
 				Response api.Response `json:"response"`
 			}{Response: api.Response{Content: "stale answer"}})},
 	}
