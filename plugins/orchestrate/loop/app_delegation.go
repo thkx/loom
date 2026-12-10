@@ -366,8 +366,8 @@ func (a *App) buildParentAgentFromJob(jobID string) (*session.Agent, error) {
 	if taskAgent == "" {
 		return nil, fmt.Errorf("parent Agent identity is not persisted for job %s; refusing to resume with an arbitrary Agent", jobID)
 	}
-	if cfg, ok := a.ReviewedAgents[taskAgent]; ok {
-		return a.buildReviewedAgent(cfg, jobID)
+	if _, ok := a.ReviewedAgents[taskAgent]; ok {
+		return nil, fmt.Errorf("reviewed Agent job %s does not yet support single-Agent history resume", jobID)
 	}
 	return a.buildParentAgent(taskAgent, jobID)
 }
