@@ -34,10 +34,11 @@ type RuntimePolicy struct {
 
 // Runtime coordinates one level of durable child delegation.
 type Runtime struct {
-	Store    RuntimeStore
-	Children ChildExecutor
-	Policy   RuntimePolicy
-	NewJobID func() string
+	Store         RuntimeStore
+	Children      ChildExecutor
+	Policy        RuntimePolicy
+	NewJobID      func() string
+	ValidateAgent func(name string) error
 }
 
 // Execute persists the complete plan before launching any child. Task count is dynamic
@@ -54,6 +55,14 @@ func (r *Runtime) Execute(ctx context.Context, parentJobID, toolCallID string, p
 	}
 	if err := ValidateGraph(plan, r.Policy.MaxTasks); err != nil {
 		return nil, err
+	}
+	if r.ValidateAgent == nil {
+		return nil, fmt.Errorf("delegation runtime requires an Agent definition validator")
+	}
+	for _, task := range plan.Tasks {
+		if err := r.ValidateAgent(task.Agent); err != nil {
+			return nil, fmt.Errorf("task %s Agent %q is not allowed: %w", task.ID, task.Agent, err)
+		}
 	}
 	if r.NewJobID == nil {
 		return nil, fmt.Errorf("delegation runtime requires a child job ID generator")
