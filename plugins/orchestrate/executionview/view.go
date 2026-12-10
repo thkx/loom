@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/thkx/loom/kernel/api"
+	"github.com/thkx/loom/kernel/eventlog"
 	"github.com/thkx/loom/plugins/orchestrate/delegation"
 )
 
@@ -57,10 +58,19 @@ type Event struct {
 }
 
 // Child combines a delegated execution record with its durable Job and event history.
+type UnresolvedToolAttempt struct {
+	ToolCallID   string    `json:"tool_call_id"`
+	ToolName     string    `json:"tool_name"`
+	Idempotent   bool      `json:"idempotent"`
+	Irreversible bool      `json:"irreversible"`
+	StartedAt    time.Time `json:"started_at"`
+}
+
 type Child struct {
-	Execution delegation.Execution `json:"execution"`
-	Job       *Job                 `json:"job,omitempty"`
-	Events    []Event              `json:"events"`
+	Execution          delegation.Execution  `json:"execution"`
+	Job                *Job                  `json:"job,omitempty"`
+	Events             []Event               `json:"events"`
+	UnresolvedAttempts []UnresolvedToolAttempt `json:"unresolved_tool_attempts,omitempty"`
 }
 
 // Delegation groups child executions under the exact parent tool-call identity.
@@ -75,6 +85,7 @@ type Delegation struct {
 type View struct {
 	Parent          Job          `json:"parent"`
 	Events          []Event      `json:"events"`
+	UnresolvedAttempts []UnresolvedToolAttempt `json:"unresolved_tool_attempts,omitempty"`
 	Delegations     []Delegation `json:"delegations"`
 	IntegrityIssues []string     `json:"integrity_issues,omitempty"`
 }
@@ -102,11 +113,11 @@ func (b Builder) Build(ctx context.Context, parentJobID string) (View, error) {
 	if parent.ID != parentJobID {
 		return View{}, fmt.Errorf("store returned job %q for requested parent %q", parent.ID, parentJobID)
 	}
-	parentEvents, err := b.loadEvents(ctx, parentJobID)
+	parentEvents, parentUnknown, err := b.loadEvents(ctx, parentJobID)
 	if err != nil {
 		return View{}, fmt.Errorf("load parent session events: %w", err)
 	}
-	view := View{Parent: parent, Events: parentEvents, Delegations: []Delegation{}}
+	view := View{Parent: parent, Events: parentEvents, UnresolvedAttempts: parentUnknown, Delegations: []Delegation{}}
 	eventSeq := make(map[string]int)
 	for _, event := range parentEvents {
 		if event.ToolCallID != "" {
@@ -162,7 +173,7 @@ func (b Builder) Build(ctx context.Context, parentJobID string) (View, error) {
 					return View{}, fmt.Errorf("store returned child job %q for requested job %q", job.ID, execution.ChildJobID)
 				}
 				child.Job = &job
-				child.Events, err = b.loadEvents(ctx, execution.ChildJobID)
+				child.Events, child.UnresolvedAttempts, err = b.loadEvents(ctx, execution.ChildJobID)
 				if err != nil {
 					return View{}, fmt.Errorf("load child session events %s: %w", execution.ChildJobID, err)
 				}
@@ -189,28 +200,40 @@ func (b Builder) Build(ctx context.Context, parentJobID string) (View, error) {
 	return view, nil
 }
 
-func (b Builder) loadEvents(ctx context.Context, sessionID string) ([]Event, error) {
+func (b Builder) loadEvents(ctx context.Context, sessionID string) ([]Event, []UnresolvedToolAttempt, error) {
 	raw, err := b.Log.Load(ctx, sessionID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	out := make([]Event, 0, len(raw))
 	lastSeq := -1
 	for _, event := range raw {
 		if event.SessionID != sessionID {
-			return nil, fmt.Errorf("session log returned event for session %q while reading %q", event.SessionID, sessionID)
+			return nil, nil, fmt.Errorf("session log returned event for session %q while reading %q", event.SessionID, sessionID)
 		}
 		if event.Seq <= lastSeq {
-			return nil, fmt.Errorf("session %s events are not strictly ordered at sequence %d", sessionID, event.Seq)
+			return nil, nil, fmt.Errorf("session %s events are not strictly ordered at sequence %d", sessionID, event.Seq)
 		}
 		lastSeq = event.Seq
 		summary, err := summarizeEvent(event)
 		if err != nil {
-			return nil, fmt.Errorf("decode session %s event %d (%s): %w", sessionID, event.Seq, event.Kind, err)
+			return nil, nil, fmt.Errorf("decode session %s event %d (%s): %w", sessionID, event.Seq, event.Kind, err)
 		}
 		out = append(out, summary)
 	}
-	return out, nil
+	replay, err := eventlog.Replay(raw)
+	if err != nil {
+		return nil, nil, fmt.Errorf("replay session %s for unresolved tool attempts: %w", sessionID, err)
+	}
+	unknown := make([]UnresolvedToolAttempt, 0, len(replay.UnknownToolAttempts))
+	for _, attempt := range replay.UnknownToolAttempts {
+		unknown = append(unknown, UnresolvedToolAttempt{
+			ToolCallID: attempt.ID, ToolName: attempt.Name,
+			Idempotent: attempt.Idempotent, Irreversible: attempt.Irreversible,
+			StartedAt: attempt.StartedAt,
+		})
+	}
+	return out, unknown, nil
 }
 
 func summarizeEvent(event api.SessionEvent) (Event, error) {
@@ -259,7 +282,15 @@ func summarizeEvent(event api.SessionEvent) (Event, error) {
 		out.Executed, out.Completed = &executed, &completed
 		out.Summary = fmt.Sprintf("tool call outcome: action=%s approved=%t", payload.Action, payload.Approved)
 	case api.EventToolAttemptReconciled:
-		out.Summary = "tool attempt reconciled"
+		var payload struct {
+			ID string `json:"id"`
+			Resolution string `json:"resolution"`
+		}
+		if err := json.Unmarshal(event.Payload, &payload); err != nil {
+			return Event{}, err
+		}
+		out.ToolCallID = payload.ID
+		out.Summary = "tool attempt reconciled: " + payload.Resolution
 	case api.EventStepBoundary:
 		out.Summary = "agent step boundary"
 	default:
