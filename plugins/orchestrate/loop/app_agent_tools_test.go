@@ -10,6 +10,7 @@ import (
 	"github.com/thkx/loom/kernel/perm"
 	"github.com/thkx/loom/kernel/plugin"
 	"github.com/thkx/loom/plugins/llm/router"
+	"github.com/thkx/loom/plugins/orchestrate/delegation"
 	"github.com/thkx/loom/plugins/store/sqlite"
 )
 
@@ -91,5 +92,56 @@ func TestBuildAgentWithExtraToolsRequiresDurableEventLog(t *testing.T) {
 func TestDelegateTasksToolSchemaIsValidJSON(t *testing.T) {
 	if !json.Valid([]byte(delegateTasksSchema)) {
 		t.Fatalf("delegate_tasks schema is not valid JSON: %s", delegateTasksSchema)
+	}
+}
+
+func TestResumeDoesNotGiveDelegatedChildParentOnlyTool(t *testing.T) {
+	host := plugin.NewHost()
+	for _, name := range []string{"parent", "child"} {
+		if err := host.Slots.Provide(api.SlotAgentDef, name, api.AgentDef{
+			Name: name, System: "test", MaxSteps: 1,
+		}); err != nil {
+			t.Fatalf("register AgentDef %q: %v", name, err)
+		}
+	}
+	store, err := sqlite.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+	for _, job := range []struct{ id, agent string }{
+		{id: "parent-job", agent: "parent"},
+		{id: "child-job", agent: "child"},
+	} {
+		if err := store.JobStart(job.id, "task", "workspace", "/workspace"); err != nil {
+			t.Fatalf("start %s: %v", job.id, err)
+		}
+		if err := store.SetJobAgent(job.id, job.agent); err != nil {
+			t.Fatalf("persist %s Agent: %v", job.id, err)
+		}
+	}
+	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{
+		{ID: "child-task", Agent: "child", Objective: "do child work"},
+	}}
+	if _, err := store.CreateDelegationPlan("parent-job", "delegate-call", plan, map[string]string{"child-task": "child-job"}); err != nil {
+		t.Fatalf("persist delegation plan: %v", err)
+	}
+	app := &App{
+		Host: host, Router: router.New(), Store: store, EventLog: store,
+		Gate: perm.NewGate(perm.PersonalIdentity()),
+	}
+	parent, err := app.buildParentAgentFromJob("parent-job")
+	if err != nil {
+		t.Fatalf("restore parent Agent: %v", err)
+	}
+	if _, ok := parent.Tools["delegate_tasks"]; !ok {
+		t.Fatal("restored parent Agent lost its delegation capability")
+	}
+	child, err := app.buildParentAgentFromJob("child-job")
+	if err != nil {
+		t.Fatalf("restore child Agent: %v", err)
+	}
+	if _, ok := child.Tools["delegate_tasks"]; ok {
+		t.Fatal("restored child Agent inherited the parent-only delegation tool")
 	}
 }
