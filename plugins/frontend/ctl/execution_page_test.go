@@ -146,3 +146,50 @@ func TestBuildExecutionTimelineCombinesAndSortsAgents(t *testing.T) {
 		t.Fatalf("parent event should sort second: %#v", got[1])
 	}
 }
+
+
+func TestAggregateUsageCountsParentAndChildModelCallsOnce(t *testing.T) {
+	view := executionview.View{
+		Parent: executionview.Job{Agent: "planner"},
+		Events: []executionview.Event{
+			{Kind: api.EventModelCall, Usage: api.Usage{Prompt: 100, Completion: 20, TokenUsageAvailable: true, CacheHit: 70, CacheMiss: 30, CacheUsageAvailable: true}},
+		},
+		Delegations: []executionview.Delegation{
+			{Children: []executionview.Child{
+				{
+					Execution: delegation.Execution{Task: delegation.Task{Agent: "researcher"}},
+					Events: []executionview.Event{
+						{Kind: api.EventModelCall, Usage: api.Usage{Prompt: 50, Completion: 10, TokenUsageAvailable: true, CacheHit: 20, CacheMiss: 30, CacheUsageAvailable: true}},
+					},
+				},
+			}},
+		},
+	}
+	total, agents := aggregateUsage(view)
+	if total.Calls != 2 || total.Prompt != 150 || total.Completion != 30 || total.CacheHit != 90 || total.CacheMiss != 60 {
+		t.Fatalf("unexpected total usage: %+v", total)
+	}
+	if len(agents) != 2 || agents[0].Agent != "planner" || agents[1].Agent != "researcher" {
+		t.Fatalf("unexpected agent usage: %+v", agents)
+	}
+	if agents[0].Prompt != 100 || agents[1].Prompt != 50 {
+		t.Fatalf("usage attribution mismatch: %+v", agents)
+	}
+}
+
+func TestAggregateUsageMarksMissingMetricsUnavailable(t *testing.T) {
+	view := executionview.View{
+		Parent: executionview.Job{Agent: "planner"},
+		Events: []executionview.Event{
+			{Kind: api.EventModelCall, Usage: api.Usage{Prompt: 100, Completion: 20, TokenUsageAvailable: true, CacheHit: 100, CacheMiss: 0, CacheUsageAvailable: true}},
+			{Kind: api.EventModelCall, Usage: api.Usage{Prompt: 50, Completion: 10}},
+		},
+	}
+	total, _ := aggregateUsage(view)
+	if total.TokensAvailable {
+		t.Fatal("partial token data must not be presented as complete")
+	}
+	if total.CacheAvailable {
+		t.Fatal("partial cache data must not be presented as complete")
+	}
+}
