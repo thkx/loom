@@ -84,7 +84,7 @@ func TestHandleExecutionPageRendersSQLiteExecutionView(t *testing.T) {
 
 func TestExecutionPageRefreshesOnlyRunningJobs(t *testing.T) {
 	for _, tc := range []struct {
-		status string
+		status  string
 		refresh bool
 	}{
 		{status: "running", refresh: true},
