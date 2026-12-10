@@ -50,7 +50,7 @@ type Router struct {
 	tbl     atomic.Pointer[routeTable]
 	mu      sync.Mutex
 	Budget  *budget.Budget // 顶层预算（可为 nil：不限额）
-	OnUsage func(route, model string, in, out int, cost float64)
+	OnUsage func(ctx context.Context, route, model string, usage api.Usage, cost float64, estimated bool)
 
 	// Policy 决定候选模型的尝试顺序并从反馈里学习（如 bandit.LinUCB）；为 nil 时保持
 	// Config.Routes 里声明的固定顺序。Lambda/CostRef 控制 bandit.Reward 怎么权衡质量和成本。
@@ -313,15 +313,17 @@ func (r *Router) Do(ctx context.Context, req api.Request) (resp *api.Response, e
 		}
 		resp, err := r.callModel(ctx, alias, spec.Name, chat, pool, req)
 		if err == nil {
-			in, out := resp.Usage.Prompt, resp.Usage.Completion
-			if in == 0 && out == 0 {
-				in, out = estIn, estimateTokens([]api.Message{{Content: resp.Content}})
+			usage := resp.Usage
+			estimated := usage.Prompt == 0 && usage.Completion == 0
+			if estimated {
+				usage.Prompt = estIn
+				usage.Completion = estimateTokens([]api.Message{{Content: resp.Content}})
 			}
-			cost := price.Cost(in, out)
+			cost := price.Cost(usage.Prompt, usage.Completion)
 			commit(cost)
 			resp.Model = alias
 			if r.OnUsage != nil {
-				r.OnUsage(route, alias, in, out, cost)
+				r.OnUsage(ctx, route, alias, usage, cost, estimated)
 			}
 			// 记下这次用的特征（和待回填的决策日志，如果写了的话），供之后（可能在另一个
 			// ctx 里）调用的 Feedback 使用——见 Router.fc 的说明。记的是"实际成功调用的
