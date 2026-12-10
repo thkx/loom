@@ -413,3 +413,35 @@ func TestEnsureDelegatedJobReturnsTerminalJobWithoutRecreatingIt(t *testing.T) {
 		t.Fatalf("child job row count = %d, want exactly one", count)
 	}
 }
+
+func TestCreateDelegationPlanRejectsCycleBeforePersistence(t *testing.T) {
+	store := openDelegationStore(t)
+	plan := delegation.Plan{
+		Version: delegation.ContractVersion,
+		Tasks: []delegation.Task{
+			{ID: "first", Agent: "researcher", Objective: "Research", DependsOn: []string{"second"}},
+			{ID: "second", Agent: "reviewer", Objective: "Review", DependsOn: []string{"first"}},
+		},
+	}
+	if _, err := store.CreateDelegationPlan("parent-job", "tool-call-cycle", plan, map[string]string{
+		"first": "child-first",
+		"second": "child-second",
+	}); err == nil {
+		t.Fatal("expected cyclic delegation plan to be rejected by the persistence boundary")
+	}
+	records, err := store.ListDelegationExecutions("parent-job", "tool-call-cycle")
+	if err != nil {
+		t.Fatalf("list records after rejected plan: %v", err)
+	}
+	if len(records) != 0 {
+		t.Fatalf("cyclic plan must not leave persisted child records: %+v", records)
+	}
+	var plans int
+	if err := store.DB.QueryRow(`SELECT COUNT(*) FROM delegation_plans WHERE parent_job=? AND tool_call_id=?`,
+		"parent-job", "tool-call-cycle").Scan(&plans); err != nil {
+		t.Fatalf("count persisted plans: %v", err)
+	}
+	if plans != 0 {
+		t.Fatalf("cyclic plan left %d persisted plan rows, want zero", plans)
+	}
+}
