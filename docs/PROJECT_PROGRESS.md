@@ -138,3 +138,17 @@ For code changes, record the branch, PR, exact head SHA, and CI run/result separ
 
 
 - Follow-up design decision: prefer a one-step `main` DAG for the parent conversation, with child executions in separate durable jobs linked by delegation records. Do not put child steps into the parent's DAG. This preserves the existing Resume substrate while keeping parent conversation and child execution lifecycles distinct; Steer must route to the parent `job:main` session.
+
+
+### Multi-Agent implementation update (2026-12-10)
+
+- Consolidated the active contract work onto PR #46 (`feature/multi-agent-contract-v1-main`, based directly on `main`). PR #48 was identified as a duplicate contract-only branch stacked on the reliability integration candidate; no further implementation is being added there.
+- PR #46 now includes the versioned delegation plan/report contract plus a SQLite persistence slice:
+  - atomic creation of all child execution identities for one parent job + tool-call ID;
+  - stable child job IDs on idempotent retry of the same tool call;
+  - rejection when the same parent/tool-call identity is reused with a different plan;
+  - durable child execution status and report records;
+  - report ownership/status validation and immutable terminal results.
+- Added tests for plan ordering, idempotent retry, conflicting plan reuse, transaction rollback on child-ID uniqueness conflict, report ownership, status consistency, and terminal immutability.
+- Latest PR #46 head: `c2a6103029057c71eb3ea76a1b2859325a88a274`; exact-head CI run `48440536357` is queued. The earlier contract-only head passed CI run `48353732068`; that result does not validate the newer persistence code.
+- This slice persists child identities and outcomes but does not yet launch Agents or expose a delegation tool. Runtime integration and recovery tests remain outstanding.
