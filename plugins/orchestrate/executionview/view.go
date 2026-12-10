@@ -323,10 +323,28 @@ func validateExecution(execution delegation.Execution) error {
 		return fmt.Errorf("delegation %s task %s has unknown status %q",
 			execution.ToolCallID, execution.Task.ID, execution.Status)
 	}
-	if execution.Report != nil {
+	expectedReport := map[delegation.ExecutionStatus]delegation.ReportStatus{
+		delegation.ExecutionCompleted: delegation.ReportCompleted,
+		delegation.ExecutionFailed:    delegation.ReportFailed,
+		delegation.ExecutionBlocked:   delegation.ReportBlocked,
+		delegation.ExecutionCancelled: delegation.ReportCancelled,
+	}[execution.Status]
+	if expectedReport == "" && execution.Report != nil {
+		return fmt.Errorf("non-terminal delegation %s task %s unexpectedly has a final report",
+			execution.ToolCallID, execution.Task.ID)
+	}
+	if expectedReport != "" {
+		if execution.Report == nil {
+			return fmt.Errorf("terminal delegation %s task %s is missing its final report",
+				execution.ToolCallID, execution.Task.ID)
+		}
 		if err := execution.Report.Validate(execution.Task); err != nil {
 			return fmt.Errorf("delegation %s task %s has invalid persisted report: %w",
 				execution.ToolCallID, execution.Task.ID, err)
+		}
+		if execution.Report.Status != expectedReport {
+			return fmt.Errorf("delegation %s task %s report status %q does not match execution status %q",
+				execution.ToolCallID, execution.Task.ID, execution.Report.Status, execution.Status)
 		}
 	}
 	return nil
