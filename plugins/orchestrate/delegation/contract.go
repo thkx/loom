@@ -7,7 +7,6 @@ import (
 	"math"
 	"strings"
 	"time"
-
 )
 
 const ContractVersion = 1
@@ -42,15 +41,15 @@ type AgentSelection struct {
 
 // ContextRef points to existing context; task contracts should not duplicate large histories.
 type ContextRef struct {
-	Kind  string
-	ID    string
-	Scope string
+	Kind  string `json:"kind"`
+	ID    string `json:"id"`
+	Scope string `json:"scope"`
 }
 
 type Budget struct {
-	MaxSteps   int
-	MaxCostUSD float64
-	Deadline   time.Time
+	MaxSteps   int       `json:"max_steps"`
+	MaxCostUSD float64   `json:"max_cost_usd"`
+	Deadline   time.Time `json:"deadline"`
 }
 
 // Task is the bounded, explicit instruction passed from a parent task to one child execution.
@@ -85,14 +84,14 @@ type VerificationEvidence struct {
 
 // Report is the structured handoff from a child to its parent.
 type Report struct {
-	Version          int
-	TaskID           string
-	Status           TaskStatus
-	Summary          string
-	Artifacts        []ArtifactRef
-	Verification     []VerificationEvidence
-	UnresolvedIssues []string
-	Retryable        bool
+	Version          int                    `json:"version"`
+	TaskID           string                 `json:"task_id"`
+	Status           TaskStatus             `json:"status"`
+	Summary          string                 `json:"summary"`
+	Artifacts        []ArtifactRef          `json:"artifacts,omitempty"`
+	Verification     []VerificationEvidence `json:"verification,omitempty"`
+	UnresolvedIssues []string               `json:"unresolved_issues,omitempty"`
+	Retryable        bool                   `json:"retryable,omitempty"`
 }
 
 func (t Task) Validate() error {
