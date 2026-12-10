@@ -22,7 +22,7 @@ type compiledSchema struct {
 
 // Validator compiles each distinct schema once and safely shares it across calls.
 type Validator struct {
-	mu      sync.Mutex
+	mu       sync.Mutex
 	compiled map[string]compiledSchema
 }
 
@@ -81,6 +81,7 @@ func (v *Validator) compiledSchema(raw string) (*jsonschema.Schema, error) {
 	if err == nil {
 		compiler := jsonschema.NewCompiler()
 		compiler.DefaultDraft(jsonschema.Draft2020)
+		compiler.UseLoader(denyExternalSchemaLoader{})
 		err = compiler.AddResource(schemaLocation, doc)
 		if err == nil {
 			compiled, err = compiler.Compile(schemaLocation)
@@ -97,7 +98,7 @@ func rejectRemoteReferences(value any) error {
 	switch current := value.(type) {
 	case map[string]any:
 		for key, child := range current {
-			if key == "$ref" || key == "$dynamicRef" {
+			if key == "$ref" || key == "$dynamicRef" || key == "$recursiveRef" {
 				ref, ok := child.(string)
 				if !ok || !strings.HasPrefix(ref, "#") {
 					return fmt.Errorf("external %s references are not supported: %v", key, child)
@@ -115,4 +116,14 @@ func rejectRemoteReferences(value any) error {
 		}
 	}
 	return nil
+}
+
+
+// denyExternalSchemaLoader is a defense-in-depth boundary. Tool schemas may use
+// embedded/local references, but compilation must never fetch remote or filesystem
+// resources, including custom meta-schemas.
+type denyExternalSchemaLoader struct{}
+
+func (denyExternalSchemaLoader) Load(location string) (any, error) {
+	return nil, fmt.Errorf("external schema resource loading is disabled: %s", location)
 }
