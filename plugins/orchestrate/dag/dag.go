@@ -603,6 +603,7 @@ func (e *Executor) reportSaveError(job, id string, err error) {
 		e.OnSaveError(job, id, err)
 	}
 }
+
 // StepSessionID returns the durable event-log session for one DAG step generation.
 // Generation zero preserves compatibility with event logs written before generation
 // isolation was introduced.
