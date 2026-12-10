@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"strings"
 
 	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/plugins/approval"
@@ -65,6 +66,7 @@ func (s *Server) Serve(listener net.Listener) error {
 	mux.HandleFunc("/approve", s.handleApprove)
 	mux.HandleFunc("/pending-questions", s.handlePendingQ)
 	mux.HandleFunc("/answer", s.handleAnswer)
+	mux.HandleFunc("/execution", s.handleExecutionView)
 	return http.Serve(listener, mux)
 }
 
@@ -263,4 +265,34 @@ func (s *Server) handleAnswer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fmt.Fprintln(w, "ok")
+}
+
+
+// handleExecutionView exposes the durable parent Job projection as a read-only
+// JSON endpoint. It never executes a model/tool or changes Job state.
+func (s *Server) handleExecutionView(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.authenticate(w, r); !ok {
+		return
+	}
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	jobID := strings.TrimSpace(r.URL.Query().Get("job"))
+	if jobID == "" {
+		http.Error(w, "query parameter job is required", http.StatusBadRequest)
+		return
+	}
+	if s.App == nil {
+		http.Error(w, "execution view is unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	view, err := s.App.ExecutionView(r.Context(), jobID)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(view)
 }
