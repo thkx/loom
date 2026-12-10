@@ -3,7 +3,11 @@ package ctl
 import (
 	"html/template"
 	"net/http"
+	"sort"
 	"strings"
+	"time"
+
+	"github.com/thkx/loom/plugins/orchestrate/executionview"
 )
 
 type executionTimelineEntry struct {
@@ -122,7 +126,8 @@ func (s *Server) handleExecutionPage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	data := executionPageData{View: view, Timeline: buildExecutionTimeline(view)}\n\tif err := executionPageTemplate.Execute(w, data); err != nil {
+	data := executionPageData{View: view, Timeline: buildExecutionTimeline(view)}
+\tif err := executionPageTemplate.Execute(w, data); err != nil {
 		return
 	}
 }
