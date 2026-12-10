@@ -99,8 +99,14 @@ func (s *Store) LoadExecutionView(jobID string) (ExecutionView, error) {
 		return ExecutionView{}, fmt.Errorf("job ID is required")
 	}
 
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return ExecutionView{}, err
+	}
+	defer tx.Rollback()
+
 	var view ExecutionView
-	row := s.DB.QueryRow(`SELECT j.id,j.status,COALESCE(j.agent,''),j.created_at,j.ended_at,
+	row := tx.QueryRow(`SELECT j.id,j.status,COALESCE(j.agent,''),j.created_at,j.ended_at,
 		COALESCE(j.spent,0),
 		(SELECT COUNT(*) FROM steps st WHERE st.job=j.id),
 		(SELECT COUNT(*) FROM steps st WHERE st.job=j.id AND st.status='done'),
@@ -112,7 +118,7 @@ func (s *Store) LoadExecutionView(jobID string) (ExecutionView, error) {
 	}
 	view.Job = job
 
-	stepRows, err := s.DB.Query(`SELECT id,COALESCE(agent,''),status,COALESCE(depends_on,''),generation,updated_at
+	stepRows, err := tx.Query(`SELECT id,COALESCE(agent,''),status,COALESCE(depends_on,''),generation,updated_at
 		FROM steps WHERE job=? ORDER BY updated_at ASC,id ASC`, jobID)
 	if err != nil {
 		return ExecutionView{}, err
@@ -139,7 +145,7 @@ func (s *Store) LoadExecutionView(jobID string) (ExecutionView, error) {
 		return ExecutionView{}, err
 	}
 
-	delegationRows, err := s.DB.Query(`SELECT tool_call_id,task_id,task_json,child_job,status,created_at,updated_at
+	delegationRows, err := tx.Query(`SELECT tool_call_id,task_id,task_json,child_job,status,created_at,updated_at
 		FROM delegation_tasks WHERE parent_job=? ORDER BY created_at ASC,ordinal ASC`, jobID)
 	if err != nil {
 		return ExecutionView{}, err
@@ -171,11 +177,57 @@ func (s *Store) LoadExecutionView(jobID string) (ExecutionView, error) {
 		return ExecutionView{}, err
 	}
 
-	view.Usage, err = s.UsageAggregates(jobID)
+	view.Usage, err = usageAggregates(tx, jobID)
 	if err != nil {
 		return ExecutionView{}, err
 	}
+	if err := tx.Commit(); err != nil {
+		return ExecutionView{}, err
+	}
 	return view, nil
+}
+
+type usageQueryer interface {
+	Query(query string, args ...any) (*sql.Rows, error)
+}
+
+func usageAggregates(q usageQueryer, job string) ([]UsageAggregate, error) {
+	query := `SELECT
+		COALESCE(job,''), COALESCE(agent,''), COALESCE(route,''), COALESCE(model,''),
+		COALESCE(SUM(tok_in),0), COALESCE(SUM(tok_out),0),
+		COALESCE(SUM(cache_hit),0), COALESCE(SUM(cache_miss),0),
+		COALESCE(SUM(CASE WHEN cache_available=1 THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN cache_available=0 THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN estimated=1 THEN 1 ELSE 0 END),0),
+		COUNT(*), COALESCE(SUM(cost),0)
+		FROM usage`
+	args := []any{}
+	if job != "" {
+		query += " WHERE job=?"
+		args = append(args, job)
+	}
+	query += " GROUP BY job,agent,route,model ORDER BY job,agent,route,model"
+	rows, err := q.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []UsageAggregate
+	for rows.Next() {
+		var item UsageAggregate
+		if err := rows.Scan(
+			&item.Job, &item.Agent, &item.Route, &item.Model,
+			&item.InputTokens, &item.OutputTokens,
+			&item.CacheHitTokens, &item.CacheMissTokens,
+			&item.CacheAvailableCount, &item.CacheUnavailableCount,
+			&item.EstimatedCount, &item.CallCount, &item.Cost,
+		); err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
 }
 
 type executionJobScanner interface {
