@@ -3,9 +3,13 @@ package delegation
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/thkx/loom/kernel/coord"
 )
 
 type memoryRuntimeStore struct {
@@ -379,5 +383,106 @@ func TestRuntimeResumesPartiallyCompletedParallelWave(t *testing.T) {
 	}
 	if children.runs["b"] != 2 {
 		t.Fatalf("failed task B ran %d times, want one retry", children.runs["b"])
+	}
+}
+
+
+type blockingChildExecutor struct {
+	started chan struct{}
+	release chan struct{}
+}
+
+func (b *blockingChildExecutor) RecoverChild(context.Context, Execution) (Report, bool, error) {
+	return Report{}, false, nil
+}
+
+func (b *blockingChildExecutor) RunChild(ctx context.Context, execution Execution, _ map[string]Report) (Report, error) {
+	close(b.started)
+	select {
+	case <-b.release:
+	case <-ctx.Done():
+		return Report{}, ctx.Err()
+	}
+	return Report{
+		Version: ContractVersion, TaskID: execution.Task.ID, Agent: execution.Task.Agent,
+		Status: ReportCompleted, Summary: "child completed",
+	}, nil
+}
+
+func TestRuntimeChildLockExcludesDirectResumeUntilReportIsPersisted(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "loom.db")
+	if err := os.WriteFile(dbPath, []byte("sqlite placeholder"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	delegationLock, err := coord.NewFileLock(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resumeLock, err := coord.NewFileLock(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	store := newMemoryRuntimeStore()
+	children := &blockingChildExecutor{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	runtime := Runtime{
+		Store: store, Children: children, JobLock: delegationLock,
+		Policy: RuntimePolicy{MaxTasks: 1, MaxConcurrent: 1},
+		ValidateAgent: func(string) error { return nil },
+		NewJobID: func() string { return "stable-child-job" },
+	}
+	plan := Plan{Version: ContractVersion, Tasks: []Task{
+		{ID: "child-task", Agent: "worker", Objective: "perform child work"},
+	}}
+	runResult := make(chan error, 1)
+	go func() {
+		_, runErr := runtime.Execute(context.Background(), "parent-job", "delegate-call", plan)
+		runResult <- runErr
+	}()
+
+	select {
+	case <-children.started:
+	case <-time.After(3 * time.Second):
+		close(children.release)
+		<-runResult
+		t.Fatal("delegated child did not enter execution")
+	}
+
+	// A separate FileLock instance is used by a direct child Resume process.
+	// It must be excluded for the entire delegated child lifecycle.
+	ok, err := resumeLock.Acquire(context.Background(), "stable-child-job", "direct-resume")
+	if err != nil {
+		close(children.release)
+		<-runResult
+		t.Fatalf("direct Resume lock acquisition returned error: %v", err)
+	}
+	if ok {
+		_ = resumeLock.Release(context.Background(), "stable-child-job", "direct-resume")
+		close(children.release)
+		<-runResult
+		t.Fatal("direct Resume acquired a child Job while delegation was executing it")
+	}
+
+	close(children.release)
+	if err := <-runResult; err != nil {
+		t.Fatalf("delegation execution failed: %v", err)
+	}
+	records, err := store.ListDelegationExecutions("parent-job", "delegate-call")
+	if err != nil {
+		t.Fatalf("load persisted child report: %v", err)
+	}
+	if len(records) != 1 || records[0].Report == nil || records[0].Report.Status != ReportCompleted {
+		t.Fatalf("delegated report was not persisted before execution returned: %+v", records)
+	}
+
+	ok, err = resumeLock.Acquire(context.Background(), "stable-child-job", "direct-resume")
+	if err != nil || !ok {
+		t.Fatalf("direct Resume could not acquire child lock after delegation completed: ok=%t err=%v", ok, err)
+	}
+	if err := resumeLock.Release(context.Background(), "stable-child-job", "direct-resume"); err != nil {
+		t.Fatalf("release direct Resume lock: %v", err)
 	}
 }
