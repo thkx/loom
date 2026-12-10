@@ -442,13 +442,29 @@ func (a *App) reconcileDelegationAttempts(ctx context.Context, jobID string, eve
 		if err != nil {
 			return nil, err
 		}
-		reports, err := runtime.Execute(ctx, jobID, unresolved.ID, input.Plan)
+		// The attempt-start event is written before the tool function is invoked.
+		// If no durable plan exists, the crash happened before delegation was
+		// accepted by the runtime. Reconcile as not-executed; never launch children
+		// during recovery for a call that has no durable execution evidence.
+		executions, err := runtime.Store.ListDelegationExecutions(jobID, unresolved.ID)
 		if err != nil {
-			return nil, fmt.Errorf("resume delegated invocation %s: %w", unresolved.ID, err)
+			return nil, fmt.Errorf("inspect persisted delegation invocation %s: %w", unresolved.ID, err)
 		}
-		detail, err := json.Marshal(reports)
-		if err != nil {
-			return nil, fmt.Errorf("encode recovered delegation reports: %w", err)
+		resolution := "completed"
+		var detail string
+		if len(executions) == 0 {
+			resolution = "not_executed"
+			detail = "no durable delegation plan exists; the delegate_tasks function was not accepted by the runtime"
+		} else {
+			reports, err := runtime.Execute(ctx, jobID, unresolved.ID, input.Plan)
+			if err != nil {
+				return nil, fmt.Errorf("resume delegated invocation %s: %w", unresolved.ID, err)
+			}
+			encoded, err := json.Marshal(reports)
+			if err != nil {
+				return nil, fmt.Errorf("encode recovered delegation reports: %w", err)
+			}
+			detail = string(encoded)
 		}
 		maxSeq := -1
 		for _, event := range events {
@@ -462,7 +478,7 @@ func (a *App) reconcileDelegationAttempts(ctx context.Context, jobID string, eve
 			Detail     string `json:"detail"`
 			ResolvedBy string `json:"resolved_by"`
 		}{
-			ID: unresolved.ID, Resolution: "completed", Detail: string(detail), ResolvedBy: "delegation_runtime",
+			ID: unresolved.ID, Resolution: resolution, Detail: detail, ResolvedBy: "delegation_runtime",
 		})
 		if err != nil {
 			return nil, fmt.Errorf("encode delegation reconciliation event: %w", err)
