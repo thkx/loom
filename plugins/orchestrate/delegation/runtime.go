@@ -170,6 +170,15 @@ func (r *Runtime) Execute(ctx context.Context, parentJobID, toolCallID string, p
 }
 
 func (r *Runtime) executeOne(ctx context.Context, parentJobID, toolCallID string, execution Execution, allReports map[string]Report) (Report, error) {
+	// A previously persisted terminal report is authoritative. Do not reconstruct or
+	// rewrite it: the child Job may have been compacted or its result snapshot expired.
+	if execution.Report != nil {
+		if err := execution.Report.Validate(execution.Task); err != nil {
+			return Report{}, fmt.Errorf("validate persisted report for task %s: %w", execution.Task.ID, err)
+		}
+		return *execution.Report, nil
+	}
+
 	childID, _, _, err := r.Store.EnsureDelegatedJob(parentJobID, toolCallID, execution.Task.ID)
 	if err != nil {
 		return Report{}, fmt.Errorf("ensure child job for task %s: %w", execution.Task.ID, err)
