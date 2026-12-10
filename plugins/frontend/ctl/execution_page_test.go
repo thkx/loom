@@ -16,28 +16,50 @@ import (
 
 func TestHandleExecutionPageRendersSQLiteExecutionView(t *testing.T) {
 	store, err := sqlite.Open(filepath.Join(t.TempDir(), "loom.db"))
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer store.Close()
-	if err := store.JobStart("page-job", "<inspect & verify>", "workspace-1", t.TempDir()); err != nil { t.Fatal(err) }
+	if err := store.JobStart("page-job", "<inspect & verify>", "workspace-1", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
 
 	s := &Server{App: &loop.App{Store: store, EventLog: store}}
 	req := httptest.NewRequest(http.MethodGet, "/ui/execution?job=page-job", nil)
 	w := httptest.NewRecorder()
 	s.handleExecutionPage(w, req)
-	if w.Code != http.StatusOK { t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String()) }
-	if got := w.Header().Get("Content-Type"); got != "text/html; charset=utf-8" { t.Fatalf("unexpected content type %q", got) }
-	if got := w.Header().Get("Cache-Control"); got != "no-store" { t.Fatalf("unexpected cache policy %q", got) }
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	if got := w.Header().Get("Content-Type"); got != "text/html; charset=utf-8" {
+		t.Fatalf("unexpected content type %q", got)
+	}
+	if got := w.Header().Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("unexpected cache policy %q", got)
+	}
 	body := w.Body.String()
-	if !strings.Contains(body, "<h1>Execution details</h1>") { t.Fatalf("generic execution heading missing: %s", body) }
-	if strings.Contains(body, "inspect") { t.Fatalf("raw job task leaked into execution page: %s", body) }
+	if !strings.Contains(body, "<h1>Execution details</h1>") {
+		t.Fatalf("generic execution heading missing: %s", body)
+	}
+	if strings.Contains(body, "inspect") {
+		t.Fatalf("raw job task leaked into execution page: %s", body)
+	}
 	job, found, err := store.ExecutionJob(req.Context(), "page-job")
-	if err != nil || !found { t.Fatalf("reload job: found=%t err=%v", found, err) }
-	if job.Status != "running" { t.Fatalf("read-only page mutated job status to %q", job.Status) }
+	if err != nil || !found {
+		t.Fatalf("reload job: found=%t err=%v", found, err)
+	}
+	if job.Status != "running" {
+		t.Fatalf("read-only page mutated job status to %q", job.Status)
+	}
 }
 
 func TestHandleExecutionPageValidatesMethodAndJob(t *testing.T) {
 	s := &Server{}
-	for _, tc := range []struct{name string; req *http.Request; want int}{
+	for _, tc := range []struct {
+		name string
+		req  *http.Request
+		want int
+	}{
 		{"method", httptest.NewRequest(http.MethodPost, "/ui/execution?job=x", nil), http.StatusMethodNotAllowed},
 		{"missing job", httptest.NewRequest(http.MethodGet, "/ui/execution", nil), http.StatusBadRequest},
 		{"missing app", httptest.NewRequest(http.MethodGet, "/ui/execution?job=x", nil), http.StatusServiceUnavailable},
@@ -45,7 +67,9 @@ func TestHandleExecutionPageValidatesMethodAndJob(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			w := httptest.NewRecorder()
 			s.handleExecutionPage(w, tc.req)
-			if w.Code != tc.want { t.Fatalf("expected %d, got %d: %s", tc.want, w.Code, w.Body.String()) }
+			if w.Code != tc.want {
+				t.Fatalf("expected %d, got %d: %s", tc.want, w.Code, w.Body.String())
+			}
 		})
 	}
 }
@@ -57,22 +81,36 @@ func TestHandleExecutionPageUsesServerAuthentication(t *testing.T) {
 	}}}
 	w := httptest.NewRecorder()
 	s.handleExecutionPage(w, httptest.NewRequest(http.MethodGet, "/ui/execution?job=x", nil))
-	if w.Code != http.StatusUnauthorized { t.Fatalf("expected 401, got %d", w.Code) }
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401, got %d", w.Code)
+	}
 }
 
 func TestServeRegistersExecutionPageRoute(t *testing.T) {
 	store, err := sqlite.Open(filepath.Join(t.TempDir(), "loom.db"))
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer store.Close()
-	if err := store.JobStart("page-http", "render through mux", "workspace-1", t.TempDir()); err != nil { t.Fatal(err) }
+	if err := store.JobStart("page-http", "render through mux", "workspace-1", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer listener.Close()
 	s := &Server{App: &loop.App{Store: store, EventLog: store}}
-	go func(){ _ = s.Serve(listener) }()
+	go func() { _ = s.Serve(listener) }()
 	resp, err := http.Get("http://" + listener.Addr().String() + "/ui/execution?job=page-http")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK { t.Fatalf("expected 200, got %d", resp.StatusCode) }
-	if got := resp.Header.Get("Content-Type"); got != "text/html; charset=utf-8" { t.Fatalf("unexpected content type %q", got) }
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200, got %d", resp.StatusCode)
+	}
+	if got := resp.Header.Get("Content-Type"); got != "text/html; charset=utf-8" {
+		t.Fatalf("unexpected content type %q", got)
+	}
 }
