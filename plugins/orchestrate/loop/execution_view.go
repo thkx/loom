@@ -252,7 +252,6 @@ func (a *App) loadDelegationInvocation(
 	return view, nil
 }
 
-
 func delegationInvocationStatus(records []delegation.Execution) (string, error) {
 	if len(records) == 0 {
 		return "not_persisted", nil
