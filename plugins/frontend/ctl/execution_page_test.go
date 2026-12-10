@@ -7,7 +7,11 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
-	"testing"\n\t"time"\n\n\t"github.com/thkx/loom/plugins/orchestrate/delegation"\n\t"github.com/thkx/loom/plugins/orchestrate/executionview"
+	"testing"
+\t"time"
+
+\t"github.com/thkx/loom/plugins/orchestrate/delegation"
+\t"github.com/thkx/loom/plugins/orchestrate/executionview"
 
 	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/plugins/orchestrate/loop"
@@ -114,7 +118,8 @@ func TestServeRegistersExecutionPageRoute(t *testing.T) {
 		t.Fatalf("unexpected content type %q", got)
 	}
 }
-\nfunc TestBuildExecutionTimelineCombinesAndSortsAgents(t *testing.T) {
+
+func TestBuildExecutionTimelineCombinesAndSortsAgents(t *testing.T) {
 	parentTime := time.Date(2026, 12, 10, 10, 0, 2, 0, time.UTC)
 	childTime := parentTime.Add(-time.Second)
 	view := executionview.View{
