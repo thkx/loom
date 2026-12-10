@@ -78,6 +78,16 @@ func TestPlanValidateRejectsInvalidBoundaries(t *testing.T) {
 			mutate: func(p *Plan) { p.Tasks[0].BudgetUSD = -0.1 },
 			max:    2, wantErr: "finite non-negative",
 		},
+		{
+			name:   "unsupported positive budget",
+			mutate: func(p *Plan) { p.Tasks[0].BudgetUSD = 1 },
+			max:    2, wantErr: "per-task budget enforcement is not supported in V1",
+		},
+		{
+			name:   "unsupported context references",
+			mutate: func(p *Plan) { p.Tasks[0].ContextRefs = []string{"workspace://notes/context.md"} },
+			max:    2, wantErr: "context resolution is not supported in V1",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
