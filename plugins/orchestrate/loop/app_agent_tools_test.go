@@ -264,12 +264,12 @@ func TestSimpleRunTaskCompletesWithoutDelegating(t *testing.T) {
 	if status != "done" {
 		t.Fatalf("parent Job status=%q, want done", status)
 	}
-	executions, err := store.ListDelegationExecutions(parentJobID, "")
-	if err != nil {
-		t.Fatalf("list delegation executions: %v", err)
+	var delegationPlans int
+	if err := store.DB.QueryRow("SELECT COUNT(*) FROM delegation_plans WHERE parent_job=?", parentJobID).Scan(&delegationPlans); err != nil {
+		t.Fatalf("count delegation plans: %v", err)
 	}
-	if len(executions) != 0 {
-		t.Fatalf("simple task unexpectedly created delegated executions: %+v", executions)
+	if delegationPlans != 0 {
+		t.Fatalf("simple task unexpectedly persisted %d delegation plans", delegationPlans)
 	}
 	var childJobs int
 	if err := store.DB.QueryRow("SELECT COUNT(*) FROM jobs WHERE id<>?", parentJobID).Scan(&childJobs); err != nil {
