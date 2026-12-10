@@ -128,6 +128,7 @@ D1 完成时必须证明：
 - Parent 和 child 会话事件只投影事件类型、顺序、工具身份和执行状态，不复制原始 prompt、工具参数、工具输出或模型正文。
 - 复用 `eventlog.Replay` 暴露 unresolved tool attempts，保留 idempotent/irreversible 属性；未知副作用不被显示为已完成。
 - 缺失 child Job、缺少对应 parent invocation event 作为 integrity issue；日志序号损坏、payload 无法解析、委派身份不匹配、未知 execution status、无效 report 直接报错。
+- 对仍处于 `planned` 的 child，稳定 Job ID 已预留但 scheduler 可能尚未物化 Job 行；这是合法的短暂状态，不误报为数据损坏。终态执行必须有与 execution status 一致的结构化 report；非终态不得提前附带最终 report。
 - 测试覆盖多次委派按 parent event 顺序重建、隐私字段不进入事件摘要、未知工具结果保持 unresolved、缺失 child Job 告警，以及 SQLite 关闭并重新打开后仍能重建部分完成的任务。
 - 当前没有 CLI/HTTP/UI 消费者；D2 负责选择合适的展示入口，展示层不得写入第二份状态。
 
