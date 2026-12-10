@@ -31,13 +31,13 @@ func TestBuildAgentWithExtraToolsScopesToolToOneInvocation(t *testing.T) {
 
 	app := &App{
 		Host: host, Router: router.New(),
-		Gate: perm.NewGate(perm.PersonalIdentity()),
+		Gate:     perm.NewGate(perm.PersonalIdentity()),
 		EventLog: store,
 	}
 	delegationTool := &api.Tool{
-		Name: "delegate_tasks",
+		Name:        "delegate_tasks",
 		Description: "Delegate bounded work to child Agents.",
-		Schema: `{"type":"object","properties":{},"additionalProperties":false}`,
+		Schema:      `{"type":"object","properties":{},"additionalProperties":false}`,
 		Fn: func(context.Context, json.RawMessage) (string, error) {
 			return "delegated", nil
 		},
