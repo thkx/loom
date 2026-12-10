@@ -110,6 +110,9 @@ func TestExecutionViewRebuildsMultipleDelegationsWithoutExposingPayloads(t *test
 	if len(view.Delegations) != 2 {
 		t.Fatalf("got %d delegation invocations, want 2", len(view.Delegations))
 	}
+	if view.Delegations[0].Status != "running" || view.Delegations[1].Status != "running" {
+		t.Fatalf("delegation invocation lifecycle status is wrong: %+v", view.Delegations)
+	}
 	if view.Delegations[0].ToolCallID != "call-1" || view.Delegations[1].ToolCallID != "call-2" {
 		t.Fatalf("delegation invocation order changed: %+v", view.Delegations)
 	}
@@ -261,5 +264,91 @@ func TestExecutionViewMarksUnknownToolOutcome(t *testing.T) {
 	}
 	if len(view.Events) != 1 || view.Events[0].Outcome != "unknown" {
 		t.Fatalf("unknown tool outcome was not preserved: %+v", view.Events)
+	}
+}
+
+
+func TestExecutionViewSurvivesStoreReopen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "execution-view-restart.db")
+	store, err := sqlite.Open(path)
+	if err != nil {
+		t.Fatalf("open initial store: %v", err)
+	}
+	if err := store.JobStart("parent-restart-view", "Build a verified summary.", "ws", "/workspace"); err != nil {
+		store.Close()
+		t.Fatalf("start parent: %v", err)
+	}
+	logger := eventlog.New(eventlog.StoreAdapter{Backend: store}, "parent-restart-view")
+	ctx := context.Background()
+	if err := logger.LogModelCall(ctx, api.Request{}, api.Response{
+		ToolCalls: []api.ToolCall{executionViewToolCall("call-restart", "delegate_tasks")},
+	}); err != nil {
+		store.Close()
+		t.Fatalf("log model call: %v", err)
+	}
+	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{
+		{ID: "verify", Agent: "reviewer", Objective: "Verify the persisted result."},
+	}}
+	if _, err := store.CreateDelegationPlan("parent-restart-view", "call-restart", plan, map[string]string{"verify": "child-restart-view"}); err != nil {
+		store.Close()
+		t.Fatalf("persist delegation: %v", err)
+	}
+	if err := store.JobStart("child-restart-view", "Verify the persisted result.", "ws", "/workspace"); err != nil {
+		store.Close()
+		t.Fatalf("start child: %v", err)
+	}
+	if err := store.JobEnd("child-restart-view", "done", 0, "Verified after restart.", ""); err != nil {
+		store.Close()
+		t.Fatalf("finish child: %v", err)
+	}
+	report := &delegation.Report{
+		Version: delegation.ContractVersion, TaskID: "verify", Agent: "reviewer",
+		Status: delegation.ReportCompleted, Summary: "Verified after restart.",
+	}
+	if err := store.UpdateDelegationExecution("parent-restart-view", "call-restart", "verify", delegation.ExecutionCompleted, report); err != nil {
+		store.Close()
+		t.Fatalf("persist child report: %v", err)
+	}
+	if err := logger.LogToolCallOutcome(ctx, "call-restart", "delegate_tasks", "{}", "[]", true, true, "allow", true); err != nil {
+		store.Close()
+		t.Fatalf("log tool result: %v", err)
+	}
+	if err := store.JobEnd("parent-restart-view", "done", 0, "Verified after restart.", ""); err != nil {
+		store.Close()
+		t.Fatalf("finish parent: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close initial store: %v", err)
+	}
+
+	reopened, err := sqlite.Open(path)
+	if err != nil {
+		t.Fatalf("reopen store: %v", err)
+	}
+	defer reopened.Close()
+	view, err := (&App{Store: reopened, EventLog: reopened}).ExecutionView(ctx, "parent-restart-view")
+	if err != nil {
+		t.Fatalf("rebuild execution view after reopen: %v", err)
+	}
+	if view.Status != "done" || len(view.Events) != 2 || len(view.Delegations) != 1 {
+		t.Fatalf("reopened execution view is incomplete: %+v", view)
+	}
+	invocation := view.Delegations[0]
+	if invocation.Status != "completed" || len(invocation.Tasks) != 1 {
+		t.Fatalf("delegation did not rebuild as completed: %+v", invocation)
+	}
+	child := invocation.Tasks[0]
+	if child.ChildJobStatus != "done" || child.Report == nil || child.Report.Summary != "Verified after restart." {
+		t.Fatalf("child Job/report did not survive reopen: %+v", child)
+	}
+}
+
+func TestDelegationInvocationStatusRejectsInconsistentTerminalReport(t *testing.T) {
+	records := []delegation.Execution{{
+		Task: delegation.Task{ID: "task-1", Agent: "researcher", Objective: "Research."},
+		Status: delegation.ExecutionCompleted,
+	}}
+	if _, err := delegationInvocationStatus(records); err == nil {
+		t.Fatal("expected terminal execution without report to fail closed")
 	}
 }
