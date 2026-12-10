@@ -323,14 +323,14 @@ func TestLLMVerifierPersistsUsageForEveryAttempt(t *testing.T) {
 		if calls == 1 {
 			return &api.Response{
 				Content: "not json",
-				Usage: api.Usage{Prompt: 5, Completion: 1, TokenUsageAvailable: true},
-				Model: "review-model",
+				Usage:   api.Usage{Prompt: 5, Completion: 1, TokenUsageAvailable: true},
+				Model:   "review-model",
 			}, nil
 		}
 		return &api.Response{
 			Content: `{"approved": true, "score": 88, "issues": [], "suggest": []}`,
-			Usage: api.Usage{Prompt: 7, Completion: 2, TokenUsageAvailable: true},
-			Model: "review-model",
+			Usage:   api.Usage{Prompt: 7, Completion: 2, TokenUsageAvailable: true},
+			Model:   "review-model",
 		}, nil
 	}
 	verifier := LLMVerifier{Caller: caller, Log: eventlog.New(log, "review-job"), Criteria: "check it"}
