@@ -33,6 +33,7 @@ type Invocation struct {
 	ParentJobID string                 `json:"parent_job_id"`
 	ToolCallID  string                 `json:"tool_call_id"`
 	PlanVersion int                    `json:"plan_version"`
+	TaskCount   int                    `json:"task_count"`
 	CreatedAt   time.Time              `json:"created_at"`
 	Executions  []delegation.Execution `json:"executions"`
 }
@@ -140,6 +141,13 @@ func (b Builder) Build(ctx context.Context, parentJobID string) (View, error) {
 			return View{}, fmt.Errorf("duplicate delegation invocation %q", invocation.ToolCallID)
 		}
 		seenCalls[invocation.ToolCallID] = struct{}{}
+		if invocation.PlanVersion != delegation.ContractVersion {
+			return View{}, fmt.Errorf("delegation %s has unsupported plan version %d", invocation.ToolCallID, invocation.PlanVersion)
+		}
+		if invocation.TaskCount <= 0 || invocation.TaskCount != len(invocation.Executions) {
+			return View{}, fmt.Errorf("delegation %s is incomplete: plan declares %d task(s), found %d execution record(s)",
+				invocation.ToolCallID, invocation.TaskCount, len(invocation.Executions))
+		}
 		delegationView := Delegation{
 			ToolCallID: invocation.ToolCallID,
 			CreatedAt: invocation.CreatedAt,
