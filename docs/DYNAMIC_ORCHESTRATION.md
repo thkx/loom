@@ -1,6 +1,6 @@
 # Dynamic Orchestration：动态编排设计基线
 
-状态：设计基线已完成；D1 只读执行视图已实现（PR #63），D2 进度消费尚未实现。
+状态：设计基线已完成；D1 只读执行视图已实现（PR #63）；D2 已增加受控 HTTP JSON 查询端点（本 PR），尚无专门的可视化前端。
 
 ## 1. 目标
 
@@ -93,7 +93,7 @@ Workflow 是一次目标执行过程中的动态执行结构，不是产品的�
 
 ### D2：进度消费
 
-在查询投影稳定后，再决定 CLI/HTTP/UI 如何展示。展示层只消费 D1 的只读视图，不另建一份可写状态。
+**已实现第一种消费入口：** 控制 API 增加 `GET /execution?job=<parent_job_id>`，直接调用 `loop.App.ExecutionView` 并返回 JSON。它复用控制服务现有的身份认证钩子和 loopback 监听边界，响应设置 `Cache-Control: no-store`。该端点只接受 GET，不要求启动模型或 Agent，也不创建第二份状态；缺少 job 参数返回 400，认证失败返回 401，投影读取/完整性错误返回 500。它为后续 CLI/网页 UI 提供稳定的只读消费入口，但本阶段不增加独立前端、轮询推送或任务控制功能。
 
 ### D3：动态控制增强（按真实需求）
 
@@ -132,3 +132,12 @@ D1 完成时必须证明：
 - 测试覆盖多次委派按 parent event 顺序重建、隐私字段不进入事件摘要、未知工具结果保持 unresolved、缺失 child Job 告警，以及 SQLite 关闭并重新打开后仍能重建部分完成的任务。
 - 当前没有 CLI/HTTP/UI 消费者；D2 负责选择合适的展示入口，展示层不得写入第二份状态。
 
+
+
+## 9. D2 实现记录（HTTP 查询端点）
+
+- `plugins/frontend/ctl` 新增 `GET /execution?job=<parent_job_id>`，通过现有 `Server.authenticate` 认证路径保护执行视图。
+- 端点委托给 `loop.App.ExecutionView`，不重复实现投影逻辑，不执行模型/工具，不改变 Job 状态。
+- 响应为 JSON，并设置 `Cache-Control: no-store`，避免浏览器或中间缓存保留可能包含任务描述和报告的执行数据。
+- 测试使用真实临时 SQLite 数据库验证投影响应和读取不改变 Job 状态；另覆盖 GET 限制、必需参数和认证失败。
+- 当前只提供只读 API；没有引入 Web UI、轮询机制、事件推送或控制操作。
