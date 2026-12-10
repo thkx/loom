@@ -73,7 +73,7 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 	}
 	return a.buildAgentWithExtraTools(agentName, sessionID, map[string]*api.Tool{
 		"delegate_tasks": tool,
-		"list_agents":    newListAgentsTool(a.Host),
+		"list_agents":    newListAgentsTool(a.Host, agentName),
 	})
 }
 
