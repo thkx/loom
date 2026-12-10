@@ -34,6 +34,9 @@ func cmdStatus(args []string) {
 }
 
 func readExecutionView(dbPath, jobID string) (executionview.View, error) {
+	if _, err := os.Stat(dbPath); err != nil {
+		return executionview.View{}, fmt.Errorf("SQLite database %q is not accessible: %w", dbPath, err)
+	}
 	store, err := sqlite.Open(dbPath)
 	if err != nil {
 		return executionview.View{}, fmt.Errorf("open SQLite database: %w", err)
