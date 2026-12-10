@@ -33,11 +33,11 @@ func New(baseURL string) *Provider {
 }
 
 type wireReq struct {
-	Model       string          `json:"model"`
-	Messages    []api.Message   `json:"messages"`
-	Tools       []api.ToolDef   `json:"tools,omitempty"`
-	Temperature float32         `json:"temperature,omitempty"`
-	MaxTokens   int             `json:"max_tokens,omitempty"`
+	Model       string        `json:"model"`
+	Messages    []api.Message `json:"messages"`
+	Tools       []api.ToolDef `json:"tools,omitempty"`
+	Temperature float32       `json:"temperature,omitempty"`
+	MaxTokens   int           `json:"max_tokens,omitempty"`
 }
 
 func (p *Provider) Chat(ctx context.Context, key string, model string, req api.Request) (*api.Response, error) {
@@ -78,7 +78,7 @@ func (p *Provider) Chat(ctx context.Context, key string, model string, req api.R
 			CompletionTokens int  `json:"completion_tokens"`
 			PromptCacheHit   *int `json:"prompt_cache_hit_tokens"`
 			PromptCacheMiss  *int `json:"prompt_cache_miss_tokens"`
-			PromptDetails struct {
+			PromptDetails    struct {
 				CachedTokens *int `json:"cached_tokens"`
 			} `json:"prompt_tokens_details"`
 			CompletionDetails struct {
