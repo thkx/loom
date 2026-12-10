@@ -1,0 +1,153 @@
+package executionview
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/thkx/loom/kernel/api"
+	"github.com/thkx/loom/plugins/orchestrate/delegation"
+)
+
+type memoryStore struct {
+	jobs map[string]Job
+	invocations []Invocation
+}
+
+func (s memoryStore) ExecutionJob(_ context.Context, id string) (Job, bool, error) {
+	job, ok := s.jobs[id]
+	return job, ok, nil
+}
+
+func (s memoryStore) ExecutionDelegations(_ context.Context, parent string) ([]Invocation, error) {
+	var out []Invocation
+	for _, invocation := range s.invocations {
+		if invocation.ParentJobID == parent {
+			out = append(out, invocation)
+		}
+	}
+	return out, nil
+}
+
+type memoryLog map[string][]api.SessionEvent
+
+func (l memoryLog) Append(_ context.Context, event api.SessionEvent) error {
+	l[event.SessionID] = append(l[event.SessionID], event)
+	return nil
+}
+
+func (l memoryLog) Load(_ context.Context, sessionID string) ([]api.SessionEvent, error) {
+	return append([]api.SessionEvent(nil), l[sessionID]...), nil
+}
+
+func event(t *testing.T, sessionID string, seq int, kind api.SessionEventKind, payload any) api.SessionEvent {
+	t.Helper()
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return api.SessionEvent{SessionID: sessionID, Seq: seq, Kind: kind, Time: time.Unix(int64(seq+1), 0), Payload: raw}
+}
+
+func TestBuildReconstructsMultipleDelegationsInParentEventOrder(t *testing.T) {
+	ctx := context.Background()
+	parent := Job{ID: "parent", Task: "complete project", Status: "running"}
+	childA := Job{ID: "child-a", Task: "research", Status: "done"}
+	childB := Job{ID: "child-b", Task: "implement", Status: "running"}
+	plan := func(id, agent, objective string) delegation.Task {
+		return delegation.Task{ID: id, Agent: agent, Objective: objective}
+	}
+	invocations := []Invocation{
+		{ParentJobID: "parent", ToolCallID: "call-later", CreatedAt: time.Unix(10, 0),
+			Executions: []delegation.Execution{{ParentJobID: "parent", ToolCallID: "call-later", Task: plan("b", "coder", "implement"), ChildJobID: "child-b", Status: delegation.ExecutionRunning}}},
+		{ParentJobID: "parent", ToolCallID: "call-first", CreatedAt: time.Unix(11, 0),
+			Executions: []delegation.Execution{{ParentJobID: "parent", ToolCallID: "call-first", Task: plan("a", "researcher", "research"), ChildJobID: "child-a", Status: delegation.ExecutionCompleted,
+				Report: &delegation.Report{Version: delegation.ContractVersion, TaskID: "a", Agent: "researcher", Status: delegation.ReportCompleted, Summary: "research complete"}}}},
+	}
+	log := memoryLog{
+		"parent": {
+			event(t, "parent", 0, api.EventUserInput, map[string]any{"text": "private prompt"}),
+			event(t, "parent", 1, api.EventToolAttemptStarted, map[string]any{"id": "call-first", "name": "delegate_tasks", "args": "private args"}),
+			event(t, "parent", 2, api.EventToolCall, map[string]any{"id": "call-first", "name": "delegate_tasks", "result": "private result", "executed": true, "completed": true}),
+			event(t, "parent", 3, api.EventToolAttemptStarted, map[string]any{"id": "call-later", "name": "delegate_tasks"}),
+		},
+		"child-a": {event(t, "child-a", 0, api.EventUserInput, map[string]any{"text": "private child prompt"})},
+		"child-b": {},
+	}
+	builder := Builder{Store: memoryStore{jobs: map[string]Job{"parent": parent, "child-a": childA, "child-b": childB}, invocations: invocations}, Log: log}
+	view, err := builder.Build(ctx, "parent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(view.Delegations) != 2 || view.Delegations[0].ToolCallID != "call-first" || view.Delegations[1].ToolCallID != "call-later" {
+		t.Fatalf("delegations are not ordered by parent event sequence: %#v", view.Delegations)
+	}
+	if view.Delegations[0].EventSeq == nil || *view.Delegations[0].EventSeq != 1 {
+		t.Fatalf("first invocation event sequence = %#v", view.Delegations[0].EventSeq)
+	}
+	if len(view.Delegations[0].Children) != 1 || view.Delegations[0].Children[0].Execution.Report == nil {
+		t.Fatalf("completed child report missing: %#v", view.Delegations[0].Children)
+	}
+	if len(view.Events) != 4 || len(view.Delegations[1].Children[0].Events) != 0 {
+		t.Fatalf("event history was not reconstructed")
+	}
+	encoded, err := json.Marshal(view)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{"private prompt", "private args", "private result", "private child prompt"} {
+		if strings.Contains(string(encoded), secret) {
+			t.Fatalf("execution view leaked raw event content %q", secret)
+		}
+	}
+	if len(view.IntegrityIssues) != 0 {
+		t.Fatalf("unexpected integrity issues: %v", view.IntegrityIssues)
+	}
+}
+
+func TestBuildReportsMissingChildJobWithoutInventingSuccess(t *testing.T) {
+	invocation := Invocation{ParentJobID: "parent", ToolCallID: "call-1", Executions: []delegation.Execution{{
+		ParentJobID: "parent", ToolCallID: "call-1",
+		Task: delegation.Task{ID: "task-1", Agent: "researcher", Objective: "research"},
+		ChildJobID: "missing-child", Status: delegation.ExecutionRunning,
+	}}}
+	log := memoryLog{"parent": {event(t, "parent", 0, api.EventToolAttemptStarted, map[string]any{"id": "call-1", "name": "delegate_tasks"})}}
+	view, err := (Builder{Store: memoryStore{jobs: map[string]Job{"parent": {ID: "parent", Status: "running"}}, invocations: []Invocation{invocation}}, Log: log}).Build(context.Background(), "parent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(view.IntegrityIssues) != 1 || view.Delegations[0].Children[0].Job != nil {
+		t.Fatalf("missing child job was not surfaced as an integrity issue: %#v", view)
+	}
+}
+
+func TestBuildRejectsCorruptSessionOrderingAndMalformedPayload(t *testing.T) {
+	parent := Job{ID: "parent", Status: "running"}
+	store := memoryStore{jobs: map[string]Job{"parent": parent}}
+	t.Run("duplicate sequence", func(t *testing.T) {
+		log := memoryLog{"parent": {
+			event(t, "parent", 1, api.EventUserInput, map[string]any{}),
+			event(t, "parent", 1, api.EventUserInput, map[string]any{}),
+		}}
+		if _, err := (Builder{Store: store, Log: log}).Build(context.Background(), "parent"); err == nil {
+			t.Fatal("expected non-monotonic event sequence error")
+		}
+	})
+	t.Run("malformed known payload", func(t *testing.T) {
+		log := memoryLog{"parent": {{SessionID: "parent", Seq: 0, Kind: api.EventToolCall, Payload: json.RawMessage("{")}}}
+		if _, err := (Builder{Store: store, Log: log}).Build(context.Background(), "parent"); err == nil {
+			t.Fatal("expected malformed event payload error")
+		}
+	})
+}
+
+func TestBuildRequiresExistingParentAndReadDependencies(t *testing.T) {
+	if _, err := (Builder{}).Build(context.Background(), "parent"); err == nil {
+		t.Fatal("expected missing read dependencies error")
+	}
+	if _, err := (Builder{Store: memoryStore{}, Log: memoryLog{}}).Build(context.Background(), "missing"); err == nil {
+		t.Fatal("expected missing parent error")
+	}
+}
