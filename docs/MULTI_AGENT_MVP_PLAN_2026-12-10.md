@@ -19,6 +19,18 @@ The current main branch already provides:
 
 The first MVP should extend these seams. Do not replace the session runtime, planner, DAG executor, or persistence model wholesale.
 
+## Runtime integration constraint discovered during implementation
+
+The current recovery paths are not interchangeable:
+
+- `App.Resume` currently reconstructs a task from persisted DAG step rows. A normal single-Agent job has no step rows and is not resumable through this path.
+- Reusing the parent job's `steps` rows for child delegation would make a single-Agent parent look like a DAG job. Resume would recover child steps, but would not reconstruct and continue the parent Agent conversation.
+- A child delegation therefore needs a durable parent-child execution record, not just another DAG step. Child execution jobs/sessions must remain addressable from the parent task.
+- The parent Agent's delegation tool call is itself a side-effect boundary. If the process stops after a child starts but before the parent tool result is recorded, replay sees an unknown tool outcome. Child creation must be keyed by a stable delegation/task ID so recovery can inspect or resume the existing child rather than create a duplicate; otherwise the operator must explicitly reconcile it.
+- The current tool-reconciliation API is DAG-step scoped. Supporting a parent single-Agent session will require either a generalized session-level reconciliation path or a deliberate parent-as-DAG execution model.
+
+Implementation must choose and test this lifecycle boundary before wiring a delegation tool. In particular, add failure-injection coverage for interruption before child-record creation, after child-record creation, and after child completion but before the parent handoff result is durable. Do not assume that placing child steps in the existing `steps` table automatically provides correct parent-task recovery.
+
 ## MVP scope
 
 ### Slice A — Explicit delegation contract
