@@ -264,7 +264,6 @@ func (m *memDecisionSink) WriteDecision(d *bandit.DecisionLog) error {
 	return nil
 }
 
-
 func TestDoReportsUsageWithJobAndAgentContext(t *testing.T) {
 	r := newTestRouter(t, func(ctx context.Context, key, model string, req api.Request) (*api.Response, error) {
 		return &api.Response{Content: "ok", Usage: api.Usage{Prompt: 100, Completion: 20, CacheHit: 60, CacheMiss: 40, CacheAvailable: true}}, nil
