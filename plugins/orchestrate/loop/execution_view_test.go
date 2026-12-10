@@ -180,7 +180,6 @@ func TestExecutionViewRequiresDurableSources(t *testing.T) {
 	}
 }
 
-
 func TestExecutionViewDistinguishesUnpersistedDelegation(t *testing.T) {
 	store, err := sqlite.Open(":memory:")
 	if err != nil {
