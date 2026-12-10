@@ -18,7 +18,7 @@ Close the parent-Agent -> durable child tasks -> parent-Agent loop using the exi
 
 ## Execution shape
 
-The parent conversation should run as a resumable, persisted one-step DAG (the `main` step). This reuses the existing DAG plan/step persistence and session event-log replay instead of introducing a second parent lifecycle.
+The parent conversation currently reuses the existing durable single-Agent Job and session event-log lifecycle, with its Agent definition persisted on the Job. Resume restores that same Agent and session history. This avoids introducing a second parent lifecycle or storing a synthetic DAG step when the parent has no actual DAG work.
 
 A parent-only `delegate_tasks` tool receives a versioned Plan. Its ToolCallID and parent Job ID come from trusted context, never from model arguments. The runtime validates the plan and budgets, atomically persists it, then schedules ready tasks. Each child is a separate durable Job with its own session/event log. The parent receives ordered structured reports and continues its own ReAct loop to inspect, request follow-up work, or deliver the final result.
 
@@ -41,8 +41,9 @@ This is intentionally narrower than weakening generic replay rules. Other tools 
 
 ## Resume and user steering
 
-- Parent Resume reconstructs the persisted `main` DAG step, runs delegation recovery first, then performs ordinary event-log replay.
+- Parent Resume restores the persisted single-Agent identity, runs delegation recovery first, then performs ordinary event-log replay.
 - Child Resume uses the same stable child Job ID and workspace identity.
+- Operator reconciliation supports both DAG step sessions and single-Agent Job sessions (selected as `main` by the CLI). A child with an unknown side-effect outcome remains non-terminal; it must be explicitly reconciled before the parent can resume that delegation.
 - Parent user input is delivered to the parent `main` session Inbox. It must not be confused with ordinary DAG step-reset steering.
 - Child task progress is reported to the parent through durable reports, not by sharing child session objects or mutable in-memory state.
 
