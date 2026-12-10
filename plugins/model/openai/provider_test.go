@@ -28,7 +28,7 @@ func TestChatParsesProviderUsageDetails(t *testing.T) {
 		{
 			name:  "provider without optional metrics",
 			usage: `{"prompt_tokens":100,"completion_tokens":20}`,
-			want:  api.Usage{Prompt: 100, Completion: 20},
+			want:  api.Usage{Prompt: 100, Completion: 20, TokenUsageAvailable: true},
 		},
 	}
 
