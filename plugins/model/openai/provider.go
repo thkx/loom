@@ -105,7 +105,9 @@ func (p *Provider) Chat(ctx context.Context, key string, model string, req api.R
 	}
 	if usage.CacheAvailable && out.Usage.PromptCacheMissTokens == nil {
 		usage.CacheMiss = usage.Prompt - usage.CacheHit
-		if usage.CacheMiss < 0 { usage.CacheMiss = 0 }
+		if usage.CacheMiss < 0 {
+			usage.CacheMiss = 0
+		}
 	}
 	return &api.Response{
 		Content: c.Message.Content, ToolCalls: c.Message.ToolCalls, FinishReason: c.FinishReason,
