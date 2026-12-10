@@ -59,6 +59,12 @@ func (p Plan) Validate(maxTasks int) error {
 		if math.IsNaN(task.BudgetUSD) || math.IsInf(task.BudgetUSD, 0) || task.BudgetUSD < 0 {
 			return fmt.Errorf("delegation task %q budget must be a finite non-negative amount", task.ID)
 		}
+		if task.BudgetUSD > 0 {
+			return fmt.Errorf("delegation task %q specifies a budget, but per-task budget enforcement is not supported in V1", task.ID)
+		}
+		if len(task.ContextRefs) > 0 {
+			return fmt.Errorf("delegation task %q specifies context references, but context resolution is not supported in V1", task.ID)
+		}
 		if _, exists := byID[task.ID]; exists {
 			return fmt.Errorf("duplicate delegation task ID %q", task.ID)
 		}
