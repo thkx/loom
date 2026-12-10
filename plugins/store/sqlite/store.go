@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/plugins/facts"
 	"github.com/thkx/loom/plugins/orchestrate/dag"
 	_ "modernc.org/sqlite"
@@ -30,7 +31,9 @@ CREATE INDEX IF NOT EXISTS idx_jobs_created ON jobs(created_at DESC);
 CREATE TABLE IF NOT EXISTS usage (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, day TEXT NOT NULL,
   job TEXT, agent TEXT, route TEXT, model TEXT,
-  tok_in INTEGER, tok_out INTEGER, cost REAL, estimated INTEGER
+  tok_in INTEGER, tok_out INTEGER, cost REAL, estimated INTEGER,
+  cache_hit INTEGER NOT NULL DEFAULT 0, cache_miss INTEGER NOT NULL DEFAULT 0,
+  cache_available INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_usage_day ON usage(day);
 
@@ -153,6 +156,18 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	if err := ensureColumn(db, "jobs", "agent", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := ensureColumn(db, "usage", "cache_hit", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := ensureColumn(db, "usage", "cache_miss", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := ensureColumn(db, "usage", "cache_available", "INTEGER NOT NULL DEFAULT 0"); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -396,10 +411,13 @@ func (s *Store) JobResult(id string) (status string, result json.RawMessage, err
 	return status, result, errMsg, nil
 }
 
-func (s *Store) RecordUsage(job, agent, route, model string, in, out int, cost float64, estimated bool) {
-	day := time.Now().Format("2006-01-02")
-	s.DB.Exec(`INSERT INTO usage(ts,day,job,agent,route,model,tok_in,tok_out,cost,estimated)
-		VALUES(?,?,?,?,?,?,?,?,?,?)`, time.Now().Unix(), day, job, agent, route, model, in, out, cost, estimated)
+func (s *Store) RecordUsage(job, agent, route, model string, usage api.Usage, cost float64, estimated bool) error {
+	now := time.Now()
+	_, err := s.DB.Exec(`INSERT INTO usage(ts,day,job,agent,route,model,tok_in,tok_out,cost,estimated,cache_hit,cache_miss,cache_available)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		now.Unix(), now.Format("2006-01-02"), job, agent, route, model,
+		usage.Prompt, usage.Completion, cost, estimated, usage.CacheHit, usage.CacheMiss, usage.CacheAvailable)
+	return err
 }
 
 // ---------------- Steps（dag.StepSaver 实现，用于 resume） ----------------
