@@ -63,6 +63,7 @@ CREATE INDEX IF NOT EXISTS idx_session_events_session ON session_events(session_
 CREATE TABLE IF NOT EXISTS steps (
   job TEXT NOT NULL, id TEXT NOT NULL, agent TEXT, input TEXT NOT NULL DEFAULT '', status TEXT NOT NULL,
   output TEXT, error TEXT, depends_on TEXT,
+  generation INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (job, id)
 );
@@ -134,6 +135,10 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	if err := ensureStepInputColumn(db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := ensureColumn(db, "steps", "generation", "INTEGER NOT NULL DEFAULT 0"); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -391,9 +396,9 @@ func (s *Store) ResetSteps(job string, steps []dag.StepReset) error {
 	defer tx.Rollback()
 	now := time.Now().Unix()
 	for _, step := range steps {
-		res, err := tx.Exec(`UPDATE steps SET status=?, output='', error='', updated_at=?
-			WHERE job=? AND id=? AND agent=? AND input=? AND depends_on=?`,
-			string(dag.Pending), now, job, step.ID, step.Agent, step.Input, strings.Join(step.DependsOn, ","))
+		res, err := tx.Exec(`UPDATE steps SET status=?, output='', error='', generation=generation+1, updated_at=?
+			WHERE job=? AND id=? AND agent=? AND input=? AND depends_on=? AND generation=?`,
+			string(dag.Pending), now, job, step.ID, step.Agent, step.Input, strings.Join(step.DependsOn, ","), step.Generation)
 		if err != nil {
 			return fmt.Errorf("reset DAG step %s: %w", step.ID, err)
 		}
@@ -534,7 +539,7 @@ func (s *Store) ValidatePlan(job string, actualSteps int) error {
 }
 
 func (s *Store) LoadSteps(job string) (map[string]dag.StepRow, error) {
-	rows, err := s.DB.Query(`SELECT id, agent, input, status, output, error, depends_on FROM steps WHERE job=?`, job)
+	rows, err := s.DB.Query(`SELECT id, agent, input, status, output, error, depends_on, generation FROM steps WHERE job=?`, job)
 	if err != nil {
 		return nil, err
 	}
@@ -542,14 +547,15 @@ func (s *Store) LoadSteps(job string) (map[string]dag.StepRow, error) {
 	out := map[string]dag.StepRow{}
 	for rows.Next() {
 		var id, agent, input, status, output, errMsg, dep string
-		if err := rows.Scan(&id, &agent, &input, &status, &output, &errMsg, &dep); err != nil {
+		var generation int64
+		if err := rows.Scan(&id, &agent, &input, &status, &output, &errMsg, &dep, &generation); err != nil {
 			return nil, err
 		}
 		var deps []string
 		if dep != "" {
 			deps = strings.Split(dep, ",")
 		}
-		out[id] = dag.StepRow{Agent: agent, Input: input, Status: status, Output: output, Error: errMsg, DependsOn: deps}
+		out[id] = dag.StepRow{Agent: agent, Input: input, Status: status, Output: output, Error: errMsg, DependsOn: deps, Generation: generation}
 	}
 	return out, rows.Err()
 }

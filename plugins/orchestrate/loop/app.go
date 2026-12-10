@@ -420,7 +420,7 @@ func (a *App) Resume(parent context.Context, jobID string) (result string, retEr
 			return "", fmt.Errorf("任务 %s 的步骤 %s 缺少 Agent 信息，无法安全恢复；该任务可能由旧版本创建", jobID, id)
 		}
 		st := &dag.Step{ID: id, Agent: row.Agent, Input: row.Input, Status: dag.Status(row.Status), Output: row.Output,
-			Error: row.Error, DependsOn: row.DependsOn}
+			Error: row.Error, DependsOn: row.DependsOn, Generation: row.Generation}
 		if st.Status == dag.Running { // 悬空的 running 状态在 Recover() 里已经退回 pending，这里兜底
 			st.Status = dag.Pending
 		}

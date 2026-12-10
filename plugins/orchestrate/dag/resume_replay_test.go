@@ -210,6 +210,38 @@ func TestRunOneFailsClosedWhenEventLogIsMalformed(t *testing.T) {
 	}
 }
 
+func TestRunOneUsesFreshSessionAfterSteerGeneration(t *testing.T) {
+	d, err := New("job-steered", []*Step{{ID: "a", Agent: "ok", Generation: 1}})
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+	backend := newMemEventBackend()
+	// A prior completed answer exists under the legacy session ID. A Steer reset
+	// must move the next execution to a new generation-specific session.
+	backend.rows["job-steered:a"] = []eventlog.Row{
+		{ID: "old-final", SessionID: "job-steered:a", Seq: 0, Kind: "model_call",
+			Payload: mustMarshal(t, struct {
+				Request api.Request `json:"request"`
+				Response api.Response `json:"response"`
+			}{Response: api.Response{Content: "stale answer"}})},
+	}
+	runner := &recordingRunner{out: "fresh answer"}
+	exec := &Executor{Agents: map[string]AgentRunner{"ok": runner}, EventLog: backend}
+
+	exec.runOne(context.Background(), d, d.Steps[0])
+
+	if runner.lastCtx == nil {
+		t.Fatal("expected the AgentRunner to execute instead of replaying the stale answer")
+	}
+	if _, ok := eventlog.ResumeHistoryFrom(runner.lastCtx); ok {
+		t.Fatal("stale generation history must not be attached to the new execution")
+	}
+	state, _ := d.State("a")
+	if state.Status != Done || state.Output != "fresh answer" {
+		t.Fatalf("step state = %+v, want fresh answer", state)
+	}
+}
+
 func mustMarshal(t *testing.T, v any) string {
 	t.Helper()
 	b, err := json.Marshal(v)

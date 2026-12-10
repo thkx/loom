@@ -145,12 +145,19 @@ func TestSteerDAGPersistsResetAtomically(t *testing.T) {
 		if got := rows[id].Status; got != string(dag.Pending) {
 			t.Fatalf("persisted step %s status = %q, want pending", id, got)
 		}
+		if rows[id].Generation != 1 {
+			t.Fatalf("persisted step %s generation = %d, want 1", id, rows[id].Generation)
+		}
 		if rows[id].Output != "" || rows[id].Error != "" {
 			t.Fatalf("persisted step %s retained stale output/error: %+v", id, rows[id])
 		}
 		state, _ := d.State(id)
 		if state.Status != dag.Pending || state.Output != "" {
 			t.Fatalf("in-memory step %s was not reset: %+v", id, state)
+		}
+		step, _ := d.Get(id)
+		if step.Generation != 1 {
+			t.Fatalf("in-memory step %s generation = %d, want 1", id, step.Generation)
 		}
 	}
 }

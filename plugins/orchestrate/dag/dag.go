@@ -83,10 +83,11 @@ const (
 // Status/Output/Error 在 DAG 运行期间会被并发读写，必须通过 DAG 的方法访问
 // （见包注释），不要在拿到 *Step 之后直接读写这三个字段。
 type Step struct {
-	ID        string
-	Agent     string
-	Input     string // 任务描述；执行前会把上游输出拼进去
-	DependsOn []string
+	ID         string
+	Agent      string
+	Input      string // 任务描述；执行前会把上游输出拼进去
+	DependsOn  []string
+	Generation int64 // increments on Steer so old event history cannot satisfy a new execution
 
 	Status Status
 	Output string
@@ -308,6 +309,7 @@ func (d *DAG) Downstream(id string) []*Step {
 type StepReset struct {
 	ID, Agent, Input string
 	DependsOn        []string
+	Generation       int64
 }
 
 // ResetWith validates and persists the complete reset set before mutating in-memory
@@ -328,6 +330,7 @@ func (d *DAG) ResetWith(id string, persist func([]StepReset) error) error {
 		resets = append(resets, StepReset{
 			ID: s.ID, Agent: s.Agent, Input: s.Input,
 			DependsOn: append([]string(nil), s.DependsOn...),
+			Generation: s.Generation,
 		})
 	}
 	if persist != nil {
@@ -336,6 +339,7 @@ func (d *DAG) ResetWith(id string, persist func([]StepReset) error) error {
 		}
 	}
 	for _, s := range affected {
+		s.Generation++
 		s.Status, s.Output, s.Error = Pending, "", ""
 	}
 	return nil
@@ -357,6 +361,7 @@ type StepRow struct {
 	Agent, Input          string
 	Status, Output, Error string
 	DependsOn             []string
+	Generation            int64
 }
 
 // StepSaver 由 store 插件实现，用于 resume。sqlite.Store 实现了这个接口。
@@ -494,7 +499,7 @@ func (e *Executor) runOne(ctx context.Context, d *DAG, st *Step) {
 			input += fmt.Sprintf("\n\n[上游步骤 %s 的结果]\n%s", dep, depState.Output)
 		}
 	}
-	_, sess, err := e.sessionFor(ctx, d.JobID, st.ID)
+	_, sess, err := e.sessionFor(ctx, d.JobID, st)
 	if err != nil {
 		stepErr = err
 		d.SetFailed(st.ID, err.Error())
@@ -569,11 +574,19 @@ func (e *Executor) reportSaveError(job, id string, err error) {
 		e.OnSaveError(job, id, err)
 	}
 }
-func (e *Executor) sessionFor(ctx context.Context, job, stepID string) (context.Context, *session.Session, error) {
+func stepSessionID(job string, step *Step) string {
+	if step.Generation <= 0 {
+		// Preserve compatibility with pre-generation event logs.
+		return job + ":" + step.ID
+	}
+	return fmt.Sprintf("%s:%s:attempt:%d", job, step.ID, step.Generation)
+}
+
+func (e *Executor) sessionFor(ctx context.Context, job string, step *Step) (context.Context, *session.Session, error) {
 	if e.Sess == nil {
 		return ctx, nil, nil
 	}
-	c, s := e.Sess.Start(ctx, job+":"+stepID)
+	c, s := e.Sess.Start(ctx, stepSessionID(job, step))
 	return c, s, nil
 }
 
@@ -590,7 +603,7 @@ func (e *Executor) sessionFor(ctx context.Context, job, stepID string) (context.
 // 事件日志读取或解析失败时必须 fail closed：日志可能包含已经开始但结果未知的工具副作用，
 // 把它当成没有历史从头运行可能重复外部操作。只有明确读取成功且日志为空时才按新步骤运行。
 func (e *Executor) tryReplay(ctx context.Context, d *DAG, st *Step) (history []api.Message, handled bool) {
-	sessionID := d.JobID + ":" + st.ID
+	sessionID := stepSessionID(d.JobID, st)
 	events, err := (eventlog.StoreAdapter{Backend: e.EventLog}).Load(ctx, sessionID)
 	if err != nil {
 		msg := recoveryBlockedPrefix + "unable to read prior session events; refusing automatic replay because prior tool side effects cannot be ruled out: " + err.Error()
