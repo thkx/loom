@@ -74,8 +74,16 @@ func (p *Provider) Chat(ctx context.Context, key string, model string, req api.R
 			FinishReason string      `json:"finish_reason"`
 		} `json:"choices"`
 		Usage struct {
-			PromptTokens     int `json:"prompt_tokens"`
-			CompletionTokens int `json:"completion_tokens"`
+			PromptTokens     int  `json:"prompt_tokens"`
+			CompletionTokens int  `json:"completion_tokens"`
+			PromptCacheHit   *int `json:"prompt_cache_hit_tokens"`
+			PromptCacheMiss  *int `json:"prompt_cache_miss_tokens"`
+			PromptDetails struct {
+				CachedTokens *int `json:"cached_tokens"`
+			} `json:"prompt_tokens_details"`
+			CompletionDetails struct {
+				ReasoningTokens *int `json:"reasoning_tokens"`
+			} `json:"completion_tokens_details"`
 		} `json:"usage"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
@@ -85,8 +93,30 @@ func (p *Provider) Chat(ctx context.Context, key string, model string, req api.R
 		return nil, fmt.Errorf("empty choices")
 	}
 	c := out.Choices[0]
+	usage := api.Usage{Prompt: out.Usage.PromptTokens, Completion: out.Usage.CompletionTokens}
+	cacheHit := out.Usage.PromptCacheHit
+	if cacheHit == nil {
+		cacheHit = out.Usage.PromptDetails.CachedTokens
+	}
+	if cacheHit != nil {
+		usage.CacheHit = *cacheHit
+		usage.CacheUsageAvailable = true
+		if out.Usage.PromptCacheMiss != nil {
+			usage.CacheMiss = *out.Usage.PromptCacheMiss
+		} else if usage.Prompt >= usage.CacheHit {
+			usage.CacheMiss = usage.Prompt - usage.CacheHit
+		}
+	}
+	if out.Usage.PromptCacheMiss != nil {
+		usage.CacheMiss = *out.Usage.PromptCacheMiss
+		usage.CacheUsageAvailable = true
+	}
+	if out.Usage.CompletionDetails.ReasoningTokens != nil {
+		usage.Reasoning = *out.Usage.CompletionDetails.ReasoningTokens
+		usage.ReasoningUsageAvailable = true
+	}
 	return &api.Response{
 		Content: c.Message.Content, ToolCalls: c.Message.ToolCalls, FinishReason: c.FinishReason,
-		Usage: api.Usage{Prompt: out.Usage.PromptTokens, Completion: out.Usage.CompletionTokens}, Model: model,
+		Usage: usage, Model: model,
 	}, nil
 }
