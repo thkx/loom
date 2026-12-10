@@ -40,6 +40,31 @@ func TestChatParsesProviderUsageDetails(t *testing.T) {
 			usage: `{"prompt_tokens":100,"completion_tokens":20,"prompt_cache_hit_tokens":120}`,
 			want:  api.Usage{Prompt: 100, Completion: 20, TokenUsageAvailable: true},
 		},
+		{
+			name:  "inconsistent cache hit and miss is unavailable",
+			usage: `{"prompt_tokens":100,"completion_tokens":20,"prompt_cache_hit_tokens":70,"prompt_cache_miss_tokens":20}`,
+			want:  api.Usage{Prompt: 100, Completion: 20, TokenUsageAvailable: true},
+		},
+		{
+			name:  "negative token counts are unavailable",
+			usage: `{"prompt_tokens":-1,"completion_tokens":20}`,
+			want:  api.Usage{},
+		},
+		{
+			name:  "negative cache miss is unavailable",
+			usage: `{"prompt_tokens":100,"completion_tokens":20,"prompt_cache_hit_tokens":70,"prompt_cache_miss_tokens":-1}`,
+			want:  api.Usage{Prompt: 100, Completion: 20, TokenUsageAvailable: true},
+		},
+		{
+			name:  "negative reasoning tokens are unavailable",
+			usage: `{"prompt_tokens":100,"completion_tokens":20,"completion_tokens_details":{"reasoning_tokens":-1}}`,
+			want:  api.Usage{Prompt: 100, Completion: 20, TokenUsageAvailable: true},
+		},
+		{
+			name:  "reasoning tokens above completion are unavailable",
+			usage: `{"prompt_tokens":100,"completion_tokens":20,"completion_tokens_details":{"reasoning_tokens":21}}`,
+			want:  api.Usage{Prompt: 100, Completion: 20, TokenUsageAvailable: true},
+		},
 	}
 
 	for _, tt := range tests {
