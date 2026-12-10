@@ -41,7 +41,7 @@ func TestListAgentsToolReturnsSortedAllowlistedCapabilities(t *testing.T) {
 	}
 
 	tool := newListAgentsTool(host)
-	if !tool.ReadOnly || !tool.Idempotent || tool.DefaultAction != api.Allow || !tool.Declared {
+	if !tool.ReadOnly || !tool.Idempotent || tool.DeclaredAction != api.Allow || !tool.Declared {
 		t.Fatalf("list_agents must be an explicitly read-only, allowed, idempotent tool: %+v", tool)
 	}
 	raw, err := tool.Fn(context.Background(), json.RawMessage(`{}`))
@@ -58,14 +58,14 @@ func TestListAgentsToolReturnsSortedAllowlistedCapabilities(t *testing.T) {
 	if len(got[0].Tools) != 3 {
 		t.Fatalf("coder tool allowlist length = %d, want 3: %+v", len(got[0].Tools), got[0].Tools)
 	}
-	if got[0].Tools[0].Name != "missing_tool" || got[0].Tools[0].Registered || got[0].Tools[0].DefaultAction != "unavailable" {
+	if got[0].Tools[0].Name != "missing_tool" || got[0].Tools[0].Registered || got[0].Tools[0].DeclaredAction != "unregistered" {
 		t.Fatalf("missing tool should be visible as unregistered: %+v", got[0].Tools[0])
 	}
 	if got[0].Tools[1].Name != "read_file" || !got[0].Tools[1].Registered ||
-		!got[0].Tools[1].ReadOnly || !got[0].Tools[1].Idempotent || got[0].Tools[1].DefaultAction != "allow" {
+		!got[0].Tools[1].ReadOnly || !got[0].Tools[1].Idempotent || got[0].Tools[1].DeclaredAction != "allow" {
 		t.Fatalf("read_file metadata was not preserved: %+v", got[0].Tools[1])
 	}
-	if got[0].Tools[2].Name != "run_command" || got[0].Tools[2].DefaultAction != "confirm" ||
+	if got[0].Tools[2].Name != "run_command" || got[0].Tools[2].DeclaredAction != "confirm" ||
 		got[0].Tools[2].ReadOnly {
 		t.Fatalf("run_command metadata was not preserved: %+v", got[0].Tools[2])
 	}
