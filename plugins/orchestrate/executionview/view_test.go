@@ -177,3 +177,32 @@ func TestBuildRequiresExistingParentAndReadDependencies(t *testing.T) {
 		t.Fatal("expected missing parent error")
 	}
 }
+
+
+func TestSummarizeModelCallProjectsUsageWithoutModelContent(t *testing.T) {
+	usage := api.Usage{
+		Prompt: 120, Completion: 30, TokenUsageAvailable: true,
+		CacheHit: 80, CacheMiss: 40, CacheUsageAvailable: true,
+		Reasoning: 12, ReasoningUsageAvailable: true,
+	}
+	event := event(t, "job-1", 1, api.EventModelCall, map[string]any{
+		"request": api.Request{Messages: []api.Message{{Role: "user", Content: "private prompt"}}},
+		"response": api.Response{Content: "private model response", Usage: usage, Model: "test-model"},
+	})
+	got, err := summarizeEvent(event)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Usage != usage {
+		t.Fatalf("usage projection = %+v, want %+v", got.Usage, usage)
+	}
+	encoded, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{"private prompt", "private model response"} {
+		if strings.Contains(string(encoded), secret) {
+			t.Fatalf("model event projection leaked %q", secret)
+		}
+	}
+}
