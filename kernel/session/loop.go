@@ -257,6 +257,8 @@ func (a *Agent) execTool(ctx context.Context, sess *Session, tc api.ToolCall) (r
 	if api.JobIDFrom(ctx) == "" {
 		toolCtx = api.WithJobID(ctx, sessID(sess))
 	}
+	// Keep the model-issued call identity out-of-band for durable delegation idempotency.
+	toolCtx = api.WithToolCallID(toolCtx, tc.ID)
 	out, err := t.Fn(toolCtx, json.RawMessage(args))
 	// 工具真的被调用了（不管成功还是报错）：往下走到这一行，前面的 Gate/Hook/审批
 	// 分支全部放行过了，result 从这里往后不能再被 defer 里的逻辑清空成空字符串。
