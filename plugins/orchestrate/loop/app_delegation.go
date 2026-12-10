@@ -162,9 +162,13 @@ func (e delegatedChildExecutor) RecoverChild(_ context.Context, execution delega
 		if errMsg == "process restarted" {
 			return delegation.Report{}, false, nil
 		}
+		reportStatus := delegation.ReportFailed
+		if strings.Contains(errMsg, session.ErrToolOutcomeUnknown.Error()) || strings.Contains(errMsg, "recovery blocked:") {
+			reportStatus = delegation.ReportBlocked
+		}
 		return delegation.Report{
 			Version: delegation.ContractVersion, TaskID: execution.Task.ID, Agent: execution.Task.Agent,
-			Status: delegation.ReportFailed, Summary: nonEmptySummary(errMsg, "child Job failed"),
+			Status: reportStatus, Summary: nonEmptySummary(errMsg, "child Job failed"),
 		}, true, nil
 	case "running":
 		return delegation.Report{}, false, nil
@@ -196,7 +200,7 @@ func (e delegatedChildExecutor) RunChild(ctx context.Context, execution delegati
 		}
 		replayed, replayErr := eventlog.Replay(events)
 		if replayErr != nil {
-			return e.finishChild(execution, "", fmt.Errorf("child session history is not replayable: %w", replayErr), delegation.ReportBlocked)
+			return e.finishChild(execution, "", fmt.Errorf("recovery blocked: child session history is not replayable: %w", replayErr), delegation.ReportBlocked)
 		}
 		if len(replayed.UnknownToolAttempts) > 0 {
 			return e.finishChild(execution, "", fmt.Errorf("%w: %d child tool attempt(s) require reconciliation", session.ErrToolOutcomeUnknown, len(replayed.UnknownToolAttempts)), delegation.ReportBlocked)
