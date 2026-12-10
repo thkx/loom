@@ -38,7 +38,7 @@ func TestChatParsesProviderUsageDetails(t *testing.T) {
 		{
 			name:  "invalid cache hit is unavailable",
 			usage: `{"prompt_tokens":100,"completion_tokens":20,"prompt_cache_hit_tokens":120}`,
-			want:  api.Usage{Prompt: 100, Completion: 20, TokenUsageAvailable: true, CacheHit: 120},
+			want:  api.Usage{Prompt: 100, Completion: 20, TokenUsageAvailable: true},
 		},
 	}
 
