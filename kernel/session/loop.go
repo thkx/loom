@@ -38,13 +38,20 @@ type Agent struct {
 	// RunHistory/execTool 不需要先判断 a.Log 是否非 nil 再决定要不要调用。
 	Log *eventlog.Logger
 
-	validatorOnce sync.Once
-	validator     *toolcontract.Validator
+	validatorState *agentValidatorState
+}
+
+type agentValidatorState struct {
+	once      sync.Once
+	validator *toolcontract.Validator
 }
 
 func (a *Agent) inputValidator() *toolcontract.Validator {
-	a.validatorOnce.Do(func() { a.validator = toolcontract.NewValidator() })
-	return a.validator
+	if a.validatorState == nil {
+		a.validatorState = &agentValidatorState{}
+	}
+	a.validatorState.once.Do(func() { a.validatorState.validator = toolcontract.NewValidator() })
+	return a.validatorState.validator
 }
 
 // Run 执行一次 ReAct 循环，并在每一步开始时检查 Inbox（Steer/Interrupt，文档第 4 节）。
