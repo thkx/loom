@@ -45,8 +45,8 @@ type Rule struct {
 
 // Classifier 先过规则，规则没命中就用一个 fast 模型做兜底分类。
 type Classifier struct {
-	Rules       []Rule
-	FallbackCall func(ctx context.Context, req api.Request) (*api.Response, error) // 可为 nil：没有兜底就默认 Tier1
+	Rules         []Rule
+	FallbackCall  func(ctx context.Context, req api.Request) (*api.Response, error) // 可为 nil：没有兜底就默认 Tier1
 	FallbackRoute string
 }
 
