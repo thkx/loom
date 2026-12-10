@@ -185,7 +185,7 @@ func TestSummarizeModelCallProjectsUsageWithoutModelContent(t *testing.T) {
 		Reasoning: 12, ReasoningUsageAvailable: true,
 	}
 	event := event(t, "job-1", 1, api.EventModelCall, map[string]any{
-		"request": api.Request{Messages: []api.Message{{Role: "user", Content: "private prompt"}}},
+		"request":  api.Request{Messages: []api.Message{{Role: "user", Content: "private prompt"}}},
 		"response": api.Response{Content: "private model response", Usage: usage, Model: "test-model"},
 	})
 	got, err := summarizeEvent(event)
