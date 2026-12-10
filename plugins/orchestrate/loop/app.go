@@ -87,13 +87,9 @@ type App struct {
 	// 完全一样（文档第 5.2 节"双轨执行引擎用同一套结构"）。key 是暴露给 Planner 的 agent 名字。
 	ReviewedAgents map[string]ReviewConfig
 
-	// JobLock 防止同一个 job 被两个进程同时 Resume（docs/TEAM_PROFILE.md 第2.3节）。
-	// 只在 Resume 用——RunTask/runSingleAgent/runDAG 每次都用 session.NewID() 生成全新的
-	// jobID，不存在"另一个进程已经在跑同一个 job"的可能性，加锁没有实际问题要解决，
-	// 纯属无意义的开销。Resume 不同：调用方传入一个已存在的 jobID，如果用户在两台机器上
-	// 都对同一个 job 敲了 `loom resume`，两边会真的冲突。为 nil 时退化成不加锁
-	// （personal profile 单进程场景的默认值，见 NewApp 或 main.go 的装配），行为和这个
-	// 字段存在之前完全一样。
+	// JobLock protects every durable Job execution entry point: newly-created parent Jobs,
+	// parent Resume, delegated child execution, direct child Resume, and operator Reconcile.
+	// Production CLI wiring uses one database-derived FileLock instance across these paths.
 	JobLock coord.Locker
 
 	// EventLog 是会话事件日志的存储后端（docs/SESSION_LOG.md）。只要 Agent
@@ -166,8 +162,26 @@ func (a *App) runDirect(ctx context.Context, task string) (string, error) {
 // runSingleAgent：Tier1，原 M2 的单 Agent 路径。agentName 命中 ReviewedAgents 时，
 // 走生成-校验循环而不是普通的单轮 ReAct（两者对外都是 dag.AgentRunner / session 式接口，
 // 调用方不需要关心内部走的是哪条路）。
-func (a *App) runSingleAgent(parent context.Context, agentName, task string) (string, error) {
+func (a *App) runSingleAgent(parent context.Context, agentName, task string) (result string, retErr error) {
 	jobID := session.NewID()
+	releaseJobLock, err := a.acquireJobLock(parent, jobID, "run")
+	if err != nil {
+		return "", err
+	}
+	defer func() {
+		if err := releaseJobLock(); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("run %s: release Job lock: %w", jobID, err))
+		}
+	}()
+	releaseJobLock, err := a.acquireJobLock(parent, jobID, "run")
+	if err != nil {
+		return "", err
+	}
+	defer func() {
+		if err := releaseJobLock(); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("run %s: release Job lock: %w", jobID, err))
+		}
+	}()
 	ctx, sess := a.Sess.Start(parent, jobID)
 	ctx = api.WithJobID(ctx, jobID) // 顶层任务 ID，facts 等共享状态按它隔离（见 kernel/session.Agent.execTool 的说明）
 	defer a.Sess.Done(jobID)
@@ -206,7 +220,7 @@ func (a *App) runSingleAgent(parent context.Context, agentName, task string) (st
 }
 
 // runDAG：Tier3，调用 Planner 生成 DAG，执行，失败就 replan，最多重试 MaxReplan 次。
-func (a *App) runDAG(parent context.Context, task string) (string, error) {
+func (a *App) runDAG(parent context.Context, task string) (result string, retErr error) {
 	if a.Plan == nil {
 		return "", fmt.Errorf("没有配置 planner，无法做动态规划（降级到单 Agent 处理）")
 	}
@@ -299,6 +313,25 @@ func (a *App) Steer(jobID string, opts SteerOptions) error {
 // SteerDAG 是 Steer 的瘦封装，保留给已经依赖这个方法名的调用方；新代码直接用 Steer。
 func (a *App) SteerDAG(jobID, stepID string) error {
 	return a.Steer(jobID, SteerOptions{Step: stepID})
+}
+
+// acquireJobLock obtains the same Job execution lock used by Resume and delegated children.
+// The returned release function is safe to call with a cancelled caller context.
+func (a *App) acquireJobLock(ctx context.Context, jobID, operation string) (func() error, error) {
+	if a.JobLock == nil {
+		return func() error { return nil }, nil
+	}
+	holder := processHolderID()
+	ok, err := a.JobLock.Acquire(ctx, jobID, holder)
+	if err != nil {
+		return nil, fmt.Errorf("%s %s: acquire Job lock: %w", operation, jobID, err)
+	}
+	if !ok {
+		return nil, fmt.Errorf("%s %s: Job is already owned by another execution", operation, jobID)
+	}
+	return func() error {
+		return a.JobLock.Release(context.Background(), jobID, holder)
+	}, nil
 }
 
 // Resume 对应文档第 11.2 节"崩溃/中断"：从 Store 读回一个失败任务已完成的步骤，
