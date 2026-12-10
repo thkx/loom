@@ -15,7 +15,7 @@ type executionTimelineEntry struct {
 }
 
 type executionPageData struct {
-	View     executionview.View
+	executionview.View
 	Timeline []executionTimelineEntry
 }
 
