@@ -20,7 +20,8 @@ type toolCapability struct {
 	Name           string `json:"name"`
 	Description    string `json:"description"`
 	Registered     bool   `json:"registered"`
-	DeclaredAction string `json:"declared_action"`
+	ActionDeclared bool   `json:"action_declared"`
+	DeclaredAction string `json:"declared_action,omitempty"`
 	ReadOnly       bool   `json:"read_only"`
 	Idempotent     bool   `json:"idempotent"`
 	Irreversible   bool   `json:"irreversible"`
@@ -69,12 +70,11 @@ func newListAgentsTool(host *plugin.Host, parentAgentName string) *api.Tool {
 						}
 						capability.Description = tool.Description
 						capability.Registered = true
+						capability.ActionDeclared = tool.Declared
 						capability.ReadOnly = tool.ReadOnly
 						capability.Idempotent = tool.Idempotent
 						capability.Irreversible = tool.Irreversible
 						capability.DeclaredAction = toolActionName(tool)
-					} else {
-						capability.DeclaredAction = "unregistered"
 					}
 					entry.Tools = append(entry.Tools, capability)
 				}
@@ -98,7 +98,7 @@ func newListAgentsTool(host *plugin.Host, parentAgentName string) *api.Tool {
 
 func toolActionName(tool *api.Tool) string {
 	if !tool.Declared {
-		return "confirm"
+		return ""
 	}
 	switch tool.DefaultAction {
 	case api.Allow:
