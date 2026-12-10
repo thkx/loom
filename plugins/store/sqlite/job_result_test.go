@@ -113,3 +113,28 @@ func TestJobEndRejectsUnencodableResultWithoutEndingJob(t *testing.T) {
 		t.Fatalf("job status = %q after rejected result, want running", status)
 	}
 }
+
+func TestJobAgentIdentityRoundTrip(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	if err := store.JobStart("parent-1", "analyze task", "workspace-1", "/workspace"); err != nil {
+		t.Fatalf("start job: %v", err)
+	}
+	if err := store.SetJobAgent("parent-1", "architect"); err != nil {
+		t.Fatalf("set Agent identity: %v", err)
+	}
+	got, err := store.JobAgent("parent-1")
+	if err != nil {
+		t.Fatalf("read Agent identity: %v", err)
+	}
+	if got != "architect" {
+		t.Fatalf("Agent identity = %q, want architect", got)
+	}
+	if err := store.SetJobAgent("missing", "architect"); err == nil {
+		t.Fatal("expected missing Job to reject Agent identity")
+	}
+}
