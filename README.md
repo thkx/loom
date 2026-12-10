@@ -2,14 +2,14 @@
 
 运行、配置、审批、安全边界和数据备份说明见 [docs/OPERATIONS.md](docs/OPERATIONS.md)。
 发布与跨平台构建说明见 [docs/RELEASING.md](docs/RELEASING.md)。
-CLI 的 `-env` 可以放在子命令前或后；`loom resume -ctl :8787 <job_id>` 可在续跑期间继续处理审批。控制 API 仅允许 loopback 监听。没有开启 `-ctl` 时，需要确认的写入/执行操作会立即拒绝，不会无期限等待不可达的审批端点。
+CLI 的 `-env` 可以放在子命令前或后；`loom status [-db loom.db] <job_id>` 可离线查看任务时间线、委派子任务、报告和未决工具副作用，`-json` 输出机器可读视图。状态命令只读现有数据库，不会因数据库路径不存在而创建新库。`loom resume -ctl :8787 <job_id>` 可在续跑期间继续处理审批。控制 API 仅允许 loopback 监听。没有开启 `-ctl` 时，需要确认的写入/执行操作会立即拒绝，不会无期限等待不可达的审批端点。
 
 自动化验收由 `go test -race ./...` 覆盖；`plugins/orchestrate/loop/app_acceptance_test.go` 验证 OpenAI 兼容 HTTP Provider、真实工作区 `read_file` 工具、Planner → DAG Executor 持久化，以及从 SQLite 恢复未完成步骤。测试不依赖付费 API Key；真实线上模型验收仍需在配置实际凭据的环境中完成。
 
 一个"万物皆插件"的 Agent Harness 微内核骨架（personal profile 可运行版本，含 M3 编排能力）。
 
 设计文档见 [docs/Loom_架构重设计.md](docs/Loom_架构重设计.md)。
-动态编排设计基线见 [docs/DYNAMIC_ORCHESTRATION.md](docs/DYNAMIC_ORCHESTRATION.md)：当前以顶层 Agent 作为编排者，复用工具调用、持久化委派 DAG 和 Session Event Log；D1 只读执行视图已实现：按 parent Job 聚合 Session Event Log、委派 DAG、child Job 与报告，并显式暴露未知工具副作用；下一步是 D2 进度消费。
+动态编排设计基线见 [docs/DYNAMIC_ORCHESTRATION.md](docs/DYNAMIC_ORCHESTRATION.md)：当前以顶层 Agent 作为编排者，复用工具调用、持久化委派 DAG 和 Session Event Log；D1 只读执行视图已实现：按 parent Job 聚合 Session Event Log、委派 DAG、child Job 与报告，并显式暴露未知工具副作用；D2 已提供离线 CLI 消费入口 `loom status`；后续再按实际使用反馈决定是否增加 HTTP/UI。
 长期记忆采用 RAW-RAG 方向，设计与实现状态见 [docs/MEMORY_RAW_RAG.md](docs/MEMORY_RAW_RAG.md)。当前已实现 workspace-scoped FTS5 原始事件检索，并向 coder/researcher 提供 `memory_search`；结果带来源 ID、相邻事件上下文、去重、字符预算和检索 trace。离线检索质量评测、token-aware 预算、敏感数据治理与 artifact 归档仍在推进；暂不引入 Embedding。
 各扩展点（Slot/接口）的接口定义者/实现者/消费者分离现状，以及哪些是动态插件化、
 哪些只是构造期手工装配，见 [docs/SEAMS.md](docs/SEAMS.md)——如实记录差距，不只是理想状态。

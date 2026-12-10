@@ -105,6 +105,7 @@ Loom 是对 [agentflow](kg://entity:02f1833e5435)（`github.com/thkx/agentflow`�
 ## 二、架构待办
 
 - [x] **动态编排执行视图（D1）**：已实现 `plugins/orchestrate/executionview` 只读投影、`sqlite.Store` 查询适配和 `loop.App.ExecutionView(ctx, jobID)`。按 parent event sequence 关联多次委派，展示 child Job 状态、报告和子会话事件；通过既有 `eventlog.Replay` 明确暴露未完成/结果未知的工具尝试。缺失 child Job 或委派事件会产生 integrity issue；损坏日志、未知状态、无效报告和身份不匹配会报错。无新表、无写状态、无模型/工具调用。SQLite close/reopen 集成测试验证多次委派和部分完成恢复。实现见 PR #63。
+- [x] **执行进度消费（D2 CLI）**：新增 `loom status [-db loom.db] [-json] <job_id>`，只读读取现有 SQLite，展示 parent 时间线、委派子任务状态/报告、未决工具副作用和完整性问题；缺失数据库时不创建空库。文本与 JSON 输出均有测试。实现见 PR #64。
 
 - [ ] **process/wasm 级插件隔离**（process 级设计 + 协议代码 + main.go 接入 +
       可运行示例均已完成；wasm 级设计已深化（数据怎么跨线性内存边界传递、

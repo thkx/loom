@@ -102,6 +102,8 @@ func main() {
 		cmdRun(rest)
 	case "resume":
 		cmdResume(rest)
+	case "status":
+		cmdStatus(rest)
 	case "reconcile":
 		cmdReconcile(rest)
 	case "steer":
@@ -170,6 +172,7 @@ loom [-env loom.env] run -task "..." [-agent general] [-budget 1.0] [-ctl :8787]
        [-sandbox local|docker|podman|bwrap|seatbelt] [-image IMG] [-mem 1g] [-cpus 2] [-pids 256] [-net none] [-selfheal]
        # -mcp、-plugin 都可重复传多次
   loom [-env loom.env] resume [-ctl :8787] [-db loom.db] [-workdir .] [-sandbox ...] [-image ...] [-selfheal] [-plugin ...] <job_id>
+  loom [-env loom.env] status [-db loom.db] [-json] <job_id>   # 查看任务时间线、委派和未决副作用
   loom [-env loom.env] reconcile [-db loom.db] [-workdir .] <job_id> <step_id|main> list
   loom [-env loom.env] reconcile [-db loom.db] [-workdir .] <job_id> <step_id|main> <tool_call_id> completed "<verification detail>"
   loom [-env loom.env] reconcile [-db loom.db] [-workdir .] -confirm-no-side-effect <job_id> <step_id|main> <tool_call_id> not-executed "<verification detail>"
