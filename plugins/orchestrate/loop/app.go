@@ -621,7 +621,7 @@ func (a *App) buildReviewedAgent(cfg ReviewConfig, sessionID string) (dag.AgentR
 	if genRoute == "" {
 		genRoute = "default"
 	}
-	verifier := refine.LLMVerifier{Caller: a.Router.Do, Route: route, Criteria: cfg.Criteria}
+	verifier := refine.LLMVerifier{Caller: a.Router.Do, Log: gen.Log, Route: route, Criteria: cfg.Criteria}
 	maxRounds, passScore := cfg.MaxRounds, cfg.PassScore
 	if maxRounds <= 0 {
 		maxRounds = 3
