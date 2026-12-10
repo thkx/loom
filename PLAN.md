@@ -700,7 +700,7 @@ selfheal 的设计落地顺序全部四步完成，但**整体仍然没有真的
 
 **D1 查询边界已实现**：`loop.App.ExecutionView(ctx, parentJobID)` 从 Job、parent Session Event Log、delegation plan/execution 和 child Job 快照重建只读视图；保留 parent 事件顺序和多次委派关系，分别展示委派状态与 child Job 状态、报告和错误。读取不会执行工具、模型调用、恢复或 reconciliation，也不返回原始工具参数/输出。SQLite 自动化测试覆盖多次委派、部分完成、重启后重建、未知工具结果、未持久化调用、损坏记录和只读性。精确代码与验收记录见 PR #61。
 
-下一步是 **D2 进度消费**：先确定 CLI/HTTP/UI 哪个入口最小且能真实改善用户理解，再让展示层只消费 D1 视图，不另建可写状态。完整边界、分阶段验收和明确排除项见 [docs/DYNAMIC_ORCHESTRATION.md](docs/DYNAMIC_ORCHESTRATION.md)。
+**D2 已有最小 CLI 消费入口**：`loom inspect [-db loom.db] <job_id>` 直接输出 D1 的 JSON 视图。它不调用模型、不构造完整运行时、不要求 API key，并通过 SQLite `mode=ro` 打开已存在的数据库，不执行 schema 初始化或写操作。下一步先根据真实使用情况判断文本摘要、筛选或 HTTP/UI 是否值得做；展示层继续只消费 D1 视图，不另建可写状态。完整边界、分阶段验收和明确排除项见 [docs/DYNAMIC_ORCHESTRATION.md](docs/DYNAMIC_ORCHESTRATION.md)。
 
 ---
 
