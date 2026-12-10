@@ -99,3 +99,45 @@ func TestEscalate(t *testing.T) {
 		t.Errorf("expected Escalate at max tier to stay at Tier3Dynamic, got %v", got)
 	}
 }
+
+
+func TestClassifyWithTraceReturnsSuccessfulFallbackUsage(t *testing.T) {
+	c := &Classifier{
+		FallbackRoute: "fast",
+		FallbackCall: func(_ context.Context, req api.Request) (*api.Response, error) {
+			if req.Route != "fast" || len(req.Messages) != 2 {
+				t.Fatalf("unexpected classifier request: %#v", req)
+			}
+			return &api.Response{
+				Content: "dynamic_plan",
+				Model: "classifier-model",
+				Usage: api.Usage{Prompt: 12, Completion: 2, TokenUsageAvailable: true},
+			}, nil
+		},
+	}
+	tier, trace := c.ClassifyWithTrace(context.Background(), "unmatched request")
+	if tier != Tier3Dynamic {
+		t.Fatalf("tier = %v, want Tier3Dynamic", tier)
+	}
+	if trace == nil || trace.Response.Model != "classifier-model" || trace.Response.Usage.Prompt != 12 {
+		t.Fatalf("classification trace did not preserve model usage: %#v", trace)
+	}
+}
+
+func TestClassifyWithTracePreservesUsageEvenWhenOutputFallsBack(t *testing.T) {
+	c := &Classifier{
+		FallbackCall: func(context.Context, api.Request) (*api.Response, error) {
+			return &api.Response{
+				Content: "unrecognized response",
+				Usage: api.Usage{Prompt: 8, Completion: 3, TokenUsageAvailable: true},
+			}, nil
+		},
+	}
+	tier, trace := c.ClassifyWithTrace(context.Background(), "unmatched request")
+	if tier != Tier1Single {
+		t.Fatalf("tier = %v, want safe Tier1Single fallback", tier)
+	}
+	if trace == nil || trace.Response.Usage.Prompt != 8 {
+		t.Fatalf("successful but unparseable model call was not preserved: %#v", trace)
+	}
+}
