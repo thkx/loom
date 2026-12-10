@@ -81,8 +81,25 @@ type Request struct {
 }
 
 type Usage struct {
-	Prompt     int
-	Completion int
+	Prompt        int
+	Completion    int
+	CacheHit      int
+	CacheMiss     int
+	CacheAvailable bool
+}
+
+// agentIDKey identifies the Agent responsible for a model call.
+type agentIDKeyType struct{}
+
+var agentIDKey = agentIDKeyType{}
+
+func WithAgentID(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, agentIDKey, id)
+}
+
+func AgentIDFrom(ctx context.Context) string {
+	id, _ := ctx.Value(agentIDKey).(string)
+	return id
 }
 
 type Response struct {
