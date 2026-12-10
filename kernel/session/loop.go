@@ -38,6 +38,9 @@ type Agent struct {
 	// RunHistory/execTool 不需要先判断 a.Log 是否非 nil 再决定要不要调用。
 	Log *eventlog.Logger
 
+	// MaxConcurrentTools bounds parallel tool functions for this Agent. Zero uses the safe default.
+	MaxConcurrentTools int
+
 	validatorState *agentValidatorState
 }
 
@@ -204,11 +207,38 @@ func (a *Agent) execAll(ctx context.Context, sess *Session, calls []api.ToolCall
 		}
 		return results, nil
 	}
-	var wg sync.WaitGroup
-	for i, tc := range calls {
-		wg.Add(1)
-		go func(i int, tc api.ToolCall) { defer wg.Done(); run(i, tc) }(i, tc)
+	if len(calls) == 0 {
+		return results, nil
 	}
+	limit := a.MaxConcurrentTools
+	if limit <= 0 {
+		limit = 4
+	}
+	if limit > len(calls) {
+		limit = len(calls)
+	}
+
+	// A fixed worker pool bounds both active tool functions and goroutine count.
+	// Results remain indexed by the model's original tool-call order.
+	type queuedCall struct {
+		index int
+		call  api.ToolCall
+	}
+	queue := make(chan queuedCall)
+	var wg sync.WaitGroup
+	for worker := 0; worker < limit; worker++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for item := range queue {
+				run(item.index, item.call)
+			}
+		}()
+	}
+	for i, tc := range calls {
+		queue <- queuedCall{index: i, call: tc}
+	}
+	close(queue)
 	wg.Wait()
 	return results, firstErr
 }
