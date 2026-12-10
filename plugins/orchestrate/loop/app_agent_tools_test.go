@@ -12,8 +12,8 @@ import (
 	"github.com/thkx/loom/kernel/session"
 	"github.com/thkx/loom/plugins/llm/keypool"
 	"github.com/thkx/loom/plugins/llm/router"
-	"github.com/thkx/loom/plugins/orchestrate/intent"
 	"github.com/thkx/loom/plugins/orchestrate/delegation"
+	"github.com/thkx/loom/plugins/orchestrate/intent"
 	"github.com/thkx/loom/plugins/store/sqlite"
 )
 
