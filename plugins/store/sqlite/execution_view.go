@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/thkx/loom/plugins/orchestrate/delegation"
 	"github.com/thkx/loom/plugins/orchestrate/executionview"
 )
 
@@ -44,21 +45,35 @@ func (s *Store) ExecutionJob(_ context.Context, jobID string) (executionview.Job
 
 // ExecutionDelegations lists each persisted invocation in stable creation order.
 func (s *Store) ExecutionDelegations(_ context.Context, parentJobID string) ([]executionview.Invocation, error) {
-	rows, err := s.DB.Query("SELECT tool_call_id,version,created_at FROM delegation_plans WHERE parent_job=? ORDER BY created_at,tool_call_id", parentJobID)
+	rows, err := s.DB.Query("SELECT tool_call_id,version,plan_json,created_at FROM delegation_plans WHERE parent_job=? ORDER BY created_at,tool_call_id", parentJobID)
 	if err != nil {
 		return nil, fmt.Errorf("query delegation invocations: %w", err)
 	}
 	type invocationKey struct {
-		id string
-		version int
+		id        string
+		version   int
+		plan      delegation.Plan
 		createdAt int64
 	}
 	var keys []invocationKey
 	for rows.Next() {
 		var key invocationKey
-		if err := rows.Scan(&key.id, &key.version, &key.createdAt); err != nil {
+		var planJSON string
+		if err := rows.Scan(&key.id, &key.version, &planJSON, &key.createdAt); err != nil {
 			rows.Close()
 			return nil, fmt.Errorf("scan delegation invocation: %w", err)
+		}
+		if err := json.Unmarshal([]byte(planJSON), &key.plan); err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("decode delegation plan %s: %w", key.id, err)
+		}
+		if key.plan.Version != key.version {
+			rows.Close()
+			return nil, fmt.Errorf("delegation plan %s version column %d does not match payload version %d", key.id, key.version, key.plan.Version)
+		}
+		if err := delegation.ValidateGraph(key.plan, len(key.plan.Tasks)); err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("validate persisted delegation plan %s: %w", key.id, err)
 		}
 		keys = append(keys, key)
 	}
@@ -76,14 +91,25 @@ func (s *Store) ExecutionDelegations(_ context.Context, parentJobID string) ([]e
 		if err != nil {
 			return nil, fmt.Errorf("load delegation invocation %s: %w", key.id, err)
 		}
+		if len(executions) != len(key.plan.Tasks) {
+			return nil, fmt.Errorf("delegation %s is incomplete: plan declares %d task(s), found %d execution record(s)",
+				key.id, len(key.plan.Tasks), len(executions))
+		}
+		for _, execution := range executions {
+			if err := execution.Task.ValidateIdentity(key.plan); err != nil {
+				return nil, fmt.Errorf("validate persisted delegation execution %s: %w", key.id, err)
+			}
+		}
 		invocations = append(invocations, executionview.Invocation{
 			ParentJobID: parentJobID,
-			ToolCallID: key.id,
+			ToolCallID:  key.id,
 			PlanVersion: key.version,
-			CreatedAt: time.Unix(key.createdAt, 0),
-			Executions: executions,
+			TaskCount:   len(key.plan.Tasks),
+			CreatedAt:   time.Unix(key.createdAt, 0),
+			Executions:  executions,
 		})
 	}
 	return invocations, nil
 }
+
 var _ executionview.Store = (*Store)(nil)
