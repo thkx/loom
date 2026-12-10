@@ -34,7 +34,10 @@ func NewValidator() *Validator {
 // behavior of an unconstrained JSON object schema.
 func (v *Validator) Compile(rawSchema string) error {
 	_, err := v.compiledSchema(rawSchema)
-	return err
+	if err != nil {
+		return fmt.Errorf("compile tool input schema: %w", err)
+	}
+	return nil
 }
 
 // Validate checks that rawInput is valid JSON and conforms to rawSchema.
