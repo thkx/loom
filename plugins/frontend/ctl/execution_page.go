@@ -40,8 +40,6 @@ ul{padding-left:20px}.issue{color:var(--red)}a{color:var(--accent)}footer{margin
 {{if .Delegations}}{{range .Delegations}}<div class="task"><h3>Delegation · {{.ToolCallID}}</h3><div class="muted">{{.CreatedAt.Format "2006-01-02 15:04:05"}} · {{len .Children}} task(s)</div>
 {{range .Children}}<div class="task"><h3>{{.Execution.Task.Agent}} · {{.Execution.Task.ID}} <span class="status">{{.Execution.Status}}</span></h3>
 <p class="muted">Job: {{.Execution.ChildJobID}}</p>
-
-
 </div>{{end}}</div>{{end}}{{else}}<p class="muted">No delegated tasks recorded for this execution.</p>{{end}}
 </section>
 <section class="panel"><h2>Activity</h2>{{if .Events}}{{range .Events}}<div class="event"><span class="muted">{{.Time.Format "15:04:05"}} · #{{.Seq}}</span><span>{{.Summary}}</span></div>{{end}}{{else}}<p class="muted">No activity recorded.</p>{{end}}</section>
@@ -51,16 +49,31 @@ ul{padding-left:20px}.issue{color:var(--red)}a{color:var(--accent)}footer{margin
 </main></body></html>`))
 
 func (s *Server) handleExecutionPage(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.authenticate(w, r); !ok { return }
-	if r.Method != http.MethodGet { http.Error(w, "method not allowed", http.StatusMethodNotAllowed); return }
+	if _, ok := s.authenticate(w, r); !ok {
+		return
+	}
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
 	jobID := strings.TrimSpace(r.URL.Query().Get("job"))
-	if jobID == "" { http.Error(w, "query parameter job is required", http.StatusBadRequest); return }
-	if s.App == nil { http.Error(w, "execution view is unavailable", http.StatusServiceUnavailable); return }
+	if jobID == "" {
+		http.Error(w, "query parameter job is required", http.StatusBadRequest)
+		return
+	}
+	if s.App == nil {
+		http.Error(w, "execution view is unavailable", http.StatusServiceUnavailable)
+		return
+	}
 	view, err := s.App.ExecutionView(r.Context(), jobID)
-	if err != nil { http.Error(w, err.Error(), http.StatusInternalServerError); return }
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	if err := executionPageTemplate.Execute(w, view); err != nil { return }
+	if err := executionPageTemplate.Execute(w, view); err != nil {
+		return
+	}
 }
-
