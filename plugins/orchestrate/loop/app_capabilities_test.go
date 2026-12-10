@@ -41,7 +41,7 @@ func TestListAgentsToolReturnsSortedAllowlistedCapabilities(t *testing.T) {
 	}
 
 	tool := newListAgentsTool(host)
-	if !tool.ReadOnly || !tool.Idempotent || tool.DeclaredAction != api.Allow || !tool.Declared {
+	if !tool.ReadOnly || !tool.Idempotent || tool.DefaultAction != api.Allow || !tool.Declared {
 		t.Fatalf("list_agents must be an explicitly read-only, allowed, idempotent tool: %+v", tool)
 	}
 	raw, err := tool.Fn(context.Background(), json.RawMessage(`{}`))
