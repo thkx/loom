@@ -1,6 +1,7 @@
 package ctl
 
 import (
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -95,5 +96,20 @@ func TestIsLoopbackRequestHost(t *testing.T) {
 		if isLoopbackRequestHost(host) {
 			t.Errorf("isLoopbackRequestHost(%q) = true, want false", host)
 		}
+	}
+}
+
+
+type nonLoopbackTestListener struct{}
+
+func (nonLoopbackTestListener) Accept() (net.Conn, error) { return nil, nil }
+func (nonLoopbackTestListener) Close() error              { return nil }
+func (nonLoopbackTestListener) Addr() net.Addr {
+	return &net.TCPAddr{IP: net.IPv4zero, Port: 8787}
+}
+
+func TestServeRejectsNonLoopbackListener(t *testing.T) {
+	if err := (&Server{}).Serve(nonLoopbackTestListener{}); err == nil {
+		t.Fatal("Serve must reject a listener bound to a non-loopback address")
 	}
 }
