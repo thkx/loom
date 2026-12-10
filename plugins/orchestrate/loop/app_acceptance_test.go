@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/thkx/loom/kernel/api"
+	"github.com/thkx/loom/kernel/coord"
 	"github.com/thkx/loom/kernel/perm"
 	"github.com/thkx/loom/kernel/plugin"
 	"github.com/thkx/loom/kernel/session"
@@ -415,12 +416,13 @@ func TestResumeContinuesPendingDAGSteps(t *testing.T) {
 }
 
 func TestRunTaskCompletesParentDelegationChildAndIntegrationLoop(t *testing.T) {
-	store, err := sqlite.Open(filepath.Join(t.TempDir(), "multi-agent-acceptance.db"))
+	dbPath := filepath.Join(t.TempDir(), "multi-agent-acceptance.db")
+	store, err := sqlite.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open SQLite store: %v", err)
 	}
 	defer store.Close()
-	jobLock, err := coord.NewFileLock(store.DBPath())
+	jobLock, err := coord.NewFileLock(dbPath)
 	if err != nil {
 		t.Fatalf("create process-shared Job lock: %v", err)
 	}
