@@ -162,7 +162,7 @@ var executionPageTemplate = template.Must(template.New("execution").Funcs(templa
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="refresh" content="15">
+{{if eq .Parent.Status "running"}}<meta http-equiv="refresh" content="15">{{end}}
 <title>Loom · Execution</title>
 <style>
 :root{color-scheme:dark;--bg:#101318;--panel:#191f28;--line:#2b3441;--muted:#9aa7b7;--text:#edf2f8;--accent:#8eb8ff;--green:#7ed6a5;--red:#ff9292}
@@ -207,7 +207,7 @@ ul{padding-left:20px}.issue{color:var(--red)}a{color:var(--accent)}footer{margin
 <section class="panel"><h2>Activity · all agents</h2>{{if .Timeline}}{{range .Timeline}}<div class="event"><span class="muted">{{.Time.Format "15:04:05"}} · {{.Agent}} · #{{.Seq}}</span><span>{{.Summary}}</span></div>{{end}}{{else}}<p class="muted">No activity recorded.</p>{{end}}</section>
 {{if .IntegrityIssues}}<section class="panel"><h2 class="issue">Integrity issues</h2><ul>{{range .IntegrityIssues}}<li class="issue">{{.}}</li>{{end}}</ul></section>{{end}}
 {{if .UnresolvedAttempts}}<section class="panel"><h2 class="issue">Unresolved tool attempts</h2><ul>{{range .UnresolvedAttempts}}<li>{{.ToolName}} · {{.ToolCallID}} (idempotent={{.Idempotent}}, irreversible={{.Irreversible}})</li>{{end}}</ul></section>{{end}}
-<footer>Read-only execution view · Refreshes every 15 seconds · Usage metrics appear only when reliable provider data is available.</footer>
+<footer>Read-only execution view · {{if eq .Parent.Status "running"}}Refreshes every 15 seconds while running{{else}}Execution is not running; refresh the page to check again{{end}} · Usage metrics appear only when reliable provider data is available.</footer>
 </main></body></html>`))
 
 func (s *Server) handleExecutionPage(w http.ResponseWriter, r *http.Request) {
