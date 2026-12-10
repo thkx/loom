@@ -1,0 +1,68 @@
+package ctl
+
+import (
+	"html/template"
+	"net/http"
+	"strings"
+	"time"
+)
+
+var executionPageTemplate = template.Must(template.New("execution").Parse(`<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="15">
+<title>Loom · Execution</title>
+<style>
+:root{color-scheme:dark;--bg:#101318;--panel:#191f28;--line:#2b3441;--muted:#9aa7b7;--text:#edf2f8;--accent:#8eb8ff;--green:#7ed6a5;--red:#ff9292}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1100px;margin:0 auto;padding:32px 20px 64px}.eyebrow{color:var(--accent);font-size:12px;letter-spacing:.12em;text-transform:uppercase}
+h1{font-size:clamp(25px,4vw,36px);line-height:1.2;margin:8px 0 14px}.muted,.meta{color:var(--muted)}.meta{font-size:13px;display:flex;gap:16px;flex-wrap:wrap}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px;margin-top:18px}
+h2{font-size:17px;margin:0 0 14px}.status{display:inline-block;border:1px solid var(--line);border-radius:99px;padding:3px 10px;font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.task{border:1px solid var(--line);border-radius:10px;padding:14px;margin-top:10px}
+.task h3{font-size:15px;margin:0 0 6px}.task p{margin:5px 0}.event{display:grid;grid-template-columns:145px 1fr;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}.event:last-child{border:0}
+ul{padding-left:20px}.issue{color:var(--red)}a{color:var(--accent)}footer{margin-top:24px;color:var(--muted);font-size:12px}
+@media(max-width:560px){main{padding:22px 14px 48px}.panel{padding:15px}.event{grid-template-columns:1fr;gap:2px}}
+</style>
+</head>
+<body><main>
+<div class="eyebrow">Loom / Execution</div>
+<h1>{{.Parent.Task}}</h1>
+<div class="meta"><span class="status">{{.Parent.Status}}</span><span>Job {{.Parent.ID}}</span><span>Started {{.Parent.StartedAt.Format "2006-01-02 15:04:05"}}</span></div>
+<section class="panel"><h2>Execution overview</h2><div class="grid">
+<div><div class="muted">Parent Agent</div><strong>{{if .Parent.Agent}}{{.Parent.Agent}}{{else}}—{{end}}</strong></div>
+<div><div class="muted">Delegations</div><strong>{{len .Delegations}}</strong></div>
+<div><div class="muted">Parent events</div><strong>{{len .Events}}</strong></div>
+<div><div class="muted">Unresolved tool attempts</div><strong>{{len .UnresolvedAttempts}}</strong></div>
+</div>{{if .Parent.Error}}<p class="issue">{{.Parent.Error}}</p>{{end}}</section>
+<section class="panel"><h2>Agents & tasks</h2>
+{{if .Delegations}}{{range .Delegations}}<div class="task"><h3>Delegation · {{.ToolCallID}}</h3><div class="muted">{{.CreatedAt.Format "2006-01-02 15:04:05"}} · {{len .Children}} task(s)</div>
+{{range .Children}}<div class="task"><h3>{{.Execution.Task.Agent}} · {{.Execution.Task.ID}} <span class="status">{{.Execution.Status}}</span></h3>
+<p>{{.Execution.Task.Objective}}</p><p class="muted">Job: {{.Execution.ChildJobID}}</p>
+{{if .Job}}{{if .Job.Error}}<p class="issue">{{.Job.Error}}</p>{{end}}{{end}}
+{{if .Execution.Report}}<p>{{.Execution.Report.Summary}}</p>{{if .Execution.Report.Unresolved}}<p class="issue">Unresolved: {{range .Execution.Report.Unresolved}}{{.}}; {{end}}</p>{{end}}{{end}}
+</div>{{end}}</div>{{end}}{{else}}<p class="muted">No delegated tasks recorded for this execution.</p>{{end}}
+</section>
+<section class="panel"><h2>Activity</h2>{{if .Events}}{{range .Events}}<div class="event"><span class="muted">{{.Time.Format "15:04:05"}} · #{{.Seq}}</span><span>{{.Summary}}</span></div>{{end}}{{else}}<p class="muted">No activity recorded.</p>{{end}}</section>
+{{if .IntegrityIssues}}<section class="panel"><h2 class="issue">Integrity issues</h2><ul>{{range .IntegrityIssues}}<li class="issue">{{.}}</li>{{end}}</ul></section>{{end}}
+{{if .UnresolvedAttempts}}<section class="panel"><h2 class="issue">Unresolved tool attempts</h2><ul>{{range .UnresolvedAttempts}}<li>{{.ToolName}} · {{.ToolCallID}} (idempotent={{.Idempotent}}, irreversible={{.Irreversible}})</li>{{end}}</ul></section>{{end}}
+<footer>Read-only execution view · Refreshes every 15 seconds · Usage metrics appear only when reliable provider data is available.</footer>
+</main></body></html>`))
+
+func (s *Server) handleExecutionPage(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.authenticate(w, r); !ok { return }
+	if r.Method != http.MethodGet { http.Error(w, "method not allowed", http.StatusMethodNotAllowed); return }
+	jobID := strings.TrimSpace(r.URL.Query().Get("job"))
+	if jobID == "" { http.Error(w, "query parameter job is required", http.StatusBadRequest); return }
+	if s.App == nil { http.Error(w, "execution view is unavailable", http.StatusServiceUnavailable); return }
+	view, err := s.App.ExecutionView(r.Context(), jobID)
+	if err != nil { http.Error(w, err.Error(), http.StatusInternalServerError); return }
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if err := executionPageTemplate.Execute(w, view); err != nil { return }
+}
+
+var _ = time.Time{}
