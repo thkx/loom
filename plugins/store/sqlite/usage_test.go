@@ -1,6 +1,8 @@
 package sqlite
 
 import (
+	"database/sql"
+	"path/filepath"
 	"testing"
 
 	"github.com/thkx/loom/kernel/api"
