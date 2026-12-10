@@ -260,3 +260,76 @@ func TestTaskValidateIdentityChecksCompleteTaskDefinition(t *testing.T) {
 		t.Fatal("changed dependency graph must not match the persisted task identity")
 	}
 }
+
+
+type partialWaveChildren struct {
+	mu       sync.Mutex
+	runs     map[string]int
+	failedB  bool
+}
+
+func (f *partialWaveChildren) RecoverChild(context.Context, Execution) (Report, bool, error) {
+	return Report{}, false, nil
+}
+
+func (f *partialWaveChildren) RunChild(_ context.Context, execution Execution, _ map[string]Report) (Report, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.runs[execution.Task.ID]++
+	if execution.Task.ID == "b" && !f.failedB {
+		f.failedB = true
+		return Report{}, fmt.Errorf("temporary child infrastructure failure")
+	}
+	return Report{
+		Version: ContractVersion, TaskID: execution.Task.ID, Agent: execution.Task.Agent,
+		Status: ReportCompleted, Summary: "completed " + execution.Task.ID,
+	}, nil
+}
+
+func TestRuntimeResumesPartiallyCompletedParallelWave(t *testing.T) {
+	store := newMemoryRuntimeStore()
+	children := &partialWaveChildren{runs: map[string]int{}}
+	plan := Plan{Version: ContractVersion, Tasks: []Task{
+		{ID: "a", Agent: "worker", Objective: "parallel task A"},
+		{ID: "b", Agent: "worker", Objective: "parallel task B"},
+	}}
+	runtime := Runtime{
+		Store: store, Children: children,
+		Policy: RuntimePolicy{MaxTasks: 4, MaxConcurrent: 2},
+		ValidateAgent: func(string) error { return nil },
+		NewJobID:      func() string { return "stable-child" },
+	}
+
+	if _, err := runtime.Execute(context.Background(), "parent", "parallel-call", plan); err == nil {
+		t.Fatal("expected one child infrastructure failure")
+	}
+	firstWave, err := store.ListDelegationExecutions("parent", "parallel-call")
+	if err != nil {
+		t.Fatalf("load first-wave executions: %v", err)
+	}
+	completed := 0
+	for _, execution := range firstWave {
+		if execution.Report != nil && execution.Report.Status == ReportCompleted {
+			completed++
+		}
+	}
+	if completed != 1 {
+		t.Fatalf("first attempt persisted %d completed reports, want exactly 1: %+v", completed, firstWave)
+	}
+
+	reports, err := runtime.Execute(context.Background(), "parent", "parallel-call", plan)
+	if err != nil {
+		t.Fatalf("resume partially completed wave: %v", err)
+	}
+	if len(reports) != 2 || reports[0].Status != ReportCompleted || reports[1].Status != ReportCompleted {
+		t.Fatalf("resumed reports = %+v, want both completed", reports)
+	}
+	children.mu.Lock()
+	defer children.mu.Unlock()
+	if children.runs["a"] != 1 {
+		t.Fatalf("completed task A ran %d times, want no rerun", children.runs["a"])
+	}
+	if children.runs["b"] != 2 {
+		t.Fatalf("failed task B ran %d times, want one retry", children.runs["b"])
+	}
+}
