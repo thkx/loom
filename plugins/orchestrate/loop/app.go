@@ -173,15 +173,6 @@ func (a *App) runSingleAgent(parent context.Context, agentName, task string) (re
 			retErr = errors.Join(retErr, fmt.Errorf("run %s: release Job lock: %w", jobID, err))
 		}
 	}()
-	releaseJobLock, lockErr := a.acquireJobLock(parent, jobID, "run")
-	if lockErr != nil {
-		return "", lockErr
-	}
-	defer func() {
-		if err := releaseJobLock(); err != nil {
-			retErr = errors.Join(retErr, fmt.Errorf("run %s: release Job lock: %w", jobID, err))
-		}
-	}()
 	ctx, sess := a.Sess.Start(parent, jobID)
 	ctx = api.WithJobID(ctx, jobID) // 顶层任务 ID，facts 等共享状态按它隔离（见 kernel/session.Agent.execTool 的说明）
 	defer a.Sess.Done(jobID)
@@ -225,6 +216,15 @@ func (a *App) runDAG(parent context.Context, task string) (result string, retErr
 		return "", fmt.Errorf("没有配置 planner，无法做动态规划（降级到单 Agent 处理）")
 	}
 	jobID := session.NewID()
+	releaseJobLock, lockErr := a.acquireJobLock(parent, jobID, "run DAG")
+	if lockErr != nil {
+		return "", lockErr
+	}
+	defer func() {
+		if err := releaseJobLock(); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("run DAG %s: release Job lock: %w", jobID, err))
+		}
+	}()
 	ctx, _ := a.Sess.Start(parent, jobID)
 	ctx = api.WithJobID(ctx, jobID) // 每个 DAG 步骤都跑在 "job:step" 子会话里，顶层任务 ID 要显式往下传
 	defer a.Sess.Done(jobID)
@@ -337,9 +337,8 @@ func (a *App) acquireJobLock(ctx context.Context, jobID, operation string) (func
 // Resume 对应文档第 11.2 节"崩溃/中断"：从 Store 读回一个失败任务已完成的步骤，
 // 跳过它们，只重跑 pending/failed 的部分。要求任务当初是走 Tier3 DAG 路径。
 func (a *App) Resume(parent context.Context, jobID string) (result string, retErr error) {
-	// JobLock 只在这里用（见 App.JobLock 字段注释）：Resume 的 jobID 是调用方传入的
-	// 已存在的任务，两个进程可能真的同时对它调用 Resume——RunTask 系的路径每次都生成
-	// 全新 jobID，不存在这个风险，不需要加锁。
+	// Resume acquires the same database-derived Job lock used by new parent Jobs,
+	// delegated children, and operator reconciliation.
 	if a.JobLock != nil {
 		holder := processHolderID()
 		ok, err := a.JobLock.Acquire(parent, jobID, holder)
