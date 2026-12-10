@@ -2,112 +2,124 @@ package coord
 
 import (
 	"context"
-	"sync"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"testing"
 	"time"
 )
 
-func TestInProcessLockAcquireRelease(t *testing.T) {
-	l := NewInProcessLock()
-	ctx := context.Background()
-
-	ok, err := l.Acquire(ctx, "job-1", "holder-a")
+func TestFileLockSubprocessHelper(t *testing.T) {
+	if os.Getenv("LOOM_FILELOCK_HELPER") != "1" {
+		return
+	}
+	lock, err := NewFileLock(os.Getenv("LOOM_FILELOCK_DB"))
+	if err != nil {
+		os.Exit(10)
+	}
+	ok, err := lock.Acquire(context.Background(), "shared-job", "child-process")
 	if err != nil || !ok {
-		t.Fatalf("first Acquire should succeed, got ok=%v err=%v", ok, err)
+		os.Exit(11)
+	}
+	if err := os.WriteFile(os.Getenv("LOOM_FILELOCK_READY"), []byte("ready"), 0o600); err != nil {
+		os.Exit(12)
+	}
+	select {}
+}
+
+func TestFileLockExcludesOtherProcessesAndReleasesOnExit(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "loom.db")
+	if err := os.WriteFile(dbPath, []byte("sqlite placeholder"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	parentLock, err := NewFileLock(dbPath)
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	ok, err = l.Acquire(ctx, "job-1", "holder-b")
+	ready := filepath.Join(dir, "ready")
+	cmd := exec.Command(os.Args[0], "-test.run=^TestFileLockSubprocessHelper$")
+	cmd.Env = append(os.Environ(),
+		"LOOM_FILELOCK_HELPER=1",
+		"LOOM_FILELOCK_DB="+dbPath,
+		"LOOM_FILELOCK_READY="+ready,
+	)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	waited := make(chan error, 1)
+	go func() { waited <- cmd.Wait() }()
+
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if _, err := os.Stat(ready); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			_ = cmd.Process.Kill()
+			<-waited
+			t.Fatal("subprocess did not acquire its Job lock")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	ok, err := parentLock.Acquire(context.Background(), "shared-job", "parent-process")
 	if err != nil {
-		t.Fatalf("second Acquire should not error, got %v", err)
+		_ = cmd.Process.Kill()
+		<-waited
+		t.Fatal(err)
 	}
 	if ok {
-		t.Fatal("second Acquire on an already-held job should fail (ok=false), got ok=true")
+		_ = parentLock.Release(context.Background(), "shared-job", "parent-process")
+		_ = cmd.Process.Kill()
+		<-waited
+		t.Fatal("second process acquired a Job lock already held by the helper")
 	}
 
-	if err := l.Release(ctx, "job-1", "holder-a"); err != nil {
-		t.Fatalf("Release by the actual holder should succeed, got %v", err)
+	if err := cmd.Process.Kill(); err != nil {
+		<-waited
+		t.Fatal(err)
+	}
+	if err := <-waited; err == nil {
+		t.Fatal("expected helper process to be terminated")
 	}
 
-	ok, err = l.Acquire(ctx, "job-1", "holder-b")
+	ok, err = parentLock.Acquire(context.Background(), "shared-job", "parent-process")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ok {
+		t.Fatal("OS file lock was not released after holder process exited")
+	}
+	if err := parentLock.Release(context.Background(), "shared-job", "parent-process"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFileLockRejectsWrongHolderAndSameProcessReentry(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "loom.db")
+	if err := os.WriteFile(dbPath, []byte("sqlite placeholder"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := NewFileLock(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ok, err := lock.Acquire(context.Background(), "job", "owner")
 	if err != nil || !ok {
-		t.Fatalf("Acquire after Release should succeed, got ok=%v err=%v", ok, err)
+		t.Fatalf("Acquire = %t, %v", ok, err)
 	}
-}
-
-func TestInProcessLockReleaseWrongHolderRejected(t *testing.T) {
-	l := NewInProcessLock()
-	ctx := context.Background()
-
-	if ok, err := l.Acquire(ctx, "job-1", "holder-a"); err != nil || !ok {
-		t.Fatalf("Acquire should succeed, got ok=%v err=%v", ok, err)
+	if ok, err := lock.Acquire(context.Background(), "job", "second"); err != nil || ok {
+		t.Fatalf("same-process reentry = %t, %v; want false, nil", ok, err)
 	}
-
-	if err := l.Release(ctx, "job-1", "holder-b"); err == nil {
-		t.Fatal("Release by a non-holder should be rejected with an error, got nil")
+	if err := lock.Release(context.Background(), "job", "second"); err == nil {
+		t.Fatal("wrong holder released the Job lock")
 	}
-
-	// 锁应该仍然被 holder-a 持有——错误的 Release 调用不能把锁偷偷放掉。
-	if ok, _ := l.Acquire(ctx, "job-1", "holder-c"); ok {
-		t.Fatal("lock should still be held by holder-a after a rejected Release, but Acquire succeeded")
+	if err := lock.Renew(context.Background(), "job", "owner", time.Minute); err != nil {
+		t.Fatal(err)
 	}
-}
-
-func TestInProcessLockReleaseNeverHeldRejected(t *testing.T) {
-	l := NewInProcessLock()
-	ctx := context.Background()
-
-	if err := l.Release(ctx, "job-never-acquired", "holder-a"); err == nil {
-		t.Fatal("Release on a job that was never acquired should error, got nil")
-	}
-}
-
-func TestInProcessLockRenewIsNoopAndNeverErrors(t *testing.T) {
-	l := NewInProcessLock()
-	ctx := context.Background()
-
-	if ok, err := l.Acquire(ctx, "job-1", "holder-a"); err != nil || !ok {
-		t.Fatalf("Acquire should succeed, got ok=%v err=%v", ok, err)
-	}
-	if err := l.Renew(ctx, "job-1", "holder-a", time.Minute); err != nil {
-		t.Fatalf("Renew should be a no-op that never errors, got %v", err)
-	}
-	// Renew 对一个不存在的 job 也不应该报错（内存实现没有超时语义，见类型注释）。
-	if err := l.Renew(ctx, "job-does-not-exist", "nobody", time.Minute); err != nil {
-		t.Fatalf("Renew on an unknown job should still be a no-op, got %v", err)
-	}
-}
-
-func TestInProcessLockConcurrentAcquireOnlyOneWins(t *testing.T) {
-	l := NewInProcessLock()
-	ctx := context.Background()
-
-	const n = 50
-	var wg sync.WaitGroup
-	var winners int32
-	var mu sync.Mutex
-	var winnerHolder string
-
-	for i := 0; i < n; i++ {
-		wg.Add(1)
-		holder := "holder-" + string(rune('A'+i%26)) + string(rune('0'+i/26))
-		go func(holder string) {
-			defer wg.Done()
-			if ok, err := l.Acquire(ctx, "job-contended", holder); err == nil && ok {
-				mu.Lock()
-				winners++
-				winnerHolder = holder
-				mu.Unlock()
-			}
-		}(holder)
-	}
-	wg.Wait()
-
-	if winners != 1 {
-		t.Fatalf("exactly one goroutine should win the lock under concurrent Acquire, got %d winners", winners)
-	}
-
-	// 清理：用实际赢家释放，避免影响其他测试（本测试函数内部状态已足够验证，这里只是卫生习惯）。
-	if winnerHolder != "" {
-		_ = l.Release(ctx, "job-contended", winnerHolder)
+	if err := lock.Release(context.Background(), "job", "owner"); err != nil {
+		t.Fatal(err)
 	}
 }
