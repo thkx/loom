@@ -11,9 +11,9 @@ import (
 )
 
 type agentCapability struct {
-	Name        string            `json:"name"`
-	Description string            `json:"description"`
-	Tools       []toolCapability  `json:"tools"`
+	Name        string           `json:"name"`
+	Description string           `json:"description"`
+	Tools       []toolCapability `json:"tools"`
 }
 
 type toolCapability struct {
