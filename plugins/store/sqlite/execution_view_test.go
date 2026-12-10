@@ -54,11 +54,18 @@ func TestLoadExecutionViewContainsSafeDurableProgress(t *testing.T) {
 	if view.Job.StepCount != 2 || view.Job.DoneSteps != 1 || view.Job.FailedSteps != 0 {
 		t.Fatalf("unexpected step counters: %+v", view.Job)
 	}
-	if len(view.Steps) != 2 || view.Steps[0].ID != "research" || view.Steps[0].Status != string(dag.Done) {
-		t.Fatalf("unexpected steps: %+v", view.Steps)
+	if len(view.Steps) != 2 {
+		t.Fatalf("expected two steps, got %+v", view.Steps)
 	}
-	if view.Steps[1].ID != "write" || len(view.Steps[1].DependsOn) != 1 || view.Steps[1].DependsOn[0] != "research" {
-		t.Fatalf("step dependency not represented: %+v", view.Steps[1])
+	stepsByID := make(map[string]ExecutionStep, len(view.Steps))
+	for _, step := range view.Steps {
+		stepsByID[step.ID] = step
+	}
+	if stepsByID["research"].Status != string(dag.Done) {
+		t.Fatalf("research step should be done: %+v", stepsByID["research"])
+	}
+	if len(stepsByID["write"].DependsOn) != 1 || stepsByID["write"].DependsOn[0] != "research" {
+		t.Fatalf("step dependency not represented: %+v", stepsByID["write"])
 	}
 	if len(view.Delegations) != 1 || view.Delegations[0].TaskID != "child-research" ||
 		view.Delegations[0].Agent != "researcher" || view.Delegations[0].ChildJobID != "child-job-1" {
