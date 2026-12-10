@@ -144,7 +144,7 @@ type delegatedChildExecutor struct {
 	app *App
 }
 
-func (e delegatedChildExecutor) RecoverChild(_ context.Context, execution delegation.Execution) (delegation.Report, bool, error) {
+func (e delegatedChildExecutor) RecoverChild(ctx context.Context, execution delegation.Execution) (delegation.Report, bool, error) {
 	reader, ok := e.app.Store.(interface {
 		JobResult(id string) (status string, result json.RawMessage, errMsg string, err error)
 	})
@@ -169,13 +169,28 @@ func (e delegatedChildExecutor) RecoverChild(_ context.Context, execution delega
 		if errMsg == "process restarted" {
 			return delegation.Report{}, false, nil
 		}
-		reportStatus := delegation.ReportFailed
 		if strings.Contains(errMsg, session.ErrToolOutcomeUnknown.Error()) || strings.Contains(errMsg, "recovery blocked:") {
-			reportStatus = delegation.ReportBlocked
+			if e.app.EventLog == nil {
+				return delegation.Report{}, false, fmt.Errorf("child Job %s has an unresolved outcome but no event log is available", execution.ChildJobID)
+			}
+			events, loadErr := (eventlog.StoreAdapter{Backend: e.app.EventLog}).Load(ctx, execution.ChildJobID)
+			if loadErr != nil {
+				return delegation.Report{}, false, fmt.Errorf("load child Job %s for recovery: %w", execution.ChildJobID, loadErr)
+			}
+			replayed, replayErr := eventlog.Replay(events)
+			if replayErr != nil {
+				return delegation.Report{}, false, fmt.Errorf("child Job %s history is not safely replayable: %w", execution.ChildJobID, replayErr)
+			}
+			if len(replayed.UnknownToolAttempts) > 0 {
+				return delegation.Report{}, false, fmt.Errorf("%w: child Job %s has %d unresolved tool attempt(s)", session.ErrToolOutcomeUnknown, execution.ChildJobID, len(replayed.UnknownToolAttempts))
+			}
+			// The operator reconciled the event log after the failed JobEnd. Resume
+			// the same stable child Job instead of freezing the old failure.
+			return delegation.Report{}, false, nil
 		}
 		return delegation.Report{
 			Version: delegation.ContractVersion, TaskID: execution.Task.ID, Agent: execution.Task.Agent,
-			Status: reportStatus, Summary: nonEmptySummary(errMsg, "child Job failed"),
+			Status: delegation.ReportFailed, Summary: nonEmptySummary(errMsg, "child Job failed"),
 		}, true, nil
 	case "running":
 		return delegation.Report{}, false, nil
