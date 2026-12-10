@@ -64,9 +64,9 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 		Description: "Delegate a dynamically sized set of dependent or independent tasks to registered child Agents. " +
 			"Use only when delegation improves reliability or throughput; simple work should be done directly. " +
 			"Wait for structured child reports and remain responsible for validating the overall goal.",
-		Schema: delegateTasksSchema,
-		Irreversible: true,
-		Declared: true,
+		Schema:        delegateTasksSchema,
+		Irreversible:  true,
+		Declared:      true,
 		DefaultAction: api.Allow,
 		Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
 			return a.executeDelegationTool(ctx, args)
@@ -99,9 +99,9 @@ func (a *App) delegationRuntime() (*delegation.Runtime, error) {
 		maxConcurrent = 4
 	}
 	return &delegation.Runtime{
-		Store: store,
+		Store:    store,
 		Children: delegatedChildExecutor{app: a},
-		Policy: delegation.RuntimePolicy{MaxTasks: maxTasks, MaxConcurrent: maxConcurrent},
+		Policy:   delegation.RuntimePolicy{MaxTasks: maxTasks, MaxConcurrent: maxConcurrent},
 		NewJobID: session.NewID,
 		ValidateAgent: func(name string) error {
 			if a.Host == nil {
@@ -288,7 +288,6 @@ func nonEmptySummary(value, fallback string) string {
 	}
 	return value
 }
-
 
 // resumeSingleAgent resumes a durable parent conversation. Delegation attempts are
 // reconciled from their persisted plan and child Jobs before generic event replay.
