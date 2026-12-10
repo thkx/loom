@@ -445,3 +445,34 @@ func TestCreateDelegationPlanRejectsCycleBeforePersistence(t *testing.T) {
 		t.Fatalf("cyclic plan left %d persisted plan rows, want zero", plans)
 	}
 }
+
+func TestIsDelegatedChildJob(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+	if err := store.JobStart("parent", "parent task", "workspace", "/workspace"); err != nil {
+		t.Fatalf("start parent: %v", err)
+	}
+	if err := store.JobStart("ordinary", "ordinary task", "workspace", "/workspace"); err != nil {
+		t.Fatalf("start ordinary job: %v", err)
+	}
+	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{
+		{ID: "child-task", Agent: "worker", Objective: "child objective"},
+	}}
+	if _, err := store.CreateDelegationPlan("parent", "tool-call", plan, map[string]string{"child-task": "child"}); err != nil {
+		t.Fatalf("create delegation plan: %v", err)
+	}
+	if err := store.SetJobAgent("child", "worker"); err != nil {
+		t.Fatalf("set child Agent: %v", err)
+	}
+	isChild, err := store.IsDelegatedChildJob("child")
+	if err != nil || !isChild {
+		t.Fatalf("child classification = %v, err=%v; want true", isChild, err)
+	}
+	isChild, err = store.IsDelegatedChildJob("ordinary")
+	if err != nil || isChild {
+		t.Fatalf("ordinary Job classification = %v, err=%v; want false", isChild, err)
+	}
+}
