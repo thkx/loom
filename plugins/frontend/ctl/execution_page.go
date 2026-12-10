@@ -19,14 +19,14 @@ type executionTimelineEntry struct {
 }
 
 type executionUsage struct {
-	Calls int
-	Prompt int
-	Completion int
-	CacheHit int
-	CacheMiss int
-	Reasoning int
-	TokensAvailable bool
-	CacheAvailable bool
+	Calls              int
+	Prompt             int
+	Completion         int
+	CacheHit           int
+	CacheMiss          int
+	Reasoning          int
+	TokensAvailable    bool
+	CacheAvailable     bool
 	ReasoningAvailable bool
 }
 
@@ -37,87 +37,91 @@ type executionAgentUsage struct {
 
 type executionPageData struct {
 	executionview.View
-	Timeline []executionTimelineEntry
-	Usage executionUsage
+	Timeline   []executionTimelineEntry
+	Usage      executionUsage
 	AgentUsage []executionAgentUsage
 }
 
-func buildExecutionTimeline(view executionview.View) []executionTimelineEntry {
-	entries := make([]executionTimelineEntry, 0, len(view.Events))
-	appendEvents := func(agent, sessionID string, events []executionview.Event) {
+func aggregateUsage(view executionview.View) (executionUsage, []executionAgentUsage) {
+	byAgent := make(map[string]*executionUsage)
+	total := executionUsage{TokensAvailable: true, CacheAvailable: true, ReasoningAvailable: true}
+	add := func(agent string, events []executionview.Event) {
 		for _, event := range events {
-			entries = append(entries, executionTimelineEntry{
-				Agent: agent, SessionID: sessionID, Seq: event.Seq,
-				Time: event.Time, Summary: event.Summary,
-			})
+			if event.Kind != "model_call" {
+				continue
+			}
+			u := event.Usage
+			total.Calls++
+			if u.TokenUsageAvailable {
+				total.Prompt += u.Prompt
+				total.Completion += u.Completion
+			} else {
+				total.TokensAvailable = false
+			}
+			if u.CacheUsageAvailable {
+				total.CacheHit += u.CacheHit
+				total.CacheMiss += u.CacheMiss
+			} else {
+				total.CacheAvailable = false
+			}
+			if u.ReasoningUsageAvailable {
+				total.Reasoning += u.Reasoning
+			} else {
+				total.ReasoningAvailable = false
+			}
+			entry := byAgent[agent]
+			if entry == nil {
+				entry = &executionUsage{TokensAvailable: true, CacheAvailable: true, ReasoningAvailable: true}
+				byAgent[agent] = entry
+			}
+			entry.Calls++
+			if u.TokenUsageAvailable {
+				entry.Prompt += u.Prompt
+				entry.Completion += u.Completion
+			} else {
+				entry.TokensAvailable = false
+			}
+			if u.CacheUsageAvailable {
+				entry.CacheHit += u.CacheHit
+				entry.CacheMiss += u.CacheMiss
+			} else {
+				entry.CacheAvailable = false
+			}
+			if u.ReasoningUsageAvailable {
+				entry.Reasoning += u.Reasoning
+			} else {
+				entry.ReasoningAvailable = false
+			}
 		}
 	}
 	parentAgent := view.Parent.Agent
 	if parentAgent == "" {
 		parentAgent = "Parent Agent"
 	}
-	appendEvents(parentAgent, view.Parent.ID, view.Events)
+	add(parentAgent, view.Events)
 	for _, delegation := range view.Delegations {
 		for _, child := range delegation.Children {
 			agent := child.Execution.Task.Agent
 			if agent == "" {
 				agent = "Child Agent"
 			}
-			appendEvents(agent, child.Execution.ChildJobID, child.Events)
-		}
-	}
-	sort.SliceStable(entries, func(i, j int) bool {
-		if !entries[i].Time.Equal(entries[j].Time) {
-			return entries[i].Time.Before(entries[j].Time)
-		}
-		if entries[i].SessionID != entries[j].SessionID {
-			return entries[i].SessionID < entries[j].SessionID
-		}
-		return entries[i].Seq < entries[j].Seq
-	})
-	return entries
-}
-
-func aggregateUsage(view executionview.View) (executionUsage, []executionAgentUsage) {
-	byAgent := make(map[string]*executionUsage)
-	total := executionUsage{TokensAvailable:true, CacheAvailable:true, ReasoningAvailable:true}
-	add := func(agent string, events []executionview.Event) {
-		for _, event := range events {
-			if event.Kind != "model_call" { continue }
-			u := event.Usage
-			total.Calls++
-			if u.TokenUsageAvailable { total.Prompt += u.Prompt; total.Completion += u.Completion } else { total.TokensAvailable = false }
-			if u.CacheUsageAvailable { total.CacheHit += u.CacheHit; total.CacheMiss += u.CacheMiss } else { total.CacheAvailable = false }
-			if u.ReasoningUsageAvailable { total.Reasoning += u.Reasoning } else { total.ReasoningAvailable = false }
-			entry := byAgent[agent]
-			if entry == nil {
-				entry = &executionUsage{TokensAvailable:true, CacheAvailable:true, ReasoningAvailable:true}
-				byAgent[agent] = entry
-			}
-			entry.Calls++
-			if u.TokenUsageAvailable { entry.Prompt += u.Prompt; entry.Completion += u.Completion } else { entry.TokensAvailable = false }
-			if u.CacheUsageAvailable { entry.CacheHit += u.CacheHit; entry.CacheMiss += u.CacheMiss } else { entry.CacheAvailable = false }
-			if u.ReasoningUsageAvailable { entry.Reasoning += u.Reasoning } else { entry.ReasoningAvailable = false }
-		}
-	}
-	parentAgent := view.Parent.Agent
-	if parentAgent == "" { parentAgent = "Parent Agent" }
-	add(parentAgent, view.Events)
-	for _, delegation := range view.Delegations {
-		for _, child := range delegation.Children {
-			agent := child.Execution.Task.Agent
-			if agent == "" { agent = "Child Agent" }
 			add(agent, child.Events)
 		}
 	}
-	if total.Calls == 0 { total.TokensAvailable=false; total.CacheAvailable=false; total.ReasoningAvailable=false }
+	if total.Calls == 0 {
+		total.TokensAvailable = false
+		total.CacheAvailable = false
+		total.ReasoningAvailable = false
+	}
 	agents := make([]executionAgentUsage, 0, len(byAgent))
-	for name, stats := range byAgent { agents = append(agents, executionAgentUsage{Agent:name, executionUsage:*stats}) }
-	sort.Slice(agents, func(i,j int) bool { return agents[i].Agent < agents[j].Agent })
+	for name, stats := range byAgent {
+		agents = append(agents, executionAgentUsage{Agent: name, executionUsage: *stats})
+	}
+	sort.Slice(agents, func(i, j int) bool { return agents[i].Agent < agents[j].Agent })
 	return total, agents
 }
 
-var executionPageTemplate = template.Must(template.New("execution").Funcs(template.FuncMap{"add": func(a,b int) int { return a+b }}).Parse(`<!doctype html>
+var executionPageTemplate = template.Must(template.New("execution").Funcs(template.FuncMap{"add": func(a, b int) int { return a + b }}).Parse(`<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
