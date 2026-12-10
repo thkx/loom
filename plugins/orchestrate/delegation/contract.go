@@ -14,10 +14,10 @@ const ContractVersion = 1
 type TaskStatus string
 
 const (
-	StatusCompleted  TaskStatus = "completed"
-	StatusFailed     TaskStatus = "failed"
-	StatusBlocked    TaskStatus = "blocked"
-	StatusCancelled  TaskStatus = "cancelled"
+	StatusCompleted TaskStatus = "completed"
+	StatusFailed    TaskStatus = "failed"
+	StatusBlocked   TaskStatus = "blocked"
+	StatusCancelled TaskStatus = "cancelled"
 )
 
 // TemporaryAgent is a task-scoped Agent configuration. Runtime-specific objects are excluded.
@@ -54,17 +54,17 @@ type Budget struct {
 
 // Task is the bounded, explicit instruction passed from a parent task to one child execution.
 type Task struct {
-	Version              int
-	ID                   string
-	ParentTaskID         string
-	Objective            string
-	AcceptanceCriteria   []string
-	Context              []ContextRef
-	Constraints          []string
-	Agent                AgentSelection
-	AllowedTools         []string
-	Budget               Budget
-	ExpectedDeliverables []string
+	Version              int            `json:"version"`
+	ID                   string         `json:"id"`
+	ParentTaskID         string         `json:"parent_task_id"`
+	Objective            string         `json:"objective"`
+	AcceptanceCriteria   []string       `json:"acceptance_criteria"`
+	Context              []ContextRef   `json:"context,omitempty"`
+	Constraints          []string       `json:"constraints,omitempty"`
+	Agent                AgentSelection `json:"agent"`
+	AllowedTools         []string       `json:"allowed_tools,omitempty"`
+	Budget               Budget         `json:"budget"`
+	ExpectedDeliverables []string       `json:"expected_deliverables"`
 }
 
 // ArtifactRef identifies a child-produced artifact without embedding its contents.
@@ -113,6 +113,15 @@ func (t Task) Validate() error {
 	if (strings.TrimSpace(t.Agent.Definition) == "") == (t.Agent.Temporary == nil) {
 		return fmt.Errorf("select exactly one reusable Agent definition or temporary Agent configuration")
 	}
+	if t.Budget.MaxSteps <= 0 {
+		return fmt.Errorf("delegation budget requires a positive step limit")
+	}
+	if t.Budget.MaxCostUSD <= 0 || math.IsNaN(t.Budget.MaxCostUSD) || math.IsInf(t.Budget.MaxCostUSD, 0) {
+		return fmt.Errorf("delegation budget requires a finite positive cost limit")
+	}
+	if t.Budget.Deadline.IsZero() {
+		return fmt.Errorf("delegation deadline is required")
+	}
 	if t.Agent.Temporary != nil {
 		def := t.Agent.Temporary
 		if strings.TrimSpace(def.Name) == "" || def.MaxSteps <= 0 {
@@ -127,15 +136,6 @@ func (t Task) Validate() error {
 		if def.BudgetUSD > t.Budget.MaxCostUSD {
 			return fmt.Errorf("temporary Agent cost limit exceeds delegation budget")
 		}
-	}
-	if t.Budget.MaxSteps <= 0 {
-		return fmt.Errorf("delegation budget requires a positive step limit")
-	}
-	if t.Budget.MaxCostUSD <= 0 || math.IsNaN(t.Budget.MaxCostUSD) || math.IsInf(t.Budget.MaxCostUSD, 0) {
-		return fmt.Errorf("delegation budget requires a finite positive cost limit")
-	}
-	if t.Budget.Deadline.IsZero() {
-		return fmt.Errorf("delegation deadline is required")
 	}
 	if len(t.AllowedTools) != 0 && !allNonBlank(t.AllowedTools) {
 		return fmt.Errorf("allowed tool names must be non-empty")
