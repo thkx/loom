@@ -1,0 +1,262 @@
+package sqlite
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/thkx/loom/plugins/orchestrate/delegation"
+)
+
+// CreateDelegationPlan atomically stores a parent tool invocation and all of its
+// child execution identities. Repeating the same (parent job, tool call) is
+// idempotent: the original child job IDs are returned rather than regenerated.
+func (s *Store) CreateDelegationPlan(
+	parentJobID, toolCallID string,
+	plan delegation.Plan,
+	childJobIDs map[string]string,
+) ([]delegation.Execution, error) {
+	if strings.TrimSpace(parentJobID) == "" || strings.TrimSpace(toolCallID) == "" {
+		return nil, fmt.Errorf("parent job ID and tool call ID are required")
+	}
+	if err := plan.Validate(len(plan.Tasks)); err != nil {
+		return nil, fmt.Errorf("validate delegation plan: %w", err)
+	}
+	if len(childJobIDs) != len(plan.Tasks) {
+		return nil, fmt.Errorf("child job ID count %d does not match task count %d", len(childJobIDs), len(plan.Tasks))
+	}
+	seenJobs := make(map[string]struct{}, len(childJobIDs))
+	for _, task := range plan.Tasks {
+		jobID := strings.TrimSpace(childJobIDs[task.ID])
+		if jobID == "" {
+			return nil, fmt.Errorf("child job ID is required for task %q", task.ID)
+		}
+		if _, exists := seenJobs[jobID]; exists {
+			return nil, fmt.Errorf("duplicate child job ID %q", jobID)
+		}
+		seenJobs[jobID] = struct{}{}
+	}
+	for taskID := range childJobIDs {
+		found := false
+		for _, task := range plan.Tasks {
+			if task.ID == taskID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return nil, fmt.Errorf("child job ID supplied for unknown task %q", taskID)
+		}
+	}
+
+	planJSON, err := json.Marshal(plan)
+	if err != nil {
+		return nil, fmt.Errorf("encode delegation plan: %w", err)
+	}
+
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return nil, fmt.Errorf("begin delegation plan transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	var existingPlan string
+	err = tx.QueryRow(`SELECT plan_json FROM delegation_plans WHERE parent_job=? AND tool_call_id=?`, parentJobID, toolCallID).Scan(&existingPlan)
+	if err == nil {
+		if existingPlan != string(planJSON) {
+			return nil, fmt.Errorf("delegation tool call %s for parent %s was already used with a different plan", toolCallID, parentJobID)
+		}
+		records, err := loadDelegationExecutions(tx, parentJobID, toolCallID)
+		if err != nil {
+			return nil, err
+		}
+		if len(records) != len(plan.Tasks) {
+			return nil, fmt.Errorf("delegation plan %s/%s is incomplete: expected %d child records, found %d", parentJobID, toolCallID, len(plan.Tasks), len(records))
+		}
+		if err := tx.Commit(); err != nil {
+			return nil, fmt.Errorf("commit idempotent delegation lookup: %w", err)
+		}
+		return records, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("inspect existing delegation plan: %w", err)
+	}
+
+	now := time.Now().Unix()
+	if _, err := tx.Exec(`INSERT INTO delegation_plans(parent_job,tool_call_id,version,plan_json,created_at) VALUES(?,?,?,?,?)`,
+		parentJobID, toolCallID, plan.Version, string(planJSON), now); err != nil {
+		return nil, fmt.Errorf("insert delegation plan: %w", err)
+	}
+	for i, task := range plan.Tasks {
+		taskJSON, err := json.Marshal(task)
+		if err != nil {
+			return nil, fmt.Errorf("encode delegation task %s: %w", task.ID, err)
+		}
+		if _, err := tx.Exec(`INSERT INTO delegation_tasks(parent_job,tool_call_id,task_id,ordinal,child_job,task_json,status,created_at,updated_at)
+			VALUES(?,?,?,?,?,?,?,?,?)`,
+			parentJobID, toolCallID, task.ID, i, childJobIDs[task.ID], string(taskJSON), string(delegation.ExecutionPlanned), now, now); err != nil {
+			return nil, fmt.Errorf("insert delegation task %s: %w", task.ID, err)
+		}
+	}
+	records, err := loadDelegationExecutions(tx, parentJobID, toolCallID)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit delegation plan: %w", err)
+	}
+	return records, nil
+}
+
+// ListDelegationExecutions returns the durable child records in the original plan order.
+func (s *Store) ListDelegationExecutions(parentJobID, toolCallID string) ([]delegation.Execution, error) {
+	if strings.TrimSpace(parentJobID) == "" {
+		return nil, fmt.Errorf("parent job ID is required")
+	}
+	return loadDelegationExecutions(s.DB, parentJobID, toolCallID)
+}
+
+type delegationQueryer interface {
+	Query(query string, args ...any) (*sql.Rows, error)
+}
+
+func loadDelegationExecutions(q delegationQueryer, parentJobID, toolCallID string) ([]delegation.Execution, error) {
+	rows, err := q.Query(`SELECT task_json,child_job,status,report_json,created_at,updated_at
+		FROM delegation_tasks WHERE parent_job=? AND tool_call_id=? ORDER BY ordinal`, parentJobID, toolCallID)
+	if err != nil {
+		return nil, fmt.Errorf("query delegation executions: %w", err)
+	}
+	defer rows.Close()
+
+	var out []delegation.Execution
+	for rows.Next() {
+		var taskJSON, childJobID, status string
+		var reportJSON sql.NullString
+		var createdAt, updatedAt int64
+		if err := rows.Scan(&taskJSON, &childJobID, &status, &reportJSON, &createdAt, &updatedAt); err != nil {
+			return nil, fmt.Errorf("scan delegation execution: %w", err)
+		}
+		var task delegation.Task
+		if err := json.Unmarshal([]byte(taskJSON), &task); err != nil {
+			return nil, fmt.Errorf("decode persisted delegation task: %w", err)
+		}
+		record := delegation.Execution{
+			ParentJobID: parentJobID,
+			ToolCallID:  toolCallID,
+			Task:        task,
+			ChildJobID:  childJobID,
+			Status:      delegation.ExecutionStatus(status),
+			CreatedAt:   time.Unix(createdAt, 0),
+			UpdatedAt:   time.Unix(updatedAt, 0),
+		}
+		if reportJSON.Valid {
+			var report delegation.Report
+			if err := json.Unmarshal([]byte(reportJSON.String), &report); err != nil {
+				return nil, fmt.Errorf("decode persisted delegation report for task %s: %w", task.ID, err)
+			}
+			record.Report = &report
+		}
+		out = append(out, record)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate delegation executions: %w", err)
+	}
+	return out, nil
+}
+
+// UpdateDelegationExecution advances one child through its durable lifecycle.
+// Terminal reports are validated against the original task and cannot be replaced.
+func (s *Store) UpdateDelegationExecution(
+	parentJobID, toolCallID, taskID string,
+	status delegation.ExecutionStatus,
+	report *delegation.Report,
+) error {
+	if status != delegation.ExecutionRunning &&
+		status != delegation.ExecutionCompleted &&
+		status != delegation.ExecutionFailed &&
+		status != delegation.ExecutionBlocked &&
+		status != delegation.ExecutionCancelled {
+		return fmt.Errorf("unsupported delegation execution transition target %q", status)
+	}
+
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return fmt.Errorf("begin delegation execution update: %w", err)
+	}
+	defer tx.Rollback()
+
+	var taskJSON, oldStatus string
+	var oldReport sql.NullString
+	err = tx.QueryRow(`SELECT task_json,status,report_json FROM delegation_tasks
+		WHERE parent_job=? AND tool_call_id=? AND task_id=?`,
+		parentJobID, toolCallID, taskID).Scan(&taskJSON, &oldStatus, &oldReport)
+	if err != nil {
+		return fmt.Errorf("load delegation task %s: %w", taskID, err)
+	}
+	var task delegation.Task
+	if err := json.Unmarshal([]byte(taskJSON), &task); err != nil {
+		return fmt.Errorf("decode delegation task %s: %w", taskID, err)
+	}
+
+	terminal := status == delegation.ExecutionCompleted ||
+		status == delegation.ExecutionFailed ||
+		status == delegation.ExecutionBlocked ||
+		status == delegation.ExecutionCancelled
+	var reportJSON string
+	if terminal {
+		if report == nil {
+			return fmt.Errorf("terminal delegation status %q requires a child report", status)
+		}
+		if err := report.Validate(task); err != nil {
+			return fmt.Errorf("validate child report: %w", err)
+		}
+		expected := map[delegation.ExecutionStatus]delegation.ReportStatus{
+			delegation.ExecutionCompleted: delegation.ReportCompleted,
+			delegation.ExecutionFailed:    delegation.ReportFailed,
+			delegation.ExecutionBlocked:   delegation.ReportBlocked,
+			delegation.ExecutionCancelled: delegation.ReportCancelled,
+		}[status]
+		if report.Status != expected {
+			return fmt.Errorf("child report status %q does not match execution status %q", report.Status, status)
+		}
+		encoded, err := json.Marshal(report)
+		if err != nil {
+			return fmt.Errorf("encode child report: %w", err)
+		}
+		reportJSON = string(encoded)
+	} else if report != nil {
+		return fmt.Errorf("non-terminal delegation status %q cannot include a final report", status)
+	}
+
+	switch delegation.ExecutionStatus(oldStatus) {
+	case delegation.ExecutionPlanned:
+		// A planned task may start or be terminally rejected/cancelled before launch.
+	case delegation.ExecutionRunning:
+		// A running task may be re-marked running or transition to a terminal state.
+	case delegation.ExecutionCompleted, delegation.ExecutionFailed, delegation.ExecutionBlocked, delegation.ExecutionCancelled:
+		if oldStatus == string(status) && oldReport.Valid && oldReport.String == reportJSON {
+			return tx.Commit()
+		}
+		return fmt.Errorf("terminal delegation task %s is immutable (current status %s)", taskID, oldStatus)
+	default:
+		return fmt.Errorf("persisted delegation task %s has unknown status %q", taskID, oldStatus)
+	}
+
+	if oldStatus == string(status) && status == delegation.ExecutionRunning {
+		return tx.Commit()
+	}
+	now := time.Now().Unix()
+	var reportValue any
+	if terminal {
+		reportValue = reportJSON
+	}
+	if _, err := tx.Exec(`UPDATE delegation_tasks SET status=?,report_json=?,updated_at=?
+		WHERE parent_job=? AND tool_call_id=? AND task_id=?`,
+		string(status), reportValue, now, parentJobID, toolCallID, taskID); err != nil {
+		return fmt.Errorf("update delegation task %s: %w", taskID, err)
+	}
+	return tx.Commit()
+}
