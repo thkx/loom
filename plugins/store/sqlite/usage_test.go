@@ -61,7 +61,6 @@ func TestRecordUsageKeepsUnsupportedCacheUnavailable(t *testing.T) {
 	}
 }
 
-
 func TestOpenMigratesLegacyUsageCacheColumns(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "legacy.db")
 	db, err := sql.Open("sqlite", "file:"+path)
@@ -114,9 +113,9 @@ func TestUsageAggregatesGroupRawCallsWithoutLosingAvailability(t *testing.T) {
 
 	calls := []struct {
 		job, agent, route, model string
-		usage api.Usage
-		cost float64
-		estimated bool
+		usage                    api.Usage
+		cost                     float64
+		estimated                bool
 	}{
 		{"job-1", "planner", "default", "model-a", api.Usage{Prompt: 100, Completion: 20, CacheHit: 60, CacheMiss: 40, CacheAvailable: true}, 0.01, false},
 		{"job-1", "planner", "default", "model-a", api.Usage{Prompt: 50, Completion: 10}, 0.005, true},
