@@ -40,7 +40,7 @@ func TestExecToolPropagatesJobAndToolCallIdentity(t *testing.T) {
 			return &api.Response{Model: "test-model", ToolCalls: []api.ToolCall{{
 				ID: "model-call-42", Type: "function",
 				Function: struct {
-					Name string `json:"name"`
+					Name      string `json:"name"`
 					Arguments string `json:"arguments"`
 				}{Name: "capture_identity", Arguments: "{}"},
 			}}}, nil
