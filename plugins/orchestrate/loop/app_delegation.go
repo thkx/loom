@@ -217,7 +217,9 @@ func (e delegatedChildExecutor) RunChild(ctx context.Context, execution delegati
 			return e.finishChild(execution, "", fmt.Errorf("recovery blocked: child session history is not replayable: %w", replayErr), delegation.ReportBlocked)
 		}
 		if len(replayed.UnknownToolAttempts) > 0 {
-			return e.finishChild(execution, "", fmt.Errorf("%w: %d child tool attempt(s) require reconciliation", session.ErrToolOutcomeUnknown, len(replayed.UnknownToolAttempts)), delegation.ReportBlocked)
+			// Do not persist a terminal blocked report here. The operator may reconcile
+			// this child Job's own session log, after which the same stable Job can resume.
+			return delegation.Report{}, fmt.Errorf("%w: %d child tool attempt(s) require reconciliation", session.ErrToolOutcomeUnknown, len(replayed.UnknownToolAttempts))
 		}
 		switch {
 		case replayed.Complete:
@@ -232,11 +234,13 @@ func (e delegatedChildExecutor) RunChild(ctx context.Context, execution delegati
 		return delegation.Report{}, fmt.Errorf("durable event log is unavailable")
 	}
 	if err != nil {
-		status := delegation.ReportFailed
 		if errors.Is(err, session.ErrToolOutcomeUnknown) {
-			status = delegation.ReportBlocked
+			// Keep the child Job non-terminal so it can resume after explicit
+			// operator reconciliation; never freeze an unresolved side effect
+			// into an immutable terminal delegation report.
+			return delegation.Report{}, err
 		}
-		return e.finishChild(execution, "", err, status)
+		return e.finishChild(execution, "", err, delegation.ReportFailed)
 	}
 	return e.finishChild(execution, output, nil, delegation.ReportCompleted)
 }
