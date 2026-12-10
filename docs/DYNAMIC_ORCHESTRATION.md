@@ -1,6 +1,6 @@
 # Dynamic Orchestration：动态编排设计基线
 
-状态：设计基线，尚未实现新的执行引擎或 UI。
+状态：设计基线已完成；D1 只读执行视图已实现（PR #63），D2 进度消费尚未实现。
 
 ## 1. 目标
 
@@ -119,3 +119,15 @@ D1 完成时必须证明：
 5. 缺失或损坏的数据不会被静默显示为成功。
 
 真实模型 E2E 仍然是独立验收项，不是 D1 自动化测试的替代品。
+
+## 8. D1 实现记录（PR #63）
+
+- 新增 `plugins/orchestrate/executionview`：只读 Builder、Job/事件摘要/委派/子任务视图类型。
+- 新增 SQLite 查询适配：读取 Job 快照和某个 parent Job 下的全部委派 invocation；先关闭 invocation 查询 Rows，再加载每次 invocation 的子任务，兼容 SQLite 单连接配置。
+- 新增 `loop.App.ExecutionView(ctx, jobID)`，只依赖现有 Job Store 与 Event Log。
+- Parent 和 child 会话事件只投影事件类型、顺序、工具身份和执行状态，不复制原始 prompt、工具参数、工具输出或模型正文。
+- 复用 `eventlog.Replay` 暴露 unresolved tool attempts，保留 idempotent/irreversible 属性；未知副作用不被显示为已完成。
+- 缺失 child Job、缺少对应 parent invocation event 作为 integrity issue；日志序号损坏、payload 无法解析、委派身份不匹配、未知 execution status、无效 report 直接报错。
+- 测试覆盖多次委派按 parent event 顺序重建、隐私字段不进入事件摘要、未知工具结果保持 unresolved、缺失 child Job 告警，以及 SQLite 关闭并重新打开后仍能重建部分完成的任务。
+- 当前没有 CLI/HTTP/UI 消费者；D2 负责选择合适的展示入口，展示层不得写入第二份状态。
+
