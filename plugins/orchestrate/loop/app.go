@@ -392,6 +392,28 @@ func (a *App) Resume(parent context.Context, jobID string) (result string, retEr
 		}
 	}
 
+	// A completed Job is already authoritative: return its durable result instead of
+	// replaying a completed DAG and attempting to overwrite its terminal state. Explicitly
+	// cancelled Jobs are terminal too; Resume must not silently restart user-cancelled work.
+	if reader, ok := a.Store.(interface {
+		JobResult(id string) (status string, result json.RawMessage, errMsg string, err error)
+	}); ok {
+		status, raw, _, err := reader.JobResult(jobID)
+		if err != nil {
+			return "", fmt.Errorf("读取任务 %s 的结果快照失败: %w", jobID, err)
+		}
+		switch status {
+		case "done":
+			var output string
+			if err := json.Unmarshal(raw, &output); err != nil {
+				return "", fmt.Errorf("解码任务 %s 的完成结果失败: %w", jobID, err)
+			}
+			return output, nil
+		case "cancelled":
+			return "", fmt.Errorf("任务 %s 已被取消；不会通过 Resume 自动重新启动", jobID)
+		}
+	}
+
 	// Recovery is scoped to this Job and must happen only after the execution lock
 	// above has been acquired and workspace ownership has been verified. Never perform
 	// a database-wide startup recovery: another process may still own unrelated Jobs.
