@@ -134,8 +134,9 @@ type ReviewConfig struct {
 // RunTask 是顶层入口：先分档，再按档位走直答 / 单 Agent / DAG 三条路径。
 func (a *App) RunTask(parent context.Context, agentName, task string) (string, error) {
 	tier := intent.Tier1Single
+	var classificationTrace *intent.ClassificationTrace
 	if a.Classify != nil {
-		tier = a.Classify.Classify(parent, task)
+		tier, classificationTrace = a.Classify.ClassifyWithTrace(parent, task)
 	}
 	switch tier {
 	case intent.Tier0Direct:
@@ -145,7 +146,7 @@ func (a *App) RunTask(parent context.Context, agentName, task string) (string, e
 		// whether to delegate, how many tasks to create, and how to integrate them.
 		// Keep the DAG executor available for explicit/internal workflows, but do not
 		// let a separate one-shot Planner pre-empt the parent Agent's decision.
-		return a.runSingleAgent(parent, agentName, task)
+		return a.runSingleAgentWithTrace(parent, agentName, task, classificationTrace)
 	}
 }
 
@@ -164,7 +165,11 @@ func (a *App) runDirect(ctx context.Context, task string) (string, error) {
 // runSingleAgent：Tier1，原 M2 的单 Agent 路径。agentName 命中 ReviewedAgents 时，
 // 走生成-校验循环而不是普通的单轮 ReAct（两者对外都是 dag.AgentRunner / session 式接口，
 // 调用方不需要关心内部走的是哪条路）。
-func (a *App) runSingleAgent(parent context.Context, agentName, task string) (result string, retErr error) {
+func (a *App) runSingleAgent(parent context.Context, agentName, task string) (string, error) {
+	return a.runSingleAgentWithTrace(parent, agentName, task, nil)
+}
+
+func (a *App) runSingleAgentWithTrace(parent context.Context, agentName, task string, classificationTrace *intent.ClassificationTrace) (result string, retErr error) {
 	jobID := session.NewID()
 	releaseJobLock, lockErr := a.acquireJobLock(parent, jobID, "run")
 	if lockErr != nil {
@@ -186,6 +191,9 @@ func (a *App) runSingleAgent(parent context.Context, agentName, task string) (re
 		if err := setter.SetJobAgent(jobID, agentName); err != nil {
 			return "", a.finishJob(jobID, "failed", 0, nil, fmt.Errorf("persist parent Agent identity: %w", err))
 		}
+	}
+	if err := a.logClassificationTrace(ctx, jobID, classificationTrace); err != nil {
+		return "", a.finishJob(jobID, "failed", 0, nil, fmt.Errorf("persist classifier usage: %w", err))
 	}
 	var ag dag.AgentRunner
 	var err error
@@ -210,6 +218,15 @@ func (a *App) runSingleAgent(parent context.Context, agentName, task string) (re
 		return "", err
 	}
 	return out, nil
+}
+
+
+func (a *App) logClassificationTrace(ctx context.Context, jobID string, trace *intent.ClassificationTrace) error {
+	if trace == nil || a.EventLog == nil {
+		return nil
+	}
+	logger := eventlog.New(eventlog.StoreAdapter{Backend: a.EventLog}, jobID)
+	return logger.LogModelCall(ctx, trace.Request, trace.Response)
 }
 
 // runDAG：Tier3，调用 Planner 生成 DAG，执行，失败就 replan，最多重试 MaxReplan 次。
