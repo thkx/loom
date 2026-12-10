@@ -238,3 +238,15 @@ These are source-review findings and implementation requirements, not claims tha
 - Added tests for a valid dependency chain, a two-node cycle, and task-count enforcement.
 - Latest head: f5e83ba0f75ab043de594eb99164c1c5f5d082fc. No exact-head Actions run was visible at the time of this update; validation is pending. No local Go test is claimed.
 - PR #46 remains Draft/Open/Unmerged. Its runtime launch/tool wiring is still out of scope; this change only closes the plan graph-validation gap.
+
+
+
+### Multi-Agent graph validation CI confirmed (2026-12-10)
+
+- PR #46 latest head `f5e83ba0f75ab043de594eb99164c1c5f5d082fc` completed exact-head GitHub Actions run `48488077630` successfully. All seven jobs passed: formatting, `go vet ./...`, race-enabled `go test -race ./...`, command builds, and Linux/Darwin/Windows amd64/arm64 cross-builds.
+- This closes the dependency-graph validation slice: cyclic delegation plans are rejected through the canonical DAG validator before runtime persistence/launch.
+- Rechecked PR #44, #51, and #52 metadata: all remain open, Draft, unmerged, and based on main `e3239da`; their previously recorded exact-head CI results remain the available evidence. No merge or mainline change occurred.
+- Runtime source review reconfirmed that the current generic `buildExecutor` only builds registered Agent runners and cannot inject a parent-only delegation tool. The child path also cannot call the existing `runDAG` unchanged because it always allocates a new Job ID and calls `JobStart`, while `EnsureDelegatedJob` already materializes the reserved child row. Runtime needs an explicit existing-job execution path, not a second JobStart.
+- The next implementation must preserve the boundary: parent conversation is one resumable `main` step; each child is a separate durable job with its own `main` step; parent-only delegation capability is injected into the parent runner on both initial run and Resume; ordinary DAG Steer semantics remain unchanged.
+- Before launch, runtime must enforce a fixed task-count and concurrency cap, verify each Agent definition and its tool allowlist, validate the full dependency graph, and reject unsupported context references rather than silently ignoring them.
+- CI success remains distinct from integration review, local acceptance, and real-model end-to-end acceptance. No PR was merged and `main` remains unchanged.
