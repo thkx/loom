@@ -119,6 +119,7 @@ func TestRuntimeSchedulesDynamicPlanWithinConcurrencyBudget(t *testing.T) {
 	runtime := Runtime{
 		Store: store, Children: children,
 		Policy: RuntimePolicy{MaxTasks: 8, MaxConcurrent: 2},
+		ValidateAgent: func(name string) error { return nil },
 		NewJobID: func() string {
 			next++
 			return fmt.Sprintf("child-%d", next)
@@ -153,6 +154,7 @@ func TestRuntimeRejectsOverBudgetBeforePersistenceOrLaunch(t *testing.T) {
 	runtime := Runtime{
 		Store: store, Children: children,
 		Policy: RuntimePolicy{MaxTasks: 1, MaxConcurrent: 1},
+		ValidateAgent: func(name string) error { return nil },
 		NewJobID: func() string { return "child" },
 	}
 	plan := Plan{Version: ContractVersion, Tasks: []Task{
