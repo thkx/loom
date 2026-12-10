@@ -94,7 +94,8 @@ func (p *Provider) Chat(ctx context.Context, key string, model string, req api.R
 	}
 	c := out.Choices[0]
 	usage := api.Usage{}
-	if out.Usage.PromptTokens != nil && out.Usage.CompletionTokens != nil {
+	if out.Usage.PromptTokens != nil && out.Usage.CompletionTokens != nil &&
+		*out.Usage.PromptTokens >= 0 && *out.Usage.CompletionTokens >= 0 {
 		usage.Prompt = *out.Usage.PromptTokens
 		usage.Completion = *out.Usage.CompletionTokens
 		usage.TokenUsageAvailable = true
@@ -103,18 +104,28 @@ func (p *Provider) Chat(ctx context.Context, key string, model string, req api.R
 	if cacheHit == nil {
 		cacheHit = out.Usage.PromptDetails.CachedTokens
 	}
-	if cacheHit != nil && *cacheHit >= 0 && (!usage.TokenUsageAvailable || usage.Prompt >= *cacheHit) {
-		usage.CacheHit = *cacheHit
-		if out.Usage.PromptCacheMiss != nil && *out.Usage.PromptCacheMiss >= 0 {
-			usage.CacheMiss = *out.Usage.PromptCacheMiss
-			usage.CacheUsageAvailable = true
-		} else if usage.TokenUsageAvailable {
-			usage.CacheMiss = usage.Prompt - usage.CacheHit
+	cacheMiss := out.Usage.PromptCacheMiss
+	if cacheHit != nil && *cacheHit >= 0 {
+		switch {
+		case cacheMiss != nil && *cacheMiss >= 0:
+			// When total input usage is known, hit + miss must account for it
+			// exactly. Reject inconsistent provider metrics instead of showing
+			// a plausible but incorrect cache ratio.
+			if !usage.TokenUsageAvailable ||
+				(*cacheHit <= usage.Prompt && *cacheMiss == usage.Prompt-*cacheHit) {
+				usage.CacheHit = *cacheHit
+				usage.CacheMiss = *cacheMiss
+				usage.CacheUsageAvailable = true
+			}
+		case cacheMiss == nil && usage.TokenUsageAvailable && *cacheHit <= usage.Prompt:
+			usage.CacheHit = *cacheHit
+			usage.CacheMiss = usage.Prompt - *cacheHit
 			usage.CacheUsageAvailable = true
 		}
 	}
-	if out.Usage.CompletionDetails.ReasoningTokens != nil {
-		usage.Reasoning = *out.Usage.CompletionDetails.ReasoningTokens
+	if reasoning := out.Usage.CompletionDetails.ReasoningTokens; reasoning != nil &&
+		*reasoning >= 0 && (!usage.TokenUsageAvailable || *reasoning <= usage.Completion) {
+		usage.Reasoning = *reasoning
 		usage.ReasoningUsageAvailable = true
 	}
 	return &api.Response{
