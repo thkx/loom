@@ -33,7 +33,7 @@ Delegation therefore needs a narrow, evidence-based recovery adapter before gene
 - Locate the unresolved `delegate_tasks` attempt by the parent session and ToolCallID.
 - Load the durable plan and child execution records for that exact identity.
 - For each child, reuse its stable Job ID. If the Job is terminal, read and validate its durable JobResult and reconstruct the immutable child report; do not rerun it.
-- If a child is still running or was left planned, resume/reconcile that child according to its own durable event log and Job state. Unknown child tool side effects remain fail-closed and become a blocked child report; they are not silently retried.
+- If a child is still running or was left planned, resume/reconcile that child according to its own durable event log and Job state. If a child has an unknown tool side effect, keep the execution non-terminal and return a recovery-blocking error; do not persist a terminal `blocked` report or silently retry it. The operator must reconcile the child Job's own event log before that same child Job can resume.
 - Only when every task has a durable terminal report may the adapter append a completed tool-result reconciliation event containing the deterministic parent-facing report payload. Generic event replay can then safely continue.
 - If no plan exists for the ToolCallID, there is evidence the delegation tool did not reach plan persistence; it can be reconciled as not executed. If a plan exists but child state is incomplete or ambiguous, do not fabricate success.
 
