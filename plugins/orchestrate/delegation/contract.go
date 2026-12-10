@@ -150,3 +150,29 @@ func (r Report) Validate(task Task) error {
 	}
 	return nil
 }
+
+
+// ExecutionStatus is the durable lifecycle of one delegated child execution.
+type ExecutionStatus string
+
+const (
+	ExecutionPlanned   ExecutionStatus = "planned"
+	ExecutionRunning   ExecutionStatus = "running"
+	ExecutionCompleted ExecutionStatus = "completed"
+	ExecutionFailed    ExecutionStatus = "failed"
+	ExecutionBlocked   ExecutionStatus = "blocked"
+	ExecutionCancelled ExecutionStatus = "cancelled"
+)
+
+// Execution links a parent tool invocation to a durable child job. The child Agent
+// instance may be ephemeral; this record and its report survive process restarts.
+type Execution struct {
+	ParentJobID string          `json:"parent_job_id"`
+	ToolCallID  string          `json:"tool_call_id"`
+	Task        Task            `json:"task"`
+	ChildJobID  string          `json:"child_job_id"`
+	Status      ExecutionStatus `json:"status"`
+	Report      *Report         `json:"report,omitempty"`
+	CreatedAt   time.Time       `json:"created_at"`
+	UpdatedAt   time.Time       `json:"updated_at"`
+}
