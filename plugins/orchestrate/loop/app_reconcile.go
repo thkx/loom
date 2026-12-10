@@ -32,14 +32,30 @@ func (a *App) ListUnknownToolAttempts(ctx context.Context, jobID, stepID string)
 	if err != nil {
 		return nil, fmt.Errorf("load job steps: %w", err)
 	}
-	row, ok := rows[stepID]
-	if !ok {
-		return nil, fmt.Errorf("job %s has no step %s", jobID, stepID)
+	sessionID := jobID + ":" + stepID
+	if stepID == "main" {
+		if _, exists := rows[stepID]; !exists {
+			lookup, ok := a.Store.(interface{ JobAgent(string) (string, error) })
+			if !ok {
+				return nil, fmt.Errorf("job store cannot identify single-Agent sessions")
+			}
+			if _, err := lookup.JobAgent(jobID); err != nil {
+				return nil, fmt.Errorf("job %s is not a resumable single-Agent session: %w", jobID, err)
+			}
+			sessionID = jobID
+		} else if !dag.IsRecoveryBlockedError(rows[stepID].Error) {
+			return nil, fmt.Errorf("step %s is not recovery-blocked", stepID)
+		}
+	} else {
+		row, ok := rows[stepID]
+		if !ok {
+			return nil, fmt.Errorf("job %s has no step %s", jobID, stepID)
+		}
+		if !dag.IsRecoveryBlockedError(row.Error) {
+			return nil, fmt.Errorf("step %s is not recovery-blocked", stepID)
+		}
 	}
-	if !dag.IsRecoveryBlockedError(row.Error) {
-		return nil, fmt.Errorf("step %s is not recovery-blocked", stepID)
-	}
-	events, err := (eventlog.StoreAdapter{Backend: a.EventLog}).Load(ctx, jobID+":"+stepID)
+	events, err := (eventlog.StoreAdapter{Backend: a.EventLog}).Load(ctx, sessionID)
 	if err != nil {
 		return nil, fmt.Errorf("load session events: %w", err)
 	}
