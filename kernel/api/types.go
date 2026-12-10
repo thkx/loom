@@ -30,6 +30,19 @@ func JobIDFrom(ctx context.Context) string {
 	return id
 }
 
+// toolCallIDKeyType stores the model-issued identity of the current tool invocation.
+type toolCallIDKeyType struct{}
+
+func WithToolCallID(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, toolCallIDKeyType{}, id)
+}
+
+// ToolCallIDFrom returns the current model-issued tool-call ID, or an empty string.
+func ToolCallIDFrom(ctx context.Context) string {
+	id, _ := ctx.Value(toolCallIDKeyType{}).(string)
+	return id
+}
+
 // ---------------- 模型消息（原 agentflow internal/llm.Message 等） ----------------
 
 type ToolCall struct {
@@ -227,7 +240,7 @@ type Fetcher interface {
 type SessionEventKind string
 
 const (
-	EventUserInput    SessionEventKind = "user_input"   // 用户/上游传入的消息（包括 Steer/Queue）
+	EventUserInput    SessionEventKind = "user_input"    // 用户/上游传入的消息（包括 Steer/Queue）
 	EventModelCall    SessionEventKind = "model_call"    // 一次模型请求+响应
 	EventToolCall     SessionEventKind = "tool_call"     // 一次工具调用+结果（含被拒绝/被审批的情况）
 	EventStepBoundary SessionEventKind = "step_boundary" // ReAct 循环的步数边界，供回放时定位
