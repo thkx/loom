@@ -140,3 +140,37 @@ Acceptance requires:
 6. Run the acceptance scenario and compare against the existing single-agent path.
 
 The reliability integration candidate in PR #44 should be reviewed and accepted before landing the Multi-Agent runtime implementation. This document is a working plan, not authorization to merge PRs or change main.
+
+
+## Runtime integration decisions after source review (2026-12-10)
+
+### Parent execution must be resumable
+
+The parent Agent cannot remain on the current normal single-Agent path if the MVP is expected to recover after process interruption: `App.Resume` currently reconstructs DAG step rows and rejects jobs with no steps. The parent should therefore be represented by one durable `main` step in its own parent job. This is only correct if the parent runner is reconstructed identically during Resume, including its task-scoped delegation tool and policy. The existing generic `dagAgentRunner` does not yet inject that tool; implementation must add an explicit parent runner rather than assuming the generic runner is sufficient.
+
+### Child execution remains separate
+
+Each delegated child receives its own stable child Job ID and workspace identity. Its execution can initially be represented as a one-step DAG inside that child job, reusing existing step persistence and session replay. Child steps must not be placed in the parent's DAG: the parent DAG owns the main conversation, while delegation records and child jobs own child execution.
+
+### Runtime storage boundary
+
+The runtime should depend on a narrow interface containing only the delegation operations it uses. It also needs a durable child-job snapshot reader (status, result, error, task) because `JobEnd` currently writes the result but the runtime has no public getter. On recovery, terminal child jobs must be converted into validated immutable delegation reports before any unfinished child is launched. A completed child must never be rerun merely because the parent report write was interrupted.
+
+### Parent tool and recovery semantics
+
+The delegation tool is injected only into the main Agent. It is not registered globally and is not inherited by child Agents in the first MVP. The handler obtains parent Job ID and model-issued Tool Call ID from context, validates task count/concurrency and registered Agent/tool allowlists, then persists the plan before materializing or launching children.
+
+The plan identity `(parent_job_id, tool_call_id)` makes retries return stable child IDs. It does not by itself prove that an arbitrary external side effect is safe to repeat. Parent session replay must preserve PR #44's fail-closed behavior for unknown tool outcomes and reconcile only from durable child-job/report evidence. If the evidence cannot establish the outcome, the task remains blocked for explicit reconciliation.
+
+### Required failure-injection matrix
+
+| Interruption point | Required recovery behavior |
+|---|---|
+| Before delegation plan commit | No child job exists; safe to retry plan creation |
+| After plan commit, before child job materialization | Reuse stable child ID and materialize exactly once |
+| After child job starts, before its first step is saved | Resume the same child job; do not allocate a replacement ID |
+| After child JobEnd succeeds, before delegation report write | Read terminal job snapshot and reconstruct the immutable report; do not rerun child |
+| After report write, before parent tool result is logged | Replay/reconcile the existing reports and return the same stable result |
+| Unknown external side-effect outcome | Fail closed; require evidence-backed reconciliation rather than blind retry |
+
+The first acceptance slice remains bounded to one parent, one delegation level, registered Agent definitions, a small task-count limit, and bounded concurrency. Temporary Agent definitions, arbitrary recursion, distributed runners, and multi-user collaboration remain deferred.
