@@ -82,6 +82,8 @@ type App struct {
 	// Zero selects conservative defaults; callers may tune them for the available resources.
 	MaxDelegationTasks    int
 	MaxConcurrentChildren int
+	// MaxConcurrentTools bounds parallel tool calls per Agent; zero uses the session default.
+	MaxConcurrentTools int
 	// ReviewedAgents 给某些 agent 配一个"生成→校验→修改"循环版本，DAG 的 Planner 可以把
 	// 步骤的 agent 字段直接指成这个名字（比如 "coder_reviewed"），其余用法和普通 agent
 	// 完全一样（文档第 5.2 节"双轨执行引擎用同一套结构"）。key 是暴露给 Planner 的 agent 名字。
@@ -514,7 +516,7 @@ func (a *App) buildAgentWithExtraTools(agentName, sessionID string, extraTools m
 		log = eventlog.New(eventlog.StoreAdapter{Backend: a.EventLog}, sessionID)
 	}
 	return &session.Agent{Def: def, Call: a.Router.Do, Tools: tools, Gate: a.Gate, Hooks: a.Host.Hooks,
-		Approver: approver, Log: log}, nil
+		Approver: approver, Log: log, MaxConcurrentTools: a.MaxConcurrentTools}, nil
 }
 
 // registerToolOwner 把工具自己声明的默认策略注册进权限网关（文档第 3.4 节"工具所属的包先判定"）。
