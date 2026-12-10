@@ -137,6 +137,13 @@ func TestInspectExecutionViewReadsExistingJobWithoutModelConfiguration(t *testin
 	if _, err := inspectExecutionView(dbPath, "missing-job"); err == nil {
 		t.Fatal("expected missing Job inspection to fail")
 	}
+	missingDB := filepath.Join(t.TempDir(), "must-not-be-created.db")
+	if _, err := inspectExecutionView(missingDB, "job-1"); err == nil {
+		t.Fatal("expected inspection of a missing database to fail")
+	}
+	if _, err := os.Stat(missingDB); !os.IsNotExist(err) {
+		t.Fatalf("inspect unexpectedly created a missing database: stat err=%v", err)
+	}
 }
 
 func TestInspectCommandRequiresOneJobID(t *testing.T) {
