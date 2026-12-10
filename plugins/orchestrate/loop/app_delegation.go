@@ -265,7 +265,7 @@ func (e delegatedChildExecutor) RunChild(ctx context.Context, execution delegati
 }
 
 // childFailureStatus keeps confirmed cancellation distinct from ordinary failures.
- // Unknown tool outcomes are handled before this classifier and must remain unresolved.
+// Unknown tool outcomes are handled before this classifier and must remain unresolved.
 func childFailureStatus(err error) delegation.ReportStatus {
 	if errors.Is(err, context.Canceled) ||
 		errors.Is(err, session.ErrCanceledByUser) ||
