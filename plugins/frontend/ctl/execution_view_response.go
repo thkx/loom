@@ -37,6 +37,7 @@ type executionDelegationResponse struct {
 type executionChildResponse struct {
 	TaskID             string                                `json:"task_id"`
 	Agent              string                                `json:"agent"`
+	DependsOn          []string                              `json:"depends_on,omitempty"`
 	ChildJobID         string                                `json:"child_job_id"`
 	Status             delegation.ExecutionStatus            `json:"status"`
 	CreatedAt          time.Time                             `json:"created_at"`
@@ -73,6 +74,7 @@ func toExecutionViewResponse(view executionview.View) executionViewResponse {
 			publicChild := executionChildResponse{
 				TaskID:             child.Execution.Task.ID,
 				Agent:              child.Execution.Task.Agent,
+				DependsOn:          child.Execution.Task.DependsOn,
 				ChildJobID:         child.Execution.ChildJobID,
 				Status:             child.Execution.Status,
 				CreatedAt:          child.Execution.CreatedAt,
