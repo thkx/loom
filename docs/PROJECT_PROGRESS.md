@@ -250,3 +250,14 @@ These are source-review findings and implementation requirements, not claims tha
 - The next implementation must preserve the boundary: parent conversation is one resumable `main` step; each child is a separate durable job with its own `main` step; parent-only delegation capability is injected into the parent runner on both initial run and Resume; ordinary DAG Steer semantics remain unchanged.
 - Before launch, runtime must enforce a fixed task-count and concurrency cap, verify each Agent definition and its tool allowlist, validate the full dependency graph, and reject unsupported context references rather than silently ignoring them.
 - CI success remains distinct from integration review, local acceptance, and real-model end-to-end acceptance. No PR was merged and `main` remains unchanged.
+
+
+
+### Invocation-scoped Agent tool construction (2026-12-10)
+
+- Opened Draft PR #53 from `feature/runtime-agent-tool-injection-main`, based directly on main. Latest head `1f1e737f96adf82c70de297fa10fe6e56b8fdf46`.
+- Added `buildAgentWithExtraTools`: invocation-scoped tools are combined with the selected AgentDef's registered tools without mutating the global plugin Slot registry. Existing `buildAgent` remains the no-extra-tools path.
+- The helper rejects blank/mismatched tool identities and collisions, and refuses to expose any tool without a durable event log. Regression tests assert the injected capability is present on the parent Agent, absent from a separately built child Agent, and absent from the global Slot registry.
+- Exact-head GitHub Actions run `48489633993` has started; all seven jobs were queued or in progress at the last check. No CI pass is claimed yet.
+- This is only the capability-injection seam. It does not implement delegation execution, child scheduling, persistence integration, or recovery. The temporary implementation branch based on PR #44 was not used for the PR; #53 is independently based on main to avoid duplicating the reliability integration diff.
+- No PR was merged and `main` remains unchanged.
