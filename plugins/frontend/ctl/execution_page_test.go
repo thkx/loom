@@ -242,3 +242,54 @@ func TestAggregateUsageMarksMissingMetricsUnavailable(t *testing.T) {
 		t.Fatal("partial cache data must not be presented as complete")
 	}
 }
+
+
+func TestPublicExecutionViewOmitsTaskAndReportContent(t *testing.T) {
+	secretTask := "private parent objective"
+	secretChild := "private child objective"
+	secretSummary := "private child report summary"
+	secretError := "private execution error"
+	report := &delegation.Report{
+		Version: delegation.ContractVersion,
+		TaskID: "task-1",
+		Agent: "researcher",
+		Status: delegation.ReportCompleted,
+		Summary: secretSummary,
+		Verification: []delegation.Evidence{{Check: "private check", Result: "private evidence result"}},
+	}
+	view := executionview.View{
+		Parent: executionview.Job{ID: "parent-1", Task: secretTask, Error: secretError, Status: "done"},
+		Delegations: []executionview.Delegation{{
+			ToolCallID: "call-1",
+			Children: []executionview.Child{{
+				Execution: delegation.Execution{
+					ParentJobID: "parent-1",
+					ToolCallID: "call-1",
+					Task: delegation.Task{
+						ID: "task-1", Agent: "researcher", Objective: secretChild,
+						AcceptanceCriteria: []string{"private acceptance criteria"},
+					},
+					ChildJobID: "child-1",
+					Status: delegation.ExecutionCompleted,
+					Report: report,
+				},
+				Job: &executionview.Job{ID: "child-1", Task: secretChild, Error: secretError, Status: "done"},
+			}},
+		}},
+	}
+	encoded, err := json.Marshal(toExecutionViewResponse(view))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(encoded)
+	for _, secret := range []string{secretTask, secretChild, secretSummary, secretError, "private evidence result", "private acceptance criteria"} {
+		if strings.Contains(body, secret) {
+			t.Fatalf("public execution view leaked %q: %s", secret, body)
+		}
+	}
+	for _, expected := range []string{"\"task_id\":\"task-1\"", "\"agent\":\"researcher\"", "\"report_status\":\"completed\"", "\"status\":\"done\""} {
+		if !strings.Contains(body, expected) {
+			t.Fatalf("public execution view missing safe field %q: %s", expected, body)
+		}
+	}
+}
