@@ -9,7 +9,7 @@ import (
 func delegationPlanForStore() delegation.Plan {
 	return delegation.Plan{
 		Version: delegation.ContractVersion,
-		Tasks: []delegation.Task{
+		Tasks:   []delegation.Task{
 			{ID: "research", Agent: "researcher", Objective: "Find the API behavior."},
 			{ID: "review", Agent: "reviewer", Objective: "Independently verify the finding."},
 		},
@@ -119,7 +119,7 @@ func TestCreateDelegationPlanRollsBackOnChildIdentityConflict(t *testing.T) {
 
 	otherPlan := delegation.Plan{
 		Version: delegation.ContractVersion,
-		Tasks: []delegation.Task{{ID: "write", Agent: "writer", Objective: "Write the result."}},
+		Tasks:   []delegation.Task{{ID: "write", Agent: "writer", Objective: "Write the result."}},
 	}
 	if _, err := store.CreateDelegationPlan("parent-2", "call-2", otherPlan, map[string]string{
 		"write": "shared-child",
@@ -149,11 +149,11 @@ func TestUpdateDelegationExecutionPersistsValidatedTerminalReport(t *testing.T) 
 	}
 
 	report := &delegation.Report{
-		Version:  delegation.ContractVersion,
-		TaskID:   "research",
-		Agent:    "researcher",
-		Status:   delegation.ReportCompleted,
-		Summary:  "Found and checked the relevant API behavior.",
+		Version:   delegation.ContractVersion,
+		TaskID:    "research",
+		Agent:     "researcher",
+		Status:    delegation.ReportCompleted,
+		Summary:   "Found and checked the relevant API behavior.",
 		Artifacts: []delegation.Artifact{
 			{Kind: "report", Ref: "workspace://reports/research.md"},
 		},
