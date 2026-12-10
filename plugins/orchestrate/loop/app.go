@@ -359,17 +359,8 @@ func (a *App) Resume(parent context.Context, jobID string) (result string, retEr
 		}()
 	}
 
-	// Recovery is scoped to this Job and must happen only after the execution lock
-	// above has been acquired. Never perform a database-wide startup recovery: another
-	// process may still own unrelated running Jobs.
-	if recovery, ok := a.Store.(interface {
-		RecoverJob(string) (int64, error)
-	}); ok {
-		if _, err := recovery.RecoverJob(jobID); err != nil {
-			return "", fmt.Errorf("resume %s: 恢复任务状态失败: %w", jobID, err)
-		}
-	}
-
+	// Resolve the Job and enforce workspace ownership before any recovery write.
+	// A rejected cross-workspace Resume must not mutate the foreign Job's status.
 	task, err := a.Store.JobTask(jobID)
 	if err != nil {
 		return "", fmt.Errorf("找不到任务 %s: %w", jobID, err)
@@ -384,6 +375,17 @@ func (a *App) Resume(parent context.Context, jobID string) (result string, retEr
 		}
 		if workspaceID != a.WorkspaceID {
 			return "", fmt.Errorf("任务 %s 属于 workspace %q，不是当前 workspace %q；请使用原工作区运行 resume", jobID, workspacePath, a.WorkspacePath)
+		}
+	}
+
+	// Recovery is scoped to this Job and must happen only after the execution lock
+	// above has been acquired and workspace ownership has been verified. Never perform
+	// a database-wide startup recovery: another process may still own unrelated Jobs.
+	if recovery, ok := a.Store.(interface {
+		RecoverJob(string) (int64, error)
+	}); ok {
+		if _, err := recovery.RecoverJob(jobID); err != nil {
+			return "", fmt.Errorf("resume %s: 恢复任务状态失败: %w", jobID, err)
 		}
 	}
 	rows, err := a.Store.LoadSteps(jobID)
