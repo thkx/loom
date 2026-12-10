@@ -164,18 +164,18 @@ func (a *App) runDirect(ctx context.Context, task string) (string, error) {
 // 调用方不需要关心内部走的是哪条路）。
 func (a *App) runSingleAgent(parent context.Context, agentName, task string) (result string, retErr error) {
 	jobID := session.NewID()
-	releaseJobLock, err := a.acquireJobLock(parent, jobID, "run")
-	if err != nil {
-		return "", err
+	releaseJobLock, lockErr := a.acquireJobLock(parent, jobID, "run")
+	if lockErr != nil {
+		return "", lockErr
 	}
 	defer func() {
 		if err := releaseJobLock(); err != nil {
 			retErr = errors.Join(retErr, fmt.Errorf("run %s: release Job lock: %w", jobID, err))
 		}
 	}()
-	releaseJobLock, err := a.acquireJobLock(parent, jobID, "run")
-	if err != nil {
-		return "", err
+	releaseJobLock, lockErr := a.acquireJobLock(parent, jobID, "run")
+	if lockErr != nil {
+		return "", lockErr
 	}
 	defer func() {
 		if err := releaseJobLock(); err != nil {
