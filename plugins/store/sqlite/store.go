@@ -247,8 +247,11 @@ func ensureColumn(db *sql.DB, table, column, definition string) error {
 }
 
 func (s *Store) JobEnd(id, status string, spent float64, result any, errMsg string) error {
-	b, _ := json.Marshal(result)
-	_, err := s.DB.Exec(`UPDATE jobs SET status=?,spent=?,result=?,error=?,ended_at=? WHERE id=?`,
+	b, err := json.Marshal(result)
+	if err != nil {
+		return fmt.Errorf("encode job %s result: %w", id, err)
+	}
+	_, err = s.DB.Exec(`UPDATE jobs SET status=?,spent=?,result=?,error=?,ended_at=? WHERE id=?`,
 		status, spent, string(b), errMsg, time.Now().Unix(), id)
 	return err
 }
