@@ -113,7 +113,7 @@ func TestParentCanReplanAfterFailedChildReport(t *testing.T) {
 			"test": {{ID: "test-key", Value: "test-key"}},
 		},
 		Models: map[string]router.ModelSpec{
-			"parent-model":  {Provider: "test", Name: "parent-model"},
+			"parent-model":   {Provider: "test", Name: "parent-model"},
 			"worker-a-model": {Provider: "test", Name: "worker-a-model"},
 			"worker-b-model": {Provider: "test", Name: "worker-b-model"},
 		},
