@@ -366,9 +366,8 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 	if err != nil {
 		fatal(err)
 	}
-	if n, _ := st.Recover(); n > 0 {
-		fmt.Printf("恢复了 %d 个中断的任务（标记为失败，可用 loom resume <job_id> 继续）\n", n)
-	}
+	// Do not recover all running Jobs at startup. Another Loom process may still own them;
+	// interrupted Jobs are recovered lazily by Resume while holding their Job execution lock.
 	factStore := facts.Adapter{Backend: st}
 
 	asker := approval.NewAsker(10 * time.Minute)

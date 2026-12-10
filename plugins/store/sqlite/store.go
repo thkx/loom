@@ -201,6 +201,37 @@ func ensureStepInputColumn(db *sql.DB) error {
 
 func (s *Store) Close() error { return s.DB.Close() }
 
+// RecoverJob repairs only one Job after the caller has acquired that Job's execution lock.
+// It deliberately does not inspect or mutate any other Job: another Loom process may still
+// be executing those Jobs. The transaction keeps the Job and its running Steps consistent.
+func (s *Store) RecoverJob(jobID string) (int64, error) {
+	if strings.TrimSpace(jobID) == "" {
+		return 0, fmt.Errorf("job ID is required")
+	}
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return 0, fmt.Errorf("begin recovery for job %s: %w", jobID, err)
+	}
+	defer tx.Rollback()
+
+	result, err := tx.Exec(`UPDATE jobs SET status='failed', error='process restarted', ended_at=?
+		WHERE id=? AND status='running'`, time.Now().Unix(), jobID)
+	if err != nil {
+		return 0, fmt.Errorf("recover job %s: %w", jobID, err)
+	}
+	recovered, err := result.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("count recovered job %s: %w", jobID, err)
+	}
+	if _, err := tx.Exec(`UPDATE steps SET status='pending' WHERE job=? AND status='running'`, jobID); err != nil {
+		return 0, fmt.Errorf("reset running steps for job %s: %w", jobID, err)
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("commit recovery for job %s: %w", jobID, err)
+	}
+	return recovered, nil
+}
+
 // Recover 进程重启后，把中断的任务标记为失败（对应文档第 11.2 节"崩溃/中断"场景的最小实现；
 // 完整的步骤级快照/回滚留给 M3+ 阶段）。
 func (s *Store) Recover() (int64, error) {

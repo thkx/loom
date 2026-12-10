@@ -327,6 +327,17 @@ func (a *App) Resume(parent context.Context, jobID string) (result string, retEr
 		}()
 	}
 
+	// Recovery is scoped to this Job and must happen only after the execution lock
+	// above has been acquired. Never perform a database-wide startup recovery: another
+	// process may still own unrelated running Jobs.
+	if recovery, ok := a.Store.(interface {
+		RecoverJob(string) (int64, error)
+	}); ok {
+		if _, err := recovery.RecoverJob(jobID); err != nil {
+			return "", fmt.Errorf("resume %s: 恢复任务状态失败: %w", jobID, err)
+		}
+	}
+
 	task, err := a.Store.JobTask(jobID)
 	if err != nil {
 		return "", fmt.Errorf("找不到任务 %s: %w", jobID, err)
