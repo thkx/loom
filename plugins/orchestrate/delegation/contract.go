@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/thkx/loom/kernel/api"
 )
 
 const ContractVersion = 1
@@ -22,10 +21,23 @@ const (
 	StatusCancelled  TaskStatus = "cancelled"
 )
 
+// TemporaryAgent is a task-scoped Agent configuration. Runtime-specific objects are excluded.
+type TemporaryAgent struct {
+	Name        string   `json:"name"`
+	Description string   `json:"description,omitempty"`
+	Route       string   `json:"route,omitempty"`
+	MaxSteps    int      `json:"max_steps"`
+	BudgetUSD   float64  `json:"budget_usd,omitempty"`
+	Tools       []string `json:"tools,omitempty"`
+	Approval    bool     `json:"approval,omitempty"`
+	System      string   `json:"system,omitempty"`
+	Temperature float32  `json:"temperature,omitempty"`
+}
+
 // AgentSelection chooses exactly one reusable definition or task-scoped definition.
 type AgentSelection struct {
-	Definition string
-	Temporary  *api.AgentDef
+	Definition string          `json:"definition,omitempty"`
+	Temporary  *TemporaryAgent `json:"temporary,omitempty"`
 }
 
 // ContextRef points to existing context; task contracts should not duplicate large histories.
@@ -58,17 +70,17 @@ type Task struct {
 
 // ArtifactRef identifies a child-produced artifact without embedding its contents.
 type ArtifactRef struct {
-	Kind        string
-	Ref         string
-	Description string
+	Kind        string `json:"kind"`
+	Ref         string `json:"ref"`
+	Description string `json:"description,omitempty"`
 }
 
 // VerificationEvidence records what the child actually checked. The parent remains responsible
 // for deciding whether this evidence satisfies the task's acceptance criteria.
 type VerificationEvidence struct {
-	Kind   string
-	Ref    string
-	Detail string
+	Kind   string `json:"kind"`
+	Ref    string `json:"ref,omitempty"`
+	Detail string `json:"detail"`
 }
 
 // Report is the structured handoff from a child to its parent.
@@ -107,8 +119,14 @@ func (t Task) Validate() error {
 		if strings.TrimSpace(def.Name) == "" || def.MaxSteps <= 0 {
 			return fmt.Errorf("temporary Agent requires a name and positive step limit")
 		}
+		if def.MaxSteps > t.Budget.MaxSteps {
+			return fmt.Errorf("temporary Agent step limit exceeds delegation budget")
+		}
 		if def.BudgetUSD < 0 || math.IsNaN(def.BudgetUSD) || math.IsInf(def.BudgetUSD, 0) {
 			return fmt.Errorf("temporary Agent budget must be finite and non-negative")
+		}
+		if def.BudgetUSD > t.Budget.MaxCostUSD {
+			return fmt.Errorf("temporary Agent cost limit exceeds delegation budget")
 		}
 	}
 	if t.Budget.MaxSteps <= 0 {
