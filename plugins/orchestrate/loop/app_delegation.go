@@ -53,7 +53,10 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 	if a.EventLog == nil {
 		return a.buildAgent(agentName, sessionID)
 	}
-	if _, ok := a.Store.(delegation.RuntimeStore); !ok {
+	if _, err := a.delegationRuntime(); err != nil {
+		return a.buildAgent(agentName, sessionID)
+	}
+	if _, ok := a.Store.(interface{ SetJobAgent(string, string) error }); !ok {
 		return a.buildAgent(agentName, sessionID)
 	}
 	tool := &api.Tool{
@@ -81,6 +84,11 @@ func (a *App) delegationRuntime() (*delegation.Runtime, error) {
 	}
 	if a.EventLog == nil {
 		return nil, fmt.Errorf("durable event log is required for delegation")
+	}
+	if _, ok := a.Store.(interface {
+		JobResult(id string) (status string, result json.RawMessage, errMsg string, err error)
+	}); !ok {
+		return nil, fmt.Errorf("job store does not expose durable JobResult snapshots")
 	}
 	maxTasks := a.MaxDelegationTasks
 	if maxTasks <= 0 {
