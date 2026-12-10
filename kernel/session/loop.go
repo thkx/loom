@@ -14,8 +14,8 @@ import (
 	"github.com/thkx/loom/kernel/eventlog"
 	"github.com/thkx/loom/kernel/hook"
 	"github.com/thkx/loom/kernel/perm"
-	"github.com/thkx/loom/kernel/trace"
 	"github.com/thkx/loom/kernel/toolcontract"
+	"github.com/thkx/loom/kernel/trace"
 )
 
 // ErrToolOutcomeUnknown means a tool function may have caused an external side effect,
