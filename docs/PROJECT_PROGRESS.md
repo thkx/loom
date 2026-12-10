@@ -230,3 +230,11 @@ These are source-review findings and implementation requirements, not claims tha
 - PR #46 remains independently validated at head `256f544981495fd9e7675d6e0761a5f5bc3edb00` (run `48478467276`); PR #51 remains validated at head `a1f1f85ace14fb3ee0ef5c6c5a2845cf530a4017` (run `48476187033`). PR #44 remains validated at head `e611f645ac0cd33046d83de2dfd80afdf597de5b` (run `48352677319`).
 - Source review confirms the contract validator enforces task identity, assignment, dependencies, budgets, and report shape. It intentionally does not detect dependency cycles; runtime plan conversion must validate the complete dependency graph before persisting or launching tasks. This remains an explicit integration guard.
 - No PR was merged and `main` remains unchanged. CI success is not local acceptance or real-model end-to-end acceptance.
+
+
+### Delegation dependency-graph validation (2026-12-10)
+
+- Extended PR #46 (feature/multi-agent-contract-v1-main) with delegation.ValidateGraph, which first applies the bounded contract validator and then converts task dependencies to the canonical dag.New validator. This rejects cycles before persistence or child launch without duplicating DAG cycle-detection logic.
+- Added tests for a valid dependency chain, a two-node cycle, and task-count enforcement.
+- Latest head: f5e83ba0f75ab043de594eb99164c1c5f5d082fc. No exact-head Actions run was visible at the time of this update; validation is pending. No local Go test is claimed.
+- PR #46 remains Draft/Open/Unmerged. Its runtime launch/tool wiring is still out of scope; this change only closes the plan graph-validation gap.
