@@ -102,6 +102,8 @@ func main() {
 		cmdRun(rest)
 	case "resume":
 		cmdResume(rest)
+	case "reconcile":
+		cmdReconcile(rest)
 	case "steer":
 		cmdSteer(rest)
 	case "approve":
@@ -168,6 +170,10 @@ loom [-env loom.env] run -task "..." [-agent general] [-budget 1.0] [-ctl :8787]
        [-sandbox local|docker|podman|bwrap|seatbelt] [-image IMG] [-mem 1g] [-cpus 2] [-pids 256] [-net none] [-selfheal]
        # -mcp、-plugin 都可重复传多次
   loom [-env loom.env] resume [-ctl :8787] [-db loom.db] [-workdir .] [-sandbox ...] [-image ...] [-selfheal] [-plugin ...] <job_id>
+  loom [-env loom.env] reconcile [-db loom.db] [-workdir .] <job_id> <step_id|main> list
+  loom [-env loom.env] reconcile [-db loom.db] [-workdir .] <job_id> <step_id|main> <tool_call_id> completed "<verification detail>"
+  loom [-env loom.env] reconcile [-db loom.db] [-workdir .] -confirm-no-side-effect <job_id> <step_id|main> <tool_call_id> not-executed "<verification detail>"
+  # single-Agent parent/child Jobs use the reserved session selector "main"
   loom [-env loom.env] steer [-ctl :8787] [-interrupt] [-step <step_id>] <job_id> ["新的指令"]
 
   loom [-env loom.env] approve [-ctl :8787] <request_id> yes  # 批准
@@ -360,9 +366,13 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 	if err != nil {
 		fatal(err)
 	}
-	if n, _ := st.Recover(); n > 0 {
-		fmt.Printf("恢复了 %d 个中断的任务（标记为失败，可用 loom resume <job_id> 继续）\n", n)
+	jobLock, err := coord.NewFileLock(dbPath)
+	if err != nil {
+		st.Close()
+		fatal(fmt.Errorf("初始化跨进程任务锁失败: %w", err))
 	}
+	// Do not recover all running Jobs at startup. Another Loom process may still own them;
+	// interrupted Jobs are recovered lazily by Resume while holding their Job execution lock.
 	factStore := facts.Adapter{Backend: st}
 
 	asker := approval.NewAsker(10 * time.Minute)
@@ -521,11 +531,8 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 	app := &loop.App{WorkspaceID: workspaceID, WorkspacePath: workDir,
 		Host: host, Router: r, Store: st, Gate: gate, Sess: sess,
 		Classify: classifier, Plan: pl, MaxReplan: 2, Approver: approver, ReviewedAgents: reviewed,
-		// personal profile 默认值：单进程内存锁（docs/TEAM_PROFILE.md 第2.3节落地顺序第②步）。
-		// 只有 App.Resume 真的会调用它（run 路径每次生成全新 jobID，不存在跨进程冲突，
-		// App.RunTask/runSingleAgent/runDAG 完全不碰这个字段）——这里统一装配一次，
-		// 不需要按命令分别判断要不要传。
-		JobLock: coord.NewInProcessLock(),
+		// Resume, child Jobs, and Reconcile share one canonical database-derived lock set.
+		JobLock: jobLock,
 		// EventLog 默认开启（docs/SESSION_LOG.md 第4节第6步的建议：会话日志承担 resume
 		// 恢复步骤内部历史这个核心功能，不该默认关闭）。st 是 *sqlite.Store，隐式满足
 		// eventlog.Backend（AppendEvent/LoadEvents 操作的就是 eventlog.Row）。
@@ -568,7 +575,6 @@ func configureControlServer(app *loop.App, approver *approval.Approver, asker *a
 	fmt.Fprintf(os.Stderr, "控制端口已开启：http://%s/steer\n", listener.Addr())
 	return nil
 }
-
 
 func resolveWorkspace(workDir string) (string, string, error) {
 	if workDir == "" {
@@ -727,6 +733,84 @@ func cmdResume(args []string) {
 		fatal(err)
 	}
 	fmt.Println(out)
+}
+
+func cmdReconcile(args []string) {
+	fs := flag.NewFlagSet("reconcile", flag.ExitOnError)
+	dbPath := fs.String("db", "loom.db", "SQLite 数据库文件路径")
+	workDir := fs.String("workdir", "", "当前 workspace 根目录")
+	confirmNoSideEffect := fs.Bool("confirm-no-side-effect", false, "确认你已独立核实外部副作用没有发生")
+	fs.Parse(args)
+	rest := fs.Args()
+	if len(rest) == 3 && rest[2] == "list" {
+		// list path
+	} else if len(rest) < 5 {
+		usage()
+		os.Exit(1)
+	}
+	jobID, stepID := rest[0], rest[1]
+
+	root, workspaceID, err := resolveWorkspace(*workDir)
+	if err != nil {
+		fatal(err)
+	}
+	st, err := sqlite.Open(*dbPath)
+	if err != nil {
+		fatal(err)
+	}
+	defer st.Close()
+	jobLock, err := coord.NewFileLock(*dbPath)
+	if err != nil {
+		fatal(fmt.Errorf("初始化跨进程任务锁失败: %w", err))
+	}
+	app := &loop.App{
+		WorkspaceID: workspaceID, WorkspacePath: root,
+		Store: st, EventLog: st, JobLock: jobLock,
+	}
+
+	if len(rest) == 3 && rest[2] == "list" {
+		attempts, err := app.ListUnknownToolAttempts(context.Background(), jobID, stepID)
+		if err != nil {
+			fatal(err)
+		}
+		if len(attempts) == 0 {
+			fmt.Println("当前步骤没有待核对的工具调用")
+			return
+		}
+		for _, attempt := range attempts {
+			startedAt := "unknown"
+			if !attempt.StartedAt.IsZero() {
+				startedAt = attempt.StartedAt.Format(time.RFC3339)
+			}
+			fmt.Printf("id=%s tool=%s started_at=%s idempotent=%t irreversible=%t\n  args: %s\n",
+				attempt.ID, attempt.Name, startedAt, attempt.Idempotent, attempt.Irreversible, attempt.Args)
+		}
+		return
+	}
+
+	callID, resolution := rest[2], rest[3]
+	detail := strings.Join(rest[4:], " ")
+	if resolution == "not-executed" && !*confirmNoSideEffect {
+		fatal(fmt.Errorf("not-executed 需要显式传入 -confirm-no-side-effect；只有独立核实副作用确实没有发生时才能这样选择"))
+	}
+	if resolution != "completed" && resolution != "not-executed" {
+		fatal(fmt.Errorf("resolution 必须是 completed 或 not-executed"))
+	}
+	if *confirmNoSideEffect && resolution != "not-executed" {
+		fatal(fmt.Errorf("-confirm-no-side-effect 只能与 not-executed 一起使用"))
+	}
+	if resolution == "not-executed" {
+		fmt.Fprintln(os.Stderr, "警告：仅当你已独立核实外部副作用确实没有发生时才能继续；请确保没有其他进程正在续跑此任务。")
+	}
+	if err := app.ResolveToolAttempt(context.Background(), jobID, stepID, callID,
+		strings.ReplaceAll(resolution, "-", "_"), detail); err != nil {
+		fatal(err)
+	}
+	if stepID == "main" {
+		fmt.Printf("已记录工具调用 %s 的核对结果。运行 loom resume %s 继续任务。\n", callID, jobID)
+	} else {
+		fmt.Printf("已记录工具调用 %s 的核对结果，步骤 %s 已重新开放。运行 loom resume %s 继续任务。\n", callID, stepID, jobID)
+	}
 }
 
 func cmdSteer(args []string) {

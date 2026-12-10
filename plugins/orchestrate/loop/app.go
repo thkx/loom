@@ -15,6 +15,7 @@ package loop
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	mathrand "math/rand"
 	"os"
@@ -77,23 +78,23 @@ type App struct {
 
 	// MaxReplan 限制 replan 次数，避免无限循环（文档第 11.2 节 Level 2 的护栏）。
 	MaxReplan int
+	// Delegation budgets are runtime safety guards, not a fixed product-level Agent count.
+	// Zero selects conservative defaults; callers may tune them for the available resources.
+	MaxDelegationTasks    int
+	MaxConcurrentChildren int
 	// ReviewedAgents 给某些 agent 配一个"生成→校验→修改"循环版本，DAG 的 Planner 可以把
 	// 步骤的 agent 字段直接指成这个名字（比如 "coder_reviewed"），其余用法和普通 agent
 	// 完全一样（文档第 5.2 节"双轨执行引擎用同一套结构"）。key 是暴露给 Planner 的 agent 名字。
 	ReviewedAgents map[string]ReviewConfig
 
-	// JobLock 防止同一个 job 被两个进程同时 Resume（docs/TEAM_PROFILE.md 第2.3节）。
-	// 只在 Resume 用——RunTask/runSingleAgent/runDAG 每次都用 session.NewID() 生成全新的
-	// jobID，不存在"另一个进程已经在跑同一个 job"的可能性，加锁没有实际问题要解决，
-	// 纯属无意义的开销。Resume 不同：调用方传入一个已存在的 jobID，如果用户在两台机器上
-	// 都对同一个 job 敲了 `loom resume`，两边会真的冲突。为 nil 时退化成不加锁
-	// （personal profile 单进程场景的默认值，见 NewApp 或 main.go 的装配），行为和这个
-	// 字段存在之前完全一样。
+	// JobLock protects every durable Job execution entry point: newly-created parent Jobs,
+	// parent Resume, delegated child execution, direct child Resume, and operator Reconcile.
+	// Production CLI wiring uses one database-derived FileLock instance across these paths.
 	JobLock coord.Locker
 
-	// EventLog 是会话事件日志的存储后端（docs/SESSION_LOG.md）。为 nil 时
-	// buildAgent 构造的 Agent.Log 也是 nil，行为和这个字段出现之前完全一样
-	// （eventlog.Logger 对 nil 底层 Log 的处理，见 kernel/eventlog 包）。
+	// EventLog 是会话事件日志的存储后端（docs/SESSION_LOG.md）。只要 Agent
+	// 声明了工具，buildAgent 就要求此后端非 nil：工具调用前必须先持久化 attempt-start，
+	// 否则崩溃恢复无法区分“未执行”和“副作用已发生但结果丢失”。无工具 Agent 不依赖它。
 	// 类型是 eventlog.Backend 而不是 App.Store 复用的 JobStore——两者是同一个
 	// *sqlite.Store 实例满足的两个不同的窄接口，分别覆盖各自消费者真正用到的方法，
 	// 不合并成一个大接口（docs/TEAM_PROFILE.md 第2.1节的教训）。
@@ -137,10 +138,12 @@ func (a *App) RunTask(parent context.Context, agentName, task string) (string, e
 	switch tier {
 	case intent.Tier0Direct:
 		return a.runDirect(parent, task)
-	case intent.Tier1Single:
+	default:
+		// The top-level Agent is the orchestrator: for complex tasks it decides
+		// whether to delegate, how many tasks to create, and how to integrate them.
+		// Keep the DAG executor available for explicit/internal workflows, but do not
+		// let a separate one-shot Planner pre-empt the parent Agent's decision.
 		return a.runSingleAgent(parent, agentName, task)
-	default: // Tier2Template 降级到 Tier3Dynamic（见文件头说明）
-		return a.runDAG(parent, task)
 	}
 }
 
@@ -159,8 +162,17 @@ func (a *App) runDirect(ctx context.Context, task string) (string, error) {
 // runSingleAgent：Tier1，原 M2 的单 Agent 路径。agentName 命中 ReviewedAgents 时，
 // 走生成-校验循环而不是普通的单轮 ReAct（两者对外都是 dag.AgentRunner / session 式接口，
 // 调用方不需要关心内部走的是哪条路）。
-func (a *App) runSingleAgent(parent context.Context, agentName, task string) (string, error) {
+func (a *App) runSingleAgent(parent context.Context, agentName, task string) (result string, retErr error) {
 	jobID := session.NewID()
+	releaseJobLock, lockErr := a.acquireJobLock(parent, jobID, "run")
+	if lockErr != nil {
+		return "", lockErr
+	}
+	defer func() {
+		if err := releaseJobLock(); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("run %s: release Job lock: %w", jobID, err))
+		}
+	}()
 	ctx, sess := a.Sess.Start(parent, jobID)
 	ctx = api.WithJobID(ctx, jobID) // 顶层任务 ID，facts 等共享状态按它隔离（见 kernel/session.Agent.execTool 的说明）
 	defer a.Sess.Done(jobID)
@@ -168,16 +180,20 @@ func (a *App) runSingleAgent(parent context.Context, agentName, task string) (st
 	if err := a.Store.JobStart(jobID, task, a.WorkspaceID, a.WorkspacePath); err != nil {
 		return "", err
 	}
+	if setter, ok := a.Store.(interface{ SetJobAgent(string, string) error }); ok {
+		if err := setter.SetJobAgent(jobID, agentName); err != nil {
+			return "", a.finishJob(jobID, "failed", 0, nil, fmt.Errorf("persist parent Agent identity: %w", err))
+		}
+	}
 	var ag dag.AgentRunner
 	var err error
 	if cfg, ok := a.ReviewedAgents[agentName]; ok {
 		ag, err = a.buildReviewedAgent(cfg, jobID)
 	} else {
-		ag, err = a.buildAgent(agentName, jobID)
+		ag, err = a.buildParentAgent(agentName, jobID)
 	}
 	if err != nil {
-		a.Store.JobEnd(jobID, "failed", 0, nil, err.Error())
-		return "", err
+		return "", a.finishJob(jobID, terminalJobStatus(err), 0, nil, err)
 	}
 
 	start := time.Now()
@@ -186,19 +202,29 @@ func (a *App) runSingleAgent(parent context.Context, agentName, task string) (st
 	_ = time.Since(start)
 
 	if err != nil {
-		a.Store.JobEnd(jobID, "failed", spent, nil, err.Error())
+		return "", a.finishJob(jobID, terminalJobStatus(err), spent, nil, err)
+	}
+	if err := a.finishJob(jobID, "done", spent, out, nil); err != nil {
 		return "", err
 	}
-	a.Store.JobEnd(jobID, "done", spent, out, "")
 	return out, nil
 }
 
 // runDAG：Tier3，调用 Planner 生成 DAG，执行，失败就 replan，最多重试 MaxReplan 次。
-func (a *App) runDAG(parent context.Context, task string) (string, error) {
+func (a *App) runDAG(parent context.Context, task string) (result string, retErr error) {
 	if a.Plan == nil {
 		return "", fmt.Errorf("没有配置 planner，无法做动态规划（降级到单 Agent 处理）")
 	}
 	jobID := session.NewID()
+	releaseJobLock, lockErr := a.acquireJobLock(parent, jobID, "run DAG")
+	if lockErr != nil {
+		return "", lockErr
+	}
+	defer func() {
+		if err := releaseJobLock(); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("run DAG %s: release Job lock: %w", jobID, err))
+		}
+	}()
 	ctx, _ := a.Sess.Start(parent, jobID)
 	ctx = api.WithJobID(ctx, jobID) // 每个 DAG 步骤都跑在 "job:step" 子会话里，顶层任务 ID 要显式往下传
 	defer a.Sess.Done(jobID)
@@ -209,8 +235,7 @@ func (a *App) runDAG(parent context.Context, task string) (string, error) {
 
 	d, err := a.Plan.Plan(ctx, jobID, task)
 	if err != nil {
-		a.Store.JobEnd(jobID, "failed", 0, nil, err.Error())
-		return "", err
+		return "", a.finishJob(jobID, terminalJobStatus(err), 0, nil, err)
 	}
 	a.trackDAG(jobID, d)
 	defer a.untrackDAG(jobID)
@@ -218,10 +243,11 @@ func (a *App) runDAG(parent context.Context, task string) (string, error) {
 	out, err := a.execWithReplan(ctx, d, task)
 	spent := a.sessionSpent()
 	if err != nil {
-		a.Store.JobEnd(jobID, "failed", spent, nil, err.Error())
+		return "", a.finishJob(jobID, terminalJobStatus(err), spent, nil, err)
+	}
+	if err := a.finishJob(jobID, "done", spent, out, nil); err != nil {
 		return "", err
 	}
-	a.Store.JobEnd(jobID, "done", spent, out, "")
 	return out, nil
 }
 
@@ -238,15 +264,19 @@ func (a *App) execWithReplan(ctx context.Context, d *dag.DAG, task string) (stri
 		if err == nil {
 			return lastOutput(d), nil
 		}
+		if errors.Is(err, dag.ErrRecoveryBlocked) || errors.Is(err, dag.ErrPersistenceBlocked) {
+			return "", err
+		}
 		if failed == nil || attempt >= max {
 			return "", err
 		}
 		if a.Plan == nil {
 			return "", fmt.Errorf("%w; planner 未配置，无法自动重新规划", err)
 		}
+		originalErr := err
 		d, err = a.Plan.Replan(ctx, d, failed, task)
 		if err != nil {
-			return "", fmt.Errorf("replan 失败: %w（原始错误: %v）", err, err)
+			return "", fmt.Errorf("replan 失败: %w（原始执行错误: %v）", err, originalErr)
 		}
 	}
 }
@@ -267,7 +297,21 @@ func (a *App) Steer(jobID string, opts SteerOptions) error {
 		if opts.Step == "" {
 			return fmt.Errorf("job %s 是动态规划任务，Steer 必须指定要重置的步骤（-step）", jobID)
 		}
-		d.Reset(opts.Step)
+		var persist func([]dag.StepReset) error
+		if a.Store != nil {
+			resetter, ok := a.Store.(interface {
+				ResetSteps(job string, steps []dag.StepReset) error
+			})
+			if !ok {
+				return fmt.Errorf("job store does not support atomic DAG step reset; refusing an in-memory-only Steer")
+			}
+			persist = func(steps []dag.StepReset) error {
+				return resetter.ResetSteps(jobID, steps)
+			}
+		}
+		if err := d.ResetWith(opts.Step, persist); err != nil {
+			return err
+		}
 		return nil
 	}
 	if opts.Step != "" {
@@ -285,12 +329,30 @@ func (a *App) SteerDAG(jobID, stepID string) error {
 	return a.Steer(jobID, SteerOptions{Step: stepID})
 }
 
+// acquireJobLock obtains the same Job execution lock used by Resume and delegated children.
+// The returned release function is safe to call with a cancelled caller context.
+func (a *App) acquireJobLock(ctx context.Context, jobID, operation string) (func() error, error) {
+	if a.JobLock == nil {
+		return func() error { return nil }, nil
+	}
+	holder := processHolderID()
+	ok, err := a.JobLock.Acquire(ctx, jobID, holder)
+	if err != nil {
+		return nil, fmt.Errorf("%s %s: acquire Job lock: %w", operation, jobID, err)
+	}
+	if !ok {
+		return nil, fmt.Errorf("%s %s: Job is already owned by another execution", operation, jobID)
+	}
+	return func() error {
+		return a.JobLock.Release(context.Background(), jobID, holder)
+	}, nil
+}
+
 // Resume 对应文档第 11.2 节"崩溃/中断"：从 Store 读回一个失败任务已完成的步骤，
 // 跳过它们，只重跑 pending/failed 的部分。要求任务当初是走 Tier3 DAG 路径。
-func (a *App) Resume(parent context.Context, jobID string) (string, error) {
-	// JobLock 只在这里用（见 App.JobLock 字段注释）：Resume 的 jobID 是调用方传入的
-	// 已存在的任务，两个进程可能真的同时对它调用 Resume——RunTask 系的路径每次都生成
-	// 全新 jobID，不存在这个风险，不需要加锁。
+func (a *App) Resume(parent context.Context, jobID string) (result string, retErr error) {
+	// Resume acquires the same database-derived Job lock used by new parent Jobs,
+	// delegated children, and operator reconciliation.
 	if a.JobLock != nil {
 		holder := processHolderID()
 		ok, err := a.JobLock.Acquire(parent, jobID, holder)
@@ -304,9 +366,15 @@ func (a *App) Resume(parent context.Context, jobID string) (string, error) {
 		// Resume 执行期间被取消（比如上层超时），用一个已取消的 ctx 去释放锁，对分布式
 		// 实现（比如 Postgres advisory lock 需要真的发一次 RPC）会直接失败，锁会一直
 		// 挂到过期——释放锁本身不该受调用方取消信号的影响。
-		defer a.JobLock.Release(context.Background(), jobID, holder)
+		defer func() {
+			if err := a.JobLock.Release(context.Background(), jobID, holder); err != nil {
+				retErr = errors.Join(retErr, fmt.Errorf("resume %s: 释放任务锁失败: %w", jobID, err))
+			}
+		}()
 	}
 
+	// Resolve the Job and enforce workspace ownership before any recovery write.
+	// A rejected cross-workspace Resume must not mutate the foreign Job's status.
 	task, err := a.Store.JobTask(jobID)
 	if err != nil {
 		return "", fmt.Errorf("找不到任务 %s: %w", jobID, err)
@@ -323,12 +391,50 @@ func (a *App) Resume(parent context.Context, jobID string) (string, error) {
 			return "", fmt.Errorf("任务 %s 属于 workspace %q，不是当前 workspace %q；请使用原工作区运行 resume", jobID, workspacePath, a.WorkspacePath)
 		}
 	}
+
+	// A completed Job is already authoritative: return its durable result instead of
+	// replaying a completed DAG and attempting to overwrite its terminal state. Explicitly
+	// cancelled Jobs are terminal too; Resume must not silently restart user-cancelled work.
+	if reader, ok := a.Store.(interface {
+		JobResult(id string) (status string, result json.RawMessage, errMsg string, err error)
+	}); ok {
+		status, raw, _, err := reader.JobResult(jobID)
+		if err != nil {
+			return "", fmt.Errorf("读取任务 %s 的结果快照失败: %w", jobID, err)
+		}
+		switch status {
+		case "done":
+			var output string
+			if err := json.Unmarshal(raw, &output); err != nil {
+				return "", fmt.Errorf("解码任务 %s 的完成结果失败: %w", jobID, err)
+			}
+			return output, nil
+		case "cancelled":
+			return "", fmt.Errorf("任务 %s 已被取消；不会通过 Resume 自动重新启动", jobID)
+		}
+	}
+
+	// Recovery is scoped to this Job and must happen only after the execution lock
+	// above has been acquired and workspace ownership has been verified. Never perform
+	// a database-wide startup recovery: another process may still own unrelated Jobs.
+	if recovery, ok := a.Store.(interface {
+		RecoverJob(string) (int64, error)
+	}); ok {
+		if _, err := recovery.RecoverJob(jobID); err != nil {
+			return "", fmt.Errorf("resume %s: 恢复任务状态失败: %w", jobID, err)
+		}
+	}
 	rows, err := a.Store.LoadSteps(jobID)
 	if err != nil {
 		return "", err
 	}
 	if len(rows) == 0 {
-		return "", fmt.Errorf("任务 %s 没有保存过任何步骤，无法 resume（可能不是 DAG 任务）", jobID)
+		return a.resumeSingleAgent(parent, jobID, task)
+	}
+	if validator, ok := a.Store.(interface{ ValidatePlan(string, int) error }); ok {
+		if err := validator.ValidatePlan(jobID, len(rows)); err != nil {
+			return "", fmt.Errorf("任务 %s 的 DAG 计划完整性校验失败: %w", jobID, err)
+		}
 	}
 	var steps []*dag.Step
 	for id, row := range rows {
@@ -336,7 +442,7 @@ func (a *App) Resume(parent context.Context, jobID string) (string, error) {
 			return "", fmt.Errorf("任务 %s 的步骤 %s 缺少 Agent 信息，无法安全恢复；该任务可能由旧版本创建", jobID, id)
 		}
 		st := &dag.Step{ID: id, Agent: row.Agent, Input: row.Input, Status: dag.Status(row.Status), Output: row.Output,
-			Error: row.Error, DependsOn: row.DependsOn}
+			Error: row.Error, DependsOn: row.DependsOn, Generation: row.Generation}
 		if st.Status == dag.Running { // 悬空的 running 状态在 Recover() 里已经退回 pending，这里兜底
 			st.Status = dag.Pending
 		}
@@ -354,11 +460,40 @@ func (a *App) Resume(parent context.Context, jobID string) (string, error) {
 
 	out, err := a.execWithReplan(ctx, d, task)
 	if err != nil {
-		a.Store.JobEnd(jobID, "failed", 0, nil, err.Error())
+		return "", a.finishJob(jobID, terminalJobStatus(err), 0, nil, err)
+	}
+	if err := a.finishJob(jobID, "done", 0, out, nil); err != nil {
 		return "", err
 	}
-	a.Store.JobEnd(jobID, "done", 0, out, "")
 	return out, nil
+}
+
+// terminalJobStatus distinguishes confirmed cancellation from ordinary execution failure.
+// Deadlines remain failures: only explicit cancellation/interruption is terminally cancelled.
+func terminalJobStatus(err error) string {
+	if errors.Is(err, context.Canceled) ||
+		errors.Is(err, session.ErrCanceledByUser) ||
+		errors.Is(err, session.ErrInterrupted) {
+		return "cancelled"
+	}
+	return "failed"
+}
+
+// finishJob persists a terminal job state and never hides a persistence failure.
+// When execution and persistence both fail, errors.Join preserves both causes for callers.
+func (a *App) finishJob(jobID, status string, spent float64, result any, executionErr error) error {
+	errMsg := ""
+	if executionErr != nil {
+		errMsg = executionErr.Error()
+	}
+	if persistErr := a.Store.JobEnd(jobID, status, spent, result, errMsg); persistErr != nil {
+		persistErr = fmt.Errorf("persist job %s terminal status %q: %w", jobID, status, persistErr)
+		if executionErr != nil {
+			return errors.Join(executionErr, persistErr)
+		}
+		return persistErr
+	}
+	return executionErr
 }
 
 // ---------------- 内部辅助 ----------------
@@ -370,11 +505,20 @@ func (a *App) Resume(parent context.Context, jobID string) (string, error) {
 // 不加一层"空字符串就跳过"的特判，让没传 ID 的 bug 在日志里一看就能发现（一堆
 // SessionID 是空字符串的事件），而不是悄悄被吞掉。
 func (a *App) buildAgent(agentName, sessionID string) (*session.Agent, error) {
+	return a.buildAgentWithExtraTools(agentName, sessionID, nil)
+}
+
+// buildAgentWithExtraTools adds invocation-scoped capabilities without publishing them globally.
+// Extra tools are available only to this Agent instance and are not inherited by child Agents.
+func (a *App) buildAgentWithExtraTools(agentName, sessionID string, extraTools map[string]*api.Tool) (*session.Agent, error) {
 	defRaw, ok := a.Host.Slots.Get(api.SlotAgentDef, agentName)
 	if !ok {
 		return nil, fmt.Errorf("unknown agent %q", agentName)
 	}
 	def := defRaw.(api.AgentDef)
+	if (len(def.Tools) > 0 || len(extraTools) > 0) && a.EventLog == nil {
+		return nil, fmt.Errorf("agent %q declares tools but the durable event log is unavailable; refusing tool execution", agentName)
+	}
 	tools := map[string]*api.Tool{}
 	for _, name := range def.Tools {
 		raw, ok := a.Host.Slots.Get(api.SlotTool, name)
@@ -384,6 +528,20 @@ func (a *App) buildAgent(agentName, sessionID string) (*session.Agent, error) {
 		t := raw.(*api.Tool)
 		tools[name] = t
 		a.registerToolOwner(t)
+	}
+	for name, tool := range extraTools {
+		if strings.TrimSpace(name) == "" || tool == nil {
+			return nil, fmt.Errorf("invocation-scoped tool name and implementation are required")
+		}
+		if tool.Name != name {
+			return nil, fmt.Errorf("invocation-scoped tool key %q does not match implementation name %q", name, tool.Name)
+		}
+		if _, exists := tools[name]; exists {
+			return nil, fmt.Errorf("invocation-scoped tool %q conflicts with an AgentDef tool", name)
+		}
+		tools[name] = tool
+		def.Tools = append(def.Tools, name)
+		a.registerToolOwner(tool)
 	}
 	var approver api.Approver
 	if a.Approver != nil {

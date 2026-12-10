@@ -2,8 +2,13 @@ package loop
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
+
+	"github.com/thkx/loom/kernel/session"
+	"github.com/thkx/loom/plugins/orchestrate/dag"
+	"github.com/thkx/loom/plugins/orchestrate/planner"
 )
 
 // rejectingLock always fails Acquire -- used to verify that App.Resume gives up
@@ -14,7 +19,7 @@ func (l *rejectingLock) Acquire(_ context.Context, _, _ string) (bool, error) {
 	l.acquireCalls++
 	return false, nil
 }
-func (l *rejectingLock) Release(_ context.Context, _, _ string) error { return nil }
+func (l *rejectingLock) Release(_ context.Context, _, _ string) error                { return nil }
 func (l *rejectingLock) Renew(_ context.Context, _, _ string, _ time.Duration) error { return nil }
 
 func TestResumeRejectsWhenJobLockHeldByAnotherProcess(t *testing.T) {
@@ -38,7 +43,7 @@ type erroringLock struct{}
 func (erroringLock) Acquire(_ context.Context, _, _ string) (bool, error) {
 	return false, context.DeadlineExceeded
 }
-func (erroringLock) Release(_ context.Context, _, _ string) error { return nil }
+func (erroringLock) Release(_ context.Context, _, _ string) error                { return nil }
 func (erroringLock) Renew(_ context.Context, _, _ string, _ time.Duration) error { return nil }
 
 func TestResumePropagatesJobLockAcquireError(t *testing.T) {
@@ -64,4 +69,104 @@ func TestResumeWithNilJobLockSkipsLockingUnchanged(t *testing.T) {
 		}
 	}()
 	app.Resume(context.Background(), "job-x")
+}
+
+// releaseErrorLock acquires successfully but reports a failure when the caller
+// releases the lock. This models a distributed lock backend whose unlock RPC fails.
+type releaseErrorLock struct{ releaseErr error }
+
+func (l releaseErrorLock) Acquire(_ context.Context, _, _ string) (bool, error) {
+	return true, nil
+}
+func (l releaseErrorLock) Release(_ context.Context, _, _ string) error {
+	return l.releaseErr
+}
+func (l releaseErrorLock) Renew(_ context.Context, _, _ string, _ time.Duration) error {
+	return nil
+}
+
+type jobTaskErrorStore struct{ err error }
+
+func (s jobTaskErrorStore) JobStart(string, string, string, string) error     { return nil }
+func (s jobTaskErrorStore) JobEnd(string, string, float64, any, string) error { return nil }
+func (s jobTaskErrorStore) JobTask(string) (string, error)                    { return "", s.err }
+func (s jobTaskErrorStore) JobWorkspace(string) (string, string, error)       { return "", "", nil }
+func (s jobTaskErrorStore) LoadSteps(string) (map[string]dag.StepRow, error) {
+	return nil, nil
+}
+func (s jobTaskErrorStore) SaveStep(string, string, string, string, string, string, string, []string) error {
+	return nil
+}
+
+func TestResumeSurfacesJobLockReleaseErrorAlongsideExecutionError(t *testing.T) {
+	taskErr := errors.New("job lookup failed")
+	releaseErr := errors.New("unlock transport failed")
+	app := &App{
+		JobLock: releaseErrorLock{releaseErr: releaseErr},
+		Store:   jobTaskErrorStore{err: taskErr},
+	}
+
+	_, err := app.Resume(context.Background(), "job-x")
+	if !errors.Is(err, taskErr) {
+		t.Fatalf("expected original Resume error to remain discoverable, got %v", err)
+	}
+	if !errors.Is(err, releaseErr) {
+		t.Fatalf("expected lock release error to be surfaced, got %v", err)
+	}
+}
+
+type countingJobLock struct {
+	acquires int
+	releases int
+}
+
+func (l *countingJobLock) Acquire(context.Context, string, string) (bool, error) {
+	l.acquires++
+	return true, nil
+}
+func (l *countingJobLock) Release(context.Context, string, string) error {
+	l.releases++
+	return nil
+}
+func (l *countingJobLock) Renew(context.Context, string, string, time.Duration) error {
+	return nil
+}
+
+type failingJobStartStore struct{ jobTaskErrorStore }
+
+func (failingJobStartStore) JobStart(string, string, string, string) error {
+	return errors.New("stop after lock acquisition")
+}
+
+func TestRunSingleAgentAcquiresJobLockExactlyOnce(t *testing.T) {
+	lock := &countingJobLock{}
+	app := &App{
+		JobLock: lock,
+		Store:   failingJobStartStore{},
+		Sess:    session.NewRegistry(),
+	}
+	_, err := app.runSingleAgent(context.Background(), "general", "task")
+	if err == nil || err.Error() != "stop after lock acquisition" {
+		t.Fatalf("runSingleAgent error = %v, want JobStart sentinel", err)
+	}
+	if lock.acquires != 1 || lock.releases != 1 {
+		t.Fatalf("Job lock acquire/release = %d/%d, want 1/1", lock.acquires, lock.releases)
+	}
+}
+
+func TestRunDAGAcquiresJobLockAroundNewJob(t *testing.T) {
+	lock := &countingJobLock{}
+	app := &App{
+		JobLock: lock,
+		Store:   failingJobStartStore{},
+		Sess:    session.NewRegistry(),
+		Plan:    &planner.Planner{},
+	}
+	_, err := app.runDAG(context.Background(), "task")
+	if err == nil || err.Error() != "stop after lock acquisition" {
+		t.Fatalf("runDAG error = %v, want JobStart sentinel", err)
+	}
+	if lock.acquires != 1 || lock.releases != 1 {
+		t.Fatalf("Job lock acquire/release = %d/%d, want 1/1", lock.acquires, lock.releases)
+	}
 }

@@ -30,6 +30,19 @@ func JobIDFrom(ctx context.Context) string {
 	return id
 }
 
+// toolCallIDKeyType stores the model-issued identity of the current tool invocation.
+type toolCallIDKeyType struct{}
+
+func WithToolCallID(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, toolCallIDKeyType{}, id)
+}
+
+// ToolCallIDFrom returns the current model-issued tool-call ID, or an empty string.
+func ToolCallIDFrom(ctx context.Context) string {
+	id, _ := ctx.Value(toolCallIDKeyType{}).(string)
+	return id
+}
+
 // ---------------- 模型消息（原 agentflow internal/llm.Message 等） ----------------
 
 type ToolCall struct {
@@ -221,20 +234,22 @@ type Fetcher interface {
 // ---------------- 会话事件日志（docs/SESSION_LOG.md） ----------------
 
 // SessionEventKind 区分一条会话事件记录的是什么（docs/SESSION_LOG.md 第2.1节）。
-// 四种粒度（用户输入/模型调用/工具调用/步数边界）对应当前已知的消费场景
+// 五种粒度（用户输入/模型调用/工具调用开始/工具调用结果/步数边界）对应当前已知的消费场景
 // （调试、resume 恢复步骤内部历史）；更细的粒度（比如流式 token）目前没有消费者在等，
 // 不提前做——这是 docs/TEAM_PROFILE.md 里 JobStore 教训的延续：先看真实需要什么。
 type SessionEventKind string
 
 const (
-	EventUserInput    SessionEventKind = "user_input"   // 用户/上游传入的消息（包括 Steer/Queue）
-	EventModelCall    SessionEventKind = "model_call"    // 一次模型请求+响应
-	EventToolCall     SessionEventKind = "tool_call"     // 一次工具调用+结果（含被拒绝/被审批的情况）
-	EventStepBoundary SessionEventKind = "step_boundary" // ReAct 循环的步数边界，供回放时定位
+	EventUserInput             SessionEventKind = "user_input"              // 用户/上游传入的消息（包括 Steer/Queue）
+	EventModelCall             SessionEventKind = "model_call"              // 一次模型请求+响应
+	EventToolCall              SessionEventKind = "tool_call"               // 一次工具调用+结果（含被拒绝/被审批的情况）
+	EventToolAttemptStarted    SessionEventKind = "tool_attempt_started"    // 工具函数调用前持久化的执行意图
+	EventToolAttemptReconciled SessionEventKind = "tool_attempt_reconciled" // 操作员核对未知工具结果
+	EventStepBoundary          SessionEventKind = "step_boundary"           // ReAct 循环的步数边界，供回放时定位
 )
 
 // SessionEvent 是会话日志里的一条记录。Payload 的具体结构由 Kind 决定（docs/SESSION_LOG.md
-// 第2.1节列了四种 Kind 各自的字段），这里用 json.RawMessage 而不是针对每种 Kind 定义具体
+// 第2.1节列了六种 Kind 各自的字段），这里用 json.RawMessage 而不是针对每种 Kind 定义具体
 // 结构体字段，是因为调用方（kernel/eventlog.Logger）负责按 Kind 组装/解析 Payload——
 // SessionEvent 本身只是日志条目的壳，不需要在 kernel/api 里重复定义每种 Kind 的 payload 形状，
 // 那样会让这个包膨胀，且每加一种 Kind 都要改 kernel/api。

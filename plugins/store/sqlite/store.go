@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"runtime"
 	"strings"
@@ -62,10 +63,41 @@ CREATE INDEX IF NOT EXISTS idx_session_events_session ON session_events(session_
 CREATE TABLE IF NOT EXISTS steps (
   job TEXT NOT NULL, id TEXT NOT NULL, agent TEXT, input TEXT NOT NULL DEFAULT '', status TEXT NOT NULL,
   output TEXT, error TEXT, depends_on TEXT,
+  generation INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (job, id)
 );
 CREATE INDEX IF NOT EXISTS idx_steps_job ON steps(job);
+
+-- dag_plans marks plans written through the atomic path. Legacy jobs without a
+-- marker remain readable; marked jobs must have exactly the declared row count.
+CREATE TABLE IF NOT EXISTS dag_plans (
+  job TEXT PRIMARY KEY, step_count INTEGER NOT NULL, created_at INTEGER NOT NULL
+);
+-- Keep generation high-water marks for removed steps so a later replan cannot
+-- accidentally reuse an old session-event history for the same step ID.
+CREATE TABLE IF NOT EXISTS dag_step_generations (
+  job TEXT NOT NULL, step_id TEXT NOT NULL, generation INTEGER NOT NULL,
+  PRIMARY KEY (job, step_id)
+);
+
+CREATE TABLE IF NOT EXISTS delegation_plans (
+  parent_job TEXT NOT NULL, tool_call_id TEXT NOT NULL,
+  version INTEGER NOT NULL, plan_json TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (parent_job, tool_call_id)
+);
+CREATE TABLE IF NOT EXISTS delegation_tasks (
+  parent_job TEXT NOT NULL, tool_call_id TEXT NOT NULL, task_id TEXT NOT NULL,
+  ordinal INTEGER NOT NULL, child_job TEXT NOT NULL UNIQUE,
+  task_json TEXT NOT NULL, status TEXT NOT NULL, report_json TEXT,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  PRIMARY KEY (parent_job, tool_call_id, task_id),
+  FOREIGN KEY (parent_job, tool_call_id)
+    REFERENCES delegation_plans(parent_job, tool_call_id)
+);
+CREATE INDEX IF NOT EXISTS idx_delegation_tasks_parent
+  ON delegation_tasks(parent_job, created_at, ordinal);
 
 -- policy_state：任意插件要跨进程重启保留的学习状态（比如 LinUCB 的岭回归参数），
 -- 按名字存一份 JSON。version 变了说明状态的含义或维度变了，旧状态要当作不兼容丢弃
@@ -112,7 +144,15 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	if err := ensureColumn(db, "steps", "generation", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if err := ensureJobWorkspaceColumns(db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := ensureColumn(db, "jobs", "agent", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -172,6 +212,41 @@ func ensureStepInputColumn(db *sql.DB) error {
 
 func (s *Store) Close() error { return s.DB.Close() }
 
+// RecoverJob repairs only one Job after the caller has acquired that Job's execution lock.
+// It deliberately does not inspect or mutate any other Job: another Loom process may still
+// be executing those Jobs. The transaction keeps the Job and its running Steps consistent.
+func (s *Store) RecoverJob(jobID string) (int64, error) {
+	if strings.TrimSpace(jobID) == "" {
+		return 0, fmt.Errorf("job ID is required")
+	}
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return 0, fmt.Errorf("begin recovery for job %s: %w", jobID, err)
+	}
+	defer tx.Rollback()
+
+	result, err := tx.Exec(`UPDATE jobs SET status='failed', error='process restarted', ended_at=?
+		WHERE id=? AND status='running'`, time.Now().Unix(), jobID)
+	if err != nil {
+		return 0, fmt.Errorf("recover job %s: %w", jobID, err)
+	}
+	recovered, err := result.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("count recovered job %s: %w", jobID, err)
+	}
+	// Only reopen running steps while the Job is resumable. A completed or
+	// cancelled Job must remain immutable even if stale step rows are present.
+	if _, err := tx.Exec(`UPDATE steps SET status='pending'
+		WHERE job=? AND status='running'
+		AND EXISTS (SELECT 1 FROM jobs WHERE id=? AND status IN ('running','failed'))`, jobID, jobID); err != nil {
+		return 0, fmt.Errorf("reset running steps for job %s: %w", jobID, err)
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("commit recovery for job %s: %w", jobID, err)
+	}
+	return recovered, nil
+}
+
 // Recover 进程重启后，把中断的任务标记为失败（对应文档第 11.2 节"崩溃/中断"场景的最小实现；
 // 完整的步骤级快照/回滚留给 M3+ 阶段）。
 func (s *Store) Recover() (int64, error) {
@@ -196,6 +271,37 @@ func (s *Store) JobWorkspace(id string) (string, string, error) {
 	var workspaceID, workspacePath string
 	err := s.DB.QueryRow("SELECT workspace_id, workspace_path FROM jobs WHERE id=?", id).Scan(&workspaceID, &workspacePath)
 	return workspaceID, workspacePath, err
+}
+
+// SetJobAgent persists the Agent definition name needed to resume a single-Agent Job.
+func (s *Store) SetJobAgent(id, agent string) error {
+	if strings.TrimSpace(id) == "" || strings.TrimSpace(agent) == "" {
+		return fmt.Errorf("job ID and Agent name are required")
+	}
+	result, err := s.DB.Exec("UPDATE jobs SET agent=? WHERE id=?", agent, id)
+	if err != nil {
+		return err
+	}
+	updated, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if updated == 0 {
+		return fmt.Errorf("job %s does not exist", id)
+	}
+	return nil
+}
+
+// JobAgent returns the persisted Agent definition name for a Job.
+func (s *Store) JobAgent(id string) (string, error) {
+	var agent string
+	if err := s.DB.QueryRow("SELECT agent FROM jobs WHERE id=?", id).Scan(&agent); err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(agent) == "" {
+		return "", fmt.Errorf("job %s has no persisted Agent identity", id)
+	}
+	return agent, nil
 }
 
 func ensureJobWorkspaceColumns(db *sql.DB) error {
@@ -246,10 +352,48 @@ func ensureColumn(db *sql.DB, table, column, definition string) error {
 }
 
 func (s *Store) JobEnd(id, status string, spent float64, result any, errMsg string) error {
-	b, _ := json.Marshal(result)
-	_, err := s.DB.Exec(`UPDATE jobs SET status=?,spent=?,result=?,error=?,ended_at=? WHERE id=?`,
+	if status != "done" && status != "failed" && status != "cancelled" {
+		return fmt.Errorf("unsupported terminal job status %q", status)
+	}
+	b, err := json.Marshal(result)
+	if err != nil {
+		return fmt.Errorf("encode job %s result: %w", id, err)
+	}
+	res, err := s.DB.Exec(`UPDATE jobs SET status=?,spent=?,result=?,error=?,ended_at=?
+		WHERE id=? AND status IN ('running','failed')`,
 		status, spent, string(b), errMsg, time.Now().Unix(), id)
-	return err
+	if err != nil {
+		return err
+	}
+	updated, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("verify terminal update for job %s: %w", id, err)
+	}
+	if updated != 1 {
+		return fmt.Errorf("job %s is missing or already terminal; refusing to overwrite its state", id)
+	}
+	return nil
+}
+
+// JobResult returns the durable terminal snapshot needed to reconcile a child
+// execution after its process or parent delegation was interrupted.
+func (s *Store) JobResult(id string) (status string, result json.RawMessage, errMsg string, err error) {
+	var storedResult, storedError sql.NullString
+	err = s.DB.QueryRow(`SELECT status,result,error FROM jobs WHERE id=?`, id).
+		Scan(&status, &storedResult, &storedError)
+	if err != nil {
+		return "", nil, "", err
+	}
+	if storedResult.Valid {
+		result = json.RawMessage(storedResult.String)
+		if !json.Valid(result) {
+			return "", nil, "", fmt.Errorf("job %s has invalid persisted result JSON", id)
+		}
+	}
+	if storedError.Valid {
+		errMsg = storedError.String
+	}
+	return status, result, errMsg, nil
 }
 
 func (s *Store) RecordUsage(job, agent, route, model string, in, out int, cost float64, estimated bool) {
@@ -259,6 +403,38 @@ func (s *Store) RecordUsage(job, agent, route, model string, in, out int, cost f
 }
 
 // ---------------- Steps（dag.StepSaver 实现，用于 resume） ----------------
+
+// ResetSteps atomically persists a Steer reset for the target step and all downstream steps.
+func (s *Store) ResetSteps(job string, steps []dag.StepReset) error {
+	if len(steps) == 0 {
+		return fmt.Errorf("DAG step reset is empty")
+	}
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := time.Now().Unix()
+	for _, step := range steps {
+		res, err := tx.Exec(`UPDATE steps SET status=?, output='', error='', generation=generation+1, updated_at=?
+			WHERE job=? AND id=? AND agent=? AND input=? AND depends_on=? AND generation=?`,
+			string(dag.Pending), now, job, step.ID, step.Agent, step.Input, strings.Join(step.DependsOn, ","), step.Generation)
+		if err != nil {
+			return fmt.Errorf("reset DAG step %s: %w", step.ID, err)
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("verify reset DAG step %s: %w", step.ID, err)
+		}
+		if n != 1 {
+			return fmt.Errorf("reset DAG step %s: persisted step is missing or its definition changed", step.ID)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit DAG step reset: %w", err)
+	}
+	return nil
+}
 
 func (s *Store) SaveStep(job, id, agent, input, status, output, errMsg string, dependsOn []string) error {
 	dep := strings.Join(dependsOn, ",")
@@ -271,8 +447,142 @@ func (s *Store) SaveStep(job, id, agent, input, status, output, errMsg string, d
 	return err
 }
 
+// SavePlan atomically publishes all DAG step definitions and a completeness marker.
+// Existing step states are preserved; only missing rows are inserted.
+func (s *Store) SavePlan(job string, plan []dag.PlanStep) error {
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	planByID := make(map[string]dag.PlanStep, len(plan))
+	for _, step := range plan {
+		if step.ID == "" {
+			return fmt.Errorf("DAG plan contains an empty step ID")
+		}
+		if _, exists := planByID[step.ID]; exists {
+			return fmt.Errorf("DAG plan contains duplicate step ID %q", step.ID)
+		}
+		planByID[step.ID] = step
+	}
+
+	rows, err := tx.Query(`SELECT id,agent,input,depends_on,status,generation FROM steps WHERE job=?`, job)
+	if err != nil {
+		return fmt.Errorf("inspect existing DAG steps: %w", err)
+	}
+	type existingStep struct {
+		id, agent, input, dependsOn, status string
+		generation                          int64
+	}
+	var existing []existingStep
+	for rows.Next() {
+		var step existingStep
+		if err := rows.Scan(&step.id, &step.agent, &step.input, &step.dependsOn, &step.status, &step.generation); err != nil {
+			rows.Close()
+			return fmt.Errorf("read existing DAG step: %w", err)
+		}
+		existing = append(existing, step)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return fmt.Errorf("iterate existing DAG steps: %w", err)
+	}
+	if err := rows.Close(); err != nil {
+		return fmt.Errorf("close existing DAG steps: %w", err)
+	}
+
+	// Seed high-water marks from existing rows before changing the plan. The
+	// generation ledger survives row deletion and protects IDs reused by later replans.
+	for _, old := range existing {
+		if _, err := tx.Exec(`INSERT INTO dag_step_generations(job,step_id,generation) VALUES(?,?,?)
+			ON CONFLICT(job,step_id) DO UPDATE SET generation=MAX(generation,excluded.generation)`,
+			job, old.id, old.generation); err != nil {
+			return fmt.Errorf("seed generation for step %s: %w", old.id, err)
+		}
+	}
+
+	for _, old := range existing {
+		step, retained := planByID[old.id]
+		dep := strings.Join(step.DependsOn, ",")
+		changed := retained && (old.agent != step.Agent || old.input != step.Input || old.dependsOn != dep)
+		if !retained || changed {
+			if old.status == string(dag.Done) {
+				return fmt.Errorf("replan cannot remove or change completed step %s", old.id)
+			}
+			if _, err := tx.Exec(`UPDATE dag_step_generations SET generation=generation+1 WHERE job=? AND step_id=?`, job, old.id); err != nil {
+				return fmt.Errorf("advance generation for superseded step %s: %w", old.id, err)
+			}
+			if changed {
+				if _, err := tx.Exec(`UPDATE steps SET agent=?,input=?,status=?,output='',error='',depends_on=?,
+					generation=(SELECT generation FROM dag_step_generations WHERE job=? AND step_id=?),updated_at=?
+					WHERE job=? AND id=?`,
+					step.Agent, step.Input, string(dag.Pending), dep, job, old.id, time.Now().Unix(), job, old.id); err != nil {
+					return fmt.Errorf("replace superseded DAG step %s: %w", old.id, err)
+				}
+			} else {
+				if _, err := tx.Exec(`DELETE FROM steps WHERE job=? AND id=?`, job, old.id); err != nil {
+					return fmt.Errorf("remove superseded DAG step %s: %w", old.id, err)
+				}
+			}
+		}
+	}
+
+	for _, step := range plan {
+		dep := strings.Join(step.DependsOn, ",")
+		_, err := tx.Exec(`INSERT INTO steps(job,id,agent,input,status,output,error,depends_on,generation,updated_at)
+			VALUES(?,?,?,?,?,?,?,?,COALESCE((SELECT generation FROM dag_step_generations WHERE job=? AND step_id=?),0),?)
+			ON CONFLICT(job,id) DO NOTHING`,
+			job, step.ID, step.Agent, step.Input, string(dag.Pending), "", "", dep,
+			job, step.ID, time.Now().Unix())
+		if err != nil {
+			return fmt.Errorf("insert plan step %s: %w", step.ID, err)
+		}
+
+		var agent, input, dependsOn string
+		if err := tx.QueryRow(`SELECT agent,input,depends_on FROM steps WHERE job=? AND id=?`, job, step.ID).
+			Scan(&agent, &input, &dependsOn); err != nil {
+			return fmt.Errorf("verify plan step %s: %w", step.ID, err)
+		}
+		if agent != step.Agent || input != step.Input || dependsOn != dep {
+			return fmt.Errorf("persisted step %s conflicts with requested DAG plan", step.ID)
+		}
+	}
+
+	var persistedCount int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM steps WHERE job=?`, job).Scan(&persistedCount); err != nil {
+		return fmt.Errorf("count persisted DAG steps: %w", err)
+	}
+	if persistedCount != len(plan) {
+		return fmt.Errorf("persisted DAG plan has %d rows, requested plan has %d steps", persistedCount, len(plan))
+	}
+	if _, err := tx.Exec(`INSERT INTO dag_plans(job,step_count,created_at) VALUES(?,?,?)
+		ON CONFLICT(job) DO UPDATE SET step_count=excluded.step_count, created_at=excluded.created_at`,
+		job, len(plan), time.Now().Unix()); err != nil {
+		return fmt.Errorf("write DAG plan completeness marker: %w", err)
+	}
+	return tx.Commit()
+}
+
+// ValidatePlan rejects incomplete plans created by the atomic persistence path.
+// Jobs predating the marker table remain on the legacy compatibility path.
+func (s *Store) ValidatePlan(job string, actualSteps int) error {
+	var expected int
+	err := s.DB.QueryRow(`SELECT step_count FROM dag_plans WHERE job=?`, job).Scan(&expected)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if expected != actualSteps {
+		return fmt.Errorf("DAG plan %s is incomplete: expected %d steps, found %d", job, expected, actualSteps)
+	}
+	return nil
+}
+
 func (s *Store) LoadSteps(job string) (map[string]dag.StepRow, error) {
-	rows, err := s.DB.Query(`SELECT id, agent, input, status, output, error, depends_on FROM steps WHERE job=?`, job)
+	rows, err := s.DB.Query(`SELECT id, agent, input, status, output, error, depends_on, generation FROM steps WHERE job=?`, job)
 	if err != nil {
 		return nil, err
 	}
@@ -280,14 +590,15 @@ func (s *Store) LoadSteps(job string) (map[string]dag.StepRow, error) {
 	out := map[string]dag.StepRow{}
 	for rows.Next() {
 		var id, agent, input, status, output, errMsg, dep string
-		if err := rows.Scan(&id, &agent, &input, &status, &output, &errMsg, &dep); err != nil {
+		var generation int64
+		if err := rows.Scan(&id, &agent, &input, &status, &output, &errMsg, &dep, &generation); err != nil {
 			return nil, err
 		}
 		var deps []string
 		if dep != "" {
 			deps = strings.Split(dep, ",")
 		}
-		out[id] = dag.StepRow{Agent: agent, Input: input, Status: status, Output: output, Error: errMsg, DependsOn: deps}
+		out[id] = dag.StepRow{Agent: agent, Input: input, Status: status, Output: output, Error: errMsg, DependsOn: deps, Generation: generation}
 	}
 	return out, rows.Err()
 }
