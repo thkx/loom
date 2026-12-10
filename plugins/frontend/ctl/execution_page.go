@@ -6,6 +6,55 @@ import (
 	"strings"
 )
 
+type executionTimelineEntry struct {
+	Agent     string
+	SessionID string
+	Seq       int
+	Time      time.Time
+	Summary   string
+}
+
+type executionPageData struct {
+	View     executionview.View
+	Timeline []executionTimelineEntry
+}
+
+func buildExecutionTimeline(view executionview.View) []executionTimelineEntry {
+	entries := make([]executionTimelineEntry, 0, len(view.Events))
+	appendEvents := func(agent, sessionID string, events []executionview.Event) {
+		for _, event := range events {
+			entries = append(entries, executionTimelineEntry{
+				Agent: agent, SessionID: sessionID, Seq: event.Seq,
+				Time: event.Time, Summary: event.Summary,
+			})
+		}
+	}
+	parentAgent := view.Parent.Agent
+	if parentAgent == "" {
+		parentAgent = "Parent Agent"
+	}
+	appendEvents(parentAgent, view.Parent.ID, view.Events)
+	for _, delegation := range view.Delegations {
+		for _, child := range delegation.Children {
+			agent := child.Execution.Task.Agent
+			if agent == "" {
+				agent = "Child Agent"
+			}
+			appendEvents(agent, child.Execution.ChildJobID, child.Events)
+		}
+	}
+	sort.SliceStable(entries, func(i, j int) bool {
+		if !entries[i].Time.Equal(entries[j].Time) {
+			return entries[i].Time.Before(entries[j].Time)
+		}
+		if entries[i].SessionID != entries[j].SessionID {
+			return entries[i].SessionID < entries[j].SessionID
+		}
+		return entries[i].Seq < entries[j].Seq
+	})
+	return entries
+}
+
 var executionPageTemplate = template.Must(template.New("execution").Parse(`<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -33,7 +82,7 @@ ul{padding-left:20px}.issue{color:var(--red)}a{color:var(--accent)}footer{margin
 <section class="panel"><h2>Execution overview</h2><div class="grid">
 <div><div class="muted">Parent Agent</div><strong>{{if .Parent.Agent}}{{.Parent.Agent}}{{else}}—{{end}}</strong></div>
 <div><div class="muted">Delegations</div><strong>{{len .Delegations}}</strong></div>
-<div><div class="muted">Parent events</div><strong>{{len .Events}}</strong></div>
+<div><div class="muted">Activity events</div><strong>{{len .Timeline}}</strong></div>
 <div><div class="muted">Unresolved tool attempts</div><strong>{{len .UnresolvedAttempts}}</strong></div>
 </div></section>
 <section class="panel"><h2>Agents & tasks</h2>
@@ -42,7 +91,7 @@ ul{padding-left:20px}.issue{color:var(--red)}a{color:var(--accent)}footer{margin
 <p class="muted">Job: {{.Execution.ChildJobID}}</p>
 </div>{{end}}</div>{{end}}{{else}}<p class="muted">No delegated tasks recorded for this execution.</p>{{end}}
 </section>
-<section class="panel"><h2>Activity</h2>{{if .Events}}{{range .Events}}<div class="event"><span class="muted">{{.Time.Format "15:04:05"}} · #{{.Seq}}</span><span>{{.Summary}}</span></div>{{end}}{{else}}<p class="muted">No activity recorded.</p>{{end}}</section>
+<section class="panel"><h2>Activity · all agents</h2>{{if .Timeline}}{{range .Timeline}}<div class="event"><span class="muted">{{.Time.Format "15:04:05"}} · {{.Agent}} · #{{.Seq}}</span><span>{{.Summary}}</span></div>{{end}}{{else}}<p class="muted">No activity recorded.</p>{{end}}</section>
 {{if .IntegrityIssues}}<section class="panel"><h2 class="issue">Integrity issues</h2><ul>{{range .IntegrityIssues}}<li class="issue">{{.}}</li>{{end}}</ul></section>{{end}}
 {{if .UnresolvedAttempts}}<section class="panel"><h2 class="issue">Unresolved tool attempts</h2><ul>{{range .UnresolvedAttempts}}<li>{{.ToolName}} · {{.ToolCallID}} (idempotent={{.Idempotent}}, irreversible={{.Irreversible}})</li>{{end}}</ul></section>{{end}}
 <footer>Read-only execution view · Refreshes every 15 seconds · Usage metrics appear only when reliable provider data is available.</footer>
@@ -73,7 +122,7 @@ func (s *Server) handleExecutionPage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	if err := executionPageTemplate.Execute(w, view); err != nil {
+	data := executionPageData{View: view, Timeline: buildExecutionTimeline(view)}\n\tif err := executionPageTemplate.Execute(w, data); err != nil {
 		return
 	}
 }
