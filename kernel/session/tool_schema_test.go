@@ -30,8 +30,8 @@ func TestExecToolRejectsInvalidArgumentsBeforeApprovalOrExecution(t *testing.T) 
 		Def: api.AgentDef{Name: "worker"},
 		Tools: map[string]*api.Tool{
 			"write": {
-				Name: "write",
-				Schema: `{"type":"object","required":["path"],"properties":{"path":{"type":"string"}}}`,
+				Name:     "write",
+				Schema:   `{"type":"object","required":["path"],"properties":{"path":{"type":"string"}}}`,
 				Declared: true, DefaultAction: api.Allow,
 				Fn: func(context.Context, json.RawMessage) (string, error) {
 					called = true
@@ -39,9 +39,9 @@ func TestExecToolRejectsInvalidArgumentsBeforeApprovalOrExecution(t *testing.T) 
 				},
 			},
 		},
-		Gate: gate,
+		Gate:     gate,
 		Approver: approver,
-		Log: eventlog.New(log, "job-invalid-input"),
+		Log:      eventlog.New(log, "job-invalid-input"),
 	}
 
 	result, err := agent.execTool(context.Background(), nil, api.ToolCall{
@@ -94,7 +94,6 @@ func TestRunRejectsInvalidToolSchemaBeforeCallingModel(t *testing.T) {
 	}
 }
 
-
 func TestRunCanCorrectInvalidToolArguments(t *testing.T) {
 	log := &memLog{}
 	gate := perm.NewGate(perm.PersonalIdentity())
@@ -106,12 +105,14 @@ func TestRunCanCorrectInvalidToolArguments(t *testing.T) {
 		Def: api.AgentDef{Name: "worker", System: "sys", MaxSteps: 4, Tools: []string{"write"}},
 		Tools: map[string]*api.Tool{
 			"write": {
-				Name: "write",
-				Schema: `{"type":"object","required":["path"],"properties":{"path":{"type":"string"}}}`,
+				Name:     "write",
+				Schema:   `{"type":"object","required":["path"],"properties":{"path":{"type":"string"}}}`,
 				Declared: true, DefaultAction: api.Allow,
 				Fn: func(_ context.Context, args json.RawMessage) (string, error) {
 					executions++
-					var input struct{ Path string `json:"path"` }
+					var input struct {
+						Path string `json:"path"`
+					}
 					if err := json.Unmarshal(args, &input); err != nil {
 						return "", err
 					}
@@ -120,7 +121,7 @@ func TestRunCanCorrectInvalidToolArguments(t *testing.T) {
 			},
 		},
 		Gate: gate,
-		Log: eventlog.New(log, "job-correct-input"),
+		Log:  eventlog.New(log, "job-correct-input"),
 		Call: func(_ context.Context, req api.Request) (*api.Response, error) {
 			calls++
 			switch calls {
@@ -128,7 +129,7 @@ func TestRunCanCorrectInvalidToolArguments(t *testing.T) {
 				return &api.Response{Model: "test", ToolCalls: []api.ToolCall{{
 					ID: "invalid", Type: "function",
 					Function: struct {
-						Name string `json:"name"`
+						Name      string `json:"name"`
 						Arguments string `json:"arguments"`
 					}{Name: "write", Arguments: `{"path":42}`},
 				}}}, nil
@@ -140,7 +141,7 @@ func TestRunCanCorrectInvalidToolArguments(t *testing.T) {
 				return &api.Response{Model: "test", ToolCalls: []api.ToolCall{{
 					ID: "valid", Type: "function",
 					Function: struct {
-						Name string `json:"name"`
+						Name      string `json:"name"`
 						Arguments string `json:"arguments"`
 					}{Name: "write", Arguments: `{"path":"/tmp/output"}`},
 				}}}, nil
