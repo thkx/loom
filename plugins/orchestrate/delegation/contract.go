@@ -16,10 +16,10 @@ const ContractVersion = 1
 type TaskStatus string
 
 const (
-	StatusCompleted TaskStatus = "completed"
-	StatusFailed    TaskStatus = "failed"
-	StatusBlocked   TaskStatus = "blocked"
-	StatusCancelled TaskStatus = "cancelled"
+	StatusCompleted  TaskStatus = "completed"
+	StatusFailed     TaskStatus = "failed"
+	StatusBlocked    TaskStatus = "blocked"
+	StatusCancelled  TaskStatus = "cancelled"
 )
 
 // AgentSelection chooses exactly one reusable definition or task-scoped definition.
@@ -36,24 +36,24 @@ type ContextRef struct {
 }
 
 type Budget struct {
-	MaxSteps  int
+	MaxSteps   int
 	MaxCostUSD float64
-	Deadline  time.Time
+	Deadline   time.Time
 }
 
 // Task is the bounded, explicit instruction passed from a parent task to one child execution.
 type Task struct {
-	Version               int
-	ID                    string
-	ParentTaskID          string
-	Objective             string
-	AcceptanceCriteria    []string
-	Context               []ContextRef
-	Constraints           []string
-	Agent                 AgentSelection
-	AllowedTools          []string
-	Budget                Budget
-	ExpectedDeliverables  []string
+	Version              int
+	ID                   string
+	ParentTaskID         string
+	Objective            string
+	AcceptanceCriteria   []string
+	Context              []ContextRef
+	Constraints          []string
+	Agent                AgentSelection
+	AllowedTools         []string
+	Budget               Budget
+	ExpectedDeliverables []string
 }
 
 // ArtifactRef identifies a child-produced artifact without embedding its contents.
@@ -73,14 +73,14 @@ type VerificationEvidence struct {
 
 // Report is the structured handoff from a child to its parent.
 type Report struct {
-	Version             int
-	TaskID              string
-	Status              TaskStatus
-	Summary             string
-	Artifacts           []ArtifactRef
-	Verification        []VerificationEvidence
-	UnresolvedIssues    []string
-	Retryable           bool
+	Version          int
+	TaskID           string
+	Status           TaskStatus
+	Summary          string
+	Artifacts        []ArtifactRef
+	Verification     []VerificationEvidence
+	UnresolvedIssues []string
+	Retryable        bool
 }
 
 func (t Task) Validate() error {
@@ -172,9 +172,6 @@ func (r Report) Validate() error {
 	}
 	if !allNonBlank(r.UnresolvedIssues) {
 		return fmt.Errorf("unresolved issues must be non-empty when present")
-	}
-	if r.Status != StatusCompleted && r.Retryable && r.Status == StatusCancelled {
-		return fmt.Errorf("cancelled delegation reports cannot be marked retryable")
 	}
 	return nil
 }
