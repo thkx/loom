@@ -104,6 +104,8 @@ Loom 是对 [agentflow](kg://entity:02f1833e5435)（`github.com/thkx/agentflow`�
 
 ## 二、架构待办（设计文档规划过，代码完全没涉及）
 
+- [ ] **动态编排执行视图（D1）**：当前顶层 Agent 已可多轮调用工具和 `delegate_tasks`，多次委派各自持久化为 DAG；Session Event Log、delegation executions 和 child Jobs 已保存恢复所需事实。尚缺按 parent Job 聚合这些记录的只读执行视图。先实现可重建投影，准确展示模型/工具事件、委派 invocation、child task 状态/依赖和恢复阻塞；不新增第二套可写 Workflow 状态库。设计基线：[docs/DYNAMIC_ORCHESTRATION.md](docs/DYNAMIC_ORCHESTRATION.md)。
+
 - [ ] **process/wasm 级插件隔离**（process 级设计 + 协议代码 + main.go 接入 +
       可运行示例均已完成；wasm 级设计已深化（数据怎么跨线性内存边界传递、
       和 process 级协议的对应关系、wazero/Extism 分层关系），代码仍未开始，
