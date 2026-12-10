@@ -28,20 +28,20 @@ ul{padding-left:20px}.issue{color:var(--red)}a{color:var(--accent)}footer{margin
 </head>
 <body><main>
 <div class="eyebrow">Loom / Execution</div>
-<h1>{{.Parent.Task}}</h1>
+<h1>Execution details</h1>
 <div class="meta"><span class="status">{{.Parent.Status}}</span><span>Job {{.Parent.ID}}</span><span>Started {{.Parent.StartedAt.Format "2006-01-02 15:04:05"}}</span></div>
 <section class="panel"><h2>Execution overview</h2><div class="grid">
 <div><div class="muted">Parent Agent</div><strong>{{if .Parent.Agent}}{{.Parent.Agent}}{{else}}—{{end}}</strong></div>
 <div><div class="muted">Delegations</div><strong>{{len .Delegations}}</strong></div>
 <div><div class="muted">Parent events</div><strong>{{len .Events}}</strong></div>
 <div><div class="muted">Unresolved tool attempts</div><strong>{{len .UnresolvedAttempts}}</strong></div>
-</div>{{if .Parent.Error}}<p class="issue">{{.Parent.Error}}</p>{{end}}</section>
+</div></section>
 <section class="panel"><h2>Agents & tasks</h2>
 {{if .Delegations}}{{range .Delegations}}<div class="task"><h3>Delegation · {{.ToolCallID}}</h3><div class="muted">{{.CreatedAt.Format "2006-01-02 15:04:05"}} · {{len .Children}} task(s)</div>
 {{range .Children}}<div class="task"><h3>{{.Execution.Task.Agent}} · {{.Execution.Task.ID}} <span class="status">{{.Execution.Status}}</span></h3>
-<p>{{.Execution.Task.Objective}}</p><p class="muted">Job: {{.Execution.ChildJobID}}</p>
-{{if .Job}}{{if .Job.Error}}<p class="issue">{{.Job.Error}}</p>{{end}}{{end}}
-{{if .Execution.Report}}<p>{{.Execution.Report.Summary}}</p>{{if .Execution.Report.Unresolved}}<p class="issue">Unresolved: {{range .Execution.Report.Unresolved}}{{.}}; {{end}}</p>{{end}}{{end}}
+<p class="muted">Job: {{.Execution.ChildJobID}}</p>
+
+
 </div>{{end}}</div>{{end}}{{else}}<p class="muted">No delegated tasks recorded for this execution.</p>{{end}}
 </section>
 <section class="panel"><h2>Activity</h2>{{if .Events}}{{range .Events}}<div class="event"><span class="muted">{{.Time.Format "15:04:05"}} · #{{.Seq}}</span><span>{{.Summary}}</span></div>{{end}}{{else}}<p class="muted">No activity recorded.</p>{{end}}</section>
