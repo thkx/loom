@@ -694,11 +694,13 @@ selfheal 的设计落地顺序全部四步完成，但**整体仍然没有真的
 
 ---
 
-## 后续主线：Dynamic Orchestration（设计基线已完成，D1 尚未实现）
+## 后续主线：Dynamic Orchestration（设计基线已完成，D1 查询边界已实现）
 
 当前主路径由顶层 Agent 自主决定是否直接执行、调用工具或通过 `delegate_tasks` 动态委派；每次委派是独立的持久化 DAG。工具调用、parent conversation、child Jobs 和 reports 已有持久化事实源。
 
-下一步不是重写 Planner 或新建 Workflow DSL，而是实现一个按 parent Job 聚合的**只读、可重建执行视图**：从 Session Event Log、delegation execution 和 child Job 状态派生统一时间线与任务树。它应支持重启后重建，准确区分完成、失败、取消和未知副作用；不得复制一套可写状态源。完整边界、分阶段验收和明确排除项见 [docs/DYNAMIC_ORCHESTRATION.md](docs/DYNAMIC_ORCHESTRATION.md)。
+**D1 查询边界已实现**：`loop.App.ExecutionView(ctx, parentJobID)` 从 Job、parent Session Event Log、delegation plan/execution 和 child Job 快照重建只读视图；保留 parent 事件顺序和多次委派关系，分别展示委派状态与 child Job 状态、报告和错误。读取不会执行工具、模型调用、恢复或 reconciliation，也不返回原始工具参数/输出。SQLite 自动化测试覆盖多次委派、部分完成、重启后重建、未知工具结果、未持久化调用、损坏记录和只读性。精确代码与验收记录见 PR #61。
+
+下一步是 **D2 进度消费**：先确定 CLI/HTTP/UI 哪个入口最小且能真实改善用户理解，再让展示层只消费 D1 视图，不另建可写状态。完整边界、分阶段验收和明确排除项见 [docs/DYNAMIC_ORCHESTRATION.md](docs/DYNAMIC_ORCHESTRATION.md)。
 
 ---
 
