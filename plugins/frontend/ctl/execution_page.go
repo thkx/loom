@@ -157,7 +157,10 @@ func aggregateUsage(view executionview.View) (executionUsage, []executionAgentUs
 	return total, agents
 }
 
-var executionPageTemplate = template.Must(template.New("execution").Funcs(template.FuncMap{"add": func(a, b int) int { return a + b }}).Parse(`<!doctype html>
+var executionPageTemplate = template.Must(template.New("execution").Funcs(template.FuncMap{
+	"add":  func(a, b int) int { return a + b },
+	"join": strings.Join,
+}).Parse(`<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
@@ -191,6 +194,9 @@ ul{padding-left:20px}.issue{color:var(--red)}a{color:var(--accent)}footer{margin
 {{if .Delegations}}{{range .Delegations}}<div class="task"><h3>Delegation · {{.ToolCallID}}</h3><div class="muted">{{.CreatedAt.Format "2006-01-02 15:04:05"}} · {{len .Children}} task(s)</div>
 {{range .Children}}<div class="task"><h3>{{.Execution.Task.Agent}} · {{.Execution.Task.ID}} <span class="status">{{.Execution.Status}}</span></h3>
 <p class="muted">Job: {{.Execution.ChildJobID}}</p>
+{{if .Job}}<p class="muted">Job status: {{.Job.Status}}</p>{{end}}
+{{if .Execution.Task.DependsOn}}<p class="muted">Depends on: {{join .Execution.Task.DependsOn ", "}}</p>{{end}}
+{{if .Execution.Report}}<p class="muted">Report: {{.Execution.Report.Status}}</p>{{end}}
 </div>{{end}}</div>{{end}}{{else}}<p class="muted">No delegated tasks recorded for this execution.</p>{{end}}
 </section>
 <section class="panel"><h2>Token usage</h2>
