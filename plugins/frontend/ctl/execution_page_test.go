@@ -147,7 +147,6 @@ func TestBuildExecutionTimelineCombinesAndSortsAgents(t *testing.T) {
 	}
 }
 
-
 func TestAggregateUsageCountsParentAndChildModelCallsOnce(t *testing.T) {
 	view := executionview.View{
 		Parent: executionview.Job{Agent: "planner"},
