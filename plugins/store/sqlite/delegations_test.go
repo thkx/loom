@@ -286,3 +286,83 @@ func TestDelegationExecutionsSurviveStoreReopen(t *testing.T) {
 		t.Fatalf("child report did not survive reopen: %+v", loaded[0].Report)
 	}
 }
+
+
+func TestEnsureDelegatedJobCreatesAndReusesStableChildIdentity(t *testing.T) {
+	store := openDelegationStore(t)
+	if err := store.JobStart("parent-job", "parent task", "workspace-a", "/workspace/a"); err != nil {
+		t.Fatalf("create parent job: %v", err)
+	}
+	plan := delegation.Plan{
+		Version: delegation.ContractVersion,
+		Tasks: []delegation.Task{{
+			ID: "research", Agent: "researcher", Objective: "Research the API behavior.",
+		}},
+	}
+	if _, err := store.CreateDelegationPlan("parent-job", "tool-call-1", plan, map[string]string{
+		"research": "stable-child-job",
+	}); err != nil {
+		t.Fatalf("create delegation plan: %v", err)
+	}
+
+	childID, status, created, err := store.EnsureDelegatedJob("parent-job", "tool-call-1", "research")
+	if err != nil {
+		t.Fatalf("ensure child job: %v", err)
+	}
+	if childID != "stable-child-job" || status != "running" || !created {
+		t.Fatalf("first ensure = (%q, %q, %v), want stable child, running, created", childID, status, created)
+	}
+
+	var task, jobStatus, workspaceID, workspacePath string
+	if err := store.DB.QueryRow(`SELECT task,status,workspace_id,workspace_path FROM jobs WHERE id=?`, childID).
+		Scan(&task, &jobStatus, &workspaceID, &workspacePath); err != nil {
+		t.Fatalf("load materialized child job: %v", err)
+	}
+	if task != "Research the API behavior." || jobStatus != "running" ||
+		workspaceID != "workspace-a" || workspacePath != "/workspace/a" {
+		t.Fatalf("child job identity was not inherited correctly: task=%q status=%q workspace=%q path=%q",
+			task, jobStatus, workspaceID, workspacePath)
+	}
+
+	reusedID, reusedStatus, created, err := store.EnsureDelegatedJob("parent-job", "tool-call-1", "research")
+	if err != nil {
+		t.Fatalf("repeat ensure child job: %v", err)
+	}
+	if reusedID != childID || reusedStatus != "running" || created {
+		t.Fatalf("repeat ensure = (%q, %q, %v), want same running child and created=false",
+			reusedID, reusedStatus, created)
+	}
+
+	var count int
+	if err := store.DB.QueryRow(`SELECT COUNT(*) FROM jobs WHERE id=?`, childID).Scan(&count); err != nil {
+		t.Fatalf("count child job rows: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("child job row count = %d, want exactly one", count)
+	}
+}
+
+func TestEnsureDelegatedJobRequiresExistingParent(t *testing.T) {
+	store := openDelegationStore(t)
+	plan := delegation.Plan{
+		Version: delegation.ContractVersion,
+		Tasks: []delegation.Task{{
+			ID: "research", Agent: "researcher", Objective: "Research the API behavior.",
+		}},
+	}
+	if _, err := store.CreateDelegationPlan("missing-parent", "tool-call-1", plan, map[string]string{
+		"research": "stable-child-job",
+	}); err != nil {
+		t.Fatalf("create delegation plan fixture: %v", err)
+	}
+	if _, _, _, err := store.EnsureDelegatedJob("missing-parent", "tool-call-1", "research"); err == nil {
+		t.Fatal("expected child job creation without a parent job to fail")
+	}
+	var count int
+	if err := store.DB.QueryRow(`SELECT COUNT(*) FROM jobs WHERE id='stable-child-job'`).Scan(&count); err != nil {
+		t.Fatalf("count child job rows: %v", err)
+	}
+	if count != 0 {
+		t.Fatalf("failed ensure created %d child job rows, want zero", count)
+	}
+}
