@@ -103,12 +103,12 @@ func (p *Provider) Chat(ctx context.Context, key string, model string, req api.R
 	if cacheHit == nil {
 		cacheHit = out.Usage.PromptDetails.CachedTokens
 	}
-	if cacheHit != nil && *cacheHit >= 0 {
+	if cacheHit != nil && *cacheHit >= 0 && (!usage.TokenUsageAvailable || usage.Prompt >= *cacheHit) {
 		usage.CacheHit = *cacheHit
 		if out.Usage.PromptCacheMiss != nil && *out.Usage.PromptCacheMiss >= 0 {
 			usage.CacheMiss = *out.Usage.PromptCacheMiss
 			usage.CacheUsageAvailable = true
-		} else if usage.TokenUsageAvailable && usage.Prompt >= usage.CacheHit {
+		} else if usage.TokenUsageAvailable {
 			usage.CacheMiss = usage.Prompt - usage.CacheHit
 			usage.CacheUsageAvailable = true
 		}
