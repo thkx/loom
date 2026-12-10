@@ -1,0 +1,109 @@
+package sqlite
+
+import (
+	"context"
+	"encoding/json"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/thkx/loom/kernel/api"
+	"github.com/thkx/loom/kernel/eventlog"
+	"github.com/thkx/loom/plugins/orchestrate/delegation"
+	"github.com/thkx/loom/plugins/orchestrate/executionview"
+)
+
+func TestExecutionViewRebuildsFromSQLiteAfterReopen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "execution-view.db")
+	store, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := store.JobStart("parent", "ship a feature", "workspace", "/workspace"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetJobAgent("parent", "coordinator"); err != nil {
+		t.Fatal(err)
+	}
+	firstPlan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{
+		{ID: "research", Agent: "researcher", Objective: "research the feature"},
+	}}
+	secondPlan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{
+		{ID: "implement", Agent: "coder", Objective: "implement the feature"},
+	}}
+	for _, item := range []struct {
+		call string
+		plan delegation.Plan
+		child string
+	}{
+		{call: "call-research", plan: firstPlan, child: "child-research"},
+		{call: "call-implement", plan: secondPlan, child: "child-implement"},
+	} {
+		if _, err := store.CreateDelegationPlan("parent", item.call, item.plan, map[string]string{item.plan.Tasks[0].ID: item.child}); err != nil {
+			t.Fatal(err)
+		}
+		if id, _, _, err := store.EnsureDelegatedJob("parent", item.call, item.plan.Tasks[0].ID); err != nil || id != item.child {
+			t.Fatalf("ensure child job: id=%q err=%v", id, err)
+		}
+	}
+	report := delegation.Report{Version: delegation.ContractVersion, TaskID: "research", Agent: "researcher", Status: delegation.ReportCompleted, Summary: "research completed"}
+	if err := store.JobEnd("child-research", "done", 1.25, map[string]string{"result": "ok"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpdateDelegationExecution("parent", "call-research", "research", delegation.ExecutionCompleted, &report); err != nil {
+		t.Fatal(err)
+	}
+
+	log := eventlog.StoreAdapter{Backend: store}
+	for i, id := range []string{"call-research", "call-implement"} {
+		payload, _ := json.Marshal(map[string]string{"id": id, "name": "delegate_tasks"})
+		if err := log.Append(ctx, api.SessionEvent{ID: "parent-event-" + id, SessionID: "parent", Seq: i, Kind: api.EventToolAttemptStarted, Time: time.Unix(int64(i+1), 0), Payload: payload}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := log.Append(ctx, api.SessionEvent{ID: "child-event", SessionID: "child-research", Seq: 0, Kind: api.EventUserInput, Time: time.Now(), Payload: json.RawMessage(`{"text":"not included in summary"}`)}); err != nil {
+		t.Fatal(err)
+	}
+
+	firstView, err := (executionview.Builder{Store: store, Log: log}).Build(ctx, "parent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	secondView, err := (executionview.Builder{Store: reopened, Log: eventlog.StoreAdapter{Backend: reopened}}).Build(ctx, "parent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(secondView.Delegations) != 2 || len(secondView.Events) != 2 {
+		t.Fatalf("unexpected reconstructed view: %#v", secondView)
+	}
+	if secondView.Delegations[0].ToolCallID != "call-research" || secondView.Delegations[1].ToolCallID != "call-implement" {
+		t.Fatalf("delegations are not in parent event order: %#v", secondView.Delegations)
+	}
+	completed := secondView.Delegations[0].Children[0]
+	if completed.Job == nil || completed.Job.Status != "done" || completed.Execution.Report == nil {
+		t.Fatalf("completed child state/report missing: %#v", completed)
+	}
+	running := secondView.Delegations[1].Children[0]
+	if running.Job == nil || running.Job.Status != "running" || running.Execution.Report != nil {
+		t.Fatalf("running child state was misrepresented: %#v", running)
+	}
+	if len(completed.Events) != 1 {
+		t.Fatalf("child event history missing: %#v", completed.Events)
+	}
+	if len(secondView.IntegrityIssues) != 0 {
+		t.Fatalf("unexpected integrity issues: %v", secondView.IntegrityIssues)
+	}
+	if firstView.Parent.ID != secondView.Parent.ID || firstView.Delegations[0].Children[0].Execution.ChildJobID != secondView.Delegations[0].Children[0].Execution.ChildJobID {
+		t.Fatal("execution view identity changed after reopening the database")
+	}
+}
