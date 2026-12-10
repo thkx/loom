@@ -340,7 +340,6 @@ func (s *Store) EnsureDelegatedJob(
 	return childID, "running", true, nil
 }
 
-
 // IsDelegatedChildJob reports whether a Job was created as a child of a durable
 // delegation invocation. Such Jobs must never receive the parent-only delegation tool.
 func (s *Store) IsDelegatedChildJob(jobID string) (bool, error) {
