@@ -47,7 +47,6 @@ func TestAppExecutionViewRejectsOtherWorkspace(t *testing.T) {
 	}
 }
 
-
 func TestAppLogsClassifierUsageIntoExecutionView(t *testing.T) {
 	store, err := sqlite.Open(filepath.Join(t.TempDir(), "app-classifier-usage.db"))
 	if err != nil {
