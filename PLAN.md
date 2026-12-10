@@ -698,7 +698,7 @@ selfheal 的设计落地顺序全部四步完成，但**整体仍然没有真的
 
 当前主路径由顶层 Agent 自主决定是否直接执行、调用工具或通过 `delegate_tasks` 动态委派；每次委派是独立的持久化 DAG。工具调用、parent conversation、child Jobs 和 reports 已有持久化事实源。
 
-**D1 已实现（PR #63）**：`plugins/orchestrate/executionview` 提供只读 Builder，`sqlite.Store` 实现查询适配，`loop.App.ExecutionView(ctx, jobID)` 暴露调用边界。视图从 parent/child Session Event Log、delegation plan/execution、child Job 及结构化 report 重建；多次委派按 parent event sequence 排序。通过既有 `eventlog.Replay` 把未完成的工具调用作为 unresolved attempts 暴露，不将未知副作用误判为成功或安全重试。缺失关联数据显式列入 `IntegrityIssues`，损坏日志/无效报告/身份不匹配返回错误。SQLite close/reopen 测试覆盖多次委派、一个 child 完成、另一个 child 仍运行。没有新增表或可写 Workflow 状态。当前只有查询 API，没有 CLI/HTTP/UI 展示。
+**D1 已实现（PR #63）**：`plugins/orchestrate/executionview` 提供只读 Builder，`sqlite.Store` 实现查询适配，`loop.App.ExecutionView(ctx, jobID)` 暴露调用边界。视图从 parent/child Session Event Log、delegation plan/execution、child Job 及结构化 report 重建；多次委派按 parent event sequence 排序。通过既有 `eventlog.Replay` 把未完成的工具调用作为 unresolved attempts 暴露，不将未知副作用误判为成功或安全重试。缺失关联数据显式列入 `IntegrityIssues`，损坏日志/无效报告/身份不匹配返回错误。SQLite close/reopen 测试覆盖多次委派、一个 child 完成、另一个 child 仍运行。没有新增表或可写 Workflow 状态。D2 第一阶段已增加离线 CLI `loom status`（PR #64），可输出人类可读摘要或完整 JSON；尚未增加 HTTP/UI。 CLI 直接打开已有 SQLite 数据库和 Event Log，不装配模型/工具，不会执行任务或写入执行状态；数据库路径不存在时会在打开前报错，不会意外创建空库。
 
 ---
 
