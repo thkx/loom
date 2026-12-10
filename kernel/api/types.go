@@ -86,10 +86,10 @@ type Usage struct {
 
 	// CacheHit and CacheMiss are subsets of Prompt, not additional tokens.
 	// CacheUsageAvailable distinguishes unsupported/unreported cache metrics from zero.
-	CacheHit              int
-	CacheMiss             int
-	CacheUsageAvailable   bool
-	Reasoning             int
+	CacheHit                int
+	CacheMiss               int
+	CacheUsageAvailable     bool
+	Reasoning               int
 	ReasoningUsageAvailable bool
 }
 
