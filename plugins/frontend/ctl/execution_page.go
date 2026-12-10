@@ -4,7 +4,6 @@ import (
 	"html/template"
 	"net/http"
 	"strings"
-	"time"
 )
 
 var executionPageTemplate = template.Must(template.New("execution").Parse(`<!doctype html>
@@ -65,4 +64,3 @@ func (s *Server) handleExecutionPage(w http.ResponseWriter, r *http.Request) {
 	if err := executionPageTemplate.Execute(w, view); err != nil { return }
 }
 
-var _ = time.Time{}
