@@ -267,7 +267,6 @@ func (s *Server) handleAnswer(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintln(w, "ok")
 }
 
-
 // handleExecutionView exposes the durable parent Job projection as a read-only
 // JSON endpoint. It never executes a model/tool or changes Job state.
 func (s *Server) handleExecutionView(w http.ResponseWriter, r *http.Request) {
