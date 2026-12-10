@@ -297,7 +297,9 @@ func (a *App) Steer(jobID string, opts SteerOptions) error {
 		if opts.Step == "" {
 			return fmt.Errorf("job %s 是动态规划任务，Steer 必须指定要重置的步骤（-step）", jobID)
 		}
-		d.Reset(opts.Step)
+		if err := d.Reset(opts.Step); err != nil {
+			return err
+		}
 		return nil
 	}
 	if opts.Step != "" {
