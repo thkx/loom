@@ -36,7 +36,7 @@ func TestRecoverChildKeepsUnknownOutcomeResumableAfterReconciliation(t *testing.
 	}{Response: api.Response{ToolCalls: []api.ToolCall{{
 		ID: callID, Type: "function",
 		Function: struct {
-			Name string `json:"name"`
+			Name      string `json:"name"`
 			Arguments string `json:"arguments"`
 		}{Name: "publish_release", Arguments: "{}"},
 	}}}})
