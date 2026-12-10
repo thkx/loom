@@ -20,7 +20,7 @@ type toolCapability struct {
 	Name          string `json:"name"`
 	Description   string `json:"description"`
 	Registered    bool   `json:"registered"`
-	DefaultAction string `json:"default_action"`
+	DeclaredAction string `json:"declared_action"`
 	ReadOnly      bool   `json:"read_only"`
 	Idempotent    bool   `json:"idempotent"`
 	Irreversible  bool   `json:"irreversible"`
@@ -32,7 +32,7 @@ type toolCapability struct {
 func newListAgentsTool(host *plugin.Host) *api.Tool {
 	return &api.Tool{
 		Name:          "list_agents",
-		Description:   "List registered child Agents and the tools each one is allowed to use. Call this before delegation when you need to choose an Agent based on its actual capabilities.",
+		Description:   "List registered child Agents and their declared tool capabilities. The declared_action is metadata only, not effective authorization; the permission gate evaluates each invocation. Call this before delegation to choose an Agent based on its registered capabilities.",
 		Schema:        `{"type":"object","additionalProperties":false}`,
 		Idempotent:    true,
 		DefaultAction: api.Allow,
@@ -69,9 +69,9 @@ func newListAgentsTool(host *plugin.Host) *api.Tool {
 						capability.ReadOnly = tool.ReadOnly
 						capability.Idempotent = tool.Idempotent
 						capability.Irreversible = tool.Irreversible
-						capability.DefaultAction = toolActionName(tool)
+						capability.DeclaredAction = toolActionName(tool)
 					} else {
-						capability.DefaultAction = "unavailable"
+						capability.DeclaredAction = "unregistered"
 					}
 					entry.Tools = append(entry.Tools, capability)
 				}
