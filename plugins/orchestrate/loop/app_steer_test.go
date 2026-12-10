@@ -80,6 +80,30 @@ func TestSteerDAGJobWithStepResetsIt(t *testing.T) {
 	}
 }
 
+func TestSteerDAGRejectsResetWhenAffectedStepIsRunning(t *testing.T) {
+	app, _ := newTestAppWithSession()
+	d, err := dag.New("job-steer-running", []*dag.Step{
+		{ID: "a"},
+		{ID: "b", DependsOn: []string{"a"}},
+	})
+	if err != nil {
+		t.Fatalf("new DAG: %v", err)
+	}
+	d.SetDone("a", "completed")
+	d.SetRunning("b")
+	app.trackDAG("job-steer-running", d)
+	defer app.untrackDAG("job-steer-running")
+
+	if err := app.Steer("job-steer-running", SteerOptions{Step: "a"}); err == nil {
+		t.Fatal("expected reset to reject while an affected downstream step is running")
+	}
+	aState, _ := d.State("a")
+	bState, _ := d.State("b")
+	if aState.Status != dag.Done || bState.Status != dag.Running {
+		t.Fatalf("rejected reset changed DAG state: a=%s b=%s", aState.Status, bState.Status)
+	}
+}
+
 func TestSteerDAGCompatibilityWrapper(t *testing.T) {
 	app, _ := newTestAppWithSession()
 	d, err := dag.New("job4", []*dag.Step{{ID: "a"}})
