@@ -78,6 +78,10 @@ type App struct {
 
 	// MaxReplan 限制 replan 次数，避免无限循环（文档第 11.2 节 Level 2 的护栏）。
 	MaxReplan int
+	// Delegation budgets are runtime safety guards, not a fixed product-level Agent count.
+	// Zero selects conservative defaults; callers may tune them for the available resources.
+	MaxDelegationTasks    int
+	MaxConcurrentChildren int
 	// ReviewedAgents 给某些 agent 配一个"生成→校验→修改"循环版本，DAG 的 Planner 可以把
 	// 步骤的 agent 字段直接指成这个名字（比如 "coder_reviewed"），其余用法和普通 agent
 	// 完全一样（文档第 5.2 节"双轨执行引擎用同一套结构"）。key 是暴露给 Planner 的 agent 名字。
@@ -174,7 +178,7 @@ func (a *App) runSingleAgent(parent context.Context, agentName, task string) (st
 	if cfg, ok := a.ReviewedAgents[agentName]; ok {
 		ag, err = a.buildReviewedAgent(cfg, jobID)
 	} else {
-		ag, err = a.buildAgent(agentName, jobID)
+		ag, err = a.buildParentAgent(agentName, jobID)
 	}
 	if err != nil {
 		return "", a.finishJob(jobID, "failed", 0, nil, err)
