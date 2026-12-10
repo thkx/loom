@@ -390,7 +390,11 @@ func (a *App) buildParentAgentFromJob(jobID string) (*session.Agent, error) {
 	if taskAgent == "" {
 		return nil, fmt.Errorf("parent Agent identity is not persisted for job %s; refusing to resume with an arbitrary Agent", jobID)
 	}
-	if checker, ok := a.Store.(interface{ IsDelegatedChildJob(string) (bool, error) }); ok {
+	if _, delegationEnabled := a.Store.(delegation.RuntimeStore); delegationEnabled {
+		checker, ok := a.Store.(interface{ IsDelegatedChildJob(string) (bool, error) })
+		if !ok {
+			return nil, fmt.Errorf("job store cannot determine whether Job %s is a delegated child; refusing to grant parent-only tools", jobID)
+		}
 		isChild, err := checker.IsDelegatedChildJob(jobID)
 		if err != nil {
 			return nil, fmt.Errorf("identify parent/child role for job %s: %w", jobID, err)
