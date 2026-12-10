@@ -304,24 +304,47 @@ func (d *DAG) Downstream(id string) []*Step {
 }
 
 // Reset 对应 Steer：把一个步骤及其下游重置为 Pending，重新执行。
-func (d *DAG) Reset(id string) error {
+// StepReset is the durable state transition for one step affected by Steer.
+type StepReset struct {
+	ID, Agent, Input string
+	DependsOn        []string
+}
+
+// ResetWith validates and persists the complete reset set before mutating in-memory
+// state. persist must be atomic; it runs while the DAG lock is held so no runner can
+// claim or complete an affected step between validation and commit.
+func (d *DAG) ResetWith(id string, persist func([]StepReset) error) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if _, ok := d.index[id]; !ok {
 		return fmt.Errorf("unknown DAG step %q", id)
 	}
 	affected := append([]*Step{d.index[id]}, d.Downstream(id)...)
-	// Never reset a step while its runner is still active: its eventual result
-	// would otherwise overwrite the reset and silently lose the operator's intent.
+	resets := make([]StepReset, 0, len(affected))
 	for _, s := range affected {
 		if s.Status == Running {
 			return fmt.Errorf("cannot reset step %q while affected step %q is running", id, s.ID)
+		}
+		resets = append(resets, StepReset{
+			ID: s.ID, Agent: s.Agent, Input: s.Input,
+			DependsOn: append([]string(nil), s.DependsOn...),
+		})
+	}
+	if persist != nil {
+		if err := persist(resets); err != nil {
+			return fmt.Errorf("persist DAG step reset: %w", err)
 		}
 	}
 	for _, s := range affected {
 		s.Status, s.Output, s.Error = Pending, "", ""
 	}
 	return nil
+}
+
+// Reset performs an in-memory reset for DAGs without a durable owner. Persistent
+// application paths should use ResetWith and supply an atomic persistence callback.
+func (d *DAG) Reset(id string) error {
+	return d.ResetWith(id, nil)
 }
 
 // AgentRunner 是执行一个步骤需要的能力：内核 session.Agent 的最小子集。
