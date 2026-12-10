@@ -197,8 +197,8 @@ func TestVerdictPass(t *testing.T) {
 		want bool
 	}{
 		{Verdict{Approved: true, Score: 90}, 80, true},
-		{Verdict{Approved: true, Score: 70}, 80, false},  // below pass score
-		{Verdict{Approved: false, Score: 95}, 80, false}, // not approved
+		{Verdict{Approved: true, Score: 70}, 80, false},                        // below pass score
+		{Verdict{Approved: false, Score: 95}, 80, false},                       // not approved
 		{Verdict{Approved: true, Score: 95, Issues: []string{"x"}}, 80, false}, // has issues
 	}
 	for _, c := range cases {
