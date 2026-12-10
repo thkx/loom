@@ -99,7 +99,6 @@ func TestIsLoopbackRequestHost(t *testing.T) {
 	}
 }
 
-
 type nonLoopbackTestListener struct{}
 
 func (nonLoopbackTestListener) Accept() (net.Conn, error) { return nil, nil }
