@@ -465,10 +465,12 @@ func TestRuntimeChildLockExcludesDirectResumeUntilReportIsPersisted(t *testing.T
 		release: make(chan struct{}),
 	}
 	runtime := Runtime{
-		Store: store, Children: children, JobLock: delegationLock,
-		Policy: RuntimePolicy{MaxTasks: 1, MaxConcurrent: 1},
+		Store:         store,
+		Children:      children,
+		JobLock:       delegationLock,
+		Policy:        RuntimePolicy{MaxTasks: 1, MaxConcurrent: 1},
 		ValidateAgent: func(string) error { return nil },
-		NewJobID: func() string { return "stable-child-job" },
+		NewJobID:      func() string { return "stable-child-job" },
 	}
 	plan := Plan{Version: ContractVersion, Tasks: []Task{
 		{ID: "child-task", Agent: "worker", Objective: "perform child work"},
