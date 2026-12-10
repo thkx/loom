@@ -415,11 +415,15 @@ func TestResumeContinuesPendingDAGSteps(t *testing.T) {
 }
 
 func TestRunTaskCompletesParentDelegationChildAndIntegrationLoop(t *testing.T) {
-	store, err := sqlite.Open(":memory:")
+	store, err := sqlite.Open(filepath.Join(t.TempDir(), "multi-agent-acceptance.db"))
 	if err != nil {
 		t.Fatalf("open SQLite store: %v", err)
 	}
 	defer store.Close()
+	jobLock, err := coord.NewFileLock(store.DBPath())
+	if err != nil {
+		t.Fatalf("create process-shared Job lock: %v", err)
+	}
 
 	host := plugin.NewHost()
 	for _, def := range []api.AgentDef{
@@ -541,7 +545,7 @@ func TestRunTaskCompletesParentDelegationChildAndIntegrationLoop(t *testing.T) {
 	}
 
 	app := &App{
-		Host: host, Router: llm, Store: store, EventLog: store,
+		Host: host, Router: llm, Store: store, EventLog: store, JobLock: jobLock,
 		Gate: perm.NewGate(perm.PersonalIdentity()), Sess: session.NewRegistry(),
 		MaxConcurrentChildren: 2,
 		Classify: &intent.Classifier{Rules: []intent.Rule{{
