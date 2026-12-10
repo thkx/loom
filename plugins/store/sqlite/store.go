@@ -352,13 +352,27 @@ func ensureColumn(db *sql.DB, table, column, definition string) error {
 }
 
 func (s *Store) JobEnd(id, status string, spent float64, result any, errMsg string) error {
+	if status != "done" && status != "failed" && status != "cancelled" {
+		return fmt.Errorf("unsupported terminal job status %q", status)
+	}
 	b, err := json.Marshal(result)
 	if err != nil {
 		return fmt.Errorf("encode job %s result: %w", id, err)
 	}
-	_, err = s.DB.Exec(`UPDATE jobs SET status=?,spent=?,result=?,error=?,ended_at=? WHERE id=?`,
+	res, err := s.DB.Exec(`UPDATE jobs SET status=?,spent=?,result=?,error=?,ended_at=?
+		WHERE id=? AND status IN ('running','failed')`,
 		status, spent, string(b), errMsg, time.Now().Unix(), id)
-	return err
+	if err != nil {
+		return err
+	}
+	updated, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("verify terminal update for job %s: %w", id, err)
+	}
+	if updated != 1 {
+		return fmt.Errorf("job %s is missing or already terminal; refusing to overwrite its state", id)
+	}
+	return nil
 }
 
 // JobResult returns the durable terminal snapshot needed to reconcile a child
