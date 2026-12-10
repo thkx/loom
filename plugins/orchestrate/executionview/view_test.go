@@ -12,7 +12,7 @@ import (
 )
 
 type memoryStore struct {
-	jobs map[string]Job
+	jobs        map[string]Job
 	invocations []Invocation
 }
 
