@@ -102,6 +102,10 @@ func main() {
 		cmdRun(rest)
 	case "resume":
 		cmdResume(rest)
+	case "inspect":
+		if err := cmdInspect(rest); err != nil {
+			fatal(err)
+		}
 	case "reconcile":
 		cmdReconcile(rest)
 	case "steer":
@@ -170,6 +174,7 @@ loom [-env loom.env] run -task "..." [-agent general] [-budget 1.0] [-ctl :8787]
        [-sandbox local|docker|podman|bwrap|seatbelt] [-image IMG] [-mem 1g] [-cpus 2] [-pids 256] [-net none] [-selfheal]
        # -mcp、-plugin 都可重复传多次
   loom [-env loom.env] resume [-ctl :8787] [-db loom.db] [-workdir .] [-sandbox ...] [-image ...] [-selfheal] [-plugin ...] <job_id>
+  loom [-env loom.env] inspect [-db loom.db] <job_id>                 # 查看任务执行时间线、委派任务和报告（只读 JSON）
   loom [-env loom.env] reconcile [-db loom.db] [-workdir .] <job_id> <step_id|main> list
   loom [-env loom.env] reconcile [-db loom.db] [-workdir .] <job_id> <step_id|main> <tool_call_id> completed "<verification detail>"
   loom [-env loom.env] reconcile [-db loom.db] [-workdir .] -confirm-no-side-effect <job_id> <step_id|main> <tool_call_id> not-executed "<verification detail>"
@@ -733,6 +738,42 @@ func cmdResume(args []string) {
 		fatal(err)
 	}
 	fmt.Println(out)
+}
+
+// cmdInspect prints the rebuildable, read-only execution view for one parent Job.
+func cmdInspect(args []string) error {
+	fs := flag.NewFlagSet("inspect", flag.ContinueOnError)
+	dbPath := fs.String("db", "loom.db", "SQLite 数据库文件路径")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 1 {
+		return fmt.Errorf("用法: loom inspect [-db loom.db] <job_id>")
+	}
+	data, err := inspectExecutionView(*dbPath, fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	fmt.Println(string(data))
+	return nil
+}
+
+func inspectExecutionView(dbPath, jobID string) ([]byte, error) {
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		return nil, fmt.Errorf("打开 Loom 数据库失败: %w", err)
+	}
+	defer store.Close()
+
+	view, err := (&loop.App{Store: store, EventLog: store}).ExecutionView(context.Background(), jobID)
+	if err != nil {
+		return nil, err
+	}
+	data, err := json.MarshalIndent(view, "", "  ")
+	if err != nil {
+		return nil, fmt.Errorf("编码任务执行视图: %w", err)
+	}
+	return data, nil
 }
 
 func cmdReconcile(args []string) {
