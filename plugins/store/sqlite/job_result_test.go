@@ -91,3 +91,25 @@ func TestJobResultRejectsInvalidPersistedJSON(t *testing.T) {
 		t.Fatal("expected invalid persisted JSON to be rejected")
 	}
 }
+
+func TestJobEndRejectsUnencodableResultWithoutEndingJob(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	if err := store.JobStart("child-4", "inspect API", "workspace-1", "/workspace"); err != nil {
+		t.Fatalf("start job: %v", err)
+	}
+	if err := store.JobEnd("child-4", "done", 1, func() {}, ""); err == nil {
+		t.Fatal("expected unsupported result value to fail JSON encoding")
+	}
+	status, _, _, err := store.JobResult("child-4")
+	if err != nil {
+		t.Fatalf("read job after rejected result: %v", err)
+	}
+	if status != "running" {
+		t.Fatalf("job status = %q after rejected result, want running", status)
+	}
+}
