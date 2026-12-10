@@ -1,0 +1,131 @@
+package delegation
+
+import (
+	"context"
+	"fmt"
+	"sync"
+	"testing"
+)
+
+type memoryRuntimeStore struct {
+	mu sync.Mutex
+	records map[string]Execution
+	plans map[string]Plan
+}
+
+func newMemoryRuntimeStore() *memoryRuntimeStore {
+	return &memoryRuntimeStore{records: map[string]Execution{}, plans: map[string]Plan{}}
+}
+func invocationKey(parent, call string) string { return parent + "/" + call }
+func taskKey(parent, call, task string) string { return invocationKey(parent, call) + "/" + task }
+
+func (s *memoryRuntimeStore) CreateDelegationPlan(parent, call string, plan Plan, ids map[string]string) ([]Execution, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := invocationKey(parent, call)
+	if _, ok := s.plans[key]; !ok {
+		s.plans[key] = plan
+		for _, task := range plan.Tasks {
+			s.records[taskKey(parent, call, task.ID)] = Execution{ParentJobID: parent, ToolCallID: call, Task: task, ChildJobID: ids[task.ID], Status: ExecutionPlanned}
+		}
+	}
+	return s.listLocked(parent, call), nil
+}
+func (s *memoryRuntimeStore) ListDelegationExecutions(parent, call string) ([]Execution, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.listLocked(parent, call), nil
+}
+func (s *memoryRuntimeStore) listLocked(parent, call string) []Execution {
+	var out []Execution
+	for _, task := range s.plans[invocationKey(parent, call)].Tasks {
+		out = append(out, s.records[taskKey(parent, call, task.ID)])
+	}
+	return out
+}
+func (s *memoryRuntimeStore) EnsureDelegatedJob(parent, call, task string) (string, string, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	record := s.records[taskKey(parent, call, task)]
+	if record.ChildJobID == "" { return "", "", false, fmt.Errorf("missing child") }
+	return record.ChildJobID, "running", false, nil
+}
+func (s *memoryRuntimeStore) UpdateDelegationExecution(parent, call, task string, status ExecutionStatus, report *Report) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := taskKey(parent, call, task)
+	record := s.records[key]
+	record.Status, record.Report = status, report
+	s.records[key] = record
+	return nil
+}
+
+type fakeChildren struct {
+	mu sync.Mutex
+	runs map[string]int
+	active, maxActive int
+}
+func (f *fakeChildren) RecoverChild(context.Context, Execution) (Report, bool, error) {
+	return Report{}, false, nil
+}
+func (f *fakeChildren) RunChild(ctx context.Context, execution Execution, deps map[string]Report) (Report, error) {
+	f.mu.Lock()
+	f.runs[execution.Task.ID]++
+	f.active++
+	if f.active > f.maxActive { f.maxActive = f.active }
+	f.mu.Unlock()
+	defer func(){ f.mu.Lock(); f.active--; f.mu.Unlock() }()
+	for _, dep := range execution.Task.DependsOn {
+		if deps[dep].Status != ReportCompleted { return Report{}, fmt.Errorf("dependency %s missing", dep) }
+	}
+	return Report{Version: ContractVersion, TaskID: execution.Task.ID, Agent: execution.Task.Agent, Status: ReportCompleted, Summary: "ok"}, nil
+}
+
+func TestRuntimeSchedulesDynamicPlanWithinConcurrencyBudget(t *testing.T) {
+	store := newMemoryRuntimeStore()
+	children := &fakeChildren{runs: map[string]int{}}
+	next := 0
+	runtime := Runtime{Store: store, Children: children, Policy: RuntimePolicy{MaxTasks: 8, MaxConcurrent: 2},
+		NewJobID: func() string { next++; return fmt.Sprintf("child-%d", next) }}
+	plan := Plan{Version: ContractVersion, Tasks: []Task{
+		{ID:"a", Agent:"researcher", Objective:"research"},
+		{ID:"b", Agent:"coder", Objective:"implement"},
+		{ID:"c", Agent:"reviewer", Objective:"review", DependsOn:[]string{"a","b"}},
+		{ID:"d", Agent:"writer", Objective:"summarize", DependsOn:[]string{"c"}},
+	}}
+	reports, err := runtime.Execute(context.Background(), "parent", "call-1", plan)
+	if err != nil { t.Fatal(err) }
+	if len(reports) != 4 { t.Fatalf("got %d reports", len(reports)) }
+	if children.maxActive > 2 { t.Fatalf("concurrency budget exceeded: %d", children.maxActive) }
+	for _, report := range reports { if report.Status != ReportCompleted { t.Fatalf("task %s status %s", report.TaskID, report.Status) } }
+}
+
+func TestRuntimeRejectsOverBudgetBeforePersistenceOrLaunch(t *testing.T) {
+	store := newMemoryRuntimeStore()
+	children := &fakeChildren{runs: map[string]int{}}
+	runtime := Runtime{Store: store, Children: children, Policy: RuntimePolicy{MaxTasks: 1, MaxConcurrent: 1}, NewJobID: func() string { return "child" }}
+	plan := Plan{Version: ContractVersion, Tasks: []Task{{ID:"a", Agent:"a", Objective:"one"}, {ID:"b", Agent:"b", Objective:"two"}}}
+	if _, err := runtime.Execute(context.Background(), "parent", "call", plan); err == nil { t.Fatal("expected task budget rejection") }
+	if len(store.plans) != 0 { t.Fatal("over-budget plan was persisted") }
+	if len(children.runs) != 0 { t.Fatal("over-budget plan launched a child") }
+}
+
+func TestRuntimeBlocksDependentsAfterFailure(t *testing.T) {
+	store := newMemoryRuntimeStore()
+	children := &fakeChildren{runs: map[string]int{}}
+	runtime := Runtime{Store: store, Children: failingChildren{fakeChildren:children}, Policy: RuntimePolicy{MaxTasks: 4, MaxConcurrent: 2}, NewJobID: func() string { return "child" }}
+	plan := Plan{Version: ContractVersion, Tasks: []Task{
+		{ID:"a", Agent:"worker", Objective:"fail"},
+		{ID:"b", Agent:"worker", Objective:"depends", DependsOn:[]string{"a"}},
+	}}
+	reports, err := runtime.Execute(context.Background(), "parent", "call", plan)
+	if err != nil { t.Fatal(err) }
+	if reports[0].Status != ReportFailed || reports[1].Status != ReportBlocked { t.Fatalf("unexpected reports: %#v", reports) }
+	if children.runs["b"] != 0 { t.Fatal("dependent task ran despite failed prerequisite") }
+}
+
+type failingChildren struct { *fakeChildren }
+func (f failingChildren) RunChild(ctx context.Context, execution Execution, deps map[string]Report) (Report, error) {
+	if execution.Task.ID == "a" { return Report{}, fmt.Errorf("simulated failure") }
+	return f.fakeChildren.RunChild(ctx, execution, deps)
+}
