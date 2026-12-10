@@ -82,6 +82,31 @@ func TestHandleExecutionPageRendersSQLiteExecutionView(t *testing.T) {
 	}
 }
 
+func TestExecutionPageRefreshesOnlyRunningJobs(t *testing.T) {
+	for _, tc := range []struct {
+		status string
+		refresh bool
+	}{
+		{status: "running", refresh: true},
+		{status: "done", refresh: false},
+		{status: "failed", refresh: false},
+	} {
+		t.Run(tc.status, func(t *testing.T) {
+			data := executionPageData{View: executionview.View{
+				Parent: executionview.Job{ID: "job", Status: tc.status},
+			}}
+			var body strings.Builder
+			if err := executionPageTemplate.Execute(&body, data); err != nil {
+				t.Fatal(err)
+			}
+			gotRefresh := strings.Contains(body.String(), `<meta http-equiv="refresh" content="15">`)
+			if gotRefresh != tc.refresh {
+				t.Fatalf("refresh=%t, want %t", gotRefresh, tc.refresh)
+			}
+		})
+	}
+}
+
 func TestHandleExecutionPageValidatesMethodAndJob(t *testing.T) {
 	s := &Server{}
 	for _, tc := range []struct {
