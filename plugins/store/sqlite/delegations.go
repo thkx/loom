@@ -347,3 +347,38 @@ func (s *Store) IsDelegatedChildJob(jobID string) (bool, error) {
 	err := s.DB.QueryRow("SELECT EXISTS(SELECT 1 FROM delegation_tasks WHERE child_job=?)", jobID).Scan(&exists)
 	return exists == 1, err
 }
+
+// ReadDelegationExecutions returns plan existence and child records from one
+// SQLite read transaction, so a concurrent atomic plan insert cannot appear as
+// a false missing-plan or missing-task inconsistency.
+func (s *Store) ReadDelegationExecutions(parentJobID, toolCallID string) (bool, []delegation.Execution, error) {
+	if strings.TrimSpace(parentJobID) == "" || strings.TrimSpace(toolCallID) == "" {
+		return false, nil, fmt.Errorf("parent job ID and tool call ID are required")
+	}
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return false, nil, fmt.Errorf("begin delegation inspection: %w", err)
+	}
+	defer tx.Rollback()
+
+	var exists int
+	if err := tx.QueryRow(`SELECT EXISTS(
+		SELECT 1 FROM delegation_plans WHERE parent_job=? AND tool_call_id=?
+	)`, parentJobID, toolCallID).Scan(&exists); err != nil {
+		return false, nil, fmt.Errorf("check delegation plan existence: %w", err)
+	}
+	records, err := loadDelegationExecutions(tx, parentJobID, toolCallID)
+	if err != nil {
+		return false, nil, err
+	}
+	if exists == 1 && len(records) == 0 {
+		return true, nil, fmt.Errorf("persisted delegation plan has no child execution records")
+	}
+	if exists == 0 && len(records) != 0 {
+		return false, nil, fmt.Errorf("delegation executions exist without a persisted plan")
+	}
+	if err := tx.Commit(); err != nil {
+		return false, nil, fmt.Errorf("commit delegation inspection: %w", err)
+	}
+	return exists == 1, records, nil
+}
