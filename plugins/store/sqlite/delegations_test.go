@@ -424,7 +424,7 @@ func TestCreateDelegationPlanRejectsCycleBeforePersistence(t *testing.T) {
 		},
 	}
 	if _, err := store.CreateDelegationPlan("parent-job", "tool-call-cycle", plan, map[string]string{
-		"first": "child-first",
+		"first":  "child-first",
 		"second": "child-second",
 	}); err == nil {
 		t.Fatal("expected cyclic delegation plan to be rejected by the persistence boundary")
