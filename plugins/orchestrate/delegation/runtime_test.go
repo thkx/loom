@@ -177,8 +177,9 @@ func TestRuntimeBlocksDependentsAfterFailure(t *testing.T) {
 	children := &fakeChildren{runs: map[string]int{}}
 	runtime := Runtime{
 		Store: store, Children: failingChildren{fakeChildren: children},
-		Policy: RuntimePolicy{MaxTasks: 4, MaxConcurrent: 2},
-		NewJobID: func() string { return "child" },
+		Policy:        RuntimePolicy{MaxTasks: 4, MaxConcurrent: 2},
+		ValidateAgent: func(name string) error { return nil },
+		NewJobID:      func() string { return "child" },
 	}
 	plan := Plan{Version: ContractVersion, Tasks: []Task{
 		{ID: "a", Agent: "worker", Objective: "fail"},
