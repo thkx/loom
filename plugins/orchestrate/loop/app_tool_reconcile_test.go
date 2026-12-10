@@ -245,7 +245,6 @@ func TestResolveToolAttemptSupportsSingleAgentJobSession(t *testing.T) {
 	}
 }
 
-
 func TestResolveToolAttemptRejectsWhileJobIsOwnedByAnotherExecution(t *testing.T) {
 	store, backend, sessionID := reconciliationFixture(t, "publish-1")
 	lock := &rejectingLock{}
