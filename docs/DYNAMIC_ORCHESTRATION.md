@@ -1,6 +1,6 @@
 # Dynamic Orchestration：动态编排设计基线
 
-状态：设计基线，尚未实现新的执行引擎或 UI。
+状态：设计基线已提交；D1 只读查询边界已实现（PR #61），D2 进度展示尚未实现。
 
 ## 1. 目标
 
@@ -79,17 +79,23 @@ Workflow 是一次目标执行过程中的动态执行结构，不是产品的�
 
 ## 5. 分阶段实施
 
-### D1：只读执行视图
+### D1：只读执行视图 —— 查询边界已实现（PR #61）
 
-先实现一个小型查询边界（具体放置位置以代码依赖审查为准），输入 parent Job ID，返回：
+实现位于 `plugins/orchestrate/loop/execution_view.go`：`loop.App.ExecutionView(ctx, parentJobID)`。
 
-- Job 基本状态；
-- 按顺序排列的顶层模型/工具事件摘要；
-- 每次委派 invocation 的任务 DAG；
-- 每个 child Job 的状态、报告和恢复阻塞信息；
-- 数据完整性/读取错误。
+当前返回：
 
-测试使用 SQLite 和确定性 fake Agent/Provider，不需要真实模型 API。重点验证多次委派调用、部分完成、重启后读取、child report 已落库但 parent 结果未落库，以及未知工具结果等路径。
+- Parent Job 的原始任务描述、状态和错误；
+- 按 Session Event Seq 排序的顶层模型/工具事件摘要；
+- 每次 `delegate_tasks` invocation 对应的任务集合与依赖；
+- 每个 child Job 的 Job 状态、delegation 状态、结构化 report 和错误，两个状态分开保留；
+- 未持久化委派与损坏的持久化记录有明确区分；后者 fail closed。
+
+查询只读取 Job、Event Log、delegation execution 和 child Job 快照；计划存在性与任务记录通过同一 SQLite 读事务检查，避免并发写入造成瞬时误判。视图不返回原始提示词、工具参数和工具输出，不触发模型、工具、恢复或 reconciliation。
+
+SQLite 自动化测试覆盖多次委派、部分完成、未持久化委派、未知工具结果、损坏计划记录、只读行为和关闭/重开 Store 后重建视图。GitHub Actions exact head `8512ec8b0295c3bd8f513de22dd799c1b8a19275` 的 7/7 Jobs 通过；后续 D1 补充测试与文档变更仍需在最终 head 重新验收。真实模型 API 不参与此项测试。
+
+边界：当前是编排层查询 API，尚未接入 CLI/HTTP/UI；也没有把子会话完整事件时间线展开到每个 child 卡片。后续按 D2 的真实产品消费需求决定是否扩展。
 
 ### D2：进度消费
 
