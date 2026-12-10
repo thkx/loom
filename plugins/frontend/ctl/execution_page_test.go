@@ -293,7 +293,6 @@ func TestPublicExecutionViewOmitsTaskAndReportContent(t *testing.T) {
 	}
 }
 
-
 func TestExecutionPageDoesNotRenderPrivateChildContent(t *testing.T) {
 	secrets := []string{
 		"private child objective",
@@ -312,7 +311,7 @@ func TestExecutionPageDoesNotRenderPrivateChildContent(t *testing.T) {
 						AcceptanceCriteria: []string{secrets[3]},
 					},
 					ChildJobID: "child-1",
-					Status: delegation.ExecutionCompleted,
+					Status:     delegation.ExecutionCompleted,
 					Report: &delegation.Report{
 						Version: delegation.ContractVersion, TaskID: "task-1",
 						Agent: "researcher", Status: delegation.ReportCompleted, Summary: secrets[1],
