@@ -446,6 +446,11 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 	}); err != nil {
 		fatal(err)
 	}
+	r.OnUsage = func(ctx context.Context, route, model string, usage api.Usage, cost float64, estimated bool) {
+		if err := st.RecordUsage(api.JobIDFrom(ctx), api.AgentIDFrom(ctx), route, model, usage, cost, estimated); err != nil {
+			fmt.Fprintln(os.Stderr, "警告：持久化模型用量失败：", err)
+		}
+	}
 
 	// LinUCB：按反馈学习给每条路由排模型顺序。默认开启——没喂过反馈之前退化成正常的
 	// 固定顺序（冷启动奖励会先让每个模型都试几次），只有接了 coder_reviewed 之类会调用
