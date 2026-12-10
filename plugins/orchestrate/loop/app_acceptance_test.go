@@ -19,6 +19,8 @@ import (
 	"github.com/thkx/loom/plugins/llm/keypool"
 	"github.com/thkx/loom/plugins/llm/router"
 	"github.com/thkx/loom/plugins/model/openai"
+	"github.com/thkx/loom/plugins/orchestrate/delegation"
+	"github.com/thkx/loom/plugins/orchestrate/intent"
 	"github.com/thkx/loom/plugins/orchestrate/planner"
 	"github.com/thkx/loom/plugins/pack/code"
 	"github.com/thkx/loom/plugins/store/sqlite"
@@ -407,5 +409,139 @@ func TestResumeContinuesPendingDAGSteps(t *testing.T) {
 	}
 	if step := steps["report"]; step.Status != "done" || step.Output != "Resumed report" {
 		t.Fatalf("pending downstream step was not persisted as done: %+v", step)
+	}
+}
+
+func TestRunTaskCompletesParentDelegationChildAndIntegrationLoop(t *testing.T) {
+	store, err := sqlite.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open SQLite store: %v", err)
+	}
+	defer store.Close()
+
+	host := plugin.NewHost()
+	for _, def := range []api.AgentDef{
+		{Name: "parent", Route: "parent", System: "You are the main Agent.", MaxSteps: 4},
+		{Name: "worker", Route: "child", System: "You are a focused child Agent.", MaxSteps: 2},
+	} {
+		if err := host.Slots.Provide(api.SlotAgentDef, def.Name, def); err != nil {
+			t.Fatalf("register AgentDef %q: %v", def.Name, err)
+		}
+	}
+
+	planJSON, err := json.Marshal(delegation.Plan{
+		Version: delegation.ContractVersion,
+		Tasks: []delegation.Task{{
+			ID: "research", Agent: "worker", Objective: "Find the key facts.",
+			AcceptanceCriteria: []string{"return a concise evidence-based summary"},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("marshal delegation plan: %v", err)
+	}
+
+	var parentCalls, childCalls int
+	var childSawDelegationTool bool
+	llm := router.New()
+	if err := llm.Apply(router.Config{
+		Providers: map[string]router.ChatFunc{
+			"test": func(_ context.Context, _, model string, req api.Request) (*api.Response, error) {
+				switch model {
+				case "parent-model":
+					parentCalls++
+					if parentCalls == 1 {
+						found := false
+						for _, tool := range req.Tools {
+							if tool.Function.Name == "delegate_tasks" {
+								found = true
+							}
+						}
+						if !found {
+							return nil, fmt.Errorf("parent model request did not expose delegate_tasks")
+						}
+						return &api.Response{
+							Model: model,
+							ToolCalls: []api.ToolCall{{
+								ID: "delegate-call-1", Type: "function",
+								Function: struct {
+									Name string `json:"name"`
+									Arguments string `json:"arguments"`
+								}{Name: "delegate_tasks", Arguments: string(planJSON)},
+							}},
+						}, nil
+					}
+					if parentCalls == 2 {
+						if len(req.Messages) == 0 || req.Messages[len(req.Messages)-1].Role != "tool" ||
+							!strings.Contains(req.Messages[len(req.Messages)-1].Content, "child evidence summary") {
+							return nil, fmt.Errorf("parent did not receive the child report: %+v", req.Messages)
+						}
+						return &api.Response{Model: model, Content: "Integrated result accepted by the parent."}, nil
+					}
+					return nil, fmt.Errorf("unexpected extra parent model call %d", parentCalls)
+				case "child-model":
+					childCalls++
+					for _, tool := range req.Tools {
+						if tool.Function.Name == "delegate_tasks" {
+							childSawDelegationTool = true
+						}
+					}
+					return &api.Response{Model: model, Content: "child evidence summary"}, nil
+				default:
+					return nil, fmt.Errorf("unexpected model %q", model)
+				}
+			},
+		},
+		Keys: map[string][]keypool.KeyEntry{"test": {{ID: "test-key", Value: "test-key"}}},
+		Models: map[string]router.ModelSpec{
+			"parent-model": {Provider: "test", Name: "parent-model"},
+			"child-model":  {Provider: "test", Name: "child-model"},
+		},
+		Prices: map[string]router.Price{"parent-model": {}, "child-model": {}},
+		Routes: map[string][]string{"parent": {"parent-model"}, "child": {"child-model"}},
+	}); err != nil {
+		t.Fatalf("configure test router: %v", err)
+	}
+
+	app := &App{
+		Host: host, Router: llm, Store: store, EventLog: store,
+		Gate: perm.NewGate(perm.PersonalIdentity()), Sess: session.NewRegistry(),
+		Classify: &intent.Classifier{Rules: []intent.Rule{{
+			Keywords: []string{"complex"}, Tier: intent.Tier3Dynamic,
+		}}},
+	}
+	got, err := app.RunTask(context.Background(), "parent", "complex research and integrate")
+	if err != nil {
+		t.Fatalf("RunTask: %v", err)
+	}
+	if got != "Integrated result accepted by the parent." {
+		t.Fatalf("unexpected parent result: %q", got)
+	}
+	if parentCalls != 2 || childCalls != 1 {
+		t.Fatalf("model calls parent=%d child=%d, want 2 and 1", parentCalls, childCalls)
+	}
+	if childSawDelegationTool {
+		t.Fatal("child Agent inherited the parent-only delegation tool")
+	}
+
+	var parentJobID string
+	if err := store.DB.QueryRow("SELECT id FROM jobs WHERE task=?", "complex research and integrate").Scan(&parentJobID); err != nil {
+		t.Fatalf("load parent Job ID: %v", err)
+	}
+	executions, err := store.ListDelegationExecutions(parentJobID, "delegate-call-1")
+	if err != nil {
+		t.Fatalf("load durable delegation report: %v", err)
+	}
+	if len(executions) != 1 || executions[0].Report == nil ||
+		executions[0].Report.Status != delegation.ReportCompleted ||
+		executions[0].Report.Summary != "child evidence summary" {
+		t.Fatalf("unexpected durable child report: %+v", executions)
+	}
+	childStatus, _, _, err := store.JobResult(executions[0].ChildJobID)
+	if err != nil || childStatus != "done" {
+		t.Fatalf("child Job status=%q err=%v, want done", childStatus, err)
+	}
+	parentStatus, _, _, err := store.JobResult(parentJobID)
+	if err != nil || parentStatus != "done" {
+		t.Fatalf("parent Job status=%q err=%v, want done", parentStatus, err)
 	}
 }
