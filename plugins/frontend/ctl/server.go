@@ -67,6 +67,7 @@ func (s *Server) Serve(listener net.Listener) error {
 	mux.HandleFunc("/pending-questions", s.handlePendingQ)
 	mux.HandleFunc("/answer", s.handleAnswer)
 	mux.HandleFunc("/execution", s.handleExecutionView)
+	mux.HandleFunc("/ui/execution", s.handleExecutionPage)
 	return http.Serve(listener, mux)
 }
 
