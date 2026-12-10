@@ -4,8 +4,8 @@ import (
 	"testing"
 
 	"github.com/thkx/loom/kernel/api"
-	"github.com/thkx/loom/plugins/orchestrate/delegation"
 	"github.com/thkx/loom/plugins/orchestrate/dag"
+	"github.com/thkx/loom/plugins/orchestrate/delegation"
 )
 
 func TestLoadExecutionViewContainsSafeDurableProgress(t *testing.T) {
