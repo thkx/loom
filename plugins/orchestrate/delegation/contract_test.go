@@ -1,6 +1,7 @@
 package delegation
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -111,5 +112,30 @@ func TestTaskValidateRejectsTemporaryAgentExceedingTaskBudget(t *testing.T) {
 	}}
 	if err := task.Validate(); err == nil {
 		t.Fatal("temporary Agent limits cannot exceed the parent delegation budget")
+	}
+}
+
+func TestTaskContractUsesStableJSONFieldNames(t *testing.T) {
+	task := validTask()
+	encoded, err := json.Marshal(task)
+	if err != nil {
+		t.Fatalf("marshal delegation task: %v", err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(encoded, &fields); err != nil {
+		t.Fatalf("decode delegation task fields: %v", err)
+	}
+	if _, ok := fields["parent_task_id"]; !ok {
+		t.Fatalf("wire contract is missing parent_task_id: %s", encoded)
+	}
+	if _, ok := fields["ParentTaskID"]; ok {
+		t.Fatalf("wire contract must not expose Go field names: %s", encoded)
+	}
+	var decoded Task
+	if err := json.Unmarshal(encoded, &decoded); err != nil {
+		t.Fatalf("unmarshal delegation task: %v", err)
+	}
+	if err := decoded.Validate(); err != nil {
+		t.Fatalf("round-tripped delegation task is invalid: %v", err)
 	}
 }
