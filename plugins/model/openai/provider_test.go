@@ -30,6 +30,16 @@ func TestChatParsesProviderUsageDetails(t *testing.T) {
 			usage: `{"prompt_tokens":100,"completion_tokens":20}`,
 			want:  api.Usage{Prompt: 100, Completion: 20, TokenUsageAvailable: true},
 		},
+		{
+			name:  "cache miss without hit is unavailable",
+			usage: `{"prompt_tokens":100,"completion_tokens":20,"prompt_cache_miss_tokens":30}`,
+			want:  api.Usage{Prompt: 100, Completion: 20, TokenUsageAvailable: true},
+		},
+		{
+			name:  "invalid cache hit is unavailable",
+			usage: `{"prompt_tokens":100,"completion_tokens":20,"prompt_cache_hit_tokens":120}`,
+			want:  api.Usage{Prompt: 100, Completion: 20, TokenUsageAvailable: true, CacheHit: 120},
+		},
 	}
 
 	for _, tt := range tests {
