@@ -386,7 +386,6 @@ func TestRuntimeResumesPartiallyCompletedParallelWave(t *testing.T) {
 	}
 }
 
-
 type blockingChildExecutor struct {
 	started chan struct{}
 	release chan struct{}
