@@ -148,7 +148,7 @@ func (r *Runtime) Execute(ctx context.Context, parentJobID, toolCallID string, p
 		type result struct {
 			taskID string
 			report Report
-			err error
+			err    error
 		}
 		results := make(chan result, len(ready))
 		var wg sync.WaitGroup
@@ -230,8 +230,8 @@ func (r *Runtime) executeOne(ctx context.Context, parentJobID, toolCallID string
 func (r *Runtime) persistReport(parentJobID, toolCallID, taskID string, report Report) error {
 	status := map[ReportStatus]ExecutionStatus{
 		ReportCompleted: ExecutionCompleted,
-		ReportFailed: ExecutionFailed,
-		ReportBlocked: ExecutionBlocked,
+		ReportFailed:    ExecutionFailed,
+		ReportBlocked:   ExecutionBlocked,
 		ReportCancelled: ExecutionCancelled,
 	}[report.Status]
 	if status == "" {
