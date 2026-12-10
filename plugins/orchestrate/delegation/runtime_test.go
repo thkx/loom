@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sync"
 	"testing"
+	"time"
 )
 
 type memoryRuntimeStore struct {
@@ -262,9 +263,13 @@ func TestTaskValidateIdentityChecksCompleteTaskDefinition(t *testing.T) {
 }
 
 type partialWaveChildren struct {
-	mu      sync.Mutex
-	runs    map[string]int
-	failedB bool
+	mu        sync.Mutex
+	runs      map[string]int
+	failedB   bool
+	active    int
+	maxActive int
+	started   chan struct{}
+	release   chan struct{}
 }
 
 func (f *partialWaveChildren) RecoverChild(context.Context, Execution) (Report, bool, error) {
@@ -273,10 +278,27 @@ func (f *partialWaveChildren) RecoverChild(context.Context, Execution) (Report, 
 
 func (f *partialWaveChildren) RunChild(_ context.Context, execution Execution, _ map[string]Report) (Report, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.runs[execution.Task.ID]++
-	if execution.Task.ID == "b" && !f.failedB {
+	fail := execution.Task.ID == "b" && !f.failedB
+	if fail {
 		f.failedB = true
+	}
+	f.active++
+	if f.active > f.maxActive {
+		f.maxActive = f.active
+	}
+	f.mu.Unlock()
+
+	defer func() {
+		f.mu.Lock()
+		f.active--
+		f.mu.Unlock()
+	}()
+	if f.started != nil {
+		f.started <- struct{}{}
+		<-f.release
+	}
+	if fail {
 		return Report{}, fmt.Errorf("temporary child infrastructure failure")
 	}
 	return Report{
@@ -287,7 +309,9 @@ func (f *partialWaveChildren) RunChild(_ context.Context, execution Execution, _
 
 func TestRuntimeResumesPartiallyCompletedParallelWave(t *testing.T) {
 	store := newMemoryRuntimeStore()
-	children := &partialWaveChildren{runs: map[string]int{}}
+	children := &partialWaveChildren{
+		runs: map[string]int{}, started: make(chan struct{}, 2), release: make(chan struct{}),
+	}
 	plan := Plan{Version: ContractVersion, Tasks: []Task{
 		{ID: "a", Agent: "worker", Objective: "parallel task A"},
 		{ID: "b", Agent: "worker", Objective: "parallel task B"},
@@ -303,8 +327,29 @@ func TestRuntimeResumesPartiallyCompletedParallelWave(t *testing.T) {
 		},
 	}
 
-	if _, err := runtime.Execute(context.Background(), "parent", "parallel-call", plan); err == nil {
+	firstRun := make(chan error, 1)
+	go func() {
+		_, err := runtime.Execute(context.Background(), "parent", "parallel-call", plan)
+		firstRun <- err
+	}()
+	for i := 0; i < 2; i++ {
+		select {
+		case <-children.started:
+		case <-time.After(3 * time.Second):
+			close(children.release)
+			<-firstRun
+			t.Fatal("scheduler did not start both independent children concurrently")
+		}
+	}
+	close(children.release)
+	if err := <-firstRun; err == nil {
 		t.Fatal("expected one child infrastructure failure")
+	}
+	children.mu.Lock()
+	maxActive := children.maxActive
+	children.mu.Unlock()
+	if maxActive != 2 {
+		t.Fatalf("maximum concurrent children=%d, want 2", maxActive)
 	}
 	firstWave, err := store.ListDelegationExecutions("parent", "parallel-call")
 	if err != nil {
