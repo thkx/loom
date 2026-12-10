@@ -33,8 +33,8 @@ func TestExecutionViewRebuildsFromSQLiteAfterReopen(t *testing.T) {
 		{ID: "implement", Agent: "coder", Objective: "implement the feature"},
 	}}
 	for _, item := range []struct {
-		call string
-		plan delegation.Plan
+		call  string
+		plan  delegation.Plan
 		child string
 	}{
 		{call: "call-research", plan: firstPlan, child: "child-research"},
