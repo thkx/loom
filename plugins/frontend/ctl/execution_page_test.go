@@ -292,3 +292,46 @@ func TestPublicExecutionViewOmitsTaskAndReportContent(t *testing.T) {
 		}
 	}
 }
+
+
+func TestExecutionPageDoesNotRenderPrivateChildContent(t *testing.T) {
+	secrets := []string{
+		"private child objective",
+		"private child report",
+		"private child error",
+		"private acceptance criteria",
+	}
+	view := executionview.View{
+		Parent: executionview.Job{ID: "parent-1", Status: "running"},
+		Delegations: []executionview.Delegation{{
+			ToolCallID: "call-1",
+			Children: []executionview.Child{{
+				Execution: delegation.Execution{
+					Task: delegation.Task{
+						ID: "task-1", Agent: "researcher", Objective: secrets[0],
+						AcceptanceCriteria: []string{secrets[3]},
+					},
+					ChildJobID: "child-1",
+					Status: delegation.ExecutionCompleted,
+					Report: &delegation.Report{
+						Version: delegation.ContractVersion, TaskID: "task-1",
+						Agent: "researcher", Status: delegation.ReportCompleted, Summary: secrets[1],
+					},
+				},
+				Job: &executionview.Job{ID: "child-1", Task: secrets[0], Error: secrets[2], Status: "done"},
+			}},
+		}},
+	}
+	var body strings.Builder
+	if err := executionPageTemplate.Execute(&body, executionPageData{View: view}); err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range secrets {
+		if strings.Contains(body.String(), secret) {
+			t.Fatalf("execution page leaked private child content %q: %s", secret, body.String())
+		}
+	}
+	if !strings.Contains(body.String(), "researcher") || !strings.Contains(body.String(), "task-1") {
+		t.Fatalf("safe child identity/status metadata missing: %s", body.String())
+	}
+}
