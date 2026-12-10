@@ -33,6 +33,13 @@ func concurrencyAllowGate(names ...string) *perm.Gate {
 func TestExecAllSerializesAllowedToolsThatAreNotReadOnly(t *testing.T) {
 	firstStarted := make(chan struct{})
 	releaseFirst := make(chan struct{})
+	defer func() {
+		select {
+		case <-releaseFirst:
+		default:
+			close(releaseFirst)
+		}
+	}()
 	secondStarted := make(chan struct{})
 
 	agent := &Agent{
