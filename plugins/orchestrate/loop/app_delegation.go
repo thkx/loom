@@ -234,7 +234,7 @@ func (e delegatedChildExecutor) RunChild(ctx context.Context, execution delegati
 		if len(replayed.UnknownToolAttempts) > 0 {
 			// Do not persist a terminal blocked report here. The operator may reconcile
 			// this child Job's own session log, after which the same stable Job can resume.
-			return delegation.Report{}, fmt.Errorf("%w: %d child tool attempt(s) require reconciliation", session.ErrToolOutcomeUnknown, len(replayed.UnknownToolAttempts))
+			return delegation.Report{}, fmt.Errorf("%w: child Job %s has %d tool attempt(s) requiring reconciliation", session.ErrToolOutcomeUnknown, execution.ChildJobID, len(replayed.UnknownToolAttempts))
 		}
 		switch {
 		case replayed.Complete:
