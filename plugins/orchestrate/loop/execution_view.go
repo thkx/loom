@@ -17,11 +17,11 @@ import (
 // are rebuilt from the Job row, parent session events, delegation records, and
 // child Job snapshots; it is not a second source of execution state.
 type ExecutionView struct {
-	JobID       string                    `json:"job_id"`
-	Task        string                    `json:"task"`
-	Status      string                    `json:"status"`
-	Error       string                    `json:"error,omitempty"`
-	Events      []ExecutionEvent          `json:"events"`
+	JobID       string                     `json:"job_id"`
+	Task        string                     `json:"task"`
+	Status      string                     `json:"status"`
+	Error       string                     `json:"error,omitempty"`
+	Events      []ExecutionEvent           `json:"events"`
 	Delegations []DelegationInvocationView `json:"delegations"`
 }
 
@@ -42,23 +42,23 @@ type ExecutionEvent struct {
 // An invocation with no records is explicitly reported as not_persisted; the
 // projection does not guess whether it was never entered or interrupted earlier.
 type DelegationInvocationView struct {
-	ToolCallID string                 `json:"tool_call_id"`
-	Status     string                 `json:"status"`
-	Tasks      []DelegatedTaskView    `json:"tasks"`
+	ToolCallID string              `json:"tool_call_id"`
+	Status     string              `json:"status"`
+	Tasks      []DelegatedTaskView `json:"tasks"`
 }
 
 // DelegatedTaskView keeps the durable delegation status separate from the
 // child Job status. They can temporarily differ during crash recovery.
 type DelegatedTaskView struct {
-	TaskID           string              `json:"task_id"`
-	Agent            string              `json:"agent"`
-	Objective        string              `json:"objective"`
-	DependsOn        []string            `json:"depends_on,omitempty"`
-	ChildJobID       string              `json:"child_job_id"`
-	DelegationStatus string              `json:"delegation_status"`
-	ChildJobStatus   string              `json:"child_job_status"`
-	Error            string              `json:"error,omitempty"`
-	Report           *delegation.Report  `json:"report,omitempty"`
+	TaskID           string             `json:"task_id"`
+	Agent            string             `json:"agent"`
+	Objective        string             `json:"objective"`
+	DependsOn        []string           `json:"depends_on,omitempty"`
+	ChildJobID       string             `json:"child_job_id"`
+	DelegationStatus string             `json:"delegation_status"`
+	ChildJobStatus   string             `json:"child_job_status"`
+	Error            string             `json:"error,omitempty"`
+	Report           *delegation.Report `json:"report,omitempty"`
 }
 
 type executionViewJobReader interface {
@@ -108,7 +108,7 @@ func (a *App) ExecutionView(ctx context.Context, jobID string) (ExecutionView, e
 
 	view := ExecutionView{
 		JobID: jobID, Task: task, Status: status, Error: errMsg,
-		Events: make([]ExecutionEvent, 0, len(events)),
+		Events:      make([]ExecutionEvent, 0, len(events)),
 		Delegations: make([]DelegationInvocationView, 0),
 	}
 	seenDelegations := make(map[string]struct{})
@@ -223,8 +223,8 @@ func (a *App) loadDelegationInvocation(
 	}
 	view := DelegationInvocationView{
 		ToolCallID: toolCallID,
-		Status: "persisted",
-		Tasks: make([]DelegatedTaskView, 0, len(records)),
+		Status:     "persisted",
+		Tasks:      make([]DelegatedTaskView, 0, len(records)),
 	}
 	if !exists {
 		if len(records) != 0 {
@@ -239,12 +239,12 @@ func (a *App) loadDelegationInvocation(
 	for _, record := range records {
 		child := DelegatedTaskView{
 			TaskID: record.Task.ID, Agent: record.Task.Agent,
-			Objective: record.Task.Objective,
-			DependsOn: append([]string(nil), record.Task.DependsOn...),
-			ChildJobID: record.ChildJobID,
+			Objective:        record.Task.Objective,
+			DependsOn:        append([]string(nil), record.Task.DependsOn...),
+			ChildJobID:       record.ChildJobID,
 			DelegationStatus: string(record.Status),
-			ChildJobStatus: "not_created",
-			Report: record.Report,
+			ChildJobStatus:   "not_created",
+			Report:           record.Report,
 		}
 		childStatus, _, childErr, err := jobs.JobResult(record.ChildJobID)
 		if err != nil && err != sql.ErrNoRows {
