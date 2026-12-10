@@ -243,18 +243,17 @@ func TestAggregateUsageMarksMissingMetricsUnavailable(t *testing.T) {
 	}
 }
 
-
 func TestPublicExecutionViewOmitsTaskAndReportContent(t *testing.T) {
 	secretTask := "private parent objective"
 	secretChild := "private child objective"
 	secretSummary := "private child report summary"
 	secretError := "private execution error"
 	report := &delegation.Report{
-		Version: delegation.ContractVersion,
-		TaskID: "task-1",
-		Agent: "researcher",
-		Status: delegation.ReportCompleted,
-		Summary: secretSummary,
+		Version:      delegation.ContractVersion,
+		TaskID:       "task-1",
+		Agent:        "researcher",
+		Status:       delegation.ReportCompleted,
+		Summary:      secretSummary,
 		Verification: []delegation.Evidence{{Check: "private check", Result: "private evidence result"}},
 	}
 	view := executionview.View{
@@ -264,14 +263,14 @@ func TestPublicExecutionViewOmitsTaskAndReportContent(t *testing.T) {
 			Children: []executionview.Child{{
 				Execution: delegation.Execution{
 					ParentJobID: "parent-1",
-					ToolCallID: "call-1",
+					ToolCallID:  "call-1",
 					Task: delegation.Task{
 						ID: "task-1", Agent: "researcher", Objective: secretChild,
 						AcceptanceCriteria: []string{"private acceptance criteria"},
 					},
 					ChildJobID: "child-1",
-					Status: delegation.ExecutionCompleted,
-					Report: report,
+					Status:     delegation.ExecutionCompleted,
+					Report:     report,
 				},
 				Job: &executionview.Job{ID: "child-1", Task: secretChild, Error: secretError, Status: "done"},
 			}},
