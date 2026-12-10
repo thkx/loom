@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/kernel/perm"
@@ -434,17 +435,25 @@ func TestRunTaskCompletesParentDelegationChildAndIntegrationLoop(t *testing.T) {
 		Plan delegation.Plan `json:"plan"`
 	}{Plan: delegation.Plan{
 		Version: delegation.ContractVersion,
-		Tasks: []delegation.Task{{
-			ID: "research", Agent: "worker", Objective: "Find the key facts.",
-			AcceptanceCriteria: []string{"return a concise evidence-based summary"},
-		}},
+		Tasks: []delegation.Task{
+			{
+				ID: "research-a", Agent: "worker", Objective: "Find key facts A.",
+				AcceptanceCriteria: []string{"return evidence summary A"},
+			},
+			{
+				ID: "research-b", Agent: "worker", Objective: "Find key facts B.",
+				AcceptanceCriteria: []string{"return evidence summary B"},
+			},
+		},
 	}})
 	if err != nil {
 		t.Fatalf("marshal delegation plan: %v", err)
 	}
 
+	var mu sync.Mutex
 	var parentCalls, childCalls int
 	var childSawDelegationTool bool
+	childRelease := make(chan struct{})
 	llm := router.New()
 	if err := llm.Apply(router.Config{
 		Providers: map[string]router.ChatFunc{
@@ -475,20 +484,42 @@ func TestRunTaskCompletesParentDelegationChildAndIntegrationLoop(t *testing.T) {
 					}
 					if parentCalls == 2 {
 						if len(req.Messages) == 0 || req.Messages[len(req.Messages)-1].Role != "tool" ||
-							!strings.Contains(req.Messages[len(req.Messages)-1].Content, "child evidence summary") {
-							return nil, fmt.Errorf("parent did not receive the child report: %+v", req.Messages)
+							!strings.Contains(req.Messages[len(req.Messages)-1].Content, "child evidence summary A") ||
+							!strings.Contains(req.Messages[len(req.Messages)-1].Content, "child evidence summary B") {
+							return nil, fmt.Errorf("parent did not receive both child reports: %+v", req.Messages)
 						}
 						return &api.Response{Model: model, Content: "Integrated result accepted by the parent."}, nil
 					}
 					return nil, fmt.Errorf("unexpected extra parent model call %d", parentCalls)
 				case "child-model":
+					mu.Lock()
 					childCalls++
 					for _, tool := range req.Tools {
 						if tool.Function.Name == "delegate_tasks" {
 							childSawDelegationTool = true
 						}
 					}
-					return &api.Response{Model: model, Content: "child evidence summary"}, nil
+					started := childCalls
+					if started == 2 {
+						close(childRelease)
+					}
+					mu.Unlock()
+
+					// Both child model calls must be in flight together. A serial scheduler
+					// cannot release the first child and therefore fails this bounded wait.
+					select {
+					case <-childRelease:
+					case <-time.After(5 * time.Second):
+						return nil, fmt.Errorf("independent child executions did not overlap")
+					}
+					input := ""
+					if len(req.Messages) > 0 {
+						input = req.Messages[len(req.Messages)-1].Content
+					}
+					if strings.Contains(input, "Find key facts A.") {
+						return &api.Response{Model: model, Content: "child evidence summary A"}, nil
+					}
+					return &api.Response{Model: model, Content: "child evidence summary B"}, nil
 				default:
 					return nil, fmt.Errorf("unexpected model %q", model)
 				}
@@ -512,6 +543,7 @@ func TestRunTaskCompletesParentDelegationChildAndIntegrationLoop(t *testing.T) {
 	app := &App{
 		Host: host, Router: llm, Store: store, EventLog: store,
 		Gate: perm.NewGate(perm.PersonalIdentity()), Sess: session.NewRegistry(),
+		MaxConcurrentChildren: 2,
 		Classify: &intent.Classifier{Rules: []intent.Rule{{
 			Keywords: []string{"complex"}, Tier: intent.Tier3Dynamic,
 		}}},
@@ -523,10 +555,13 @@ func TestRunTaskCompletesParentDelegationChildAndIntegrationLoop(t *testing.T) {
 	if got != "Integrated result accepted by the parent." {
 		t.Fatalf("unexpected parent result: %q", got)
 	}
-	if parentCalls != 2 || childCalls != 1 {
-		t.Fatalf("model calls parent=%d child=%d, want 2 and 1", parentCalls, childCalls)
+	mu.Lock()
+	gotChildCalls, childHadDelegationTool := childCalls, childSawDelegationTool
+	mu.Unlock()
+	if parentCalls != 2 || gotChildCalls != 2 {
+		t.Fatalf("model calls parent=%d child=%d, want 2 and 2", parentCalls, gotChildCalls)
 	}
-	if childSawDelegationTool {
+	if childHadDelegationTool {
 		t.Fatal("child Agent inherited the parent-only delegation tool")
 	}
 
@@ -538,14 +573,23 @@ func TestRunTaskCompletesParentDelegationChildAndIntegrationLoop(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load durable delegation report: %v", err)
 	}
-	if len(executions) != 1 || executions[0].Report == nil ||
-		executions[0].Report.Status != delegation.ReportCompleted ||
-		executions[0].Report.Summary != "child evidence summary" {
-		t.Fatalf("unexpected durable child report: %+v", executions)
+	if len(executions) != 2 {
+		t.Fatalf("got %d durable child executions, want 2: %+v", len(executions), executions)
 	}
-	childStatus, _, _, err := store.JobResult(executions[0].ChildJobID)
-	if err != nil || childStatus != "done" {
-		t.Fatalf("child Job status=%q err=%v, want done", childStatus, err)
+	for _, execution := range executions {
+		if execution.Report == nil || execution.Report.Status != delegation.ReportCompleted {
+			t.Fatalf("child %s has no completed durable report: %+v", execution.Task.ID, execution.Report)
+		}
+		if execution.Task.ID == "research-a" && execution.Report.Summary != "child evidence summary A" {
+			t.Fatalf("unexpected report A: %+v", execution.Report)
+		}
+		if execution.Task.ID == "research-b" && execution.Report.Summary != "child evidence summary B" {
+			t.Fatalf("unexpected report B: %+v", execution.Report)
+		}
+		childStatus, _, _, err := store.JobResult(execution.ChildJobID)
+		if err != nil || childStatus != "done" {
+			t.Fatalf("child Job %s status=%q err=%v, want done", execution.ChildJobID, childStatus, err)
+		}
 	}
 	parentStatus, _, _, err := store.JobResult(parentJobID)
 	if err != nil || parentStatus != "done" {
