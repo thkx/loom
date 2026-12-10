@@ -17,13 +17,13 @@ type agentCapability struct {
 }
 
 type toolCapability struct {
-	Name          string `json:"name"`
-	Description   string `json:"description"`
-	Registered    bool   `json:"registered"`
+	Name           string `json:"name"`
+	Description    string `json:"description"`
+	Registered     bool   `json:"registered"`
 	DeclaredAction string `json:"declared_action"`
-	ReadOnly      bool   `json:"read_only"`
-	Idempotent    bool   `json:"idempotent"`
-	Irreversible  bool   `json:"irreversible"`
+	ReadOnly       bool   `json:"read_only"`
+	Idempotent     bool   `json:"idempotent"`
+	Irreversible   bool   `json:"irreversible"`
 }
 
 // newListAgentsTool gives only the top-level Agent a read-only view of the
