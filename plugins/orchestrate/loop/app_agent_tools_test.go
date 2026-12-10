@@ -203,3 +203,79 @@ func TestComplexRunTaskLetsParentAgentChooseDelegation(t *testing.T) {
 		t.Fatal("complex task bypassed the parent Agent's delegation capability")
 	}
 }
+
+
+func TestSimpleRunTaskCompletesWithoutDelegating(t *testing.T) {
+	host := plugin.NewHost()
+	if err := host.Slots.Provide(api.SlotAgentDef, "parent", api.AgentDef{
+		Name: "parent", System: "You are the main Agent. Handle simple tasks directly.", MaxSteps: 1,
+	}); err != nil {
+		t.Fatalf("register parent AgentDef: %v", err)
+	}
+	store, err := sqlite.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	modelSawDelegationTool := false
+	llm := router.New()
+	if err := llm.Apply(router.Config{
+		Providers: map[string]router.ChatFunc{
+			"test": func(_ context.Context, _, model string, req api.Request) (*api.Response, error) {
+				for _, tool := range req.Tools {
+					if tool.Function.Name == "delegate_tasks" {
+						modelSawDelegationTool = true
+					}
+				}
+				return &api.Response{Content: "Simple task completed directly by parent.", Model: model}, nil
+			},
+		},
+		Keys: map[string][]keypool.KeyEntry{"test": {{ID: "test-key", Value: "test-key"}}},
+		Models: map[string]router.ModelSpec{
+			"default": {Provider: "test", Name: "test-model"},
+		},
+		Prices: map[string]router.Price{"default": {}},
+		Routes: map[string][]string{"default": {"default"}},
+	}); err != nil {
+		t.Fatalf("configure test router: %v", err)
+	}
+
+	app := &App{
+		Host: host, Router: llm, Store: store, EventLog: store,
+		Gate: perm.NewGate(perm.PersonalIdentity()), Sess: session.NewRegistry(),
+	}
+	const task = "Summarize this short note in one sentence."
+	got, err := app.RunTask(context.Background(), "parent", task)
+	if err != nil {
+		t.Fatalf("RunTask: %v", err)
+	}
+	if got != "Simple task completed directly by parent." {
+		t.Fatalf("unexpected result: %q", got)
+	}
+	if !modelSawDelegationTool {
+		t.Fatal("parent Agent was not given the option to delegate")
+	}
+
+	var parentJobID, status string
+	if err := store.DB.QueryRow("SELECT id, status FROM jobs WHERE task=?", task).Scan(&parentJobID, &status); err != nil {
+		t.Fatalf("load parent Job: %v", err)
+	}
+	if status != "done" {
+		t.Fatalf("parent Job status=%q, want done", status)
+	}
+	executions, err := store.ListDelegationExecutions(parentJobID, "")
+	if err != nil {
+		t.Fatalf("list delegation executions: %v", err)
+	}
+	if len(executions) != 0 {
+		t.Fatalf("simple task unexpectedly created delegated executions: %+v", executions)
+	}
+	var childJobs int
+	if err := store.DB.QueryRow("SELECT COUNT(*) FROM jobs WHERE id<>?", parentJobID).Scan(&childJobs); err != nil {
+		t.Fatalf("count child Jobs: %v", err)
+	}
+	if childJobs != 0 {
+		t.Fatalf("simple task created %d child Jobs, want none", childJobs)
+	}
+}
