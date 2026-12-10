@@ -430,13 +430,15 @@ func TestRunTaskCompletesParentDelegationChildAndIntegrationLoop(t *testing.T) {
 		}
 	}
 
-	planJSON, err := json.Marshal(delegation.Plan{
+	planJSON, err := json.Marshal(struct {
+		Plan delegation.Plan `json:"plan"`
+	}{Plan: delegation.Plan{
 		Version: delegation.ContractVersion,
 		Tasks: []delegation.Task{{
 			ID: "research", Agent: "worker", Objective: "Find the key facts.",
 			AcceptanceCriteria: []string{"return a concise evidence-based summary"},
 		}},
-	})
+	}})
 	if err != nil {
 		t.Fatalf("marshal delegation plan: %v", err)
 	}
