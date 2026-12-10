@@ -1,0 +1,240 @@
+package sqlite
+
+import (
+	"testing"
+
+	"github.com/thkx/loom/plugins/orchestrate/delegation"
+)
+
+func delegationPlanForStore() delegation.Plan {
+	return delegation.Plan{
+		Version: delegation.ContractVersion,
+		Tasks: []delegation.Task{
+			{ID: "research", Agent: "researcher", Objective: "Find the API behavior."},
+			{ID: "review", Agent: "reviewer", Objective: "Independently verify the finding."},
+		},
+	}
+}
+
+func openDelegationStore(t *testing.T) *Store {
+	t.Helper()
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("open SQLite store: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Errorf("close SQLite store: %v", err)
+		}
+	})
+	return store
+}
+
+func TestCreateDelegationPlanPersistsOrderedChildIdentities(t *testing.T) {
+	store := openDelegationStore(t)
+	plan := delegationPlanForStore()
+	records, err := store.CreateDelegationPlan("parent-1", "call-1", plan, map[string]string{
+		"research": "child-job-a",
+		"review":   "child-job-b",
+	})
+	if err != nil {
+		t.Fatalf("create delegation plan: %v", err)
+	}
+	if len(records) != 2 {
+		t.Fatalf("expected two child records, got %d", len(records))
+	}
+	if records[0].Task.ID != "research" || records[0].ChildJobID != "child-job-a" {
+		t.Fatalf("first child record lost plan order or identity: %+v", records[0])
+	}
+	if records[1].Task.ID != "review" || records[1].ChildJobID != "child-job-b" {
+		t.Fatalf("second child record lost plan order or identity: %+v", records[1])
+	}
+	if records[0].Status != delegation.ExecutionPlanned || records[1].Status != delegation.ExecutionPlanned {
+		t.Fatalf("new child executions must start planned: %+v", records)
+	}
+
+	loaded, err := store.ListDelegationExecutions("parent-1", "call-1")
+	if err != nil {
+		t.Fatalf("list delegation executions: %v", err)
+	}
+	if len(loaded) != 2 || loaded[0].ChildJobID != "child-job-a" || loaded[1].ChildJobID != "child-job-b" {
+		t.Fatalf("persisted records differ from created records: %+v", loaded)
+	}
+}
+
+func TestCreateDelegationPlanIsIdempotentForParentToolCall(t *testing.T) {
+	store := openDelegationStore(t)
+	plan := delegationPlanForStore()
+	first, err := store.CreateDelegationPlan("parent-1", "call-1", plan, map[string]string{
+		"research": "stable-a",
+		"review":   "stable-b",
+	})
+	if err != nil {
+		t.Fatalf("create initial plan: %v", err)
+	}
+	retry, err := store.CreateDelegationPlan("parent-1", "call-1", plan, map[string]string{
+		"research": "new-random-a",
+		"review":   "new-random-b",
+	})
+	if err != nil {
+		t.Fatalf("retry same plan: %v", err)
+	}
+	if len(retry) != len(first) {
+		t.Fatalf("retry returned %d records, want %d", len(retry), len(first))
+	}
+	for i := range first {
+		if retry[i].ChildJobID != first[i].ChildJobID {
+			t.Fatalf("retry changed child identity at index %d: %q != %q", i, retry[i].ChildJobID, first[i].ChildJobID)
+		}
+	}
+}
+
+func TestCreateDelegationPlanRejectsDifferentPlanForSameToolCall(t *testing.T) {
+	store := openDelegationStore(t)
+	plan := delegationPlanForStore()
+	if _, err := store.CreateDelegationPlan("parent-1", "call-1", plan, map[string]string{
+		"research": "child-a",
+		"review":   "child-b",
+	}); err != nil {
+		t.Fatalf("create initial plan: %v", err)
+	}
+	plan.Tasks[0].Objective = "A different objective"
+	if _, err := store.CreateDelegationPlan("parent-1", "call-1", plan, map[string]string{
+		"research": "child-c",
+		"review":   "child-d",
+	}); err == nil {
+		t.Fatal("expected changed plan under the same tool-call ID to be rejected")
+	}
+}
+
+func TestCreateDelegationPlanRollsBackOnChildIdentityConflict(t *testing.T) {
+	store := openDelegationStore(t)
+	plan := delegationPlanForStore()
+	if _, err := store.CreateDelegationPlan("parent-1", "call-1", plan, map[string]string{
+		"research": "shared-child",
+		"review":   "child-b",
+	}); err != nil {
+		t.Fatalf("create first plan: %v", err)
+	}
+
+	otherPlan := delegation.Plan{
+		Version: delegation.ContractVersion,
+		Tasks: []delegation.Task{{ID: "write", Agent: "writer", Objective: "Write the result."}},
+	}
+	if _, err := store.CreateDelegationPlan("parent-2", "call-2", otherPlan, map[string]string{
+		"write": "shared-child",
+	}); err == nil {
+		t.Fatal("expected globally duplicated child job ID to fail")
+	}
+	records, err := store.ListDelegationExecutions("parent-2", "call-2")
+	if err != nil {
+		t.Fatalf("list records after rolled-back insert: %v", err)
+	}
+	if len(records) != 0 {
+		t.Fatalf("failed transaction left child records behind: %+v", records)
+	}
+}
+
+func TestUpdateDelegationExecutionPersistsValidatedTerminalReport(t *testing.T) {
+	store := openDelegationStore(t)
+	plan := delegationPlanForStore()
+	if _, err := store.CreateDelegationPlan("parent-1", "call-1", plan, map[string]string{
+		"research": "child-a",
+		"review":   "child-b",
+	}); err != nil {
+		t.Fatalf("create plan: %v", err)
+	}
+	if err := store.UpdateDelegationExecution("parent-1", "call-1", "research", delegation.ExecutionRunning, nil); err != nil {
+		t.Fatalf("mark child running: %v", err)
+	}
+
+	report := &delegation.Report{
+		Version:  delegation.ContractVersion,
+		TaskID:   "research",
+		Agent:    "researcher",
+		Status:   delegation.ReportCompleted,
+		Summary:  "Found and checked the relevant API behavior.",
+		Artifacts: []delegation.Artifact{
+			{Kind: "report", Ref: "workspace://reports/research.md"},
+		},
+	}
+	if err := store.UpdateDelegationExecution("parent-1", "call-1", "research", delegation.ExecutionCompleted, report); err != nil {
+		t.Fatalf("complete child execution: %v", err)
+	}
+
+	records, err := store.ListDelegationExecutions("parent-1", "call-1")
+	if err != nil {
+		t.Fatalf("list child executions: %v", err)
+	}
+	if records[0].Status != delegation.ExecutionCompleted || records[0].Report == nil {
+		t.Fatalf("terminal status/report was not persisted: %+v", records[0])
+	}
+	if records[0].Report.Summary != report.Summary {
+		t.Fatalf("persisted report summary = %q, want %q", records[0].Report.Summary, report.Summary)
+	}
+}
+
+func TestUpdateDelegationExecutionRejectsWrongOwnerAndStatusMismatch(t *testing.T) {
+	store := openDelegationStore(t)
+	plan := delegationPlanForStore()
+	if _, err := store.CreateDelegationPlan("parent-1", "call-1", plan, map[string]string{
+		"research": "child-a",
+		"review":   "child-b",
+	}); err != nil {
+		t.Fatalf("create plan: %v", err)
+	}
+	if err := store.UpdateDelegationExecution("parent-1", "call-1", "research", delegation.ExecutionRunning, nil); err != nil {
+		t.Fatalf("mark child running: %v", err)
+	}
+
+	wrongOwner := &delegation.Report{
+		Version: delegation.ContractVersion, TaskID: "research", Agent: "reviewer",
+		Status: delegation.ReportCompleted, Summary: "Wrong Agent.",
+	}
+	if err := store.UpdateDelegationExecution("parent-1", "call-1", "research", delegation.ExecutionCompleted, wrongOwner); err == nil {
+		t.Fatal("expected report from an unassigned Agent to be rejected")
+	}
+	wrongStatus := &delegation.Report{
+		Version: delegation.ContractVersion, TaskID: "research", Agent: "researcher",
+		Status: delegation.ReportFailed, Summary: "The child failed.",
+	}
+	if err := store.UpdateDelegationExecution("parent-1", "call-1", "research", delegation.ExecutionCompleted, wrongStatus); err == nil {
+		t.Fatal("expected report/execution status mismatch to be rejected")
+	}
+
+	records, err := store.ListDelegationExecutions("parent-1", "call-1")
+	if err != nil {
+		t.Fatalf("list child executions: %v", err)
+	}
+	if records[0].Status != delegation.ExecutionRunning || records[0].Report != nil {
+		t.Fatalf("invalid report attempt changed execution state: %+v", records[0])
+	}
+}
+
+func TestUpdateDelegationExecutionMakesTerminalReportImmutable(t *testing.T) {
+	store := openDelegationStore(t)
+	plan := delegationPlanForStore()
+	if _, err := store.CreateDelegationPlan("parent-1", "call-1", plan, map[string]string{
+		"research": "child-a",
+		"review":   "child-b",
+	}); err != nil {
+		t.Fatalf("create plan: %v", err)
+	}
+	report := &delegation.Report{
+		Version: delegation.ContractVersion, TaskID: "research", Agent: "researcher",
+		Status: delegation.ReportCompleted, Summary: "Verified result.",
+	}
+	if err := store.UpdateDelegationExecution("parent-1", "call-1", "research", delegation.ExecutionCompleted, report); err != nil {
+		t.Fatalf("complete child: %v", err)
+	}
+	if err := store.UpdateDelegationExecution("parent-1", "call-1", "research", delegation.ExecutionFailed, &delegation.Report{
+		Version: delegation.ContractVersion, TaskID: "research", Agent: "researcher",
+		Status: delegation.ReportFailed, Summary: "Conflicting second result.",
+	}); err == nil {
+		t.Fatal("expected terminal child execution to be immutable")
+	}
+	// Replaying the exact same terminal write is safe and idempotent.
+	if err := store.UpdateDelegationExecution("parent-1", "call-1", "research", delegation.ExecutionCompleted, report); err != nil {
+		t.Fatalf("repeat identical terminal write: %v", err)
+	}
+}
