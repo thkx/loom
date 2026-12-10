@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/thkx/loom/kernel/api"
+	"github.com/thkx/loom/kernel/eventlog"
 	"github.com/thkx/loom/kernel/session"
 )
 
@@ -161,6 +162,7 @@ func (f *Loop) Run(ctx context.Context, task string) (string, []Round, error) {
 // LLMVerifier 让一个 agent（不带工具）按固定 JSON 格式打分。
 type LLMVerifier struct {
 	Caller      session.ModelCaller
+	Log         *eventlog.Logger
 	Route       string
 	Criteria    string // 领域相关的审查标准，例如"审查代码是否满足需求、有无 bug……"
 	InputFormat string // 生成发给校验者的消息模板，两个 %v 分别是任务和待校验输出
@@ -195,9 +197,16 @@ func (l LLMVerifier) Verify(ctx context.Context, task, output string) (Verdict, 
 	}
 	var lastErr error
 	for try := 0; try < 2; try++ { // JSON 解析失败重试一次
-		resp, err := l.Caller(ctx, api.Request{Route: l.Route, Messages: msgs})
+		req := api.Request{Route: l.Route, Messages: msgs}
+		resp, err := l.Caller(ctx, req)
 		if err != nil {
 			return Verdict{}, err
+		}
+		if resp == nil {
+			return Verdict{}, fmt.Errorf("refine: verifier model call returned an empty response")
+		}
+		if err := l.Log.LogModelCall(ctx, req, *resp); err != nil {
+			return Verdict{}, fmt.Errorf("refine: log verifier model call: %w", err)
 		}
 		v, perr := ParseVerdict(resp.Content)
 		if perr == nil {
