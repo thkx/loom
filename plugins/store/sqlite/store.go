@@ -252,6 +252,27 @@ func (s *Store) JobEnd(id, status string, spent float64, result any, errMsg stri
 	return err
 }
 
+// JobResult returns the durable terminal snapshot needed to reconcile a child
+// execution after its process or parent delegation was interrupted.
+func (s *Store) JobResult(id string) (status string, result json.RawMessage, errMsg string, err error) {
+	var storedResult, storedError sql.NullString
+	err = s.DB.QueryRow(`SELECT status,result,error FROM jobs WHERE id=?`, id).
+		Scan(&status, &storedResult, &storedError)
+	if err != nil {
+		return "", nil, "", err
+	}
+	if storedResult.Valid {
+		result = json.RawMessage(storedResult.String)
+		if !json.Valid(result) {
+			return "", nil, "", fmt.Errorf("job %s has invalid persisted result JSON", id)
+		}
+	}
+	if storedError.Valid {
+		errMsg = storedError.String
+	}
+	return status, result, errMsg, nil
+}
+
 func (s *Store) RecordUsage(job, agent, route, model string, in, out int, cost float64, estimated bool) {
 	day := time.Now().Format("2006-01-02")
 	s.DB.Exec(`INSERT INTO usage(ts,day,job,agent,route,model,tok_in,tok_out,cost,estimated)
