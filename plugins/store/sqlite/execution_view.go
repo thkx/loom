@@ -48,27 +48,42 @@ func (s *Store) ExecutionDelegations(_ context.Context, parentJobID string) ([]e
 	if err != nil {
 		return nil, fmt.Errorf("query delegation invocations: %w", err)
 	}
-	defer rows.Close()
-	var invocations []executionview.Invocation
+	type invocationKey struct {
+		id string
+		version int
+		createdAt int64
+	}
+	var keys []invocationKey
 	for rows.Next() {
-		var invocation executionview.Invocation
-		var createdAt int64
-		invocation.ParentJobID = parentJobID
-		if err := rows.Scan(&invocation.ToolCallID, &invocation.PlanVersion, &createdAt); err != nil {
+		var key invocationKey
+		if err := rows.Scan(&key.id, &key.version, &key.createdAt); err != nil {
+			rows.Close()
 			return nil, fmt.Errorf("scan delegation invocation: %w", err)
 		}
-		invocation.CreatedAt = time.Unix(createdAt, 0)
-		executions, err := s.ListDelegationExecutions(parentJobID, invocation.ToolCallID)
-		if err != nil {
-			return nil, fmt.Errorf("load delegation invocation %s: %w", invocation.ToolCallID, err)
-		}
-		invocation.Executions = executions
-		invocations = append(invocations, invocation)
+		keys = append(keys, key)
 	}
 	if err := rows.Err(); err != nil {
+		rows.Close()
 		return nil, fmt.Errorf("iterate delegation invocations: %w", err)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, fmt.Errorf("close delegation invocation rows: %w", err)
+	}
+
+	invocations := make([]executionview.Invocation, 0, len(keys))
+	for _, key := range keys {
+		executions, err := s.ListDelegationExecutions(parentJobID, key.id)
+		if err != nil {
+			return nil, fmt.Errorf("load delegation invocation %s: %w", key.id, err)
+		}
+		invocations = append(invocations, executionview.Invocation{
+			ParentJobID: parentJobID,
+			ToolCallID: key.id,
+			PlanVersion: key.version,
+			CreatedAt: time.Unix(key.createdAt, 0),
+			Executions: executions,
+		})
 	}
 	return invocations, nil
 }
-
 var _ executionview.Store = (*Store)(nil)
