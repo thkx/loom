@@ -68,6 +68,7 @@ type executionViewJobReader interface {
 
 type executionViewDelegationReader interface {
 	ListDelegationExecutions(parentJobID, toolCallID string) ([]delegation.Execution, error)
+	HasDelegationPlan(parentJobID, toolCallID string) (bool, error)
 }
 
 // ExecutionView returns a read-only, rebuildable view of a parent Job.
@@ -155,6 +156,7 @@ func (a *App) ExecutionView(ctx context.Context, jobID string) (ExecutionView, e
 			var payload struct {
 				ID        string `json:"id"`
 				Name      string `json:"name"`
+				Result    string `json:"result"`
 				Executed  *bool  `json:"executed"`
 				Completed *bool  `json:"completed"`
 				Action    string `json:"action"`
@@ -163,12 +165,23 @@ func (a *App) ExecutionView(ctx context.Context, jobID string) (ExecutionView, e
 			if err := json.Unmarshal(event.Payload, &payload); err != nil {
 				return ExecutionView{}, fmt.Errorf("decode tool-call event %d: %w", event.Seq, err)
 			}
+			if strings.TrimSpace(payload.ID) == "" || strings.TrimSpace(payload.Name) == "" {
+				return ExecutionView{}, fmt.Errorf("tool-call event %d is missing its identity", event.Seq)
+			}
+			executed := payload.Result != ""
+			if payload.Executed != nil {
+				executed = *payload.Executed
+			}
+			completed := executed
+			if payload.Completed != nil {
+				completed = *payload.Completed
+			}
 			summary.Summary = "工具调用结果"
 			summary.ToolCallID, summary.ToolName = payload.ID, payload.Name
 			switch {
-			case payload.Executed != nil && *payload.Executed && payload.Completed != nil && !*payload.Completed:
+			case executed && !completed:
 				summary.Outcome = "unknown"
-			case payload.Executed != nil && *payload.Executed:
+			case executed:
 				summary.Outcome = "completed"
 			case payload.Action == "deny" || (payload.Action == "confirm" && payload.Approved != nil && !*payload.Approved):
 				summary.Outcome = "denied"
@@ -200,6 +213,10 @@ func (a *App) loadDelegationInvocation(
 	store executionViewDelegationReader,
 	parentJobID, toolCallID string,
 ) (DelegationInvocationView, error) {
+	exists, err := store.HasDelegationPlan(parentJobID, toolCallID)
+	if err != nil {
+		return DelegationInvocationView{}, err
+	}
 	records, err := store.ListDelegationExecutions(parentJobID, toolCallID)
 	if err != nil {
 		return DelegationInvocationView{}, err
@@ -209,9 +226,15 @@ func (a *App) loadDelegationInvocation(
 		Status: "persisted",
 		Tasks: make([]DelegatedTaskView, 0, len(records)),
 	}
-	if len(records) == 0 {
+	if !exists {
+		if len(records) != 0 {
+			return DelegationInvocationView{}, fmt.Errorf("delegation executions exist without a persisted plan")
+		}
 		view.Status = "not_persisted"
 		return view, nil
+	}
+	if len(records) == 0 {
+		return DelegationInvocationView{}, fmt.Errorf("persisted delegation plan has no child execution records")
 	}
 	for _, record := range records {
 		child := DelegatedTaskView{
