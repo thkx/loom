@@ -74,6 +74,24 @@ CREATE TABLE IF NOT EXISTS dag_plans (
   job TEXT PRIMARY KEY, step_count INTEGER NOT NULL, created_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS delegation_plans (
+  parent_job TEXT NOT NULL, tool_call_id TEXT NOT NULL,
+  version INTEGER NOT NULL, plan_json TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (parent_job, tool_call_id)
+);
+CREATE TABLE IF NOT EXISTS delegation_tasks (
+  parent_job TEXT NOT NULL, tool_call_id TEXT NOT NULL, task_id TEXT NOT NULL,
+  ordinal INTEGER NOT NULL, child_job TEXT NOT NULL UNIQUE,
+  task_json TEXT NOT NULL, status TEXT NOT NULL, report_json TEXT,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  PRIMARY KEY (parent_job, tool_call_id, task_id),
+  FOREIGN KEY (parent_job, tool_call_id)
+    REFERENCES delegation_plans(parent_job, tool_call_id)
+);
+CREATE INDEX IF NOT EXISTS idx_delegation_tasks_parent
+  ON delegation_tasks(parent_job, created_at, ordinal);
+
 -- policy_state：任意插件要跨进程重启保留的学习状态（比如 LinUCB 的岭回归参数），
 -- 按名字存一份 JSON。version 变了说明状态的含义或维度变了，旧状态要当作不兼容丢弃
 -- （原样迁移 agentflow internal/store 的同名表和 StateStore 接口）。
@@ -253,10 +271,34 @@ func ensureColumn(db *sql.DB, table, column, definition string) error {
 }
 
 func (s *Store) JobEnd(id, status string, spent float64, result any, errMsg string) error {
-	b, _ := json.Marshal(result)
-	_, err := s.DB.Exec(`UPDATE jobs SET status=?,spent=?,result=?,error=?,ended_at=? WHERE id=?`,
+	b, err := json.Marshal(result)
+	if err != nil {
+		return fmt.Errorf("encode job %s result: %w", id, err)
+	}
+	_, err = s.DB.Exec(`UPDATE jobs SET status=?,spent=?,result=?,error=?,ended_at=? WHERE id=?`,
 		status, spent, string(b), errMsg, time.Now().Unix(), id)
 	return err
+}
+
+// JobResult returns the durable terminal snapshot needed to reconcile a child
+// execution after its process or parent delegation was interrupted.
+func (s *Store) JobResult(id string) (status string, result json.RawMessage, errMsg string, err error) {
+	var storedResult, storedError sql.NullString
+	err = s.DB.QueryRow(`SELECT status,result,error FROM jobs WHERE id=?`, id).
+		Scan(&status, &storedResult, &storedError)
+	if err != nil {
+		return "", nil, "", err
+	}
+	if storedResult.Valid {
+		result = json.RawMessage(storedResult.String)
+		if !json.Valid(result) {
+			return "", nil, "", fmt.Errorf("job %s has invalid persisted result JSON", id)
+		}
+	}
+	if storedError.Valid {
+		errMsg = storedError.String
+	}
+	return status, result, errMsg, nil
 }
 
 func (s *Store) RecordUsage(job, agent, route, model string, in, out int, cost float64, estimated bool) {
