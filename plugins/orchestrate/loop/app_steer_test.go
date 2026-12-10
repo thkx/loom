@@ -5,8 +5,8 @@ import (
 	"testing"
 
 	"github.com/thkx/loom/kernel/session"
-	"github.com/thkx/loom/plugins/store/sqlite"
 	"github.com/thkx/loom/plugins/orchestrate/dag"
+	"github.com/thkx/loom/plugins/store/sqlite"
 )
 
 func newTestAppWithSession() (*App, *session.Registry) {
