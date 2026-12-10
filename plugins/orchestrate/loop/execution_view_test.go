@@ -267,7 +267,6 @@ func TestExecutionViewMarksUnknownToolOutcome(t *testing.T) {
 	}
 }
 
-
 func TestExecutionViewSurvivesStoreReopen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "execution-view-restart.db")
 	store, err := sqlite.Open(path)
