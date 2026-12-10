@@ -694,11 +694,11 @@ selfheal 的设计落地顺序全部四步完成，但**整体仍然没有真的
 
 ---
 
-## 后续主线：Dynamic Orchestration（设计基线已完成，D1 尚未实现）
+## 后续主线：Dynamic Orchestration（设计基线与 D1 已完成）
 
 当前主路径由顶层 Agent 自主决定是否直接执行、调用工具或通过 `delegate_tasks` 动态委派；每次委派是独立的持久化 DAG。工具调用、parent conversation、child Jobs 和 reports 已有持久化事实源。
 
-下一步不是重写 Planner 或新建 Workflow DSL，而是实现一个按 parent Job 聚合的**只读、可重建执行视图**：从 Session Event Log、delegation execution 和 child Job 状态派生统一时间线与任务树。它应支持重启后重建，准确区分完成、失败、取消和未知副作用；不得复制一套可写状态源。完整边界、分阶段验收和明确排除项见 [docs/DYNAMIC_ORCHESTRATION.md](docs/DYNAMIC_ORCHESTRATION.md)。
+**D1 已实现（PR #63）**：`plugins/orchestrate/executionview` 提供只读 Builder，`sqlite.Store` 实现查询适配，`loop.App.ExecutionView(ctx, jobID)` 暴露调用边界。视图从 parent/child Session Event Log、delegation plan/execution、child Job 及结构化 report 重建；多次委派按 parent event sequence 排序。通过既有 `eventlog.Replay` 把未完成的工具调用作为 unresolved attempts 暴露，不将未知副作用误判为成功或安全重试。缺失关联数据显式列入 `IntegrityIssues`，损坏日志/无效报告/身份不匹配返回错误。SQLite close/reopen 测试覆盖多次委派、一个 child 完成、另一个 child 仍运行。没有新增表或可写 Workflow 状态。当前只有查询 API，没有 CLI/HTTP/UI 展示。
 
 ---
 
