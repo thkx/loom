@@ -142,10 +142,12 @@ func (a *App) RunTask(parent context.Context, agentName, task string) (string, e
 	switch tier {
 	case intent.Tier0Direct:
 		return a.runDirect(parent, task)
-	case intent.Tier1Single:
+	default:
+		// The top-level Agent is the orchestrator: for complex tasks it decides
+		// whether to delegate, how many tasks to create, and how to integrate them.
+		// Keep the DAG executor available for explicit/internal workflows, but do not
+		// let a separate one-shot Planner pre-empt the parent Agent's decision.
 		return a.runSingleAgent(parent, agentName, task)
-	default: // Tier2Template 降级到 Tier3Dynamic（见文件头说明）
-		return a.runDAG(parent, task)
 	}
 }
 
