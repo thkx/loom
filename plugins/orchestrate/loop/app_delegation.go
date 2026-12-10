@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/kernel/eventlog"
@@ -271,4 +272,163 @@ func nonEmptySummary(value, fallback string) string {
 		return fallback
 	}
 	return value
+}
+
+
+// resumeSingleAgent resumes a durable parent conversation. Delegation attempts are
+// reconciled from their persisted plan and child Jobs before generic event replay.
+func (a *App) resumeSingleAgent(parent context.Context, jobID, task string) (string, error) {
+	if a.Sess == nil {
+		return "", fmt.Errorf("session registry is unavailable")
+	}
+	if reader, ok := a.Store.(interface {
+		JobResult(id string) (status string, result json.RawMessage, errMsg string, err error)
+	}); ok {
+		status, result, _, err := reader.JobResult(jobID)
+		if err != nil {
+			return "", fmt.Errorf("read parent JobResult %s: %w", jobID, err)
+		}
+		if status == "done" {
+			var output string
+			if err := json.Unmarshal(result, &output); err != nil {
+				return "", fmt.Errorf("decode parent JobResult %s: %w", jobID, err)
+			}
+			return output, nil
+		}
+	}
+
+	ctx, sess := a.Sess.Start(parent, jobID)
+	ctx = api.WithJobID(ctx, jobID)
+	defer a.Sess.Done(jobID)
+
+	agent, err := a.buildParentAgentFromJob(jobID)
+	if err != nil {
+		return "", err
+	}
+	var replayed eventlog.ReplayResult
+	if a.EventLog != nil {
+		events, err := (eventlog.StoreAdapter{Backend: a.EventLog}).Load(ctx, jobID)
+		if err != nil {
+			return "", fmt.Errorf("load parent session history: %w", err)
+		}
+		events, err = a.reconcileDelegationAttempts(ctx, jobID, events)
+		if err != nil {
+			return "", fmt.Errorf("recover parent delegation: %w", err)
+		}
+		replayed, err = eventlog.Replay(events)
+		if err != nil {
+			return "", fmt.Errorf("replay parent session: %w", err)
+		}
+		if len(replayed.UnknownToolAttempts) > 0 {
+			return "", fmt.Errorf("%w: %d parent tool attempt(s) still require reconciliation", session.ErrToolOutcomeUnknown, len(replayed.UnknownToolAttempts))
+		}
+	}
+
+	var output string
+	switch {
+	case replayed.Complete:
+		output = replayed.FinalAnswer
+	case len(replayed.Messages) > 0:
+		messages := append([]api.Message{{Role: "system", Content: agent.Def.System}}, replayed.Messages...)
+		output, err = agent.RunHistory(ctx, sess, messages)
+	default:
+		output, err = agent.Run(ctx, sess, task)
+	}
+	if err != nil {
+		return "", a.finishJob(jobID, "failed", a.sessionSpent(), nil, err)
+	}
+	if err := a.finishJob(jobID, "done", a.sessionSpent(), output, nil); err != nil {
+		return "", err
+	}
+	return output, nil
+}
+
+// buildParentAgentFromJob is deliberately separate from the normal constructor so
+// resume uses exactly the same invocation-scoped delegation capability as initial run.
+func (a *App) buildParentAgentFromJob(jobID string) (*session.Agent, error) {
+	taskAgent := ""
+	if lookup, ok := a.Store.(interface {
+		JobAgent(id string) (string, error)
+	}); ok {
+		name, err := lookup.JobAgent(jobID)
+		if err != nil {
+			return nil, fmt.Errorf("load parent Agent identity: %w", err)
+		}
+		taskAgent = name
+	}
+	if taskAgent == "" {
+		return nil, fmt.Errorf("parent Agent identity is not persisted for job %s; refusing to resume with an arbitrary Agent", jobID)
+	}
+	return a.buildParentAgent(taskAgent, jobID)
+}
+
+// reconcileDelegationAttempts closes the crash window between child execution and the
+// parent tool-result event. Only delegate_tasks receives this evidence-based recovery;
+// unknown outcomes for all other tools remain fail-closed.
+func (a *App) reconcileDelegationAttempts(ctx context.Context, jobID string, events []api.SessionEvent) ([]api.SessionEvent, error) {
+	if a.EventLog == nil {
+		return events, nil
+	}
+	for {
+		replayed, err := eventlog.Replay(events)
+		if err != nil {
+			return nil, err
+		}
+		var unresolved *eventlog.UnknownToolAttempt
+		for i := range replayed.UnknownToolAttempts {
+			if replayed.UnknownToolAttempts[i].Name == "delegate_tasks" {
+				unresolved = &replayed.UnknownToolAttempts[i]
+				break
+			}
+		}
+		if unresolved == nil {
+			return events, nil
+		}
+
+		var input struct {
+			Plan delegation.Plan `json:"plan"`
+		}
+		if err := json.Unmarshal([]byte(unresolved.Args), &input); err != nil {
+			return nil, fmt.Errorf("decode unresolved delegate_tasks call %s: %w", unresolved.ID, err)
+		}
+		runtime, err := a.delegationRuntime()
+		if err != nil {
+			return nil, err
+		}
+		reports, err := runtime.Execute(ctx, jobID, unresolved.ID, input.Plan)
+		if err != nil {
+			return nil, fmt.Errorf("resume delegated invocation %s: %w", unresolved.ID, err)
+		}
+		detail, err := json.Marshal(reports)
+		if err != nil {
+			return nil, fmt.Errorf("encode recovered delegation reports: %w", err)
+		}
+		maxSeq := -1
+		for _, event := range events {
+			if event.Seq > maxSeq {
+				maxSeq = event.Seq
+			}
+		}
+		payload, err := json.Marshal(struct {
+			ID         string `json:"id"`
+			Resolution string `json:"resolution"`
+			Detail     string `json:"detail"`
+			ResolvedBy string `json:"resolved_by"`
+		}{
+			ID: unresolved.ID, Resolution: "completed", Detail: string(detail), ResolvedBy: "delegation_runtime",
+		})
+		if err != nil {
+			return nil, fmt.Errorf("encode delegation reconciliation event: %w", err)
+		}
+		if err := a.EventLog.AppendEvent(eventlog.Row{
+			ID: session.NewID(), SessionID: jobID, Seq: maxSeq + 1,
+			Kind: string(api.EventToolAttemptReconciled), Time: time.Now(), Payload: string(payload),
+		}); err != nil {
+			return nil, fmt.Errorf("persist delegation reconciliation event: %w", err)
+		}
+		events, err = (eventlog.StoreAdapter{Backend: a.EventLog}).Load(ctx, jobID)
+		if err != nil {
+			return nil, fmt.Errorf("reload parent session after delegation reconciliation: %w", err)
+		}
+	}
 }
