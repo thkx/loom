@@ -135,7 +135,7 @@ func TestBuildAllowsReservedChildBeforeSchedulerMaterializesJob(t *testing.T) {
 		PlanVersion: delegation.ContractVersion, TaskCount: 1,
 		Executions: []delegation.Execution{{
 			ParentJobID: "parent", ToolCallID: "call-planned",
-			Task: delegation.Task{ID: "task-1", Agent: "researcher", Objective: "research"},
+			Task:       delegation.Task{ID: "task-1", Agent: "researcher", Objective: "research"},
 			ChildJobID: "reserved-child", Status: delegation.ExecutionPlanned,
 		}},
 	}
