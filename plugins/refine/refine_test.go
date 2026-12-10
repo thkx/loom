@@ -295,7 +295,6 @@ func (s stubVerifier) Verify(ctx context.Context, task, output string) (Verdict,
 	return s.v, nil
 }
 
-
 type refineCaptureLog struct {
 	events []api.SessionEvent
 }
