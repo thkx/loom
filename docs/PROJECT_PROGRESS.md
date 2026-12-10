@@ -24,7 +24,7 @@ For code changes, record the branch, PR, exact head SHA, and CI run/result separ
 | H-03 | Atomic DAG plan persistence and completeness validation | Implemented; exact-head CI passed; integration review required | PR #36, head `c3384a411164bba6fd04ced2256a4e6f52db9757`; CI run `48214276883` succeeded. PR #35 characterization head `865b749f1d13224c010e194f789e2112760a626b` also passed run `48208696728`; #36 is the solution candidate. Marker currently validates expected step count, not a content hash. |
 | H-04 | Tool side-effect outcome-unknown recovery contract | Implemented on PR #38; exact-head CI passed; integration review required | PR #38, head `85b2d48075dc7d59cc4f683ecf072df06d86d776`; CI run `48242063000` succeeded. Adds durable attempt-start/result/reconciliation events, fail-closed Resume, typed recovery-blocked errors, and `loom reconcile`. PR #38 is a 53-commit branch that diverges from PR #36 and does not contain #36's atomic-plan implementation; do not integrate as-is. |
 | H-05 | Resume lock-release error handling and recovery observability | Implemented; exact-head CI passed; awaiting review | PR #43, branch `fix/resume-lock-release-error`, head `7c9c93ab4a6761b2cf97bb895a2bd8ed8e46619f`; exact-head CI run `48336920568` succeeded: Go formatting, vet, race tests, command builds, and linux/darwin/windows amd64/arm64 cross-builds all passed. |
-| H-06 | Durable child-job result lookup for delegation recovery | Implemented; follow-up correctness fix under CI | PR #52, branch `feature/sqlite-job-result-snapshot`, latest head `9eeb7d808b4b7832f5e4dba9c1a10b638a880f72`; prior head `ffeb1eef` passed run `48482503015`. Latest run `48482941146` is in progress after fixing `JobEnd` to propagate JSON encoding errors and adding a regression test |
+| H-06 | Durable child-job result lookup for delegation recovery | Implemented; exact-head CI passed | PR #52, branch `feature/sqlite-job-result-snapshot`, head `9eeb7d808b4b7832f5e4dba9c1a10b638a880f72`; exact-head run `48482941146` succeeded across Go checks and all six cross-build targets. Includes `JobEnd` JSON-encoding error propagation and regression coverage |
 | MA-01 | Versioned parent-child delegation contract | Implemented; stacked Draft PR; validation pending | PR #48, branch `feature/delegation-contract-v1`, head `75f922f9852bd8a1e4d403ae2c8ab81551657040`; adds validated task/report contracts, explicit JSON schema, tool allowlist and budget checks. Runtime wiring and CI validation remain pending. |
 
 ## Project roadmap
@@ -219,3 +219,14 @@ These are source-review findings and implementation requirements, not claims tha
 
 
 - Follow-up review found that `JobEnd` ignored `json.Marshal` errors. That could mark a job terminal while persisting an empty/invalid result, defeating reliable report reconstruction. PR #52 now propagates result-encoding errors and tests that an unencodable result does not transition the job out of running. The updated exact-head run `48482941146` is still in progress; the earlier head's green CI does not validate this follow-up yet.
+
+
+### Durable child-job result lookup slice (2026-12-10, follow-up CI confirmed)
+
+- PR #52 latest head `9eeb7d808b4b7832f5e4dba9c1a10b638a880f72` completed exact-head GitHub Actions run `48482941146` successfully.
+- All seven jobs passed: changed-file formatting, `go vet ./...`, race-enabled `go test -race ./...`, command builds, and Linux/Darwin/Windows amd64/arm64 cross-builds.
+- The follow-up `JobEnd` fix is therefore validated: JSON serialization errors are returned before the database update, and the regression test confirms an unencodable result does not mark the job terminal.
+- Runtime recovery can now read the durable child status/result/error through `JobResult`; the runtime must still check the status and reconstruct/validate the report before deciding whether to launch or resume a child.
+- PR #46 remains independently validated at head `256f544981495fd9e7675d6e0761a5f5bc3edb00` (run `48478467276`); PR #51 remains validated at head `a1f1f85ace14fb3ee0ef5c6c5a2845cf530a4017` (run `48476187033`). PR #44 remains validated at head `e611f645ac0cd33046d83de2dfd80afdf597de5b` (run `48352677319`).
+- Source review confirms the contract validator enforces task identity, assignment, dependencies, budgets, and report shape. It intentionally does not detect dependency cycles; runtime plan conversion must validate the complete dependency graph before persisting or launching tasks. This remains an explicit integration guard.
+- No PR was merged and `main` remains unchanged. CI success is not local acceptance or real-model end-to-end acceptance.
