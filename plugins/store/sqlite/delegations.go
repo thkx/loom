@@ -260,3 +260,75 @@ func (s *Store) UpdateDelegationExecution(
 	}
 	return tx.Commit()
 }
+
+
+// EnsureDelegatedJob materializes the stable child-job identity reserved by a
+// delegation plan. Creation of the jobs row and the planned->running transition
+// are one transaction, so a retry cannot observe only half of the transition.
+func (s *Store) EnsureDelegatedJob(
+	parentJobID, toolCallID, taskID string,
+) (childJobID, jobStatus string, created bool, err error) {
+	if strings.TrimSpace(parentJobID) == "" || strings.TrimSpace(toolCallID) == "" || strings.TrimSpace(taskID) == "" {
+		return "", "", false, fmt.Errorf("parent job ID, tool call ID, and task ID are required")
+	}
+
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return "", "", false, fmt.Errorf("begin delegated job transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	var childID, taskJSON, executionStatus string
+	if err := tx.QueryRow(`SELECT child_job,task_json,status FROM delegation_tasks
+		WHERE parent_job=? AND tool_call_id=? AND task_id=?`,
+		parentJobID, toolCallID, taskID).Scan(&childID, &taskJSON, &executionStatus); err != nil {
+		return "", "", false, fmt.Errorf("load delegated task %s: %w", taskID, err)
+	}
+	var task delegation.Task
+	if err := json.Unmarshal([]byte(taskJSON), &task); err != nil {
+		return "", "", false, fmt.Errorf("decode delegated task %s: %w", taskID, err)
+	}
+
+	var workspaceID, workspacePath string
+	if err := tx.QueryRow(`SELECT workspace_id,workspace_path FROM jobs WHERE id=?`, parentJobID).
+		Scan(&workspaceID, &workspacePath); err != nil {
+		return "", "", false, fmt.Errorf("load parent job %s: %w", parentJobID, err)
+	}
+
+	var existingTask, existingStatus, existingWorkspaceID, existingWorkspacePath string
+	err = tx.QueryRow(`SELECT task,status,workspace_id,workspace_path FROM jobs WHERE id=?`, childID).
+		Scan(&existingTask, &existingStatus, &existingWorkspaceID, &existingWorkspacePath)
+	if err == nil {
+		if existingTask != task.Objective || existingWorkspaceID != workspaceID || existingWorkspacePath != workspacePath {
+			return "", "", false, fmt.Errorf("child job ID %s already exists with different task or workspace identity", childID)
+		}
+		if executionStatus == string(delegation.ExecutionPlanned) && existingStatus != "running" {
+			return "", "", false, fmt.Errorf("delegated task %s is planned but child job %s is already %s", taskID, childID, existingStatus)
+		}
+		if err := tx.Commit(); err != nil {
+			return "", "", false, fmt.Errorf("commit existing delegated job lookup: %w", err)
+		}
+		return childID, existingStatus, false, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return "", "", false, fmt.Errorf("inspect child job %s: %w", childID, err)
+	}
+	if executionStatus != string(delegation.ExecutionPlanned) {
+		return "", "", false, fmt.Errorf("delegated task %s is %s but its child job %s is missing; refusing to recreate it", taskID, executionStatus, childID)
+	}
+
+	now := time.Now().Unix()
+	if _, err := tx.Exec(`INSERT INTO jobs(id,task,status,workspace_id,workspace_path,created_at)
+		VALUES(?,?,?,?,?,?)`, childID, task.Objective, "running", workspaceID, workspacePath, now); err != nil {
+		return "", "", false, fmt.Errorf("create child job %s: %w", childID, err)
+	}
+	if _, err := tx.Exec(`UPDATE delegation_tasks SET status=?,updated_at=?
+		WHERE parent_job=? AND tool_call_id=? AND task_id=? AND status=?`,
+		string(delegation.ExecutionRunning), now, parentJobID, toolCallID, taskID, string(delegation.ExecutionPlanned)); err != nil {
+		return "", "", false, fmt.Errorf("mark delegated task %s running: %w", taskID, err)
+	}
+	if err := tx.Commit(); err != nil {
+		return "", "", false, fmt.Errorf("commit child job %s: %w", childID, err)
+	}
+	return childID, "running", true, nil
+}
