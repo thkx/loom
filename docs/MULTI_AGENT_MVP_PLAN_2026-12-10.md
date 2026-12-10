@@ -29,6 +29,14 @@ The current recovery paths are not interchangeable:
 - The parent Agent's delegation tool call is itself a side-effect boundary. If the process stops after a child starts but before the parent tool result is recorded, replay sees an unknown tool outcome. Child creation must be keyed by a stable delegation/task ID so recovery can inspect or resume the existing child rather than create a duplicate; otherwise the operator must explicitly reconcile it.
 - The current tool-reconciliation API is DAG-step scoped. Supporting a parent single-Agent session will require either a generalized session-level reconciliation path or a deliberate parent-as-DAG execution model.
 
+The current preferred MVP shape is:
+
+- Represent the user-facing main Agent as a single `main` step in the parent job's DAG. This lets the existing DAG Resume path reconstruct the main Agent session (`parentJobID:main`) without pretending that the child tasks are the parent DAG's own steps.
+- Keep each child execution in its own durable job/session, linked to the parent by a delegation record keyed by the stable child task ID. Child jobs can also use a one-step DAG initially, so they reuse the same Resume substrate.
+- Do not insert child steps into the parent's `steps` set. The parent DAG represents the main Agent's conversation/lifecycle; child jobs represent delegated execution.
+- Adapt Steer for the one-step parent DAG so ordinary user input still reaches the main Agent session, while explicit step reset remains a DAG operation.
+- For the first slice, an interrupted delegation tool call may require explicit reconciliation through the existing parent step session. A later slice can automate this only when durable child records prove exactly which children were created and what their outcomes were.
+
 Implementation must choose and test this lifecycle boundary before wiring a delegation tool. In particular, add failure-injection coverage for interruption before child-record creation, after child-record creation, and after child completion but before the parent handoff result is durable. Do not assume that placing child steps in the existing `steps` table automatically provides correct parent-task recovery.
 
 ## MVP scope
