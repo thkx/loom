@@ -2,8 +2,8 @@ package loop
 
 import (
 	"context"
-	"path/filepath"
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 
