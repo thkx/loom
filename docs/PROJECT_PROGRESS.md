@@ -32,7 +32,7 @@ For code changes, record the branch, PR, exact head SHA, and CI run/result separ
 |---|---|---|---|
 | 0. Baseline audit | Repository inventory, PR/dependency map, current architecture, identity/data boundaries, execution risks | Done | Risks and existing foundations documented with source evidence |
 | 1. Harness reliability | Replay, terminal job writes, DAG plan durability, resume correctness, tool side-effect recovery | In progress — implementation candidates exist; integration is the blocker | #32/#34/#36/#38/#43 have exact-head CI successes. Need a coherent main-based integration line and focused review of #38's broad diff. No PR merged. |
-| 2. Dynamic Multi-Agent orchestration | Main Agent delegation, reusable/temporary child instances, parallel execution, structured handoff and aggregation | In progress — contract-only slice in PR #48; runtime not wired | A main Agent delegates independent work to short-lived children, verifies structured results, and returns one accepted outcome |
+| 2. Dynamic Multi-Agent orchestration | Main Agent delegation, reusable/temporary child instances, parallel execution, structured handoff and aggregation | In progress — contract/persistence slices validated; runtime not wired | A main Agent delegates independent work to short-lived children, verifies structured results, and returns one accepted outcome |
 | 3. Agent lifecycle and recovery | Definition/instance/execution separation, bounded nested delegation, cancellation, resume, resource release | Planned | Ephemeral runtime instances can stop without losing durable task/event/deliverable records |
 | 4. Context, memory and User Intelligence | RAW-RAG boundaries, provenance, retention, user/project context and on-demand specialist analysis | Planned | Context is scoped, traceable, correctable, and selectively supplied to tasks |
 | 5. Domain capability expansion and validation | Skills, plugins, MCP/tools, browser and real software/travel/research tasks | Planned | Capabilities are composable, permissioned, observable, and validated beyond coding |
@@ -163,3 +163,37 @@ For code changes, record the branch, PR, exact head SHA, and CI run/result separ
 
 
 - Final CI result for PR #46 latest head `7557205c8aad6d376332e64fd5b0f3c107685d0a`: run `48440859002` completed successfully. Formatting, `go vet ./...`, race-enabled `go test -race ./...`, command builds, and all six Linux/Darwin/Windows amd64/arm64 cross-builds passed.
+
+
+### Multi-Agent persistence and identity validation (2026-12-10, follow-up)
+
+- PR #46 latest exact head is `256f544981495fd9e7675d6e0761a5f5bc3edb00`. GitHub Actions run `48478467276` completed successfully across all seven jobs:
+  - Go checks: changed-file formatting, `go vet ./...`, race-enabled `go test -race ./...`, and command builds.
+  - Six cross-builds: Linux, Darwin, and Windows on amd64 and arm64.
+- Source review confirms PR #46 now materializes the stable child `jobs` row in the same SQLite transaction that advances the delegation record from planned to running, and inherits the parent workspace identity. Retries reuse the same child ID and fail closed on identity mismatch or a missing child row after execution has advanced.
+- PR #51 exact head `a1f1f85ace14fb3ee0ef5c6c5a2845cf530a4017` has exact-head CI run `48476187033` fully passed. It propagates the model-issued Tool Call ID to tool handlers out-of-band alongside Job ID. It remains a separate Draft PR; runtime integration must include this change or an equivalent reviewed implementation.
+- PR #44 exact head `e611f645ac0cd33046d83de2dfd80afdf597de5b` remains validated by run `48352677319` across formatting, vet, race tests, command builds, and six cross-builds. It remains Draft/Open/Unmerged.
+- No PR was merged and `main` remains unchanged. CI success is not local acceptance or real-model end-to-end acceptance.
+
+### Runtime integration source review (2026-12-10, follow-up)
+
+- The current `JobStore` interface in `plugins/orchestrate/loop/app.go` exposes only job start/end, task/workspace lookup, and DAG step save/load. PR #46's delegation persistence methods exist on concrete SQLite Store but are not yet available through the runtime's storage abstraction. Add only the narrow delegation methods needed by the runtime; do not widen a global Store interface.
+- Child job completion is currently persisted by `JobEnd` as JSON in `jobs.result`, but there is no public Store method to retrieve the terminal result/status/error. Runtime recovery needs a narrow job snapshot/result reader before it can reconstruct a terminal child report after a crash.
+- `EnsureDelegatedJob` reconciles a planned delegation record with an existing running child job and creates a missing child job atomically. It does not itself reconcile a terminal child `jobs` row into a terminal delegation report. The runtime must inspect the existing child job and persist the corresponding validated report; it must never re-run a child whose durable job result is already terminal.
+- A normal single-Agent parent is not resumable through current `App.Resume`; the existing Resume path reconstructs DAG step rows. The preferred parent-as-one-step-DAG shape remains viable, but the resumed runner must reconstruct the same parent-only delegation tool and runtime policy. The current generic `buildExecutor`/ `dagAgentRunner` does not inject that tool, so simply representing the parent as a one-step DAG is not sufficient.
+- Parent and child execution must remain separate durable jobs. Child tasks must not be written as steps in the parent's DAG. A child can initially use its own one-step DAG to reuse step persistence and replay, while the parent DAG stores only the main conversation step.
+- `Steer` currently treats every DAG as step-reset-only; the parent-as-one-step-DAG path needs an explicit route for ordinary user input to the `job:main` session without weakening ordinary DAG step-reset semantics.
+- The runtime must enforce maximum task count, concurrency, and registered Agent/tool allowlists before persistence/launch. The current contract validator checks structural shape but receives its task-count limit from the caller; SQLite persistence alone is not a policy boundary.
+- Parent tool-call recovery must combine PR #44's fail-closed unknown-outcome semantics with stable `(parent_job_id, tool_call_id)` idempotency. A durable child plan can make reconciliation safe, but a missing or ambiguous outcome must not be silently replayed as an ordinary side-effecting tool.
+
+### Next implementation slice
+
+1. Expose a narrow delegation store interface implemented by SQLite, including plan creation/list/update, stable child-job materialization, and a terminal job snapshot reader.
+2. Build a parent-only delegation tool without mutating the global plugin Slot registry; child Agents must not receive this tool in the first MVP.
+3. Run the parent conversation through a resumable one-step DAG and make Resume rebuild the same parent runner/tool configuration.
+4. Execute each child as a separate durable job with bounded parallelism and its own one-step DAG/session.
+5. Reconcile existing terminal child jobs into immutable structured reports before scheduling any unfinished work.
+6. Add process-interruption tests for: after plan persistence, after child-job materialization, after child completion but before report persistence, and after report persistence but before parent tool-result persistence.
+7. Only after these deterministic recovery tests pass, run a real-model end-to-end delegation acceptance task.
+
+These are source-review findings and implementation requirements, not claims that runtime behavior has already been implemented.
