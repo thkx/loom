@@ -26,9 +26,9 @@ func TestExecToolPropagatesJobAndToolCallIdentity(t *testing.T) {
 		},
 	}
 	agent := &Agent{
-		Def: api.AgentDef{System: "test", MaxSteps: 2, Tools: []string{"capture_identity"}},
+		Def:   api.AgentDef{System: "test", MaxSteps: 2, Tools: []string{"capture_identity"}},
 		Tools: map[string]*api.Tool{"capture_identity": tool},
-		Gate: gate,
+		Gate:  gate,
 		Call: func(_ context.Context, req api.Request) (*api.Response, error) {
 			modelCalls++
 			if modelCalls > 1 {
