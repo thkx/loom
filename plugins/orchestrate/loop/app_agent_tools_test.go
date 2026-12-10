@@ -87,3 +87,9 @@ func TestBuildAgentWithExtraToolsRequiresDurableEventLog(t *testing.T) {
 		t.Fatal("expected invocation-scoped tools to require a durable event log")
 	}
 }
+
+func TestDelegateTasksToolSchemaIsValidJSON(t *testing.T) {
+	if !json.Valid([]byte(delegateTasksSchema)) {
+		t.Fatalf("delegate_tasks schema is not valid JSON: %s", delegateTasksSchema)
+	}
+}
