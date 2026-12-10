@@ -160,3 +160,6 @@ For code changes, record the branch, PR, exact head SHA, and CI run/result separ
 
 
 - PR #46 latest head is now `7557205c8aad6d376332e64fd5b0f3c107685d0a`. Exact-head CI run `48440859002` has passed changed-file formatting and `go vet`, and all six platform cross-builds; `go test -race ./...` is still running. A disk-backed close/reopen test was added for durable child records. No final CI pass is claimed yet.
+
+
+- Final CI result for PR #46 latest head `7557205c8aad6d376332e64fd5b0f3c107685d0a`: run `48440859002` completed successfully. Formatting, `go vet ./...`, race-enabled `go test -race ./...`, command builds, and all six Linux/Darwin/Windows amd64/arm64 cross-builds passed.
