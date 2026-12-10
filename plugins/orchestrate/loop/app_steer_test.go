@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/thkx/loom/kernel/session"
+	"github.com/thkx/loom/plugins/store/sqlite"
 	"github.com/thkx/loom/plugins/orchestrate/dag"
 )
 
@@ -101,6 +102,56 @@ func TestSteerDAGRejectsResetWhenAffectedStepIsRunning(t *testing.T) {
 	bState, _ := d.State("b")
 	if aState.Status != dag.Done || bState.Status != dag.Running {
 		t.Fatalf("rejected reset changed DAG state: a=%s b=%s", aState.Status, bState.Status)
+	}
+}
+
+func TestSteerDAGPersistsResetAtomically(t *testing.T) {
+	store, err := sqlite.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+	const jobID = "job-steer-persist"
+	if err := store.JobStart(jobID, "task", "", ""); err != nil {
+		t.Fatalf("start job: %v", err)
+	}
+	if err := store.SaveStep(jobID, "a", "coder", "A", "done", "a-output", "", nil); err != nil {
+		t.Fatalf("save a: %v", err)
+	}
+	if err := store.SaveStep(jobID, "b", "tester", "B", "done", "b-output", "", []string{"a"}); err != nil {
+		t.Fatalf("save b: %v", err)
+	}
+	d, err := dag.New(jobID, []*dag.Step{
+		{ID: "a", Agent: "coder", Input: "A"},
+		{ID: "b", Agent: "tester", Input: "B", DependsOn: []string{"a"}},
+	})
+	if err != nil {
+		t.Fatalf("new DAG: %v", err)
+	}
+	d.SetDone("a", "a-output")
+	d.SetDone("b", "b-output")
+	app := &App{Store: store}
+	app.trackDAG(jobID, d)
+	defer app.untrackDAG(jobID)
+
+	if err := app.Steer(jobID, SteerOptions{Step: "a"}); err != nil {
+		t.Fatalf("Steer: %v", err)
+	}
+	rows, err := store.LoadSteps(jobID)
+	if err != nil {
+		t.Fatalf("load steps: %v", err)
+	}
+	for _, id := range []string{"a", "b"} {
+		if got := rows[id].Status; got != string(dag.Pending) {
+			t.Fatalf("persisted step %s status = %q, want pending", id, got)
+		}
+		if rows[id].Output != "" || rows[id].Error != "" {
+			t.Fatalf("persisted step %s retained stale output/error: %+v", id, rows[id])
+		}
+		state, _ := d.State(id)
+		if state.Status != dag.Pending || state.Output != "" {
+			t.Fatalf("in-memory step %s was not reset: %+v", id, state)
+		}
 	}
 }
 
