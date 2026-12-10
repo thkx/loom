@@ -229,9 +229,9 @@ func TestRuntimeReusesPersistedTerminalReportWithoutRerunningChild(t *testing.T)
 	}
 	runtime := Runtime{
 		Store: store, Children: children,
-		Policy: RuntimePolicy{MaxTasks: 4, MaxConcurrent: 2},
+		Policy:        RuntimePolicy{MaxTasks: 4, MaxConcurrent: 2},
 		ValidateAgent: func(name string) error { return nil },
-		NewJobID: func() string { return "unused-child-id" },
+		NewJobID:      func() string { return "unused-child-id" },
 	}
 	reports, err := runtime.Execute(context.Background(), "parent", "call", plan)
 	if err != nil {
