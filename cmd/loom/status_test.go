@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -91,5 +92,15 @@ func TestRenderExecutionViewJSONAndUnresolvedWarnings(t *testing.T) {
 	}
 	if !strings.Contains(jsonOutput.String(), "unresolved_tool_attempts") {
 		t.Fatalf("JSON output omitted unresolved attempts: %s", jsonOutput.String())
+	}
+}
+
+func TestReadExecutionViewDoesNotCreateMissingDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "missing.db")
+	if _, err := readExecutionView(path, "job-1"); err == nil {
+		t.Fatal("expected missing database error")
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("status command created a database for a missing path: stat err=%v", err)
 	}
 }
