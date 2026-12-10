@@ -89,7 +89,6 @@ func (l *InProcessLock) Renew(_ context.Context, _, _ string, _ time.Duration) e
 	return nil // 见类型注释：内存实现没有超时概念，续期无意义
 }
 
-
 // FileLock coordinates Job execution between independent Loom processes sharing
 // the same local SQLite database. The lock directory is derived from the canonical
 // database path so different working directories cannot create independent lock sets.
