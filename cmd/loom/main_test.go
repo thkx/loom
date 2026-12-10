@@ -105,3 +105,46 @@ func TestMemoryExportCommandIsWorkspaceScopedAndRefusesOverwrite(t *testing.T) {
 		t.Fatal("expected export command to refuse overwriting an existing file")
 	}
 }
+
+
+func TestInspectExecutionViewReadsExistingJobWithoutModelConfiguration(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "loom.db")
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	if err := store.JobStart("job-inspect", "Inspect this persisted task.", "workspace", "/workspace"); err != nil {
+		store.Close()
+		t.Fatalf("start Job: %v", err)
+	}
+	if err := store.JobEnd("job-inspect", "done", 0, "Verified result.", ""); err != nil {
+		store.Close()
+		t.Fatalf("finish Job: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close setup store: %v", err)
+	}
+
+	data, err := inspectExecutionView(dbPath, "job-inspect")
+	if err != nil {
+		t.Fatalf("inspect existing Job: %v", err)
+	}
+	output := string(data)
+	for _, expected := range []string{"\"job_id\": \"job-inspect\"", "\"task\": \"Inspect this persisted task.\"", "\"status\": \"done\"", "\"events\": []", "\"delegations\": []"} {
+		if !strings.Contains(output, expected) {
+			t.Fatalf("execution view JSON is missing %q: %s", expected, output)
+		}
+	}
+	if _, err := inspectExecutionView(dbPath, "missing-job"); err == nil {
+		t.Fatal("expected missing Job inspection to fail")
+	}
+}
+
+func TestInspectCommandRequiresOneJobID(t *testing.T) {
+	if err := cmdInspect(nil); err == nil {
+		t.Fatal("expected inspect command without a Job ID to fail")
+	}
+	if err := cmdInspect([]string{"job-1", "extra"}); err == nil {
+		t.Fatal("expected inspect command with extra positional arguments to fail")
+	}
+}
