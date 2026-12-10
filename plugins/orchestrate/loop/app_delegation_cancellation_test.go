@@ -3,8 +3,8 @@ package loop
 import (
 	"testing"
 
-	"github.com/thkx/loom/plugins/llm/router"
 	"github.com/thkx/loom/kernel/session"
+	"github.com/thkx/loom/plugins/llm/router"
 	"github.com/thkx/loom/plugins/orchestrate/delegation"
 	"github.com/thkx/loom/plugins/store/sqlite"
 )
