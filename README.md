@@ -2,7 +2,7 @@
 
 运行、配置、审批、安全边界和数据备份说明见 [docs/OPERATIONS.md](docs/OPERATIONS.md)。
 发布与跨平台构建说明见 [docs/RELEASING.md](docs/RELEASING.md)。
-CLI 的 `-env` 可以放在子命令前或后；`loom resume -ctl :8787 <job_id>` 可在续跑期间继续处理审批。控制 API 仅允许 loopback 监听。没有开启 `-ctl` 时，需要确认的写入/执行操作会立即拒绝，不会无期限等待不可达的审批端点。
+CLI 的 `-env` 可以放在子命令前或后；`loom resume -ctl :8787 <job_id>` 可在续跑期间继续处理审批。`loom inspect <job_id>` 以严格只读方式输出任务时间线、委派子任务和报告的 JSON 视图。控制 API 仅允许 loopback 监听。没有开启 `-ctl` 时，需要确认的写入/执行操作会立即拒绝，不会无期限等待不可达的审批端点。
 
 自动化验收由 `go test -race ./...` 覆盖；`plugins/orchestrate/loop/app_acceptance_test.go` 验证 OpenAI 兼容 HTTP Provider、真实工作区 `read_file` 工具、Planner → DAG Executor 持久化，以及从 SQLite 恢复未完成步骤。测试不依赖付费 API Key；真实线上模型验收仍需在配置实际凭据的环境中完成。
 
@@ -347,6 +347,9 @@ go run ./cmd/loom steer -ctl :8787 -interrupt <job_id> ""
 # 进程崩溃或被杀死后，从中断的 DAG 任务继续跑
 go run ./cmd/loom resume <job_id>
 
+# 查看某个任务的持久化执行时间线、委派任务状态和报告（只读 JSON）
+go run ./cmd/loom inspect -db loom.db <job_id>
+
 # 导出当前工作区的 RAW-RAG 原始记录（JSONL + SHA-256 完整性校验，不覆盖已有文件）
 go run ./cmd/loom memory export -db loom.db -workdir . -out loom-memory.jsonl
 ```
@@ -355,7 +358,7 @@ go run ./cmd/loom memory export -db loom.db -workdir . -out loom-memory.jsonl
 
 ```
 loom/
-├── cmd/loom/main.go          # run / resume / steer / approve / ask / memory export 等 CLI 子命令
+├── cmd/loom/main.go          # run / resume / inspect / steer / approve / ask / memory export 等 CLI 子命令
 ├── kernel/
 │   ├── api/        插件与内核之间的稳定契约（v1）
 │   ├── plugin/      插件宿主：注册、Boot、Teardown
