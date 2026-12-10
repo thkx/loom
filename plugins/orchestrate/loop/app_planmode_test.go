@@ -3,11 +3,13 @@ package loop
 import (
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"testing"
 
 	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/kernel/perm"
 	"github.com/thkx/loom/kernel/plugin"
+	"github.com/thkx/loom/plugins/store/sqlite"
 )
 
 // TestBuildAgentRegistersReadOnlyFlagForPlanMode verifies the full wiring chain: a
@@ -36,8 +38,14 @@ func TestBuildAgentRegistersReadOnlyFlagForPlanMode(t *testing.T) {
 		t.Fatalf("Provide agent def failed: %v", err)
 	}
 
+	store, err := sqlite.Open(filepath.Join(t.TempDir(), "plan-mode.db"))
+	if err != nil {
+		t.Fatalf("open event store: %v", err)
+	}
+	defer store.Close()
+
 	gate := perm.NewGate(perm.PersonalIdentity())
-	app := &App{Host: host, Gate: gate}
+	app := &App{Host: host, Gate: gate, EventLog: store}
 
 	if _, err := app.buildAgent("agent", "job-1"); err != nil {
 		t.Fatalf("buildAgent failed: %v", err)
