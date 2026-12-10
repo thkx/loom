@@ -68,7 +68,7 @@ func (s *Server) Serve(listener net.Listener) error {
 	mux.HandleFunc("/answer", s.handleAnswer)
 	mux.HandleFunc("/execution", s.handleExecutionView)
 	mux.HandleFunc("/ui/execution", s.handleExecutionPage)
-	return http.Serve(listener, mux)
+	return http.Serve(listener, localRequestGuard(mux))
 }
 
 // Start 保留阻塞式启动入口，供不需要预先检查监听状态的调用方使用。
