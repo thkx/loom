@@ -218,13 +218,17 @@ func (a *App) loadDelegationInvocation(
 	}
 	view := DelegationInvocationView{
 		ToolCallID: toolCallID,
-		Status:     "persisted",
 		Tasks:      make([]DelegatedTaskView, 0, len(records)),
 	}
 	if !exists {
 		view.Status = "not_persisted"
 		return view, nil
 	}
+	invocationStatus, err := delegationInvocationStatus(records)
+	if err != nil {
+		return DelegationInvocationView{}, err
+	}
+	view.Status = invocationStatus
 	for _, record := range records {
 		child := DelegatedTaskView{
 			TaskID: record.Task.ID, Agent: record.Task.Agent,
@@ -246,4 +250,58 @@ func (a *App) loadDelegationInvocation(
 		view.Tasks = append(view.Tasks, child)
 	}
 	return view, nil
+}
+
+
+func delegationInvocationStatus(records []delegation.Execution) (string, error) {
+	if len(records) == 0 {
+		return "not_persisted", nil
+	}
+	hasRunning := false
+	hasBlocked := false
+	hasFailed := false
+	hasCancelled := false
+	for _, record := range records {
+		var expected delegation.ReportStatus
+		switch record.Status {
+		case delegation.ExecutionPlanned, delegation.ExecutionRunning:
+			hasRunning = true
+			if record.Report != nil {
+				return "", fmt.Errorf("non-terminal delegation task %s unexpectedly has a report", record.Task.ID)
+			}
+			continue
+		case delegation.ExecutionCompleted:
+			expected = delegation.ReportCompleted
+		case delegation.ExecutionFailed:
+			expected, hasFailed = delegation.ReportFailed, true
+		case delegation.ExecutionBlocked:
+			expected, hasBlocked = delegation.ReportBlocked, true
+		case delegation.ExecutionCancelled:
+			expected, hasCancelled = delegation.ReportCancelled, true
+		default:
+			return "", fmt.Errorf("delegation task %s has unknown status %q", record.Task.ID, record.Status)
+		}
+		if record.Report == nil {
+			return "", fmt.Errorf("terminal delegation task %s has no report", record.Task.ID)
+		}
+		if err := record.Report.Validate(record.Task); err != nil {
+			return "", fmt.Errorf("validate report for delegation task %s: %w", record.Task.ID, err)
+		}
+		if record.Report.Status != expected {
+			return "", fmt.Errorf("delegation task %s status %q conflicts with report status %q", record.Task.ID, record.Status, record.Report.Status)
+		}
+	}
+	if hasRunning {
+		return "running", nil
+	}
+	if hasBlocked {
+		return "blocked", nil
+	}
+	if hasFailed {
+		return "failed", nil
+	}
+	if hasCancelled {
+		return "cancelled", nil
+	}
+	return "completed", nil
 }
