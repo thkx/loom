@@ -30,7 +30,7 @@ const delegateTasksSchema = `{
               "agent": {"type": "string"},
               "objective": {"type": "string"},
               "acceptance_criteria": {"type": "array", "items": {"type": "string"}},
-              "depends_on": {"type": "array", "items": {"type": "string"}},
+              "depends_on": {"type": "array", "items": {"type": "string"}}
             },
             "required": ["id", "agent", "objective"],
             "additionalProperties": false
