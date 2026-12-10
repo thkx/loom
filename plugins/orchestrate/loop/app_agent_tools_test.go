@@ -312,8 +312,9 @@ func TestBuildAgentWithExtraToolsRejectsGlobalRegistryCollision(t *testing.T) {
 	defer store.Close()
 
 	app := &App{
-		Host: host, Router: router.New(),
-		Gate: perm.NewGate(perm.PersonalIdentity()),
+		Host:     host,
+		Router:   router.New(),
+		Gate:     perm.NewGate(perm.PersonalIdentity()),
 		EventLog: store,
 	}
 	local := &api.Tool{Name: "list_agents"}
