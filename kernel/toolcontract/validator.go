@@ -121,7 +121,6 @@ func rejectRemoteReferences(value any) error {
 	return nil
 }
 
-
 // denyExternalSchemaLoader is a defense-in-depth boundary. Tool schemas may use
 // embedded/local references, but compilation must never fetch remote or filesystem
 // resources, including custom meta-schemas.
