@@ -6,7 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/thkx/loom/kernel/session"
 	"github.com/thkx/loom/plugins/orchestrate/dag"
+	"github.com/thkx/loom/plugins/orchestrate/planner"
 )
 
 // rejectingLock always fails Acquire -- used to verify that App.Resume gives up
@@ -110,5 +112,61 @@ func TestResumeSurfacesJobLockReleaseErrorAlongsideExecutionError(t *testing.T) 
 	}
 	if !errors.Is(err, releaseErr) {
 		t.Fatalf("expected lock release error to be surfaced, got %v", err)
+	}
+}
+
+type countingJobLock struct {
+	acquires int
+	releases int
+}
+
+func (l *countingJobLock) Acquire(context.Context, string, string) (bool, error) {
+	l.acquires++
+	return true, nil
+}
+func (l *countingJobLock) Release(context.Context, string, string) error {
+	l.releases++
+	return nil
+}
+func (l *countingJobLock) Renew(context.Context, string, string, time.Duration) error {
+	return nil
+}
+
+type failingJobStartStore struct{ jobTaskErrorStore }
+
+func (failingJobStartStore) JobStart(string, string, string, string) error {
+	return errors.New("stop after lock acquisition")
+}
+
+func TestRunSingleAgentAcquiresJobLockExactlyOnce(t *testing.T) {
+	lock := &countingJobLock{}
+	app := &App{
+		JobLock: lock,
+		Store:   failingJobStartStore{},
+		Sess:    session.NewRegistry(),
+	}
+	_, err := app.runSingleAgent(context.Background(), "general", "task")
+	if err == nil || err.Error() != "stop after lock acquisition" {
+		t.Fatalf("runSingleAgent error = %v, want JobStart sentinel", err)
+	}
+	if lock.acquires != 1 || lock.releases != 1 {
+		t.Fatalf("Job lock acquire/release = %d/%d, want 1/1", lock.acquires, lock.releases)
+	}
+}
+
+func TestRunDAGAcquiresJobLockAroundNewJob(t *testing.T) {
+	lock := &countingJobLock{}
+	app := &App{
+		JobLock: lock,
+		Store:   failingJobStartStore{},
+		Sess:    session.NewRegistry(),
+		Plan:    &planner.Planner{},
+	}
+	_, err := app.runDAG(context.Background(), "task")
+	if err == nil || err.Error() != "stop after lock acquisition" {
+		t.Fatalf("runDAG error = %v, want JobStart sentinel", err)
+	}
+	if lock.acquires != 1 || lock.releases != 1 {
+		t.Fatalf("Job lock acquire/release = %d/%d, want 1/1", lock.acquires, lock.releases)
 	}
 }
