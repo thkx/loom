@@ -2,6 +2,7 @@ package ctl
 
 import (
 	"context"
+	"encoding/json"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,7 @@ import (
 	"github.com/thkx/loom/plugins/orchestrate/executionview"
 
 	"github.com/thkx/loom/kernel/api"
+	"github.com/thkx/loom/kernel/eventlog"
 	"github.com/thkx/loom/plugins/orchestrate/loop"
 	"github.com/thkx/loom/plugins/store/sqlite"
 )
@@ -25,6 +27,24 @@ func TestHandleExecutionPageRendersSQLiteExecutionView(t *testing.T) {
 	}
 	defer store.Close()
 	if err := store.JobStart("page-job", "<inspect & verify>", "workspace-1", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	usage := api.Usage{
+		Prompt: 120, Completion: 30, TokenUsageAvailable: true,
+		CacheHit: 80, CacheMiss: 40, CacheUsageAvailable: true,
+		Reasoning: 12, ReasoningUsageAvailable: true,
+	}
+	payload, err := json.Marshal(map[string]any{
+		"request": api.Request{Messages: []api.Message{{Role: "user", Content: "private model prompt"}}},
+		"response": api.Response{Content: "private model output", Model: "test-model", Usage: usage},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AppendEvent(eventlog.Row{
+		ID: "page-model-call", SessionID: "page-job", Seq: 0,
+		Kind: string(api.EventModelCall), Time: time.Now(), Payload: string(payload),
+	}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -45,8 +65,13 @@ func TestHandleExecutionPageRendersSQLiteExecutionView(t *testing.T) {
 	if !strings.Contains(body, "<h1>Execution details</h1>") {
 		t.Fatalf("generic execution heading missing: %s", body)
 	}
-	if strings.Contains(body, "inspect") {
-		t.Fatalf("raw job task leaked into execution page: %s", body)
+	if strings.Contains(body, "inspect") || strings.Contains(body, "private model") {
+		t.Fatalf("raw task or model content leaked into execution page: %s", body)
+	}
+	for _, expected := range []string{"Input", "120", "Output", "30", "Total", "150", "Cache hit 80", "Cache miss 40", "Usage by agent"} {
+		if !strings.Contains(body, expected) {
+			t.Fatalf("expected usage detail %q missing from page: %s", expected, body)
+		}
 	}
 	job, found, err := store.ExecutionJob(req.Context(), "page-job")
 	if err != nil || !found {
