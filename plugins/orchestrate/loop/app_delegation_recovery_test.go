@@ -9,8 +9,8 @@ import (
 
 	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/kernel/eventlog"
-	"github.com/thkx/loom/kernel/session"
 	"github.com/thkx/loom/kernel/plugin"
+	"github.com/thkx/loom/kernel/session"
 	"github.com/thkx/loom/plugins/orchestrate/delegation"
 	"github.com/thkx/loom/plugins/store/sqlite"
 )
@@ -87,7 +87,6 @@ func TestRecoverChildKeepsUnknownOutcomeResumableAfterReconciliation(t *testing.
 		t.Fatalf("reconciled child should resume same Job, recovered=%v err=%v", recovered, err)
 	}
 }
-
 
 func TestRunChildKeepsMalformedHistoryNonTerminal(t *testing.T) {
 	store, err := sqlite.Open(":memory:")
