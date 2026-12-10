@@ -759,7 +759,7 @@ func cmdInspect(args []string) error {
 }
 
 func inspectExecutionView(dbPath, jobID string) ([]byte, error) {
-	store, err := sqlite.Open(dbPath)
+	store, err := sqlite.OpenReadOnly(dbPath)
 	if err != nil {
 		return nil, fmt.Errorf("打开 Loom 数据库失败: %w", err)
 	}
