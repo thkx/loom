@@ -202,7 +202,7 @@ ul{padding-left:20px}.issue{color:var(--red)}a{color:var(--accent)}footer{margin
 </div>{{else}}<p class="muted">Token usage unavailable or incomplete for this execution.</p>{{end}}
 {{if .Usage.CacheAvailable}}<p>Cache hit {{.Usage.CacheHit}} · Cache miss {{.Usage.CacheMiss}}</p>{{else}}<p class="muted">Cache metrics not reported for every model call.</p>{{end}}
 {{if .Usage.ReasoningAvailable}}<p>Reasoning tokens {{.Usage.Reasoning}}</p>{{end}}
-{{if .AgentUsage}}<h3>Usage by agent</h3>{{range .AgentUsage}}<div class="event"><strong>{{.Agent}}</strong><span>{{if .TokensAvailable}}Input {{.Prompt}} · Output {{.Completion}}{{else}}Token usage unavailable{{end}}{{if .CacheAvailable}} · Cache hit {{.CacheHit}} / miss {{.CacheMiss}}{{else}} · Cache unavailable{{end}}</span></div>{{end}}{{end}}
+{{if .AgentUsage}}<h3>Usage by agent</h3>{{range .AgentUsage}}<div class="event"><strong>{{.Agent}}</strong><span>{{if .TokensAvailable}}Input {{.Prompt}} · Output {{.Completion}} · Total {{add .Prompt .Completion}}{{else}}Token usage unavailable{{end}} · {{.Calls}} model call(s){{if .CacheAvailable}} · Cache hit {{.CacheHit}} / miss {{.CacheMiss}}{{else}} · Cache unavailable{{end}}</span></div>{{end}}{{end}}
 </section>
 <section class="panel"><h2>Activity · all agents</h2>{{if .Timeline}}{{range .Timeline}}<div class="event"><span class="muted">{{.Time.Format "15:04:05"}} · {{.Agent}} · #{{.Seq}}</span><span>{{.Summary}}</span></div>{{end}}{{else}}<p class="muted">No activity recorded.</p>{{end}}</section>
 {{if .IntegrityIssues}}<section class="panel"><h2 class="issue">Integrity issues</h2><ul>{{range .IntegrityIssues}}<li class="issue">{{.}}</li>{{end}}</ul></section>{{end}}
