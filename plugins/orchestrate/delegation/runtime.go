@@ -203,14 +203,14 @@ func (r *Runtime) executeOne(ctx context.Context, parentJobID, toolCallID string
 		return *execution.Report, nil
 	}
 
-	childID, _, _, err := r.Store.EnsureDelegatedJob(parentJobID, toolCallID, execution.Task.ID)
-	if err != nil {
-		return Report{}, fmt.Errorf("ensure child job for task %s: %w", execution.Task.ID, err)
+	// The child Job ID is already durable in the delegation plan. Acquire its
+	// execution lock before creating/exposing the Job in the Job store, otherwise a
+	// concurrent direct Resume could discover and claim it in the gap between
+	// EnsureDelegatedJob and Acquire.
+	childID := strings.TrimSpace(execution.ChildJobID)
+	if childID == "" {
+		return Report{}, fmt.Errorf("persisted child Job ID is missing for task %s", execution.Task.ID)
 	}
-	execution.ChildJobID = childID
-
-	// Child ownership covers recovery inspection, execution, terminal JobEnd, and
-	// report persistence. Direct Resume uses the same database-derived JobLock.
 	if r.JobLock != nil {
 		holder := fmt.Sprintf("delegation:%p", r)
 		ok, err := r.JobLock.Acquire(ctx, childID, holder)
@@ -226,6 +226,15 @@ func (r *Runtime) executeOne(ctx context.Context, parentJobID, toolCallID string
 			}
 		}()
 	}
+
+	ensuredChildID, _, _, err := r.Store.EnsureDelegatedJob(parentJobID, toolCallID, execution.Task.ID)
+	if err != nil {
+		return Report{}, fmt.Errorf("ensure child job for task %s: %w", execution.Task.ID, err)
+	}
+	if ensuredChildID != childID {
+		return Report{}, fmt.Errorf("persisted child Job ID changed for task %s: plan has %s, Job store returned %s", execution.Task.ID, childID, ensuredChildID)
+	}
+	execution.ChildJobID = childID
 	if execution.Status == ExecutionPlanned {
 		execution.Status = ExecutionRunning
 	}

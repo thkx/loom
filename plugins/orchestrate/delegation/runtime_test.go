@@ -386,6 +386,40 @@ func TestRuntimeResumesPartiallyCompletedParallelWave(t *testing.T) {
 	}
 }
 
+type lockObservingRuntimeStore struct {
+	*memoryRuntimeStore
+	contender        *coord.FileLock
+	lockHeldAtEnsure bool
+}
+
+func (s *lockObservingRuntimeStore) EnsureDelegatedJob(parent, call, task string) (string, string, bool, error) {
+	records, err := s.ListDelegationExecutions(parent, call)
+	if err != nil {
+		return "", "", false, err
+	}
+	var childID string
+	for _, record := range records {
+		if record.Task.ID == task {
+			childID = record.ChildJobID
+			break
+		}
+	}
+	if childID == "" {
+		return "", "", false, fmt.Errorf("missing planned child Job ID for %s", task)
+	}
+	ok, err := s.contender.Acquire(context.Background(), childID, "ensure-observer")
+	if err != nil {
+		return "", "", false, err
+	}
+	s.lockHeldAtEnsure = !ok
+	if ok {
+		if err := s.contender.Release(context.Background(), childID, "ensure-observer"); err != nil {
+			return "", "", false, err
+		}
+	}
+	return s.memoryRuntimeStore.EnsureDelegatedJob(parent, call, task)
+}
+
 type blockingChildExecutor struct {
 	started chan struct{}
 	release chan struct{}
@@ -422,7 +456,10 @@ func TestRuntimeChildLockExcludesDirectResumeUntilReportIsPersisted(t *testing.T
 		t.Fatal(err)
 	}
 
-	store := newMemoryRuntimeStore()
+	store := &lockObservingRuntimeStore{
+		memoryRuntimeStore: newMemoryRuntimeStore(),
+		contender:          resumeLock,
+	}
 	children := &blockingChildExecutor{
 		started: make(chan struct{}),
 		release: make(chan struct{}),
@@ -475,6 +512,9 @@ func TestRuntimeChildLockExcludesDirectResumeUntilReportIsPersisted(t *testing.T
 	}
 	if len(records) != 1 || records[0].Report == nil || records[0].Report.Status != ReportCompleted {
 		t.Fatalf("delegated report was not persisted before execution returned: %+v", records)
+	}
+	if !store.lockHeldAtEnsure {
+		t.Fatal("child Job was exposed in the Job store before delegation acquired its execution lock")
 	}
 
 	ok, err = resumeLock.Acquire(context.Background(), "stable-child-job", "direct-resume")
