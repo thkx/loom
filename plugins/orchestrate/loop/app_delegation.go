@@ -259,14 +259,20 @@ func (e delegatedChildExecutor) RunChild(ctx context.Context, execution delegati
 			// unresolved until explicit reconciliation rather than recording cancellation.
 			return delegation.Report{}, err
 		}
-		if errors.Is(err, context.Canceled) ||
-			errors.Is(err, session.ErrCanceledByUser) ||
-			errors.Is(err, session.ErrInterrupted) {
-			return e.finishChild(execution, "", err, delegation.ReportCancelled)
-		}
-		return e.finishChild(execution, "", err, delegation.ReportFailed)
+		return e.finishChild(execution, "", err, childFailureStatus(err))
 	}
 	return e.finishChild(execution, output, nil, delegation.ReportCompleted)
+}
+
+// childFailureStatus keeps confirmed cancellation distinct from ordinary failures.
+ // Unknown tool outcomes are handled before this classifier and must remain unresolved.
+func childFailureStatus(err error) delegation.ReportStatus {
+	if errors.Is(err, context.Canceled) ||
+		errors.Is(err, session.ErrCanceledByUser) ||
+		errors.Is(err, session.ErrInterrupted) {
+		return delegation.ReportCancelled
+	}
+	return delegation.ReportFailed
 }
 
 func (e delegatedChildExecutor) finishChild(execution delegation.Execution, output string, executionErr error, status delegation.ReportStatus) (delegation.Report, error) {
