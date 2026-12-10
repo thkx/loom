@@ -16,6 +16,7 @@ func TestExecToolPropagatesJobAndToolCallIdentity(t *testing.T) {
 	})
 
 	var gotJobID, gotToolCallID string
+	modelCalls := 0
 	tool := &api.Tool{
 		Name: "capture_identity", Declared: true, DefaultAction: api.Allow,
 		Fn: func(ctx context.Context, _ json.RawMessage) (string, error) {
@@ -29,6 +30,10 @@ func TestExecToolPropagatesJobAndToolCallIdentity(t *testing.T) {
 		Tools: map[string]*api.Tool{"capture_identity": tool},
 		Gate: gate,
 		Call: func(_ context.Context, req api.Request) (*api.Response, error) {
+			modelCalls++
+			if modelCalls > 1 {
+				return &api.Response{Content: "done", Model: "test-model"}, nil
+			}
 			if len(req.Tools) != 1 || req.Tools[0].Function.Name != "capture_identity" {
 				t.Fatalf("identity tool not exposed: %+v", req.Tools)
 			}
