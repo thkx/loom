@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-\t"time"
+	"time"
 
-\t"github.com/thkx/loom/plugins/orchestrate/delegation"
-\t"github.com/thkx/loom/plugins/orchestrate/executionview"
+	"github.com/thkx/loom/plugins/orchestrate/delegation"
+	"github.com/thkx/loom/plugins/orchestrate/executionview"
 
 	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/plugins/orchestrate/loop"
