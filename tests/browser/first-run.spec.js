@@ -58,7 +58,12 @@ test.beforeAll(async () => {
     let body = "";
     for await (const chunk of req) body += chunk;
     const request = body ? JSON.parse(body) : {};
-    const content = "Loom completed the browser-submitted goal.";
+    const isClassifier = (request.messages || []).some(message =>
+      message.role === "system" && String(message.content).includes("判断下面这句话属于哪一档")
+    );
+    const content = isClassifier
+      ? "single_agent"
+      : "Loom completed the browser-submitted goal.";
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify({
       id: "chatcmpl-browser-e2e",
@@ -146,4 +151,24 @@ test("first-run setup, connection test, save, goal submission, and final executi
   await expect(page.locator("body")).toContainText("Loom completed the browser-submitted goal.");
   await expect(page.locator("body")).not.toContainText("browser-test-key-not-a-real-secret");
   expect(providerRequests).toBeGreaterThanOrEqual(2);
+});
+
+
+test("single-Agent goal classification, execution, and final report", async ({ page }) => {
+  await page.goto(baseURL);
+  await page.locator("#task").fill("请为我写一段简短的项目介绍");
+  await page.getByRole("button", { name: "Submit goal" }).click();
+  await expect(page.getByRole("heading", { name: "Execution details" })).toBeVisible();
+
+  try {
+    await expect(page.locator("body")).toContainText("done", { timeout: 20000 });
+  } catch (error) {
+    throw new Error(`${error.message}\nWorker stderr:\n${workerStderr}\nProvider requests: ${providerRequests} ${JSON.stringify(providerRequestPaths)}`);
+  }
+  await expect(page.locator("body")).toContainText("general");
+  await expect(page.locator("body")).toContainText("Loom completed the browser-submitted goal.");
+  await expect(page.getByText("Model calls")).toBeVisible();
+  await expect(page.locator("body")).toContainText("Input22");
+  await expect(page.locator("body")).not.toContainText("browser-test-key-not-a-real-secret");
+  expect(providerRequests).toBeGreaterThanOrEqual(4);
 });
