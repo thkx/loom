@@ -43,9 +43,9 @@ func TestRunDirectWithIDPersistsDurableJobLifecycle(t *testing.T) {
 	}
 
 	app := &App{
-		Store: store,
-		Router: modelRouter,
-		WorkspaceID: "workspace-1",
+		Store:         store,
+		Router:        modelRouter,
+		WorkspaceID:   "workspace-1",
 		WorkspacePath: t.TempDir(),
 	}
 	const jobID = "reserved-job-id"
