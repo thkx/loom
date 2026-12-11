@@ -5,8 +5,8 @@ import (
 	"errors"
 	"path/filepath"
 	"sync"
-	"testing"
 	"sync/atomic"
+	"testing"
 	"time"
 
 	"github.com/thkx/loom/plugins/store/sqlite"
@@ -153,7 +153,6 @@ func TestWorkerPanicMarksClaimedJobFailed(t *testing.T) {
 		t.Fatalf("Run error = %v", err)
 	}
 }
-
 
 func TestSeparateWorkersShareAtomicSQLiteClaim(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "shared.db")
