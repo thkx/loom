@@ -12,11 +12,11 @@ import (
 )
 
 type settingsPageData struct {
-	Settings modelconfig.PublicConfig
-	Saved bool
-	Tested bool
+	Settings   modelconfig.PublicConfig
+	Saved      bool
+	Tested     bool
 	TestFailed bool
-	Error string
+	Error      string
 }
 
 var settingsPageTemplate = template.Must(template.New("settings").Parse(`<!doctype html>
@@ -67,9 +67,9 @@ func (s *SubmissionServer) handleSettingsPage(w http.ResponseWriter, r *http.Req
 	}
 	query := r.URL.Query()
 	data := settingsPageData{
-		Settings: s.Settings.Public(),
-		Saved: query.Get("saved") == "1",
-		Tested: query.Get("tested") == "1",
+		Settings:   s.Settings.Public(),
+		Saved:      query.Get("saved") == "1",
+		Tested:     query.Get("tested") == "1",
 		TestFailed: query.Get("failed") == "1",
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -121,15 +121,21 @@ func (s *SubmissionServer) handleSettingsTest(w http.ResponseWriter, r *http.Req
 
 func parseSettingsForm(w http.ResponseWriter, r *http.Request) (modelconfig.Config, error) {
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
-	if err := r.ParseForm(); err != nil { return modelconfig.Config{}, err }
+	if err := r.ParseForm(); err != nil {
+		return modelconfig.Config{}, err
+	}
 	for key, values := range r.PostForm {
-		if key != "provider" && key != "base_url" && key != "api_key" && key != "model" { return modelconfig.Config{}, errors.New("unknown field") }
-		if len(values) != 1 { return modelconfig.Config{}, errors.New("duplicate field") }
+		if key != "provider" && key != "base_url" && key != "api_key" && key != "model" {
+			return modelconfig.Config{}, errors.New("unknown field")
+		}
+		if len(values) != 1 {
+			return modelconfig.Config{}, errors.New("duplicate field")
+		}
 	}
 	return modelconfig.Config{
 		Provider: strings.TrimSpace(r.PostForm.Get("provider")),
-		BaseURL: strings.TrimSpace(r.PostForm.Get("base_url")),
-		APIKey: r.PostForm.Get("api_key"),
-		Model: strings.TrimSpace(r.PostForm.Get("model")),
+		BaseURL:  strings.TrimSpace(r.PostForm.Get("base_url")),
+		APIKey:   r.PostForm.Get("api_key"),
+		Model:    strings.TrimSpace(r.PostForm.Get("model")),
 	}, nil
 }
