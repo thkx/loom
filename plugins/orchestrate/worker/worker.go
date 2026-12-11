@@ -14,7 +14,7 @@ import (
 )
 
 type QueueStore interface {
-	ListQueuedJobs(limit int) ([]sqlite.QueuedJob, error)
+	ListQueuedJobsForWorkspace(workspaceID string, limit int) ([]sqlite.QueuedJob, error)
 	ClaimQueuedJob(id string) (bool, error)
 	FailRunningJob(id, reason string) (bool, error)
 	CancelRunningJob(id, reason string) (bool, error)
@@ -24,6 +24,7 @@ type Runner func(context.Context, sqlite.QueuedJob) error
 
 type Worker struct {
 	Store        QueueStore
+	WorkspaceID  string
 	RunJob       Runner
 	Concurrency  int
 	BatchSize    int
@@ -97,7 +98,7 @@ func (w *Worker) Run(ctx context.Context) error {
 			if limit > available {
 				limit = available
 			}
-			jobs, err := w.Store.ListQueuedJobs(limit)
+			jobs, err := w.Store.ListQueuedJobsForWorkspace(w.WorkspaceID, limit)
 			if err != nil {
 				wg.Wait()
 				return fmt.Errorf("list queued Jobs: %w", err)
