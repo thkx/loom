@@ -112,6 +112,27 @@ func TestSetupTracingCreatesPrivateFile(t *testing.T) {
 	closeFn := setupTracing()
 	closeFn()
 
+	assertTraceFilePrivate(t, path)
+}
+
+func TestSetupTracingRestrictsExistingFilePermissions(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "trace.jsonl")
+	if err := os.WriteFile(path, []byte("existing trace\\n"), 0o644); err != nil {
+		t.Fatalf("create existing trace file: %v", err)
+	}
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatalf("set permissive mode: %v", err)
+	}
+	t.Setenv("LOOM_TRACE", path)
+
+	closeFn := setupTracing()
+	closeFn()
+
+	assertTraceFilePrivate(t, path)
+}
+
+func assertTraceFilePrivate(t *testing.T, path string) {
+	t.Helper()
 	info, err := os.Stat(path)
 	if err != nil {
 		t.Fatalf("stat trace file: %v", err)
