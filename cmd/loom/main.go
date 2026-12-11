@@ -660,6 +660,7 @@ func cmdWorker(args []string) {
 	workDir := fs.String("workdir", "", "此 Worker 服务的 workspace 根目录")
 	concurrency := fs.Int("concurrency", 1, "最大并发 Job 数；v1 默认 1")
 	poll := fs.Duration("poll", 250*time.Millisecond, "队列轮询间隔")
+	jobTimeout := fs.Duration("job-timeout", 30*time.Minute, "单个 Job 最长执行时间；0 表示不限时")
 	submitAddr := fs.String("submit", "127.0.0.1:8788", "本机任务提交 API 地址；空字符串关闭")
 	noLinUCB := fs.Bool("no-linucb", false, "关闭 LinUCB 模型路由学习")
 	sandboxMode := fs.String("sandbox", "local", "工具执行隔离模式")
@@ -670,6 +671,9 @@ func cmdWorker(args []string) {
 	}
 	if *concurrency != 1 {
 		fatal(fmt.Errorf("当前 Worker 服务共享一个 App/Router，v1 只允许 -concurrency 1；多 Job 并发将在每 Job 独立 Runtime 后开放"))
+	}
+	if *jobTimeout < 0 {
+		fatal(fmt.Errorf("-job-timeout 不能小于 0"))
 	}
 	root, workspaceID, err := resolveWorkspace(*workDir)
 	if err != nil {
@@ -711,7 +715,7 @@ func cmdWorker(args []string) {
 		defer submitListener.Close()
 	}
 	w := &worker.Worker{
-		Store: queueStore, WorkspaceID: workspaceID, Concurrency: *concurrency, BatchSize: *concurrency, PollInterval: *poll,
+		Store: queueStore, WorkspaceID: workspaceID, Concurrency: *concurrency, BatchSize: *concurrency, PollInterval: *poll, JobTimeout: *jobTimeout,
 		RunJob: func(jobCtx context.Context, job sqlite.QueuedJob) error {
 			if job.WorkspaceID != workspaceID {
 				return fmt.Errorf("queued Job workspace does not match this worker")
