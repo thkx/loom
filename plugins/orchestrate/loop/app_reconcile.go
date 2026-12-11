@@ -95,7 +95,7 @@ func (a *App) ResolveToolAttempt(ctx context.Context, jobID, stepID, callID, res
 	}
 	workspaceID, workspacePath, err := a.Store.JobWorkspace(jobID)
 	if err != nil {
-		return  fmt.Errorf("read job workspace: %w", err)
+		return fmt.Errorf("read job workspace: %w", err)
 	}
 	if workspaceID != a.WorkspaceID {
 		return fmt.Errorf("job %s belongs to workspace %q, not current workspace %q", jobID, workspacePath, a.WorkspacePath)
