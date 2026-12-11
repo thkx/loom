@@ -58,19 +58,75 @@ test.beforeAll(async () => {
     let body = "";
     for await (const chunk of req) body += chunk;
     const request = body ? JSON.parse(body) : {};
-    const isClassifier = (request.messages || []).some(message =>
+    const messages = request.messages || [];
+    const isClassifier = messages.some(message =>
       message.role === "system" && String(message.content).includes("判断下面这句话属于哪一档")
     );
-    const content = isClassifier
-      ? "single_agent"
-      : "Loom completed the browser-submitted goal.";
+    const isDynamicGoal = messages.some(message =>
+      message.role === "user" &&
+      (String(message.content).includes("动态委派验收") ||
+        String(message.content).includes("Completed prerequisite reports:"))
+    );
+    const hasDelegationTool = (request.tools || []).some(tool =>
+      tool.function && tool.function.name === "delegate_tasks"
+    );
+    const toolResultContent = messages
+      .filter(message => message.role === "tool")
+      .map(message => String(message.content))
+      .join("\\n");
+    const hasToolResult = toolResultContent.length > 0;
+    const hasResearchDependency = messages.some(message =>
+      message.role === "user" &&
+      String(message.content).includes("Completed prerequisite reports:") &&
+      String(message.content).includes("Child Agent completed delegated research.")
+    );
+    let message;
+    if (isClassifier) {
+      message = { role: "assistant", content: isDynamicGoal ? "dynamic_plan" : "single_agent" };
+    } else if (isDynamicGoal && hasDelegationTool && !hasToolResult) {
+      const plan = {
+        version: 1,
+        tasks: [{
+          id: "research-summary",
+          agent: "general",
+          objective: "为动态委派验收任务完成第一步研究，并输出初步证据摘要。",
+          acceptance_criteria: ["输出一段简短研究摘要"]
+        }, {
+          id: "synthesis-summary",
+          agent: "general",
+          objective: "基于前一步的研究报告，形成最终综合结论。",
+          acceptance_criteria: ["明确引用前一步报告中的结论"],
+          depends_on: ["research-summary"]
+        }]
+      };
+      message = {
+        role: "assistant",
+        content: "",
+        tool_calls: [{
+          id: "call_delegate_browser",
+          type: "function",
+          function: { name: "delegate_tasks", arguments: JSON.stringify({ plan }) }
+        }]
+      };
+    } else if (isDynamicGoal && hasToolResult) {
+      message = {
+        role: "assistant",
+        content: "Parent received delegated reports: " + toolResultContent
+      };
+    } else if (isDynamicGoal && !hasDelegationTool && hasResearchDependency) {
+      message = { role: "assistant", content: "Child synthesis report based on the research result." };
+    } else if (isDynamicGoal && !hasDelegationTool) {
+      message = { role: "assistant", content: "Child Agent completed delegated research." };
+    } else {
+      message = { role: "assistant", content: "Loom completed the browser-submitted goal." };
+    }
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify({
       id: "chatcmpl-browser-e2e",
       object: "chat.completion",
       created: 1,
       model: request.model || "browser-test-model",
-      choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }],
+      choices: [{ index: 0, message, finish_reason: "stop" }],
       usage: { prompt_tokens: 11, completion_tokens: 9, total_tokens: 20 }
     }));
   });
@@ -171,4 +227,24 @@ test("single-Agent goal classification, execution, and final report", async ({ p
   await expect(page.locator("body")).toContainText("Input22");
   await expect(page.locator("body")).not.toContainText("browser-test-key-not-a-real-secret");
   expect(providerRequests).toBeGreaterThanOrEqual(4);
+});
+
+
+test("dynamic delegation persists child execution and parent validates its report", async ({ page }) => {
+  await page.goto(baseURL);
+  await page.locator("#task").fill("请进行动态委派验收：先让子 Agent 研究，再由你整合结果。");
+  await page.getByRole("button", { name: "Submit goal" }).click();
+  await expect(page.getByRole("heading", { name: "Execution details" })).toBeVisible();
+
+  try {
+    await expect(page.locator("body")).toContainText("done", { timeout: 30000 });
+  } catch (error) {
+    throw new Error(`${error.message}\\nWorker stderr:\\n${workerStderr}\\nProvider requests: ${providerRequests} ${JSON.stringify(providerRequestPaths)}`);
+  }
+  await expect(page.locator("body")).toContainText("general");
+  await expect(page.locator("body")).toContainText("Child Agent completed delegated research.");
+  await expect(page.locator("body")).toContainText("Child synthesis report based on the research result.");
+  await expect(page.getByText("Model calls")).toBeVisible();
+  await expect(page.locator("body")).not.toContainText("browser-test-key-not-a-real-secret");
+  expect(providerRequests).toBeGreaterThanOrEqual(9);
 });
