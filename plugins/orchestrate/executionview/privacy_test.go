@@ -12,10 +12,10 @@ func TestSummarizeReconciliationDoesNotExposeOperatorNote(t *testing.T) {
 	const privateNote = "private operator note with sensitive incident details"
 	event := api.SessionEvent{
 		SessionID: "job-1",
-		Seq: 4,
-		Kind: api.EventToolAttemptReconciled,
-		Time: time.Now(),
-		Payload: []byte(`{"id":"tool-call-1","resolution":"` + privateNote + `"}`),
+		Seq:       4,
+		Kind:      api.EventToolAttemptReconciled,
+		Time:      time.Now(),
+		Payload:   []byte(`{"id":"tool-call-1","resolution":"` + privateNote + `"}`),
 	}
 	got, err := summarizeEvent(event)
 	if err != nil {
