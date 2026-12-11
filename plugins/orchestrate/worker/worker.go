@@ -30,8 +30,8 @@ type Worker struct {
 	Concurrency  int
 	BatchSize    int
 	PollInterval time.Duration
-	// JobTimeout bounds one execution, including graceful-shutdown draining.
-	// A non-positive value disables the timeout.
+	// JobTimeout sets a cooperative cancellation deadline for one execution,
+	// including graceful-shutdown draining. A non-positive value disables it.
 	JobTimeout time.Duration
 	OnError    func(error)
 }
