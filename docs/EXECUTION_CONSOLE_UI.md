@@ -15,7 +15,7 @@ D3 的近期目标是让已有执行过程可观察，而不是提前实现完�
 - 首页 / 和 /ui 提供目标输入框，说明 Loom 会负责后续规划和 Agent 组织；用户不必先选择 Agent 或 Workflow。
 - 提交通过浏览器表单 POST /jobs，复用现有持久化队列入口；成功后 303 跳转到对应执行详情。
 - 首页展示当前 workspace 最近 10 个 Job，队列/运行中时每 10 秒刷新；/ui/jobs 保留最近任务列表。
-- 当前入口依赖本机 Worker 和已有的模型环境配置；模型/API Key 的 UI 配置、工作区选择、预算设置、需要人工处理事项的聚合仍未实现。
+- 当前入口依赖本机 Worker；首次使用可从首页进入 `/ui/settings` 配置 OpenAI-compatible Provider、Base URL、API Key 和 Model ID，并进行连接测试。工作区选择、预算设置、需要人工处理事项的聚合仍未实现。
 - 目标创建先限定在 Worker 当前绑定的单一 workspace，不在首页伪造跨工作区选择能力。
 
 ### Execution（D3 核心）
@@ -91,10 +91,10 @@ D3 不虚构 Usage 数据，也不为 UI 临时估算 Token。先审查并补齐
 - 在 Worker 的 loopback SubmissionServer 增加 / 和 /ui 首页。
 - 浏览器表单与 JSON POST /jobs 共用同一校验和 durable reservation；表单成功后跳转到该 Job 的执行详情。
 - 首页仅展示当前 workspace 最近 10 个任务，并在存在 queued/claimed/running Job 时刷新；不自行维护任务状态。
-- 不让用户预选 Agent 数量、Agent 类型或 Workflow；暂不提供跨 workspace 选择和模型凭据配置。
+- 不让用户预选 Agent 数量、Agent 类型或 Workflow；不提供跨 workspace 选择。Provider/Model/API Key 本地设置已在独立 D4-B 切片实现，详见运维文档。
 - 自动化覆盖首页路由、表单验证、队列持久化、跳转、workspace 隔离和刷新行为。
 
-### 验收原则
+### D4-B：首次使用与本地 Provider/Model 设置（已实现于 PR #94）\n\n- 首页检测 API Key 是否配置；未配置时引导到设置页并阻止浏览器提交目标。\n- 设置页只支持 OpenAI-compatible Provider，提供 Base URL、API Key、Model ID、密钥保留和连接测试。\n- 本地密钥存于 OS 用户配置目录，不进入工作区、Job/Event 或 HTML；环境变量覆盖时设置页只读。\n- 保存后通过 `Router.Apply` 原子替换运行时路由，后续调用无需重启 Worker。\n- 测试覆盖本地持久化、密钥脱敏、环境覆盖、连接测试和 same-origin 请求保护。\n\n### 验收原则
 
 1. 页面显示与只读 ExecutionView 一致，刷新和重启后不产生第二份状态。
 2. 多次委派、动态任务数、部分完成、失败、取消和完整性问题都能正确呈现。
