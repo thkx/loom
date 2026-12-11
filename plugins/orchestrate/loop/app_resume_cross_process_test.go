@@ -62,8 +62,9 @@ func TestResumeWaitsForCrossProcessExecutionOwnerBeforeRecovery(t *testing.T) {
 	}
 	waited := make(chan error, 1)
 	go func() { waited <- cmd.Wait() }()
+	processWaited := false
 	t.Cleanup(func() {
-		if cmd.ProcessState == nil || !cmd.ProcessState.Exited() {
+		if !processWaited {
 			_ = cmd.Process.Kill()
 			<-waited
 		}
@@ -102,6 +103,7 @@ func TestResumeWaitsForCrossProcessExecutionOwnerBeforeRecovery(t *testing.T) {
 	if err := <-waited; err == nil {
 		t.Fatal("expected lock-holder process to be terminated")
 	}
+	processWaited = true
 
 	// The helper process is now gone, so the OS lock must be released. Resume
 	// should acquire it, recover the interrupted Job, and then stop because this
