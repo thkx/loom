@@ -85,4 +85,3 @@ func TestExecutorCancellationKillsDescendantProcesses(t *testing.T) {
 		t.Fatalf("stat descendant completion marker: %v", err)
 	}
 }
-
