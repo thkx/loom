@@ -231,3 +231,52 @@ func TestAgentDoesNotRetryToolAfterUnknownErrorInSameRun(t *testing.T) {
 		t.Fatalf("model was called %d times; it must not automatically retry an unknown tool outcome", modelCalls)
 	}
 }
+
+
+func TestExecToolPreservesDiagnosticsWhenOutcomeIsUnknown(t *testing.T) {
+	log := &memLog{}
+	gate := perm.NewGate(perm.PersonalIdentity())
+	gate.RegisterOwner("run_command", func(string, json.RawMessage) (api.Action, string) {
+		return api.Allow, ""
+	})
+	const output = "stdout:\nFAIL TestExample\nstderr:\ncompile error"
+	agent := &Agent{
+		Def: api.AgentDef{Name: "coder"},
+		Tools: map[string]*api.Tool{
+			"run_command": {
+				Name: "run_command", Declared: true, DefaultAction: api.Allow,
+				Fn: func(context.Context, json.RawMessage) (string, error) {
+					return output, errors.New("command exited with status 1")
+				},
+			},
+		},
+		Gate: gate, Log: eventlog.New(log, "job-diagnostic-output"),
+	}
+	got, err := agent.execTool(context.Background(), nil, api.ToolCall{
+		ID: "run-1",
+		Function: struct {
+			Name      string `json:"name"`
+			Arguments string `json:"arguments"`
+		}{Name: "run_command", Arguments: "{}"},
+	})
+	if err == nil || !errors.Is(err, ErrToolOutcomeUnknown) {
+		t.Fatalf("execTool error = %v, want unknown outcome", err)
+	}
+	if !strings.Contains(got, output) {
+		t.Fatalf("tool response lost command diagnostics: %q", got)
+	}
+	if len(log.events) != 2 || log.events[0].Kind != api.EventToolAttemptStarted || log.events[1].Kind != api.EventToolCall {
+		t.Fatalf("expected durable start and result events, got %+v", log.events)
+	}
+	var outcome struct {
+		Result    string `json:"result"`
+		Executed  bool   `json:"executed"`
+		Completed bool   `json:"completed"`
+	}
+	if err := json.Unmarshal(log.events[1].Payload, &outcome); err != nil {
+		t.Fatalf("decode tool result event: %v", err)
+	}
+	if outcome.Result != output || !outcome.Executed || outcome.Completed {
+		t.Fatalf("diagnostics must be retained without marking the outcome complete: %+v", outcome)
+	}
+}
