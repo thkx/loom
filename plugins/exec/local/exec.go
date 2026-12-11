@@ -57,12 +57,11 @@ func (e *Executor) Run(ctx context.Context, dir, cmdName string, args []string) 
 	// CommandContext 默认只杀直接子进程。若子进程创建了后代并继承了输出管道，
 	// Wait 可能一直等到后代退出；因此必须在 context 取消回调里同步终止整个进程组。
 	cmd.Cancel = func() error {
-		if cmd.Process == nil {
-			return os.ErrProcessDone
-		}
-		killGroup(cmd)
-		return nil
+		return killGroup(cmd)
 	}
+	// Bound pipe-drain time if a process or descendant fails to exit after cancellation.
+	// This prevents Run from waiting forever on inherited stdout/stderr handles.
+	cmd.WaitDelay = 2 * time.Second
 
 	stdout := newBoundedBuffer(e.maxOut())
 	stderr := newBoundedBuffer(e.maxOut())
@@ -73,7 +72,13 @@ func (e *Executor) Run(ctx context.Context, dir, cmdName string, args []string) 
 		// Cancel 回调负责及时杀进程组；这里再执行一次作为兜底。
 		killGroup(cmd)
 		if errors.Is(cctx.Err(), context.DeadlineExceeded) {
+			if runErr != nil && !errors.Is(runErr, context.DeadlineExceeded) {
+				return stdout.String(), stderr.String(), fmt.Errorf("命令执行超时（%s）: %s（终止结果: %v）", timeout, cmdName, runErr)
+			}
 			return stdout.String(), stderr.String(), fmt.Errorf("命令执行超时（%s）: %s", timeout, cmdName)
+		}
+		if runErr != nil && !errors.Is(runErr, cctx.Err()) {
+			return stdout.String(), stderr.String(), fmt.Errorf("命令已取消: %w（终止结果: %v）", cctx.Err(), runErr)
 		}
 		return stdout.String(), stderr.String(), fmt.Errorf("命令已取消: %w", cctx.Err())
 	}
