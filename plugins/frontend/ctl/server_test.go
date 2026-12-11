@@ -13,6 +13,7 @@ import (
 
 	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/plugins/approval"
+	"github.com/thkx/loom/plugins/store/sqlite"
 )
 
 // fakeIdentity 是 api.IdentityProvider 的可编程假实现——driveable from each test so we
@@ -227,5 +228,84 @@ func TestListenLoopbackRejectsExplicitNonLoopbackAddress(t *testing.T) {
 	if err == nil {
 		listener.Close()
 		t.Fatal("expected wildcard listener to be rejected")
+	}
+}
+
+ 
+func TestExecutionReadEndpointsExposeSanitizedViews(t *testing.T) {
+	store, err := sqlite.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open sqlite store: %v", err)
+	}
+	defer store.Close()
+	if err := store.JobStart("job-api", "private task prompt must not leak", "", ""); err != nil {
+		t.Fatalf("JobStart: %v", err)
+	}
+	if err := store.SetJobAgent("job-api", "planner"); err != nil {
+		t.Fatalf("SetJobAgent: %v", err)
+	}
+	s := &Server{ExecutionReader: store}
+
+	listReq := httptest.NewRequest(http.MethodGet, "/executions", nil)
+	listW := httptest.NewRecorder()
+	s.handleExecutions(listW, listReq)
+	if listW.Code != http.StatusOK {
+		t.Fatalf("list status = %d: %s", listW.Code, listW.Body.String())
+	}
+	if bytes.Contains(listW.Body.Bytes(), []byte("private task prompt")) {
+		t.Fatal("list endpoint leaked raw task text")
+	}
+	var jobs []sqlite.ExecutionJob
+	if err := json.Unmarshal(listW.Body.Bytes(), &jobs); err != nil {
+		t.Fatalf("decode list response: %v", err)
+	}
+	if len(jobs) != 1 || jobs[0].ID != "job-api" {
+		t.Fatalf("unexpected job list: %+v", jobs)
+	}
+
+	detailReq := httptest.NewRequest(http.MethodGet, "/execution?id=job-api", nil)
+	detailW := httptest.NewRecorder()
+	s.handleExecution(detailW, detailReq)
+	if detailW.Code != http.StatusOK {
+		t.Fatalf("detail status = %d: %s", detailW.Code, detailW.Body.String())
+	}
+	if bytes.Contains(detailW.Body.Bytes(), []byte("private task prompt")) {
+		t.Fatal("detail endpoint leaked raw task text")
+	}
+	var view sqlite.ExecutionView
+	if err := json.Unmarshal(detailW.Body.Bytes(), &view); err != nil {
+		t.Fatalf("decode detail response: %v", err)
+	}
+	if view.Job.ID != "job-api" || view.Job.Agent != "planner" {
+		t.Fatalf("unexpected execution view: %+v", view.Job)
+	}
+}
+
+func TestExecutionReadEndpointsRequireIDAndReader(t *testing.T) {
+	s := &Server{}
+	missingID := httptest.NewRequest(http.MethodGet, "/execution", nil)
+	missingIDW := httptest.NewRecorder()
+	s.handleExecution(missingIDW, missingID)
+	if missingIDW.Code != http.StatusNotFound {
+		t.Fatalf("missing reader status = %d, want 404", missingIDW.Code)
+	}
+
+	store, err := sqlite.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open sqlite store: %v", err)
+	}
+	defer store.Close()
+	s.ExecutionReader = store
+	emptyID := httptest.NewRequest(http.MethodGet, "/execution?id=%20", nil)
+	emptyIDW := httptest.NewRecorder()
+	s.handleExecution(emptyIDW, emptyID)
+	if emptyIDW.Code != http.StatusBadRequest {
+		t.Fatalf("empty ID status = %d, want 400", emptyIDW.Code)
+	}
+	unknownID := httptest.NewRequest(http.MethodGet, "/execution?id=missing", nil)
+	unknownIDW := httptest.NewRecorder()
+	s.handleExecution(unknownIDW, unknownID)
+	if unknownIDW.Code != http.StatusNotFound {
+		t.Fatalf("unknown ID status = %d, want 404", unknownIDW.Code)
 	}
 }
