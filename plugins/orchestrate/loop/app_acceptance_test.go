@@ -374,6 +374,7 @@ func TestResumeContinuesPendingDAGSteps(t *testing.T) {
 	defer host.Shutdown()
 
 	app := &App{
+		WorkspaceID: "workspace-acceptance", WorkspacePath: root,
 		Host: host, Router: llm, Store: store,
 		Gate: perm.NewGate(perm.PersonalIdentity()),
 		Sess: session.NewRegistry(), EventLog: store,
