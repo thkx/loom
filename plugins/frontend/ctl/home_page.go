@@ -6,7 +6,6 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/thkx/loom/plugins/modelconfig"
 	"github.com/thkx/loom/plugins/store/sqlite"
 )
 
