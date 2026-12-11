@@ -297,14 +297,15 @@ func summarizeEvent(event api.SessionEvent) (Event, error) {
 		out.Summary = fmt.Sprintf("tool call outcome: action=%s approved=%t", payload.Action, payload.Approved)
 	case api.EventToolAttemptReconciled:
 		var payload struct {
-			ID         string `json:"id"`
-			Resolution string `json:"resolution"`
+			ID string `json:"id"`
 		}
 		if err := json.Unmarshal(event.Payload, &payload); err != nil {
 			return Event{}, err
 		}
 		out.ToolCallID = payload.ID
-		out.Summary = "tool attempt reconciled: " + payload.Resolution
+		// Reconciliation notes are operator/user-provided text. Keep them in the
+		// private event log, but never copy them into the presentation projection.
+		out.Summary = "tool attempt reconciled"
 	case api.EventStepBoundary:
 		out.Summary = "agent step boundary"
 	default:
