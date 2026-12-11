@@ -122,8 +122,8 @@ func TestSettingsRoutesRemainBehindLoopbackAndSameOriginGuard(t *testing.T) {
 
 	resp, err := client.Get(baseURL + "/ui/settings")
 	if err != nil {
-			t.Fatal(err)
-		}
+		t.Fatal(err)
+	}
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("settings GET status = %d", resp.StatusCode)
@@ -143,7 +143,9 @@ func TestSettingsRoutesRemainBehindLoopbackAndSameOriginGuard(t *testing.T) {
 	crossSite := post("http://attacker.example")
 	crossSite.Header.Set("Sec-Fetch-Site", "cross-site")
 	resp, err = client.Do(crossSite)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("cross-site settings POST status = %d", resp.StatusCode)
