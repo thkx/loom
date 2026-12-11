@@ -3,8 +3,10 @@ package worker
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"sync"
 	"testing"
+	"sync/atomic"
 	"time"
 
 	"github.com/thkx/loom/plugins/store/sqlite"
@@ -149,6 +151,72 @@ func TestWorkerPanicMarksClaimedJobFailed(t *testing.T) {
 	cancel()
 	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Fatalf("Run error = %v", err)
+	}
+}
+
+
+func TestSeparateWorkersShareAtomicSQLiteClaim(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "shared.db")
+	storeA, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer storeA.Close()
+	storeB, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer storeB.Close()
+
+	if err := storeA.ReserveJob("shared", "task", "workspace-a", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+
+	var calls atomic.Int32
+	started := make(chan struct{}, 2)
+	release := make(chan struct{})
+	runner := func(context.Context, sqlite.QueuedJob) error {
+		calls.Add(1)
+		started <- struct{}{}
+		<-release
+		return nil
+	}
+	workers := []*Worker{
+		{Store: storeA, WorkspaceID: "workspace-a", Concurrency: 1, PollInterval: 2 * time.Millisecond, RunJob: runner},
+		{Store: storeB, WorkspaceID: "workspace-a", Concurrency: 1, PollInterval: 2 * time.Millisecond, RunJob: runner},
+	}
+	ctxA, cancelA := context.WithCancel(context.Background())
+	defer cancelA()
+	ctxB, cancelB := context.WithCancel(context.Background())
+	defer cancelB()
+	done := make(chan error, len(workers))
+	for _, w := range workers {
+		go func(w *Worker, ctx context.Context) { done <- w.Run(ctx) }(w, map[*Worker]context.Context{workers[0]: ctxA, workers[1]: ctxB}[w])
+	}
+
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		close(release)
+		t.Fatal("neither Worker claimed the queued Job")
+	}
+	time.Sleep(75 * time.Millisecond)
+	if got := calls.Load(); got != 1 {
+		close(release)
+		t.Fatalf("Runner calls across separate SQLite connections = %d, want exactly 1", got)
+	}
+	close(release)
+	cancelA()
+	cancelB()
+	for range workers {
+		select {
+		case err := <-done:
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("Worker.Run error = %v, want context.Canceled", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("Worker did not stop")
+		}
 	}
 }
 
