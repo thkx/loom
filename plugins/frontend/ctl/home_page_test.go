@@ -83,8 +83,9 @@ func TestHomePageShowsGoalEntryAndWorkspaceRecentJobs(t *testing.T) {
 func TestHomePageRejectsUnknownPathAndMethod(t *testing.T) {
 	s := &SubmissionServer{History: &recordingHistory{}}
 	for _, tc := range []struct {
-		path, method string
-		want          int
+		path   string
+		method string
+		want   int
 	}{
 		{path: "/unknown", method: http.MethodGet, want: http.StatusNotFound},
 		{path: "/", method: http.MethodPost, want: http.StatusMethodNotAllowed},
