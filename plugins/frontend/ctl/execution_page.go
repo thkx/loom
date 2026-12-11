@@ -235,7 +235,7 @@ func (s *Server) handleExecutionPage(w http.ResponseWriter, r *http.Request) {
 	}
 	view, err := s.App.ExecutionView(r.Context(), jobID)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		http.Error(w, "execution view could not be loaded", http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
