@@ -217,11 +217,19 @@ func TestWorkerRunReservedTaskHoldsCrossProcessLockUntilProcessExit(t *testing.T
 	}
 
 	requestStarted := make(chan struct{})
+	releaseRequest := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		close(requestStarted)
-		<-r.Context().Done()
+		select {
+		case <-r.Context().Done():
+		case <-releaseRequest:
+		}
 	}))
-	defer server.Close()
+	defer func() {
+		close(releaseRequest)
+		server.CloseClientConnections()
+		server.Close()
+	}()
 
 	ready := filepath.Join(dir, "running")
 	cmd, waited, _ := startWorkerProcess(t, dbPath, workspace, "running", ready, server.URL)
@@ -261,6 +269,8 @@ func TestWorkerRunReservedTaskHoldsCrossProcessLockUntilProcessExit(t *testing.T
 	if err := <-waited; err == nil {
 		t.Fatal("expected Worker process to be killed")
 	}
+	close(releaseRequest)
+	server.CloseClientConnections()
 	if _, err := app.Resume(context.Background(), jobID); err == nil {
 		t.Fatal("expected Resume to stop after recovery because replay dependencies are not configured")
 	}
