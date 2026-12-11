@@ -150,8 +150,15 @@ func setupTracing() func() {
 		fmt.Fprintln(os.Stderr, "警告：打开追踪日志文件失败，追踪已关闭：", err)
 		return func() {}
 	}
+	// OpenFile 的 perm 参数只作用于新建文件；已有文件可能仍然对组/其他用户可读。
+	// 在启用 exporter 前显式收紧权限，失败时关闭文件并禁用追踪，避免继续写入不安全目标。
+	if err := f.Chmod(0o600); err != nil {
+		_ = f.Close()
+		fmt.Fprintln(os.Stderr, "警告：收紧追踪日志文件权限失败，追踪已关闭：", err)
+		return func() {}
+	}
 	trace.SetDefaultExporter(trace.NewJSONLExporter(f))
-	return func() { f.Close() }
+	return func() { _ = f.Close() }
 }
 
 // extractEnvFlag 在子命令自己的 flag.FlagSet 解析之前，先单独摘出全局的 -env <path>，
