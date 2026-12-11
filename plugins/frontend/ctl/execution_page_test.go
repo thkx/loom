@@ -338,7 +338,6 @@ func TestExecutionPageDoesNotRenderPrivateChildContent(t *testing.T) {
 	}
 }
 
-
 func TestExecutionHandlersDoNotExposeInternalReadErrors(t *testing.T) {
 	store, err := sqlite.Open(filepath.Join(t.TempDir(), "loom.db"))
 	if err != nil {
