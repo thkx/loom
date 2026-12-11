@@ -69,6 +69,9 @@ test.beforeAll(async () => {
       tool.function && tool.function.name === "delegate_tasks"
     );
     const hasToolResult = messages.some(message => message.role === "tool");
+    const hasExpectedChildReport = messages.some(message =>
+      message.role === "tool" && String(message.content).includes("Child Agent completed delegated research.")
+    );
     let message;
     if (isClassifier) {
       message = { role: "assistant", content: isDynamicGoal ? "dynamic_plan" : "single_agent" };
@@ -92,7 +95,7 @@ test.beforeAll(async () => {
           function: { name: "delegate_tasks", arguments: JSON.stringify({ plan }) }
         }]
       };
-    } else if (isDynamicGoal && hasDelegationTool && hasToolResult) {
+    } else if (isDynamicGoal && hasDelegationTool && hasExpectedChildReport) {
       message = {
         role: "assistant",
         content: "Parent validated child report: Child Agent completed delegated research."
