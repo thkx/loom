@@ -1,6 +1,6 @@
 # D3：执行控制台 UI 设计基线
 
-状态：设计基线；基于 D1 只读 ExecutionView 和 D2 `GET /execution?job=<id>`。本阶段先交付可用的执行详情界面，不把未来完整 Autonomous Workspace 首页误写成已实现能力。
+状态：D3 执行详情与 Home 首个可提交入口已实现；基于 D1 只读 ExecutionView 和 D2 GET /execution?job=<id>。Home 当前提供目标提交和最近任务入口，不代表完整的资源管理/配置/任务控制台已完成。
 
 ## 1. 产品目标
 
@@ -10,12 +10,13 @@ D3 的近期目标是让已有执行过程可观察，而不是提前实现完�
 
 ## 2. 信息架构
 
-### Home（后续产品入口）
+### Home（首个可提交入口已实现）
 
-- 首次使用：一个清晰的目标输入入口，简短解释“描述想完成的结果，Loom 负责规划和执行”。
-- 回访用户：正在进行的目标、需要用户处理的事项、最近交付。
-- 不要求用户先配置 Agent 数量、模型或 Workflow。
-- 目标创建/提交涉及权限、预算、工作区选择和执行生命周期，不属于只读 D3 的实现范围。
+- 首页 / 和 /ui 提供目标输入框，说明 Loom 会负责后续规划和 Agent 组织；用户不必先选择 Agent 或 Workflow。
+- 提交通过浏览器表单 POST /jobs，复用现有持久化队列入口；成功后 303 跳转到对应执行详情。
+- 首页展示当前 workspace 最近 10 个 Job，队列/运行中时每 10 秒刷新；/ui/jobs 保留最近任务列表。
+- 当前入口依赖本机 Worker 和已有的模型环境配置；模型/API Key 的 UI 配置、工作区选择、预算设置、需要人工处理事项的聚合仍未实现。
+- 目标创建先限定在 Worker 当前绑定的单一 workspace，不在首页伪造跨工作区选择能力。
 
 ### Execution（D3 核心）
 
@@ -84,6 +85,14 @@ D3 不虚构 Usage 数据，也不为 UI 临时估算 Token。先审查并补齐
 - 先验证 Provider 返回字段和现有持久化链路。
 - 数据缺失时明确显示不可用；不推断、不重复计数。
 - Cache hit/miss 是 input 的细分。
+
+### D4-A：Autonomous Workspace 首页与目标提交（首版已实现）
+
+- 在 Worker 的 loopback SubmissionServer 增加 / 和 /ui 首页。
+- 浏览器表单与 JSON POST /jobs 共用同一校验和 durable reservation；表单成功后跳转到该 Job 的执行详情。
+- 首页仅展示当前 workspace 最近 10 个任务，并在存在 queued/claimed/running Job 时刷新；不自行维护任务状态。
+- 不让用户预选 Agent 数量、Agent 类型或 Workflow；暂不提供跨 workspace 选择和模型凭据配置。
+- 自动化覆盖首页路由、表单验证、队列持久化、跳转、workspace 隔离和刷新行为。
 
 ### 验收原则
 
