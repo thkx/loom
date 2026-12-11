@@ -125,15 +125,15 @@ func TestListQueuedJobsReturnsOnlyQueuedJobsWithinLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(jobs) != 1 || jobs[0].ID != "job-a" {
-		t.Fatalf("first queued Job = %+v, want job-a", jobs)
+	if len(jobs) != 1 || jobs[0].ID != "job-c" {
+		t.Fatalf("first queued Job = %+v, want job-c", jobs)
 	}
 	all, err := store.ListQueuedJobs(10)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(all) != 2 || all[0].ID != "job-a" || all[1].ID != "job-c" {
-		t.Fatalf("queued Jobs = %+v, want [job-a job-c]", all)
+	if len(all) != 2 || all[0].ID != "job-c" || all[1].ID != "job-a" {
+		t.Fatalf("queued Jobs = %+v, want [job-c job-a]", all)
 	}
 	if _, err := store.ListQueuedJobs(0); err == nil {
 		t.Fatal("expected non-positive queue limit to be rejected")
