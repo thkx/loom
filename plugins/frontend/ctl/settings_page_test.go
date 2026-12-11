@@ -3,10 +3,11 @@ package ctl
 import (
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"net"
-	"os"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -21,9 +22,13 @@ func TestSettingsPageNeverRendersAPIKey(t *testing.T) {
 	s := &SubmissionServer{Settings: manager}
 	w := httptest.NewRecorder()
 	s.handleSettingsPage(w, httptest.NewRequest(http.MethodGet, "/ui/settings", nil))
-	if w.Code != http.StatusOK { t.Fatalf("status = %d", w.Code) }
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d", w.Code)
+	}
 	body := w.Body.String()
-	if strings.Contains(body, "private-secret") { t.Fatal("settings page leaked API key") }
+	if strings.Contains(body, "private-secret") {
+		t.Fatal("settings page leaked API key")
+	}
 	if !strings.Contains(body, "Leave blank to keep the current key") || !strings.Contains(body, "model-a") {
 		t.Fatalf("settings page missing configured state: %s", body)
 	}
@@ -37,8 +42,8 @@ func TestSettingsUpdatePersistsAndAppliesWithoutEchoingKey(t *testing.T) {
 	form := url.Values{
 		"provider": {"openai-compatible"},
 		"base_url": {modelconfig.DefaultBaseURL},
-		"api_key": {""},
-		"model": {"new-model"},
+		"api_key":  {""},
+		"model":    {"new-model"},
 	}
 	req := httptest.NewRequest(http.MethodPost, "/settings", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -48,11 +53,15 @@ func TestSettingsUpdatePersistsAndAppliesWithoutEchoingKey(t *testing.T) {
 		t.Fatalf("response = %d location=%q body=%s", w.Code, w.Header().Get("Location"), w.Body.String())
 	}
 	stored, err := modelconfig.Load(path)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if stored.Model != "new-model" || stored.APIKey != "preserve-secret" {
 		t.Fatalf("stored settings = %#v", stored)
 	}
-	if strings.Contains(w.Body.String(), "preserve-secret") { t.Fatal("save response leaked API key") }
+	if strings.Contains(w.Body.String(), "preserve-secret") {
+		t.Fatal("save response leaked API key")
+	}
 }
 
 func TestSettingsEnvironmentOverrideCannotBeChangedInUI(t *testing.T) {
@@ -64,7 +73,9 @@ func TestSettingsEnvironmentOverrideCannotBeChangedInUI(t *testing.T) {
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
 	s.handleSettingsUpdate(w, req)
-	if w.Code != http.StatusConflict { t.Fatalf("status = %d, want 409", w.Code) }
+	if w.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409", w.Code)
+	}
 }
 
 func TestSettingsConnectionTestUsesCandidateWithoutReturningProviderBody(t *testing.T) {
@@ -86,9 +97,13 @@ func TestSettingsConnectionTestUsesCandidateWithoutReturningProviderBody(t *test
 	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/ui/settings?tested=1" {
 		t.Fatalf("response = %d location=%q", w.Code, w.Header().Get("Location"))
 	}
-	if auth != "Bearer candidate-secret" { t.Fatalf("authorization header = %q", auth) }
+	if auth != "Bearer candidate-secret" {
+		t.Fatalf("authorization header = %q", auth)
+	}
 	body, _ := json.Marshal(manager.Public())
-	if strings.Contains(string(body), "candidate-secret") { t.Fatal("public config leaked candidate key") }
+	if strings.Contains(string(body), "candidate-secret") {
+		t.Fatal("public config leaked candidate key")
+	}
 }
 
 func TestSettingsRoutesRemainBehindLoopbackAndSameOriginGuard(t *testing.T) {
@@ -97,7 +112,9 @@ func TestSettingsRoutesRemainBehindLoopbackAndSameOriginGuard(t *testing.T) {
 		modelconfig.Config{Provider: modelconfig.ProviderOpenAICompatible, BaseURL: modelconfig.DefaultBaseURL, APIKey: "existing-key", Model: "old-model"}, false)
 	s := &SubmissionServer{Settings: manager}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	done := make(chan error, 1)
 	go func() { done <- s.Serve(listener) }()
 	defer func() { _ = listener.Close(); <-done }()
@@ -105,9 +122,13 @@ func TestSettingsRoutesRemainBehindLoopbackAndSameOriginGuard(t *testing.T) {
 	client := &http.Client{CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
 
 	resp, err := client.Get(baseURL + "/ui/settings")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+			t.Fatal(err)
+		}
 	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusOK { t.Fatalf("settings GET status = %d", resp.StatusCode) }
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("settings GET status = %d", resp.StatusCode)
+	}
 
 	form := url.Values{"provider": {"openai-compatible"}, "base_url": {modelconfig.DefaultBaseURL}, "model": {"new-model"}}
 	post := func(origin string) *http.Request {
@@ -123,14 +144,22 @@ func TestSettingsRoutesRemainBehindLoopbackAndSameOriginGuard(t *testing.T) {
 	resp, err = client.Do(crossSite)
 	if err != nil { t.Fatal(err) }
 	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusForbidden { t.Fatalf("cross-site settings POST status = %d", resp.StatusCode) }
-	if _, err := os.Stat(path); !os.IsNotExist(err) { t.Fatalf("cross-site request wrote settings file: %v", err) }
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("cross-site settings POST status = %d", resp.StatusCode)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("cross-site request wrote settings file: %v", err)
+	}
 
 	resp, err = client.Do(post(baseURL))
 	if err != nil { t.Fatal(err) }
 	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusSeeOther { t.Fatalf("same-origin settings POST status = %d", resp.StatusCode) }
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("same-origin settings POST status = %d", resp.StatusCode)
+	}
 	stored, err := modelconfig.Load(path)
 	if err != nil { t.Fatal(err) }
-	if stored.Model != "new-model" || stored.APIKey != "existing-key" { t.Fatalf("saved settings = %#v", stored) }
+	if stored.Model != "new-model" || stored.APIKey != "existing-key" {
+		t.Fatalf("saved settings = %#v", stored)
+	}
 }
