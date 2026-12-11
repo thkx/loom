@@ -154,7 +154,8 @@ func (s *Server) handleSteer(w http.ResponseWriter, r *http.Request) {
 	}
 	err := s.App.Steer(req.Job, loop.SteerOptions{Text: req.Text, Interrupt: req.Interrupt, Step: req.Step})
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		// Keep storage and execution diagnostics out of the local HTTP response.
+		http.Error(w, "execution view could not be loaded", http.StatusInternalServerError)
 		return
 	}
 	fmt.Fprintln(w, "ok")
