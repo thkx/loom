@@ -154,3 +154,52 @@ func TestResumeRejectsLegacyJobWithoutWorkspaceIdentity(t *testing.T) {
 		t.Fatalf("expected unbound legacy job to be rejected, got %v", err)
 	}
 }
+
+type recoveryTrackingStore struct {
+	*fakeJobStore
+	recoverCalls int
+}
+
+func (f *recoveryTrackingStore) RecoverJob(string) (int64, error) {
+	f.recoverCalls++
+	return 1, nil
+}
+
+func TestResumeValidatesWorkspaceBeforeRecoveryMutation(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		appID     string
+		jobID     string
+		wantError bool
+	}{
+		{name: "foreign workspace rejected", appID: "workspace-b", jobID: "workspace-a-job", wantError: true},
+		{name: "unscoped app cannot recover workspace job", appID: "", jobID: "workspace-a-job", wantError: true},
+		{name: "matching workspace may recover", appID: "workspace-a", jobID: "workspace-a-job", wantError: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			base := newFakeJobStore()
+			base.tasks[tc.jobID] = "continue task"
+			base.workspaceIDs[tc.jobID] = "workspace-a"
+			base.workspacePaths[tc.jobID] = "/work/a"
+			base.steps[tc.jobID] = map[string]dag.StepRow{
+				"inspect": {Status: string(dag.Done), Output: "already completed"},
+			}
+			store := &recoveryTrackingStore{fakeJobStore: base}
+			app := &App{Store: store, WorkspaceID: tc.appID, WorkspacePath: "/work/current"}
+
+			_, err := app.Resume(context.Background(), tc.jobID)
+			if tc.wantError {
+				if err == nil || !strings.Contains(err.Error(), "workspace") {
+					t.Fatalf("expected Workspace rejection, got %v", err)
+				}
+				if store.recoverCalls != 0 {
+					t.Fatalf("RecoverJob called %d times before Workspace rejection", store.recoverCalls)
+				}
+				return
+			}
+			if store.recoverCalls != 1 {
+				t.Fatalf("RecoverJob calls = %d, want 1", store.recoverCalls)
+			}
+		})
+	}
+}
