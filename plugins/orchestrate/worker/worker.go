@@ -15,7 +15,7 @@ import (
 
 type QueueStore interface {
 	ListQueuedJobsForWorkspace(workspaceID string, limit int) ([]sqlite.QueuedJob, error)
-	ClaimQueuedJob(id string) (bool, error)
+	ClaimQueuedJobForWorkspace(id, workspaceID string) (bool, error)
 	FailRunningJob(id, reason string) (bool, error)
 	CancelRunningJob(id, reason string) (bool, error)
 }
@@ -119,7 +119,7 @@ func (w *Worker) Run(ctx context.Context) error {
 					<-slots
 					break
 				}
-				claimed, err := w.Store.ClaimQueuedJob(job.ID)
+				claimed, err := w.Store.ClaimQueuedJobForWorkspace(job.ID, w.WorkspaceID)
 				if err != nil {
 					<-slots
 					report(fmt.Errorf("claim queued Job %s: %w", job.ID, err))
