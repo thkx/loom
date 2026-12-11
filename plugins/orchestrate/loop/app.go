@@ -136,10 +136,10 @@ func (a *App) RunTask(parent context.Context, agentName, task string) (string, e
 	return a.runTask(parent, "", agentName, task)
 }
 
-// RunTaskWithID runs a task under a caller-reserved durable Job ID. This is the
-// entry point for future asynchronous/UI submission: the caller can persist and
-// return the ID before execution begins, while this method preserves the same
-// classification and execution semantics as RunTask.
+// RunTaskWithID runs a task under a caller-reserved Job ID. An asynchronous
+// submission layer can allocate the ID before launching this method in a worker;
+// the selected execution path persists the Job when it begins. Classification
+// and execution semantics remain the same as RunTask.
 func (a *App) RunTaskWithID(parent context.Context, jobID, agentName, task string) (string, error) {
 	if strings.TrimSpace(jobID) == "" {
 		return "", fmt.Errorf("job ID is required")
