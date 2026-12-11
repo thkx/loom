@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -218,6 +219,8 @@ func TestWorkerRunReservedTaskHoldsCrossProcessLockUntilProcessExit(t *testing.T
 
 	requestStarted := make(chan struct{})
 	releaseRequest := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseRequest) }) }
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		close(requestStarted)
 		select {
@@ -226,7 +229,7 @@ func TestWorkerRunReservedTaskHoldsCrossProcessLockUntilProcessExit(t *testing.T
 		}
 	}))
 	defer func() {
-		close(releaseRequest)
+		release()
 		server.CloseClientConnections()
 		server.Close()
 	}()
@@ -269,6 +272,7 @@ func TestWorkerRunReservedTaskHoldsCrossProcessLockUntilProcessExit(t *testing.T
 	if err := <-waited; err == nil {
 		t.Fatal("expected Worker process to be killed")
 	}
+	release()
 	if _, err := app.Resume(context.Background(), jobID); err == nil {
 		t.Fatal("expected Resume to stop after recovery because replay dependencies are not configured")
 	}
