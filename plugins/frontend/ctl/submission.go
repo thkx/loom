@@ -24,7 +24,7 @@ type JobQueue interface {
 // SubmissionServer accepts tasks and durably queues them before acknowledging.
 // It intentionally exposes no execution or filesystem capabilities.
 type JobHistory interface {
-	ListJobSummaries(limit int) ([]sqlite.JobSummary, error)
+	ListJobSummariesForWorkspace(workspaceID string, limit int) ([]sqlite.JobSummary, error)
 }
 
 type SubmissionServer struct {
@@ -88,7 +88,7 @@ func (s *SubmissionServer) handleJobs(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = parsed
 	}
-	items, err := s.History.ListJobSummaries(limit)
+	items, err := s.History.ListJobSummariesForWorkspace(s.WorkspaceID, limit)
 	if err != nil {
 		http.Error(w, "job history could not be loaded", http.StatusInternalServerError)
 		return
