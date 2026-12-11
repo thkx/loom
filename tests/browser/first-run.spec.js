@@ -82,8 +82,7 @@ test.beforeAll(async () => {
           id: "research-summary",
           agent: "general",
           objective: "为动态委派验收任务整理一份简短、准确的子任务报告。",
-          acceptance_criteria: ["输出一段简短结论"],
-          depends_on: []
+          acceptance_criteria: ["输出一段简短结论"]
         }]
       };
       message = {
