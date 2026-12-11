@@ -13,6 +13,7 @@ import (
 	"github.com/thkx/loom/plugins/store/sqlite"
 
 	"github.com/thkx/loom/kernel/session"
+	"github.com/thkx/loom/plugins/orchestrate/loop"
 )
 
 // JobQueue is the narrow durable capability required by the task submission API.
@@ -27,6 +28,7 @@ type JobHistory interface {
 }
 
 type SubmissionServer struct {
+	App           *loop.App
 	Queue         JobQueue
 	History       JobHistory
 	WorkspaceID   string
@@ -58,6 +60,9 @@ func (s *SubmissionServer) Serve(listener net.Listener) error {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/jobs", s.handleJobs)
+	ui := &Server{App: s.App}
+	mux.HandleFunc("/ui/jobs", ui.handleJobsPage)
+	mux.HandleFunc("/ui/execution", ui.handleExecutionPage)
 	return http.Serve(listener, localRequestGuard(mux))
 }
 
