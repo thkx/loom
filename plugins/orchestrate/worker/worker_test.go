@@ -293,6 +293,52 @@ func TestSeparateWorkersExecuteDifferentJobsConcurrently(t *testing.T) {
 	}
 }
 
+
+func TestNewWorkerDoesNotAutomaticallyRetryPreviouslyRunningJob(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "crashed-worker.db")
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	if err := store.ReserveJob("interrupted", "publish release", "workspace-a", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := store.ClaimQueuedJobForWorkspace("interrupted", "workspace-a")
+	if err != nil || !claimed {
+		t.Fatalf("simulate prior Worker claim: claimed=%v err=%v", claimed, err)
+	}
+
+	var calls atomic.Int32
+	w := &Worker{
+		Store: store, WorkspaceID: "workspace-a", Concurrency: 1, PollInterval: 2 * time.Millisecond,
+		RunJob: func(context.Context, sqlite.QueuedJob) error {
+			calls.Add(1)
+			return nil
+		},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	time.Sleep(75 * time.Millisecond)
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Worker.Run error = %v, want context.Canceled", err)
+	}
+
+	status, _, _, err := store.JobResult("interrupted")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != "running" {
+		t.Fatalf("interrupted Job status = %q, want running for explicit recovery", status)
+	}
+	if got := calls.Load(); got != 0 {
+		t.Fatalf("new Worker automatically retried interrupted Job %d times; want 0", got)
+	}
+}
+
 func TestWorkerClaimsOnlyJobsInConfiguredWorkspace(t *testing.T) {
 	q := newMemoryQueue("local", "foreign", "legacy")
 	q.workspaceIDs["local"] = "workspace-a"
