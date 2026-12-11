@@ -70,7 +70,7 @@ func TestHomePageShowsGoalEntryAndWorkspaceRecentJobs(t *testing.T) {
 	for _, want := range []string{
 		"What would you like to get done?", `<form method="post" action="/jobs">`,
 		`<textarea id="task" name="task"`, "review the current project",
-		"/ui/execution?job=active-job", "/ui/jobs",
+		"/ui/execution?job=active-job", "/ui/jobs", "/ui/settings", "Set up your model provider", "Configure a model to start",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("home page missing %q: %s", want, body)

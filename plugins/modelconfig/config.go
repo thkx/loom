@@ -33,6 +33,7 @@ type PublicConfig struct {
 	BaseURL    string `json:"base_url"`
 	Model      string `json:"model"`
 	Configured bool   `json:"configured"`
+	Source     string `json:"source"`
 }
 
 func Defaults() Config {
@@ -67,12 +68,19 @@ func (c Config) Validate() error {
 
 func Load(path string) (Config, error) {
 	c := Defaults()
+	info, statErr := os.Lstat(path)
+	if statErr == nil && info.Mode()&os.ModeSymlink != 0 {
+		return Config{}, errors.New("model settings file must not be a symbolic link")
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return c, nil
 		}
 		return Config{}, fmt.Errorf("read model settings: %w", err)
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		return Config{}, fmt.Errorf("protect model settings file: %w", err)
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
@@ -101,6 +109,9 @@ func Save(path string, c Config) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create settings directory: %w", err)
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		return fmt.Errorf("protect settings directory: %w", err)
 	}
 	tmp, err := os.CreateTemp(dir, ".loom-model-settings-*")
 	if err != nil {

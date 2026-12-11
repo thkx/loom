@@ -415,4 +415,4 @@ Postgres 实现和 `IdentityProvider` 的 team 实现需要真实 Postgres + Go 
 
 - [x] Worker loopback UI 首页（/、/ui）：描述目标、查看当前 workspace 最近任务。
 - [x] 浏览器表单提交复用 durable POST /jobs 队列入口，校验与 JSON API 一致，提交后跳转执行详情。
-- [ ] 首页浏览器端到端验证；首次启动时的 Provider/Model/API Key 本地配置体验仍待设计与实现。
+- [x] 首次启动 Provider/Model/API Key 本地配置体验：已实现设置页、连接测试、密钥脱敏、环境变量只读覆盖和 Router 热更新。\n- [ ] 首页、设置页和目标提交的真实浏览器端到端验证；CI 当前覆盖 HTTP/SQLite 集成，不等同于 Playwright 等真实浏览器引擎验收。

@@ -70,6 +70,7 @@ import (
 	"github.com/thkx/loom/plugins/llm/router"
 	"github.com/thkx/loom/plugins/mcp"
 	"github.com/thkx/loom/plugins/model/openai"
+	"github.com/thkx/loom/plugins/modelconfig"
 	"github.com/thkx/loom/plugins/orchestrate/intent"
 	"github.com/thkx/loom/plugins/orchestrate/loop"
 	"github.com/thkx/loom/plugins/orchestrate/planner"
@@ -414,9 +415,22 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 	}
 	host.Register(researchPack)
 
-	baseURL := envOr("LOOM_API_BASE", "https://api.openai.com/v1")
-	apiKeys := strings.Split(envOr("LOOM_API_KEY", ""), ",")
-	model := envOr("LOOM_MODEL", "gpt-4o-mini")
+	settingsPath, err := modelconfig.DefaultPath()
+	if err != nil {
+		fatal(fmt.Errorf("解析本地模型配置路径失败: %w", err))
+	}
+	modelSettings, _, err := modelconfig.StartupConfig(settingsPath)
+	if err != nil {
+		fatal(fmt.Errorf("读取本地模型配置失败: %w", err))
+	}
+	baseURL := modelSettings.BaseURL
+	model := modelSettings.Model
+	apiKeys := []string{}
+	if rawKeys := envOr("LOOM_API_KEY", ""); rawKeys != "" {
+		apiKeys = strings.Split(rawKeys, ",")
+	} else if modelSettings.APIKey != "" {
+		apiKeys = []string{modelSettings.APIKey}
+	}
 	planModel := envOr("LOOM_PLAN_MODEL", model)
 
 	prov := openai.New(baseURL)
@@ -427,7 +441,7 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 		}
 	}
 	if len(keys) == 0 {
-		fmt.Fprintln(os.Stderr, "警告：未设置 LOOM_API_KEY，模型调用会失败（骨架演示，不影响架构校验）")
+		fmt.Fprintln(os.Stderr, "警告：尚未配置模型 API Key；请在 Loom Workspace Settings 中配置，或设置 LOOM_API_KEY")
 	}
 
 	// coder_reviewed 的校验路由默认和生成一样，想避免"同一个模型自己审查自己"可以配
@@ -688,6 +702,15 @@ func cmdWorker(args []string) {
 	sandbox := sandboxOpts{Mode: *sandboxMode, Image: *sandboxImage, Network: "none"}
 	app, _, _, closeApp := buildApp(*dbPath, root, 0, nil, nil, *noLinUCB, sandbox, false)
 	defer closeApp()
+	settingsPath, err := modelconfig.DefaultPath()
+	if err != nil {
+		fatal(fmt.Errorf("解析本地模型配置路径失败: %w", err))
+	}
+	modelSettings, envOverride, err := modelconfig.StartupConfig(settingsPath)
+	if err != nil {
+		fatal(fmt.Errorf("读取本地模型配置失败: %w", err))
+	}
+	settingsManager := modelconfig.NewManager(settingsPath, app.Router, modelSettings, envOverride)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -695,7 +718,7 @@ func cmdWorker(args []string) {
 	var submitListener interface{ Close() error }
 	if strings.TrimSpace(*submitAddr) != "" {
 		submission := &ctl.SubmissionServer{
-			App: app, Queue: queueStore, History: queueStore, WorkspaceID: workspaceID, WorkspacePath: root, Addr: *submitAddr,
+			App: app, Queue: queueStore, History: queueStore, WorkspaceID: workspaceID, WorkspacePath: root, Addr: *submitAddr, Settings: settingsManager,
 		}
 		listener, err := submission.Listen()
 		if err != nil {
