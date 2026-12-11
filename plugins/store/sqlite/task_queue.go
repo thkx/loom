@@ -26,7 +26,7 @@ func (s *Store) ReserveJob(id, task, workspaceID, workspacePath string) error {
 		return fmt.Errorf("task is required")
 	}
 	_, err := s.DB.Exec(`INSERT INTO jobs(id,task,status,workspace_id,workspace_path,created_at)
-		VALUES(?,?,?,?,?,'queued')`, id, task, workspaceID, workspacePath, time.Now().Unix())
+		VALUES(?,?,'queued',?,?,?)`, id, task, workspaceID, workspacePath, time.Now().Unix())
 	if err != nil {
 		return fmt.Errorf("reserve Job %s: %w", id, err)
 	}
