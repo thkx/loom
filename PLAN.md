@@ -47,6 +47,20 @@
   ReAct 循环/工具调用四条关键路径，`LOOM_TRACE` 开启导出
 - 本地验证：`go build`/`go test` 通过（修复了 2 处真实编译错误），本地验证成功
 
+## 新增方向：Agent 可观测性（架构基线已建立）
+
+Agent 可观测性是 Runtime 的基础能力，不只是 Insights 图表。现有实现已经具备 append-only Session Event、分层 trace span/Exporter、SQLite 脱敏 projection、只读 ExecutionView 和单 Job 时间线；当前重点是审计覆盖缺口与关联链路，而不是重复造一套事件系统。
+
+设计基线与交付顺序见 [docs/AGENT_OBSERVABILITY.md](docs/AGENT_OBSERVABILITY.md)。实施分为：
+1. 审计现有事件/span 覆盖和 parent/child trace correlation；
+2. 补充缺失的分类、计划修订、任务状态、恢复/最终化等结构化事实；
+3. 在默认 Noop 保持不变的前提下接入 opt-in 本地 JSONL trace sink（有界存储/轮转）；
+4. 将阶段、决策原因、耗时和失败结果呈现在现有 ExecutionView；
+5. 基于持久化事实构建跨 Job Insights；
+6. 通过动态 replan、部分失败、超时、取消、恢复和未知工具结果验证。
+
+不采集或展示隐藏 chain-of-thought；只记录面向用户/运维的短 reason code 与结构化决策摘要。遥测不默认上传远端，也不得改变 Job 恢复和副作用安全语义。
+
 ---
 
 ## 阶段一：补齐测试覆盖的明显空白（优先级：高）—— ✅ 已完成
