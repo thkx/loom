@@ -63,11 +63,29 @@ func (s *Store) ClaimQueuedJob(id string) (bool, error) {
 // ListQueuedJobs returns durable work in FIFO order. The caller controls the
 // batch size so queue inspection cannot accidentally load an unbounded backlog.
 func (s *Store) ListQueuedJobs(limit int) ([]QueuedJob, error) {
+	return s.listQueuedJobs(nil, limit)
+}
+
+// ListQueuedJobsForWorkspace returns queued Jobs for exactly one workspace.
+// An empty workspace ID selects only legacy/unscoped Jobs.
+func (s *Store) ListQueuedJobsForWorkspace(workspaceID string, limit int) ([]QueuedJob, error) {
+	return s.listQueuedJobs(&workspaceID, limit)
+}
+
+func (s *Store) listQueuedJobs(workspaceID *string, limit int) ([]QueuedJob, error) {
 	if limit <= 0 {
 		return nil, fmt.Errorf("queue limit must be positive")
 	}
-	rows, err := s.DB.Query(`SELECT id,task,agent,workspace_id,workspace_path,created_at
-		FROM jobs WHERE status='queued' ORDER BY created_at,rowid LIMIT ?`, limit)
+	query := `SELECT id,task,agent,workspace_id,workspace_path,created_at
+		FROM jobs WHERE status='queued'`
+	args := []any{}
+	if workspaceID != nil {
+		query += " AND workspace_id = ?"
+		args = append(args, *workspaceID)
+	}
+	query += " ORDER BY created_at,rowid LIMIT ?"
+	args = append(args, limit)
+	rows, err := s.DB.Query(query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list queued Jobs: %w", err)
 	}
