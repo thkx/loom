@@ -108,7 +108,8 @@ func TestWorkerJobTimeoutBoundsGracefulShutdown(t *testing.T) {
 			close(started)
 			<-ctx.Done()
 			jobResult <- ctx.Err()
-			return ctx.Err()
+			// Some providers normalize a deadline cancellation to Canceled.
+			return context.Canceled
 		},
 	}
 	ctx, cancel := context.WithCancel(context.Background())
