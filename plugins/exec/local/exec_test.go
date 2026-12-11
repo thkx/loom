@@ -3,7 +3,9 @@ package local
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -112,6 +114,40 @@ func TestLocalExecutorHelperProcess(t *testing.T) {
 	case strings.Contains(args, "emit"):
 		_, _ = os.Stdout.Write([]byte(strings.Repeat("o", 4096)))
 		_, _ = os.Stderr.Write([]byte(strings.Repeat("e", 4096)))
+		os.Exit(0)
+	case strings.Contains(args, "child-descendant") && len(os.Args) >= 4:
+		started := os.Args[len(os.Args)-3]
+		survived := os.Args[len(os.Args)-2]
+		pidFile := os.Args[len(os.Args)-1]
+		if err := os.WriteFile(pidFile, []byte(fmt.Sprintf("%d", os.Getpid())), 0o600); err != nil {
+			os.Exit(3)
+		}
+		if err := os.WriteFile(started, []byte("started"), 0o600); err != nil {
+			os.Exit(3)
+		}
+		time.Sleep(750 * time.Millisecond)
+		_ = os.WriteFile(survived, []byte("survived"), 0o600)
+		os.Exit(0)
+	case strings.Contains(args, "spawn-descendant") && len(os.Args) >= 4:
+		started := os.Args[len(os.Args)-3]
+		survived := os.Args[len(os.Args)-2]
+		pidFile := os.Args[len(os.Args)-1]
+		child := exec.Command(os.Args[0], "-test.run=^TestLocalExecutorHelperProcess$", "--", "child-descendant", started, survived, pidFile)
+		child.Stdout, child.Stderr = os.Stdout, os.Stderr
+		if err := child.Start(); err != nil {
+			os.Exit(4)
+		}
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			if _, err := os.Stat(started); err == nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				os.Exit(5)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		time.Sleep(30 * time.Second)
 		os.Exit(0)
 	case strings.Contains(args, "wait") && len(os.Args) > 0:
 		marker := os.Args[len(os.Args)-1]
