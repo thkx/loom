@@ -37,13 +37,16 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/thkx/loom/kernel/api"
@@ -70,6 +73,7 @@ import (
 	"github.com/thkx/loom/plugins/orchestrate/intent"
 	"github.com/thkx/loom/plugins/orchestrate/loop"
 	"github.com/thkx/loom/plugins/orchestrate/planner"
+	"github.com/thkx/loom/plugins/orchestrate/worker"
 	"github.com/thkx/loom/plugins/pack/code"
 	"github.com/thkx/loom/plugins/pack/files"
 	"github.com/thkx/loom/plugins/pack/general"
@@ -100,6 +104,8 @@ func main() {
 	switch sub {
 	case "run":
 		cmdRun(rest)
+	case "worker":
+		cmdWorker(rest)
 	case "resume":
 		cmdResume(rest)
 	case "reconcile":
@@ -646,6 +652,65 @@ func cmdMemoryExport(args []string) error {
 	fmt.Fprintf(os.Stderr, "已导出 workspace %s：jobs=%d steps=%d events=%d -> %s\n",
 		workspaceID, summary.Jobs, summary.Steps, summary.Events, *outPath)
 	return nil
+}
+
+func cmdWorker(args []string) {
+	fs := flag.NewFlagSet("worker", flag.ExitOnError)
+	dbPath := fs.String("db", "loom.db", "SQLite 数据库文件路径")
+	workDir := fs.String("workdir", "", "此 Worker 服务的 workspace 根目录")
+	concurrency := fs.Int("concurrency", 1, "最大并发 Job 数；v1 默认 1")
+	poll := fs.Duration("poll", 250*time.Millisecond, "队列轮询间隔")
+	noLinUCB := fs.Bool("no-linucb", false, "关闭 LinUCB 模型路由学习")
+	sandboxMode := fs.String("sandbox", "local", "工具执行隔离模式")
+	sandboxImage := fs.String("image", "", "Docker/Podman 沙箱镜像")
+	fs.Parse(args)
+	if fs.NArg() != 0 {
+		fatal(fmt.Errorf("worker 不接受额外参数: %v", fs.Args()))
+	}
+	if *concurrency != 1 {
+		fatal(fmt.Errorf("当前 Worker 服务共享一个 App/Router，v1 只允许 -concurrency 1；多 Job 并发将在每 Job 独立 Runtime 后开放"))
+	}
+	root, workspaceID, err := resolveWorkspace(*workDir)
+	if err != nil {
+		fatal(err)
+	}
+	queueStore, err := sqlite.Open(*dbPath)
+	if err != nil {
+		fatal(fmt.Errorf("打开任务队列失败: %w", err))
+	}
+	defer queueStore.Close()
+
+	sandbox := sandboxOpts{Mode: *sandboxMode, Image: *sandboxImage, Network: "none"}
+	app, _, _, closeApp := buildApp(*dbPath, root, 0, nil, nil, *noLinUCB, sandbox, false)
+	defer closeApp()
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	w := &worker.Worker{
+		Store: queueStore, Concurrency: *concurrency, BatchSize: *concurrency, PollInterval: *poll,
+		RunJob: func(jobCtx context.Context, job sqlite.QueuedJob) error {
+			if job.WorkspaceID != "" && job.WorkspaceID != workspaceID {
+				return fmt.Errorf("queued Job workspace does not match this worker")
+			}
+			if job.WorkspacePath != "" {
+				jobRoot, err := filepath.Abs(job.WorkspacePath)
+				if err != nil || filepath.Clean(jobRoot) != filepath.Clean(root) {
+					return fmt.Errorf("queued Job workspace path does not match this worker")
+				}
+			}
+			agent := job.AgentName
+			if strings.TrimSpace(agent) == "" {
+				agent = "general"
+			}
+			_, err := app.RunReservedTask(jobCtx, job.ID, agent, job.Task)
+			return err
+		},
+		OnError: func(err error) { fmt.Fprintln(os.Stderr, "worker:", err) },
+	}
+	fmt.Fprintf(os.Stderr, "Loom Worker started: workspace=%s concurrency=%d poll=%s\\n", workspaceID, *concurrency, *poll)
+	if err := w.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
+		fatal(err)
+	}
 }
 
 func cmdRun(args []string) {
