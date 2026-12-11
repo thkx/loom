@@ -409,3 +409,10 @@ Postgres 实现和 `IdentityProvider` 的 team 实现需要真实 Postgres + Go 
 
 - [x] **CI/CD**：`.github/workflows/ci.yml` 已覆盖 changed-Go-file gofmt、`go vet ./...`、`go test -race ./...`、CLI 构建，以及 Linux/macOS/Windows 的 amd64/arm64 六平台交叉编译；`.github/workflows/release.yml` 按 `v*` 标签构建并发布六平台归档和 SHA-256 校验文件。CI 成功记录：[run 46992881674](https://github.com/thkx/loom/actions/runs/46992881674)
 - [ ] **部署文档**：`loom.env.example` 之外没有说明怎么打包、怎么跑在服务器上、日志怎么收集
+
+
+## 五、Autonomous Workspace 首页
+
+- [x] Worker loopback UI 首页（/、/ui）：描述目标、查看当前 workspace 最近任务。
+- [x] 浏览器表单提交复用 durable POST /jobs 队列入口，校验与 JSON API 一致，提交后跳转执行详情。
+- [ ] 首页浏览器端到端验证；首次启动时的 Provider/Model/API Key 本地配置体验仍待设计与实现。
