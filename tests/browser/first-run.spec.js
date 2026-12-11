@@ -63,7 +63,9 @@ test.beforeAll(async () => {
       message.role === "system" && String(message.content).includes("判断下面这句话属于哪一档")
     );
     const isDynamicGoal = messages.some(message =>
-      message.role === "user" && String(message.content).includes("动态委派验收")
+      message.role === "user" &&
+      (String(message.content).includes("动态委派验收") ||
+        String(message.content).includes("Completed prerequisite reports:"))
     );
     const hasDelegationTool = (request.tools || []).some(tool =>
       tool.function && tool.function.name === "delegate_tasks"
