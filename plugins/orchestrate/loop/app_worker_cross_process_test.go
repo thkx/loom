@@ -224,7 +224,7 @@ func TestWorkerRunReservedTaskHoldsCrossProcessLockUntilProcessExit(t *testing.T
 	defer server.Close()
 
 	ready := filepath.Join(dir, "running")
-	cmd, waited := startWorkerProcess(t, dbPath, workspace, "running", ready, server.URL)
+	cmd, waited, _ := startWorkerProcess(t, dbPath, workspace, "running", ready, server.URL)
 	waitForWorkerMarker(t, ready)
 	select {
 	case <-requestStarted:
