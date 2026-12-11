@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"time"
+	"unicode/utf8"
 
 	"github.com/thkx/loom/plugins/orchestrate/delegation"
 	"github.com/thkx/loom/plugins/orchestrate/executionview"
@@ -15,10 +16,11 @@ import (
 func (s *Store) ExecutionJob(_ context.Context, jobID string) (executionview.Job, bool, error) {
 	var job executionview.Job
 	var errMsg sql.NullString
+	var storedResult sql.NullString
 	var startedAt int64
 	var endedAt sql.NullInt64
-	err := s.DB.QueryRow("SELECT id,task,agent,status,spent,error,created_at,ended_at FROM jobs WHERE id=?", jobID).Scan(
-		&job.ID, &job.Task, &job.Agent, &job.Status, &job.Spent, &errMsg, &startedAt, &endedAt,
+	err := s.DB.QueryRow("SELECT id,task,agent,status,spent,error,result,created_at,ended_at FROM jobs WHERE id=?", jobID).Scan(
+		&job.ID, &job.Task, &job.Agent, &job.Status, &job.Spent, &errMsg, &storedResult, &startedAt, &endedAt,
 	)
 	if err == sql.ErrNoRows {
 		return executionview.Job{}, false, nil
@@ -34,8 +36,27 @@ func (s *Store) ExecutionJob(_ context.Context, jobID string) (executionview.Job
 	if errMsg.Valid {
 		job.Error = errMsg.String
 	}
+	if storedResult.Valid {
+		var report string
+		if err := json.Unmarshal([]byte(storedResult.String), &report); err == nil {
+			job.Report = boundedExecutionReport(report)
+		}
+	}
 
 	return job, true, nil
+}
+
+const maxExecutionReportBytes = 64 << 10
+
+func boundedExecutionReport(report string) string {
+	if len(report) <= maxExecutionReportBytes {
+		return report
+	}
+	report = report[:maxExecutionReportBytes]
+	for !utf8.ValidString(report) {
+		report = report[:len(report)-1]
+	}
+	return report + "\n\n[report truncated]"
 }
 
 // ExecutionDelegations lists each persisted invocation in stable creation order.
