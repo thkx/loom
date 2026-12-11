@@ -125,7 +125,7 @@ test("first-run setup, connection test, save, goal submission, and execution res
   await expect(page.locator("body")).not.toContainText("browser-test-key-not-a-real-secret");
 
   await page.getByRole("link", { name: /Workspace Home/ }).click();
-  const goal = "Answer this browser end-to-end test goal";
+  const goal = "解释一下 Loom 的核心目标";
   await page.locator("#task").fill(goal);
   await page.getByRole("button", { name: "Submit goal" }).click();
   await expect(page.getByRole("heading", { name: "Execution details" })).toBeVisible();
