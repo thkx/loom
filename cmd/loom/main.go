@@ -145,7 +145,7 @@ func setupTracing() func() {
 		trace.SetDefaultExporter(trace.NewJSONLExporter(os.Stderr))
 		return func() {}
 	}
-	f, err := os.OpenFile(target, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(target, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "警告：打开追踪日志文件失败，追踪已关闭：", err)
 		return func() {}
