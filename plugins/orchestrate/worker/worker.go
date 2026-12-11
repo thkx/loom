@@ -23,7 +23,8 @@ type QueueStore interface {
 type Runner func(context.Context, sqlite.QueuedJob) error
 
 type Worker struct {
-	Store        QueueStore
+	Store QueueStore
+	// WorkspaceID scopes queue reads; empty selects only legacy/unscoped Jobs.
 	WorkspaceID  string
 	RunJob       Runner
 	Concurrency  int
