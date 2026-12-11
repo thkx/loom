@@ -293,7 +293,6 @@ func TestSeparateWorkersExecuteDifferentJobsConcurrently(t *testing.T) {
 	}
 }
 
-
 func TestNewWorkerDoesNotAutomaticallyRetryPreviouslyRunningJob(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "crashed-worker.db")
 	store, err := sqlite.Open(dbPath)
