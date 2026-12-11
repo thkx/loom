@@ -25,7 +25,7 @@ func TestHandleExecutionViewReturnsReadOnlySQLiteProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s := &Server{App: &loop.App{Store: store, EventLog: store}}
+	s := &Server{App: &loop.App{WorkspaceID: "workspace-1", Store: store, EventLog: store}}
 	req := httptest.NewRequest(http.MethodGet, "/execution?job=parent-1", nil)
 	w := httptest.NewRecorder()
 	s.handleExecutionView(w, req)
