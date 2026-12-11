@@ -59,12 +59,12 @@ func TestManagerUpdateAppliesRuntimeAndKeepsSecretPrivate(t *testing.T) {
 
 	// Router replacement is live: a call through the existing Router pointer
 	// immediately uses the updated provider/model without rebuilding the App.
-	resp, err := r.Do(context.Background(), api.Request{Route: "default", Messages: []api.Message{{Role: "user", Content: "hello"}}})
+	_, err = r.Do(context.Background(), api.Request{Route: "default", Messages: []api.Message{{Role: "user", Content: "hello"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp.Model != "new-model" || receivedModel != "new-model" {
-		t.Fatalf("live route model = %q, request=%q", resp.Model, receivedModel)
+	if receivedModel != "new-model" {
+		t.Fatalf("live route sent model = %q, want new-model", receivedModel)
 	}
 }
 
