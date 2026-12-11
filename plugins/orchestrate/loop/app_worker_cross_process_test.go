@@ -44,11 +44,11 @@ func TestWorkerProcessHelper(t *testing.T) {
 		os.Exit(21)
 	}
 	app := &App{
-		WorkspaceID: "workspace-worker-process",
+		WorkspaceID:   "workspace-worker-process",
 		WorkspacePath: workspace,
-		Store: store,
-		JobLock: lock,
-		Classify: &intent.Classifier{Rules: []intent.Rule{{Keywords: []string{"cross-process-direct"}, Tier: intent.Tier0Direct}}},
+		Store:         store,
+		JobLock:       lock,
+		Classify:       &intent.Classifier{Rules: []intent.Rule{{Keywords: []string{"cross-process-direct"}, Tier: intent.Tier0Direct}}},
 	}
 	if mode == "running" {
 		endpoint := os.Getenv("LOOM_WORKER_PROCESS_ENDPOINT")
@@ -62,7 +62,9 @@ func TestWorkerProcessHelper(t *testing.T) {
 				return nil, err
 			}
 			defer resp.Body.Close()
-			var result struct { Content string `json:"content"` }
+			var result struct {
+				Content string `json:"content"`
+			}
 			if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
 				return nil, err
 			}
@@ -71,10 +73,10 @@ func TestWorkerProcessHelper(t *testing.T) {
 		llm := router.New()
 		if err := llm.Apply(router.Config{
 			Providers: map[string]router.ChatFunc{"worker-test": chat},
-			Keys: map[string][]keypool.KeyEntry{"worker-test": {{ID: "worker-test-key", Value: "worker-test-key"}}},
-			Models: map[string]router.ModelSpec{"default": {Provider: "worker-test", Name: "worker-test-model"}},
-			Prices: map[string]router.Price{"default": {}},
-			Routes: map[string][]string{"default": {"default"}},
+			Keys:      map[string][]keypool.KeyEntry{"worker-test": {{ID: "worker-test-key", Value: "worker-test-key"}}},
+			Models:    map[string]router.ModelSpec{"default": {Provider: "worker-test", Name: "worker-test-model"}},
+			Prices:    map[string]router.Price{"default": {}},
+			Routes:    map[string][]string{"default": {"default"}},
 		}); err != nil {
 			os.Exit(22)
 		}
@@ -82,9 +84,9 @@ func TestWorkerProcessHelper(t *testing.T) {
 	}
 
 	w := &worker.Worker{
-		Store: store,
-		WorkspaceID: "workspace-worker-process",
-		Concurrency: 1,
+		Store:        store,
+		WorkspaceID:  "workspace-worker-process",
+		Concurrency:  1,
 		PollInterval: 2 * time.Millisecond,
 		RunJob: func(ctx context.Context, job sqlite.QueuedJob) error {
 			if mode == "claimed" {
