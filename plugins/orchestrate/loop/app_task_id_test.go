@@ -8,6 +8,7 @@ import (
 	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/plugins/llm/keypool"
 	"github.com/thkx/loom/plugins/llm/router"
+	"github.com/thkx/loom/plugins/orchestrate/intent"
 	"github.com/thkx/loom/plugins/store/sqlite"
 )
 
@@ -136,7 +137,7 @@ func TestRunReservedTaskCompletesExistingQueuedJobWithoutReinserting(t *testing.
 		t.Fatalf("claim reserved Job = %v, %v", claimed, err)
 	}
 
-	app := &App{Store: store, Router: modelRouter, EventLog: store}
+	app := &App{Store: store, Router: modelRouter, EventLog: store, Classify: &intent.Classifier{Rules: []intent.Rule{{Tier: intent.Tier0Direct, Keywords: []string{"answer this"}}}}}
 	got, err := app.RunReservedTask(context.Background(), jobID, "general", "answer this")
 	if err != nil {
 		t.Fatalf("RunReservedTask: %v", err)
