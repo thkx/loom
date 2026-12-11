@@ -111,6 +111,24 @@ func (a *App) ResolveToolAttempt(ctx context.Context, jobID, stepID, callID, res
 	}
 	row, hasStep := rows[stepID]
 	singleAgent := stepID == "main" && !hasStep
+	// Reconciliation is a mutation of the durable execution history. A terminal
+	// Job must remain immutable even if stale event data still contains an
+	// unresolved attempt. Running is allowed only because the execution lock
+	// above proves no active process currently owns this Job; failed Jobs may
+	// represent a crash recovered before the operator reviewed its tool outcome.
+	if reader, ok := a.Store.(interface {
+		JobResult(id string) (status string, result json.RawMessage, errMsg string, err error)
+	}); ok {
+		status, _, _, err := reader.JobResult(jobID)
+		if err != nil {
+			return fmt.Errorf("read Job status before tool reconciliation: %w", err)
+		}
+		if status != "running" && status != "failed" {
+			return fmt.Errorf("Job %s is not recoverable (status %q); refusing tool reconciliation", jobID, status)
+		}
+	} else if singleAgent {
+		return fmt.Errorf("job store cannot verify single-Agent Job status; refusing tool reconciliation")
+	}
 	sessionID := jobID + ":" + stepID
 	if singleAgent {
 		lookup, ok := a.Store.(interface{ JobAgent(string) (string, error) })
