@@ -66,7 +66,7 @@ func (s *Server) handleJobsPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	history, ok := s.App.Store.(interface {
-		ListJobSummaries(int) ([]sqlite.JobSummary, error)
+		ListJobSummariesForWorkspace(string, int) ([]sqlite.JobSummary, error)
 	})
 	if !ok {
 		http.Error(w, "job history is unavailable", http.StatusServiceUnavailable)
@@ -81,7 +81,7 @@ func (s *Server) handleJobsPage(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = parsed
 	}
-	jobs, err := history.ListJobSummaries(limit)
+	jobs, err := history.ListJobSummariesForWorkspace(s.App.WorkspaceID, limit)
 	if err != nil {
 		http.Error(w, "job history could not be loaded", http.StatusInternalServerError)
 		return
