@@ -10,8 +10,12 @@ import (
 )
 
 type recordingQueue struct {
-	id, task, agent, workspaceID, workspacePath string
-	err error
+	id            string
+	task          string
+	agent         string
+	workspaceID   string
+	workspacePath string
+	err           error
 }
 
 func (q *recordingQueue) ReserveJobWithAgent(id, task, agent, workspaceID, workspacePath string) error {
