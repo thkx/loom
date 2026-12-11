@@ -275,7 +275,6 @@ func TestListQueuedJobsForWorkspaceNeverReturnsForeignOrUnscopedJobs(t *testing.
 	}
 }
 
-
 func TestConcurrentWorkspaceClaimsHaveSingleAuthorizedWinner(t *testing.T) {
 	store, err := Open(":memory:")
 	if err != nil {
