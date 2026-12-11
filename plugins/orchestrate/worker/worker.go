@@ -93,7 +93,7 @@ func (w *Worker) Run(ctx context.Context) error {
 			if runErr == nil {
 				runErr = context.DeadlineExceeded
 			}
-				report(fmt.Errorf("execute Job %s: %w", job.ID, runErr))
+			report(fmt.Errorf("execute Job %s: %w", job.ID, runErr))
 		} else if runErr != nil {
 			if errors.Is(runErr, context.Canceled) {
 				_, cancelErr := w.Store.CancelRunningJob(job.ID, "execution cancelled")
