@@ -19,14 +19,12 @@ func (a *App) ListUnknownToolAttempts(ctx context.Context, jobID, stepID string)
 	if a.EventLog == nil {
 		return nil, fmt.Errorf("event log is unavailable")
 	}
-	if a.WorkspaceID != "" {
-		workspaceID, workspacePath, err := a.Store.JobWorkspace(jobID)
-		if err != nil {
-			return nil, fmt.Errorf("read job workspace: %w", err)
-		}
-		if workspaceID != a.WorkspaceID {
-			return nil, fmt.Errorf("job %s belongs to workspace %q, not current workspace %q", jobID, workspacePath, a.WorkspacePath)
-		}
+	workspaceID, workspacePath, err := a.Store.JobWorkspace(jobID)
+	if err != nil {
+		return nil, fmt.Errorf("read job workspace: %w", err)
+	}
+	if workspaceID != a.WorkspaceID {
+		return nil, fmt.Errorf("job %s belongs to workspace %q, not current workspace %q", jobID, workspacePath, a.WorkspacePath)
 	}
 	rows, err := a.Store.LoadSteps(jobID)
 	if err != nil {
@@ -95,14 +93,12 @@ func (a *App) ResolveToolAttempt(ctx context.Context, jobID, stepID, callID, res
 	if a.EventLog == nil {
 		return fmt.Errorf("event log is unavailable; cannot safely reconcile tool outcomes")
 	}
-	if a.WorkspaceID != "" {
-		workspaceID, workspacePath, err := a.Store.JobWorkspace(jobID)
-		if err != nil {
-			return fmt.Errorf("read job workspace: %w", err)
-		}
-		if workspaceID != a.WorkspaceID {
-			return fmt.Errorf("job %s belongs to workspace %q, not current workspace %q", jobID, workspacePath, a.WorkspacePath)
-		}
+	workspaceID, workspacePath, err := a.Store.JobWorkspace(jobID)
+	if err != nil {
+		return  fmt.Errorf("read job workspace: %w", err)
+	}
+	if workspaceID != a.WorkspaceID {
+		return nil, fmt.Errorf("job %s belongs to workspace %q, not current workspace %q", jobID, workspacePath, a.WorkspacePath)
 	}
 
 	rows, err := a.Store.LoadSteps(jobID)
