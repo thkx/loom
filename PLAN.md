@@ -694,11 +694,17 @@ selfheal 的设计落地顺序全部四步完成，但**整体仍然没有真的
 
 ---
 
-## 后续主线：Dynamic Orchestration（设计基线与 D1 已完成）
+## 后续主线：Dynamic Orchestration（D1-D2 已实现，D3 实现中）
 
-当前主路径由顶层 Agent 自主决定是否直接执行、调用工具或通过 `delegate_tasks` 动态委派；每次委派是独立的持久化 DAG。工具调用、parent conversation、child Jobs 和 reports 已有持久化事实源。
+当前主路径由顶层 Agent 自主决定是否直接执行、调用工具或通过 `delegate_tasks` 动态委派；每次委派是独立的持久化 DAG。工具调用、parent conversation、child Jobs 和 reports 已有持久化事实源。不要为了展示或控制再造一套可写 Workflow 状态库。
 
-**D1 已实现（PR #63）**：`plugins/orchestrate/executionview` 提供只读 Builder，`sqlite.Store` 实现查询适配，`loop.App.ExecutionView(ctx, jobID)` 暴露调用边界。视图从 parent/child Session Event Log、delegation plan/execution、child Job 及结构化 report 重建；多次委派按 parent event sequence 排序。通过既有 `eventlog.Replay` 把未完成的工具调用作为 unresolved attempts 暴露，不将未知副作用误判为成功或安全重试。缺失关联数据显式列入 `IntegrityIssues`，损坏日志/无效报告/身份不匹配返回错误。SQLite close/reopen 测试覆盖多次委派、一个 child 完成、另一个 child 仍运行。没有新增表或可写 Workflow 状态。当前只有查询 API，没有 CLI/HTTP/UI 展示。
+**D1 已实现（PR #63）**：`plugins/orchestrate/executionview` 提供只读 Builder，`sqlite.Store` 实现查询适配，`loop.App.ExecutionView(ctx, jobID)` 暴露调用边界。视图从 parent/child Session Event Log、delegation plan/execution、child Job 及结构化 report 重建；多次委派按 parent event sequence 排序。通过既有 `eventlog.Replay` 把未完成的工具调用作为 unresolved attempts 暴露，不将未知副作用误判为成功或安全重试。缺失关联数据显式列入 `IntegrityIssues`，损坏日志/无效报告/身份不匹配返回错误。SQLite close/reopen 测试覆盖多次委派、一个 child 完成、另一个 child 仍运行。没有新增表或可写 Workflow 状态。
+
+**D2 已实现（PR #65）**：现有 loopback 控制服务增加受原认证钩子保护的 `GET /execution?job=<job_id>` JSON 只读端点，消费 `App.ExecutionView`，不调用模型/工具、不改变 Job 状态，响应设置 `Cache-Control: no-store`。
+
+**D3 实现中（PR #67，Draft）**：在同一 loopback 服务增加 `/ui/execution?job=<job_id>` 服务端渲染详情页。D3-A 展示执行概况、委派任务和完整性/未决副作用；D3-B 合并 parent 与 child Agent 的活动时间线；D3-C 从真实模型调用事件采集并展示总量及每个 Agent 的 Input/Output/Total Tokens、Cache Hit/Miss 和可用的 Reasoning Tokens。缓存命中/未命中是 Input 的子集，不重复计入 Total；任一调用缺少指标时明确标为不可用；没有可靠价格表就不展示成本。页面不渲染原始任务提示词、模型正文或工具参数/输出，复用现有认证和 loopback 安全边界；仅在 Job 运行中每 15 秒刷新，终态停止刷新。D3 的自动化 CI 正在验证，尚未合并。
+
+**后续顺序**：先完成 D3 的精确提交 CI 与代码审查，再判断执行视图是否暴露出需要暂停/恢复/追加任务/人工接管的具体问题；这些写控制不是为了凑功能而做。产品入口仍有一个独立缺口：用户目前不能从 UI 首页直接提出目标并启动任务。下一阶段应先审查 `RunTask` 的 Job 身份/生命周期与持久化查询能力，再设计真正可用的目标提交和任务列表入口；不先造假表单，也不在没有稳定取消/错误语义时把同步执行包装成不可靠的后台任务。
 
 ---
 

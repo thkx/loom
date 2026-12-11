@@ -33,11 +33,11 @@ func New(baseURL string) *Provider {
 }
 
 type wireReq struct {
-	Model       string          `json:"model"`
-	Messages    []api.Message   `json:"messages"`
-	Tools       []api.ToolDef   `json:"tools,omitempty"`
-	Temperature float32         `json:"temperature,omitempty"`
-	MaxTokens   int             `json:"max_tokens,omitempty"`
+	Model       string        `json:"model"`
+	Messages    []api.Message `json:"messages"`
+	Tools       []api.ToolDef `json:"tools,omitempty"`
+	Temperature float32       `json:"temperature,omitempty"`
+	MaxTokens   int           `json:"max_tokens,omitempty"`
 }
 
 func (p *Provider) Chat(ctx context.Context, key string, model string, req api.Request) (*api.Response, error) {
@@ -74,8 +74,16 @@ func (p *Provider) Chat(ctx context.Context, key string, model string, req api.R
 			FinishReason string      `json:"finish_reason"`
 		} `json:"choices"`
 		Usage struct {
-			PromptTokens     int `json:"prompt_tokens"`
-			CompletionTokens int `json:"completion_tokens"`
+			PromptTokens     *int `json:"prompt_tokens"`
+			CompletionTokens *int `json:"completion_tokens"`
+			PromptCacheHit   *int `json:"prompt_cache_hit_tokens"`
+			PromptCacheMiss  *int `json:"prompt_cache_miss_tokens"`
+			PromptDetails    struct {
+				CachedTokens *int `json:"cached_tokens"`
+			} `json:"prompt_tokens_details"`
+			CompletionDetails struct {
+				ReasoningTokens *int `json:"reasoning_tokens"`
+			} `json:"completion_tokens_details"`
 		} `json:"usage"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
@@ -85,8 +93,43 @@ func (p *Provider) Chat(ctx context.Context, key string, model string, req api.R
 		return nil, fmt.Errorf("empty choices")
 	}
 	c := out.Choices[0]
+	usage := api.Usage{}
+	if out.Usage.PromptTokens != nil && out.Usage.CompletionTokens != nil &&
+		*out.Usage.PromptTokens >= 0 && *out.Usage.CompletionTokens >= 0 {
+		usage.Prompt = *out.Usage.PromptTokens
+		usage.Completion = *out.Usage.CompletionTokens
+		usage.TokenUsageAvailable = true
+	}
+	cacheHit := out.Usage.PromptCacheHit
+	if cacheHit == nil {
+		cacheHit = out.Usage.PromptDetails.CachedTokens
+	}
+	cacheMiss := out.Usage.PromptCacheMiss
+	if cacheHit != nil && *cacheHit >= 0 {
+		switch {
+		case cacheMiss != nil && *cacheMiss >= 0:
+			// When total input usage is known, hit + miss must account for it
+			// exactly. Reject inconsistent provider metrics instead of showing
+			// a plausible but incorrect cache ratio.
+			if !usage.TokenUsageAvailable ||
+				(*cacheHit <= usage.Prompt && *cacheMiss == usage.Prompt-*cacheHit) {
+				usage.CacheHit = *cacheHit
+				usage.CacheMiss = *cacheMiss
+				usage.CacheUsageAvailable = true
+			}
+		case cacheMiss == nil && usage.TokenUsageAvailable && *cacheHit <= usage.Prompt:
+			usage.CacheHit = *cacheHit
+			usage.CacheMiss = usage.Prompt - *cacheHit
+			usage.CacheUsageAvailable = true
+		}
+	}
+	if reasoning := out.Usage.CompletionDetails.ReasoningTokens; reasoning != nil &&
+		*reasoning >= 0 && (!usage.TokenUsageAvailable || *reasoning <= usage.Completion) {
+		usage.Reasoning = *reasoning
+		usage.ReasoningUsageAvailable = true
+	}
 	return &api.Response{
 		Content: c.Message.Content, ToolCalls: c.Message.ToolCalls, FinishReason: c.FinishReason,
-		Usage: api.Usage{Prompt: out.Usage.PromptTokens, Completion: out.Usage.CompletionTokens}, Model: model,
+		Usage: usage, Model: model,
 	}, nil
 }

@@ -2,10 +2,12 @@ package refine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 
 	"github.com/thkx/loom/kernel/api"
+	"github.com/thkx/loom/kernel/eventlog"
 	"github.com/thkx/loom/kernel/session"
 )
 
@@ -195,8 +197,8 @@ func TestVerdictPass(t *testing.T) {
 		want bool
 	}{
 		{Verdict{Approved: true, Score: 90}, 80, true},
-		{Verdict{Approved: true, Score: 70}, 80, false},  // below pass score
-		{Verdict{Approved: false, Score: 95}, 80, false}, // not approved
+		{Verdict{Approved: true, Score: 70}, 80, false},                        // below pass score
+		{Verdict{Approved: false, Score: 95}, 80, false},                       // not approved
 		{Verdict{Approved: true, Score: 95, Issues: []string{"x"}}, 80, false}, // has issues
 	}
 	for _, c := range cases {
@@ -291,4 +293,70 @@ type stubVerifier struct{ v Verdict }
 
 func (s stubVerifier) Verify(ctx context.Context, task, output string) (Verdict, error) {
 	return s.v, nil
+}
+
+type refineCaptureLog struct {
+	events []api.SessionEvent
+}
+
+func (l *refineCaptureLog) Append(_ context.Context, event api.SessionEvent) error {
+	l.events = append(l.events, event)
+	return nil
+}
+
+func (l *refineCaptureLog) Load(_ context.Context, sessionID string) ([]api.SessionEvent, error) {
+	out := make([]api.SessionEvent, 0, len(l.events))
+	for _, event := range l.events {
+		if event.SessionID == sessionID {
+			out = append(out, event)
+		}
+	}
+	return out, nil
+}
+
+func TestLLMVerifierPersistsUsageForEveryAttempt(t *testing.T) {
+	log := &refineCaptureLog{}
+	calls := 0
+	caller := func(context.Context, api.Request) (*api.Response, error) {
+		calls++
+		if calls == 1 {
+			return &api.Response{
+				Content: "not json",
+				Usage:   api.Usage{Prompt: 5, Completion: 1, TokenUsageAvailable: true},
+				Model:   "review-model",
+			}, nil
+		}
+		return &api.Response{
+			Content: `{"approved": true, "score": 88, "issues": [], "suggest": []}`,
+			Usage:   api.Usage{Prompt: 7, Completion: 2, TokenUsageAvailable: true},
+			Model:   "review-model",
+		}, nil
+	}
+	verifier := LLMVerifier{Caller: caller, Log: eventlog.New(log, "review-job"), Criteria: "check it"}
+	verdict, err := verifier.Verify(context.Background(), "task", "output")
+	if err != nil {
+		t.Fatalf("Verify() error = %v", err)
+	}
+	if !verdict.Approved || calls != 2 {
+		t.Fatalf("verdict=%+v calls=%d, want approved after two attempts", verdict, calls)
+	}
+	var modelEvents []api.SessionEvent
+	for _, event := range log.events {
+		if event.Kind == api.EventModelCall {
+			modelEvents = append(modelEvents, event)
+		}
+	}
+	if len(modelEvents) != 2 {
+		t.Fatalf("persisted verifier model-call events = %d, want 2", len(modelEvents))
+	}
+	var final struct {
+		Response api.Response `json:"response"`
+	}
+	if err := json.Unmarshal(modelEvents[1].Payload, &final); err != nil {
+		t.Fatalf("decode verifier model event: %v", err)
+	}
+	want := api.Usage{Prompt: 7, Completion: 2, TokenUsageAvailable: true}
+	if final.Response.Usage != want {
+		t.Fatalf("final verifier usage = %+v, want %+v", final.Response.Usage, want)
+	}
 }

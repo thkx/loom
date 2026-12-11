@@ -60,6 +60,13 @@ func (s *Server) Listen() (net.Listener, error) {
 
 // Serve 使用已经绑定的本机 listener 启动控制 API。
 func (s *Server) Serve(listener net.Listener) error {
+	if listener == nil {
+		return fmt.Errorf("control server requires a pre-bound loopback listener")
+	}
+	tcpAddr, ok := listener.Addr().(*net.TCPAddr)
+	if !ok || tcpAddr.IP == nil || !tcpAddr.IP.IsLoopback() {
+		return fmt.Errorf("control server refuses a non-loopback listener: %s", listener.Addr())
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/steer", s.handleSteer)
 	mux.HandleFunc("/pending", s.handlePending)
@@ -67,7 +74,8 @@ func (s *Server) Serve(listener net.Listener) error {
 	mux.HandleFunc("/pending-questions", s.handlePendingQ)
 	mux.HandleFunc("/answer", s.handleAnswer)
 	mux.HandleFunc("/execution", s.handleExecutionView)
-	return http.Serve(listener, mux)
+	mux.HandleFunc("/ui/execution", s.handleExecutionPage)
+	return http.Serve(listener, localRequestGuard(mux))
 }
 
 // Start 保留阻塞式启动入口，供不需要预先检查监听状态的调用方使用。
@@ -146,7 +154,8 @@ func (s *Server) handleSteer(w http.ResponseWriter, r *http.Request) {
 	}
 	err := s.App.Steer(req.Job, loop.SteerOptions{Text: req.Text, Interrupt: req.Interrupt, Step: req.Step})
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		// Keep storage and execution diagnostics out of the local HTTP response.
+		http.Error(w, "execution could not be steered", http.StatusInternalServerError)
 		return
 	}
 	fmt.Fprintln(w, "ok")
@@ -288,10 +297,10 @@ func (s *Server) handleExecutionView(w http.ResponseWriter, r *http.Request) {
 	}
 	view, err := s.App.ExecutionView(r.Context(), jobID)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		http.Error(w, "execution view could not be loaded", http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(view)
+	_ = json.NewEncoder(w).Encode(toExecutionViewResponse(view))
 }
