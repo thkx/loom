@@ -12,8 +12,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/thkx/loom/plugins/store/sqlite"
 	"github.com/thkx/loom/plugins/modelconfig"
+	"github.com/thkx/loom/plugins/store/sqlite"
 
 	"github.com/thkx/loom/kernel/session"
 	"github.com/thkx/loom/plugins/orchestrate/loop"
@@ -68,7 +68,10 @@ func (s *SubmissionServer) Serve(listener net.Listener) error {
 	mux.HandleFunc("/ui", s.handleHomePage)
 	mux.HandleFunc("/ui/settings", s.handleSettingsPage)
 	mux.HandleFunc("/settings", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost { s.handleSettingsUpdate(w, r); return }
+		if r.Method == http.MethodPost {
+			s.handleSettingsUpdate(w, r)
+			return
+		}
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	})
 	mux.HandleFunc("/settings/test", s.handleSettingsTest)
