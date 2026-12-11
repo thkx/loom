@@ -73,7 +73,7 @@ func TestSubmittedJobRunsThroughWorkerAndAppearsInHistory(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	workerDone := make(chan error, 1)
 	w := &worker.Worker{
-		Store: store, Concurrency: 1, BatchSize: 1, PollInterval: time.Millisecond,
+		Store: store, WorkspaceID: workspaceID, Concurrency: 1, BatchSize: 1, PollInterval: time.Millisecond,
 		RunJob: func(jobCtx context.Context, job sqlite.QueuedJob) error {
 			if job.ID != accepted.ID || job.WorkspaceID != workspaceID || job.WorkspacePath != workspacePath {
 				t.Errorf("worker received unexpected durable Job: %+v", job)
