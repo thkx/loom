@@ -215,7 +215,7 @@ func (s *Store) RecoverJob(jobID string) (int64, error) {
 	defer tx.Rollback()
 
 	result, err := tx.Exec(`UPDATE jobs SET status='failed', error='process restarted', ended_at=?
-		WHERE id=? AND status='running'`, time.Now().Unix(), jobID)
+		WHERE id=? AND status IN ('running','claimed')`, time.Now().Unix(), jobID)
 	if err != nil {
 		return 0, fmt.Errorf("recover job %s: %w", jobID, err)
 	}
