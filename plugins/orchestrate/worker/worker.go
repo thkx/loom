@@ -4,6 +4,7 @@ package worker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"runtime/debug"
 	"sync"
@@ -16,6 +17,7 @@ type QueueStore interface {
 	ListQueuedJobs(limit int) ([]sqlite.QueuedJob, error)
 	ClaimQueuedJob(id string) (bool, error)
 	FailRunningJob(id, reason string) (bool, error)
+	CancelRunningJob(id, reason string) (bool, error)
 }
 
 type Runner func(context.Context, sqlite.QueuedJob) error
@@ -66,9 +68,16 @@ func (w *Worker) Run(ctx context.Context) error {
 			<-slots
 		}()
 		if err := w.RunJob(ctx, job); err != nil {
-			_, failErr := w.Store.FailRunningJob(job.ID, "worker execution failed")
-			if failErr != nil {
-				report(fmt.Errorf("persist worker failure for Job %s: %w", job.ID, failErr))
+			if errors.Is(err, context.Canceled) {
+				_, cancelErr := w.Store.CancelRunningJob(job.ID, "execution cancelled")
+				if cancelErr != nil {
+					report(fmt.Errorf("persist worker cancellation for Job %s: %w", job.ID, cancelErr))
+				}
+			} else {
+				_, failErr := w.Store.FailRunningJob(job.ID, "worker execution failed")
+				if failErr != nil {
+					report(fmt.Errorf("persist worker failure for Job %s: %w", job.ID, failErr))
+				}
 			}
 			report(fmt.Errorf("execute Job %s: %w", job.ID, err))
 		}

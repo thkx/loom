@@ -72,8 +72,8 @@ func TestWorkerCancellationDrainsRunningJobAndDoesNotRetry(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("worker did not drain the in-flight job")
 	}
-	if got := q.status("cancel"); got != "failed" {
-		t.Fatalf("canceled job status = %q, want failed (not silently retried)", got)
+	if got := q.status("cancel"); got != "cancelled" {
+		t.Fatalf("canceled job status = %q, want cancelled (not silently retried)", got)
 	}
 	if claimed, err := q.ClaimQueuedJob("cancel"); err != nil || claimed {
 		t.Fatalf("terminal job was claimable again: claimed=%v err=%v", claimed, err)

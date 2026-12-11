@@ -58,6 +58,16 @@ func (q *memoryQueue) FailRunningJob(id, _ string) (bool, error) {
 	return true, nil
 }
 
+func (q *memoryQueue) CancelRunningJob(id, _ string) (bool, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.jobs[id] != "running" {
+		return false, nil
+	}
+	q.jobs[id] = "cancelled"
+	return true, nil
+}
+
 func (q *memoryQueue) status(id string) string {
 	q.mu.Lock()
 	defer q.mu.Unlock()

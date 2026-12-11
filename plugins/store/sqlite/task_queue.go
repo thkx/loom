@@ -109,3 +109,24 @@ func (s *Store) FailRunningJob(id, reason string) (bool, error) {
 	}
 	return updated == 1, nil
 }
+
+// CancelRunningJob records an explicit cancellation without conflating it with
+// execution failure. Like FailRunningJob, it only transitions a running Job.
+func (s *Store) CancelRunningJob(id, reason string) (bool, error) {
+	if strings.TrimSpace(id) == "" {
+		return false, fmt.Errorf("job ID is required")
+	}
+	if strings.TrimSpace(reason) == "" {
+		reason = "execution cancelled"
+	}
+	result, err := s.DB.Exec(`UPDATE jobs SET status='cancelled',error=?,ended_at=?
+		WHERE id=? AND status='running'`, reason, time.Now().Unix(), id)
+	if err != nil {
+		return false, fmt.Errorf("cancel running Job %s: %w", id, err)
+	}
+	updated, err := result.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("inspect cancelled Job %s: %w", id, err)
+	}
+	return updated == 1, nil
+}
