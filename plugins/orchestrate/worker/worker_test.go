@@ -219,7 +219,6 @@ func TestSeparateWorkersShareAtomicSQLiteClaim(t *testing.T) {
 	}
 }
 
-
 func TestSeparateWorkersExecuteDifferentJobsConcurrently(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "parallel.db")
 	storeA, err := sqlite.Open(dbPath)
