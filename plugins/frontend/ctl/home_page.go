@@ -7,11 +7,13 @@ import (
 	"time"
 
 	"github.com/thkx/loom/plugins/store/sqlite"
+	"github.com/thkx/loom/plugins/modelconfig"
 )
 
 type homePageData struct {
-	Jobs    []sqlite.JobSummary
+	Jobs []sqlite.JobSummary
 	Refresh bool
+	ModelConfigured bool
 }
 
 var homePageTemplate = template.Must(template.New("home").Funcs(template.FuncMap{
@@ -43,6 +45,7 @@ h2{font-size:18px;margin:0 0 10px}.job{display:grid;grid-template-columns:minmax
 <div class="eyebrow">Loom / Autonomous Workspace</div>
 <h1>What would you like to get done?</h1>
 <p class="lead">Describe the outcome you want. Loom will interpret the goal, choose how to work, and organize any agents and tasks it needs. You do not need to design a workflow or choose an agent first.</p>
+{{if not .ModelConfigured}}<section class="panel"><h2>Set up your model provider</h2><p class="hint">Add an API key and model ID before submitting your first goal.</p><a href="/ui/settings">Configure model →</a></section>{{end}}
 <section class="panel">
 <form method="post" action="/jobs">
 <label for="task">Your goal</label>
@@ -60,7 +63,7 @@ h2{font-size:18px;margin:0 0 10px}.job{display:grid;grid-template-columns:minmax
 <div><span class="status">{{.Status}}</span><p><a href="{{jobURL .ID}}">View execution →</a></p></div>
 </article>{{end}}
 {{else}}<p class="hint">No work submitted yet. Your first goal will appear here.</p>{{end}}
-<nav><a href="/ui/jobs">View all jobs</a></nav>
+<nav><a href="/ui/jobs">View all jobs</a><a href="/ui/settings">Model settings</a></nav>
 </section>
 <p class="hint">Local workspace · Tasks and execution history stay scoped to this workspace.</p>
 </main></body></html>`))
@@ -84,6 +87,7 @@ func (s *SubmissionServer) handleHomePage(w http.ResponseWriter, r *http.Request
 		return
 	}
 	refresh := false
+	modelConfigured := s.Settings != nil && s.Settings.Public().Configured
 	for _, job := range jobs {
 		if job.Status == "queued" || job.Status == "claimed" || job.Status == "running" {
 			refresh = true
@@ -93,7 +97,7 @@ func (s *SubmissionServer) handleHomePage(w http.ResponseWriter, r *http.Request
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	if err := homePageTemplate.Execute(w, homePageData{Jobs: jobs, Refresh: refresh}); err != nil {
+	if err := homePageTemplate.Execute(w, homePageData{Jobs: jobs, Refresh: refresh, ModelConfigured: modelConfigured}); err != nil {
 		return
 	}
 }
