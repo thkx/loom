@@ -183,6 +183,7 @@ ul{padding-left:20px}.issue{color:var(--red)}a{color:var(--accent)}footer{margin
 <body><main>
 <div class="eyebrow">Loom / Execution</div>
 <h1>Execution details</h1>
+<nav><a href="/">Home</a> · <a href="/ui/jobs">All jobs</a></nav>
 <div class="meta"><span class="status">{{.Parent.Status}}</span><span>Job {{.Parent.ID}}</span><span>Started {{.Parent.StartedAt.Format "2006-01-02 15:04:05"}}</span></div>
 <section class="panel"><h2>Execution overview</h2><div class="grid">
 <div><div class="muted">Parent Agent</div><strong>{{if .Parent.Agent}}{{.Parent.Agent}}{{else}}—{{end}}</strong></div>
