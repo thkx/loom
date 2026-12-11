@@ -92,7 +92,6 @@ func TestManagerUpdatePreservesBlankAPIKeyAndRejectsEnvironmentOverride(t *testi
 	}
 }
 
-
 func TestStartupConfigLoadsLocalSettingsAndHonorsEnvironmentPrecedence(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "model.json")
 	local := Config{Provider: ProviderOpenAICompatible, BaseURL: "https://local.example/v1", APIKey: "local-key", Model: "local-model"}
