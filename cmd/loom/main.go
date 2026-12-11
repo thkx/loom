@@ -716,7 +716,10 @@ func cmdWorker(args []string) {
 			if job.WorkspaceID != workspaceID {
 				return fmt.Errorf("queued Job workspace does not match this worker")
 			}
-			if job.WorkspacePath == "" {\n\t\t\t\treturn fmt.Errorf("queued Job has no workspace path")\n\t\t\t}\n\t\t\tif job.WorkspacePath != "" {
+			if job.WorkspacePath == "" {
+				return fmt.Errorf("queued Job has no workspace path")
+			}
+			{
 				jobRoot, err := filepath.Abs(job.WorkspacePath)
 				if err != nil || filepath.Clean(jobRoot) != filepath.Clean(root) {
 					return fmt.Errorf("queued Job workspace path does not match this worker")
