@@ -337,3 +337,38 @@ func TestExecutionPageDoesNotRenderPrivateChildContent(t *testing.T) {
 		t.Fatalf("safe child identity/status metadata missing: %s", body.String())
 	}
 }
+
+
+func TestExecutionHandlersDoNotExposeInternalReadErrors(t *testing.T) {
+	store, err := sqlite.Open(filepath.Join(t.TempDir(), "loom.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	s := &Server{App: &loop.App{Store: store, EventLog: store}}
+
+	for _, path := range []string{
+		"/ui/execution?job=private-missing-job",
+		"/execution?job=private-missing-job",
+	} {
+		t.Run(path, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			w := httptest.NewRecorder()
+			if strings.HasPrefix(path, "/ui/") {
+				s.handleExecutionPage(w, req)
+			} else {
+				s.handleExecutionView(w, req)
+			}
+			if w.Code != http.StatusInternalServerError {
+				t.Fatalf("expected 500, got %d: %s", w.Code, w.Body.String())
+			}
+			if strings.Contains(w.Body.String(), "private-missing-job") ||
+				strings.Contains(w.Body.String(), "not found") {
+				t.Fatalf("internal execution read error leaked: %s", w.Body.String())
+			}
+			if !strings.Contains(w.Body.String(), "execution view could not be loaded") {
+				t.Fatalf("generic error response missing: %s", w.Body.String())
+			}
+		})
+	}
+}
