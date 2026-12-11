@@ -98,6 +98,53 @@ func TestWorkerShutdownDrainsRunningJobWithoutCancellingIt(t *testing.T) {
 	}
 }
 
+func TestWorkerJobTimeoutBoundsGracefulShutdown(t *testing.T) {
+	q := newMemoryQueue("timeout")
+	started := make(chan struct{})
+	jobResult := make(chan error, 1)
+	w := &Worker{
+		Store: q, Concurrency: 1, PollInterval: time.Millisecond, JobTimeout: 25 * time.Millisecond,
+		RunJob: func(ctx context.Context, _ sqlite.QueuedJob) error {
+			close(started)
+			<-ctx.Done()
+			jobResult <- ctx.Err()
+			return ctx.Err()
+		},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		cancel()
+		t.Fatal("worker did not start the job")
+	}
+
+	// Shutdown stops intake but keeps the active Job alive until its own
+	// deadline. The deadline then bounds the drain and marks the Job failed.
+	cancel()
+	select {
+	case err := <-jobResult:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Job context error = %v, want context.DeadlineExceeded", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Job did not stop at its configured timeout")
+	}
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Worker.Run error = %v, want context.Canceled", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Worker did not finish draining after Job timeout")
+	}
+	if got := q.status("timeout"); got != "failed" {
+		t.Fatalf("timed-out Job status = %q, want failed", got)
+	}
+}
+
 func TestWorkerWithCanceledContextLeavesQueuedJobUnclaimed(t *testing.T) {
 	q := newMemoryQueue("not-started")
 	ctx, cancel := context.WithCancel(context.Background())
