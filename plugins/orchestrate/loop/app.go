@@ -153,12 +153,29 @@ func (a *App) RunTaskWithID(parent context.Context, jobID, agentName, task strin
 // this method never inserts a second row. It is intentionally separate from
 // RunTaskWithID so callers cannot accidentally treat an arbitrary ID as a
 // pre-existing reservation.
-func (a *App) RunReservedTask(parent context.Context, jobID, agentName, task string) (string, error) {
+func (a *App) RunReservedTask(parent context.Context, jobID, agentName, task string) (result string, retErr error) {
 	if strings.TrimSpace(jobID) == "" {
 		return "", fmt.Errorf("job ID is required")
 	}
 	if strings.TrimSpace(task) == "" {
 		return "", fmt.Errorf("task is required")
+	}
+	// Claiming reserves work; execution ownership begins only after this lock.
+	releaseJobLock, err := a.acquireJobLock(parent, jobID, "run reserved")
+	if err != nil {
+		return "", err
+	}
+	defer func() {
+		if err := releaseJobLock(); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("run reserved %s: release Job lock: %w", jobID, err))
+		}
+	}()
+	starter, ok := a.Store.(interface{ StartClaimedJob(string) error })
+	if !ok {
+		return "", fmt.Errorf("store cannot start a claimed Job")
+	}
+	if err := starter.StartClaimedJob(jobID); err != nil {
+		return "", err
 	}
 	return a.runTask(parent, jobID, agentName, task, true)
 }
@@ -206,15 +223,17 @@ func (a *App) runDirectWithID(parent context.Context, jobID, task string, trace 
 }
 
 func (a *App) runDirectWithIDMode(parent context.Context, jobID, task string, trace *intent.ClassificationTrace, reserved bool) (result string, retErr error) {
-	releaseJobLock, err := a.acquireJobLock(parent, jobID, "run direct")
-	if err != nil {
-		return "", err
-	}
-	defer func() {
-		if err := releaseJobLock(); err != nil {
-			retErr = errors.Join(retErr, fmt.Errorf("run direct %s: release Job lock: %w", jobID, err))
+	if !reserved {
+		releaseJobLock, err := a.acquireJobLock(parent, jobID, "run direct")
+		if err != nil {
+			return "", err
 		}
-	}()
+		defer func() {
+			if err := releaseJobLock(); err != nil {
+				retErr = errors.Join(retErr, fmt.Errorf("run direct %s: release Job lock: %w", jobID, err))
+			}
+		}()
+	}
 
 	ctx := api.WithJobID(parent, jobID)
 	if !reserved {
@@ -269,15 +288,17 @@ func (a *App) runSingleAgentWithTraceAndID(parent context.Context, jobID, agentN
 }
 
 func (a *App) runSingleAgentWithTraceAndIDMode(parent context.Context, jobID, agentName, task string, classificationTrace *intent.ClassificationTrace, reserved bool) (result string, retErr error) {
-	releaseJobLock, lockErr := a.acquireJobLock(parent, jobID, "run")
-	if lockErr != nil {
-		return "", lockErr
-	}
-	defer func() {
-		if err := releaseJobLock(); err != nil {
-			retErr = errors.Join(retErr, fmt.Errorf("run %s: release Job lock: %w", jobID, err))
+	if !reserved {
+		releaseJobLock, lockErr := a.acquireJobLock(parent, jobID, "run")
+		if lockErr != nil {
+			return "", lockErr
 		}
-	}()
+		defer func() {
+			if err := releaseJobLock(); err != nil {
+				retErr = errors.Join(retErr, fmt.Errorf("run %s: release Job lock: %w", jobID, err))
+			}
+		}()
+	}
 	ctx, sess := a.Sess.Start(parent, jobID)
 	ctx = api.WithJobID(ctx, jobID) // 顶层任务 ID，facts 等共享状态按它隔离（见 kernel/session.Agent.execTool 的说明）
 	defer a.Sess.Done(jobID)
