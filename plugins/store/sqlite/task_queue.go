@@ -1,0 +1,81 @@
+package sqlite
+
+import (
+	"fmt"
+	"strings"
+	"time"
+)
+
+// QueuedJob is the durable, not-yet-started portion of the task queue.
+// The task text and workspace binding are persisted before a worker claims it.
+type QueuedJob struct {
+	ID            string
+	Task          string
+	WorkspaceID   string
+	WorkspacePath string
+	CreatedAt     time.Time
+}
+
+// ReserveJob durably records a task before classification or model execution.
+// A duplicate ID is rejected; callers must not silently replace an existing Job.
+func (s *Store) ReserveJob(id, task, workspaceID, workspacePath string) error {
+	if strings.TrimSpace(id) == "" {
+		return fmt.Errorf("job ID is required")
+	}
+	if strings.TrimSpace(task) == "" {
+		return fmt.Errorf("task is required")
+	}
+	_, err := s.DB.Exec(`INSERT INTO jobs(id,task,status,workspace_id,workspace_path,created_at)
+		VALUES(?,?,?,?,?,'queued')`, id, task, workspaceID, workspacePath, time.Now().Unix())
+	if err != nil {
+		return fmt.Errorf("reserve Job %s: %w", id, err)
+	}
+	return nil
+}
+
+// ClaimQueuedJob atomically changes exactly one queued Job to running.
+// The conditional UPDATE is the concurrency boundary: only one worker can
+// successfully claim a given Job, even when several workers race.
+func (s *Store) ClaimQueuedJob(id string) (bool, error) {
+	if strings.TrimSpace(id) == "" {
+		return false, fmt.Errorf("job ID is required")
+	}
+	result, err := s.DB.Exec("UPDATE jobs SET status='running' WHERE id=? AND status='queued'", id)
+	if err != nil {
+		return false, fmt.Errorf("claim queued Job %s: %w", id, err)
+	}
+	claimed, err := result.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("inspect queued Job claim %s: %w", id, err)
+	}
+	return claimed == 1, nil
+}
+
+// ListQueuedJobs returns durable work in FIFO order. The caller controls the
+// batch size so queue inspection cannot accidentally load an unbounded backlog.
+func (s *Store) ListQueuedJobs(limit int) ([]QueuedJob, error) {
+	if limit <= 0 {
+		return nil, fmt.Errorf("queue limit must be positive")
+	}
+	rows, err := s.DB.Query(`SELECT id,task,workspace_id,workspace_path,created_at
+		FROM jobs WHERE status='queued' ORDER BY created_at,id LIMIT ?`, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list queued Jobs: %w", err)
+	}
+	defer rows.Close()
+
+	jobs := make([]QueuedJob, 0)
+	for rows.Next() {
+		var job QueuedJob
+		var createdAt int64
+		if err := rows.Scan(&job.ID, &job.Task, &job.WorkspaceID, &job.WorkspacePath, &createdAt); err != nil {
+			return nil, fmt.Errorf("scan queued Job: %w", err)
+		}
+		job.CreatedAt = time.Unix(createdAt, 0)
+		jobs = append(jobs, job)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate queued Jobs: %w", err)
+	}
+	return jobs, nil
+}
