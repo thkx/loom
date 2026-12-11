@@ -72,13 +72,18 @@ func (w *Worker) Run(ctx context.Context) error {
 			jobs, err := w.Store.ListQueuedJobs(limit)
 			if err != nil { wg.Wait(); return fmt.Errorf("list queued Jobs: %w", err) }
 			for _, job := range jobs {
+				acquired := false
 				select {
 				case slots <- struct{}{}:
+					acquired = true
 				case <-ctx.Done():
 					break
 				}
+				if !acquired {
+					break
+				}
 				if ctx.Err() != nil {
-					select { case <-slots: default: }
+					<-slots
 					break
 				}
 				claimed, err := w.Store.ClaimQueuedJob(job.ID)
