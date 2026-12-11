@@ -8,10 +8,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"strings"
 	"fmt"
 	"net"
 	"net/http"
+	"strings"
 
 	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/plugins/approval"
@@ -34,12 +34,12 @@ type ExecutionReader interface {
 }
 
 type Server struct {
-	App      *loop.App
+	App             *loop.App
 	ExecutionReader ExecutionReader
-	Approver *approval.Approver // 为 nil 时 /approve 和 /pending 返回 404
-	Asker    *approval.Asker    // 为 nil 时 /answer 和 /pending-questions 返回 404
-	Addr     string
-	Identity api.IdentityProvider // 为 nil 时跳过身份校验（personal profile 默认）
+	Approver        *approval.Approver // 为 nil 时 /approve 和 /pending 返回 404
+	Asker           *approval.Asker    // 为 nil 时 /answer 和 /pending-questions 返回 404
+	Addr            string
+	Identity        api.IdentityProvider // 为 nil 时跳过身份校验（personal profile 默认）
 }
 
 type steerReq struct {
@@ -277,7 +277,6 @@ func (s *Server) handleAnswer(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintln(w, "ok")
 }
 
- 
 // handleExecutions returns bounded, sanitized recent Job summaries.
 func (s *Server) handleExecutions(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.authenticate(w, r); !ok {
