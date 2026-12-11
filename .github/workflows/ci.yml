@@ -8,8 +8,7 @@ on:
     branches:
       - main
       - 'integration/multi-agent-runtime-*'
-      - 'feature/dynamic-orchestration-design-*'
-      - 'feature/execution-view-*'
+      - 'feature/**'
   workflow_dispatch:
 
 permissions:
