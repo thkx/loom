@@ -171,7 +171,7 @@ func extractEnvFlag(args []string, def string) (path string, rest []string) {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, `用法:
-loom [-env loom.env] run -task "..." [-agent general] [-budget 1.0] [-ctl :8787] [-workdir .] \
+loom [-env loom.env] worker [-db loom.db] [-workdir .] [-submit 127.0.0.1:8788] [-concurrency 1]\nloom [-env loom.env] run -task "..." [-agent general] [-budget 1.0] [-ctl :8787] [-workdir .] \
        [-mcp name=command arg1 arg2 ...] [-plugin name=command arg1 arg2 ...] [-no-linucb] \
        [-sandbox local|docker|podman|bwrap|seatbelt] [-image IMG] [-mem 1g] [-cpus 2] [-pids 256] [-net none] [-selfheal]
        # -mcp、-plugin 都可重复传多次
@@ -705,7 +705,7 @@ func cmdWorker(args []string) {
 			}
 			_ = listener.Close()
 		}()
-		fmt.Fprintf(os.Stderr, "Loom task submission API: http://%s/jobs (POST)\\n", listener.Addr())
+		fmt.Fprintf(os.Stderr, "Loom task submission API: http://%s/jobs (POST)\n", listener.Addr())
 	}
 	if submitListener != nil {
 		defer submitListener.Close()
