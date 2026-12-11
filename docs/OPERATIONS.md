@@ -50,6 +50,21 @@ go run ./cmd/loom run \
 
 -workdir 是 Agent 可读写和执行命令的项目根目录。CLI 会把它解析为规范化绝对路径，并计算 workspace_id 写入每个任务；-db 是持久化任务、步骤、会话事件和学习状态的 SQLite 文件。resume 会校验 workspace_id，必须使用原工作区；移动目录会产生新的 workspace 身份，当前尚不支持迁移/重绑旧 workspace。建议把数据库放在工作区之外，避免 Agent 的项目文件操作误触运行数据。
 
+### 持久化队列 Worker
+
+启动队列 Worker（默认单 Job 串行执行）：
+
+```sh
+./loom worker \
+  -db ../loom-data/loom.db \
+  -workdir . \
+  -job-timeout 30m
+```
+
+`-job-timeout` 限制单个 Job 从开始执行到结束的总时长，默认 30 分钟；设为 `0` 可关闭时限。超时会取消该 Job 的执行 context，并将任务标记为 `failed`。收到 SIGINT/SIGTERM 时，Worker 停止领取新任务，但会等待当前任务完成；若当前任务达到自己的执行时限，排空等待也会随之结束。
+
+超时只表示 Loom 停止等待并取消可取消的请求，不代表外部副作用一定没有发生。超时前已经执行的命令、写入或远端操作需要检查实际结果；Loom 不会因为超时自动重试该 Job。确认副作用状态后，再由操作者决定是否恢复或重新提交。
+
 ### 控制端口与人工审批
 
 -ctl :8787 会把控制 API 绑定到本机 loopback（当前会规范化为 127.0.0.1:8787），不会监听公网或局域网接口。显式传入 0.0.0.0、局域网 IP 等非 loopback 地址会被拒绝。当前 personal profile 的控制 API 没有身份认证，不要通过反向代理或端口转发把它暴露到网络。
