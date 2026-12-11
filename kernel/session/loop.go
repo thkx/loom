@@ -288,9 +288,12 @@ func (a *Agent) execTool(ctx context.Context, sess *Session, tc api.ToolCall) (r
 	// 这个变量的"双重职责"问题不是靠改模型看到的内容解决的）。
 	action, approved := "allow", true
 	var ranFn, fnReturned, fnReturnedWithError bool
+	var diagnosticOutput string
 	defer func() {
 		logResult := result
-		if !fnReturned && !fnReturnedWithError {
+		if fnReturnedWithError {
+			logResult = diagnosticOutput
+		} else if !fnReturned {
 			logResult = ""
 		}
 		writeErr := a.Log.LogToolCallOutcome(ctx, tc.ID, name, tc.Function.Arguments, logResult, ranFn, fnReturned, action, approved)
@@ -384,6 +387,7 @@ func (a *Agent) execTool(ctx context.Context, sess *Session, tc api.ToolCall) (r
 	out, err := t.Fn(toolCtx, json.RawMessage(args))
 	if err != nil {
 		fnReturnedWithError = true
+		diagnosticOutput = out
 		toolErr = err
 		action, approved = "allow", false
 		a.emitHook(ctx, sess, api.HookToolAfter, map[string]any{"tool": name, "ok": false})
