@@ -96,23 +96,24 @@ func TestSubmissionHandlerDoesNotAcknowledgeQueueFailure(t *testing.T) {
 type recordingHistory struct {
 	items []sqlite.JobSummary
 	err   error
-	limit int
+	limit      int
+	workspaceID string
 }
 
-func (h *recordingHistory) ListJobSummaries(limit int) ([]sqlite.JobSummary, error) {
-	h.limit = limit
+func (h *recordingHistory) ListJobSummariesForWorkspace(workspaceID string, limit int) ([]sqlite.JobSummary, error) {
+	h.workspaceID, h.limit = workspaceID, limit
 	return h.items, h.err
 }
 
 func TestJobHistoryHandlerReturnsBoundedSummaries(t *testing.T) {
 	history := &recordingHistory{items: []sqlite.JobSummary{{ID: "job-1", Task: "inspect", Agent: "general", Status: "queued"}}}
-	s := &SubmissionServer{History: history}
+	s := &SubmissionServer{History: history, WorkspaceID: "workspace-1"}
 	req := httptest.NewRequest(http.MethodGet, "/jobs?limit=12", nil)
 	w := httptest.NewRecorder()
 
 	s.handleJobs(w, req)
 
-	if w.Code != http.StatusOK || history.limit != 12 {
+	if w.Code != http.StatusOK || history.limit != 12 || history.workspaceID != "workspace-1" {
 		t.Fatalf("status/limit = %d/%d, body=%s", w.Code, history.limit, w.Body.String())
 	}
 	if w.Header().Get("Cache-Control") != "no-store" {
