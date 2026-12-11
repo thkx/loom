@@ -34,7 +34,7 @@ h1{font-size:clamp(30px,5vw,46px);line-height:1.15;margin:12px 0}.lead{font-size
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:22px;margin-top:26px}
 label{display:block;font-weight:650;margin-bottom:9px}textarea{display:block;width:100%;min-height:150px;resize:vertical;border:1px solid var(--line);border-radius:10px;background:#0f141b;color:var(--text);padding:14px;font:inherit}
 textarea:focus{outline:2px solid var(--accent);outline-offset:2px}.hint{color:var(--muted);font-size:13px;margin:8px 0 16px}
-button{border:0;border-radius:9px;background:var(--accent);color:#101318;font:inherit;font-weight:700;padding:11px 18px;cursor:pointer}
+button{border:0;border-radius:9px;background:var(--accent);color:#101318;font:inherit;font-weight:700;padding:11px 18px;cursor:pointer}button:disabled{opacity:.55;cursor:not-allowed}
 nav{display:flex;gap:16px;flex-wrap:wrap;margin-top:16px}a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
 h2{font-size:18px;margin:0 0 10px}.job{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:13px 0;border-bottom:1px solid var(--line)}.job:last-child{border:0}
 .task{font-weight:600;overflow-wrap:anywhere}.meta{font-size:13px;color:var(--muted);display:flex;gap:12px;flex-wrap:wrap;margin-top:5px}.status{display:inline-block;border:1px solid var(--line);border-radius:99px;padding:3px 10px;font-size:12px;height:max-content}
@@ -51,7 +51,7 @@ h2{font-size:18px;margin:0 0 10px}.job{display:grid;grid-template-columns:minmax
 <label for="task">Your goal</label>
 <textarea id="task" name="task" maxlength="32768" required placeholder="For example: Review this repository, identify the highest-risk issues, fix the most important one, and run the relevant tests."></textarea>
 <p class="hint">Tasks are queued for the Worker attached to this workspace. Keep the Worker running to start execution. You can follow progress and inspect results below.</p>
-<button type="submit">Submit goal</button>
+{{if .ModelConfigured}}<button type="submit">Submit goal</button>{{else}}<button type="submit" disabled>Configure a model to start</button>{{end}}
 </form>
 </section>
 <section class="panel">
