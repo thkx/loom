@@ -137,6 +137,9 @@ func main() {
 // trace.Exporter 实现，这个函数本身大概也不需要大改，无非是换成读 LOOM_OTEL_ENDPOINT
 // 之类的变量去初始化真正的 OTel SDK exporter。
 func setupTracing() func() {
+	// Clear any previously installed process-wide exporter before attempting setup.
+	// Every failure path below must leave tracing disabled rather than retaining a stale writer.
+	trace.SetDefaultExporter(trace.NoopExporter{})
 	target := envOr("LOOM_TRACE", "")
 	if target == "" {
 		trace.SetDefaultExporter(trace.NoopExporter{})
