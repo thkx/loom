@@ -23,7 +23,7 @@ func TestBoundedBufferCapsRetainedOutputAndContinuesDraining(t *testing.T) {
 	if !b.truncated || b.total != int64(len(first)+len(second)) {
 		t.Fatalf("truncation metadata = truncated:%v total:%d", b.truncated, b.total)
 	}
-	if got := b.String(); !strings.Contains(got, "output truncated") {
+	if got := b.String(); !strings.Contains(got, "输出已截断") {
 		t.Fatalf("String() does not disclose truncation: %q", got)
 	}
 }
@@ -42,10 +42,10 @@ func TestExecutorBoundsStdoutAndStderr(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
-	if !strings.HasPrefix(stdout, strings.Repeat("o", 32)) || !strings.Contains(stdout, "output truncated") {
+	if !strings.HasPrefix(stdout, strings.Repeat("o", 32)) || !strings.Contains(stdout, "输出已截断") {
 		t.Fatalf("unexpected stdout capture: %q", stdout)
 	}
-	if !strings.HasPrefix(stderr, strings.Repeat("e", 32)) || !strings.Contains(stderr, "output truncated") {
+	if !strings.HasPrefix(stderr, strings.Repeat("e", 32)) || !strings.Contains(stderr, "输出已截断") {
 		t.Fatalf("unexpected stderr capture: %q", stderr)
 	}
 	if len(stdout) > 128 || len(stderr) > 128 {
