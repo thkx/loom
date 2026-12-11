@@ -12,11 +12,13 @@ import (
 )
 
 type settingsPageData struct {
-	Settings   modelconfig.PublicConfig
-	Saved      bool
-	Tested     bool
-	TestFailed bool
-	Error      string
+	Settings    modelconfig.PublicConfig
+	FormBaseURL string
+	FormModel   string
+	Saved       bool
+	Tested      bool
+	TestFailed  bool
+	Error       string
 }
 
 var settingsPageTemplate = template.Must(template.New("settings").Parse(`<!doctype html>
@@ -46,10 +48,10 @@ nav{margin-top:18px;display:flex;gap:16px;flex-wrap:wrap}.meta{font-size:13px;co
 {{else}}
 <form method="post" action="/settings">
 <label for="provider">Provider</label><select id="provider" name="provider"><option value="openai-compatible" selected>OpenAI-compatible</option></select>
-<label for="base_url">Base URL</label><input id="base_url" name="base_url" type="url" maxlength="2048" required value="{{.Settings.BaseURL}}" placeholder="https://api.openai.com/v1">
+<label for="base_url">Base URL</label><input id="base_url" name="base_url" type="url" maxlength="2048" required value="{{.FormBaseURL}}" placeholder="https://api.openai.com/v1">
 <label for="api_key">API key</label><input id="api_key" name="api_key" type="password" maxlength="4096" autocomplete="new-password" placeholder="{{if .Settings.Configured}}Leave blank to keep the current key{{else}}Paste your API key{{end}}">
 <p class="hint">The key is not echoed into this page, task history, or the settings response. Local settings file permissions are restricted to the current user on Unix-like systems.</p>
-<label for="model">Model ID</label><input id="model" name="model" maxlength="256" required value="{{.Settings.Model}}" placeholder="gpt-4o-mini">
+<label for="model">Model ID</label><input id="model" name="model" maxlength="256" required value="{{.FormModel}}" placeholder="gpt-4o-mini">
 <button type="submit">Save and apply</button>
 <button class="secondary" type="submit" formaction="/settings/test">Test connection</button>
 </form>
@@ -67,10 +69,12 @@ func (s *SubmissionServer) handleSettingsPage(w http.ResponseWriter, r *http.Req
 	}
 	query := r.URL.Query()
 	data := settingsPageData{
-		Settings:   s.Settings.Public(),
-		Saved:      query.Get("saved") == "1",
-		Tested:     query.Get("tested") == "1",
-		TestFailed: query.Get("failed") == "1",
+		Settings:    s.Settings.Public(),
+		FormBaseURL: s.Settings.Public().BaseURL,
+		FormModel:   s.Settings.Public().Model,
+		Saved:       query.Get("saved") == "1",
+		Tested:      query.Get("tested") == "1",
+		TestFailed:  query.Get("failed") == "1",
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
@@ -112,11 +116,17 @@ func (s *SubmissionServer) handleSettingsTest(w http.ResponseWriter, r *http.Req
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 	err = s.Settings.TestConnection(ctx, candidate)
-	if err != nil {
-		http.Redirect(w, r, "/ui/settings?tested=1&failed=1", http.StatusSeeOther)
-		return
+	data := settingsPageData{
+		Settings:    s.Settings.Public(),
+		FormBaseURL: candidate.BaseURL,
+		FormModel:   candidate.Model,
+		Tested:      true,
+		TestFailed:  err != nil,
 	}
-	http.Redirect(w, r, "/ui/settings?tested=1", http.StatusSeeOther)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_ = settingsPageTemplate.Execute(w, data)
 }
 
 func parseSettingsForm(w http.ResponseWriter, r *http.Request) (modelconfig.Config, error) {
