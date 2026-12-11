@@ -107,7 +107,7 @@ func TestServeRegistersExecutionViewRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer listener.Close()
-	s := &Server{App: &loop.App{Store: store, EventLog: store}}
+	s := &Server{App: &loop.App{WorkspaceID: "workspace-1", Store: store, EventLog: store}}
 	go func() { _ = s.Serve(listener) }()
 
 	resp, err := http.Get("http://" + listener.Addr().String() + "/execution?job=parent-http")
