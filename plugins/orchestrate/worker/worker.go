@@ -30,7 +30,10 @@ type Worker struct {
 	Concurrency  int
 	BatchSize    int
 	PollInterval time.Duration
-	OnError      func(error)
+	// JobTimeout sets a cooperative cancellation deadline for one execution,
+	// including graceful-shutdown draining. A non-positive value disables it.
+	JobTimeout time.Duration
+	OnError    func(error)
 }
 
 func (w *Worker) Run(ctx context.Context) error {
@@ -73,8 +76,26 @@ func (w *Worker) Run(ctx context.Context) error {
 			}
 			<-slots
 		}()
-		if err := w.RunJob(jobContext, job); err != nil {
-			if errors.Is(err, context.Canceled) {
+		runContext := jobContext
+		cancel := func() {}
+		if w.JobTimeout > 0 {
+			runContext, cancel = context.WithTimeout(jobContext, w.JobTimeout)
+		}
+		defer cancel()
+		runErr := w.RunJob(runContext, job)
+		if errors.Is(runContext.Err(), context.DeadlineExceeded) {
+			// A deadline is a failed execution even when a provider normalizes
+			// its cancellation error to context.Canceled or returns nil.
+			_, failErr := w.Store.FailRunningJob(job.ID, "worker job timed out")
+			if failErr != nil {
+				report(fmt.Errorf("persist worker timeout for Job %s: %w", job.ID, failErr))
+			}
+			if runErr == nil {
+				runErr = context.DeadlineExceeded
+			}
+			report(fmt.Errorf("execute Job %s: %w", job.ID, runErr))
+		} else if runErr != nil {
+			if errors.Is(runErr, context.Canceled) {
 				_, cancelErr := w.Store.CancelRunningJob(job.ID, "execution cancelled")
 				if cancelErr != nil {
 					report(fmt.Errorf("persist worker cancellation for Job %s: %w", job.ID, cancelErr))
@@ -85,7 +106,7 @@ func (w *Worker) Run(ctx context.Context) error {
 					report(fmt.Errorf("persist worker failure for Job %s: %w", job.ID, failErr))
 				}
 			}
-			report(fmt.Errorf("execute Job %s: %w", job.ID, err))
+			report(fmt.Errorf("execute Job %s: %w", job.ID, runErr))
 		}
 	}
 
