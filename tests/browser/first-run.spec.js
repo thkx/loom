@@ -1,0 +1,137 @@
+const { test, expect } = require("@playwright/test");
+const { spawn } = require("node:child_process");
+const { createServer } = require("node:http");
+const { mkdtemp, mkdir, rm } = require("node:fs/promises");
+const { tmpdir } = require("node:os");
+const path = require("node:path");
+
+let root;
+let worker;
+let provider;
+let baseURL;
+let providerRequests = 0;
+
+async function listen(server) {
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  return server.address().port;
+}
+
+async function waitForWorkspaceURL(child) {
+  return new Promise((resolve, reject) => {
+    let output = "";
+    const timeout = setTimeout(() => reject(new Error("Loom Worker did not announce its UI URL. stderr: " + output)), 20000);
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", chunk => {
+      output += chunk;
+      const match = output.match(/Loom workspace UI: http:\/\/(127\.0\.0\.1:\d+)/);
+      if (match) {
+        clearTimeout(timeout);
+        resolve("http://" + match[1]);
+      }
+    });
+    child.once("exit", code => {
+      clearTimeout(timeout);
+      reject(new Error("Loom Worker exited before startup (code " + code + "). stderr: " + output));
+    });
+    child.once("error", error => {
+      clearTimeout(timeout);
+      reject(error);
+    });
+  });
+}
+
+test.beforeAll(async () => {
+  root = await mkdtemp(path.join(tmpdir(), "loom-browser-e2e-"));
+  const workspace = path.join(root, "workspace");
+  const configHome = path.join(root, "config");
+  await mkdir(workspace, { recursive: true });
+  await mkdir(configHome, { recursive: true });
+
+  provider = createServer(async (req, res) => {
+    providerRequests++;
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const request = body ? JSON.parse(body) : {};
+    const content = "Loom completed the browser-submitted goal.";
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({
+      id: "chatcmpl-browser-e2e",
+      object: "chat.completion",
+      created: 1,
+      model: request.model || "browser-test-model",
+      choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }],
+      usage: { prompt_tokens: 11, completion_tokens: 9, total_tokens: 20 }
+    }));
+  });
+  const providerPort = await listen(provider);
+
+  const binary = path.resolve(process.env.LOOM_E2E_BINARY || ".tmp/loom");
+  worker = spawn(binary, [
+    "worker",
+    "-db", path.join(root, "loom.db"),
+    "-workdir", workspace,
+    "-submit", "127.0.0.1:0",
+    "-poll", "50ms",
+    "-sandbox", "local"
+  ], {
+    cwd: process.cwd(),
+    env: {
+      ...process.env,
+      XDG_CONFIG_HOME: configHome,
+      LOOM_API_KEY: "",
+      LOOM_API_BASE: "",
+      LOOM_MODEL: "",
+      LOOM_PLAN_MODEL: "",
+      LOOM_REVIEW_MODEL: ""
+    },
+    stdio: ["ignore", "ignore", "pipe"]
+  });
+  baseURL = await waitForWorkspaceURL(worker);
+  process.env.LOOM_TEST_PROVIDER_URL = "http://127.0.0.1:" + providerPort + "/v1";
+});
+
+test.afterAll(async () => {
+  if (worker && worker.exitCode === null) {
+    worker.kill("SIGTERM");
+    await Promise.race([
+      new Promise(resolve => worker.once("exit", resolve)),
+      new Promise(resolve => setTimeout(resolve, 5000))
+    ]);
+  }
+  if (provider) await new Promise(resolve => provider.close(resolve));
+  if (root) await rm(root, { recursive: true, force: true });
+});
+
+test("first-run setup, connection test, save, goal submission, and execution result", async ({ page }) => {
+  await page.goto(baseURL);
+  await expect(page.getByRole("heading", { name: "What would you like to get done?" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Configure a model to start" })).toBeDisabled();
+  await page.getByRole("link", { name: /Configure model/ }).click();
+
+  await expect(page.getByRole("heading", { name: "Model provider" })).toBeVisible();
+  await page.locator("#base_url").fill(process.env.LOOM_TEST_PROVIDER_URL);
+  await page.locator("#api_key").fill("browser-test-key-not-a-real-secret");
+  await page.locator("#model").fill("browser-test-model");
+  await page.getByRole("button", { name: "Test connection" }).click();
+  await expect(page.getByText("Connection test succeeded.")).toBeVisible();
+
+  await page.locator("#api_key").fill("browser-test-key-not-a-real-secret");
+  await page.getByRole("button", { name: "Save and apply" }).click();
+  await expect(page.getByText("Settings saved and applied to the running Worker.")).toBeVisible();
+  await expect(page.locator("#api_key")).toHaveCount(0);
+  await expect(page.locator("body")).not.toContainText("browser-test-key-not-a-real-secret");
+
+  await page.getByRole("link", { name: /Workspace Home/ }).click();
+  const goal = "Answer this browser end-to-end test goal";
+  await page.locator("#task").fill(goal);
+  await page.getByRole("button", { name: "Submit goal" }).click();
+  await expect(page.getByRole("heading", { name: "Execution details" })).toBeVisible();
+
+  await expect(page.locator("body")).toContainText("done", { timeout: 20000 });
+  await expect(page.locator("body")).toContainText("Loom completed the browser-submitted goal.", { timeout: 20000 });
+  await expect(page.locator("body")).not.toContainText("browser-test-key-not-a-real-secret");
+  expect(providerRequests).toBeGreaterThanOrEqual(2);
+});
