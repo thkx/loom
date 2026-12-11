@@ -1,6 +1,7 @@
 package ctl
 
 import (
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -95,5 +96,76 @@ func TestHomePageRejectsUnknownPathAndMethod(t *testing.T) {
 		if w.Code != tc.want {
 			t.Fatalf("%s %s status=%d want=%d", tc.method, tc.path, w.Code, tc.want)
 		}
+	}
+}
+
+func TestSubmissionServerServesHomeRoutesAndGuardsBrowserSubmission(t *testing.T) {
+	queue := &recordingQueue{}
+	history := &recordingHistory{}
+	s := &SubmissionServer{Queue: queue, History: history, WorkspaceID: "workspace-1"}
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	serveDone := make(chan error, 1)
+	go func() {
+		serveDone <- s.Serve(listener)
+	}()
+	defer func() {
+		_ = listener.Close()
+		<-serveDone
+	}()
+
+	baseURL := "http://" + listener.Addr().String()
+	client := &http.Client{CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	for _, path := range []string{"/", "/ui"} {
+		resp, err := client.Get(baseURL + path)
+		if err != nil {
+			t.Fatalf("GET %s: %v", path, err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s status=%d want=%d", path, resp.StatusCode, http.StatusOK)
+		}
+	}
+
+	form := url.Values{"task": {"submit through the actual loopback server"}}
+	newRequest := func() *http.Request {
+		req, err := http.NewRequest(http.MethodPost, baseURL+"/jobs", strings.NewReader(form.Encode()))
+		if err != nil {
+			t.Fatalf("create form request: %v", err)
+		}
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		return req
+	}
+
+	crossSite := newRequest()
+	crossSite.Header.Set("Origin", "http://example.com")
+	crossSite.Header.Set("Sec-Fetch-Site", "cross-site")
+	resp, err := client.Do(crossSite)
+	if err != nil {
+		t.Fatalf("cross-site POST: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden || queue.id != "" {
+		t.Fatalf("cross-site POST status=%d queued_id=%q; want forbidden without queueing", resp.StatusCode, queue.id)
+	}
+
+	sameOrigin := newRequest()
+	sameOrigin.Header.Set("Origin", baseURL)
+	sameOrigin.Header.Set("Sec-Fetch-Site", "same-origin")
+	resp, err = client.Do(sameOrigin)
+	if err != nil {
+		t.Fatalf("same-origin POST: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther || queue.id == "" || queue.task != "submit through the actual loopback server" {
+		t.Fatalf("same-origin POST status=%d queue=%#v", resp.StatusCode, queue)
+	}
+	if got := resp.Header.Get("Location"); !strings.HasPrefix(got, "/ui/execution?job=") {
+		t.Fatalf("same-origin redirect location=%q", got)
 	}
 }
