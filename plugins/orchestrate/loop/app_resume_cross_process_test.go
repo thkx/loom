@@ -124,7 +124,6 @@ func TestResumeWaitsForCrossProcessExecutionOwnerBeforeRecovery(t *testing.T) {
 	}
 }
 
-
 // TestResumeRecoversClaimedJobOnlyAfterWorkerProcessExits covers the crash
 // window after durable queue claim but before execution ownership is acquired.
 // A claimed Job has not entered the running state; Resume may recover it only
