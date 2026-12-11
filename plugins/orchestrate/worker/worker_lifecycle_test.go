@@ -146,6 +146,33 @@ func TestWorkerJobTimeoutBoundsGracefulShutdown(t *testing.T) {
 	}
 }
 
+func TestWorkerJobTimeoutFailsWhenRunnerReturnsNil(t *testing.T) {
+	q := newMemoryQueue("timeout-nil")
+	started := make(chan struct{})
+	w := &Worker{
+		Store: q, Concurrency: 1, PollInterval: time.Millisecond, JobTimeout: 25 * time.Millisecond,
+		RunJob: func(ctx context.Context, _ sqlite.QueuedJob) error {
+			close(started)
+			<-ctx.Done()
+			return nil
+		},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		cancel()
+		t.Fatal("worker did not start the job")
+	}
+	waitForStatus(t, q, "timeout-nil", "failed")
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Worker.Run error = %v, want context.Canceled", err)
+	}
+}
+
 func TestWorkerWithCanceledContextLeavesQueuedJobUnclaimed(t *testing.T) {
 	q := newMemoryQueue("not-started")
 	ctx, cancel := context.WithCancel(context.Background())
