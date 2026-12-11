@@ -48,7 +48,7 @@ func TestWorkerProcessHelper(t *testing.T) {
 		WorkspacePath: workspace,
 		Store:         store,
 		JobLock:       lock,
-		Classify:       &intent.Classifier{Rules: []intent.Rule{{Keywords: []string{"cross-process-direct"}, Tier: intent.Tier0Direct}}},
+		Classify:      &intent.Classifier{Rules: []intent.Rule{{Keywords: []string{"cross-process-direct"}, Tier: intent.Tier0Direct}}},
 	}
 	if mode == "running" {
 		endpoint := os.Getenv("LOOM_WORKER_PROCESS_ENDPOINT")
