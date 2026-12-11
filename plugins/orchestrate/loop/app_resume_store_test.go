@@ -2,6 +2,7 @@ package loop
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -131,7 +132,15 @@ func (l *countingLock) Renew(_ context.Context, _, _ string, _ time.Duration) er
 
 type recoveryTrackingStore struct {
 	*fakeJobStore
-	recovered []string
+	recovered    []string
+	workspaceErr error
+}
+
+func (s *recoveryTrackingStore) JobWorkspace(id string) (string, string, error) {
+	if s.workspaceErr != nil {
+		return "", "", s.workspaceErr
+	}
+	return s.fakeJobStore.JobWorkspace(id)
 }
 
 func (s *recoveryTrackingStore) RecoverJob(id string) (int64, error) {
@@ -168,6 +177,24 @@ func TestUnscopedResumeRejectsWorkspaceJobBeforeRecovery(t *testing.T) {
 	}
 	if len(store.recovered) != 0 {
 		t.Fatalf("unscoped App recovered a workspace Job: %v", store.recovered)
+	}
+}
+
+
+func TestResumeDoesNotRecoverWhenWorkspaceLookupFails(t *testing.T) {
+	store := &recoveryTrackingStore{
+		fakeJobStore: newFakeJobStore(),
+		workspaceErr: errors.New("workspace metadata unavailable"),
+	}
+	store.tasks["job"] = "resume task"
+	app := &App{Store: store, WorkspaceID: "workspace-a"}
+
+	_, err := app.Resume(context.Background(), "job")
+	if err == nil || !strings.Contains(err.Error(), "workspace 信息失败") {
+		t.Fatalf("expected Workspace lookup failure, got %v", err)
+	}
+	if len(store.recovered) != 0 {
+		t.Fatalf("Job recovery ran without verified Workspace metadata: %v", store.recovered)
 	}
 }
 
