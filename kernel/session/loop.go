@@ -287,10 +287,13 @@ func (a *Agent) execTool(ctx context.Context, sess *Session, tc api.ToolCall) (r
 	// 空字符串，不影响 result 本身继续原样返回给模型（模型需要看到可读的拒绝原因，
 	// 这个变量的"双重职责"问题不是靠改模型看到的内容解决的）。
 	action, approved := "allow", true
-	var ranFn, fnReturned bool
+	var ranFn, fnReturned, fnReturnedWithError bool
+	var diagnosticOutput string
 	defer func() {
 		logResult := result
-		if !fnReturned {
+		if fnReturnedWithError {
+			logResult = diagnosticOutput
+		} else if !fnReturned {
 			logResult = ""
 		}
 		writeErr := a.Log.LogToolCallOutcome(ctx, tc.ID, name, tc.Function.Arguments, logResult, ranFn, fnReturned, action, approved)
@@ -383,10 +386,15 @@ func (a *Agent) execTool(ctx context.Context, sess *Session, tc api.ToolCall) (r
 	ranFn = true
 	out, err := t.Fn(toolCtx, json.RawMessage(args))
 	if err != nil {
+		fnReturnedWithError = true
+		diagnosticOutput = out
 		toolErr = err
 		action, approved = "allow", false
 		a.emitHook(ctx, sess, api.HookToolAfter, map[string]any{"tool": name, "ok": false})
 		logErr = fmt.Errorf("%w: tool %s returned an error after invocation: %v", ErrToolOutcomeUnknown, name, err)
+		if strings.TrimSpace(out) != "" {
+			return out + "\n\nerror: " + err.Error(), logErr
+		}
 		return "error: " + err.Error(), logErr
 	}
 	fnReturned = true
