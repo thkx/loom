@@ -33,7 +33,7 @@ type Worker struct {
 	// JobTimeout bounds one execution, including graceful-shutdown draining.
 	// A non-positive value disables the timeout.
 	JobTimeout time.Duration
-	OnError     func(error)
+	OnError    func(error)
 }
 
 func (w *Worker) Run(ctx context.Context) error {
