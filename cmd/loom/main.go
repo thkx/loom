@@ -711,22 +711,23 @@ func cmdWorker(args []string) {
 		defer submitListener.Close()
 	}
 	w := &worker.Worker{
-		Store: queueStore, Concurrency: *concurrency, BatchSize: *concurrency, PollInterval: *poll,
+		Store: queueStore, WorkspaceID: workspaceID, Concurrency: *concurrency, BatchSize: *concurrency, PollInterval: *poll,
 		RunJob: func(jobCtx context.Context, job sqlite.QueuedJob) error {
-			if job.WorkspaceID != "" && job.WorkspaceID != workspaceID {
+			if job.WorkspaceID != workspaceID {
 				return fmt.Errorf("queued Job workspace does not match this worker")
 			}
-			if job.WorkspacePath != "" {
-				jobRoot, err := filepath.Abs(job.WorkspacePath)
-				if err != nil || filepath.Clean(jobRoot) != filepath.Clean(root) {
-					return fmt.Errorf("queued Job workspace path does not match this worker")
-				}
+			if job.WorkspacePath == "" {
+				return fmt.Errorf("queued Job has no workspace path")
+			}
+			jobRoot, err := filepath.Abs(job.WorkspacePath)
+			if err != nil || filepath.Clean(jobRoot) != filepath.Clean(root) {
+				return fmt.Errorf("queued Job workspace path does not match this worker")
 			}
 			agent := job.AgentName
 			if strings.TrimSpace(agent) == "" {
 				agent = "general"
 			}
-			_, err := app.RunReservedTask(jobCtx, job.ID, agent, job.Task)
+			_, err = app.RunReservedTask(jobCtx, job.ID, agent, job.Task)
 			return err
 		},
 		OnError: func(err error) { fmt.Fprintln(os.Stderr, "worker:", err) },

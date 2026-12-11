@@ -11,25 +11,26 @@ import (
 )
 
 type memoryQueue struct {
-	mu   sync.Mutex
-	jobs map[string]string
+	mu           sync.Mutex
+	jobs         map[string]string
+	workspaceIDs map[string]string
 }
 
 func newMemoryQueue(ids ...string) *memoryQueue {
-	q := &memoryQueue{jobs: make(map[string]string)}
+	q := &memoryQueue{jobs: make(map[string]string), workspaceIDs: make(map[string]string)}
 	for _, id := range ids {
 		q.jobs[id] = "queued"
 	}
 	return q
 }
 
-func (q *memoryQueue) ListQueuedJobs(limit int) ([]sqlite.QueuedJob, error) {
+func (q *memoryQueue) ListQueuedJobsForWorkspace(workspaceID string, limit int) ([]sqlite.QueuedJob, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	out := make([]sqlite.QueuedJob, 0, limit)
 	for id, status := range q.jobs {
-		if status == "queued" {
-			out = append(out, sqlite.QueuedJob{ID: id, Task: "task", AgentName: "general"})
+		if status == "queued" && q.workspaceIDs[id] == workspaceID {
+			out = append(out, sqlite.QueuedJob{ID: id, Task: "task", AgentName: "general", WorkspaceID: q.workspaceIDs[id]})
 			if len(out) == limit {
 				break
 			}
@@ -148,5 +149,44 @@ func TestWorkerPanicMarksClaimedJobFailed(t *testing.T) {
 	cancel()
 	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Fatalf("Run error = %v", err)
+	}
+}
+
+func TestWorkerClaimsOnlyJobsInConfiguredWorkspace(t *testing.T) {
+	q := newMemoryQueue("local", "foreign", "legacy")
+	q.workspaceIDs["local"] = "workspace-a"
+	q.workspaceIDs["foreign"] = "workspace-b"
+	started := make(chan string, 2)
+	w := &Worker{
+		Store: q, WorkspaceID: "workspace-a", Concurrency: 1, PollInterval: time.Millisecond,
+		RunJob: func(_ context.Context, job sqlite.QueuedJob) error {
+			started <- job.ID
+			return nil
+		},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	select {
+	case id := <-started:
+		if id != "local" {
+			t.Fatalf("worker dispatched %q, want local workspace Job", id)
+		}
+	case <-time.After(2 * time.Second):
+		cancel()
+		t.Fatal("worker did not dispatch local workspace Job")
+	}
+	deadline := time.After(50 * time.Millisecond)
+	select {
+	case id := <-started:
+		t.Fatalf("worker dispatched unexpected Job %q", id)
+	case <-deadline:
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("worker Run error = %v", err)
+	}
+	if q.status("foreign") != "queued" || q.status("legacy") != "queued" {
+		t.Fatalf("foreign or unscoped Job was mutated: foreign=%s legacy=%s", q.status("foreign"), q.status("legacy"))
 	}
 }

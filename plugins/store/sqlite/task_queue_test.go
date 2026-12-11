@@ -241,3 +241,36 @@ func TestCancelRunningJobUsesDistinctTerminalStatus(t *testing.T) {
 		t.Fatalf("late failure changed cancelled Job: updated=%v err=%v", updated, err)
 	}
 }
+
+func TestListQueuedJobsForWorkspaceNeverReturnsForeignOrUnscopedJobs(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	for _, job := range []struct {
+		id, workspace string
+	}{
+		{"workspace-a", "a"},
+		{"workspace-b", "b"},
+		{"legacy", ""},
+	} {
+		if err := store.ReserveJob(job.id, "task", job.workspace, "/workspace"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	jobs, err := store.ListQueuedJobsForWorkspace("a", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(jobs) != 1 || jobs[0].ID != "workspace-a" {
+		t.Fatalf("workspace a queue = %+v", jobs)
+	}
+	legacy, err := store.ListQueuedJobsForWorkspace("", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(legacy) != 1 || legacy[0].ID != "legacy" {
+		t.Fatalf("unscoped queue = %+v; expected only legacy job", legacy)
+	}
+}
