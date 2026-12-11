@@ -39,7 +39,9 @@ func DefaultPath() (string, error) {
 func StartupConfig(path string) (Config, bool, error) {
 	envOverride := strings.TrimSpace(os.Getenv("LOOM_API_KEY")) != "" ||
 		strings.TrimSpace(os.Getenv("LOOM_API_BASE")) != "" ||
-		strings.TrimSpace(os.Getenv("LOOM_MODEL")) != ""
+		strings.TrimSpace(os.Getenv("LOOM_MODEL")) != "" ||
+		strings.TrimSpace(os.Getenv("LOOM_PLAN_MODEL")) != "" ||
+		strings.TrimSpace(os.Getenv("LOOM_REVIEW_MODEL")) != ""
 	if strings.TrimSpace(os.Getenv("LOOM_API_KEY")) != "" {
 		c := Config{
 			Provider: ProviderOpenAICompatible,
@@ -78,6 +80,7 @@ func (m *Manager) Update(next Config) error {
 	defer m.mu.Unlock()
 	if m.envOverride { return ErrEnvironmentOverride }
 	if strings.TrimSpace(next.APIKey) == "" { next.APIKey = m.current.APIKey }
+	next.APIKey = strings.TrimSpace(next.APIKey)
 	if err := next.Validate(); err != nil { return err }
 	if err := Save(m.path, next); err != nil { return err }
 	if err := apply(m.router, next); err != nil {
@@ -91,6 +94,7 @@ func (m *Manager) Update(next Config) error {
 func (m *Manager) TestConnection(ctx context.Context, candidate Config) error {
 	m.mu.RLock()
 	if strings.TrimSpace(candidate.APIKey) == "" { candidate.APIKey = m.current.APIKey }
+	candidate.APIKey = strings.TrimSpace(candidate.APIKey)
 	m.mu.RUnlock()
 	if err := candidate.Validate(); err != nil { return err }
 	p := openai.New(candidate.BaseURL)
