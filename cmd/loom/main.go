@@ -691,7 +691,7 @@ func cmdWorker(args []string) {
 	var submitListener interface{ Close() error }
 	if strings.TrimSpace(*submitAddr) != "" {
 		submission := &ctl.SubmissionServer{
-			Queue: queueStore, WorkspaceID: workspaceID, WorkspacePath: root, Addr: *submitAddr,
+			Queue: queueStore, History: queueStore, WorkspaceID: workspaceID, WorkspacePath: root, Addr: *submitAddr,
 		}
 		listener, err := submission.Listen()
 		if err != nil {
