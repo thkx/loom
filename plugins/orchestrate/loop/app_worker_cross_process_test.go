@@ -269,8 +269,6 @@ func TestWorkerRunReservedTaskHoldsCrossProcessLockUntilProcessExit(t *testing.T
 	if err := <-waited; err == nil {
 		t.Fatal("expected Worker process to be killed")
 	}
-	close(releaseRequest)
-	server.CloseClientConnections()
 	if _, err := app.Resume(context.Background(), jobID); err == nil {
 		t.Fatal("expected Resume to stop after recovery because replay dependencies are not configured")
 	}
