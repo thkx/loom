@@ -193,6 +193,11 @@ func TestResolveToolAttemptSupportsSingleAgentJobSession(t *testing.T) {
 	if err := store.SetJobAgent("child-job", "worker"); err != nil {
 		t.Fatalf("set Agent identity: %v", err)
 	}
+	// Simulate a process crash recovered by Resume before the operator inspects
+	// the unknown attempt. Reconciliation must accept this failed-but-recoverable Job.
+	if _, err := store.RecoverJob("child-job"); err != nil {
+		t.Fatalf("recover interrupted Job: %v", err)
+	}
 
 	backend := &fakeEventBackend{rows: map[string][]eventlog.Row{}}
 	callID := "tool-call-1"
@@ -263,5 +268,70 @@ func TestResolveToolAttemptRejectsWhileJobIsOwnedByAnotherExecution(t *testing.T
 	}
 	if got := len(backend.rows[sessionID]); got != 2 {
 		t.Fatalf("rejected reconciliation appended %d events, want no mutation (2 original events)", got)
+	}
+}
+
+func TestResolveToolAttemptRejectsTerminalSingleAgentJobs(t *testing.T) {
+	for _, terminalStatus := range []string{"done", "cancelled"} {
+		t.Run(terminalStatus, func(t *testing.T) {
+			store, err := sqlite.Open(":memory:")
+			if err != nil {
+				t.Fatalf("open store: %v", err)
+			}
+			defer store.Close()
+			const jobID, callID = "terminal-single-agent", "tool-call-terminal"
+			if err := store.JobStart(jobID, "perform task", "", ""); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.SetJobAgent(jobID, "worker"); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.JobEnd(jobID, terminalStatus, 0, nil, "terminal result"); err != nil {
+				t.Fatal(err)
+			}
+
+			modelPayload, err := json.Marshal(struct {
+				Response api.Response `json:"response"`
+			}{Response: api.Response{ToolCalls: []api.ToolCall{{
+				ID: callID, Type: "function",
+				Function: struct {
+					Name      string `json:"name"`
+					Arguments string `json:"arguments"`
+				}{Name: "publish_release", Arguments: "{}"},
+			}}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			attemptPayload, err := json.Marshal(map[string]any{
+				"id": callID, "name": "publish_release", "args": "{}",
+				"idempotent": false, "irreversible": true,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			backend := &fakeEventBackend{rows: map[string][]eventlog.Row{
+				jobID: {
+					{ID: "model", SessionID: jobID, Seq: 0, Kind: string(api.EventModelCall), Payload: string(modelPayload)},
+					{ID: "attempt", SessionID: jobID, Seq: 1, Kind: string(api.EventToolAttemptStarted), Payload: string(attemptPayload)},
+				},
+			}}
+			app := &App{Store: store, EventLog: backend, JobLock: &countingLock{allow: true}}
+
+			err = app.ResolveToolAttempt(context.Background(), jobID, "main", callID,
+				"completed", "operator verified the external operation")
+			if err == nil || !strings.Contains(err.Error(), "not recoverable") {
+				t.Fatalf("expected terminal Job to reject reconciliation, got %v", err)
+			}
+			if got := len(backend.rows[jobID]); got != 2 {
+				t.Fatalf("terminal Job event history changed: got %d events, want 2", got)
+			}
+			status, _, reason, err := store.JobResult(jobID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if status != terminalStatus || reason != "terminal result" {
+				t.Fatalf("terminal Job changed: status=%q reason=%q", status, reason)
+			}
+		})
 	}
 }
