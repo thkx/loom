@@ -47,6 +47,7 @@ func TestRunDirectWithIDPersistsDurableJobLifecycle(t *testing.T) {
 		Router:        modelRouter,
 		WorkspaceID:   "workspace-1",
 		WorkspacePath: t.TempDir(),
+		EventLog: store,
 	}
 	const jobID = "reserved-job-id"
 	got, err := app.runDirectWithID(context.Background(), jobID, "answer this", nil)
@@ -77,5 +78,15 @@ func TestRunDirectWithIDPersistsDurableJobLifecycle(t *testing.T) {
 	}
 	if agent != "direct" {
 		t.Fatalf("persisted Agent identity = %q, want direct", agent)
+	}
+	var modelCallEvents int
+	if err := store.DB.QueryRow(
+		"SELECT COUNT(*) FROM session_events WHERE session_id=? AND kind=?",
+		jobID, string(api.EventModelCall),
+	).Scan(&modelCallEvents); err != nil {
+		t.Fatal(err)
+	}
+	if modelCallEvents != 1 {
+		t.Fatalf("persisted model-call events = %d, want 1", modelCallEvents)
 	}
 }
