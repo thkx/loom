@@ -47,7 +47,7 @@ func TestRunDirectWithIDPersistsDurableJobLifecycle(t *testing.T) {
 		Router:        modelRouter,
 		WorkspaceID:   "workspace-1",
 		WorkspacePath: t.TempDir(),
-		EventLog: store,
+		EventLog:      store,
 	}
 	const jobID = "reserved-job-id"
 	got, err := app.runDirectWithID(context.Background(), jobID, "answer this", nil)
