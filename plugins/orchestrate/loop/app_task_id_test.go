@@ -168,7 +168,6 @@ func TestRunReservedTaskCompletesExistingQueuedJobWithoutReinserting(t *testing.
 	}
 }
 
-
 func TestRunReservedTaskAcquiresLockBeforeStartingClaimedJob(t *testing.T) {
 	store, err := sqlite.Open(":memory:")
 	if err != nil {
