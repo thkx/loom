@@ -3,9 +3,9 @@ package ctl
 import (
 	"context"
 	"encoding/json"
-	"net/http"
 	"io"
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -23,7 +23,9 @@ import (
 
 func TestBrowserGoalSubmissionRunsThroughLoopbackServerEndToEnd(t *testing.T) {
 	store, err := sqlite.Open(":memory:")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer store.Close()
 
 	const workspaceID = "workspace-browser-e2e"
@@ -36,10 +38,12 @@ func TestBrowserGoalSubmissionRunsThroughLoopbackServerEndToEnd(t *testing.T) {
 					Usage: api.Usage{Prompt: 7, Completion: 3, TokenUsageAvailable: true}}, nil
 			},
 		},
-		Keys: map[string][]keypool.KeyEntry{"test": {{ID: "test-key", Value: "not-a-real-secret"}}},
+		Keys:   map[string][]keypool.KeyEntry{"test": {{ID: "test-key", Value: "not-a-real-secret"}}},
 		Models: map[string]router.ModelSpec{"test-model": {Provider: "test", Name: "test-model"}},
 		Routes: map[string][]string{"default": {"test-model"}},
-	}); err != nil { t.Fatal(err) }
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	app := &loop.App{
 		Store: store, EventLog: store, Router: modelRouter,
@@ -50,7 +54,9 @@ func TestBrowserGoalSubmissionRunsThroughLoopbackServerEndToEnd(t *testing.T) {
 		WorkspaceID: workspaceID, WorkspacePath: workspacePath}
 
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil { t.Fatalf("listen: %v", err) }
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
 	serveDone := make(chan error, 1)
 	go func() { serveDone <- submission.Serve(listener) }()
 	defer func() { _ = listener.Close(); <-serveDone }()
@@ -58,13 +64,17 @@ func TestBrowserGoalSubmissionRunsThroughLoopbackServerEndToEnd(t *testing.T) {
 	baseURL := "http://" + listener.Addr().String()
 	form := url.Values{"task": {"answer this browser-submitted task"}}
 	req, err := http.NewRequest(http.MethodPost, baseURL+"/jobs", strings.NewReader(form.Encode()))
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Origin", baseURL)
 	req.Header.Set("Sec-Fetch-Site", "same-origin")
 	client := &http.Client{CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := client.Do(req)
-	if err != nil { t.Fatalf("submit browser form: %v", err) }
+	if err != nil {
+		t.Fatalf("submit browser form: %v", err)
+	}
 	_ = response.Body.Close()
 	if response.StatusCode != http.StatusSeeOther {
 		t.Fatalf("form submission status=%d want=%d", response.StatusCode, http.StatusSeeOther)
@@ -93,22 +103,32 @@ func TestBrowserGoalSubmissionRunsThroughLoopbackServerEndToEnd(t *testing.T) {
 	var status string
 	for time.Now().Before(deadline) {
 		status, _, _, err = store.JobResult(jobID)
-		if err == nil && status == "done" { break }
+		if err == nil && status == "done" {
+			break
+		}
 		time.Sleep(5 * time.Millisecond)
 	}
 	cancel()
 	if err := <-workerDone; err != context.Canceled {
 		t.Fatalf("worker shutdown error=%v, want context.Canceled", err)
 	}
-	if status != "done" { t.Fatalf("Job status=%q, want done", status) }
+	if status != "done" {
+		t.Fatalf("Job status=%q, want done", status)
+	}
 
 	for _, path := range []string{"/", "/ui/execution?job=" + url.QueryEscape(jobID)} {
 		page, err := client.Get(baseURL + path)
-		if err != nil { t.Fatalf("GET %s: %v", path, err) }
+		if err != nil {
+			t.Fatalf("GET %s: %v", path, err)
+		}
 		body, readErr := io.ReadAll(page.Body)
 		_ = page.Body.Close()
-		if readErr != nil { t.Fatalf("read %s: %v", path, readErr) }
-		if page.StatusCode != http.StatusOK { t.Fatalf("GET %s status=%d body=%s", path, page.StatusCode, body) }
+		if readErr != nil {
+			t.Fatalf("read %s: %v", path, readErr)
+		}
+		if page.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s status=%d body=%s", path, page.StatusCode, body)
+		}
 		if path == "/" && !strings.Contains(string(body), "answer this browser-submitted task") {
 			t.Fatalf("Home does not show submitted goal: %s", body)
 		}
