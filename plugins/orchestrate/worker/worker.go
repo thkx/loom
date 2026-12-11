@@ -50,6 +50,10 @@ func (w *Worker) Run(ctx context.Context) error {
 		poll = 250 * time.Millisecond
 	}
 
+	// Shutdown stops intake but lets already-claimed Jobs finish. Preserve context
+	// values for tracing/auth while detaching cancellation and deadlines from the
+	// service lifecycle signal.
+	jobContext := context.WithoutCancel(ctx)
 	slots := make(chan struct{}, concurrency)
 	var wg sync.WaitGroup
 	report := func(err error) {
@@ -69,7 +73,7 @@ func (w *Worker) Run(ctx context.Context) error {
 			}
 			<-slots
 		}()
-		if err := w.RunJob(ctx, job); err != nil {
+		if err := w.RunJob(jobContext, job); err != nil {
 			if errors.Is(err, context.Canceled) {
 				_, cancelErr := w.Store.CancelRunningJob(job.ID, "execution cancelled")
 				if cancelErr != nil {
