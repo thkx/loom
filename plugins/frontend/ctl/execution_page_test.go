@@ -82,6 +82,35 @@ func TestHandleExecutionPageRendersSQLiteExecutionView(t *testing.T) {
 	}
 }
 
+func TestHandleExecutionPageRendersEscapedDurableFinalReport(t *testing.T) {
+	store, err := sqlite.Open(filepath.Join(t.TempDir(), "loom.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.JobStart("report-job", "write a summary", "workspace-1", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	want := "Final answer: <script>alert('x')</script> & verified."
+	if err := store.JobEnd("report-job", "done", 0.5, want, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	s := &Server{App: &loop.App{WorkspaceID: "workspace-1", Store: store, EventLog: store}}
+	w := httptest.NewRecorder()
+	s.handleExecutionPage(w, httptest.NewRequest(http.MethodGet, "/ui/execution?job=report-job", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	body := w.Body.String()
+	if !strings.Contains(body, "Final result") || !strings.Contains(body, "Final answer: &lt;script&gt;") {
+		t.Fatalf("escaped final report missing: %s", body)
+	}
+	if strings.Contains(body, "<script>alert") {
+		t.Fatalf("final report was not HTML-escaped: %s", body)
+	}
+}
+
 func TestExecutionPageRefreshesOnlyActiveJobs(t *testing.T) {
 	for _, tc := range []struct {
 		status  string
