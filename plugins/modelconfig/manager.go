@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -119,4 +118,3 @@ func apply(r *router.Router, c Config) error {
 
 func IsConfigured(c Config) bool { return strings.TrimSpace(c.APIKey) != "" }
 
-var _ = http.MethodGet
