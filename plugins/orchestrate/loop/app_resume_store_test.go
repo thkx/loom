@@ -17,18 +17,20 @@ type fakeJobStore struct {
 	tasks          map[string]string
 	workspaceIDs   map[string]string
 	workspacePaths map[string]string
+	statuses       map[string]string
 	steps          map[string]map[string]dag.StepRow
 	ended          []string // records "<id>:<status>" for JobEnd calls, for assertions
 }
 
 func newFakeJobStore() *fakeJobStore {
-	return &fakeJobStore{tasks: map[string]string{}, workspaceIDs: map[string]string{}, workspacePaths: map[string]string{}, steps: map[string]map[string]dag.StepRow{}}
+	return &fakeJobStore{tasks: map[string]string{}, workspaceIDs: map[string]string{}, workspacePaths: map[string]string{}, statuses: map[string]string{}, steps: map[string]map[string]dag.StepRow{}}
 }
 
 func (f *fakeJobStore) JobStart(id, task, workspaceID, workspacePath string) error {
 	f.tasks[id] = task
 	f.workspaceIDs[id] = workspaceID
 	f.workspacePaths[id] = workspacePath
+	f.statuses[id] = "running"
 	return nil
 }
 
@@ -43,6 +45,16 @@ func (f *fakeJobStore) JobTask(id string) (string, error) {
 		return "", errNotFound{id}
 	}
 	return task, nil
+}
+
+func (f *fakeJobStore) JobStatus(id string) (string, error) {
+	if _, ok := f.tasks[id]; !ok {
+		return "", errNotFound{id}
+	}
+	if status := f.statuses[id]; status != "" {
+		return status, nil
+	}
+	return "failed", nil
 }
 
 func (f *fakeJobStore) JobWorkspace(id string) (string, string, error) {
@@ -252,3 +264,18 @@ func TestResumeRejectsLegacyJobWithoutWorkspaceIdentity(t *testing.T) {
 		t.Fatalf("expected unbound legacy job to be rejected, got %v", err)
 	}
 }
+
+func TestResumeRejectsQueuedJobBeforeRecovery(t *testing.T) {
+	store := &recoveryTrackingStore{fakeJobStore: newFakeJobStore()}
+	store.tasks["queued-job"] = "queued task"
+	store.statuses["queued-job"] = "queued"
+	app := &App{Store: store}
+	_, err := app.Resume(context.Background(), "queued-job")
+	if err == nil || !strings.Contains(err.Error(), "still queued") {
+		t.Fatalf("expected queued Job to remain under queue control, got %v", err)
+	}
+	if len(store.recovered) != 0 {
+		t.Fatalf("queued Job was recovered: %v", store.recovered)
+	}
+}
+
