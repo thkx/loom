@@ -75,7 +75,7 @@ func TestWorkerCancellationDrainsRunningJobAndDoesNotRetry(t *testing.T) {
 	if got := q.status("cancel"); got != "cancelled" {
 		t.Fatalf("canceled job status = %q, want cancelled (not silently retried)", got)
 	}
-	if claimed, err := q.ClaimQueuedJob("cancel"); err != nil || claimed {
+	if claimed, err := q.ClaimQueuedJobForWorkspace("cancel", ""); err != nil || claimed {
 		t.Fatalf("terminal job was claimable again: claimed=%v err=%v", claimed, err)
 	}
 }
