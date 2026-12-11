@@ -95,7 +95,7 @@ func TestSubmissionHandlerDoesNotAcknowledgeQueueFailure(t *testing.T) {
 
 type recordingHistory struct {
 	items []sqlite.JobSummary
-	err error
+	err   error
 	limit int
 }
 
