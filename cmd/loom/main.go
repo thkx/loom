@@ -660,6 +660,7 @@ func cmdWorker(args []string) {
 	workDir := fs.String("workdir", "", "此 Worker 服务的 workspace 根目录")
 	concurrency := fs.Int("concurrency", 1, "最大并发 Job 数；v1 默认 1")
 	poll := fs.Duration("poll", 250*time.Millisecond, "队列轮询间隔")
+	submitAddr := fs.String("submit", "127.0.0.1:8788", "本机任务提交 API 地址；空字符串关闭")
 	noLinUCB := fs.Bool("no-linucb", false, "关闭 LinUCB 模型路由学习")
 	sandboxMode := fs.String("sandbox", "local", "工具执行隔离模式")
 	sandboxImage := fs.String("image", "", "Docker/Podman 沙箱镜像")
@@ -686,6 +687,29 @@ func cmdWorker(args []string) {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	var submitListener interface{ Close() error }
+	if strings.TrimSpace(*submitAddr) != "" {
+		submission := &ctl.SubmissionServer{
+			Queue: queueStore, WorkspaceID: workspaceID, WorkspacePath: root, Addr: *submitAddr,
+		}
+		listener, err := submission.Listen()
+		if err != nil {
+			fatal(fmt.Errorf("启动本机任务提交 API 失败: %w", err))
+		}
+		submitListener = listener
+		go func() {
+			if err := submission.Serve(listener); err != nil && ctx.Err() == nil {
+				fmt.Fprintln(os.Stderr, "submission API:", err)
+				stop()
+			}
+			_ = listener.Close()
+		}()
+		fmt.Fprintf(os.Stderr, "Loom task submission API: http://%s/jobs (POST)\\n", listener.Addr())
+	}
+	if submitListener != nil {
+		defer submitListener.Close()
+	}
 	w := &worker.Worker{
 		Store: queueStore, Concurrency: *concurrency, BatchSize: *concurrency, PollInterval: *poll,
 		RunJob: func(jobCtx context.Context, job sqlite.QueuedJob) error {
