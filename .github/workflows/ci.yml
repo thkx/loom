@@ -63,7 +63,7 @@ jobs:
 
   browser-e2e:
     name: Chromium browser E2E
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     steps:
