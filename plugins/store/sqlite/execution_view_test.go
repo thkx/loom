@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/kernel/eventlog"
@@ -24,6 +26,9 @@ func TestExecutionViewRebuildsFromSQLiteAfterReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := store.SetJobAgent("parent", "coordinator"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.JobEnd("parent", "done", 1.5, "Final report survives a database reopen.", ""); err != nil {
 		t.Fatal(err)
 	}
 	firstPlan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{
@@ -83,6 +88,9 @@ func TestExecutionViewRebuildsFromSQLiteAfterReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if secondView.Parent.Report != "Final report survives a database reopen." {
+		t.Fatalf("durable parent report = %q", secondView.Parent.Report)
+	}
 	if len(secondView.Delegations) != 2 || len(secondView.Events) != 2 {
 		t.Fatalf("unexpected reconstructed view: %#v", secondView)
 	}
@@ -105,5 +113,20 @@ func TestExecutionViewRebuildsFromSQLiteAfterReopen(t *testing.T) {
 	}
 	if firstView.Parent.ID != secondView.Parent.ID || firstView.Delegations[0].Children[0].Execution.ChildJobID != secondView.Delegations[0].Children[0].Execution.ChildJobID {
 		t.Fatal("execution view identity changed after reopening the database")
+	}
+}
+
+func TestBoundedExecutionReportPreservesUTF8AndMarksTruncation(t *testing.T) {
+	input := strings.Repeat("界", maxExecutionReportBytes)
+	got := boundedExecutionReport(input)
+	if !utf8.ValidString(got) {
+		t.Fatal("truncated report is not valid UTF-8")
+	}
+	marker := "\n\n[report truncated]"
+	if !strings.HasSuffix(got, marker) {
+		t.Fatalf("truncation marker missing")
+	}
+	if len(strings.TrimSuffix(got, marker)) > maxExecutionReportBytes {
+		t.Fatalf("report prefix exceeds %d bytes", maxExecutionReportBytes)
 	}
 }

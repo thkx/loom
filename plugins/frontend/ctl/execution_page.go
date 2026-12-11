@@ -176,7 +176,7 @@ h1{font-size:clamp(25px,4vw,36px);line-height:1.2;margin:8px 0 14px}.muted,.meta
 h2{font-size:17px;margin:0 0 14px}.status{display:inline-block;border:1px solid var(--line);border-radius:99px;padding:3px 10px;font-size:12px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.task{border:1px solid var(--line);border-radius:10px;padding:14px;margin-top:10px}
 .task h3{font-size:15px;margin:0 0 6px}.task p{margin:5px 0}.event{display:grid;grid-template-columns:145px 1fr;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}.event:last-child{border:0}
-ul{padding-left:20px}.issue{color:var(--red)}a{color:var(--accent)}footer{margin-top:24px;color:var(--muted);font-size:12px}
+ul{padding-left:20px}.issue{color:var(--red)}a{color:var(--accent)}.report{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:0}footer{margin-top:24px;color:var(--muted);font-size:12px}
 @media(max-width:560px){main{padding:22px 14px 48px}.panel{padding:15px}.event{grid-template-columns:1fr;gap:2px}}
 </style>
 </head>
@@ -185,6 +185,7 @@ ul{padding-left:20px}.issue{color:var(--red)}a{color:var(--accent)}footer{margin
 <h1>Execution details</h1>
 <nav><a href="/">Home</a> · <a href="/ui/jobs">All jobs</a></nav>
 <div class="meta"><span class="status">{{.Parent.Status}}</span><span>Job {{.Parent.ID}}</span><span>Started {{.Parent.StartedAt.Format "2006-01-02 15:04:05"}}</span></div>
+{{if .Parent.Report}}<section class="panel"><h2>Final result</h2><pre class="report">{{.Parent.Report}}</pre></section>{{end}}
 <section class="panel"><h2>Execution overview</h2><div class="grid">
 <div><div class="muted">Parent Agent</div><strong>{{if .Parent.Agent}}{{.Parent.Agent}}{{else}}—{{end}}</strong></div>
 <div><div class="muted">Delegations</div><strong>{{len .Delegations}}</strong></div>

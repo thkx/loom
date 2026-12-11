@@ -82,6 +82,35 @@ func TestHandleExecutionPageRendersSQLiteExecutionView(t *testing.T) {
 	}
 }
 
+func TestHandleExecutionPageRendersEscapedDurableFinalReport(t *testing.T) {
+	store, err := sqlite.Open(filepath.Join(t.TempDir(), "loom.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.JobStart("report-job", "write a summary", "workspace-1", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	want := "Final answer: <script>alert('x')</script> & verified."
+	if err := store.JobEnd("report-job", "done", 0.5, want, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	s := &Server{App: &loop.App{WorkspaceID: "workspace-1", Store: store, EventLog: store}}
+	w := httptest.NewRecorder()
+	s.handleExecutionPage(w, httptest.NewRequest(http.MethodGet, "/ui/execution?job=report-job", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	body := w.Body.String()
+	if !strings.Contains(body, "Final result") || !strings.Contains(body, "Final answer: &lt;script&gt;") {
+		t.Fatalf("escaped final report missing: %s", body)
+	}
+	if strings.Contains(body, "<script>alert") {
+		t.Fatalf("final report was not HTML-escaped: %s", body)
+	}
+}
+
 func TestExecutionPageRefreshesOnlyActiveJobs(t *testing.T) {
 	for _, tc := range []struct {
 		status  string
@@ -250,6 +279,7 @@ func TestPublicExecutionViewOmitsTaskAndReportContent(t *testing.T) {
 	secretChild := "private child objective"
 	secretSummary := "private child report summary"
 	secretError := "private execution error"
+	secretParentReport := "private parent final report"
 	report := &delegation.Report{
 		Version:      delegation.ContractVersion,
 		TaskID:       "task-1",
@@ -259,7 +289,7 @@ func TestPublicExecutionViewOmitsTaskAndReportContent(t *testing.T) {
 		Verification: []delegation.Evidence{{Check: "private check", Result: "private evidence result"}},
 	}
 	view := executionview.View{
-		Parent: executionview.Job{ID: "parent-1", Task: secretTask, Error: secretError, Status: "done"},
+		Parent: executionview.Job{ID: "parent-1", Task: secretTask, Error: secretError, Report: secretParentReport, Status: "done"},
 		Delegations: []executionview.Delegation{{
 			ToolCallID: "call-1",
 			Children: []executionview.Child{{
@@ -284,7 +314,7 @@ func TestPublicExecutionViewOmitsTaskAndReportContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := string(encoded)
-	for _, secret := range []string{secretTask, secretChild, secretSummary, secretError, "private evidence result", "private acceptance criteria"} {
+	for _, secret := range []string{secretTask, secretChild, secretSummary, secretError, secretParentReport, "private evidence result", "private acceptance criteria"} {
 		if strings.Contains(body, secret) {
 			t.Fatalf("public execution view leaked %q: %s", secret, body)
 		}

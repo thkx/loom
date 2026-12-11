@@ -109,7 +109,7 @@ test.afterAll(async () => {
   if (root) await rm(root, { recursive: true, force: true });
 });
 
-test("first-run setup, connection test, save, goal submission, and execution status", async ({ page }) => {
+test("first-run setup, connection test, save, goal submission, and final execution result", async ({ page }) => {
   await page.goto(baseURL);
   await expect(page.getByRole("heading", { name: "What would you like to get done?" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Configure a model to start" })).toBeDisabled();
@@ -143,6 +143,7 @@ test("first-run setup, connection test, save, goal submission, and execution sta
   }
   await expect(page.getByText("Model calls")).toBeVisible();
   await expect(page.locator("body")).toContainText("Input11");
+  await expect(page.locator("body")).toContainText("Loom completed the browser-submitted goal.");
   await expect(page.locator("body")).not.toContainText("browser-test-key-not-a-real-secret");
   expect(providerRequests).toBeGreaterThanOrEqual(2);
 });

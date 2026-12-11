@@ -39,7 +39,7 @@ D3 的近期目标是让已有执行过程可观察，而不是提前实现完�
 - 页面是 ExecutionView 的只读消费者；ExecutionView / Job / Event Log / delegation store 仍是事实来源。
 - 首版采用低频轮询刷新可变区域，使用完整服务端片段替换，避免客户端重复合并事件。
 - 刷新失败时保留上次成功内容并显示数据更新时间/错误提示；不得把请求失败显示为“没有活动”。
-- 不暴露原始 Prompt、模型正文、工具参数或工具输出；沿用 D1 的脱敏摘要边界。
+- 不暴露原始 Prompt、内部模型调用正文、工具参数或工具原始输出；单独持久化的父 Job 最终交付结果可在认证后的本地执行页展示，不能从 SessionEvent 原文复制。
 - 页面路由复用现有控制服务的 loopback 监听和认证边界。不得新增 wildcard/LAN 监听，不得绕过 IdentityProvider。
 - 所有状态变更（审批、Steer、取消、恢复）暂不由 D3 只读页面实现，后续阶段逐项接入现有控制 API 和权限语义。
 
@@ -93,6 +93,13 @@ D3 不虚构 Usage 数据，也不为 UI 临时估算 Token。先审查并补齐
 - 首页仅展示当前 workspace 最近 10 个任务，并在存在 queued/claimed/running Job 时刷新；不自行维护任务状态。
 - 不让用户预选 Agent 数量、Agent 类型或 Workflow；不提供跨 workspace 选择。Provider/Model/API Key 本地设置已在独立 D4-B 切片实现，详见运维文档。
 - 自动化覆盖首页路由、表单验证、队列持久化、跳转、workspace 隔离和刷新行为。
+
+### D4-C：父 Job 最终交付结果展示（实现中，PR #96）
+
+- 只读取 jobs.result 中已持久化的父 Job 最终结果；仅接受 JSON string，不把未知结构直接序列化展示。
+- 仅在认证后的 loopback 执行页展示，HTML 自动转义，长度限制 64 KiB。
+- 不扩展公共 JSON Execution API，不暴露任务目标、内部事件模型正文、子任务报告或错误详情。
+- 测试覆盖 SQLite 重启重建、HTML 转义、公共 API 脱敏和 Chromium 首次使用闭环。
 
 ### D4-B：首次使用与本地 Provider/Model 设置（已实现于 PR #94）\n\n- 首页检测 API Key 是否配置；未配置时引导到设置页并阻止浏览器提交目标。\n- 设置页只支持 OpenAI-compatible Provider，提供 Base URL、API Key、Model ID、密钥保留和连接测试。\n- 本地密钥存于 OS 用户配置目录，不进入工作区、Job/Event 或 HTML；环境变量覆盖时设置页只读。\n- 保存后通过 `Router.Apply` 原子替换运行时路由，后续调用无需重启 Worker。\n- 测试覆盖本地持久化、密钥脱敏、环境覆盖、连接测试和 same-origin 请求保护。\n\n### 验收原则
 
