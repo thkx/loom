@@ -133,13 +133,11 @@ type ReviewConfig struct {
 
 // RunTask 是顶层入口：先分档，再按档位走直答 / 单 Agent / DAG 三条路径。
 func (a *App) RunTask(parent context.Context, agentName, task string) (string, error) {
-	return a.runTask(parent, "", agentName, task)
+	return a.runTask(parent, "", agentName, task, false)
 }
 
-// RunTaskWithID runs a task under a caller-reserved Job ID. An asynchronous
-// submission layer can allocate the ID before launching this method in a worker;
-// the selected execution path persists the Job when it begins. Classification
-// and execution semantics remain the same as RunTask.
+// RunTaskWithID runs a new task under a caller-assigned Job ID. The execution
+// path creates the durable Job row when execution begins.
 func (a *App) RunTaskWithID(parent context.Context, jobID, agentName, task string) (string, error) {
 	if strings.TrimSpace(jobID) == "" {
 		return "", fmt.Errorf("job ID is required")
@@ -147,10 +145,25 @@ func (a *App) RunTaskWithID(parent context.Context, jobID, agentName, task strin
 	if strings.TrimSpace(task) == "" {
 		return "", fmt.Errorf("task is required")
 	}
-	return a.runTask(parent, jobID, agentName, task)
+	return a.runTask(parent, jobID, agentName, task, false)
 }
 
-func (a *App) runTask(parent context.Context, jobID, agentName, task string) (string, error) {
+// RunReservedTask executes a Job that has already been durably reserved and
+// atomically claimed by a queue worker. The Job row must exist in running state;
+// this method never inserts a second row. It is intentionally separate from
+// RunTaskWithID so callers cannot accidentally treat an arbitrary ID as a
+// pre-existing reservation.
+func (a *App) RunReservedTask(parent context.Context, jobID, agentName, task string) (string, error) {
+	if strings.TrimSpace(jobID) == "" {
+		return "", fmt.Errorf("job ID is required")
+	}
+	if strings.TrimSpace(task) == "" {
+		return "", fmt.Errorf("task is required")
+	}
+	return a.runTask(parent, jobID, agentName, task, true)
+}
+
+func (a *App) runTask(parent context.Context, jobID, agentName, task string, reserved bool) (string, error) {
 	tier := intent.Tier1Single
 	var classificationTrace *intent.ClassificationTrace
 	if a.Classify != nil {
@@ -159,7 +172,7 @@ func (a *App) runTask(parent context.Context, jobID, agentName, task string) (st
 	switch tier {
 	case intent.Tier0Direct:
 		if jobID != "" {
-			return a.runDirectWithID(parent, jobID, task, classificationTrace)
+			return a.runDirectWithIDMode(parent, jobID, task, classificationTrace, reserved)
 		}
 		return a.runDirect(parent, task)
 	default:
@@ -168,7 +181,7 @@ func (a *App) runTask(parent context.Context, jobID, agentName, task string) (st
 		// Keep the DAG executor available for explicit/internal workflows, but do not
 		// let a separate one-shot Planner pre-empt the parent Agent's decision.
 		if jobID != "" {
-			return a.runSingleAgentWithTraceAndID(parent, jobID, agentName, task, classificationTrace)
+			return a.runSingleAgentWithTraceAndIDMode(parent, jobID, agentName, task, classificationTrace, reserved)
 		}
 		return a.runSingleAgentWithTrace(parent, agentName, task, classificationTrace)
 	}
@@ -188,7 +201,11 @@ func (a *App) runDirect(ctx context.Context, task string) (string, error) {
 
 // runDirectWithID gives Tier0 direct responses the same durable Job identity and
 // terminal lifecycle as Agent-backed tasks when invoked through RunTaskWithID.
-func (a *App) runDirectWithID(parent context.Context, jobID, task string, trace *intent.ClassificationTrace) (result string, retErr error) {
+func (a *App) runDirectWithID(parent context.Context, jobID, task string, trace *intent.ClassificationTrace) (string, error) {
+	return a.runDirectWithIDMode(parent, jobID, task, trace, false)
+}
+
+func (a *App) runDirectWithIDMode(parent context.Context, jobID, task string, trace *intent.ClassificationTrace, reserved bool) (result string, retErr error) {
 	releaseJobLock, err := a.acquireJobLock(parent, jobID, "run direct")
 	if err != nil {
 		return "", err
@@ -200,8 +217,10 @@ func (a *App) runDirectWithID(parent context.Context, jobID, task string, trace 
 	}()
 
 	ctx := api.WithJobID(parent, jobID)
-	if err := a.Store.JobStart(jobID, task, a.WorkspaceID, a.WorkspacePath); err != nil {
-		return "", err
+	if !reserved {
+		if err := a.Store.JobStart(jobID, task, a.WorkspaceID, a.WorkspacePath); err != nil {
+			return "", err
+		}
 	}
 	if setter, ok := a.Store.(interface{ SetJobAgent(string, string) error }); ok {
 		if err := setter.SetJobAgent(jobID, "direct"); err != nil {
@@ -245,7 +264,11 @@ func (a *App) runSingleAgentWithTrace(parent context.Context, agentName, task st
 	return a.runSingleAgentWithTraceAndID(parent, session.NewID(), agentName, task, classificationTrace)
 }
 
-func (a *App) runSingleAgentWithTraceAndID(parent context.Context, jobID, agentName, task string, classificationTrace *intent.ClassificationTrace) (result string, retErr error) {
+func (a *App) runSingleAgentWithTraceAndID(parent context.Context, jobID, agentName, task string, classificationTrace *intent.ClassificationTrace) (string, error) {
+	return a.runSingleAgentWithTraceAndIDMode(parent, jobID, agentName, task, classificationTrace, false)
+}
+
+func (a *App) runSingleAgentWithTraceAndIDMode(parent context.Context, jobID, agentName, task string, classificationTrace *intent.ClassificationTrace, reserved bool) (result string, retErr error) {
 	releaseJobLock, lockErr := a.acquireJobLock(parent, jobID, "run")
 	if lockErr != nil {
 		return "", lockErr
@@ -259,8 +282,10 @@ func (a *App) runSingleAgentWithTraceAndID(parent context.Context, jobID, agentN
 	ctx = api.WithJobID(ctx, jobID) // 顶层任务 ID，facts 等共享状态按它隔离（见 kernel/session.Agent.execTool 的说明）
 	defer a.Sess.Done(jobID)
 
-	if err := a.Store.JobStart(jobID, task, a.WorkspaceID, a.WorkspacePath); err != nil {
-		return "", err
+	if !reserved {
+		if err := a.Store.JobStart(jobID, task, a.WorkspaceID, a.WorkspacePath); err != nil {
+			return "", err
+		}
 	}
 	if setter, ok := a.Store.(interface{ SetJobAgent(string, string) error }); ok {
 		if err := setter.SetJobAgent(jobID, agentName); err != nil {
