@@ -3,10 +3,10 @@
 package local
 
 import (
-	"os/exec"
-	"syscall"
 	"errors"
 	"os"
+	"os/exec"
+	"syscall"
 )
 
 func setpgid() *syscall.SysProcAttr {
