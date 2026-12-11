@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/thkx/loom/plugins/store/sqlite"
 )
 
 type recordingQueue struct {
@@ -88,5 +90,63 @@ func TestSubmissionHandlerDoesNotAcknowledgeQueueFailure(t *testing.T) {
 	}
 	if strings.Contains(w.Body.String(), "database details") {
 		t.Fatalf("internal error leaked: %s", w.Body.String())
+	}
+}
+
+type recordingHistory struct {
+	items []sqlite.JobSummary
+	err   error
+	limit int
+}
+
+func (h *recordingHistory) ListJobSummaries(limit int) ([]sqlite.JobSummary, error) {
+	h.limit = limit
+	return h.items, h.err
+}
+
+func TestJobHistoryHandlerReturnsBoundedSummaries(t *testing.T) {
+	history := &recordingHistory{items: []sqlite.JobSummary{{ID: "job-1", Task: "inspect", Agent: "general", Status: "queued"}}}
+	s := &SubmissionServer{History: history}
+	req := httptest.NewRequest(http.MethodGet, "/jobs?limit=12", nil)
+	w := httptest.NewRecorder()
+
+	s.handleJobs(w, req)
+
+	if w.Code != http.StatusOK || history.limit != 12 {
+		t.Fatalf("status/limit = %d/%d, body=%s", w.Code, history.limit, w.Body.String())
+	}
+	if w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("history response cache policy = %q", w.Header().Get("Cache-Control"))
+	}
+	var response struct {
+		Jobs []sqlite.JobSummary `json:"jobs"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if len(response.Jobs) != 1 || response.Jobs[0].ID != "job-1" || response.Jobs[0].Status != "queued" {
+		t.Fatalf("history response = %+v", response)
+	}
+}
+
+func TestJobHistoryHandlerRejectsInvalidLimitAndHidesStoreErrors(t *testing.T) {
+	for _, query := range []string{"?limit=0", "?limit=101", "?limit=nope"} {
+		t.Run(query, func(t *testing.T) {
+			s := &SubmissionServer{History: &recordingHistory{}}
+			req := httptest.NewRequest(http.MethodGet, "/jobs"+query, nil)
+			w := httptest.NewRecorder()
+			s.handleJobs(w, req)
+			if w.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want 400", w.Code)
+			}
+		})
+	}
+	history := &recordingHistory{err: errors.New("private database path")}
+	s := &SubmissionServer{History: history}
+	req := httptest.NewRequest(http.MethodGet, "/jobs", nil)
+	w := httptest.NewRecorder()
+	s.handleJobs(w, req)
+	if w.Code != http.StatusInternalServerError || strings.Contains(w.Body.String(), "private database path") {
+		t.Fatalf("store failure response = %d %q", w.Code, w.Body.String())
 	}
 }

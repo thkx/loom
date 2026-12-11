@@ -7,7 +7,10 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
+
+	"github.com/thkx/loom/plugins/store/sqlite"
 
 	"github.com/thkx/loom/kernel/session"
 )
@@ -19,8 +22,13 @@ type JobQueue interface {
 
 // SubmissionServer accepts tasks and durably queues them before acknowledging.
 // It intentionally exposes no execution or filesystem capabilities.
+type JobHistory interface {
+	ListJobSummaries(limit int) ([]sqlite.JobSummary, error)
+}
+
 type SubmissionServer struct {
 	Queue         JobQueue
+	History       JobHistory
 	WorkspaceID   string
 	WorkspacePath string
 	Addr          string
@@ -49,8 +57,42 @@ func (s *SubmissionServer) Serve(listener net.Listener) error {
 		return fmt.Errorf("submission server refuses a non-loopback listener: %s", listener.Addr())
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("/jobs", s.handleSubmit)
+	mux.HandleFunc("/jobs", s.handleJobs)
 	return http.Serve(listener, localRequestGuard(mux))
+}
+
+func (s *SubmissionServer) handleJobs(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPost {
+		s.handleSubmit(w, r)
+		return
+	}
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.History == nil {
+		http.Error(w, "job history is unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	limit := 25
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 1 || parsed > 100 {
+			http.Error(w, "limit must be between 1 and 100", http.StatusBadRequest)
+			return
+		}
+		limit = parsed
+	}
+	items, err := s.History.ListJobSummaries(limit)
+	if err != nil {
+		http.Error(w, "job history could not be loaded", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(struct {
+		Jobs []sqlite.JobSummary `json:"jobs"`
+	}{Jobs: items})
 }
 
 func (s *SubmissionServer) handleSubmit(w http.ResponseWriter, r *http.Request) {
