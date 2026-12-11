@@ -1,0 +1,119 @@
+package loop
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/thkx/loom/kernel/coord"
+	"github.com/thkx/loom/plugins/store/sqlite"
+)
+
+// TestResumeFileLockSubprocessHelper is the second-process side of the Resume
+// ownership integration test. It intentionally holds the same durable Job lock
+// that a worker must acquire before starting execution.
+func TestResumeFileLockSubprocessHelper(t *testing.T) {
+	if os.Getenv("LOOM_RESUME_LOCK_HELPER") != "1" {
+		return
+	}
+	lock, err := coord.NewFileLock(os.Getenv("LOOM_RESUME_LOCK_DB"))
+	if err != nil {
+		os.Exit(10)
+	}
+	ok, err := lock.Acquire(context.Background(), "resume-cross-process", "worker-process")
+	if err != nil || !ok {
+		os.Exit(11)
+	}
+	if err := os.WriteFile(os.Getenv("LOOM_RESUME_LOCK_READY"), []byte("ready"), 0o600); err != nil {
+		os.Exit(12)
+	}
+	select {}
+}
+
+func TestResumeWaitsForCrossProcessExecutionOwnerBeforeRecovery(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "loom.db")
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open sqlite store: %v", err)
+	}
+	defer store.Close()
+
+	const jobID = "resume-cross-process"
+	if err := store.JobStart(jobID, "recover after worker exit", "", ""); err != nil {
+		t.Fatalf("start Job: %v", err)
+	}
+	if err := store.SetJobAgent(jobID, "general"); err != nil {
+		t.Fatalf("persist Job Agent: %v", err)
+	}
+
+	ready := filepath.Join(dir, "worker-ready")
+	cmd := exec.Command(os.Args[0], "-test.run=^TestResumeFileLockSubprocessHelper$")
+	cmd.Env = append(os.Environ(),
+		"LOOM_RESUME_LOCK_HELPER=1",
+		"LOOM_RESUME_LOCK_DB="+dbPath,
+		"LOOM_RESUME_LOCK_READY="+ready,
+	)
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start lock-holder process: %v", err)
+	}
+	waited := make(chan error, 1)
+	go func() { waited <- cmd.Wait() }()
+	t.Cleanup(func() {
+		if cmd.ProcessState == nil || !cmd.ProcessState.Exited() {
+			_ = cmd.Process.Kill()
+			<-waited
+		}
+	})
+
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if _, err := os.Stat(ready); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("second process did not acquire the Job lock")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	lock, err := coord.NewFileLock(dbPath)
+	if err != nil {
+		t.Fatalf("create parent Job lock: %v", err)
+	}
+	app := &App{Store: store, JobLock: lock}
+	if _, err := app.Resume(context.Background(), jobID); err == nil {
+		t.Fatal("Resume must not recover a Job while another process owns its execution lock")
+	}
+	status, err := store.JobStatus(jobID)
+	if err != nil {
+		t.Fatalf("read Job status after rejected Resume: %v", err)
+	}
+	if status != "running" {
+		t.Fatalf("rejected Resume changed Job status to %q; want running", status)
+	}
+
+	if err := cmd.Process.Kill(); err != nil {
+		t.Fatalf("terminate lock-holder process: %v", err)
+	}
+	if err := <-waited; err == nil {
+		t.Fatal("expected lock-holder process to be terminated")
+	}
+
+	// The helper process is now gone, so the OS lock must be released. Resume
+	// should acquire it, recover the interrupted Job, and then stop because this
+	// test deliberately does not configure a Session registry for actual replay.
+	if _, err := app.Resume(context.Background(), jobID); err == nil {
+		t.Fatal("expected Resume to reach replay and stop because Session registry is absent")
+	}
+	status, err = store.JobStatus(jobID)
+	if err != nil {
+		t.Fatalf("read Job status after recovery: %v", err)
+	}
+	if status != "failed" {
+		t.Fatalf("Resume did not recover the interrupted Job after lock release: status=%q", status)
+	}
+}
