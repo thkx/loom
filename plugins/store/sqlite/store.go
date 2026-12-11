@@ -274,6 +274,15 @@ func (s *Store) JobStart(id, task, workspaceID, workspacePath string) error {
 	return err
 }
 
+// JobStatus returns the durable lifecycle state used to authorize Resume.
+func (s *Store) JobStatus(id string) (string, error) {
+	var status string
+	if err := s.DB.QueryRow("SELECT status FROM jobs WHERE id=?", id).Scan(&status); err != nil {
+		return "", err
+	}
+	return status, nil
+}
+
 func (s *Store) JobWorkspace(id string) (string, string, error) {
 	var workspaceID, workspacePath string
 	err := s.DB.QueryRow("SELECT workspace_id, workspace_path FROM jobs WHERE id=?", id).Scan(&workspaceID, &workspacePath)
