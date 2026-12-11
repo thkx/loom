@@ -275,6 +275,65 @@ func TestListQueuedJobsForWorkspaceNeverReturnsForeignOrUnscopedJobs(t *testing.
 	}
 }
 
+
+func TestConcurrentWorkspaceClaimsHaveSingleAuthorizedWinner(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.ReserveJob("shared-job", "task", "workspace-a", "/workspace-a"); err != nil {
+		t.Fatal(err)
+	}
+
+	const workers = 16
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	authorizedClaims := 0
+	foreignClaims := 0
+	errs := make(chan error, workers)
+	for i := range workers {
+		workspaceID := "workspace-a"
+		if i%2 == 1 {
+			workspaceID = "workspace-b"
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			claimed, err := store.ClaimQueuedJobForWorkspace("shared-job", workspaceID)
+			if err != nil {
+				errs <- err
+				return
+			}
+			if !claimed {
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if workspaceID == "workspace-a" {
+				authorizedClaims++
+			} else {
+				foreignClaims++
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Errorf("concurrent scoped claim: %v", err)
+	}
+	if authorizedClaims != 1 || foreignClaims != 0 {
+		t.Fatalf("authorized/foreign successful claims = %d/%d, want 1/0", authorizedClaims, foreignClaims)
+	}
+	status, _, _, err := store.JobResult("shared-job")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != "running" {
+		t.Fatalf("claimed Job status = %q, want running", status)
+	}
+}
+
 func TestClaimQueuedJobForWorkspaceChecksScopeAtomically(t *testing.T) {
 	store, err := Open(":memory:")
 	if err != nil {
