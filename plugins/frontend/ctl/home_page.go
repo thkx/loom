@@ -15,7 +15,7 @@ type homePageData struct {
 }
 
 var homePageTemplate = template.Must(template.New("home").Funcs(template.FuncMap{
-	"jobURL": func(id string) string { return "/ui/execution?job=" + url.QueryEscape(id) },
+	"jobURL":     func(id string) string { return "/ui/execution?job=" + url.QueryEscape(id) },
 	"formatTime": func(value time.Time) string { return value.Format("2006-01-02 15:04:05") },
 }).Parse(`<!doctype html>
 <html lang="zh-CN">
