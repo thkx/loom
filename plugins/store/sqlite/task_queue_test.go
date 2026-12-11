@@ -164,25 +164,47 @@ func TestRecoverLeavesQueuedJobsAvailable(t *testing.T) {
 
 func TestReserveJobWithAgentPersistsAgentSelection(t *testing.T) {
 	store, err := Open(":memory:")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer store.Close()
-	if err := store.ReserveJobWithAgent("agent-job", "task", "researcher", "workspace", "/workspace"); err != nil { t.Fatal(err) }
+	if err := store.ReserveJobWithAgent("agent-job", "task", "researcher", "workspace", "/workspace"); err != nil {
+		t.Fatal(err)
+	}
 	jobs, err := store.ListQueuedJobs(1)
-	if err != nil { t.Fatal(err) }
-	if len(jobs) != 1 || jobs[0].AgentName != "researcher" { t.Fatalf("queued Job = %+v", jobs) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(jobs) != 1 || jobs[0].AgentName != "researcher" {
+		t.Fatalf("queued Job = %+v", jobs)
+	}
 }
 
 func TestFailRunningJobOnlyChangesRunningJobs(t *testing.T) {
 	store, err := Open(":memory:")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer store.Close()
-	if err := store.ReserveJob("running-job", "task", "", ""); err != nil { t.Fatal(err) }
-	if claimed, err := store.ClaimQueuedJob("running-job"); err != nil || !claimed { t.Fatalf("claim = %v, %v", claimed, err) }
+	if err := store.ReserveJob("running-job", "task", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if claimed, err := store.ClaimQueuedJob("running-job"); err != nil || !claimed {
+		t.Fatalf("claim = %v, %v", claimed, err)
+	}
 	updated, err := store.FailRunningJob("running-job", "worker panic")
-	if err != nil || !updated { t.Fatalf("fail running = %v, %v", updated, err) }
+	if err != nil || !updated {
+		t.Fatalf("fail running = %v, %v", updated, err)
+	}
 	updated, err = store.FailRunningJob("running-job", "second failure")
-	if err != nil || updated { t.Fatalf("second failure = %v, %v; terminal state must be immutable", updated, err) }
+	if err != nil || updated {
+		t.Fatalf("second failure = %v, %v; terminal state must be immutable", updated, err)
+	}
 	status, _, _, err := store.JobResult("running-job")
-	if err != nil { t.Fatal(err) }
-	if status != "failed" { t.Fatalf("status = %q, want failed", status) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != "failed" {
+		t.Fatalf("status = %q, want failed", status)
+	}
 }
