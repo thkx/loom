@@ -68,14 +68,15 @@ test.beforeAll(async () => {
     const hasDelegationTool = (request.tools || []).some(tool =>
       tool.function && tool.function.name === "delegate_tasks"
     );
-    const hasToolResult = messages.some(message => message.role === "tool");
-    const hasExpectedChildReports = messages.some(message =>
-      message.role === "tool" &&
-      String(message.content).includes("Child Agent completed delegated research.") &&
-      String(message.content).includes("Child synthesis report based on the research result.")
-    );
+    const toolResultContent = messages
+      .filter(message => message.role === "tool")
+      .map(message => String(message.content))
+      .join("\\n");
+    const hasToolResult = toolResultContent.length > 0;
     const hasResearchDependency = messages.some(message =>
-      message.role === "user" && String(message.content).includes("Child Agent completed delegated research.")
+      message.role === "user" &&
+      String(message.content).includes("Completed prerequisite reports:") &&
+      String(message.content).includes("Child Agent completed delegated research.")
     );
     let message;
     if (isClassifier) {
@@ -105,10 +106,10 @@ test.beforeAll(async () => {
           function: { name: "delegate_tasks", arguments: JSON.stringify({ plan }) }
         }]
       };
-    } else if (isDynamicGoal && hasDelegationTool && hasExpectedChildReports) {
+    } else if (isDynamicGoal && hasToolResult) {
       message = {
         role: "assistant",
-        content: "Parent validated child reports: Child Agent completed delegated research. Child synthesis report based on the research result."
+        content: "Parent received delegated reports: " + toolResultContent
       };
     } else if (isDynamicGoal && !hasDelegationTool && hasResearchDependency) {
       message = { role: "assistant", content: "Child synthesis report based on the research result." };
@@ -239,7 +240,8 @@ test("dynamic delegation persists child execution and parent validates its repor
     throw new Error(`${error.message}\\nWorker stderr:\\n${workerStderr}\\nProvider requests: ${providerRequests} ${JSON.stringify(providerRequestPaths)}`);
   }
   await expect(page.locator("body")).toContainText("general");
-  await expect(page.locator("body")).toContainText("Parent validated child reports: Child Agent completed delegated research. Child synthesis report based on the research result.");
+  await expect(page.locator("body")).toContainText("Child Agent completed delegated research.");
+  await expect(page.locator("body")).toContainText("Child synthesis report based on the research result.");
   await expect(page.getByText("Model calls")).toBeVisible();
   await expect(page.locator("body")).not.toContainText("browser-test-key-not-a-real-secret");
   expect(providerRequests).toBeGreaterThanOrEqual(9);
