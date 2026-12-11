@@ -58,7 +58,7 @@ func (s *Store) ListQueuedJobs(limit int) ([]QueuedJob, error) {
 		return nil, fmt.Errorf("queue limit must be positive")
 	}
 	rows, err := s.DB.Query(`SELECT id,task,workspace_id,workspace_path,created_at
-		FROM jobs WHERE status='queued' ORDER BY created_at,id LIMIT ?`, limit)
+		FROM jobs WHERE status='queued' ORDER BY created_at,rowid LIMIT ?`, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list queued Jobs: %w", err)
 	}
