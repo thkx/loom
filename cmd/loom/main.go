@@ -660,7 +660,7 @@ func cmdWorker(args []string) {
 	workDir := fs.String("workdir", "", "此 Worker 服务的 workspace 根目录")
 	concurrency := fs.Int("concurrency", 1, "最大并发 Job 数；v1 默认 1")
 	poll := fs.Duration("poll", 250*time.Millisecond, "队列轮询间隔")
-	jobTimeout := fs.Duration("job-timeout", 30*time.Minute, "单个 Job 最长执行时间；0 表示不限时")
+	jobTimeout := fs.Duration("job-timeout", 30*time.Minute, "单个 Job 的协作式取消期限；0 表示不限时")
 	submitAddr := fs.String("submit", "127.0.0.1:8788", "本机任务提交 API 地址；空字符串关闭")
 	noLinUCB := fs.Bool("no-linucb", false, "关闭 LinUCB 模型路由学习")
 	sandboxMode := fs.String("sandbox", "local", "工具执行隔离模式")
