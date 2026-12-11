@@ -13,20 +13,29 @@ type QueuedJob struct {
 	Task          string
 	WorkspaceID   string
 	WorkspacePath string
+	AgentName     string
 	CreatedAt     time.Time
 }
 
 // ReserveJob durably records a task before classification or model execution.
 // A duplicate ID is rejected; callers must not silently replace an existing Job.
 func (s *Store) ReserveJob(id, task, workspaceID, workspacePath string) error {
+	return s.ReserveJobWithAgent(id, task, "general", workspaceID, workspacePath)
+}
+
+// ReserveJobWithAgent persists the Agent selection with the queued Job.
+func (s *Store) ReserveJobWithAgent(id, task, agentName, workspaceID, workspacePath string) error {
 	if strings.TrimSpace(id) == "" {
 		return fmt.Errorf("job ID is required")
 	}
 	if strings.TrimSpace(task) == "" {
 		return fmt.Errorf("task is required")
 	}
-	_, err := s.DB.Exec(`INSERT INTO jobs(id,task,status,workspace_id,workspace_path,created_at)
-		VALUES(?,?,'queued',?,?,?)`, id, task, workspaceID, workspacePath, time.Now().Unix())
+	if strings.TrimSpace(agentName) == "" {
+		return fmt.Errorf("Agent name is required")
+	}
+	_, err := s.DB.Exec(`INSERT INTO jobs(id,task,status,agent,workspace_id,workspace_path,created_at)
+		VALUES(?,?,'queued',?,?,?,?)`, id, task, agentName, workspaceID, workspacePath, time.Now().Unix())
 	if err != nil {
 		return fmt.Errorf("reserve Job %s: %w", id, err)
 	}
@@ -57,7 +66,7 @@ func (s *Store) ListQueuedJobs(limit int) ([]QueuedJob, error) {
 	if limit <= 0 {
 		return nil, fmt.Errorf("queue limit must be positive")
 	}
-	rows, err := s.DB.Query(`SELECT id,task,workspace_id,workspace_path,created_at
+	rows, err := s.DB.Query(`SELECT id,task,agent,workspace_id,workspace_path,created_at
 		FROM jobs WHERE status='queued' ORDER BY created_at,rowid LIMIT ?`, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list queued Jobs: %w", err)
@@ -68,7 +77,7 @@ func (s *Store) ListQueuedJobs(limit int) ([]QueuedJob, error) {
 	for rows.Next() {
 		var job QueuedJob
 		var createdAt int64
-		if err := rows.Scan(&job.ID, &job.Task, &job.WorkspaceID, &job.WorkspacePath, &createdAt); err != nil {
+		if err := rows.Scan(&job.ID, &job.Task, &job.AgentName, &job.WorkspaceID, &job.WorkspacePath, &createdAt); err != nil {
 			return nil, fmt.Errorf("scan queued Job: %w", err)
 		}
 		job.CreatedAt = time.Unix(createdAt, 0)
@@ -78,4 +87,26 @@ func (s *Store) ListQueuedJobs(limit int) ([]QueuedJob, error) {
 		return nil, fmt.Errorf("iterate queued Jobs: %w", err)
 	}
 	return jobs, nil
+}
+
+
+// FailRunningJob is a worker safety net for errors or panics that escape the
+// normal App lifecycle. It never overwrites a terminal state.
+func (s *Store) FailRunningJob(id, reason string) (bool, error) {
+	if strings.TrimSpace(id) == "" {
+		return false, fmt.Errorf("job ID is required")
+	}
+	if strings.TrimSpace(reason) == "" {
+		reason = "worker execution failed"
+	}
+	result, err := s.DB.Exec(`UPDATE jobs SET status='failed',error=?,ended_at=?
+		WHERE id=? AND status='running'`, reason, time.Now().Unix(), id)
+	if err != nil {
+		return false, fmt.Errorf("fail running Job %s: %w", id, err)
+	}
+	updated, err := result.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("inspect failed Job %s: %w", id, err)
+	}
+	return updated == 1, nil
 }
