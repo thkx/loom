@@ -193,6 +193,11 @@ func TestResolveToolAttemptSupportsSingleAgentJobSession(t *testing.T) {
 	if err := store.SetJobAgent("child-job", "worker"); err != nil {
 		t.Fatalf("set Agent identity: %v", err)
 	}
+	// Simulate a process crash recovered by Resume before the operator inspects
+	// the unknown attempt. Reconciliation must accept this failed-but-recoverable Job.
+	if _, err := store.RecoverJob("child-job"); err != nil {
+		t.Fatalf("recover interrupted Job: %v", err)
+	}
 
 	backend := &fakeEventBackend{rows: map[string][]eventlog.Row{}}
 	callID := "tool-call-1"
