@@ -89,7 +89,6 @@ func (s *Store) ListQueuedJobs(limit int) ([]QueuedJob, error) {
 	return jobs, nil
 }
 
-
 // FailRunningJob is a worker safety net for errors or panics that escape the
 // normal App lifecycle. It never overwrites a terminal state.
 func (s *Store) FailRunningJob(id, reason string) (bool, error) {
