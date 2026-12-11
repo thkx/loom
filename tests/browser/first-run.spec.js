@@ -121,6 +121,8 @@ test("first-run setup, connection test, save, goal submission, and execution res
   await page.locator("#model").fill("browser-test-model");
   await page.getByRole("button", { name: "Test connection" }).click();
   await expect(page.getByText("Connection test succeeded.")).toBeVisible();
+  await expect(page.locator("#base_url")).toHaveValue(process.env.LOOM_TEST_PROVIDER_URL);
+  await expect(page.locator("#model")).toHaveValue("browser-test-model");
 
   await page.locator("#api_key").fill("browser-test-key-not-a-real-secret");
   await page.getByRole("button", { name: "Save and apply" }).click();
