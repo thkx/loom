@@ -106,6 +106,8 @@ Loom 是对 [agentflow](kg://entity:02f1833e5435)（`github.com/thkx/agentflow`�
 
 - [x] **动态编排执行视图（D1）**：已实现 `plugins/orchestrate/executionview` 只读投影、`sqlite.Store` 查询适配和 `loop.App.ExecutionView(ctx, jobID)`。按 parent event sequence 关联多次委派，展示 child Job 状态、报告和子会话事件；通过既有 `eventlog.Replay` 明确暴露未完成/结果未知的工具尝试。缺失 child Job 或委派事件会产生 integrity issue；损坏日志、未知状态、无效报告和身份不匹配会报错。无新表、无写状态、无模型/工具调用。SQLite close/reopen 集成测试验证多次委派和部分完成恢复。实现见 PR #63。
 
+- [ ] **Agent Runtime 可观测性闭环**：已有 append-only Session Event、`kernel/trace` span/Exporter、SQLite 脱敏 projection 和只读 ExecutionView；尚需审计并补齐决策/计划修订/任务状态/恢复等事实事件，建立跨进程 parent-child Trace correlation，接入 opt-in 有界本地 trace sink，并把阶段、决策原因、耗时和失败原因呈现在执行页。禁止采集隐藏 chain-of-thought、原始密钥和不受控模型/工具正文；遥测不得影响恢复和副作用安全语义。设计与验收顺序见 [docs/AGENT_OBSERVABILITY.md](docs/AGENT_OBSERVABILITY.md)。
+
 - [ ] **process/wasm 级插件隔离**（process 级设计 + 协议代码 + main.go 接入 +
       可运行示例均已完成；wasm 级设计已深化（数据怎么跨线性内存边界传递、
       和 process 级协议的对应关系、wazero/Extism 分层关系），代码仍未开始，
