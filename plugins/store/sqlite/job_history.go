@@ -20,11 +20,29 @@ type JobSummary struct {
 // ListJobSummaries returns the newest Jobs first. Task text is truncated so
 // history responses remain bounded and do not become a second execution view.
 func (s *Store) ListJobSummaries(limit int) ([]JobSummary, error) {
+	return s.listJobSummaries(nil, limit)
+}
+
+// ListJobSummariesForWorkspace returns history only for the exact workspace
+// identity. An empty workspace ID intentionally selects only legacy/unscoped
+// Jobs; it never means "all workspaces".
+func (s *Store) ListJobSummariesForWorkspace(workspaceID string, limit int) ([]JobSummary, error) {
+	return s.listJobSummaries(&workspaceID, limit)
+}
+
+func (s *Store) listJobSummaries(workspaceID *string, limit int) ([]JobSummary, error) {
 	if limit <= 0 || limit > 100 {
 		return nil, fmt.Errorf("job history limit must be between 1 and 100")
 	}
-	rows, err := s.DB.Query(`SELECT id,task,agent,status,created_at,ended_at
-		FROM jobs ORDER BY created_at DESC,rowid DESC LIMIT ?`, limit)
+	query := `SELECT id,task,agent,status,created_at,ended_at FROM jobs`
+	args := []any{}
+	if workspaceID != nil {
+		query += " WHERE workspace_id = ?"
+		args = append(args, *workspaceID)
+	}
+	query += " ORDER BY created_at DESC,rowid DESC LIMIT ?"
+	args = append(args, limit)
+	rows, err := s.DB.Query(query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list Job summaries: %w", err)
 	}
