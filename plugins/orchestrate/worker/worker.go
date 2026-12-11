@@ -1,0 +1,136 @@
+// Package worker runs durable queued Jobs with a bounded number of concurrent
+// executions. It deliberately delegates task semantics to the supplied Runner.
+package worker
+
+import (
+	"context"
+	"fmt"
+	"runtime/debug"
+	"sync"
+	"time"
+
+	"github.com/thkx/loom/plugins/store/sqlite"
+)
+
+type QueueStore interface {
+	ListQueuedJobs(limit int) ([]sqlite.QueuedJob, error)
+	ClaimQueuedJob(id string) (bool, error)
+	FailRunningJob(id, reason string) (bool, error)
+}
+
+type Runner func(context.Context, sqlite.QueuedJob) error
+
+type Worker struct {
+	Store        QueueStore
+	RunJob       Runner
+	Concurrency  int
+	BatchSize    int
+	PollInterval time.Duration
+	OnError      func(error)
+}
+
+func (w *Worker) Run(ctx context.Context) error {
+	if w.Store == nil || w.RunJob == nil {
+		return fmt.Errorf("worker requires a queue store and runner")
+	}
+	concurrency := w.Concurrency
+	if concurrency <= 0 {
+		concurrency = 1
+	}
+	batchSize := w.BatchSize
+	if batchSize <= 0 {
+		batchSize = concurrency
+	}
+	poll := w.PollInterval
+	if poll <= 0 {
+		poll = 250 * time.Millisecond
+	}
+
+	slots := make(chan struct{}, concurrency)
+	var wg sync.WaitGroup
+	report := func(err error) {
+		if w.OnError != nil {
+			w.OnError(err)
+		}
+	}
+	execute := func(job sqlite.QueuedJob) {
+		defer wg.Done()
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				_, err := w.Store.FailRunningJob(job.ID, "worker panic")
+				if err != nil {
+					report(fmt.Errorf("persist panic failure for Job %s: %w", job.ID, err))
+				}
+				report(fmt.Errorf("worker panic for Job %s: %v\n%s", job.ID, recovered, debug.Stack()))
+			}
+			<-slots
+		}()
+		if err := w.RunJob(ctx, job); err != nil {
+			_, failErr := w.Store.FailRunningJob(job.ID, "worker execution failed")
+			if failErr != nil {
+				report(fmt.Errorf("persist worker failure for Job %s: %w", job.ID, failErr))
+			}
+			report(fmt.Errorf("execute Job %s: %w", job.ID, err))
+		}
+	}
+
+	ticker := time.NewTicker(poll)
+	defer ticker.Stop()
+	for {
+		if ctx.Err() != nil {
+			wg.Wait()
+			return ctx.Err()
+		}
+		available := cap(slots) - len(slots)
+		dispatched := 0
+		if available > 0 {
+			limit := batchSize
+			if limit > available {
+				limit = available
+			}
+			jobs, err := w.Store.ListQueuedJobs(limit)
+			if err != nil {
+				wg.Wait()
+				return fmt.Errorf("list queued Jobs: %w", err)
+			}
+			for _, job := range jobs {
+				acquired := false
+				select {
+				case slots <- struct{}{}:
+					acquired = true
+				case <-ctx.Done():
+					break
+				}
+				if !acquired {
+					break
+				}
+				if ctx.Err() != nil {
+					<-slots
+					break
+				}
+				claimed, err := w.Store.ClaimQueuedJob(job.ID)
+				if err != nil {
+					<-slots
+					report(fmt.Errorf("claim queued Job %s: %w", job.ID, err))
+					continue
+				}
+				if !claimed {
+					<-slots
+					continue
+				}
+				dispatched++
+				wg.Add(1)
+				go execute(job)
+			}
+		}
+		if dispatched > 0 {
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			wg.Wait()
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
+}

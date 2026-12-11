@@ -1,0 +1,142 @@
+package worker
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/thkx/loom/plugins/store/sqlite"
+)
+
+type memoryQueue struct {
+	mu   sync.Mutex
+	jobs map[string]string
+}
+
+func newMemoryQueue(ids ...string) *memoryQueue {
+	q := &memoryQueue{jobs: make(map[string]string)}
+	for _, id := range ids {
+		q.jobs[id] = "queued"
+	}
+	return q
+}
+
+func (q *memoryQueue) ListQueuedJobs(limit int) ([]sqlite.QueuedJob, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	out := make([]sqlite.QueuedJob, 0, limit)
+	for id, status := range q.jobs {
+		if status == "queued" {
+			out = append(out, sqlite.QueuedJob{ID: id, Task: "task", AgentName: "general"})
+			if len(out) == limit {
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
+func (q *memoryQueue) ClaimQueuedJob(id string) (bool, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.jobs[id] != "queued" {
+		return false, nil
+	}
+	q.jobs[id] = "running"
+	return true, nil
+}
+
+func (q *memoryQueue) FailRunningJob(id, _ string) (bool, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.jobs[id] != "running" {
+		return false, nil
+	}
+	q.jobs[id] = "failed"
+	return true, nil
+}
+
+func (q *memoryQueue) status(id string) string {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.jobs[id]
+}
+
+func TestWorkerBoundsConcurrencyAndDrainsOnCancel(t *testing.T) {
+	q := newMemoryQueue("a", "b", "c")
+	started := make(chan struct{}, 3)
+	finished := make(chan struct{}, 3)
+	release := make(chan struct{})
+	var mu sync.Mutex
+	active, maximum := 0, 0
+	w := &Worker{Store: q, Concurrency: 2, BatchSize: 3, PollInterval: time.Millisecond, RunJob: func(ctx context.Context, job sqlite.QueuedJob) error {
+		mu.Lock()
+		active++
+		if active > maximum {
+			maximum = active
+		}
+		mu.Unlock()
+		started <- struct{}{}
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+		mu.Lock()
+		active--
+		mu.Unlock()
+		finished <- struct{}{}
+		return nil
+	}}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	<-started
+	<-started
+	select {
+	case <-started:
+		t.Fatal("worker exceeded concurrency limit")
+	case <-time.After(30 * time.Millisecond):
+	}
+	close(release)
+	for i := 0; i < 3; i++ {
+		select {
+		case <-finished:
+		case <-time.After(2 * time.Second):
+			t.Fatal("jobs did not finish")
+		}
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run error = %v", err)
+	}
+	mu.Lock()
+	gotMax := maximum
+	mu.Unlock()
+	if gotMax > 2 {
+		t.Fatalf("maximum concurrency = %d", gotMax)
+	}
+}
+
+func TestWorkerPanicMarksClaimedJobFailed(t *testing.T) {
+	q := newMemoryQueue("panic")
+	w := &Worker{Store: q, Concurrency: 1, PollInterval: time.Millisecond, RunJob: func(context.Context, sqlite.QueuedJob) error {
+		panic("unexpected")
+	}}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	deadline := time.After(2 * time.Second)
+	for q.status("panic") != "failed" {
+		select {
+		case <-deadline:
+			t.Fatal("panic job was not marked failed")
+		case <-time.After(time.Millisecond):
+		}
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run error = %v", err)
+	}
+}
