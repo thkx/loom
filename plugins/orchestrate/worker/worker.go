@@ -30,7 +30,10 @@ type Worker struct {
 	Concurrency  int
 	BatchSize    int
 	PollInterval time.Duration
-	OnError      func(error)
+	// JobTimeout bounds one execution, including graceful-shutdown draining.
+	// A non-positive value disables the timeout.
+	JobTimeout time.Duration
+	OnError     func(error)
 }
 
 func (w *Worker) Run(ctx context.Context) error {
@@ -73,7 +76,13 @@ func (w *Worker) Run(ctx context.Context) error {
 			}
 			<-slots
 		}()
-		if err := w.RunJob(jobContext, job); err != nil {
+		runContext := jobContext
+		cancel := func() {}
+		if w.JobTimeout > 0 {
+			runContext, cancel = context.WithTimeout(jobContext, w.JobTimeout)
+		}
+		defer cancel()
+		if err := w.RunJob(runContext, job); err != nil {
 			if errors.Is(err, context.Canceled) {
 				_, cancelErr := w.Store.CancelRunningJob(job.ID, "execution cancelled")
 				if cancelErr != nil {
