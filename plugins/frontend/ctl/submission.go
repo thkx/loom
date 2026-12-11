@@ -1,0 +1,101 @@
+package ctl
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"strings"
+
+	"github.com/thkx/loom/kernel/session"
+)
+
+// JobQueue is the narrow durable capability required by the task submission API.
+type JobQueue interface {
+	ReserveJobWithAgent(id, task, agentName, workspaceID, workspacePath string) error
+}
+
+// SubmissionServer accepts tasks and durably queues them before acknowledging.
+// It intentionally exposes no execution or filesystem capabilities.
+type SubmissionServer struct {
+	Queue         JobQueue
+	WorkspaceID   string
+	WorkspacePath string
+	Addr          string
+}
+
+type submitJobRequest struct {
+	Task  string `json:"task"`
+	Agent string `json:"agent"`
+}
+
+type submitJobResponse struct {
+	ID     string `json:"id"`
+	Status string `json:"status"`
+}
+
+func (s *SubmissionServer) Listen() (net.Listener, error) {
+	return listenLoopback(s.Addr)
+}
+
+func (s *SubmissionServer) Serve(listener net.Listener) error {
+	if listener == nil {
+		return fmt.Errorf("submission server requires a pre-bound loopback listener")
+	}
+	tcpAddr, ok := listener.Addr().(*net.TCPAddr)
+	if !ok || tcpAddr.IP == nil || !tcpAddr.IP.IsLoopback() {
+		return fmt.Errorf("submission server refuses a non-loopback listener: %s", listener.Addr())
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/jobs", s.handleSubmit)
+	return http.Serve(listener, localRequestGuard(mux))
+}
+
+func (s *SubmissionServer) handleSubmit(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.Queue == nil {
+		http.Error(w, "task submission is unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	var req submitJobRequest
+	if err := decoder.Decode(&req); err != nil {
+		http.Error(w, "invalid task request", http.StatusBadRequest)
+		return
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
+		http.Error(w, "invalid task request", http.StatusBadRequest)
+		return
+	}
+	task := strings.TrimSpace(req.Task)
+	if task == "" || len(task) > 32768 {
+		http.Error(w, "task must contain 1 to 32768 characters", http.StatusBadRequest)
+		return
+	}
+	agent := strings.TrimSpace(req.Agent)
+	if agent == "" {
+		agent = "general"
+	}
+	if len(agent) > 128 {
+		http.Error(w, "agent name is too long", http.StatusBadRequest)
+		return
+	}
+
+	id := session.NewID()
+	if err := s.Queue.ReserveJobWithAgent(id, task, agent, s.WorkspaceID, s.WorkspacePath); err != nil {
+		http.Error(w, "task could not be queued", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusAccepted)
+	_ = json.NewEncoder(w).Encode(submitJobResponse{ID: id, Status: "queued"})
+}
