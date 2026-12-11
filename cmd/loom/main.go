@@ -137,21 +137,35 @@ func main() {
 // trace.Exporter 实现，这个函数本身大概也不需要大改，无非是换成读 LOOM_OTEL_ENDPOINT
 // 之类的变量去初始化真正的 OTel SDK exporter。
 func setupTracing() func() {
+	// Clear any previously installed process-wide exporter before attempting setup.
+	// Every failure path below must leave tracing disabled rather than retaining a stale writer.
+	trace.SetDefaultExporter(trace.NoopExporter{})
 	target := envOr("LOOM_TRACE", "")
 	if target == "" {
+		trace.SetDefaultExporter(trace.NoopExporter{})
 		return func() {}
 	}
 	if target == "stderr" {
 		trace.SetDefaultExporter(trace.NewJSONLExporter(os.Stderr))
-		return func() {}
+		return func() { trace.SetDefaultExporter(trace.NoopExporter{}) }
 	}
-	f, err := os.OpenFile(target, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(target, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "警告：打开追踪日志文件失败，追踪已关闭：", err)
 		return func() {}
 	}
+	// OpenFile 的 perm 参数只作用于新建文件；已有文件可能仍然对组/其他用户可读。
+	// 在启用 exporter 前显式收紧权限，失败时关闭文件并禁用追踪，避免继续写入不安全目标。
+	if err := f.Chmod(0o600); err != nil {
+		_ = f.Close()
+		fmt.Fprintln(os.Stderr, "警告：收紧追踪日志文件权限失败，追踪已关闭：", err)
+		return func() {}
+	}
 	trace.SetDefaultExporter(trace.NewJSONLExporter(f))
-	return func() { f.Close() }
+	return func() {
+		trace.SetDefaultExporter(trace.NoopExporter{})
+		_ = f.Close()
+	}
 }
 
 // extractEnvFlag 在子命令自己的 flag.FlagSet 解析之前，先单独摘出全局的 -env <path>，

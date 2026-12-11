@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -9,6 +11,7 @@ import (
 	"time"
 
 	"github.com/thkx/loom/kernel/eventlog"
+	"github.com/thkx/loom/kernel/trace"
 	"github.com/thkx/loom/plugins/approval"
 	"github.com/thkx/loom/plugins/orchestrate/loop"
 	"github.com/thkx/loom/plugins/store/sqlite"
@@ -103,5 +106,81 @@ func TestMemoryExportCommandIsWorkspaceScopedAndRefusesOverwrite(t *testing.T) {
 	}
 	if err := cmdMemoryExport(args); err == nil {
 		t.Fatal("expected export command to refuse overwriting an existing file")
+	}
+}
+
+func TestSetupTracingOpenFailureDisablesPreviousExporter(t *testing.T) {
+	var previous bytes.Buffer
+	trace.SetDefaultExporter(trace.NewJSONLExporter(&previous))
+	t.Cleanup(func() { trace.SetDefaultExporter(trace.NoopExporter{}) })
+
+	// A directory cannot be opened as an append-only trace file.
+	t.Setenv("LOOM_TRACE", t.TempDir())
+	closeFn := setupTracing()
+	closeFn()
+
+	_, span := trace.Start(context.Background(), "after-open-failure")
+	span.End(nil)
+	if previous.Len() != 0 {
+		t.Fatalf("stale exporter received a span after tracing setup failed: %s", previous.String())
+	}
+}
+
+func TestSetupTracingCreatesPrivateFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "trace.jsonl")
+	t.Setenv("LOOM_TRACE", path)
+
+	closeFn := setupTracing()
+	closeFn()
+
+	assertTraceFilePrivate(t, path)
+}
+
+func TestSetupTracingCloseDisablesFileExporter(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "trace.jsonl")
+	t.Setenv("LOOM_TRACE", path)
+
+	closeFn := setupTracing()
+	closeFn()
+
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat trace file before post-close span: %v", err)
+	}
+	_, span := trace.Start(context.Background(), "after-close")
+	span.End(nil)
+	after, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat trace file after post-close span: %v", err)
+	}
+	if after.Size() != before.Size() {
+		t.Fatalf("trace file grew after exporter shutdown: before=%d after=%d", before.Size(), after.Size())
+	}
+}
+
+func TestSetupTracingRestrictsExistingFilePermissions(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "trace.jsonl")
+	if err := os.WriteFile(path, []byte("existing trace\\n"), 0o644); err != nil {
+		t.Fatalf("create existing trace file: %v", err)
+	}
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatalf("set permissive mode: %v", err)
+	}
+	t.Setenv("LOOM_TRACE", path)
+
+	closeFn := setupTracing()
+	closeFn()
+
+	assertTraceFilePrivate(t, path)
+}
+
+func assertTraceFilePrivate(t *testing.T, path string) {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat trace file: %v", err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Fatalf("trace file permissions = %04o, want 0600", got)
 	}
 }
