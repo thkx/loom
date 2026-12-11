@@ -67,6 +67,20 @@ go run ./cmd/loom run \
 
 Worker 启动后会打印本机 Workspace UI 地址，默认是 http://127.0.0.1:8788/。打开首页即可描述目标并提交；提交后任务先持久化进入队列，再跳转到执行详情页。/ui/jobs 查看最近任务，/ui/execution?job=<job_id> 查看单个任务。首页表单和 JSON POST /jobs 共用同一持久化提交逻辑；页面只提交目标，不要求用户预先选择 Agent 或 Workflow。Worker 必须保持运行，排队任务才会开始执行。
 
+### Workspace 中配置模型
+
+首次启动且没有配置 API Key 时，首页会提示先完成模型配置，并禁用目标提交。打开 `/ui/settings` 可配置：
+
+- Provider：当前支持 OpenAI-compatible。
+- Base URL：OpenAI 兼容接口地址。
+- API Key：密码输入框；保存后不再回显。留空表示保留现有密钥。
+- Model ID：Provider 实际使用的模型标识。
+- Test connection：向配置的接口发送一条最小测试请求；成功/失败状态会显示在页面中。
+
+本地设置保存到操作系统用户配置目录下的 `loom/model.json`，不写入当前项目、SQLite Job、Session Event Log 或 HTML 响应。Unix-like 系统会将目录限制为 `0700`、文件限制为 `0600`；Windows 使用用户配置目录的继承 ACL。**API Key 当前以明文保存在该本地文件中，并未加密**，请保护该文件及其备份。
+
+环境变量优先于 UI 本地配置：只要 `LOOM_API_KEY`、`LOOM_API_BASE`、`LOOM_MODEL`、`LOOM_PLAN_MODEL` 或 `LOOM_REVIEW_MODEL` 中有任一项显式设置，Settings 页面会显示环境配置来源并保持只读；请修改环境配置后重启 Worker。没有环境覆盖时，UI 保存会通过 Router 的原子配置替换立即作用于后续模型调用，无需重启 Worker；已经开始的模型请求会按开始时的配置完成。当前 UI 只管理一个 OpenAI-compatible Provider/Model 配置，不提供多 Provider、多 Key 或价格编辑。
+
 ### 控制端口与人工审批
 
 -ctl :8787 会把控制 API 绑定到本机 loopback（当前会规范化为 127.0.0.1:8787），不会监听公网或局域网接口。显式传入 0.0.0.0、局域网 IP 等非 loopback 地址会被拒绝。当前 personal profile 的控制 API 没有身份认证，不要通过反向代理或端口转发把它暴露到网络。
