@@ -66,7 +66,7 @@ func TestSaveRejectsInvalidSettings(t *testing.T) {
 		{"URL query", func(c *Config) { c.BaseURL = "https://example.test/v1?key=secret" }},
 		{"empty model", func(c *Config) { c.Model = " " }},
 		{"empty key", func(c *Config) { c.APIKey = " " }},
-		{"multiline key", func(c *Config) { c.APIKey = "key\\nvalue" }},
+		{"multiline key", func(c *Config) { c.APIKey = "key\nvalue" }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
