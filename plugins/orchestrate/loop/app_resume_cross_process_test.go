@@ -190,7 +190,7 @@ func TestResumeRecoversClaimedJobOnlyAfterWorkerProcessExits(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create parent Job lock: %v", err)
 	}
-	app := &App{Store: store, JobLock: lock}
+	app := &App{Store: store, JobLock: lock, WorkspaceID: "workspace-a", WorkspacePath: dir}
 	if _, err := app.Resume(context.Background(), jobID); err == nil {
 		t.Fatal("Resume must not recover a claimed Job while worker process owns its lock")
 	}
