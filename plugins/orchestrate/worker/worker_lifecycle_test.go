@@ -42,15 +42,22 @@ func TestWorkerRunnerErrorMarksClaimedJobFailed(t *testing.T) {
 	}
 }
 
-func TestWorkerCancellationDrainsRunningJobAndDoesNotRetry(t *testing.T) {
-	q := newMemoryQueue("cancel")
+func TestWorkerShutdownDrainsRunningJobWithoutCancellingIt(t *testing.T) {
+	q := newMemoryQueue("shutdown")
 	started := make(chan struct{})
+	release := make(chan struct{})
+	finished := make(chan struct{})
 	w := &Worker{
 		Store: q, Concurrency: 1, PollInterval: time.Millisecond,
 		RunJob: func(ctx context.Context, _ sqlite.QueuedJob) error {
 			close(started)
-			<-ctx.Done()
-			return ctx.Err()
+			select {
+			case <-ctx.Done():
+				t.Errorf("worker shutdown cancelled the active Job context: %v", ctx.Err())
+			case <-release:
+			}
+			close(finished)
+			return nil
 		},
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -66,17 +73,28 @@ func TestWorkerCancellationDrainsRunningJobAndDoesNotRetry(t *testing.T) {
 	cancel()
 	select {
 	case err := <-done:
+		t.Fatalf("worker returned before draining active Job: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	if got := q.status("shutdown"); got != "running" {
+		t.Fatalf("active Job status = %q, want running while draining", got)
+	}
+	close(release)
+	select {
+	case <-finished:
+	case <-time.After(2 * time.Second):
+		t.Fatal("active Job did not finish after release")
+	}
+	select {
+	case err := <-done:
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("Run error = %v, want context.Canceled", err)
 		}
 	case <-time.After(2 * time.Second):
-		t.Fatal("worker did not drain the in-flight job")
+		t.Fatal("worker did not return after draining the active Job")
 	}
-	if got := q.status("cancel"); got != "cancelled" {
-		t.Fatalf("canceled job status = %q, want cancelled (not silently retried)", got)
-	}
-	if claimed, err := q.ClaimQueuedJob("cancel"); err != nil || claimed {
-		t.Fatalf("terminal job was claimable again: claimed=%v err=%v", claimed, err)
+	if got := q.status("shutdown"); got != "running" {
+		t.Fatalf("worker changed runner-owned Job status to %q; runner owns terminal persistence", got)
 	}
 }
 
