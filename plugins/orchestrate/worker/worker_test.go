@@ -39,10 +39,10 @@ func (q *memoryQueue) ListQueuedJobsForWorkspace(workspaceID string, limit int) 
 	return out, nil
 }
 
-func (q *memoryQueue) ClaimQueuedJob(id string) (bool, error) {
+func (q *memoryQueue) ClaimQueuedJobForWorkspace(id, workspaceID string) (bool, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if q.jobs[id] != "queued" {
+	if q.jobs[id] != "queued" || q.workspaceIDs[id] != workspaceID {
 		return false, nil
 	}
 	q.jobs[id] = "running"
