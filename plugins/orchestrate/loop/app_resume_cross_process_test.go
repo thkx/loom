@@ -23,7 +23,11 @@ func TestResumeFileLockSubprocessHelper(t *testing.T) {
 	if err != nil {
 		os.Exit(10)
 	}
-	ok, err := lock.Acquire(context.Background(), "resume-cross-process", "worker-process")
+	jobID := os.Getenv("LOOM_RESUME_LOCK_JOB_ID")
+	if jobID == "" {
+		jobID = "resume-cross-process"
+	}
+	ok, err := lock.Acquire(context.Background(), jobID, "worker-process")
 	if err != nil || !ok {
 		os.Exit(11)
 	}
@@ -117,5 +121,103 @@ func TestResumeWaitsForCrossProcessExecutionOwnerBeforeRecovery(t *testing.T) {
 	}
 	if status != "failed" {
 		t.Fatalf("Resume did not recover the interrupted Job after lock release: status=%q", status)
+	}
+}
+
+
+// TestResumeRecoversClaimedJobOnlyAfterWorkerProcessExits covers the crash
+// window after durable queue claim but before execution ownership is acquired.
+// A claimed Job has not entered the running state; Resume may recover it only
+// after it obtains the same cross-process Job lock.
+func TestResumeRecoversClaimedJobOnlyAfterWorkerProcessExits(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "loom.db")
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open sqlite store: %v", err)
+	}
+	defer store.Close()
+
+	const jobID = "resume-claimed-cross-process"
+	if err := store.ReserveJob(jobID, "recover claimed work", "workspace-a", dir); err != nil {
+		t.Fatalf("reserve Job: %v", err)
+	}
+	claimed, err := store.ClaimQueuedJobForWorkspace(jobID, "workspace-a")
+	if err != nil || !claimed {
+		t.Fatalf("claim Job: claimed=%v err=%v", claimed, err)
+	}
+	status, err := store.JobStatus(jobID)
+	if err != nil {
+		t.Fatalf("read claimed Job status: %v", err)
+	}
+	if status != "claimed" {
+		t.Fatalf("queue claim status = %q, want claimed", status)
+	}
+
+	ready := filepath.Join(dir, "worker-ready")
+	cmd := exec.Command(os.Args[0], "-test.run=^TestResumeFileLockSubprocessHelper$")
+	cmd.Env = append(os.Environ(),
+		"LOOM_RESUME_LOCK_HELPER=1",
+		"LOOM_RESUME_LOCK_DB="+dbPath,
+		"LOOM_RESUME_LOCK_JOB_ID="+jobID,
+		"LOOM_RESUME_LOCK_READY="+ready,
+	)
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start lock-holder process: %v", err)
+	}
+	waited := make(chan error, 1)
+	go func() { waited <- cmd.Wait() }()
+	processWaited := false
+	t.Cleanup(func() {
+		if !processWaited {
+			_ = cmd.Process.Kill()
+			<-waited
+		}
+	})
+
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if _, err := os.Stat(ready); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("worker process did not acquire the Job lock")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	lock, err := coord.NewFileLock(dbPath)
+	if err != nil {
+		t.Fatalf("create parent Job lock: %v", err)
+	}
+	app := &App{Store: store, JobLock: lock}
+	if _, err := app.Resume(context.Background(), jobID); err == nil {
+		t.Fatal("Resume must not recover a claimed Job while worker process owns its lock")
+	}
+	status, err = store.JobStatus(jobID)
+	if err != nil {
+		t.Fatalf("read Job status while worker owns lock: %v", err)
+	}
+	if status != "claimed" {
+		t.Fatalf("rejected Resume changed claimed Job status to %q", status)
+	}
+
+	if err := cmd.Process.Kill(); err != nil {
+		t.Fatalf("terminate worker process: %v", err)
+	}
+	if err := <-waited; err == nil {
+		t.Fatal("expected worker process to be terminated")
+	}
+	processWaited = true
+
+	if _, err := app.Resume(context.Background(), jobID); err == nil {
+		t.Fatal("expected Resume to stop before replay because Session registry is absent")
+	}
+	status, err = store.JobStatus(jobID)
+	if err != nil {
+		t.Fatalf("read Job status after claimed recovery: %v", err)
+	}
+	if status != "failed" {
+		t.Fatalf("Resume did not recover claimed Job after lock release: status=%q", status)
 	}
 }
