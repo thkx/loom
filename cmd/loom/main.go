@@ -661,7 +661,6 @@ func cmdWorker(args []string) {
 	workDir := fs.String("workdir", "", "此 Worker 服务的 workspace 根目录")
 	concurrency := fs.Int("concurrency", 1, "最大并发 Job 数；v1 默认 1")
 	poll := fs.Duration("poll", 250*time.Millisecond, "队列轮询间隔")
-	budgetUSD := fs.Float64("budget", 0, "每个 Job 的模型预算上限（美元），0 表示不限额")
 	noLinUCB := fs.Bool("no-linucb", false, "关闭 LinUCB 模型路由学习")
 	sandboxMode := fs.String("sandbox", "local", "工具执行隔离模式")
 	sandboxImage := fs.String("image", "", "Docker/Podman 沙箱镜像")
@@ -669,8 +668,8 @@ func cmdWorker(args []string) {
 	if fs.NArg() != 0 {
 		fatal(fmt.Errorf("worker 不接受额外参数: %v", fs.Args()))
 	}
-	if *concurrency < 1 || *concurrency > 8 {
-		fatal(fmt.Errorf("worker 并发数必须在 1 到 8 之间"))
+	if *concurrency != 1 {
+		fatal(fmt.Errorf("当前 Worker 服务共享一个 App/Router，v1 只允许 -concurrency 1；多 Job 并发将在每 Job 独立 Runtime 后开放"))
 	}
 	root, workspaceID, err := resolveWorkspace(*workDir)
 	if err != nil {
@@ -683,7 +682,7 @@ func cmdWorker(args []string) {
 	defer queueStore.Close()
 
 	sandbox := sandboxOpts{Mode: *sandboxMode, Image: *sandboxImage, Network: "none"}
-	app, _, _, closeApp := buildApp(*dbPath, root, *budgetUSD, nil, nil, *noLinUCB, sandbox, false)
+	app, _, _, closeApp := buildApp(*dbPath, root, 0, nil, nil, *noLinUCB, sandbox, false)
 	defer closeApp()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
