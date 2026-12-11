@@ -96,7 +96,7 @@ func TestSubmissionHandlerDoesNotAcknowledgeQueueFailure(t *testing.T) {
 type recordingHistory struct {
 	items []sqlite.JobSummary
 	err   error
-	limit      int
+	limit       int
 	workspaceID string
 }
 
