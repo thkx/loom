@@ -208,3 +208,36 @@ func TestFailRunningJobOnlyChangesRunningJobs(t *testing.T) {
 		t.Fatalf("status = %q, want failed", status)
 	}
 }
+
+func TestCancelRunningJobUsesDistinctTerminalStatus(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	if err := store.ReserveJob("cancel-job", "task", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if claimed, err := store.ClaimQueuedJob("cancel-job"); err != nil || !claimed {
+		t.Fatalf("claim = %v, %v", claimed, err)
+	}
+	updated, err := store.CancelRunningJob("cancel-job", "shutdown requested")
+	if err != nil || !updated {
+		t.Fatalf("cancel running = %v, %v", updated, err)
+	}
+	updated, err = store.CancelRunningJob("cancel-job", "second cancellation")
+	if err != nil || updated {
+		t.Fatalf("second cancellation = %v, %v; terminal state must be immutable", updated, err)
+	}
+	status, _, reason, err := store.JobResult("cancel-job")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != "cancelled" || reason != "shutdown requested" {
+		t.Fatalf("status/reason = %q/%q, want cancelled/shutdown requested", status, reason)
+	}
+	if updated, err := store.FailRunningJob("cancel-job", "late failure"); err != nil || updated {
+		t.Fatalf("late failure changed cancelled Job: updated=%v err=%v", updated, err)
+	}
+}
