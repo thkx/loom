@@ -106,7 +106,7 @@ func TestWorkerProcessHelper(t *testing.T) {
 	os.Exit(23)
 }
 
-func startWorkerProcess(t *testing.T, dbPath, workspace, mode, ready, endpoint string) (*exec.Cmd, <-chan error) {
+func startWorkerProcess(t *testing.T, dbPath, workspace, mode, ready, endpoint string) (*exec.Cmd, <-chan error, <-chan struct{}) {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestWorkerProcessHelper$")
 	cmd.Env = append(os.Environ(),
@@ -120,16 +120,20 @@ func startWorkerProcess(t *testing.T, dbPath, workspace, mode, ready, endpoint s
 		t.Fatalf("start Worker subprocess: %v", err)
 	}
 	waited := make(chan error, 1)
-	go func() { waited <- cmd.Wait() }()
+	done := make(chan struct{})
+	go func() {
+		waited <- cmd.Wait()
+		close(done)
+	}()
 	t.Cleanup(func() {
 		select {
-		case <-waited:
+		case <-done:
 		default:
 			_ = cmd.Process.Kill()
-			<-waited
+			<-done
 		}
 	})
-	return cmd, waited
+	return cmd, waited, done
 }
 
 func waitForWorkerMarker(t *testing.T, path string) {
@@ -162,7 +166,7 @@ func TestWorkerClaimedJobCanBeRecoveredAfterProcessExit(t *testing.T) {
 	}
 
 	ready := filepath.Join(dir, "claimed")
-	cmd, waited := startWorkerProcess(t, dbPath, workspace, "claimed", ready, "")
+	cmd, waited, _ := startWorkerProcess(t, dbPath, workspace, "claimed", ready, "")
 	waitForWorkerMarker(t, ready)
 	status, err := store.JobStatus(jobID)
 	if err != nil {
