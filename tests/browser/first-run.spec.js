@@ -10,6 +10,8 @@ let worker;
 let provider;
 let baseURL;
 let providerRequests = 0;
+let providerRequestPaths = [];
+let workerStderr = "";
 
 async function listen(server) {
   await new Promise((resolve, reject) => {
@@ -52,6 +54,7 @@ test.beforeAll(async () => {
 
   provider = createServer(async (req, res) => {
     providerRequests++;
+    providerRequestPaths.push(req.url);
     let body = "";
     for await (const chunk of req) body += chunk;
     const request = body ? JSON.parse(body) : {};
@@ -89,6 +92,7 @@ test.beforeAll(async () => {
     },
     stdio: ["ignore", "ignore", "pipe"]
   });
+  worker.stderr.on("data", chunk => { workerStderr += chunk.toString(); });
   baseURL = await waitForWorkspaceURL(worker);
   process.env.LOOM_TEST_PROVIDER_URL = "http://127.0.0.1:" + providerPort + "/v1";
 });
@@ -130,7 +134,11 @@ test("first-run setup, connection test, save, goal submission, and execution res
   await page.getByRole("button", { name: "Submit goal" }).click();
   await expect(page.getByRole("heading", { name: "Execution details" })).toBeVisible();
 
-  await expect(page.locator("body")).toContainText("done", { timeout: 20000 });
+  try {
+    await expect(page.locator("body")).toContainText("done", { timeout: 20000 });
+  } catch (error) {
+    throw new Error(`${error.message}\nWorker stderr:\n${workerStderr}\nProvider requests: ${providerRequests} ${JSON.stringify(providerRequestPaths)}`);
+  }
   await expect(page.locator("body")).toContainText("Loom completed the browser-submitted goal.", { timeout: 20000 });
   await expect(page.locator("body")).not.toContainText("browser-test-key-not-a-real-secret");
   expect(providerRequests).toBeGreaterThanOrEqual(2);
