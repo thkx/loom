@@ -50,7 +50,7 @@ a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
 </article>{{end}}
 {{else}}<p class="muted">No jobs yet. Submit a task through the local POST /jobs endpoint.</p>{{end}}
 </section>
-<p class="muted">Read-only view · {{if .Refresh}}Refreshes every 10 seconds while jobs are queued or running{{else}}Refresh the page to check for new jobs{{end}}.</p>
+<p class="muted">Read-only view · {{if .Refresh}}Refreshes every 10 seconds while jobs are queued, claimed, or running{{else}}Refresh the page to check for new jobs{{end}}.</p>
 </main></body></html>`))
 
 func (s *Server) handleJobsPage(w http.ResponseWriter, r *http.Request) {
@@ -88,7 +88,7 @@ func (s *Server) handleJobsPage(w http.ResponseWriter, r *http.Request) {
 	}
 	refresh := false
 	for _, job := range jobs {
-		if job.Status == "queued" || job.Status == "running" {
+		if job.Status == "queued" || job.Status == "claimed" || job.Status == "running" {
 			refresh = true
 			break
 		}

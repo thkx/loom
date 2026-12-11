@@ -65,3 +65,27 @@ func TestRecoverJobDoesNotMutateOtherRunningJobs(t *testing.T) {
 		t.Fatalf("completed Job was mutated: job %q, step %q; want done/running", completedStatus, completedStep)
 	}
 }
+
+func TestRecoverJobRecoversClaimedReservation(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.ReserveJob("claimed", "task", "workspace-a", "/workspace-a"); err != nil {
+		t.Fatal(err)
+	}
+	if claimed, err := store.ClaimQueuedJobForWorkspace("claimed", "workspace-a"); err != nil || !claimed {
+		t.Fatalf("claim = %v, %v", claimed, err)
+	}
+	if _, err := store.RecoverJob("claimed"); err != nil {
+		t.Fatal(err)
+	}
+	status, _, _, err := store.JobResult("claimed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != "failed" {
+		t.Fatalf("recovered claimed Job status = %q, want failed", status)
+	}
+}

@@ -88,6 +88,7 @@ func TestExecutionPageRefreshesOnlyActiveJobs(t *testing.T) {
 		refresh bool
 	}{
 		{status: "queued", refresh: true},
+		{status: "claimed", refresh: true},
 		{status: "running", refresh: true},
 		{status: "done", refresh: false},
 		{status: "failed", refresh: false},

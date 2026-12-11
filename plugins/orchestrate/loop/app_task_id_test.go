@@ -167,3 +167,32 @@ func TestRunReservedTaskCompletesExistingQueuedJobWithoutReinserting(t *testing.
 		t.Fatalf("Job rows for reserved ID = %d, want exactly 1", count)
 	}
 }
+
+func TestRunReservedTaskAcquiresLockBeforeStartingClaimedJob(t *testing.T) {
+	store, err := sqlite.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.ReserveJob("locked-claim", "task", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if claimed, err := store.ClaimQueuedJob("locked-claim"); err != nil || !claimed {
+		t.Fatalf("claim = %v, %v", claimed, err)
+	}
+	lock := &countingLock{allow: false}
+	app := &App{Store: store, JobLock: lock}
+	if _, err := app.RunReservedTask(context.Background(), "locked-claim", "general", "task"); err == nil {
+		t.Fatal("expected execution lock contention to reject reserved Job")
+	}
+	status, _, _, err := store.JobResult("locked-claim")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != "claimed" {
+		t.Fatalf("Job status after lock rejection = %q, want claimed", status)
+	}
+	if lock.acquireCalls != 1 {
+		t.Fatalf("lock acquire calls = %d, want 1 before execution start", lock.acquireCalls)
+	}
+}

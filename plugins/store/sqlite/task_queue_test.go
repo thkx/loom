@@ -97,8 +97,8 @@ func TestClaimQueuedJobIsAtomicAndOneShot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status != "running" {
-		t.Fatalf("claimed Job status = %q, want running", status)
+	if status != "claimed" {
+		t.Fatalf("claimed Job status = %q, want claimed", status)
 	}
 	if claimed, err := store.ClaimQueuedJob("job-1"); err != nil || claimed {
 		t.Fatalf("second claim = %v, %v; want false without error", claimed, err)
@@ -192,6 +192,9 @@ func TestFailRunningJobOnlyChangesRunningJobs(t *testing.T) {
 	if claimed, err := store.ClaimQueuedJob("running-job"); err != nil || !claimed {
 		t.Fatalf("claim = %v, %v", claimed, err)
 	}
+	if err := store.StartClaimedJob("running-job"); err != nil {
+		t.Fatalf("start claimed Job: %v", err)
+	}
 	updated, err := store.FailRunningJob("running-job", "worker panic")
 	if err != nil || !updated {
 		t.Fatalf("fail running = %v, %v", updated, err)
@@ -221,6 +224,9 @@ func TestCancelRunningJobUsesDistinctTerminalStatus(t *testing.T) {
 	}
 	if claimed, err := store.ClaimQueuedJob("cancel-job"); err != nil || !claimed {
 		t.Fatalf("claim = %v, %v", claimed, err)
+	}
+	if err := store.StartClaimedJob("cancel-job"); err != nil {
+		t.Fatalf("start claimed Job: %v", err)
 	}
 	updated, err := store.CancelRunningJob("cancel-job", "shutdown requested")
 	if err != nil || !updated {
@@ -328,8 +334,8 @@ func TestConcurrentWorkspaceClaimsHaveSingleAuthorizedWinner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status != "running" {
-		t.Fatalf("claimed Job status = %q, want running", status)
+	if status != "claimed" {
+		t.Fatalf("claimed Job status = %q, want claimed", status)
 	}
 }
 

@@ -153,12 +153,29 @@ func (a *App) RunTaskWithID(parent context.Context, jobID, agentName, task strin
 // this method never inserts a second row. It is intentionally separate from
 // RunTaskWithID so callers cannot accidentally treat an arbitrary ID as a
 // pre-existing reservation.
-func (a *App) RunReservedTask(parent context.Context, jobID, agentName, task string) (string, error) {
+func (a *App) RunReservedTask(parent context.Context, jobID, agentName, task string) (result string, retErr error) {
 	if strings.TrimSpace(jobID) == "" {
 		return "", fmt.Errorf("job ID is required")
 	}
 	if strings.TrimSpace(task) == "" {
 		return "", fmt.Errorf("task is required")
+	}
+	// Claiming reserves work; execution ownership begins only after this lock.
+	releaseJobLock, err := a.acquireJobLock(parent, jobID, "run reserved")
+	if err != nil {
+		return "", err
+	}
+	defer func() {
+		if err := releaseJobLock(); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("run reserved %s: release Job lock: %w", jobID, err))
+		}
+	}()
+	starter, ok := a.Store.(interface{ StartClaimedJob(string) error })
+	if !ok {
+		return "", fmt.Errorf("store cannot start a claimed Job")
+	}
+	if err := starter.StartClaimedJob(jobID); err != nil {
+		return "", err
 	}
 	return a.runTask(parent, jobID, agentName, task, true)
 }
@@ -206,15 +223,17 @@ func (a *App) runDirectWithID(parent context.Context, jobID, task string, trace 
 }
 
 func (a *App) runDirectWithIDMode(parent context.Context, jobID, task string, trace *intent.ClassificationTrace, reserved bool) (result string, retErr error) {
-	releaseJobLock, err := a.acquireJobLock(parent, jobID, "run direct")
-	if err != nil {
-		return "", err
-	}
-	defer func() {
-		if err := releaseJobLock(); err != nil {
-			retErr = errors.Join(retErr, fmt.Errorf("run direct %s: release Job lock: %w", jobID, err))
+	if !reserved {
+		releaseJobLock, err := a.acquireJobLock(parent, jobID, "run direct")
+		if err != nil {
+			return "", err
 		}
-	}()
+		defer func() {
+			if err := releaseJobLock(); err != nil {
+				retErr = errors.Join(retErr, fmt.Errorf("run direct %s: release Job lock: %w", jobID, err))
+			}
+		}()
+	}
 
 	ctx := api.WithJobID(parent, jobID)
 	if !reserved {
@@ -269,15 +288,17 @@ func (a *App) runSingleAgentWithTraceAndID(parent context.Context, jobID, agentN
 }
 
 func (a *App) runSingleAgentWithTraceAndIDMode(parent context.Context, jobID, agentName, task string, classificationTrace *intent.ClassificationTrace, reserved bool) (result string, retErr error) {
-	releaseJobLock, lockErr := a.acquireJobLock(parent, jobID, "run")
-	if lockErr != nil {
-		return "", lockErr
-	}
-	defer func() {
-		if err := releaseJobLock(); err != nil {
-			retErr = errors.Join(retErr, fmt.Errorf("run %s: release Job lock: %w", jobID, err))
+	if !reserved {
+		releaseJobLock, lockErr := a.acquireJobLock(parent, jobID, "run")
+		if lockErr != nil {
+			return "", lockErr
 		}
-	}()
+		defer func() {
+			if err := releaseJobLock(); err != nil {
+				retErr = errors.Join(retErr, fmt.Errorf("run %s: release Job lock: %w", jobID, err))
+			}
+		}()
+	}
 	ctx, sess := a.Sess.Start(parent, jobID)
 	ctx = api.WithJobID(ctx, jobID) // 顶层任务 ID，facts 等共享状态按它隔离（见 kernel/session.Agent.execTool 的说明）
 	defer a.Sess.Done(jobID)
@@ -477,31 +498,56 @@ func (a *App) Resume(parent context.Context, jobID string) (result string, retEr
 		}()
 	}
 
-	// Recovery is scoped to this Job and must happen only after the execution lock
-	// above has been acquired. Never perform a database-wide startup recovery: another
-	// process may still own unrelated running Jobs.
-	if recovery, ok := a.Store.(interface {
-		RecoverJob(string) (int64, error)
-	}); ok {
-		if _, err := recovery.RecoverJob(jobID); err != nil {
-			return "", fmt.Errorf("resume %s: 恢复任务状态失败: %w", jobID, err)
-		}
-	}
-
+	// Resolve the Job and authorize its Workspace before any recovery write.
+	// Even an unscoped App may only resume legacy Jobs with no Workspace identity.
 	task, err := a.Store.JobTask(jobID)
 	if err != nil {
 		return "", fmt.Errorf("找不到任务 %s: %w", jobID, err)
 	}
-	if a.WorkspaceID != "" {
-		workspaceID, workspacePath, err := a.Store.JobWorkspace(jobID)
-		if err != nil {
-			return "", fmt.Errorf("读取任务 %s 的 workspace 信息失败: %w", jobID, err)
+	workspaceID, workspacePath, err := a.Store.JobWorkspace(jobID)
+	if err != nil {
+		return "", fmt.Errorf("读取任务 %s 的 workspace 信息失败: %w", jobID, err)
+	}
+	if a.WorkspaceID == "" {
+		if workspaceID != "" {
+			return "", fmt.Errorf("任务 %s 属于 workspace %q；未绑定 workspace 的 App 只能恢复 legacy/unscoped 任务", jobID, workspacePath)
 		}
+	} else {
 		if workspaceID == "" {
 			return "", fmt.Errorf("任务 %s 没有 workspace 身份记录，无法安全恢复旧任务", jobID)
 		}
 		if workspaceID != a.WorkspaceID {
 			return "", fmt.Errorf("任务 %s 属于 workspace %q，不是当前 workspace %q；请使用原工作区运行 resume", jobID, workspacePath, a.WorkspacePath)
+		}
+	}
+
+	// A queued Job has not been claimed and must remain under queue control.
+	// A claimed Job may be recovered only because this Resume call already owns
+	// the same JobLock that a worker must acquire before starting execution.
+	statusReader, ok := a.Store.(interface{ JobStatus(string) (string, error) })
+	if !ok {
+		return "", fmt.Errorf("resume %s: store cannot verify Job lifecycle state", jobID)
+	}
+	status, err := statusReader.JobStatus(jobID)
+	if err != nil {
+		return "", fmt.Errorf("resume %s: read Job lifecycle state: %w", jobID, err)
+	}
+	switch status {
+	case "running", "claimed", "failed":
+		// Running may be a crashed execution; claimed has not started side effects.
+	case "queued":
+		return "", fmt.Errorf("resume %s: Job is still queued; let the queue worker claim it first", jobID)
+	default:
+		return "", fmt.Errorf("resume %s: Job is terminal (%s) and cannot be resumed", jobID, status)
+	}
+
+	// Recovery is scoped to this Job and happens only after both the execution
+	// lock and Workspace authorization have succeeded.
+	if recovery, ok := a.Store.(interface {
+		RecoverJob(string) (int64, error)
+	}); ok {
+		if _, err := recovery.RecoverJob(jobID); err != nil {
+			return "", fmt.Errorf("resume %s: 恢复任务状态失败: %w", jobID, err)
 		}
 	}
 	rows, err := a.Store.LoadSteps(jobID)

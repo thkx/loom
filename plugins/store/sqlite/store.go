@@ -215,7 +215,7 @@ func (s *Store) RecoverJob(jobID string) (int64, error) {
 	defer tx.Rollback()
 
 	result, err := tx.Exec(`UPDATE jobs SET status='failed', error='process restarted', ended_at=?
-		WHERE id=? AND status='running'`, time.Now().Unix(), jobID)
+		WHERE id=? AND status IN ('running','claimed')`, time.Now().Unix(), jobID)
 	if err != nil {
 		return 0, fmt.Errorf("recover job %s: %w", jobID, err)
 	}
@@ -250,10 +250,37 @@ func (s *Store) Recover() (int64, error) {
 	return r.RowsAffected()
 }
 
+// StartClaimedJob is called only after the worker has acquired the JobLock.
+// It closes the claim-to-execution handoff: Resume can safely recover a claimed
+// Job only when it wins the same lock before a worker begins execution.
+func (s *Store) StartClaimedJob(id string) error {
+	result, err := s.DB.Exec("UPDATE jobs SET status='running' WHERE id=? AND status='claimed'", id)
+	if err != nil {
+		return fmt.Errorf("start claimed Job %s: %w", id, err)
+	}
+	updated, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("inspect claimed Job start %s: %w", id, err)
+	}
+	if updated != 1 {
+		return fmt.Errorf("Job %s is not in claimed state", id)
+	}
+	return nil
+}
+
 func (s *Store) JobStart(id, task, workspaceID, workspacePath string) error {
 	_, err := s.DB.Exec(`INSERT INTO jobs(id,task,status,workspace_id,workspace_path,created_at) VALUES(?,?,?,?,?,?)`,
 		id, task, "running", workspaceID, workspacePath, time.Now().Unix())
 	return err
+}
+
+// JobStatus returns the durable lifecycle state used to authorize Resume.
+func (s *Store) JobStatus(id string) (string, error) {
+	var status string
+	if err := s.DB.QueryRow("SELECT status FROM jobs WHERE id=?", id).Scan(&status); err != nil {
+		return "", err
+	}
+	return status, nil
 }
 
 func (s *Store) JobWorkspace(id string) (string, string, error) {
