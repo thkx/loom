@@ -209,7 +209,6 @@ func TestToolForPendingRequestFindsTheRightTool(t *testing.T) {
 	}
 }
 
-
 func TestListenLoopbackNormalizesWildcardHostToLocalhost(t *testing.T) {
 	listener, err := listenLoopback(":0")
 	if err != nil {
@@ -231,7 +230,6 @@ func TestListenLoopbackRejectsExplicitNonLoopbackAddress(t *testing.T) {
 	}
 }
 
- 
 func TestExecutionReadEndpointsExposeSanitizedViews(t *testing.T) {
 	store, err := sqlite.Open(":memory:")
 	if err != nil {
