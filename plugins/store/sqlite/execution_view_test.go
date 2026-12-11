@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
+	"unicode/utf8"
 	"time"
 
 	"github.com/thkx/loom/kernel/api"
@@ -111,5 +113,20 @@ func TestExecutionViewRebuildsFromSQLiteAfterReopen(t *testing.T) {
 	}
 	if firstView.Parent.ID != secondView.Parent.ID || firstView.Delegations[0].Children[0].Execution.ChildJobID != secondView.Delegations[0].Children[0].Execution.ChildJobID {
 		t.Fatal("execution view identity changed after reopening the database")
+	}
+}
+
+func TestBoundedExecutionReportPreservesUTF8AndMarksTruncation(t *testing.T) {
+	input := strings.Repeat("界", maxExecutionReportBytes)
+	got := boundedExecutionReport(input)
+	if !utf8.ValidString(got) {
+		t.Fatal("truncated report is not valid UTF-8")
+	}
+	marker := "\n\n[report truncated]"
+	if !strings.HasSuffix(got, marker) {
+		t.Fatalf("truncation marker missing")
+	}
+	if len(strings.TrimSuffix(got, marker)) > maxExecutionReportBytes {
+		t.Fatalf("report prefix exceeds %d bytes", maxExecutionReportBytes)
 	}
 }
