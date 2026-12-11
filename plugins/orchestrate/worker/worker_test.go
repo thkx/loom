@@ -3,7 +3,9 @@ package worker
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -39,10 +41,10 @@ func (q *memoryQueue) ListQueuedJobsForWorkspace(workspaceID string, limit int) 
 	return out, nil
 }
 
-func (q *memoryQueue) ClaimQueuedJob(id string) (bool, error) {
+func (q *memoryQueue) ClaimQueuedJobForWorkspace(id, workspaceID string) (bool, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if q.jobs[id] != "queued" {
+	if q.jobs[id] != "queued" || q.workspaceIDs[id] != workspaceID {
 		return false, nil
 	}
 	q.jobs[id] = "running"
@@ -149,6 +151,190 @@ func TestWorkerPanicMarksClaimedJobFailed(t *testing.T) {
 	cancel()
 	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Fatalf("Run error = %v", err)
+	}
+}
+
+func TestSeparateWorkersShareAtomicSQLiteClaim(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "shared.db")
+	storeA, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer storeA.Close()
+	storeB, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer storeB.Close()
+
+	if err := storeA.ReserveJob("shared", "task", "workspace-a", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+
+	var calls atomic.Int32
+	started := make(chan struct{}, 2)
+	release := make(chan struct{})
+	runner := func(context.Context, sqlite.QueuedJob) error {
+		calls.Add(1)
+		started <- struct{}{}
+		<-release
+		return nil
+	}
+	workers := []*Worker{
+		{Store: storeA, WorkspaceID: "workspace-a", Concurrency: 1, PollInterval: 2 * time.Millisecond, RunJob: runner},
+		{Store: storeB, WorkspaceID: "workspace-a", Concurrency: 1, PollInterval: 2 * time.Millisecond, RunJob: runner},
+	}
+	ctxA, cancelA := context.WithCancel(context.Background())
+	defer cancelA()
+	ctxB, cancelB := context.WithCancel(context.Background())
+	defer cancelB()
+	done := make(chan error, len(workers))
+	for _, w := range workers {
+		go func(w *Worker, ctx context.Context) { done <- w.Run(ctx) }(w, map[*Worker]context.Context{workers[0]: ctxA, workers[1]: ctxB}[w])
+	}
+
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		close(release)
+		t.Fatal("neither Worker claimed the queued Job")
+	}
+	time.Sleep(75 * time.Millisecond)
+	if got := calls.Load(); got != 1 {
+		close(release)
+		t.Fatalf("Runner calls across separate SQLite connections = %d, want exactly 1", got)
+	}
+	close(release)
+	cancelA()
+	cancelB()
+	for range workers {
+		select {
+		case err := <-done:
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("Worker.Run error = %v, want context.Canceled", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("Worker did not stop")
+		}
+	}
+}
+
+func TestSeparateWorkersExecuteDifferentJobsConcurrently(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "parallel.db")
+	storeA, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer storeA.Close()
+	storeB, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer storeB.Close()
+
+	root := t.TempDir()
+	for _, id := range []string{"parallel-a", "parallel-b"} {
+		if err := storeA.ReserveJob(id, "task", "workspace-a", root); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	started := make(chan string, 2)
+	release := make(chan struct{})
+	runner := func(_ context.Context, job sqlite.QueuedJob) error {
+		started <- job.ID
+		<-release
+		return nil
+	}
+	workers := []*Worker{
+		{Store: storeA, WorkspaceID: "workspace-a", Concurrency: 1, PollInterval: 2 * time.Millisecond, RunJob: runner},
+		{Store: storeB, WorkspaceID: "workspace-a", Concurrency: 1, PollInterval: 2 * time.Millisecond, RunJob: runner},
+	}
+	ctxA, cancelA := context.WithCancel(context.Background())
+	defer cancelA()
+	ctxB, cancelB := context.WithCancel(context.Background())
+	defer cancelB()
+	done := make(chan error, len(workers))
+	go func() { done <- workers[0].Run(ctxA) }()
+	go func() { done <- workers[1].Run(ctxB) }()
+
+	seen := map[string]bool{}
+	for range workers {
+		select {
+		case id := <-started:
+			if seen[id] {
+				close(release)
+				t.Fatalf("Job %q was started by more than one Worker", id)
+			}
+			seen[id] = true
+		case <-time.After(2 * time.Second):
+			close(release)
+			cancelA()
+			cancelB()
+			t.Fatalf("only %d distinct Jobs started; want both Workers to execute separate Jobs", len(seen))
+		}
+	}
+	if !seen["parallel-a"] || !seen["parallel-b"] {
+		close(release)
+		t.Fatalf("unexpected dispatched Jobs: %v", seen)
+	}
+	close(release)
+	cancelA()
+	cancelB()
+	for range workers {
+		select {
+		case err := <-done:
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("Worker.Run error = %v, want context.Canceled", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("Worker did not stop after draining its active Job")
+		}
+	}
+}
+
+func TestNewWorkerDoesNotAutomaticallyRetryPreviouslyRunningJob(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "crashed-worker.db")
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	if err := store.ReserveJob("interrupted", "publish release", "workspace-a", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := store.ClaimQueuedJobForWorkspace("interrupted", "workspace-a")
+	if err != nil || !claimed {
+		t.Fatalf("simulate prior Worker claim: claimed=%v err=%v", claimed, err)
+	}
+
+	var calls atomic.Int32
+	w := &Worker{
+		Store: store, WorkspaceID: "workspace-a", Concurrency: 1, PollInterval: 2 * time.Millisecond,
+		RunJob: func(context.Context, sqlite.QueuedJob) error {
+			calls.Add(1)
+			return nil
+		},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	time.Sleep(75 * time.Millisecond)
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Worker.Run error = %v, want context.Canceled", err)
+	}
+
+	status, _, _, err := store.JobResult("interrupted")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != "running" {
+		t.Fatalf("interrupted Job status = %q, want running for explicit recovery", status)
+	}
+	if got := calls.Load(); got != 0 {
+		t.Fatalf("new Worker automatically retried interrupted Job %d times; want 0", got)
 	}
 }
 

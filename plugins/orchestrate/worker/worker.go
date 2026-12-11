@@ -15,7 +15,7 @@ import (
 
 type QueueStore interface {
 	ListQueuedJobsForWorkspace(workspaceID string, limit int) ([]sqlite.QueuedJob, error)
-	ClaimQueuedJob(id string) (bool, error)
+	ClaimQueuedJobForWorkspace(id, workspaceID string) (bool, error)
 	FailRunningJob(id, reason string) (bool, error)
 	CancelRunningJob(id, reason string) (bool, error)
 }
@@ -50,6 +50,10 @@ func (w *Worker) Run(ctx context.Context) error {
 		poll = 250 * time.Millisecond
 	}
 
+	// Shutdown stops intake but lets already-claimed Jobs finish. Preserve context
+	// values for tracing/auth while detaching cancellation and deadlines from the
+	// service lifecycle signal.
+	jobContext := context.WithoutCancel(ctx)
 	slots := make(chan struct{}, concurrency)
 	var wg sync.WaitGroup
 	report := func(err error) {
@@ -69,7 +73,7 @@ func (w *Worker) Run(ctx context.Context) error {
 			}
 			<-slots
 		}()
-		if err := w.RunJob(ctx, job); err != nil {
+		if err := w.RunJob(jobContext, job); err != nil {
 			if errors.Is(err, context.Canceled) {
 				_, cancelErr := w.Store.CancelRunningJob(job.ID, "execution cancelled")
 				if cancelErr != nil {
@@ -119,7 +123,7 @@ func (w *Worker) Run(ctx context.Context) error {
 					<-slots
 					break
 				}
-				claimed, err := w.Store.ClaimQueuedJob(job.ID)
+				claimed, err := w.Store.ClaimQueuedJobForWorkspace(job.ID, w.WorkspaceID)
 				if err != nil {
 					<-slots
 					report(fmt.Errorf("claim queued Job %s: %w", job.ID, err))

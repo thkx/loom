@@ -43,13 +43,30 @@ func (s *Store) ReserveJobWithAgent(id, task, agentName, workspaceID, workspaceP
 }
 
 // ClaimQueuedJob atomically changes exactly one queued Job to running.
-// The conditional UPDATE is the concurrency boundary: only one worker can
-// successfully claim a given Job, even when several workers race.
+// It remains for legacy callers; Worker code must use ClaimQueuedJobForWorkspace
+// so the conditional UPDATE enforces the caller's Workspace boundary as well.
 func (s *Store) ClaimQueuedJob(id string) (bool, error) {
+	return s.claimQueuedJob(id, nil)
+}
+
+// ClaimQueuedJobForWorkspace atomically claims a queued Job only when its
+// persisted Workspace identity exactly matches the worker's configured scope.
+// An empty workspace ID matches only legacy/unscoped Jobs.
+func (s *Store) ClaimQueuedJobForWorkspace(id, workspaceID string) (bool, error) {
+	return s.claimQueuedJob(id, &workspaceID)
+}
+
+func (s *Store) claimQueuedJob(id string, workspaceID *string) (bool, error) {
 	if strings.TrimSpace(id) == "" {
 		return false, fmt.Errorf("job ID is required")
 	}
-	result, err := s.DB.Exec("UPDATE jobs SET status='running' WHERE id=? AND status='queued'", id)
+	query := "UPDATE jobs SET status='running' WHERE id=? AND status='queued'"
+	args := []any{id}
+	if workspaceID != nil {
+		query += " AND workspace_id=?"
+		args = append(args, *workspaceID)
+	}
+	result, err := s.DB.Exec(query, args...)
 	if err != nil {
 		return false, fmt.Errorf("claim queued Job %s: %w", id, err)
 	}

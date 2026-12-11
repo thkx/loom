@@ -274,3 +274,96 @@ func TestListQueuedJobsForWorkspaceNeverReturnsForeignOrUnscopedJobs(t *testing.
 		t.Fatalf("unscoped queue = %+v; expected only legacy job", legacy)
 	}
 }
+
+func TestConcurrentWorkspaceClaimsHaveSingleAuthorizedWinner(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.ReserveJob("shared-job", "task", "workspace-a", "/workspace-a"); err != nil {
+		t.Fatal(err)
+	}
+
+	const workers = 16
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	authorizedClaims := 0
+	foreignClaims := 0
+	errs := make(chan error, workers)
+	for i := range workers {
+		workspaceID := "workspace-a"
+		if i%2 == 1 {
+			workspaceID = "workspace-b"
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			claimed, err := store.ClaimQueuedJobForWorkspace("shared-job", workspaceID)
+			if err != nil {
+				errs <- err
+				return
+			}
+			if !claimed {
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if workspaceID == "workspace-a" {
+				authorizedClaims++
+			} else {
+				foreignClaims++
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Errorf("concurrent scoped claim: %v", err)
+	}
+	if authorizedClaims != 1 || foreignClaims != 0 {
+		t.Fatalf("authorized/foreign successful claims = %d/%d, want 1/0", authorizedClaims, foreignClaims)
+	}
+	status, _, _, err := store.JobResult("shared-job")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != "running" {
+		t.Fatalf("claimed Job status = %q, want running", status)
+	}
+}
+
+func TestClaimQueuedJobForWorkspaceChecksScopeAtomically(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	for _, job := range []struct {
+		id, workspace string
+	}{
+		{"workspace-a", "a"},
+		{"workspace-b", "b"},
+		{"legacy", ""},
+	} {
+		if err := store.ReserveJob(job.id, "task", job.workspace, "/workspace"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if claimed, err := store.ClaimQueuedJobForWorkspace("workspace-a", "a"); err != nil || !claimed {
+		t.Fatalf("matching Workspace claim = %v, %v; want true", claimed, err)
+	}
+	for _, id := range []string{"workspace-b", "legacy"} {
+		if claimed, err := store.ClaimQueuedJobForWorkspace(id, "a"); err != nil || claimed {
+			t.Fatalf("foreign/unscoped Job %q claimed by workspace a: claimed=%v err=%v", id, claimed, err)
+		}
+	}
+	if claimed, err := store.ClaimQueuedJobForWorkspace("workspace-a", ""); err != nil || claimed {
+		t.Fatalf("unscoped worker claimed named Workspace Job: claimed=%v err=%v", claimed, err)
+	}
+	if claimed, err := store.ClaimQueuedJobForWorkspace("legacy", ""); err != nil || !claimed {
+		t.Fatalf("legacy Job claim = %v, %v; want true", claimed, err)
+	}
+}
