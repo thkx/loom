@@ -32,7 +32,7 @@ func TestRunDirectWithIDPersistsDurableJobLifecycle(t *testing.T) {
 	if err := modelRouter.Apply(router.Config{
 		Providers: map[string]router.ChatFunc{
 			"test": func(context.Context, string, string, api.Request) (*api.Response, error) {
-				return &api.Response{Content: "direct answer", Model: "test-model"}, nil
+				return &api.Response{Content: "direct answer", Model: "test-model", Usage: api.Usage{Prompt: 10, Completion: 2, TokenUsageAvailable: true}}, nil
 			},
 		},
 		Keys:   map[string][]keypool.KeyEntry{"test": {{ID: "key-1", Value: "secret"}}},
@@ -88,5 +88,21 @@ func TestRunDirectWithIDPersistsDurableJobLifecycle(t *testing.T) {
 	}
 	if modelCallEvents != 1 {
 		t.Fatalf("persisted model-call events = %d, want 1", modelCallEvents)
+	}
+	var payload []byte
+	if err := store.DB.QueryRow(
+		"SELECT payload FROM session_events WHERE session_id=? AND kind=?",
+		jobID, string(api.EventModelCall),
+	).Scan(&payload); err != nil {
+		t.Fatal(err)
+	}
+	var event struct {
+		Response api.Response `json:"response"`
+	}
+	if err := json.Unmarshal(payload, &event); err != nil {
+		t.Fatal(err)
+	}
+	if event.Response.Usage.Prompt != 10 || event.Response.Usage.Completion != 2 || !event.Response.Usage.TokenUsageAvailable {
+		t.Fatalf("direct model usage not persisted: %+v", event.Response.Usage)
 	}
 }
