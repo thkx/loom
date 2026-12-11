@@ -521,6 +521,26 @@ func (a *App) Resume(parent context.Context, jobID string) (result string, retEr
 		}
 	}
 
+	// A queued Job has not been claimed and must remain under queue control.
+	// A claimed Job may be recovered only because this Resume call already owns
+	// the same JobLock that a worker must acquire before starting execution.
+	statusReader, ok := a.Store.(interface{ JobStatus(string) (string, error) })
+	if !ok {
+		return "", fmt.Errorf("resume %s: store cannot verify Job lifecycle state", jobID)
+	}
+	status, err := statusReader.JobStatus(jobID)
+	if err != nil {
+		return "", fmt.Errorf("resume %s: read Job lifecycle state: %w", jobID, err)
+	}
+	switch status {
+	case "running", "claimed", "failed":
+		// Running may be a crashed execution; claimed has not started side effects.
+	case "queued":
+		return "", fmt.Errorf("resume %s: Job is still queued; let the queue worker claim it first", jobID)
+	default:
+		return "", fmt.Errorf("resume %s: Job is terminal (%s) and cannot be resumed", jobID, status)
+	}
+
 	// Recovery is scoped to this Job and happens only after both the execution
 	// lock and Workspace authorization have succeeded.
 	if recovery, ok := a.Store.(interface {
