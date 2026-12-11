@@ -308,6 +308,9 @@ func TestNewWorkerDoesNotAutomaticallyRetryPreviouslyRunningJob(t *testing.T) {
 	if err != nil || !claimed {
 		t.Fatalf("simulate prior Worker claim: claimed=%v err=%v", claimed, err)
 	}
+	if err := store.StartClaimedJob("interrupted"); err != nil {
+		t.Fatalf("simulate execution start: %v", err)
+	}
 
 	var calls atomic.Int32
 	w := &Worker{
