@@ -42,9 +42,11 @@ func (s *Store) ReserveJobWithAgent(id, task, agentName, workspaceID, workspaceP
 	return nil
 }
 
-// ClaimQueuedJob atomically changes exactly one queued Job to running.
-// It remains for legacy callers; Worker code must use ClaimQueuedJobForWorkspace
-// so the conditional UPDATE enforces the caller's Workspace boundary as well.
+// ClaimQueuedJob atomically reserves one queued Job for a worker without
+// marking execution as started. RunReservedTask changes claimed to running only
+// after it has acquired the Job execution lock.
+ // It remains for legacy callers; Worker code must use ClaimQueuedJobForWorkspace
+ // so the conditional UPDATE enforces the caller's Workspace boundary as well.
 func (s *Store) ClaimQueuedJob(id string) (bool, error) {
 	return s.claimQueuedJob(id, nil)
 }
