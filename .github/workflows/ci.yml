@@ -61,6 +61,40 @@ jobs:
         run: |
           go build ./cmd/loom ./cmd/plugin-demo
 
+  browser-e2e:
+    name: Chromium browser E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install browser test dependencies
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      - name: Build Loom worker
+        run: |
+          mkdir -p .tmp
+          go build -o .tmp/loom ./cmd/loom
+
+      - name: Run real-browser onboarding flow
+        run: npm run test:e2e
+
   test:
     name: Go checks
     runs-on: ubuntu-latest
