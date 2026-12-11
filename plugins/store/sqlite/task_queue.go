@@ -110,7 +110,6 @@ func (s *Store) FailRunningJob(id, reason string) (bool, error) {
 	return updated == 1, nil
 }
 
-
 // CancelRunningJob records an explicit cancellation without conflating it with
 // execution failure. Like FailRunningJob, it only transitions a running Job.
 func (s *Store) CancelRunningJob(id, reason string) (bool, error) {
