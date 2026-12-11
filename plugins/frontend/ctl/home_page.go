@@ -6,13 +6,13 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/thkx/loom/plugins/store/sqlite"
 	"github.com/thkx/loom/plugins/modelconfig"
+	"github.com/thkx/loom/plugins/store/sqlite"
 )
 
 type homePageData struct {
-	Jobs []sqlite.JobSummary
-	Refresh bool
+	Jobs            []sqlite.JobSummary
+	Refresh         bool
 	ModelConfigured bool
 }
 
