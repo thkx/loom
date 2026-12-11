@@ -477,31 +477,32 @@ func (a *App) Resume(parent context.Context, jobID string) (result string, retEr
 		}()
 	}
 
-	// Recovery is scoped to this Job and must happen only after the execution lock
-	// above has been acquired. Never perform a database-wide startup recovery: another
-	// process may still own unrelated running Jobs.
-	if recovery, ok := a.Store.(interface {
-		RecoverJob(string) (int64, error)
-	}); ok {
-		if _, err := recovery.RecoverJob(jobID); err != nil {
-			return "", fmt.Errorf("resume %s: 恢复任务状态失败: %w", jobID, err)
-		}
+	// Validate the exact Workspace binding before any recovery mutation. In
+	// particular, an App with no WorkspaceID may resume only legacy/unscoped Jobs;
+	// it must never recover a Job owned by a named Workspace.
+	workspaceID, workspacePath, err := a.Store.JobWorkspace(jobID)
+	if err != nil {
+		return "", fmt.Errorf("读取任务 %s 的 workspace 信息失败: %w", jobID, err)
+	}
+	if a.WorkspaceID != "" && workspaceID == "" {
+		return "", fmt.Errorf("任务 %s 没有 workspace 身份记录，无法安全恢复旧任务", jobID)
+	}
+	if workspaceID != a.WorkspaceID {
+		return "", fmt.Errorf("任务 %s 属于 workspace %q，不是当前 workspace %q；请使用原工作区运行 resume", jobID, workspacePath, a.WorkspacePath)
 	}
 
 	task, err := a.Store.JobTask(jobID)
 	if err != nil {
 		return "", fmt.Errorf("找不到任务 %s: %w", jobID, err)
 	}
-	if a.WorkspaceID != "" {
-		workspaceID, workspacePath, err := a.Store.JobWorkspace(jobID)
-		if err != nil {
-			return "", fmt.Errorf("读取任务 %s 的 workspace 信息失败: %w", jobID, err)
-		}
-		if workspaceID == "" {
-			return "", fmt.Errorf("任务 %s 没有 workspace 身份记录，无法安全恢复旧任务", jobID)
-		}
-		if workspaceID != a.WorkspaceID {
-			return "", fmt.Errorf("任务 %s 属于 workspace %q，不是当前 workspace %q；请使用原工作区运行 resume", jobID, workspacePath, a.WorkspacePath)
+
+	// Recovery is scoped to this Job and must happen only after both the execution
+	// lock and exact Workspace authorization above have succeeded.
+	if recovery, ok := a.Store.(interface {
+		RecoverJob(string) (int64, error)
+	}); ok {
+		if _, err := recovery.RecoverJob(jobID); err != nil {
+			return "", fmt.Errorf("resume %s: 恢复任务状态失败: %w", jobID, err)
 		}
 	}
 	rows, err := a.Store.LoadSteps(jobID)
