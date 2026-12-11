@@ -274,3 +274,38 @@ func TestListQueuedJobsForWorkspaceNeverReturnsForeignOrUnscopedJobs(t *testing.
 		t.Fatalf("unscoped queue = %+v; expected only legacy job", legacy)
 	}
 }
+
+func TestClaimQueuedJobForWorkspaceChecksScopeAtomically(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	for _, job := range []struct {
+		id, workspace string
+	}{
+		{"workspace-a", "a"},
+		{"workspace-b", "b"},
+		{"legacy", ""},
+	} {
+		if err := store.ReserveJob(job.id, "task", job.workspace, "/workspace"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if claimed, err := store.ClaimQueuedJobForWorkspace("workspace-a", "a"); err != nil || !claimed {
+		t.Fatalf("matching Workspace claim = %v, %v; want true", claimed, err)
+	}
+	for _, id := range []string{"workspace-b", "legacy"} {
+		if claimed, err := store.ClaimQueuedJobForWorkspace(id, "a"); err != nil || claimed {
+			t.Fatalf("foreign/unscoped Job %q claimed by workspace a: claimed=%v err=%v", id, claimed, err)
+		}
+	}
+	if claimed, err := store.ClaimQueuedJobForWorkspace("workspace-a", ""); err != nil || claimed {
+		t.Fatalf("unscoped worker claimed named Workspace Job: claimed=%v err=%v", claimed, err)
+	}
+	if claimed, err := store.ClaimQueuedJobForWorkspace("legacy", ""); err != nil || !claimed {
+		t.Fatalf("legacy Job claim = %v, %v; want true", claimed, err)
+	}
+}
