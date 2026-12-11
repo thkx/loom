@@ -8,6 +8,8 @@
 
 D3 的近期目标是让已有执行过程可观察，而不是提前实现完整的目标创建、资源管理或任务控制产品。
 
+Agent 级可观测性是 Runtime 基础能力，覆盖持久化执行事实、父子 Trace、结构化决策摘要和可靠运行指标。现有 Session Event / `kernel/trace` / ExecutionView 应作为统一基础；完整审计和交付顺序见 [Agent Observability 基线](AGENT_OBSERVABILITY.md)。
+
 ## 2. 信息架构
 
 ### Home（首个可提交入口已实现）
