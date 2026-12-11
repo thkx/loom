@@ -105,3 +105,18 @@ func TestMemoryExportCommandIsWorkspaceScopedAndRefusesOverwrite(t *testing.T) {
 		t.Fatal("expected export command to refuse overwriting an existing file")
 	}
 }
+func TestSetupTracingCreatesPrivateFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "trace.jsonl")
+	t.Setenv("LOOM_TRACE", path)
+
+	closeFn := setupTracing()
+	closeFn()
+
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat trace file: %v", err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Fatalf("trace file permissions = %04o, want 0600", got)
+	}
+}
