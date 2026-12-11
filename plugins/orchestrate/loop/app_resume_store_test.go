@@ -278,4 +278,3 @@ func TestResumeRejectsQueuedJobBeforeRecovery(t *testing.T) {
 		t.Fatalf("queued Job was recovered: %v", store.recovered)
 	}
 }
-
