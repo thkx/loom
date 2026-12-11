@@ -34,28 +34,42 @@ func (w *Worker) Run(ctx context.Context) error {
 		return fmt.Errorf("worker requires a queue store and runner")
 	}
 	concurrency := w.Concurrency
-	if concurrency <= 0 { concurrency = 1 }
+	if concurrency <= 0 {
+		concurrency = 1
+	}
 	batchSize := w.BatchSize
-	if batchSize <= 0 { batchSize = concurrency }
+	if batchSize <= 0 {
+		batchSize = concurrency
+	}
 	poll := w.PollInterval
-	if poll <= 0 { poll = 250 * time.Millisecond }
+	if poll <= 0 {
+		poll = 250 * time.Millisecond
+	}
 
 	slots := make(chan struct{}, concurrency)
 	var wg sync.WaitGroup
-	report := func(err error) { if w.OnError != nil { w.OnError(err) } }
+	report := func(err error) {
+		if w.OnError != nil {
+			w.OnError(err)
+		}
+	}
 	execute := func(job sqlite.QueuedJob) {
 		defer wg.Done()
 		defer func() {
 			if recovered := recover(); recovered != nil {
 				_, err := w.Store.FailRunningJob(job.ID, "worker panic")
-				if err != nil { report(fmt.Errorf("persist panic failure for Job %s: %w", job.ID, err)) }
+				if err != nil {
+					report(fmt.Errorf("persist panic failure for Job %s: %w", job.ID, err))
+				}
 				report(fmt.Errorf("worker panic for Job %s: %v\n%s", job.ID, recovered, debug.Stack()))
 			}
 			<-slots
 		}()
 		if err := w.RunJob(ctx, job); err != nil {
 			_, failErr := w.Store.FailRunningJob(job.ID, "worker execution failed")
-			if failErr != nil { report(fmt.Errorf("persist worker failure for Job %s: %w", job.ID, failErr)) }
+			if failErr != nil {
+				report(fmt.Errorf("persist worker failure for Job %s: %w", job.ID, failErr))
+			}
 			report(fmt.Errorf("execute Job %s: %w", job.ID, err))
 		}
 	}
@@ -63,14 +77,22 @@ func (w *Worker) Run(ctx context.Context) error {
 	ticker := time.NewTicker(poll)
 	defer ticker.Stop()
 	for {
-		if ctx.Err() != nil { wg.Wait(); return ctx.Err() }
+		if ctx.Err() != nil {
+			wg.Wait()
+			return ctx.Err()
+		}
 		available := cap(slots) - len(slots)
 		dispatched := 0
 		if available > 0 {
 			limit := batchSize
-			if limit > available { limit = available }
+			if limit > available {
+				limit = available
+			}
 			jobs, err := w.Store.ListQueuedJobs(limit)
-			if err != nil { wg.Wait(); return fmt.Errorf("list queued Jobs: %w", err) }
+			if err != nil {
+				wg.Wait()
+				return fmt.Errorf("list queued Jobs: %w", err)
+			}
 			for _, job := range jobs {
 				acquired := false
 				select {
@@ -92,13 +114,18 @@ func (w *Worker) Run(ctx context.Context) error {
 					report(fmt.Errorf("claim queued Job %s: %w", job.ID, err))
 					continue
 				}
-				if !claimed { <-slots; continue }
+				if !claimed {
+					<-slots
+					continue
+				}
 				dispatched++
 				wg.Add(1)
 				go execute(job)
 			}
 		}
-		if dispatched > 0 { continue }
+		if dispatched > 0 {
+			continue
+		}
 		select {
 		case <-ctx.Done():
 			wg.Wait()
