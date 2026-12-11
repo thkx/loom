@@ -2,6 +2,7 @@ package loop
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -126,6 +127,103 @@ func (l *countingLock) Release(_ context.Context, _, _ string) error {
 }
 func (l *countingLock) Renew(_ context.Context, _, _ string, _ time.Duration) error {
 	return nil
+}
+
+type recoveryTrackingStore struct {
+	*fakeJobStore
+	recovered    []string
+	workspaceErr error
+}
+
+func (s *recoveryTrackingStore) JobWorkspace(id string) (string, string, error) {
+	if s.workspaceErr != nil {
+		return "", "", s.workspaceErr
+	}
+	return s.fakeJobStore.JobWorkspace(id)
+}
+
+func (s *recoveryTrackingStore) RecoverJob(id string) (int64, error) {
+	s.recovered = append(s.recovered, id)
+	return 1, nil
+}
+
+func TestResumeRejectsForeignWorkspaceBeforeRecovery(t *testing.T) {
+	store := &recoveryTrackingStore{fakeJobStore: newFakeJobStore()}
+	store.tasks["foreign-job"] = "resume foreign task"
+	store.workspaceIDs["foreign-job"] = "workspace-a"
+	store.workspacePaths["foreign-job"] = "/work/a"
+	app := &App{Store: store, WorkspaceID: "workspace-b", WorkspacePath: "/work/b"}
+
+	_, err := app.Resume(context.Background(), "foreign-job")
+	if err == nil || !strings.Contains(err.Error(), "workspace") {
+		t.Fatalf("expected workspace mismatch, got %v", err)
+	}
+	if len(store.recovered) != 0 {
+		t.Fatalf("foreign Job was recovered before authorization: %v", store.recovered)
+	}
+}
+
+func TestUnscopedResumeRejectsWorkspaceJobBeforeRecovery(t *testing.T) {
+	store := &recoveryTrackingStore{fakeJobStore: newFakeJobStore()}
+	store.tasks["workspace-job"] = "resume scoped task"
+	store.workspaceIDs["workspace-job"] = "workspace-a"
+	store.workspacePaths["workspace-job"] = "/work/a"
+	app := &App{Store: store}
+
+	_, err := app.Resume(context.Background(), "workspace-job")
+	if err == nil || !strings.Contains(err.Error(), "未绑定 workspace") {
+		t.Fatalf("expected unscoped App to reject workspace Job, got %v", err)
+	}
+	if len(store.recovered) != 0 {
+		t.Fatalf("unscoped App recovered a workspace Job: %v", store.recovered)
+	}
+}
+
+func TestResumeDoesNotRecoverWhenWorkspaceLookupFails(t *testing.T) {
+	store := &recoveryTrackingStore{
+		fakeJobStore: newFakeJobStore(),
+		workspaceErr: errors.New("workspace metadata unavailable"),
+	}
+	store.tasks["job"] = "resume task"
+	app := &App{Store: store, WorkspaceID: "workspace-a"}
+
+	_, err := app.Resume(context.Background(), "job")
+	if err == nil || !strings.Contains(err.Error(), "workspace 信息失败") {
+		t.Fatalf("expected Workspace lookup failure, got %v", err)
+	}
+	if len(store.recovered) != 0 {
+		t.Fatalf("Job recovery ran without verified Workspace metadata: %v", store.recovered)
+	}
+}
+
+func TestResumeAuthorizesWorkspaceBeforeCallingRecovery(t *testing.T) {
+	store := &recoveryTrackingStore{fakeJobStore: newFakeJobStore()}
+	store.tasks["matching-job"] = "resume matching task"
+	store.workspaceIDs["matching-job"] = "workspace-a"
+	store.workspacePaths["matching-job"] = "/work/a"
+	app := &App{Store: store, WorkspaceID: "workspace-a", WorkspacePath: "/work/a"}
+
+	_, err := app.Resume(context.Background(), "matching-job")
+	if err == nil {
+		t.Fatal("expected resume to stop after recovery because no session registry is configured")
+	}
+	if len(store.recovered) != 1 || store.recovered[0] != "matching-job" {
+		t.Fatalf("authorized Job was not recovered exactly once: %v", store.recovered)
+	}
+}
+
+func TestUnscopedResumeAllowsLegacyJob(t *testing.T) {
+	store := &recoveryTrackingStore{fakeJobStore: newFakeJobStore()}
+	store.tasks["legacy-job"] = "resume legacy task"
+	app := &App{Store: store}
+
+	_, err := app.Resume(context.Background(), "legacy-job")
+	if err == nil {
+		t.Fatal("expected resume to stop after recovery because no session registry is configured")
+	}
+	if len(store.recovered) != 1 || store.recovered[0] != "legacy-job" {
+		t.Fatalf("legacy Job should be recoverable by unscoped App: %v", store.recovered)
+	}
 }
 
 func TestResumeRejectsWorkspaceMismatch(t *testing.T) {
