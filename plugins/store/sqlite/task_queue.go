@@ -62,7 +62,7 @@ func (s *Store) claimQueuedJob(id string, workspaceID *string) (bool, error) {
 	if strings.TrimSpace(id) == "" {
 		return false, fmt.Errorf("job ID is required")
 	}
-	query := "UPDATE jobs SET status='running' WHERE id=? AND status='queued'"
+	query := "UPDATE jobs SET status='claimed' WHERE id=? AND status='queued'"
 	args := []any{id}
 	if workspaceID != nil {
 		query += " AND workspace_id=?"
