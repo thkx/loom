@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/thkx/loom/kernel/eventlog"
+	"github.com/thkx/loom/kernel/trace"
 	"github.com/thkx/loom/plugins/approval"
 	"github.com/thkx/loom/plugins/orchestrate/loop"
 	"github.com/thkx/loom/plugins/store/sqlite"
@@ -113,6 +115,28 @@ func TestSetupTracingCreatesPrivateFile(t *testing.T) {
 	closeFn()
 
 	assertTraceFilePrivate(t, path)
+}
+
+func TestSetupTracingCloseDisablesFileExporter(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "trace.jsonl")
+	t.Setenv("LOOM_TRACE", path)
+
+	closeFn := setupTracing()
+	closeFn()
+
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat trace file before post-close span: %v", err)
+	}
+	_, span := trace.Start(context.Background(), "after-close")
+	span.End(nil)
+	after, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat trace file after post-close span: %v", err)
+	}
+	if after.Size() != before.Size() {
+		t.Fatalf("trace file grew after exporter shutdown: before=%d after=%d", before.Size(), after.Size())
+	}
 }
 
 func TestSetupTracingRestrictsExistingFilePermissions(t *testing.T) {
