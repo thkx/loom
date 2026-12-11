@@ -31,6 +31,9 @@ type Worker struct {
 	OnError      func(error)
 }
 
+// Run stops accepting new Jobs when ctx is cancelled, then drains all Jobs it has
+// already claimed. The Runner context is detached from this lifecycle context so
+// an OS shutdown signal does not masquerade as an explicit Job cancellation.
 func (w *Worker) Run(ctx context.Context) error {
 	if w.Store == nil || w.RunJob == nil {
 		return fmt.Errorf("worker requires a queue store and runner")
@@ -48,6 +51,7 @@ func (w *Worker) Run(ctx context.Context) error {
 		poll = 250 * time.Millisecond
 	}
 
+	jobContext := context.WithoutCancel(ctx)
 	slots := make(chan struct{}, concurrency)
 	var wg sync.WaitGroup
 	report := func(err error) {
@@ -67,7 +71,7 @@ func (w *Worker) Run(ctx context.Context) error {
 			}
 			<-slots
 		}()
-		if err := w.RunJob(ctx, job); err != nil {
+		if err := w.RunJob(jobContext, job); err != nil {
 			if errors.Is(err, context.Canceled) {
 				_, cancelErr := w.Store.CancelRunningJob(job.ID, "execution cancelled")
 				if cancelErr != nil {
