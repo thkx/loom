@@ -738,7 +738,7 @@ selfheal 的设计落地顺序全部四步完成，但**整体仍然没有真的
       README 更贴近代码的文档层，不要漏更新
 
 
-## 阶段八：Autonomous Workspace 产品入口（D4-A 首版实现中）
+## 阶段八：Autonomous Workspace 产品入口（D4-A 首版已实现）
 
 目标是让用户第一次打开 Loom 就能描述想完成的结果，而不是先理解 Agent/Workflow/队列 API。D4-A 在现有 durable queue 之上增加服务端首页：
 
@@ -746,6 +746,6 @@ selfheal 的设计落地顺序全部四步完成，但**整体仍然没有真的
 - [x] 浏览器表单 POST /jobs 与 JSON API 共用同一任务校验及 SQLite durable reservation；表单成功后 303 跳转到 Execution 页面。
 - [x] 首页在存在 queued/claimed/running Job 时自动刷新；Jobs 与 Execution 页面提供返回首页的导航。
 - [ ] 对首页、提交和执行详情做真实浏览器端到端验证（CI 当前覆盖 handler/模板/SQLite，不能代替浏览器交互验收）。
-- [ ] 下一步评估首次启动引导与 Provider/Model/API Key 的本地配置 UI；凭据必须保持本地、最小权限，不把密钥写进 Job、事件日志或 HTML 响应。
+- [x] D4-B 首次使用引导与 Provider/Model/API Key 本地配置 UI：支持 OpenAI-compatible Provider、Base URL、API Key、Model ID、连接测试；密钥不进入 Job、事件日志或 HTML 响应。
 
-约束：当前首页只提交到 Worker 绑定的 workspace；Worker 必须运行；首页不伪造执行百分比，也不让用户预选 Agent/Workflow。模型配置界面暂不纳入本次实现。
+约束：当前首页只提交到 Worker 绑定的 workspace；Worker 必须运行；首页不伪造执行百分比，也不让用户预选 Agent/Workflow。模型配置已由 D4-B 独立切片实现；跨 workspace 选择、预算设置和人工处理事项聚合仍未纳入。
