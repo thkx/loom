@@ -2,9 +2,11 @@ package local
 
 import (
 	"context"
+	"errors"
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestBoundedBufferCapsRetainedOutputAndContinuesDraining(t *testing.T) {
@@ -53,14 +55,72 @@ func TestExecutorBoundsStdoutAndStderr(t *testing.T) {
 	}
 }
 
+func TestExecutorReturnsPromptlyWhenContextCanceled(t *testing.T) {
+	t.Setenv("LOOM_EXEC_HELPER", "1")
+	root := t.TempDir()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	marker := root + string(os.PathSeparator) + "started"
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	type result struct {
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		_, _, runErr := New(root).Run(ctx, ".", exe,
+			[]string{"-test.run=^TestLocalExecutorHelperProcess$", "--", "wait", marker})
+		done <- result{err: runErr}
+	}()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(marker); err == nil {
+			break
+		}
+		select {
+		case got := <-done:
+			t.Fatalf("Run() returned before helper started: %v", got.err)
+		default:
+		}
+		if time.Now().After(deadline) {
+			cancel()
+			t.Fatal("helper did not signal startup before deadline")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	cancel()
+	select {
+	case got := <-done:
+		if !errors.Is(got.err, context.Canceled) {
+			t.Fatalf("Run() error = %v, want context.Canceled", got.err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Run() did not return promptly after cancellation")
+	}
+}
+
 func TestLocalExecutorHelperProcess(t *testing.T) {
 	if os.Getenv("LOOM_EXEC_HELPER") != "1" {
 		return
 	}
-	if !strings.Contains(strings.Join(os.Args, " "), "emit") {
+	args := strings.Join(os.Args, " ")
+	switch {
+	case strings.Contains(args, "emit"):
+		_, _ = os.Stdout.Write([]byte(strings.Repeat("o", 4096)))
+		_, _ = os.Stderr.Write([]byte(strings.Repeat("e", 4096)))
+		os.Exit(0)
+	case strings.Contains(args, "wait") && len(os.Args) > 0:
+		marker := os.Args[len(os.Args)-1]
+		if err := os.WriteFile(marker, []byte("started"), 0o600); err != nil {
+			os.Exit(3)
+		}
+		time.Sleep(30 * time.Second)
+		os.Exit(0)
+	default:
 		os.Exit(2)
 	}
-	_, _ = os.Stdout.Write([]byte(strings.Repeat("o", 4096)))
-	_, _ = os.Stderr.Write([]byte(strings.Repeat("e", 4096)))
-	os.Exit(0)
 }
