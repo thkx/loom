@@ -48,7 +48,7 @@ func TestHandleExecutionPageRendersSQLiteExecutionView(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s := &Server{App: &loop.App{Store: store, EventLog: store}}
+	s := &Server{App: &loop.App{WorkspaceID: "workspace-1", Store: store, EventLog: store}}
 	req := httptest.NewRequest(http.MethodGet, "/ui/execution?job=page-job", nil)
 	w := httptest.NewRecorder()
 	s.handleExecutionPage(w, req)
