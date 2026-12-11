@@ -83,7 +83,14 @@ func (w *Worker) Run(ctx context.Context) error {
 		}
 		defer cancel()
 		if err := w.RunJob(runContext, job); err != nil {
-			if errors.Is(err, context.Canceled) {
+			// A deadline is a failed execution even when a provider normalizes
+			// its cancellation error to context.Canceled.
+			if errors.Is(runContext.Err(), context.DeadlineExceeded) {
+				_, failErr := w.Store.FailRunningJob(job.ID, "worker job timed out")
+				if failErr != nil {
+					report(fmt.Errorf("persist worker timeout for Job %s: %w", job.ID, failErr))
+				}
+			} else if errors.Is(err, context.Canceled) {
 				_, cancelErr := w.Store.CancelRunningJob(job.ID, "execution cancelled")
 				if cancelErr != nil {
 					report(fmt.Errorf("persist worker cancellation for Job %s: %w", job.ID, cancelErr))
