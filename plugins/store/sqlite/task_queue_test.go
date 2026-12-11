@@ -100,6 +100,9 @@ func TestClaimQueuedJobIsAtomicAndOneShot(t *testing.T) {
 	if status != "running" {
 		t.Fatalf("claimed Job status = %q, want running", status)
 	}
+	if claimed, err := store.ClaimQueuedJob("job-1"); err != nil || claimed {
+		t.Fatalf("second claim = %v, %v; want false without error", claimed, err)
+	}
 }
 
 func TestListQueuedJobsReturnsOnlyQueuedJobsWithinLimit(t *testing.T) {
@@ -109,7 +112,7 @@ func TestListQueuedJobsReturnsOnlyQueuedJobsWithinLimit(t *testing.T) {
 	}
 	defer store.Close()
 
-	for _, id := range []string{"job-a", "job-b", "job-c"} {
+	for _, id := range []string{"job-c", "job-b", "job-a"} {
 		if err := store.ReserveJob(id, "task "+id, "", ""); err != nil {
 			t.Fatal(err)
 		}
@@ -122,18 +125,15 @@ func TestListQueuedJobsReturnsOnlyQueuedJobsWithinLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(jobs) != 1 {
-		t.Fatalf("queued jobs with limit 1 = %d, want 1", len(jobs))
-	}
-	if jobs[0].ID != "job-a" && jobs[0].ID != "job-c" {
-		t.Fatalf("unexpected queued Job %q", jobs[0].ID)
+	if len(jobs) != 1 || jobs[0].ID != "job-a" {
+		t.Fatalf("first queued Job = %+v, want job-a", jobs)
 	}
 	all, err := store.ListQueuedJobs(10)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(all) != 2 {
-		t.Fatalf("queued jobs = %d, want 2", len(all))
+	if len(all) != 2 || all[0].ID != "job-a" || all[1].ID != "job-c" {
+		t.Fatalf("queued Jobs = %+v, want [job-a job-c]", all)
 	}
 	if _, err := store.ListQueuedJobs(0); err == nil {
 		t.Fatal("expected non-positive queue limit to be rejected")
