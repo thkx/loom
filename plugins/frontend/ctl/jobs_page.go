@@ -39,6 +39,7 @@ a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
 <body><main>
 <div class="eyebrow">Loom / Workspace</div>
 <h1>Job history</h1>
+<nav><a href="/">New goal</a></nav>
 <p class="muted">任务提交、执行状态与详细执行记录。选择任务可查看 Agent 活动、委派关系和 Token 用量。</p>
 <section class="panel">
 {{if .Jobs}}
