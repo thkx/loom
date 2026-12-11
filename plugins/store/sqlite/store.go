@@ -435,42 +435,7 @@ type UsageAggregate struct {
 // UsageAggregates returns raw-call usage grouped by execution and model identity.
 // It intentionally does not join parent/child rollups, so each model call is counted once.
 func (s *Store) UsageAggregates(job string) ([]UsageAggregate, error) {
-	query := `SELECT
-		COALESCE(job,''), COALESCE(agent,''), COALESCE(route,''), COALESCE(model,''),
-		COALESCE(SUM(tok_in),0), COALESCE(SUM(tok_out),0),
-		COALESCE(SUM(cache_hit),0), COALESCE(SUM(cache_miss),0),
-		COALESCE(SUM(CASE WHEN cache_available=1 THEN 1 ELSE 0 END),0),
-		COALESCE(SUM(CASE WHEN cache_available=0 THEN 1 ELSE 0 END),0),
-		COALESCE(SUM(CASE WHEN estimated=1 THEN 1 ELSE 0 END),0),
-		COUNT(*), COALESCE(SUM(cost),0)
-		FROM usage`
-	args := []any{}
-	if job != "" {
-		query += " WHERE job=?"
-		args = append(args, job)
-	}
-	query += " GROUP BY job,agent,route,model ORDER BY job,agent,route,model"
-	rows, err := s.DB.Query(query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var out []UsageAggregate
-	for rows.Next() {
-		var item UsageAggregate
-		if err := rows.Scan(
-			&item.Job, &item.Agent, &item.Route, &item.Model,
-			&item.InputTokens, &item.OutputTokens,
-			&item.CacheHitTokens, &item.CacheMissTokens,
-			&item.CacheAvailableCount, &item.CacheUnavailableCount,
-			&item.EstimatedCount, &item.CallCount, &item.Cost,
-		); err != nil {
-			return nil, err
-		}
-		out = append(out, item)
-	}
-	return out, rows.Err()
+	return usageAggregates(s.DB, job)
 }
 
 // ---------------- Steps（dag.StepSaver 实现，用于 resume） ----------------

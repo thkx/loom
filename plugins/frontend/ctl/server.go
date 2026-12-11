@@ -5,14 +5,18 @@
 package ctl
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
+	"strings"
 
 	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/plugins/approval"
 	"github.com/thkx/loom/plugins/orchestrate/loop"
+	"github.com/thkx/loom/plugins/store/sqlite"
 )
 
 // Server.Identity 为 nil 时，身份校验完全跳过（docs/TEAM_PROFILE.md 第3.2节落地清单：
@@ -24,12 +28,18 @@ import (
 // credential 字段整体传给 IdentityProvider.Authenticate，具体怎么解析
 // user:password（还是别的凑成一个 credential 字符串的方式）留给实现决定，这一层
 // 只负责"有没有 Authorization 头、格式对不对"。
+type ExecutionReader interface {
+	ListExecutionJobs(limit int) ([]sqlite.ExecutionJob, error)
+	LoadExecutionView(jobID string) (sqlite.ExecutionView, error)
+}
+
 type Server struct {
-	App      *loop.App
-	Approver *approval.Approver // 为 nil 时 /approve 和 /pending 返回 404
-	Asker    *approval.Asker    // 为 nil 时 /answer 和 /pending-questions 返回 404
-	Addr     string
-	Identity api.IdentityProvider // 为 nil 时跳过身份校验（personal profile 默认）
+	App             *loop.App
+	ExecutionReader ExecutionReader
+	Approver        *approval.Approver // 为 nil 时 /approve 和 /pending 返回 404
+	Asker           *approval.Asker    // 为 nil 时 /answer 和 /pending-questions 返回 404
+	Addr            string
+	Identity        api.IdentityProvider // 为 nil 时跳过身份校验（personal profile 默认）
 }
 
 type steerReq struct {
@@ -64,6 +74,8 @@ func (s *Server) Serve(listener net.Listener) error {
 	mux.HandleFunc("/pending", s.handlePending)
 	mux.HandleFunc("/approve", s.handleApprove)
 	mux.HandleFunc("/pending-questions", s.handlePendingQ)
+	mux.HandleFunc("/executions", s.handleExecutions)
+	mux.HandleFunc("/execution", s.handleExecution)
 	mux.HandleFunc("/answer", s.handleAnswer)
 	return http.Serve(listener, mux)
 }
@@ -263,4 +275,63 @@ func (s *Server) handleAnswer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fmt.Fprintln(w, "ok")
+}
+
+// handleExecutions returns bounded, sanitized recent Job summaries.
+func (s *Server) handleExecutions(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.authenticate(w, r); !ok {
+		return
+	}
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.ExecutionReader == nil {
+		http.Error(w, "execution read model unavailable", http.StatusNotFound)
+		return
+	}
+	jobs, err := s.ExecutionReader.ListExecutionJobs(50)
+	if err != nil {
+		http.Error(w, "unable to load executions", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(jobs); err != nil {
+		return
+	}
+}
+
+// handleExecution returns one sanitized execution snapshot. Raw task text,
+// prompts, model responses, tool payloads, and raw errors are not part of the
+// ExecutionView contract and are never serialized by this endpoint.
+func (s *Server) handleExecution(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.authenticate(w, r); !ok {
+		return
+	}
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.ExecutionReader == nil {
+		http.Error(w, "execution read model unavailable", http.StatusNotFound)
+		return
+	}
+	jobID := strings.TrimSpace(r.URL.Query().Get("id"))
+	if jobID == "" {
+		http.Error(w, "execution id is required", http.StatusBadRequest)
+		return
+	}
+	view, err := s.ExecutionReader.LoadExecutionView(jobID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "execution not found", http.StatusNotFound)
+			return
+		}
+		http.Error(w, "unable to load execution", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(view); err != nil {
+		return
+	}
 }

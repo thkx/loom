@@ -566,7 +566,8 @@ func configureControlServer(app *loop.App, approver *approval.Approver, asker *a
 	// buildApp initially wires the approver; disable it until the listener is
 	// known to be available so a failed bind cannot leave approvals waiting.
 	app.Approver = nil
-	srv := &ctl.Server{App: app, Approver: approver, Asker: asker, Addr: addr}
+	reader, _ := app.Store.(ctl.ExecutionReader)
+	srv := &ctl.Server{App: app, Approver: approver, Asker: asker, Addr: addr, ExecutionReader: reader}
 	listener, err := srv.Listen()
 	if err != nil {
 		return fmt.Errorf("控制端口启动失败: %w", err)
