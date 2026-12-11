@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -60,6 +62,8 @@ func (s *SubmissionServer) Serve(listener net.Listener) error {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/jobs", s.handleJobs)
+	mux.HandleFunc("/", s.handleHomePage)
+	mux.HandleFunc("/ui", s.handleHomePage)
 	ui := &Server{App: s.App}
 	mux.HandleFunc("/ui/jobs", ui.handleJobsPage)
 	mux.HandleFunc("/ui/execution", ui.handleExecutionPage)
@@ -110,17 +114,49 @@ func (s *SubmissionServer) handleSubmit(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
 	var req submitJobRequest
-	if err := decoder.Decode(&req); err != nil {
-		http.Error(w, "invalid task request", http.StatusBadRequest)
-		return
+	isForm := false
+	contentType := strings.TrimSpace(r.Header.Get("Content-Type"))
+	if contentType != "" {
+		mediaType, _, err := mime.ParseMediaType(contentType)
+		if err != nil {
+			http.Error(w, "invalid task request", http.StatusBadRequest)
+			return
+		}
+		switch mediaType {
+		case "application/x-www-form-urlencoded":
+			isForm = true
+			if err := r.ParseForm(); err != nil {
+				http.Error(w, "invalid task request", http.StatusBadRequest)
+				return
+			}
+			for key, values := range r.PostForm {
+				if (key != "task" && key != "agent") || len(values) != 1 {
+					http.Error(w, "invalid task request", http.StatusBadRequest)
+					return
+				}
+			}
+			req.Task = r.PostForm.Get("task")
+			req.Agent = r.PostForm.Get("agent")
+		case "application/json":
+			// Decode below.
+		default:
+			http.Error(w, "unsupported task request content type", http.StatusUnsupportedMediaType)
+			return
+		}
 	}
-	var trailing any
-	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
-		http.Error(w, "invalid task request", http.StatusBadRequest)
-		return
+	if !isForm {
+		decoder := json.NewDecoder(r.Body)
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&req); err != nil {
+			http.Error(w, "invalid task request", http.StatusBadRequest)
+			return
+		}
+		var trailing any
+		if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
+			http.Error(w, "invalid task request", http.StatusBadRequest)
+			return
+		}
 	}
 	task := strings.TrimSpace(req.Task)
 	if task == "" || len(task) > 32768 {
@@ -141,8 +177,12 @@ func (s *SubmissionServer) handleSubmit(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "task could not be queued", http.StatusInternalServerError)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
+	if isForm {
+		http.Redirect(w, r, "/ui/execution?job="+url.QueryEscape(id), http.StatusSeeOther)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(http.StatusAccepted)
 	_ = json.NewEncoder(w).Encode(submitJobResponse{ID: id, Status: "queued"})
 }

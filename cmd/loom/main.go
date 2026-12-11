@@ -709,7 +709,7 @@ func cmdWorker(args []string) {
 			}
 			_ = listener.Close()
 		}()
-		fmt.Fprintf(os.Stderr, "Loom task submission API: http://%s/jobs (POST)\n", listener.Addr())
+		fmt.Fprintf(os.Stderr, "Loom workspace UI: http://%s/\nTasks API: http://%s/jobs (POST)\n", listener.Addr(), listener.Addr())
 	}
 	if submitListener != nil {
 		defer submitListener.Close()
