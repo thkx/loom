@@ -719,11 +719,9 @@ func cmdWorker(args []string) {
 			if job.WorkspacePath == "" {
 				return fmt.Errorf("queued Job has no workspace path")
 			}
-			{
-				jobRoot, err := filepath.Abs(job.WorkspacePath)
-				if err != nil || filepath.Clean(jobRoot) != filepath.Clean(root) {
-					return fmt.Errorf("queued Job workspace path does not match this worker")
-				}
+			jobRoot, err := filepath.Abs(job.WorkspacePath)
+			if err != nil || filepath.Clean(jobRoot) != filepath.Clean(root) {
+				return fmt.Errorf("queued Job workspace path does not match this worker")
 			}
 			agent := job.AgentName
 			if strings.TrimSpace(agent) == "" {
