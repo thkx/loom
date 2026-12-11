@@ -219,6 +219,81 @@ func TestSeparateWorkersShareAtomicSQLiteClaim(t *testing.T) {
 	}
 }
 
+
+func TestSeparateWorkersExecuteDifferentJobsConcurrently(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "parallel.db")
+	storeA, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer storeA.Close()
+	storeB, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer storeB.Close()
+
+	root := t.TempDir()
+	for _, id := range []string{"parallel-a", "parallel-b"} {
+		if err := storeA.ReserveJob(id, "task", "workspace-a", root); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	started := make(chan string, 2)
+	release := make(chan struct{})
+	runner := func(_ context.Context, job sqlite.QueuedJob) error {
+		started <- job.ID
+		<-release
+		return nil
+	}
+	workers := []*Worker{
+		{Store: storeA, WorkspaceID: "workspace-a", Concurrency: 1, PollInterval: 2 * time.Millisecond, RunJob: runner},
+		{Store: storeB, WorkspaceID: "workspace-a", Concurrency: 1, PollInterval: 2 * time.Millisecond, RunJob: runner},
+	}
+	ctxA, cancelA := context.WithCancel(context.Background())
+	defer cancelA()
+	ctxB, cancelB := context.WithCancel(context.Background())
+	defer cancelB()
+	done := make(chan error, len(workers))
+	go func() { done <- workers[0].Run(ctxA) }()
+	go func() { done <- workers[1].Run(ctxB) }()
+
+	seen := map[string]bool{}
+	for range workers {
+		select {
+		case id := <-started:
+			if seen[id] {
+				close(release)
+				t.Fatalf("Job %q was started by more than one Worker", id)
+			}
+			seen[id] = true
+		case <-time.After(2 * time.Second):
+			close(release)
+			cancelA()
+			cancelB()
+			t.Fatalf("only %d distinct Jobs started; want both Workers to execute separate Jobs", len(seen))
+		}
+	}
+	if !seen["parallel-a"] || !seen["parallel-b"] {
+		close(release)
+		t.Fatalf("unexpected dispatched Jobs: %v", seen)
+	}
+	close(release)
+	cancelA()
+	cancelB()
+	for range workers {
+		select {
+		case err := <-done:
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("Worker.Run error = %v, want context.Canceled", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("Worker did not stop after draining its active Job")
+		}
+	}
+}
+
 func TestWorkerClaimsOnlyJobsInConfiguredWorkspace(t *testing.T) {
 	q := newMemoryQueue("local", "foreign", "legacy")
 	q.workspaceIDs["local"] = "workspace-a"
