@@ -78,3 +78,24 @@ func TestAppLogsClassifierUsageIntoExecutionView(t *testing.T) {
 		t.Fatalf("classifier usage missing from execution view: %#v", view.Events[0].Usage)
 	}
 }
+
+func TestAppExecutionViewWithUnscopedAppRejectsWorkspaceBoundJob(t *testing.T) {
+	store, err := sqlite.Open(filepath.Join(t.TempDir(), "app-execution-view-unscoped.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.JobStart("private-parent", "private task", "workspace-private", "/private"); err != nil {
+		t.Fatal(err)
+	}
+	app := &App{Store: store, EventLog: store}
+	if _, err := app.ExecutionView(context.Background(), "private-parent"); err == nil {
+		t.Fatal("an App without a workspace identity must not read a workspace-bound Job")
+	}
+	if err := store.JobStart("legacy-parent", "legacy task", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.ExecutionView(context.Background(), "legacy-parent"); err != nil {
+		t.Fatalf("unscoped App should retain access to legacy unscoped Jobs: %v", err)
+	}
+}

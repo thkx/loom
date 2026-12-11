@@ -20,6 +20,9 @@ func TestJobsPageListsQueuedJobAndLinksToExecutionView(t *testing.T) {
 	if err := store.ReserveJobWithAgent("queued-job", "review the repository", "researcher", "workspace-1", t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
+	if err := store.ReserveJobWithAgent("foreign-job", "private task from another workspace", "builder", "workspace-2", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
 	app := &loop.App{WorkspaceID: "workspace-1", Store: store, EventLog: store}
 	s := &Server{App: app}
 	req := httptest.NewRequest(http.MethodGet, "/ui/jobs", nil)
@@ -34,6 +37,9 @@ func TestJobsPageListsQueuedJobAndLinksToExecutionView(t *testing.T) {
 		t.Fatalf("cache policy = %q", w.Header().Get("Cache-Control"))
 	}
 	body := w.Body.String()
+	if strings.Contains(body, "private task from another workspace") || strings.Contains(body, "foreign-job") {
+		t.Fatalf("job history leaked another workspace: %s", body)
+	}
 	for _, want := range []string{"Job history", "review the repository", "researcher", "queued", "/ui/execution?job=queued-job"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("job history page missing %q: %s", want, body)

@@ -43,3 +43,39 @@ func TestListJobSummariesReturnsNewestBoundedMetadata(t *testing.T) {
 		t.Fatal("expected over-limit history query to be rejected")
 	}
 }
+
+func TestListJobSummariesForWorkspaceDoesNotCrossWorkspaceBoundary(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	for _, job := range []struct {
+		id, workspace string
+	}{
+		{"current-a", "workspace-a"},
+		{"current-b", "workspace-a"},
+		{"foreign", "workspace-b"},
+		{"legacy", ""},
+	} {
+		if err := store.ReserveJobWithAgent(job.id, job.id+" task", "general", job.workspace, "/workspace"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	items, err := store.ListJobSummariesForWorkspace("workspace-a", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 2 || items[0].ID != "current-b" || items[1].ID != "current-a" {
+		t.Fatalf("workspace-a history = %+v", items)
+	}
+	legacy, err := store.ListJobSummariesForWorkspace("", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(legacy) != 1 || legacy[0].ID != "legacy" {
+		t.Fatalf("unscoped history must not include workspace Jobs: %+v", legacy)
+	}
+}
