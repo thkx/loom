@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/thkx/loom/plugins/store/sqlite"
+	"github.com/thkx/loom/plugins/modelconfig"
 
 	"github.com/thkx/loom/kernel/session"
 	"github.com/thkx/loom/plugins/orchestrate/loop"
@@ -36,6 +37,7 @@ type SubmissionServer struct {
 	WorkspaceID   string
 	WorkspacePath string
 	Addr          string
+	Settings      *modelconfig.Manager
 }
 
 type submitJobRequest struct {
@@ -64,6 +66,12 @@ func (s *SubmissionServer) Serve(listener net.Listener) error {
 	mux.HandleFunc("/jobs", s.handleJobs)
 	mux.HandleFunc("/", s.handleHomePage)
 	mux.HandleFunc("/ui", s.handleHomePage)
+	mux.HandleFunc("/ui/settings", s.handleSettingsPage)
+	mux.HandleFunc("/settings", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost { s.handleSettingsUpdate(w, r); return }
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	})
+	mux.HandleFunc("/settings/test", s.handleSettingsTest)
 	ui := &Server{App: s.App}
 	mux.HandleFunc("/ui/jobs", ui.handleJobsPage)
 	mux.HandleFunc("/ui/execution", ui.handleExecutionPage)
