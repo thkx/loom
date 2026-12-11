@@ -133,6 +133,24 @@ type ReviewConfig struct {
 
 // RunTask 是顶层入口：先分档，再按档位走直答 / 单 Agent / DAG 三条路径。
 func (a *App) RunTask(parent context.Context, agentName, task string) (string, error) {
+	return a.runTask(parent, "", agentName, task)
+}
+
+// RunTaskWithID runs a task under a caller-reserved durable Job ID. This is the
+// entry point for future asynchronous/UI submission: the caller can persist and
+// return the ID before execution begins, while this method preserves the same
+// classification and execution semantics as RunTask.
+func (a *App) RunTaskWithID(parent context.Context, jobID, agentName, task string) (string, error) {
+	if strings.TrimSpace(jobID) == "" {
+		return "", fmt.Errorf("job ID is required")
+	}
+	if strings.TrimSpace(task) == "" {
+		return "", fmt.Errorf("task is required")
+	}
+	return a.runTask(parent, jobID, agentName, task)
+}
+
+func (a *App) runTask(parent context.Context, jobID, agentName, task string) (string, error) {
 	tier := intent.Tier1Single
 	var classificationTrace *intent.ClassificationTrace
 	if a.Classify != nil {
@@ -140,12 +158,18 @@ func (a *App) RunTask(parent context.Context, agentName, task string) (string, e
 	}
 	switch tier {
 	case intent.Tier0Direct:
+		if jobID != "" {
+			return a.runDirectWithID(parent, jobID, task, classificationTrace)
+		}
 		return a.runDirect(parent, task)
 	default:
 		// The top-level Agent is the orchestrator: for complex tasks it decides
 		// whether to delegate, how many tasks to create, and how to integrate them.
 		// Keep the DAG executor available for explicit/internal workflows, but do not
 		// let a separate one-shot Planner pre-empt the parent Agent's decision.
+		if jobID != "" {
+			return a.runSingleAgentWithTraceAndID(parent, jobID, agentName, task, classificationTrace)
+		}
 		return a.runSingleAgentWithTrace(parent, agentName, task, classificationTrace)
 	}
 }
@@ -162,6 +186,54 @@ func (a *App) runDirect(ctx context.Context, task string) (string, error) {
 	return resp.Content, nil
 }
 
+// runDirectWithID gives Tier0 direct responses the same durable Job identity and
+// terminal lifecycle as Agent-backed tasks when invoked through RunTaskWithID.
+func (a *App) runDirectWithID(parent context.Context, jobID, task string, trace *intent.ClassificationTrace) (result string, retErr error) {
+	releaseJobLock, err := a.acquireJobLock(parent, jobID, "run direct")
+	if err != nil {
+		return "", err
+	}
+	defer func() {
+		if err := releaseJobLock(); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("run direct %s: release Job lock: %w", jobID, err))
+		}
+	}()
+
+	ctx := api.WithJobID(parent, jobID)
+	if err := a.Store.JobStart(jobID, task, a.WorkspaceID, a.WorkspacePath); err != nil {
+		return "", err
+	}
+	if setter, ok := a.Store.(interface{ SetJobAgent(string, string) error }); ok {
+		if err := setter.SetJobAgent(jobID, "direct"); err != nil {
+			return "", a.finishJob(jobID, "failed", 0, nil, fmt.Errorf("persist direct Agent identity: %w", err))
+		}
+	}
+	if err := a.logClassificationTrace(ctx, jobID, trace); err != nil {
+		return "", a.finishJob(jobID, "failed", 0, nil, fmt.Errorf("persist classifier usage: %w", err))
+	}
+	req := api.Request{Route: "default", Messages: []api.Message{
+		{Role: "system", Content: "直接简洁地回答用户的问题，不需要使用任何工具。"},
+		{Role: "user", Content: task},
+	}}
+	resp, err := a.Router.Do(ctx, req)
+	if err != nil {
+		return "", a.finishJob(jobID, terminalJobStatus(err), 0, nil, err)
+	}
+	if resp == nil {
+		return "", a.finishJob(jobID, "failed", 0, nil, fmt.Errorf("direct model call returned an empty response"))
+	}
+	if a.EventLog != nil {
+		logger := eventlog.New(eventlog.StoreAdapter{Backend: a.EventLog}, jobID)
+		if err := logger.LogModelCall(ctx, req, *resp); err != nil {
+			return "", a.finishJob(jobID, "failed", 0, nil, fmt.Errorf("persist direct model call: %w", err))
+		}
+	}
+	if err := a.finishJob(jobID, "done", 0, resp.Content, nil); err != nil {
+		return "", err
+	}
+	return resp.Content, nil
+}
+
 // runSingleAgent：Tier1，原 M2 的单 Agent 路径。agentName 命中 ReviewedAgents 时，
 // 走生成-校验循环而不是普通的单轮 ReAct（两者对外都是 dag.AgentRunner / session 式接口，
 // 调用方不需要关心内部走的是哪条路）。
@@ -169,8 +241,11 @@ func (a *App) runSingleAgent(parent context.Context, agentName, task string) (st
 	return a.runSingleAgentWithTrace(parent, agentName, task, nil)
 }
 
-func (a *App) runSingleAgentWithTrace(parent context.Context, agentName, task string, classificationTrace *intent.ClassificationTrace) (result string, retErr error) {
-	jobID := session.NewID()
+func (a *App) runSingleAgentWithTrace(parent context.Context, agentName, task string, classificationTrace *intent.ClassificationTrace) (string, error) {
+	return a.runSingleAgentWithTraceAndID(parent, session.NewID(), agentName, task, classificationTrace)
+}
+
+func (a *App) runSingleAgentWithTraceAndID(parent context.Context, jobID, agentName, task string, classificationTrace *intent.ClassificationTrace) (result string, retErr error) {
 	releaseJobLock, lockErr := a.acquireJobLock(parent, jobID, "run")
 	if lockErr != nil {
 		return "", lockErr
