@@ -727,7 +727,7 @@ func cmdWorker(args []string) {
 			if strings.TrimSpace(agent) == "" {
 				agent = "general"
 			}
-			_, err := app.RunReservedTask(jobCtx, job.ID, agent, job.Task)
+			_, err = app.RunReservedTask(jobCtx, job.ID, agent, job.Task)
 			return err
 		},
 		OnError: func(err error) { fmt.Fprintln(os.Stderr, "worker:", err) },
