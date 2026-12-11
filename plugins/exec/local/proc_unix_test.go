@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"strconv"
 	"testing"
 	"time"
@@ -87,6 +86,3 @@ func TestExecutorCancellationKillsDescendantProcesses(t *testing.T) {
 	}
 }
 
-// Keep the exec import explicit in this Unix-only test: the helper executable
-// is launched by the shared test helper in exec_test.go.
-var _ = exec.ErrNotFound
