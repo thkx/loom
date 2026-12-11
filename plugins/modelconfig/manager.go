@@ -37,6 +37,9 @@ func DefaultPath() (string, error) {
 // saved local profile is used only when LOOM_API_KEY is absent; environment
 // variables remain authoritative when supplied.
 func StartupConfig(path string) (Config, bool, error) {
+	envOverride := strings.TrimSpace(os.Getenv("LOOM_API_KEY")) != "" ||
+		strings.TrimSpace(os.Getenv("LOOM_API_BASE")) != "" ||
+		strings.TrimSpace(os.Getenv("LOOM_MODEL")) != ""
 	if strings.TrimSpace(os.Getenv("LOOM_API_KEY")) != "" {
 		c := Config{
 			Provider: ProviderOpenAICompatible,
@@ -46,7 +49,7 @@ func StartupConfig(path string) (Config, bool, error) {
 		}
 		if c.BaseURL == "" { c.BaseURL = DefaultBaseURL }
 		if c.Model == "" { c.Model = DefaultModel }
-		return c, true, nil
+		return c, envOverride, nil
 	}
 	c, err := Load(path)
 	if err != nil { return Config{}, false, err }
@@ -55,7 +58,7 @@ func StartupConfig(path string) (Config, bool, error) {
 	if c.APIKey != "" {
 		if err := c.Validate(); err != nil { return Config{}, false, err }
 	}
-	return c, false, nil
+	return c, envOverride, nil
 }
 
 func NewManager(path string, r *router.Router, initial Config, envOverride bool) *Manager {
