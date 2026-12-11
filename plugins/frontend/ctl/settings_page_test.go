@@ -93,8 +93,14 @@ func TestSettingsConnectionTestUsesCandidateWithoutReturningProviderBody(t *test
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
 	s.handleSettingsTest(w, req)
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/ui/settings?tested=1" {
-		t.Fatalf("response = %d location=%q", w.Code, w.Header().Get("Location"))
+	if w.Code != http.StatusOK {
+		t.Fatalf("response = %d body=%s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), server.URL) || !strings.Contains(w.Body.String(), "candidate-model") {
+		t.Fatalf("connection test did not preserve candidate fields: %s", w.Body.String())
+	}
+	if strings.Contains(w.Body.String(), "candidate-secret") {
+		t.Fatal("connection test response leaked candidate API key")
 	}
 	if auth != "Bearer candidate-secret" {
 		t.Fatalf("authorization header = %q", auth)
