@@ -2,7 +2,6 @@ package ctl
 
 import (
 	"encoding/json"
-	"net/http"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -133,7 +132,9 @@ func TestSettingsRoutesRemainBehindLoopbackAndSameOriginGuard(t *testing.T) {
 	form := url.Values{"provider": {"openai-compatible"}, "base_url": {modelconfig.DefaultBaseURL}, "model": {"new-model"}}
 	post := func(origin string) *http.Request {
 		req, err := http.NewRequest(http.MethodPost, baseURL+"/settings", strings.NewReader(form.Encode()))
-		if err != nil { t.Fatal(err) }
+		if err != nil {
+			t.Fatal(err)
+		}
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.Header.Set("Origin", origin)
 		req.Header.Set("Sec-Fetch-Site", "same-origin")
