@@ -12,13 +12,13 @@ import (
 )
 
 type settingsPageData struct {
-	Settings   modelconfig.PublicConfig
+	Settings    modelconfig.PublicConfig
 	FormBaseURL string
 	FormModel   string
-	Saved      bool
-	Tested     bool
-	TestFailed bool
-	Error      string
+	Saved       bool
+	Tested      bool
+	TestFailed  bool
+	Error       string
 }
 
 var settingsPageTemplate = template.Must(template.New("settings").Parse(`<!doctype html>
@@ -69,13 +69,13 @@ func (s *SubmissionServer) handleSettingsPage(w http.ResponseWriter, r *http.Req
 	}
 	query := r.URL.Query()
 	data := settingsPageData{
-		Settings:   s.Settings.Public(),
+		Settings:    s.Settings.Public(),
 		FormBaseURL: s.Settings.Public().BaseURL,
 		FormModel:   s.Settings.Public().Model,
-		Saved:      query.Get("saved") == "1",
-		Tested:     query.Get("tested") == "1",
-		TestFailed: query.Get("failed") == "1",
-	}
+		Saved:       query.Get("saved") == "1",
+		Tested:      query.Get("tested") == "1",
+		TestFailed:  query.Get("failed") == "1",
+}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
