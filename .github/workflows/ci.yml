@@ -12,6 +12,7 @@ on:
       - 'feature/execution-view-*'
       - 'feature/**'
       - 'fix/**'
+      - 'test/**'
   workflow_dispatch:
 
 permissions:
