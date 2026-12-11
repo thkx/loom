@@ -131,8 +131,8 @@ func (m *Manager) TestConnection(ctx context.Context, candidate Config) error {
 	}
 	p := openai.New(candidate.BaseURL)
 	_, err := p.Chat(ctx, candidate.APIKey, candidate.Model, api.Request{
-		Route:    "default",
-		Messages: []api.Message{{Role: "user", Content: "Reply with OK."}},
+		Route:     "default",
+		Messages:  []api.Message{{Role: "user", Content: "Reply with OK."}},
 		MaxTokens: 8,
 	})
 	if err != nil {
