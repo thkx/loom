@@ -129,7 +129,6 @@ func (l *countingLock) Renew(_ context.Context, _, _ string, _ time.Duration) er
 	return nil
 }
 
-
 type recoveryTrackingStore struct {
 	*fakeJobStore
 	recovered    []string
@@ -179,7 +178,6 @@ func TestUnscopedResumeRejectsWorkspaceJobBeforeRecovery(t *testing.T) {
 		t.Fatalf("unscoped App recovered a workspace Job: %v", store.recovered)
 	}
 }
-
 
 func TestResumeDoesNotRecoverWhenWorkspaceLookupFails(t *testing.T) {
 	store := &recoveryTrackingStore{
