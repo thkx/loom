@@ -69,8 +69,13 @@ test.beforeAll(async () => {
       tool.function && tool.function.name === "delegate_tasks"
     );
     const hasToolResult = messages.some(message => message.role === "tool");
-    const hasExpectedChildReport = messages.some(message =>
-      message.role === "tool" && String(message.content).includes("Child Agent completed delegated research.")
+    const hasExpectedChildReports = messages.some(message =>
+      message.role === "tool" &&
+      String(message.content).includes("Child Agent completed delegated research.") &&
+      String(message.content).includes("Child synthesis report based on the research result.")
+    );
+    const hasResearchDependency = messages.some(message =>
+      message.role === "user" && String(message.content).includes("Child Agent completed delegated research.")
     );
     let message;
     if (isClassifier) {
@@ -81,8 +86,14 @@ test.beforeAll(async () => {
         tasks: [{
           id: "research-summary",
           agent: "general",
-          objective: "为动态委派验收任务整理一份简短、准确的子任务报告。",
-          acceptance_criteria: ["输出一段简短结论"]
+          objective: "为动态委派验收任务完成第一步研究，并输出初步证据摘要。",
+          acceptance_criteria: ["输出一段简短研究摘要"]
+        }, {
+          id: "synthesis-summary",
+          agent: "general",
+          objective: "基于前一步的研究报告，形成最终综合结论。",
+          acceptance_criteria: ["明确引用前一步报告中的结论"],
+          depends_on: ["research-summary"]
         }]
       };
       message = {
@@ -94,11 +105,13 @@ test.beforeAll(async () => {
           function: { name: "delegate_tasks", arguments: JSON.stringify({ plan }) }
         }]
       };
-    } else if (isDynamicGoal && hasDelegationTool && hasExpectedChildReport) {
+    } else if (isDynamicGoal && hasDelegationTool && hasExpectedChildReports) {
       message = {
         role: "assistant",
-        content: "Parent validated child report: Child Agent completed delegated research."
+        content: "Parent validated child reports: Child Agent completed delegated research. Child synthesis report based on the research result."
       };
+    } else if (isDynamicGoal && !hasDelegationTool && hasResearchDependency) {
+      message = { role: "assistant", content: "Child synthesis report based on the research result." };
     } else if (isDynamicGoal && !hasDelegationTool) {
       message = { role: "assistant", content: "Child Agent completed delegated research." };
     } else {
@@ -226,8 +239,8 @@ test("dynamic delegation persists child execution and parent validates its repor
     throw new Error(`${error.message}\\nWorker stderr:\\n${workerStderr}\\nProvider requests: ${providerRequests} ${JSON.stringify(providerRequestPaths)}`);
   }
   await expect(page.locator("body")).toContainText("general");
-  await expect(page.locator("body")).toContainText("Parent validated child report: Child Agent completed delegated research.");
+  await expect(page.locator("body")).toContainText("Parent validated child reports: Child Agent completed delegated research. Child synthesis report based on the research result.");
   await expect(page.getByText("Model calls")).toBeVisible();
   await expect(page.locator("body")).not.toContainText("browser-test-key-not-a-real-secret");
-  expect(providerRequests).toBeGreaterThanOrEqual(7);
+  expect(providerRequests).toBeGreaterThanOrEqual(9);
 });
