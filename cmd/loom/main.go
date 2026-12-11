@@ -441,7 +441,7 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 		}
 	}
 	if len(keys) == 0 {
-		fmt.Fprintln(os.Stderr, "警告：未设置 LOOM_API_KEY，模型调用会失败（骨架演示，不影响架构校验）")
+		fmt.Fprintln(os.Stderr, "警告：尚未配置模型 API Key；请在 Loom Workspace Settings 中配置，或设置 LOOM_API_KEY")
 	}
 
 	// coder_reviewed 的校验路由默认和生成一样，想避免"同一个模型自己审查自己"可以配
