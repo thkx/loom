@@ -97,8 +97,8 @@ func TestClaimQueuedJobIsAtomicAndOneShot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status != "running" {
-		t.Fatalf("claimed Job status = %q, want running", status)
+	if status != "claimed" {
+		t.Fatalf("claimed Job status = %q, want claimed", status)
 	}
 	if claimed, err := store.ClaimQueuedJob("job-1"); err != nil || claimed {
 		t.Fatalf("second claim = %v, %v; want false without error", claimed, err)
@@ -328,8 +328,8 @@ func TestConcurrentWorkspaceClaimsHaveSingleAuthorizedWinner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status != "running" {
-		t.Fatalf("claimed Job status = %q, want running", status)
+	if status != "claimed" {
+		t.Fatalf("claimed Job status = %q, want claimed", status)
 	}
 }
 
