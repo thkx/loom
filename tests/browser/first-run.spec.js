@@ -92,11 +92,13 @@ test.beforeAll(async () => {
           function: { name: "delegate_tasks", arguments: JSON.stringify({ plan }) }
         }]
       };
-    } else if (isDynamicGoal && hasToolResult) {
+    } else if (isDynamicGoal && hasDelegationTool && hasToolResult) {
       message = {
         role: "assistant",
         content: "Parent validated child report: Child Agent completed delegated research."
       };
+    } else if (isDynamicGoal && !hasDelegationTool) {
+      message = { role: "assistant", content: "Child Agent completed delegated research." };
     } else {
       message = { role: "assistant", content: "Loom completed the browser-submitted goal." };
     }
