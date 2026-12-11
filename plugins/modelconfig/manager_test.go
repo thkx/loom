@@ -91,3 +91,41 @@ func TestManagerUpdatePreservesBlankAPIKeyAndRejectsEnvironmentOverride(t *testi
 		t.Fatalf("source = %q", locked.Public().Source)
 	}
 }
+
+
+func TestStartupConfigLoadsLocalSettingsAndHonorsEnvironmentPrecedence(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "model.json")
+	local := Config{Provider: ProviderOpenAICompatible, BaseURL: "https://local.example/v1", APIKey: "local-key", Model: "local-model"}
+	if err := Save(path, local); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"LOOM_API_KEY", "LOOM_API_BASE", "LOOM_MODEL", "LOOM_PLAN_MODEL", "LOOM_REVIEW_MODEL"} {
+		t.Setenv(name, "")
+	}
+	got, overridden, err := StartupConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if overridden || got != local {
+		t.Fatalf("local startup config = %#v, overridden=%t", got, overridden)
+	}
+
+	t.Setenv("LOOM_API_BASE", "https://environment.example/v1")
+	t.Setenv("LOOM_MODEL", "environment-model")
+	got, overridden, err = StartupConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !overridden || got.APIKey != "local-key" || got.BaseURL != "https://environment.example/v1" || got.Model != "environment-model" {
+		t.Fatalf("environment overrides = %#v, overridden=%t", got, overridden)
+	}
+
+	t.Setenv("LOOM_API_KEY", "environment-key,secondary-key")
+	got, overridden, err = StartupConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !overridden || got.APIKey != "environment-key" || got.BaseURL != "https://environment.example/v1" || got.Model != "environment-model" {
+		t.Fatalf("environment credentials = %#v, overridden=%t", got, overridden)
+	}
+}
