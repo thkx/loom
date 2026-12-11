@@ -116,7 +116,10 @@ func TestSettingsRoutesRemainBehindLoopbackAndSameOriginGuard(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() { done <- s.Serve(listener) }()
-	defer func() { _ = listener.Close(); <-done }()
+	defer func() {
+		_ = listener.Close()
+		<-done
+	}()
 	baseURL := "http://" + listener.Addr().String()
 	client := &http.Client{CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
 
@@ -155,13 +158,17 @@ func TestSettingsRoutesRemainBehindLoopbackAndSameOriginGuard(t *testing.T) {
 	}
 
 	resp, err = client.Do(post(baseURL))
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("same-origin settings POST status = %d", resp.StatusCode)
 	}
 	stored, err := modelconfig.Load(path)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if stored.Model != "new-model" || stored.APIKey != "existing-key" {
 		t.Fatalf("saved settings = %#v", stored)
 	}
