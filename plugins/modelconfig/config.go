@@ -33,6 +33,7 @@ type PublicConfig struct {
 	BaseURL    string `json:"base_url"`
 	Model      string `json:"model"`
 	Configured bool   `json:"configured"`
+	Source     string `json:"source"`
 }
 
 func Defaults() Config {
