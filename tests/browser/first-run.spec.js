@@ -121,7 +121,7 @@ test("first-run setup, connection test, save, goal submission, and execution res
   await page.locator("#api_key").fill("browser-test-key-not-a-real-secret");
   await page.getByRole("button", { name: "Save and apply" }).click();
   await expect(page.getByText("Settings saved and applied to the running Worker.")).toBeVisible();
-  await expect(page.locator("#api_key")).toHaveCount(0);
+  await expect(page.locator("#api_key")).toHaveValue("");
   await expect(page.locator("body")).not.toContainText("browser-test-key-not-a-real-secret");
 
   await page.getByRole("link", { name: /Workspace Home/ }).click();
