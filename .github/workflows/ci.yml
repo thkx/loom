@@ -11,6 +11,7 @@ on:
       - 'feature/dynamic-orchestration-design-*'
       - 'feature/execution-view-*'
       - 'feature/**'
+      - 'fix/**'
   workflow_dispatch:
 
 permissions:
