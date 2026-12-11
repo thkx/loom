@@ -26,6 +26,9 @@ func TestExecutionViewRebuildsFromSQLiteAfterReopen(t *testing.T) {
 	if err := store.SetJobAgent("parent", "coordinator"); err != nil {
 		t.Fatal(err)
 	}
+	if err := store.JobEnd("parent", "done", 1.5, "Final report survives a database reopen.", ""); err != nil {
+		t.Fatal(err)
+	}
 	firstPlan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{
 		{ID: "research", Agent: "researcher", Objective: "research the feature"},
 	}}
@@ -82,6 +85,9 @@ func TestExecutionViewRebuildsFromSQLiteAfterReopen(t *testing.T) {
 	secondView, err := (executionview.Builder{Store: reopened, Log: eventlog.StoreAdapter{Backend: reopened}}).Build(ctx, "parent")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if secondView.Parent.Report != "Final report survives a database reopen." {
+		t.Fatalf("durable parent report = %q", secondView.Parent.Report)
 	}
 	if len(secondView.Delegations) != 2 || len(secondView.Events) != 2 {
 		t.Fatalf("unexpected reconstructed view: %#v", secondView)
