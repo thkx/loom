@@ -139,11 +139,12 @@ func main() {
 func setupTracing() func() {
 	target := envOr("LOOM_TRACE", "")
 	if target == "" {
+		trace.SetDefaultExporter(trace.NoopExporter{})
 		return func() {}
 	}
 	if target == "stderr" {
 		trace.SetDefaultExporter(trace.NewJSONLExporter(os.Stderr))
-		return func() {}
+		return func() { trace.SetDefaultExporter(trace.NoopExporter{}) }
 	}
 	f, err := os.OpenFile(target, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -158,7 +159,10 @@ func setupTracing() func() {
 		return func() {}
 	}
 	trace.SetDefaultExporter(trace.NewJSONLExporter(f))
-	return func() { _ = f.Close() }
+	return func() {
+		trace.SetDefaultExporter(trace.NoopExporter{})
+		_ = f.Close()
+	}
 }
 
 // extractEnvFlag 在子命令自己的 flag.FlagSet 解析之前，先单独摘出全局的 -env <path>，
