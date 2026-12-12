@@ -374,7 +374,6 @@ func ensureJobWorkspaceColumns(db *sql.DB) error {
 	return nil
 }
 
-
 // ensureSessionEventSequenceIndex upgrades legacy session event tables only
 // after checking their existing history. Duplicate sequence numbers make replay
 // order ambiguous; refuse to rewrite or discard those events automatically.
