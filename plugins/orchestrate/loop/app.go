@@ -556,7 +556,7 @@ func (a *App) Resume(parent context.Context, jobID string) (result string, retEr
 
 	traceCtx, traceSpan, err := a.startJobTrace(parent, jobID, "orchestrate.job.resume", true)
 	if err != nil {
-		return "", err
+		return "", a.finishJob(jobID, "failed", 0, nil, err)
 	}
 	defer traceSpan.End(retErr)
 	// Recovery is scoped to this Job and happens only after both the execution
