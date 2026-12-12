@@ -195,6 +195,9 @@ func (a *App) runTask(parent context.Context, jobID, agentName, task string, res
 	// Classification may involve a model call. Do not start a Job after the
 	// caller has cancelled while that call was in flight.
 	if err := session.Checkpoint(parent); err != nil {
+		if reserved && jobID != "" {
+			return "", a.finishJob(jobID, terminalJobStatus(err), 0, nil, err)
+		}
 		return "", err
 	}
 	switch tier {
@@ -583,6 +586,10 @@ func (a *App) Resume(parent context.Context, jobID string) (result string, retEr
 		return "", a.finishJob(jobID, "failed", 0, nil, err)
 	}
 	defer traceSpan.End(retErr)
+	// Cancellation must be observed before recovery mutates durable Step state.
+	if err := session.Checkpoint(parent); err != nil {
+		return "", err
+	}
 	// Recovery is scoped to this Job and happens only after both the execution
 	// lock and Workspace authorization have succeeded.
 	if recovery, ok := a.Store.(interface {
