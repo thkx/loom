@@ -10,6 +10,7 @@ import (
 	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/kernel/eventlog"
 	"github.com/thkx/loom/kernel/perm"
+	"github.com/thkx/loom/kernel/trace"
 )
 
 func TestExecToolPersistsAttemptBeforeCallingToolFunction(t *testing.T) {
@@ -229,5 +230,79 @@ func TestAgentDoesNotRetryToolAfterUnknownErrorInSameRun(t *testing.T) {
 	}
 	if modelCalls != 1 {
 		t.Fatalf("model was called %d times; it must not automatically retry an unknown tool outcome", modelCalls)
+	}
+}
+
+
+type failToolOutcomeLog struct {
+	events []api.SessionEvent
+}
+
+func (f *failToolOutcomeLog) Append(_ context.Context, ev api.SessionEvent) error {
+	if ev.Kind == api.EventToolCall {
+		return errors.New("simulated event store failure")
+	}
+	f.events = append(f.events, ev)
+	return nil
+}
+
+func (f *failToolOutcomeLog) Load(context.Context, string) ([]api.SessionEvent, error) {
+	return f.events, nil
+}
+
+type spanCapture struct {
+	spans []*trace.Span
+}
+
+func (c *spanCapture) Export(span *trace.Span) {
+	c.spans = append(c.spans, span)
+}
+
+func TestExecToolMarksSpanErrorWhenOutcomeCannotBePersisted(t *testing.T) {
+	capture := &spanCapture{}
+	trace.SetDefaultExporter(capture)
+	defer trace.SetDefaultExporter(nil)
+
+	log := &failToolOutcomeLog{}
+	gate := perm.NewGate(perm.PersonalIdentity())
+	gate.RegisterOwner("publish", func(string, json.RawMessage) (api.Action, string) {
+		return api.Allow, ""
+	})
+	called := false
+	agent := &Agent{
+		Def: api.AgentDef{Name: "worker"},
+		Tools: map[string]*api.Tool{
+			"publish": {
+				Name: "publish", Declared: true, DefaultAction: api.Allow,
+				Fn: func(context.Context, json.RawMessage) (string, error) {
+					called = true
+					return "published", nil
+				},
+			},
+		},
+		Gate: gate, Log: eventlog.New(log, "job-outcome-log-fail"),
+	}
+
+	result, err := agent.execTool(context.Background(), nil, api.ToolCall{
+		ID: "publish-unknown",
+		Function: struct {
+			Name      string `json:"name"`
+			Arguments string `json:"arguments"`
+		}{Name: "publish", Arguments: "{}"},
+	})
+	if !called || result != "published" {
+		t.Fatalf("tool execution result = %q, called=%v; want published and invoked", result, called)
+	}
+	if !errors.Is(err, ErrToolOutcomeUnknown) {
+		t.Fatalf("outcome persistence failure must remain unknown, got %v", err)
+	}
+	if len(capture.spans) != 1 {
+		t.Fatalf("captured %d spans, want one tool span", len(capture.spans))
+	}
+	if capture.spans[0].Status != "error" {
+		t.Fatalf("tool span status = %q, want error when outcome is not durable", capture.spans[0].Status)
+	}
+	if len(log.events) != 1 || log.events[0].Kind != api.EventToolAttemptStarted {
+		t.Fatalf("expected durable attempt-start only, got %+v", log.events)
 	}
 }
