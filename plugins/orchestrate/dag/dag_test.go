@@ -368,10 +368,9 @@ func TestExecutorBlocksDownstreamWhenSuccessAndFailurePersistenceBothFail(t *tes
 	}
 }
 
-
 type siblingPersistenceSaver struct {
-	mu                    sync.Mutex
-	rows                  map[string]StepRow
+	mu                     sync.Mutex
+	rows                   map[string]StepRow
 	brokenFailureAttempted chan struct{}
 }
 
