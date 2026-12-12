@@ -127,7 +127,9 @@ func (s *Store) listQueuedJobs(workspaceID *string, limit int) ([]QueuedJob, err
 }
 
 // FailRunningJob is a worker safety net for errors or panics that escape the
-// normal App lifecycle. It never overwrites a terminal state.
+// normal App lifecycle. The worker may still own a claimed Job when its runner
+// fails before RunReservedTask can acquire the execution lock, so both claimed
+// and running states are eligible. It never overwrites a terminal state.
 func (s *Store) FailRunningJob(id, reason string) (bool, error) {
 	if strings.TrimSpace(id) == "" {
 		return false, fmt.Errorf("job ID is required")
@@ -136,7 +138,7 @@ func (s *Store) FailRunningJob(id, reason string) (bool, error) {
 		reason = "worker execution failed"
 	}
 	result, err := s.DB.Exec(`UPDATE jobs SET status='failed',error=?,ended_at=?
-		WHERE id=? AND status='running'`, reason, time.Now().Unix(), id)
+		WHERE id=? AND status IN ('claimed','running')`, reason, time.Now().Unix(), id)
 	if err != nil {
 		return false, fmt.Errorf("fail running Job %s: %w", id, err)
 	}
@@ -148,7 +150,8 @@ func (s *Store) FailRunningJob(id, reason string) (bool, error) {
 }
 
 // CancelRunningJob records an explicit cancellation without conflating it with
-// execution failure. Like FailRunningJob, it only transitions a running Job.
+// execution failure. A worker may be cancelled while its Job is still claimed
+// (before the runner acquires the execution lock), so both active states qualify.
 func (s *Store) CancelRunningJob(id, reason string) (bool, error) {
 	if strings.TrimSpace(id) == "" {
 		return false, fmt.Errorf("job ID is required")
@@ -157,7 +160,7 @@ func (s *Store) CancelRunningJob(id, reason string) (bool, error) {
 		reason = "execution cancelled"
 	}
 	result, err := s.DB.Exec(`UPDATE jobs SET status='cancelled',error=?,ended_at=?
-		WHERE id=? AND status='running'`, reason, time.Now().Unix(), id)
+		WHERE id=? AND status IN ('claimed','running')`, reason, time.Now().Unix(), id)
 	if err != nil {
 		return false, fmt.Errorf("cancel running Job %s: %w", id, err)
 	}
