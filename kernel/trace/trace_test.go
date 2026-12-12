@@ -246,6 +246,19 @@ func TestEndIsConcurrentSafeAndExportsOnce(t *testing.T) {
 	}
 }
 
+func TestFallbackIDsRemainUniqueAndStandardWidth(t *testing.T) {
+	for _, size := range []int{8, 16} {
+		first := fallbackID(size)
+		second := fallbackID(size)
+		if len(first) != size*2 || len(second) != size*2 {
+			t.Fatalf("fallback ID width = %d/%d, want %d hex chars", len(first), len(second), size*2)
+		}
+		if first == second {
+			t.Fatalf("fallback IDs collided for %d-byte identifiers: %q", size, first)
+		}
+	}
+}
+
 func TestTraceAndSpanIDsUseStandardWidths(t *testing.T) {
 	ctx, root := Start(context.Background(), "root")
 	if len(root.TraceID) != 32 {
