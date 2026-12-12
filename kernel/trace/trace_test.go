@@ -217,6 +217,23 @@ func TestStartWithEmptyTraceIDFallsBackToNewTrace(t *testing.T) {
 	}
 }
 
+type panickingExporter struct{}
+
+func (panickingExporter) Export(*Span) { panic("exporter failure") }
+
+func TestEndIsolatesExporterPanic(t *testing.T) {
+	span := &Span{StartTime: time.Now(), exporter: panickingExporter{}}
+	span.End(nil)
+	if span.EndTime.IsZero() || span.Status != "ok" {
+		t.Fatalf("exporter panic changed finalized span state: %+v", span)
+	}
+	// The first End remains authoritative even when export fails.
+	span.End(errors.New("second call"))
+	if span.Status != "ok" {
+		t.Fatalf("second End changed status after exporter panic: %q", span.Status)
+	}
+}
+
 type countingExporter struct {
 	calls atomic.Int32
 }
