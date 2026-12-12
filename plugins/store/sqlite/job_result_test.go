@@ -138,3 +138,67 @@ func TestJobAgentIdentityRoundTrip(t *testing.T) {
 		t.Fatal("expected missing Job to reject Agent identity")
 	}
 }
+
+
+func TestJobEndCannotOverwriteTerminalState(t *testing.T) {
+	for _, terminal := range []string{"done", "cancelled"} {
+		t.Run(terminal, func(t *testing.T) {
+			store, err := Open(":memory:")
+			if err != nil {
+				t.Fatalf("open store: %v", err)
+			}
+			defer store.Close()
+
+			id := "terminal-" + terminal
+			if err := store.JobStart(id, "task", "", ""); err != nil {
+				t.Fatalf("start job: %v", err)
+			}
+			if err := store.JobEnd(id, terminal, 1, terminal, ""); err != nil {
+				t.Fatalf("persist initial terminal state: %v", err)
+			}
+			if err := store.JobEnd(id, "done", 2, "late result", ""); err == nil {
+				t.Fatal("late terminal write unexpectedly overwrote an already terminal Job")
+			}
+
+			status, raw, _, err := store.JobResult(id)
+			if err != nil {
+				t.Fatalf("read terminal Job: %v", err)
+			}
+			if status != terminal {
+				t.Fatalf("terminal status = %q, want %q", status, terminal)
+			}
+			var got string
+			if err := json.Unmarshal(raw, &got); err != nil {
+				t.Fatalf("decode preserved result: %v", err)
+			}
+			if got != terminal {
+				t.Fatalf("terminal result = %q, want %q", got, terminal)
+			}
+		})
+	}
+}
+
+func TestJobEndAllowsResumedFailedJobToComplete(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	if err := store.JobStart("resumed-job", "task", "", ""); err != nil {
+		t.Fatalf("start job: %v", err)
+	}
+	if err := store.JobEnd("resumed-job", "failed", 1, nil, "interrupted"); err != nil {
+		t.Fatalf("mark initial failure: %v", err)
+	}
+	if err := store.JobEnd("resumed-job", "done", 2, "resumed result", ""); err != nil {
+		t.Fatalf("complete resumed Job: %v", err)
+	}
+	status, _, _, err := store.JobResult("resumed-job")
+	if err != nil {
+		t.Fatalf("read resumed Job: %v", err)
+	}
+	if status != "done" {
+		t.Fatalf("resumed Job status = %q, want done", status)
+	}
+}
