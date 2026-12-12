@@ -67,7 +67,6 @@ func (f *fakeJobStore) LoadSteps(job string) (map[string]dag.StepRow, error) {
 	return f.steps[job], nil
 }
 
-
 func (f *fakeJobStore) ValidatePlan(job string, actualSteps int) error {
 	expected, marked := f.planCounts[job]
 	if marked && expected != actualSteps {
@@ -104,7 +103,6 @@ func TestResumeUnknownJobReturnsErrorWithoutPanicking(t *testing.T) {
 		t.Fatal("expected an error for a job that was never started")
 	}
 }
-
 
 func TestResumeValidatesDAGMarkerBeforeEmptyStepFallback(t *testing.T) {
 	store := newFakeJobStore()
