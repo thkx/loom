@@ -528,7 +528,6 @@ func TestRuntimeChildLockExcludesDirectResumeUntilReportIsPersisted(t *testing.T
 	}
 }
 
-
 type cancellingChildExecutor struct {
 	cancel context.CancelFunc
 	runs   map[string]int
@@ -551,11 +550,15 @@ func TestRuntimeDoesNotLaunchNextWaveAfterParentCancellation(t *testing.T) {
 	store := newMemoryRuntimeStore()
 	ctx, cancel := context.WithCancel(context.Background())
 	children := &cancellingChildExecutor{cancel: cancel, runs: map[string]int{}}
+	nextID := 0
 	runtime := Runtime{
 		Store: store, Children: children,
 		Policy:        RuntimePolicy{MaxTasks: 4, MaxConcurrent: 1},
 		ValidateAgent: func(string) error { return nil },
-		NewJobID:      func() string { return "stable-" + fmt.Sprint(time.Now().UnixNano()) },
+		NewJobID: func() string {
+			nextID++
+			return fmt.Sprintf("stable-%d", nextID)
+		},
 	}
 	plan := Plan{Version: ContractVersion, Tasks: []Task{
 		{ID: "first", Agent: "worker", Objective: "first wave"},
