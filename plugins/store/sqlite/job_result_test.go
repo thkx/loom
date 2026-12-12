@@ -139,7 +139,6 @@ func TestJobAgentIdentityRoundTrip(t *testing.T) {
 	}
 }
 
-
 func TestJobEndCannotOverwriteTerminalState(t *testing.T) {
 	for _, terminal := range []string{"done", "cancelled"} {
 		t.Run(terminal, func(t *testing.T) {
