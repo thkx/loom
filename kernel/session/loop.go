@@ -229,7 +229,20 @@ func (a *Agent) execAll(ctx context.Context, sess *Session, calls []api.ToolCall
 	var firstErr error
 	var errMu sync.Mutex
 	run := func(i int, tc api.ToolCall) {
-		content, err := a.execTool(ctx, sess, tc)
+		var content string
+		var err error
+		func() {
+			// execTool persists the incomplete attempt in its defer before a panic
+			// reaches this worker boundary. Recover here so one plugin cannot crash
+			// the process or strand sibling tool workers.
+			defer func() {
+				if recovered := recover(); recovered != nil {
+					err = fmt.Errorf("%w: tool %s panicked after invocation: %v", ErrToolOutcomeUnknown, tc.Function.Name, recovered)
+					content = "error: tool outcome unknown after panic"
+				}
+			}()
+			content, err = a.execTool(ctx, sess, tc)
+		}()
 		results[i] = api.Message{Role: "tool", ToolCallID: tc.ID, Content: content}
 		if err != nil {
 			errMu.Lock()
@@ -282,18 +295,6 @@ func (a *Agent) execAll(ctx context.Context, sess *Session, calls []api.ToolCall
 	close(queue)
 	wg.Wait()
 	return results, firstErr
-}
-
-// invokeTool isolates a plugin panic at the tool boundary. Once the function has
-// been entered, a panic leaves its external side effects unknown; callers must
-// persist an incomplete attempt and must not automatically retry it.
-func invokeTool(fn func(context.Context, json.RawMessage) (string, error), ctx context.Context, args json.RawMessage) (result string, err error) {
-	defer func() {
-		if recovered := recover(); recovered != nil {
-			err = fmt.Errorf("tool panicked: %v", recovered)
-		}
-	}()
-	return fn(ctx, args)
 }
 
 // execTool 的返回值是给模型看的文本，不是 (string, error)——拒绝/denied 不是
@@ -427,7 +428,7 @@ func (a *Agent) execTool(ctx context.Context, sess *Session, tc api.ToolCall) (r
 	}
 	// 从调用边界开始就视为已进入外部函数；即使函数 panic，恢复也不能假设它没有副作用。
 	ranFn = true
-	out, err := invokeTool(t.Fn, toolCtx, json.RawMessage(args))
+	out, err := t.Fn(toolCtx, json.RawMessage(args))
 	if err != nil {
 		toolErr = err
 		action, approved = "allow", false
