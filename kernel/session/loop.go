@@ -302,6 +302,12 @@ func (a *Agent) execTool(ctx context.Context, sess *Session, tc api.ToolCall) (r
 		if ranFn && logErr != nil {
 			logErr = fmt.Errorf("%w: tool %s result could not be durably recorded: %v", ErrToolOutcomeUnknown, name, logErr)
 		}
+		// The tool span must not report success when its durable outcome could not
+		// be recorded. This is especially important after Fn returned successfully:
+		// the external action may have happened, but Loom cannot confirm it durably.
+		if logErr != nil {
+			toolErr = errors.Join(toolErr, logErr)
+		}
 	}()
 
 	if err := Checkpoint(ctx); err != nil {
