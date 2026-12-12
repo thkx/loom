@@ -171,3 +171,45 @@ func TestJSONLExporterBoundsLargeSpanAttributes(t *testing.T) {
 		t.Fatalf("bounded record lost correlation/status fields: %+v", parsed)
 	}
 }
+
+func TestStartWithTraceIDCreatesNewRootSegment(t *testing.T) {
+	const traceID = "stable-trace-id"
+	ctx, resumed := StartWithTraceID(context.Background(), traceID, "job.resume")
+	if resumed.TraceID != traceID {
+		t.Fatalf("TraceID = %q, want %q", resumed.TraceID, traceID)
+	}
+	if resumed.ParentSpanID != "" {
+		t.Fatalf("resumed segment must be a new root span, got parent %q", resumed.ParentSpanID)
+	}
+	if resumed.SpanID == "" {
+		t.Fatal("resumed segment has no SpanID")
+	}
+	_, child := Start(ctx, "child")
+	if child.TraceID != traceID {
+		t.Fatalf("child TraceID = %q, want %q", child.TraceID, traceID)
+	}
+	if child.ParentSpanID != resumed.SpanID {
+		t.Fatalf("child parent = %q, want resumed span %q", child.ParentSpanID, resumed.SpanID)
+	}
+}
+
+func TestTraceIDReturnsActiveIdentity(t *testing.T) {
+	const traceID = "stable-trace-id"
+	ctx, _ := StartWithTraceID(context.Background(), traceID, "job.resume")
+	if got := TraceID(ctx); got != traceID {
+		t.Fatalf("TraceID(ctx) = %q, want %q", got, traceID)
+	}
+	if got := TraceID(context.Background()); got != "" {
+		t.Fatalf("TraceID on untraced context = %q, want empty", got)
+	}
+}
+
+func TestStartWithEmptyTraceIDFallsBackToNewTrace(t *testing.T) {
+	_, span := StartWithTraceID(context.Background(), "", "legacy.resume")
+	if span.TraceID == "" {
+		t.Fatal("legacy resume should receive a generated TraceID")
+	}
+	if span.ParentSpanID != "" {
+		t.Fatalf("legacy resume root unexpectedly has parent %q", span.ParentSpanID)
+	}
+}
