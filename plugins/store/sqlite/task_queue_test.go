@@ -508,3 +508,39 @@ func TestWorkerFinalizationResetsRunningStepsAtomically(t *testing.T) {
 		})
 	}
 }
+
+
+func TestWorkerFinalizationRollsBackJobWhenStepResetFails(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	if err := store.JobStart("worker-atomic", "task", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveStep("worker-atomic", "running", "coder", "work", "running", "", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.Exec(`CREATE TRIGGER reject_worker_step_reset
+		BEFORE UPDATE OF status ON steps
+		WHEN NEW.status = 'pending'
+		BEGIN SELECT RAISE(ABORT, 'injected worker Step reset failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+
+	if updated, err := store.FailRunningJob("worker-atomic", "worker panic"); err == nil || updated {
+		t.Fatalf("worker finalization = %v, %v; want atomic failure", updated, err)
+	}
+	var jobStatus, stepStatus string
+	if err := store.DB.QueryRow("SELECT status FROM jobs WHERE id='worker-atomic'").Scan(&jobStatus); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.DB.QueryRow("SELECT status FROM steps WHERE job='worker-atomic'").Scan(&stepStatus); err != nil {
+		t.Fatal(err)
+	}
+	if jobStatus != "running" || stepStatus != "running" {
+		t.Fatalf("failed worker transaction left partial state: Job=%q Step=%q", jobStatus, stepStatus)
+	}
+}
