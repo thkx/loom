@@ -173,3 +173,23 @@ func TestSessionEventsAreIsolatedBySessionID(t *testing.T) {
 		t.Errorf("expected job-b to have 2 events, got %d", len(b))
 	}
 }
+
+
+func TestAppendEventRejectsDuplicateSessionSequence(t *testing.T) {
+	st := newTestStore(t)
+	first := eventlog.Row{ID: "seq-first", SessionID: "job-seq", Seq: 7, Kind: "user_input", Payload: `{"text":"first"}`}
+	second := eventlog.Row{ID: "seq-second", SessionID: "job-seq", Seq: 7, Kind: "model_call", Payload: `{"response":{}}`}
+	if err := st.AppendEvent(first); err != nil {
+		t.Fatalf("append first event: %v", err)
+	}
+	if err := st.AppendEvent(second); err == nil {
+		t.Fatal("expected duplicate (session_id, seq) to be rejected")
+	}
+	got, err := st.LoadEvents("job-seq")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].ID != first.ID {
+		t.Fatalf("duplicate sequence changed the durable event history: %+v", got)
+	}
+}
