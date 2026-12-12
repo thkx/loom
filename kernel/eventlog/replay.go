@@ -192,7 +192,11 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 				continue
 			}
 			if !executed {
-				pending.notExecuted[p.ID] = notExecutedReason(p.Action, p.Approved)
+				reason := notExecutedReason(p.Action, p.Approved)
+				if reason == "" {
+					reason = "tool was not executed before interruption; it is safe to reconsider this call"
+				}
+				pending.notExecuted[p.ID] = reason
 			} else {
 				pending.results[p.ID] = p.Result
 			}
