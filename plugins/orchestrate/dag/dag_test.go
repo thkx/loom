@@ -302,3 +302,69 @@ func TestExecutorRunConcurrentStepsNoDataRace(t *testing.T) {
 		t.Fatal("expected DAG to be done")
 	}
 }
+
+type persistenceFailingSaver struct{}
+
+func (persistenceFailingSaver) LoadSteps(string) (map[string]StepRow, error) {
+	return map[string]StepRow{}, nil
+}
+
+func (persistenceFailingSaver) SaveStep(job, id, agent, input, status, output, errMsg string, dependsOn []string) error {
+	if status == string(Done) || status == string(Failed) {
+		return fmt.Errorf("injected %s persistence failure", status)
+	}
+	return nil
+}
+
+type countingRunner struct {
+	calls int
+}
+
+func (r *countingRunner) Run(ctx context.Context, sess *session.Session, input string) (string, error) {
+	r.calls++
+	return "side-effect-completed:" + input, nil
+}
+
+func TestExecutorBlocksDownstreamWhenSuccessAndFailurePersistenceBothFail(t *testing.T) {
+	d, err := New("job-persistence-failure", []*Step{
+		{ID: "first", Agent: "runner"},
+		{ID: "second", Agent: "runner", DependsOn: []string{"first"}},
+	})
+	if err != nil {
+		t.Fatalf("create DAG: %v", err)
+	}
+
+	runner := &countingRunner{}
+	saveErrors := 0
+	exec := &Executor{
+		Agents: map[string]AgentRunner{"runner": runner},
+		Saver:  persistenceFailingSaver{},
+		OnSaveError: func(job, stepID string, err error) {
+			saveErrors++
+		},
+	}
+
+	failed, err := exec.Run(context.Background(), d)
+	if !errors.Is(err, ErrPersistenceBlocked) {
+		t.Fatalf("expected ErrPersistenceBlocked, got %v", err)
+	}
+	if failed == nil || failed.ID != "first" {
+		t.Fatalf("expected first step to be reported as failed, got %#v", failed)
+	}
+	if runner.calls != 1 {
+		t.Fatalf("expected only the first step to execute once, got %d calls", runner.calls)
+	}
+	if saveErrors != 2 {
+		t.Fatalf("expected both failed persistence attempts to be reported, got %d", saveErrors)
+	}
+
+	first, _ := d.State("first")
+	if first.Status != Failed || !IsPersistenceBlockedError(first.Error) {
+		t.Fatalf("expected first step to remain persistence-blocked, got %+v", first)
+	}
+	second, _ := d.State("second")
+	if second.Status != Pending {
+		t.Fatalf("expected downstream step to remain pending, got %+v", second)
+	}
+}
+
