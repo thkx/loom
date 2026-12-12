@@ -29,9 +29,9 @@ func (s *Store) AppendEvent(e eventlog.Row) error {
 	}
 	defer tx.Rollback()
 
-	if _, err := tx.Exec(`INSERT INTO session_events(id,session_id,seq,kind,ts,payload)
-		VALUES(?,?,?,?,?,?)`,
-		e.ID, e.SessionID, e.Seq, e.Kind, ts.UnixMilli(), e.Payload); err != nil {
+	if _, err := tx.Exec(`INSERT INTO session_events(id,session_id,seq,kind,ts,payload,trace_id,span_id)
+		VALUES(?,?,?,?,?,?,?,?)`,
+		e.ID, e.SessionID, e.Seq, e.Kind, ts.UnixMilli(), e.Payload, e.TraceID, e.SpanID); err != nil {
 		return err
 	}
 	var rowid int64
@@ -48,7 +48,7 @@ func (s *Store) AppendEvent(e eventlog.Row) error {
 // LoadEvents 按 session_id 读出全部事件，按 seq 升序——docs/SESSION_LOG.md 第2.2节：
 // 一个会话的事件量级不会大到需要分页，这里不做范围查询/LIMIT。
 func (s *Store) LoadEvents(sessionID string) ([]eventlog.Row, error) {
-	rows, err := s.DB.Query(`SELECT id, session_id, seq, kind, ts, payload
+	rows, err := s.DB.Query(`SELECT id, session_id, seq, kind, ts, payload, trace_id, span_id
 		FROM session_events WHERE session_id=? ORDER BY seq ASC`, sessionID)
 	if err != nil {
 		return nil, err
@@ -58,7 +58,7 @@ func (s *Store) LoadEvents(sessionID string) ([]eventlog.Row, error) {
 	for rows.Next() {
 		var r eventlog.Row
 		var ts int64
-		if err := rows.Scan(&r.ID, &r.SessionID, &r.Seq, &r.Kind, &ts, &r.Payload); err != nil {
+		if err := rows.Scan(&r.ID, &r.SessionID, &r.Seq, &r.Kind, &ts, &r.Payload, &r.TraceID, &r.SpanID); err != nil {
 			return nil, err
 		}
 		r.Time = time.UnixMilli(ts)
