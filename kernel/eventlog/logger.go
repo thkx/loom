@@ -110,6 +110,19 @@ func (l *Logger) append(ctx context.Context, kind api.SessionEventKind, payload 
 		Payload:   json.RawMessage(b),
 	}
 	if err := l.Log.Append(ctx, event); err != nil {
+		// Another Logger instance may have appended to this same SessionID after
+		// our initial sequence load. Refresh before returning so a caller that
+		// handles a uniqueness conflict can retry without this Logger remaining
+		// permanently stuck on a stale sequence number.
+		events, loadErr := l.Log.Load(ctx, l.SessionID)
+		if loadErr != nil {
+			return fmt.Errorf("append session event: %w (also failed to refresh sequence: %v)", err, loadErr)
+		}
+		for _, persisted := range events {
+			if persisted.Seq >= l.seq {
+				l.seq = persisted.Seq + 1
+			}
+		}
 		return err
 	}
 	l.seq++
