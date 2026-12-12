@@ -511,3 +511,45 @@ func TestExecutorWaitsForParallelSiblingsAndPreservesSuccessfulPersistence(t *te
 		t.Fatalf("expected sibling to execute exactly once, got %d calls", runner.callCount("sibling"))
 	}
 }
+
+
+type panickingAgentRunner struct {
+	calls int
+}
+
+func (r *panickingAgentRunner) Run(context.Context, *session.Session, string) (string, error) {
+	r.calls++
+	panic("injected runner panic")
+}
+
+func TestExecutorBlocksRecoveryAfterAgentRunnerPanic(t *testing.T) {
+	d, err := New("job-agent-panic", []*Step{
+		{ID: "first", Agent: "runner"},
+		{ID: "downstream", Agent: "runner", DependsOn: []string{"first"}},
+	})
+	if err != nil {
+		t.Fatalf("create DAG: %v", err)
+	}
+
+	runner := &panickingAgentRunner{}
+	exec := &Executor{Agents: map[string]AgentRunner{"runner": runner}}
+	failed, err := exec.Run(context.Background(), d)
+	if !errors.Is(err, ErrRecoveryBlocked) {
+		t.Fatalf("expected panic to block recovery, got %v", err)
+	}
+	if failed == nil || failed.ID != "first" {
+		t.Fatalf("expected first step to be reported as failed, got %#v", failed)
+	}
+	if runner.calls != 1 {
+		t.Fatalf("expected the panicking runner to execute once and downstream not to start, got %d calls", runner.calls)
+	}
+
+	first, _ := d.State("first")
+	if first.Status != Failed || !IsRecoveryBlockedError(first.Error) {
+		t.Fatalf("expected first step to be recovery-blocked, got %+v", first)
+	}
+	downstream, _ := d.State("downstream")
+	if downstream.Status != Pending {
+		t.Fatalf("expected downstream step to remain pending, got %+v", downstream)
+	}
+}
