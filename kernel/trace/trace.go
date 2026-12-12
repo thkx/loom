@@ -39,6 +39,7 @@ type Span struct {
 	Err          string // Status=="error" 时的错误信息
 
 	exporter Exporter
+	endOnce  sync.Once
 }
 
 // Duration 是 EndTime-StartTime；span 还没结束时返回 0。
@@ -163,18 +164,20 @@ func (s *Span) SetAttr(key string, value any) {
 // 生效（和 sync.Once 的"只做一次"是同一个考虑：调用方经常用 defer span.End(err)，
 // 如果中途也显式调用过一次，defer 那次应该是no-op，不应该覆盖已经记录的时间/状态）。
 func (s *Span) End(err error) {
-	if s == nil || !s.EndTime.IsZero() {
+	if s == nil {
 		return
 	}
-	s.EndTime = time.Now()
-	if err != nil {
-		s.Status, s.Err = "error", err.Error()
-	} else {
-		s.Status = "ok"
-	}
-	if s.exporter != nil {
-		s.exporter.Export(s)
-	}
+	s.endOnce.Do(func() {
+		s.EndTime = time.Now()
+		if err != nil {
+			s.Status, s.Err = "error", err.Error()
+		} else {
+			s.Status = "ok"
+		}
+		if s.exporter != nil {
+			s.exporter.Export(s)
+		}
+	})
 }
 
 func newID() string {
