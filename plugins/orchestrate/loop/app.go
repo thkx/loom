@@ -586,7 +586,7 @@ func (a *App) Resume(parent context.Context, jobID string) (result string, retEr
 	if err != nil {
 		return "", err
 	}
-	ctx, _ := a.Sess.Start(parent, jobID)
+	ctx, _ := a.Sess.Start(traceCtx, jobID)
 	ctx = api.WithJobID(ctx, jobID)
 	defer a.Sess.Done(jobID)
 	a.trackDAG(jobID, d)
