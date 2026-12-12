@@ -140,7 +140,9 @@ func StartWithTraceID(ctx context.Context, traceID, name string, attrs ...Attrib
 	s := &Span{TraceID: traceID, SpanID: newSpanID(), Name: name, StartTime: time.Now(),
 		Attributes: map[string]any{}, exporter: currentExporter()}
 	for _, a := range attrs {
-		s.Attributes[a.Key] = a.Value
+		if key, value, ok := safeAttribute(a.Key, a.Value); ok {
+			s.Attributes[key] = value
+		}
 	}
 	return withActive(ctx, s), s
 }
