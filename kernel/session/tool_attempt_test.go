@@ -408,3 +408,91 @@ func TestExecAllRecoversToolPanicAndPreservesUnknownOutcome(t *testing.T) {
 		t.Fatalf("panic outcome = %+v, want executed but incomplete", outcome)
 	}
 }
+
+
+func TestExecAllStopsQueuedCallsAfterUnknownOutcomeAndWaitsForSiblings(t *testing.T) {
+	gate := perm.NewGate(perm.PersonalIdentity())
+	for _, name := range []string{"panic", "sibling", "queued"} {
+		toolName := name
+		gate.RegisterOwner(toolName, func(string, json.RawMessage) (api.Action, string) {
+			return api.Allow, ""
+		})
+	}
+	panicStarted := make(chan struct{})
+	siblingStarted := make(chan struct{})
+	releaseSibling := make(chan struct{})
+	queuedStarted := make(chan struct{})
+	agent := &Agent{
+		Def: api.AgentDef{Name: "worker"},
+		Tools: map[string]*api.Tool{
+			"panic": {
+				Name: "panic", Declared: true, DefaultAction: api.Allow,
+				Fn: func(context.Context, json.RawMessage) (string, error) {
+					close(panicStarted)
+					panic("unknown external outcome")
+				},
+			},
+			"sibling": {
+				Name: "sibling", Declared: true, DefaultAction: api.Allow,
+				Fn: func(context.Context, json.RawMessage) (string, error) {
+					close(siblingStarted)
+					<-releaseSibling
+					return "sibling completed", nil
+				},
+			},
+			"queued": {
+				Name: "queued", Declared: true, DefaultAction: api.Allow,
+				Fn: func(context.Context, json.RawMessage) (string, error) {
+					close(queuedStarted)
+					return "must not run", nil
+				},
+			},
+		},
+		Gate: gate, MaxConcurrentTools: 2,
+	}
+
+	makeCall := func(id, name string) api.ToolCall {
+		return api.ToolCall{
+			ID: id,
+			Function: struct {
+				Name      string `json:"name"`
+				Arguments string `json:"arguments"`
+			}{Name: name, Arguments: "{}"},
+		}
+	}
+	type result struct {
+		messages []api.Message
+		err      error
+	}
+	done := make(chan result, 1)
+	go func() {
+		messages, err := agent.execAll(context.Background(), nil, []api.ToolCall{
+			makeCall("panic-call", "panic"),
+			makeCall("sibling-call", "sibling"),
+			makeCall("queued-call", "queued"),
+		})
+		done <- result{messages: messages, err: err}
+	}()
+
+	<-panicStarted
+	<-siblingStarted
+	close(releaseSibling)
+	got := <-done
+	if !errors.Is(got.err, ErrToolOutcomeUnknown) {
+		t.Fatalf("execAll error = %v, want unknown tool outcome", got.err)
+	}
+	if len(got.messages) != 3 {
+		t.Fatalf("execAll returned %d tool messages, want one slot per model call", len(got.messages))
+	}
+	select {
+	case <-queuedStarted:
+		t.Fatal("queued tool must not start after an in-flight sibling has an unknown outcome")
+	default:
+	}
+	if got.messages[1].Content != "sibling completed" {
+		t.Fatalf("completed sibling result was not preserved: %+v", got.messages[1])
+	}
+	if got.messages[2].Content != "" {
+		t.Fatalf("unstarted queued tool should have no fabricated result: %+v", got.messages[2])
+	}
+}
