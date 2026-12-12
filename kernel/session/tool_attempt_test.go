@@ -104,7 +104,7 @@ func TestExecToolDoesNotLaunchAfterCancellationDuringApproval(t *testing.T) {
 	_, err := agent.execTool(ctx, nil, api.ToolCall{
 		ID: "write-after-approval",
 		Function: struct {
-			Name string `json:"name"`
+			Name      string `json:"name"`
 			Arguments string `json:"arguments"`
 		}{Name: "write", Arguments: "{}"},
 	})
@@ -123,7 +123,7 @@ func TestExecToolDoesNotLaunchAfterCancellationDuringApproval(t *testing.T) {
 		t.Fatalf("expected a durable not-executed outcome event, got %+v", log.events)
 	}
 	var outcome struct {
-		Executed bool `json:"executed"`
+		Executed  bool `json:"executed"`
 		Completed bool `json:"completed"`
 	}
 	if err := json.Unmarshal(log.events[len(log.events)-1].Payload, &outcome); err != nil {
