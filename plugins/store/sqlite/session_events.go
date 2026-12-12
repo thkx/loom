@@ -15,9 +15,8 @@ import (
 // AppendEvent 在一个事务中写入 raw session event 和脱敏 search projection。
 // session_events 是只追加的日志（docs/SESSION_LOG.md 的核心设计原则），所以这里没有
 // ON CONFLICT 覆盖逻辑——和 SaveStep/Put 不一样，
-// 同一个 (session_id, seq) 理论上不应该被写两次；如果调用方真的传了重复的
-// (session_id, seq)，让它用主键 ID 冲突的方式报错，而不是静默覆盖，这样能第一时间
-// 发现调用方的序号分配逻辑有 bug，而不是悄悄丢失一条历史记录。
+// 同一个 (session_id, seq) 理论上不应该被写两次；唯一索引会拒绝重复序号，
+// 主键则拒绝重复事件 ID。两种冲突都必须显式报错，不能静默覆盖历史记录。
 func (s *Store) AppendEvent(e eventlog.Row) error {
 	ts := e.Time
 	if ts.IsZero() {
