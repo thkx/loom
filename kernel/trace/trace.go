@@ -43,7 +43,7 @@ type Span struct {
 	EndTime      time.Time // End() 调用前是零值；用 EndTime.IsZero() 判断 span 是否已经结束
 	Attributes   map[string]any
 	Status       string // "ok" | "error"；span 结束前是空字符串
-	Err          string // Status=="error" 时的错误信息
+	Err          string // Status=="error" 时的安全错误分类，不包含原始错误文本
 
 	exporter Exporter
 	endOnce  sync.Once
@@ -171,7 +171,7 @@ func (s *Span) SetAttr(key string, value any) {
 	}
 }
 
-// End 结束 span 并导出。err 为 nil 记成功，否则记错误信息。重复调用 End 只有第一次
+// End 结束 span 并导出。err 为 nil 记成功，否则只记录安全错误分类。重复调用 End 只有第一次
 // 生效（和 sync.Once 的"只做一次"是同一个考虑：调用方经常用 defer span.End(err)，
 // 如果中途也显式调用过一次，defer 那次应该是no-op，不应该覆盖已经记录的时间/状态）。
 func (s *Span) End(err error) {
