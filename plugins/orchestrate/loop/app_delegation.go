@@ -205,12 +205,15 @@ func (e delegatedChildExecutor) RecoverChild(ctx context.Context, execution dele
 	}
 }
 
-func (e delegatedChildExecutor) RunChild(ctx context.Context, execution delegation.Execution, dependencies map[string]delegation.Report) (delegation.Report, error) {
+func (e delegatedChildExecutor) RunChild(ctx context.Context, execution delegation.Execution, dependencies map[string]delegation.Report) (report delegation.Report, retErr error) {
 	a := e.app
 	if a.Sess == nil {
 		return delegation.Report{}, fmt.Errorf("session registry is unavailable")
 	}
-	childCtx, sess := a.Sess.Start(ctx, execution.ChildJobID)
+	traceCtx, span, err := a.startJobTrace(ctx, execution.ChildJobID, "orchestrate.job.child", false)
+	if err != nil { return delegation.Report{}, err }
+	defer span.End(retErr)
+	childCtx, sess := a.Sess.Start(traceCtx, execution.ChildJobID)
 	childCtx = api.WithJobID(childCtx, execution.ChildJobID)
 	defer a.Sess.Done(execution.ChildJobID)
 	setter, ok := a.Store.(interface{ SetJobAgent(string, string) error })
