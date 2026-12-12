@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/thkx/loom/kernel/api"
+	"github.com/thkx/loom/kernel/eventlog"
 	"github.com/thkx/loom/kernel/trace"
 	"github.com/thkx/loom/plugins/store/sqlite"
 )
@@ -63,6 +65,64 @@ func TestJobTraceIdentityIsInheritedAndResumedAsNewRoot(t *testing.T) {
 		t.Fatal("resume must create a new SpanID")
 	}
 	resumeSpan.End(nil)
+}
+
+func TestEventLogKeepsTraceAcrossResumeWithNewSpan(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "event-trace-resume.db")
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.JobStart("event-trace-job", "trace event resume", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	app := &App{Store: store}
+	firstCtx, firstRoot, err := app.startJobTrace(context.Background(), "event-trace-job", "job.first", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstCtx, firstAgent := trace.Start(firstCtx, "session.first")
+	logger := eventlog.New(eventlog.StoreAdapter{Backend: store}, "event-trace-job")
+	if err := logger.LogStepBoundary(firstCtx, 0); err != nil {
+		t.Fatal(err)
+	}
+	firstAgent.End(nil)
+	firstRoot.End(nil)
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	app.Store = reopened
+	resumeCtx, resumeRoot, err := app.startJobTrace(context.Background(), "event-trace-job", "job.resume", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resumeRoot.End(nil)
+	resumeCtx, resumeAgent := trace.Start(resumeCtx, "session.resume")
+	defer resumeAgent.End(nil)
+	resumedLogger := eventlog.New(eventlog.StoreAdapter{Backend: reopened}, "event-trace-job")
+	if err := resumedLogger.LogStepBoundary(resumeCtx, 1); err != nil {
+		t.Fatal(err)
+	}
+
+	events, err := (eventlog.StoreAdapter{Backend: reopened}).Load(context.Background(), "event-trace-job")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 2 {
+		t.Fatalf("got %d events, want 2", len(events))
+	}
+	if events[0].TraceID == "" || events[0].TraceID != events[1].TraceID {
+		t.Fatalf("TraceID did not survive resume: first=%q resumed=%q", events[0].TraceID, events[1].TraceID)
+	}
+	if events[0].SpanID == "" || events[1].SpanID == "" || events[0].SpanID == events[1].SpanID {
+		t.Fatalf("resume should create a new SpanID: first=%q resumed=%q", events[0].SpanID, events[1].SpanID)
+	}
 }
 
 func TestLegacyResumeDoesNotInheritCallerTrace(t *testing.T) {
