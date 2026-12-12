@@ -197,13 +197,14 @@ func (a *Agent) RunHistory(ctx context.Context, sess *Session, msgs []api.Messag
 		return "", fmt.Errorf("agent %s final summary call returned an empty response", a.Def.Name)
 	}
 	a.emitHook(ctx, sess, api.HookModelAfter, map[string]any{"route": route, "model": resp.Model})
-	if err := a.Log.LogModelCall(ctx, finalReq, *resp); err != nil {
+	checkpointErr := Checkpoint(ctx)
+	if err := a.Log.LogModelCallWithAcceptance(ctx, finalReq, *resp, checkpointErr == nil); err != nil {
 		return "", fmt.Errorf("log final summary model call: %w", err)
 	}
 	// The final summary is still a model result, not proof that the Job completed.
-	// Do not return it as success if cancellation arrived while the model was running.
-	if err := Checkpoint(ctx); err != nil {
-		return "", err
+	// A response arriving after cancellation is diagnostic only and must not be replayed as accepted.
+	if checkpointErr != nil {
+		return "", checkpointErr
 	}
 	if strings.TrimSpace(resp.Content) == "" {
 		return "", fmt.Errorf("agent %s exceeded %d tool steps", a.Def.Name, max)
