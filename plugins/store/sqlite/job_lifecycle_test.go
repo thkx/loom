@@ -149,7 +149,6 @@ func TestRecoverJobRollsBackJobWhenStepResetFails(t *testing.T) {
 	}
 }
 
-
 func TestJobEndKeepsJobAndStepStatesConsistent(t *testing.T) {
 	for _, terminal := range []string{"failed", "cancelled"} {
 		t.Run(terminal, func(t *testing.T) {
