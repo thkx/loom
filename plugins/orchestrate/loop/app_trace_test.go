@@ -2,6 +2,7 @@ package loop
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 
@@ -87,5 +88,36 @@ func TestLegacyResumeDoesNotInheritCallerTrace(t *testing.T) {
 	}
 	if resumeSpan.ParentSpanID != "" {
 		t.Fatalf("legacy resume must be a new root, got parent %q", resumeSpan.ParentSpanID)
+	}
+}
+
+type traceFailingStore struct {
+	*sqlite.Store
+}
+
+func (s traceFailingStore) GetOrCreateJobTraceID(string, string) (string, error) {
+	return "", errors.New("trace storage unavailable")
+}
+
+func TestResumeFinalizesJobWhenTraceIdentityCannotBePersisted(t *testing.T) {
+	store, err := sqlite.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.JobStart("trace-fail-job", "resume with trace storage failure", "", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	app := &App{Store: traceFailingStore{Store: store}}
+	if _, err := app.Resume(context.Background(), "trace-fail-job"); err == nil {
+		t.Fatal("expected Resume to fail when TraceID persistence is unavailable")
+	}
+	status, err := store.JobStatus("trace-fail-job")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != "failed" {
+		t.Fatalf("Job status after trace persistence failure=%q, want failed", status)
 	}
 }
