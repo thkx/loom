@@ -3,7 +3,9 @@ package sqlite
 import (
 	"context"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -332,3 +334,65 @@ func TestMemorySearchProjectionRedactsSecretsButPreservesRawEvidence(t *testing.
 		t.Fatalf("rebuild reintroduced a secret into projection: %s", rebuilt)
 	}
 }
+
+func TestRebuildEventSearchIndexConcurrentWithAppends(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "memory-rebuild-concurrent.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+	if err := store.JobStart("job-rebuild-concurrent", "rebuild concurrent index", "workspace-rebuild-concurrent", "/work/rebuild-concurrent"); err != nil {
+		t.Fatalf("create job: %v", err)
+	}
+
+	const appendCount = 64
+	const rebuildCount = 8
+	var wg sync.WaitGroup
+	errs := make(chan error, appendCount+rebuildCount)
+	for i := 0; i < appendCount; i++ {
+		wg.Add(1)
+		go func(seq int) {
+			defer wg.Done()
+			errs <- store.AppendEvent(eventlog.Row{
+				ID: "event-rebuild-concurrent-" + strconv.Itoa(seq),
+				SessionID: "job-rebuild-concurrent:step",
+				Seq: seq, Kind: "tool_call", Time: time.Unix(int64(seq+1), 0),
+				Payload: `{"text":"concurrentprojectiontoken durable evidence"}`,
+			})
+		}(i)
+	}
+	for i := 0; i < rebuildCount; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs <- store.RebuildEventSearchIndex()
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("concurrent append or index rebuild failed: %v", err)
+		}
+	}
+
+	var rawCount, projectionCount int
+	if err := store.DB.QueryRow("SELECT COUNT(*) FROM session_events WHERE session_id=?", "job-rebuild-concurrent:step").Scan(&rawCount); err != nil {
+		t.Fatalf("count raw events: %v", err)
+	}
+	if err := store.DB.QueryRow("SELECT COUNT(*) FROM session_event_search_projection WHERE session_id=?", "job-rebuild-concurrent:step").Scan(&projectionCount); err != nil {
+		t.Fatalf("count search projections: %v", err)
+	}
+	if rawCount != appendCount || projectionCount != rawCount {
+		t.Fatalf("raw/projection counts diverged: raw=%d projection=%d want=%d", rawCount, projectionCount, appendCount)
+	}
+
+	hits, err := store.SearchEvents(context.Background(), "workspace-rebuild-concurrent", "concurrentprojectiontoken", appendCount)
+	if err != nil {
+		t.Fatalf("search after concurrent rebuilds: %v", err)
+	}
+	if len(hits) != appendCount {
+		t.Fatalf("search lost events after concurrent rebuilds: got %d want %d", len(hits), appendCount)
+	}
+}
+
