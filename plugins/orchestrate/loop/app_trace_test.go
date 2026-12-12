@@ -2,6 +2,7 @@ package loop
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 
 	"github.com/thkx/loom/kernel/trace"
@@ -9,11 +10,12 @@ import (
 )
 
 func TestJobTraceIdentityIsInheritedAndResumedAsNewRoot(t *testing.T) {
-	store, err := sqlite.Open(":memory:")
+	dbPath := filepath.Join(t.TempDir(), "trace-resume.db")
+	store, err := sqlite.Open(dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	if err := store.JobStart("child-job", "child task", "", ""); err != nil {
 		t.Fatal(err)
@@ -33,6 +35,18 @@ func TestJobTraceIdentityIsInheritedAndResumedAsNewRoot(t *testing.T) {
 	}
 	childSpan.End(nil)
 	parentSpan.End(nil)
+
+	// Simulate a process restart: resume must recover the identity from SQLite,
+	// not from the previous process's in-memory context.
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	app.Store = reopened
 
 	resumeCtx, resumeSpan, err := app.startJobTrace(context.Background(), "child-job", "child.resume", true)
 	if err != nil {
