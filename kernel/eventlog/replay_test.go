@@ -55,6 +55,31 @@ func TestReplayEmptyLogReturnsEmptyIncompleteResult(t *testing.T) {
 	}
 }
 
+func TestReplayIgnoresModelResponseRejectedByCancellation(t *testing.T) {
+	accepted := false
+	events := []api.SessionEvent{
+		userInputEvent(t, 0, "answer this"),
+		{Seq: 1, Kind: api.EventModelCall, Payload: mustJSON(t, struct {
+			Request  api.Request  `json:"request"`
+			Response api.Response `json:"response"`
+			Accepted bool         `json:"accepted"`
+		}{Response: api.Response{Content: "late answer"}, Accepted: accepted})},
+	}
+	got, err := Replay(events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Complete {
+		t.Fatal("a model response rejected by cancellation must not complete replay")
+	}
+	if got.FinalAnswer != "" {
+		t.Fatalf("replay accepted cancelled response as final answer: %q", got.FinalAnswer)
+	}
+	if len(got.Messages) != 1 || got.Messages[0].Role != "user" {
+		t.Fatalf("expected only accepted input history, got %+v", got.Messages)
+	}
+}
+
 func TestReplayStopsAtFinalAnswerAndMarksComplete(t *testing.T) {
 	events := []api.SessionEvent{
 		userInputEvent(t, 0, "what is 2+2?"),
