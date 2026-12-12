@@ -35,7 +35,7 @@ func TestRotatingFileKeepsBoundedBackups(t *testing.T) {
 		}
 	}
 	for candidate, want := range map[string]string{
-		path:     "fiv\n",
+		path:      "fiv\n",
 		path + ".1": "tri\nfor\n",
 		path + ".2": "one\ntwo\n",
 	} {
