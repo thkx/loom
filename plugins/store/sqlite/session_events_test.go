@@ -239,4 +239,3 @@ func TestOpenRejectsLegacyDuplicateSessionSequencesWithoutDeletingHistory(t *tes
 		t.Fatalf("Open must not delete or rewrite ambiguous history; found %d rows", count)
 	}
 }
-
