@@ -87,6 +87,9 @@ func (w *RotatingFile) rotateLocked() error {
 		if err := os.Remove(newPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return w.reopenAfterRotationError(fmt.Errorf("remove old trace backup: %w", err))
 		}
+		if err := os.Chmod(oldPath, 0o600); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return w.reopenAfterRotationError(fmt.Errorf("restrict trace backup permissions: %w", err))
+		}
 		if err := os.Rename(oldPath, newPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return w.reopenAfterRotationError(fmt.Errorf("rotate trace backup: %w", err))
 		}
