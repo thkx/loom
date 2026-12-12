@@ -218,6 +218,7 @@ func (a *Agent) execAll(ctx context.Context, sess *Session, calls []api.ToolCall
 		}
 	}
 	var firstErr error
+	validator := a.inputValidator()
 	run := func(i int, tc api.ToolCall) error {
 		var content string
 		var err error
@@ -231,7 +232,7 @@ func (a *Agent) execAll(ctx context.Context, sess *Session, calls []api.ToolCall
 					content = "error: tool outcome unknown after panic"
 				}
 			}()
-			content, err = a.execTool(ctx, sess, tc)
+			content, err = a.execToolWithValidator(ctx, sess, tc, validator)
 		}()
 		results[i] = api.Message{Role: "tool", ToolCallID: tc.ID, Content: content}
 		return err
@@ -312,7 +313,11 @@ func (a *Agent) execAll(ctx context.Context, sess *Session, calls []api.ToolCall
 // Go 意义上的错误，是工具执行的正常结果之一，模型应该看到这段话去调整下一步。
 // span 单独跟踪"这次调用是不是真的跑成功了"（底层 t.Fn 出错，或者被 Hook/权限
 // 网关/审批拒绝），拒绝不算 span 的 error——拒绝是设计上的预期路径，不是异常。
-func (a *Agent) execTool(ctx context.Context, sess *Session, tc api.ToolCall) (result string, logErr error) {
+func (a *Agent) execTool(ctx context.Context, sess *Session, tc api.ToolCall) (string, error) {
+	return a.execToolWithValidator(ctx, sess, tc, a.inputValidator())
+}
+
+func (a *Agent) execToolWithValidator(ctx context.Context, sess *Session, tc api.ToolCall, validator *toolcontract.Validator) (result string, logErr error) {
 	name := tc.Function.Name
 	ctx, span := trace.Start(ctx, "session.Agent.execTool", trace.Attr("tool", name))
 	var toolErr error
@@ -368,7 +373,7 @@ func (a *Agent) execTool(ctx context.Context, sess *Session, tc api.ToolCall) (r
 		action, approved = "deny", false
 		return "unknown tool " + name, nil
 	}
-	if err := a.inputValidator().Validate(t.Schema, args); err != nil {
+	if err := validator.Validate(t.Schema, args); err != nil {
 		action, approved = "deny", false
 		return "invalid arguments for tool " + name + ": " + err.Error(), nil
 	}
