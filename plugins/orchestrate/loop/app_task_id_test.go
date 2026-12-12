@@ -198,7 +198,6 @@ func TestRunReservedTaskAcquiresLockBeforeStartingClaimedJob(t *testing.T) {
 	}
 }
 
-
 // TestRunDirectWithIDDoesNotAcceptResponseAfterCancellation verifies that a
 // provider response completed concurrently with cancellation is logged, but
 // cannot be accepted as a successful Job result.
@@ -281,7 +280,6 @@ func TestRunTaskDoesNotCreateJobWhenClassificationReturnsAfterCancellation(t *te
 		t.Fatalf("cancelled classification created %d Job rows, want 0", jobs)
 	}
 }
-
 
 // TestRunReservedTaskFinalizesClaimedJobWhenClassificationReturnsAfterCancellation
 // protects the queue handoff: once a claimed Job is started, cancellation before
