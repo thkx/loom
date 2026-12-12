@@ -129,10 +129,18 @@ func (l *Logger) LogUserInput(ctx context.Context, text, mode string) error {
 // LogModelCall 记一次模型请求+响应。记录完整的 Request/Response（包括工具定义列表），
 // 不是只记对话文本——docs/SESSION_LOG.md 2.1节：回放时要知道当时模型能看到哪些工具。
 func (l *Logger) LogModelCall(ctx context.Context, req api.Request, resp api.Response) error {
+	return l.LogModelCallWithAcceptance(ctx, req, resp, true)
+}
+
+// LogModelCallWithAcceptance records whether the execution loop accepted the
+// provider response after checking cancellation. Older events omit this field
+// and remain accepted for backward compatibility.
+func (l *Logger) LogModelCallWithAcceptance(ctx context.Context, req api.Request, resp api.Response, accepted bool) error {
 	return l.append(ctx, api.EventModelCall, struct {
 		Request  api.Request  `json:"request"`
 		Response api.Response `json:"response"`
-	}{Request: req, Response: resp})
+		Accepted bool         `json:"accepted"`
+	}{Request: req, Response: resp, Accepted: accepted})
 }
 
 // LogToolCall 明确记录工具函数是否实际执行；兼容旧调用方，executed=true 也视为已返回。
