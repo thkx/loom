@@ -367,3 +367,148 @@ func TestExecutorBlocksDownstreamWhenSuccessAndFailurePersistenceBothFail(t *tes
 		t.Fatalf("expected downstream step to remain pending, got %+v", second)
 	}
 }
+
+
+type siblingPersistenceSaver struct {
+	mu                    sync.Mutex
+	rows                  map[string]StepRow
+	brokenFailureAttempted chan struct{}
+}
+
+func newSiblingPersistenceSaver() *siblingPersistenceSaver {
+	return &siblingPersistenceSaver{
+		rows:                   make(map[string]StepRow),
+		brokenFailureAttempted: make(chan struct{}),
+	}
+}
+
+func (s *siblingPersistenceSaver) LoadSteps(string) (map[string]StepRow, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows := make(map[string]StepRow, len(s.rows))
+	for id, row := range s.rows {
+		row.DependsOn = append([]string(nil), row.DependsOn...)
+		rows[id] = row
+	}
+	return rows, nil
+}
+
+func (s *siblingPersistenceSaver) SaveStep(job, id, agent, input, status, output, errMsg string, dependsOn []string) error {
+	if id == "broken" && (status == string(Done) || status == string(Failed)) {
+		if status == string(Failed) {
+			close(s.brokenFailureAttempted)
+		}
+		return fmt.Errorf("injected %s persistence failure for %s", status, id)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.rows[id] = StepRow{
+		Agent: agent, Input: input, Status: status, Output: output, Error: errMsg,
+		DependsOn: append([]string(nil), dependsOn...),
+	}
+	return nil
+}
+
+type siblingPersistenceRunner struct {
+	saver *siblingPersistenceSaver
+	mu    sync.Mutex
+	calls map[string]int
+}
+
+func (r *siblingPersistenceRunner) Run(ctx context.Context, sess *session.Session, input string) (string, error) {
+	r.mu.Lock()
+	r.calls[input]++
+	r.mu.Unlock()
+
+	switch input {
+	case "broken":
+		return "external work completed", nil
+	case "sibling":
+		<-r.saver.brokenFailureAttempted
+		return "sibling result", nil
+	case "downstream":
+		return "must not run", nil
+	default:
+		return "", fmt.Errorf("unexpected input %q", input)
+	}
+}
+
+func (r *siblingPersistenceRunner) callCount(input string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.calls[input]
+}
+
+func TestExecutorWaitsForParallelSiblingsAndPreservesSuccessfulPersistence(t *testing.T) {
+	d, err := New("job-parallel-persistence-failure", []*Step{
+		{ID: "broken", Agent: "runner", Input: "broken"},
+		{ID: "sibling", Agent: "runner", Input: "sibling"},
+		{ID: "downstream", Agent: "runner", Input: "downstream", DependsOn: []string{"broken"}},
+	})
+	if err != nil {
+		t.Fatalf("create DAG: %v", err)
+	}
+
+	saver := newSiblingPersistenceSaver()
+	runner := &siblingPersistenceRunner{saver: saver, calls: make(map[string]int)}
+	exec := &Executor{
+		Agents: map[string]AgentRunner{"runner": runner},
+		Saver:  saver,
+	}
+
+	failed, err := exec.Run(context.Background(), d)
+	if !errors.Is(err, ErrPersistenceBlocked) {
+		t.Fatalf("expected persistence-blocked error, got %v", err)
+	}
+	if failed == nil || failed.ID != "broken" {
+		t.Fatalf("expected broken step to be reported as failed, got %#v", failed)
+	}
+
+	broken, _ := d.State("broken")
+	if broken.Status != Failed || !IsPersistenceBlockedError(broken.Error) {
+		t.Fatalf("expected broken step to be persistence-blocked, got %+v", broken)
+	}
+	sibling, _ := d.State("sibling")
+	if sibling.Status != Done || sibling.Output != "sibling result" {
+		t.Fatalf("expected parallel sibling to finish successfully, got %+v", sibling)
+	}
+	downstream, _ := d.State("downstream")
+	if downstream.Status != Pending {
+		t.Fatalf("expected downstream step to remain pending, got %+v", downstream)
+	}
+	if runner.callCount("downstream") != 0 {
+		t.Fatal("downstream step must not start after a batch member fails")
+	}
+
+	rows, err := saver.LoadSteps(d.JobID)
+	if err != nil {
+		t.Fatalf("load persisted steps: %v", err)
+	}
+	if rows["sibling"].Status != string(Done) || rows["sibling"].Output != "sibling result" {
+		t.Fatalf("expected successful sibling result to remain persisted, got %+v", rows["sibling"])
+	}
+	if rows["broken"].Status != string(Pending) {
+		t.Fatalf("expected failed writes to leave broken step's prior durable state unchanged, got %+v", rows["broken"])
+	}
+
+	// Resume reconstructs Step state from LoadSteps. A successfully persisted sibling
+	// must therefore remain Done and be skipped, even though another batch member failed.
+	resumedSteps := make([]*Step, 0, len(rows))
+	for id, row := range rows {
+		resumedSteps = append(resumedSteps, &Step{
+			ID: id, Agent: row.Agent, Input: row.Input, Status: Status(row.Status),
+			Output: row.Output, Error: row.Error, DependsOn: row.DependsOn,
+		})
+	}
+	resumed, err := New(d.JobID, resumedSteps)
+	if err != nil {
+		t.Fatalf("reconstruct DAG for resume: %v", err)
+	}
+	resumedSibling, _ := resumed.State("sibling")
+	if resumedSibling.Status != Done || resumedSibling.Output != "sibling result" {
+		t.Fatalf("resume must retain the persisted sibling result, got %+v", resumedSibling)
+	}
+	if runner.callCount("sibling") != 1 {
+		t.Fatalf("expected sibling to execute exactly once, got %d calls", runner.callCount("sibling"))
+	}
+}
