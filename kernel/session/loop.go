@@ -398,6 +398,13 @@ func (a *Agent) execTool(ctx context.Context, sess *Session, tc api.ToolCall) (r
 		toolCtx = api.WithJobID(ctx, sessID(sess))
 	}
 	toolCtx = api.WithToolCallID(toolCtx, tc.ID)
+	// Hooks and approval may block after the initial checkpoint. Re-check immediately
+	// before recording the attempt so cancellation during those steps cannot launch
+	// a tool after the caller has already cancelled the execution.
+	if err := Checkpoint(ctx); err != nil {
+		toolErr = err
+		return "error: " + err.Error(), err
+	}
 	// 在进入可能产生外部副作用的函数前，先持久化执行意图。写入失败时绝不调用工具；
 	// 若进程在此事件之后、结果事件之前退出，Replay 会将这次调用判定为 outcome-unknown。
 	if err := a.Log.LogToolAttemptStarted(ctx, tc.ID, name, args, t.Idempotent, t.Irreversible); err != nil {
