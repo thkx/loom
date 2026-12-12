@@ -71,6 +71,40 @@ func (f *failAttemptStartLog) Load(context.Context, string) ([]api.SessionEvent,
 	return f.events, nil
 }
 
+type cancelingApprover struct { cancel context.CancelFunc }
+func (a cancelingApprover) Request(context.Context, string, string, string, string, string) (bool, string, error) {
+	a.cancel()
+	return true, "approved concurrently with cancellation", nil
+}
+
+func TestExecToolDoesNotLaunchAfterCancellationDuringApproval(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	log := &memLog{}
+	gate := perm.NewGate(perm.PersonalIdentity())
+	gate.RegisterOwner("write", func(string, json.RawMessage) (api.Action, string) { return api.Confirm, "requires approval" })
+	called := false
+	agent := &Agent{
+		Def: api.AgentDef{Name: "worker"},
+		Tools: map[string]*api.Tool{"write": {
+			Name: "write", Declared: true, DefaultAction: api.Confirm,
+			Fn: func(context.Context, json.RawMessage) (string, error) { called = true; return "written", nil },
+		}},
+		Gate: gate, Approver: cancelingApprover{cancel: cancel},
+		Log: eventlog.New(log, "cancel-during-approval"),
+	}
+	_, err := agent.execTool(ctx, nil, api.ToolCall{
+		ID: "write-after-approval",
+		Function: struct { Name string `json:"name"`; Arguments string `json:"arguments"` }{Name: "write", Arguments: "{}"},
+	})
+	if !errors.Is(err, context.Canceled) { t.Fatalf("expected cancellation to abort tool launch, got %v", err) }
+	if called { t.Fatal("tool function must not run after cancellation during approval") }
+	for _, event := range log.events { if event.Kind == api.EventToolAttemptStarted { t.Fatal("cancelled tool must not persist an attempt-start event") } }
+	if len(log.events) == 0 || log.events[len(log.events)-1].Kind != api.EventToolCall { t.Fatalf("expected a durable not-executed outcome event, got %+v", log.events) }
+	var outcome struct { Executed bool `json:"executed"`; Completed bool `json:"completed"` }
+	if err := json.Unmarshal(log.events[len(log.events)-1].Payload, &outcome); err != nil { t.Fatal(err) }
+	if outcome.Executed || outcome.Completed { t.Fatalf("cancelled tool must be recorded as not executed: %+v", outcome) }
+}
 func TestExecToolDoesNotCallToolWhenAttemptStartCannotBePersisted(t *testing.T) {
 	log := &failAttemptStartLog{}
 	gate := perm.NewGate(perm.PersonalIdentity())
