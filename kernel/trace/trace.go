@@ -116,6 +116,34 @@ func Start(ctx context.Context, name string, attrs ...Attribute) (context.Contex
 	return withActive(ctx, s), s
 }
 
+// StartWithTraceID starts a new execution segment under an existing trace identity.
+// It deliberately creates a root span (no ParentSpanID): a resumed process cannot
+// truthfully claim continuity with an in-memory span that no longer exists.
+// An empty ID is rejected by falling back to Start, keeping callers safe for legacy Jobs.
+func StartWithTraceID(ctx context.Context, traceID, name string, attrs ...Attribute) (context.Context, *Span) {
+	if traceID == "" {
+		return Start(ctx, name, attrs...)
+	}
+	s := &Span{TraceID: traceID, SpanID: newID(), Name: name, StartTime: time.Now(),
+		Attributes: map[string]any{}, exporter: currentExporter()}
+	for _, a := range attrs {
+		s.Attributes[a.Key] = a.Value
+	}
+	return withActive(ctx, s), s
+}
+
+// TraceID returns the active span's trace identity, or an empty string when
+// the context is not currently inside a traced execution.
+func TraceID(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	if s := activeSpan(ctx); s != nil {
+		return s.TraceID
+	}
+	return ""
+}
+
 // SetAttr 在 span 结束前追加一个属性（比如模型调用真正用了哪个模型别名，这个信息要等
 // 调用返回才知道，没法在 Start 时就给出）。
 func (s *Span) SetAttr(key string, value any) {
