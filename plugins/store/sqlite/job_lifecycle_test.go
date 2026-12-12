@@ -112,3 +112,39 @@ func TestFailedJobCanBeFinalizedAfterResume(t *testing.T) {
 		t.Fatalf("resumed Job status = %q, want done", got)
 	}
 }
+
+func TestRecoverJobRollsBackJobWhenStepResetFails(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("open in-memory store: %v", err)
+	}
+	defer store.Close()
+
+	if err := store.JobStart("job-recovery-atomic", "task", "", ""); err != nil {
+		t.Fatalf("start Job: %v", err)
+	}
+	if err := store.SaveStep("job-recovery-atomic", "step-1", "general", "work", "running", "", "", nil); err != nil {
+		t.Fatalf("save running Step: %v", err)
+	}
+	if _, err := store.DB.Exec(`CREATE TRIGGER reject_recovery_step_reset
+		BEFORE UPDATE OF status ON steps
+		WHEN NEW.status = 'pending'
+		BEGIN SELECT RAISE(ABORT, 'injected Step reset failure'); END`); err != nil {
+		t.Fatalf("install failure-injection trigger: %v", err)
+	}
+
+	if _, err := store.RecoverJob("job-recovery-atomic"); err == nil {
+		t.Fatal("RecoverJob succeeded despite injected Step reset failure")
+	}
+
+	var jobStatus, stepStatus string
+	if err := store.DB.QueryRow("SELECT status FROM jobs WHERE id=?", "job-recovery-atomic").Scan(&jobStatus); err != nil {
+		t.Fatalf("read Job status: %v", err)
+	}
+	if err := store.DB.QueryRow("SELECT status FROM steps WHERE job=? AND id=?", "job-recovery-atomic", "step-1").Scan(&stepStatus); err != nil {
+		t.Fatalf("read Step status: %v", err)
+	}
+	if jobStatus != "running" || stepStatus != "running" {
+		t.Fatalf("failed recovery left partial state: Job=%q Step=%q; want running/running", jobStatus, stepStatus)
+	}
+}
