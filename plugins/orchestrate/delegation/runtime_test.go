@@ -151,7 +151,7 @@ func TestRuntimeRejectsInconsistentPersistedExecutionState(t *testing.T) {
 			children := &fakeChildren{runs: map[string]int{}}
 			runtime := Runtime{
 				Store: store, Children: children,
-				Policy: RuntimePolicy{MaxTasks: 1, MaxConcurrent: 1},
+				Policy:        RuntimePolicy{MaxTasks: 1, MaxConcurrent: 1},
 				ValidateAgent: func(string) error { return nil },
 				NewJobID:      func() string { return "replacement-must-not-be-used" },
 			}
