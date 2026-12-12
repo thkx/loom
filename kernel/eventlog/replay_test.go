@@ -340,7 +340,6 @@ func TestReplayPreservesSuccessfullyExecutedEmptyResult(t *testing.T) {
 	}
 }
 
-
 func TestReplayReconcilesUnknownAttemptWithoutLosingNeverStartedParallelCall(t *testing.T) {
 	first := toolCall("call-1", "publish", `{"item":"first"}`)
 	second := toolCall("call-2", "publish", `{"item":"second"}`)
