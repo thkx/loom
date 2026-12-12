@@ -58,7 +58,6 @@ CREATE TABLE IF NOT EXISTS session_events (
   trace_id TEXT NOT NULL DEFAULT '', span_id TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_session_events_session ON session_events(session_id, seq);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_session_events_session_seq ON session_events(session_id, seq);
 
 -- steps：DAG 执行的步骤级状态，用于 resume（文档第 11.2 节、第 5.2 节）。
 -- depends_on 以逗号分隔存成文本，骨架版本不需要专门的关系表。
@@ -156,6 +155,10 @@ func Open(path string) (*Store, error) {
 			db.Close()
 			return nil, err
 		}
+	}
+	if err := ensureSessionEventSequenceIndex(db); err != nil {
+		db.Close()
+		return nil, err
 	}
 	if err := ensureSessionEventFTS(db); err != nil {
 		db.Close()
@@ -367,6 +370,33 @@ func ensureJobWorkspaceColumns(db *sql.DB) error {
 		if err := ensureColumn(db, "jobs", column.name, column.definition); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+
+// ensureSessionEventSequenceIndex upgrades legacy session event tables only
+// after checking their existing history. Duplicate sequence numbers make replay
+// order ambiguous; refuse to rewrite or discard those events automatically.
+func ensureSessionEventSequenceIndex(db *sql.DB) error {
+	var sessionID string
+	var seq, count int
+	err := db.QueryRow(`SELECT session_id, seq, COUNT(*)
+		FROM session_events
+		GROUP BY session_id, seq
+		HAVING COUNT(*) > 1
+		ORDER BY session_id, seq
+		LIMIT 1`).Scan(&sessionID, &seq, &count)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("inspect session event sequence history: %w", err)
+	}
+	if err == nil {
+		return fmt.Errorf("cannot enforce unique session event sequence: session %q has %d events at seq %d; resolve the ambiguous history explicitly before reopening this database",
+			sessionID, count, seq)
+	}
+	if _, err := db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_session_events_session_seq
+		ON session_events(session_id, seq)`); err != nil {
+		return fmt.Errorf("create unique session event sequence index: %w", err)
 	}
 	return nil
 }
