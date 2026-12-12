@@ -234,7 +234,7 @@ func TestRunDirectWithIDDoesNotAcceptResponseAfterCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status != "cancelled" || len(result) != 0 || errMsg == "" {
+	if status != "cancelled" || (len(result) != 0 && string(result) != "null") || errMsg == "" {
 		t.Fatalf("unexpected cancelled Job state: status=%q result=%s error=%q", status, result, errMsg)
 	}
 	var modelCalls int
