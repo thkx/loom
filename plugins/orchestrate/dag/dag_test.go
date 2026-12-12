@@ -586,7 +586,7 @@ func TestExecutorBlocksRecoveryWhenEventLogReadFails(t *testing.T) {
 	if failed == nil || failed.ID != "step" || !IsRecoveryBlockedError(failed.Error) {
 		t.Fatalf("expected step to be marked recovery-blocked, got %#v", failed)
 	}
-	if runner.count() != 0 {
-		t.Fatalf("runner must not execute when prior event history cannot be read, got %d calls", runner.count())
+	if runner.calls != 0 {
+		t.Fatalf("runner must not execute when prior event history cannot be read, got %d calls", runner.calls)
 	}
 }
