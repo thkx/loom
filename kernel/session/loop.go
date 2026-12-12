@@ -40,7 +40,6 @@ type Agent struct {
 
 	// MaxConcurrentTools bounds parallel tool functions for this Agent. Zero uses the safe default.
 	MaxConcurrentTools int
-
 }
 
 func (a *Agent) inputValidator() *toolcontract.Validator {
