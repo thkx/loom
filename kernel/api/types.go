@@ -264,9 +264,9 @@ const (
 // 那样会让这个包膨胀，且每加一种 Kind 都要改 kernel/api。
 type SessionEvent struct {
 	ID        string
-	SessionID string
+	SessionID string // 对应 kernel/session.Session.ID；子会话用 "job:step" 这种复合 ID
 	TraceID   string // active execution trace; empty for untraced/legacy events
-	SpanID    string // active execution span; empty for untraced/legacy events // 对应 kernel/session.Session.ID；子会话用 "job:step" 这种复合 ID
+	SpanID    string // active execution span; empty for untraced/legacy events
 	Seq       int    // 同一 SessionID 内的序号，从 0 开始；回放按它排序，不依赖时间戳精度
 	Kind      SessionEventKind
 	Time      time.Time
