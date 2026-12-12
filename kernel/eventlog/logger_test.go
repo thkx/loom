@@ -129,8 +129,12 @@ func TestLogToolCallOmitsEmptyResult(t *testing.T) {
 	if err := json.Unmarshal(m.events[0].Payload, &raw); err != nil {
 		t.Fatalf("payload did not decode: %v", err)
 	}
-	if raw["executed"] != false { t.Errorf("expected executed=false, got %#v", raw["executed"]) }
-	if raw["result"] != "" { t.Errorf("expected explicit empty result, got %#v", raw["result"]) }
+	if raw["executed"] != false {
+		t.Errorf("expected executed=false, got %#v", raw["executed"])
+	}
+	if raw["result"] != "" {
+		t.Errorf("expected explicit empty result, got %#v", raw["result"])
+	}
 }
 
 func TestLogStepBoundaryRecordsStepNumber(t *testing.T) {
