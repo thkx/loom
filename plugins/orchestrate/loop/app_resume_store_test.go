@@ -123,6 +123,22 @@ func TestResumeValidatesDAGMarkerBeforeEmptyStepFallback(t *testing.T) {
 	}
 }
 
+
+func TestResumeFailsClosedWhenStoreCannotRecoverJob(t *testing.T) {
+	store := newFakeJobStore()
+	store.tasks["unrecoverable-job"] = "resume task"
+	store.statuses["unrecoverable-job"] = "claimed"
+	app := &App{Store: store}
+
+	_, err := app.Resume(context.Background(), "unrecoverable-job")
+	if err == nil || !strings.Contains(err.Error(), "cannot recover Job lifecycle") {
+		t.Fatalf("expected Resume to reject a Store without recovery support, got %v", err)
+	}
+	if len(store.ended) != 0 {
+		t.Fatalf("Resume without durable recovery support must not change Job lifecycle: %v", store.ended)
+	}
+}
+
 func TestResumeJobWithNoSavedStepsIsRejected(t *testing.T) {
 	store := newFakeJobStore()
 	store.tasks["job1"] = "do something"
