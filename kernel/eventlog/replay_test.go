@@ -262,6 +262,60 @@ func TestReplayExplainsToolNotExecutedBeforeAttemptStart(t *testing.T) {
 	}
 }
 
+func TestReplayPreservesCompletedParallelToolResultAfterReconciliation(t *testing.T) {
+	first := toolCall("call-1", "publish", `{"item":"first"}`)
+	second := toolCall("call-2", "publish", `{"item":"second"}`)
+	events := []api.SessionEvent{
+		modelCallEvent(t, 0, "", []api.ToolCall{first, second}),
+		{Seq: 1, Kind: api.EventToolAttemptStarted, Payload: mustJSON(t, map[string]any{
+			"id": "call-1", "name": "publish", "args": first.Function.Arguments,
+			"idempotent": false, "irreversible": true,
+		})},
+		{Seq: 2, Kind: api.EventToolAttemptStarted, Payload: mustJSON(t, map[string]any{
+			"id": "call-2", "name": "publish", "args": second.Function.Arguments,
+			"idempotent": false, "irreversible": true,
+		})},
+		{Seq: 3, Kind: api.EventToolCall, Payload: mustJSON(t, map[string]any{
+			"id": "call-2", "result": "second published", "executed": true, "completed": true,
+			"action": "allow", "approved": true,
+		})},
+	}
+
+	before, err := Replay(events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(before.UnknownToolAttempts) != 1 || before.UnknownToolAttempts[0].ID != "call-1" {
+		t.Fatalf("expected only call-1 to remain unknown, got %+v", before.UnknownToolAttempts)
+	}
+	if len(before.Messages) != 0 {
+		t.Fatalf("must not expose a partial tool round before unknown outcome is reconciled: %+v", before.Messages)
+	}
+
+	events = append(events, api.SessionEvent{
+		Seq: 4, Kind: api.EventToolAttemptReconciled, Payload: mustJSON(t, map[string]any{
+			"id": "call-1", "resolution": "not_executed",
+			"detail": "operator verified the publish request was never sent",
+		}),
+	})
+	after, err := Replay(events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after.UnknownToolAttempts) != 0 {
+		t.Fatalf("expected reconciliation to resolve all unknown attempts, got %+v", after.UnknownToolAttempts)
+	}
+	if len(after.Messages) != 3 || after.Messages[1].Role != "assistant" {
+		t.Fatalf("expected the original assistant message and both tool results, got %+v", after.Messages)
+	}
+	if after.Messages[2].ToolCallID != "call-1" || !strings.Contains(after.Messages[2].Content, "safe to reconsider") {
+		t.Fatalf("reconciled call must be safe to reconsider, got %+v", after.Messages[2])
+	}
+	if after.Messages[3].ToolCallID != "call-2" || after.Messages[3].Content != "second published" {
+		t.Fatalf("completed parallel result must remain intact, got %+v", after.Messages[3])
+	}
+}
+
 func TestReplayPreservesSuccessfullyExecutedEmptyResult(t *testing.T) {
 	tc := toolCall("empty-call", "write_file", "{}")
 	events := []api.SessionEvent{
