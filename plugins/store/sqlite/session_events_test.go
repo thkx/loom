@@ -1,8 +1,8 @@
 package sqlite
 
 import (
-	"path/filepath"
 	"database/sql"
+	"path/filepath"
 	"testing"
 	"time"
 
