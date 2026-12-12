@@ -247,6 +247,22 @@ func TestRunDirectWithIDDoesNotAcceptResponseAfterCancellation(t *testing.T) {
 	if modelCalls != 1 {
 		t.Fatalf("completed provider response should remain logged, got %d model-call events", modelCalls)
 	}
+	var payload string
+	if err := store.DB.QueryRow(
+		"SELECT payload FROM session_events WHERE session_id=? AND kind=? ORDER BY seq DESC LIMIT 1",
+		jobID, string(api.EventModelCall),
+	).Scan(&payload); err != nil {
+		t.Fatal(err)
+	}
+	var modelEvent struct {
+		Accepted *bool `json:"accepted"`
+	}
+	if err := json.Unmarshal([]byte(payload), &modelEvent); err != nil {
+		t.Fatal(err)
+	}
+	if modelEvent.Accepted == nil || *modelEvent.Accepted {
+		t.Fatal("direct response returned after cancellation must be persisted as unaccepted")
+	}
 }
 
 // TestRunTaskDoesNotCreateJobWhenClassificationReturnsAfterCancellation
