@@ -369,13 +369,15 @@ func (a *App) runDAG(parent context.Context, task string) (result string, retErr
 			retErr = errors.Join(retErr, fmt.Errorf("run DAG %s: release Job lock: %w", jobID, err))
 		}
 	}()
-	ctx, _ := a.Sess.Start(traceCtx, jobID)
-	ctx = api.WithJobID(ctx, jobID) // 每个 DAG 步骤都跑在 "job:step" 子会话里，顶层任务 ID 要显式往下传
-	defer a.Sess.Done(jobID)
-
 	if err := a.Store.JobStart(jobID, task, a.WorkspaceID, a.WorkspacePath); err != nil {
 		return "", err
 	}
+	traceCtx, span, err := a.startJobTrace(parent, jobID, "orchestrate.job.dag", false)
+	if err != nil { return "", err }
+	defer span.End(retErr)
+	ctx, _ := a.Sess.Start(traceCtx, jobID)
+	ctx = api.WithJobID(ctx, jobID) // 每个 DAG 步骤都跑在 "job:step" 子会话里，顶层任务 ID 要显式往下传
+	defer a.Sess.Done(jobID)
 
 	d, err := a.Plan.Plan(ctx, jobID, task)
 	if err != nil {
