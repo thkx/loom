@@ -281,3 +281,43 @@ func TestRunTaskDoesNotCreateJobWhenClassificationReturnsAfterCancellation(t *te
 		t.Fatalf("cancelled classification created %d Job rows, want 0", jobs)
 	}
 }
+
+
+// TestRunReservedTaskFinalizesClaimedJobWhenClassificationReturnsAfterCancellation
+// protects the queue handoff: once a claimed Job is started, cancellation before
+// execution must still persist a terminal cancelled state.
+func TestRunReservedTaskFinalizesClaimedJobWhenClassificationReturnsAfterCancellation(t *testing.T) {
+	store, err := sqlite.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	const jobID = "cancelled-reserved-job"
+	if err := store.ReserveJob(jobID, "queued task", "workspace-1", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if claimed, err := store.ClaimQueuedJob(jobID); err != nil || !claimed {
+		t.Fatalf("claim reserved Job = %v, %v", claimed, err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	app := &App{
+		Store: store,
+		Classify: &intent.Classifier{FallbackCall: func(context.Context, api.Request) (*api.Response, error) {
+			cancel()
+			return &api.Response{Content: "single_agent"}, nil
+		}},
+	}
+	if got, err := app.RunReservedTask(ctx, jobID, "general", "task requiring fallback classification"); !errors.Is(err, context.Canceled) || got != "" {
+		t.Fatalf("RunReservedTask = (%q, %v), want empty result and context.Canceled", got, err)
+	}
+
+	status, _, errMsg, err := store.JobResult(jobID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != "cancelled" || errMsg == "" {
+		t.Fatalf("claimed Job after cancellation: status=%q error=%q, want cancelled with reason", status, errMsg)
+	}
+}
