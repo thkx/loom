@@ -212,7 +212,7 @@ func (e delegatedChildExecutor) RunChild(ctx context.Context, execution delegati
 	}
 	traceCtx, span, err := a.startJobTrace(ctx, execution.ChildJobID, "orchestrate.job.child", false)
 	if err != nil {
-		return delegation.Report{}, err
+		return delegation.Report{}, a.finishJob(execution.ChildJobID, "failed", 0, nil, err)
 	}
 	defer span.End(retErr)
 	childCtx, sess := a.Sess.Start(traceCtx, execution.ChildJobID)
