@@ -257,7 +257,9 @@ func (s *Store) Recover() (int64, error) {
 	}
 	// 步骤本身不标记失败：resume 时要按"已完成的步骤跳过，running/pending 的步骤重跑"处理，
 	// 所以只把悬空的 running 步骤退回 pending，而不是标记失败（文档第 11.2 节"崩溃/中断"）。
-	s.DB.Exec(`UPDATE steps SET status='pending' WHERE status='running'`)
+	s.DB.Exec(`UPDATE steps SET status='pending'
+		WHERE status='running'
+		AND EXISTS (SELECT 1 FROM jobs WHERE jobs.id=steps.job AND jobs.status='failed')`)
 	return r.RowsAffected()
 }
 
