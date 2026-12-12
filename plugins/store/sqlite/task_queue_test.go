@@ -406,3 +406,55 @@ func TestGetOrCreateJobTraceIDRejectsMissingJob(t *testing.T) {
 		t.Fatal("expected missing Job error")
 	}
 }
+
+func TestWorkerFailureCanFinalizeClaimedJobBeforeExecutionStarts(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	for _, tc := range []struct {
+		name, terminal, reason string
+		cancel                 bool
+	}{
+		{name: "failed", terminal: "failed", reason: "lock acquisition failed"},
+		{name: "cancelled", terminal: "cancelled", reason: "worker shutdown", cancel: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			id := "claimed-" + tc.name
+			if err := store.ReserveJob(id, "task", "", ""); err != nil {
+				t.Fatal(err)
+			}
+			if claimed, err := store.ClaimQueuedJob(id); err != nil || !claimed {
+				t.Fatalf("claim = %v, %v", claimed, err)
+			}
+
+			var updated bool
+			if tc.cancel {
+				updated, err = store.CancelRunningJob(id, tc.reason)
+			} else {
+				updated, err = store.FailRunningJob(id, tc.reason)
+			}
+			if err != nil || !updated {
+				t.Fatalf("finalize claimed Job = %v, %v", updated, err)
+			}
+			status, _, reason, err := store.JobResult(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if status != tc.terminal || reason != tc.reason {
+				t.Fatalf("Job result = %q/%q, want %q/%q", status, reason, tc.terminal, tc.reason)
+			}
+			if tc.cancel {
+				if updated, err := store.FailRunningJob(id, "late failure"); err != nil || updated {
+					t.Fatalf("late failure overwrote cancelled Job: updated=%v err=%v", updated, err)
+				}
+			} else {
+				if updated, err := store.CancelRunningJob(id, "late cancellation"); err != nil || updated {
+					t.Fatalf("late cancellation overwrote failed Job: updated=%v err=%v", updated, err)
+				}
+			}
+		})
+	}
+}
