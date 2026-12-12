@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS session_events (
   trace_id TEXT NOT NULL DEFAULT '', span_id TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_session_events_session ON session_events(session_id, seq);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_session_events_session_seq ON session_events(session_id, seq);
 
 -- steps：DAG 执行的步骤级状态，用于 resume（文档第 11.2 节、第 5.2 节）。
 -- depends_on 以逗号分隔存成文本，骨架版本不需要专门的关系表。
