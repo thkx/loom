@@ -104,7 +104,7 @@ A local diagnostic export may include trace IDs, event IDs, sanitized error clas
 ## 6. Privacy, security, and retention
 
 - Never expose raw SessionEvent payloads through public APIs or HTML.
-- Never record API keys, authorization headers, cookies, full prompts, model completions, tool arguments, or tool results in span attributes.
+- Trace attributes are filtered at the `kernel/trace` API boundary: payload-like keys (prompts, completions, requests, arguments, results, etc.) and non-scalar values are dropped; scalar strings are secret-redacted and capped at 256 bytes. Error spans record only a stable error class (including cancellation/deadline/permission classes), never arbitrary `err.Error()` text.
 - Event-log raw payload access remains a privileged internal recovery/debug operation; UI consumes sanitized projections.
 - Keep workspace authorization checks before reading or recovering any Job.
 - Local trace files, if enabled, use mode `0600`, rotate at 10 MiB, and retain at most three numbered backups. A single JSONL span record is capped at 64 KiB; oversized error text and attributes are omitted while trace/span IDs and outcome remain. The default remains opt-in, and `stderr` is an explicit unbounded operator-selected destination.
