@@ -128,8 +128,8 @@ func main() {
 }
 
 const (
-	traceFileMaxBytes int64 = 10 << 20
-	traceFileBackupCount    = 3
+	traceFileMaxBytes    int64 = 10 << 20
+	traceFileBackupCount       = 3
 )
 
 // setupTracing 按 LOOM_TRACE 环境变量配置 kernel/trace 的导出目标：
