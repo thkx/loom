@@ -138,11 +138,23 @@ func (a *Agent) RunHistory(ctx context.Context, sess *Session, msgs []api.Messag
 		req := api.Request{Route: route, Messages: msgs, Tools: toolDefs, Temperature: a.Def.Temp}
 		resp, err := a.Call(ctx, req)
 		if err != nil {
+			if checkpointErr := Checkpoint(ctx); checkpointErr != nil {
+				return "", checkpointErr
+			}
 			return "", err
+		}
+		if resp == nil {
+			return "", fmt.Errorf("agent %s model call returned an empty response", a.Def.Name)
 		}
 		a.emitHook(ctx, sess, api.HookModelAfter, map[string]any{"route": route, "model": resp.Model})
 		if err := a.Log.LogModelCall(ctx, req, *resp); err != nil {
 			return "", fmt.Errorf("log model call: %w", err)
+		}
+		// A model client may return a response even after its context was cancelled.
+		// Persist the completed call for diagnostics, then honor cancellation before
+		// accepting its answer or executing any returned tool calls.
+		if err := Checkpoint(ctx); err != nil {
+			return "", err
 		}
 
 		if len(resp.ToolCalls) == 0 || len(toolDefs) == 0 {
@@ -176,6 +188,9 @@ func (a *Agent) RunHistory(ctx context.Context, sess *Session, msgs []api.Messag
 	}
 	resp, err := a.Call(ctx, finalReq)
 	if err != nil {
+		if checkpointErr := Checkpoint(ctx); checkpointErr != nil {
+			return "", checkpointErr
+		}
 		return "", fmt.Errorf("agent %s final summary call: %w", a.Def.Name, err)
 	}
 	if resp == nil {
@@ -184,6 +199,11 @@ func (a *Agent) RunHistory(ctx context.Context, sess *Session, msgs []api.Messag
 	a.emitHook(ctx, sess, api.HookModelAfter, map[string]any{"route": route, "model": resp.Model})
 	if err := a.Log.LogModelCall(ctx, finalReq, *resp); err != nil {
 		return "", fmt.Errorf("log final summary model call: %w", err)
+	}
+	// The final summary is still a model result, not proof that the Job completed.
+	// Do not return it as success if cancellation arrived while the model was running.
+	if err := Checkpoint(ctx); err != nil {
+		return "", err
 	}
 	if strings.TrimSpace(resp.Content) == "" {
 		return "", fmt.Errorf("agent %s exceeded %d tool steps", a.Def.Name, max)
