@@ -340,3 +340,24 @@ func TestTraceAttributeValuesAreBoundedAndScalarOnly(t *testing.T) {
 		t.Fatal("structured arbitrary values must not enter trace attributes")
 	}
 }
+
+func TestEndSanitizesDirectAttributeMapMutations(t *testing.T) {
+	_, span := Start(context.Background(), "direct-mutation")
+	span.Attributes["prompt"] = "private prompt"
+	span.Attributes["credential"] = "secret"
+	span.Attributes["route"] = "Bearer abcdefghijklmnopqrstuvwxyz"
+	span.Attributes["safe_flag"] = true
+	span.End(nil)
+	if _, ok := span.Attributes["prompt"]; ok {
+		t.Fatal("directly assigned prompt must be removed before export")
+	}
+	if _, ok := span.Attributes["credential"]; ok {
+		t.Fatal("directly assigned credential must be removed before export")
+	}
+	if got := span.Attributes["route"]; got != "[REDACTED]" {
+		t.Fatalf("directly assigned secret value = %#v, want redacted", got)
+	}
+	if span.Attributes["safe_flag"] != true {
+		t.Fatalf("safe scalar attribute was lost: %+v", span.Attributes)
+	}
+}
