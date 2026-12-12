@@ -311,7 +311,9 @@ func (a *App) runSingleAgentWithTraceAndIDMode(parent context.Context, jobID, ag
 		}
 	}
 	ctx, span, err := a.startJobTrace(parent, jobID, "orchestrate.job", false)
-	if err != nil { return "", err }
+	if err != nil {
+		return "", err
+	}
 	defer span.End(retErr)
 	ctx, sess := a.Sess.Start(ctx, jobID)
 	ctx = api.WithJobID(ctx, jobID) // 顶层任务 ID，facts 等共享状态按它隔离（见 kernel/session.Agent.execTool 的说明）
@@ -375,7 +377,9 @@ func (a *App) runDAG(parent context.Context, task string) (result string, retErr
 		return "", err
 	}
 	traceCtx, span, err := a.startJobTrace(parent, jobID, "orchestrate.job.dag", false)
-	if err != nil { return "", err }
+	if err != nil {
+		return "", err
+	}
 	defer span.End(retErr)
 	ctx, _ := a.Sess.Start(traceCtx, jobID)
 	ctx = api.WithJobID(ctx, jobID) // 每个 DAG 步骤都跑在 "job:step" 子会话里，顶层任务 ID 要显式往下传
@@ -560,7 +564,9 @@ func (a *App) Resume(parent context.Context, jobID string) (result string, retEr
 		}
 	}
 	traceCtx, traceSpan, err := a.startJobTrace(parent, jobID, "orchestrate.job.resume", true)
-	if err != nil { return "", err }
+	if err != nil {
+		return "", err
+	}
 	defer traceSpan.End(retErr)
 	rows, err := a.Store.LoadSteps(jobID)
 	if err != nil {
