@@ -354,9 +354,9 @@ func TestRebuildEventSearchIndexConcurrentWithAppends(t *testing.T) {
 		go func(seq int) {
 			defer wg.Done()
 			errs <- store.AppendEvent(eventlog.Row{
-				ID: "event-rebuild-concurrent-" + strconv.Itoa(seq),
+				ID:        "event-rebuild-concurrent-" + strconv.Itoa(seq),
 				SessionID: "job-rebuild-concurrent:step",
-				Seq: seq, Kind: "tool_call", Time: time.Unix(int64(seq+1), 0),
+				Seq:       seq, Kind: "tool_call", Time: time.Unix(int64(seq+1), 0),
 				Payload: `{"text":"concurrentprojectiontoken durable evidence"}`,
 			})
 		}(i)
@@ -395,4 +395,3 @@ func TestRebuildEventSearchIndexConcurrentWithAppends(t *testing.T) {
 		t.Fatalf("search lost events after concurrent rebuilds: got %d want %d", len(hits), appendCount)
 	}
 }
-
