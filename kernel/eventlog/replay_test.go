@@ -407,3 +407,16 @@ func TestReplayRejectsUnknownEventKind(t *testing.T) {
 		t.Fatalf("expected unknown event kind to fail closed, got %v", err)
 	}
 }
+
+
+func TestReplayRejectsUserInputInsideUnfinishedToolRound(t *testing.T) {
+	tc := toolCall("call-1", "write_file", `{"path":"result.txt"}`)
+	events := []api.SessionEvent{
+		userInputEvent(t, 0, "write a file"),
+		modelCallEvent(t, 1, "", []api.ToolCall{tc}),
+		userInputEvent(t, 2, "actually change the filename"),
+	}
+	if _, err := Replay(events); err == nil || !strings.Contains(err.Error(), "interrupts an unfinished tool round") {
+		t.Fatalf("expected interrupted tool round to fail closed, got %v", err)
+	}
+}
