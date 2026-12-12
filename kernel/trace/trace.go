@@ -14,15 +14,22 @@
 //     先把"关键路径有没有被追踪到"这个问题解决，"追踪数据最终去哪"是可以后续替换的实现细节。
 //
 // 使用方式：ctx, span := trace.Start(ctx, "router.Do", trace.Attr("route", route));
-// defer span.End(err)——err 为 nil 时 span.Status 是 "ok"，否则是 "error" 并记录 err.Error()。
+// defer span.End(err)。导出的属性经过敏感字段过滤和长度限制；错误只记录稳定分类，
+// 不记录 err.Error()，避免 provider/tool 错误把凭证、请求内容或用户数据带入诊断文件。
 package trace
 
 import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
+	"os"
+	"reflect"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/thkx/loom/kernel/security"
 )
 
 // Span 是一次操作的记录。字段都是导出的，方便 Exporter 实现读取——这个包本身不序列化
@@ -112,7 +119,9 @@ func Start(ctx context.Context, name string, attrs ...Attribute) (context.Contex
 		s.TraceID = newTraceID()
 	}
 	for _, a := range attrs {
-		s.Attributes[a.Key] = a.Value
+		if key, value, ok := safeAttribute(a.Key, a.Value); ok {
+			s.Attributes[key] = value
+		}
 	}
 	return withActive(ctx, s), s
 }
@@ -157,7 +166,9 @@ func (s *Span) SetAttr(key string, value any) {
 	if s.Attributes == nil {
 		s.Attributes = map[string]any{}
 	}
-	s.Attributes[key] = value
+	if safeKey, safeValue, ok := safeAttribute(key, value); ok {
+		s.Attributes[safeKey] = safeValue
+	}
 }
 
 // End 结束 span 并导出。err 为 nil 记成功，否则记错误信息。重复调用 End 只有第一次
@@ -170,7 +181,7 @@ func (s *Span) End(err error) {
 	s.endOnce.Do(func() {
 		s.EndTime = time.Now()
 		if err != nil {
-			s.Status, s.Err = "error", err.Error()
+			s.Status, s.Err = "error", safeErrorClass(err)
 		} else {
 			s.Status = "ok"
 		}
@@ -193,4 +204,52 @@ func randomID(size int) string {
 		return hex.EncodeToString(fallback)
 	}
 	return hex.EncodeToString(b)
+}
+
+const maxTraceAttributeStringBytes = 256
+
+// safeAttribute filters payload-like fields and bounds scalar values before
+// they can reach any exporter. Trace attributes are diagnostic metadata only.
+func safeAttribute(key string, value any) (string, any, bool) {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return "", nil, false
+	}
+	normalized := strings.ToLower(strings.NewReplacer("-", "", "_", "", ".", "").Replace(key))
+	for _, sensitive := range []string{
+		"prompt", "completion", "content", "argument", "args", "result", "output",
+		"message", "request", "response", "authorization", "token", "secret",
+		"password", "credential", "private", "payload", "body", "input", "query", "data",
+	} {
+		if strings.Contains(normalized, sensitive) {
+			return "", nil, false
+		}
+	}
+	switch v := value.(type) {
+	case string:
+		v = security.RedactMemoryPayload(v)
+		if len(v) > maxTraceAttributeStringBytes {
+			v = v[:maxTraceAttributeStringBytes]
+		}
+		return key, v, true
+	case bool, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64:
+		return key, value, true
+	default:
+		return "", nil, false
+	}
+}
+
+// safeErrorClass records a stable class, never the arbitrary error message.
+// Provider and tool errors can embed request bodies, credentials, or user data.
+func safeErrorClass(err error) string {
+	switch {
+	case errors.Is(err, context.Canceled):
+		return "context_canceled"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "deadline_exceeded"
+	case errors.Is(err, os.ErrPermission):
+		return "permission_denied"
+	default:
+		return "error:" + reflect.TypeOf(err).String()
+	}
 }
