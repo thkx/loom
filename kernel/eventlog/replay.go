@@ -207,6 +207,12 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 
 		case api.EventStepBoundary:
 			// 纯粹的标记，不影响回放逻辑（docs/SESSION_LOG.md 2.1节）。
+
+		default:
+			// Unknown event kinds may carry execution facts this version does not
+			// understand. Ignoring them could turn an incomplete history into a
+			// replayable one and repeat external side effects.
+			return ReplayResult{}, fmt.Errorf("unsupported session event kind %q at seq %d", ev.Kind, ev.Seq)
 		}
 	}
 
