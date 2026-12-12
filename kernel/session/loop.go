@@ -41,20 +41,15 @@ type Agent struct {
 	// MaxConcurrentTools bounds parallel tool functions for this Agent. Zero uses the safe default.
 	MaxConcurrentTools int
 
-	validatorState *agentValidatorState
-}
-
-type agentValidatorState struct {
-	once      sync.Once
-	validator *toolcontract.Validator
+	// validatorOnce protects lazy validator initialization when tool calls execute concurrently.
+	// Keep the Once directly on Agent: lazily allocating a pointer to Once is itself racy.
+	validatorOnce sync.Once
+	validator     *toolcontract.Validator
 }
 
 func (a *Agent) inputValidator() *toolcontract.Validator {
-	if a.validatorState == nil {
-		a.validatorState = &agentValidatorState{}
-	}
-	a.validatorState.once.Do(func() { a.validatorState.validator = toolcontract.NewValidator() })
-	return a.validatorState.validator
+	a.validatorOnce.Do(func() { a.validator = toolcontract.NewValidator() })
+	return a.validator
 }
 
 // Run 执行一次 ReAct 循环，并在每一步开始时检查 Inbox（Steer/Interrupt，文档第 4 节）。
