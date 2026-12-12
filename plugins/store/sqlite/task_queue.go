@@ -131,42 +131,48 @@ func (s *Store) listQueuedJobs(workspaceID *string, limit int) ([]QueuedJob, err
 // fails before RunReservedTask can acquire the execution lock, so both claimed
 // and running states are eligible. It never overwrites a terminal state.
 func (s *Store) FailRunningJob(id, reason string) (bool, error) {
-	if strings.TrimSpace(id) == "" {
-		return false, fmt.Errorf("job ID is required")
-	}
-	if strings.TrimSpace(reason) == "" {
-		reason = "worker execution failed"
-	}
-	result, err := s.DB.Exec(`UPDATE jobs SET status='failed',error=?,ended_at=?
-		WHERE id=? AND status IN ('claimed','running')`, reason, time.Now().Unix(), id)
-	if err != nil {
-		return false, fmt.Errorf("fail running Job %s: %w", id, err)
-	}
-	updated, err := result.RowsAffected()
-	if err != nil {
-		return false, fmt.Errorf("inspect failed Job %s: %w", id, err)
-	}
-	return updated == 1, nil
+	return s.finalizeWorkerJob(id, "failed", reason, "worker execution failed")
 }
 
 // CancelRunningJob records an explicit cancellation without conflating it with
-// execution failure. A worker may be cancelled while its Job is still claimed
-// (before the runner acquires the execution lock), so both active states qualify.
+// execution failure. Both claimed and running Jobs may be cancelled by a worker.
 func (s *Store) CancelRunningJob(id, reason string) (bool, error) {
+	return s.finalizeWorkerJob(id, "cancelled", reason, "execution cancelled")
+}
+
+// finalizeWorkerJob atomically records the worker's terminal outcome and reopens
+// any interrupted Steps for a later explicit resume. Completed Steps are untouched.
+func (s *Store) finalizeWorkerJob(id, status, reason, defaultReason string) (bool, error) {
 	if strings.TrimSpace(id) == "" {
 		return false, fmt.Errorf("job ID is required")
 	}
 	if strings.TrimSpace(reason) == "" {
-		reason = "execution cancelled"
+		reason = defaultReason
 	}
-	result, err := s.DB.Exec(`UPDATE jobs SET status='cancelled',error=?,ended_at=?
-		WHERE id=? AND status IN ('claimed','running')`, reason, time.Now().Unix(), id)
+	tx, err := s.DB.Begin()
 	if err != nil {
-		return false, fmt.Errorf("cancel running Job %s: %w", id, err)
+		return false, fmt.Errorf("begin %s Job %s: %w", status, id, err)
+	}
+	defer tx.Rollback()
+
+	result, err := tx.Exec(`UPDATE jobs SET status=?,error=?,ended_at=?
+		WHERE id=? AND status IN ('claimed','running')`, status, reason, time.Now().Unix(), id)
+	if err != nil {
+		return false, fmt.Errorf("%s Job %s: %w", status, id, err)
 	}
 	updated, err := result.RowsAffected()
 	if err != nil {
-		return false, fmt.Errorf("inspect cancelled Job %s: %w", id, err)
+		return false, fmt.Errorf("inspect %s Job %s: %w", status, id, err)
 	}
-	return updated == 1, nil
+	if updated != 1 {
+		return false, nil
+	}
+	if _, err := tx.Exec(`UPDATE steps SET status='pending', updated_at=?
+		WHERE job=? AND status='running'`, time.Now().Unix(), id); err != nil {
+		return false, fmt.Errorf("reset running Steps for %s Job %s: %w", status, id, err)
+	}
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("commit %s Job %s: %w", status, id, err)
+	}
+	return true, nil
 }
