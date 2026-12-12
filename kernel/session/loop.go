@@ -227,8 +227,7 @@ func (a *Agent) execAll(ctx context.Context, sess *Session, calls []api.ToolCall
 		}
 	}
 	var firstErr error
-	var errMu sync.Mutex
-	run := func(i int, tc api.ToolCall) {
+	run := func(i int, tc api.ToolCall) error {
 		var content string
 		var err error
 		func() {
@@ -244,19 +243,12 @@ func (a *Agent) execAll(ctx context.Context, sess *Session, calls []api.ToolCall
 			content, err = a.execTool(ctx, sess, tc)
 		}()
 		results[i] = api.Message{Role: "tool", ToolCallID: tc.ID, Content: content}
-		if err != nil {
-			errMu.Lock()
-			if firstErr == nil {
-				firstErr = fmt.Errorf("tool call %s failed or has an unknown outcome: %w", tc.ID, err)
-			}
-			errMu.Unlock()
-		}
+		return err
 	}
 	if serial {
 		for i, tc := range calls {
-			run(i, tc)
-			if firstErr != nil {
-				return results, firstErr
+			if err := run(i, tc); err != nil {
+				return results, fmt.Errorf("tool call %s failed or has an unknown outcome: %w", tc.ID, err)
 			}
 		}
 		return results, nil
@@ -272,25 +264,49 @@ func (a *Agent) execAll(ctx context.Context, sess *Session, calls []api.ToolCall
 		limit = len(calls)
 	}
 
-	// A fixed worker pool bounds both active tool functions and goroutine count.
-	// Results remain indexed by the model's original tool-call order.
+	// Dispatch at most limit calls initially. A completed call frees one slot;
+	// only then may the dispatcher launch another. Once any call has an error or
+	// unknown outcome, no queued calls are started, while already-running siblings
+	// are allowed to finish and persist their outcomes.
 	type queuedCall struct {
 		index int
 		call  api.ToolCall
 	}
+	type taskResult struct {
+		callID string
+		err    error
+	}
 	queue := make(chan queuedCall)
+	completed := make(chan taskResult)
 	var wg sync.WaitGroup
 	for worker := 0; worker < limit; worker++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			for item := range queue {
-				run(item.index, item.call)
+				err := run(item.index, item.call)
+				completed <- taskResult{callID: item.call.ID, err: err}
 			}
 		}()
 	}
-	for i, tc := range calls {
-		queue <- queuedCall{index: i, call: tc}
+
+	next, active := 0, 0
+	for next < len(calls) && active < limit {
+		queue <- queuedCall{index: next, call: calls[next]}
+		next++
+		active++
+	}
+	for active > 0 {
+		result := <-completed
+		active--
+		if result.err != nil && firstErr == nil {
+			firstErr = fmt.Errorf("tool call %s failed or has an unknown outcome: %w", result.callID, result.err)
+		}
+		if firstErr == nil && next < len(calls) {
+			queue <- queuedCall{index: next, call: calls[next]}
+			next++
+			active++
+		}
 	}
 	close(queue)
 	wg.Wait()
