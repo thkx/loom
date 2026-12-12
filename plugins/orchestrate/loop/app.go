@@ -236,12 +236,15 @@ func (a *App) runDirectWithIDMode(parent context.Context, jobID, task string, tr
 		}()
 	}
 
-	ctx := api.WithJobID(parent, jobID)
 	if !reserved {
 		if err := a.Store.JobStart(jobID, task, a.WorkspaceID, a.WorkspacePath); err != nil {
 			return "", err
 		}
 	}
+	ctx, span, err := a.startJobTrace(parent, jobID, "orchestrate.job.direct", false)
+	if err != nil { return "", err }
+	defer span.End(retErr)
+	ctx = api.WithJobID(ctx, jobID)
 	if setter, ok := a.Store.(interface{ SetJobAgent(string, string) error }); ok {
 		if err := setter.SetJobAgent(jobID, "direct"); err != nil {
 			return "", a.finishJob(jobID, "failed", 0, nil, fmt.Errorf("persist direct Agent identity: %w", err))
@@ -300,7 +303,10 @@ func (a *App) runSingleAgentWithTraceAndIDMode(parent context.Context, jobID, ag
 			}
 		}()
 	}
-	ctx, sess := a.Sess.Start(parent, jobID)
+	ctx, span, err := a.startJobTrace(parent, jobID, "orchestrate.job", false)
+	if err != nil { return "", err }
+	defer span.End(retErr)
+	ctx, sess := a.Sess.Start(ctx, jobID)
 	ctx = api.WithJobID(ctx, jobID) // 顶层任务 ID，facts 等共享状态按它隔离（见 kernel/session.Agent.execTool 的说明）
 	defer a.Sess.Done(jobID)
 
@@ -365,7 +371,7 @@ func (a *App) runDAG(parent context.Context, task string) (result string, retErr
 			retErr = errors.Join(retErr, fmt.Errorf("run DAG %s: release Job lock: %w", jobID, err))
 		}
 	}()
-	ctx, _ := a.Sess.Start(parent, jobID)
+	ctx, _ := a.Sess.Start(traceCtx, jobID)
 	ctx = api.WithJobID(ctx, jobID) // 每个 DAG 步骤都跑在 "job:step" 子会话里，顶层任务 ID 要显式往下传
 	defer a.Sess.Done(jobID)
 
@@ -551,12 +557,15 @@ func (a *App) Resume(parent context.Context, jobID string) (result string, retEr
 			return "", fmt.Errorf("resume %s: 恢复任务状态失败: %w", jobID, err)
 		}
 	}
+	traceCtx, traceSpan, err := a.startJobTrace(parent, jobID, "orchestrate.job.resume", true)
+	if err != nil { return "", err }
+	defer traceSpan.End(retErr)
 	rows, err := a.Store.LoadSteps(jobID)
 	if err != nil {
 		return "", err
 	}
 	if len(rows) == 0 {
-		return a.resumeSingleAgent(parent, jobID, task)
+		return a.resumeSingleAgent(traceCtx, jobID, task)
 	}
 	if validator, ok := a.Store.(interface{ ValidatePlan(string, int) error }); ok {
 		if err := validator.ValidatePlan(jobID, len(rows)); err != nil {
