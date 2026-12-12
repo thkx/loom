@@ -305,7 +305,7 @@ func TestReplayPreservesCompletedParallelToolResultAfterReconciliation(t *testin
 	if len(after.UnknownToolAttempts) != 0 {
 		t.Fatalf("expected reconciliation to resolve all unknown attempts, got %+v", after.UnknownToolAttempts)
 	}
-	if len(after.Messages) != 3 || after.Messages[1].Role != "assistant" {
+	if len(after.Messages) != 3 || after.Messages[0].Role != "assistant" {
 		t.Fatalf("expected the original assistant message and both tool results, got %+v", after.Messages)
 	}
 	if after.Messages[2].ToolCallID != "call-1" || !strings.Contains(after.Messages[2].Content, "safe to reconsider") {
