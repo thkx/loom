@@ -143,7 +143,6 @@ func TestSavePlanCannotDropOrRewriteCompletedStep(t *testing.T) {
 	}
 }
 
-
 func TestValidatePlanRejectsAllStepRowsMissing(t *testing.T) {
 	store, err := Open(":memory:")
 	if err != nil {
