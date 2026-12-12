@@ -145,3 +145,29 @@ func TestSetDefaultExporterNilFallsBackToNoop(t *testing.T) {
 	_, s := Start(context.Background(), "op")
 	s.End(nil) // must not panic even though we passed nil to SetDefaultExporter
 }
+
+func TestJSONLExporterBoundsLargeSpanAttributes(t *testing.T) {
+	var buf bytes.Buffer
+	exporter := NewJSONLExporter(&buf)
+	_, span := Start(context.Background(), "large-span", Attr("payload", strings.Repeat("x", 128<<10)))
+	span.End(nil)
+	exporter.Export(span)
+
+	line := strings.TrimSpace(buf.String())
+	if len(line)+1 > maxJSONLSpanBytes {
+		t.Fatalf("JSONL record size = %d, exceeds %d-byte limit", len(line)+1, maxJSONLSpanBytes)
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal([]byte(line), &parsed); err != nil {
+		t.Fatalf("decode bounded span: %v", err)
+	}
+	if parsed["truncated"] != true {
+		t.Fatalf("expected truncated marker, got %+v", parsed)
+	}
+	if _, ok := parsed["attributes"]; ok {
+		t.Fatalf("oversized attributes should be omitted: %+v", parsed)
+	}
+	if parsed["trace_id"] == "" || parsed["span_id"] == "" || parsed["status"] != "ok" {
+		t.Fatalf("bounded record lost correlation/status fields: %+v", parsed)
+	}
+}
