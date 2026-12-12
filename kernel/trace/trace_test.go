@@ -152,11 +152,14 @@ func TestSetDefaultExporterNilFallsBackToNoop(t *testing.T) {
 func TestJSONLExporterBoundsLargeSpanAttributes(t *testing.T) {
 	var buf bytes.Buffer
 	exporter := NewJSONLExporter(&buf)
-	_, span := Start(context.Background(), "large-span")
-	// Exercise the exporter's final size guard independently of Start's
+	// Exercise the exporter's final size guard independently of Span.End's
 	// attribute filtering and per-value bounds.
-	span.Attributes["diagnostic"] = strings.Repeat("x", 128<<10)
-	span.End(nil)
+	now := time.Now()
+	span := &Span{
+		TraceID: "trace", SpanID: "span", Name: "large-span",
+		StartTime: now, EndTime: now, Status: "ok",
+		Attributes: map[string]any{"diagnostic": strings.Repeat("x", 128<<10)},
+	}
 	exporter.Export(span)
 
 	line := strings.TrimSpace(buf.String())
