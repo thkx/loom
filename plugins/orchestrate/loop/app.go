@@ -604,13 +604,16 @@ func (a *App) Resume(parent context.Context, jobID string) (result string, retEr
 	if err != nil {
 		return "", err
 	}
-	if len(rows) == 0 {
-		return a.resumeSingleAgent(traceCtx, jobID, task)
-	}
+	// Validate the durable plan marker before interpreting an empty step set as
+	// a legacy single-Agent Job. Otherwise deleting every row from a marked DAG
+	// would bypass the completeness check and resume through the wrong executor.
 	if validator, ok := a.Store.(interface{ ValidatePlan(string, int) error }); ok {
 		if err := validator.ValidatePlan(jobID, len(rows)); err != nil {
 			return "", fmt.Errorf("任务 %s 的 DAG 计划完整性校验失败: %w", jobID, err)
 		}
+	}
+	if len(rows) == 0 {
+		return a.resumeSingleAgent(traceCtx, jobID, task)
 	}
 	var steps []*dag.Step
 	for id, row := range rows {
