@@ -15,7 +15,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/thkx/loom/kernel/api"
@@ -52,10 +54,19 @@ func New(log api.SessionLog, sessionID string) *Logger {
 	return &Logger{Log: log, SessionID: sessionID}
 }
 
-// newEventID 生成事件 ID。
+var eventIDFallbackSequence atomic.Uint64
+
+// newEventID 生成事件 ID。随机源不可用时使用进程内单调序列兜底，
+// 避免所有事件退化为相同的全零 ID 并触发持久化主键冲突。
 func newEventID() string {
+	return newEventIDFrom(rand.Reader)
+}
+
+func newEventIDFrom(reader io.Reader) string {
 	b := make([]byte, 8)
-	rand.Read(b)
+	if _, err := io.ReadFull(reader, b); err != nil {
+		return fmt.Sprintf("fallback-%x-%x", time.Now().UnixNano(), eventIDFallbackSequence.Add(1))
+	}
 	return hex.EncodeToString(b)
 }
 
