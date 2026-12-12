@@ -56,6 +56,9 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 	for _, ev := range events {
 		switch ev.Kind {
 		case api.EventUserInput:
+			if pending != nil || len(started) > 0 {
+				return ReplayResult{}, fmt.Errorf("user input at seq %d interrupts an unfinished tool round", ev.Seq)
+			}
 			var p struct {
 				Text string `json:"text"`
 				Mode string `json:"mode"`
