@@ -29,6 +29,7 @@ import (
 	"github.com/thkx/loom/kernel/perm"
 	"github.com/thkx/loom/kernel/plugin"
 	"github.com/thkx/loom/kernel/session"
+	"github.com/thkx/loom/kernel/trace"
 	"github.com/thkx/loom/plugins/approval"
 	"github.com/thkx/loom/plugins/llm/router"
 	"github.com/thkx/loom/plugins/orchestrate/dag"
@@ -592,6 +593,27 @@ func (a *App) Resume(parent context.Context, jobID string) (result string, retEr
 		return "", err
 	}
 	return out, nil
+}
+
+// startJobTrace persists a Job-level trace identity before execution. A normal child
+// inherits its active parent trace; a resumed Job starts a new root segment with the
+// persisted identity because its previous process-local parent span no longer exists.
+func (a *App) startJobTrace(parent context.Context, jobID, name string, resumed bool) (context.Context, *trace.Span, error) {
+	store, ok := a.Store.(interface { GetOrCreateJobTraceID(string, string) (string, error) })
+	if !ok {
+		ctx, span := trace.Start(parent, name, trace.Attr("job_id", jobID))
+		return ctx, span, nil
+	}
+	candidate := trace.TraceID(parent)
+	if candidate == "" { candidate = trace.NewTraceID() }
+	traceID, err := store.GetOrCreateJobTraceID(jobID, candidate)
+	if err != nil { return nil, nil, fmt.Errorf("persist Job trace identity: %w", err) }
+	if !resumed && trace.TraceID(parent) == traceID {
+		ctx, span := trace.Start(parent, name, trace.Attr("job_id", jobID))
+		return ctx, span, nil
+	}
+	ctx, span := trace.StartWithTraceID(parent, traceID, name, trace.Attr("job_id", jobID), trace.Attr("resumed", resumed))
+	return ctx, span, nil
 }
 
 // terminalJobStatus distinguishes confirmed cancellation from ordinary execution failure.
