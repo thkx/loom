@@ -145,7 +145,7 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	if err := ensureColumn(db, "jobs", "trace_id", "TEXT NOT NULL DEFAULT "+ ""); err != nil {
+	if err := ensureColumn(db, "jobs", "trace_id", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		db.Close()
 		return nil, err
 	}
