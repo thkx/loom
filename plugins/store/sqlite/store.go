@@ -54,7 +54,8 @@ CREATE INDEX IF NOT EXISTS idx_events_job ON events(job, id);
 -- （同一毫秒内快速发生的多个事件，ts 可能相同，seq 保证顺序不丢）。
 CREATE TABLE IF NOT EXISTS session_events (
   id TEXT PRIMARY KEY, session_id TEXT NOT NULL, seq INTEGER NOT NULL,
-  kind TEXT NOT NULL, ts INTEGER NOT NULL, payload TEXT NOT NULL
+  kind TEXT NOT NULL, ts INTEGER NOT NULL, payload TEXT NOT NULL,
+  trace_id TEXT NOT NULL DEFAULT '', span_id TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_session_events_session ON session_events(session_id, seq);
 
@@ -148,6 +149,12 @@ func Open(path string) (*Store, error) {
 	if err := ensureColumn(db, "jobs", "trace_id", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		db.Close()
 		return nil, err
+	}
+	for _, column := range []string{"trace_id", "span_id"} {
+		if err := ensureColumn(db, "session_events", column, "TEXT NOT NULL DEFAULT ''"); err != nil {
+			db.Close()
+			return nil, err
+		}
 	}
 	if err := ensureSessionEventFTS(db); err != nil {
 		db.Close()
