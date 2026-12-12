@@ -442,7 +442,13 @@ func (s *Store) JobEnd(id, status string, spent float64, result any, errMsg stri
 	if err != nil {
 		return fmt.Errorf("encode job %s result: %w", id, err)
 	}
-	updated, err := s.DB.Exec(`UPDATE jobs SET status=?,spent=?,result=?,error=?,ended_at=?
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return fmt.Errorf("begin finish job %s: %w", id, err)
+	}
+	defer tx.Rollback()
+
+	updated, err := tx.Exec(`UPDATE jobs SET status=?,spent=?,result=?,error=?,ended_at=?
 		WHERE id=? AND status IN ('running','failed')`,
 		status, spent, string(b), errMsg, time.Now().Unix(), id)
 	if err != nil {
@@ -454,6 +460,22 @@ func (s *Store) JobEnd(id, status string, spent float64, result any, errMsg stri
 	}
 	if rows != 1 {
 		return fmt.Errorf("job %s is missing or no longer finishable; terminal transition was not applied", id)
+	}
+
+	if status == "done" {
+		var running int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM steps WHERE job=? AND status='running'`, id).Scan(&running); err != nil {
+			return fmt.Errorf("inspect running steps before completing job %s: %w", id, err)
+		}
+		if running != 0 {
+			return fmt.Errorf("cannot complete job %s while %d steps are still running", id, running)
+		}
+	} else if _, err := tx.Exec(`UPDATE steps SET status='pending', updated_at=?
+		WHERE job=? AND status='running'`, time.Now().Unix(), id); err != nil {
+		return fmt.Errorf("reset running steps while finishing job %s: %w", id, err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit finish job %s: %w", id, err)
 	}
 	return nil
 }
