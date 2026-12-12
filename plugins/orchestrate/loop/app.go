@@ -181,7 +181,12 @@ func (a *App) RunReservedTask(parent context.Context, jobID, agentName, task str
 	return a.runTask(parent, jobID, agentName, task, true)
 }
 
-func (a *App) runTask(parent context.Context, jobID, agentName, task string, reserved bool) (string, error) {
+func (a *App) runTask(parent context.Context, jobID, agentName, task string, reserved bool) (result string, retErr error) {
+	// Keep classification and the resulting Job execution in one trace. The Job
+	// span is created below, after classification chooses the execution path.
+	parent, taskSpan := trace.Start(parent, "orchestrate.task", trace.Attr("job_id", jobID))
+	defer taskSpan.End(retErr)
+
 	tier := intent.Tier1Single
 	var classificationTrace *intent.ClassificationTrace
 	if a.Classify != nil {
