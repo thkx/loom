@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+	"sync"
 
 	"github.com/thkx/loom/kernel/coord"
-	"sync"
 )
 
 // RuntimeStore is the narrow durable boundary needed by the delegation scheduler.
