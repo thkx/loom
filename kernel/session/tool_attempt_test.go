@@ -368,7 +368,6 @@ func TestExecToolMarksSpanErrorWhenOutcomeCannotBePersisted(t *testing.T) {
 	}
 }
 
-
 func TestExecAllRecoversToolPanicAndPreservesUnknownOutcome(t *testing.T) {
 	log := &memLog{}
 	gate := perm.NewGate(perm.PersonalIdentity())
