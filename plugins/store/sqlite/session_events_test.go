@@ -286,3 +286,76 @@ func TestAppendEventConcurrentWritesPreserveEverySequence(t *testing.T) {
 		}
 	}
 }
+
+func TestAppendEventAcrossStoreInstancesRejectsDuplicateSequence(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "duplicate-sequence-multi-store.db")
+	first, err := Open(path)
+	if err != nil {
+		t.Fatalf("open first store: %v", err)
+	}
+	defer first.Close()
+	second, err := Open(path)
+	if err != nil {
+		t.Fatalf("open second store: %v", err)
+	}
+	defer second.Close()
+	if err := first.JobStart("job-duplicate-multi", "duplicate sequence race", "workspace-duplicate-multi", "/work/duplicate-multi"); err != nil {
+		t.Fatalf("create job: %v", err)
+	}
+
+	start := make(chan struct{})
+	errs := make(chan error, 2)
+	var wg sync.WaitGroup
+	for i, store := range []*Store{first, second} {
+		wg.Add(1)
+		go func(i int, store *Store) {
+			defer wg.Done()
+			<-start
+			errs <- store.AppendEvent(eventlog.Row{
+				ID:        fmt.Sprintf("duplicate-race-%d", i),
+				SessionID: "job-duplicate-multi:step",
+				Seq:       0,
+				Kind:      "tool_call",
+				Time:      time.Unix(int64(i+1), 0),
+				Payload:   fmt.Sprintf(`{"text":"duplicate sequence contender %d"}`, i),
+			})
+		}(i, store)
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+
+	successes, failures := 0, 0
+	for err := range errs {
+		if err == nil {
+			successes++
+		} else {
+			failures++
+		}
+	}
+	if successes != 1 || failures != 1 {
+		t.Fatalf("same sequence race must have exactly one winner: successes=%d failures=%d", successes, failures)
+	}
+
+	events, err := first.LoadEvents("job-duplicate-multi:step")
+	if err != nil {
+		t.Fatalf("load events after duplicate sequence race: %v", err)
+	}
+	if len(events) != 1 {
+		t.Fatalf("duplicate sequence race changed append-only history: %+v", events)
+	}
+	var projectionCount int
+	if err := second.DB.QueryRow("SELECT COUNT(*) FROM session_event_search_projection WHERE session_id=?", "job-duplicate-multi:step").Scan(&projectionCount); err != nil {
+		t.Fatalf("count search projections: %v", err)
+	}
+	if projectionCount != 1 {
+		t.Fatalf("failed append must not leave a projection: got %d rows", projectionCount)
+	}
+	hits, err := second.SearchEvents(context.Background(), "workspace-duplicate-multi", "duplicate sequence contender", 10)
+	if err != nil {
+		t.Fatalf("search after duplicate sequence race: %v", err)
+	}
+	if len(hits) != 1 || hits[0].Event.ID != events[0].ID {
+		t.Fatalf("search projection does not match the winning raw event: events=%+v hits=%+v", events, hits)
+	}
+}
