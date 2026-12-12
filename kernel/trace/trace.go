@@ -116,6 +116,9 @@ func Start(ctx context.Context, name string, attrs ...Attribute) (context.Contex
 	return withActive(ctx, s), s
 }
 
+// NewTraceID returns a fresh trace identity suitable for durable Job metadata.
+func NewTraceID() string { return newID() }
+
 // StartWithTraceID starts a new execution segment under an existing trace identity.
 // It deliberately creates a root span (no ParentSpanID): a resumed process cannot
 // truthfully claim continuity with an in-memory span that no longer exists.
