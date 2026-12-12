@@ -148,6 +148,18 @@ func TraceID(ctx context.Context) string {
 	return ""
 }
 
+// SpanID returns the active span identity, or an empty string when the context
+// is not currently inside a traced execution.
+func SpanID(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	if s := activeSpan(ctx); s != nil {
+		return s.SpanID
+	}
+	return ""
+}
+
 // SetAttr 在 span 结束前追加一个属性（比如模型调用真正用了哪个模型别名，这个信息要等
 // 调用返回才知道，没法在 Start 时就给出）。
 func (s *Span) SetAttr(key string, value any) {
