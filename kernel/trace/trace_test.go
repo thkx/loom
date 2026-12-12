@@ -6,7 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestStartCreatesNewTraceWithoutParent(t *testing.T) {
@@ -169,5 +172,93 @@ func TestJSONLExporterBoundsLargeSpanAttributes(t *testing.T) {
 	}
 	if parsed["trace_id"] == "" || parsed["span_id"] == "" || parsed["status"] != "ok" {
 		t.Fatalf("bounded record lost correlation/status fields: %+v", parsed)
+	}
+}
+
+func TestStartWithTraceIDCreatesNewRootSegment(t *testing.T) {
+	const traceID = "stable-trace-id"
+	ctx, resumed := StartWithTraceID(context.Background(), traceID, "job.resume")
+	if resumed.TraceID != traceID {
+		t.Fatalf("TraceID = %q, want %q", resumed.TraceID, traceID)
+	}
+	if resumed.ParentSpanID != "" {
+		t.Fatalf("resumed segment must be a new root span, got parent %q", resumed.ParentSpanID)
+	}
+	if resumed.SpanID == "" {
+		t.Fatal("resumed segment has no SpanID")
+	}
+	_, child := Start(ctx, "child")
+	if child.TraceID != traceID {
+		t.Fatalf("child TraceID = %q, want %q", child.TraceID, traceID)
+	}
+	if child.ParentSpanID != resumed.SpanID {
+		t.Fatalf("child parent = %q, want resumed span %q", child.ParentSpanID, resumed.SpanID)
+	}
+}
+
+func TestTraceIDReturnsActiveIdentity(t *testing.T) {
+	const traceID = "stable-trace-id"
+	ctx, _ := StartWithTraceID(context.Background(), traceID, "job.resume")
+	if got := TraceID(ctx); got != traceID {
+		t.Fatalf("TraceID(ctx) = %q, want %q", got, traceID)
+	}
+	if got := TraceID(context.Background()); got != "" {
+		t.Fatalf("TraceID on untraced context = %q, want empty", got)
+	}
+}
+
+func TestStartWithEmptyTraceIDFallsBackToNewTrace(t *testing.T) {
+	_, span := StartWithTraceID(context.Background(), "", "legacy.resume")
+	if span.TraceID == "" {
+		t.Fatal("legacy resume should receive a generated TraceID")
+	}
+	if span.ParentSpanID != "" {
+		t.Fatalf("legacy resume root unexpectedly has parent %q", span.ParentSpanID)
+	}
+}
+
+type countingExporter struct {
+	calls atomic.Int32
+}
+
+func (e *countingExporter) Export(*Span) {
+	e.calls.Add(1)
+}
+
+func TestEndIsConcurrentSafeAndExportsOnce(t *testing.T) {
+	exporter := &countingExporter{}
+	span := &Span{StartTime: time.Now(), exporter: exporter}
+	const callers = 64
+	var wg sync.WaitGroup
+	wg.Add(callers)
+	for i := 0; i < callers; i++ {
+		go func() {
+			defer wg.Done()
+			span.End(nil)
+		}()
+	}
+	wg.Wait()
+	if got := exporter.calls.Load(); got != 1 {
+		t.Fatalf("export calls = %d, want exactly 1", got)
+	}
+	if span.EndTime.IsZero() || span.Status != "ok" {
+		t.Fatalf("span was not finalized: %+v", span)
+	}
+}
+
+func TestTraceAndSpanIDsUseStandardWidths(t *testing.T) {
+	ctx, root := Start(context.Background(), "root")
+	if len(root.TraceID) != 32 {
+		t.Fatalf("TraceID width = %d hex chars, want 32", len(root.TraceID))
+	}
+	if len(root.SpanID) != 16 {
+		t.Fatalf("SpanID width = %d hex chars, want 16", len(root.SpanID))
+	}
+	_, child := Start(ctx, "child")
+	if len(child.TraceID) != 32 || len(child.SpanID) != 16 {
+		t.Fatalf("child IDs have non-standard widths: trace=%d span=%d", len(child.TraceID), len(child.SpanID))
+	}
+	if got := len(NewTraceID()); got != 32 {
+		t.Fatalf("NewTraceID width = %d hex chars, want 32", got)
 	}
 }

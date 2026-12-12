@@ -145,6 +145,10 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	if err := ensureColumn(db, "jobs", "trace_id", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if err := ensureSessionEventFTS(db); err != nil {
 		db.Close()
 		return nil, err
@@ -272,6 +276,26 @@ func (s *Store) JobStart(id, task, workspaceID, workspacePath string) error {
 	_, err := s.DB.Exec(`INSERT INTO jobs(id,task,status,workspace_id,workspace_path,created_at) VALUES(?,?,?,?,?,?)`,
 		id, task, "running", workspaceID, workspacePath, time.Now().Unix())
 	return err
+}
+
+// GetOrCreateJobTraceID assigns one stable trace identity to a durable Job.
+// Existing identities win so concurrent entry points cannot split a Job across traces.
+func (s *Store) GetOrCreateJobTraceID(id, candidate string) (string, error) {
+	if strings.TrimSpace(id) == "" || strings.TrimSpace(candidate) == "" {
+		return "", fmt.Errorf("job ID and candidate trace ID are required")
+	}
+	_, err := s.DB.Exec("UPDATE jobs SET trace_id=? WHERE id=? AND (trace_id IS NULL OR length(trace_id)=0)", candidate, id)
+	if err != nil {
+		return "", fmt.Errorf("persist trace identity for Job %s: %w", id, err)
+	}
+	var traceID string
+	if err := s.DB.QueryRow("SELECT trace_id FROM jobs WHERE id=?", id).Scan(&traceID); err != nil {
+		return "", fmt.Errorf("read trace identity for Job %s: %w", id, err)
+	}
+	if strings.TrimSpace(traceID) == "" {
+		return "", fmt.Errorf("Job %s has no persisted trace identity", id)
+	}
+	return traceID, nil
 }
 
 // JobStatus returns the durable lifecycle state used to authorize Resume.

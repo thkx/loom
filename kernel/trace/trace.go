@@ -6,12 +6,12 @@
 // 实现，不需要改任何调用方代码（kernel/session、plugins/llm/router 等已经在用这层抽象）。
 //
 // 为什么不直接接 OTel：
-//   1. go.opentelemetry.io/otel 这次没有被加进 go.mod——这个开发环境没有 Go 工具链，
-//      没法真的跑一次 `go get` 验证模块版本能解析、`go.sum` 是对的；盲目手写一个
-//      go.sum 条目，一旦哈希不对会在用户环境里直接编译失败，比"没有真正的 OTel"更糟。
-//   2. 抽象层本身的价值不依赖具体后端：span/属性/父子关系这套概念无论导出到 OTel
-//      Collector、还是导出到一个 JSON 文件、还是接到别的追踪系统，调用方代码都一样。
-//      先把"关键路径有没有被追踪到"这个问题解决，"追踪数据最终去哪"是可以后续替换的实现细节。
+//  1. go.opentelemetry.io/otel 这次没有被加进 go.mod——这个开发环境没有 Go 工具链，
+//     没法真的跑一次 `go get` 验证模块版本能解析、`go.sum` 是对的；盲目手写一个
+//     go.sum 条目，一旦哈希不对会在用户环境里直接编译失败，比"没有真正的 OTel"更糟。
+//  2. 抽象层本身的价值不依赖具体后端：span/属性/父子关系这套概念无论导出到 OTel
+//     Collector、还是导出到一个 JSON 文件、还是接到别的追踪系统，调用方代码都一样。
+//     先把"关键路径有没有被追踪到"这个问题解决，"追踪数据最终去哪"是可以后续替换的实现细节。
 //
 // 使用方式：ctx, span := trace.Start(ctx, "router.Do", trace.Attr("route", route));
 // defer span.End(err)——err 为 nil 时 span.Status 是 "ok"，否则是 "error" 并记录 err.Error()。
@@ -39,6 +39,7 @@ type Span struct {
 	Err          string // Status=="error" 时的错误信息
 
 	exporter Exporter
+	endOnce  sync.Once
 }
 
 // Duration 是 EndTime-StartTime；span 还没结束时返回 0。
@@ -103,17 +104,48 @@ func currentExporter() Exporter {
 // 它们再调 Start 就会正确地挂在这个 span 下面。
 func Start(ctx context.Context, name string, attrs ...Attribute) (context.Context, *Span) {
 	parent := activeSpan(ctx)
-	s := &Span{SpanID: newID(), Name: name, StartTime: time.Now(),
+	s := &Span{SpanID: newSpanID(), Name: name, StartTime: time.Now(),
 		Attributes: map[string]any{}, exporter: currentExporter()}
 	if parent != nil {
 		s.TraceID, s.ParentSpanID = parent.TraceID, parent.SpanID
 	} else {
-		s.TraceID = newID()
+		s.TraceID = newTraceID()
 	}
 	for _, a := range attrs {
 		s.Attributes[a.Key] = a.Value
 	}
 	return withActive(ctx, s), s
+}
+
+// NewTraceID returns a fresh trace identity suitable for durable Job metadata.
+func NewTraceID() string { return newTraceID() }
+
+// StartWithTraceID starts a new execution segment under an existing trace identity.
+// It deliberately creates a root span (no ParentSpanID): a resumed process cannot
+// truthfully claim continuity with an in-memory span that no longer exists.
+// An empty ID is rejected by falling back to Start, keeping callers safe for legacy Jobs.
+func StartWithTraceID(ctx context.Context, traceID, name string, attrs ...Attribute) (context.Context, *Span) {
+	if traceID == "" {
+		return Start(ctx, name, attrs...)
+	}
+	s := &Span{TraceID: traceID, SpanID: newSpanID(), Name: name, StartTime: time.Now(),
+		Attributes: map[string]any{}, exporter: currentExporter()}
+	for _, a := range attrs {
+		s.Attributes[a.Key] = a.Value
+	}
+	return withActive(ctx, s), s
+}
+
+// TraceID returns the active span's trace identity, or an empty string when
+// the context is not currently inside a traced execution.
+func TraceID(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	if s := activeSpan(ctx); s != nil {
+		return s.TraceID
+	}
+	return ""
 }
 
 // SetAttr 在 span 结束前追加一个属性（比如模型调用真正用了哪个模型别名，这个信息要等
@@ -132,24 +164,33 @@ func (s *Span) SetAttr(key string, value any) {
 // 生效（和 sync.Once 的"只做一次"是同一个考虑：调用方经常用 defer span.End(err)，
 // 如果中途也显式调用过一次，defer 那次应该是no-op，不应该覆盖已经记录的时间/状态）。
 func (s *Span) End(err error) {
-	if s == nil || !s.EndTime.IsZero() {
+	if s == nil {
 		return
 	}
-	s.EndTime = time.Now()
-	if err != nil {
-		s.Status, s.Err = "error", err.Error()
-	} else {
-		s.Status = "ok"
-	}
-	if s.exporter != nil {
-		s.exporter.Export(s)
-	}
+	s.endOnce.Do(func() {
+		s.EndTime = time.Now()
+		if err != nil {
+			s.Status, s.Err = "error", err.Error()
+		} else {
+			s.Status = "ok"
+		}
+		if s.exporter != nil {
+			s.exporter.Export(s)
+		}
+	})
 }
 
-func newID() string {
-	b := make([]byte, 8)
+func newTraceID() string { return randomID(16) }
+
+func newSpanID() string { return randomID(8) }
+
+func randomID(size int) string {
+	b := make([]byte, size)
 	if _, err := rand.Read(b); err != nil {
-		return hex.EncodeToString([]byte(time.Now().String()))
+		// Preserve the requested width even when the system RNG is unavailable.
+		fallback := make([]byte, size)
+		copy(fallback, []byte(time.Now().UTC().Format("20060102150405.000000000")))
+		return hex.EncodeToString(fallback)
 	}
 	return hex.EncodeToString(b)
 }
