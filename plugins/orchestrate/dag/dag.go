@@ -468,7 +468,7 @@ func (e *Executor) runOne(ctx context.Context, d *DAG, st *Step) {
 			ctx = eventlog.WithResumeHistory(ctx, replayed)
 		}
 	}
-	out, err := ag.Run(ctx, sess, input)
+	out, err := runAgentSafely(ctx, ag, sess, input)
 	if err != nil {
 		stepErr = err
 		errMsg := err.Error()
@@ -498,6 +498,18 @@ func (e *Executor) runOne(ctx context.Context, d *DAG, st *Step) {
 		}
 	}
 	e.notifyDone(d, st.ID)
+}
+
+// runAgentSafely contains a panic at the AgentRunner boundary. A panic may occur
+// after an external side effect has started, so it must be treated as an unknown
+// outcome rather than an ordinary agent error that the planner may retry.
+func runAgentSafely(ctx context.Context, agent AgentRunner, sess *session.Session, input string) (output string, err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			err = fmt.Errorf("%w: agent runner panicked; external side effects cannot be ruled out: %v", session.ErrToolOutcomeUnknown, recovered)
+		}
+	}()
+	return agent.Run(ctx, sess, input)
 }
 
 // saveOrWarn 用于"这一步本来就已经判定失败"的三个分支（未知 agent/session 错误/

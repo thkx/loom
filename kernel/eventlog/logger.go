@@ -15,10 +15,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/thkx/loom/kernel/api"
+	"github.com/thkx/loom/kernel/trace"
 )
 
 // Logger 包一个 api.SessionLog 实现。SessionID 是构造时就确定的（一个 Logger 实例
@@ -51,10 +54,19 @@ func New(log api.SessionLog, sessionID string) *Logger {
 	return &Logger{Log: log, SessionID: sessionID}
 }
 
-// newEventID 生成事件 ID。
+var eventIDFallbackSequence atomic.Uint64
+
+// newEventID 生成事件 ID。随机源不可用时使用进程内单调序列兜底，
+// 避免所有事件退化为相同的全零 ID 并触发持久化主键冲突。
 func newEventID() string {
+	return newEventIDFrom(rand.Reader)
+}
+
+func newEventIDFrom(reader io.Reader) string {
 	b := make([]byte, 8)
-	rand.Read(b)
+	if _, err := io.ReadFull(reader, b); err != nil {
+		return fmt.Sprintf("fallback-%x-%x", time.Now().UnixNano(), eventIDFallbackSequence.Add(1))
+	}
 	return hex.EncodeToString(b)
 }
 
@@ -91,11 +103,26 @@ func (l *Logger) append(ctx context.Context, kind api.SessionEventKind, payload 
 		SessionID: l.SessionID,
 		Seq:       l.seq,
 		ID:        newEventID(),
+		TraceID:   trace.TraceID(ctx),
+		SpanID:    trace.SpanID(ctx),
 		Kind:      kind,
 		Time:      time.Now(),
 		Payload:   json.RawMessage(b),
 	}
 	if err := l.Log.Append(ctx, event); err != nil {
+		// Another Logger instance may have appended to this same SessionID after
+		// our initial sequence load. Refresh before returning so a caller that
+		// handles a uniqueness conflict can retry without this Logger remaining
+		// permanently stuck on a stale sequence number.
+		events, loadErr := l.Log.Load(ctx, l.SessionID)
+		if loadErr != nil {
+			return fmt.Errorf("append session event: %w (also failed to refresh sequence: %v)", err, loadErr)
+		}
+		for _, persisted := range events {
+			if persisted.Seq >= l.seq {
+				l.seq = persisted.Seq + 1
+			}
+		}
 		return err
 	}
 	l.seq++
@@ -115,10 +142,18 @@ func (l *Logger) LogUserInput(ctx context.Context, text, mode string) error {
 // LogModelCall 记一次模型请求+响应。记录完整的 Request/Response（包括工具定义列表），
 // 不是只记对话文本——docs/SESSION_LOG.md 2.1节：回放时要知道当时模型能看到哪些工具。
 func (l *Logger) LogModelCall(ctx context.Context, req api.Request, resp api.Response) error {
+	return l.LogModelCallWithAcceptance(ctx, req, resp, true)
+}
+
+// LogModelCallWithAcceptance records whether the execution loop accepted the
+// provider response after checking cancellation. Older events omit this field
+// and remain accepted for backward compatibility.
+func (l *Logger) LogModelCallWithAcceptance(ctx context.Context, req api.Request, resp api.Response, accepted bool) error {
 	return l.append(ctx, api.EventModelCall, struct {
 		Request  api.Request  `json:"request"`
 		Response api.Response `json:"response"`
-	}{Request: req, Response: resp})
+		Accepted bool         `json:"accepted"`
+	}{Request: req, Response: resp, Accepted: accepted})
 }
 
 // LogToolCall 明确记录工具函数是否实际执行；兼容旧调用方，executed=true 也视为已返回。

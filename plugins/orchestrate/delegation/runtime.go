@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+	"sync"
 
 	"github.com/thkx/loom/kernel/coord"
-	"sync"
 )
 
 // RuntimeStore is the narrow durable boundary needed by the delegation scheduler.
@@ -26,6 +26,13 @@ type RuntimeStore interface {
 type ChildExecutor interface {
 	RunChild(ctx context.Context, execution Execution, dependencies map[string]Report) (Report, error)
 	RecoverChild(ctx context.Context, execution Execution) (report Report, recovered bool, err error)
+}
+
+// TerminalChildValidator checks a persisted terminal report against the child Job's
+// durable lifecycle when that Job record is still available. Missing/compacted Jobs
+// may be treated as unavailable evidence; a present contradictory Job must fail closed.
+type TerminalChildValidator interface {
+	ValidateTerminalChild(ctx context.Context, execution Execution, report Report) error
 }
 
 // RuntimePolicy contains resource guards, not a product-level Agent-count limit.
@@ -72,6 +79,10 @@ func (r *Runtime) Execute(ctx context.Context, parentJobID, toolCallID string, p
 	if r.NewJobID == nil {
 		return nil, fmt.Errorf("delegation runtime requires a child job ID generator")
 	}
+	// Do not create durable delegation state when the caller has already cancelled.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 
 	childIDs := make(map[string]string, len(plan.Tasks))
 	for _, task := range plan.Tasks {
@@ -97,6 +108,9 @@ func (r *Runtime) Execute(ctx context.Context, parentJobID, toolCallID string, p
 		if err := record.Task.ValidateIdentity(plan); err != nil {
 			return nil, err
 		}
+		if err := validateExecutionState(record); err != nil {
+			return nil, fmt.Errorf("invalid persisted delegation state for task %s: %w", record.Task.ID, err)
+		}
 		byID[record.Task.ID] = record
 	}
 	if len(byID) != len(plan.Tasks) {
@@ -105,6 +119,13 @@ func (r *Runtime) Execute(ctx context.Context, parentJobID, toolCallID string, p
 
 	reports := make(map[string]Report, len(plan.Tasks))
 	for len(reports) < len(plan.Tasks) {
+		// A cancelled parent must not launch another scheduling wave. Child reports
+		// from the previous wave are already durable; untouched tasks remain planned
+		// and can be picked up when the same delegation invocation is resumed.
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+
 		// First resolve dependency failures. A dependent task is terminally blocked
 		// without creating a child Job if any prerequisite did not complete.
 		// Propagate blocked dependencies to a fixed point before selecting ready work.
@@ -193,12 +214,47 @@ func (r *Runtime) Execute(ctx context.Context, parentJobID, toolCallID string, p
 	return out, nil
 }
 
+// validateExecutionState rejects contradictory durable lifecycle snapshots before
+// the scheduler can treat a task as complete or execute it again.
+func validateExecutionState(execution Execution) error {
+	var expected ReportStatus
+	switch execution.Status {
+	case ExecutionPlanned, ExecutionRunning:
+		if execution.Report != nil {
+			return fmt.Errorf("non-terminal status %q has a terminal report", execution.Status)
+		}
+		return nil
+	case ExecutionCompleted:
+		expected = ReportCompleted
+	case ExecutionFailed:
+		expected = ReportFailed
+	case ExecutionBlocked:
+		expected = ReportBlocked
+	case ExecutionCancelled:
+		expected = ReportCancelled
+	default:
+		return fmt.Errorf("unknown execution status %q", execution.Status)
+	}
+	if execution.Report == nil {
+		return fmt.Errorf("terminal status %q has no report", execution.Status)
+	}
+	if execution.Report.Status != expected {
+		return fmt.Errorf("execution status %q conflicts with report status %q", execution.Status, execution.Report.Status)
+	}
+	return execution.Report.Validate(execution.Task)
+}
+
 func (r *Runtime) executeOne(ctx context.Context, parentJobID, toolCallID string, execution Execution, allReports map[string]Report) (result Report, retErr error) {
 	// A previously persisted terminal report is authoritative. Do not reconstruct or
 	// rewrite it: the child Job may have been compacted or its result snapshot expired.
 	if execution.Report != nil {
 		if err := execution.Report.Validate(execution.Task); err != nil {
 			return Report{}, fmt.Errorf("validate persisted report for task %s: %w", execution.Task.ID, err)
+		}
+		if validator, ok := r.Children.(TerminalChildValidator); ok {
+			if err := validator.ValidateTerminalChild(ctx, execution, *execution.Report); err != nil {
+				return Report{}, fmt.Errorf("validate terminal child Job for task %s: %w", execution.Task.ID, err)
+			}
 		}
 		return *execution.Report, nil
 	}

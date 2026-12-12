@@ -129,8 +129,12 @@ func TestLogToolCallOmitsEmptyResult(t *testing.T) {
 	if err := json.Unmarshal(m.events[0].Payload, &raw); err != nil {
 		t.Fatalf("payload did not decode: %v", err)
 	}
-	if raw["executed"] != false { t.Errorf("expected executed=false, got %#v", raw["executed"]) }
-	if raw["result"] != "" { t.Errorf("expected explicit empty result, got %#v", raw["result"]) }
+	if raw["executed"] != false {
+		t.Errorf("expected executed=false, got %#v", raw["executed"])
+	}
+	if raw["result"] != "" {
+		t.Errorf("expected explicit empty result, got %#v", raw["result"])
+	}
 }
 
 func TestLogStepBoundaryRecordsStepNumber(t *testing.T) {
@@ -231,8 +235,117 @@ func TestLoggerAssignsDistinctNonEmptyIDsToEachEvent(t *testing.T) {
 }
 
 func TestLoggerConcurrentWritesHaveUniqueSequentialIDs(t *testing.T) {
- m:=&memLog{}; l:=New(m,"concurrent"); const n=100; var wg sync.WaitGroup; errs:=make(chan error,n)
- for i:=0;i<n;i++ { wg.Add(1); go func(i int){ defer wg.Done(); errs<-l.LogStepBoundary(context.Background(),i) }(i) }; wg.Wait(); close(errs); for err:=range errs { if err!=nil { t.Fatal(err) } }
- if len(m.events)!=n { t.Fatalf("got %d events",len(m.events)) }; seen:=map[int]bool{}; for _,e:=range m.events { if seen[e.Seq] { t.Fatalf("duplicate seq %d",e.Seq) }; seen[e.Seq]=true }; for i:=0;i<n;i++ { if !seen[i] { t.Fatalf("missing seq %d",i) } }
+	m := &memLog{}
+	l := New(m, "concurrent")
+	const n = 100
+	var wg sync.WaitGroup
+	errs := make(chan error, n)
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			errs <- l.LogStepBoundary(context.Background(), i)
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(m.events) != n {
+		t.Fatalf("got %d events", len(m.events))
+	}
+	seen := map[int]bool{}
+	for _, e := range m.events {
+		if seen[e.Seq] {
+			t.Fatalf("duplicate seq %d", e.Seq)
+		}
+		seen[e.Seq] = true
+	}
+	for i := 0; i < n; i++ {
+		if !seen[i] {
+			t.Fatalf("missing seq %d", i)
+		}
+	}
 }
-func TestLoggerResumesSequenceFromExistingEvents(t *testing.T) { m:=&memLog{}; first:=New(m,"resume"); if err:=first.LogStepBoundary(context.Background(),0); err!=nil { t.Fatal(err) }; second:=New(m,"resume"); if err:=second.LogStepBoundary(context.Background(),1); err!=nil { t.Fatal(err) }; if len(m.events)!=2 || m.events[0].Seq!=0 || m.events[1].Seq!=1 { t.Fatalf("unexpected sequence: %+v",m.events) } }
+
+func TestLoggerResumesSequenceFromExistingEvents(t *testing.T) {
+	m := &memLog{}
+	first := New(m, "resume")
+	if err := first.LogStepBoundary(context.Background(), 0); err != nil {
+		t.Fatal(err)
+	}
+	second := New(m, "resume")
+	if err := second.LogStepBoundary(context.Background(), 1); err != nil {
+		t.Fatal(err)
+	}
+	if len(m.events) != 2 || m.events[0].Seq != 0 || m.events[1].Seq != 1 {
+		t.Fatalf("unexpected sequence: %+v", m.events)
+	}
+}
+
+type uniqueSessionLog struct {
+	mu       sync.Mutex
+	events   []api.SessionEvent
+	failNext bool
+}
+
+func (m *uniqueSessionLog) Append(_ context.Context, event api.SessionEvent) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.failNext {
+		m.failNext = false
+		return errors.New("injected append failure")
+	}
+	for _, existing := range m.events {
+		if existing.SessionID == event.SessionID && existing.Seq == event.Seq {
+			return errors.New("duplicate session sequence")
+		}
+	}
+	m.events = append(m.events, event)
+	return nil
+}
+
+func (m *uniqueSessionLog) Load(_ context.Context, sessionID string) ([]api.SessionEvent, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []api.SessionEvent
+	for _, event := range m.events {
+		if event.SessionID == sessionID {
+			out = append(out, event)
+		}
+	}
+	return out, nil
+}
+
+func TestLoggerRefreshesSequenceAfterConcurrentAppendConflict(t *testing.T) {
+	backend := &uniqueSessionLog{failNext: true}
+	first := New(backend, "shared-session")
+	second := New(backend, "shared-session")
+
+	// Initialize the second Logger while forcing its first append to fail. It
+	// retains sequence zero, just as it would if another process appended after
+	// its initial Load but before its first successful Append.
+	if err := second.LogStepBoundary(context.Background(), 0); err == nil {
+		t.Fatal("expected injected append failure")
+	}
+	if err := first.LogStepBoundary(context.Background(), 1); err != nil {
+		t.Fatalf("first logger append: %v", err)
+	}
+	if err := second.LogStepBoundary(context.Background(), 2); err == nil {
+		t.Fatal("second logger should detect its stale sequence")
+	}
+	if err := second.LogStepBoundary(context.Background(), 3); err != nil {
+		t.Fatalf("second logger should refresh its sequence and recover on retry: %v", err)
+	}
+
+	events, err := backend.Load(context.Background(), "shared-session")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 2 || events[0].Seq != 0 || events[1].Seq != 1 {
+		t.Fatalf("unexpected recovered event sequence: %+v", events)
+	}
+}

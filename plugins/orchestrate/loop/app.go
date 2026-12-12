@@ -181,11 +181,24 @@ func (a *App) RunReservedTask(parent context.Context, jobID, agentName, task str
 	return a.runTask(parent, jobID, agentName, task, true)
 }
 
-func (a *App) runTask(parent context.Context, jobID, agentName, task string, reserved bool) (string, error) {
+func (a *App) runTask(parent context.Context, jobID, agentName, task string, reserved bool) (result string, retErr error) {
+	// Keep classification and the resulting Job execution in one trace. The Job
+	// span is created below, after classification chooses the execution path.
+	parent, taskSpan := trace.Start(parent, "orchestrate.task", trace.Attr("job_id", jobID))
+	defer taskSpan.End(retErr)
+
 	tier := intent.Tier1Single
 	var classificationTrace *intent.ClassificationTrace
 	if a.Classify != nil {
 		tier, classificationTrace = a.Classify.ClassifyWithTrace(parent, task)
+	}
+	// Classification may involve a model call. Do not start a Job after the
+	// caller has cancelled while that call was in flight.
+	if err := session.Checkpoint(parent); err != nil {
+		if reserved && jobID != "" {
+			return "", a.finishJob(jobID, terminalJobStatus(err), 0, nil, err)
+		}
+		return "", err
 	}
 	switch tier {
 	case intent.Tier0Direct:
@@ -266,11 +279,17 @@ func (a *App) runDirectWithIDMode(parent context.Context, jobID, task string, tr
 	if resp == nil {
 		return "", a.finishJob(jobID, "failed", 0, nil, fmt.Errorf("direct model call returned an empty response"))
 	}
+	checkpointErr := session.Checkpoint(ctx)
 	if a.EventLog != nil {
 		logger := eventlog.New(eventlog.StoreAdapter{Backend: a.EventLog}, jobID)
-		if err := logger.LogModelCall(ctx, req, *resp); err != nil {
+		if err := logger.LogModelCallWithAcceptance(ctx, req, *resp, checkpointErr == nil); err != nil {
 			return "", a.finishJob(jobID, "failed", 0, nil, fmt.Errorf("persist direct model call: %w", err))
 		}
+	}
+	// Preserve the provider response for diagnostics while preventing a cancelled
+	// response from being treated as an accepted final answer during recovery.
+	if checkpointErr != nil {
+		return "", a.finishJob(jobID, terminalJobStatus(checkpointErr), 0, nil, checkpointErr)
 	}
 	if err := a.finishJob(jobID, "done", 0, resp.Content, nil); err != nil {
 		return "", err
@@ -344,6 +363,9 @@ func (a *App) runSingleAgentWithTraceAndIDMode(parent context.Context, jobID, ag
 	if err != nil {
 		return "", a.finishJob(jobID, terminalJobStatus(err), spent, nil, err)
 	}
+	if err := session.Checkpoint(ctx); err != nil {
+		return "", a.finishJob(jobID, terminalJobStatus(err), spent, nil, err)
+	}
 	if err := a.finishJob(jobID, "done", spent, out, nil); err != nil {
 		return "", err
 	}
@@ -389,12 +411,18 @@ func (a *App) runDAG(parent context.Context, task string) (result string, retErr
 	if err != nil {
 		return "", a.finishJob(jobID, terminalJobStatus(err), 0, nil, err)
 	}
+	if err := session.Checkpoint(ctx); err != nil {
+		return "", a.finishJob(jobID, terminalJobStatus(err), 0, nil, err)
+	}
 	a.trackDAG(jobID, d)
 	defer a.untrackDAG(jobID)
 
 	out, err := a.execWithReplan(ctx, d, task)
 	spent := a.sessionSpent()
 	if err != nil {
+		return "", a.finishJob(jobID, terminalJobStatus(err), spent, nil, err)
+	}
+	if err := session.Checkpoint(ctx); err != nil {
 		return "", a.finishJob(jobID, terminalJobStatus(err), spent, nil, err)
 	}
 	if err := a.finishJob(jobID, "done", spent, out, nil); err != nil {
@@ -553,32 +581,41 @@ func (a *App) Resume(parent context.Context, jobID string) (result string, retEr
 	default:
 		return "", fmt.Errorf("resume %s: Job is terminal (%s) and cannot be resumed", jobID, status)
 	}
+	recovery, ok := a.Store.(interface {
+		RecoverJob(string) (int64, error)
+	})
+	if !ok {
+		return "", fmt.Errorf("resume %s: store cannot recover Job lifecycle and Step state safely", jobID)
+	}
 
 	traceCtx, traceSpan, err := a.startJobTrace(parent, jobID, "orchestrate.job.resume", true)
 	if err != nil {
 		return "", a.finishJob(jobID, "failed", 0, nil, err)
 	}
 	defer traceSpan.End(retErr)
+	// Cancellation must be observed before recovery mutates durable Step state.
+	if err := session.Checkpoint(parent); err != nil {
+		return "", err
+	}
 	// Recovery is scoped to this Job and happens only after both the execution
 	// lock and Workspace authorization have succeeded.
-	if recovery, ok := a.Store.(interface {
-		RecoverJob(string) (int64, error)
-	}); ok {
-		if _, err := recovery.RecoverJob(jobID); err != nil {
-			return "", fmt.Errorf("resume %s: 恢复任务状态失败: %w", jobID, err)
-		}
+	if _, err := recovery.RecoverJob(jobID); err != nil {
+		return "", fmt.Errorf("resume %s: 恢复任务状态失败: %w", jobID, err)
 	}
 	rows, err := a.Store.LoadSteps(jobID)
 	if err != nil {
 		return "", err
 	}
-	if len(rows) == 0 {
-		return a.resumeSingleAgent(traceCtx, jobID, task)
-	}
+	// Validate the durable plan marker before interpreting an empty step set as
+	// a legacy single-Agent Job. Otherwise deleting every row from a marked DAG
+	// would bypass the completeness check and resume through the wrong executor.
 	if validator, ok := a.Store.(interface{ ValidatePlan(string, int) error }); ok {
 		if err := validator.ValidatePlan(jobID, len(rows)); err != nil {
 			return "", fmt.Errorf("任务 %s 的 DAG 计划完整性校验失败: %w", jobID, err)
 		}
+	}
+	if len(rows) == 0 {
+		return a.resumeSingleAgent(traceCtx, jobID, task)
 	}
 	var steps []*dag.Step
 	for id, row := range rows {
@@ -604,6 +641,9 @@ func (a *App) Resume(parent context.Context, jobID string) (result string, retEr
 
 	out, err := a.execWithReplan(ctx, d, task)
 	if err != nil {
+		return "", a.finishJob(jobID, terminalJobStatus(err), 0, nil, err)
+	}
+	if err := session.Checkpoint(ctx); err != nil {
 		return "", a.finishJob(jobID, terminalJobStatus(err), 0, nil, err)
 	}
 	if err := a.finishJob(jobID, "done", 0, out, nil); err != nil {

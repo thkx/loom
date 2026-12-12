@@ -26,6 +26,8 @@ import (
 type Row struct {
 	ID        string
 	SessionID string
+	TraceID   string
+	SpanID    string
 	Seq       int
 	Kind      string
 	Time      time.Time
@@ -50,6 +52,7 @@ func (a StoreAdapter) Append(ctx context.Context, e api.SessionEvent) error {
 	// "原始 JSON 文本原样存进去"。
 	return a.Backend.AppendEvent(Row{
 		ID: e.ID, SessionID: e.SessionID, Seq: e.Seq,
+		TraceID: e.TraceID, SpanID: e.SpanID,
 		Kind: string(e.Kind), Time: e.Time, Payload: string(e.Payload),
 	})
 }
@@ -63,6 +66,7 @@ func (a StoreAdapter) Load(ctx context.Context, sessionID string) ([]api.Session
 	for _, r := range rows {
 		out = append(out, api.SessionEvent{
 			ID: r.ID, SessionID: r.SessionID, Seq: r.Seq,
+			TraceID: r.TraceID, SpanID: r.SpanID,
 			Kind: api.SessionEventKind(r.Kind), Time: r.Time,
 			Payload: json.RawMessage(r.Payload),
 		})

@@ -114,6 +114,47 @@ func TestBuildReconstructsMultipleDelegationsInParentEventOrder(t *testing.T) {
 	}
 }
 
+func TestBuildPreservesParentChildTraceCorrelation(t *testing.T) {
+	parent := Job{ID: "parent", Task: "coordinate", Status: "running"}
+	child := Job{ID: "child", Task: "implement", Status: "done"}
+	invocation := Invocation{
+		ParentJobID: "parent", ToolCallID: "delegate-call",
+		PlanVersion: delegation.ContractVersion, TaskCount: 1,
+		Executions: []delegation.Execution{{
+			ParentJobID: "parent", ToolCallID: "delegate-call",
+			Task:       delegation.Task{ID: "task-1", Agent: "coder", Objective: "implement"},
+			ChildJobID: "child", Status: delegation.ExecutionCompleted,
+			Report: &delegation.Report{Version: delegation.ContractVersion, TaskID: "task-1",
+				Agent: "coder", Status: delegation.ReportCompleted, Summary: "done"},
+		}},
+	}
+	parentEvent := event(t, "parent", 0, api.EventToolAttemptStarted, map[string]any{"id": "delegate-call", "name": "delegate_tasks"})
+	parentEvent.TraceID, parentEvent.SpanID = "trace-shared", "span-parent"
+	childEvent := event(t, "child", 0, api.EventUserInput, map[string]any{"text": "private"})
+	childEvent.TraceID, childEvent.SpanID = "trace-shared", "span-child"
+	log := memoryLog{"parent": {parentEvent}, "child": {childEvent}}
+	view, err := (Builder{
+		Store: memoryStore{jobs: map[string]Job{"parent": parent, "child": child}, invocations: []Invocation{invocation}},
+		Log:   log,
+	}).Build(context.Background(), "parent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(view.Events) != 1 || view.Events[0].TraceID != "trace-shared" || view.Events[0].SpanID != "span-parent" {
+		t.Fatalf("parent event correlation was not projected: %+v", view.Events)
+	}
+	if len(view.Delegations) != 1 || len(view.Delegations[0].Children) != 1 {
+		t.Fatalf("delegation projection missing: %+v", view.Delegations)
+	}
+	childEvents := view.Delegations[0].Children[0].Events
+	if len(childEvents) != 1 || childEvents[0].TraceID != "trace-shared" || childEvents[0].SpanID != "span-child" {
+		t.Fatalf("child event correlation was not projected: %+v", childEvents)
+	}
+	if view.Events[0].SpanID == childEvents[0].SpanID {
+		t.Fatal("parent and child events must retain distinct span identities")
+	}
+}
+
 func TestBuildReportsMissingChildJobWithoutInventingSuccess(t *testing.T) {
 	invocation := Invocation{ParentJobID: "parent", ToolCallID: "call-1", PlanVersion: delegation.ContractVersion, TaskCount: 1, Executions: []delegation.Execution{{
 		ParentJobID: "parent", ToolCallID: "call-1",

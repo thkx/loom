@@ -1,0 +1,114 @@
+package sqlite
+
+import "testing"
+
+func TestJobEndRejectsNonTerminalStatuses(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("open in-memory store: %v", err)
+	}
+	defer store.Close()
+
+	if err := store.JobStart("job-1", "task", "", ""); err != nil {
+		t.Fatalf("start Job: %v", err)
+	}
+
+	for _, status := range []string{"", "queued", "claimed", "running", "unknown"} {
+		t.Run(status, func(t *testing.T) {
+			if err := store.JobEnd("job-1", status, 0, nil, ""); err == nil {
+				t.Fatalf("JobEnd accepted non-terminal status %q", status)
+			}
+			got, err := store.JobStatus("job-1")
+			if err != nil {
+				t.Fatalf("read Job status: %v", err)
+			}
+			if got != "running" {
+				t.Fatalf("invalid terminal transition changed Job status to %q", got)
+			}
+		})
+	}
+
+	if err := store.JobEnd("job-1", "done", 0, "result", ""); err != nil {
+		t.Fatalf("JobEnd rejected valid terminal status: %v", err)
+	}
+}
+
+func TestJobEndCannotOverwriteTerminalOrUnstartedJobs(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("open in-memory store: %v", err)
+	}
+	defer store.Close()
+
+	for _, status := range []string{"queued", "claimed"} {
+		t.Run(status, func(t *testing.T) {
+			if _, err := store.DB.Exec("INSERT INTO jobs(id,task,status,created_at) VALUES(?,?,?,?)",
+				"job-"+status, "task", status, 1); err != nil {
+				t.Fatalf("insert %s Job: %v", status, err)
+			}
+			if err := store.JobEnd("job-"+status, "done", 0, "unexpected", ""); err == nil {
+				t.Fatalf("JobEnd must not finalize a %s Job", status)
+			}
+			got, err := store.JobStatus("job-" + status)
+			if err != nil {
+				t.Fatalf("read %s Job status: %v", status, err)
+			}
+			if got != status {
+				t.Fatalf("%s Job status changed to %q", status, got)
+			}
+		})
+	}
+
+	if err := store.JobStart("job-terminal", "task", "", ""); err != nil {
+		t.Fatalf("start terminal Job: %v", err)
+	}
+	if err := store.JobEnd("job-terminal", "done", 0, "original", ""); err != nil {
+		t.Fatalf("finish Job: %v", err)
+	}
+	for _, status := range []string{"failed", "cancelled", "done"} {
+		t.Run("terminal-"+status, func(t *testing.T) {
+			if err := store.JobEnd("job-terminal", status, 99, "overwritten", "late update"); err == nil {
+				t.Fatalf("JobEnd must not overwrite terminal state with %q", status)
+			}
+			got, err := store.JobStatus("job-terminal")
+			if err != nil {
+				t.Fatalf("read terminal Job status: %v", err)
+			}
+			if got != "done" {
+				t.Fatalf("terminal Job status changed to %q", got)
+			}
+			var result, message string
+			if err := store.DB.QueryRow("SELECT result,error FROM jobs WHERE id=?", "job-terminal").Scan(&result, &message); err != nil {
+				t.Fatalf("read terminal snapshot: %v", err)
+			}
+			if result != "\"original\"" || message != "" {
+				t.Fatalf("terminal snapshot was overwritten: result=%q error=%q", result, message)
+			}
+		})
+	}
+}
+
+func TestFailedJobCanBeFinalizedAfterResume(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("open in-memory store: %v", err)
+	}
+	defer store.Close()
+
+	if err := store.JobStart("job-resume-finalize", "task", "", ""); err != nil {
+		t.Fatalf("start Job: %v", err)
+	}
+	if err := store.JobEnd("job-resume-finalize", "failed", 0, nil, "interrupted"); err != nil {
+		t.Fatalf("mark Job failed: %v", err)
+	}
+	if err := store.JobEnd("job-resume-finalize", "done", 1.5, "resumed result", ""); err != nil {
+		t.Fatalf("finalize resumed Job: %v", err)
+	}
+	got, err := store.JobStatus("job-resume-finalize")
+	if err != nil {
+		t.Fatalf("read resumed Job status: %v", err)
+	}
+	if got != "done" {
+		t.Fatalf("resumed Job status = %q, want done", got)
+	}
+}

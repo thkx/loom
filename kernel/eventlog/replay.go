@@ -56,6 +56,9 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 	for _, ev := range events {
 		switch ev.Kind {
 		case api.EventUserInput:
+			if pending != nil || len(started) > 0 {
+				return ReplayResult{}, fmt.Errorf("user input at seq %d interrupts an unfinished tool round", ev.Seq)
+			}
 			var p struct {
 				Text string `json:"text"`
 				Mode string `json:"mode"`
@@ -74,6 +77,7 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			var p struct {
 				Request  api.Request  `json:"request"`
 				Response api.Response `json:"response"`
+				Accepted *bool        `json:"accepted"`
 			}
 			if err := json.Unmarshal(ev.Payload, &p); err != nil {
 				return ReplayResult{}, err
@@ -84,6 +88,12 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			if pending != nil {
 				msgs = appendPartialToolRound(msgs, pending)
 				pending = nil
+			}
+			// A provider response observed after cancellation is diagnostic evidence,
+			// not an accepted conversation turn. Legacy events omit Accepted and
+			// retain their historical accepted semantics.
+			if p.Accepted != nil && !*p.Accepted {
+				continue
 			}
 			if len(p.Response.ToolCalls) == 0 {
 				return ReplayResult{Messages: msgs, Complete: true, FinalAnswer: p.Response.Content}, nil
@@ -185,7 +195,11 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 				continue
 			}
 			if !executed {
-				pending.notExecuted[p.ID] = notExecutedReason(p.Action, p.Approved)
+				reason := notExecutedReason(p.Action, p.Approved)
+				if reason == "" {
+					reason = "tool was not executed before interruption; it is safe to reconsider this call"
+				}
+				pending.notExecuted[p.ID] = reason
 			} else {
 				pending.results[p.ID] = p.Result
 			}
@@ -196,6 +210,12 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 
 		case api.EventStepBoundary:
 			// 纯粹的标记，不影响回放逻辑（docs/SESSION_LOG.md 2.1节）。
+
+		default:
+			// Unknown event kinds may carry execution facts this version does not
+			// understand. Ignoring them could turn an incomplete history into a
+			// replayable one and repeat external side effects.
+			return ReplayResult{}, fmt.Errorf("unsupported session event kind %q at seq %d", ev.Kind, ev.Seq)
 		}
 	}
 

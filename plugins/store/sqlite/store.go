@@ -54,7 +54,8 @@ CREATE INDEX IF NOT EXISTS idx_events_job ON events(job, id);
 -- （同一毫秒内快速发生的多个事件，ts 可能相同，seq 保证顺序不丢）。
 CREATE TABLE IF NOT EXISTS session_events (
   id TEXT PRIMARY KEY, session_id TEXT NOT NULL, seq INTEGER NOT NULL,
-  kind TEXT NOT NULL, ts INTEGER NOT NULL, payload TEXT NOT NULL
+  kind TEXT NOT NULL, ts INTEGER NOT NULL, payload TEXT NOT NULL,
+  trace_id TEXT NOT NULL DEFAULT '', span_id TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_session_events_session ON session_events(session_id, seq);
 
@@ -146,6 +147,16 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	if err := ensureColumn(db, "jobs", "trace_id", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		db.Close()
+		return nil, err
+	}
+	for _, column := range []string{"trace_id", "span_id"} {
+		if err := ensureColumn(db, "session_events", column, "TEXT NOT NULL DEFAULT ''"); err != nil {
+			db.Close()
+			return nil, err
+		}
+	}
+	if err := ensureSessionEventSequenceIndex(db); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -250,7 +261,11 @@ func (s *Store) Recover() (int64, error) {
 	}
 	// 步骤本身不标记失败：resume 时要按"已完成的步骤跳过，running/pending 的步骤重跑"处理，
 	// 所以只把悬空的 running 步骤退回 pending，而不是标记失败（文档第 11.2 节"崩溃/中断"）。
-	s.DB.Exec(`UPDATE steps SET status='pending' WHERE status='running'`)
+	if _, err := s.DB.Exec(`UPDATE steps SET status='pending'
+		WHERE status='running'
+		AND EXISTS (SELECT 1 FROM jobs WHERE jobs.id=steps.job AND jobs.status='failed')`); err != nil {
+		return 0, fmt.Errorf("reset running steps for recovered jobs: %w", err)
+	}
 	return r.RowsAffected()
 }
 
@@ -359,6 +374,32 @@ func ensureJobWorkspaceColumns(db *sql.DB) error {
 	return nil
 }
 
+// ensureSessionEventSequenceIndex upgrades legacy session event tables only
+// after checking their existing history. Duplicate sequence numbers make replay
+// order ambiguous; refuse to rewrite or discard those events automatically.
+func ensureSessionEventSequenceIndex(db *sql.DB) error {
+	var sessionID string
+	var seq, count int
+	err := db.QueryRow(`SELECT session_id, seq, COUNT(*)
+		FROM session_events
+		GROUP BY session_id, seq
+		HAVING COUNT(*) > 1
+		ORDER BY session_id, seq
+		LIMIT 1`).Scan(&sessionID, &seq, &count)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("inspect session event sequence history: %w", err)
+	}
+	if err == nil {
+		return fmt.Errorf("cannot enforce unique session event sequence: session %q has %d events at seq %d; resolve the ambiguous history explicitly before reopening this database",
+			sessionID, count, seq)
+	}
+	if _, err := db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_session_events_session_seq
+		ON session_events(session_id, seq)`); err != nil {
+		return fmt.Errorf("create unique session event sequence index: %w", err)
+	}
+	return nil
+}
+
 func ensureColumn(db *sql.DB, table, column, definition string) error {
 	rows, err := db.Query("PRAGMA table_info(" + table + ")")
 	if err != nil {
@@ -392,13 +433,29 @@ func ensureColumn(db *sql.DB, table, column, definition string) error {
 }
 
 func (s *Store) JobEnd(id, status string, spent float64, result any, errMsg string) error {
+	switch status {
+	case "done", "failed", "cancelled":
+	default:
+		return fmt.Errorf("finish job %s: unsupported terminal status %q", id, status)
+	}
 	b, err := json.Marshal(result)
 	if err != nil {
 		return fmt.Errorf("encode job %s result: %w", id, err)
 	}
-	_, err = s.DB.Exec(`UPDATE jobs SET status=?,spent=?,result=?,error=?,ended_at=? WHERE id=?`,
+	updated, err := s.DB.Exec(`UPDATE jobs SET status=?,spent=?,result=?,error=?,ended_at=?
+		WHERE id=? AND status IN ('running','failed')`,
 		status, spent, string(b), errMsg, time.Now().Unix(), id)
-	return err
+	if err != nil {
+		return fmt.Errorf("finish job %s: %w", id, err)
+	}
+	rows, err := updated.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("inspect job %s terminal transition: %w", id, err)
+	}
+	if rows != 1 {
+		return fmt.Errorf("job %s is missing or no longer finishable; terminal transition was not applied", id)
+	}
+	return nil
 }
 
 // JobResult returns the durable terminal snapshot needed to reconcile a child

@@ -141,7 +141,26 @@ func ensureSessionEventFTS(db *sql.DB) error {
 // rebuildMemorySearchProjection regenerates the search-only projection from raw
 // session events. Raw payloads are never rewritten or deleted by this operation.
 func rebuildMemorySearchProjection(db *sql.DB) error {
-	rows, err := db.Query("SELECT rowid,id,session_id,kind,payload FROM session_events ORDER BY rowid")
+	// Hold the Store's single pooled connection for the entire source-read and
+	// projection-replacement operation. Otherwise an AppendEvent could commit
+	// after this snapshot is read but before the projection is cleared, leaving
+	// a durable raw event absent from the rebuilt search projection.
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	// Acquire SQLite's writer reservation before reading the source snapshot.
+	// With multiple Store instances, a deferred read transaction could otherwise
+	// observe events, lose the write-lock race to an append, and fail while
+	// upgrading its stale snapshot. Taking the write reservation first makes
+	// appends wait (subject to busy_timeout) until the replacement commits.
+	if _, err := tx.Exec("DELETE FROM session_event_search_projection WHERE 0"); err != nil {
+		return fmt.Errorf("lock event search projection for rebuild: %w", err)
+	}
+
+	rows, err := tx.Query("SELECT rowid,id,session_id,kind,payload FROM session_events ORDER BY rowid")
 	if err != nil {
 		return err
 	}
@@ -168,11 +187,6 @@ func rebuildMemorySearchProjection(db *sql.DB) error {
 		return err
 	}
 
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
 	if _, err := tx.Exec("DELETE FROM session_event_search_projection"); err != nil {
 		return err
 	}

@@ -126,3 +126,62 @@ func TestRecoverCompletedChildJobBeforeDelegationReportPersistence(t *testing.T)
 		t.Fatalf("recovery should reuse the existing child job, got %d jobs", jobs)
 	}
 }
+
+func TestValidateTerminalChildRejectsJobLifecycleMismatch(t *testing.T) {
+	cases := []struct {
+		name        string
+		report      delegation.ReportStatus
+		jobStatus   string
+		createChild bool
+		wantErr     bool
+	}{
+		{name: "completed report with running job", report: delegation.ReportCompleted, jobStatus: "running", createChild: true, wantErr: true},
+		{name: "failed report with completed job", report: delegation.ReportFailed, jobStatus: "done", createChild: true, wantErr: true},
+		{name: "cancelled report with failed job", report: delegation.ReportCancelled, jobStatus: "failed", createChild: true, wantErr: true},
+		{name: "completed report with completed job", report: delegation.ReportCompleted, jobStatus: "done", createChild: true},
+		{name: "blocked task has no child job", report: delegation.ReportBlocked},
+		{name: "compacted child job leaves report authoritative", report: delegation.ReportCompleted},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			store, err := sqlite.Open(":memory:")
+			if err != nil {
+				t.Fatalf("open store: %v", err)
+			}
+			defer store.Close()
+			if err := store.JobStart("parent", "parent task", "", ""); err != nil {
+				t.Fatalf("start parent: %v", err)
+			}
+			plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{{
+				ID: "task", Agent: "worker", Objective: "do work",
+			}}}
+			if _, err := store.CreateDelegationPlan("parent", "call", plan, map[string]string{"task": "child"}); err != nil {
+				t.Fatalf("create delegation plan: %v", err)
+			}
+			executions, err := store.ListDelegationExecutions("parent", "call")
+			if err != nil || len(executions) != 1 {
+				t.Fatalf("load execution: records=%d err=%v", len(executions), err)
+			}
+			if tc.createChild {
+				if _, _, _, err := store.EnsureDelegatedJob("parent", "call", "task"); err != nil {
+					t.Fatalf("create child: %v", err)
+				}
+				if tc.jobStatus != "running" {
+					if err := store.JobEnd("child", tc.jobStatus, 0, "result", ""); err != nil {
+						t.Fatalf("finish child: %v", err)
+					}
+				}
+			}
+			report := delegation.Report{
+				Version: delegation.ContractVersion, TaskID: "task", Agent: "worker",
+				Status: tc.report, Summary: "persisted report",
+			}
+			err = (delegatedChildExecutor{app: &App{Store: store}}).ValidateTerminalChild(
+				context.Background(), executions[0], report,
+			)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("ValidateTerminalChild() error = %v, wantErr %v", err, tc.wantErr)
+			}
+		})
+	}
+}

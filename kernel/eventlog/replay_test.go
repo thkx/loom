@@ -55,6 +55,31 @@ func TestReplayEmptyLogReturnsEmptyIncompleteResult(t *testing.T) {
 	}
 }
 
+func TestReplayIgnoresModelResponseRejectedByCancellation(t *testing.T) {
+	accepted := false
+	events := []api.SessionEvent{
+		userInputEvent(t, 0, "answer this"),
+		{Seq: 1, Kind: api.EventModelCall, Payload: mustJSON(t, struct {
+			Request  api.Request  `json:"request"`
+			Response api.Response `json:"response"`
+			Accepted bool         `json:"accepted"`
+		}{Response: api.Response{Content: "late answer"}, Accepted: accepted})},
+	}
+	got, err := Replay(events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Complete {
+		t.Fatal("a model response rejected by cancellation must not complete replay")
+	}
+	if got.FinalAnswer != "" {
+		t.Fatalf("replay accepted cancelled response as final answer: %q", got.FinalAnswer)
+	}
+	if len(got.Messages) != 1 || got.Messages[0].Role != "user" {
+		t.Fatalf("expected only accepted input history, got %+v", got.Messages)
+	}
+}
+
 func TestReplayStopsAtFinalAnswerAndMarksComplete(t *testing.T) {
 	events := []api.SessionEvent{
 		userInputEvent(t, 0, "what is 2+2?"),
@@ -216,6 +241,81 @@ func TestLoggerLoadEventsOnNilLoggerReturnsEmptyNotError(t *testing.T) {
 	}
 }
 
+func TestReplayExplainsToolNotExecutedBeforeAttemptStart(t *testing.T) {
+	tc := toolCall("cancelled-call", "write_file", "{}")
+	events := []api.SessionEvent{
+		modelCallEvent(t, 0, "", []api.ToolCall{tc}),
+		{Seq: 1, Kind: api.EventToolCall, Payload: mustJSON(t, map[string]any{
+			"id": "cancelled-call", "result": "", "executed": false, "completed": false,
+			"action": "allow", "approved": true,
+		})},
+	}
+	got, err := Replay(events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Messages) != 2 || got.Messages[1].Role != "tool" {
+		t.Fatalf("expected assistant and tool messages, got %+v", got.Messages)
+	}
+	if !strings.Contains(got.Messages[1].Content, "safe to reconsider") {
+		t.Fatalf("unexecuted tool call must be explicitly safe to reconsider, got %q", got.Messages[1].Content)
+	}
+}
+
+func TestReplayPreservesCompletedParallelToolResultAfterReconciliation(t *testing.T) {
+	first := toolCall("call-1", "publish", `{"item":"first"}`)
+	second := toolCall("call-2", "publish", `{"item":"second"}`)
+	events := []api.SessionEvent{
+		modelCallEvent(t, 0, "", []api.ToolCall{first, second}),
+		{Seq: 1, Kind: api.EventToolAttemptStarted, Payload: mustJSON(t, map[string]any{
+			"id": "call-1", "name": "publish", "args": first.Function.Arguments,
+			"idempotent": false, "irreversible": true,
+		})},
+		{Seq: 2, Kind: api.EventToolAttemptStarted, Payload: mustJSON(t, map[string]any{
+			"id": "call-2", "name": "publish", "args": second.Function.Arguments,
+			"idempotent": false, "irreversible": true,
+		})},
+		{Seq: 3, Kind: api.EventToolCall, Payload: mustJSON(t, map[string]any{
+			"id": "call-2", "result": "second published", "executed": true, "completed": true,
+			"action": "allow", "approved": true,
+		})},
+	}
+
+	before, err := Replay(events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(before.UnknownToolAttempts) != 1 || before.UnknownToolAttempts[0].ID != "call-1" {
+		t.Fatalf("expected only call-1 to remain unknown, got %+v", before.UnknownToolAttempts)
+	}
+	if len(before.Messages) != 0 {
+		t.Fatalf("must not expose a partial tool round before unknown outcome is reconciled: %+v", before.Messages)
+	}
+
+	events = append(events, api.SessionEvent{
+		Seq: 4, Kind: api.EventToolAttemptReconciled, Payload: mustJSON(t, map[string]any{
+			"id": "call-1", "resolution": "not_executed",
+			"detail": "operator verified the publish request was never sent",
+		}),
+	})
+	after, err := Replay(events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after.UnknownToolAttempts) != 0 {
+		t.Fatalf("expected reconciliation to resolve all unknown attempts, got %+v", after.UnknownToolAttempts)
+	}
+	if len(after.Messages) != 3 || after.Messages[0].Role != "assistant" {
+		t.Fatalf("expected the original assistant message and both tool results, got %+v", after.Messages)
+	}
+	if after.Messages[1].ToolCallID != "call-1" || !strings.Contains(after.Messages[1].Content, "safe to reconsider") {
+		t.Fatalf("reconciled call must be safe to reconsider, got %+v", after.Messages[1])
+	}
+	if after.Messages[2].ToolCallID != "call-2" || after.Messages[2].Content != "second published" {
+		t.Fatalf("completed parallel result must remain intact, got %+v", after.Messages[2])
+	}
+}
+
 func TestReplayPreservesSuccessfullyExecutedEmptyResult(t *testing.T) {
 	tc := toolCall("empty-call", "write_file", "{}")
 	events := []api.SessionEvent{
@@ -237,5 +337,85 @@ func TestReplayPreservesSuccessfullyExecutedEmptyResult(t *testing.T) {
 	}
 	if got.Messages[1].Role != "tool" || got.Messages[1].ToolCallID != "empty-call" || got.Messages[1].Content != "" {
 		t.Fatalf("empty result not replayed: %+v", got.Messages[1])
+	}
+}
+
+func TestReplayReconcilesUnknownAttemptWithoutLosingNeverStartedParallelCall(t *testing.T) {
+	first := toolCall("call-1", "publish", `{"item":"first"}`)
+	second := toolCall("call-2", "publish", `{"item":"second"}`)
+	third := toolCall("call-3", "publish", `{"item":"third"}`)
+	events := []api.SessionEvent{
+		modelCallEvent(t, 0, "", []api.ToolCall{first, second, third}),
+		{Seq: 1, Kind: api.EventToolAttemptStarted, Payload: mustJSON(t, map[string]any{
+			"id": "call-1", "name": "publish", "args": first.Function.Arguments,
+			"idempotent": false, "irreversible": true,
+		})},
+		{Seq: 2, Kind: api.EventToolAttemptStarted, Payload: mustJSON(t, map[string]any{
+			"id": "call-2", "name": "publish", "args": second.Function.Arguments,
+			"idempotent": false, "irreversible": true,
+		})},
+		{Seq: 3, Kind: api.EventToolCall, Payload: mustJSON(t, map[string]any{
+			"id": "call-2", "result": "second published", "executed": true, "completed": true,
+			"action": "allow", "approved": true,
+		})},
+	}
+
+	before, err := Replay(events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(before.UnknownToolAttempts) != 1 || before.UnknownToolAttempts[0].ID != "call-1" {
+		t.Fatalf("only the started-but-unfinished call should be unknown; got %+v", before.UnknownToolAttempts)
+	}
+	if len(before.Messages) != 0 {
+		t.Fatalf("must not expose a partial round while call-1 is unknown: %+v", before.Messages)
+	}
+
+	events = append(events, api.SessionEvent{
+		Seq: 4, Kind: api.EventToolAttemptReconciled, Payload: mustJSON(t, map[string]any{
+			"id": "call-1", "resolution": "not_executed",
+			"detail": "operator verified no request was sent",
+		}),
+	})
+	after, err := Replay(events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after.UnknownToolAttempts) != 0 {
+		t.Fatalf("expected no unresolved attempts after reconciliation: %+v", after.UnknownToolAttempts)
+	}
+	if len(after.Messages) != 4 || after.Messages[0].Role != "assistant" {
+		t.Fatalf("expected assistant plus all three tool messages, got %+v", after.Messages)
+	}
+	if after.Messages[1].ToolCallID != "call-1" || !strings.Contains(after.Messages[1].Content, "safe to reconsider") {
+		t.Fatalf("reconciled call should be safe to reconsider: %+v", after.Messages[1])
+	}
+	if after.Messages[2].ToolCallID != "call-2" || after.Messages[2].Content != "second published" {
+		t.Fatalf("completed sibling result was lost: %+v", after.Messages[2])
+	}
+	if after.Messages[3].ToolCallID != "call-3" || !strings.Contains(after.Messages[3].Content, "safe to reconsider") {
+		t.Fatalf("never-started call should be safe to reconsider: %+v", after.Messages[3])
+	}
+}
+
+func TestReplayRejectsUnknownEventKind(t *testing.T) {
+	events := []api.SessionEvent{
+		userInputEvent(t, 0, "perform an operation"),
+		{Seq: 1, Kind: api.SessionEventKind("future_execution_event"), Payload: mustJSON(t, map[string]string{"state": "started"})},
+	}
+	if _, err := Replay(events); err == nil || !strings.Contains(err.Error(), "unsupported session event kind") {
+		t.Fatalf("expected unknown event kind to fail closed, got %v", err)
+	}
+}
+
+func TestReplayRejectsUserInputInsideUnfinishedToolRound(t *testing.T) {
+	tc := toolCall("call-1", "write_file", `{"path":"result.txt"}`)
+	events := []api.SessionEvent{
+		userInputEvent(t, 0, "write a file"),
+		modelCallEvent(t, 1, "", []api.ToolCall{tc}),
+		userInputEvent(t, 2, "actually change the filename"),
+	}
+	if _, err := Replay(events); err == nil || !strings.Contains(err.Error(), "interrupts an unfinished tool round") {
+		t.Fatalf("expected interrupted tool round to fail closed, got %v", err)
 	}
 }

@@ -117,6 +117,54 @@ func (f *fakeChildren) RunChild(ctx context.Context, execution Execution, deps m
 	}, nil
 }
 
+func TestRuntimeRejectsInconsistentPersistedExecutionState(t *testing.T) {
+	cases := []struct {
+		name   string
+		status ExecutionStatus
+		report *Report
+	}{
+		{name: "terminal without report", status: ExecutionCompleted},
+		{name: "running with terminal report", status: ExecutionRunning, report: &Report{
+			Version: ContractVersion, TaskID: "task", Agent: "worker",
+			Status: ReportCompleted, Summary: "must not be accepted",
+		}},
+		{name: "terminal status conflicts with report", status: ExecutionFailed, report: &Report{
+			Version: ContractVersion, TaskID: "task", Agent: "worker",
+			Status: ReportCompleted, Summary: "must not be accepted",
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := newMemoryRuntimeStore()
+			plan := Plan{Version: ContractVersion, Tasks: []Task{
+				{ID: "task", Agent: "worker", Objective: "execute safely"},
+			}}
+			if _, err := store.CreateDelegationPlan("parent", "call", plan, map[string]string{"task": "child"}); err != nil {
+				t.Fatal(err)
+			}
+			store.mu.Lock()
+			record := store.records[taskKey("parent", "call", "task")]
+			record.Status, record.Report = tc.status, tc.report
+			store.records[taskKey("parent", "call", "task")] = record
+			store.mu.Unlock()
+
+			children := &fakeChildren{runs: map[string]int{}}
+			runtime := Runtime{
+				Store: store, Children: children,
+				Policy:        RuntimePolicy{MaxTasks: 1, MaxConcurrent: 1},
+				ValidateAgent: func(string) error { return nil },
+				NewJobID:      func() string { return "replacement-must-not-be-used" },
+			}
+			if _, err := runtime.Execute(context.Background(), "parent", "call", plan); err == nil {
+				t.Fatal("Execute accepted inconsistent persisted state")
+			}
+			if len(children.runs) != 0 {
+				t.Fatalf("inconsistent persisted state launched child work: %#v", children.runs)
+			}
+		})
+	}
+}
+
 func TestRuntimeSchedulesDynamicPlanWithinConcurrencyBudget(t *testing.T) {
 	store := newMemoryRuntimeStore()
 	children := &fakeChildren{runs: map[string]int{}}
@@ -525,5 +573,86 @@ func TestRuntimeChildLockExcludesDirectResumeUntilReportIsPersisted(t *testing.T
 	}
 	if err := resumeLock.Release(context.Background(), "stable-child-job", "direct-resume"); err != nil {
 		t.Fatalf("release direct Resume lock: %v", err)
+	}
+}
+
+type cancellingChildExecutor struct {
+	cancel context.CancelFunc
+	runs   map[string]int
+}
+
+func (c *cancellingChildExecutor) RecoverChild(context.Context, Execution) (Report, bool, error) {
+	return Report{}, false, nil
+}
+
+func (c *cancellingChildExecutor) RunChild(_ context.Context, execution Execution, _ map[string]Report) (Report, error) {
+	c.runs[execution.Task.ID]++
+	c.cancel()
+	return Report{
+		Version: ContractVersion, TaskID: execution.Task.ID, Agent: execution.Task.Agent,
+		Status: ReportCompleted, Summary: "completed before parent cancellation",
+	}, nil
+}
+
+func TestRuntimeDoesNotLaunchNextWaveAfterParentCancellation(t *testing.T) {
+	store := newMemoryRuntimeStore()
+	ctx, cancel := context.WithCancel(context.Background())
+	children := &cancellingChildExecutor{cancel: cancel, runs: map[string]int{}}
+	nextID := 0
+	runtime := Runtime{
+		Store: store, Children: children,
+		Policy:        RuntimePolicy{MaxTasks: 4, MaxConcurrent: 1},
+		ValidateAgent: func(string) error { return nil },
+		NewJobID: func() string {
+			nextID++
+			return fmt.Sprintf("stable-%d", nextID)
+		},
+	}
+	plan := Plan{Version: ContractVersion, Tasks: []Task{
+		{ID: "first", Agent: "worker", Objective: "first wave"},
+		{ID: "second", Agent: "worker", Objective: "must remain planned", DependsOn: []string{"first"}},
+	}}
+
+	if _, err := runtime.Execute(ctx, "parent", "cancel-call", plan); err != context.Canceled {
+		t.Fatalf("Execute error = %v, want context.Canceled", err)
+	}
+	if children.runs["first"] != 1 || children.runs["second"] != 0 {
+		t.Fatalf("child runs = %#v, want first=1 and second=0", children.runs)
+	}
+	records, err := store.ListDelegationExecutions("parent", "cancel-call")
+	if err != nil {
+		t.Fatalf("load persisted executions: %v", err)
+	}
+	byID := make(map[string]Execution, len(records))
+	for _, record := range records {
+		byID[record.Task.ID] = record
+	}
+	if byID["first"].Status != ExecutionCompleted || byID["first"].Report == nil {
+		t.Fatalf("completed first child was not durably recorded: %+v", byID["first"])
+	}
+	if byID["second"].Status != ExecutionPlanned || byID["second"].Report != nil {
+		t.Fatalf("unstarted child should remain planned for resume: %+v", byID["second"])
+	}
+}
+
+func TestRuntimeDoesNotPersistPlanWhenAlreadyCancelled(t *testing.T) {
+	store := newMemoryRuntimeStore()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	children := &fakeChildren{runs: map[string]int{}}
+	runtime := Runtime{
+		Store: store, Children: children,
+		Policy:        RuntimePolicy{MaxTasks: 1, MaxConcurrent: 1},
+		ValidateAgent: func(string) error { return nil },
+		NewJobID:      func() string { return "child" },
+	}
+	plan := Plan{Version: ContractVersion, Tasks: []Task{
+		{ID: "task", Agent: "worker", Objective: "must not be persisted"},
+	}}
+	if _, err := runtime.Execute(ctx, "parent", "cancelled-call", plan); err != context.Canceled {
+		t.Fatalf("Execute error = %v, want context.Canceled", err)
+	}
+	if len(store.plans) != 0 || len(children.runs) != 0 {
+		t.Fatalf("cancelled invocation persisted or launched work: plans=%d runs=%d", len(store.plans), len(children.runs))
 	}
 }

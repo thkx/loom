@@ -48,6 +48,8 @@ type Store interface {
 // model content are intentionally not copied into the projection.
 type Event struct {
 	SessionID  string               `json:"session_id"`
+	TraceID    string               `json:"trace_id,omitempty"`
+	SpanID     string               `json:"span_id,omitempty"`
 	Seq        int                  `json:"seq"`
 	Kind       api.SessionEventKind `json:"kind"`
 	Time       time.Time            `json:"time"`
@@ -251,7 +253,10 @@ func (b Builder) loadEvents(ctx context.Context, sessionID string) ([]Event, []U
 }
 
 func summarizeEvent(event api.SessionEvent) (Event, error) {
-	out := Event{SessionID: event.SessionID, Seq: event.Seq, Kind: event.Kind, Time: event.Time}
+	out := Event{
+		SessionID: event.SessionID, TraceID: event.TraceID, SpanID: event.SpanID,
+		Seq: event.Seq, Kind: event.Kind, Time: event.Time,
+	}
 	switch event.Kind {
 	case api.EventUserInput:
 		out.Summary = "input received"

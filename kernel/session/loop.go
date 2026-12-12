@@ -40,21 +40,12 @@ type Agent struct {
 
 	// MaxConcurrentTools bounds parallel tool functions for this Agent. Zero uses the safe default.
 	MaxConcurrentTools int
-
-	validatorState *agentValidatorState
-}
-
-type agentValidatorState struct {
-	once      sync.Once
-	validator *toolcontract.Validator
 }
 
 func (a *Agent) inputValidator() *toolcontract.Validator {
-	if a.validatorState == nil {
-		a.validatorState = &agentValidatorState{}
-	}
-	a.validatorState.once.Do(func() { a.validatorState.validator = toolcontract.NewValidator() })
-	return a.validatorState.validator
+	// Agent values are copied by wrappers such as plugins/refine. Keep synchronization
+	// state out of Agent so those copies remain safe; Validator owns its own cache lock.
+	return toolcontract.NewValidator()
 }
 
 // Run 执行一次 ReAct 循环，并在每一步开始时检查 Inbox（Steer/Interrupt，文档第 4 节）。
@@ -138,18 +129,30 @@ func (a *Agent) RunHistory(ctx context.Context, sess *Session, msgs []api.Messag
 		req := api.Request{Route: route, Messages: msgs, Tools: toolDefs, Temperature: a.Def.Temp}
 		resp, err := a.Call(ctx, req)
 		if err != nil {
+			if checkpointErr := Checkpoint(ctx); checkpointErr != nil {
+				return "", checkpointErr
+			}
 			return "", err
 		}
+		if resp == nil {
+			return "", fmt.Errorf("agent %s model call returned an empty response", a.Def.Name)
+		}
 		a.emitHook(ctx, sess, api.HookModelAfter, map[string]any{"route": route, "model": resp.Model})
-		if err := a.Log.LogModelCall(ctx, req, *resp); err != nil {
+		// Preserve a provider response for diagnostics, but mark it unaccepted if
+		// cancellation won the race. Replay must never promote it to a final answer.
+		checkpointErr := Checkpoint(ctx)
+		if err := a.Log.LogModelCallWithAcceptance(ctx, req, *resp, checkpointErr == nil); err != nil {
 			return "", fmt.Errorf("log model call: %w", err)
+		}
+		if checkpointErr != nil {
+			return "", checkpointErr
 		}
 
 		if len(resp.ToolCalls) == 0 || len(toolDefs) == 0 {
 			return resp.Content, nil
 		}
 		msgs = append(msgs, api.Message{Role: "assistant", Content: resp.Content, ToolCalls: resp.ToolCalls})
-		toolMessages, err := a.execAll(ctx, sess, resp.ToolCalls)
+		toolMessages, err := a.execAllWithValidator(ctx, sess, resp.ToolCalls, validator)
 		if err != nil {
 			return "", err
 		}
@@ -176,14 +179,23 @@ func (a *Agent) RunHistory(ctx context.Context, sess *Session, msgs []api.Messag
 	}
 	resp, err := a.Call(ctx, finalReq)
 	if err != nil {
+		if checkpointErr := Checkpoint(ctx); checkpointErr != nil {
+			return "", checkpointErr
+		}
 		return "", fmt.Errorf("agent %s final summary call: %w", a.Def.Name, err)
 	}
 	if resp == nil {
 		return "", fmt.Errorf("agent %s final summary call returned an empty response", a.Def.Name)
 	}
 	a.emitHook(ctx, sess, api.HookModelAfter, map[string]any{"route": route, "model": resp.Model})
-	if err := a.Log.LogModelCall(ctx, finalReq, *resp); err != nil {
+	checkpointErr := Checkpoint(ctx)
+	if err := a.Log.LogModelCallWithAcceptance(ctx, finalReq, *resp, checkpointErr == nil); err != nil {
 		return "", fmt.Errorf("log final summary model call: %w", err)
+	}
+	// The final summary is still a model result, not proof that the Job completed.
+	// A response arriving after cancellation is diagnostic only and must not be replayed as accepted.
+	if checkpointErr != nil {
+		return "", checkpointErr
 	}
 	if strings.TrimSpace(resp.Content) == "" {
 		return "", fmt.Errorf("agent %s exceeded %d tool steps", a.Def.Name, max)
@@ -192,6 +204,10 @@ func (a *Agent) RunHistory(ctx context.Context, sess *Session, msgs []api.Messag
 }
 
 func (a *Agent) execAll(ctx context.Context, sess *Session, calls []api.ToolCall) ([]api.Message, error) {
+	return a.execAllWithValidator(ctx, sess, calls, a.inputValidator())
+}
+
+func (a *Agent) execAllWithValidator(ctx context.Context, sess *Session, calls []api.ToolCall, validator *toolcontract.Validator) ([]api.Message, error) {
 	results := make([]api.Message, len(calls))
 	serial := false
 	for _, tc := range calls {
@@ -206,23 +222,28 @@ func (a *Agent) execAll(ctx context.Context, sess *Session, calls []api.ToolCall
 		}
 	}
 	var firstErr error
-	var errMu sync.Mutex
-	run := func(i int, tc api.ToolCall) {
-		content, err := a.execTool(ctx, sess, tc)
+	run := func(i int, tc api.ToolCall) error {
+		var content string
+		var err error
+		func() {
+			// execTool persists the incomplete attempt in its defer before a panic
+			// reaches this worker boundary. Recover here so one plugin cannot crash
+			// the process or strand sibling tool workers.
+			defer func() {
+				if recovered := recover(); recovered != nil {
+					err = fmt.Errorf("%w: tool %s panicked after invocation: %v", ErrToolOutcomeUnknown, tc.Function.Name, recovered)
+					content = "error: tool outcome unknown after panic"
+				}
+			}()
+			content, err = a.execToolWithValidator(ctx, sess, tc, validator)
+		}()
 		results[i] = api.Message{Role: "tool", ToolCallID: tc.ID, Content: content}
-		if err != nil {
-			errMu.Lock()
-			if firstErr == nil {
-				firstErr = fmt.Errorf("tool call %s failed or has an unknown outcome: %w", tc.ID, err)
-			}
-			errMu.Unlock()
-		}
+		return err
 	}
 	if serial {
 		for i, tc := range calls {
-			run(i, tc)
-			if firstErr != nil {
-				return results, firstErr
+			if err := run(i, tc); err != nil {
+				return results, fmt.Errorf("tool call %s failed or has an unknown outcome: %w", tc.ID, err)
 			}
 		}
 		return results, nil
@@ -238,25 +259,53 @@ func (a *Agent) execAll(ctx context.Context, sess *Session, calls []api.ToolCall
 		limit = len(calls)
 	}
 
-	// A fixed worker pool bounds both active tool functions and goroutine count.
-	// Results remain indexed by the model's original tool-call order.
+	// Dispatch calls in bounded batches of at most limit. Every call in a batch
+	// is considered in-flight before outcomes are inspected; the next batch is
+	// launched only after all current siblings finish successfully. If any sibling
+	// fails or has an unknown outcome, later batches are never started.
 	type queuedCall struct {
 		index int
 		call  api.ToolCall
 	}
+	type taskResult struct {
+		callID string
+		err    error
+	}
 	queue := make(chan queuedCall)
+	completed := make(chan taskResult)
 	var wg sync.WaitGroup
 	for worker := 0; worker < limit; worker++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			for item := range queue {
-				run(item.index, item.call)
+				err := run(item.index, item.call)
+				completed <- taskResult{callID: item.call.ID, err: err}
 			}
 		}()
 	}
-	for i, tc := range calls {
-		queue <- queuedCall{index: i, call: tc}
+
+	for next := 0; next < len(calls) && firstErr == nil; {
+		batchEnd := next + limit
+		if batchEnd > len(calls) {
+			batchEnd = len(calls)
+		}
+		active := 0
+		for ; next < batchEnd; next++ {
+			queue <- queuedCall{index: next, call: calls[next]}
+			active++
+		}
+		// Drain the whole in-flight batch before considering another one. This
+		// makes the stop boundary deterministic: a fast sibling cannot cause a
+		// later queued call to launch while another call in the same batch is
+		// still resolving to an unknown outcome.
+		for active > 0 {
+			result := <-completed
+			active--
+			if result.err != nil && firstErr == nil {
+				firstErr = fmt.Errorf("tool call %s failed or has an unknown outcome: %w", result.callID, result.err)
+			}
+		}
 	}
 	close(queue)
 	wg.Wait()
@@ -267,7 +316,11 @@ func (a *Agent) execAll(ctx context.Context, sess *Session, calls []api.ToolCall
 // Go 意义上的错误，是工具执行的正常结果之一，模型应该看到这段话去调整下一步。
 // span 单独跟踪"这次调用是不是真的跑成功了"（底层 t.Fn 出错，或者被 Hook/权限
 // 网关/审批拒绝），拒绝不算 span 的 error——拒绝是设计上的预期路径，不是异常。
-func (a *Agent) execTool(ctx context.Context, sess *Session, tc api.ToolCall) (result string, logErr error) {
+func (a *Agent) execTool(ctx context.Context, sess *Session, tc api.ToolCall) (string, error) {
+	return a.execToolWithValidator(ctx, sess, tc, a.inputValidator())
+}
+
+func (a *Agent) execToolWithValidator(ctx context.Context, sess *Session, tc api.ToolCall, validator *toolcontract.Validator) (result string, logErr error) {
 	name := tc.Function.Name
 	ctx, span := trace.Start(ctx, "session.Agent.execTool", trace.Attr("tool", name))
 	var toolErr error
@@ -302,6 +355,12 @@ func (a *Agent) execTool(ctx context.Context, sess *Session, tc api.ToolCall) (r
 		if ranFn && logErr != nil {
 			logErr = fmt.Errorf("%w: tool %s result could not be durably recorded: %v", ErrToolOutcomeUnknown, name, logErr)
 		}
+		// The tool span must not report success when its durable outcome could not
+		// be recorded. This is especially important after Fn returned successfully:
+		// the external action may have happened, but Loom cannot confirm it durably.
+		if logErr != nil {
+			toolErr = errors.Join(toolErr, logErr)
+		}
 	}()
 
 	if err := Checkpoint(ctx); err != nil {
@@ -317,7 +376,7 @@ func (a *Agent) execTool(ctx context.Context, sess *Session, tc api.ToolCall) (r
 		action, approved = "deny", false
 		return "unknown tool " + name, nil
 	}
-	if err := a.inputValidator().Validate(t.Schema, args); err != nil {
+	if err := validator.Validate(t.Schema, args); err != nil {
 		action, approved = "deny", false
 		return "invalid arguments for tool " + name + ": " + err.Error(), nil
 	}
@@ -371,6 +430,13 @@ func (a *Agent) execTool(ctx context.Context, sess *Session, tc api.ToolCall) (r
 		toolCtx = api.WithJobID(ctx, sessID(sess))
 	}
 	toolCtx = api.WithToolCallID(toolCtx, tc.ID)
+	// Hooks and approval may block after the initial checkpoint. Re-check immediately
+	// before recording the attempt so cancellation during those steps cannot launch
+	// a tool after the caller has already cancelled the execution.
+	if err := Checkpoint(ctx); err != nil {
+		toolErr = err
+		return "error: " + err.Error(), err
+	}
 	// 在进入可能产生外部副作用的函数前，先持久化执行意图。写入失败时绝不调用工具；
 	// 若进程在此事件之后、结果事件之前退出，Replay 会将这次调用判定为 outcome-unknown。
 	if err := a.Log.LogToolAttemptStarted(ctx, tc.ID, name, args, t.Idempotent, t.Irreversible); err != nil {
