@@ -6,7 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestStartCreatesNewTraceWithoutParent(t *testing.T) {
@@ -211,5 +214,34 @@ func TestStartWithEmptyTraceIDFallsBackToNewTrace(t *testing.T) {
 	}
 	if span.ParentSpanID != "" {
 		t.Fatalf("legacy resume root unexpectedly has parent %q", span.ParentSpanID)
+	}
+}
+
+type countingExporter struct {
+	calls atomic.Int32
+}
+
+func (e *countingExporter) Export(*Span) {
+	e.calls.Add(1)
+}
+
+func TestEndIsConcurrentSafeAndExportsOnce(t *testing.T) {
+	exporter := &countingExporter{}
+	span := &Span{StartTime: time.Now(), exporter: exporter}
+	const callers = 64
+	var wg sync.WaitGroup
+	wg.Add(callers)
+	for i := 0; i < callers; i++ {
+		go func() {
+			defer wg.Done()
+			span.End(nil)
+		}()
+	}
+	wg.Wait()
+	if got := exporter.calls.Load(); got != 1 {
+		t.Fatalf("export calls = %d, want exactly 1", got)
+	}
+	if span.EndTime.IsZero() || span.Status != "ok" {
+		t.Fatalf("span was not finalized: %+v", span)
 	}
 }
