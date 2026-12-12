@@ -367,4 +367,3 @@ func TestExecutorBlocksDownstreamWhenSuccessAndFailurePersistenceBothFail(t *tes
 		t.Fatalf("expected downstream step to remain pending, got %+v", second)
 	}
 }
-
