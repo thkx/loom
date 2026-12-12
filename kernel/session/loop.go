@@ -284,7 +284,6 @@ func (a *Agent) execAll(ctx context.Context, sess *Session, calls []api.ToolCall
 	return results, firstErr
 }
 
-
 // invokeTool isolates a plugin panic at the tool boundary. Once the function has
 // been entered, a panic leaves its external side effects unknown; callers must
 // persist an incomplete attempt and must not automatically retry it.
