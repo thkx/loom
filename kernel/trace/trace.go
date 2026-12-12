@@ -104,12 +104,12 @@ func currentExporter() Exporter {
 // 它们再调 Start 就会正确地挂在这个 span 下面。
 func Start(ctx context.Context, name string, attrs ...Attribute) (context.Context, *Span) {
 	parent := activeSpan(ctx)
-	s := &Span{SpanID: newID(), Name: name, StartTime: time.Now(),
+	s := &Span{SpanID: newSpanID(), Name: name, StartTime: time.Now(),
 		Attributes: map[string]any{}, exporter: currentExporter()}
 	if parent != nil {
 		s.TraceID, s.ParentSpanID = parent.TraceID, parent.SpanID
 	} else {
-		s.TraceID = newID()
+		s.TraceID = newTraceID()
 	}
 	for _, a := range attrs {
 		s.Attributes[a.Key] = a.Value
@@ -118,7 +118,7 @@ func Start(ctx context.Context, name string, attrs ...Attribute) (context.Contex
 }
 
 // NewTraceID returns a fresh trace identity suitable for durable Job metadata.
-func NewTraceID() string { return newID() }
+func NewTraceID() string { return newTraceID() }
 
 // StartWithTraceID starts a new execution segment under an existing trace identity.
 // It deliberately creates a root span (no ParentSpanID): a resumed process cannot
@@ -128,7 +128,7 @@ func StartWithTraceID(ctx context.Context, traceID, name string, attrs ...Attrib
 	if traceID == "" {
 		return Start(ctx, name, attrs...)
 	}
-	s := &Span{TraceID: traceID, SpanID: newID(), Name: name, StartTime: time.Now(),
+	s := &Span{TraceID: traceID, SpanID: newSpanID(), Name: name, StartTime: time.Now(),
 		Attributes: map[string]any{}, exporter: currentExporter()}
 	for _, a := range attrs {
 		s.Attributes[a.Key] = a.Value
@@ -180,10 +180,17 @@ func (s *Span) End(err error) {
 	})
 }
 
-func newID() string {
-	b := make([]byte, 8)
+func newTraceID() string { return randomID(16) }
+
+func newSpanID() string { return randomID(8) }
+
+func randomID(size int) string {
+	b := make([]byte, size)
 	if _, err := rand.Read(b); err != nil {
-		return hex.EncodeToString([]byte(time.Now().String()))
+		// Preserve the requested width even when the system RNG is unavailable.
+		fallback := make([]byte, size)
+		copy(fallback, []byte(time.Now().UTC().Format("20060102150405.000000000")))
+		return hex.EncodeToString(fallback)
 	}
 	return hex.EncodeToString(b)
 }
