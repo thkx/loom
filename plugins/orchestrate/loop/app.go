@@ -303,18 +303,17 @@ func (a *App) runSingleAgentWithTraceAndIDMode(parent context.Context, jobID, ag
 			}
 		}()
 	}
+	if !reserved {
+		if err := a.Store.JobStart(jobID, task, a.WorkspaceID, a.WorkspacePath); err != nil {
+			return "", err
+		}
+	}
 	ctx, span, err := a.startJobTrace(parent, jobID, "orchestrate.job", false)
 	if err != nil { return "", err }
 	defer span.End(retErr)
 	ctx, sess := a.Sess.Start(ctx, jobID)
 	ctx = api.WithJobID(ctx, jobID) // 顶层任务 ID，facts 等共享状态按它隔离（见 kernel/session.Agent.execTool 的说明）
 	defer a.Sess.Done(jobID)
-
-	if !reserved {
-		if err := a.Store.JobStart(jobID, task, a.WorkspaceID, a.WorkspacePath); err != nil {
-			return "", err
-		}
-	}
 	if setter, ok := a.Store.(interface{ SetJobAgent(string, string) error }); ok {
 		if err := setter.SetJobAgent(jobID, agentName); err != nil {
 			return "", a.finishJob(jobID, "failed", 0, nil, fmt.Errorf("persist parent Agent identity: %w", err))
@@ -324,7 +323,6 @@ func (a *App) runSingleAgentWithTraceAndIDMode(parent context.Context, jobID, ag
 		return "", a.finishJob(jobID, "failed", 0, nil, fmt.Errorf("persist classifier usage: %w", err))
 	}
 	var ag dag.AgentRunner
-	var err error
 	if cfg, ok := a.ReviewedAgents[agentName]; ok {
 		ag, err = a.buildReviewedAgent(cfg, jobID)
 	} else {
