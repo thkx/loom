@@ -28,6 +28,13 @@ type ChildExecutor interface {
 	RecoverChild(ctx context.Context, execution Execution) (report Report, recovered bool, err error)
 }
 
+// TerminalChildValidator checks a persisted terminal report against the child Job's
+// durable lifecycle when that Job record is still available. Missing/compacted Jobs
+// may be treated as unavailable evidence; a present contradictory Job must fail closed.
+type TerminalChildValidator interface {
+	ValidateTerminalChild(ctx context.Context, execution Execution, report Report) error
+}
+
 // RuntimePolicy contains resource guards, not a product-level Agent-count limit.
 // MaxTasks bounds one invocation; MaxConcurrent bounds simultaneous child execution.
 // Both are supplied by the host configuration and must be positive.
@@ -243,6 +250,11 @@ func (r *Runtime) executeOne(ctx context.Context, parentJobID, toolCallID string
 	if execution.Report != nil {
 		if err := execution.Report.Validate(execution.Task); err != nil {
 			return Report{}, fmt.Errorf("validate persisted report for task %s: %w", execution.Task.ID, err)
+		}
+		if validator, ok := r.Children.(TerminalChildValidator); ok {
+			if err := validator.ValidateTerminalChild(ctx, execution, *execution.Report); err != nil {
+				return Report{}, fmt.Errorf("validate terminal child Job for task %s: %w", execution.Task.ID, err)
+			}
 		}
 		return *execution.Report, nil
 	}
