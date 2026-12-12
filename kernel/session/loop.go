@@ -290,22 +290,26 @@ func (a *Agent) execAll(ctx context.Context, sess *Session, calls []api.ToolCall
 		}()
 	}
 
-	next, active := 0, 0
-	for next < len(calls) && active < limit {
-		queue <- queuedCall{index: next, call: calls[next]}
-		next++
-		active++
-	}
-	for active > 0 {
-		result := <-completed
-		active--
-		if result.err != nil && firstErr == nil {
-			firstErr = fmt.Errorf("tool call %s failed or has an unknown outcome: %w", result.callID, result.err)
+	for next := 0; next < len(calls) && firstErr == nil; {
+		batchEnd := next + limit
+		if batchEnd > len(calls) {
+			batchEnd = len(calls)
 		}
-		if firstErr == nil && next < len(calls) {
+		active := 0
+		for ; next < batchEnd; next++ {
 			queue <- queuedCall{index: next, call: calls[next]}
-			next++
 			active++
+		}
+		// Drain the whole in-flight batch before considering another one. This
+		// makes the stop boundary deterministic: a fast sibling cannot cause a
+		// later queued call to launch while another call in the same batch is
+		// still resolving to an unknown outcome.
+		for active > 0 {
+			result := <-completed
+			active--
+			if result.err != nil && firstErr == nil {
+				firstErr = fmt.Errorf("tool call %s failed or has an unknown outcome: %w", result.callID, result.err)
+			}
 		}
 	}
 	close(queue)
