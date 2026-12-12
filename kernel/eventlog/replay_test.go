@@ -397,3 +397,14 @@ func TestReplayReconcilesUnknownAttemptWithoutLosingNeverStartedParallelCall(t *
 		t.Fatalf("never-started call should be safe to reconsider: %+v", after.Messages[3])
 	}
 }
+
+
+func TestReplayRejectsUnknownEventKind(t *testing.T) {
+	events := []api.SessionEvent{
+		userInputEvent(t, 0, "perform an operation"),
+		{Seq: 1, Kind: api.SessionEventKind("future_execution_event"), Payload: mustJSON(t, map[string]string{"state": "started"})},
+	}
+	if _, err := Replay(events); err == nil || !strings.Contains(err.Error(), "unsupported session event kind") {
+		t.Fatalf("expected unknown event kind to fail closed, got %v", err)
+	}
+}
