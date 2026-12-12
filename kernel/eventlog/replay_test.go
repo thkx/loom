@@ -241,6 +241,27 @@ func TestLoggerLoadEventsOnNilLoggerReturnsEmptyNotError(t *testing.T) {
 	}
 }
 
+func TestReplayExplainsToolNotExecutedBeforeAttemptStart(t *testing.T) {
+	tc := toolCall("cancelled-call", "write_file", "{}")
+	events := []api.SessionEvent{
+		modelCallEvent(t, 0, "", []api.ToolCall{tc}),
+		{Seq: 1, Kind: api.EventToolCall, Payload: mustJSON(t, map[string]any{
+			"id": "cancelled-call", "result": "", "executed": false, "completed": false,
+			"action": "allow", "approved": true,
+		})},
+	}
+	got, err := Replay(events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Messages) != 2 || got.Messages[1].Role != "tool" {
+		t.Fatalf("expected assistant and tool messages, got %+v", got.Messages)
+	}
+	if !strings.Contains(got.Messages[1].Content, "safe to reconsider") {
+		t.Fatalf("unexecuted tool call must be explicitly safe to reconsider, got %q", got.Messages[1].Content)
+	}
+}
+
 func TestReplayPreservesSuccessfullyExecutedEmptyResult(t *testing.T) {
 	tc := toolCall("empty-call", "write_file", "{}")
 	events := []api.SessionEvent{
