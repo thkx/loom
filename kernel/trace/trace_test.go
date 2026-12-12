@@ -327,3 +327,16 @@ func TestTraceClassifiesContextErrors(t *testing.T) {
 		t.Fatalf("deadline error class = %q", deadline.Err)
 	}
 }
+
+func TestTraceAttributeValuesAreBoundedAndScalarOnly(t *testing.T) {
+	_, span := Start(context.Background(), "bounded-attrs",
+		Attr("route", strings.Repeat("r", maxTraceAttributeStringBytes+40)),
+		Attr("details", map[string]string{"private": "value"}),
+	)
+	if got := span.Attributes["route"]; got != strings.Repeat("r", maxTraceAttributeStringBytes) {
+		t.Fatalf("route attribute length/value was not bounded: %#v", got)
+	}
+	if _, ok := span.Attributes["details"]; ok {
+		t.Fatal("structured arbitrary values must not enter trace attributes")
+	}
+}
