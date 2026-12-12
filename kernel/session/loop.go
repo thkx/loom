@@ -147,14 +147,14 @@ func (a *Agent) RunHistory(ctx context.Context, sess *Session, msgs []api.Messag
 			return "", fmt.Errorf("agent %s model call returned an empty response", a.Def.Name)
 		}
 		a.emitHook(ctx, sess, api.HookModelAfter, map[string]any{"route": route, "model": resp.Model})
-		if err := a.Log.LogModelCall(ctx, req, *resp); err != nil {
+		// Preserve a provider response for diagnostics, but mark it unaccepted if
+		// cancellation won the race. Replay must never promote it to a final answer.
+		checkpointErr := Checkpoint(ctx)
+		if err := a.Log.LogModelCallWithAcceptance(ctx, req, *resp, checkpointErr == nil); err != nil {
 			return "", fmt.Errorf("log model call: %w", err)
 		}
-		// A model client may return a response even after its context was cancelled.
-		// Persist the completed call for diagnostics, then honor cancellation before
-		// accepting its answer or executing any returned tool calls.
-		if err := Checkpoint(ctx); err != nil {
-			return "", err
+		if checkpointErr != nil {
+			return "", checkpointErr
 		}
 
 		if len(resp.ToolCalls) == 0 || len(toolDefs) == 0 {
