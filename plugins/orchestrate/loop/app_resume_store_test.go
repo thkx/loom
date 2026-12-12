@@ -105,7 +105,7 @@ func TestResumeUnknownJobReturnsErrorWithoutPanicking(t *testing.T) {
 }
 
 func TestResumeValidatesDAGMarkerBeforeEmptyStepFallback(t *testing.T) {
-	store := newFakeJobStore()
+	store := &recoveryTrackingStore{fakeJobStore: newFakeJobStore()}
 	store.tasks["damaged-dag"] = "resume planned work"
 	store.statuses["damaged-dag"] = "failed"
 	// The durable marker says this Job had a two-step DAG, but all Step rows
