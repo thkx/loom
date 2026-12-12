@@ -20,8 +20,10 @@ package trace
 import (
 	"context"
 	"crypto/rand"
+	"encoding/binary"
 	"encoding/hex"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -77,6 +79,7 @@ func activeSpan(ctx context.Context) *Span {
 }
 
 var (
+	fallbackIDSequence atomic.Uint64
 	defaultMu       sync.RWMutex
 	defaultExporter Exporter = NoopExporter{}
 )
@@ -199,10 +202,27 @@ func newSpanID() string { return randomID(8) }
 func randomID(size int) string {
 	b := make([]byte, size)
 	if _, err := rand.Read(b); err != nil {
-		// Preserve the requested width even when the system RNG is unavailable.
-		fallback := make([]byte, size)
-		copy(fallback, []byte(time.Now().UTC().Format("20060102150405.000000000")))
-		return hex.EncodeToString(fallback)
+		return fallbackID(size)
+	}
+	return hex.EncodeToString(b)
+}
+
+// fallbackID preserves identifier width and uniqueness within this process when
+// the system RNG is unavailable. Span IDs use a monotonic sequence; trace IDs
+// combine wall-clock nanoseconds with that sequence.
+func fallbackID(size int) string {
+	b := make([]byte, size)
+	sequence := fallbackIDSequence.Add(1)
+	if size >= 16 {
+		binary.BigEndian.PutUint64(b[:8], uint64(time.Now().UnixNano()))
+		binary.BigEndian.PutUint64(b[size-8:], sequence)
+	} else if size >= 8 {
+		binary.BigEndian.PutUint64(b[size-8:], sequence)
+	} else {
+		for i := size - 1; i >= 0; i-- {
+			b[i] = byte(sequence)
+			sequence >>= 8
+		}
 	}
 	return hex.EncodeToString(b)
 }
