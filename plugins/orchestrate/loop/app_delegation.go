@@ -211,7 +211,9 @@ func (e delegatedChildExecutor) RunChild(ctx context.Context, execution delegati
 		return delegation.Report{}, fmt.Errorf("session registry is unavailable")
 	}
 	traceCtx, span, err := a.startJobTrace(ctx, execution.ChildJobID, "orchestrate.job.child", false)
-	if err != nil { return delegation.Report{}, err }
+	if err != nil {
+		return delegation.Report{}, err
+	}
 	defer span.End(retErr)
 	childCtx, sess := a.Sess.Start(traceCtx, execution.ChildJobID)
 	childCtx = api.WithJobID(childCtx, execution.ChildJobID)
