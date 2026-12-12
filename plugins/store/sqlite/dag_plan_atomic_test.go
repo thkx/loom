@@ -142,3 +142,34 @@ func TestSavePlanCannotDropOrRewriteCompletedStep(t *testing.T) {
 		t.Fatalf("rejected replan changed completed state: %+v", rows)
 	}
 }
+
+
+func TestValidatePlanRejectsAllStepRowsMissing(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	const job = "missing-all-plan-rows"
+	plan := []dag.PlanStep{
+		{ID: "research", Agent: "researcher", Input: "collect evidence"},
+		{ID: "write", Agent: "writer", Input: "write summary", DependsOn: []string{"research"}},
+	}
+	if err := store.SavePlan(job, plan); err != nil {
+		t.Fatalf("save complete plan: %v", err)
+	}
+	if _, err := store.DB.Exec("DELETE FROM steps WHERE job=?", job); err != nil {
+		t.Fatalf("simulate loss of all step rows: %v", err)
+	}
+	rows, err := store.LoadSteps(job)
+	if err != nil {
+		t.Fatalf("load damaged plan: %v", err)
+	}
+	if len(rows) != 0 {
+		t.Fatalf("expected all step rows to be missing, got %d", len(rows))
+	}
+	if err := store.ValidatePlan(job, len(rows)); err == nil {
+		t.Fatal("expected completeness marker to reject an empty step set")
+	}
+}
