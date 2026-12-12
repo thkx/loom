@@ -3,6 +3,7 @@ package sqlite
 import (
 	"database/sql"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -192,3 +193,50 @@ func TestAppendEventRejectsDuplicateSessionSequence(t *testing.T) {
 		t.Fatalf("duplicate sequence changed the durable event history: %+v", got)
 	}
 }
+func TestOpenRejectsLegacyDuplicateSessionSequencesWithoutDeletingHistory(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "legacy-duplicate-seq.db")
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open legacy database: %v", err)
+	}
+	_, err = db.Exec(`CREATE TABLE session_events (
+		id TEXT PRIMARY KEY, session_id TEXT NOT NULL, seq INTEGER NOT NULL,
+		kind TEXT NOT NULL, ts INTEGER NOT NULL, payload TEXT NOT NULL
+	)`)
+	if err != nil {
+		db.Close()
+		t.Fatalf("create legacy session_events table: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO session_events(id,session_id,seq,kind,ts,payload) VALUES
+		('legacy-a','legacy-job',4,'user_input',1,'{"text":"a"}'),
+		('legacy-b','legacy-job',4,'model_call',2,'{"text":"b"}')`); err != nil {
+		db.Close()
+		t.Fatalf("insert duplicate legacy events: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close legacy database: %v", err)
+	}
+
+	st, err := Open(dbPath)
+	if err == nil {
+		st.Close()
+		t.Fatal("Open should reject legacy history with duplicate session sequence numbers")
+	}
+	if !strings.Contains(err.Error(), "legacy-job") || !strings.Contains(err.Error(), "seq 4") {
+		t.Fatalf("expected actionable duplicate-sequence diagnostic, got: %v", err)
+	}
+
+	check, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("reopen legacy database for preservation check: %v", err)
+	}
+	defer check.Close()
+	var count int
+	if err := check.QueryRow("SELECT COUNT(*) FROM session_events WHERE session_id='legacy-job' AND seq=4").Scan(&count); err != nil {
+		t.Fatalf("count preserved legacy events: %v", err)
+	}
+	if count != 2 {
+		t.Fatalf("Open must not delete or rewrite ambiguous history; found %d rows", count)
+	}
+}
+
