@@ -122,7 +122,7 @@ func TestBuildPreservesParentChildTraceCorrelation(t *testing.T) {
 		PlanVersion: delegation.ContractVersion, TaskCount: 1,
 		Executions: []delegation.Execution{{
 			ParentJobID: "parent", ToolCallID: "delegate-call",
-			Task: delegation.Task{ID: "task-1", Agent: "coder", Objective: "implement"},
+			Task:       delegation.Task{ID: "task-1", Agent: "coder", Objective: "implement"},
 			ChildJobID: "child", Status: delegation.ExecutionCompleted,
 			Report: &delegation.Report{Version: delegation.ContractVersion, TaskID: "task-1",
 				Agent: "coder", Status: delegation.ReportCompleted, Summary: "done"},
@@ -135,7 +135,7 @@ func TestBuildPreservesParentChildTraceCorrelation(t *testing.T) {
 	log := memoryLog{"parent": {parentEvent}, "child": {childEvent}}
 	view, err := (Builder{
 		Store: memoryStore{jobs: map[string]Job{"parent": parent, "child": child}, invocations: []Invocation{invocation}},
-		Log: log,
+		Log:   log,
 	}).Build(context.Background(), "parent")
 	if err != nil {
 		t.Fatal(err)
