@@ -72,6 +72,10 @@ func (r *Runtime) Execute(ctx context.Context, parentJobID, toolCallID string, p
 	if r.NewJobID == nil {
 		return nil, fmt.Errorf("delegation runtime requires a child job ID generator")
 	}
+	// Do not create durable delegation state when the caller has already cancelled.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 
 	childIDs := make(map[string]string, len(plan.Tasks))
 	for _, task := range plan.Tasks {
@@ -105,6 +109,13 @@ func (r *Runtime) Execute(ctx context.Context, parentJobID, toolCallID string, p
 
 	reports := make(map[string]Report, len(plan.Tasks))
 	for len(reports) < len(plan.Tasks) {
+		// A cancelled parent must not launch another scheduling wave. Child reports
+		// from the previous wave are already durable; untouched tasks remain planned
+		// and can be picked up when the same delegation invocation is resumed.
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+
 		// First resolve dependency failures. A dependent task is terminally blocked
 		// without creating a child Job if any prerequisite did not complete.
 		// Propagate blocked dependencies to a fixed point before selecting ready work.
