@@ -60,8 +60,9 @@ type Attribute struct {
 
 func Attr(key string, value any) Attribute { return Attribute{Key: key, Value: value} }
 
-// Exporter 接收已经结束的 span。实现方自己决定导出到哪——这个包默认提供一个
-// JSONLExporter（见 exporter.go），真的要接 OTel Collector 时实现这个接口转发即可。
+// Exporter 接收已经结束的 span。Export 在调用 Span.End 的 goroutine 中同步执行，
+// 实现必须快速返回且不得阻塞；Exporter 的 panic 会被隔离，不得传播到业务执行路径。
+// 这个包默认提供 JSONLExporter（见 exporter.go），真的要接 OTel Collector 时实现此接口即可。
 type Exporter interface {
 	Export(s *Span)
 }
@@ -190,9 +191,16 @@ func (s *Span) End(err error) {
 			s.Status = "ok"
 		}
 		if s.exporter != nil {
-			s.exporter.Export(s)
+			exportSafely(s.exporter, s)
 		}
 	})
+}
+
+// exportSafely prevents a faulty exporter from changing execution semantics.
+// Export remains synchronous by contract, so implementations must not block.
+func exportSafely(exporter Exporter, span *Span) {
+	defer func() { _ = recover() }()
+	exporter.Export(span)
 }
 
 func newTraceID() string { return randomID(16) }
