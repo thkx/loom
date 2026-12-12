@@ -408,7 +408,6 @@ func TestReplayRejectsUnknownEventKind(t *testing.T) {
 	}
 }
 
-
 func TestReplayRejectsUserInputInsideUnfinishedToolRound(t *testing.T) {
 	tc := toolCall("call-1", "write_file", `{"path":"result.txt"}`)
 	events := []api.SessionEvent{
