@@ -49,3 +49,29 @@ func TestJobTraceIdentityIsInheritedAndResumedAsNewRoot(t *testing.T) {
 	}
 	resumeSpan.End(nil)
 }
+
+func TestLegacyResumeDoesNotInheritCallerTrace(t *testing.T) {
+	store, err := sqlite.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.JobStart("legacy-job", "legacy task", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	app := &App{Store: store}
+	callerCtx, callerSpan := trace.Start(context.Background(), "unrelated caller")
+	defer callerSpan.End(nil)
+
+	resumeCtx, resumeSpan, err := app.startJobTrace(callerCtx, "legacy-job", "legacy.resume", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resumeSpan.End(nil)
+	if got := trace.TraceID(resumeCtx); got == callerSpan.TraceID {
+		t.Fatalf("legacy resume inherited unrelated caller TraceID %q", got)
+	}
+	if resumeSpan.ParentSpanID != "" {
+		t.Fatalf("legacy resume must be a new root, got parent %q", resumeSpan.ParentSpanID)
+	}
+}
