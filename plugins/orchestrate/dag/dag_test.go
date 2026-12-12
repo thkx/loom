@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/thkx/loom/kernel/eventlog"
 	"github.com/thkx/loom/kernel/session"
 )
 
@@ -550,5 +551,43 @@ func TestExecutorBlocksRecoveryAfterAgentRunnerPanic(t *testing.T) {
 	downstream, _ := d.State("downstream")
 	if downstream.Status != Pending {
 		t.Fatalf("expected downstream step to remain pending, got %+v", downstream)
+	}
+}
+
+
+type failingEventLogBackend struct {
+	err error
+}
+
+func (b failingEventLogBackend) AppendEvent(eventlog.Row) error {
+	return nil
+}
+
+func (b failingEventLogBackend) LoadEvents(string) ([]eventlog.Row, error) {
+	return nil, b.err
+}
+
+func TestExecutorBlocksRecoveryWhenEventLogReadFails(t *testing.T) {
+	d, err := New("job-eventlog-read-failure", []*Step{
+		{ID: "step", Agent: "runner", Input: "must not execute"},
+	})
+	if err != nil {
+		t.Fatalf("create DAG: %v", err)
+	}
+	runner := &countingRunner{}
+	exec := &Executor{
+		Agents:   map[string]AgentRunner{"runner": runner},
+		EventLog: failingEventLogBackend{err: errors.New("injected event log read failure")},
+	}
+
+	failed, err := exec.Run(context.Background(), d)
+	if !errors.Is(err, ErrRecoveryBlocked) {
+		t.Fatalf("expected recovery-blocked error, got %v", err)
+	}
+	if failed == nil || failed.ID != "step" || !IsRecoveryBlockedError(failed.Error) {
+		t.Fatalf("expected step to be marked recovery-blocked, got %#v", failed)
+	}
+	if runner.count() != 0 {
+		t.Fatalf("runner must not execute when prior event history cannot be read, got %d calls", runner.count())
 	}
 }
