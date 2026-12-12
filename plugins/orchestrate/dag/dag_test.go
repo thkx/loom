@@ -554,7 +554,6 @@ func TestExecutorBlocksRecoveryAfterAgentRunnerPanic(t *testing.T) {
 	}
 }
 
-
 type failingEventLogBackend struct {
 	err error
 }
