@@ -308,11 +308,11 @@ func TestReplayPreservesCompletedParallelToolResultAfterReconciliation(t *testin
 	if len(after.Messages) != 3 || after.Messages[0].Role != "assistant" {
 		t.Fatalf("expected the original assistant message and both tool results, got %+v", after.Messages)
 	}
-	if after.Messages[2].ToolCallID != "call-1" || !strings.Contains(after.Messages[2].Content, "safe to reconsider") {
-		t.Fatalf("reconciled call must be safe to reconsider, got %+v", after.Messages[2])
+	if after.Messages[1].ToolCallID != "call-1" || !strings.Contains(after.Messages[1].Content, "safe to reconsider") {
+		t.Fatalf("reconciled call must be safe to reconsider, got %+v", after.Messages[1])
 	}
-	if after.Messages[3].ToolCallID != "call-2" || after.Messages[3].Content != "second published" {
-		t.Fatalf("completed parallel result must remain intact, got %+v", after.Messages[3])
+	if after.Messages[2].ToolCallID != "call-2" || after.Messages[2].Content != "second published" {
+		t.Fatalf("completed parallel result must remain intact, got %+v", after.Messages[2])
 	}
 }
 
