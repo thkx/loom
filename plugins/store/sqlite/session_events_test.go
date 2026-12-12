@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"path/filepath"
+	"database/sql"
 	"testing"
 	"time"
 
@@ -43,6 +44,52 @@ func TestAppendEventAndLoadEventsRoundTrip(t *testing.T) {
 	}
 	if got[0].TraceID != "trace-1" || got[0].SpanID != "span-1" {
 		t.Errorf("trace correlation did not round-trip: trace=%q span=%q", got[0].TraceID, got[0].SpanID)
+	}
+}
+
+func TestOpenMigratesLegacySessionEventsTable(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "legacy.db")
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open legacy database: %v", err)
+	}
+	_, err = db.Exec(`CREATE TABLE session_events (
+		id TEXT PRIMARY KEY, session_id TEXT NOT NULL, seq INTEGER NOT NULL,
+		kind TEXT NOT NULL, ts INTEGER NOT NULL, payload TEXT NOT NULL
+	)`)
+	if err != nil {
+		db.Close()
+		t.Fatalf("create legacy session_events table: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO session_events(id,session_id,seq,kind,ts,payload)
+		VALUES('legacy-event','legacy-job',0,'user_input',1,'{}')`); err != nil {
+		db.Close()
+		t.Fatalf("insert legacy event: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close legacy database: %v", err)
+	}
+
+	st, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("Open should migrate legacy session_events schema: %v", err)
+	}
+	defer st.Close()
+
+	got, err := st.LoadEvents("legacy-job")
+	if err != nil {
+		t.Fatalf("load migrated legacy event: %v", err)
+	}
+	if len(got) != 1 || got[0].TraceID != "" || got[0].SpanID != "" {
+		t.Fatalf("legacy event should remain readable with empty trace IDs: %+v", got)
+	}
+	if err := st.AppendEvent(eventlog.Row{ID: "new-event", SessionID: "legacy-job", Seq: 1, Kind: "step_boundary", Payload: "{}",
+		TraceID: "trace-new", SpanID: "span-new"}); err != nil {
+		t.Fatalf("append correlated event after migration: %v", err)
+	}
+	got, err = st.LoadEvents("legacy-job")
+	if err != nil || len(got) != 2 || got[1].TraceID != "trace-new" || got[1].SpanID != "span-new" {
+		t.Fatalf("migrated table did not persist new correlation fields: events=%+v err=%v", got, err)
 	}
 }
 
