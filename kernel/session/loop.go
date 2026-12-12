@@ -152,7 +152,7 @@ func (a *Agent) RunHistory(ctx context.Context, sess *Session, msgs []api.Messag
 			return resp.Content, nil
 		}
 		msgs = append(msgs, api.Message{Role: "assistant", Content: resp.Content, ToolCalls: resp.ToolCalls})
-		toolMessages, err := a.execAll(ctx, sess, resp.ToolCalls)
+		toolMessages, err := a.execAllWithValidator(ctx, sess, resp.ToolCalls, validator)
 		if err != nil {
 			return "", err
 		}
@@ -204,6 +204,10 @@ func (a *Agent) RunHistory(ctx context.Context, sess *Session, msgs []api.Messag
 }
 
 func (a *Agent) execAll(ctx context.Context, sess *Session, calls []api.ToolCall) ([]api.Message, error) {
+	return a.execAllWithValidator(ctx, sess, calls, a.inputValidator())
+}
+
+func (a *Agent) execAllWithValidator(ctx context.Context, sess *Session, calls []api.ToolCall, validator *toolcontract.Validator) ([]api.Message, error) {
 	results := make([]api.Message, len(calls))
 	serial := false
 	for _, tc := range calls {
@@ -218,7 +222,6 @@ func (a *Agent) execAll(ctx context.Context, sess *Session, calls []api.ToolCall
 		}
 	}
 	var firstErr error
-	validator := a.inputValidator()
 	run := func(i int, tc api.ToolCall) error {
 		var content string
 		var err error
