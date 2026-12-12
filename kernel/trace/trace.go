@@ -80,8 +80,8 @@ func activeSpan(ctx context.Context) *Span {
 
 var (
 	fallbackIDSequence atomic.Uint64
-	defaultMu       sync.RWMutex
-	defaultExporter Exporter = NoopExporter{}
+	defaultMu          sync.RWMutex
+	defaultExporter    Exporter = NoopExporter{}
 )
 
 // SetDefaultExporter 设置 Start 创建的 span 结束时默认导出到哪里；为 nil 时等同于
