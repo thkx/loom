@@ -286,4 +286,3 @@ func TestAppendEventConcurrentWritesPreserveEverySequence(t *testing.T) {
 		}
 	}
 }
-
