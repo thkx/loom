@@ -185,6 +185,7 @@ func (s *Span) End(err error) {
 		} else {
 			s.Status = "ok"
 		}
+		s.Attributes = sanitizeAttributes(s.Attributes)
 		if s.exporter != nil {
 			s.exporter.Export(s)
 		}
@@ -252,4 +253,17 @@ func safeErrorClass(err error) string {
 	default:
 		return "error:" + reflect.TypeOf(err).String()
 	}
+}
+
+func sanitizeAttributes(attributes map[string]any) map[string]any {
+	if len(attributes) == 0 {
+		return nil
+	}
+	safe := make(map[string]any, len(attributes))
+	for key, value := range attributes {
+		if safeKey, safeValue, ok := safeAttribute(key, value); ok {
+			safe[safeKey] = safeValue
+		}
+	}
+	return safe
 }
