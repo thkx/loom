@@ -620,10 +620,17 @@ func (a *App) startJobTrace(parent context.Context, jobID, name string, resumed 
 		GetOrCreateJobTraceID(string, string) (string, error)
 	})
 	if !ok {
-		ctx, span := trace.Start(parent, name, trace.Attr("job_id", jobID))
+		if resumed {
+			ctx, span := trace.StartWithTraceID(parent, trace.NewTraceID(), name, trace.Attr("job_id", jobID), trace.Attr("resumed", true), trace.Attr("trace_identity_persisted", false))
+			return ctx, span, nil
+		}
+		ctx, span := trace.Start(parent, name, trace.Attr("job_id", jobID), trace.Attr("trace_identity_persisted", false))
 		return ctx, span, nil
 	}
-	candidate := trace.TraceID(parent)
+	candidate := ""
+	if !resumed {
+		candidate = trace.TraceID(parent)
+	}
 	if candidate == "" {
 		candidate = trace.NewTraceID()
 	}
@@ -632,10 +639,10 @@ func (a *App) startJobTrace(parent context.Context, jobID, name string, resumed 
 		return nil, nil, fmt.Errorf("persist Job trace identity: %w", err)
 	}
 	if !resumed && trace.TraceID(parent) == traceID {
-		ctx, span := trace.Start(parent, name, trace.Attr("job_id", jobID))
+		ctx, span := trace.Start(parent, name, trace.Attr("job_id", jobID), trace.Attr("trace_identity_persisted", true))
 		return ctx, span, nil
 	}
-	ctx, span := trace.StartWithTraceID(parent, traceID, name, trace.Attr("job_id", jobID), trace.Attr("resumed", resumed))
+	ctx, span := trace.StartWithTraceID(parent, traceID, name, trace.Attr("job_id", jobID), trace.Attr("resumed", resumed), trace.Attr("trace_identity_persisted", true))
 	return ctx, span, nil
 }
 
