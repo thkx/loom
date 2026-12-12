@@ -101,6 +101,9 @@ func (r *Runtime) Execute(ctx context.Context, parentJobID, toolCallID string, p
 		if err := record.Task.ValidateIdentity(plan); err != nil {
 			return nil, err
 		}
+		if err := validateExecutionState(record); err != nil {
+			return nil, fmt.Errorf("invalid persisted delegation state for task %s: %w", record.Task.ID, err)
+		}
 		byID[record.Task.ID] = record
 	}
 	if len(byID) != len(plan.Tasks) {
@@ -202,6 +205,36 @@ func (r *Runtime) Execute(ctx context.Context, parentJobID, toolCallID string, p
 		out = append(out, reports[task.ID])
 	}
 	return out, nil
+}
+
+// validateExecutionState rejects contradictory durable lifecycle snapshots before
+// the scheduler can treat a task as complete or execute it again.
+func validateExecutionState(execution Execution) error {
+	var expected ReportStatus
+	switch execution.Status {
+	case ExecutionPlanned, ExecutionRunning:
+		if execution.Report != nil {
+			return fmt.Errorf("non-terminal status %q has a terminal report", execution.Status)
+		}
+		return nil
+	case ExecutionCompleted:
+		expected = ReportCompleted
+	case ExecutionFailed:
+		expected = ReportFailed
+	case ExecutionBlocked:
+		expected = ReportBlocked
+	case ExecutionCancelled:
+		expected = ReportCancelled
+	default:
+		return fmt.Errorf("unknown execution status %q", execution.Status)
+	}
+	if execution.Report == nil {
+		return fmt.Errorf("terminal status %q has no report", execution.Status)
+	}
+	if execution.Report.Status != expected {
+		return fmt.Errorf("execution status %q conflicts with report status %q", execution.Status, execution.Report.Status)
+	}
+	return execution.Report.Validate(execution.Task)
 }
 
 func (r *Runtime) executeOne(ctx context.Context, parentJobID, toolCallID string, execution Execution, allReports map[string]Report) (result Report, retErr error) {
