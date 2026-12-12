@@ -63,6 +63,20 @@ func TestRunHistoryHonorsCancellationAfterModelReturnsToolCalls(t *testing.T) {
 	if modelCalls != 1 {
 		t.Fatalf("expected completed model response to be logged, got %d model-call events", modelCalls)
 	}
+	for _, event := range log.events {
+		if event.Kind != api.EventModelCall {
+			continue
+		}
+		var payload struct {
+			Accepted *bool `json:"accepted"`
+		}
+		if err := json.Unmarshal(event.Payload, &payload); err != nil {
+			t.Fatal(err)
+		}
+		if payload.Accepted == nil || *payload.Accepted {
+			t.Fatal("response returned after cancellation must be persisted as unaccepted")
+		}
+	}
 }
 
 func TestRunHistoryHonorsCancellationAfterFinalSummaryResponse(t *testing.T) {
