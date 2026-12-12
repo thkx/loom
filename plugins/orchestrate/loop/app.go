@@ -279,16 +279,17 @@ func (a *App) runDirectWithIDMode(parent context.Context, jobID, task string, tr
 	if resp == nil {
 		return "", a.finishJob(jobID, "failed", 0, nil, fmt.Errorf("direct model call returned an empty response"))
 	}
+	checkpointErr := session.Checkpoint(ctx)
 	if a.EventLog != nil {
 		logger := eventlog.New(eventlog.StoreAdapter{Backend: a.EventLog}, jobID)
-		if err := logger.LogModelCall(ctx, req, *resp); err != nil {
+		if err := logger.LogModelCallWithAcceptance(ctx, req, *resp, checkpointErr == nil); err != nil {
 			return "", a.finishJob(jobID, "failed", 0, nil, fmt.Errorf("persist direct model call: %w", err))
 		}
 	}
-	// Preserve the completed model-call event, but cancellation wins over
-	// accepting the answer or finalizing the Job as done.
-	if err := session.Checkpoint(ctx); err != nil {
-		return "", a.finishJob(jobID, terminalJobStatus(err), 0, nil, err)
+	// Preserve the provider response for diagnostics while preventing a cancelled
+	// response from being treated as an accepted final answer during recovery.
+	if checkpointErr != nil {
+		return "", a.finishJob(jobID, terminalJobStatus(checkpointErr), 0, nil, checkpointErr)
 	}
 	if err := a.finishJob(jobID, "done", 0, resp.Content, nil); err != nil {
 		return "", err
