@@ -403,9 +403,20 @@ func (s *Store) JobEnd(id, status string, spent float64, result any, errMsg stri
 	if err != nil {
 		return fmt.Errorf("encode job %s result: %w", id, err)
 	}
-	_, err = s.DB.Exec(`UPDATE jobs SET status=?,spent=?,result=?,error=?,ended_at=? WHERE id=?`,
+	updated, err := s.DB.Exec(`UPDATE jobs SET status=?,spent=?,result=?,error=?,ended_at=?
+		WHERE id=? AND status IN ('running','failed')`,
 		status, spent, string(b), errMsg, time.Now().Unix(), id)
-	return err
+	if err != nil {
+		return fmt.Errorf("finish job %s: %w", id, err)
+	}
+	rows, err := updated.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("inspect job %s terminal transition: %w", id, err)
+	}
+	if rows != 1 {
+		return fmt.Errorf("job %s is missing or no longer finishable; terminal transition was not applied", id)
+	}
+	return nil
 }
 
 // JobResult returns the durable terminal snapshot needed to reconcile a child
