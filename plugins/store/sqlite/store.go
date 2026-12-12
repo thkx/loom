@@ -285,12 +285,16 @@ func (s *Store) GetOrCreateJobTraceID(id, candidate string) (string, error) {
 		return "", fmt.Errorf("job ID and candidate trace ID are required")
 	}
 	_, err := s.DB.Exec("UPDATE jobs SET trace_id=? WHERE id=? AND (trace_id IS NULL OR length(trace_id)=0)", candidate, id)
-	if err != nil { return "", fmt.Errorf("persist trace identity for Job %s: %w", id, err) }
+	if err != nil {
+		return "", fmt.Errorf("persist trace identity for Job %s: %w", id, err)
+	}
 	var traceID string
 	if err := s.DB.QueryRow("SELECT trace_id FROM jobs WHERE id=?", id).Scan(&traceID); err != nil {
 		return "", fmt.Errorf("read trace identity for Job %s: %w", id, err)
 	}
-	if strings.TrimSpace(traceID) == "" { return "", fmt.Errorf("Job %s has no persisted trace identity", id) }
+	if strings.TrimSpace(traceID) == "" {
+		return "", fmt.Errorf("Job %s has no persisted trace identity", id)
+	}
 	return traceID, nil
 }
 
