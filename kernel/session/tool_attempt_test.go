@@ -233,7 +233,6 @@ func TestAgentDoesNotRetryToolAfterUnknownErrorInSameRun(t *testing.T) {
 	}
 }
 
-
 type failToolOutcomeLog struct {
 	events []api.SessionEvent
 }
