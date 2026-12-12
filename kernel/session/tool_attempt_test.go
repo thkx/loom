@@ -409,7 +409,6 @@ func TestExecAllRecoversToolPanicAndPreservesUnknownOutcome(t *testing.T) {
 	}
 }
 
-
 func TestExecAllStopsQueuedCallsAfterUnknownOutcomeAndWaitsForSiblings(t *testing.T) {
 	gate := perm.NewGate(perm.PersonalIdentity())
 	for _, name := range []string{"panic", "sibling", "queued"} {
