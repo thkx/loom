@@ -25,6 +25,7 @@ func TestAppendEventAndLoadEventsRoundTrip(t *testing.T) {
 	ev := eventlog.Row{
 		ID: "ev-1", SessionID: "job-1", Seq: 0, Kind: "user_input",
 		Time: time.Now(), Payload: `{"text":"hello"}`,
+		TraceID: "trace-1", SpanID: "span-1",
 	}
 	if err := st.AppendEvent(ev); err != nil {
 		t.Fatalf("AppendEvent failed: %v", err)
@@ -39,6 +40,9 @@ func TestAppendEventAndLoadEventsRoundTrip(t *testing.T) {
 	}
 	if got[0].Kind != "user_input" || got[0].Payload != `{"text":"hello"}` {
 		t.Errorf("unexpected row: %+v", got[0])
+	}
+	if got[0].TraceID != "trace-1" || got[0].SpanID != "span-1" {
+		t.Errorf("trace correlation did not round-trip: trace=%q span=%q", got[0].TraceID, got[0].SpanID)
 	}
 }
 
