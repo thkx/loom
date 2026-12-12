@@ -127,11 +127,17 @@ func main() {
 	}
 }
 
+const (
+	traceFileMaxBytes    int64 = 10 << 20
+	traceFileBackupCount       = 3
+)
+
 // setupTracing 按 LOOM_TRACE 环境变量配置 kernel/trace 的导出目标：
 //   - 未设置：不追踪（trace.NoopExporter，零开销）；
 //   - "stderr"：每个 span 结束时打一行 JSON 到标准错误；
-//   - 其它值当作文件路径：追加写入这个文件（多次运行的追踪记录累积在一起，方便事后分析）。
+//   - 其它值当作文件路径：追加写入，并按 10MiB 单文件上限保留 3 个轮转备份。
 //
+// 单条 span JSONL 记录最多 64KiB；超出时保留关联/状态字段并省略错误文本和属性。
 // 返回的 closeFn 在进程退出前调用，负责关掉打开的文件（stderr 不需要关）。
 // 这一层抽象的本意见 kernel/trace 包注释——真的要接 OTel Collector 时，只需要换一个
 // trace.Exporter 实现，这个函数本身大概也不需要大改，无非是换成读 LOOM_OTEL_ENDPOINT
@@ -149,16 +155,9 @@ func setupTracing() func() {
 		trace.SetDefaultExporter(trace.NewJSONLExporter(os.Stderr))
 		return func() { trace.SetDefaultExporter(trace.NoopExporter{}) }
 	}
-	f, err := os.OpenFile(target, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	f, err := trace.NewRotatingFile(target, traceFileMaxBytes, traceFileBackupCount)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "警告：打开追踪日志文件失败，追踪已关闭：", err)
-		return func() {}
-	}
-	// OpenFile 的 perm 参数只作用于新建文件；已有文件可能仍然对组/其他用户可读。
-	// 在启用 exporter 前显式收紧权限，失败时关闭文件并禁用追踪，避免继续写入不安全目标。
-	if err := f.Chmod(0o600); err != nil {
-		_ = f.Close()
-		fmt.Fprintln(os.Stderr, "警告：收紧追踪日志文件权限失败，追踪已关闭：", err)
 		return func() {}
 	}
 	trace.SetDefaultExporter(trace.NewJSONLExporter(f))
@@ -243,7 +242,7 @@ researcher agent 调用 ask_user 时同理，会停下来等，用 loom ask 回�
 追踪（kernel/trace，不是接入 OpenTelemetry Collector 本身，见该包注释里"为什么不直接接
 OTel"）默认关闭，配置 LOOM_TRACE 开启：
   LOOM_TRACE=stderr       每个 span 结束时打一行 JSON 到标准错误
-  LOOM_TRACE=path/to.log  追加写入这个文件（多次运行的记录累积在一起）
+  LOOM_TRACE=path/to.log  追加写入；单文件上限 10MiB，保留 3 个轮转备份（每条 span 最大 64KiB）
 追踪覆盖关键路径：router.Router.Do（一次模型调用）、dag.Executor.Run/每个 DAG 步骤、
 session.Agent.RunHistory（一次 ReAct 循环）/execTool（一次工具调用），每条记录带耗时、
 成败、和路由/模型/工具名等属性。

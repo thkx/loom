@@ -107,7 +107,7 @@ A local diagnostic export may include trace IDs, event IDs, sanitized error clas
 - Never record API keys, authorization headers, cookies, full prompts, model completions, tool arguments, or tool results in span attributes.
 - Event-log raw payload access remains a privileged internal recovery/debug operation; UI consumes sanitized projections.
 - Keep workspace authorization checks before reading or recovering any Job.
-- Local trace files, if enabled, need restrictive permissions, bounded size/rotation, and explicit retention.
+- Local trace files, if enabled, use mode `0600`, rotate at 10 MiB, and retain at most three numbered backups. A single JSONL span record is capped at 64 KiB; oversized error text and attributes are omitted while trace/span IDs and outcome remain. The default remains opt-in, and `stderr` is an explicit unbounded operator-selected destination.
 - Telemetry export is opt-in; no default remote upload.
 - Redaction must be tested with sentinel secrets across event projections, trace exports, HTML, logs, and diagnostic bundles.
 - Observability must not weaken loopback authentication or create a new network listener.
