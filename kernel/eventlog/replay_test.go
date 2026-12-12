@@ -398,7 +398,6 @@ func TestReplayReconcilesUnknownAttemptWithoutLosingNeverStartedParallelCall(t *
 	}
 }
 
-
 func TestReplayRejectsUnknownEventKind(t *testing.T) {
 	events := []api.SessionEvent{
 		userInputEvent(t, 0, "perform an operation"),
