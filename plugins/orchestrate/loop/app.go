@@ -359,6 +359,9 @@ func (a *App) runSingleAgentWithTraceAndIDMode(parent context.Context, jobID, ag
 	if err != nil {
 		return "", a.finishJob(jobID, terminalJobStatus(err), spent, nil, err)
 	}
+	if err := session.Checkpoint(ctx); err != nil {
+		return "", a.finishJob(jobID, terminalJobStatus(err), spent, nil, err)
+	}
 	if err := a.finishJob(jobID, "done", spent, out, nil); err != nil {
 		return "", err
 	}
@@ -404,12 +407,18 @@ func (a *App) runDAG(parent context.Context, task string) (result string, retErr
 	if err != nil {
 		return "", a.finishJob(jobID, terminalJobStatus(err), 0, nil, err)
 	}
+	if err := session.Checkpoint(ctx); err != nil {
+		return "", a.finishJob(jobID, terminalJobStatus(err), 0, nil, err)
+	}
 	a.trackDAG(jobID, d)
 	defer a.untrackDAG(jobID)
 
 	out, err := a.execWithReplan(ctx, d, task)
 	spent := a.sessionSpent()
 	if err != nil {
+		return "", a.finishJob(jobID, terminalJobStatus(err), spent, nil, err)
+	}
+	if err := session.Checkpoint(ctx); err != nil {
 		return "", a.finishJob(jobID, terminalJobStatus(err), spent, nil, err)
 	}
 	if err := a.finishJob(jobID, "done", spent, out, nil); err != nil {
@@ -619,6 +628,9 @@ func (a *App) Resume(parent context.Context, jobID string) (result string, retEr
 
 	out, err := a.execWithReplan(ctx, d, task)
 	if err != nil {
+		return "", a.finishJob(jobID, terminalJobStatus(err), 0, nil, err)
+	}
+	if err := session.Checkpoint(ctx); err != nil {
 		return "", a.finishJob(jobID, terminalJobStatus(err), 0, nil, err)
 	}
 	if err := a.finishJob(jobID, "done", 0, out, nil); err != nil {
