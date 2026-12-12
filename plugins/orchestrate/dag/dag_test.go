@@ -512,7 +512,6 @@ func TestExecutorWaitsForParallelSiblingsAndPreservesSuccessfulPersistence(t *te
 	}
 }
 
-
 type panickingAgentRunner struct {
 	calls int
 }
