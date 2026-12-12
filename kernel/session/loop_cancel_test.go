@@ -123,4 +123,20 @@ func TestRunHistoryHonorsCancellationAfterFinalSummaryResponse(t *testing.T) {
 	if calls != 2 {
 		t.Fatalf("expected normal call and final summary call, got %d calls", calls)
 	}
+	var finalAccepted *bool
+	for _, event := range log.events {
+		if event.Kind != api.EventModelCall {
+			continue
+		}
+		var payload struct {
+			Accepted *bool `json:"accepted"`
+		}
+		if err := json.Unmarshal(event.Payload, &payload); err != nil {
+			t.Fatal(err)
+		}
+		finalAccepted = payload.Accepted
+	}
+	if finalAccepted == nil || *finalAccepted {
+		t.Fatal("final summary response returned after cancellation must be persisted as unaccepted")
+	}
 }
