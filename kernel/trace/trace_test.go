@@ -65,8 +65,8 @@ func TestEndRecordsSuccess(t *testing.T) {
 func TestEndRecordsError(t *testing.T) {
 	_, s := Start(context.Background(), "op")
 	s.End(errors.New("boom"))
-	if s.Status != "error" || s.Err != "boom" {
-		t.Errorf("expected status=error err=boom, got status=%q err=%q", s.Status, s.Err)
+	if s.Status != "error" || !strings.HasPrefix(s.Err, "error:") || strings.Contains(s.Err, "boom") {
+		t.Errorf("expected a safe error class without raw message, got status=%q err=%q", s.Status, s.Err)
 	}
 }
 
@@ -75,8 +75,8 @@ func TestEndIsIdempotent(t *testing.T) {
 	s.End(errors.New("first"))
 	firstEnd := s.EndTime
 	s.End(errors.New("second")) // should be a no-op
-	if s.Err != "first" {
-		t.Errorf("expected the first End() call to win, got err=%q", s.Err)
+	if !strings.HasPrefix(s.Err, "error:") || strings.Contains(s.Err, "first") {
+		t.Errorf("expected the first safe error class to win, got err=%q", s.Err)
 	}
 	if !s.EndTime.Equal(firstEnd) {
 		t.Error("expected EndTime to not change on a second End() call")
@@ -131,8 +131,8 @@ func TestJSONLExporterRecordsErrorAndDuration(t *testing.T) {
 	if err := json.Unmarshal(buf.Bytes(), &parsed); err != nil {
 		t.Fatalf("expected valid JSON, got error: %v", err)
 	}
-	if parsed["status"] != "error" || parsed["error"] != "something broke" {
-		t.Errorf("unexpected parsed span: %+v", parsed)
+	if parsed["status"] != "error" || parsed["error"] == "something broke" || !strings.HasPrefix(parsed["error"].(string), "error:") {
+		t.Errorf("expected a safe error class, got %+v", parsed)
 	}
 	if _, ok := parsed["duration_ms"].(float64); !ok {
 		t.Errorf("expected duration_ms to be a number, got %+v", parsed["duration_ms"])
@@ -149,7 +149,10 @@ func TestSetDefaultExporterNilFallsBackToNoop(t *testing.T) {
 func TestJSONLExporterBoundsLargeSpanAttributes(t *testing.T) {
 	var buf bytes.Buffer
 	exporter := NewJSONLExporter(&buf)
-	_, span := Start(context.Background(), "large-span", Attr("payload", strings.Repeat("x", 128<<10)))
+	_, span := Start(context.Background(), "large-span")
+	// Exercise the exporter's final size guard independently of the Start API's
+	// attribute filtering and per-value bounds.
+	span.Attributes["diagnostic"] = strings.Repeat("x", 128<<10)
 	span.End(nil)
 	exporter.Export(span)
 
@@ -211,5 +214,54 @@ func TestStartWithEmptyTraceIDFallsBackToNewTrace(t *testing.T) {
 	}
 	if span.ParentSpanID != "" {
 		t.Fatalf("legacy resume root unexpectedly has parent %q", span.ParentSpanID)
+	}
+}
+
+func TestTraceFiltersSensitiveAttributesAndRedactsSecretValues(t *testing.T) {
+	_, span := Start(context.Background(), "safe-attrs",
+		Attr("prompt", "private user prompt"),
+		Attr("tool_arguments", "{\"password\":\"hidden\"}"),
+		Attr("route", "Bearer abcdefghijklmnopqrstuvwxyz"),
+		Attr("model", "model-safe"),
+	)
+	if _, ok := span.Attributes["prompt"]; ok {
+		t.Fatal("prompt attribute must be dropped")
+	}
+	if _, ok := span.Attributes["tool_arguments"]; ok {
+		t.Fatal("tool arguments attribute must be dropped")
+	}
+	if got := span.Attributes["route"]; got != "[REDACTED]" {
+		t.Fatalf("secret-bearing route attribute = %#v, want redacted", got)
+	}
+	if got := span.Attributes["model"]; got != "model-safe" {
+		t.Fatalf("safe model attribute = %#v", got)
+	}
+	span.SetAttr("completion", "private model output")
+	if _, ok := span.Attributes["completion"]; ok {
+		t.Fatal("completion attribute must be dropped")
+	}
+}
+
+func TestTraceErrorStoresClassificationNotRawMessage(t *testing.T) {
+	_, span := Start(context.Background(), "sensitive-error")
+	span.End(errors.New("request failed with Bearer abcdefghijklmnopqrstuvwxyz and private user data"))
+	if strings.Contains(span.Err, "Bearer") || strings.Contains(span.Err, "private user data") {
+		t.Fatalf("raw error content leaked into span: %q", span.Err)
+	}
+	if !strings.HasPrefix(span.Err, "error:") {
+		t.Fatalf("expected error class, got %q", span.Err)
+	}
+}
+
+func TestTraceClassifiesContextErrors(t *testing.T) {
+	_, canceled := Start(context.Background(), "canceled")
+	canceled.End(context.Canceled)
+	if canceled.Err != "context_canceled" {
+		t.Fatalf("canceled error class = %q", canceled.Err)
+	}
+	_, deadline := Start(context.Background(), "deadline")
+	deadline.End(context.DeadlineExceeded)
+	if deadline.Err != "deadline_exceeded" {
+		t.Fatalf("deadline error class = %q", deadline.Err)
 	}
 }
