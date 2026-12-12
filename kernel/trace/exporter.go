@@ -50,10 +50,10 @@ func (e *JSONLExporter) Export(s *Span) {
 	}
 	js := jsonSpan{
 		TraceID: s.TraceID, SpanID: s.SpanID, ParentSpanID: s.ParentSpanID, Name: s.Name,
-		StartTime: s.StartTime.Format("2006-01-02T15:04:05.000Z07:00"),
-		EndTime:   s.EndTime.Format("2006-01-02T15:04:05.000Z07:00"),
+		StartTime:  s.StartTime.Format("2006-01-02T15:04:05.000Z07:00"),
+		EndTime:    s.EndTime.Format("2006-01-02T15:04:05.000Z07:00"),
 		DurationMS: float64(s.Duration().Microseconds()) / 1000,
-		Status:    s.Status, Error: s.Err, Attributes: s.Attributes,
+		Status:     s.Status, Error: s.Err, Attributes: s.Attributes,
 	}
 	b, err := json.Marshal(js)
 	if err != nil {
