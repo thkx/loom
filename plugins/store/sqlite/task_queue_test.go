@@ -384,9 +384,13 @@ func TestGetOrCreateJobTraceIDIsStableAndInheritsCandidate(t *testing.T) {
 		t.Fatal(err)
 	}
 	first, err := store.GetOrCreateJobTraceID("job-trace", "trace-parent")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	second, err := store.GetOrCreateJobTraceID("job-trace", "different-candidate")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if first != "trace-parent" || second != first {
 		t.Fatalf("trace IDs = %q then %q, want stable %q", first, second, "trace-parent")
 	}
@@ -394,7 +398,9 @@ func TestGetOrCreateJobTraceIDIsStableAndInheritsCandidate(t *testing.T) {
 
 func TestGetOrCreateJobTraceIDRejectsMissingJob(t *testing.T) {
 	store, err := Open(":memory:")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer store.Close()
 	if _, err := store.GetOrCreateJobTraceID("missing", "candidate"); err == nil {
 		t.Fatal("expected missing Job error")
