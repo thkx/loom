@@ -7,6 +7,8 @@ import (
 	"sync"
 )
 
+const maxJSONLSpanBytes = 64 << 10
+
 // NoopExporter 什么都不做——没有配置可观测性后端时的默认值，追踪调用本身的开销几乎为零
 // （只是分配一个 Span 结构体和生成两个随机 ID，不会有 IO）。
 type NoopExporter struct{}
@@ -28,11 +30,13 @@ type jsonSpan struct {
 	Status       string         `json:"status"`
 	Error        string         `json:"error,omitempty"`
 	Attributes   map[string]any `json:"attributes,omitempty"`
+	Truncated    bool           `json:"truncated,omitempty"`
 }
 
 // JSONLExporter 把每个结束的 span 写一行 JSON 到 w（典型用法：os.Stderr，或者一个专门的
 // 追踪日志文件）。并发安全：多个 goroutine 的 span 同时结束时，写操作本身加锁，
-// 不会把两行 JSON 交织在一起。
+// 不会把两行 JSON 交织在一起。单条记录最多保留 64KiB；超出时保留关联和状态字段，
+// 丢弃可能很大的错误文本与属性，避免单条记录突破文件容量边界。
 type JSONLExporter struct {
 	W  io.Writer
 	mu sync.Mutex
@@ -55,7 +59,16 @@ func (e *JSONLExporter) Export(s *Span) {
 	if err != nil {
 		return // 序列化失败不应该让调用方的正常流程出错，追踪数据丢一条不是致命问题
 	}
+	if len(b)+1 > maxJSONLSpanBytes {
+		js.Error = ""
+		js.Attributes = nil
+		js.Truncated = true
+		b, err = json.Marshal(js)
+		if err != nil || len(b)+1 > maxJSONLSpanBytes {
+			return
+		}
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	fmt.Fprintln(e.W, string(b))
+	_, _ = fmt.Fprintln(e.W, string(b))
 }
