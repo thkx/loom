@@ -255,10 +255,10 @@ func (a *Agent) execAll(ctx context.Context, sess *Session, calls []api.ToolCall
 		limit = len(calls)
 	}
 
-	// Dispatch at most limit calls initially. A completed call frees one slot;
-	// only then may the dispatcher launch another. Once any call has an error or
-	// unknown outcome, no queued calls are started, while already-running siblings
-	// are allowed to finish and persist their outcomes.
+	// Dispatch calls in bounded batches of at most limit. Every call in a batch
+	// is considered in-flight before outcomes are inspected; the next batch is
+	// launched only after all current siblings finish successfully. If any sibling
+	// fails or has an unknown outcome, later batches are never started.
 	type queuedCall struct {
 		index int
 		call  api.ToolCall
