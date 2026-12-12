@@ -117,6 +117,54 @@ func (f *fakeChildren) RunChild(ctx context.Context, execution Execution, deps m
 	}, nil
 }
 
+func TestRuntimeRejectsInconsistentPersistedExecutionState(t *testing.T) {
+	cases := []struct {
+		name   string
+		status ExecutionStatus
+		report *Report
+	}{
+		{name: "terminal without report", status: ExecutionCompleted},
+		{name: "running with terminal report", status: ExecutionRunning, report: &Report{
+			Version: ContractVersion, TaskID: "task", Agent: "worker",
+			Status: ReportCompleted, Summary: "must not be accepted",
+		}},
+		{name: "terminal status conflicts with report", status: ExecutionFailed, report: &Report{
+			Version: ContractVersion, TaskID: "task", Agent: "worker",
+			Status: ReportCompleted, Summary: "must not be accepted",
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := newMemoryRuntimeStore()
+			plan := Plan{Version: ContractVersion, Tasks: []Task{
+				{ID: "task", Agent: "worker", Objective: "execute safely"},
+			}}
+			if _, err := store.CreateDelegationPlan("parent", "call", plan, map[string]string{"task": "child"}); err != nil {
+				t.Fatal(err)
+			}
+			store.mu.Lock()
+			record := store.records[taskKey("parent", "call", "task")]
+			record.Status, record.Report = tc.status, tc.report
+			store.records[taskKey("parent", "call", "task")] = record
+			store.mu.Unlock()
+
+			children := &fakeChildren{runs: map[string]int{}}
+			runtime := Runtime{
+				Store: store, Children: children,
+				Policy: RuntimePolicy{MaxTasks: 1, MaxConcurrent: 1},
+				ValidateAgent: func(string) error { return nil },
+				NewJobID:      func() string { return "replacement-must-not-be-used" },
+			}
+			if _, err := runtime.Execute(context.Background(), "parent", "call", plan); err == nil {
+				t.Fatal("Execute accepted inconsistent persisted state")
+			}
+			if len(children.runs) != 0 {
+				t.Fatalf("inconsistent persisted state launched child work: %#v", children.runs)
+			}
+		})
+	}
+}
+
 func TestRuntimeSchedulesDynamicPlanWithinConcurrencyBudget(t *testing.T) {
 	store := newMemoryRuntimeStore()
 	children := &fakeChildren{runs: map[string]int{}}
