@@ -581,6 +581,12 @@ func (a *App) Resume(parent context.Context, jobID string) (result string, retEr
 	default:
 		return "", fmt.Errorf("resume %s: Job is terminal (%s) and cannot be resumed", jobID, status)
 	}
+	recovery, ok := a.Store.(interface {
+		RecoverJob(string) (int64, error)
+	})
+	if !ok {
+		return "", fmt.Errorf("resume %s: store cannot recover Job lifecycle and Step state safely", jobID)
+	}
 
 	traceCtx, traceSpan, err := a.startJobTrace(parent, jobID, "orchestrate.job.resume", true)
 	if err != nil {
@@ -593,12 +599,8 @@ func (a *App) Resume(parent context.Context, jobID string) (result string, retEr
 	}
 	// Recovery is scoped to this Job and happens only after both the execution
 	// lock and Workspace authorization have succeeded.
-	if recovery, ok := a.Store.(interface {
-		RecoverJob(string) (int64, error)
-	}); ok {
-		if _, err := recovery.RecoverJob(jobID); err != nil {
-			return "", fmt.Errorf("resume %s: 恢复任务状态失败: %w", jobID, err)
-		}
+	if _, err := recovery.RecoverJob(jobID); err != nil {
+		return "", fmt.Errorf("resume %s: 恢复任务状态失败: %w", jobID, err)
 	}
 	rows, err := a.Store.LoadSteps(jobID)
 	if err != nil {
