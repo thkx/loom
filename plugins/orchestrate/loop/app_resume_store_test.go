@@ -123,7 +123,6 @@ func TestResumeValidatesDAGMarkerBeforeEmptyStepFallback(t *testing.T) {
 	}
 }
 
-
 func TestResumeFailsClosedWhenStoreCannotRecoverJob(t *testing.T) {
 	store := newFakeJobStore()
 	store.tasks["unrecoverable-job"] = "resume task"
