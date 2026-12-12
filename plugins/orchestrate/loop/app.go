@@ -192,6 +192,11 @@ func (a *App) runTask(parent context.Context, jobID, agentName, task string, res
 	if a.Classify != nil {
 		tier, classificationTrace = a.Classify.ClassifyWithTrace(parent, task)
 	}
+	// Classification may involve a model call. Do not start a Job after the
+	// caller has cancelled while that call was in flight.
+	if err := session.Checkpoint(parent); err != nil {
+		return "", err
+	}
 	switch tier {
 	case intent.Tier0Direct:
 		if jobID != "" {
@@ -276,6 +281,11 @@ func (a *App) runDirectWithIDMode(parent context.Context, jobID, task string, tr
 		if err := logger.LogModelCall(ctx, req, *resp); err != nil {
 			return "", a.finishJob(jobID, "failed", 0, nil, fmt.Errorf("persist direct model call: %w", err))
 		}
+	}
+	// Preserve the completed model-call event, but cancellation wins over
+	// accepting the answer or finalizing the Job as done.
+	if err := session.Checkpoint(ctx); err != nil {
+		return "", a.finishJob(jobID, terminalJobStatus(err), 0, nil, err)
 	}
 	if err := a.finishJob(jobID, "done", 0, resp.Content, nil); err != nil {
 		return "", err
