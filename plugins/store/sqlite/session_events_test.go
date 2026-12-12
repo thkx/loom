@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -239,3 +240,49 @@ func TestOpenRejectsLegacyDuplicateSessionSequencesWithoutDeletingHistory(t *tes
 		t.Fatalf("Open must not delete or rewrite ambiguous history; found %d rows", count)
 	}
 }
+
+func TestAppendEventConcurrentWritesPreserveEverySequence(t *testing.T) {
+	st := newTestStore(t)
+	const count = 128
+
+	var wg sync.WaitGroup
+	errs := make(chan error, count)
+	for seq := 0; seq < count; seq++ {
+		wg.Add(1)
+		go func(seq int) {
+			defer wg.Done()
+			errs <- st.AppendEvent(eventlog.Row{
+				ID:        fmt.Sprintf("concurrent-%03d", seq),
+				SessionID: "concurrent-session",
+				Seq:       seq,
+				Kind:      "step_boundary",
+				Time:      time.Now(),
+				Payload:   "{}",
+			})
+		}(seq)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("concurrent AppendEvent failed: %v", err)
+		}
+	}
+
+	got, err := st.LoadEvents("concurrent-session")
+	if err != nil {
+		t.Fatalf("LoadEvents after concurrent appends: %v", err)
+	}
+	if len(got) != count {
+		t.Fatalf("expected %d durable events, got %d", count, len(got))
+	}
+	for seq, event := range got {
+		if event.Seq != seq {
+			t.Fatalf("event at position %d has sequence %d", seq, event.Seq)
+		}
+		if event.ID != fmt.Sprintf("concurrent-%03d", seq) {
+			t.Fatalf("event at sequence %d has ID %q", seq, event.ID)
+		}
+	}
+}
+
