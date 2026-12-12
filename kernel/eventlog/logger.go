@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/thkx/loom/kernel/api"
+	"github.com/thkx/loom/kernel/trace"
 )
 
 // Logger 包一个 api.SessionLog 实现。SessionID 是构造时就确定的（一个 Logger 实例
@@ -91,6 +92,8 @@ func (l *Logger) append(ctx context.Context, kind api.SessionEventKind, payload 
 		SessionID: l.SessionID,
 		Seq:       l.seq,
 		ID:        newEventID(),
+		TraceID:   trace.TraceID(ctx),
+		SpanID:    trace.SpanID(ctx),
 		Kind:      kind,
 		Time:      time.Now(),
 		Payload:   json.RawMessage(b),
