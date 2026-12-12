@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/kernel/eventlog"
 	"github.com/thkx/loom/kernel/trace"
 	"github.com/thkx/loom/plugins/store/sqlite"
