@@ -72,8 +72,9 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 
 		case api.EventModelCall:
 			var p struct {
-				Request  api.Request  `json:"request"`
-				Response api.Response `json:"response"`
+				Request   api.Request  `json:"request"`
+				Response  api.Response `json:"response"`
+				Accepted  *bool        `json:"accepted"`
 			}
 			if err := json.Unmarshal(ev.Payload, &p); err != nil {
 				return ReplayResult{}, err
@@ -84,6 +85,12 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			if pending != nil {
 				msgs = appendPartialToolRound(msgs, pending)
 				pending = nil
+			}
+			// A provider response observed after cancellation is diagnostic evidence,
+			// not an accepted conversation turn. Legacy events omit Accepted and
+			// retain their historical accepted semantics.
+			if p.Accepted != nil && !*p.Accepted {
+				continue
 			}
 			if len(p.Response.ToolCalls) == 0 {
 				return ReplayResult{Messages: msgs, Complete: true, FinalAnswer: p.Response.Content}, nil
