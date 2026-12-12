@@ -395,3 +395,88 @@ func TestRebuildEventSearchIndexConcurrentWithAppends(t *testing.T) {
 		t.Fatalf("search lost events after concurrent rebuilds: got %d want %d", len(hits), appendCount)
 	}
 }
+
+func TestRebuildEventSearchIndexAcrossStoreInstances(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "memory-rebuild-multi-store.db")
+	first, err := Open(path)
+	if err != nil {
+		t.Fatalf("open first store: %v", err)
+	}
+	defer first.Close()
+	second, err := Open(path)
+	if err != nil {
+		t.Fatalf("open second store: %v", err)
+	}
+	defer second.Close()
+
+	if err := first.JobStart("job-rebuild-multi", "rebuild across stores", "workspace-rebuild-multi", "/work/rebuild-multi"); err != nil {
+		t.Fatalf("create job: %v", err)
+	}
+
+	const appendCount = 96
+	const rebuildCount = 8
+	var wg sync.WaitGroup
+	errs := make(chan error, appendCount+rebuildCount)
+	for i := 0; i < appendCount; i++ {
+		store := first
+		if i%2 != 0 {
+			store = second
+		}
+		wg.Add(1)
+		go func(store *Store, seq int) {
+			defer wg.Done()
+			errs <- store.AppendEvent(eventlog.Row{
+				ID:        "event-rebuild-multi-" + strconv.Itoa(seq),
+				SessionID: "job-rebuild-multi:step",
+				Seq:       seq,
+				Kind:      "tool_call",
+				Time:      time.Unix(int64(seq+1), 0),
+				Payload:   `{"text":"multistoreprojectiontoken durable evidence"}`,
+			})
+		}(store, i)
+	}
+	for i := 0; i < rebuildCount; i++ {
+		store := first
+		if i%2 != 0 {
+			store = second
+		}
+		wg.Add(1)
+		go func(store *Store) {
+			defer wg.Done()
+			errs <- store.RebuildEventSearchIndex()
+		}(store)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("multi-store append or index rebuild failed: %v", err)
+		}
+	}
+
+	// A final rebuild makes the assertion independent of which concurrent
+	// rebuild committed last, while still requiring every concurrent operation
+	// above to succeed without losing an append.
+	if err := first.RebuildEventSearchIndex(); err != nil {
+		t.Fatalf("final projection reconciliation: %v", err)
+	}
+
+	var rawCount, projectionCount int
+	if err := first.DB.QueryRow("SELECT COUNT(*) FROM session_events WHERE session_id=?", "job-rebuild-multi:step").Scan(&rawCount); err != nil {
+		t.Fatalf("count raw events: %v", err)
+	}
+	if err := first.DB.QueryRow("SELECT COUNT(*) FROM session_event_search_projection WHERE session_id=?", "job-rebuild-multi:step").Scan(&projectionCount); err != nil {
+		t.Fatalf("count search projections: %v", err)
+	}
+	if rawCount != appendCount || projectionCount != rawCount {
+		t.Fatalf("raw/projection counts diverged: raw=%d projection=%d want=%d", rawCount, projectionCount, appendCount)
+	}
+
+	hits, err := second.SearchEvents(context.Background(), "workspace-rebuild-multi", "multistoreprojectiontoken", appendCount)
+	if err != nil {
+		t.Fatalf("search after multi-store rebuilds: %v", err)
+	}
+	if len(hits) != appendCount {
+		t.Fatalf("search lost events after multi-store rebuilds: got %d want %d", len(hits), appendCount)
+	}
+}
