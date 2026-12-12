@@ -174,7 +174,6 @@ func TestSessionEventsAreIsolatedBySessionID(t *testing.T) {
 	}
 }
 
-
 func TestAppendEventRejectsDuplicateSessionSequence(t *testing.T) {
 	st := newTestStore(t)
 	first := eventlog.Row{ID: "seq-first", SessionID: "job-seq", Seq: 7, Kind: "user_input", Payload: `{"text":"first"}`}
