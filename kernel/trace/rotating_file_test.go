@@ -106,3 +106,28 @@ func TestRotatingFileRejectsWritesAfterClose(t *testing.T) {
 		t.Fatalf("Write error = %v, want ErrRotatingFileClosed", err)
 	}
 }
+
+func TestRotatingFileRestrictsExistingBackupPermissions(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "trace.jsonl")
+	if err := os.WriteFile(path, []byte("old\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path+".1", []byte("older\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w, err := NewRotatingFile(path, 4, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	if _, err := w.Write([]byte("new\n")); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path + ".2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Fatalf("rotated backup permissions = %04o, want 0600", got)
+	}
+}
