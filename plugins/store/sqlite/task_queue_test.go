@@ -458,3 +458,53 @@ func TestWorkerFailureCanFinalizeClaimedJobBeforeExecutionStarts(t *testing.T) {
 		})
 	}
 }
+
+
+func TestWorkerFinalizationResetsRunningStepsAtomically(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		finalize func(*Store, string) (bool, error)
+	}{
+		{name: "failed", finalize: func(store *Store, id string) (bool, error) {
+			return store.FailRunningJob(id, "worker panic")
+		}},
+		{name: "cancelled", finalize: func(store *Store, id string) (bool, error) {
+			return store.CancelRunningJob(id, "worker shutdown")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, err := Open(":memory:")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer store.Close()
+			id := "worker-step-" + tc.name
+			if err := store.JobStart(id, "task", "", ""); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.SaveStep(id, "interrupted", "coder", "work", "running", "", "", nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.SaveStep(id, "completed", "coder", "work", "done", "ok", "", nil); err != nil {
+				t.Fatal(err)
+			}
+			updated, err := tc.finalize(store, id)
+			if err != nil || !updated {
+				t.Fatalf("worker finalization = %v, %v", updated, err)
+			}
+			var jobStatus, interruptedStatus, completedStatus string
+			if err := store.DB.QueryRow("SELECT status FROM jobs WHERE id=?", id).Scan(&jobStatus); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.DB.QueryRow("SELECT status FROM steps WHERE job=? AND id='interrupted'", id).Scan(&interruptedStatus); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.DB.QueryRow("SELECT status FROM steps WHERE job=? AND id='completed'", id).Scan(&completedStatus); err != nil {
+				t.Fatal(err)
+			}
+			if jobStatus != tc.name || interruptedStatus != "pending" || completedStatus != "done" {
+				t.Fatalf("inconsistent worker finalization: Job=%q interrupted=%q completed=%q", jobStatus, interruptedStatus, completedStatus)
+			}
+		})
+	}
+}
