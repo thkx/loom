@@ -77,8 +77,10 @@ type SessionEvent struct {
 
 `Payload` 按 `Kind` 分别是：
 - `user_input`：`{"text": "...", "mode": "queue|steer|interrupt"}`
-- `model_call`：`{"request": api.Request, "response": api.Response}`（完整请求和响应，
-  包括工具定义列表——这样回放时能知道当时模型能看到哪些工具，不只是对话文本）
+- `model_call`：`{"request": api.Request, "response": api.Response, "accepted": true|false}`（完整请求和响应，
+  包括工具定义列表；`accepted` 表示执行循环在检查取消信号后是否接受该响应。旧事件没有此字段，
+  按历史语义视为已接受。若模型响应返回时任务已取消，仍可保存响应用于诊断，但标记
+  `accepted: false`，回放不得将其当成最终答案或已接受的工具调用）
 - `tool_attempt_started`：`{"id": "...", "name": "...", "args": "...", "idempotent": false, "irreversible": true}`。在调用外部工具函数之前持久化；存在此事件但没有对应的已完成 `tool_call` 时，外部副作用结果未知，恢复必须停止自动重试并要求核对。
 - `tool_call`：`{"id": "...", "name": "...", "args": "...", "result": "...", "executed": true, "completed": true, "action": "allow|confirm|deny", "approved": true}`。新事件用 `executed` 表示是否进入过工具函数，用 `completed` 表示工具是否成功返回可用结果；工具返回错误或 panic 时 `completed=false`，结果按未知处理。旧事件没有 `completed` 字段，按旧语义兼容处理。`executed` 明确表示工具函数是否实际开始执行；即使成功结果是空字符串，也必须记录 `executed: true`。
 - `step_boundary`：`{"step": 3}`（纯粹的标记，回放 UI 用它分段显示，不影响重放逻辑）
