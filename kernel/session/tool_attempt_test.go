@@ -367,3 +367,45 @@ func TestExecToolMarksSpanErrorWhenOutcomeCannotBePersisted(t *testing.T) {
 		t.Fatalf("expected durable attempt-start only, got %+v", log.events)
 	}
 }
+
+
+func TestExecAllRecoversToolPanicAndPreservesUnknownOutcome(t *testing.T) {
+	log := &memLog{}
+	gate := perm.NewGate(perm.PersonalIdentity())
+	gate.RegisterOwner("danger", func(string, json.RawMessage) (api.Action, string) {
+		return api.Allow, ""
+	})
+	agent := &Agent{
+		Def: api.AgentDef{Name: "worker"},
+		Tools: map[string]*api.Tool{"danger": {
+			Name: "danger", Declared: true, DefaultAction: api.Allow, Irreversible: true,
+			Fn: func(context.Context, json.RawMessage) (string, error) {
+				panic("simulated plugin panic")
+			},
+		}},
+		Gate: gate, Log: eventlog.New(log, "job-panic-worker"),
+	}
+	_, err := agent.execAll(context.Background(), nil, []api.ToolCall{{
+		ID: "panic-call",
+		Function: struct {
+			Name      string `json:"name"`
+			Arguments string `json:"arguments"`
+		}{Name: "danger", Arguments: "{}"},
+	}})
+	if !errors.Is(err, ErrToolOutcomeUnknown) {
+		t.Fatalf("execAll error = %v, want unknown tool outcome", err)
+	}
+	if len(log.events) != 2 || log.events[0].Kind != api.EventToolAttemptStarted || log.events[1].Kind != api.EventToolCall {
+		t.Fatalf("expected durable start and incomplete result events, got %+v", log.events)
+	}
+	var outcome struct {
+		Completed bool `json:"completed"`
+		Executed  bool `json:"executed"`
+	}
+	if err := json.Unmarshal(log.events[1].Payload, &outcome); err != nil {
+		t.Fatalf("decode tool outcome: %v", err)
+	}
+	if !outcome.Executed || outcome.Completed {
+		t.Fatalf("panic outcome = %+v, want executed but incomplete", outcome)
+	}
+}
