@@ -148,3 +148,101 @@ func TestRecoverJobRollsBackJobWhenStepResetFails(t *testing.T) {
 		t.Fatalf("failed recovery left partial state: Job=%q Step=%q; want running/running", jobStatus, stepStatus)
 	}
 }
+
+
+func TestJobEndKeepsJobAndStepStatesConsistent(t *testing.T) {
+	for _, terminal := range []string{"failed", "cancelled"} {
+		t.Run(terminal, func(t *testing.T) {
+			store, err := Open(":memory:")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer store.Close()
+			if err := store.JobStart("job-"+terminal, "task", "", ""); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.SaveStep("job-"+terminal, "interrupted", "coder", "work", "running", "", "", nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.SaveStep("job-"+terminal, "completed", "coder", "work", "done", "ok", "", nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.JobEnd("job-"+terminal, terminal, 0, nil, "stopped"); err != nil {
+				t.Fatalf("JobEnd: %v", err)
+			}
+			var jobStatus, interruptedStatus, completedStatus string
+			if err := store.DB.QueryRow("SELECT status FROM jobs WHERE id=?", "job-"+terminal).Scan(&jobStatus); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.DB.QueryRow("SELECT status FROM steps WHERE job=? AND id='interrupted'", "job-"+terminal).Scan(&interruptedStatus); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.DB.QueryRow("SELECT status FROM steps WHERE job=? AND id='completed'", "job-"+terminal).Scan(&completedStatus); err != nil {
+				t.Fatal(err)
+			}
+			if jobStatus != terminal || interruptedStatus != "pending" || completedStatus != "done" {
+				t.Fatalf("inconsistent terminal snapshot: Job=%q interrupted=%q completed=%q", jobStatus, interruptedStatus, completedStatus)
+			}
+		})
+	}
+
+	t.Run("done rejects running steps", func(t *testing.T) {
+		store, err := Open(":memory:")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer store.Close()
+		if err := store.JobStart("job-done-running-step", "task", "", ""); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.SaveStep("job-done-running-step", "unfinished", "coder", "work", "running", "", "", nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.JobEnd("job-done-running-step", "done", 0, nil, ""); err == nil {
+			t.Fatal("JobEnd marked Job done while a Step remained running")
+		}
+		var jobStatus, stepStatus string
+		if err := store.DB.QueryRow("SELECT status FROM jobs WHERE id='job-done-running-step'").Scan(&jobStatus); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.DB.QueryRow("SELECT status FROM steps WHERE job='job-done-running-step'").Scan(&stepStatus); err != nil {
+			t.Fatal(err)
+		}
+		if jobStatus != "running" || stepStatus != "running" {
+			t.Fatalf("rejected completion changed state: Job=%q Step=%q", jobStatus, stepStatus)
+		}
+	})
+
+	t.Run("step reset failure rolls back Job terminal update", func(t *testing.T) {
+		store, err := Open(":memory:")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer store.Close()
+		if err := store.JobStart("job-finish-atomic", "task", "", ""); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.SaveStep("job-finish-atomic", "running", "coder", "work", "running", "", "", nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.DB.Exec(`CREATE TRIGGER reject_finish_step_reset
+			BEFORE UPDATE OF status ON steps
+			WHEN NEW.status = 'pending'
+			BEGIN SELECT RAISE(ABORT, 'injected Step reset failure'); END`); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.JobEnd("job-finish-atomic", "failed", 0, nil, "interrupted"); err == nil {
+			t.Fatal("JobEnd succeeded despite injected Step reset failure")
+		}
+		var jobStatus, stepStatus string
+		if err := store.DB.QueryRow("SELECT status FROM jobs WHERE id='job-finish-atomic'").Scan(&jobStatus); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.DB.QueryRow("SELECT status FROM steps WHERE job='job-finish-atomic'").Scan(&stepStatus); err != nil {
+			t.Fatal(err)
+		}
+		if jobStatus != "running" || stepStatus != "running" {
+			t.Fatalf("failed terminal transaction left partial state: Job=%q Step=%q", jobStatus, stepStatus)
+		}
+	})
+}
