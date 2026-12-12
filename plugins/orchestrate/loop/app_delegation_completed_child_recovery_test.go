@@ -127,7 +127,6 @@ func TestRecoverCompletedChildJobBeforeDelegationReportPersistence(t *testing.T)
 	}
 }
 
-
 func TestValidateTerminalChildRejectsJobLifecycleMismatch(t *testing.T) {
 	cases := []struct {
 		name        string
