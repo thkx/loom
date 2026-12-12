@@ -6,12 +6,12 @@
 // 实现，不需要改任何调用方代码（kernel/session、plugins/llm/router 等已经在用这层抽象）。
 //
 // 为什么不直接接 OTel：
-//   1. go.opentelemetry.io/otel 这次没有被加进 go.mod——这个开发环境没有 Go 工具链，
-//      没法真的跑一次 `go get` 验证模块版本能解析、`go.sum` 是对的；盲目手写一个
-//      go.sum 条目，一旦哈希不对会在用户环境里直接编译失败，比"没有真正的 OTel"更糟。
-//   2. 抽象层本身的价值不依赖具体后端：span/属性/父子关系这套概念无论导出到 OTel
-//      Collector、还是导出到一个 JSON 文件、还是接到别的追踪系统，调用方代码都一样。
-//      先把"关键路径有没有被追踪到"这个问题解决，"追踪数据最终去哪"是可以后续替换的实现细节。
+//  1. go.opentelemetry.io/otel 这次没有被加进 go.mod——这个开发环境没有 Go 工具链，
+//     没法真的跑一次 `go get` 验证模块版本能解析、`go.sum` 是对的；盲目手写一个
+//     go.sum 条目，一旦哈希不对会在用户环境里直接编译失败，比"没有真正的 OTel"更糟。
+//  2. 抽象层本身的价值不依赖具体后端：span/属性/父子关系这套概念无论导出到 OTel
+//     Collector、还是导出到一个 JSON 文件、还是接到别的追踪系统，调用方代码都一样。
+//     先把"关键路径有没有被追踪到"这个问题解决，"追踪数据最终去哪"是可以后续替换的实现细节。
 //
 // 使用方式：ctx, span := trace.Start(ctx, "router.Do", trace.Attr("route", route));
 // defer span.End(err)——err 为 nil 时 span.Status 是 "ok"，否则是 "error" 并记录 err.Error()。
