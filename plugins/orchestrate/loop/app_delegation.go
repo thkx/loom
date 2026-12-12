@@ -11,6 +11,7 @@ import (
 	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/kernel/eventlog"
 	"github.com/thkx/loom/kernel/session"
+	"github.com/thkx/loom/kernel/trace"
 	"github.com/thkx/loom/plugins/orchestrate/delegation"
 )
 
@@ -512,6 +513,7 @@ func (a *App) reconcileDelegationAttempts(ctx context.Context, jobID string, eve
 		}
 		if err := a.EventLog.AppendEvent(eventlog.Row{
 			ID: session.NewID(), SessionID: jobID, Seq: maxSeq + 1,
+			TraceID: trace.TraceID(ctx), SpanID: trace.SpanID(ctx),
 			Kind: string(api.EventToolAttemptReconciled), Time: time.Now(), Payload: string(payload),
 		}); err != nil {
 			return nil, fmt.Errorf("persist delegation reconciliation event: %w", err)
