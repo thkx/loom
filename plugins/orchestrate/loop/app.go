@@ -243,7 +243,7 @@ func (a *App) runDirectWithIDMode(parent context.Context, jobID, task string, tr
 	}
 	ctx, span, err := a.startJobTrace(parent, jobID, "orchestrate.job.direct", false)
 	if err != nil {
-		return "", err
+		return "", a.finishJob(jobID, "failed", 0, nil, err)
 	}
 	defer span.End(retErr)
 	ctx = api.WithJobID(ctx, jobID)
@@ -312,7 +312,7 @@ func (a *App) runSingleAgentWithTraceAndIDMode(parent context.Context, jobID, ag
 	}
 	ctx, span, err := a.startJobTrace(parent, jobID, "orchestrate.job", false)
 	if err != nil {
-		return "", err
+		return "", a.finishJob(jobID, "failed", 0, nil, err)
 	}
 	defer span.End(retErr)
 	ctx, sess := a.Sess.Start(ctx, jobID)
@@ -378,7 +378,7 @@ func (a *App) runDAG(parent context.Context, task string) (result string, retErr
 	}
 	traceCtx, span, err := a.startJobTrace(parent, jobID, "orchestrate.job.dag", false)
 	if err != nil {
-		return "", err
+		return "", a.finishJob(jobID, "failed", 0, nil, err)
 	}
 	defer span.End(retErr)
 	ctx, _ := a.Sess.Start(traceCtx, jobID)
@@ -554,6 +554,11 @@ func (a *App) Resume(parent context.Context, jobID string) (result string, retEr
 		return "", fmt.Errorf("resume %s: Job is terminal (%s) and cannot be resumed", jobID, status)
 	}
 
+	traceCtx, traceSpan, err := a.startJobTrace(parent, jobID, "orchestrate.job.resume", true)
+	if err != nil {
+		return "", err
+	}
+	defer traceSpan.End(retErr)
 	// Recovery is scoped to this Job and happens only after both the execution
 	// lock and Workspace authorization have succeeded.
 	if recovery, ok := a.Store.(interface {
@@ -563,11 +568,6 @@ func (a *App) Resume(parent context.Context, jobID string) (result string, retEr
 			return "", fmt.Errorf("resume %s: 恢复任务状态失败: %w", jobID, err)
 		}
 	}
-	traceCtx, traceSpan, err := a.startJobTrace(parent, jobID, "orchestrate.job.resume", true)
-	if err != nil {
-		return "", err
-	}
-	defer traceSpan.End(retErr)
 	rows, err := a.Store.LoadSteps(jobID)
 	if err != nil {
 		return "", err
