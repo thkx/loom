@@ -245,3 +245,20 @@ func TestEndIsConcurrentSafeAndExportsOnce(t *testing.T) {
 		t.Fatalf("span was not finalized: %+v", span)
 	}
 }
+
+func TestTraceAndSpanIDsUseStandardWidths(t *testing.T) {
+	ctx, root := Start(context.Background(), "root")
+	if len(root.TraceID) != 32 {
+		t.Fatalf("TraceID width = %d hex chars, want 32", len(root.TraceID))
+	}
+	if len(root.SpanID) != 16 {
+		t.Fatalf("SpanID width = %d hex chars, want 16", len(root.SpanID))
+	}
+	_, child := Start(ctx, "child")
+	if len(child.TraceID) != 32 || len(child.SpanID) != 16 {
+		t.Fatalf("child IDs have non-standard widths: trace=%d span=%d", len(child.TraceID), len(child.SpanID))
+	}
+	if got := len(NewTraceID()); got != 32 {
+		t.Fatalf("NewTraceID width = %d hex chars, want 32", got)
+	}
+}
