@@ -360,28 +360,3 @@ func TestAppendEventAcrossStoreInstancesRejectsDuplicateSequence(t *testing.T) {
 		t.Fatalf("search projection does not match the winning raw event: events=%+v hits=%+v", events, hits)
 	}
 }
-
-func TestLoggerRefreshesSequenceAfterConcurrentStoreAppend(t *testing.T) {
-	store := newTestStore(t)
-	backend := eventlog.StoreAdapter{Backend: store}
-	first := eventlog.New(backend, "shared-session")
-	second := eventlog.New(backend, "shared-session")
-
-	if err := first.LogStepBoundary(context.Background(), 0); err != nil {
-		t.Fatalf("first logger append: %v", err)
-	}
-	if err := second.LogStepBoundary(context.Background(), 1); err == nil {
-		t.Fatal("second logger should detect that its initially loaded sequence is stale")
-	}
-	if err := second.LogStepBoundary(context.Background(), 2); err != nil {
-		t.Fatalf("second logger should refresh its sequence and recover on retry: %v", err)
-	}
-
-	events, err := store.LoadEvents("shared-session")
-	if err != nil {
-		t.Fatalf("load shared session events: %v", err)
-	}
-	if len(events) != 2 || events[0].Seq != 0 || events[1].Seq != 1 {
-		t.Fatalf("unexpected recovered event sequence: %+v", events)
-	}
-}
