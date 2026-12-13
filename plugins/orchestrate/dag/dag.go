@@ -597,6 +597,21 @@ func (e *Executor) runOne(ctx context.Context, d *DAG, st *Step, generations ...
 			applied, _ = d.TransitionAtGeneration(st.ID, generation, Failed, "", blockedMsg, nil)
 			e.reportSaveError(d.JobID, st.ID, err)
 		}
+		if !applied && err == nil && IsRecoveryBlockedError(errMsg) {
+			// A Steer may have advanced the generation while this Agent was in flight.
+			// If its external outcome is unknown, block the new generation rather than
+			// automatically replaying work that may duplicate an external side effect.
+			if current, ok := d.State(st.ID); ok && current.Generation != generation && current.Status == Pending {
+				blockedMsg := recoveryBlockedPrefix + fmt.Sprintf("previous generation %d returned with an unknown external outcome; reconcile it before executing generation %d: %s", generation, current.Generation, strings.TrimPrefix(errMsg, recoveryBlockedPrefix))
+				applied, err = d.TransitionAtGeneration(st.ID, current.Generation, Failed, "", blockedMsg, func() error {
+					return e.save(d.JobID, st, Failed, "", blockedMsg, current.Generation)
+				})
+				if err != nil {
+					e.reportSaveError(d.JobID, st.ID, err)
+					applied, _ = d.TransitionAtGeneration(st.ID, current.Generation, Failed, "", persistenceBlockedPrefix+blockedMsg, nil)
+				}
+			}
+		}
 		if applied {
 			e.notifyDone(d, st.ID)
 		}
