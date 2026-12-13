@@ -15,6 +15,20 @@ import (
 	"github.com/thkx/loom/plugins/orchestrate/dag"
 )
 
+// recoveryEventGeneration selects the EventLog generation that produced the unresolved
+// outcome. A Steer can leave the current Step blocked because an older in-flight
+// generation finished after the reset; those tool attempts live in the older session.
+func recoveryEventGeneration(row dag.StepRow) int64 {
+	message := strings.TrimPrefix(row.Error, "[recovery-blocked] ")
+	if strings.HasPrefix(message, "previous generation ") {
+		var generation int64
+		if _, err := fmt.Sscanf(strings.TrimPrefix(message, "previous generation "), "%d", &generation); err == nil && generation >= 0 {
+			return generation
+		}
+	}
+	return row.Generation
+}
+
 // ListUnknownToolAttempts returns the tool calls that still require operator reconciliation.
 func (a *App) ListUnknownToolAttempts(ctx context.Context, jobID, stepID string) ([]eventlog.UnknownToolAttempt, error) {
 	if a.EventLog == nil {
@@ -53,6 +67,9 @@ func (a *App) ListUnknownToolAttempts(ctx context.Context, jobID, stepID string)
 		if !dag.IsRecoveryBlockedError(row.Error) {
 			return nil, fmt.Errorf("step %s is not recovery-blocked", stepID)
 		}
+	}
+	if row, exists := rows[stepID]; exists && dag.IsRecoveryBlockedError(row.Error) {
+		sessionID = dag.SessionIDForStep(jobID, stepID, recoveryEventGeneration(row))
 	}
 	events, err := (eventlog.StoreAdapter{Backend: a.EventLog}).Load(ctx, sessionID)
 	if err != nil {
@@ -143,6 +160,7 @@ func (a *App) ResolveToolAttempt(ctx context.Context, jobID, stepID, callID, res
 		if dag.Status(row.Status) != dag.Failed || !dag.IsRecoveryBlockedError(row.Error) {
 			return fmt.Errorf("step %s is not in a recovery-blocked state", stepID)
 		}
+		sessionID = dag.SessionIDForStep(jobID, stepID, recoveryEventGeneration(row))
 	}
 	loadEvents := func() ([]api.SessionEvent, error) {
 		return (eventlog.StoreAdapter{Backend: a.EventLog}).Load(ctx, sessionID)
