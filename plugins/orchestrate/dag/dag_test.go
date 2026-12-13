@@ -659,3 +659,50 @@ func TestStepSessionIDIsGenerationScopedAndLegacyCompatible(t *testing.T) {
 		t.Fatalf("generation two session ID = %q", got)
 	}
 }
+
+
+type unknownOutcomeRunner struct{}
+
+func (unknownOutcomeRunner) Run(context.Context, *session.Session, string) (string, error) {
+	return "", session.ErrToolOutcomeUnknown
+}
+
+func TestLateUnknownExecutionBlocksSteeredGeneration(t *testing.T) {
+	d, err := New("late-unknown", []*Step{{ID: "a", Agent: "unknown"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	started, ok := d.StartStep("a")
+	if !ok {
+		t.Fatal("expected initial Step execution to start")
+	}
+	if err := d.ResetPersistently("a", generationResetterStub{generation: 1}); err != nil {
+		t.Fatal(err)
+	}
+	exec := &Executor{Agents: map[string]AgentRunner{"unknown": unknownOutcomeRunner{}}}
+	exec.runOne(context.Background(), d, d.Steps[0], started.Generation)
+	state, _ := d.State("a")
+	if state.Generation != 1 || state.Status != Failed || !IsRecoveryBlockedError(state.Error) {
+		t.Fatalf("late unknown outcome did not block the steered generation: %+v", state)
+	}
+}
+
+func TestLateSuccessfulExecutionCannotOverwriteSteeredGeneration(t *testing.T) {
+	d, err := New("late-success", []*Step{{ID: "a", Agent: "ok"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	started, ok := d.StartStep("a")
+	if !ok {
+		t.Fatal("expected initial Step execution to start")
+	}
+	if err := d.ResetPersistently("a", generationResetterStub{generation: 1}); err != nil {
+		t.Fatal(err)
+	}
+	exec := &Executor{Agents: map[string]AgentRunner{"ok": fakeRunner{}}}
+	exec.runOne(context.Background(), d, d.Steps[0], started.Generation)
+	state, _ := d.State("a")
+	if state.Generation != 1 || state.Status != Pending || state.Output != "" {
+		t.Fatalf("late result overwrote steered generation: %+v", state)
+	}
+}
