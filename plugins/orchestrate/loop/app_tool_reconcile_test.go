@@ -114,6 +114,47 @@ func TestResolveToolAttemptReopensStepAfterAllUnknownCallsAreResolved(t *testing
 	}
 }
 
+func TestResolveToolAttemptUsesPriorGenerationAfterSteer(t *testing.T) {
+	store, backend, legacySessionID := reconciliationFixture(t, "publish-old")
+	row := store.steps["job-reconcile"]["publish"]
+	row.Generation = 2
+	row.Error = "[recovery-blocked] previous generation 1 has an unresolved EventLog outcome; reconcile it before executing generation 2"
+	store.steps["job-reconcile"]["publish"] = row
+
+	priorSessionID := dag.SessionIDForStep("job-reconcile", "publish", 1)
+	backend.rows[priorSessionID] = backend.rows[legacySessionID]
+	delete(backend.rows, legacySessionID)
+
+	app := &App{Store: store, EventLog: backend, JobLock: &countingLock{allow: true}}
+	attempts, err := app.ListUnknownToolAttempts(context.Background(), "job-reconcile", "publish")
+	if err != nil {
+		t.Fatalf("list prior-generation attempts: %v", err)
+	}
+	if len(attempts) != 1 || attempts[0].ID != "publish-old" {
+		t.Fatalf("expected unresolved attempt from generation 1, got %+v", attempts)
+	}
+
+	if err := app.ResolveToolAttempt(context.Background(), "job-reconcile", "publish", "publish-old",
+		"completed", "provider confirms the prior operation completed"); err != nil {
+		t.Fatalf("resolve prior-generation attempt: %v", err)
+	}
+	events, err := (eventlog.StoreAdapter{Backend: backend}).Load(context.Background(), priorSessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayed, err := eventlog.Replay(events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(replayed.UnknownToolAttempts) != 0 {
+		t.Fatalf("prior generation still has unresolved attempts: %+v", replayed.UnknownToolAttempts)
+	}
+	row = store.steps["job-reconcile"]["publish"]
+	if row.Status != string(dag.Pending) || row.Error != "" || row.Generation != 2 {
+		t.Fatalf("reconciliation should reopen the current generation without changing its identity: %+v", row)
+	}
+}
+
 func TestResolveToolAttemptRejectsUnverifiedCallID(t *testing.T) {
 	store, backend, _ := reconciliationFixture(t, "publish-1")
 	app := &App{Store: store, EventLog: backend, JobLock: &countingLock{allow: true}}
