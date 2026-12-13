@@ -190,7 +190,9 @@ func (w *Worker) Run(ctx context.Context) error {
 						status, statusErr := recoveryStore.JobStatus(candidate.ID)
 						workspaceID, workspacePath, workspaceErr := recoveryStore.JobWorkspace(candidate.ID)
 						if statusErr != nil || workspaceErr != nil {
-							_ = lease.Release()
+							if releaseErr := lease.Release(); releaseErr != nil {
+								report(fmt.Errorf("release Job lock after recovery recheck error %s: %w", candidate.ID, releaseErr))
+							}
 							<-slots
 							if statusErr != nil {
 								report(fmt.Errorf("re-read Job status before recovery %s: %w", candidate.ID, statusErr))
