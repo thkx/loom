@@ -1082,6 +1082,60 @@ func TestWorkerReleaseFailureDoesNotWaitForClaimErrorCallback(t *testing.T) {
 	close(unblockCallback)
 }
 
+type failFinalizationStore struct {
+	*sqlite.Store
+}
+
+func (s *failFinalizationStore) FailRunningJob(string, string) (bool, error) {
+	return false, errors.New("injected terminal persistence failure")
+}
+
+func TestWorkerStopsRecoveryWhenFailureCannotBePersisted(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "terminal-persistence.db")
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	root := t.TempDir()
+	if err := store.ReserveJob("persist-fails", "task", "workspace-a", root); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := store.ClaimQueuedJobForWorkspace("persist-fails", "workspace-a")
+	if err != nil || !claimed {
+		t.Fatalf("claim abandoned Job: claimed=%v err=%v", claimed, err)
+	}
+	if err := store.StartClaimedJob("persist-fails"); err != nil {
+		t.Fatal(err)
+	}
+
+	var calls atomic.Int32
+	w := &Worker{
+		Store: &failFinalizationStore{Store: store}, JobLock: coord.NewInProcessLock(),
+		WorkspaceID: "workspace-a", WorkspacePath: root,
+		Concurrency: 1, BatchSize: 1, PollInterval: time.Millisecond,
+		RunJob: func(context.Context, sqlite.QueuedJob, *coord.JobLease) error { return nil },
+		ResumeJob: func(context.Context, sqlite.QueuedJob, *coord.JobLease) error {
+			calls.Add(1)
+			return errors.New("injected recovery failure")
+		},
+	}
+	err = w.Run(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "injected terminal persistence failure") {
+		t.Fatalf("Worker.Run error = %v, want terminal persistence failure", err)
+	}
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("recovery calls = %d, want exactly 1 after terminal persistence failure", got)
+	}
+	status, err := store.JobStatus("persist-fails")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != "running" {
+		t.Fatalf("Job status = %q, want running because terminal write failed", status)
+	}
+}
+
 func TestWorkerStopsIntakeWhenLeaseReleaseFails(t *testing.T) {
 	q := newMemoryQueue("first", "second")
 	locker := &failFirstReleaseLocker{inner: coord.NewInProcessLock()}
