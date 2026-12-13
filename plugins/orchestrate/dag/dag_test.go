@@ -649,6 +649,77 @@ func TestDAGCompletionAndSteerShareTransitionBarrier(t *testing.T) {
 	}
 }
 
+type blockingGenerationResetter struct {
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (r blockingGenerationResetter) ResetSteps(_ string, ids []string) (map[string]int64, error) {
+	close(r.entered)
+	<-r.release
+	generations := make(map[string]int64, len(ids))
+	for _, id := range ids {
+		generations[id] = 1
+	}
+	return generations, nil
+}
+
+func TestSteerResetAndCompletionAreMutuallyExclusive(t *testing.T) {
+	d, err := New("steer-completion-race", []*Step{{ID: "a", Status: Done}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resetter := blockingGenerationResetter{entered: make(chan struct{}), release: make(chan struct{})}
+	resetDone := make(chan error, 1)
+	go func() { resetDone <- d.ResetPersistently("a", resetter) }()
+	<-resetter.entered
+
+	finishStarted := make(chan struct{})
+	finishDone := make(chan bool, 1)
+	go func() {
+		close(finishStarted)
+		finishDone <- d.FinishIfDone()
+	}()
+	<-finishStarted
+	select {
+	case finished := <-finishDone:
+		t.Fatalf("completion observed a partially committed Steer transition: %t", finished)
+	case <-time.After(20 * time.Millisecond):
+	}
+
+	close(resetter.release)
+	if err := <-resetDone; err != nil {
+		t.Fatal(err)
+	}
+	if finished := <-finishDone; finished {
+		t.Fatal("DAG completion won after Steer reset had committed")
+	}
+	state, _ := d.State("a")
+	if state.Generation != 1 || state.Status != Pending {
+		t.Fatalf("unexpected post-Steer state: %+v", state)
+	}
+}
+
+type failingGenerationResetter struct{}
+
+func (failingGenerationResetter) ResetSteps(string, []string) (map[string]int64, error) {
+	return nil, errors.New("simulated durable reset failure")
+}
+
+func TestFailedPersistentResetLeavesMemoryUnchanged(t *testing.T) {
+	d, err := New("failed-steer-reset", []*Step{{ID: "a", Status: Done, Output: "original"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.ResetPersistently("a", failingGenerationResetter{}); err == nil {
+		t.Fatal("expected durable reset failure")
+	}
+	state, _ := d.State("a")
+	if state.Generation != 0 || state.Status != Done || state.Output != "original" {
+		t.Fatalf("failed durable reset changed in-memory state: %+v", state)
+	}
+}
+
 func TestStepSessionIDIsGenerationScopedAndLegacyCompatible(t *testing.T) {
 	if got := stepSessionID("job", "step", 0); got != "job:step" {
 		t.Fatalf("generation zero session ID = %q, want legacy identity", got)
