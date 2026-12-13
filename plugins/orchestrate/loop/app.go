@@ -432,18 +432,14 @@ func (a *App) runDAG(parent context.Context, task string) (result string, retErr
 	if err := session.Checkpoint(ctx); err != nil {
 		return "", a.finishJob(jobID, terminalJobStatus(err), 0, nil, err)
 	}
-	a.trackDAG(jobID, d)
+	a.trackDAGForPreparation(jobID, d)
 	defer a.untrackDAG(jobID)
 	exec := a.buildExecutor()
-	tracked, err := a.beginDAGReplan(jobID, d)
-	if err != nil {
-		return "", a.finishJob(jobID, "failed", 0, nil, err)
-	}
 	if err := exec.Prepare(d); err != nil {
-		_ = a.finishDAGReplan(jobID, d, nil, tracked)
+		_ = a.finishDAGReplan(jobID, d, nil, true)
 		return "", a.finishJob(jobID, terminalJobStatus(err), 0, nil, err)
 	}
-	if err := a.finishDAGReplan(jobID, d, d, tracked); err != nil {
+	if err := a.finishDAGReplan(jobID, d, d, true); err != nil {
 		return "", a.finishJob(jobID, "failed", 0, nil, err)
 	}
 
@@ -974,6 +970,19 @@ func (a *App) trackDAG(jobID string, d *dag.DAG) {
 	}
 	a.runningDAGs[jobID] = d
 	delete(a.replanningDAGs, jobID)
+}
+
+func (a *App) trackDAGForPreparation(jobID string, d *dag.DAG) {
+	a.dagMu.Lock()
+	defer a.dagMu.Unlock()
+	if a.runningDAGs == nil {
+		a.runningDAGs = make(map[string]*dag.DAG)
+	}
+	if a.replanningDAGs == nil {
+		a.replanningDAGs = make(map[string]bool)
+	}
+	a.runningDAGs[jobID] = d
+	a.replanningDAGs[jobID] = true
 }
 
 func (a *App) beginDAGReplan(jobID string, current *dag.DAG) (bool, error) {
