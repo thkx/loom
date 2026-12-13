@@ -674,40 +674,63 @@ func TestListQueuedJobsAfterUsesStableFIFOAndScanHighWaterMark(t *testing.T) {
 
 func TestListRecoverableJobsPageUsesStableFIFOScanBoundary(t *testing.T) {
 	store, err := Open(":memory:")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer store.Close()
 	root := t.TempDir()
 	for _, id := range []string{"recover-a", "recover-b", "recover-c"} {
-		if err := store.ReserveJob(id, "task", "workspace-a", root); err != nil { t.Fatal(err) }
+		if err := store.ReserveJob(id, "task", "workspace-a", root); err != nil {
+			t.Fatal(err)
+		}
 		if claimed, err := store.ClaimQueuedJobForWorkspace(id, "workspace-a"); err != nil || !claimed {
 			t.Fatalf("claim %s = %v, %v", id, claimed, err)
 		}
-		if err := store.StartClaimedJob(id); err != nil { t.Fatal(err) }
+		if err := store.StartClaimedJob(id); err != nil {
+			t.Fatal(err)
+		}
 	}
 	var cursor RecoverableJobCursor
 	page, cursor, err := store.ListRecoverableJobsForWorkspacePage("workspace-a", cursor, 1)
-	if err != nil { t.Fatal(err) }
-	if len(page) != 1 || page[0].ID != "recover-a" { t.Fatalf("first page = %+v", page) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page) != 1 || page[0].ID != "recover-a" {
+		t.Fatalf("first page = %+v", page)
+	}
 
-	if err := store.ReserveJob("recover-new", "task", "workspace-a", root); err != nil { t.Fatal(err) }
+	if err := store.ReserveJob("recover-new", "task", "workspace-a", root); err != nil {
+		t.Fatal(err)
+	}
 	if claimed, err := store.ClaimQueuedJobForWorkspace("recover-new", "workspace-a"); err != nil || !claimed {
 		t.Fatalf("claim new Job = %v, %v", claimed, err)
 	}
-	if err := store.StartClaimedJob("recover-new"); err != nil { t.Fatal(err) }
+	if err := store.StartClaimedJob("recover-new"); err != nil {
+		t.Fatal(err)
+	}
 
 	for _, want := range []string{"recover-b", "recover-c"} {
 		page, cursor, err = store.ListRecoverableJobsForWorkspacePage("workspace-a", cursor, 1)
-		if err != nil { t.Fatal(err) }
-		if len(page) != 1 || page[0].ID != want { t.Fatalf("next page = %+v, want %s", page, want) }
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(page) != 1 || page[0].ID != want {
+			t.Fatalf("next page = %+v, want %s", page, want)
+		}
 	}
 	page, _, err = store.ListRecoverableJobsForWorkspacePage("workspace-a", cursor, 1)
-	if err != nil { t.Fatal(err) }
-	if len(page) != 0 { t.Fatalf("bounded scan included late arrival: %+v", page) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page) != 0 {
+		t.Fatalf("bounded scan included late arrival: %+v", page)
+	}
 
 	page, _, err = store.ListRecoverableJobsForWorkspacePage("workspace-a", RecoverableJobCursor{}, 1)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(page) != 1 || page[0].ID != "recover-a" {
 		t.Fatalf("next scan did not restart from oldest candidate: %+v", page)
 	}
 }
-
