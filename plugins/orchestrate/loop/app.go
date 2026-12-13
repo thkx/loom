@@ -458,6 +458,8 @@ func (a *App) runDAG(parent context.Context, task string) (result string, retErr
 
 // execWithReplan 执行 DAG；失败时调用 Planner.Replan 重新规划剩余步骤，最多 MaxReplan 次
 // （文档第 11.2 节 Level 2：纠正动作走和普通步骤一样的 agent/权限路径，不开特权后门）。
+var errDAGReplanSuperseded = errors.New("DAG state changed before replanning could start")
+
 func (a *App) execWithReplan(ctx context.Context, d *dag.DAG, task string, exec *dag.Executor) (string, error) {
 	max := a.MaxReplan
 	if max <= 0 {
@@ -478,7 +480,14 @@ func (a *App) execWithReplan(ctx context.Context, d *dag.DAG, task string, exec 
 			return "", fmt.Errorf("%w; planner 未配置，无法自动重新规划", err)
 		}
 		originalErr := err
-		tracked, beginErr := a.beginDAGReplan(d.JobID, d)
+		tracked, beginErr := a.beginDAGReplan(d.JobID, d, failed)
+		if errors.Is(beginErr, errDAGReplanSuperseded) {
+			// Steer won after Run reported the failure but before Replan acquired
+			// the transition. Execute the newly reset generation instead of
+			// planning from an obsolete failure snapshot.
+			attempt--
+			continue
+		}
 		if beginErr != nil {
 			return "", fmt.Errorf("replan 失败: %w（原始执行错误: %v）", beginErr, originalErr)
 		}
@@ -980,18 +989,24 @@ func (a *App) trackDAGForPreparation(jobID string, d *dag.DAG) {
 	a.replanningDAGs[jobID] = true
 }
 
-func (a *App) beginDAGReplan(jobID string, current *dag.DAG) (bool, error) {
+func (a *App) beginDAGReplan(jobID string, current *dag.DAG, failed *dag.Step) (bool, error) {
 	a.dagMu.Lock()
 	defer a.dagMu.Unlock()
 	registered, ok := a.runningDAGs[jobID]
-	if !ok {
-		return false, nil
-	}
-	if registered != current {
+	if ok && registered != current {
 		return false, fmt.Errorf("running DAG for job %s changed before replan", jobID)
 	}
 	if a.replanningDAGs[jobID] {
 		return false, fmt.Errorf("job %s is already being replanned", jobID)
+	}
+	if failed != nil {
+		state, exists := current.State(failed.ID)
+		if !exists || state.Status != dag.Failed || state.Generation != failed.Generation || state.Error != failed.Error {
+			return false, errDAGReplanSuperseded
+		}
+	}
+	if !ok {
+		return false, nil
 	}
 	if a.replanningDAGs == nil {
 		a.replanningDAGs = make(map[string]bool)
