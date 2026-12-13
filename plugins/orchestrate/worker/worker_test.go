@@ -181,6 +181,7 @@ func TestSeparateWorkersShareAtomicSQLiteClaim(t *testing.T) {
 		<-release
 		return nil
 	}
+	sharedLock := coord.NewInProcessLock()
 	workers := []*Worker{
 		{Store: storeA, JobLock: sharedLock, WorkspaceID: "workspace-a", Concurrency: 1, PollInterval: 2 * time.Millisecond, RunJob: runner},
 		{Store: storeB, JobLock: sharedLock, WorkspaceID: "workspace-a", Concurrency: 1, PollInterval: 2 * time.Millisecond, RunJob: runner},
@@ -247,6 +248,7 @@ func TestSeparateWorkersExecuteDifferentJobsConcurrently(t *testing.T) {
 		<-release
 		return nil
 	}
+	sharedLock := coord.NewInProcessLock()
 	workers := []*Worker{
 		{Store: storeA, JobLock: sharedLock, WorkspaceID: "workspace-a", Concurrency: 1, PollInterval: 2 * time.Millisecond, RunJob: runner},
 		{Store: storeB, JobLock: sharedLock, WorkspaceID: "workspace-a", Concurrency: 1, PollInterval: 2 * time.Millisecond, RunJob: runner},
