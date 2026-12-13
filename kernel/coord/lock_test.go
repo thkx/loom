@@ -2,6 +2,7 @@ package coord
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -204,5 +205,55 @@ func TestFileLockCanonicalizesSymlinkAliases(t *testing.T) {
 	}
 	if err := realPathLock.Release(context.Background(), "shared-job", "real-path-owner"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+
+type retryReleaseLocker struct {
+	held         bool
+	releaseCalls int
+}
+
+func (l *retryReleaseLocker) Acquire(context.Context, string, string) (bool, error) {
+	if l.held {
+		return false, nil
+	}
+	l.held = true
+	return true, nil
+}
+
+func (l *retryReleaseLocker) Release(context.Context, string, string) error {
+	l.releaseCalls++
+	if l.releaseCalls == 1 {
+		return fmt.Errorf("injected release failure")
+	}
+	l.held = false
+	return nil
+}
+
+func (l *retryReleaseLocker) Renew(context.Context, string, string, time.Duration) error {
+	return nil
+}
+
+func TestJobLeaseCanRetryReleaseAfterLockerError(t *testing.T) {
+	locker := &retryReleaseLocker{}
+	lease, ok, err := TryAcquireJobLease(context.Background(), locker, "retry-release", "worker")
+	if err != nil || !ok {
+		t.Fatalf("TryAcquireJobLease = (%v, %t, %v)", lease, ok, err)
+	}
+	if err := lease.Release(); err == nil {
+		t.Fatal("expected injected release failure")
+	}
+	if !lease.ValidFor("retry-release") {
+		t.Fatal("lease became invalid even though the underlying lock was not released")
+	}
+	if err := lease.Release(); err != nil {
+		t.Fatalf("retry release: %v", err)
+	}
+	if lease.ValidFor("retry-release") {
+		t.Fatal("lease remained valid after successful retry release")
+	}
+	if locker.held || locker.releaseCalls != 2 {
+		t.Fatalf("locker state after retry: held=%t releaseCalls=%d", locker.held, locker.releaseCalls)
 	}
 }
