@@ -80,6 +80,68 @@ func (q *memoryQueue) status(id string) string {
 	return q.jobs[id]
 }
 
+func TestWorkerQueueCursorSkipsLockedFIFOHead(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "queue-cursor.db")
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	root := t.TempDir()
+	for _, id := range []string{"a-locked", "z-runnable"} {
+		if err := store.ReserveJob(id, "task", "workspace-a", root); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lock := coord.NewInProcessLock()
+	blocker, acquired, err := coord.TryAcquireJobLease(context.Background(), lock, "a-locked", "other-worker")
+	if err != nil || !acquired {
+		t.Fatalf("hold oldest Job lease: acquired=%v err=%v", acquired, err)
+	}
+	defer blocker.Release()
+
+	started := make(chan string, 1)
+	w := &Worker{
+		Store: store, JobLock: lock, WorkspaceID: "workspace-a",
+			Concurrency: 1, BatchSize: 1, PollInterval: time.Millisecond,
+		RunJob: func(_ context.Context, job sqlite.QueuedJob, _ *coord.JobLease) error {
+			started <- job.ID
+			return nil
+		},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	select {
+	case id := <-started:
+		if id != "z-runnable" {
+			cancel()
+			t.Fatalf("started Job = %q, want z-runnable after skipping locked FIFO head", id)
+		}
+	case <-time.After(2 * time.Second):
+		cancel()
+		t.Fatal("Worker starved the later unlocked Job behind the locked FIFO head")
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Worker.Run error = %v, want context.Canceled", err)
+	}
+	status, err := store.JobStatus("a-locked")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != "queued" {
+		t.Fatalf("locked head status = %q, want queued", status)
+	}
+	status, err = store.JobStatus("z-runnable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != "running" {
+		t.Fatalf("later Job status = %q, want running", status)
+	}
+}
+
 func TestWorkerBoundsConcurrencyAndDrainsOnCancel(t *testing.T) {
 	q := newMemoryQueue("a", "b", "c")
 	started := make(chan struct{}, 3)
