@@ -494,7 +494,13 @@ func (a *App) Steer(jobID string, opts SteerOptions) error {
 		if opts.Step == "" {
 			return fmt.Errorf("job %s 是动态规划任务，Steer 必须指定要重置的步骤（-step）", jobID)
 		}
-		d.Reset(opts.Step)
+		resetter, ok := a.Store.(dag.GenerationStepResetter)
+		if !ok {
+			return fmt.Errorf("job %s: store does not support durable Step generation resets", jobID)
+		}
+		if err := d.ResetPersistently(opts.Step, resetter); err != nil {
+			return err
+		}
 		return nil
 	}
 	if opts.Step != "" {
@@ -648,7 +654,7 @@ func (a *App) resumeLocked(parent context.Context, jobID string) (result string,
 			return "", fmt.Errorf("任务 %s 的步骤 %s 缺少 Agent 信息，无法安全恢复；该任务可能由旧版本创建", jobID, id)
 		}
 		st := &dag.Step{ID: id, Agent: row.Agent, Input: row.Input, Status: dag.Status(row.Status), Output: row.Output,
-			Error: row.Error, DependsOn: row.DependsOn}
+			Error: row.Error, DependsOn: row.DependsOn, Generation: row.Generation}
 		if st.Status == dag.Running { // 悬空的 running 状态在 Recover() 里已经退回 pending，这里兜底
 			st.Status = dag.Pending
 		}
