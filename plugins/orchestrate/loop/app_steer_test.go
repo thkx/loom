@@ -201,7 +201,13 @@ func TestSteerTargetsPublishedReplanAndRejectsDuringTransition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	app.trackDAG("replan-steer", oldDAG)
+	app.trackDAGForPreparation("replan-steer", oldDAG)
+	if err := app.Steer("replan-steer", SteerOptions{Step: "a"}); err == nil {
+		t.Fatal("Steer should be rejected while the initial plan is being prepared")
+	}
+	if err := app.finishDAGReplan("replan-steer", oldDAG, oldDAG, true); err != nil {
+		t.Fatalf("publish initial DAG: %v", err)
+	}
 
 	tracked, err := app.beginDAGReplan("replan-steer", oldDAG)
 	if err != nil || !tracked {
