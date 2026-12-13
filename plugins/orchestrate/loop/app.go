@@ -29,6 +29,7 @@ import (
 	"github.com/thkx/loom/kernel/perm"
 	"github.com/thkx/loom/kernel/plugin"
 	"github.com/thkx/loom/kernel/session"
+	"github.com/thkx/loom/kernel/trace"
 	"github.com/thkx/loom/plugins/approval"
 	"github.com/thkx/loom/plugins/llm/router"
 	"github.com/thkx/loom/plugins/orchestrate/dag"
@@ -235,12 +236,17 @@ func (a *App) runDirectWithIDMode(parent context.Context, jobID, task string, tr
 		}()
 	}
 
-	ctx := api.WithJobID(parent, jobID)
 	if !reserved {
 		if err := a.Store.JobStart(jobID, task, a.WorkspaceID, a.WorkspacePath); err != nil {
 			return "", err
 		}
 	}
+	ctx, span, err := a.startJobTrace(parent, jobID, "orchestrate.job.direct", false)
+	if err != nil {
+		return "", a.finishJob(jobID, "failed", 0, nil, err)
+	}
+	defer span.End(retErr)
+	ctx = api.WithJobID(ctx, jobID)
 	if setter, ok := a.Store.(interface{ SetJobAgent(string, string) error }); ok {
 		if err := setter.SetJobAgent(jobID, "direct"); err != nil {
 			return "", a.finishJob(jobID, "failed", 0, nil, fmt.Errorf("persist direct Agent identity: %w", err))
@@ -299,15 +305,19 @@ func (a *App) runSingleAgentWithTraceAndIDMode(parent context.Context, jobID, ag
 			}
 		}()
 	}
-	ctx, sess := a.Sess.Start(parent, jobID)
-	ctx = api.WithJobID(ctx, jobID) // 顶层任务 ID，facts 等共享状态按它隔离（见 kernel/session.Agent.execTool 的说明）
-	defer a.Sess.Done(jobID)
-
 	if !reserved {
 		if err := a.Store.JobStart(jobID, task, a.WorkspaceID, a.WorkspacePath); err != nil {
 			return "", err
 		}
 	}
+	ctx, span, err := a.startJobTrace(parent, jobID, "orchestrate.job", false)
+	if err != nil {
+		return "", a.finishJob(jobID, "failed", 0, nil, err)
+	}
+	defer span.End(retErr)
+	ctx, sess := a.Sess.Start(ctx, jobID)
+	ctx = api.WithJobID(ctx, jobID) // 顶层任务 ID，facts 等共享状态按它隔离（见 kernel/session.Agent.execTool 的说明）
+	defer a.Sess.Done(jobID)
 	if setter, ok := a.Store.(interface{ SetJobAgent(string, string) error }); ok {
 		if err := setter.SetJobAgent(jobID, agentName); err != nil {
 			return "", a.finishJob(jobID, "failed", 0, nil, fmt.Errorf("persist parent Agent identity: %w", err))
@@ -317,7 +327,6 @@ func (a *App) runSingleAgentWithTraceAndIDMode(parent context.Context, jobID, ag
 		return "", a.finishJob(jobID, "failed", 0, nil, fmt.Errorf("persist classifier usage: %w", err))
 	}
 	var ag dag.AgentRunner
-	var err error
 	if cfg, ok := a.ReviewedAgents[agentName]; ok {
 		ag, err = a.buildReviewedAgent(cfg, jobID)
 	} else {
@@ -364,13 +373,17 @@ func (a *App) runDAG(parent context.Context, task string) (result string, retErr
 			retErr = errors.Join(retErr, fmt.Errorf("run DAG %s: release Job lock: %w", jobID, err))
 		}
 	}()
-	ctx, _ := a.Sess.Start(parent, jobID)
-	ctx = api.WithJobID(ctx, jobID) // 每个 DAG 步骤都跑在 "job:step" 子会话里，顶层任务 ID 要显式往下传
-	defer a.Sess.Done(jobID)
-
 	if err := a.Store.JobStart(jobID, task, a.WorkspaceID, a.WorkspacePath); err != nil {
 		return "", err
 	}
+	traceCtx, span, err := a.startJobTrace(parent, jobID, "orchestrate.job.dag", false)
+	if err != nil {
+		return "", a.finishJob(jobID, "failed", 0, nil, err)
+	}
+	defer span.End(retErr)
+	ctx, _ := a.Sess.Start(traceCtx, jobID)
+	ctx = api.WithJobID(ctx, jobID) // 每个 DAG 步骤都跑在 "job:step" 子会话里，顶层任务 ID 要显式往下传
+	defer a.Sess.Done(jobID)
 
 	d, err := a.Plan.Plan(ctx, jobID, task)
 	if err != nil {
@@ -541,6 +554,11 @@ func (a *App) Resume(parent context.Context, jobID string) (result string, retEr
 		return "", fmt.Errorf("resume %s: Job is terminal (%s) and cannot be resumed", jobID, status)
 	}
 
+	traceCtx, traceSpan, err := a.startJobTrace(parent, jobID, "orchestrate.job.resume", true)
+	if err != nil {
+		return "", a.finishJob(jobID, "failed", 0, nil, err)
+	}
+	defer traceSpan.End(retErr)
 	// Recovery is scoped to this Job and happens only after both the execution
 	// lock and Workspace authorization have succeeded.
 	if recovery, ok := a.Store.(interface {
@@ -555,7 +573,7 @@ func (a *App) Resume(parent context.Context, jobID string) (result string, retEr
 		return "", err
 	}
 	if len(rows) == 0 {
-		return a.resumeSingleAgent(parent, jobID, task)
+		return a.resumeSingleAgent(traceCtx, jobID, task)
 	}
 	if validator, ok := a.Store.(interface{ ValidatePlan(string, int) error }); ok {
 		if err := validator.ValidatePlan(jobID, len(rows)); err != nil {
@@ -578,7 +596,7 @@ func (a *App) Resume(parent context.Context, jobID string) (result string, retEr
 	if err != nil {
 		return "", err
 	}
-	ctx, _ := a.Sess.Start(parent, jobID)
+	ctx, _ := a.Sess.Start(traceCtx, jobID)
 	ctx = api.WithJobID(ctx, jobID)
 	defer a.Sess.Done(jobID)
 	a.trackDAG(jobID, d)
@@ -592,6 +610,40 @@ func (a *App) Resume(parent context.Context, jobID string) (result string, retEr
 		return "", err
 	}
 	return out, nil
+}
+
+// startJobTrace persists a Job-level trace identity before execution. A normal child
+// inherits its active parent trace; a resumed Job starts a new root segment with the
+// persisted identity because its previous process-local parent span no longer exists.
+func (a *App) startJobTrace(parent context.Context, jobID, name string, resumed bool) (context.Context, *trace.Span, error) {
+	store, ok := a.Store.(interface {
+		GetOrCreateJobTraceID(string, string) (string, error)
+	})
+	if !ok {
+		if resumed {
+			ctx, span := trace.StartWithTraceID(parent, trace.NewTraceID(), name, trace.Attr("job_id", jobID), trace.Attr("resumed", true), trace.Attr("trace_identity_persisted", false))
+			return ctx, span, nil
+		}
+		ctx, span := trace.Start(parent, name, trace.Attr("job_id", jobID), trace.Attr("trace_identity_persisted", false))
+		return ctx, span, nil
+	}
+	candidate := ""
+	if !resumed {
+		candidate = trace.TraceID(parent)
+	}
+	if candidate == "" {
+		candidate = trace.NewTraceID()
+	}
+	traceID, err := store.GetOrCreateJobTraceID(jobID, candidate)
+	if err != nil {
+		return nil, nil, fmt.Errorf("persist Job trace identity: %w", err)
+	}
+	if !resumed && trace.TraceID(parent) == traceID {
+		ctx, span := trace.Start(parent, name, trace.Attr("job_id", jobID), trace.Attr("trace_identity_persisted", true))
+		return ctx, span, nil
+	}
+	ctx, span := trace.StartWithTraceID(parent, traceID, name, trace.Attr("job_id", jobID), trace.Attr("resumed", resumed), trace.Attr("trace_identity_persisted", true))
+	return ctx, span, nil
 }
 
 // terminalJobStatus distinguishes confirmed cancellation from ordinary execution failure.

@@ -572,9 +572,12 @@ func TestRunTaskCompletesParentDelegationChildAndIntegrationLoop(t *testing.T) {
 		t.Fatal("child Agent inherited the parent-only delegation tool")
 	}
 
-	var parentJobID string
-	if err := store.DB.QueryRow("SELECT id FROM jobs WHERE task=?", "complex research and integrate").Scan(&parentJobID); err != nil {
-		t.Fatalf("load parent Job ID: %v", err)
+	var parentJobID, parentTraceID string
+	if err := store.DB.QueryRow("SELECT id, trace_id FROM jobs WHERE task=?", "complex research and integrate").Scan(&parentJobID, &parentTraceID); err != nil {
+		t.Fatalf("load parent Job and Trace IDs: %v", err)
+	}
+	if parentTraceID == "" {
+		t.Fatal("parent Job did not persist a TraceID")
 	}
 	executions, err := store.ListDelegationExecutions(parentJobID, "delegate-call-1")
 	if err != nil {
@@ -583,7 +586,16 @@ func TestRunTaskCompletesParentDelegationChildAndIntegrationLoop(t *testing.T) {
 	if len(executions) != 2 {
 		t.Fatalf("got %d durable child executions, want 2: %+v", len(executions), executions)
 	}
+	childTraceIDs := make(map[string]string, len(executions))
 	for _, execution := range executions {
+		var childTraceID string
+		if err := store.DB.QueryRow("SELECT trace_id FROM jobs WHERE id=?", execution.ChildJobID).Scan(&childTraceID); err != nil {
+			t.Fatalf("load child Job %s TraceID: %v", execution.ChildJobID, err)
+		}
+		if childTraceID == "" || childTraceID != parentTraceID {
+			t.Fatalf("child Job %s TraceID=%q, want persisted parent TraceID %q", execution.ChildJobID, childTraceID, parentTraceID)
+		}
+		childTraceIDs[execution.ChildJobID] = childTraceID
 		if execution.Report == nil || execution.Report.Status != delegation.ReportCompleted {
 			t.Fatalf("child %s has no completed durable report: %+v", execution.Task.ID, execution.Report)
 		}
@@ -601,5 +613,32 @@ func TestRunTaskCompletesParentDelegationChildAndIntegrationLoop(t *testing.T) {
 	parentStatus, _, _, err := store.JobResult(parentJobID)
 	if err != nil || parentStatus != "done" {
 		t.Fatalf("parent Job status=%q err=%v, want done", parentStatus, err)
+	}
+
+	// Trace identity is durable Job state, not process-local context. Reopen the
+	// database and verify the parent/child correlation survives a restart.
+	if err := store.Close(); err != nil {
+		t.Fatalf("close SQLite store before trace persistence check: %v", err)
+	}
+	reopened, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("reopen SQLite store: %v", err)
+	}
+	defer reopened.Close()
+	var reopenedParentTraceID string
+	if err := reopened.DB.QueryRow("SELECT trace_id FROM jobs WHERE id=?", parentJobID).Scan(&reopenedParentTraceID); err != nil {
+		t.Fatalf("load parent TraceID after reopen: %v", err)
+	}
+	if reopenedParentTraceID != parentTraceID {
+		t.Fatalf("parent TraceID after reopen=%q, want %q", reopenedParentTraceID, parentTraceID)
+	}
+	for childJobID, expectedTraceID := range childTraceIDs {
+		var gotTraceID string
+		if err := reopened.DB.QueryRow("SELECT trace_id FROM jobs WHERE id=?", childJobID).Scan(&gotTraceID); err != nil {
+			t.Fatalf("load child Job %s TraceID after reopen: %v", childJobID, err)
+		}
+		if gotTraceID != expectedTraceID || gotTraceID != reopenedParentTraceID {
+			t.Fatalf("child Job %s TraceID after reopen=%q, want %q", childJobID, gotTraceID, reopenedParentTraceID)
+		}
 	}
 }
