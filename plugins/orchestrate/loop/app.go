@@ -534,8 +534,8 @@ func (a *App) acquireJobLock(ctx context.Context, jobID, operation string) (func
 // Resume 对应文档第 11.2 节"崩溃/中断"：从 Store 读回一个失败任务已完成的步骤，
 // 跳过它们，只重跑 pending/failed 的部分。要求任务当初是走 Tier3 DAG 路径。
 func (a *App) Resume(parent context.Context, jobID string) (result string, retErr error) {
-	// Resume acquires the same database-derived Job lock used by new parent Jobs,
-	// delegated children, and operator reconciliation.
+	// Preserve the public API's existing optional-lock behavior. Internal automatic
+	// recovery uses ResumeWithLease so it never attempts to reacquire a held lock.
 	if a.JobLock != nil {
 		holder := processHolderID()
 		ok, err := a.JobLock.Acquire(parent, jobID, holder)
@@ -545,17 +545,25 @@ func (a *App) Resume(parent context.Context, jobID string) (result string, retEr
 		if !ok {
 			return "", fmt.Errorf("任务 %s 当前正被另一个进程 resume，拒绝并发执行", jobID)
 		}
-		// 用独立的 context.Background() 释放锁，而不是复用 parent：如果 parent 在
-		// Resume 执行期间被取消（比如上层超时），用一个已取消的 ctx 去释放锁，对分布式
-		// 实现（比如 Postgres advisory lock 需要真的发一次 RPC）会直接失败，锁会一直
-		// 挂到过期——释放锁本身不该受调用方取消信号的影响。
 		defer func() {
 			if err := a.JobLock.Release(context.Background(), jobID, holder); err != nil {
 				retErr = errors.Join(retErr, fmt.Errorf("resume %s: 释放任务锁失败: %w", jobID, err))
 			}
 		}()
 	}
+	return a.resumeLocked(parent, jobID)
+}
 
+// ResumeWithLease resumes a Job while reusing a lease already acquired by its caller.
+// The lease must remain held for the entire call.
+func (a *App) ResumeWithLease(parent context.Context, jobID string, lease *coord.JobLease) (string, error) {
+	if lease == nil || !lease.ValidFor(jobID) {
+		return "", fmt.Errorf("resume %s: a valid Job lease is required", jobID)
+	}
+	return a.resumeLocked(parent, jobID)
+}
+
+func (a *App) resumeLocked(parent context.Context, jobID string) (result string, retErr error) {
 	// Resolve the Job and authorize its Workspace before any recovery write.
 	// Even an unscoped App may only resume legacy Jobs with no Workspace identity.
 	task, err := a.Store.JobTask(jobID)
