@@ -457,3 +457,27 @@ func TestResolveStaleExecutionIsIdempotent(t *testing.T) {
 		t.Fatalf("idempotent retry appended duplicate audit records: got %d events", got)
 	}
 }
+
+
+func TestResolveStaleExecutionDoesNotReapplyDecisionAfterStepAdvances(t *testing.T) {
+	store, backend, _ := staleExecutionFixture(t)
+	app := &App{Store: store, EventLog: backend, JobLock: &countingLock{allow: true}}
+	detail := "verified that old result satisfies the current goal"
+	if err := app.ResolveStaleExecution(context.Background(), "job-reconcile", "publish", 1, "completed", detail); err != nil {
+		t.Fatalf("initial reconciliation: %v", err)
+	}
+	row := store.steps["job-reconcile"]["publish"]
+	row.Status = string(dag.Failed)
+	row.Output = ""
+	row.Error = "new generation execution failed"
+	store.steps["job-reconcile"]["publish"] = row
+
+	err := app.ResolveStaleExecution(context.Background(), "job-reconcile", "publish", 1, "completed", detail)
+	if err == nil || !strings.Contains(err.Error(), "has since changed") {
+		t.Fatalf("expected stale idempotency retry to reject changed Step state, got %v", err)
+	}
+	row = store.steps["job-reconcile"]["publish"]
+	if row.Status != string(dag.Failed) || row.Error != "new generation execution failed" {
+		t.Fatalf("replayed stale decision must not overwrite later execution state: %+v", row)
+	}
+}
