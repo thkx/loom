@@ -45,9 +45,9 @@ func TestRunOneFailsClosedWhenToolOutcomeIsUnknown(t *testing.T) {
 	}
 }
 
-type unknownOutcomeRunner struct{}
+type unknownToolOutcomeRunnerForRecoveryTest struct{}
 
-func (unknownOutcomeRunner) Run(context.Context, *session.Session, string) (string, error) {
+func (unknownToolOutcomeRunnerForRecoveryTest) Run(context.Context, *session.Session, string) (string, error) {
 	return "", session.ErrToolOutcomeUnknown
 }
 
@@ -56,7 +56,7 @@ func TestExecutorReturnsRecoveryBlockedForUnknownToolOutcome(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
 	}
-	exec := &Executor{Agents: map[string]AgentRunner{"worker": unknownOutcomeRunner{}}}
+	exec := &Executor{Agents: map[string]AgentRunner{"worker": unknownToolOutcomeRunnerForRecoveryTest{}}}
 	_, err = exec.Run(context.Background(), d)
 	if !errors.Is(err, ErrRecoveryBlocked) {
 		t.Fatalf("unknown tool outcome must block replanning, got %v", err)
