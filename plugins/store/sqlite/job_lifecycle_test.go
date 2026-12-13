@@ -305,10 +305,6 @@ func TestJobEndRequiresDelegatedChildrenToBeTerminal(t *testing.T) {
 	if err := store.JobEnd("child-job", "done", 0, "research complete", ""); err != nil {
 		t.Fatalf("finish child Job: %v", err)
 	}
-	report := &delegation.Report{
-		Version: delegation.ContractVersion, TaskID: "research", Agent: "researcher",
-		Status: delegation.ReportCompleted, Summary: "research complete",
-	}
 	if err := store.UpdateDelegationExecution("parent-job", "delegate-call", "research", delegation.ExecutionCompleted, report); err != nil {
 		t.Fatalf("persist terminal child report: %v", err)
 	}
