@@ -139,13 +139,13 @@ func (w *Worker) Run(ctx context.Context) error {
 	execute := func(job sqlite.QueuedJob, lease *coord.JobLease, runner Runner, manageFailure bool) {
 		defer wg.Done()
 		defer func() {
-			var panicReport error
+			var deferredReport error
 			if recovered := recover(); recovered != nil {
 				_, err := w.Store.FailRunningJob(job.ID, "worker panic")
 				if err != nil {
 					signalFatal(fmt.Errorf("persist panic failure for Job %s: %w (panic: %v)", job.ID, err, recovered))
 				} else {
-					panicReport = fmt.Errorf("worker panic for Job %s: %v\n%s", job.ID, recovered, debug.Stack())
+					deferredReport = fmt.Errorf("worker panic for Job %s: %v\n%s", job.ID, recovered, debug.Stack())
 				}
 			}
 			// Never call user-provided error reporting while holding the Job lease
@@ -153,8 +153,8 @@ func (w *Worker) Run(ctx context.Context) error {
 			// release must not depend on callback latency.
 			_ = releaseLease(lease, job.ID, "after execution")
 			<-slots
-			if panicReport != nil {
-				go report(panicReport)
+			if deferredReport != nil {
+				go report(deferredReport)
 			}
 		}()
 		runContext := jobContext
@@ -173,7 +173,7 @@ func (w *Worker) Run(ctx context.Context) error {
 				if failErr != nil {
 					signalFatal(fmt.Errorf("persist recovery failure for Job %s: %w (recovery error: %v)", job.ID, failErr, runErr))
 				} else {
-					report(fmt.Errorf("resume Job %s: %w", job.ID, runErr))
+					deferredReport = fmt.Errorf("resume Job %s: %w", job.ID, runErr)
 				}
 			}
 			return
@@ -189,7 +189,7 @@ func (w *Worker) Run(ctx context.Context) error {
 			if runErr == nil {
 				runErr = context.DeadlineExceeded
 			}
-			report(fmt.Errorf("execute Job %s: %w", job.ID, runErr))
+			deferredReport = fmt.Errorf("execute Job %s: %w", job.ID, runErr)
 		} else if runErr != nil {
 			if errors.Is(runErr, context.Canceled) {
 				_, cancelErr := w.Store.CancelRunningJob(job.ID, "execution cancelled")
@@ -204,7 +204,7 @@ func (w *Worker) Run(ctx context.Context) error {
 					return
 				}
 			}
-			report(fmt.Errorf("execute Job %s: %w", job.ID, runErr))
+			deferredReport = fmt.Errorf("execute Job %s: %w", job.ID, runErr)
 		}
 	}
 
