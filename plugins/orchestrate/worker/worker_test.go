@@ -137,8 +137,8 @@ func TestWorkerQueueCursorSkipsLockedFIFOHead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status != "running" {
-		t.Fatalf("later Job status = %q, want running", status)
+	if status != "claimed" {
+		t.Fatalf("later Job status = %q, want claimed before the runner owns lifecycle transitions", status)
 	}
 }
 
