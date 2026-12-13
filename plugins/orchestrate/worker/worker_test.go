@@ -532,7 +532,6 @@ func TestWorkerLeavesQueuedJobUntouchedWhenJobLockIsHeld(t *testing.T) {
 	}
 }
 
-
 func TestWorkerRecoversAbandonedJobsOnlyAfterLeaseAndWorkspaceRecheck(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "recovery-worker.db")
 	store, err := sqlite.Open(dbPath)
@@ -679,7 +678,6 @@ func TestWorkerSkipsRecoveryWhenWorkspacePathDoesNotMatch(t *testing.T) {
 		t.Fatalf("mismatched Job status = %q, want running (no mutation)", status)
 	}
 }
-
 
 func TestWorkerRecoveryCursorSkipsLockedCandidateWithoutStarvingLaterJobs(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "recovery-cursor.db")
