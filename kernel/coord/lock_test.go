@@ -124,7 +124,6 @@ func TestFileLockRejectsWrongHolderAndSameProcessReentry(t *testing.T) {
 	}
 }
 
-
 func TestJobLeaseTracksOwnershipAndRelease(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "lease.db")
 	if err := os.WriteFile(dbPath, []byte("sqlite placeholder"), 0o600); err != nil {
