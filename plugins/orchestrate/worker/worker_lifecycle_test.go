@@ -17,7 +17,7 @@ func TestWorkerRunnerErrorMarksClaimedJobFailed(t *testing.T) {
 	w := &Worker{
 		Store: q, JobLock: coord.NewInProcessLock(), Concurrency: 1, PollInterval: time.Millisecond,
 		OnError: func(err error) { reported <- err },
-		RunJob: func(context.Context, sqlite.QueuedJob, _ *coord.JobLease) error {
+		RunJob: func(_ context.Context, _ sqlite.QueuedJob, _ *coord.JobLease) error {
 			return errors.New("provider unavailable")
 		},
 	}
@@ -180,7 +180,7 @@ func TestWorkerWithCanceledContextLeavesQueuedJobUnclaimed(t *testing.T) {
 	cancel()
 	w := &Worker{
 		Store: q, JobLock: coord.NewInProcessLock(), Concurrency: 1, PollInterval: time.Millisecond,
-		RunJob: func(context.Context, sqlite.QueuedJob, _ *coord.JobLease) error {
+		RunJob: func(_ context.Context, _ sqlite.QueuedJob, _ *coord.JobLease) error {
 			t.Fatal("runner must not execute for an already-canceled worker")
 			return nil
 		},
