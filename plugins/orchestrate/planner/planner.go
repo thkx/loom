@@ -46,6 +46,9 @@ func (p *Planner) Plan(ctx context.Context, jobID, task string) (*dag.DAG, error
 // Replan 在某一步失败后重新规划剩余步骤（文档第 11.1 节 Level 2，原 agentflow replan 的最小版本）。
 // 已完成步骤的结果和失败步骤的错误原因都喂给模型，模型只需要返回"剩余要做的步骤"。
 func (p *Planner) Replan(ctx context.Context, d *dag.DAG, failed *dag.Step, task string) (*dag.DAG, error) {
+	if failed == nil {
+		return nil, fmt.Errorf("failed step is required")
+	}
 	// Replanning may overlap with operator Steer. Read one consistent state snapshot
 	// instead of accessing mutable Step fields through d.Steps.
 	snapshot := d.SnapshotSteps()
@@ -63,12 +66,7 @@ func (p *Planner) Replan(ctx context.Context, d *dag.DAG, failed *dag.Step, task
 		}
 	}
 	if failedStep == nil {
-		return nil, fmt.Errorf("failed step %q is not present in the DAG snapshot", func() string {
-			if failed == nil {
-				return ""
-			}
-			return failed.ID
-		}())
+		return nil, fmt.Errorf("failed step %q is not present in the DAG snapshot", failed.ID)
 	}
 	fmt.Fprintf(&b, "\n失败的步骤 %s（%s）：%s\n\n请只规划剩余需要做的步骤（不要重复已完成的步骤），"+
 		"换一种方式避免同样的失败。", failedStep.ID, failedStep.Agent, failedStep.Error)
