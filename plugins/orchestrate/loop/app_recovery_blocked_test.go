@@ -30,7 +30,11 @@ func TestExecWithReplanDoesNotReplanRecoveryBlockedStep(t *testing.T) {
 		}},
 		MaxReplan: 2,
 	}
-	_, err = a.execWithReplan(context.Background(), d, "publish release")
+	exec := &dag.Executor{}
+	if err := exec.Prepare(d); err != nil {
+		t.Fatalf("prepare DAG: %v", err)
+	}
+	_, err = a.execWithReplan(context.Background(), d, "publish release", exec)
 	if !errors.Is(err, dag.ErrRecoveryBlocked) {
 		t.Fatalf("expected recovery-blocked error, got %v", err)
 	}
