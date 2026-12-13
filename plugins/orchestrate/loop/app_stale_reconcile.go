@@ -124,11 +124,13 @@ func (a *App) ResolveStaleExecution(ctx context.Context, jobID, stepID string, p
 		nextStatus, output = string(dag.Done), replay.FinalAnswer
 	}
 	if decisionFound {
-		// A retry after the audit append or state write must not duplicate the
-		// decision, nor silently accept a conflicting durable Step state.
+		// A retry after the audit append or state write is idempotent only while
+		// the durable Step still reflects that decision. Never reapply an old
+		// decision over work that has since advanced or failed.
 		if row.Status == nextStatus && row.Output == output && row.Error == "" {
 			return nil
 		}
+		return fmt.Errorf("stale execution decision was already applied, but step %s has since changed (status %q)", stepID, row.Status)
 	} else {
 		if dag.Status(row.Status) != dag.Failed || !dag.IsRecoveryBlockedError(row.Error) ||
 			recoveryEventGeneration(row) != previousGeneration {
