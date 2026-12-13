@@ -1,11 +1,12 @@
 package loop
 
 import (
-	"github.com/thkx/loom/kernel/coord"
 	"context"
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/thkx/loom/kernel/coord"
 
 	"github.com/thkx/loom/kernel/session"
 	"github.com/thkx/loom/plugins/orchestrate/dag"
