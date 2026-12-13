@@ -143,3 +143,34 @@ func TestResetStepsIsAtomicWhenAnyStepIsMissing(t *testing.T) {
 		}
 	}
 }
+
+
+func TestStepGenerationCASDoesNotResurrectDeletedStep(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	const job = "generation-cas-deleted"
+	if err := store.JobStart(job, "test deleted step fencing", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveStepAtGeneration(job, "a", "coder", "old work", "running", "", "", nil, 0); err != nil {
+		t.Fatalf("save initial generation: %v", err)
+	}
+	if _, err := store.DB.Exec("DELETE FROM steps WHERE job=? AND id=?", job, "a"); err != nil {
+		t.Fatalf("delete superseded step: %v", err)
+	}
+
+	if err := store.SaveStepAtGeneration(job, "a", "coder", "old work", "done", "stale result", "", nil, 0); err == nil {
+		t.Fatal("stale generation write unexpectedly recreated a deleted Step")
+	}
+	rows, err := store.LoadSteps(job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, exists := rows["a"]; exists {
+		t.Fatalf("deleted Step was resurrected by stale write: %+v", rows["a"])
+	}
+}
