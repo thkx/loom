@@ -28,7 +28,7 @@ type Runner func(context.Context, sqlite.QueuedJob, *coord.JobLease) error
 // RecoveryStore exposes bounded recovery candidates and the lifecycle/workspace
 // reads that must be repeated after acquiring a Job lease.
 type RecoveryStore interface {
-	ListRecoverableJobsForWorkspace(workspaceID string, limit int) ([]sqlite.QueuedJob, error)
+	ListRecoverableJobsForWorkspaceAfter(workspaceID, afterID string, limit int) ([]sqlite.QueuedJob, error)
 	JobStatus(id string) (string, error)
 	JobWorkspace(id string) (string, string, error)
 }
@@ -78,6 +78,7 @@ func (w *Worker) Run(ctx context.Context) error {
 	jobContext := context.WithoutCancel(ctx)
 	slots := make(chan struct{}, concurrency)
 	var wg sync.WaitGroup
+	recoveryCursor := ""
 	report := func(err error) {
 		if w.OnError != nil {
 			w.OnError(err)
@@ -158,10 +159,15 @@ func (w *Worker) Run(ctx context.Context) error {
 			// then re-read lifecycle and workspace state before invoking Resume.
 			if w.ResumeJob != nil {
 				if recoveryStore, ok := w.Store.(RecoveryStore); ok {
-					candidates, scanErr := recoveryStore.ListRecoverableJobsForWorkspace(w.WorkspaceID, limit)
+					candidates, scanErr := recoveryStore.ListRecoverableJobsForWorkspaceAfter(w.WorkspaceID, recoveryCursor, limit)
 					if scanErr != nil {
 						wg.Wait()
 						return fmt.Errorf("list recoverable Jobs: %w", scanErr)
+					}
+					if len(candidates) == 0 {
+						recoveryCursor = ""
+					} else {
+						recoveryCursor = candidates[len(candidates)-1].ID
 					}
 					for _, candidate := range candidates {
 						acquiredSlot := false
