@@ -380,3 +380,90 @@ func TestWorkerClaimsOnlyJobsInConfiguredWorkspace(t *testing.T) {
 		t.Fatalf("foreign or unscoped Job was mutated: foreign=%s legacy=%s", q.status("foreign"), q.status("legacy"))
 	}
 }
+
+
+func TestWorkerHoldsJobLockFromBeforeClaimThroughRunnerReturn(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "locked-worker.db")
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.ReserveJob("locked", "task", "workspace-a", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	workerLock, err := coord.NewFileLock(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contenderLock, err := coord.NewFileLock(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	w := &Worker{
+		Store: store, JobLock: workerLock, WorkspaceID: "workspace-a",
+		Concurrency: 1, PollInterval: time.Millisecond,
+		RunJob: func(_ context.Context, job sqlite.QueuedJob, lease *coord.JobLease) error {
+			if lease == nil || !lease.ValidFor(job.ID) {
+				t.Errorf("runner received no valid Job lease for %q", job.ID)
+			}
+			status, err := store.JobStatus(job.ID)
+			if err != nil {
+				t.Errorf("read claimed Job status: %v", err)
+			} else if status != "claimed" {
+				t.Errorf("Job status inside runner = %q, want claimed until App starts it", status)
+			}
+			close(started)
+			<-release
+			return nil
+		},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		cancel()
+		t.Fatal("Worker did not start the claimed Job")
+	}
+	ok, err := contenderLock.Acquire(context.Background(), "locked", "contender")
+	if err != nil {
+		close(release)
+		cancel()
+		t.Fatalf("contender lock attempt: %v", err)
+	}
+	if ok {
+		_ = contenderLock.Release(context.Background(), "locked", "contender")
+		close(release)
+		cancel()
+		t.Fatal("another process acquired the Job lock while runner was active")
+	}
+	close(release)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		ok, err = contenderLock.Acquire(context.Background(), "locked", "contender")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ok {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if !ok {
+		cancel()
+		t.Fatal("Worker did not release Job lock after runner returned")
+	}
+	if err := contenderLock.Release(context.Background(), "locked", "contender"); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Worker.Run error = %v, want context.Canceled", err)
+	}
+}
