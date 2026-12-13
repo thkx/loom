@@ -15,7 +15,7 @@ func TestWorkerRunnerErrorMarksClaimedJobFailed(t *testing.T) {
 	q := newMemoryQueue("error")
 	reported := make(chan error, 1)
 	w := &Worker{
-		Store: q, Concurrency: 1, PollInterval: time.Millisecond,
+		Store: q, JobLock: coord.NewInProcessLock(), Concurrency: 1, PollInterval: time.Millisecond,
 		OnError: func(err error) { reported <- err },
 		RunJob: func(context.Context, sqlite.QueuedJob, _ *coord.JobLease) error {
 			return errors.New("provider unavailable")
@@ -49,7 +49,7 @@ func TestWorkerShutdownDrainsRunningJobWithoutCancellingIt(t *testing.T) {
 	release := make(chan struct{})
 	finished := make(chan struct{})
 	w := &Worker{
-		Store: q, Concurrency: 1, PollInterval: time.Millisecond,
+		Store: q, JobLock: coord.NewInProcessLock(), Concurrency: 1, PollInterval: time.Millisecond,
 		RunJob: func(ctx context.Context, _ sqlite.QueuedJob, _ *coord.JobLease) error {
 			close(started)
 			select {
@@ -104,7 +104,7 @@ func TestWorkerJobTimeoutBoundsGracefulShutdown(t *testing.T) {
 	started := make(chan struct{})
 	jobResult := make(chan error, 1)
 	w := &Worker{
-		Store: q, Concurrency: 1, PollInterval: time.Millisecond, JobTimeout: 25 * time.Millisecond,
+		Store: q, JobLock: coord.NewInProcessLock(), Concurrency: 1, PollInterval: time.Millisecond, JobTimeout: 25 * time.Millisecond,
 		RunJob: func(ctx context.Context, _ sqlite.QueuedJob, _ *coord.JobLease) error {
 			close(started)
 			<-ctx.Done()
@@ -151,7 +151,7 @@ func TestWorkerJobTimeoutFailsWhenRunnerReturnsNil(t *testing.T) {
 	q := newMemoryQueue("timeout-nil")
 	started := make(chan struct{})
 	w := &Worker{
-		Store: q, Concurrency: 1, PollInterval: time.Millisecond, JobTimeout: 25 * time.Millisecond,
+		Store: q, JobLock: coord.NewInProcessLock(), Concurrency: 1, PollInterval: time.Millisecond, JobTimeout: 25 * time.Millisecond,
 		RunJob: func(ctx context.Context, _ sqlite.QueuedJob, _ *coord.JobLease) error {
 			close(started)
 			<-ctx.Done()
@@ -179,7 +179,7 @@ func TestWorkerWithCanceledContextLeavesQueuedJobUnclaimed(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	w := &Worker{
-		Store: q, Concurrency: 1, PollInterval: time.Millisecond,
+		Store: q, JobLock: coord.NewInProcessLock(), Concurrency: 1, PollInterval: time.Millisecond,
 		RunJob: func(context.Context, sqlite.QueuedJob, _ *coord.JobLease) error {
 			t.Fatal("runner must not execute for an already-canceled worker")
 			return nil
