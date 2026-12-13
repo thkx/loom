@@ -62,7 +62,10 @@ func (w *Worker) Run(ctx context.Context) error {
 	}
 	recoveryEnabled := false
 	if w.ResumeJob != nil {
-		_, recoveryEnabled = w.Store.(RecoveryStore)
+		if _, ok := w.Store.(RecoveryStore); !ok {
+			return fmt.Errorf("worker recovery requires a store that supports RecoveryStore")
+		}
+		recoveryEnabled = true
 	}
 	workspacePath := ""
 	if recoveryEnabled {
@@ -238,7 +241,7 @@ func (w *Worker) Run(ctx context.Context) error {
 							continue
 						}
 						candidateWorkspacePath, pathErr := filepath.Abs(jobWorkspacePath)
-						if pathErr != nil || workspaceID != w.WorkspaceID || filepath.Clean(candidateWorkspacePath) != workspacePath {
+						if pathErr != nil || strings.TrimSpace(jobWorkspacePath) == "" || workspaceID != w.WorkspaceID || filepath.Clean(candidateWorkspacePath) != workspacePath {
 							if releaseErr := lease.Release(); releaseErr != nil {
 								report(fmt.Errorf("release Job lock after workspace mismatch %s: %w", candidate.ID, releaseErr))
 							}
