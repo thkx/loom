@@ -259,8 +259,12 @@ func (w *Worker) Run(ctx context.Context) error {
 						status, statusErr := recoveryStore.JobStatus(candidate.ID)
 						workspaceID, jobWorkspacePath, workspaceErr := recoveryStore.JobWorkspace(candidate.ID)
 						if statusErr != nil || workspaceErr != nil {
-							_ = releaseLease(lease, candidate.ID, "after recovery recheck error")
+							releaseErr := releaseLease(lease, candidate.ID, "after recovery recheck error")
 							<-slots
+							if releaseErr != nil {
+								wg.Wait()
+								return releaseErr
+							}
 							if statusErr != nil {
 								report(fmt.Errorf("re-read Job status before recovery %s: %w", candidate.ID, statusErr))
 							} else {
@@ -269,14 +273,22 @@ func (w *Worker) Run(ctx context.Context) error {
 							continue
 						}
 						if status != "claimed" && status != "running" {
-							_ = releaseLease(lease, candidate.ID, "after recovery candidate changed")
+							releaseErr := releaseLease(lease, candidate.ID, "after recovery candidate changed")
 							<-slots
+							if releaseErr != nil {
+								wg.Wait()
+								return releaseErr
+							}
 							continue
 						}
 						candidateWorkspacePath, pathErr := filepath.Abs(jobWorkspacePath)
 						if pathErr != nil || strings.TrimSpace(jobWorkspacePath) == "" || workspaceID != w.WorkspaceID || filepath.Clean(candidateWorkspacePath) != workspacePath {
-							_ = releaseLease(lease, candidate.ID, "after workspace mismatch")
+							releaseErr := releaseLease(lease, candidate.ID, "after workspace mismatch")
 							<-slots
+							if releaseErr != nil {
+								wg.Wait()
+								return releaseErr
+							}
 							report(fmt.Errorf("skip recovery candidate %s: workspace identity or path does not match this Worker", candidate.ID))
 							continue
 						}
@@ -337,20 +349,32 @@ func (w *Worker) Run(ctx context.Context) error {
 					}
 				}
 				if ctx.Err() != nil {
-					_ = releaseLease(lease, job.ID, "for unclaimed Job")
+					releaseErr := releaseLease(lease, job.ID, "for unclaimed Job")
 					<-slots
+					if releaseErr != nil {
+						wg.Wait()
+						return releaseErr
+					}
 					break
 				}
 				claimed, err := w.Store.ClaimQueuedJobForWorkspace(job.ID, w.WorkspaceID)
 				if err != nil {
-					_ = releaseLease(lease, job.ID, "after claim error")
+					releaseErr := releaseLease(lease, job.ID, "after claim error")
 					<-slots
+					if releaseErr != nil {
+						wg.Wait()
+						return releaseErr
+					}
 					report(fmt.Errorf("claim queued Job %s: %w", job.ID, err))
 					continue
 				}
 				if !claimed {
-					_ = releaseLease(lease, job.ID, "after lost claim")
+					releaseErr := releaseLease(lease, job.ID, "after lost claim")
 					<-slots
+					if releaseErr != nil {
+						wg.Wait()
+						return releaseErr
+					}
 					continue
 				}
 				dispatched++
