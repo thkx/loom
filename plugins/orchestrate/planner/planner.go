@@ -17,9 +17,9 @@ import (
 type Caller func(ctx context.Context, req api.Request) (*api.Response, error)
 
 type Planner struct {
-	Call    Caller
-	Route   string   // 规划用的路由，建议配一个强模型
-	Agents  []string // 可用的 agent 名字，写进提示里
+	Call   Caller
+	Route  string   // 规划用的路由，建议配一个强模型
+	Agents []string // 可用的 agent 名字，写进提示里
 }
 
 type planStep struct {
