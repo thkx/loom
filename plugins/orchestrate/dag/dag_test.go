@@ -812,7 +812,6 @@ func TestPersistPlanReloadsDurableGenerationAfterReplan(t *testing.T) {
 	}
 }
 
-
 func TestSnapshotStepsReturnsDetachedConsistentState(t *testing.T) {
 	d, err := New("snapshot-steps", []*Step{
 		{ID: "upstream", Status: Done, Output: "upstream output"},

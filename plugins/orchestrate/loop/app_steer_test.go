@@ -178,7 +178,6 @@ func TestDagForAfterUntrack(t *testing.T) {
 	}
 }
 
-
 func TestSteerTargetsPublishedReplanAndRejectsDuringTransition(t *testing.T) {
 	app, _ := newTestAppWithSession()
 	store, err := sqlite.Open(":memory:")
@@ -248,7 +247,6 @@ func TestSteerTargetsPublishedReplanAndRejectsDuringTransition(t *testing.T) {
 		t.Fatalf("durable replacement Step was not reset: %+v", rows["a"])
 	}
 }
-
 
 func TestBeginDAGReplanDetectsSteerThatWonFirst(t *testing.T) {
 	app, _ := newTestAppWithSession()
