@@ -123,14 +123,24 @@ func (a *App) ResolveStaleExecution(ctx context.Context, jobID, stepID string, p
 	if resolution == "completed" {
 		nextStatus, output = string(dag.Done), replay.FinalAnswer
 	}
+	saver, ok := a.Store.(interface {
+		SaveStepAtGeneration(job, id, agent, input, status, output, errMsg string, dependsOn []string, generation int64) error
+	})
+	if !ok {
+		return fmt.Errorf("job store cannot persist generation-guarded reconciliation")
+	}
+
 	if decisionFound {
-		// A retry after the audit append or state write is idempotent only while
-		// the durable Step still reflects that decision. Never reapply an old
-		// decision over work that has since advanced or failed.
+		// If the process crashed after appending the audit event but before the
+		// generation-guarded Step write, the same decision may safely finish
+		// while the Step is still blocked on that exact prior generation.
 		if row.Status == nextStatus && row.Output == output && row.Error == "" {
 			return nil
 		}
-		return fmt.Errorf("stale execution decision was already applied, but step %s has since changed (status %q)", stepID, row.Status)
+		if dag.Status(row.Status) != dag.Failed || !dag.IsRecoveryBlockedError(row.Error) ||
+			recoveryEventGeneration(row) != previousGeneration {
+			return fmt.Errorf("stale execution decision was already applied, but step %s has since changed (status %q)", stepID, row.Status)
+		}
 	} else {
 		if dag.Status(row.Status) != dag.Failed || !dag.IsRecoveryBlockedError(row.Error) ||
 			recoveryEventGeneration(row) != previousGeneration {
@@ -160,13 +170,6 @@ func (a *App) ResolveStaleExecution(ctx context.Context, jobID, stepID string, p
 		}); err != nil {
 			return fmt.Errorf("persist stale execution reconciliation: %w", err)
 		}
-	}
-
-	saver, ok := a.Store.(interface {
-		SaveStepAtGeneration(job, id, agent, input, status, output, errMsg string, dependsOn []string, generation int64) error
-	})
-	if !ok {
-		return fmt.Errorf("job store cannot persist generation-guarded reconciliation")
 	}
 	if err := saver.SaveStepAtGeneration(jobID, stepID, row.Agent, row.Input, nextStatus, output, "", row.DependsOn, row.Generation); err != nil {
 		return fmt.Errorf("stale execution decision recorded, but current generation state was not updated: %w", err)
