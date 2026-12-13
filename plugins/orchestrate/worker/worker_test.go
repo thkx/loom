@@ -1039,6 +1039,49 @@ func TestWorkerReturnsWhenLeaseReleaseCallbackBlocks(t *testing.T) {
 	close(unblockCallback)
 }
 
+type claimErrorQueue struct {
+	*memoryQueue
+}
+
+func (q *claimErrorQueue) ClaimQueuedJobForWorkspace(string, string) (bool, error) {
+	return false, errors.New("injected claim failure")
+}
+
+func TestWorkerReleaseFailureDoesNotWaitForClaimErrorCallback(t *testing.T) {
+	q := &claimErrorQueue{memoryQueue: newMemoryQueue("claim-error")}
+	locker := &failFirstReleaseLocker{inner: coord.NewInProcessLock()}
+	callbackStarted := make(chan struct{}, 2)
+	unblockCallback := make(chan struct{})
+	w := &Worker{
+		Store: q, JobLock: locker, Concurrency: 1, BatchSize: 1, PollInterval: time.Millisecond,
+		RunJob: func(context.Context, sqlite.QueuedJob, *coord.JobLease) error {
+			t.Fatal("runner must not execute after claim failure")
+			return nil
+		},
+		OnError: func(error) {
+			callbackStarted <- struct{}{}
+			<-unblockCallback
+		},
+	}
+
+	runDone := make(chan error, 1)
+	go func() { runDone <- w.Run(context.Background()) }()
+	select {
+	case <-callbackStarted:
+	case <-time.After(time.Second):
+		t.Fatal("lease release error callback was not invoked")
+	}
+	select {
+	case err := <-runDone:
+		if err == nil || !strings.Contains(err.Error(), "injected release failure") {
+			t.Fatalf("Worker.Run error = %v, want lease release failure", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Worker.Run blocked on the claim error callback after lease release failed")
+	}
+	close(unblockCallback)
+}
+
 func TestWorkerStopsIntakeWhenLeaseReleaseFails(t *testing.T) {
 	q := newMemoryQueue("first", "second")
 	locker := &failFirstReleaseLocker{inner: coord.NewInProcessLock()}
