@@ -434,8 +434,20 @@ func (a *App) runDAG(parent context.Context, task string) (result string, retErr
 	}
 	a.trackDAG(jobID, d)
 	defer a.untrackDAG(jobID)
+	exec := a.buildExecutor()
+	tracked, err := a.beginDAGReplan(jobID, d)
+	if err != nil {
+		return "", a.finishJob(jobID, "failed", 0, nil, err)
+	}
+	if err := exec.Prepare(d); err != nil {
+		_ = a.finishDAGReplan(jobID, d, nil, tracked)
+		return "", a.finishJob(jobID, terminalJobStatus(err), 0, nil, err)
+	}
+	if err := a.finishDAGReplan(jobID, d, d, tracked); err != nil {
+		return "", a.finishJob(jobID, "failed", 0, nil, err)
+	}
 
-	out, err := a.execWithReplan(ctx, d, task)
+	out, err := a.execWithReplan(ctx, d, task, exec)
 	spent := a.sessionSpent()
 	if err != nil {
 		return "", a.finishJob(jobID, terminalJobStatus(err), spent, nil, err)
@@ -451,14 +463,13 @@ func (a *App) runDAG(parent context.Context, task string) (result string, retErr
 
 // execWithReplan 执行 DAG；失败时调用 Planner.Replan 重新规划剩余步骤，最多 MaxReplan 次
 // （文档第 11.2 节 Level 2：纠正动作走和普通步骤一样的 agent/权限路径，不开特权后门）。
-func (a *App) execWithReplan(ctx context.Context, d *dag.DAG, task string) (string, error) {
-	exec := a.buildExecutor()
+func (a *App) execWithReplan(ctx context.Context, d *dag.DAG, task string, exec *dag.Executor) (string, error) {
 	max := a.MaxReplan
 	if max <= 0 {
 		max = 2
 	}
 	for attempt := 0; ; attempt++ {
-		failed, err := exec.Run(ctx, d)
+		failed, err := exec.RunPrepared(ctx, d)
 		if err == nil {
 			return lastOutput(d), nil
 		}
@@ -482,6 +493,12 @@ func (a *App) execWithReplan(ctx context.Context, d *dag.DAG, task string) (stri
 				return "", errors.Join(fmt.Errorf("replan 失败: %w（原始执行错误: %v）", replanErr, originalErr), finishErr)
 			}
 			return "", fmt.Errorf("replan 失败: %w（原始执行错误: %v）", replanErr, originalErr)
+		}
+		if err := exec.Prepare(next); err != nil {
+			if finishErr := a.finishDAGReplan(d.JobID, d, nil, tracked); finishErr != nil {
+				return "", errors.Join(fmt.Errorf("prepare replanned DAG: %w", err), finishErr)
+			}
+			return "", fmt.Errorf("prepare replanned DAG: %w", err)
 		}
 		if err := a.finishDAGReplan(d.JobID, d, next, tracked); err != nil {
 			return "", fmt.Errorf("publish replanned DAG: %w", err)
