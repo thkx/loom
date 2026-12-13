@@ -811,3 +811,27 @@ func TestPersistPlanReloadsDurableGenerationAfterReplan(t *testing.T) {
 		t.Fatalf("replanned DAG generation = %d, want persisted generation 3", state.Generation)
 	}
 }
+
+
+func TestSnapshotStepsReturnsDetachedConsistentState(t *testing.T) {
+	d, err := New("snapshot-steps", []*Step{{ID: "a", DependsOn: []string{"upstream"}, Status: Done, Output: "original"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot := d.SnapshotSteps()
+	if len(snapshot) != 1 || snapshot[0].Status != Done || snapshot[0].Output != "original" {
+		t.Fatalf("unexpected initial snapshot: %+v", snapshot)
+	}
+	snapshot[0].Status = Failed
+	snapshot[0].Output = "mutated"
+	snapshot[0].DependsOn[0] = "mutated-dependency"
+
+	state, ok := d.State("a")
+	if !ok {
+		t.Fatal("step disappeared")
+	}
+	step, _ := d.Get("a")
+	if state.Status != Done || state.Output != "original" || step.DependsOn[0] != "upstream" {
+		t.Fatalf("snapshot mutation leaked into DAG: state=%+v step=%+v", state, step)
+	}
+}
