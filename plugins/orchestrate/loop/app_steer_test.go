@@ -177,3 +177,63 @@ func TestDagForAfterUntrack(t *testing.T) {
 		t.Error("expected job6 to no longer be tracked as a DAG after untrackDAG")
 	}
 }
+
+
+func TestSteerTargetsPublishedReplanAndRejectsDuringTransition(t *testing.T) {
+	app, _ := newTestAppWithSession()
+	store, err := sqlite.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	app.Store = store
+	if err := store.JobStart("replan-steer", "test replan Steer registry", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveStep("replan-steer", "a", "coder", "work", "done", "durable output", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	oldDAG, err := dag.New("replan-steer", []*dag.Step{{ID: "a", Status: dag.Done, Output: "durable output"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	nextDAG, err := dag.New("replan-steer", []*dag.Step{{ID: "a", Status: dag.Done, Output: "durable output"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.trackDAG("replan-steer", oldDAG)
+
+	tracked, err := app.beginDAGReplan("replan-steer", oldDAG)
+	if err != nil || !tracked {
+		t.Fatalf("beginDAGReplan = (%t, %v), want (true, nil)", tracked, err)
+	}
+	if err := app.Steer("replan-steer", SteerOptions{Step: "a"}); err == nil {
+		t.Fatal("Steer should be rejected while the replacement DAG is being planned")
+	}
+	if err := app.finishDAGReplan("replan-steer", oldDAG, nextDAG, tracked); err != nil {
+		t.Fatalf("publish replanned DAG: %v", err)
+	}
+
+	published, ok := app.dagFor("replan-steer")
+	if !ok || published != nextDAG {
+		t.Fatal("running DAG registry did not publish the replacement DAG")
+	}
+	if err := app.Steer("replan-steer", SteerOptions{Step: "a"}); err != nil {
+		t.Fatalf("Steer against the replacement DAG: %v", err)
+	}
+	oldState, _ := oldDAG.State("a")
+	newState, _ := nextDAG.State("a")
+	if oldState.Generation != 0 || oldState.Status != dag.Done {
+		t.Fatalf("old DAG was unexpectedly mutated: %+v", oldState)
+	}
+	if newState.Generation != 1 || newState.Status != dag.Pending {
+		t.Fatalf("replacement DAG was not reset: %+v", newState)
+	}
+	rows, err := store.LoadSteps("replan-steer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows["a"].Generation != 1 || rows["a"].Status != string(dag.Pending) {
+		t.Fatalf("durable replacement Step was not reset: %+v", rows["a"])
+	}
+}
