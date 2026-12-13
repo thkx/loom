@@ -461,7 +461,7 @@ func TestWorkerFailureCanFinalizeClaimedJobBeforeExecutionStarts(t *testing.T) {
 
 func TestWorkerFinalizationResetsRunningStepsAtomically(t *testing.T) {
 	for _, tc := range []struct {
-		name string
+		name     string
 		finalize func(*Store, string) (bool, error)
 	}{
 		{name: "failed", finalize: func(store *Store, id string) (bool, error) {
