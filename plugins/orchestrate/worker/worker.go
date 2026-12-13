@@ -42,8 +42,8 @@ type Worker struct {
 }
 
 func (w *Worker) Run(ctx context.Context) error {
-	if w.Store == nil || w.RunJob == nil {
-		return fmt.Errorf("worker requires a queue store and runner")
+	if w.Store == nil || w.JobLock == nil || w.RunJob == nil {
+		return fmt.Errorf("worker requires a queue store, JobLock, and runner")
 	}
 	concurrency := w.Concurrency
 	if concurrency <= 0 {
