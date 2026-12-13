@@ -697,3 +697,47 @@ func TestLateSuccessfulExecutionCannotOverwriteSteeredGeneration(t *testing.T) {
 		t.Fatalf("late result overwrote steered generation: %+v", state)
 	}
 }
+
+
+type generationPlanSaverStub struct {
+	rows map[string]StepRow
+}
+
+func (s *generationPlanSaverStub) SaveStep(string, string, string, string, string, string, string, []string) error {
+	return nil
+}
+
+func (s *generationPlanSaverStub) LoadSteps(string) (map[string]StepRow, error) {
+	rows := make(map[string]StepRow, len(s.rows))
+	for id, row := range s.rows {
+		rows[id] = row
+	}
+	return rows, nil
+}
+
+func (s *generationPlanSaverStub) SavePlan(_ string, plan []PlanStep) error {
+	for _, step := range plan {
+		if _, ok := s.rows[step.ID]; !ok {
+			s.rows[step.ID] = StepRow{Agent: step.Agent, Input: step.Input, DependsOn: step.DependsOn}
+		}
+	}
+	return nil
+}
+
+func TestPersistPlanReloadsDurableGenerationAfterReplan(t *testing.T) {
+	d, err := New("replan-generation", []*Step{{ID: "a", Agent: "coder"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	saver := &generationPlanSaverStub{rows: map[string]StepRow{
+		"a": {Agent: "coder", Input: "", Generation: 3},
+	}}
+	exec := &Executor{Saver: saver}
+	if err := exec.persistPlan(d); err != nil {
+		t.Fatal(err)
+	}
+	state, _ := d.State("a")
+	if state.Generation != 3 {
+		t.Fatalf("replanned DAG generation = %d, want persisted generation 3", state.Generation)
+	}
+}
