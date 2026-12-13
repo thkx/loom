@@ -67,7 +67,6 @@ func TestExecutorReturnsRecoveryBlockedForUnknownToolOutcome(t *testing.T) {
 	}
 }
 
-
 func TestStaleGenerationReplayUncertaintyBlocksCurrentGeneration(t *testing.T) {
 	d, err := New("job-stale-replay", []*Step{{ID: "a", Agent: "worker"}})
 	if err != nil {
