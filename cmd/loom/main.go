@@ -751,7 +751,11 @@ func cmdWorker(args []string) {
 		defer submitListener.Close()
 	}
 	w := &worker.Worker{
-		Store: queueStore, JobLock: app.JobLock, WorkspaceID: workspaceID, Concurrency: *concurrency, BatchSize: *concurrency, PollInterval: *poll, JobTimeout: *jobTimeout,
+		Store: queueStore, JobLock: app.JobLock, WorkspaceID: workspaceID, WorkspacePath: root, Concurrency: *concurrency, BatchSize: *concurrency, PollInterval: *poll, JobTimeout: *jobTimeout,
+		ResumeJob: func(jobCtx context.Context, job sqlite.QueuedJob, lease *coord.JobLease) error {
+			_, err := app.ResumeWithLease(jobCtx, job.ID, lease)
+			return err
+		},
 		RunJob: func(jobCtx context.Context, job sqlite.QueuedJob, lease *coord.JobLease) error {
 			if job.WorkspaceID != workspaceID {
 				return fmt.Errorf("queued Job workspace does not match this worker")
