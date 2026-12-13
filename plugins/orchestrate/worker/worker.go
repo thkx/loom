@@ -331,6 +331,7 @@ func (w *Worker) Run(ctx context.Context) error {
 				limit = available
 			}
 			var jobs []sqlite.QueuedJob
+			var err error
 			if paged, ok := w.Store.(QueuedPageStore); ok {
 				var next sqlite.QueuedJobCursor
 				jobs, next, err = paged.ListQueuedJobsForWorkspaceAfter(w.WorkspaceID, queueCursor, limit)
