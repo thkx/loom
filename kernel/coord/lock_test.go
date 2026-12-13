@@ -162,7 +162,6 @@ func TestJobLeaseTracksOwnershipAndRelease(t *testing.T) {
 	}
 }
 
-
 // TestFileLockCanonicalizesSymlinkAliases ensures database symlink aliases share
 // one process-shared lock namespace instead of allowing duplicate Job execution.
 func TestFileLockCanonicalizesSymlinkAliases(t *testing.T) {
