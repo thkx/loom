@@ -138,8 +138,8 @@ func (w *Worker) Run(ctx context.Context) error {
 	}
 	execute := func(job sqlite.QueuedJob, lease *coord.JobLease, runner Runner, manageFailure bool) {
 		defer wg.Done()
+		var deferredReport error
 		defer func() {
-			var deferredReport error
 			if recovered := recover(); recovered != nil {
 				_, err := w.Store.FailRunningJob(job.ID, "worker panic")
 				if err != nil {
