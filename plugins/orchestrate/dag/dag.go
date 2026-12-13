@@ -184,6 +184,20 @@ func (d *DAG) State(id string) (StepState, bool) {
 	return StepState{Status: s.Status, Output: s.Output, Error: s.Error, Generation: s.Generation}, true
 }
 
+// SnapshotSteps returns a consistent, detached copy of every Step. Mutable execution
+// state and dependency slices are copied while holding the DAG read lock.
+func (d *DAG) SnapshotSteps() []Step {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	out := make([]Step, 0, len(d.Steps))
+	for _, step := range d.Steps {
+		snapshot := *step
+		snapshot.DependsOn = append([]string(nil), step.DependsOn...)
+		out = append(out, snapshot)
+	}
+	return out
+}
+
 // SetRunning/SetDone/SetFailed 是 Step 状态转换的唯一入口（配合包注释），Executor 用它们
 // 代替直接给 *Step 的字段赋值。
 func (d *DAG) SetRunning(id string) {
