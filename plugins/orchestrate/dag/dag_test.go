@@ -590,3 +590,62 @@ func TestExecutorBlocksRecoveryWhenEventLogReadFails(t *testing.T) {
 		t.Fatalf("runner must not execute when prior event history cannot be read, got %d calls", runner.calls)
 	}
 }
+
+
+func TestGenerationTransitionRejectsStaleExecutionAfterReset(t *testing.T) {
+	d, err := New("generation-transition", []*Step{{ID: "a"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	started, ok := d.StartStep("a")
+	if !ok || started.Generation != 0 {
+		t.Fatalf("StartStep = (%+v, %t), want generation 0", started, ok)
+	}
+	if err := d.ResetPersistently("a", generationResetterStub{generation: 1}); err != nil {
+		t.Fatal(err)
+	}
+	persisted := false
+	applied, err := d.TransitionAtGeneration("a", started.Generation, Done, "stale", "", func() error {
+		persisted = true
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if applied || persisted {
+		t.Fatalf("stale transition applied=%t persisted=%t", applied, persisted)
+	}
+	state, _ := d.State("a")
+	if state.Generation != 1 || state.Status != Pending || state.Output != "" {
+		t.Fatalf("stale execution changed current state: %+v", state)
+	}
+}
+
+type generationResetterStub struct {
+	generation int64
+}
+
+func (s generationResetterStub) ResetSteps(_ string, ids []string) (map[string]int64, error) {
+	out := make(map[string]int64, len(ids))
+	for _, id := range ids {
+		out[id] = s.generation
+	}
+	return out, nil
+}
+
+func TestDAGCompletionAndSteerShareTransitionBarrier(t *testing.T) {
+	d, err := New("completion-barrier", []*Step{{ID: "a", Status: Done}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !d.FinishIfDone() {
+		t.Fatal("expected completed DAG to win completion transition")
+	}
+	if err := d.ResetPersistently("a", generationResetterStub{generation: 1}); err == nil {
+		t.Fatal("Steer unexpectedly reset a DAG after completion won")
+	}
+	state, _ := d.State("a")
+	if state.Status != Done || state.Generation != 0 {
+		t.Fatalf("completed DAG was modified by late Steer: %+v", state)
+	}
+}
