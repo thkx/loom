@@ -514,6 +514,20 @@ func (e *Executor) persistPlan(d *DAG) error {
 			e.reportSaveError(d.JobID, "", err)
 			return fmt.Errorf("persist complete DAG plan atomically: %w", err)
 		}
+		// Replan may construct fresh Step objects with the default generation.
+		// Reload the durable rows after SavePlan so the next execution captures
+		// the generation already advanced by a prior Steer.
+		rows, err := e.Saver.LoadSteps(d.JobID)
+		if err != nil {
+			return fmt.Errorf("reload persisted Step generations after plan save: %w", err)
+		}
+		for _, st := range d.Steps {
+			row, ok := rows[st.ID]
+			if !ok {
+				return fmt.Errorf("persisted DAG plan is missing Step %s after save", st.ID)
+			}
+			st.Generation = row.Generation
+		}
 		return nil
 	}
 	// Compatibility path for third-party/legacy StepSaver implementations.
