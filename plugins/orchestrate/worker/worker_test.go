@@ -654,7 +654,7 @@ func TestWorkerSkipsRecoveryWhenWorkspacePathDoesNotMatch(t *testing.T) {
 	w := &Worker{
 		Store: store, JobLock: coord.NewInProcessLock(), WorkspaceID: "workspace-a", WorkspacePath: workerRoot,
 		Concurrency: 1, PollInterval: time.Millisecond,
-		RunJob: func(context.Context, sqlite.QueuedJob, *coord.JobLease) error { return nil },
+		RunJob:    func(context.Context, sqlite.QueuedJob, *coord.JobLease) error { return nil },
 		ResumeJob: func(context.Context, sqlite.QueuedJob, *coord.JobLease) error {
 			calls.Add(1)
 			return nil
@@ -738,7 +738,6 @@ func TestWorkerRecoveryCursorSkipsLockedCandidateWithoutStarvingLaterJobs(t *tes
 		t.Fatalf("Worker.Run error = %v, want context.Canceled", err)
 	}
 }
-
 
 func TestWorkerRecoveryRequiresExplicitWorkspacePath(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "recovery-no-root.db")
