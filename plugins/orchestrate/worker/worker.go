@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime/debug"
 	"sync"
 	"time"
@@ -24,8 +25,21 @@ type QueueStore interface {
 
 type Runner func(context.Context, sqlite.QueuedJob, *coord.JobLease) error
 
+// RecoveryStore exposes bounded recovery candidates and the lifecycle/workspace
+// reads that must be repeated after acquiring a Job lease.
+type RecoveryStore interface {
+	ListRecoverableJobsForWorkspace(workspaceID string, limit int) ([]sqlite.QueuedJob, error)
+	JobStatus(id string) (string, error)
+	JobWorkspace(id string) (string, string, error)
+}
+
 type Worker struct {
 	Store QueueStore
+	// ResumeJob is optional. When configured, abandoned claimed/running Jobs are
+	// scanned and resumed under the same lease protocol as queued execution.
+	ResumeJob Runner
+	// WorkspacePath is the canonical root used to reject stale or foreign candidates.
+	WorkspacePath string
 	// JobLock is acquired before the durable queue claim and held through execution.
 	// This closes the claimed-without-lock window across independent processes.
 	JobLock coord.Locker
@@ -69,7 +83,7 @@ func (w *Worker) Run(ctx context.Context) error {
 			w.OnError(err)
 		}
 	}
-	execute := func(job sqlite.QueuedJob, lease *coord.JobLease) {
+	execute := func(job sqlite.QueuedJob, lease *coord.JobLease, runner Runner, manageFailure bool) {
 		defer wg.Done()
 		defer func() {
 			if recovered := recover(); recovered != nil {
@@ -92,7 +106,13 @@ func (w *Worker) Run(ctx context.Context) error {
 			runContext, cancel = context.WithTimeout(jobContext, w.JobTimeout)
 		}
 		defer cancel()
-		runErr := w.RunJob(runContext, job, lease)
+		runErr := runner(runContext, job, lease)
+		if !manageFailure {
+			if runErr != nil {
+				report(fmt.Errorf("resume Job %s: %w", job.ID, runErr))
+			}
+			return
+		}
 		if errors.Is(runContext.Err(), context.DeadlineExceeded) {
 			// A deadline is a failed execution even when a provider normalizes
 			// its cancellation error to context.Canceled or returns nil.
@@ -131,6 +151,80 @@ func (w *Worker) Run(ctx context.Context) error {
 		dispatched := 0
 		if available > 0 {
 			limit := batchSize
+			if limit > available {
+				limit = available
+			}
+			// Recovery candidates are hints only. Acquire the execution lease,
+			// then re-read lifecycle and workspace state before invoking Resume.
+			if w.ResumeJob != nil {
+				if recoveryStore, ok := w.Store.(RecoveryStore); ok {
+					candidates, scanErr := recoveryStore.ListRecoverableJobsForWorkspace(w.WorkspaceID, limit)
+					if scanErr != nil {
+						wg.Wait()
+						return fmt.Errorf("list recoverable Jobs: %w", scanErr)
+					}
+					for _, candidate := range candidates {
+						select {
+						case slots <- struct{}{}:
+						case <-ctx.Done():
+							break
+						}
+						if ctx.Err() != nil {
+							select { case <-slots: default: }
+							break
+						}
+						lease, acquired, acquireErr := coord.TryAcquireJobLease(ctx, w.JobLock, candidate.ID, fmt.Sprintf("worker-%d", os.Getpid()))
+						if acquireErr != nil {
+							<-slots
+							report(fmt.Errorf("acquire Job lock before recovery %s: %w", candidate.ID, acquireErr))
+							continue
+						}
+						if !acquired {
+							<-slots
+							continue
+						}
+						status, statusErr := recoveryStore.JobStatus(candidate.ID)
+						workspaceID, workspacePath, workspaceErr := recoveryStore.JobWorkspace(candidate.ID)
+						if statusErr != nil || workspaceErr != nil {
+							_ = lease.Release()
+							<-slots
+							if statusErr != nil {
+								report(fmt.Errorf("re-read Job status before recovery %s: %w", candidate.ID, statusErr))
+							} else {
+								report(fmt.Errorf("re-read Job workspace before recovery %s: %w", candidate.ID, workspaceErr))
+							}
+							continue
+						}
+						if status != "claimed" && status != "running" {
+							if releaseErr := lease.Release(); releaseErr != nil {
+								report(fmt.Errorf("release Job lock after recovery candidate changed %s: %w", candidate.ID, releaseErr))
+							}
+							<-slots
+							continue
+						}
+						if workspaceID != w.WorkspaceID || (w.WorkspacePath != "" && filepath.Clean(workspacePath) != filepath.Clean(w.WorkspacePath)) {
+							if releaseErr := lease.Release(); releaseErr != nil {
+								report(fmt.Errorf("release Job lock after workspace mismatch %s: %w", candidate.ID, releaseErr))
+							}
+							<-slots
+							report(fmt.Errorf("skip recovery candidate %s: workspace identity or path does not match this Worker", candidate.ID))
+							continue
+						}
+						candidate.WorkspaceID = workspaceID
+						candidate.WorkspacePath = workspacePath
+						dispatched++
+						wg.Add(1)
+						go execute(candidate, lease, w.ResumeJob, false)
+					}
+				}
+			}
+			available = cap(slots) - len(slots)
+			if available == 0 {
+				if dispatched > 0 {
+					continue
+				}
+				goto waitForPoll
+			}
 			if limit > available {
 				limit = available
 			}
@@ -199,12 +293,13 @@ func (w *Worker) Run(ctx context.Context) error {
 				}
 				dispatched++
 				wg.Add(1)
-				go execute(job, lease)
+				go execute(job, lease, w.RunJob, true)
 			}
 		}
 		if dispatched > 0 {
 			continue
 		}
+	waitForPoll:
 		select {
 		case <-ctx.Done():
 			wg.Wait()
