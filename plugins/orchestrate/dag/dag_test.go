@@ -649,3 +649,13 @@ func TestDAGCompletionAndSteerShareTransitionBarrier(t *testing.T) {
 		t.Fatalf("completed DAG was modified by late Steer: %+v", state)
 	}
 }
+
+
+func TestStepSessionIDIsGenerationScopedAndLegacyCompatible(t *testing.T) {
+	if got := stepSessionID("job", "step", 0); got != "job:step" {
+		t.Fatalf("generation zero session ID = %q, want legacy identity", got)
+	}
+	if got := stepSessionID("job", "step", 2); got != "job:step:generation:2" {
+		t.Fatalf("generation two session ID = %q", got)
+	}
+}
