@@ -602,3 +602,72 @@ func TestListRecoverableJobsForWorkspaceIsBoundedAndExcludesUnsafeCandidates(t *
 		t.Fatal("expected non-positive recovery scan limit to be rejected")
 	}
 }
+
+func TestListQueuedJobsAfterUsesStableFIFOAndScanHighWaterMark(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	for _, id := range []string{"first", "second", "third"} {
+		if err := store.ReserveJob(id, "task "+id, "workspace-a", "/workspace"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	first, cursor, err := store.ListQueuedJobsForWorkspaceAfter("workspace-a", QueuedJobCursor{}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first) != 1 || first[0].ID != "first" || first[0].QueueRowID <= 0 {
+		t.Fatalf("first page = %+v; want first Job with a populated rowid", first)
+	}
+	if cursor.MaxRowID < first[0].QueueRowID {
+		t.Fatalf("scan high-water mark = %d, before first rowid %d", cursor.MaxRowID, first[0].QueueRowID)
+	}
+
+	// A new arrival must not extend the current scan boundary.
+	if err := store.ReserveJob("fourth", "task fourth", "workspace-a", "/workspace"); err != nil {
+		t.Fatal(err)
+	}
+	second, cursor, err := store.ListQueuedJobsForWorkspaceAfter("workspace-a", cursor, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(second) != 1 || second[0].ID != "second" {
+		t.Fatalf("second page = %+v; want second Job", second)
+	}
+	third, cursor, err := store.ListQueuedJobsForWorkspaceAfter("workspace-a", cursor, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(third) != 1 || third[0].ID != "third" {
+		t.Fatalf("third page = %+v; want third Job", third)
+	}
+	end, _, err := store.ListQueuedJobsForWorkspaceAfter("workspace-a", cursor, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(end) != 0 {
+		t.Fatalf("bounded scan included new arrival: %+v", end)
+	}
+
+	// Resetting the cursor begins a new scan and makes the arrival visible.
+	wrapped, _, err := store.ListQueuedJobsForWorkspaceAfter("workspace-a", QueuedJobCursor{}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(wrapped) != 1 || wrapped[0].ID != "first" {
+		t.Fatalf("wrapped first page = %+v; want first Job", wrapped)
+	}
+	all, _, err := store.ListQueuedJobsForWorkspaceAfter("workspace-a", QueuedJobCursor{
+		CreatedAt: wrapped[0].CreatedAt.Unix(), RowID: wrapped[0].QueueRowID,
+	}, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 3 || all[0].ID != "second" || all[1].ID != "third" || all[2].ID != "fourth" {
+		t.Fatalf("next scan remainder = %+v; want [second third fourth]", all)
+	}
+}
