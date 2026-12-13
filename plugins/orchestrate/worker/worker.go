@@ -6,10 +6,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"runtime/debug"
 	"sync"
 	"time"
 
+	"github.com/thkx/loom/kernel/coord"
 	"github.com/thkx/loom/plugins/store/sqlite"
 )
 
@@ -20,10 +22,13 @@ type QueueStore interface {
 	CancelRunningJob(id, reason string) (bool, error)
 }
 
-type Runner func(context.Context, sqlite.QueuedJob) error
+type Runner func(context.Context, sqlite.QueuedJob, *coord.JobLease) error
 
 type Worker struct {
 	Store QueueStore
+	// JobLock is acquired before the durable queue claim and held through execution.
+	// This closes the claimed-without-lock window across independent processes.
+	JobLock coord.Locker
 	// WorkspaceID scopes queue reads; empty selects only legacy/unscoped Jobs.
 	WorkspaceID  string
 	RunJob       Runner
@@ -64,7 +69,7 @@ func (w *Worker) Run(ctx context.Context) error {
 			w.OnError(err)
 		}
 	}
-	execute := func(job sqlite.QueuedJob) {
+	execute := func(job sqlite.QueuedJob, lease *coord.JobLease) {
 		defer wg.Done()
 		defer func() {
 			if recovered := recover(); recovered != nil {
@@ -74,6 +79,11 @@ func (w *Worker) Run(ctx context.Context) error {
 				}
 				report(fmt.Errorf("worker panic for Job %s: %v\n%s", job.ID, recovered, debug.Stack()))
 			}
+			if lease != nil {
+				if err := lease.Release(); err != nil {
+					report(fmt.Errorf("release Job lock for %s after execution: %w", job.ID, err))
+				}
+			}
 			<-slots
 		}()
 		runContext := jobContext
@@ -82,7 +92,7 @@ func (w *Worker) Run(ctx context.Context) error {
 			runContext, cancel = context.WithTimeout(jobContext, w.JobTimeout)
 		}
 		defer cancel()
-		runErr := w.RunJob(runContext, job)
+		runErr := w.RunJob(runContext, job, lease)
 		if errors.Is(runContext.Err(), context.DeadlineExceeded) {
 			// A deadline is a failed execution even when a provider normalizes
 			// its cancellation error to context.Canceled or returns nil.
@@ -144,19 +154,52 @@ func (w *Worker) Run(ctx context.Context) error {
 					<-slots
 					break
 				}
+				var lease *coord.JobLease
+				if w.JobLock != nil {
+					var ok bool
+					lease, ok, err = coord.TryAcquireJobLease(ctx, w.JobLock, job.ID, fmt.Sprintf("worker-%d", os.Getpid()))
+					if err != nil {
+						<-slots
+						report(fmt.Errorf("acquire Job lock before claim %s: %w", job.ID, err))
+						continue
+					}
+					if !ok {
+						<-slots
+						continue
+					}
+				}
+				if ctx.Err() != nil {
+					if lease != nil {
+						if err := lease.Release(); err != nil {
+							report(fmt.Errorf("release Job lock for unclaimed Job %s: %w", job.ID, err))
+						}
+					}
+					<-slots
+					break
+				}
 				claimed, err := w.Store.ClaimQueuedJobForWorkspace(job.ID, w.WorkspaceID)
 				if err != nil {
+					if lease != nil {
+						if releaseErr := lease.Release(); releaseErr != nil {
+							report(fmt.Errorf("release Job lock after claim error %s: %w", job.ID, releaseErr))
+						}
+					}
 					<-slots
 					report(fmt.Errorf("claim queued Job %s: %w", job.ID, err))
 					continue
 				}
 				if !claimed {
+					if lease != nil {
+						if releaseErr := lease.Release(); releaseErr != nil {
+							report(fmt.Errorf("release Job lock after lost claim %s: %w", job.ID, releaseErr))
+						}
+					}
 					<-slots
 					continue
 				}
 				dispatched++
 				wg.Add(1)
-				go execute(job)
+				go execute(job, lease)
 			}
 		}
 		if dispatched > 0 {
