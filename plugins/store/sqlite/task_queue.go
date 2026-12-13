@@ -24,7 +24,8 @@ type QueuedJobCursor struct {
 	RowID     int64
 	// MaxRowID bounds one scan to Jobs that existed when its first page was read.
 	// New arrivals are picked up after the bounded scan wraps.
-	MaxRowID int64
+	MaxCreatedAt int64
+	MaxRowID     int64
 }
 
 // ReserveJob durably records a task before classification or model execution.
@@ -145,17 +146,21 @@ func (s *Store) ListQueuedJobsForWorkspaceAfter(workspaceID string, after Queued
 		return nil, after, fmt.Errorf("queue limit must be positive")
 	}
 	if after.MaxRowID == 0 {
-		if err := s.DB.QueryRow(`SELECT COALESCE(MAX(rowid),0) FROM jobs
-			WHERE status='queued' AND workspace_id=?`, workspaceID).Scan(&after.MaxRowID); err != nil {
+		if err := s.DB.QueryRow(`SELECT COALESCE((SELECT created_at FROM jobs
+				WHERE status='queued' AND workspace_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1),0),
+			COALESCE((SELECT rowid FROM jobs
+				WHERE status='queued' AND workspace_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1),0)`,
+			workspaceID, workspaceID).Scan(&after.MaxCreatedAt, &after.MaxRowID); err != nil {
 			return nil, after, fmt.Errorf("capture queued Job scan boundary: %w", err)
 		}
 	}
 	rows, err := s.DB.Query(`SELECT id,task,agent,workspace_id,workspace_path,created_at,rowid
 		FROM jobs
-		WHERE status='queued' AND workspace_id=? AND rowid<=?
+		WHERE status='queued' AND workspace_id=?
+			AND (created_at<? OR (created_at=? AND rowid<=?))
 			AND (created_at>? OR (created_at=? AND rowid>?))
 		ORDER BY created_at,rowid
-		LIMIT ?`, workspaceID, after.MaxRowID, after.CreatedAt, after.CreatedAt, after.RowID, limit)
+		LIMIT ?`, workspaceID, after.MaxCreatedAt, after.MaxCreatedAt, after.MaxRowID, after.CreatedAt, after.CreatedAt, after.RowID, limit)
 	if err != nil {
 		return nil, after, fmt.Errorf("list queued Jobs after cursor: %w", err)
 	}
