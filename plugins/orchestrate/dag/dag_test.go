@@ -658,12 +658,6 @@ func TestStepSessionIDIsGenerationScopedAndLegacyCompatible(t *testing.T) {
 	}
 }
 
-type unknownOutcomeRunner struct{}
-
-func (unknownOutcomeRunner) Run(context.Context, *session.Session, string) (string, error) {
-	return "", session.ErrToolOutcomeUnknown
-}
-
 func TestLateUnknownExecutionBlocksSteeredGeneration(t *testing.T) {
 	d, err := New("late-unknown", []*Step{{ID: "a", Agent: "unknown"}})
 	if err != nil {
