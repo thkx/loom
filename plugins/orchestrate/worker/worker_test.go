@@ -979,3 +979,73 @@ func TestWorkerMarksFailedRecoveryAttemptAndDoesNotHotRetry(t *testing.T) {
 		t.Fatalf("Job status = %q, want failed", status)
 	}
 }
+
+
+type failFirstReleaseLocker struct {
+	mu          sync.Mutex
+	inner       *coord.InProcessLock
+	releaseCall int
+	jobID       string
+	holder      string
+}
+
+func (l *failFirstReleaseLocker) Acquire(ctx context.Context, jobID, holder string) (bool, error) {
+	return l.inner.Acquire(ctx, jobID, holder)
+}
+
+func (l *failFirstReleaseLocker) Release(ctx context.Context, jobID, holder string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.releaseCall++
+	l.jobID, l.holder = jobID, holder
+	if l.releaseCall == 1 {
+		return errors.New("injected release failure")
+	}
+	return l.inner.Release(ctx, jobID, holder)
+}
+
+func (l *failFirstReleaseLocker) Renew(ctx context.Context, jobID, holder string, ttl time.Duration) error {
+	return l.inner.Renew(ctx, jobID, holder, ttl)
+}
+
+func TestWorkerStopsIntakeWhenLeaseReleaseFails(t *testing.T) {
+	q := newMemoryQueue("first", "second")
+	locker := &failFirstReleaseLocker{inner: coord.NewInProcessLock()}
+	started := make(chan string, 2)
+	w := &Worker{
+		Store: q, JobLock: locker, Concurrency: 1, BatchSize: 1, PollInterval: time.Millisecond,
+		RunJob: func(_ context.Context, job sqlite.QueuedJob, _ *coord.JobLease) error {
+			started <- job.ID
+			return nil
+		},
+	}
+
+	err := w.Run(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "injected release failure") {
+		t.Fatalf("Worker.Run error = %v, want lease release failure", err)
+	}
+	first := <-started
+	if got := q.status(first); got != "running" {
+		t.Fatalf("first Job status = %q, want running", got)
+	}
+	other := "first"
+	if first == other {
+		other = "second"
+	}
+	if got := q.status(other); got != "queued" {
+		t.Fatalf("second Job status = %q, want queued after fatal release failure", got)
+	}
+
+	locker.mu.Lock()
+	jobID, holder, calls := locker.jobID, locker.holder, locker.releaseCall
+	locker.mu.Unlock()
+	if calls != 1 {
+		t.Fatalf("release attempts = %d, want exactly one (no unsafe generic retry)", calls)
+	}
+	if ok, err := locker.inner.Acquire(context.Background(), jobID, "contender"); err != nil || ok {
+		t.Fatalf("failed-release lock state: acquired=%t err=%v, want still held", ok, err)
+	}
+	if err := locker.inner.Release(context.Background(), jobID, holder); err != nil {
+		t.Fatalf("test cleanup release: %v", err)
+	}
+}
