@@ -7,12 +7,10 @@ import (
 	"time"
 
 	"github.com/thkx/loom/kernel/coord"
-
 	"github.com/thkx/loom/kernel/session"
 	"github.com/thkx/loom/plugins/orchestrate/dag"
 	"github.com/thkx/loom/plugins/orchestrate/planner"
 )
-
 // rejectingLock always fails Acquire -- used to verify that App.Resume gives up
 // before touching a.Store (which is nil in this test; reaching it would panic).
 type rejectingLock struct{ acquireCalls int }
@@ -172,7 +170,6 @@ func TestRunDAGAcquiresJobLockAroundNewJob(t *testing.T) {
 		t.Fatalf("Job lock acquire/release = %d/%d, want 1/1", lock.acquires, lock.releases)
 	}
 }
-
 
 func TestResumeWithLeaseValidatesOwnershipWithoutReacquiring(t *testing.T) {
 	lock := &countingJobLock{}
