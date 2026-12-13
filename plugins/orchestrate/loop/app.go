@@ -494,7 +494,7 @@ func (a *App) Steer(jobID string, opts SteerOptions) error {
 		if opts.Step == "" {
 			return fmt.Errorf("job %s 是动态规划任务，Steer 必须指定要重置的步骤（-step）", jobID)
 		}
-		resetter, ok := a.Store.(dag.GenerationStepResetter)
+		resetter, ok := a.Store.(dag.GenerationStepSaver)
 		if !ok {
 			return fmt.Errorf("job %s: store does not support durable Step generation resets", jobID)
 		}
