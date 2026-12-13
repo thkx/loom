@@ -814,17 +814,20 @@ func TestPersistPlanReloadsDurableGenerationAfterReplan(t *testing.T) {
 
 
 func TestSnapshotStepsReturnsDetachedConsistentState(t *testing.T) {
-	d, err := New("snapshot-steps", []*Step{{ID: "a", DependsOn: []string{"upstream"}, Status: Done, Output: "original"}})
+	d, err := New("snapshot-steps", []*Step{
+		{ID: "upstream", Status: Done, Output: "upstream output"},
+		{ID: "a", DependsOn: []string{"upstream"}, Status: Done, Output: "original"},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	snapshot := d.SnapshotSteps()
-	if len(snapshot) != 1 || snapshot[0].Status != Done || snapshot[0].Output != "original" {
+	if len(snapshot) != 2 || snapshot[1].Status != Done || snapshot[1].Output != "original" {
 		t.Fatalf("unexpected initial snapshot: %+v", snapshot)
 	}
-	snapshot[0].Status = Failed
-	snapshot[0].Output = "mutated"
-	snapshot[0].DependsOn[0] = "mutated-dependency"
+	snapshot[1].Status = Failed
+	snapshot[1].Output = "mutated"
+	snapshot[1].DependsOn[0] = "mutated-dependency"
 
 	state, ok := d.State("a")
 	if !ok {
