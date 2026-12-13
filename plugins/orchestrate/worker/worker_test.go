@@ -586,7 +586,8 @@ func TestWorkerReleasesLeaseAndFailsJobAfterRunnerPanic(t *testing.T) {
 	}
 
 	acquired := false
-	for time.Now().Before(deadline) {
+	lockDeadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(lockDeadline) {
 		acquired, err = contenderLock.Acquire(context.Background(), "panic-job", "contender")
 		if err != nil {
 			t.Fatal(err)
