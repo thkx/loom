@@ -1007,6 +1007,39 @@ func (l *failFirstReleaseLocker) Renew(ctx context.Context, jobID, holder string
 	return l.inner.Renew(ctx, jobID, holder, ttl)
 }
 
+
+func TestWorkerReturnsWhenLeaseReleaseCallbackBlocks(t *testing.T) {
+	q := newMemoryQueue("blocked-callback")
+	locker := &failFirstReleaseLocker{inner: coord.NewInProcessLock()}
+	callbackStarted := make(chan struct{})
+	unblockCallback := make(chan struct{})
+	w := &Worker{
+		Store: q, JobLock: locker, Concurrency: 1, BatchSize: 1, PollInterval: time.Millisecond,
+		RunJob: func(context.Context, sqlite.QueuedJob, *coord.JobLease) error { return nil },
+		OnError: func(error) {
+			close(callbackStarted)
+			<-unblockCallback
+		},
+	}
+
+	runDone := make(chan error, 1)
+	go func() { runDone <- w.Run(context.Background()) }()
+	select {
+	case <-callbackStarted:
+	case <-time.After(time.Second):
+		t.Fatal("OnError callback was not invoked")
+	}
+	select {
+	case err := <-runDone:
+		if err == nil || !strings.Contains(err.Error(), "injected release failure") {
+			t.Fatalf("Worker.Run error = %v, want lease release failure", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Worker.Run blocked on the user-supplied OnError callback")
+	}
+	close(unblockCallback)
+}
+
 func TestWorkerStopsIntakeWhenLeaseReleaseFails(t *testing.T) {
 	q := newMemoryQueue("first", "second")
 	locker := &failFirstReleaseLocker{inner: coord.NewInProcessLock()}
