@@ -164,13 +164,17 @@ func (w *Worker) Run(ctx context.Context) error {
 						return fmt.Errorf("list recoverable Jobs: %w", scanErr)
 					}
 					for _, candidate := range candidates {
+						acquiredSlot := false
 						select {
 						case slots <- struct{}{}:
+							acquiredSlot = true
 						case <-ctx.Done():
+						}
+						if !acquiredSlot {
 							break
 						}
 						if ctx.Err() != nil {
-							select { case <-slots: default: }
+							<-slots
 							break
 						}
 						lease, acquired, acquireErr := coord.TryAcquireJobLease(ctx, w.JobLock, candidate.ID, fmt.Sprintf("worker-%d", os.Getpid()))
