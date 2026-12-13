@@ -458,7 +458,6 @@ func TestResolveStaleExecutionIsIdempotent(t *testing.T) {
 	}
 }
 
-
 func TestResolveStaleExecutionDoesNotReapplyDecisionAfterStepAdvances(t *testing.T) {
 	store, backend, _ := staleExecutionFixture(t)
 	app := &App{Store: store, EventLog: backend, JobLock: &countingLock{allow: true}}
