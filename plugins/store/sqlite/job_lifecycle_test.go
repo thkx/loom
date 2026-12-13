@@ -1,6 +1,10 @@
 package sqlite
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/thkx/loom/plugins/orchestrate/delegation"
+)
 
 func TestJobEndRejectsNonTerminalStatuses(t *testing.T) {
 	store, err := Open(":memory:")
@@ -244,4 +248,57 @@ func TestJobEndKeepsJobAndStepStatesConsistent(t *testing.T) {
 			t.Fatalf("failed terminal transaction left partial state: Job=%q Step=%q", jobStatus, stepStatus)
 		}
 	})
+}
+
+func TestJobEndRequiresDelegatedChildrenToBeTerminal(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("open in-memory store: %v", err)
+	}
+	defer store.Close()
+
+	if err := store.JobStart("parent-job", "coordinate delegated work", "", ""); err != nil {
+		t.Fatalf("start parent Job: %v", err)
+	}
+	plan := delegation.Plan{
+		Version: delegation.ContractVersion,
+		Tasks: []delegation.Task{{
+			ID: "research", Agent: "researcher", Objective: "research the API",
+		}},
+	}
+	if _, err := store.CreateDelegationPlan("parent-job", "delegate-call", plan, map[string]string{
+		"research": "child-job",
+	}); err != nil {
+		t.Fatalf("persist delegation plan: %v", err)
+	}
+
+	if err := store.JobEnd("parent-job", "done", 0, "premature", ""); err == nil {
+		t.Fatal("parent Job completed while delegated task was still planned")
+	}
+	if status, err := store.JobStatus("parent-job"); err != nil || status != "running" {
+		t.Fatalf("rejected planned delegation changed parent status: status=%q err=%v", status, err)
+	}
+
+	if _, status, created, err := store.EnsureDelegatedJob("parent-job", "delegate-call", "research"); err != nil {
+		t.Fatalf("materialize child Job: %v", err)
+	} else if status != "running" || !created {
+		t.Fatalf("child materialization = status %q created %v, want running/true", status, created)
+	}
+	if err := store.JobEnd("parent-job", "done", 0, "premature", ""); err == nil {
+		t.Fatal("parent Job completed while delegated task and child Job were running")
+	}
+
+	if err := store.JobEnd("child-job", "done", 0, "research complete", ""); err != nil {
+		t.Fatalf("finish child Job: %v", err)
+	}
+	report := &delegation.Report{
+		Version: delegation.ContractVersion, TaskID: "research", Agent: "researcher",
+		Status: delegation.ReportCompleted, Summary: "research complete",
+	}
+	if err := store.UpdateDelegationExecution("parent-job", "delegate-call", "research", delegation.ExecutionCompleted, report); err != nil {
+		t.Fatalf("persist terminal child report: %v", err)
+	}
+	if err := store.JobEnd("parent-job", "done", 0, "all delegated work complete", ""); err != nil {
+		t.Fatalf("complete parent after child and report are terminal: %v", err)
+	}
 }
