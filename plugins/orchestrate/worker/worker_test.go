@@ -1007,7 +1007,6 @@ func (l *failFirstReleaseLocker) Renew(ctx context.Context, jobID, holder string
 	return l.inner.Renew(ctx, jobID, holder, ttl)
 }
 
-
 func TestWorkerReturnsWhenLeaseReleaseCallbackBlocks(t *testing.T) {
 	q := newMemoryQueue("blocked-callback")
 	locker := &failFirstReleaseLocker{inner: coord.NewInProcessLock()}
