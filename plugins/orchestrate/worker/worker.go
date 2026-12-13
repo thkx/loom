@@ -99,6 +99,15 @@ func (w *Worker) Run(ctx context.Context) error {
 	var wg sync.WaitGroup
 	recoveryCursor := ""
 	fatalRelease := make(chan error, 1)
+	signalFatal := func(err error) {
+		select {
+		case fatalRelease <- err:
+		default:
+		}
+		if w.OnError != nil {
+			go w.OnError(err)
+		}
+	}
 	report := func(err error) {
 		if w.OnError != nil {
 			w.OnError(err)
@@ -112,15 +121,9 @@ func (w *Worker) Run(ctx context.Context) error {
 			wrapped := fmt.Errorf("release Job lock for %s %s: %w", jobID, phase, err)
 			// Stop intake before invoking the caller's callback: it may block or
 			// perform slow I/O, but must not delay the Worker's fail-stop signal.
-			select {
-			case fatalRelease <- wrapped:
-			default:
-			}
-			// OnError is user-supplied and may block. The fatal signal and return
-			// path must remain independent of callback latency.
-			if w.OnError != nil {
-				go w.OnError(wrapped)
-			}
+			// The fatal signal and return path must remain independent of
+			// user-supplied callback latency.
+			signalFatal(wrapped)
 			return wrapped
 		}
 		return nil
@@ -139,9 +142,10 @@ func (w *Worker) Run(ctx context.Context) error {
 			if recovered := recover(); recovered != nil {
 				_, err := w.Store.FailRunningJob(job.ID, "worker panic")
 				if err != nil {
-					report(fmt.Errorf("persist panic failure for Job %s: %w", job.ID, err))
+					signalFatal(fmt.Errorf("persist panic failure for Job %s: %w (panic: %v)", job.ID, err, recovered))
+				} else {
+					report(fmt.Errorf("worker panic for Job %s: %v\n%s", job.ID, recovered, debug.Stack()))
 				}
-				report(fmt.Errorf("worker panic for Job %s: %v\n%s", job.ID, recovered, debug.Stack()))
 			}
 			_ = releaseLease(lease, job.ID, "after execution")
 			<-slots
@@ -160,9 +164,10 @@ func (w *Worker) Run(ctx context.Context) error {
 				// explicit Resume can decide when to try again.
 				_, failErr := w.Store.FailRunningJob(job.ID, "worker recovery failed")
 				if failErr != nil {
-					report(fmt.Errorf("persist recovery failure for Job %s: %w", job.ID, failErr))
+					signalFatal(fmt.Errorf("persist recovery failure for Job %s: %w (recovery error: %v)", job.ID, failErr, runErr))
+				} else {
+					report(fmt.Errorf("resume Job %s: %w", job.ID, runErr))
 				}
-				report(fmt.Errorf("resume Job %s: %w", job.ID, runErr))
 			}
 			return
 		}
@@ -171,7 +176,8 @@ func (w *Worker) Run(ctx context.Context) error {
 			// its cancellation error to context.Canceled or returns nil.
 			_, failErr := w.Store.FailRunningJob(job.ID, "worker job timed out")
 			if failErr != nil {
-				report(fmt.Errorf("persist worker timeout for Job %s: %w", job.ID, failErr))
+				signalFatal(fmt.Errorf("persist worker timeout for Job %s: %w", job.ID, failErr))
+				return
 			}
 			if runErr == nil {
 				runErr = context.DeadlineExceeded
@@ -181,12 +187,14 @@ func (w *Worker) Run(ctx context.Context) error {
 			if errors.Is(runErr, context.Canceled) {
 				_, cancelErr := w.Store.CancelRunningJob(job.ID, "execution cancelled")
 				if cancelErr != nil {
-					report(fmt.Errorf("persist worker cancellation for Job %s: %w", job.ID, cancelErr))
+					signalFatal(fmt.Errorf("persist worker cancellation for Job %s: %w (execution error: %v)", job.ID, cancelErr, runErr))
+					return
 				}
 			} else {
 				_, failErr := w.Store.FailRunningJob(job.ID, "worker execution failed")
 				if failErr != nil {
-					report(fmt.Errorf("persist worker failure for Job %s: %w", job.ID, failErr))
+					signalFatal(fmt.Errorf("persist worker failure for Job %s: %w (execution error: %v)", job.ID, failErr, runErr))
+					return
 				}
 			}
 			report(fmt.Errorf("execute Job %s: %w", job.ID, runErr))
