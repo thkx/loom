@@ -290,7 +290,9 @@ func (d *DAG) Failed() *Step {
 	defer d.mu.RUnlock()
 	for _, s := range d.Steps {
 		if s.Status == Failed {
-			return s
+			snapshot := *s
+			snapshot.DependsOn = append([]string(nil), s.DependsOn...)
+			return &snapshot
 		}
 	}
 	return nil
