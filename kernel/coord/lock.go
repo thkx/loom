@@ -40,7 +40,7 @@ type JobLease struct {
 	released bool
 }
 
-// AcquireJobLease acquires a Job lock and returns a token proving ownership to
+// TryAcquireJobLease acquires a Job lock and returns a token proving ownership to
 // downstream execution code. ok=false is surfaced as a contention error.
 func TryAcquireJobLease(ctx context.Context, locker Locker, jobID, holder string) (*JobLease, bool, error) {
 	if locker == nil {
