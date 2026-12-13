@@ -116,7 +116,11 @@ func (w *Worker) Run(ctx context.Context) error {
 			case fatalRelease <- wrapped:
 			default:
 			}
-			report(wrapped)
+			// OnError is user-supplied and may block. The fatal signal and return
+			// path must remain independent of callback latency.
+			if w.OnError != nil {
+				go w.OnError(wrapped)
+			}
 			return wrapped
 		}
 		return nil
