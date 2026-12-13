@@ -14,11 +14,15 @@ import (
 )
 
 type fakeEventBackend struct {
-	rows map[string][]eventlog.Row
+	rows     map[string][]eventlog.Row
+	onAppend func(eventlog.Row)
 }
 
 func (f *fakeEventBackend) AppendEvent(row eventlog.Row) error {
 	f.rows[row.SessionID] = append(f.rows[row.SessionID], row)
+	if f.onAppend != nil {
+		f.onAppend(row)
+	}
 	return nil
 }
 
@@ -524,5 +528,32 @@ func TestResolveStaleExecutionDoesNotReapplyDecisionAfterStepAdvances(t *testing
 	row = store.steps["job-reconcile"]["publish"]
 	if row.Status != string(dag.Failed) || row.Error != "new generation execution failed" {
 		t.Fatalf("replayed stale decision must not overwrite later execution state: %+v", row)
+	}
+}
+
+func TestResolveToolAttemptDoesNotOverwriteConcurrentSteer(t *testing.T) {
+	store, backend, _ := reconciliationFixture(t, "publish-1")
+	backend.onAppend = func(eventlog.Row) {
+		// Steer advances the generation after the operator decision is appended
+		// but before ResolveToolAttempt attempts to reopen the Step.
+		row := store.steps["job-reconcile"]["publish"]
+		row.Generation++
+		row.Status = string(dag.Pending)
+		row.Error = ""
+		store.steps["job-reconcile"]["publish"] = row
+	}
+	app := &App{Store: store, EventLog: backend, JobLock: &countingLock{allow: true}}
+
+	err := app.ResolveToolAttempt(context.Background(), "job-reconcile", "publish", "publish-1",
+		"completed", "provider dashboard confirms release v1.2.3 is visible")
+	if err == nil || !strings.Contains(err.Error(), "stale Step generation") {
+		t.Fatalf("expected generation CAS to reject the stale reconciliation write, got %v", err)
+	}
+	row := store.steps["job-reconcile"]["publish"]
+	if row.Generation != 1 || row.Status != string(dag.Pending) || row.Error != "" {
+		t.Fatalf("stale tool reconciliation overwrote the concurrent Steer state: %+v", row)
+	}
+	if got := len(backend.rows["job-reconcile:publish"]); got != 3 {
+		t.Fatalf("operator audit event should remain durable exactly once, got %d events", got)
 	}
 }
