@@ -98,9 +98,33 @@ func (w *Worker) Run(ctx context.Context) error {
 	slots := make(chan struct{}, concurrency)
 	var wg sync.WaitGroup
 	recoveryCursor := ""
+	fatalRelease := make(chan error, 1)
 	report := func(err error) {
 		if w.OnError != nil {
 			w.OnError(err)
+		}
+	}
+	releaseLease := func(lease *coord.JobLease, jobID, phase string) error {
+		if lease == nil {
+			return nil
+		}
+		if err := lease.Release(); err != nil {
+			wrapped := fmt.Errorf("release Job lock for %s %s: %w", jobID, phase, err)
+			report(wrapped)
+			select {
+			case fatalRelease <- wrapped:
+			default:
+			}
+			return wrapped
+		}
+		return nil
+	}
+	checkFatalRelease := func() error {
+		select {
+		case err := <-fatalRelease:
+			return err
+		default:
+			return nil
 		}
 	}
 	execute := func(job sqlite.QueuedJob, lease *coord.JobLease, runner Runner, manageFailure bool) {
@@ -113,11 +137,7 @@ func (w *Worker) Run(ctx context.Context) error {
 				}
 				report(fmt.Errorf("worker panic for Job %s: %v\n%s", job.ID, recovered, debug.Stack()))
 			}
-			if lease != nil {
-				if err := lease.Release(); err != nil {
-					report(fmt.Errorf("release Job lock for %s after execution: %w", job.ID, err))
-				}
-			}
+			_ = releaseLease(lease, job.ID, "after execution")
 			<-slots
 		}()
 		runContext := jobContext
@@ -170,8 +190,15 @@ func (w *Worker) Run(ctx context.Context) error {
 	ticker := time.NewTicker(poll)
 	defer ticker.Stop()
 	for {
+		if err := checkFatalRelease(); err != nil {
+			wg.Wait()
+			return err
+		}
 		if ctx.Err() != nil {
 			wg.Wait()
+			if err := checkFatalRelease(); err != nil {
+				return err
+			}
 			return ctx.Err()
 		}
 		available := cap(slots) - len(slots)
@@ -196,6 +223,10 @@ func (w *Worker) Run(ctx context.Context) error {
 						recoveryCursor = candidates[len(candidates)-1].ID
 					}
 					for _, candidate := range candidates {
+						if err := checkFatalRelease(); err != nil {
+							wg.Wait()
+							return err
+						}
 						acquiredSlot := false
 						select {
 						case slots <- struct{}{}:
@@ -222,9 +253,7 @@ func (w *Worker) Run(ctx context.Context) error {
 						status, statusErr := recoveryStore.JobStatus(candidate.ID)
 						workspaceID, jobWorkspacePath, workspaceErr := recoveryStore.JobWorkspace(candidate.ID)
 						if statusErr != nil || workspaceErr != nil {
-							if releaseErr := lease.Release(); releaseErr != nil {
-								report(fmt.Errorf("release Job lock after recovery recheck error %s: %w", candidate.ID, releaseErr))
-							}
+							_ = releaseLease(lease, candidate.ID, "after recovery recheck error")
 							<-slots
 							if statusErr != nil {
 								report(fmt.Errorf("re-read Job status before recovery %s: %w", candidate.ID, statusErr))
@@ -234,17 +263,13 @@ func (w *Worker) Run(ctx context.Context) error {
 							continue
 						}
 						if status != "claimed" && status != "running" {
-							if releaseErr := lease.Release(); releaseErr != nil {
-								report(fmt.Errorf("release Job lock after recovery candidate changed %s: %w", candidate.ID, releaseErr))
-							}
+							_ = releaseLease(lease, candidate.ID, "after recovery candidate changed")
 							<-slots
 							continue
 						}
 						candidateWorkspacePath, pathErr := filepath.Abs(jobWorkspacePath)
 						if pathErr != nil || strings.TrimSpace(jobWorkspacePath) == "" || workspaceID != w.WorkspaceID || filepath.Clean(candidateWorkspacePath) != workspacePath {
-							if releaseErr := lease.Release(); releaseErr != nil {
-								report(fmt.Errorf("release Job lock after workspace mismatch %s: %w", candidate.ID, releaseErr))
-							}
+							_ = releaseLease(lease, candidate.ID, "after workspace mismatch")
 							<-slots
 							report(fmt.Errorf("skip recovery candidate %s: workspace identity or path does not match this Worker", candidate.ID))
 							continue
@@ -273,6 +298,10 @@ func (w *Worker) Run(ctx context.Context) error {
 				return fmt.Errorf("list queued Jobs: %w", err)
 			}
 			for _, job := range jobs {
+				if err := checkFatalRelease(); err != nil {
+					wg.Wait()
+					return err
+				}
 				acquired := false
 				select {
 				case slots <- struct{}{}:
@@ -302,31 +331,19 @@ func (w *Worker) Run(ctx context.Context) error {
 					}
 				}
 				if ctx.Err() != nil {
-					if lease != nil {
-						if err := lease.Release(); err != nil {
-							report(fmt.Errorf("release Job lock for unclaimed Job %s: %w", job.ID, err))
-						}
-					}
+					_ = releaseLease(lease, job.ID, "for unclaimed Job")
 					<-slots
 					break
 				}
 				claimed, err := w.Store.ClaimQueuedJobForWorkspace(job.ID, w.WorkspaceID)
 				if err != nil {
-					if lease != nil {
-						if releaseErr := lease.Release(); releaseErr != nil {
-							report(fmt.Errorf("release Job lock after claim error %s: %w", job.ID, releaseErr))
-						}
-					}
+					_ = releaseLease(lease, job.ID, "after claim error")
 					<-slots
 					report(fmt.Errorf("claim queued Job %s: %w", job.ID, err))
 					continue
 				}
 				if !claimed {
-					if lease != nil {
-						if releaseErr := lease.Release(); releaseErr != nil {
-							report(fmt.Errorf("release Job lock after lost claim %s: %w", job.ID, releaseErr))
-						}
-					}
+					_ = releaseLease(lease, job.ID, "after lost claim")
 					<-slots
 					continue
 				}
@@ -335,13 +352,23 @@ func (w *Worker) Run(ctx context.Context) error {
 				go execute(job, lease, w.RunJob, true)
 			}
 		}
+		if err := checkFatalRelease(); err != nil {
+			wg.Wait()
+			return err
+		}
 		if dispatched > 0 {
 			continue
 		}
 	waitForPoll:
 		select {
+		case err := <-fatalRelease:
+			wg.Wait()
+			return err
 		case <-ctx.Done():
 			wg.Wait()
+			if err := checkFatalRelease(); err != nil {
+				return err
+			}
 			return ctx.Err()
 		case <-ticker.C:
 		}
