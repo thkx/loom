@@ -533,6 +533,84 @@ func TestWorkerLeavesQueuedJobUntouchedWhenJobLockIsHeld(t *testing.T) {
 	}
 }
 
+func TestWorkerReleasesLeaseAndFailsJobAfterRunnerPanic(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "panic-worker.db")
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.ReserveJob("panic-job", "task", "workspace-a", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	workerLock, err := coord.NewFileLock(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contenderLock, err := coord.NewFileLock(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	w := &Worker{
+		Store: store, JobLock: workerLock, WorkspaceID: "workspace-a",
+		Concurrency: 1, PollInterval: time.Millisecond,
+		RunJob: func(context.Context, sqlite.QueuedJob, *coord.JobLease) error {
+			panic("simulated runner panic")
+		},
+	}
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		status, statusErr := store.JobStatus("panic-job")
+		if statusErr != nil {
+			t.Fatal(statusErr)
+		}
+		if status == "failed" {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	status, err := store.JobStatus("panic-job")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != "failed" {
+		cancel()
+		<-done
+		t.Fatalf("Job status after runner panic = %q, want failed", status)
+	}
+
+	acquired := false
+	for time.Now().Before(deadline) {
+		acquired, err = contenderLock.Acquire(context.Background(), "panic-job", "contender")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if acquired {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if !acquired {
+		cancel()
+		<-done
+		t.Fatal("Worker did not release Job lease after runner panic")
+	}
+	if err := contenderLock.Release(context.Background(), "panic-job", "contender"); err != nil {
+		t.Fatal(err)
+	}
+
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Worker.Run error = %v, want context.Canceled", err)
+	}
+}
+
 func TestWorkerRecoversAbandonedJobsOnlyAfterLeaseAndWorkspaceRecheck(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "recovery-worker.db")
 	store, err := sqlite.Open(dbPath)
