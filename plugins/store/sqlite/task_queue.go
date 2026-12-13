@@ -138,9 +138,9 @@ func (s *Store) listQueuedJobs(workspaceID *string, limit int) ([]QueuedJob, err
 }
 
 // ListQueuedJobsForWorkspaceAfter continues a bounded FIFO scan after the
-// supplied (created_at,rowid) position. The first page captures a rowid high-water
-// mark, so new arrivals cannot extend one scan indefinitely or starve older Jobs
-// that were skipped while their execution lease was held.
+// supplied (created_at,rowid) position. The first page captures the maximum
+// existing FIFO tuple, so later arrivals cannot extend one scan indefinitely or
+// starve older Jobs that were skipped while their execution lease was held.
 func (s *Store) ListQueuedJobsForWorkspaceAfter(workspaceID string, after QueuedJobCursor, limit int) ([]QueuedJob, QueuedJobCursor, error) {
 	if limit <= 0 {
 		return nil, after, fmt.Errorf("queue limit must be positive")
