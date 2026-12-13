@@ -209,7 +209,12 @@ func TestSteerTargetsPublishedReplanAndRejectsDuringTransition(t *testing.T) {
 		t.Fatalf("publish initial DAG: %v", err)
 	}
 
-	tracked, err := app.beginDAGReplan("replan-steer", oldDAG)
+	oldDAG.SetFailed("a", "simulated failure")
+	if err := store.SaveStep("replan-steer", "a", "coder", "work", "failed", "", "simulated failure", nil); err != nil {
+		t.Fatal(err)
+	}
+	failed := oldDAG.Failed()
+	tracked, err := app.beginDAGReplan("replan-steer", oldDAG, failed)
 	if err != nil || !tracked {
 		t.Fatalf("beginDAGReplan = (%t, %v), want (true, nil)", tracked, err)
 	}
@@ -229,7 +234,7 @@ func TestSteerTargetsPublishedReplanAndRejectsDuringTransition(t *testing.T) {
 	}
 	oldState, _ := oldDAG.State("a")
 	newState, _ := nextDAG.State("a")
-	if oldState.Generation != 0 || oldState.Status != dag.Done {
+	if oldState.Generation != 0 || oldState.Status != dag.Failed {
 		t.Fatalf("old DAG was unexpectedly mutated: %+v", oldState)
 	}
 	if newState.Generation != 1 || newState.Status != dag.Pending {
@@ -241,5 +246,43 @@ func TestSteerTargetsPublishedReplanAndRejectsDuringTransition(t *testing.T) {
 	}
 	if rows["a"].Generation != 1 || rows["a"].Status != string(dag.Pending) {
 		t.Fatalf("durable replacement Step was not reset: %+v", rows["a"])
+	}
+}
+
+
+func TestBeginDAGReplanDetectsSteerThatWonFirst(t *testing.T) {
+	app, _ := newTestAppWithSession()
+	store, err := sqlite.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	app.Store = store
+	if err := store.JobStart("steer-before-replan", "test Steer wins before replan", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveStep("steer-before-replan", "a", "coder", "work", "failed", "", "old failure", nil); err != nil {
+		t.Fatal(err)
+	}
+	d, err := dag.New("steer-before-replan", []*dag.Step{{ID: "a", Status: dag.Failed, Error: "old failure"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.trackDAG("steer-before-replan", d)
+	failed := d.Failed()
+
+	if err := app.Steer("steer-before-replan", SteerOptions{Step: "a"}); err != nil {
+		t.Fatalf("Steer before replan: %v", err)
+	}
+	tracked, err := app.beginDAGReplan("steer-before-replan", d, failed)
+	if tracked || err != errDAGReplanSuperseded {
+		t.Fatalf("beginDAGReplan = (%t, %v), want superseded", tracked, err)
+	}
+	state, _ := d.State("a")
+	if state.Status != dag.Pending || state.Generation != 1 {
+		t.Fatalf("Steer state was not preserved: %+v", state)
+	}
+	if app.replanningDAGs["steer-before-replan"] {
+		t.Fatal("superseded replan unexpectedly marked the DAG as transitioning")
 	}
 }
