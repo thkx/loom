@@ -50,7 +50,7 @@ func TestWorkerShutdownDrainsRunningJobWithoutCancellingIt(t *testing.T) {
 	finished := make(chan struct{})
 	w := &Worker{
 		Store: q, Concurrency: 1, PollInterval: time.Millisecond,
-		RunJob: func(ctx context.Context, _ sqlite.QueuedJob) error {
+		RunJob: func(ctx context.Context, _ sqlite.QueuedJob, _ *coord.JobLease) error {
 			close(started)
 			select {
 			case <-ctx.Done():
@@ -105,7 +105,7 @@ func TestWorkerJobTimeoutBoundsGracefulShutdown(t *testing.T) {
 	jobResult := make(chan error, 1)
 	w := &Worker{
 		Store: q, Concurrency: 1, PollInterval: time.Millisecond, JobTimeout: 25 * time.Millisecond,
-		RunJob: func(ctx context.Context, _ sqlite.QueuedJob) error {
+		RunJob: func(ctx context.Context, _ sqlite.QueuedJob, _ *coord.JobLease) error {
 			close(started)
 			<-ctx.Done()
 			jobResult <- ctx.Err()
@@ -152,7 +152,7 @@ func TestWorkerJobTimeoutFailsWhenRunnerReturnsNil(t *testing.T) {
 	started := make(chan struct{})
 	w := &Worker{
 		Store: q, Concurrency: 1, PollInterval: time.Millisecond, JobTimeout: 25 * time.Millisecond,
-		RunJob: func(ctx context.Context, _ sqlite.QueuedJob) error {
+		RunJob: func(ctx context.Context, _ sqlite.QueuedJob, _ *coord.JobLease) error {
 			close(started)
 			<-ctx.Done()
 			return nil
