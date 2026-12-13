@@ -41,7 +41,7 @@ type JobLease struct {
 }
 
 // TryAcquireJobLease acquires a Job lock and returns a token proving ownership to
-// downstream execution code. ok=false is surfaced as a contention error.
+// downstream execution code. ok=false means another owner currently holds the lock.
 func TryAcquireJobLease(ctx context.Context, locker Locker, jobID, holder string) (*JobLease, bool, error) {
 	if locker == nil {
 		return nil, false, fmt.Errorf("coord: JobLock is required")
@@ -58,6 +58,7 @@ func TryAcquireJobLease(ctx context.Context, locker Locker, jobID, holder string
 	}
 	return &JobLease{locker: locker, jobID: jobID, holder: holder}, true, nil
 }
+
 // ValidFor reports whether this unreleased lease owns the requested Job.
 func (l *JobLease) ValidFor(jobID string) bool {
 	if l == nil {
