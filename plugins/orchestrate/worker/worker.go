@@ -26,8 +26,8 @@ type QueueStore interface {
 
 type Runner func(context.Context, sqlite.QueuedJob, *coord.JobLease) error
 
-// RecoveryStore exposes bounded recovery candidates and the lifecycle/workspace
-// reads that must be repeated after acquiring a Job lease.
+// QueuedPageStore exposes bounded FIFO pages so a locked candidate does not
+// pin every subsequent queue scan to the same oldest page.
 type QueuedPageStore interface {
 	ListQueuedJobsForWorkspaceAfter(workspaceID string, after sqlite.QueuedJobCursor, limit int) ([]sqlite.QueuedJob, sqlite.QueuedJobCursor, error)
 }
