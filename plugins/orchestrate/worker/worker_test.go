@@ -383,7 +383,6 @@ func TestWorkerClaimsOnlyJobsInConfiguredWorkspace(t *testing.T) {
 	}
 }
 
-
 func TestWorkerHoldsJobLockFromBeforeClaimThroughRunnerReturn(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "locked-worker.db")
 	store, err := sqlite.Open(dbPath)
@@ -469,7 +468,6 @@ func TestWorkerHoldsJobLockFromBeforeClaimThroughRunnerReturn(t *testing.T) {
 		t.Fatalf("Worker.Run error = %v, want context.Canceled", err)
 	}
 }
-
 
 func TestWorkerLeavesQueuedJobUntouchedWhenJobLockIsHeld(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "contended-worker.db")
