@@ -109,6 +109,18 @@ func TestSteerDAGJobWithStepResetsIt(t *testing.T) {
 
 func TestSteerDAGCompatibilityWrapper(t *testing.T) {
 	app, _ := newTestAppWithSession()
+	store, err := sqlite.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	app.Store = store
+	if err := store.JobStart("job4", "test compatibility Steer", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveStep("job4", "a", "coder", "work", "done", "x", "", nil); err != nil {
+		t.Fatal(err)
+	}
 	d, err := dag.New("job4", []*dag.Step{{ID: "a"}})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
