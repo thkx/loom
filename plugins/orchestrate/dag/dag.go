@@ -744,6 +744,18 @@ func (e *Executor) tryReplay(ctx context.Context, d *DAG, st *Step, generation i
 			applied, _ = d.TransitionAtGeneration(st.ID, generation, Failed, "", blocked, nil)
 			e.reportSaveError(d.JobID, st.ID, saveErr)
 		}
+		if !applied && saveErr == nil && IsRecoveryBlockedError(message) {
+			if current, ok := d.State(st.ID); ok && current.Generation != generation && current.Status == Pending {
+				blocked := recoveryBlockedPrefix + fmt.Sprintf("previous generation %d has an unresolved EventLog outcome; reconcile it before executing generation %d: %s", generation, current.Generation, strings.TrimPrefix(message, recoveryBlockedPrefix))
+				applied, saveErr = d.TransitionAtGeneration(st.ID, current.Generation, Failed, "", blocked, func() error {
+					return e.save(d.JobID, st, Failed, "", blocked, current.Generation)
+				})
+				if saveErr != nil {
+					e.reportSaveError(d.JobID, st.ID, saveErr)
+					applied, _ = d.TransitionAtGeneration(st.ID, current.Generation, Failed, "", persistenceBlockedPrefix+blocked, nil)
+				}
+			}
+		}
 		if applied {
 			e.notifyDone(d, st.ID)
 		}
