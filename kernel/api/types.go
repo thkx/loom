@@ -253,7 +253,8 @@ const (
 	EventModelCall             SessionEventKind = "model_call"              // 一次模型请求+响应
 	EventToolCall              SessionEventKind = "tool_call"               // 一次工具调用+结果（含被拒绝/被审批的情况）
 	EventToolAttemptStarted    SessionEventKind = "tool_attempt_started"    // 工具函数调用前持久化的执行意图
-	EventToolAttemptReconciled SessionEventKind = "tool_attempt_reconciled" // 操作员核对未知工具结果
+	EventToolAttemptReconciled    SessionEventKind = "tool_attempt_reconciled"    // 操作员核对未知工具结果
+	EventStaleExecutionReconciled SessionEventKind = "stale_execution_reconciled" // 操作员核对 Steer 前的整体执行结果
 	EventStepBoundary          SessionEventKind = "step_boundary"           // ReAct 循环的步数边界，供回放时定位
 )
 
