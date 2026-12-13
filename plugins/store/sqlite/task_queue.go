@@ -15,6 +15,13 @@ type QueuedJob struct {
 	WorkspacePath string
 	AgentName     string
 	CreatedAt     time.Time
+	QueueRowID    int64
+}
+
+// QueuedJobCursor identifies a position in the queue's stable FIFO ordering.
+type QueuedJobCursor struct {
+	CreatedAt int64
+	RowID     int64
 }
 
 // ReserveJob durably records a task before classification or model execution.
@@ -124,6 +131,43 @@ func (s *Store) listQueuedJobs(workspaceID *string, limit int) ([]QueuedJob, err
 		return nil, fmt.Errorf("iterate queued Jobs: %w", err)
 	}
 	return jobs, nil
+}
+
+// ListQueuedJobsForWorkspaceAfter continues a bounded FIFO scan after the
+// supplied (created_at,rowid) position. The cursor is independent of mutable
+// Job status, so skipping a locked candidate cannot repeatedly return the same
+// oldest page on every poll.
+func (s *Store) ListQueuedJobsForWorkspaceAfter(workspaceID string, after QueuedJobCursor, limit int) ([]QueuedJob, QueuedJobCursor, error) {
+	if limit <= 0 {
+		return nil, after, fmt.Errorf("queue limit must be positive")
+	}
+	rows, err := s.DB.Query(`SELECT id,task,agent,workspace_id,workspace_path,created_at,rowid
+		FROM jobs
+		WHERE status='queued' AND workspace_id=?
+			AND (created_at>? OR (created_at=? AND rowid>?))
+		ORDER BY created_at,rowid
+		LIMIT ?`, workspaceID, after.CreatedAt, after.CreatedAt, after.RowID, limit)
+	if err != nil {
+		return nil, after, fmt.Errorf("list queued Jobs after cursor: %w", err)
+	}
+	defer rows.Close()
+
+	jobs := make([]QueuedJob, 0, limit)
+	next := after
+	for rows.Next() {
+		var job QueuedJob
+		var createdAt int64
+		if err := rows.Scan(&job.ID, &job.Task, &job.AgentName, &job.WorkspaceID, &job.WorkspacePath, &createdAt, &job.QueueRowID); err != nil {
+			return nil, after, fmt.Errorf("scan queued Job after cursor: %w", err)
+		}
+		job.CreatedAt = time.Unix(createdAt, 0)
+		jobs = append(jobs, job)
+		next = QueuedJobCursor{CreatedAt: createdAt, RowID: job.QueueRowID}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, after, fmt.Errorf("iterate queued Jobs after cursor: %w", err)
+	}
+	return jobs, next, nil
 }
 
 // FailRunningJob is a worker safety net for errors or panics that escape the
