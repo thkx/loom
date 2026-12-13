@@ -107,8 +107,9 @@ type App struct {
 	// 动态规划任务（见 Steer 方法的说明：这张表是 Tier1/Tier3 Steer 统一判断的依据）。
 	// 由运行 runDAG/Resume 的 goroutine 写（trackDAG/untrackDAG），由处理 Steer 请求的
 	// goroutine（通常是 ctl HTTP handler）读——跨 goroutine，必须加锁，dagMu 就是干这个的。
-	dagMu       sync.Mutex
-	runningDAGs map[string]*dag.DAG
+	dagMu          sync.Mutex
+	runningDAGs    map[string]*dag.DAG
+	replanningDAGs map[string]bool
 }
 
 // SteerOptions 统一 Tier1（单 Agent）和 Tier3（DAG）两种任务的 Steer 参数。
@@ -471,10 +472,21 @@ func (a *App) execWithReplan(ctx context.Context, d *dag.DAG, task string) (stri
 			return "", fmt.Errorf("%w; planner 未配置，无法自动重新规划", err)
 		}
 		originalErr := err
-		d, err = a.Plan.Replan(ctx, d, failed, task)
-		if err != nil {
-			return "", fmt.Errorf("replan 失败: %w（原始执行错误: %v）", err, originalErr)
+		tracked, beginErr := a.beginDAGReplan(d.JobID, d)
+		if beginErr != nil {
+			return "", fmt.Errorf("replan 失败: %w（原始执行错误: %v）", beginErr, originalErr)
 		}
+		next, replanErr := a.Plan.Replan(ctx, d, failed, task)
+		if replanErr != nil {
+			if finishErr := a.finishDAGReplan(d.JobID, d, nil, tracked); finishErr != nil {
+				return "", errors.Join(fmt.Errorf("replan 失败: %w（原始执行错误: %v）", replanErr, originalErr), finishErr)
+			}
+			return "", fmt.Errorf("replan 失败: %w（原始执行错误: %v）", replanErr, originalErr)
+		}
+		if err := a.finishDAGReplan(d.JobID, d, next, tracked); err != nil {
+			return "", fmt.Errorf("publish replanned DAG: %w", err)
+		}
+		d = next
 	}
 }
 
@@ -490,7 +502,16 @@ func (a *App) execWithReplan(ctx context.Context, d *dag.DAG, task string) (stri
 //   - jobID 不对应任何正在跑的 DAG（Tier1 任务，或者 jobID 根本不存在）：指定了 opts.Step
 //     直接报错（这不是一个能按步骤重置的任务）；否则走 Inbox，和原来的 Steer 行为一致。
 func (a *App) Steer(jobID string, opts SteerOptions) error {
-	if d, ok := a.dagFor(jobID); ok {
+	// Keep registry lookup and the durable reset in one critical section. Replan
+	// uses the same mutex to mark its transition, so it cannot snapshot a DAG while
+	// Steer mutates it or publish a replacement while Steer targets the old pointer.
+	a.dagMu.Lock()
+	d, tracked := a.runningDAGs[jobID]
+	if tracked {
+		defer a.dagMu.Unlock()
+		if a.replanningDAGs[jobID] {
+			return fmt.Errorf("job %s is being replanned; retry Steer after the new plan is published", jobID)
+		}
 		if opts.Step == "" {
 			return fmt.Errorf("job %s 是动态规划任务，Steer 必须指定要重置的步骤（-step）", jobID)
 		}
@@ -498,11 +519,9 @@ func (a *App) Steer(jobID string, opts SteerOptions) error {
 		if !ok {
 			return fmt.Errorf("job %s: store does not support durable Step generation resets", jobID)
 		}
-		if err := d.ResetPersistently(opts.Step, resetter); err != nil {
-			return err
-		}
-		return nil
+		return d.ResetPersistently(opts.Step, resetter)
 	}
+	a.dagMu.Unlock()
 	if opts.Step != "" {
 		return fmt.Errorf("job %s 不是动态规划任务，不能指定 -step", jobID)
 	}
@@ -937,6 +956,45 @@ func (a *App) trackDAG(jobID string, d *dag.DAG) {
 		a.runningDAGs = map[string]*dag.DAG{}
 	}
 	a.runningDAGs[jobID] = d
+	delete(a.replanningDAGs, jobID)
+}
+
+func (a *App) beginDAGReplan(jobID string, current *dag.DAG) (bool, error) {
+	a.dagMu.Lock()
+	defer a.dagMu.Unlock()
+	registered, ok := a.runningDAGs[jobID]
+	if !ok {
+		return false, nil
+	}
+	if registered != current {
+		return false, fmt.Errorf("running DAG for job %s changed before replan", jobID)
+	}
+	if a.replanningDAGs[jobID] {
+		return false, fmt.Errorf("job %s is already being replanned", jobID)
+	}
+	if a.replanningDAGs == nil {
+		a.replanningDAGs = make(map[string]bool)
+	}
+	a.replanningDAGs[jobID] = true
+	return true, nil
+}
+
+// finishDAGReplan atomically publishes the replacement DAG and re-enables Steer.
+// A nil replacement clears the transition marker when planning failed.
+func (a *App) finishDAGReplan(jobID string, previous, next *dag.DAG, tracked bool) error {
+	if !tracked {
+		return nil
+	}
+	a.dagMu.Lock()
+	defer a.dagMu.Unlock()
+	if a.runningDAGs[jobID] != previous || !a.replanningDAGs[jobID] {
+		return fmt.Errorf("running DAG registration changed during replan for job %s", jobID)
+	}
+	if next != nil {
+		a.runningDAGs[jobID] = next
+	}
+	delete(a.replanningDAGs, jobID)
+	return nil
 }
 
 // processHolderID 生成这个进程在 JobLock 里用的持有者标识：主机名 + PID + 一个随机数后缀
@@ -957,6 +1015,7 @@ func (a *App) untrackDAG(jobID string) {
 	a.dagMu.Lock()
 	defer a.dagMu.Unlock()
 	delete(a.runningDAGs, jobID)
+	delete(a.replanningDAGs, jobID)
 }
 
 // dagFor 查一个 jobID 当前有没有在跑动态规划流程；ok=false 表示没有（可能是 Tier1 任务，
