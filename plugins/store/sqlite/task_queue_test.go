@@ -542,3 +542,63 @@ func TestWorkerFinalizationRollsBackJobWhenStepResetFails(t *testing.T) {
 		t.Fatalf("failed worker transaction left partial state: Job=%q Step=%q", jobStatus, stepStatus)
 	}
 }
+
+func TestListRecoverableJobsForWorkspaceIsBoundedAndExcludesUnsafeCandidates(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	for _, job := range []struct {
+		id, workspace string
+	}{
+		{"claimed-a", "workspace-a"},
+		{"running-a", "workspace-a"},
+		{"queued-a", "workspace-a"},
+		{"failed-a", "workspace-a"},
+		{"running-b", "workspace-b"},
+		{"legacy-running", ""},
+	} {
+		if err := store.ReserveJob(job.id, "task "+job.id, job.workspace, "/"+job.workspace); err != nil {
+			t.Fatal(err)
+		}
+		if job.id != "queued-a" {
+			if claimed, err := store.ClaimQueuedJob(job.id); err != nil || !claimed {
+				t.Fatalf("claim %s = %v, %v", job.id, claimed, err)
+			}
+		}
+		if job.id == "running-a" || job.id == "failed-a" || job.id == "running-b" || job.id == "legacy-running" {
+			if err := store.StartClaimedJob(job.id); err != nil {
+				t.Fatalf("start %s: %v", job.id, err)
+			}
+		}
+		if job.id == "failed-a" {
+			if updated, err := store.FailRunningJob(job.id, "ordinary failure"); err != nil || !updated {
+				t.Fatalf("fail %s = %v, %v", job.id, updated, err)
+			}
+		}
+	}
+
+	candidates, err := store.ListRecoverableJobsForWorkspace("workspace-a", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(candidates) != 2 || candidates[0].ID != "claimed-a" || candidates[1].ID != "running-a" {
+		t.Fatalf("recoverable candidates = %+v; want claimed-a and running-a only", candidates)
+	}
+	if candidates[0].WorkspaceID != "workspace-a" || candidates[0].Task != "task claimed-a" || candidates[0].AgentName != "general" {
+		t.Fatalf("candidate metadata not preserved: %+v", candidates[0])
+	}
+
+	bounded, err := store.ListRecoverableJobsForWorkspace("workspace-a", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bounded) != 1 || bounded[0].ID != "claimed-a" {
+		t.Fatalf("bounded candidates = %+v; want only oldest claimed Job", bounded)
+	}
+	if _, err := store.ListRecoverableJobsForWorkspace("workspace-a", 0); err == nil {
+		t.Fatal("expected non-positive recovery scan limit to be rejected")
+	}
+}
