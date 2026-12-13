@@ -6,6 +6,7 @@ import (
 
 	"github.com/thkx/loom/kernel/session"
 	"github.com/thkx/loom/plugins/orchestrate/dag"
+	"github.com/thkx/loom/plugins/store/sqlite"
 )
 
 func newTestAppWithSession() (*App, *session.Registry) {
@@ -61,7 +62,21 @@ func TestSteerDAGJobRequiresStep(t *testing.T) {
 
 func TestSteerDAGJobWithStepResetsIt(t *testing.T) {
 	app, _ := newTestAppWithSession()
-	d, err := dag.New("job3", []*dag.Step{{ID: "a"}, {ID: "b", DependsOn: []string{"a"}}})
+	store, err := sqlite.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	app.Store = store
+	if err := store.JobStart("job3", "test durable Steer", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"a", "b"} {
+		if err := store.SaveStep("job3", id, "coder", "work", "done", id+"-output", "", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d, err := dag.New("job3", []*dag.Step{{ID: "a", Status: dag.Done, Output: "a-output"}, {ID: "b", Status: dag.Done, Output: "b-output", DependsOn: []string{"a"}}})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -77,6 +92,18 @@ func TestSteerDAGJobWithStepResetsIt(t *testing.T) {
 	stB, _ := d.State("b")
 	if stA.Status != dag.Pending || stB.Status != dag.Pending {
 		t.Errorf("expected step a and its downstream b to be reset to Pending, got a=%s b=%s", stA.Status, stB.Status)
+	}
+	if stA.Generation != 1 || stB.Generation != 1 {
+		t.Errorf("expected durable generations to advance to 1, got a=%d b=%d", stA.Generation, stB.Generation)
+	}
+	rows, err := store.LoadSteps("job3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"a", "b"} {
+		if rows[id].Generation != 1 || rows[id].Status != string(dag.Pending) || rows[id].Output != "" {
+			t.Errorf("durable Step %s was not reset: %+v", id, rows[id])
+		}
 	}
 }
 
