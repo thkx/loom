@@ -11,6 +11,7 @@ import (
 	"github.com/thkx/loom/plugins/orchestrate/dag"
 	"github.com/thkx/loom/plugins/orchestrate/planner"
 )
+
 // rejectingLock always fails Acquire -- used to verify that App.Resume gives up
 // before touching a.Store (which is nil in this test; reaching it would panic).
 type rejectingLock struct{ acquireCalls int }
