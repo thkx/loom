@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"strings"
 	"time"
 
 	"github.com/thkx/loom/kernel/coord"
@@ -735,5 +736,26 @@ func TestWorkerRecoveryCursorSkipsLockedCandidateWithoutStarvingLaterJobs(t *tes
 	cancel()
 	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Fatalf("Worker.Run error = %v, want context.Canceled", err)
+	}
+}
+
+
+func TestWorkerRecoveryRequiresExplicitWorkspacePath(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "recovery-no-root.db")
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	w := &Worker{
+		Store: store, JobLock: coord.NewInProcessLock(), WorkspaceID: "workspace-a",
+		Concurrency: 1, PollInterval: time.Millisecond,
+		RunJob: func(context.Context, sqlite.QueuedJob, *coord.JobLease) error { return nil },
+		ResumeJob: func(context.Context, sqlite.QueuedJob, *coord.JobLease) error { return nil },
+	}
+	err = w.Run(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "explicit workspace path") {
+		t.Fatalf("Worker.Run error = %v, want explicit workspace path validation error", err)
 	}
 }
