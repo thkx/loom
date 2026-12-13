@@ -28,6 +28,10 @@ type Runner func(context.Context, sqlite.QueuedJob, *coord.JobLease) error
 
 // RecoveryStore exposes bounded recovery candidates and the lifecycle/workspace
 // reads that must be repeated after acquiring a Job lease.
+type QueuedPageStore interface {
+	ListQueuedJobsForWorkspaceAfter(workspaceID string, after sqlite.QueuedJobCursor, limit int) ([]sqlite.QueuedJob, sqlite.QueuedJobCursor, error)
+}
+
 type RecoveryStore interface {
 	ListRecoverableJobsForWorkspaceAfter(workspaceID, afterID string, limit int) ([]sqlite.QueuedJob, error)
 	JobStatus(id string) (string, error)
@@ -98,6 +102,7 @@ func (w *Worker) Run(ctx context.Context) error {
 	slots := make(chan struct{}, concurrency)
 	var wg sync.WaitGroup
 	recoveryCursor := ""
+	var queueCursor sqlite.QueuedJobCursor
 	fatalRelease := make(chan error, 1)
 	signalFatal := func(err error) {
 		select {
@@ -325,7 +330,18 @@ func (w *Worker) Run(ctx context.Context) error {
 			if limit > available {
 				limit = available
 			}
-			jobs, err := w.Store.ListQueuedJobsForWorkspace(w.WorkspaceID, limit)
+			var jobs []sqlite.QueuedJob
+			if paged, ok := w.Store.(QueuedPageStore); ok {
+				var next sqlite.QueuedJobCursor
+				jobs, next, err = paged.ListQueuedJobsForWorkspaceAfter(w.WorkspaceID, queueCursor, limit)
+				if len(jobs) == 0 {
+					queueCursor = sqlite.QueuedJobCursor{}
+				} else {
+					queueCursor = next
+				}
+			} else {
+				jobs, err = w.Store.ListQueuedJobsForWorkspace(w.WorkspaceID, limit)
+			}
 			if err != nil {
 				wg.Wait()
 				return fmt.Errorf("list queued Jobs: %w", err)
