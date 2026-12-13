@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -157,6 +158,52 @@ func TestJobLeaseTracksOwnershipAndRelease(t *testing.T) {
 		t.Fatalf("Job lock was not available after lease release: acquired=%t err=%v", ok, err)
 	}
 	if err := lock.Release(context.Background(), "lease-job", "next-owner"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+
+// TestFileLockCanonicalizesSymlinkAliases ensures database symlink aliases share
+// one process-shared lock namespace instead of allowing duplicate Job execution.
+func TestFileLockCanonicalizesSymlinkAliases(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating symlinks may require elevated privileges on Windows")
+	}
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "loom.db")
+	if err := os.WriteFile(dbPath, []byte("sqlite placeholder"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	aliasPath := filepath.Join(dir, "loom-alias.db")
+	if err := os.Symlink(dbPath, aliasPath); err != nil {
+		t.Skipf("symlink creation is unavailable: %v", err)
+	}
+
+	realPathLock, err := NewFileLock(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	aliasPathLock, err := NewFileLock(aliasPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if realPathLock.root != aliasPathLock.root {
+		t.Fatalf("lock roots differ for the same database: real=%q alias=%q", realPathLock.root, aliasPathLock.root)
+	}
+
+	ok, err := realPathLock.Acquire(context.Background(), "shared-job", "real-path-owner")
+	if err != nil || !ok {
+		t.Fatalf("acquire through real path = %t, %v", ok, err)
+	}
+	ok, err = aliasPathLock.Acquire(context.Background(), "shared-job", "symlink-owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok {
+		_ = aliasPathLock.Release(context.Background(), "shared-job", "symlink-owner")
+		t.Fatal("symlink alias acquired a Job lock already held through the real path")
+	}
+	if err := realPathLock.Release(context.Background(), "shared-job", "real-path-owner"); err != nil {
 		t.Fatal(err)
 	}
 }
