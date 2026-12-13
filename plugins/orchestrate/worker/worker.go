@@ -110,11 +110,13 @@ func (w *Worker) Run(ctx context.Context) error {
 		}
 		if err := lease.Release(); err != nil {
 			wrapped := fmt.Errorf("release Job lock for %s %s: %w", jobID, phase, err)
-			report(wrapped)
+			// Stop intake before invoking the caller's callback: it may block or
+			// perform slow I/O, but must not delay the Worker's fail-stop signal.
 			select {
 			case fatalRelease <- wrapped:
 			default:
 			}
+			report(wrapped)
 			return wrapped
 		}
 		return nil
