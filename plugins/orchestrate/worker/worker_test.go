@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/thkx/loom/kernel/coord"
 	"github.com/thkx/loom/plugins/store/sqlite"
 )
 
@@ -84,7 +85,7 @@ func TestWorkerBoundsConcurrencyAndDrainsOnCancel(t *testing.T) {
 	release := make(chan struct{})
 	var mu sync.Mutex
 	active, maximum := 0, 0
-	w := &Worker{Store: q, Concurrency: 2, BatchSize: 3, PollInterval: time.Millisecond, RunJob: func(ctx context.Context, job sqlite.QueuedJob) error {
+	w := &Worker{Store: q, Concurrency: 2, BatchSize: 3, PollInterval: time.Millisecond, RunJob: func(ctx context.Context, job sqlite.QueuedJob, _ *coord.JobLease) error {
 		mu.Lock()
 		active++
 		if active > maximum {
@@ -134,7 +135,7 @@ func TestWorkerBoundsConcurrencyAndDrainsOnCancel(t *testing.T) {
 
 func TestWorkerPanicMarksClaimedJobFailed(t *testing.T) {
 	q := newMemoryQueue("panic")
-	w := &Worker{Store: q, Concurrency: 1, PollInterval: time.Millisecond, RunJob: func(context.Context, sqlite.QueuedJob) error {
+	w := &Worker{Store: q, Concurrency: 1, PollInterval: time.Millisecond, RunJob: func(context.Context, sqlite.QueuedJob, _ *coord.JobLease) error {
 		panic("unexpected")
 	}}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -174,7 +175,7 @@ func TestSeparateWorkersShareAtomicSQLiteClaim(t *testing.T) {
 	var calls atomic.Int32
 	started := make(chan struct{}, 2)
 	release := make(chan struct{})
-	runner := func(context.Context, sqlite.QueuedJob) error {
+	runner := func(context.Context, sqlite.QueuedJob, _ *coord.JobLease) error {
 		calls.Add(1)
 		started <- struct{}{}
 		<-release
@@ -241,7 +242,7 @@ func TestSeparateWorkersExecuteDifferentJobsConcurrently(t *testing.T) {
 
 	started := make(chan string, 2)
 	release := make(chan struct{})
-	runner := func(_ context.Context, job sqlite.QueuedJob) error {
+	runner := func(_ context.Context, job sqlite.QueuedJob, _ *coord.JobLease) error {
 		started <- job.ID
 		<-release
 		return nil
@@ -315,7 +316,7 @@ func TestNewWorkerDoesNotAutomaticallyRetryPreviouslyRunningJob(t *testing.T) {
 	var calls atomic.Int32
 	w := &Worker{
 		Store: store, WorkspaceID: "workspace-a", Concurrency: 1, PollInterval: 2 * time.Millisecond,
-		RunJob: func(context.Context, sqlite.QueuedJob) error {
+		RunJob: func(context.Context, sqlite.QueuedJob, _ *coord.JobLease) error {
 			calls.Add(1)
 			return nil
 		},
@@ -348,7 +349,7 @@ func TestWorkerClaimsOnlyJobsInConfiguredWorkspace(t *testing.T) {
 	started := make(chan string, 2)
 	w := &Worker{
 		Store: q, WorkspaceID: "workspace-a", Concurrency: 1, PollInterval: time.Millisecond,
-		RunJob: func(_ context.Context, job sqlite.QueuedJob) error {
+		RunJob: func(_ context.Context, job sqlite.QueuedJob, _ *coord.JobLease) error {
 			started <- job.ID
 			return nil
 		},
