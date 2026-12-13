@@ -64,6 +64,7 @@ CREATE INDEX IF NOT EXISTS idx_session_events_session ON session_events(session_
 CREATE TABLE IF NOT EXISTS steps (
   job TEXT NOT NULL, id TEXT NOT NULL, agent TEXT, input TEXT NOT NULL DEFAULT '', status TEXT NOT NULL,
   output TEXT, error TEXT, depends_on TEXT,
+  generation INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (job, id)
 );
@@ -135,6 +136,10 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	if err := ensureStepInputColumn(db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := ensureColumn(db, "steps", "generation", "INTEGER NOT NULL DEFAULT 0"); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -531,6 +536,46 @@ func (s *Store) RecordUsage(job, agent, route, model string, in, out int, cost f
 
 // ---------------- Steps（dag.StepSaver 实现，用于 resume） ----------------
 
+// SaveStepAtGeneration prevents an execution from an older generation from
+// overwriting state after a durable Steer reset.
+func (s *Store) SaveStepAtGeneration(job, id, agent, input, status, output, errMsg string, dependsOn []string, generation int64) error {
+	if generation < 0 { return fmt.Errorf("step generation must not be negative") }
+	dep := strings.Join(dependsOn, ",")
+	result, err := s.DB.Exec(`INSERT INTO steps(job,id,agent,input,status,output,error,depends_on,generation,updated_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?)
+		ON CONFLICT(job,id) DO UPDATE SET agent=excluded.agent, input=excluded.input,
+		status=excluded.status, output=excluded.output, error=excluded.error,
+		depends_on=excluded.depends_on, updated_at=excluded.updated_at
+		WHERE steps.generation=excluded.generation`,
+		job,id,agent,input,status,output,errMsg,dep,generation,time.Now().Unix())
+	if err != nil { return err }
+	changed, err := result.RowsAffected()
+	if err != nil { return fmt.Errorf("inspect generation-guarded Step write: %w",err) }
+	if changed != 1 { return fmt.Errorf("stale Step generation for job %s step %s: expected %d",job,id,generation) }
+	return nil
+}
+
+// ResetSteps advances all affected generations and clears their current execution state
+// in one transaction. EventLog history is deliberately retained for audit.
+func (s *Store) ResetSteps(job string, ids []string) (map[string]int64,error) {
+	if strings.TrimSpace(job)=="" || len(ids)==0 { return nil,fmt.Errorf("job ID and at least one Step ID are required") }
+	seen:=make(map[string]struct{},len(ids))
+	for _,id:=range ids { if strings.TrimSpace(id)=="" { return nil,fmt.Errorf("Step ID must not be empty") }; if _,ok:=seen[id];ok{return nil,fmt.Errorf("duplicate Step ID %q",id)};seen[id]=struct{}{} }
+	tx,err:=s.DB.Begin(); if err!=nil{return nil,fmt.Errorf("begin Step reset: %w",err)}; defer tx.Rollback()
+	generations:=make(map[string]int64,len(ids))
+	for _,id:=range ids {
+		result,err:=tx.Exec(`UPDATE steps SET generation=generation+1,status='pending',output='',error='',updated_at=? WHERE job=? AND id=?`,time.Now().Unix(),job,id)
+		if err!=nil{return nil,fmt.Errorf("reset Step %s: %w",id,err)}
+		changed,err:=result.RowsAffected();if err!=nil{return nil,fmt.Errorf("inspect reset Step %s: %w",id,err)}
+		if changed!=1{return nil,fmt.Errorf("cannot reset missing Step %s for job %s",id,job)}
+		var generation int64
+		if err:=tx.QueryRow("SELECT generation FROM steps WHERE job=? AND id=?",job,id).Scan(&generation);err!=nil{return nil,fmt.Errorf("read reset generation for Step %s: %w",id,err)}
+		generations[id]=generation
+	}
+	if err:=tx.Commit();err!=nil{return nil,fmt.Errorf("commit Step reset: %w",err)}
+	return generations,nil
+}
+
 func (s *Store) SaveStep(job, id, agent, input, status, output, errMsg string, dependsOn []string) error {
 	dep := strings.Join(dependsOn, ",")
 	_, err := s.DB.Exec(`INSERT INTO steps(job,id,agent,input,status,output,error,depends_on,updated_at)
@@ -654,7 +699,7 @@ func (s *Store) ValidatePlan(job string, actualSteps int) error {
 }
 
 func (s *Store) LoadSteps(job string) (map[string]dag.StepRow, error) {
-	rows, err := s.DB.Query(`SELECT id, agent, input, status, output, error, depends_on FROM steps WHERE job=?`, job)
+	rows, err := s.DB.Query(`SELECT id, agent, input, status, output, error, depends_on, generation FROM steps WHERE job=?`, job)
 	if err != nil {
 		return nil, err
 	}
@@ -662,14 +707,15 @@ func (s *Store) LoadSteps(job string) (map[string]dag.StepRow, error) {
 	out := map[string]dag.StepRow{}
 	for rows.Next() {
 		var id, agent, input, status, output, errMsg, dep string
-		if err := rows.Scan(&id, &agent, &input, &status, &output, &errMsg, &dep); err != nil {
+		var generation int64
+		if err := rows.Scan(&id, &agent, &input, &status, &output, &errMsg, &dep, &generation); err != nil {
 			return nil, err
 		}
 		var deps []string
 		if dep != "" {
 			deps = strings.Split(dep, ",")
 		}
-		out[id] = dag.StepRow{Agent: agent, Input: input, Status: status, Output: output, Error: errMsg, DependsOn: deps}
+		out[id] = dag.StepRow{Agent: agent, Input: input, Status: status, Output: output, Error: errMsg, DependsOn: deps, Generation: generation}
 	}
 	return out, rows.Err()
 }
