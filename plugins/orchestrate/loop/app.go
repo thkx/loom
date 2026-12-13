@@ -435,7 +435,7 @@ func (a *App) runDAG(parent context.Context, task string) (result string, retErr
 	defer a.untrackDAG(jobID)
 	exec := a.buildExecutor()
 	if err := exec.Prepare(d); err != nil {
-		_ = a.finishDAGReplan(jobID, d, nil, true)
+		// Keep Steer fenced until the deferred untrack runs after finishJob.
 		return "", a.finishJob(jobID, terminalJobStatus(err), 0, nil, err)
 	}
 	if err := a.finishDAGReplan(jobID, d, d, true); err != nil {
@@ -484,15 +484,11 @@ func (a *App) execWithReplan(ctx context.Context, d *dag.DAG, task string, exec 
 		}
 		next, replanErr := a.Plan.Replan(ctx, d, failed, task)
 		if replanErr != nil {
-			if finishErr := a.finishDAGReplan(d.JobID, d, nil, tracked); finishErr != nil {
-				return "", errors.Join(fmt.Errorf("replan 失败: %w（原始执行错误: %v）", replanErr, originalErr), finishErr)
-			}
+			// Keep Steer fenced until runDAG finishes the Job and untracks it.
 			return "", fmt.Errorf("replan 失败: %w（原始执行错误: %v）", replanErr, originalErr)
 		}
 		if err := exec.Prepare(next); err != nil {
-			if finishErr := a.finishDAGReplan(d.JobID, d, nil, tracked); finishErr != nil {
-				return "", errors.Join(fmt.Errorf("prepare replanned DAG: %w", err), finishErr)
-			}
+			// Keep Steer fenced until runDAG finishes the Job and untracks it.
 			return "", fmt.Errorf("prepare replanned DAG: %w", err)
 		}
 		if err := a.finishDAGReplan(d.JobID, d, next, tracked); err != nil {
