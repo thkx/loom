@@ -129,3 +129,64 @@ func TestRunChildKeepsMalformedHistoryNonTerminal(t *testing.T) {
 		t.Fatalf("malformed history made child terminal with status %q; want running for reconciliation", status)
 	}
 }
+
+func TestRecoverChildReconstructsReportAfterJobEndBeforeReportPersistence(t *testing.T) {
+	store, err := sqlite.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+	if err := store.JobStart("child-job", "research the API", "", ""); err != nil {
+		t.Fatalf("start child Job: %v", err)
+	}
+	const output = "The API guarantees idempotent retries."
+	if err := store.JobEnd("child-job", "done", 17, output, ""); err != nil {
+		t.Fatalf("persist child Job result: %v", err)
+	}
+
+	execution := delegation.Execution{
+		ParentJobID: "parent-job", ToolCallID: "delegate-call", ChildJobID: "child-job",
+		Task: delegation.Task{ID: "research", Agent: "researcher", Objective: "research the API"},
+	}
+	executor := delegatedChildExecutor{app: &App{Store: store}}
+	report, recovered, err := executor.RecoverChild(context.Background(), execution)
+	if err != nil {
+		t.Fatalf("reconstruct report from terminal child Job: %v", err)
+	}
+	if !recovered {
+		t.Fatal("terminal child Job must reconstruct a report after report persistence was interrupted")
+	}
+	if report.Status != delegation.ReportCompleted || report.Summary != output {
+		t.Fatalf("reconstructed report = %+v, want completed report with original output", report)
+	}
+	if err := executor.ValidateTerminalChild(context.Background(), execution, report); err != nil {
+		t.Fatalf("validate reconstructed report against child Job: %v", err)
+	}
+}
+
+func TestValidateTerminalChildRejectsReportConflictingWithJobStatus(t *testing.T) {
+	store, err := sqlite.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+	if err := store.JobStart("child-job", "research the API", "", ""); err != nil {
+		t.Fatalf("start child Job: %v", err)
+	}
+	if err := store.JobEnd("child-job", "failed", 0, nil, "provider unavailable"); err != nil {
+		t.Fatalf("persist failed child Job: %v", err)
+	}
+
+	execution := delegation.Execution{
+		ParentJobID: "parent-job", ToolCallID: "delegate-call", ChildJobID: "child-job",
+		Task: delegation.Task{ID: "research", Agent: "researcher", Objective: "research the API"},
+	}
+	contradictory := delegation.Report{
+		Version: delegation.ContractVersion, TaskID: "research", Agent: "researcher",
+		Status: delegation.ReportCompleted, Summary: "Claimed success.",
+	}
+	executor := delegatedChildExecutor{app: &App{Store: store}}
+	if err := executor.ValidateTerminalChild(context.Background(), execution, contradictory); err == nil {
+		t.Fatal("terminal report that conflicts with the durable child Job must be rejected")
+	}
+}
