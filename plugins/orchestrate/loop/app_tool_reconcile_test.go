@@ -489,8 +489,11 @@ func TestResolveStaleExecutionRecoversAfterAuditAppendBeforeStepWrite(t *testing
 		t.Fatalf("failed Step write must leave the current generation blocked: %+v", row)
 	}
 
-	if err := app.ResolveStaleExecution(context.Background(), "job-reconcile", "publish", 1, "completed", detail); err != nil {
-		t.Fatalf("retry should finish the already-recorded decision: %v", err)
+	// Simulate a process restart: construct a fresh App and lock owner while
+	// retaining only the durable Store and EventLog state from the failed attempt.
+	restarted := &App{Store: store, EventLog: backend, JobLock: &countingLock{allow: true}}
+	if err := restarted.ResolveStaleExecution(context.Background(), "job-reconcile", "publish", 1, "completed", detail); err != nil {
+		t.Fatalf("restarted App should finish the already-recorded decision: %v", err)
 	}
 	row = store.steps["job-reconcile"]["publish"]
 	if row.Status != string(dag.Done) || row.Output != "release v1.2.3 published" || row.Generation != 2 {
