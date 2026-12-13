@@ -750,7 +750,7 @@ func TestWorkerRecoveryRequiresExplicitWorkspacePath(t *testing.T) {
 	w := &Worker{
 		Store: store, JobLock: coord.NewInProcessLock(), WorkspaceID: "workspace-a",
 		Concurrency: 1, PollInterval: time.Millisecond,
-		RunJob: func(context.Context, sqlite.QueuedJob, *coord.JobLease) error { return nil },
+		RunJob:    func(context.Context, sqlite.QueuedJob, *coord.JobLease) error { return nil },
 		ResumeJob: func(context.Context, sqlite.QueuedJob, *coord.JobLease) error { return nil },
 	}
 	err = w.Run(context.Background())
