@@ -679,3 +679,63 @@ func TestWorkerSkipsRecoveryWhenWorkspacePathDoesNotMatch(t *testing.T) {
 		t.Fatalf("mismatched Job status = %q, want running (no mutation)", status)
 	}
 }
+
+
+func TestWorkerRecoveryCursorSkipsLockedCandidateWithoutStarvingLaterJobs(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "recovery-cursor.db")
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	root := t.TempDir()
+	for _, id := range []string{"a-locked", "z-recoverable"} {
+		if err := store.ReserveJob(id, "task", "workspace-a", root); err != nil {
+			t.Fatal(err)
+		}
+		claimed, err := store.ClaimQueuedJobForWorkspace(id, "workspace-a")
+		if err != nil || !claimed {
+			t.Fatalf("claim %s: claimed=%v err=%v", id, claimed, err)
+		}
+		if err := store.StartClaimedJob(id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lock := coord.NewInProcessLock()
+	blocker, ok, err := coord.TryAcquireJobLease(context.Background(), lock, "a-locked", "another-worker")
+	if err != nil || !ok {
+		t.Fatalf("hold first candidate lease: acquired=%v err=%v", ok, err)
+	}
+	defer blocker.Release()
+
+	recovered := make(chan string, 1)
+	w := &Worker{
+		Store: store, JobLock: lock, WorkspaceID: "workspace-a", WorkspacePath: root,
+		Concurrency: 1, BatchSize: 1, PollInterval: time.Millisecond,
+		RunJob: func(context.Context, sqlite.QueuedJob, *coord.JobLease) error { return nil },
+		ResumeJob: func(_ context.Context, job sqlite.QueuedJob, _ *coord.JobLease) error {
+			if _, err := store.RecoverJob(job.ID); err != nil {
+				return err
+			}
+			recovered <- job.ID
+			return nil
+		},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	select {
+	case id := <-recovered:
+		if id != "z-recoverable" {
+			cancel()
+			t.Fatalf("recovered Job = %q, want z-recoverable", id)
+		}
+	case <-time.After(2 * time.Second):
+		cancel()
+		t.Fatal("later recoverable Job was starved by the locked first candidate")
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Worker.Run error = %v, want context.Canceled", err)
+	}
+}
