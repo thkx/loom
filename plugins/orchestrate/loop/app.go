@@ -161,7 +161,6 @@ func (a *App) RunReservedTask(parent context.Context, jobID, agentName, task str
 	if strings.TrimSpace(task) == "" {
 		return "", fmt.Errorf("task is required")
 	}
-	// Claiming reserves work; execution ownership begins only after this lock.
 	releaseJobLock, err := a.acquireJobLock(parent, jobID, "run reserved")
 	if err != nil {
 		return "", err
@@ -171,6 +170,24 @@ func (a *App) RunReservedTask(parent context.Context, jobID, agentName, task str
 			retErr = errors.Join(retErr, fmt.Errorf("run reserved %s: release Job lock: %w", jobID, err))
 		}
 	}()
+	return a.runReservedTaskLocked(parent, jobID, agentName, task)
+}
+
+// RunReservedTaskWithLease starts a queue-reserved Job while the Worker retains
+// the JobLock lease acquired before the durable queue claim. The caller owns
+// releasing the lease after this method and all worker-side finalization return.
+func (a *App) RunReservedTaskWithLease(parent context.Context, jobID, agentName, task string, lease *coord.JobLease) (string, error) {
+	if !lease.ValidFor(jobID) {
+		return "", fmt.Errorf("run reserved %s: caller does not hold a valid Job lock lease", jobID)
+	}
+	if strings.TrimSpace(task) == "" {
+		return "", fmt.Errorf("task is required")
+	}
+	return a.runReservedTaskLocked(parent, jobID, agentName, task)
+}
+
+// runReservedTaskLocked assumes the caller already owns the JobLock.
+func (a *App) runReservedTaskLocked(parent context.Context, jobID, agentName, task string) (string, error) {
 	starter, ok := a.Store.(interface{ StartClaimedJob(string) error })
 	if !ok {
 		return "", fmt.Errorf("store cannot start a claimed Job")
