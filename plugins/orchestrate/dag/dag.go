@@ -738,10 +738,7 @@ func (e *Executor) tryReplay(ctx context.Context, d *DAG, st *Step, generation i
 	result, err := eventlog.Replay(events)
 	if err != nil {
 		msg := recoveryBlockedPrefix + "prior session event log is malformed; refusing automatic replay because prior tool side effects cannot be ruled out: " + err.Error()
-		_, saveErr := commit(Failed, "", msg)
-		if saveErr != nil {
-			e.reportSaveError(d.JobID, st.ID, saveErr)
-		}
+		failReplay(msg)
 		return nil, true
 	}
 	if result.Complete {
@@ -774,10 +771,7 @@ func (e *Executor) tryReplay(ctx context.Context, d *DAG, st *Step, generation i
 			details = append(details, fmt.Sprintf("%s (%s; %s)", attempt.Name, attempt.ID, policy))
 		}
 		msg := recoveryBlockedPrefix + "tool outcome unknown; automatic replay is blocked pending reconciliation: " + strings.Join(details, "; ")
-		_, saveErr := commit(Failed, "", msg)
-		if saveErr != nil {
-			e.reportSaveError(d.JobID, st.ID, saveErr)
-		}
+		failReplay(msg)
 		return nil, true
 	}
 	return result.Messages, false
