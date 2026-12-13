@@ -85,10 +85,11 @@ func TestWorkerProcessHelper(t *testing.T) {
 
 	w := &worker.Worker{
 		Store:        store,
+		JobLock:      lock,
 		WorkspaceID:  "workspace-worker-process",
 		Concurrency:  1,
 		PollInterval: 2 * time.Millisecond,
-		RunJob: func(ctx context.Context, job sqlite.QueuedJob, _ *coord.JobLease) error {
+		RunJob: func(ctx context.Context, job sqlite.QueuedJob, lease *coord.JobLease) error {
 			if mode == "claimed" {
 				if err := os.WriteFile(ready, []byte("claimed"), 0o600); err != nil {
 					return err
