@@ -98,8 +98,9 @@ type DAG struct {
 	JobID string
 	Steps []*Step
 
-	mu    sync.RWMutex // 保护下面的 index 之外，还保护每个 *Step 的 Status/Output/Error 字段
-	index map[string]*Step
+	mu       sync.RWMutex // protects Step state, the completion barrier, and index lookups
+	index    map[string]*Step
+	finished bool // once completion wins the transition lock, later Steer requests are rejected
 }
 
 func New(jobID string, steps []*Step) (*DAG, error) {
@@ -286,16 +287,110 @@ func (d *DAG) Downstream(id string) []*Step {
 	return out
 }
 
-// Reset 对应 Steer：把一个步骤及其下游重置为 Pending，重新执行。
+// GenerationStepResetter atomically advances durable Step generations and clears
+// their current execution state. Implementations must leave all rows unchanged on error.
+type GenerationStepResetter interface {
+	ResetSteps(job string, ids []string) (map[string]int64, error)
+}
+
+// ResetPersistently serializes Steer with DAG completion checks. The durable reset
+// commits while the DAG state lock is held; memory is changed only after commit succeeds.
+// This deliberately holds the lock across the SQLite transaction: Steer is infrequent,
+// and observing a half-applied reset would be a correctness failure.
+func (d *DAG) ResetPersistently(id string, resetter GenerationStepResetter) error {
+	if resetter == nil {
+		return fmt.Errorf("persistent Step resetter is required")
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.finished {
+		return fmt.Errorf("DAG %s has already completed; Step reset is no longer accepted", d.JobID)
+	}
+	if _, ok := d.index[id]; !ok {
+		return fmt.Errorf("unknown DAG step %q", id)
+	}
+	affected := []*Step{d.index[id]}
+	affected = append(affected, d.downstreamLocked(id)...)
+	ids := make([]string, 0, len(affected))
+	for _, step := range affected {
+		ids = append(ids, step.ID)
+	}
+	generations, err := resetter.ResetSteps(d.JobID, ids)
+	if err != nil {
+		return fmt.Errorf("persist Steer reset for job %s step %s: %w", d.JobID, id, err)
+	}
+	for _, step := range affected {
+		generation, ok := generations[step.ID]
+		if !ok {
+			// The resetter contract requires a complete result. Treat a broken
+			// implementation as a fatal consistency error rather than guessing.
+			return fmt.Errorf("persistent reset omitted generation for step %s", step.ID)
+		}
+		step.Generation = generation
+		step.Status, step.Output, step.Error = Pending, "", ""
+	}
+	return nil
+}
+
+// FinishIfDone is the completion side of the Steer/finish barrier. Exactly one
+// transition wins: either Steer commits its reset first and this returns false,
+// or completion is recorded first and subsequent Steer requests are rejected.
+func (d *DAG) FinishIfDone() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.finished {
+		return true
+	}
+	for _, step := range d.Steps {
+		if step.Status != Done {
+			return false
+		}
+	}
+	d.finished = true
+	return true
+}
+
+// Reset is retained for in-memory DAG construction/tests. Runtime Steer must use
+// ResetPersistently so a process restart cannot resurrect the pre-Steer state.
 func (d *DAG) Reset(id string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.finished {
+		return
+	}
 	if s, ok := d.index[id]; ok {
 		s.Status, s.Output, s.Error = Pending, "", ""
 	}
-	for _, s := range d.Downstream(id) {
+	for _, s := range d.downstreamLocked(id) {
 		s.Status, s.Output, s.Error = Pending, "", ""
 	}
+}
+
+func (d *DAG) downstreamLocked(id string) []*Step {
+	affected := map[string]bool{id: true}
+	changed := true
+	for changed {
+		changed = false
+		for _, s := range d.Steps {
+			if affected[s.ID] {
+				continue
+			}
+			for _, dep := range s.DependsOn {
+				if affected[dep] {
+					affected[s.ID] = true
+					changed = true
+					break
+				}
+			}
+		}
+	}
+	var out []*Step
+	for _, s := range d.Steps {
+		if affected[s.ID] && s.ID != id {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // AgentRunner 是执行一个步骤需要的能力：内核 session.Agent 的最小子集。
@@ -396,7 +491,10 @@ func (e *Executor) Run(parent context.Context, d *DAG) (failed *Step, err error)
 		return nil, err
 	}
 
-	for !d.Done() {
+	for {
+		if d.FinishIfDone() {
+			return nil, nil
+		}
 		batch := d.Ready()
 		if len(batch) == 0 {
 			if f := d.Failed(); f != nil {
@@ -421,7 +519,6 @@ func (e *Executor) Run(parent context.Context, d *DAG) (failed *Step, err error)
 			return
 		}
 	}
-	return nil, nil
 }
 
 func (e *Executor) runOne(ctx context.Context, d *DAG, st *Step) {
