@@ -193,7 +193,6 @@ func (s *Store) ListQueuedJobsForWorkspaceAfter(workspaceID string, after Queued
 	return jobs, next, nil
 }
 
-
 // ListRecoverableJobsForWorkspacePage returns a bounded FIFO page of abandoned
 // Jobs. The first page captures a high-water tuple so newly arriving Jobs cannot
 // extend the current scan indefinitely.
