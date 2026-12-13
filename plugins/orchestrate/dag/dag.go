@@ -853,6 +853,12 @@ func stepSessionID(jobID, stepID string, generation int64) string {
 	return fmt.Sprintf("%s:%s:generation:%d", jobID, stepID, generation)
 }
 
+// SessionIDForStep exposes the durable EventLog identity used by the Executor so
+// recovery and reconciliation code can inspect the exact generation that ran.
+func SessionIDForStep(jobID, stepID string, generation int64) string {
+	return stepSessionID(jobID, stepID, generation)
+}
+
 // save 返回 SaveStep 的错误（而不是像之前那样直接丢弃），调用方（runOne）必须检查
 // 这个返回值——持久化失败时内存状态和落盘状态就已经不一致了，不能假装什么都没发生。
 func (e *Executor) save(job string, st *Step, status Status, output, errMsg string, generation int64) error {
