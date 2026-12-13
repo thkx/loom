@@ -134,6 +134,63 @@ func TestWorkerBoundsConcurrencyAndDrainsOnCancel(t *testing.T) {
 	}
 }
 
+func TestWorkerStopsIntakeAndDrainsClaimedJobOnShutdown(t *testing.T) {
+	q := newMemoryQueue("first", "second")
+	started := make(chan struct{})
+	release := make(chan struct{})
+	w := &Worker{
+		Store: q, JobLock: coord.NewInProcessLock(),
+		Concurrency: 1, BatchSize: 1, PollInterval: time.Millisecond,
+		RunJob: func(ctx context.Context, job sqlite.QueuedJob, lease *coord.JobLease) error {
+			if !lease.ValidFor(job.ID) {
+				return errors.New("runner received an invalid Job lease")
+			}
+			if job.ID != "first" {
+				return fmt.Errorf("unexpected Job dispatched after shutdown: %s", job.ID)
+			}
+			close(started)
+			<-release
+			if err := ctx.Err(); err != nil {
+				return fmt.Errorf("running Job context was cancelled during graceful shutdown: %w", err)
+			}
+			return nil
+		},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		cancel()
+		t.Fatal("Worker did not start the first Job")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		close(release)
+		t.Fatalf("Worker returned before the claimed Job drained: %v", err)
+	case <-time.After(30 * time.Millisecond):
+	}
+
+	close(release)
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Worker.Run error = %v, want context.Canceled", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Worker did not return after the claimed Job drained")
+	}
+	if got := q.status("second"); got != "queued" {
+		t.Fatalf("second Job status after shutdown = %q, want queued", got)
+	}
+	if got := q.status("first"); got != "claimed" {
+		t.Fatalf("first Job status after successful drain = %q, want claimed", got)
+	}
+}
+
 func TestWorkerPanicMarksClaimedJobFailed(t *testing.T) {
 	q := newMemoryQueue("panic")
 	w := &Worker{Store: q, JobLock: coord.NewInProcessLock(), Concurrency: 1, PollInterval: time.Millisecond, RunJob: func(_ context.Context, _ sqlite.QueuedJob, _ *coord.JobLease) error {
