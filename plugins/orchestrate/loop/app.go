@@ -103,10 +103,9 @@ type App struct {
 	// 不合并成一个大接口（docs/TEAM_PROFILE.md 第2.1节的教训）。
 	EventLog eventlog.Backend
 
-	// runningDAGs 记录正在运行的 job -> *dag.DAG，供 Steer 判断一个 jobID 当前是不是
-	// 动态规划任务（见 Steer 方法的说明：这张表是 Tier1/Tier3 Steer 统一判断的依据）。
-	// 由运行 runDAG/Resume 的 goroutine 写（trackDAG/untrackDAG），由处理 Steer 请求的
-	// goroutine（通常是 ctl HTTP handler）读——跨 goroutine，必须加锁，dagMu 就是干这个的。
+	// runningDAGs 记录正在运行的 job -> *dag.DAG，供 Steer 定位当前执行计划。
+	// replanningDAGs 标记初始持久化或 Replan 发布期间的短暂转换窗口；Steer 在此期间
+	// 明确拒绝请求，避免操作尚未发布或已经过期的 DAG。两张表由 dagMu 共同保护。
 	dagMu          sync.Mutex
 	runningDAGs    map[string]*dag.DAG
 	replanningDAGs map[string]bool
