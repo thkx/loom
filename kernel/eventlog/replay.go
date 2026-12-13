@@ -208,6 +208,9 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 				pending = nil
 			}
 
+		case api.EventStaleExecutionReconciled:
+			// Operator audit record about a prior generation; it is not conversation history.
+
 		case api.EventStepBoundary:
 			// 纯粹的标记，不影响回放逻辑（docs/SESSION_LOG.md 2.1节）。
 
