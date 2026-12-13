@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/thkx/loom/kernel/coord"
 	"github.com/thkx/loom/plugins/store/sqlite"
 )
 
@@ -16,7 +17,7 @@ func TestWorkerRunnerErrorMarksClaimedJobFailed(t *testing.T) {
 	w := &Worker{
 		Store: q, Concurrency: 1, PollInterval: time.Millisecond,
 		OnError: func(err error) { reported <- err },
-		RunJob: func(context.Context, sqlite.QueuedJob) error {
+		RunJob: func(context.Context, sqlite.QueuedJob, _ *coord.JobLease) error {
 			return errors.New("provider unavailable")
 		},
 	}
@@ -179,7 +180,7 @@ func TestWorkerWithCanceledContextLeavesQueuedJobUnclaimed(t *testing.T) {
 	cancel()
 	w := &Worker{
 		Store: q, Concurrency: 1, PollInterval: time.Millisecond,
-		RunJob: func(context.Context, sqlite.QueuedJob) error {
+		RunJob: func(context.Context, sqlite.QueuedJob, _ *coord.JobLease) error {
 			t.Fatal("runner must not execute for an already-canceled worker")
 			return nil
 		},
