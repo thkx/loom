@@ -458,6 +458,50 @@ func TestResolveStaleExecutionIsIdempotent(t *testing.T) {
 	}
 }
 
+
+type failOnceStepSaver struct {
+	*fakeJobStore
+	fail bool
+}
+
+func (f *failOnceStepSaver) SaveStepAtGeneration(job, id, agent, input, status, output, errMsg string, dependsOn []string, generation int64) error {
+	if f.fail {
+		f.fail = false
+		return errors.New("simulated Step persistence failure")
+	}
+	return f.fakeJobStore.SaveStepAtGeneration(job, id, agent, input, status, output, errMsg, dependsOn, generation)
+}
+
+func TestResolveStaleExecutionRecoversAfterAuditAppendBeforeStepWrite(t *testing.T) {
+	store, backend, sessionID := staleExecutionFixture(t)
+	flaky := &failOnceStepSaver{fakeJobStore: store, fail: true}
+	app := &App{Store: flaky, EventLog: backend, JobLock: &countingLock{allow: true}}
+	detail := "verified that old result satisfies the current goal"
+
+	err := app.ResolveStaleExecution(context.Background(), "job-reconcile", "publish", 1, "completed", detail)
+	if err == nil || !strings.Contains(err.Error(), "simulated Step persistence failure") {
+		t.Fatalf("expected simulated Step write failure, got %v", err)
+	}
+	if got := len(backend.rows[sessionID]); got != 2 {
+		t.Fatalf("audit decision should be durable exactly once after first attempt, got %d events", got)
+	}
+	row := store.steps["job-reconcile"]["publish"]
+	if row.Status != string(dag.Failed) || !dag.IsRecoveryBlockedError(row.Error) {
+		t.Fatalf("failed Step write must leave the current generation blocked: %+v", row)
+	}
+
+	if err := app.ResolveStaleExecution(context.Background(), "job-reconcile", "publish", 1, "completed", detail); err != nil {
+		t.Fatalf("retry should finish the already-recorded decision: %v", err)
+	}
+	row = store.steps["job-reconcile"]["publish"]
+	if row.Status != string(dag.Done) || row.Output != "release v1.2.3 published" || row.Generation != 2 {
+		t.Fatalf("retry did not apply the durable decision: %+v", row)
+	}
+	if got := len(backend.rows[sessionID]); got != 2 {
+		t.Fatalf("retry duplicated durable audit decision: got %d events", got)
+	}
+}
+
 func TestResolveStaleExecutionDoesNotReapplyDecisionAfterStepAdvances(t *testing.T) {
 	store, backend, _ := staleExecutionFixture(t)
 	app := &App{Store: store, EventLog: backend, JobLock: &countingLock{allow: true}}
