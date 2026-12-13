@@ -455,8 +455,9 @@ type StepSaver interface {
 	LoadSteps(job string) (map[string]StepRow, error)
 }
 
-// GenerationStepSaver adds compare-and-swap persistence for active execution attempts.
-// A stale generation must be rejected rather than overwriting the current Step row.
+// GenerationStepSaver adds update-only compare-and-swap persistence for active execution attempts.
+// The Step row must already exist (normally via AtomicPlanSaver.SavePlan); a missing row or
+// mismatched generation is rejected so a stale execution cannot recreate a replanned Step.
 type GenerationStepSaver interface {
 	SaveStepAtGeneration(job, id, agent, input, status, output, errMsg string, dependsOn []string, generation int64) error
 	ResetSteps(job string, ids []string) (map[string]int64, error)
