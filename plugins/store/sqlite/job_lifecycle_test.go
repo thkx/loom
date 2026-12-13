@@ -288,6 +288,20 @@ func TestJobEndRequiresDelegatedChildrenToBeTerminal(t *testing.T) {
 		t.Fatal("parent Job completed while delegated task and child Job were running")
 	}
 
+	// Simulate a contradictory persisted snapshot: the delegation report says
+	// completed, but the child Job itself is still running. The Job table remains
+	// authoritative for whether child execution has actually terminated.
+	report := &delegation.Report{
+		Version: delegation.ContractVersion, TaskID: "research", Agent: "researcher",
+		Status: delegation.ReportCompleted, Summary: "research complete",
+	}
+	if err := store.UpdateDelegationExecution("parent-job", "delegate-call", "research", delegation.ExecutionCompleted, report); err != nil {
+		t.Fatalf("persist terminal delegation report fixture: %v", err)
+	}
+	if err := store.JobEnd("parent-job", "done", 0, "premature", ""); err == nil {
+		t.Fatal("parent Job completed while its child Job was still running despite a terminal report")
+	}
+
 	if err := store.JobEnd("child-job", "done", 0, "research complete", ""); err != nil {
 		t.Fatalf("finish child Job: %v", err)
 	}
