@@ -458,7 +458,6 @@ func TestResolveStaleExecutionIsIdempotent(t *testing.T) {
 	}
 }
 
-
 type failOnceStepSaver struct {
 	*fakeJobStore
 	fail bool
