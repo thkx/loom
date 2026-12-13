@@ -88,9 +88,10 @@ type Step struct {
 	Input     string // 任务描述；执行前会把上游输出拼进去
 	DependsOn []string
 
-	Status Status
-	Output string
-	Error  string
+	Status     Status
+	Output     string
+	Error      string
+	Generation int64
 }
 
 type DAG struct {
@@ -165,9 +166,10 @@ func (d *DAG) Get(id string) (*Step, bool) {
 
 // StepState 是 Status/Output/Error 的一次性快照，替代直接读 *Step 的这三个字段。
 type StepState struct {
-	Status Status
-	Output string
-	Error  string
+	Status     Status
+	Output     string
+	Error      string
+	Generation int64
 }
 
 // State 原子地读出一个步骤当前的 Status/Output/Error；步骤不存在时第二个返回值是 false。
@@ -178,7 +180,7 @@ func (d *DAG) State(id string) (StepState, bool) {
 	if !ok {
 		return StepState{}, false
 	}
-	return StepState{Status: s.Status, Output: s.Output, Error: s.Error}, true
+	return StepState{Status: s.Status, Output: s.Output, Error: s.Error, Generation: s.Generation}, true
 }
 
 // SetRunning/SetDone/SetFailed 是 Step 状态转换的唯一入口（配合包注释），Executor 用它们
@@ -306,6 +308,7 @@ type StepRow struct {
 	Agent, Input          string
 	Status, Output, Error string
 	DependsOn             []string
+	Generation            int64
 }
 
 // StepSaver 由 store 插件实现，用于 resume。sqlite.Store 实现了这个接口。
