@@ -670,7 +670,7 @@ func TestLateUnknownExecutionBlocksSteeredGeneration(t *testing.T) {
 	if err := d.ResetPersistently("a", generationResetterStub{generation: 1}); err != nil {
 		t.Fatal(err)
 	}
-	exec := &Executor{Agents: map[string]AgentRunner{"unknown": unknownOutcomeRunner{}}}
+	exec := &Executor{Agents: map[string]AgentRunner{"unknown": unknownToolOutcomeRunnerForRecoveryTest{}}}
 	exec.runOne(context.Background(), d, d.Steps[0], started.Generation)
 	state, _ := d.State("a")
 	if state.Generation != 1 || state.Status != Failed || !IsRecoveryBlockedError(state.Error) {
