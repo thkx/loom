@@ -562,12 +562,31 @@ func (e *Executor) persistPlan(d *DAG) error {
 	return nil
 }
 
-func (e *Executor) Run(parent context.Context, d *DAG) (failed *Step, err error) {
+// Prepare durably publishes the complete plan and loads its current generations.
+// Callers that expose a DAG to concurrent Steer requests should prepare it first.
+func (e *Executor) Prepare(d *DAG) error {
+	return e.persistPlan(d)
+}
+
+// Run executes a DAG, preparing its durable plan before the first Step starts.
+func (e *Executor) Run(parent context.Context, d *DAG) (*Step, error) {
+	return e.run(parent, d, false)
+}
+
+// RunPrepared executes a DAG whose plan has already been durably prepared.
+// The caller must not mutate the plan between Prepare and RunPrepared.
+func (e *Executor) RunPrepared(parent context.Context, d *DAG) (*Step, error) {
+	return e.run(parent, d, true)
+}
+
+func (e *Executor) run(parent context.Context, d *DAG, prepared bool) (failed *Step, err error) {
 	ctx, span := trace.Start(parent, "dag.Executor.Run", trace.Attr("job", d.JobID), trace.Attr("steps", len(d.Steps)))
 	defer func() { span.End(err) }()
 
-	if err := e.persistPlan(d); err != nil {
-		return nil, err
+	if !prepared {
+		if err := e.persistPlan(d); err != nil {
+			return nil, err
+		}
 	}
 
 	for {
