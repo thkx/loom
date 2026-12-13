@@ -139,16 +139,23 @@ func (w *Worker) Run(ctx context.Context) error {
 	execute := func(job sqlite.QueuedJob, lease *coord.JobLease, runner Runner, manageFailure bool) {
 		defer wg.Done()
 		defer func() {
+			var panicReport error
 			if recovered := recover(); recovered != nil {
 				_, err := w.Store.FailRunningJob(job.ID, "worker panic")
 				if err != nil {
 					signalFatal(fmt.Errorf("persist panic failure for Job %s: %w (panic: %v)", job.ID, err, recovered))
 				} else {
-					report(fmt.Errorf("worker panic for Job %s: %v\n%s", job.ID, recovered, debug.Stack()))
+					panicReport = fmt.Errorf("worker panic for Job %s: %v\n%s", job.ID, recovered, debug.Stack())
 				}
 			}
+			// Never call user-provided error reporting while holding the Job lease
+			// or a worker slot. OnError may block indefinitely; cleanup and lock
+			// release must not depend on callback latency.
 			_ = releaseLease(lease, job.ID, "after execution")
 			<-slots
+			if panicReport != nil {
+				go report(panicReport)
+			}
 		}()
 		runContext := jobContext
 		cancel := func() {}
