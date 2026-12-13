@@ -475,6 +475,14 @@ func (s *Store) JobEnd(id, status string, spent float64, result any, errMsg stri
 		if running != 0 {
 			return fmt.Errorf("cannot complete job %s while %d steps are still running", id, running)
 		}
+		var unfinishedDelegations int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM delegation_tasks
+			WHERE parent_job=? AND status IN ('planned','running')`, id).Scan(&unfinishedDelegations); err != nil {
+			return fmt.Errorf("inspect unfinished delegated tasks before completing job %s: %w", id, err)
+		}
+		if unfinishedDelegations != 0 {
+			return fmt.Errorf("cannot complete job %s while %d delegated tasks are unfinished", id, unfinishedDelegations)
+		}
 	} else if _, err := tx.Exec(`UPDATE steps SET status='pending', updated_at=?
 		WHERE job=? AND status='running'`, time.Now().Unix(), id); err != nil {
 		return fmt.Errorf("reset running steps while finishing job %s: %w", id, err)
