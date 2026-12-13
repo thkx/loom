@@ -759,3 +759,70 @@ func TestWorkerRecoveryRequiresExplicitWorkspacePath(t *testing.T) {
 		t.Fatalf("Worker.Run error = %v, want explicit workspace path validation error", err)
 	}
 }
+
+
+func TestWorkerMarksFailedRecoveryAttemptAndDoesNotHotRetry(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "recovery-failure.db")
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	root := t.TempDir()
+	if err := store.ReserveJob("recovery-fails", "task", "workspace-a", root); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := store.ClaimQueuedJobForWorkspace("recovery-fails", "workspace-a")
+	if err != nil || !claimed {
+		t.Fatalf("claim abandoned Job: claimed=%v err=%v", claimed, err)
+	}
+	if err := store.StartClaimedJob("recovery-fails"); err != nil {
+		t.Fatal(err)
+	}
+
+	var calls atomic.Int32
+	w := &Worker{
+		Store: store, JobLock: coord.NewInProcessLock(), WorkspaceID: "workspace-a", WorkspacePath: root,
+		Concurrency: 1, BatchSize: 1, PollInterval: time.Millisecond,
+		RunJob: func(context.Context, sqlite.QueuedJob, *coord.JobLease) error { return nil },
+		ResumeJob: func(context.Context, sqlite.QueuedJob, *coord.JobLease) error {
+			calls.Add(1)
+			return errors.New("recovery precondition failed")
+		},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	deadline := time.After(2 * time.Second)
+	for {
+		status, err := store.JobStatus("recovery-fails")
+		if err != nil {
+			cancel()
+			t.Fatal(err)
+		}
+		if status == "failed" {
+			break
+		}
+		select {
+		case <-deadline:
+			cancel()
+			t.Fatal("failed recovery attempt was not persisted")
+		case <-time.After(time.Millisecond):
+		}
+	}
+	time.Sleep(30 * time.Millisecond)
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Worker.Run error = %v, want context.Canceled", err)
+	}
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("automatic recovery calls = %d, want exactly 1 after failure", got)
+	}
+	status, err := store.JobStatus("recovery-fails")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != "failed" {
+		t.Fatalf("Job status = %q, want failed", status)
+	}
+}
