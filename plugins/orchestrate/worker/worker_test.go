@@ -135,7 +135,7 @@ func TestWorkerBoundsConcurrencyAndDrainsOnCancel(t *testing.T) {
 
 func TestWorkerPanicMarksClaimedJobFailed(t *testing.T) {
 	q := newMemoryQueue("panic")
-	w := &Worker{Store: q, JobLock: coord.NewInProcessLock(), Concurrency: 1, PollInterval: time.Millisecond, RunJob: func(context.Context, sqlite.QueuedJob, _ *coord.JobLease) error {
+	w := &Worker{Store: q, JobLock: coord.NewInProcessLock(), Concurrency: 1, PollInterval: time.Millisecond, RunJob: func(_ context.Context, _ sqlite.QueuedJob, _ *coord.JobLease) error {
 		panic("unexpected")
 	}}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -175,7 +175,7 @@ func TestSeparateWorkersShareAtomicSQLiteClaim(t *testing.T) {
 	var calls atomic.Int32
 	started := make(chan struct{}, 2)
 	release := make(chan struct{})
-	runner := func(context.Context, sqlite.QueuedJob, _ *coord.JobLease) error {
+	runner := func(_ context.Context, _ sqlite.QueuedJob, _ *coord.JobLease) error {
 		calls.Add(1)
 		started <- struct{}{}
 		<-release
@@ -318,7 +318,7 @@ func TestNewWorkerDoesNotAutomaticallyRetryPreviouslyRunningJob(t *testing.T) {
 	var calls atomic.Int32
 	w := &Worker{
 		Store: store, JobLock: coord.NewInProcessLock(), WorkspaceID: "workspace-a", Concurrency: 1, PollInterval: 2 * time.Millisecond,
-		RunJob: func(context.Context, sqlite.QueuedJob, _ *coord.JobLease) error {
+		RunJob: func(_ context.Context, _ sqlite.QueuedJob, _ *coord.JobLease) error {
 			calls.Add(1)
 			return nil
 		},
