@@ -703,10 +703,17 @@ func (a *App) resumeLocked(parent context.Context, jobID string) (result string,
 	ctx, _ := a.Sess.Start(traceCtx, jobID)
 	ctx = api.WithJobID(ctx, jobID)
 	defer a.Sess.Done(jobID)
-	a.trackDAG(jobID, d)
+	a.trackDAGForPreparation(jobID, d)
 	defer a.untrackDAG(jobID)
+	exec := a.buildExecutor()
+	if err := exec.Prepare(d); err != nil {
+		return "", a.finishJob(jobID, terminalJobStatus(err), 0, nil, err)
+	}
+	if err := a.finishDAGReplan(jobID, d, d, true); err != nil {
+		return "", a.finishJob(jobID, "failed", 0, nil, err)
+	}
 
-	out, err := a.execWithReplan(ctx, d, task)
+	out, err := a.execWithReplan(ctx, d, task, exec)
 	if err != nil {
 		return "", a.finishJob(jobID, terminalJobStatus(err), 0, nil, err)
 	}
