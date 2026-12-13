@@ -244,6 +244,7 @@ func (w *Worker) Run(ctx context.Context) error {
 			if w.ResumeJob != nil {
 				if recoveryStore, ok := w.Store.(RecoveryStore); ok {
 					var candidates []sqlite.QueuedJob
+					var scanErr error
 					if paged, ok := w.Store.(RecoverablePageStore); ok {
 						var next sqlite.RecoverableJobCursor
 						candidates, next, scanErr = paged.ListRecoverableJobsForWorkspacePage(w.WorkspaceID, recoveryPageCursor, limit)
