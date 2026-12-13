@@ -38,6 +38,10 @@ type RecoveryStore interface {
 	JobWorkspace(id string) (string, string, error)
 }
 
+type RecoverablePageStore interface {
+	ListRecoverableJobsForWorkspacePage(workspaceID string, after sqlite.RecoverableJobCursor, limit int) ([]sqlite.QueuedJob, sqlite.RecoverableJobCursor, error)
+}
+
 type Worker struct {
 	Store QueueStore
 	// ResumeJob is optional. When configured, abandoned claimed/running Jobs are
@@ -102,6 +106,7 @@ func (w *Worker) Run(ctx context.Context) error {
 	slots := make(chan struct{}, concurrency)
 	var wg sync.WaitGroup
 	recoveryCursor := ""
+	var recoveryPageCursor sqlite.RecoverableJobCursor
 	var queueCursor sqlite.QueuedJobCursor
 	fatalRelease := make(chan error, 1)
 	signalFatal := func(err error) {
@@ -238,15 +243,26 @@ func (w *Worker) Run(ctx context.Context) error {
 			// then re-read lifecycle and workspace state before invoking Resume.
 			if w.ResumeJob != nil {
 				if recoveryStore, ok := w.Store.(RecoveryStore); ok {
-					candidates, scanErr := recoveryStore.ListRecoverableJobsForWorkspaceAfter(w.WorkspaceID, recoveryCursor, limit)
+					var candidates []sqlite.QueuedJob
+					if paged, ok := w.Store.(RecoverablePageStore); ok {
+						var next sqlite.RecoverableJobCursor
+						candidates, next, scanErr = paged.ListRecoverableJobsForWorkspacePage(w.WorkspaceID, recoveryPageCursor, limit)
+						if len(candidates) == 0 {
+							recoveryPageCursor = sqlite.RecoverableJobCursor{}
+						} else {
+							recoveryPageCursor = next
+						}
+					} else {
+						candidates, scanErr = recoveryStore.ListRecoverableJobsForWorkspaceAfter(w.WorkspaceID, recoveryCursor, limit)
+						if len(candidates) == 0 {
+							recoveryCursor = ""
+						} else {
+							recoveryCursor = candidates[len(candidates)-1].ID
+						}
+					}
 					if scanErr != nil {
 						wg.Wait()
 						return fmt.Errorf("list recoverable Jobs: %w", scanErr)
-					}
-					if len(candidates) == 0 {
-						recoveryCursor = ""
-					} else {
-						recoveryCursor = candidates[len(candidates)-1].ID
 					}
 					for _, candidate := range candidates {
 						if err := checkFatalRelease(); err != nil {
