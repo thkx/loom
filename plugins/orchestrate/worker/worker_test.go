@@ -980,7 +980,6 @@ func TestWorkerMarksFailedRecoveryAttemptAndDoesNotHotRetry(t *testing.T) {
 	}
 }
 
-
 type failFirstReleaseLocker struct {
 	mu          sync.Mutex
 	inner       *coord.InProcessLock
