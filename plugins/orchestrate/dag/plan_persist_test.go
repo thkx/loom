@@ -2,6 +2,7 @@ package dag
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 
@@ -35,6 +36,30 @@ func (r *planRecorder) LoadSteps(job string) (map[string]StepRow, error) {
 		rows[id] = row
 	}
 	return rows, nil
+}
+
+type generationOnlyPlanRecorder struct {
+	*planRecorder
+}
+
+func (r *generationOnlyPlanRecorder) SaveStepAtGeneration(job, id, agent, input, status, output, errMsg string, dependsOn []string, generation int64) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	row, ok := r.rows[id]
+	if !ok {
+		return errors.New("generation update requires an existing Step row")
+	}
+	if row.Generation != generation {
+		return errors.New("stale Step generation")
+	}
+	row.Agent = agent
+	row.Input = input
+	row.Status = status
+	row.Output = output
+	row.Error = errMsg
+	row.DependsOn = append([]string(nil), dependsOn...)
+	r.rows[id] = row
+	return nil
 }
 
 type planCheckingRunner struct {
@@ -85,5 +110,34 @@ func TestExecutorPersistsCompletePlanBeforeRunningAgents(t *testing.T) {
 	}
 	if rows["inspect"].Status != string(Done) || rows["later"].Status != string(Done) {
 		t.Fatalf("expected both steps to be persisted as done: %+v", rows)
+	}
+}
+
+func TestExecutorSeedsLegacyPlanBeforeGenerationGuardedUpdates(t *testing.T) {
+	recorder := &generationOnlyPlanRecorder{planRecorder: newPlanRecorder()}
+	d, err := New("plan-job", []*Step{
+		{ID: "inspect", Agent: "worker", Input: "inspect source"},
+		{ID: "later", Agent: "worker", Input: "prepare final report", DependsOn: []string{"inspect"}},
+	})
+	if err != nil {
+		t.Fatalf("create DAG: %v", err)
+	}
+	exec := &Executor{
+		Agents: map[string]AgentRunner{"worker": planCheckingRunner{recorder: recorder.planRecorder, t: t}},
+		Saver:  recorder,
+	}
+	failed, err := exec.Run(context.Background(), d)
+	if err != nil {
+		t.Fatalf("run DAG with legacy generation saver: %v", err)
+	}
+	if failed != nil {
+		t.Fatalf("unexpected failed step: %s", failed.ID)
+	}
+	rows, err := recorder.LoadSteps("plan-job")
+	if err != nil {
+		t.Fatalf("load persisted plan: %v", err)
+	}
+	if rows["inspect"].Status != string(Done) || rows["later"].Status != string(Done) {
+		t.Fatalf("expected both generation-guarded updates to persist: %+v", rows)
 	}
 }

@@ -563,7 +563,12 @@ func (e *Executor) persistPlan(d *DAG) error {
 		if _, exists := rows[st.ID]; exists {
 			continue
 		}
-		if err := e.save(d.JobID, st, Pending, "", "", st.Generation); err != nil {
+		if st.Generation != 0 {
+			return fmt.Errorf("cannot seed missing legacy Step %s at generation %d", st.ID, st.Generation)
+		}
+		// SaveStep is the creation path for legacy savers. A generation-aware
+		// saver may deliberately implement SaveStepAtGeneration as update-only.
+		if err := e.Saver.SaveStep(d.JobID, st.ID, st.Agent, st.Input, string(Pending), "", "", st.DependsOn); err != nil {
 			e.reportSaveError(d.JobID, st.ID, err)
 			return fmt.Errorf("persist DAG plan step %s: %w", st.ID, err)
 		}
