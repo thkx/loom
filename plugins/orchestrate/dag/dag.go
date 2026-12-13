@@ -681,7 +681,7 @@ func (e *Executor) runOne(ctx context.Context, d *DAG, st *Step, generations ...
 		// Require reconciliation before any new execution, even when the Agent
 		// returned a successful result.
 		if current, ok := d.State(st.ID); ok && current.Generation != generation && current.Status == Pending {
-			blockedMsg := recoveryBlockedPrefix + fmt.Sprintf("previous generation %d completed after generation %d was steered; its external side effects must be reconciled before re-execution: %s", generation, current.Generation, out)
+			blockedMsg := recoveryBlockedPrefix + fmt.Sprintf("previous generation %d completed after generation %d was steered; its external side effects must be reconciled before re-execution", generation, current.Generation)
 			blocked, err := d.TransitionAtGeneration(st.ID, current.Generation, Failed, "", blockedMsg, func() error {
 				return e.save(d.JobID, st, Failed, "", blockedMsg, current.Generation)
 			})
