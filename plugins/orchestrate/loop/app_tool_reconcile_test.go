@@ -150,8 +150,8 @@ func TestResolveToolAttemptUsesPriorGenerationAfterSteer(t *testing.T) {
 		t.Fatalf("prior generation still has unresolved attempts: %+v", replayed.UnknownToolAttempts)
 	}
 	row = store.steps["job-reconcile"]["publish"]
-	if row.Status != string(dag.Pending) || row.Error != "" || row.Generation != 2 {
-		t.Fatalf("reconciliation should reopen the current generation without changing its identity: %+v", row)
+	if row.Status != string(dag.Failed) || !dag.IsRecoveryBlockedError(row.Error) || row.Generation != 2 {
+		t.Fatalf("resolving prior-generation tool attempts must not release the current generation: %+v", row)
 	}
 }
 
