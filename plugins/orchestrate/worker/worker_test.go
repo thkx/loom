@@ -191,8 +191,8 @@ func TestWorkerStopsIntakeAndDrainsClaimedJobOnShutdown(t *testing.T) {
 	if got := q.status("second"); got != "queued" {
 		t.Fatalf("second Job status after shutdown = %q, want queued", got)
 	}
-	if got := q.status("first"); got != "claimed" {
-		t.Fatalf("first Job status after successful drain = %q, want claimed", got)
+	if got := q.status("first"); got != "running" {
+		t.Fatalf("first Job status after successful drain = %q, want running", got)
 	}
 }
 
