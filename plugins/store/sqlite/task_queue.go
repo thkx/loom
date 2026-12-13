@@ -28,6 +28,14 @@ type QueuedJobCursor struct {
 	MaxRowID     int64
 }
 
+// RecoverableJobCursor bounds one recovery scan to the FIFO snapshot present on its first page.
+type RecoverableJobCursor struct {
+	CreatedAt int64
+	RowID int64
+	MaxCreatedAt int64
+	MaxRowID int64
+}
+
 // ReserveJob durably records a task before classification or model execution.
 // A duplicate ID is rejected; callers must not silently replace an existing Job.
 func (s *Store) ReserveJob(id, task, workspaceID, workspacePath string) error {
@@ -181,6 +189,53 @@ func (s *Store) ListQueuedJobsForWorkspaceAfter(workspaceID string, after Queued
 	}
 	if err := rows.Err(); err != nil {
 		return nil, after, fmt.Errorf("iterate queued Jobs after cursor: %w", err)
+	}
+	return jobs, next, nil
+}
+
+
+// ListRecoverableJobsForWorkspacePage returns a bounded FIFO page of abandoned
+// Jobs. The first page captures a high-water tuple so newly arriving Jobs cannot
+// extend the current scan indefinitely.
+func (s *Store) ListRecoverableJobsForWorkspacePage(workspaceID string, after RecoverableJobCursor, limit int) ([]QueuedJob, RecoverableJobCursor, error) {
+	if limit <= 0 {
+		return nil, after, fmt.Errorf("recovery scan limit must be positive")
+	}
+	if after.MaxRowID == 0 {
+		if err := s.DB.QueryRow(`SELECT COALESCE((SELECT created_at FROM jobs
+				WHERE status IN ('claimed','running') AND workspace_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1),0),
+			COALESCE((SELECT rowid FROM jobs
+				WHERE status IN ('claimed','running') AND workspace_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1),0)`,
+			workspaceID, workspaceID).Scan(&after.MaxCreatedAt, &after.MaxRowID); err != nil {
+			return nil, after, fmt.Errorf("capture recoverable Job scan boundary: %w", err)
+		}
+	}
+	rows, err := s.DB.Query(`SELECT id,task,agent,workspace_id,workspace_path,created_at,rowid
+		FROM jobs
+		WHERE status IN ('claimed','running') AND workspace_id=?
+			AND (created_at<? OR (created_at=? AND rowid<=?))
+			AND (created_at>? OR (created_at=? AND rowid>?))
+		ORDER BY created_at,rowid
+		LIMIT ?`, workspaceID, after.MaxCreatedAt, after.MaxCreatedAt, after.MaxRowID, after.CreatedAt, after.CreatedAt, after.RowID, limit)
+	if err != nil {
+		return nil, after, fmt.Errorf("list recoverable Jobs after cursor: %w", err)
+	}
+	defer rows.Close()
+	jobs := make([]QueuedJob, 0, limit)
+	next := after
+	for rows.Next() {
+		var job QueuedJob
+		var createdAt int64
+		if err := rows.Scan(&job.ID, &job.Task, &job.AgentName, &job.WorkspaceID, &job.WorkspacePath, &createdAt, &job.QueueRowID); err != nil {
+			return nil, after, fmt.Errorf("scan recoverable Job after cursor: %w", err)
+		}
+		job.CreatedAt = time.Unix(createdAt, 0)
+		jobs = append(jobs, job)
+		next.CreatedAt = createdAt
+		next.RowID = job.QueueRowID
+	}
+	if err := rows.Err(); err != nil {
+		return nil, after, fmt.Errorf("iterate recoverable Jobs after cursor: %w", err)
 	}
 	return jobs, next, nil
 }
