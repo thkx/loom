@@ -66,3 +66,42 @@ func TestExecutorReturnsRecoveryBlockedForUnknownToolOutcome(t *testing.T) {
 		t.Fatalf("expected durable recovery-blocked step state, got %+v", state)
 	}
 }
+
+
+func TestStaleGenerationReplayUncertaintyBlocksCurrentGeneration(t *testing.T) {
+	d, err := New("job-stale-replay", []*Step{{ID: "a", Agent: "worker"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	started, ok := d.StartStep("a")
+	if !ok {
+		t.Fatal("expected generation zero to start")
+	}
+	if err := d.ResetPersistently("a", generationResetterStub{generation: 1}); err != nil {
+		t.Fatal(err)
+	}
+	backend := newMemEventBackend()
+	sessionID := stepSessionID("job-stale-replay", "a", started.Generation)
+	backend.rows[sessionID] = []eventlog.Row{
+		{ID: "m1", SessionID: sessionID, Seq: 0, Kind: "model_call",
+			Payload: mustMarshal(t, struct {
+				Request  api.Request  `json:"request"`
+				Response api.Response `json:"response"`
+			}{Response: api.Response{ToolCalls: []api.ToolCall{{ID: "call-1", Type: "function"}}}})},
+		{ID: "s1", SessionID: sessionID, Seq: 1, Kind: "tool_attempt_started",
+			Payload: mustMarshal(t, map[string]any{
+				"id": "call-1", "name": "external_write", "args": "{}",
+				"idempotent": false, "irreversible": true,
+			})},
+	}
+	runner := &recordingRunner{out: "must not execute"}
+	exec := &Executor{Agents: map[string]AgentRunner{"worker": runner}, EventLog: backend}
+	exec.runOne(context.Background(), d, d.Steps[0], started.Generation)
+	state, _ := d.State("a")
+	if runner.lastCtx != nil {
+		t.Fatal("stale generation replay must not invoke the AgentRunner")
+	}
+	if state.Generation != 1 || state.Status != Failed || !IsRecoveryBlockedError(state.Error) {
+		t.Fatalf("unresolved stale EventLog outcome did not block current generation: %+v", state)
+	}
+}
