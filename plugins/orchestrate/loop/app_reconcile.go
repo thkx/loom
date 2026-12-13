@@ -278,8 +278,19 @@ func (a *App) ResolveToolAttempt(ctx context.Context, jobID, stepID, callID, res
 		// entire Agent run after Steer, including a final answer with no unknown
 		// tool attempts. Clearing its tool-level uncertainty must never release
 		// the current generation: stale execution needs its own reconciliation.
-		if err := a.Store.SaveStep(jobID, stepID, row.Agent, row.Input, string(dag.Pending), "", "", row.DependsOn); err != nil {
-			return fmt.Errorf("reconciliation recorded, but could not reopen step %s: %w", stepID, err)
+		// Steer intentionally does not take JobLock: it must be able to interrupt an
+		// active execution. Therefore the JobLock above cannot protect this write
+		// from a concurrent generation advance. Require the Store's generation CAS
+		// so an operator reconciliation of old EventLog history cannot overwrite
+		// a newer Steer or execution state.
+		generationSaver, ok := a.Store.(interface {
+			SaveStepAtGeneration(string, string, string, string, string, string, string, []string, int64) error
+		})
+		if !ok {
+			return fmt.Errorf("reconciliation recorded, but Store does not support generation-fenced Step writes")
+		}
+		if err := generationSaver.SaveStepAtGeneration(jobID, stepID, row.Agent, row.Input, string(dag.Pending), "", "", row.DependsOn, row.Generation); err != nil {
+			return fmt.Errorf("reconciliation recorded, but could not reopen step %s at generation %d: %w", stepID, row.Generation, err)
 		}
 	}
 	return nil
