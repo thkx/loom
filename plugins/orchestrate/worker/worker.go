@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"time"
 
@@ -58,6 +59,21 @@ type Worker struct {
 func (w *Worker) Run(ctx context.Context) error {
 	if w.Store == nil || w.JobLock == nil || w.RunJob == nil {
 		return fmt.Errorf("worker requires a queue store, JobLock, and runner")
+	}
+	recoveryEnabled := false
+	if w.ResumeJob != nil {
+		_, recoveryEnabled = w.Store.(RecoveryStore)
+	}
+	workspacePath := ""
+	if recoveryEnabled {
+		if strings.TrimSpace(w.WorkspacePath) == "" {
+			return fmt.Errorf("worker recovery requires an explicit workspace path")
+		}
+		absolute, err := filepath.Abs(w.WorkspacePath)
+		if err != nil {
+			return fmt.Errorf("resolve worker workspace path: %w", err)
+		}
+		workspacePath = filepath.Clean(absolute)
 	}
 	concurrency := w.Concurrency
 	if concurrency <= 0 {
@@ -214,7 +230,8 @@ func (w *Worker) Run(ctx context.Context) error {
 							<-slots
 							continue
 						}
-						if workspaceID != w.WorkspaceID || (w.WorkspacePath != "" && filepath.Clean(workspacePath) != filepath.Clean(w.WorkspacePath)) {
+						candidateWorkspacePath, pathErr := filepath.Abs(workspacePath)
+						if pathErr != nil || workspaceID != w.WorkspaceID || filepath.Clean(candidateWorkspacePath) != workspacePath {
 							if releaseErr := lease.Release(); releaseErr != nil {
 								report(fmt.Errorf("release Job lock after workspace mismatch %s: %w", candidate.ID, releaseErr))
 							}
