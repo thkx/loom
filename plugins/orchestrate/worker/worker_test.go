@@ -531,3 +531,151 @@ func TestWorkerLeavesQueuedJobUntouchedWhenJobLockIsHeld(t *testing.T) {
 		t.Fatalf("Worker.Run error = %v, want context.Canceled", err)
 	}
 }
+
+
+func TestWorkerRecoversAbandonedJobsOnlyAfterLeaseAndWorkspaceRecheck(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "recovery-worker.db")
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	root := t.TempDir()
+	for _, job := range []struct {
+		id          string
+		workspaceID string
+		start       bool
+	}{
+		{id: "running-a", workspaceID: "workspace-a", start: true},
+		{id: "claimed-a", workspaceID: "workspace-a"},
+		{id: "locked-a", workspaceID: "workspace-a", start: true},
+		{id: "foreign-b", workspaceID: "workspace-b", start: true},
+	} {
+		if err := store.ReserveJob(job.id, "task", job.workspaceID, root); err != nil {
+			t.Fatal(err)
+		}
+		claimed, err := store.ClaimQueuedJobForWorkspace(job.id, job.workspaceID)
+		if err != nil || !claimed {
+			t.Fatalf("claim %s: claimed=%v err=%v", job.id, claimed, err)
+		}
+		if job.start {
+			if err := store.StartClaimedJob(job.id); err != nil {
+				t.Fatalf("start %s: %v", job.id, err)
+			}
+		}
+	}
+
+	lock := coord.NewInProcessLock()
+	blocker, ok, err := coord.TryAcquireJobLease(context.Background(), lock, "locked-a", "another-worker")
+	if err != nil || !ok {
+		t.Fatalf("hold competing lease: acquired=%v err=%v", ok, err)
+	}
+	defer blocker.Release()
+
+	recovered := make(chan string, 4)
+	w := &Worker{
+		Store: store, JobLock: lock, WorkspaceID: "workspace-a", WorkspacePath: root,
+		Concurrency: 1, BatchSize: 8, PollInterval: time.Millisecond,
+		RunJob: func(context.Context, sqlite.QueuedJob, *coord.JobLease) error {
+			return errors.New("queued runner must not be used in this test")
+		},
+		ResumeJob: func(_ context.Context, job sqlite.QueuedJob, lease *coord.JobLease) error {
+			if lease == nil || !lease.ValidFor(job.ID) {
+				return errors.New("recovery callback received no valid lease")
+			}
+			n, err := store.RecoverJob(job.ID)
+			if err != nil {
+				return err
+			}
+			if n != 1 {
+				return errors.New("recovery did not transition exactly one abandoned Job")
+			}
+			recovered <- job.ID
+			return nil
+		},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+
+	seen := map[string]bool{}
+	for len(seen) < 2 {
+		select {
+		case id := <-recovered:
+			seen[id] = true
+		case <-time.After(2 * time.Second):
+			cancel()
+			t.Fatal("Worker did not recover both abandoned local Jobs")
+		}
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Worker.Run error = %v, want context.Canceled", err)
+	}
+	if !seen["running-a"] || !seen["claimed-a"] {
+		t.Fatalf("recovered Jobs = %v, want running-a and claimed-a", seen)
+	}
+	for id, want := range map[string]string{
+		"running-a": "failed", "claimed-a": "failed", "locked-a": "running", "foreign-b": "running",
+	} {
+		got, err := store.JobStatus(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("Job %s status = %q, want %q", id, got, want)
+		}
+	}
+}
+
+func TestWorkerSkipsRecoveryWhenWorkspacePathDoesNotMatch(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "recovery-workspace.db")
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	jobRoot := t.TempDir()
+	workerRoot := t.TempDir()
+	if err := store.ReserveJob("wrong-root", "task", "workspace-a", jobRoot); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := store.ClaimQueuedJobForWorkspace("wrong-root", "workspace-a")
+	if err != nil || !claimed {
+		t.Fatalf("claim abandoned Job: claimed=%v err=%v", claimed, err)
+	}
+	if err := store.StartClaimedJob("wrong-root"); err != nil {
+		t.Fatal(err)
+	}
+
+	var calls atomic.Int32
+	w := &Worker{
+		Store: store, JobLock: coord.NewInProcessLock(), WorkspaceID: "workspace-a", WorkspacePath: workerRoot,
+		Concurrency: 1, PollInterval: time.Millisecond,
+		RunJob: func(context.Context, sqlite.QueuedJob, *coord.JobLease) error { return nil },
+		ResumeJob: func(context.Context, sqlite.QueuedJob, *coord.JobLease) error {
+			calls.Add(1)
+			return nil
+		},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Worker.Run error = %v, want context.Canceled", err)
+	}
+	if got := calls.Load(); got != 0 {
+		t.Fatalf("recovery callback calls = %d, want 0 for workspace path mismatch", got)
+	}
+	status, err := store.JobStatus("wrong-root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != "running" {
+		t.Fatalf("mismatched Job status = %q, want running (no mutation)", status)
+	}
+}
