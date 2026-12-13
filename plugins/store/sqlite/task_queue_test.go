@@ -623,14 +623,30 @@ func TestListQueuedJobsAfterUsesStableFIFOAndScanHighWaterMark(t *testing.T) {
 	if len(first) != 1 || first[0].ID != "first" || first[0].QueueRowID <= 0 {
 		t.Fatalf("first page = %+v; want first Job with a populated rowid", first)
 	}
-	if cursor.MaxRowID < first[0].QueueRowID {
-		t.Fatalf("scan high-water mark = %d, before first rowid %d", cursor.MaxRowID, first[0].QueueRowID)
+	if cursor.MaxRowID < first[0].QueueRowID || cursor.MaxCreatedAt < first[0].CreatedAt.Unix() {
+		t.Fatalf("scan high-water mark = (%d,%d), before first row (%d,%d)",
+			cursor.MaxCreatedAt, cursor.MaxRowID, first[0].CreatedAt.Unix(), first[0].QueueRowID)
 	}
 
-	// A new arrival must not extend the current scan boundary.
+	// Simulate compaction deleting the highest rowid, then SQLite reusing that
+	// rowid for a new arrival with a later created_at timestamp.
+	if _, err := store.DB.Exec("DELETE FROM jobs WHERE id='third'"); err != nil {
+		t.Fatal(err)
+	}
 	if err := store.ReserveJob("fourth", "task fourth", "workspace-a", "/workspace"); err != nil {
 		t.Fatal(err)
 	}
+	var reusedRowID int64
+	if err := store.DB.QueryRow("SELECT rowid FROM jobs WHERE id='fourth'").Scan(&reusedRowID); err != nil {
+		t.Fatal(err)
+	}
+	if reusedRowID != cursor.MaxRowID {
+		t.Fatalf("new Job rowid = %d, want reused high rowid %d for this regression", reusedRowID, cursor.MaxRowID)
+	}
+	if _, err := store.DB.Exec("UPDATE jobs SET created_at=created_at+1000 WHERE id='fourth'"); err != nil {
+		t.Fatal(err)
+	}
+
 	second, cursor, err := store.ListQueuedJobsForWorkspaceAfter("workspace-a", cursor, 1)
 	if err != nil {
 		t.Fatal(err)
@@ -638,36 +654,20 @@ func TestListQueuedJobsAfterUsesStableFIFOAndScanHighWaterMark(t *testing.T) {
 	if len(second) != 1 || second[0].ID != "second" {
 		t.Fatalf("second page = %+v; want second Job", second)
 	}
-	third, cursor, err := store.ListQueuedJobsForWorkspaceAfter("workspace-a", cursor, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(third) != 1 || third[0].ID != "third" {
-		t.Fatalf("third page = %+v; want third Job", third)
-	}
 	end, _, err := store.ListQueuedJobsForWorkspaceAfter("workspace-a", cursor, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(end) != 0 {
-		t.Fatalf("bounded scan included new arrival: %+v", end)
+		t.Fatalf("bounded scan included a post-snapshot arrival: %+v", end)
 	}
 
 	// Resetting the cursor begins a new scan and makes the arrival visible.
-	wrapped, _, err := store.ListQueuedJobsForWorkspaceAfter("workspace-a", QueuedJobCursor{}, 1)
+	wrapped, _, err := store.ListQueuedJobsForWorkspaceAfter("workspace-a", QueuedJobCursor{}, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(wrapped) != 1 || wrapped[0].ID != "first" {
-		t.Fatalf("wrapped first page = %+v; want first Job", wrapped)
-	}
-	all, _, err := store.ListQueuedJobsForWorkspaceAfter("workspace-a", QueuedJobCursor{
-		CreatedAt: wrapped[0].CreatedAt.Unix(), RowID: wrapped[0].QueueRowID,
-	}, 10)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(all) != 3 || all[0].ID != "second" || all[1].ID != "third" || all[2].ID != "fourth" {
-		t.Fatalf("next scan remainder = %+v; want [second third fourth]", all)
+	if len(wrapped) != 3 || wrapped[0].ID != "first" || wrapped[1].ID != "second" || wrapped[2].ID != "fourth" {
+		t.Fatalf("wrapped scan = %+v; want [first second fourth]", wrapped)
 	}
 }
