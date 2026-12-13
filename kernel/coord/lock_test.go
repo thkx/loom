@@ -123,3 +123,41 @@ func TestFileLockRejectsWrongHolderAndSameProcessReentry(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+
+func TestJobLeaseTracksOwnershipAndRelease(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "lease.db")
+	if err := os.WriteFile(dbPath, []byte("sqlite placeholder"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := NewFileLock(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, ok, err := TryAcquireJobLease(context.Background(), lock, "lease-job", "worker")
+	if err != nil || !ok {
+		t.Fatalf("TryAcquireJobLease = (%v, %t, %v)", lease, ok, err)
+	}
+	if !lease.ValidFor("lease-job") {
+		t.Fatal("new lease does not validate for its Job")
+	}
+	if lease.ValidFor("another-job") {
+		t.Fatal("lease validated for a different Job")
+	}
+	if err := lease.Release(); err != nil {
+		t.Fatal(err)
+	}
+	if lease.ValidFor("lease-job") {
+		t.Fatal("released lease still validates")
+	}
+	if err := lease.Release(); err == nil {
+		t.Fatal("second lease release unexpectedly succeeded")
+	}
+	ok, err = lock.Acquire(context.Background(), "lease-job", "next-owner")
+	if err != nil || !ok {
+		t.Fatalf("Job lock was not available after lease release: acquired=%t err=%v", ok, err)
+	}
+	if err := lock.Release(context.Background(), "lease-job", "next-owner"); err != nil {
+		t.Fatal(err)
+	}
+}
