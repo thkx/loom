@@ -759,6 +759,20 @@ func TestWorkerRecoveryRequiresExplicitWorkspacePath(t *testing.T) {
 	}
 }
 
+func TestWorkerRecoveryRequiresRecoveryStore(t *testing.T) {
+	root := t.TempDir()
+	w := &Worker{
+		Store: newMemoryQueue(), JobLock: coord.NewInProcessLock(),
+		WorkspaceID: "workspace-a", WorkspacePath: root,
+		RunJob: func(context.Context, sqlite.QueuedJob, *coord.JobLease) error { return nil },
+		ResumeJob: func(context.Context, sqlite.QueuedJob, *coord.JobLease) error { return nil },
+	}
+	err := w.Run(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "RecoveryStore") {
+		t.Fatalf("Worker.Run error = %v, want RecoveryStore validation error", err)
+	}
+}
+
 func TestWorkerMarksFailedRecoveryAttemptAndDoesNotHotRetry(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "recovery-failure.db")
 	store, err := sqlite.Open(dbPath)
