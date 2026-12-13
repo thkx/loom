@@ -73,3 +73,32 @@ func TestExecWithReplanDoesNotReplanPersistenceBlockedStep(t *testing.T) {
 		t.Fatalf("planner was called %d times; persistence failures must never trigger automatic replan", plannerCalls)
 	}
 }
+
+func TestExecWithReplanDoesNotReplanAroundBlockedParallelFailure(t *testing.T) {
+	d, err := dag.New("job-parallel-blocked", []*dag.Step{
+		{ID: "ordinary", Agent: "worker", Status: dag.Failed, Error: "ordinary agent failure"},
+		{ID: "blocked", Agent: "worker", Status: dag.Failed, Error: "[recovery-blocked] external side effect outcome is unknown"},
+	})
+	if err != nil {
+		t.Fatalf("create DAG: %v", err)
+	}
+	plannerCalls := 0
+	a := &App{
+		Plan: &planner.Planner{Call: func(context.Context, api.Request) (*api.Response, error) {
+			plannerCalls++
+			return &api.Response{Content: "[]"}, nil
+		}},
+		MaxReplan: 2,
+	}
+	exec := &dag.Executor{}
+	if err := exec.Prepare(d); err != nil {
+		t.Fatalf("prepare DAG: %v", err)
+	}
+	_, err = a.execWithReplan(context.Background(), d, "publish release", exec)
+	if !errors.Is(err, dag.ErrRecoveryBlocked) {
+		t.Fatalf("expected recovery-blocked error, got %v", err)
+	}
+	if plannerCalls != 0 {
+		t.Fatalf("planner was called %d times while another Step remained recovery-blocked", plannerCalls)
+	}
+}

@@ -837,3 +837,22 @@ func TestSnapshotStepsReturnsDetachedConsistentState(t *testing.T) {
 		t.Fatalf("snapshot mutation leaked into DAG: state=%+v step=%+v", state, step)
 	}
 }
+
+func TestFailedPrioritizesBlockedStepsOverOrdinaryFailures(t *testing.T) {
+	for _, blockedError := range []string{
+		"[recovery-blocked] external side effect outcome is unknown",
+		"[persistence-blocked] durable Step state could not be saved",
+	} {
+		d, err := New("blocked-failure-priority", []*Step{
+			{ID: "ordinary", Status: Failed, Error: "ordinary agent failure"},
+			{ID: "blocked", Status: Failed, Error: blockedError},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		failed := d.Failed()
+		if failed == nil || failed.ID != "blocked" {
+			t.Fatalf("Failed() = %+v, want blocked Step for error %q", failed, blockedError)
+		}
+	}
+}

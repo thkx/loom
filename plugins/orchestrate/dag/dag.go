@@ -299,11 +299,20 @@ func (d *DAG) Done() bool {
 	return true
 }
 
+// Failed returns an unsafe blocked failure before ordinary failures. A DAG must
+// never enter automatic replanning while any Step still requires explicit recovery.
 func (d *DAG) Failed() *Step {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
-	for _, s := range d.Steps {
-		if s.Status == Failed {
+	for pass := 0; pass < 2; pass++ {
+		for _, s := range d.Steps {
+			if s.Status != Failed {
+				continue
+			}
+			blocked := IsRecoveryBlockedError(s.Error) || IsPersistenceBlockedError(s.Error)
+			if (pass == 0 && !blocked) || (pass == 1 && blocked) {
+				continue
+			}
 			snapshot := *s
 			snapshot.DependsOn = append([]string(nil), s.DependsOn...)
 			return &snapshot
