@@ -674,6 +674,27 @@ func (e *Executor) runOne(ctx context.Context, d *DAG, st *Step, generations ...
 	}
 
 	applied, saveErr := commit(Done, out, "")
+	if saveErr == nil && !applied {
+		// A successful stale generation may still have performed external side
+		// effects. Its output cannot be committed to the new generation, and
+		// silently leaving that generation Pending would allow an unsafe replay.
+		// Require reconciliation before any new execution, even when the Agent
+		// returned a successful result.
+		if current, ok := d.State(st.ID); ok && current.Generation != generation && current.Status == Pending {
+			blockedMsg := recoveryBlockedPrefix + fmt.Sprintf("previous generation %d completed after generation %d was steered; its external side effects must be reconciled before re-execution: %s", generation, current.Generation, out)
+			blocked, err := d.TransitionAtGeneration(st.ID, current.Generation, Failed, "", blockedMsg, func() error {
+				return e.save(d.JobID, st, Failed, "", blockedMsg, current.Generation)
+			})
+			if err != nil {
+				e.reportSaveError(d.JobID, st.ID, err)
+				blocked, _ = d.TransitionAtGeneration(st.ID, current.Generation, Failed, "", persistenceBlockedPrefix+blockedMsg, nil)
+			}
+			if blocked {
+				e.notifyDone(d, st.ID)
+			}
+		}
+		return
+	}
 	if saveErr != nil {
 		msg := persistenceBlockedPrefix + fmt.Sprintf("步骤执行成功，但保存结果失败；禁止自动重新规划或重试: %s", saveErr.Error())
 		stepErr = fmt.Errorf("%w: save step after success: %v", ErrPersistenceBlocked, saveErr)
