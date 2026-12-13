@@ -253,6 +253,11 @@ func (s *Store) RecoverJob(jobID string) (int64, error) {
 
 // Recover 进程重启后，把中断的任务标记为失败（对应文档第 11.2 节"崩溃/中断"场景的最小实现；
 // 完整的步骤级快照/回滚留给 M3+ 阶段）。
+// Recover performs a database-wide, unlocked recovery of running Jobs.
+//
+// Deprecated: this is unsafe when another Loom process may be executing Jobs.
+// Prefer RecoverJob for one Job after acquiring its canonical execution lock.
+// Use this method only when the caller has exclusive ownership of the database.
 func (s *Store) Recover() (int64, error) {
 	r, err := s.DB.Exec(`UPDATE jobs SET status='failed', error='process restarted', ended_at=?
 		WHERE status='running'`, time.Now().Unix())
