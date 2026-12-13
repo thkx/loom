@@ -698,7 +698,6 @@ func TestLateSuccessfulExecutionCannotOverwriteSteeredGeneration(t *testing.T) {
 	}
 }
 
-
 type generationPlanSaverStub struct {
 	rows map[string]StepRow
 }
