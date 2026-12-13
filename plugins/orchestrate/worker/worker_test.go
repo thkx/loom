@@ -467,3 +467,67 @@ func TestWorkerHoldsJobLockFromBeforeClaimThroughRunnerReturn(t *testing.T) {
 		t.Fatalf("Worker.Run error = %v, want context.Canceled", err)
 	}
 }
+
+
+func TestWorkerLeavesQueuedJobUntouchedWhenJobLockIsHeld(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "contended-worker.db")
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.ReserveJob("contended", "task", "workspace-a", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	blocker, err := coord.NewFileLock(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	workerLock, err := coord.NewFileLock(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ok, err := blocker.Acquire(context.Background(), "contended", "existing-owner")
+	if err != nil || !ok {
+		t.Fatalf("acquire blocking Job lock = %t, %v", ok, err)
+	}
+	var calls atomic.Int32
+	w := &Worker{
+		Store: store, JobLock: workerLock, WorkspaceID: "workspace-a",
+		Concurrency: 1, PollInterval: time.Millisecond,
+		RunJob: func(context.Context, sqlite.QueuedJob, *coord.JobLease) error {
+			calls.Add(1)
+			return nil
+		},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	time.Sleep(60 * time.Millisecond)
+	status, err := store.JobStatus("contended")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != "queued" {
+		t.Fatalf("Job status while lock is held = %q, want queued", status)
+	}
+	if got := calls.Load(); got != 0 {
+		t.Fatalf("runner calls while lock is held = %d, want 0", got)
+	}
+	if err := blocker.Release(context.Background(), "contended", "existing-owner"); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.After(2 * time.Second)
+	for calls.Load() == 0 {
+		select {
+		case <-deadline:
+			cancel()
+			t.Fatal("Worker did not claim the Job after the lock became available")
+		case <-time.After(time.Millisecond):
+		}
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Worker.Run error = %v, want context.Canceled", err)
+	}
+}
