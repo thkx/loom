@@ -764,7 +764,7 @@ func TestWorkerRecoveryRequiresRecoveryStore(t *testing.T) {
 	w := &Worker{
 		Store: newMemoryQueue(), JobLock: coord.NewInProcessLock(),
 		WorkspaceID: "workspace-a", WorkspacePath: root,
-		RunJob: func(context.Context, sqlite.QueuedJob, *coord.JobLease) error { return nil },
+		RunJob:    func(context.Context, sqlite.QueuedJob, *coord.JobLease) error { return nil },
 		ResumeJob: func(context.Context, sqlite.QueuedJob, *coord.JobLease) error { return nil },
 	}
 	err := w.Run(context.Background())
