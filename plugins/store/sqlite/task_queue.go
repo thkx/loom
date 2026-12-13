@@ -30,10 +30,10 @@ type QueuedJobCursor struct {
 
 // RecoverableJobCursor bounds one recovery scan to the FIFO snapshot present on its first page.
 type RecoverableJobCursor struct {
-	CreatedAt int64
-	RowID int64
+	CreatedAt    int64
+	RowID        int64
 	MaxCreatedAt int64
-	MaxRowID int64
+	MaxRowID     int64
 }
 
 // ReserveJob durably records a task before classification or model execution.
