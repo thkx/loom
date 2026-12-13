@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/thkx/loom/kernel/api"
-	"github.com/thkx/loom/kernel/coord"
 	"github.com/thkx/loom/plugins/llm/keypool"
 	"github.com/thkx/loom/plugins/llm/router"
 	"github.com/thkx/loom/plugins/orchestrate/intent"
@@ -89,13 +88,12 @@ func TestBrowserGoalSubmissionRunsThroughLoopbackServerEndToEnd(t *testing.T) {
 	workerDone := make(chan error, 1)
 	w := &worker.Worker{
 		Store: store, WorkspaceID: workspaceID, Concurrency: 1, BatchSize: 1, PollInterval: time.Millisecond,
-		JobLock: coord.NewInProcessLock(),
-		RunJob: func(jobCtx context.Context, job sqlite.QueuedJob, lease *coord.JobLease) error {
+		RunJob: func(jobCtx context.Context, job sqlite.QueuedJob) error {
 			if job.ID != jobID || job.WorkspaceID != workspaceID || job.WorkspacePath != workspacePath {
 				t.Errorf("worker received unexpected durable Job: %+v", job)
 				return context.Canceled
 			}
-			_, runErr := app.RunReservedTaskWithLease(jobCtx, job.ID, job.AgentName, job.Task, lease)
+			_, runErr := app.RunReservedTask(jobCtx, job.ID, job.AgentName, job.Task)
 			return runErr
 		},
 	}
