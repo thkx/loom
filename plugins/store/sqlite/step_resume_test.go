@@ -144,7 +144,6 @@ func TestResetStepsIsAtomicWhenAnyStepIsMissing(t *testing.T) {
 	}
 }
 
-
 func TestStepGenerationCASDoesNotResurrectDeletedStep(t *testing.T) {
 	store, err := Open(":memory:")
 	if err != nil {
