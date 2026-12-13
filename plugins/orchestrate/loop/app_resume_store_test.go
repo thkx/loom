@@ -89,6 +89,18 @@ func (f *fakeJobStore) SaveStep(job, id, agent, input, status, output, errMsg st
 	return nil
 }
 
+func (f *fakeJobStore) SaveStepAtGeneration(job, id, agent, input, status, output, errMsg string, dependsOn []string, generation int64) error {
+	if f.steps[job] == nil {
+		f.steps[job] = map[string]dag.StepRow{}
+	}
+	row, exists := f.steps[job][id]
+	if exists && row.Generation != generation {
+		return fmt.Errorf("stale Step generation: current=%d expected=%d", row.Generation, generation)
+	}
+	f.steps[job][id] = dag.StepRow{Agent: agent, Input: input, Status: status, Output: output, Error: errMsg, DependsOn: dependsOn, Generation: generation}
+	return nil
+}
+
 type errNotFound struct{ id string }
 
 func (e errNotFound) Error() string { return "job not found: " + e.id }
