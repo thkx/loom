@@ -574,7 +574,13 @@ func (e *Executor) Run(parent context.Context, d *DAG) (failed *Step, err error)
 	}
 }
 
-func (e *Executor) runOne(ctx context.Context, d *DAG, st *Step, generation int64) {
+func (e *Executor) runOne(ctx context.Context, d *DAG, st *Step, generations ...int64) {
+	generation := st.Generation
+	if len(generations) > 0 {
+		generation = generations[0]
+	} else if state, ok := d.State(st.ID); ok {
+		generation = state.Generation
+	}
 	ctx, span := trace.Start(ctx, "dag.Step", trace.Attr("step", st.ID), trace.Attr("agent", st.Agent), trace.Attr("generation", generation))
 	var stepErr error
 	defer func() { span.End(stepErr) }()
