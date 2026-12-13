@@ -764,8 +764,8 @@ func TestLateSuccessfulExecutionCannotOverwriteSteeredGeneration(t *testing.T) {
 	exec := &Executor{Agents: map[string]AgentRunner{"ok": fakeRunner{}}}
 	exec.runOne(context.Background(), d, d.Steps[0], started.Generation)
 	state, _ := d.State("a")
-	if state.Generation != 1 || state.Status != Pending || state.Output != "" {
-		t.Fatalf("late result overwrote steered generation: %+v", state)
+	if state.Generation != 1 || state.Status != Failed || state.Output != "" || !IsRecoveryBlockedError(state.Error) {
+		t.Fatalf("late successful execution must block re-execution pending side-effect reconciliation: %+v", state)
 	}
 }
 
