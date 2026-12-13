@@ -210,7 +210,7 @@ func (w *Worker) Run(ctx context.Context) error {
 							continue
 						}
 						status, statusErr := recoveryStore.JobStatus(candidate.ID)
-						workspaceID, workspacePath, workspaceErr := recoveryStore.JobWorkspace(candidate.ID)
+						workspaceID, jobWorkspacePath, workspaceErr := recoveryStore.JobWorkspace(candidate.ID)
 						if statusErr != nil || workspaceErr != nil {
 							if releaseErr := lease.Release(); releaseErr != nil {
 								report(fmt.Errorf("release Job lock after recovery recheck error %s: %w", candidate.ID, releaseErr))
@@ -230,7 +230,7 @@ func (w *Worker) Run(ctx context.Context) error {
 							<-slots
 							continue
 						}
-						candidateWorkspacePath, pathErr := filepath.Abs(workspacePath)
+						candidateWorkspacePath, pathErr := filepath.Abs(jobWorkspacePath)
 						if pathErr != nil || workspaceID != w.WorkspaceID || filepath.Clean(candidateWorkspacePath) != workspacePath {
 							if releaseErr := lease.Release(); releaseErr != nil {
 								report(fmt.Errorf("release Job lock after workspace mismatch %s: %w", candidate.ID, releaseErr))
@@ -240,7 +240,7 @@ func (w *Worker) Run(ctx context.Context) error {
 							continue
 						}
 						candidate.WorkspaceID = workspaceID
-						candidate.WorkspacePath = workspacePath
+						candidate.WorkspacePath = jobWorkspacePath
 						dispatched++
 						wg.Add(1)
 						go execute(candidate, lease, w.ResumeJob, false)
