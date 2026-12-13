@@ -176,3 +176,38 @@ func (s *Store) finalizeWorkerJob(id, status, reason, defaultReason string) (boo
 	}
 	return true, nil
 }
+
+// ListRecoverableJobsForWorkspace returns only potentially abandoned claimed/running
+// Jobs for one exact Workspace. The caller must acquire the per-Job execution lock
+// and re-read lifecycle state before attempting recovery; this list is only a hint.
+// Failed Jobs are deliberately excluded because ordinary execution failures are not
+// eligible for automatic retry.
+func (s *Store) ListRecoverableJobsForWorkspace(workspaceID string, limit int) ([]QueuedJob, error) {
+	if limit <= 0 {
+		return nil, fmt.Errorf("recovery scan limit must be positive")
+	}
+	rows, err := s.DB.Query(`SELECT id,task,agent,workspace_id,workspace_path,created_at
+		FROM jobs
+		WHERE status IN ('claimed','running') AND workspace_id=?
+		ORDER BY created_at,rowid
+		LIMIT ?`, workspaceID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list recoverable Jobs: %w", err)
+	}
+	defer rows.Close()
+
+	jobs := make([]QueuedJob, 0)
+	for rows.Next() {
+		var job QueuedJob
+		var createdAt int64
+		if err := rows.Scan(&job.ID, &job.Task, &job.AgentName, &job.WorkspaceID, &job.WorkspacePath, &createdAt); err != nil {
+			return nil, fmt.Errorf("scan recoverable Job: %w", err)
+		}
+		job.CreatedAt = time.Unix(createdAt, 0)
+		jobs = append(jobs, job)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate recoverable Jobs: %w", err)
+	}
+	return jobs, nil
+}
