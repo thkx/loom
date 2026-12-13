@@ -523,7 +523,7 @@ func (e *Executor) persistPlan(d *DAG) error {
 		if _, exists := rows[st.ID]; exists {
 			continue
 		}
-		if err := e.save(d.JobID, st, Pending, "", ""); err != nil {
+		if err := e.save(d.JobID, st, Pending, "", "", st.Generation); err != nil {
 			e.reportSaveError(d.JobID, st.ID, err)
 			return fmt.Errorf("persist DAG plan step %s: %w", st.ID, err)
 		}
@@ -674,7 +674,7 @@ func runAgentSafely(ctx context.Context, agent AgentRunner, sess *session.Sessio
 // 失败原因。仍然要报出来（OnSaveError），因为 resume 时少了这条记录会影响进度重建，
 // 只是不需要像成功路径那样做"降级"处理（本来就是 Failed，没有更差的状态可以降级到）。
 func (e *Executor) saveOrWarn(job string, st *Step, status Status, output, errMsg string) {
-	if err := e.save(job, st, status, output, errMsg); err != nil {
+	if err := e.save(job, st, status, output, errMsg, st.Generation); err != nil {
 		e.reportSaveError(job, st.ID, err)
 	}
 }
