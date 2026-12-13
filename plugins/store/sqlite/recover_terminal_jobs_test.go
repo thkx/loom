@@ -24,11 +24,13 @@ func TestRecoverDoesNotReopenStepsForTerminalJobs(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := store.JobEnd("completed", "done", 0, nil, ""); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.JobEnd("cancelled", "cancelled", 0, nil, ""); err != nil {
-		t.Fatal(err)
+	// Seed legacy terminal rows directly: current JobEnd correctly rejects
+	// completing a Job while one of its Steps is still running. Recovery must
+	// nevertheless leave pre-existing terminal Jobs and their stale Steps alone.
+	for id, status := range map[string]string{"completed": "done", "cancelled": "cancelled"} {
+		if _, err := store.DB.Exec("UPDATE jobs SET status=? WHERE id=?", status, id); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	if _, err := store.Recover(); err != nil {
