@@ -208,7 +208,6 @@ func TestFileLockCanonicalizesSymlinkAliases(t *testing.T) {
 	}
 }
 
-
 type retryReleaseLocker struct {
 	held         bool
 	releaseCalls int
