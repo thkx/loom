@@ -86,7 +86,7 @@ func TestStepGenerationCASRejectsStaleExecutionAfterReset(t *testing.T) {
 	if err := store.JobStart(job, "test generation fencing", "", ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SaveStepAtGeneration(job, "a", "coder", "work", "running", "", "", nil, 0); err != nil {
+	if err := store.SaveStep(job, "a", "coder", "work", "running", "", "", nil); err != nil {
 		t.Fatalf("save initial generation: %v", err)
 	}
 	generations, err := store.ResetSteps(job, []string{"a"})
@@ -125,7 +125,7 @@ func TestResetStepsIsAtomicWhenAnyStepIsMissing(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"a", "b"} {
-		if err := store.SaveStepAtGeneration(job, id, "coder", "work", "done", "keep until commit", "", nil, 0); err != nil {
+		if err := store.SaveStep(job, id, "coder", "work", "done", "keep until commit", "", nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -155,7 +155,7 @@ func TestStepGenerationCASDoesNotResurrectDeletedStep(t *testing.T) {
 	if err := store.JobStart(job, "test deleted step fencing", "", ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SaveStepAtGeneration(job, "a", "coder", "old work", "running", "", "", nil, 0); err != nil {
+	if err := store.SaveStep(job, "a", "coder", "old work", "running", "", "", nil); err != nil {
 		t.Fatalf("save initial generation: %v", err)
 	}
 	if _, err := store.DB.Exec("DELETE FROM steps WHERE job=? AND id=?", job, "a"); err != nil {
