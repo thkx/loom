@@ -24,8 +24,10 @@ func TestRecoverJobDoesNotMutateOtherRunningJobs(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := store.JobEnd("completed", "done", 0, nil, ""); err != nil {
-		t.Fatalf("mark completed Job: %v", err)
+	// Preserve a legacy terminal row with a stale running Step. JobEnd now
+	// rejects creating this state, but recovery must not mutate old terminal Jobs.
+	if _, err := store.DB.Exec("UPDATE jobs SET status='done' WHERE id='completed'"); err != nil {
+		t.Fatalf("seed completed Job: %v", err)
 	}
 
 	recovered, err := store.RecoverJob("interrupted")
