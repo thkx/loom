@@ -22,6 +22,9 @@ type QueuedJob struct {
 type QueuedJobCursor struct {
 	CreatedAt int64
 	RowID     int64
+	// MaxRowID bounds one scan to Jobs that existed when its first page was read.
+	// New arrivals are picked up after the bounded scan wraps.
+	MaxRowID int64
 }
 
 // ReserveJob durably records a task before classification or model execution.
@@ -102,7 +105,7 @@ func (s *Store) listQueuedJobs(workspaceID *string, limit int) ([]QueuedJob, err
 	if limit <= 0 {
 		return nil, fmt.Errorf("queue limit must be positive")
 	}
-	query := `SELECT id,task,agent,workspace_id,workspace_path,created_at
+	query := `SELECT id,task,agent,workspace_id,workspace_path,created_at,rowid
 		FROM jobs WHERE status='queued'`
 	args := []any{}
 	if workspaceID != nil {
@@ -121,7 +124,7 @@ func (s *Store) listQueuedJobs(workspaceID *string, limit int) ([]QueuedJob, err
 	for rows.Next() {
 		var job QueuedJob
 		var createdAt int64
-		if err := rows.Scan(&job.ID, &job.Task, &job.AgentName, &job.WorkspaceID, &job.WorkspacePath, &createdAt); err != nil {
+		if err := rows.Scan(&job.ID, &job.Task, &job.AgentName, &job.WorkspaceID, &job.WorkspacePath, &createdAt, &job.QueueRowID); err != nil {
 			return nil, fmt.Errorf("scan queued Job: %w", err)
 		}
 		job.CreatedAt = time.Unix(createdAt, 0)
@@ -134,19 +137,25 @@ func (s *Store) listQueuedJobs(workspaceID *string, limit int) ([]QueuedJob, err
 }
 
 // ListQueuedJobsForWorkspaceAfter continues a bounded FIFO scan after the
-// supplied (created_at,rowid) position. The cursor is independent of mutable
-// Job status, so skipping a locked candidate cannot repeatedly return the same
-// oldest page on every poll.
+// supplied (created_at,rowid) position. The first page captures a rowid high-water
+// mark, so new arrivals cannot extend one scan indefinitely or starve older Jobs
+// that were skipped while their execution lease was held.
 func (s *Store) ListQueuedJobsForWorkspaceAfter(workspaceID string, after QueuedJobCursor, limit int) ([]QueuedJob, QueuedJobCursor, error) {
 	if limit <= 0 {
 		return nil, after, fmt.Errorf("queue limit must be positive")
 	}
+	if after.MaxRowID == 0 {
+		if err := s.DB.QueryRow(`SELECT COALESCE(MAX(rowid),0) FROM jobs
+			WHERE status='queued' AND workspace_id=?`, workspaceID).Scan(&after.MaxRowID); err != nil {
+			return nil, after, fmt.Errorf("capture queued Job scan boundary: %w", err)
+		}
+	}
 	rows, err := s.DB.Query(`SELECT id,task,agent,workspace_id,workspace_path,created_at,rowid
 		FROM jobs
-		WHERE status='queued' AND workspace_id=?
+		WHERE status='queued' AND workspace_id=? AND rowid<=?
 			AND (created_at>? OR (created_at=? AND rowid>?))
 		ORDER BY created_at,rowid
-		LIMIT ?`, workspaceID, after.CreatedAt, after.CreatedAt, after.RowID, limit)
+		LIMIT ?`, workspaceID, after.MaxRowID, after.CreatedAt, after.CreatedAt, after.RowID, limit)
 	if err != nil {
 		return nil, after, fmt.Errorf("list queued Jobs after cursor: %w", err)
 	}
@@ -162,7 +171,8 @@ func (s *Store) ListQueuedJobsForWorkspaceAfter(workspaceID string, after Queued
 		}
 		job.CreatedAt = time.Unix(createdAt, 0)
 		jobs = append(jobs, job)
-		next = QueuedJobCursor{CreatedAt: createdAt, RowID: job.QueueRowID}
+		next.CreatedAt = createdAt
+		next.RowID = job.QueueRowID
 	}
 	if err := rows.Err(); err != nil {
 		return nil, after, fmt.Errorf("iterate queued Jobs after cursor: %w", err)
