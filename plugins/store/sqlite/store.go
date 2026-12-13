@@ -536,8 +536,8 @@ func (s *Store) RecordUsage(job, agent, route, model string, in, out int, cost f
 
 // ---------------- Steps（dag.StepSaver 实现，用于 resume） ----------------
 
-// SaveStepAtGeneration prevents an execution from an older generation from
-// overwriting state after a durable Steer reset.
+// SaveStepAtGeneration updates an existing Step only when its generation still matches.
+// The row must be created by SavePlan/SaveStep first; this is deliberately not an upsert.
 func (s *Store) SaveStepAtGeneration(job, id, agent, input, status, output, errMsg string, dependsOn []string, generation int64) error {
 	if generation < 0 {
 		return fmt.Errorf("step generation must not be negative")
