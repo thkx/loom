@@ -136,7 +136,7 @@ func TestWorkerBoundsConcurrencyAndDrainsOnCancel(t *testing.T) {
 }
 
 func TestWorkerStopsIntakeAndDrainsClaimedJobOnShutdown(t *testing.T) {
-	q := newMemoryQueue("first", "second")
+	q := newMemoryQueue("first")
 	started := make(chan struct{})
 	release := make(chan struct{})
 	w := &Worker{
@@ -167,6 +167,10 @@ func TestWorkerStopsIntakeAndDrainsClaimedJobOnShutdown(t *testing.T) {
 		cancel()
 		t.Fatal("Worker did not start the first Job")
 	}
+	q.mu.Lock()
+	q.jobs["second"] = "queued"
+	q.workspaceIDs["second"] = ""
+	q.mu.Unlock()
 	cancel()
 	select {
 	case err := <-done:
