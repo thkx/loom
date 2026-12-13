@@ -591,7 +591,6 @@ func TestExecutorBlocksRecoveryWhenEventLogReadFails(t *testing.T) {
 	}
 }
 
-
 func TestGenerationTransitionRejectsStaleExecutionAfterReset(t *testing.T) {
 	d, err := New("generation-transition", []*Step{{ID: "a"}})
 	if err != nil {
@@ -650,7 +649,6 @@ func TestDAGCompletionAndSteerShareTransitionBarrier(t *testing.T) {
 	}
 }
 
-
 func TestStepSessionIDIsGenerationScopedAndLegacyCompatible(t *testing.T) {
 	if got := stepSessionID("job", "step", 0); got != "job:step" {
 		t.Fatalf("generation zero session ID = %q, want legacy identity", got)
@@ -659,7 +657,6 @@ func TestStepSessionIDIsGenerationScopedAndLegacyCompatible(t *testing.T) {
 		t.Fatalf("generation two session ID = %q", got)
 	}
 }
-
 
 type unknownOutcomeRunner struct{}
 
