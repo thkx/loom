@@ -711,7 +711,7 @@ func TestWorkerRecoveryCursorSkipsLockedCandidateWithoutStarvingLaterJobs(t *tes
 	w := &Worker{
 		Store: store, JobLock: lock, WorkspaceID: "workspace-a", WorkspacePath: root,
 		Concurrency: 1, BatchSize: 1, PollInterval: time.Millisecond,
-		RunJob: func(context.Context, sqlite.QueuedJob, *coord.JobLease) error { return nil },
+		RunJob:    func(context.Context, sqlite.QueuedJob, *coord.JobLease) error { return nil },
 		ResumeJob: func(_ context.Context, job sqlite.QueuedJob, _ *coord.JobLease) error {
 			if _, err := store.RecoverJob(job.ID); err != nil {
 				return err
@@ -758,7 +758,6 @@ func TestWorkerRecoveryRequiresExplicitWorkspacePath(t *testing.T) {
 		t.Fatalf("Worker.Run error = %v, want explicit workspace path validation error", err)
 	}
 }
-
 
 func TestWorkerMarksFailedRecoveryAttemptAndDoesNotHotRetry(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "recovery-failure.db")
