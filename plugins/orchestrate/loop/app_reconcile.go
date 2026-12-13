@@ -272,7 +272,12 @@ func (a *App) ResolveToolAttempt(ctx context.Context, jobID, stepID, callID, res
 	if len(replay.UnknownToolAttempts) > 0 {
 		return fmt.Errorf("recorded reconciliation for %s; %d other tool attempt(s) still require operator review", callID, len(replay.UnknownToolAttempts))
 	}
-	if !singleAgent {
+	if !singleAgent && recoveryEventGeneration(row) == row.Generation {
+		// Resolving tool attempts in the current generation is sufficient to
+		// reopen that Step. A prior generation may still have completed an
+		// entire Agent run after Steer, including a final answer with no unknown
+		// tool attempts. Clearing its tool-level uncertainty must never release
+		// the current generation: stale execution needs its own reconciliation.
 		if err := a.Store.SaveStep(jobID, stepID, row.Agent, row.Input, string(dag.Pending), "", "", row.DependsOn); err != nil {
 			return fmt.Errorf("reconciliation recorded, but could not reopen step %s: %w", stepID, err)
 		}
