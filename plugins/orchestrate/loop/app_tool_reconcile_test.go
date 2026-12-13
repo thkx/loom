@@ -376,3 +376,85 @@ func TestResolveToolAttemptRejectsTerminalSingleAgentJobs(t *testing.T) {
 		})
 	}
 }
+
+
+func staleExecutionFixture(t *testing.T) (*fakeJobStore, *fakeEventBackend, string) {
+	t.Helper()
+	store, backend, _ := reconciliationFixture(t)
+	const jobID, stepID = "job-reconcile", "publish"
+	row := store.steps[jobID][stepID]
+	row.Generation = 2
+	row.Error = "[recovery-blocked] previous generation 1 completed after generation 2 was steered; reconcile before re-execution"
+	store.steps[jobID][stepID] = row
+	sessionID := dag.SessionIDForStep(jobID, stepID, 1)
+	payload, err := json.Marshal(struct {
+		Response api.Response `json:"response"`
+	}{Response: api.Response{Content: "release v1.2.3 published"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend.rows[sessionID] = []eventlog.Row{{ID: "final", SessionID: sessionID, Seq: 0, Kind: string(api.EventModelCall), Payload: string(payload)}}
+	return store, backend, sessionID
+}
+
+func TestResolveStaleExecutionAcceptsVerifiedPriorFinalAnswer(t *testing.T) {
+	store, backend, sessionID := staleExecutionFixture(t)
+	app := &App{Store: store, EventLog: backend, JobLock: &countingLock{allow: true}}
+	detail := "verified that the release published by generation 1 is exactly the requested v1.2.3 release"
+	if err := app.ResolveStaleExecution(context.Background(), "job-reconcile", "publish", 1, "completed", detail); err != nil {
+		t.Fatalf("accept verified prior execution: %v", err)
+	}
+	row := store.steps["job-reconcile"]["publish"]
+	if row.Status != string(dag.Done) || row.Output != "release v1.2.3 published" || row.Generation != 2 || row.Error != "" {
+		t.Fatalf("expected current generation to complete without changing identity: %+v", row)
+	}
+	if got := len(backend.rows[sessionID]); got != 2 || backend.rows[sessionID][1].Kind != string(api.EventStaleExecutionReconciled) {
+		t.Fatalf("expected durable stale execution audit event, got %+v", backend.rows[sessionID])
+	}
+}
+
+func TestResolveStaleExecutionAllowsExplicitSafeRetry(t *testing.T) {
+	store, backend, _ := staleExecutionFixture(t)
+	app := &App{Store: store, EventLog: backend, JobLock: &countingLock{allow: true}}
+	detail := "checked the deployment target and confirmed the prior execution made no changes"
+	if err := app.ResolveStaleExecution(context.Background(), "job-reconcile", "publish", 1, "safe_to_retry", detail); err != nil {
+		t.Fatalf("confirm safe retry: %v", err)
+	}
+	row := store.steps["job-reconcile"]["publish"]
+	if row.Status != string(dag.Pending) || row.Generation != 2 || row.Error != "" {
+		t.Fatalf("expected current generation to become pending without changing identity: %+v", row)
+	}
+}
+
+func TestResolveStaleExecutionRequiresUnknownToolAttemptsResolved(t *testing.T) {
+	store, backend, legacySessionID := reconciliationFixture(t, "unknown-call")
+	row := store.steps["job-reconcile"]["publish"]
+	row.Generation = 2
+	row.Error = "[recovery-blocked] previous generation 1 completed after steer"
+	store.steps["job-reconcile"]["publish"] = row
+	priorSessionID := dag.SessionIDForStep("job-reconcile", "publish", 1)
+	backend.rows[priorSessionID] = backend.rows[legacySessionID]
+	delete(backend.rows, legacySessionID)
+	app := &App{Store: store, EventLog: backend, JobLock: &countingLock{allow: true}}
+	err := app.ResolveStaleExecution(context.Background(), "job-reconcile", "publish", 1, "safe_to_retry", "reviewed")
+	if err == nil || !strings.Contains(err.Error(), "unknown tool attempt") {
+		t.Fatalf("expected unresolved tool attempt to block stale reconciliation, got %v", err)
+	}
+	if store.steps["job-reconcile"]["publish"].Status != string(dag.Failed) {
+		t.Fatal("unresolved prior side effect must keep current generation blocked")
+	}
+}
+
+func TestResolveStaleExecutionIsIdempotent(t *testing.T) {
+	store, backend, _ := staleExecutionFixture(t)
+	app := &App{Store: store, EventLog: backend, JobLock: &countingLock{allow: true}}
+	detail := "verified that old result satisfies the current goal"
+	for i := 0; i < 2; i++ {
+		if err := app.ResolveStaleExecution(context.Background(), "job-reconcile", "publish", 1, "completed", detail); err != nil {
+			t.Fatalf("reconcile attempt %d: %v", i, err)
+		}
+	}
+	if got := len(backend.rows[dag.SessionIDForStep("job-reconcile", "publish", 1)]); got != 2 {
+		t.Fatalf("idempotent retry appended duplicate audit records: got %d events", got)
+	}
+}
