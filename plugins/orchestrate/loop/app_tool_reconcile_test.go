@@ -377,7 +377,6 @@ func TestResolveToolAttemptRejectsTerminalSingleAgentJobs(t *testing.T) {
 	}
 }
 
-
 func staleExecutionFixture(t *testing.T) (*fakeJobStore, *fakeEventBackend, string) {
 	t.Helper()
 	store, backend, _ := reconciliationFixture(t)
