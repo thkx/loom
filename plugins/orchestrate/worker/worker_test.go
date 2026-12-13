@@ -103,7 +103,7 @@ func TestWorkerQueueCursorSkipsLockedFIFOHead(t *testing.T) {
 	started := make(chan string, 1)
 	w := &Worker{
 		Store: store, JobLock: lock, WorkspaceID: "workspace-a",
-			Concurrency: 1, BatchSize: 1, PollInterval: time.Millisecond,
+		Concurrency: 1, BatchSize: 1, PollInterval: time.Millisecond,
 		RunJob: func(_ context.Context, job sqlite.QueuedJob, _ *coord.JobLease) error {
 			started <- job.ID
 			return nil
