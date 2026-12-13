@@ -84,7 +84,8 @@ func (f *fakeJobStore) SaveStep(job, id, agent, input, status, output, errMsg st
 	if f.steps[job] == nil {
 		f.steps[job] = map[string]dag.StepRow{}
 	}
-	f.steps[job][id] = dag.StepRow{Agent: agent, Input: input, Status: status, Output: output, Error: errMsg, DependsOn: dependsOn}
+	generation := f.steps[job][id].Generation
+	f.steps[job][id] = dag.StepRow{Agent: agent, Input: input, Status: status, Output: output, Error: errMsg, DependsOn: dependsOn, Generation: generation}
 	return nil
 }
 
