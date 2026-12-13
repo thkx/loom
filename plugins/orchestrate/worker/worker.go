@@ -126,6 +126,13 @@ func (w *Worker) Run(ctx context.Context) error {
 		runErr := runner(runContext, job, lease)
 		if !manageFailure {
 			if runErr != nil {
+				// A failed recovery attempt must not remain claimed/running and
+				// get retried on every poll. Persist it as failed so a human or
+				// explicit Resume can decide when to try again.
+				_, failErr := w.Store.FailRunningJob(job.ID, "worker recovery failed")
+				if failErr != nil {
+					report(fmt.Errorf("persist recovery failure for Job %s: %w", job.ID, failErr))
+				}
 				report(fmt.Errorf("resume Job %s: %w", job.ID, runErr))
 			}
 			return
