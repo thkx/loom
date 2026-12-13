@@ -587,6 +587,8 @@ func (e *Executor) runOne(ctx context.Context, d *DAG, st *Step, generation int6
 	fail := func(errMsg string) {
 		applied, err := commit(Failed, "", errMsg)
 		if err != nil {
+			blockedMsg := persistenceBlockedPrefix + fmt.Sprintf("步骤失败，但无法持久化失败状态；禁止自动重试: %s", err.Error())
+			applied, _ = d.TransitionAtGeneration(st.ID, generation, Failed, "", blockedMsg, nil)
 			e.reportSaveError(d.JobID, st.ID, err)
 		}
 		if applied {
@@ -714,12 +716,20 @@ func (e *Executor) tryReplay(ctx context.Context, d *DAG, st *Step, generation i
 			return e.save(d.JobID, st, status, output, errMsg, generation)
 		})
 	}
-	if err != nil {
-		msg := recoveryBlockedPrefix + "unable to read prior session events; refusing automatic replay because prior tool side effects cannot be ruled out: " + err.Error()
-		_, saveErr := commit(Failed, "", msg)
+	failReplay := func(message string) {
+		applied, saveErr := commit(Failed, "", message)
 		if saveErr != nil {
+			blocked := persistenceBlockedPrefix + "事件日志恢复失败，且失败状态无法持久化；禁止自动重试: " + saveErr.Error()
+			applied, _ = d.TransitionAtGeneration(st.ID, generation, Failed, "", blocked, nil)
 			e.reportSaveError(d.JobID, st.ID, saveErr)
 		}
+		if applied {
+			e.notifyDone(d, st.ID)
+		}
+	}
+	if err != nil {
+		msg := recoveryBlockedPrefix + "unable to read prior session events; refusing automatic replay because prior tool side effects cannot be ruled out: " + err.Error()
+		failReplay(msg)
 		return nil, true
 	}
 	if len(events) == 0 {
