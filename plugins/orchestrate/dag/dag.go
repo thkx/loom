@@ -659,12 +659,18 @@ func (e *Executor) runOne(ctx context.Context, d *DAG, st *Step, generations ...
 			applied, _ = d.TransitionAtGeneration(st.ID, generation, Failed, "", blockedMsg, nil)
 			e.reportSaveError(d.JobID, st.ID, err)
 		}
-		if !applied && err == nil && IsRecoveryBlockedError(errMsg) {
-			// A Steer may have advanced the generation while this Agent was in flight.
-			// If its external outcome is unknown, block the new generation rather than
-			// automatically replaying work that may duplicate an external side effect.
+		if !applied && err == nil {
+			// Steer may advance the generation while an Agent is still in flight.
+			// Any late error is ambiguous: a provider/model failure can happen after
+			// an earlier tool call in the same Agent run already completed. Do not
+			// limit this fence to ErrRecoveryBlocked, because that would leave the
+			// new generation Pending and allow the same side effect to run again.
 			if current, ok := d.State(st.ID); ok && current.Generation != generation && current.Status == Pending {
-				blockedMsg := recoveryBlockedPrefix + fmt.Sprintf("previous generation %d returned with an unknown external outcome; reconcile it before executing generation %d: %s", generation, current.Generation, strings.TrimPrefix(errMsg, recoveryBlockedPrefix))
+				detail := errMsg
+				if IsRecoveryBlockedError(detail) {
+					detail = strings.TrimPrefix(detail, recoveryBlockedPrefix)
+				}
+				blockedMsg := recoveryBlockedPrefix + fmt.Sprintf("previous generation %d returned an error after Steer; external side effects cannot be ruled out. Reconcile it before executing generation %d: %s", generation, current.Generation, detail)
 				applied, err = d.TransitionAtGeneration(st.ID, current.Generation, Failed, "", blockedMsg, func() error {
 					return e.save(d.JobID, st, Failed, "", blockedMsg, current.Generation)
 				})
