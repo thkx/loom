@@ -337,3 +337,30 @@ The reverse compare (#106 head → #54 head) confirms exactly 21 commits reachab
 - Decide whether terminal Resume should return a stored result or reject; preserve the chosen API contract explicitly.
 
 No code was changed, no PR was merged, and no PR was closed.
+
+
+## Correction: #106 already has generation-fenced Steer regression coverage
+
+A deeper read of the #106 head tests changes the earlier preliminary assessment. The prior note that #106 lacked equivalent protection/tests was incomplete.
+
+### Confirmed #106 protections and tests
+
+- `dag.DAG.StartStep` captures the execution generation; `TransitionAtGeneration` fences writes by that generation under the DAG mutex.
+- `ResetPersistently` holds the same DAG mutex while committing the durable reset, and `FinishIfDone` shares that transition barrier.
+- `TestGenerationTransitionRejectsStaleExecutionAfterReset` proves an old generation cannot persist a late result.
+- `TestLateSuccessfulExecutionCannotOverwriteSteeredGeneration` proves a late success blocks the new generation for side-effect reconciliation instead of silently allowing replay.
+- `TestLateUnknownExecutionBlocksSteeredGeneration` proves unknown external outcomes block the new generation.
+- `TestSteerResetAndCompletionAreMutuallyExclusive` covers the Steer/finish race.
+- `TestFailedPersistentResetLeavesMemoryUnchanged` covers in-memory rollback on persistence failure.
+- SQLite `TestResetStepsIsAtomicWhenAnyStepIsMissing` proves a multi-row reset rolls back if one requested Step is missing; `TestStepGenerationCASRejectsStaleExecutionAfterReset` and `TestStepGenerationCASDoesNotResurrectDeletedStep` cover stale writer fencing.
+- Workspace recovery is covered by `TestResumeRejectsForeignWorkspaceBeforeRecovery`, `TestUnscopedResumeRejectsWorkspaceJobBeforeRecovery`, `TestResumeDoesNotRecoverWhenWorkspaceLookupFails`, and `TestResumeAuthorizesWorkspaceBeforeCallingRecovery`.
+
+**Revised assessment:** #106 does not simply omit #54's running-step safety. It implements a different, generation-fenced policy: allow Steer to advance the generation while old work is in flight, reject the old result, and block automatic replay if success or an explicitly unknown outcome indicates possible side effects. This may be safer and more usable than refusing all Steer requests during execution, provided every ambiguous completion path is classified correctly.
+
+### Remaining narrow questions
+
+1. `runOne.fail` only upgrades a stale generation to recovery-blocked when the returned error is tagged `ErrRecoveryBlocked`. A generic AgentRunner error arriving after Steer is ignored as stale and leaves the new generation Pending. Verify that every error which can follow an externally visible partial side effect is reliably tagged/recoverable through EventLog; otherwise a generic late error could permit duplicate execution.
+2. `ResetSteps(job, ids)` does not accept expected generations or Step definitions, unlike #54's stronger expected-state update. Its safety currently relies on the in-memory DAG mutex, App replan registry, Job execution lock discipline, and generation-guarded result writes. Decide whether that serialization contract is sufficiently explicit for all store callers or whether expected-state arguments should be restored.
+3. #106 deliberately rejects Resume for terminal Jobs; #54's older behavior returned the durable completed result for a done Job. This is an API contract change, not necessarily a reliability defect. Confirm CLI/UI callers have a separate way to retrieve completed results and document the intended contract.
+
+These are now the focused P0 questions. The broad earlier claim that #106 lacked atomic-reset and stale-success tests is superseded by this evidence.
