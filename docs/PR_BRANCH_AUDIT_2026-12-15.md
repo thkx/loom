@@ -386,3 +386,20 @@ This is a real safety gap in the current code path, not merely missing test cove
 - Add negative coverage proving a stale failure before any tool attempt can still be safely retried, if that is the chosen policy.
 
 **Integration status:** #106 remains the preferred architectural candidate, but this issue is a P0 reliability blocker. Do not accept its Steer/retry contract until fixed and tested.
+
+
+## Follow-up implementation: PR #113
+
+A focused patch has been opened against the #106 candidate branch:
+
+- PR: [#113 — fix: block stale Agent failures after Steer](https://github.com/thkx/loom/pull/113)
+- Branch: `fix/stale-steer-failure-fencing`
+- Base: `feat/eventlog-trace-correlation` at `74d05b71...`
+- Head: `edafa640e05d6be20e03c6f81a9f6d54cc04e195`
+- Scope: 2 files, DAG stale-failure fencing plus regression coverage.
+- Behavior: any late error from a prior generation after Steer now marks the current generation recovery-blocked, not only errors already tagged `ErrRecoveryBlocked`. This is deliberately conservative: the runtime cannot infer from an arbitrary AgentRunner error that no earlier external side effect occurred.
+- Regression: simulate one completed side effect followed by a generic provider error; assert the new generation is blocked and the executor does not invoke it again.
+- PR is Draft, open, unmerged. GitHub reports mergeable true.
+- CI run `49419703117` is in progress at the time of this audit update.
+
+The fix intentionally favors safety over automatic retry. The existing `ResolveStaleExecution` operator workflow can inspect the prior generation's EventLog and require an explicit `completed` or `safe_to_retry` decision.
