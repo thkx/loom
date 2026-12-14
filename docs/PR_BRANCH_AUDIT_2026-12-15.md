@@ -568,3 +568,41 @@ Both modify `kernel/trace/trace.go` and `kernel/trace/trace_test.go`. Their comm
 The #105 branch also changes one privacy statement in `docs/AGENT_OBSERVABILITY.md`. That documentation contract was not present in #108's base. It has now been ported to #108's branch in commit `3e433c384abae95106f248d1815c580f40d7f1ee`, explicitly documenting attribute filtering, redaction, 256-byte bounds, and safe error classes.
 
 **Assessment:** #108 is the preferred implementation candidate; #105's core code/tests are behaviorally redundant once #108 is selected. Preserve the #105 documentation change in #108. The new #108 head requires its own exact-head CI run. Leave #105 open until its useful change accounting is complete; no PR has been merged or closed.
+
+
+## 2026-12-15 candidate-line patch accounting and exact-head CI
+
+The following PR heads were refreshed:
+
+| PR | Base relationship | Changed behavior | Exact-head CI |
+|---|---|---|---|
+| #107 | child of #106 | SQLite legacy session-event migration retry tests | `49280527118` success |
+| #108 | child of #106 | Trace privacy filtering, safe error classes, exporter panic isolation, SpanID/fallback IDs; #105 docs ported | `49424202277` success 8/8 |
+| #109 | child of #106 | Duplicate tool replay-attempt guard | `49320000824` success |
+| #110 | child of #106 | Concurrent JobEnd regression tests | `49303617533` success |
+| #111 | child of #109 | Tool Call ID integrity checks | `49326092786` success |
+| #113 | child of #106 | Fence stale generic Agent errors after Steer | `49419790440` success 8/8 |
+| #114 | child of #106 | Terminal execution UI privacy/bounds tests | `49423106686` success 8/8 |
+
+#111 must remain stacked on #109; it adds two commits to the duplicate-attempt guard branch and modifies only `kernel/eventlog/replay.go` and its tests.
+
+### Sibling #102 not present in #106
+
+PR #102 (`fix/tool-error-diagnostic-output`) is a sibling on the #101 base, not an ancestor of #106. It changes `kernel/session/loop.go` and `kernel/session/tool_attempt_test.go`.
+
+Its behavior is specific and useful: if a tool returns partial output and an error, preserve the output as diagnostics in the model-facing response and durable event, while recording `executed=true` and `completed=false`. The tool outcome therefore remains unknown and is not eligible for automatic retry.
+
+Inspection of #106's current `execToolWithValidator` confirms it retains unknown-outcome fencing but drops the returned partial output in the tool-error branch. #102's exact-head CI run `48805829720` passed.
+
+**Disposition:** retain #102 as a P1 observability/debuggability follow-up. It is not required to close the P0 duplicate-side-effect safety issue, and should be ported against #106's current session implementation if prioritized; do not merge the stale sibling branch wholesale.
+
+### Root/ancestor CI nuance
+
+- #54 exact head `158c74cd2254358f90f14c7b26f0dd72aef8ec6b` passed CI run `48581704712` (7/7 jobs).
+- #100 exact head has no workflow run/check-run recorded.
+- #101's PR base SHA is exactly #100's head `c88f5692d1d53df4350ae6ef213d45e77b41fe18`; #101 exact-head CI run `48804087423` passed 8/8, so the combined #100+#101 tree was tested in that PR workflow even though #100 itself has no standalone CI run.
+- #103 exact-head CI run `48909591626` passed.
+- #104 exact-head CI run `49066211500` passed.
+- #106 exact-head CI run `49273364772` passed.
+
+Do not misreport #100 as independently CI-verified; the evidence is a passing combined-tree run on #101.
