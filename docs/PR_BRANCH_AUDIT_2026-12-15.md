@@ -152,3 +152,43 @@ The current #106 source tree contains corresponding implementations visible in:
 - **#106 is a larger, later tree but not a proven strict superset**: it has more changed paths, overlapping but different blobs, and a different commit ancestry. Its current code appears to include key #54 follow-up behavior, but the 38 differing paths need review.
 - CI evidence found for the recorded heads: #54 head `158c74c...` has a completed successful run (`48581704712`); #106 head `74d05b7...` has a completed successful run (`49273364772`). These are head-specific historical results and must be refreshed if either head changes.
 
+
+
+## Targeted review: Steer/Resume divergence between #54 and #106
+
+The tree comparison exposed a concrete behavioral and test-coverage difference; the two branches must not be treated as interchangeable.
+
+### Steer reset safety
+
+- #54 uses `DAG.ResetWith` with a `StepReset` snapshot containing the expected step definition and generation. SQLite updates are guarded by job, step ID, agent, input, dependencies, and expected generation.
+- #106 uses `DAG.ResetPersistently`, which holds the DAG mutex and commits a transactional reset, but the SQLite `ResetSteps` update is keyed only by job and step ID. It increments and returns the generation but does not compare the expected generation or immutable step definition.
+- #54 explicitly rejects resetting when an affected step is running (`TestSteerDAGRejectsResetWhenAffectedStepIsRunning`). #106's `ResetPersistently` does not contain an equivalent running-step guard, and that test is absent from its `app_steer_test.go`.
+- #54 tests atomic persistence and rollback of in-memory and database state on failure (`TestSteerDAGPersistsResetAtomically`, `TestSteerDAGPersistenceFailureRollsBackMemoryAndDatabase`). Those tests are absent from #106's current Steer test file. The #106 implementation does defer memory mutation until after its SQLite transaction commits, but this failure behavior is not covered by an equivalent test in the inspected file.
+
+**Assessment:** #106 has a stronger registry/replan transition barrier, but its reset contract is weaker in expected-state validation and omits the explicit running-step rejection. This is a potential correctness regression, not merely a commit-history difference. It should be fixed or explicitly justified before the #106 line is accepted as the canonical integration baseline.
+
+### Resume terminal behavior
+
+- #54 returns the persisted result when Resume is called for a completed Job, and rejects a cancelled Job without restarting it.
+- #106 rejects terminal Job states rather than returning the completed result. It does fail closed and does not restart terminal work, but the user-visible behavior differs.
+- #54 has dedicated tests for completed-result retrieval and cancelled-job rejection. #106's consolidated Resume tests cover workspace authorization, queued/terminal lifecycle checks, and cancellation boundaries, but do not preserve the exact completed-result retrieval behavior.
+
+**Assessment:** This is a product/API behavior difference. Decide whether `Resume(done)` should be idempotently return the stored result or reject because the Job is terminal; document and test the chosen contract.
+
+### Plan-generation test difference
+
+- #54 includes `TestSavePlanPreservesGenerationAcrossChangedAndReintroducedIDs`.
+- #106 replaces that coverage in the inspected `dag_plan_atomic_test.go` with `TestValidatePlanRejectsAllStepRowsMissing`.
+
+**Assessment:** The latter is useful, but does not prove the former invariant. Retain or replace the generation-preservation test before declaring DAG persistence acceptance.
+
+### Current conclusion
+
+The #106 tree is broader, but it is **not yet proven behaviorally equivalent to #54**. At minimum, the following must be resolved:
+1. Restore or justify running-step reset rejection.
+2. Add a regression test proving failed durable reset leaves both memory and database unchanged.
+3. Reintroduce expected-generation/step-definition guards, or prove the lock/transaction model makes them unnecessary.
+4. Decide and test completed-Job Resume semantics.
+5. Restore generation-preservation coverage for reintroduced step IDs.
+
+These are P0 integration blockers feeding into P1 reliability acceptance. No code changes, merges, or PR closures were performed during this review.
