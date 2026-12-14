@@ -219,3 +219,50 @@ Reviewed the implementations at #54 head `158c74c...` and #106 head `74d05b7...`
 ### Scope and confidence
 
 This review is a source-level comparison of the named files, not a full proof of every event replay or trace privacy invariant. The full 38-file shared-path review remains open. Do not mark EventLog/Trace accepted until their tests and storage/replay call sites have been checked together.
+
+
+## Memory, Archive, Artifact, and auxiliary PR topology review
+
+The following relationships were confirmed with GitHub compare data. These are ancestry/path facts; semantic acceptance still requires code review and current-head CI.
+
+### Memory archive/export/import chain
+
+| PR | Branch | Base | Compare evidence | Current assessment |
+|---|---|---|---|---|
+| #10 | `feature/archive-job-execution-mode` | `main` | +25 / -0 | Root archive execution-mode change; review as a prerequisite candidate. |
+| #11 | `feature/archive-aware-event-retention` | #10 branch | +17 / -2 | Diverged from #10 by two commits; separate retention sibling, not a strict descendant. |
+| #12 | `feature/memory-export-v3-execution-mode` | #10 branch | +26 / -0 | Strict descendant of #10; export-v3 branch. |
+| #13 | `feature/memory-import-validation` | #12 branch | +13 / -0 | Strict descendant of #12; validation layer. |
+| #14 | `feature/memory-import-apply` | #13 branch | +181 / -0 | Current major import/apply continuation, with broad additional integration and tests. |
+| #23 | `feature/memory-import-cli-final-stack-v4` | #14 branch | Diverged from its base by 152 commits; only two commits ahead of its merge base | Stale CLI stack; do not treat as a clean current continuation. |
+| #27 | `feature/memory-import-cli-pr14-sync-20261206` | #14 branch | +4 / -0 | Clean four-commit continuation from #14; compare against #23 before choosing CLI implementation. |
+
+**Assessment:** #10 → #12 → #13 → #14 is a strict ancestry chain. #11 is a sibling retention branch that needs deliberate integration. #27 is the cleaner current CLI follow-up candidate by ancestry, while #23 is heavily stale/diverged. No PR was closed and no branch was merged.
+
+### Artifact store and read APIs
+
+| PR | Branch | Base | Compare evidence | Current assessment |
+|---|---|---|---|---|
+| #28 | `feature/artifact-store-capture-20261208` | #14 branch | +1 / -0 | Small independent SQLite Blob/Ref capture increment. |
+| #29 | `feature/raw-artifact-store-v1` | #14 branch | +205 / -0 | Broad workspace-scoped artifact store and related archive/security work. |
+| #30 | `feature/artifact-read-api` | #29 branch | +16 / -99 against #29 | Diverged read API line. |
+| #31 | `feature/artifact-read-api-v2` | #29 branch | +9 / -38 against #29 | Separate diverged read API v2 line. |
+
+Direct #30-to-#31 compare is also divergent: #31 is 70 commits ahead and 16 behind #30's merge base, with overlapping changes in artifact read/search, memory index, security, self-heal, docs, and CI. This is not a simple linear v1→v2 replacement. Review the actual read/search contracts and tests before selecting one or cherry-picking behavior.
+
+### Independent / auxiliary PRs
+
+- #39 task-derived memory retrieval evaluation and #40 relaxed lexical fallback are independent branches from `main`; neither is part of the archive/import stack by ancestry. They should be evaluated against the eventual canonical memory API, not blindly stacked now.
+- #25 stacked-PR CI helper and #26 independent local validation runner are separate `main` branches. The recorded head-specific workflow runs are failed (#25 run `47321405164`; #26 run `47647507905`). These historical results are not current-head verification if the branch heads have changed.
+- #41 Interview Edition is an independent release branch from `main`, with two recorded successful workflow runs (`48333295597`, `48333295356`). Keep it isolated from the general product integration line; it can be reviewed as a separate deliverable.
+
+### Recommended integration order (proposal only)
+
+1. Establish and accept one Runtime/reliability baseline after resolving the #54/#106 Steer, Resume, and generation-contract gaps while retaining #106's stronger EventLog/Trace semantics.
+2. Review #10/#12/#13/#14 as one memory archive/import chain; review #11 retention as a sibling change and integrate only after checking data-retention semantics against the import contract.
+3. Compare #23 and #27 CLI behavior; prefer the clean #27 continuation unless source review finds a unique required behavior in #23.
+4. Review #29 artifact storage as a coherent unit; decide whether #28's one-commit capture increment is already included or needs a small cherry-pick (verify tree content before acting).
+5. Select either #30 or #31 read/search implementation after contract-level comparison; do not combine both branches wholesale.
+6. Evaluate #39/#40 against the accepted memory retrieval interface; keep #41 Interview Edition separate; revisit #25/#26 only if their validation capabilities remain needed and can be repaired.
+
+This order is not an authorization to merge, close, or rewrite branches. It is a review/integration proposal grounded in the current ancestry graph.
