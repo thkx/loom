@@ -335,3 +335,21 @@ func TestResumeRejectsQueuedJobBeforeRecovery(t *testing.T) {
 		t.Fatalf("queued Job was recovered: %v", store.recovered)
 	}
 }
+
+
+func TestFinishResumedSingleAgentDoesNotCompleteAfterCancellation(t *testing.T) {
+	store := newFakeJobStore()
+	store.tasks["cancelled-resume"] = "resume task"
+	store.statuses["cancelled-resume"] = "failed"
+	app := &App{Store: store}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := app.finishResumedSingleAgent(ctx, "cancelled-resume", "must not be committed")
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("finishResumedSingleAgent() error = %v, want context.Canceled", err)
+	}
+	if len(store.ended) != 1 || store.ended[0] != "cancelled-resume:cancelled" {
+		t.Fatalf("cancelled resume terminal writes = %v, want one cancelled transition", store.ended)
+	}
+}
