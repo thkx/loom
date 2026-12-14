@@ -292,3 +292,48 @@ Additional source review shows the artifact branches represent a design evolutio
 ## Latest documentation CI status
 
 After updating the audit and roadmap, PR #112 head advanced to `26e2d5bdb1cf5faf4650f80117631e5c7154c67c`. Its new workflow run `49419041126` is in progress; at the latest poll, Go checks, Chromium E2E, and several cross-builds were still running, one Windows ARM64 job was cancelled, and Darwin ARM64 had succeeded. The earlier 8/8 success applies to the previous head `4a67344...`, not this latest head. Refresh the current run before treating the updated documentation PR as CI-verified.
+
+
+## Complete review of the 21 #54-only ancestry commits
+
+The reverse compare (#106 head → #54 head) confirms exactly 21 commits reachable from #54 but not #106. They are not 21 unrelated feature increments; they cluster into several important safety contracts:
+
+1. **Workspace-safe Resume/recovery**
+   - `e4405ce` verify workspace before job recovery
+   - `ef3c3a2` protect foreign jobs from Resume recovery
+
+2. **Steer reset and in-flight execution safety**
+   - `fc156a7` preserve steered resets during active scheduling
+   - `ec3199b` reject unsafe reset of running DAG steps
+   - `3a5415b` test Steer reset during active child step
+   - `451f33f` test atomic reset and step claiming
+   - `23682df` persist Steer resets before changing memory
+   - `1d0d3fb` require durable persistence for DAG Steer
+   - `be27059` atomically persist DAG step resets
+   - `9a5baa1` verify Steer reset survives persistence
+   - `14ac58f` verify failed Steer persistence rolls back atomically
+
+3. **Generation-scoped event/replay correctness**
+   - `40c912b` isolate event history across Steer resets
+   - `5d264d4` preserve event generations across replans
+   - `955156f` verify persisted plan generation is applied
+   - `4fa7fac` reconcile tool attempts in current step generation
+
+4. **Terminal Job lifecycle**
+   - `dfe23c8` preserve terminal Job state
+   - `158c74c` respect terminal state during Resume
+
+5. **Formatting-only commits**
+   - `5b41286`, `9d65409`, `4153b43`, `242529a` are formatting/style follow-ups, not independent behavioral requirements.
+
+**Assessment:** This ancestry list confirms the earlier source-level gaps are not speculative. #54 explicitly introduced tests and fixes for running-step reset rejection, durable reset rollback, generation-aware replay, and terminal Resume behavior. #106 has since introduced a different DAG transition-registry/replan barrier and broader worker/lease/recovery machinery, so the correct action is not to replay all 21 commits. Instead, preserve #106's newer concurrency architecture while checking each behavioral contract against these #54 regressions.
+
+**P0 blocker list refined:**
+- Verify foreign-workspace recovery protection is equivalent in #106's current Resume/recovery path.
+- Restore/justify affected-running-step reset rejection under #106's transition registry.
+- Verify durable reset failure leaves memory and DB unchanged.
+- Verify event history and tool-attempt reconciliation are generation-scoped after Steer/replan.
+- Verify persisted generation survives changed/reintroduced step IDs.
+- Decide whether terminal Resume should return a stored result or reject; preserve the chosen API contract explicitly.
+
+No code was changed, no PR was merged, and no PR was closed.
