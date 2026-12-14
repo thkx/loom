@@ -372,3 +372,16 @@ The roadmap is a stable baseline, not a substitute for engineering judgment. New
 - [ ] Confirm terminal Resume rejection is the intended public contract and completed-result retrieval is available elsewhere.
 
 **PR #112 CI:** Head remains `4ac7bbc9bb4b77737e1042466d4663048b1fbac1`; run `49419255792` is in progress. At latest poll, 7/8 jobs succeeded (including Chromium E2E and six platform builds); Go checks remained in progress. Do not mark CI complete yet.
+
+
+## 6.9 P0 blocker: late generic failure after side effects
+
+- [x] Trace the Session Agent model-call error path after successful tool execution.
+- [x] Confirm model/provider errors can be returned without `ErrToolOutcomeUnknown` even though earlier tool calls in the same generation completed.
+- [x] Trace the stale `runOne.fail` path: untagged error is ignored after generation mismatch, leaving the new generation Pending for automatic execution.
+- [!] Confirmed P0 safety defect: a new generation can repeat an external side effect completed by the prior generation.
+- [ ] Fix stale-failure handling using durable prior-generation EventLog evidence.
+- [ ] Add positive and negative regression tests (side effect present => blocked; proven no side effect => retry policy).
+- [ ] Run targeted race tests, full Go tests, and relevant integration CI on the candidate branch.
+
+**Acceptance gate:** no automatic re-execution of a steered generation while the prior generation's side-effect outcome is unresolved or known to have completed.
