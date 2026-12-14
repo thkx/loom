@@ -30,3 +30,15 @@ func TestDelegationRuntimeRequiresJobLock(t *testing.T) {
 		t.Fatalf("delegation runtime rejected a configured JobLock: %v", err)
 	}
 }
+
+// mustTestJobLock gives App integration tests the same durable per-Job lock
+// required by production delegation. Tests that exercise the fail-closed
+// behavior intentionally construct an App without this helper.
+func mustTestJobLock(t *testing.T, dbPath string) coord.Locker {
+	t.Helper()
+	lock, err := coord.NewFileLock(dbPath)
+	if err != nil {
+		t.Fatalf("create test JobLock: %v", err)
+	}
+	return lock
+}
