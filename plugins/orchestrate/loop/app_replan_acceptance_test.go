@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/thkx/loom/kernel/api"
+	"github.com/thkx/loom/kernel/coord"
 	"github.com/thkx/loom/kernel/perm"
 	"github.com/thkx/loom/kernel/plugin"
 	"github.com/thkx/loom/kernel/session"
@@ -19,7 +21,8 @@ import (
 )
 
 func TestParentCanReplanAfterFailedChildReport(t *testing.T) {
-	store, err := sqlite.Open(":memory:")
+	dbPath := filepath.Join(t.TempDir(), "loom.db")
+	store, err := sqlite.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open SQLite store: %v", err)
 	}
@@ -133,6 +136,7 @@ func TestParentCanReplanAfterFailedChildReport(t *testing.T) {
 	app := &App{
 		Host: host, Router: llm, Store: store, EventLog: store,
 		Gate: perm.NewGate(perm.PersonalIdentity()), Sess: session.NewRegistry(),
+		JobLock: mustTestJobLock(t, dbPath),
 		Classify: &intent.Classifier{Rules: []intent.Rule{{
 			Keywords: []string{"complex"}, Tier: intent.Tier3Dynamic,
 		}}},
