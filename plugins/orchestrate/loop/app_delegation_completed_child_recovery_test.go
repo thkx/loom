@@ -3,8 +3,8 @@ package loop
 import (
 	"context"
 	"encoding/json"
-	"testing"
 	"path/filepath"
+	"testing"
 	"time"
 
 	"github.com/thkx/loom/kernel/api"
