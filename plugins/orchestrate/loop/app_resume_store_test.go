@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/thkx/loom/kernel/session"
+	"github.com/thkx/loom/plugins/llm/budget"
+	"github.com/thkx/loom/plugins/llm/router"
 	"github.com/thkx/loom/plugins/orchestrate/dag"
 )
 
@@ -341,7 +343,10 @@ func TestFinishResumedSingleAgentDoesNotCompleteAfterCancellation(t *testing.T) 
 	store := newFakeJobStore()
 	store.tasks["cancelled-resume"] = "resume task"
 	store.statuses["cancelled-resume"] = "failed"
-	app := &App{Store: store, Sess: session.NewRegistry()}
+	app := &App{
+		Store: store, Sess: session.NewRegistry(),
+		Router: &router.Router{Budget: budget.New("test", 0, nil)},
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
