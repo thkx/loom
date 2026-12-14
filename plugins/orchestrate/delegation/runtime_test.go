@@ -594,6 +594,80 @@ func (c *cancellingChildExecutor) RunChild(_ context.Context, execution Executio
 	}, nil
 }
 
+func TestRuntimeRejectsConcurrentDelegationForSameChildJob(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "loom.db")
+	if err := os.WriteFile(dbPath, []byte("sqlite placeholder"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	firstLock, err := coord.NewFileLock(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondLock, err := coord.NewFileLock(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	store := newMemoryRuntimeStore()
+	firstChild := &blockingChildExecutor{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	first := Runtime{
+		Store: store, Children: firstChild, JobLock: firstLock,
+		Policy: RuntimePolicy{MaxTasks: 1, MaxConcurrent: 1},
+		ValidateAgent: func(string) error { return nil },
+		NewJobID:      func() string { return "stable-child-job" },
+	}
+	secondChildren := &fakeChildren{runs: map[string]int{}}
+	second := Runtime{
+		Store: store, Children: secondChildren, JobLock: secondLock,
+		Policy: RuntimePolicy{MaxTasks: 1, MaxConcurrent: 1},
+		ValidateAgent: func(string) error { return nil },
+		NewJobID:      func() string { return "stable-child-job" },
+	}
+	plan := Plan{Version: ContractVersion, Tasks: []Task{{
+		ID: "child-task", Agent: "worker", Objective: "perform child work",
+	}}}
+
+	firstResult := make(chan error, 1)
+	go func() {
+		_, runErr := first.Execute(context.Background(), "parent-job", "delegate-call", plan)
+		firstResult <- runErr
+	}()
+	select {
+	case <-firstChild.started:
+	case <-time.After(3 * time.Second):
+		close(firstChild.release)
+		<-firstResult
+		t.Fatal("first delegated child did not enter execution")
+	}
+
+	if _, err := second.Execute(context.Background(), "parent-job", "delegate-call", plan); err == nil {
+		close(firstChild.release)
+		<-firstResult
+		t.Fatal("second Runtime executed a child already owned by the first Runtime")
+	}
+	if len(secondChildren.runs) != 0 {
+		close(firstChild.release)
+		<-firstResult
+		t.Fatalf("competing Runtime launched child work: %#v", secondChildren.runs)
+	}
+
+	close(firstChild.release)
+	if err := <-firstResult; err != nil {
+		t.Fatalf("first delegated execution failed: %v", err)
+	}
+	records, err := store.ListDelegationExecutions("parent-job", "delegate-call")
+	if err != nil {
+		t.Fatalf("load persisted delegation execution: %v", err)
+	}
+	if len(records) != 1 || records[0].Status != ExecutionCompleted ||
+		records[0].Report == nil || records[0].Report.Summary != "child completed" {
+		t.Fatalf("first Runtime did not persist the sole terminal child report: %+v", records)
+	}
+}
+
 func TestRuntimeDoesNotLaunchNextWaveAfterParentCancellation(t *testing.T) {
 	store := newMemoryRuntimeStore()
 	ctx, cancel := context.WithCancel(context.Background())
