@@ -507,3 +507,20 @@ func TestReplayRejectsAttemptStartAfterCompletedResult(t *testing.T) {
 		t.Fatalf("expected attempt after completion to fail closed, got %v", err)
 	}
 }
+
+func TestReplayRejectsDuplicateToolCallIDsInModelResponse(t *testing.T) {
+	first := toolCall("duplicate-id", "publish", `{"item":"first"}`)
+	second := toolCall("duplicate-id", "publish", `{"item":"second"}`)
+	events := []api.SessionEvent{modelCallEvent(t, 0, "", []api.ToolCall{first, second})}
+	if _, err := Replay(events); err == nil || !strings.Contains(err.Error(), "duplicate tool call ID") {
+		t.Fatalf("expected duplicate tool-call IDs to fail closed, got %v", err)
+	}
+}
+
+func TestReplayRejectsEmptyToolCallIDInModelResponse(t *testing.T) {
+	call := toolCall(" ", "publish", `{}`)
+	events := []api.SessionEvent{modelCallEvent(t, 0, "", []api.ToolCall{call})}
+	if _, err := Replay(events); err == nil || !strings.Contains(err.Error(), "empty ID") {
+		t.Fatalf("expected empty tool-call ID to fail closed, got %v", err)
+	}
+}
