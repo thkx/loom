@@ -14,7 +14,7 @@ func TestLastOutputUsesStableTerminalStepOrder(t *testing.T) {
 	// These slices model the different map iteration orders that can be used
 	// to reconstruct the same durable DAG after a process restart.
 	for name, steps := range map[string][]*dag.Step{
-		"planner order": {first, second, third},
+		"planner order":    {first, second, third},
 		"resume order one": {third, second, first},
 		"resume order two": {second, first, third},
 	} {
