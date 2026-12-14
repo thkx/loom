@@ -1,0 +1,279 @@
+# Loom Master Development Plan
+
+> Status: Active baseline  
+> Plan version: 1.0  
+> Last updated: 2026-12-15  
+> Repository: `thkx/loom`  
+> Current planning baseline: `feat/eventlog-trace-correlation`
+
+This document is the durable engineering roadmap for Loom. It is updated as work is verified. A checked item means its stated evidence and acceptance conditions have been met; implementation, passing CI, review, and product acceptance are tracked separately.
+
+## 1. Product objective
+
+Loom is a user-centered intelligent system that understands the user and their context, coordinates information, tools, services, and agents, and helps the user plan and complete real-world work with less manual coordination.
+
+The product is not limited to software engineering or coding agents. Software engineering is one workload that Loom should support. The runtime, memory, orchestration, and plugin architecture are enabling foundations, not the product definition.
+
+## 2. Engineering principles
+
+1. Reuse working code and proven capabilities before adding abstractions.
+2. Let user problems and observed evidence determine priorities.
+3. Keep the personal/single-user path lightweight; defer multi-user infrastructure until justified.
+4. Preserve provenance: distinguish user-stated facts, observed facts, and model inferences.
+5. Make execution observable, recoverable, permissioned, and safe around unknown side effects.
+6. Do not equate implementation or green CI with acceptance.
+7. Do not create a long-lived PR for every small fix; group work by coherent review boundary.
+8. Never merge a PR without explicit user authorization.
+9. Update this plan and relevant module docs when work changes status.
+10. Re-plan when evidence justifies it; record the reason and impact instead of silently changing direction.
+
+## 3. Status vocabulary
+
+- [ ] TODO — not started.
+- [~] IN_PROGRESS — actively being investigated or implemented.
+- [R] REVIEW — implementation exists; review or integration remains.
+- [V] VERIFY — awaiting required automated or real-environment verification.
+- [x] DONE — acceptance criteria are met with recorded evidence.
+- [!] BLOCKED — cannot proceed; blocker is recorded.
+- [-] DROPPED — intentionally removed from scope with rationale.
+
+A phase is not DONE merely because its PRs are green. Each item must have evidence. Evidence can include commit/PR links, CI runs, test commands and results, manual acceptance notes, or product scenario results.
+
+## 4. Roadmap at a glance
+
+| Phase | Objective | Current status |
+|---|---|---|
+| P0 | Repository, branch, PR and capability audit; establish integration baseline | IN_PROGRESS |
+| P1 | Reliable Agent Runtime and execution lifecycle | PARTIAL / REVIEW |
+| P2 | User context and durable memory | TODO (existing RAW-RAG foundation) |
+| P3 | Capability discovery and resource coordination | TODO (existing Plugin/MCP foundation) |
+| P4 | User-goal-driven autonomous planning | PARTIAL (existing Planner/DAG/Delegation) |
+| P5 | User-centered assistant experience | PARTIAL (existing Workspace UI) |
+| P6 | End-to-end real-world scenario validation | TODO |
+| P7 | Multi-user, ecosystem and scale-out evolution | DEFERRED |
+
+Dependencies: P0 establishes the trustworthy baseline. P1 should be closed to an agreed reliability bar before broad product expansion. P2 and P3 provide context and capabilities for P4. P5 exposes these capabilities coherently. P6 validates the product end to end. P7 is driven by actual usage and deployment requirements.
+
+---
+
+## 5. Detailed execution plan
+
+### P0 — Repository audit and integration convergence
+
+**Objective:** Establish what code and capabilities actually exist, where they live, and what is safe to integrate.
+
+#### P0.1 Repository and branch inventory
+- [~] Enumerate all open PRs, including older stacked work.
+- [ ] Build the complete PR base/head dependency graph.
+- [ ] Identify common ancestors and actual branch diffs.
+- [ ] Classify PRs as stacked, independent, duplicate, experimental, superseded, or stale.
+- [ ] Compare `main`, integration branches, and active feature branches.
+- [ ] Identify work implemented on branches but absent from the intended integration baseline.
+- [ ] Record latest CI status against each current PR head SHA.
+
+#### P0.2 Capability and code audit
+- [ ] Audit Kernel, Session, Orchestration, Delegation, Worker, Store, EventLog, Trace, Memory, Plugin/MCP, and Web UI.
+- [ ] Map each claimed capability to source files, callers, tests, and docs.
+- [ ] Separate implemented, tested, CI-passing, reviewed, and end-to-end accepted states.
+- [ ] Identify dead code, duplicate abstractions, stale docs, and unimplemented design claims.
+- [ ] Record security, concurrency, recovery, and privacy gaps.
+
+#### P0.3 Integration plan
+- [ ] Select an integration sequence that preserves dependency order and reviewability.
+- [ ] Define coherent PR boundaries; avoid one-PR-per-small-fix.
+- [ ] Identify conflicts and duplicated changes before moving commits.
+- [ ] Preserve all useful work; do not close or supersede a PR until its changes are accounted for.
+- [ ] Publish a baseline report and a verified next-work queue.
+
+**Deliverables:** PR/branch graph, capability matrix, integration sequence, risk register, updated TODO and module docs.
+
+**Exit criteria:** We can explain what is in the baseline, what is only on feature branches, what is genuinely accepted, and the exact safe integration path.
+
+### P1 — Agent Runtime reliability
+
+**Objective:** Make task execution observable, recoverable, permissioned, and safe under failure.
+
+#### P1.1 Job and Worker lifecycle
+- [ ] Verify job creation, queueing, claiming, execution, completion, failure, cancellation, and resume transitions.
+- [ ] Verify single-winner claiming and completion under concurrency.
+- [ ] Verify graceful shutdown and stale-worker recovery.
+- [ ] Verify terminal jobs cannot be mutated incorrectly.
+- [ ] Verify resume preserves workspace and permission boundaries.
+- [ ] Verify parent/child job lifecycle consistency.
+
+#### P1.2 EventLog and Replay
+- [ ] Verify tool-attempt start/outcome correlation and duplicate detection.
+- [ ] Verify empty or ambiguous tool-call IDs fail closed.
+- [ ] Verify orphan starts and unknown side effects cannot be automatically replayed.
+- [ ] Verify legacy event logs remain compatible.
+- [ ] Verify reconciliation and resolved-state handling.
+- [ ] Verify replay across multiple model-call rounds and tool-call IDs.
+- [ ] Verify restart recovery against durable events.
+
+#### P1.3 SQLite and persistence
+- [ ] Verify migration idempotency and retry after partial failure.
+- [ ] Verify transaction rollback and concurrent terminal transitions.
+- [ ] Verify DAG/step/job snapshots remain consistent.
+- [ ] Verify multi-connection locking and busy-timeout behavior.
+- [ ] Measure growth and cleanup behavior for long-lived local use.
+
+#### P1.4 Trace and privacy
+- [ ] Verify trace correlation across Job, Session, Agent, and tool calls.
+- [ ] Audit redaction implementation and all persistence/export boundaries.
+- [ ] Test nested JSON, mixed formats, unusual whitespace, truncation, and direct attribute mutation.
+- [ ] Ensure raw error messages and secrets are not persisted or exported.
+- [ ] Verify exporter failures and panics do not break task execution.
+
+#### P1.5 Multi-agent execution
+- [ ] Verify delegation creation, result propagation, cancellation, and failure handling.
+- [ ] Verify parallel child tasks respect resource limits.
+- [ ] Verify recovery does not repeat completed side effects.
+- [ ] Verify parent plans and durable execution records remain consistent.
+- [ ] Verify replanning uses actual outcomes, not merely claimed completion.
+
+**Required verification:** formatting, `go vet ./...`, `go test -race ./...`, supported builds/cross-builds, browser E2E, focused failure/concurrency tests, and real-provider end-to-end checks where credentials and environment are available.
+
+**Exit criteria:** A complex task can be submitted, executed, delegated, observed, cancelled, safely recovered, and delivered. Unknown side effects fail closed. The event history explains what actually happened.
+
+### P2 — User context and durable memory
+
+**Objective:** Move from understanding an isolated task to understanding relevant user context across tasks.
+
+#### P2.1 User context model
+- [ ] Inspect existing identity, workspace, profile, and memory representations before designing new tables/types.
+- [ ] Define the minimum context categories: identity, preferences, goals, routines, constraints, resources, and relevant history.
+- [ ] Record provenance, confidence, timestamps, scope, and expiry/validity.
+- [ ] Distinguish explicit user statements, observed facts, and model inferences.
+- [ ] Define correction, confirmation, deletion, and conflict-resolution behavior.
+
+#### P2.2 RAW-RAG integration
+- [ ] Audit existing RAW-RAG implementation and export/import lifecycle.
+- [ ] Preserve raw evidence and derive user-context projections from it; do not create a competing memory store.
+- [ ] Evaluate FTS5 retrieval quality on representative personal and engineering tasks.
+- [ ] Verify workspace isolation and sensitive-data handling.
+- [ ] Add provenance links from context projections to source events.
+- [ ] Add correction, expiry, decay, compaction, and deletion behavior.
+- [ ] Benchmark growth and retrieval before considering vector search.
+
+**Exit criteria:** Relevant context is reused across tasks; irrelevant context is excluded; facts and inferences are distinguishable; corrections supersede stale assumptions; derived context is traceable to evidence.
+
+### P3 — Capability discovery and resource coordination
+
+**Objective:** Make Loom aware of available capabilities and able to choose and combine them safely.
+
+- [ ] Inventory existing tools, Plugins, MCP servers, models, and agent capabilities.
+- [ ] Define a minimal capability description: purpose, input/output, constraints, permissions, risk, availability, timeout, and failure modes.
+- [ ] Reuse current registration and permission systems where possible.
+- [ ] Enable task-driven capability discovery and selection.
+- [ ] Support composition across tools, services, and agents.
+- [ ] Make authorization, revocation, and approval requirements explicit.
+- [ ] Add observability for capability selection, cost, failure, and fallback.
+- [ ] Add external integrations only when a real scenario requires them.
+
+**Exit criteria:** Given a goal, Loom can identify useful capabilities, explain why it selected them, request necessary authorization, combine them, and handle failures safely.
+
+### P4 — User-goal-driven autonomous planning
+
+**Objective:** Connect user intent, context, capabilities, execution, and feedback into one adaptive loop.
+
+- [ ] Define a goal/intent representation with constraints and success conditions.
+- [ ] Retrieve relevant user context and identify missing information.
+- [ ] Discover available capabilities and constraints.
+- [ ] Choose the lightest sufficient execution strategy: direct response, single-agent tool use, delegation, or DAG.
+- [ ] Persist plans only when task complexity or duration warrants it.
+- [ ] Track planned, running, completed, failed, and verified outcomes distinctly.
+- [ ] Replan when evidence or external conditions change.
+- [ ] Ask the user only for information or approval that materially affects the result.
+- [ ] Produce a concise result with evidence, unresolved items, and next actions.
+
+**Exit criteria:** Loom can take a multi-step goal from understanding through planning, execution, adaptation, verification, and delivery without requiring the user to prescribe every step.
+
+### P5 — User-centered assistant experience
+
+**Objective:** Make Loom usable without exposing internal Agent/Job/DAG concepts as the primary interaction model.
+
+- [ ] Audit current Workspace UI and preserve useful execution/diagnostic views.
+- [ ] Design a goal-centered entry point.
+- [ ] Present active work, decisions needed, completed outcomes, and relevant reminders.
+- [ ] Support user correction, steering, pause, resume, and cancellation.
+- [ ] Explain important decisions and provide inspectable execution history.
+- [ ] Expose connected capabilities and permission controls.
+- [ ] Design proactive behavior to be useful, contextual, rate-limited, and non-intrusive.
+- [ ] Keep developer/diagnostic workflows available without making them the default mental model.
+
+**Exit criteria:** A user who does not know what an Agent, Plugin, or DAG is can still use Loom to complete a multi-step task and understand what happened.
+
+### P6 — End-to-end product validation
+
+**Objective:** Validate the system through real user outcomes, not feature demos.
+
+Initial candidate scenario: personal outing/day planning. This is a validation workload, not a decision to turn Loom into a hiking or travel app.
+
+- [ ] Define a real scenario with user goal, preferences, constraints, and success criteria.
+- [ ] Use current external information where required (for example weather, routes, transport, schedules).
+- [ ] Produce one recommended plan and meaningful alternatives.
+- [ ] Adapt to user feedback and changing conditions.
+- [ ] Execute permitted actions and request approval for consequential actions.
+- [ ] Record outcome quality, user interventions, corrections, tool failures, latency, and cost.
+- [ ] Repeat with research/work and software-engineering scenarios to test generality.
+
+**Exit criteria:** At least one complete real-world workflow demonstrates reduced user coordination effort, with measurable results and documented failure cases.
+
+### P7 — Multi-user, ecosystem, and scale-out evolution
+
+**Objective:** Expand only when real usage justifies the additional complexity.
+
+- [ ] Define user/team/workspace isolation and authorization requirements.
+- [ ] Evaluate PostgreSQL based on multi-user concurrency and deployment needs.
+- [ ] Evaluate multi-instance Worker coordination based on actual load.
+- [ ] Harden Plugin lifecycle, isolation, and third-party integration boundaries.
+- [ ] Evaluate browser/computer-use capabilities with explicit permissions.
+- [ ] Support reusable agent roles and team collaboration where useful.
+- [ ] Add deployment, upgrade, backup, recovery, and operational monitoring.
+
+**Exit criteria:** Personal mode remains lightweight while multi-user/team deployments have verified isolation, reliability, and operational procedures.
+
+---
+
+## 6. Current verified status (baseline snapshot: 2026-12-15)
+
+This snapshot is intentionally conservative. It records evidence known at plan creation and does not claim that open PRs are integrated or accepted.
+
+| Area | Known evidence | Status |
+|---|---|---|
+| Existing runtime | Kernel, ReAct, Planner/DAG, Delegation, Plugin/MCP, SQLite, RAW-RAG and Workspace UI are present in repository/design history | Implemented foundation; full audit pending |
+| PR #106 | Integration branch; CI run #1914 passed on recorded head | REVIEW; not merged |
+| PR #107 | Legacy SQLite migration tests; CI run #1916 passed on recorded head | REVIEW; not merged |
+| PR #108 | Trace privacy-boundary fix; CI run #1924 passed (8/8) on recorded head | REVIEW; deeper redaction audit pending |
+| PR #109 | Replay duplicate-attempt guard; CI run #1932 passed (8/8) on recorded head | REVIEW; compatibility/reconciliation audit pending |
+| PR #110 | Concurrent JobEnd test; CI run #1930 passed on recorded head | REVIEW; concurrency stability review pending |
+| PR #111 | Tool Call ID integrity checks; CI run #1933 passed (8/8) on recorded head | REVIEW; should be assessed as part of #109 |
+| P0 complete audit | Full PR inventory and dependency graph not yet reconciled | IN_PROGRESS |
+| P1 acceptance | Several implementation and test increments exist; system-level acceptance incomplete | PARTIAL |
+| P2–P6 | Foundations or design exist, but roadmap acceptance has not been demonstrated | TODO / PARTIAL as above |
+| P7 | No current need established | DEFERRED |
+
+PR/CI statuses must be refreshed against current head SHAs before any integration decision. A historical green run is not evidence for a later changed head.
+
+## 7. Immediate execution queue
+
+1. Complete the full open-PR inventory and paginate all results.
+2. Build the complete base/head dependency graph, including historical stacked PRs.
+3. Compare branch trees and classify duplicate, superseded, and independent work.
+4. Establish the intended integration baseline and safe integration order.
+5. Produce a module-level implementation/test/CI/review/acceptance matrix.
+6. Refresh CI and review evidence for every PR selected for integration.
+7. Publish the P0 audit report and update this document before beginning broad new feature work.
+
+## 8. Progress update protocol
+
+At each meaningful engineering milestone:
+- Update the relevant checklist and phase status in this document.
+- Record commit/PR references and current head SHA.
+- Record test commands and exact outcomes.
+- Update `TODO.md` for actionable implementation items.
+- Update the relevant module documentation and `README.md` when user-visible behavior changes.
+- Record decisions, rejected alternatives, risks, and plan changes.
+- Never mark DONE without evidence for the stated acceptance criteria.
+
+The roadmap is a stable baseline, not a substitute for engineering judgment. New evidence may change priorities or design; such changes must be explained and recorded here.
