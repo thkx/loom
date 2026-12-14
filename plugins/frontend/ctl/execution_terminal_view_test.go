@@ -84,14 +84,14 @@ func TestExecutionPageShowsBlockedChildStatusWithoutPrivateReport(t *testing.T) 
 			ToolCallID: "delegate-call",
 			Children: []executionview.Child{{
 				Execution: delegation.Execution{
-					Task: delegation.Task{ID: "blocked-task", Agent: "reviewer"},
+					Task:       delegation.Task{ID: "blocked-task", Agent: "reviewer"},
 					ChildJobID: "blocked-child-job",
-					Status: delegation.ExecutionBlocked,
+					Status:     delegation.ExecutionBlocked,
 					Report: &delegation.Report{
 						Version: delegation.ContractVersion,
-						TaskID: "blocked-task",
-						Agent: "reviewer",
-						Status: delegation.ReportBlocked,
+						TaskID:  "blocked-task",
+						Agent:   "reviewer",
+						Status:  delegation.ReportBlocked,
 						Summary: privateSummary,
 					},
 				},
