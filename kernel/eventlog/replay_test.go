@@ -208,6 +208,16 @@ func TestReplayRejectsOrphanExecutedToolCallWithoutModelCall(t *testing.T) {
 	}
 }
 
+func TestReplayRejectsGappedEventSequence(t *testing.T) {
+	events := []api.SessionEvent{
+		userInputEvent(t, 0, "perform the task"),
+		modelCallEvent(t, 2, "apparently complete", nil),
+	}
+	if _, err := Replay(events); err == nil || !strings.Contains(err.Error(), "sequence is incomplete") {
+		t.Fatalf("Replay should reject a missing event sequence, got %v", err)
+	}
+}
+
 func TestReplayMalformedPayloadReturnsError(t *testing.T) {
 	events := []api.SessionEvent{
 		{Seq: 0, Kind: api.EventUserInput, Payload: json.RawMessage(`not valid json`)},

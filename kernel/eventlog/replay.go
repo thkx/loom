@@ -47,6 +47,15 @@ type UnknownToolAttempt struct {
 // 对于没有开始事件的调用，可以安全地重新考虑；并行轮次中已经完成的调用结果必须保留，
 // 避免重新发起整个 assistant 工具轮次而重复执行已完成的副作用。
 func Replay(events []api.SessionEvent) (ReplayResult, error) {
+	// Load returns the complete append-only session history. Since Logger assigns
+	// sequence numbers from zero and advances only after a successful append, a
+	// gap means durable history is missing. Replaying across it could mistake a
+	// missing tool-attempt event for proof that no side effect occurred.
+	for i, event := range events {
+		if event.Seq != i {
+			return ReplayResult{}, fmt.Errorf("session event sequence is incomplete at index %d: got seq %d", i, event.Seq)
+		}
+	}
 	var msgs []api.Message
 	// pending 保存当前工具轮次。完整结果可直接提交；部分结果只在没有未知副作用时
 	// 以占位工具消息补齐，避免重放已经成功执行过的并行调用。
