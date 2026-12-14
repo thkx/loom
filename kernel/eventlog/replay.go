@@ -84,8 +84,8 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 
 		case api.EventModelCall:
 			var p struct {
-				Request  api.Request  `json:"request"`
-				Response api.Response `json:"response"`
+				Request        api.Request  `json:"request"`
+				Response       api.Response `json:"response"`
 				Accepted       *bool        `json:"accepted"`
 				ToolsAvailable *bool        `json:"tools_available"`
 			}
