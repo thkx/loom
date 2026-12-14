@@ -359,3 +359,16 @@ The roadmap is a stable baseline, not a substitute for engineering judgment. New
 - [ ] Validate each behavioral contract against #106's newer transition-registry, lease, and recovery architecture; port behavior, not old implementation wholesale.
 
 **P0 integration blocker:** #106 cannot be accepted as a strict behavioral superset until these contracts are explicitly checked. The full commit classification is in [PR_BRANCH_AUDIT_2026-12-15.md](PR_BRANCH_AUDIT_2026-12-15.md).
+
+
+## 6.8 Revised #106 Steer/Resume reliability assessment (2026-12-15)
+
+- [x] Verify #106 has generation-captured execution and generation-fenced state transitions.
+- [x] Verify late-success and unknown-outcome tests block the new generation rather than allowing unsafe replay.
+- [x] Verify Steer/finish mutual exclusion, in-memory persistence rollback, SQLite multi-row reset atomicity, stale-writer CAS, and workspace-before-recovery tests.
+- [!] The earlier preliminary finding that #106 lacked equivalent running-step safety/atomic reset coverage is superseded. #106 implements a different generation-fenced policy and has targeted tests.
+- [ ] Trace generic AgentRunner errors after Steer through Tool/Session/EventLog to ensure partial external side effects cannot be mistaken for safe retry.
+- [ ] Decide whether ResetSteps needs expected-generation/definition preconditions beyond current in-process locks and job lease discipline.
+- [ ] Confirm terminal Resume rejection is the intended public contract and completed-result retrieval is available elsewhere.
+
+**PR #112 CI:** Head remains `4ac7bbc9bb4b77737e1042466d4663048b1fbac1`; run `49419255792` is in progress. At latest poll, 7/8 jobs succeeded (including Chromium E2E and six platform builds); Go checks remained in progress. Do not mark CI complete yet.
