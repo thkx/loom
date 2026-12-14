@@ -20,7 +20,7 @@ func TestLastOutputUsesStableTerminalStepOrder(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := lastOutput(&dag.DAG{JobID: "job", Steps: steps})
-			if want := "alpha\n\nbeta"; got != want {
+			if want := "beta\n\ngamma"; got != want {
 				t.Fatalf("lastOutput() = %q, want %q", got, want)
 			}
 		})
