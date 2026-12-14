@@ -336,7 +336,6 @@ func TestResumeRejectsQueuedJobBeforeRecovery(t *testing.T) {
 	}
 }
 
-
 func TestFinishResumedSingleAgentDoesNotCompleteAfterCancellation(t *testing.T) {
 	store := newFakeJobStore()
 	store.tasks["cancelled-resume"] = "resume task"
