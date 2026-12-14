@@ -192,3 +192,30 @@ The #106 tree is broader, but it is **not yet proven behaviorally equivalent to 
 5. Restore generation-preservation coverage for reintroduced step IDs.
 
 These are P0 integration blockers feeding into P1 reliability acceptance. No code changes, merges, or PR closures were performed during this review.
+
+
+## Targeted review: EventLog and Trace differences between #54 and #106
+
+Reviewed the implementations at #54 head `158c74c...` and #106 head `74d05b7...` for `kernel/eventlog/logger.go` and `kernel/trace/trace.go`. These differences are material and should be preserved in the integration decision.
+
+### EventLog logger
+
+- #106 records the active TraceID and SpanID on each durable SessionEvent; #54 does not. This connects session history to execution traces without requiring callers to reconstruct the relationship later.
+- #106's event ID generation uses `io.ReadFull` and a process-local atomic fallback sequence when the random source fails. #54 ignores the random-read error, which can yield repeated all-zero IDs and persistent primary-key collisions under RNG failure.
+- #106 refreshes the session sequence from durable storage after an Append failure. This helps a Logger recover from a stale sequence when another Logger instance appends to the same SessionID. #54 leaves its in-memory sequence unchanged after failure.
+- #106 adds model-call acceptance metadata (and whether tools were available), retaining a compatibility path for older event records. This makes the durable event record more expressive about whether a provider response was accepted by the execution loop.
+
+**Assessment:** These are reliability/diagnostic improvements in #106, not reasons to accept the branch wholesale. Confirm the associated tests cover RNG failure, concurrent Logger instances/sequence conflicts, backward-compatible replay, and TraceID/SpanID persistence.
+
+### Trace lifecycle
+
+- #54's `Span.End` checks and writes `EndTime` without synchronization. #106 uses `sync.Once`, preventing concurrent or repeated End calls from racing to overwrite terminal span state or exporting more than once.
+- #106 isolates exporter panics with `exportSafely`; #54 allows an exporter panic to propagate into the business execution path.
+- #106 separates 128-bit TraceIDs from 64-bit SpanIDs, exposes `NewTraceID`, `TraceID(ctx)`, and `SpanID(ctx)`, and supports `StartWithTraceID` for resumed execution. The resumed process creates a new root span under the same durable trace identity rather than inventing continuity with an in-memory parent span that no longer exists.
+- #106 uses fixed-width fallback identifiers with a process-local atomic sequence if cryptographic randomness fails; #54's fallback is based on the textual time representation and does not provide the same explicit width/sequence contract.
+
+**Assessment:** #106's trace lifecycle is materially stronger and aligns with durable Job trace correlation. Preserve these semantics if integration work is based on #54 or another branch. Validate concurrent End behavior, exporter panic isolation, trace continuity across Resume, and fallback-ID uniqueness/format.
+
+### Scope and confidence
+
+This review is a source-level comparison of the named files, not a full proof of every event replay or trace privacy invariant. The full 38-file shared-path review remains open. Do not mark EventLog/Trace accepted until their tests and storage/replay call sites have been checked together.
