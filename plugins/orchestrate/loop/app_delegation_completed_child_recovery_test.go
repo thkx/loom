@@ -109,6 +109,17 @@ func TestRecoverCompletedChildJobBeforeDelegationReportPersistence(t *testing.T)
 		t.Fatalf("completed child result was not reconstructed into a durable report: %+v", executions)
 	}
 
+	// Simulate another process restart after reconciliation persisted the report
+	// and parent tool result. Replaying recovery must not duplicate either record.
+	firstRecoveryEventCount := len(events)
+	events, err = app.reconcileDelegationAttempts(context.Background(), "parent-job", events)
+	if err != nil {
+		t.Fatalf("repeat completed-child recovery: %v", err)
+	}
+	if len(events) != firstRecoveryEventCount {
+		t.Fatalf("repeated recovery appended events: before=%d after=%d", firstRecoveryEventCount, len(events))
+	}
+
 	replayed, err := eventlog.Replay(events)
 	if err != nil {
 		t.Fatalf("replay reconciled parent events: %v", err)
