@@ -882,3 +882,86 @@ func TestRuntimeDoesNotStartChildWhenParentCancelledDuringRecovery(t *testing.T)
 		t.Fatalf("RunChild called %d times after parent cancellation, want 0", children.runs)
 	}
 }
+
+type nonCooperativeChildExecutor struct {
+	started chan string
+	release chan struct{}
+}
+
+func (n *nonCooperativeChildExecutor) RecoverChild(context.Context, Execution) (Report, bool, error) {
+	return Report{}, false, nil
+}
+
+func (n *nonCooperativeChildExecutor) RunChild(_ context.Context, execution Execution, _ map[string]Report) (Report, error) {
+	n.started <- execution.Task.ID
+	<-n.release
+	return Report{
+		Version: ContractVersion, TaskID: execution.Task.ID, Agent: execution.Task.Agent,
+		Status: ReportCompleted, Summary: "child finished before cancellation could stop it",
+	}, nil
+}
+
+func TestRuntimeWaitsForInFlightChildAfterParentCancellation(t *testing.T) {
+	store := newMemoryRuntimeStore()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	children := &nonCooperativeChildExecutor{
+		started: make(chan string, 2),
+		release: make(chan struct{}),
+	}
+	runtime := Runtime{
+		Store: store, Children: children,
+		Policy:        RuntimePolicy{MaxTasks: 2, MaxConcurrent: 1},
+		ValidateAgent: func(string) error { return nil },
+		NewJobID:      func() string { return "stable-child" },
+	}
+	plan := Plan{Version: ContractVersion, Tasks: []Task{
+		{ID: "first", Agent: "worker", Objective: "finish current work"},
+		{ID: "next", Agent: "worker", Objective: "must not launch"},
+	}}
+	result := make(chan error, 1)
+	go func() {
+		_, err := runtime.Execute(ctx, "parent", "cancel-non-cooperative-child", plan)
+		result <- err
+	}()
+
+	select {
+	case taskID := <-children.started:
+		if taskID != "first" {
+			t.Fatalf("started task = %q, want first", taskID)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("first child did not start")
+	}
+	cancel()
+	select {
+	case err := <-result:
+		t.Fatalf("Execute returned before in-flight child settled: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(children.release)
+
+	select {
+	case err := <-result:
+		if err != context.Canceled {
+			t.Fatalf("Execute error = %v, want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Execute did not return after in-flight child settled")
+	}
+
+	records, err := store.ListDelegationExecutions("parent", "cancel-non-cooperative-child")
+	if err != nil {
+		t.Fatalf("load persisted executions: %v", err)
+	}
+	if len(records) != 2 {
+		t.Fatalf("persisted executions = %d, want 2", len(records))
+	}
+	if records[0].Status != ExecutionCompleted || records[0].Report == nil ||
+		records[0].Report.Status != ReportCompleted {
+		t.Fatalf("in-flight child completion was not persisted: %+v", records[0])
+	}
+	if records[1].Status != ExecutionPlanned || records[1].Report != nil {
+		t.Fatalf("next wave launched after cancellation: %+v", records[1])
+	}
+}
