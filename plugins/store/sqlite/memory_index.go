@@ -152,11 +152,13 @@ func rebuildMemorySearchProjection(db *sql.DB) error {
 	defer tx.Rollback()
 
 	// Acquire SQLite's writer reservation before reading the source snapshot.
-	// With multiple Store instances, a deferred read transaction could otherwise
-	// observe events, lose the write-lock race to an append, and fail while
-	// upgrading its stale snapshot. Taking the write reservation first makes
-	// appends wait (subject to busy_timeout) until the replacement commits.
-	if _, err := tx.Exec("DELETE FROM session_event_search_projection WHERE 0"); err != nil {
+	// A no-op DELETE can be optimized without taking a write lock, leaving this
+	// deferred transaction vulnerable to SQLITE_BUSY_SNAPSHOT when another Store
+	// commits an append or rebuild after our first read. UPDATE is a write
+	// statement even when the metadata value remains unchanged, so SQLite obtains
+	// the reservation here; competing writers wait under busy_timeout instead
+	// of invalidating a read snapshot that we later try to upgrade.
+	if _, err := tx.Exec("UPDATE memory_index_meta SET updated_at=updated_at WHERE name='session_event_search_fts'"); err != nil {
 		return fmt.Errorf("lock event search projection for rebuild: %w", err)
 	}
 
