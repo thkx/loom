@@ -63,31 +63,31 @@ Dependencies: P0 establishes the trustworthy baseline. P1 should be closed to an
 **Objective:** Establish what code and capabilities actually exist, where they live, and what is safe to integrate.
 
 #### P0.1 Repository and branch inventory
-- [~] Enumerate all open PRs, including older stacked work.
-- [ ] Build the complete PR base/head dependency graph.
-- [ ] Identify common ancestors and actual branch diffs.
-- [ ] Classify PRs as stacked, independent, duplicate, experimental, superseded, or stale.
-- [ ] Compare `main`, integration branches, and active feature branches.
-- [ ] Identify work implemented on branches but absent from the intended integration baseline.
-- [ ] Record latest CI status against each current PR head SHA.
+- [x] Enumerate all open PRs (92 in the recorded inventory) and repository branches (120 in the recorded inventory).
+- [~] Build the PR base/head dependency graph. The main runtime candidate chain is traced from #54 through #106; the full set of unrelated/older PRs is not exhaustively reconciled.
+- [x] Identify common ancestors and actual branch diffs for the principal integration candidates (#54/#106) and the trace/runtime stack.
+- [~] Classify the candidate PR family as stacked, sibling, duplicate, or superseded; preserve unrelated historical branches until their useful changes are accounted for.
+- [x] Compare `main`, #54, and the #106 candidate line at the commit-graph level.
+- [x] Identify useful work outside #106, including #102's partial tool-diagnostic preservation.
+- [~] Record exact-head CI for the selected candidate stack; #100 has no standalone run, while #101's passing combined-tree CI includes #100 as its base.
 
 #### P0.2 Capability and code audit
-- [ ] Audit Kernel, Session, Orchestration, Delegation, Worker, Store, EventLog, Trace, Memory, Plugin/MCP, and Web UI.
-- [ ] Map each claimed capability to source files, callers, tests, and docs.
-- [ ] Separate implemented, tested, CI-passing, reviewed, and end-to-end accepted states.
-- [ ] Identify dead code, duplicate abstractions, stale docs, and unimplemented design claims.
-- [ ] Record security, concurrency, recovery, and privacy gaps.
+- [~] Audit the principal runtime path across Kernel/Session, Orchestration/DAG, Delegation, Worker, SQLite Store, EventLog, Trace, and Web UI. Memory and Plugin/MCP branches remain tracked separately.
+- [x] Map the reviewed reliability claims to source paths and regression tests.
+- [x] Separate implemented, tested, exact-head CI-passing, reviewed, and end-to-end accepted states.
+- [x] Identify the principal duplicate/superseded implementation: #108 contains #105's trace privacy behavior plus additional safeguards; #105's documentation contract has been ported.
+- [x] Record the reviewed concurrency, recovery, side-effect, lifecycle, privacy, and cross-process boundaries.
 
 #### P0.3 Integration plan
-- [ ] Select an integration sequence that preserves dependency order and reviewability.
-- [ ] Define coherent PR boundaries; avoid one-PR-per-small-fix.
-- [ ] Identify conflicts and duplicated changes before moving commits.
-- [ ] Preserve all useful work; do not close or supersede a PR until its changes are accounted for.
-- [ ] Publish a baseline report and a verified next-work queue.
+- [~] Select a dependency-preserving integration sequence: #54 is the root candidate on `main`; #106 is a later candidate requiring reconciliation with the current #54 head.
+- [x] Define coherent patch boundaries; #111 remains stacked on #109, and #108 is preferred over independently integrating #105.
+- [~] Complete semantic reconciliation of the 21 #54-only commits against #106's newer implementation and validate the combined result.
+- [x] Account for useful sibling work: #102 is deferred to P1; #107–#111 and #113–#114 are classified; #105's privacy code is represented by #108.
+- [x] Publish the current audit, risk register, and next-work queue in this plan and [PR_BRANCH_AUDIT_2026-12-15.md](PR_BRANCH_AUDIT_2026-12-15.md).
 
-**Deliverables:** PR/branch graph, capability matrix, integration sequence, risk register, updated TODO and module docs.
+**Deliverables:** Principal PR/branch graph, capability and test evidence, integration candidate sequence, risk register, updated TODO and audit docs.
 
-**Exit criteria:** We can explain what is in the baseline, what is only on feature branches, what is genuinely accepted, and the exact safe integration path.
+**Exit criteria:** The current #54/#106 divergence is reconciled in a controlled integration candidate; selected sibling patches are accounted for; the combined candidate passes required CI; the exact safe path to main is documented. Individual PR CI success alone does not satisfy this gate.
 
 ### P1 — Agent Runtime reliability
 
