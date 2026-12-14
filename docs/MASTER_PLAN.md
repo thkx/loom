@@ -502,3 +502,31 @@ The ancestry root is therefore known; the remaining P0 work is no longer “find
 - [ ] Keep #105 open pending final accounting; do not merge both implementations or close either PR automatically.
 
 **Candidate selection:** Prefer #108 as the privacy implementation because it contains the same core privacy filtering plus additional exporter/ID safety. Preserve #105's documentation contract in #108. This is a candidate integration decision, not merge authorization.
+
+
+## 6.16 Candidate-line patch accounting (2026-12-15)
+
+The focused patches directly based on #106, plus the #109→#111 replay chain, have current exact-head CI evidence:
+
+| PR | Scope | Exact-head CI |
+|---|---|---|
+| #107 | Legacy SQLite session-event migration retry tests | Run `49280527118`, success |
+| #108 | Trace privacy boundary; now includes #105's documentation contract | Run `49424202277`, success, 8/8 |
+| #109 | Duplicate tool replay-attempt guard | Run `49320000824`, success |
+| #110 | Concurrent Job completion regression coverage | Run `49303617533`, success |
+| #111 | Tool Call ID integrity, stacked on #109 | Run `49326092786`, success |
+| #113 | Stale generic Agent failure after Steer fence | Run `49419790440`, success, 8/8 |
+| #114 | Terminal execution view privacy and report bounds | Run `49423106686`, success, 8/8 |
+
+#111 is a child of #109, not an independent patch against #106. Keep that dependency when building the integration stack.
+
+### Sibling #102: preserve tool diagnostics on unknown outcomes
+
+- #102 is stacked on #101, not included in the #103→#104→#106 trace/runtime chain.
+- It changes `kernel/session/loop.go` and `kernel/session/tool_attempt_test.go`.
+- When a tool function returns partial stdout/stderr together with an error, #102 preserves that diagnostic output in the returned model-facing text and durable tool event while keeping `completed=false`; the outcome remains unknown and must not be automatically retried.
+- #106's current `execToolWithValidator` path retains the unknown-outcome safety classification but does not preserve the tool's partial output in the same way.
+- #102 exact-head CI run `48805829720` passed.
+- This is a useful observability/debuggability capability, but not a correctness prerequisite for P0's current duplicate-side-effect safety gate. Track it as a P1 observability follow-up; port it deliberately against #106's current implementation rather than merging the old sibling branch wholesale.
+
+**P0 patch-accounting status:** #107–#111 and #113–#114 are now individually classified with exact-head CI. #105's privacy behavior is represented by the selected #108 candidate. #102 remains a documented useful follow-up, not silently discarded.
