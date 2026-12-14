@@ -360,3 +360,52 @@ func TestAppendEventAcrossStoreInstancesRejectsDuplicateSequence(t *testing.T) {
 		t.Fatalf("search projection does not match the winning raw event: events=%+v hits=%+v", events, hits)
 	}
 }
+
+func TestAppendEventRollsBackRawEventWhenProjectionWriteFails(t *testing.T) {
+	st := newTestStore(t)
+	if _, err := st.DB.Exec(`CREATE TRIGGER reject_session_event_projection
+		BEFORE INSERT ON session_event_search_projection
+		BEGIN SELECT RAISE(ABORT, 'injected projection failure'); END`); err != nil {
+		t.Fatalf("create projection failure trigger: %v", err)
+	}
+
+	event := eventlog.Row{
+		ID: "projection-failure", SessionID: "job-projection-failure", Seq: 0,
+		Kind: "tool_attempt_started", Time: time.Now(), Payload: `{"id":"call-1"}`,
+	}
+	if err := st.AppendEvent(event); err == nil {
+		t.Fatal("expected projection write failure")
+	}
+
+	for _, table := range []string{"session_events", "session_event_search_projection"} {
+		var count int
+		query := "SELECT COUNT(*) FROM " + table + " WHERE session_id=?"
+		if err := st.DB.QueryRow(query, event.SessionID).Scan(&count); err != nil {
+			t.Fatalf("count rows in %s after failed append: %v", table, err)
+		}
+		if count != 0 {
+			t.Fatalf("failed append left %d rows in %s; raw event and projection must commit atomically", count, table)
+		}
+	}
+
+	if _, err := st.DB.Exec("DROP TRIGGER reject_session_event_projection"); err != nil {
+		t.Fatalf("drop projection failure trigger: %v", err)
+	}
+	if err := st.AppendEvent(event); err != nil {
+		t.Fatalf("retry append after projection storage recovers: %v", err)
+	}
+	events, err := st.LoadEvents(event.SessionID)
+	if err != nil {
+		t.Fatalf("load event after successful retry: %v", err)
+	}
+	if len(events) != 1 || events[0].ID != event.ID {
+		t.Fatalf("successful retry did not persist exactly one raw event: %+v", events)
+	}
+	var projectionCount int
+	if err := st.DB.QueryRow("SELECT COUNT(*) FROM session_event_search_projection WHERE session_id=?", event.SessionID).Scan(&projectionCount); err != nil {
+		t.Fatalf("count projection after successful retry: %v", err)
+	}
+	if projectionCount != 1 {
+		t.Fatalf("successful retry produced %d projections, want 1", projectionCount)
+	}
+}
