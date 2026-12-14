@@ -403,3 +403,33 @@ A focused patch has been opened against the #106 candidate branch:
 - CI run `49419703117` is in progress at the time of this audit update.
 
 The fix intentionally favors safety over automatic retry. The existing `ResolveStaleExecution` operator workflow can inspect the prior generation's EventLog and require an explicit `completed` or `safe_to_retry` decision.
+
+
+## 2026-12-15 follow-up: #113 CI and terminal result retrieval
+
+### PR #113 validation refresh
+
+- [x] Refresh CI for exact head `edafa640e05d6be20e03c6f81a9f6d54cc04e195`.
+- [x] Workflow run `49419790440` completed with conclusion `success`.
+- [x] All 8/8 jobs passed: Chromium browser E2E, Go checks (format, vet, race tests, command build), and six platform cross-builds (Linux/macOS/Windows × amd64/arm64).
+- [x] Confirm PR #113 remains Draft/open/mergeable and unmerged.
+- [ ] Complete the wider P0 semantic review and decide the candidate integration stack; CI success alone is not merge authorization.
+
+### Terminal Job result contract
+
+The earlier question about whether completed results can be retrieved without Resume is now answered for the Web UI:
+
+- `sqlite.Store.ExecutionJob` reads the persisted `jobs.result` field and bounds the report to 64 KiB.
+- `App.ExecutionView` exposes the persisted Job view.
+- The authenticated read-only `GET /ui/execution?job=<id>` route renders `Parent.Report` in a **Final result** section, including for terminal Jobs. It does not invoke Resume or re-execute work.
+- Therefore, rejecting Resume for terminal Jobs is compatible with a separate result-retrieval path in the current control UI.
+- The CLI still has no clearly established dedicated `result` subcommand in this audit. Treat CLI result retrieval as a usability gap, not a reason to weaken terminal Resume semantics.
+- Existing execution-page and execution-view tests should remain part of the acceptance baseline; a focused terminal-job report test is still worth confirming before declaring this contract fully closed.
+
+### P0 status adjustment
+
+- [x] Late generic Agent errors after Steer are now conservatively fenced by #113 and its regression test; exact-head CI is green.
+- [x] Completed Job report retrieval exists through the read-only execution UI.
+- [ ] Verify the complete stale reconciliation test matrix and all failure/partial-write cases.
+- [ ] Decide whether `ResetSteps` needs expected-generation preconditions beyond the current Job lock, DAG mutex, and generation-CAS discipline.
+- [ ] Finish the remaining Worker lease/recovery and cross-process lifecycle review.
