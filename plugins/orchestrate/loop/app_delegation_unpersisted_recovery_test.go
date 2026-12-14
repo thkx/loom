@@ -5,16 +5,19 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"path/filepath"
 	"time"
 
 	"github.com/thkx/loom/kernel/api"
+	"github.com/thkx/loom/kernel/coord"
 	"github.com/thkx/loom/kernel/eventlog"
 	"github.com/thkx/loom/plugins/orchestrate/delegation"
 	"github.com/thkx/loom/plugins/store/sqlite"
 )
 
 func TestRecoverUnpersistedDelegationAsNotExecuted(t *testing.T) {
-	store, err := sqlite.Open(":memory:")
+	dbPath := filepath.Join(t.TempDir(), "loom.db")
+	store, err := sqlite.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -63,7 +66,7 @@ func TestRecoverUnpersistedDelegationAsNotExecuted(t *testing.T) {
 		}
 	}
 
-	app := &App{Store: store, EventLog: store}
+	app := &App{Store: store, EventLog: store, JobLock: mustTestJobLock(t, dbPath)}
 	events, err := (eventlog.StoreAdapter{Backend: store}).Load(context.Background(), "parent-job")
 	if err != nil {
 		t.Fatalf("load parent events: %v", err)
