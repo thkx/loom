@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/thkx/loom/kernel/session"
 	"github.com/thkx/loom/plugins/orchestrate/dag"
 )
 
@@ -340,7 +341,7 @@ func TestFinishResumedSingleAgentDoesNotCompleteAfterCancellation(t *testing.T) 
 	store := newFakeJobStore()
 	store.tasks["cancelled-resume"] = "resume task"
 	store.statuses["cancelled-resume"] = "failed"
-	app := &App{Store: store}
+	app := &App{Store: store, Sess: session.NewRegistry()}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
