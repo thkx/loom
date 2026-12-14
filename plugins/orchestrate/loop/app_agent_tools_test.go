@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/thkx/loom/kernel/api"
-	"github.com/thkx/loom/kernel/coord"
 	"github.com/thkx/loom/kernel/perm"
 	"github.com/thkx/loom/kernel/plugin"
 	"github.com/thkx/loom/kernel/session"
