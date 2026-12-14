@@ -113,3 +113,42 @@ The open-PR snapshot also contains independent branches or integration candidate
 - [ ] Compare sibling PR patches for duplicated/superseded work.
 - [ ] Refresh CI for current heads of candidate PRs.
 - [ ] Produce a canonical integration sequence with explicit keep/fold/close recommendations (no action until content is preserved).
+
+
+## Follow-up tree and content comparison
+
+A second pass compared the actual Git trees for `main`, #54, and #106, rather than relying only on PR base/head labels.
+
+| Tree comparison against main | #54 | #106 |
+|---|---:|---:|
+| Changed paths | 55 | 143 |
+| Paths changed in both trees | `\-\-` | 53 |
+| Paths changed only in #54 | 2 | — |
+
+Among the 53 paths changed in both trees, **15 have identical blob contents and 38 differ**. The two paths changed by #54 but not by #106 are:
+- `plugins/orchestrate/loop/app_resume_terminal_test.go`
+- `plugins/orchestrate/loop/app_resume_workspace_test.go`
+
+The missing test coverage is not necessarily lost: #106's `plugins/orchestrate/loop/app_resume_store_test.go` contains consolidated tests including `TestResumeRejectsForeignWorkspaceBeforeRecovery`, `TestResumeAuthorizesWorkspaceBeforeCallingRecovery`, `TestResumeRejectsQueuedJobBeforeRecovery`, and related cases. #106 also has a separate cross-process Resume test file.
+
+The 21 commits unique to #54 since the common ancestor cover:
+- Workspace authorization before recovery writes.
+- DAG Steer/reset concurrency and persistence.
+- Atomic Step generation increments and stale-generation protection.
+- Terminal Job state handling during Resume.
+
+The current #106 source tree contains corresponding implementations visible in:
+- `plugins/orchestrate/loop/app.go`: Workspace authorization precedes `RecoverJob`; Resume checks lifecycle status.
+- `plugins/orchestrate/dag/dag.go`: `ResetPersistently` and generation-aware Step reset.
+- `plugins/store/sqlite/store.go`: transactional `ResetSteps` and generation-guarded writes.
+- `plugins/orchestrate/loop/app_steer_test.go` and `app_resume_store_test.go`: related regression coverage.
+
+**Conclusion:** The 21 commits are absent from #106's ancestry, but the principal behavior they introduced appears to have been reimplemented or carried forward in the #106 tree. This is not yet a complete semantic equivalence proof: 38 shared paths have different blob contents and require targeted diff review. Do not discard #54's 21 commits solely because similarly named functionality exists in #106.
+
+### Integration-candidate assessment update
+
+- **#44 is superseded at the commit-graph level by #54**: #54 is 147 commits ahead and 0 behind #44, and every path changed by #44 is also changed by #54. Keep #44 open for now; no PR was closed.
+- **#54 is a broad candidate but not automatically the preferred baseline**: it contains the #44 reliability history and adds delegation/runtime capabilities.
+- **#106 is a larger, later tree but not a proven strict superset**: it has more changed paths, overlapping but different blobs, and a different commit ancestry. Its current code appears to include key #54 follow-up behavior, but the 38 differing paths need review.
+- CI evidence found for the recorded heads: #54 head `158c74c...` has a completed successful run (`48581704712`); #106 head `74d05b7...` has a completed successful run (`49273364772`). These are head-specific historical results and must be refreshed if either head changes.
+
