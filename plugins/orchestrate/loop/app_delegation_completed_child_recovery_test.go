@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/thkx/loom/kernel/api"
-	"github.com/thkx/loom/kernel/coord"
 	"github.com/thkx/loom/kernel/eventlog"
 	"github.com/thkx/loom/kernel/plugin"
 	"github.com/thkx/loom/plugins/orchestrate/delegation"
@@ -127,7 +126,7 @@ func TestRecoverCompletedChildJobBeforeDelegationReportPersistence(t *testing.T)
 	}
 
 	// A fresh App instance models another worker/process taking over recovery.
-	app = &App{Host: newHost(), Store: store, EventLog: store}
+	app = &App{Host: newHost(), Store: store, EventLog: store, JobLock: mustTestJobLock(t, dbPath)}
 	events, err = (eventlog.StoreAdapter{Backend: store}).Load(context.Background(), "parent-job")
 	if err != nil {
 		t.Fatalf("reload parent events after interrupted reconciliation: %v", err)
