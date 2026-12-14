@@ -217,6 +217,23 @@ func TestStartWithEmptyTraceIDFallsBackToNewTrace(t *testing.T) {
 	}
 }
 
+type panickingExporter struct{}
+
+func (panickingExporter) Export(*Span) { panic("exporter failure") }
+
+func TestEndIsolatesExporterPanic(t *testing.T) {
+	span := &Span{StartTime: time.Now(), exporter: panickingExporter{}}
+	span.End(nil)
+	if span.EndTime.IsZero() || span.Status != "ok" {
+		t.Fatalf("exporter panic changed finalized span state: %+v", span)
+	}
+	// The first End remains authoritative even when export fails.
+	span.End(errors.New("second call"))
+	if span.Status != "ok" {
+		t.Fatalf("second End changed status after exporter panic: %q", span.Status)
+	}
+}
+
 type countingExporter struct {
 	calls atomic.Int32
 }
@@ -243,6 +260,19 @@ func TestEndIsConcurrentSafeAndExportsOnce(t *testing.T) {
 	}
 	if span.EndTime.IsZero() || span.Status != "ok" {
 		t.Fatalf("span was not finalized: %+v", span)
+	}
+}
+
+func TestFallbackIDsRemainUniqueAndStandardWidth(t *testing.T) {
+	for _, size := range []int{8, 16} {
+		first := fallbackID(size)
+		second := fallbackID(size)
+		if len(first) != size*2 || len(second) != size*2 {
+			t.Fatalf("fallback ID width = %d/%d, want %d hex chars", len(first), len(second), size*2)
+		}
+		if first == second {
+			t.Fatalf("fallback IDs collided for %d-byte identifiers: %q", size, first)
+		}
 	}
 }
 

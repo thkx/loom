@@ -74,3 +74,102 @@ func TestOpenMigratesLegacyStepsAndPersistsResumeMetadata(t *testing.T) {
 		t.Fatalf("step dependencies were not preserved: %+v", step.DependsOn)
 	}
 }
+
+func TestStepGenerationCASRejectsStaleExecutionAfterReset(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	const job = "generation-cas"
+	if err := store.JobStart(job, "test generation fencing", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveStep(job, "a", "coder", "work", "running", "", "", nil); err != nil {
+		t.Fatalf("save initial generation: %v", err)
+	}
+	generations, err := store.ResetSteps(job, []string{"a"})
+	if err != nil {
+		t.Fatalf("reset step: %v", err)
+	}
+	if generations["a"] != 1 {
+		t.Fatalf("reset generation = %d, want 1", generations["a"])
+	}
+
+	if err := store.SaveStepAtGeneration(job, "a", "coder", "work", "done", "stale result", "", nil, 0); err == nil {
+		t.Fatal("stale generation write unexpectedly succeeded")
+	}
+	if err := store.SaveStepAtGeneration(job, "a", "coder", "work", "done", "current result", "", nil, 1); err != nil {
+		t.Fatalf("save current generation: %v", err)
+	}
+	rows, err := store.LoadSteps(job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	step := rows["a"]
+	if step.Generation != 1 || step.Status != "done" || step.Output != "current result" {
+		t.Fatalf("unexpected persisted current-generation state: %+v", step)
+	}
+}
+
+func TestResetStepsIsAtomicWhenAnyStepIsMissing(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	const job = "generation-reset-atomic"
+	if err := store.JobStart(job, "test atomic reset", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"a", "b"} {
+		if err := store.SaveStep(job, id, "coder", "work", "done", "keep until commit", "", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := store.ResetSteps(job, []string{"a", "missing"}); err == nil {
+		t.Fatal("expected reset of missing step to fail")
+	}
+	rows, err := store.LoadSteps(job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"a", "b"} {
+		step := rows[id]
+		if step.Generation != 0 || step.Status != "done" || step.Output != "keep until commit" {
+			t.Fatalf("partial reset escaped rollback for %s: %+v", id, step)
+		}
+	}
+}
+
+func TestStepGenerationCASDoesNotResurrectDeletedStep(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	const job = "generation-cas-deleted"
+	if err := store.JobStart(job, "test deleted step fencing", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveStep(job, "a", "coder", "old work", "running", "", "", nil); err != nil {
+		t.Fatalf("save initial generation: %v", err)
+	}
+	if _, err := store.DB.Exec("DELETE FROM steps WHERE job=? AND id=?", job, "a"); err != nil {
+		t.Fatalf("delete superseded step: %v", err)
+	}
+
+	if err := store.SaveStepAtGeneration(job, "a", "coder", "old work", "done", "stale result", "", nil, 0); err == nil {
+		t.Fatal("stale generation write unexpectedly recreated a deleted Step")
+	}
+	rows, err := store.LoadSteps(job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, exists := rows["a"]; exists {
+		t.Fatalf("deleted Step was resurrected by stale write: %+v", rows["a"])
+	}
+}

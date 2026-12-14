@@ -20,8 +20,10 @@ package trace
 import (
 	"context"
 	"crypto/rand"
+	"encoding/binary"
 	"encoding/hex"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -58,8 +60,9 @@ type Attribute struct {
 
 func Attr(key string, value any) Attribute { return Attribute{Key: key, Value: value} }
 
-// Exporter 接收已经结束的 span。实现方自己决定导出到哪——这个包默认提供一个
-// JSONLExporter（见 exporter.go），真的要接 OTel Collector 时实现这个接口转发即可。
+// Exporter 接收已经结束的 span。Export 在调用 Span.End 的 goroutine 中同步执行，
+// 实现必须快速返回且不得阻塞；Exporter 的 panic 会被隔离，不得传播到业务执行路径。
+// 这个包默认提供 JSONLExporter（见 exporter.go），真的要接 OTel Collector 时实现此接口即可。
 type Exporter interface {
 	Export(s *Span)
 }
@@ -77,8 +80,9 @@ func activeSpan(ctx context.Context) *Span {
 }
 
 var (
-	defaultMu       sync.RWMutex
-	defaultExporter Exporter = NoopExporter{}
+	fallbackIDSequence atomic.Uint64
+	defaultMu          sync.RWMutex
+	defaultExporter    Exporter = NoopExporter{}
 )
 
 // SetDefaultExporter 设置 Start 创建的 span 结束时默认导出到哪里；为 nil 时等同于
@@ -148,6 +152,18 @@ func TraceID(ctx context.Context) string {
 	return ""
 }
 
+// SpanID returns the active span identity, or an empty string when the context
+// is not currently inside a traced execution.
+func SpanID(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	if s := activeSpan(ctx); s != nil {
+		return s.SpanID
+	}
+	return ""
+}
+
 // SetAttr 在 span 结束前追加一个属性（比如模型调用真正用了哪个模型别名，这个信息要等
 // 调用返回才知道，没法在 Start 时就给出）。
 func (s *Span) SetAttr(key string, value any) {
@@ -175,9 +191,16 @@ func (s *Span) End(err error) {
 			s.Status = "ok"
 		}
 		if s.exporter != nil {
-			s.exporter.Export(s)
+			exportSafely(s.exporter, s)
 		}
 	})
+}
+
+// exportSafely prevents a faulty exporter from changing execution semantics.
+// Export remains synchronous by contract, so implementations must not block.
+func exportSafely(exporter Exporter, span *Span) {
+	defer func() { _ = recover() }()
+	exporter.Export(span)
 }
 
 func newTraceID() string { return randomID(16) }
@@ -187,10 +210,27 @@ func newSpanID() string { return randomID(8) }
 func randomID(size int) string {
 	b := make([]byte, size)
 	if _, err := rand.Read(b); err != nil {
-		// Preserve the requested width even when the system RNG is unavailable.
-		fallback := make([]byte, size)
-		copy(fallback, []byte(time.Now().UTC().Format("20060102150405.000000000")))
-		return hex.EncodeToString(fallback)
+		return fallbackID(size)
+	}
+	return hex.EncodeToString(b)
+}
+
+// fallbackID preserves identifier width and uniqueness within this process when
+// the system RNG is unavailable. Span IDs use a monotonic sequence; trace IDs
+// combine wall-clock nanoseconds with that sequence.
+func fallbackID(size int) string {
+	b := make([]byte, size)
+	sequence := fallbackIDSequence.Add(1)
+	if size >= 16 {
+		binary.BigEndian.PutUint64(b[:8], uint64(time.Now().UnixNano()))
+		binary.BigEndian.PutUint64(b[size-8:], sequence)
+	} else if size >= 8 {
+		binary.BigEndian.PutUint64(b[size-8:], sequence)
+	} else {
+		for i := size - 1; i >= 0; i-- {
+			b[i] = byte(sequence)
+			sequence >>= 8
+		}
 	}
 	return hex.EncodeToString(b)
 }

@@ -406,3 +406,331 @@ func TestGetOrCreateJobTraceIDRejectsMissingJob(t *testing.T) {
 		t.Fatal("expected missing Job error")
 	}
 }
+
+func TestWorkerFailureCanFinalizeClaimedJobBeforeExecutionStarts(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	for _, tc := range []struct {
+		name, terminal, reason string
+		cancel                 bool
+	}{
+		{name: "failed", terminal: "failed", reason: "lock acquisition failed"},
+		{name: "cancelled", terminal: "cancelled", reason: "worker shutdown", cancel: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			id := "claimed-" + tc.name
+			if err := store.ReserveJob(id, "task", "", ""); err != nil {
+				t.Fatal(err)
+			}
+			if claimed, err := store.ClaimQueuedJob(id); err != nil || !claimed {
+				t.Fatalf("claim = %v, %v", claimed, err)
+			}
+
+			var updated bool
+			if tc.cancel {
+				updated, err = store.CancelRunningJob(id, tc.reason)
+			} else {
+				updated, err = store.FailRunningJob(id, tc.reason)
+			}
+			if err != nil || !updated {
+				t.Fatalf("finalize claimed Job = %v, %v", updated, err)
+			}
+			status, _, reason, err := store.JobResult(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if status != tc.terminal || reason != tc.reason {
+				t.Fatalf("Job result = %q/%q, want %q/%q", status, reason, tc.terminal, tc.reason)
+			}
+			if tc.cancel {
+				if updated, err := store.FailRunningJob(id, "late failure"); err != nil || updated {
+					t.Fatalf("late failure overwrote cancelled Job: updated=%v err=%v", updated, err)
+				}
+			} else {
+				if updated, err := store.CancelRunningJob(id, "late cancellation"); err != nil || updated {
+					t.Fatalf("late cancellation overwrote failed Job: updated=%v err=%v", updated, err)
+				}
+			}
+		})
+	}
+}
+
+func TestWorkerFinalizationResetsRunningStepsAtomically(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		finalize func(*Store, string) (bool, error)
+	}{
+		{name: "failed", finalize: func(store *Store, id string) (bool, error) {
+			return store.FailRunningJob(id, "worker panic")
+		}},
+		{name: "cancelled", finalize: func(store *Store, id string) (bool, error) {
+			return store.CancelRunningJob(id, "worker shutdown")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, err := Open(":memory:")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer store.Close()
+			id := "worker-step-" + tc.name
+			if err := store.JobStart(id, "task", "", ""); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.SaveStep(id, "interrupted", "coder", "work", "running", "", "", nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.SaveStep(id, "completed", "coder", "work", "done", "ok", "", nil); err != nil {
+				t.Fatal(err)
+			}
+			updated, err := tc.finalize(store, id)
+			if err != nil || !updated {
+				t.Fatalf("worker finalization = %v, %v", updated, err)
+			}
+			var jobStatus, interruptedStatus, completedStatus string
+			if err := store.DB.QueryRow("SELECT status FROM jobs WHERE id=?", id).Scan(&jobStatus); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.DB.QueryRow("SELECT status FROM steps WHERE job=? AND id='interrupted'", id).Scan(&interruptedStatus); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.DB.QueryRow("SELECT status FROM steps WHERE job=? AND id='completed'", id).Scan(&completedStatus); err != nil {
+				t.Fatal(err)
+			}
+			if jobStatus != tc.name || interruptedStatus != "pending" || completedStatus != "done" {
+				t.Fatalf("inconsistent worker finalization: Job=%q interrupted=%q completed=%q", jobStatus, interruptedStatus, completedStatus)
+			}
+		})
+	}
+}
+
+func TestWorkerFinalizationRollsBackJobWhenStepResetFails(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	if err := store.JobStart("worker-atomic", "task", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveStep("worker-atomic", "running", "coder", "work", "running", "", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.Exec(`CREATE TRIGGER reject_worker_step_reset
+		BEFORE UPDATE OF status ON steps
+		WHEN NEW.status = 'pending'
+		BEGIN SELECT RAISE(ABORT, 'injected worker Step reset failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+
+	if updated, err := store.FailRunningJob("worker-atomic", "worker panic"); err == nil || updated {
+		t.Fatalf("worker finalization = %v, %v; want atomic failure", updated, err)
+	}
+	var jobStatus, stepStatus string
+	if err := store.DB.QueryRow("SELECT status FROM jobs WHERE id='worker-atomic'").Scan(&jobStatus); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.DB.QueryRow("SELECT status FROM steps WHERE job='worker-atomic'").Scan(&stepStatus); err != nil {
+		t.Fatal(err)
+	}
+	if jobStatus != "running" || stepStatus != "running" {
+		t.Fatalf("failed worker transaction left partial state: Job=%q Step=%q", jobStatus, stepStatus)
+	}
+}
+
+func TestListRecoverableJobsForWorkspaceIsBoundedAndExcludesUnsafeCandidates(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	for _, job := range []struct {
+		id, workspace string
+	}{
+		{"claimed-a", "workspace-a"},
+		{"running-a", "workspace-a"},
+		{"queued-a", "workspace-a"},
+		{"failed-a", "workspace-a"},
+		{"running-b", "workspace-b"},
+		{"legacy-running", ""},
+	} {
+		if err := store.ReserveJob(job.id, "task "+job.id, job.workspace, "/"+job.workspace); err != nil {
+			t.Fatal(err)
+		}
+		if job.id != "queued-a" {
+			if claimed, err := store.ClaimQueuedJob(job.id); err != nil || !claimed {
+				t.Fatalf("claim %s = %v, %v", job.id, claimed, err)
+			}
+		}
+		if job.id == "running-a" || job.id == "failed-a" || job.id == "running-b" || job.id == "legacy-running" {
+			if err := store.StartClaimedJob(job.id); err != nil {
+				t.Fatalf("start %s: %v", job.id, err)
+			}
+		}
+		if job.id == "failed-a" {
+			if updated, err := store.FailRunningJob(job.id, "ordinary failure"); err != nil || !updated {
+				t.Fatalf("fail %s = %v, %v", job.id, updated, err)
+			}
+		}
+	}
+
+	candidates, err := store.ListRecoverableJobsForWorkspace("workspace-a", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(candidates) != 2 || candidates[0].ID != "claimed-a" || candidates[1].ID != "running-a" {
+		t.Fatalf("recoverable candidates = %+v; want claimed-a and running-a only", candidates)
+	}
+	if candidates[0].WorkspaceID != "workspace-a" || candidates[0].Task != "task claimed-a" || candidates[0].AgentName != "general" {
+		t.Fatalf("candidate metadata not preserved: %+v", candidates[0])
+	}
+
+	bounded, err := store.ListRecoverableJobsForWorkspace("workspace-a", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bounded) != 1 || bounded[0].ID != "claimed-a" {
+		t.Fatalf("bounded candidates = %+v; want only oldest claimed Job", bounded)
+	}
+	if _, err := store.ListRecoverableJobsForWorkspace("workspace-a", 0); err == nil {
+		t.Fatal("expected non-positive recovery scan limit to be rejected")
+	}
+}
+
+func TestListQueuedJobsAfterUsesStableFIFOAndScanHighWaterMark(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	for _, id := range []string{"first", "second", "third"} {
+		if err := store.ReserveJob(id, "task "+id, "workspace-a", "/workspace"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	first, cursor, err := store.ListQueuedJobsForWorkspaceAfter("workspace-a", QueuedJobCursor{}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first) != 1 || first[0].ID != "first" || first[0].QueueRowID <= 0 {
+		t.Fatalf("first page = %+v; want first Job with a populated rowid", first)
+	}
+	if cursor.MaxRowID < first[0].QueueRowID || cursor.MaxCreatedAt < first[0].CreatedAt.Unix() {
+		t.Fatalf("scan high-water mark = (%d,%d), before first row (%d,%d)",
+			cursor.MaxCreatedAt, cursor.MaxRowID, first[0].CreatedAt.Unix(), first[0].QueueRowID)
+	}
+
+	// Simulate compaction deleting the highest rowid, then SQLite reusing that
+	// rowid for a new arrival with a later created_at timestamp.
+	if _, err := store.DB.Exec("DELETE FROM jobs WHERE id='third'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ReserveJob("fourth", "task fourth", "workspace-a", "/workspace"); err != nil {
+		t.Fatal(err)
+	}
+	var reusedRowID int64
+	if err := store.DB.QueryRow("SELECT rowid FROM jobs WHERE id='fourth'").Scan(&reusedRowID); err != nil {
+		t.Fatal(err)
+	}
+	if reusedRowID != cursor.MaxRowID {
+		t.Fatalf("new Job rowid = %d, want reused high rowid %d for this regression", reusedRowID, cursor.MaxRowID)
+	}
+	if _, err := store.DB.Exec("UPDATE jobs SET created_at=created_at+1000 WHERE id='fourth'"); err != nil {
+		t.Fatal(err)
+	}
+
+	second, cursor, err := store.ListQueuedJobsForWorkspaceAfter("workspace-a", cursor, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(second) != 1 || second[0].ID != "second" {
+		t.Fatalf("second page = %+v; want second Job", second)
+	}
+	end, _, err := store.ListQueuedJobsForWorkspaceAfter("workspace-a", cursor, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(end) != 0 {
+		t.Fatalf("bounded scan included a post-snapshot arrival: %+v", end)
+	}
+
+	// Resetting the cursor begins a new scan and makes the arrival visible.
+	wrapped, _, err := store.ListQueuedJobsForWorkspaceAfter("workspace-a", QueuedJobCursor{}, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(wrapped) != 3 || wrapped[0].ID != "first" || wrapped[1].ID != "second" || wrapped[2].ID != "fourth" {
+		t.Fatalf("wrapped scan = %+v; want [first second fourth]", wrapped)
+	}
+}
+
+func TestListRecoverableJobsPageUsesStableFIFOScanBoundary(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	root := t.TempDir()
+	for _, id := range []string{"recover-a", "recover-b", "recover-c"} {
+		if err := store.ReserveJob(id, "task", "workspace-a", root); err != nil {
+			t.Fatal(err)
+		}
+		if claimed, err := store.ClaimQueuedJobForWorkspace(id, "workspace-a"); err != nil || !claimed {
+			t.Fatalf("claim %s = %v, %v", id, claimed, err)
+		}
+		if err := store.StartClaimedJob(id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var cursor RecoverableJobCursor
+	page, cursor, err := store.ListRecoverableJobsForWorkspacePage("workspace-a", cursor, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page) != 1 || page[0].ID != "recover-a" {
+		t.Fatalf("first page = %+v", page)
+	}
+
+	if err := store.ReserveJob("recover-new", "task", "workspace-a", root); err != nil {
+		t.Fatal(err)
+	}
+	if claimed, err := store.ClaimQueuedJobForWorkspace("recover-new", "workspace-a"); err != nil || !claimed {
+		t.Fatalf("claim new Job = %v, %v", claimed, err)
+	}
+	if err := store.StartClaimedJob("recover-new"); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, want := range []string{"recover-b", "recover-c"} {
+		page, cursor, err = store.ListRecoverableJobsForWorkspacePage("workspace-a", cursor, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(page) != 1 || page[0].ID != want {
+			t.Fatalf("next page = %+v, want %s", page, want)
+		}
+	}
+	page, _, err = store.ListRecoverableJobsForWorkspacePage("workspace-a", cursor, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page) != 0 {
+		t.Fatalf("bounded scan included late arrival: %+v", page)
+	}
+
+	page, _, err = store.ListRecoverableJobsForWorkspacePage("workspace-a", RecoverableJobCursor{}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page) != 1 || page[0].ID != "recover-a" {
+		t.Fatalf("next scan did not restart from oldest candidate: %+v", page)
+	}
+}

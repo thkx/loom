@@ -107,7 +107,8 @@ func TestResumeDoesNotGiveDelegatedChildParentOnlyTool(t *testing.T) {
 			t.Fatalf("register AgentDef %q: %v", name, err)
 		}
 	}
-	store, err := sqlite.Open(":memory:")
+	dbPath := filepath.Join(t.TempDir(), "loom.db")
+	store, err := sqlite.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -131,7 +132,8 @@ func TestResumeDoesNotGiveDelegatedChildParentOnlyTool(t *testing.T) {
 	}
 	app := &App{
 		Host: host, Router: router.New(), Store: store, EventLog: store,
-		Gate: perm.NewGate(perm.PersonalIdentity()),
+		Gate:    perm.NewGate(perm.PersonalIdentity()),
+		JobLock: mustTestJobLock(t, dbPath),
 	}
 	parent, err := app.buildParentAgentFromJob("parent-job")
 	if err != nil {
@@ -156,7 +158,8 @@ func TestComplexRunTaskLetsParentAgentChooseDelegation(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("register parent AgentDef: %v", err)
 	}
-	store, err := sqlite.Open(":memory:")
+	dbPath := filepath.Join(t.TempDir(), "loom.db")
+	store, err := sqlite.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -188,6 +191,7 @@ func TestComplexRunTaskLetsParentAgentChooseDelegation(t *testing.T) {
 	app := &App{
 		Host: host, Router: llm, Store: store, EventLog: store,
 		Gate: perm.NewGate(perm.PersonalIdentity()), Sess: session.NewRegistry(),
+		JobLock: mustTestJobLock(t, dbPath),
 		Classify: &intent.Classifier{Rules: []intent.Rule{{
 			Keywords: []string{"complex"}, Tier: intent.Tier3Dynamic,
 		}}},
@@ -211,7 +215,8 @@ func TestSimpleRunTaskCompletesWithoutDelegating(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("register parent AgentDef: %v", err)
 	}
-	store, err := sqlite.Open(":memory:")
+	dbPath := filepath.Join(t.TempDir(), "loom.db")
+	store, err := sqlite.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -243,6 +248,7 @@ func TestSimpleRunTaskCompletesWithoutDelegating(t *testing.T) {
 	app := &App{
 		Host: host, Router: llm, Store: store, EventLog: store,
 		Gate: perm.NewGate(perm.PersonalIdentity()), Sess: session.NewRegistry(),
+		JobLock: mustTestJobLock(t, dbPath),
 	}
 	const task = "Summarize this short note in one sentence."
 	got, err := app.RunTask(context.Background(), "parent", task)

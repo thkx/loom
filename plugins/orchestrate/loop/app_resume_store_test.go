@@ -3,10 +3,14 @@ package loop
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/thkx/loom/kernel/session"
+	"github.com/thkx/loom/plugins/llm/budget"
+	"github.com/thkx/loom/plugins/llm/router"
 	"github.com/thkx/loom/plugins/orchestrate/dag"
 )
 
@@ -19,11 +23,12 @@ type fakeJobStore struct {
 	workspacePaths map[string]string
 	statuses       map[string]string
 	steps          map[string]map[string]dag.StepRow
+	planCounts     map[string]int
 	ended          []string // records "<id>:<status>" for JobEnd calls, for assertions
 }
 
 func newFakeJobStore() *fakeJobStore {
-	return &fakeJobStore{tasks: map[string]string{}, workspaceIDs: map[string]string{}, workspacePaths: map[string]string{}, statuses: map[string]string{}, steps: map[string]map[string]dag.StepRow{}}
+	return &fakeJobStore{tasks: map[string]string{}, workspaceIDs: map[string]string{}, workspacePaths: map[string]string{}, statuses: map[string]string{}, steps: map[string]map[string]dag.StepRow{}, planCounts: map[string]int{}}
 }
 
 func (f *fakeJobStore) JobStart(id, task, workspaceID, workspacePath string) error {
@@ -65,6 +70,14 @@ func (f *fakeJobStore) LoadSteps(job string) (map[string]dag.StepRow, error) {
 	return f.steps[job], nil
 }
 
+func (f *fakeJobStore) ValidatePlan(job string, actualSteps int) error {
+	expected, marked := f.planCounts[job]
+	if marked && expected != actualSteps {
+		return fmt.Errorf("incomplete DAG plan: expected %d steps, found %d", expected, actualSteps)
+	}
+	return nil
+}
+
 // SaveStep added alongside the real go build fix (JobStore now requires it to
 // satisfy dag.StepSaver at the buildExecutor assignment site) — this fake needs
 // it too or App{Store: newFakeJobStore()} stops compiling. Minimal implementation:
@@ -74,7 +87,20 @@ func (f *fakeJobStore) SaveStep(job, id, agent, input, status, output, errMsg st
 	if f.steps[job] == nil {
 		f.steps[job] = map[string]dag.StepRow{}
 	}
-	f.steps[job][id] = dag.StepRow{Agent: agent, Input: input, Status: status, Output: output, Error: errMsg, DependsOn: dependsOn}
+	generation := f.steps[job][id].Generation
+	f.steps[job][id] = dag.StepRow{Agent: agent, Input: input, Status: status, Output: output, Error: errMsg, DependsOn: dependsOn, Generation: generation}
+	return nil
+}
+
+func (f *fakeJobStore) SaveStepAtGeneration(job, id, agent, input, status, output, errMsg string, dependsOn []string, generation int64) error {
+	if f.steps[job] == nil {
+		f.steps[job] = map[string]dag.StepRow{}
+	}
+	row, exists := f.steps[job][id]
+	if exists && row.Generation != generation {
+		return fmt.Errorf("stale Step generation: current=%d expected=%d", row.Generation, generation)
+	}
+	f.steps[job][id] = dag.StepRow{Agent: agent, Input: input, Status: status, Output: output, Error: errMsg, DependsOn: dependsOn, Generation: generation}
 	return nil
 }
 
@@ -91,6 +117,40 @@ func TestResumeUnknownJobReturnsErrorWithoutPanicking(t *testing.T) {
 	_, err := app.Resume(context.Background(), "job-does-not-exist")
 	if err == nil {
 		t.Fatal("expected an error for a job that was never started")
+	}
+}
+
+func TestResumeValidatesDAGMarkerBeforeEmptyStepFallback(t *testing.T) {
+	store := &recoveryTrackingStore{fakeJobStore: newFakeJobStore()}
+	store.tasks["damaged-dag"] = "resume planned work"
+	store.statuses["damaged-dag"] = "failed"
+	// The durable marker says this Job had a two-step DAG, but all Step rows
+	// are missing. Resume must reject the damaged plan rather than treating it
+	// as a legacy single-Agent Job.
+	store.planCounts["damaged-dag"] = 2
+	app := &App{Store: store}
+
+	_, err := app.Resume(context.Background(), "damaged-dag")
+	if err == nil || !strings.Contains(err.Error(), "DAG 计划完整性校验失败") {
+		t.Fatalf("expected damaged DAG plan to be rejected before single-Agent fallback, got %v", err)
+	}
+	if len(store.ended) != 0 {
+		t.Fatalf("plan corruption must not be finalized as a new execution: %v", store.ended)
+	}
+}
+
+func TestResumeFailsClosedWhenStoreCannotRecoverJob(t *testing.T) {
+	store := newFakeJobStore()
+	store.tasks["unrecoverable-job"] = "resume task"
+	store.statuses["unrecoverable-job"] = "claimed"
+	app := &App{Store: store}
+
+	_, err := app.Resume(context.Background(), "unrecoverable-job")
+	if err == nil || !strings.Contains(err.Error(), "cannot recover Job lifecycle") {
+		t.Fatalf("expected Resume to reject a Store without recovery support, got %v", err)
+	}
+	if len(store.ended) != 0 {
+		t.Fatalf("Resume without durable recovery support must not change Job lifecycle: %v", store.ended)
 	}
 }
 
@@ -276,5 +336,25 @@ func TestResumeRejectsQueuedJobBeforeRecovery(t *testing.T) {
 	}
 	if len(store.recovered) != 0 {
 		t.Fatalf("queued Job was recovered: %v", store.recovered)
+	}
+}
+
+func TestFinishResumedSingleAgentDoesNotCompleteAfterCancellation(t *testing.T) {
+	store := newFakeJobStore()
+	store.tasks["cancelled-resume"] = "resume task"
+	store.statuses["cancelled-resume"] = "failed"
+	app := &App{
+		Store: store, Sess: session.NewRegistry(),
+		Router: &router.Router{Budget: budget.New("test", 0, nil)},
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := app.finishResumedSingleAgent(ctx, "cancelled-resume", "must not be committed")
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("finishResumedSingleAgent() error = %v, want context.Canceled", err)
+	}
+	if len(store.ended) != 1 || store.ended[0] != "cancelled-resume:cancelled" {
+		t.Fatalf("cancelled resume terminal writes = %v, want one cancelled transition", store.ended)
 	}
 }

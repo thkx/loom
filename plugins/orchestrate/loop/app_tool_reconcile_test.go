@@ -14,11 +14,15 @@ import (
 )
 
 type fakeEventBackend struct {
-	rows map[string][]eventlog.Row
+	rows     map[string][]eventlog.Row
+	onAppend func(eventlog.Row)
 }
 
 func (f *fakeEventBackend) AppendEvent(row eventlog.Row) error {
 	f.rows[row.SessionID] = append(f.rows[row.SessionID], row)
+	if f.onAppend != nil {
+		f.onAppend(row)
+	}
 	return nil
 }
 
@@ -111,6 +115,47 @@ func TestResolveToolAttemptReopensStepAfterAllUnknownCallsAreResolved(t *testing
 	}
 	if len(replayed.Messages) != 3 || !strings.Contains(replayed.Messages[2].Content, "operator verified") {
 		t.Fatalf("replay should preserve both operator decisions: %+v", replayed.Messages)
+	}
+}
+
+func TestResolveToolAttemptUsesPriorGenerationAfterSteer(t *testing.T) {
+	store, backend, legacySessionID := reconciliationFixture(t, "publish-old")
+	row := store.steps["job-reconcile"]["publish"]
+	row.Generation = 2
+	row.Error = "[recovery-blocked] previous generation 1 has an unresolved EventLog outcome; reconcile it before executing generation 2"
+	store.steps["job-reconcile"]["publish"] = row
+
+	priorSessionID := dag.SessionIDForStep("job-reconcile", "publish", 1)
+	backend.rows[priorSessionID] = backend.rows[legacySessionID]
+	delete(backend.rows, legacySessionID)
+
+	app := &App{Store: store, EventLog: backend, JobLock: &countingLock{allow: true}}
+	attempts, err := app.ListUnknownToolAttempts(context.Background(), "job-reconcile", "publish")
+	if err != nil {
+		t.Fatalf("list prior-generation attempts: %v", err)
+	}
+	if len(attempts) != 1 || attempts[0].ID != "publish-old" {
+		t.Fatalf("expected unresolved attempt from generation 1, got %+v", attempts)
+	}
+
+	if err := app.ResolveToolAttempt(context.Background(), "job-reconcile", "publish", "publish-old",
+		"completed", "provider confirms the prior operation completed"); err != nil {
+		t.Fatalf("resolve prior-generation attempt: %v", err)
+	}
+	events, err := (eventlog.StoreAdapter{Backend: backend}).Load(context.Background(), priorSessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayed, err := eventlog.Replay(events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(replayed.UnknownToolAttempts) != 0 {
+		t.Fatalf("prior generation still has unresolved attempts: %+v", replayed.UnknownToolAttempts)
+	}
+	row = store.steps["job-reconcile"]["publish"]
+	if row.Status != string(dag.Failed) || !dag.IsRecoveryBlockedError(row.Error) || row.Generation != 2 {
+		t.Fatalf("resolving prior-generation tool attempts must not release the current generation: %+v", row)
 	}
 }
 
@@ -333,5 +378,182 @@ func TestResolveToolAttemptRejectsTerminalSingleAgentJobs(t *testing.T) {
 				t.Fatalf("terminal Job changed: status=%q reason=%q", status, reason)
 			}
 		})
+	}
+}
+
+func staleExecutionFixture(t *testing.T) (*fakeJobStore, *fakeEventBackend, string) {
+	t.Helper()
+	store, backend, _ := reconciliationFixture(t)
+	const jobID, stepID = "job-reconcile", "publish"
+	row := store.steps[jobID][stepID]
+	row.Generation = 2
+	row.Error = "[recovery-blocked] previous generation 1 completed after generation 2 was steered; reconcile before re-execution"
+	store.steps[jobID][stepID] = row
+	sessionID := dag.SessionIDForStep(jobID, stepID, 1)
+	payload, err := json.Marshal(struct {
+		Response api.Response `json:"response"`
+	}{Response: api.Response{Content: "release v1.2.3 published"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend.rows[sessionID] = []eventlog.Row{{ID: "final", SessionID: sessionID, Seq: 0, Kind: string(api.EventModelCall), Payload: string(payload)}}
+	return store, backend, sessionID
+}
+
+func TestResolveStaleExecutionAcceptsVerifiedPriorFinalAnswer(t *testing.T) {
+	store, backend, sessionID := staleExecutionFixture(t)
+	app := &App{Store: store, EventLog: backend, JobLock: &countingLock{allow: true}}
+	detail := "verified that the release published by generation 1 is exactly the requested v1.2.3 release"
+	if err := app.ResolveStaleExecution(context.Background(), "job-reconcile", "publish", 1, "completed", detail); err != nil {
+		t.Fatalf("accept verified prior execution: %v", err)
+	}
+	row := store.steps["job-reconcile"]["publish"]
+	if row.Status != string(dag.Done) || row.Output != "release v1.2.3 published" || row.Generation != 2 || row.Error != "" {
+		t.Fatalf("expected current generation to complete without changing identity: %+v", row)
+	}
+	if got := len(backend.rows[sessionID]); got != 2 || backend.rows[sessionID][1].Kind != string(api.EventStaleExecutionReconciled) {
+		t.Fatalf("expected durable stale execution audit event, got %+v", backend.rows[sessionID])
+	}
+}
+
+func TestResolveStaleExecutionAllowsExplicitSafeRetry(t *testing.T) {
+	store, backend, _ := staleExecutionFixture(t)
+	app := &App{Store: store, EventLog: backend, JobLock: &countingLock{allow: true}}
+	detail := "checked the deployment target and confirmed the prior execution made no changes"
+	if err := app.ResolveStaleExecution(context.Background(), "job-reconcile", "publish", 1, "safe_to_retry", detail); err != nil {
+		t.Fatalf("confirm safe retry: %v", err)
+	}
+	row := store.steps["job-reconcile"]["publish"]
+	if row.Status != string(dag.Pending) || row.Generation != 2 || row.Error != "" {
+		t.Fatalf("expected current generation to become pending without changing identity: %+v", row)
+	}
+}
+
+func TestResolveStaleExecutionRequiresUnknownToolAttemptsResolved(t *testing.T) {
+	store, backend, legacySessionID := reconciliationFixture(t, "unknown-call")
+	row := store.steps["job-reconcile"]["publish"]
+	row.Generation = 2
+	row.Error = "[recovery-blocked] previous generation 1 completed after steer"
+	store.steps["job-reconcile"]["publish"] = row
+	priorSessionID := dag.SessionIDForStep("job-reconcile", "publish", 1)
+	backend.rows[priorSessionID] = backend.rows[legacySessionID]
+	delete(backend.rows, legacySessionID)
+	app := &App{Store: store, EventLog: backend, JobLock: &countingLock{allow: true}}
+	err := app.ResolveStaleExecution(context.Background(), "job-reconcile", "publish", 1, "safe_to_retry", "reviewed")
+	if err == nil || !strings.Contains(err.Error(), "unknown tool attempt") {
+		t.Fatalf("expected unresolved tool attempt to block stale reconciliation, got %v", err)
+	}
+	if store.steps["job-reconcile"]["publish"].Status != string(dag.Failed) {
+		t.Fatal("unresolved prior side effect must keep current generation blocked")
+	}
+}
+
+func TestResolveStaleExecutionIsIdempotent(t *testing.T) {
+	store, backend, _ := staleExecutionFixture(t)
+	app := &App{Store: store, EventLog: backend, JobLock: &countingLock{allow: true}}
+	detail := "verified that old result satisfies the current goal"
+	for i := 0; i < 2; i++ {
+		if err := app.ResolveStaleExecution(context.Background(), "job-reconcile", "publish", 1, "completed", detail); err != nil {
+			t.Fatalf("reconcile attempt %d: %v", i, err)
+		}
+	}
+	if got := len(backend.rows[dag.SessionIDForStep("job-reconcile", "publish", 1)]); got != 2 {
+		t.Fatalf("idempotent retry appended duplicate audit records: got %d events", got)
+	}
+}
+
+type failOnceStepSaver struct {
+	*fakeJobStore
+	fail bool
+}
+
+func (f *failOnceStepSaver) SaveStepAtGeneration(job, id, agent, input, status, output, errMsg string, dependsOn []string, generation int64) error {
+	if f.fail {
+		f.fail = false
+		return errors.New("simulated Step persistence failure")
+	}
+	return f.fakeJobStore.SaveStepAtGeneration(job, id, agent, input, status, output, errMsg, dependsOn, generation)
+}
+
+func TestResolveStaleExecutionRecoversAfterAuditAppendBeforeStepWrite(t *testing.T) {
+	store, backend, sessionID := staleExecutionFixture(t)
+	flaky := &failOnceStepSaver{fakeJobStore: store, fail: true}
+	app := &App{Store: flaky, EventLog: backend, JobLock: &countingLock{allow: true}}
+	detail := "verified that old result satisfies the current goal"
+
+	err := app.ResolveStaleExecution(context.Background(), "job-reconcile", "publish", 1, "completed", detail)
+	if err == nil || !strings.Contains(err.Error(), "simulated Step persistence failure") {
+		t.Fatalf("expected simulated Step write failure, got %v", err)
+	}
+	if got := len(backend.rows[sessionID]); got != 2 {
+		t.Fatalf("audit decision should be durable exactly once after first attempt, got %d events", got)
+	}
+	row := store.steps["job-reconcile"]["publish"]
+	if row.Status != string(dag.Failed) || !dag.IsRecoveryBlockedError(row.Error) {
+		t.Fatalf("failed Step write must leave the current generation blocked: %+v", row)
+	}
+
+	// Simulate a process restart: construct a fresh App and lock owner while
+	// retaining only the durable Store and EventLog state from the failed attempt.
+	restarted := &App{Store: store, EventLog: backend, JobLock: &countingLock{allow: true}}
+	if err := restarted.ResolveStaleExecution(context.Background(), "job-reconcile", "publish", 1, "completed", detail); err != nil {
+		t.Fatalf("restarted App should finish the already-recorded decision: %v", err)
+	}
+	row = store.steps["job-reconcile"]["publish"]
+	if row.Status != string(dag.Done) || row.Output != "release v1.2.3 published" || row.Generation != 2 {
+		t.Fatalf("retry did not apply the durable decision: %+v", row)
+	}
+	if got := len(backend.rows[sessionID]); got != 2 {
+		t.Fatalf("retry duplicated durable audit decision: got %d events", got)
+	}
+}
+
+func TestResolveStaleExecutionDoesNotReapplyDecisionAfterStepAdvances(t *testing.T) {
+	store, backend, _ := staleExecutionFixture(t)
+	app := &App{Store: store, EventLog: backend, JobLock: &countingLock{allow: true}}
+	detail := "verified that old result satisfies the current goal"
+	if err := app.ResolveStaleExecution(context.Background(), "job-reconcile", "publish", 1, "completed", detail); err != nil {
+		t.Fatalf("initial reconciliation: %v", err)
+	}
+	row := store.steps["job-reconcile"]["publish"]
+	row.Status = string(dag.Failed)
+	row.Output = ""
+	row.Error = "new generation execution failed"
+	store.steps["job-reconcile"]["publish"] = row
+
+	err := app.ResolveStaleExecution(context.Background(), "job-reconcile", "publish", 1, "completed", detail)
+	if err == nil || !strings.Contains(err.Error(), "has since changed") {
+		t.Fatalf("expected stale idempotency retry to reject changed Step state, got %v", err)
+	}
+	row = store.steps["job-reconcile"]["publish"]
+	if row.Status != string(dag.Failed) || row.Error != "new generation execution failed" {
+		t.Fatalf("replayed stale decision must not overwrite later execution state: %+v", row)
+	}
+}
+
+func TestResolveToolAttemptDoesNotOverwriteConcurrentSteer(t *testing.T) {
+	store, backend, _ := reconciliationFixture(t, "publish-1")
+	backend.onAppend = func(eventlog.Row) {
+		// Steer advances the generation after the operator decision is appended
+		// but before ResolveToolAttempt attempts to reopen the Step.
+		row := store.steps["job-reconcile"]["publish"]
+		row.Generation++
+		row.Status = string(dag.Pending)
+		row.Error = ""
+		store.steps["job-reconcile"]["publish"] = row
+	}
+	app := &App{Store: store, EventLog: backend, JobLock: &countingLock{allow: true}}
+
+	err := app.ResolveToolAttempt(context.Background(), "job-reconcile", "publish", "publish-1",
+		"completed", "provider dashboard confirms release v1.2.3 is visible")
+	if err == nil || !strings.Contains(err.Error(), "stale Step generation") {
+		t.Fatalf("expected generation CAS to reject the stale reconciliation write, got %v", err)
+	}
+	row := store.steps["job-reconcile"]["publish"]
+	if row.Generation != 1 || row.Status != string(dag.Pending) || row.Error != "" {
+		t.Fatalf("stale tool reconciliation overwrote the concurrent Steer state: %+v", row)
+	}
+	if got := len(backend.rows["job-reconcile:publish"]); got != 3 {
+		t.Fatalf("operator audit event should remain durable exactly once, got %d events", got)
 	}
 }

@@ -36,10 +36,10 @@ func TestReplayReportsStartedToolAttemptWithoutResultAsUnknown(t *testing.T) {
 
 func TestReplayClearsUnknownAttemptWhenDurableResultExists(t *testing.T) {
 	tc := toolCall("call-known", "write_file", `{"path":"x"}`)
-	started := api.SessionEvent{Seq: 2, Kind: api.EventToolAttemptStarted, Payload: mustJSON(t, map[string]any{
+	started := api.SessionEvent{Seq: 1, Kind: api.EventToolAttemptStarted, Payload: mustJSON(t, map[string]any{
 		"id": "call-known", "name": "write_file", "args": `{"path":"x"}`, "idempotent": true,
 	})}
-	result := toolCallEvent(t, 3, "call-known", "written")
+	result := toolCallEvent(t, 2, "call-known", "written")
 	got, err := Replay([]api.SessionEvent{modelCallEvent(t, 0, "", []api.ToolCall{tc}), started, result})
 	if err != nil {
 		t.Fatalf("Replay failed: %v", err)

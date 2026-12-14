@@ -54,7 +54,8 @@ CREATE INDEX IF NOT EXISTS idx_events_job ON events(job, id);
 -- （同一毫秒内快速发生的多个事件，ts 可能相同，seq 保证顺序不丢）。
 CREATE TABLE IF NOT EXISTS session_events (
   id TEXT PRIMARY KEY, session_id TEXT NOT NULL, seq INTEGER NOT NULL,
-  kind TEXT NOT NULL, ts INTEGER NOT NULL, payload TEXT NOT NULL
+  kind TEXT NOT NULL, ts INTEGER NOT NULL, payload TEXT NOT NULL,
+  trace_id TEXT NOT NULL DEFAULT '', span_id TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_session_events_session ON session_events(session_id, seq);
 
@@ -63,6 +64,7 @@ CREATE INDEX IF NOT EXISTS idx_session_events_session ON session_events(session_
 CREATE TABLE IF NOT EXISTS steps (
   job TEXT NOT NULL, id TEXT NOT NULL, agent TEXT, input TEXT NOT NULL DEFAULT '', status TEXT NOT NULL,
   output TEXT, error TEXT, depends_on TEXT,
+  generation INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (job, id)
 );
@@ -137,6 +139,10 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	if err := ensureColumn(db, "steps", "generation", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if err := ensureJobWorkspaceColumns(db); err != nil {
 		db.Close()
 		return nil, err
@@ -146,6 +152,16 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	if err := ensureColumn(db, "jobs", "trace_id", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		db.Close()
+		return nil, err
+	}
+	for _, column := range []string{"trace_id", "span_id"} {
+		if err := ensureColumn(db, "session_events", column, "TEXT NOT NULL DEFAULT ''"); err != nil {
+			db.Close()
+			return nil, err
+		}
+	}
+	if err := ensureSessionEventSequenceIndex(db); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -242,6 +258,11 @@ func (s *Store) RecoverJob(jobID string) (int64, error) {
 
 // Recover 进程重启后，把中断的任务标记为失败（对应文档第 11.2 节"崩溃/中断"场景的最小实现；
 // 完整的步骤级快照/回滚留给 M3+ 阶段）。
+// Recover performs a database-wide, unlocked recovery of running Jobs.
+//
+// Deprecated: this is unsafe when another Loom process may be executing Jobs.
+// Prefer RecoverJob for one Job after acquiring its canonical execution lock.
+// Use this method only when the caller has exclusive ownership of the database.
 func (s *Store) Recover() (int64, error) {
 	r, err := s.DB.Exec(`UPDATE jobs SET status='failed', error='process restarted', ended_at=?
 		WHERE status='running'`, time.Now().Unix())
@@ -250,7 +271,11 @@ func (s *Store) Recover() (int64, error) {
 	}
 	// 步骤本身不标记失败：resume 时要按"已完成的步骤跳过，running/pending 的步骤重跑"处理，
 	// 所以只把悬空的 running 步骤退回 pending，而不是标记失败（文档第 11.2 节"崩溃/中断"）。
-	s.DB.Exec(`UPDATE steps SET status='pending' WHERE status='running'`)
+	if _, err := s.DB.Exec(`UPDATE steps SET status='pending'
+		WHERE status='running'
+		AND EXISTS (SELECT 1 FROM jobs WHERE jobs.id=steps.job AND jobs.status='failed')`); err != nil {
+		return 0, fmt.Errorf("reset running steps for recovered jobs: %w", err)
+	}
 	return r.RowsAffected()
 }
 
@@ -359,6 +384,32 @@ func ensureJobWorkspaceColumns(db *sql.DB) error {
 	return nil
 }
 
+// ensureSessionEventSequenceIndex upgrades legacy session event tables only
+// after checking their existing history. Duplicate sequence numbers make replay
+// order ambiguous; refuse to rewrite or discard those events automatically.
+func ensureSessionEventSequenceIndex(db *sql.DB) error {
+	var sessionID string
+	var seq, count int
+	err := db.QueryRow(`SELECT session_id, seq, COUNT(*)
+		FROM session_events
+		GROUP BY session_id, seq
+		HAVING COUNT(*) > 1
+		ORDER BY session_id, seq
+		LIMIT 1`).Scan(&sessionID, &seq, &count)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("inspect session event sequence history: %w", err)
+	}
+	if err == nil {
+		return fmt.Errorf("cannot enforce unique session event sequence: session %q has %d events at seq %d; resolve the ambiguous history explicitly before reopening this database",
+			sessionID, count, seq)
+	}
+	if _, err := db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_session_events_session_seq
+		ON session_events(session_id, seq)`); err != nil {
+		return fmt.Errorf("create unique session event sequence index: %w", err)
+	}
+	return nil
+}
+
 func ensureColumn(db *sql.DB, table, column, definition string) error {
 	rows, err := db.Query("PRAGMA table_info(" + table + ")")
 	if err != nil {
@@ -392,13 +443,68 @@ func ensureColumn(db *sql.DB, table, column, definition string) error {
 }
 
 func (s *Store) JobEnd(id, status string, spent float64, result any, errMsg string) error {
+	switch status {
+	case "done", "failed", "cancelled":
+	default:
+		return fmt.Errorf("finish job %s: unsupported terminal status %q", id, status)
+	}
 	b, err := json.Marshal(result)
 	if err != nil {
 		return fmt.Errorf("encode job %s result: %w", id, err)
 	}
-	_, err = s.DB.Exec(`UPDATE jobs SET status=?,spent=?,result=?,error=?,ended_at=? WHERE id=?`,
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return fmt.Errorf("begin finish job %s: %w", id, err)
+	}
+	defer tx.Rollback()
+
+	updated, err := tx.Exec(`UPDATE jobs SET status=?,spent=?,result=?,error=?,ended_at=?
+		WHERE id=? AND status IN ('running','failed')`,
 		status, spent, string(b), errMsg, time.Now().Unix(), id)
-	return err
+	if err != nil {
+		return fmt.Errorf("finish job %s: %w", id, err)
+	}
+	rows, err := updated.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("inspect job %s terminal transition: %w", id, err)
+	}
+	if rows != 1 {
+		return fmt.Errorf("job %s is missing or no longer finishable; terminal transition was not applied", id)
+	}
+
+	if status == "done" {
+		var running int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM steps WHERE job=? AND status='running'`, id).Scan(&running); err != nil {
+			return fmt.Errorf("inspect running steps before completing job %s: %w", id, err)
+		}
+		if running != 0 {
+			return fmt.Errorf("cannot complete job %s while %d steps are still running", id, running)
+		}
+		var unfinishedDelegations int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM delegation_tasks
+			WHERE parent_job=? AND status IN ('planned','running')`, id).Scan(&unfinishedDelegations); err != nil {
+			return fmt.Errorf("inspect unfinished delegated tasks before completing job %s: %w", id, err)
+		}
+		if unfinishedDelegations != 0 {
+			return fmt.Errorf("cannot complete job %s while %d delegated tasks are unfinished", id, unfinishedDelegations)
+		}
+		var activeChildJobs int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM delegation_tasks AS task
+			JOIN jobs AS child ON child.id=task.child_job
+			WHERE task.parent_job=? AND child.status NOT IN ('done','failed','cancelled')`, id).Scan(&activeChildJobs); err != nil {
+			return fmt.Errorf("inspect active child jobs before completing job %s: %w", id, err)
+		}
+		if activeChildJobs != 0 {
+			return fmt.Errorf("cannot complete job %s while %d delegated child jobs are non-terminal", id, activeChildJobs)
+		}
+	} else if _, err := tx.Exec(`UPDATE steps SET status='pending', updated_at=?
+		WHERE job=? AND status='running'`, time.Now().Unix(), id); err != nil {
+		return fmt.Errorf("reset running steps while finishing job %s: %w", id, err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit finish job %s: %w", id, err)
+	}
+	return nil
 }
 
 // JobResult returns the durable terminal snapshot needed to reconcile a child
@@ -429,6 +535,82 @@ func (s *Store) RecordUsage(job, agent, route, model string, in, out int, cost f
 }
 
 // ---------------- Steps（dag.StepSaver 实现，用于 resume） ----------------
+
+// SaveStepAtGeneration updates an existing Step only when its generation still matches.
+// The row must be created by SavePlan/SaveStep first; this is deliberately not an upsert.
+func (s *Store) SaveStepAtGeneration(job, id, agent, input, status, output, errMsg string, dependsOn []string, generation int64) error {
+	if generation < 0 {
+		return fmt.Errorf("step generation must not be negative")
+	}
+	dep := strings.Join(dependsOn, ",")
+	// This is a compare-and-swap update, not an upsert. In particular, a Step
+	// removed by a concurrent replan must not be resurrected by an older
+	// execution generation.
+	result, err := s.DB.Exec(`UPDATE steps SET agent=?, input=?, status=?, output=?,
+		error=?, depends_on=?, updated_at=? WHERE job=? AND id=? AND generation=?`,
+		agent, input, status, output, errMsg, dep, time.Now().Unix(), job, id, generation)
+	if err != nil {
+		return err
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("inspect generation-guarded Step write: %w", err)
+	}
+	if changed != 1 {
+		return fmt.Errorf("stale Step generation for job %s step %s: expected %d", job, id, generation)
+	}
+	return nil
+}
+
+// ResetSteps advances all affected generations and clears their current execution state
+// in one transaction. EventLog history is deliberately retained for audit.
+func (s *Store) ResetSteps(job string, ids []string) (map[string]int64, error) {
+	if strings.TrimSpace(job) == "" || len(ids) == 0 {
+		return nil, fmt.Errorf("job ID and at least one Step ID are required")
+	}
+	seen := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		if strings.TrimSpace(id) == "" {
+			return nil, fmt.Errorf("Step ID must not be empty")
+		}
+		if _, ok := seen[id]; ok {
+			return nil, fmt.Errorf("duplicate Step ID %q", id)
+		}
+		seen[id] = struct{}{}
+	}
+
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return nil, fmt.Errorf("begin Step reset: %w", err)
+	}
+	defer tx.Rollback()
+
+	generations := make(map[string]int64, len(ids))
+	for _, id := range ids {
+		result, err := tx.Exec(`UPDATE steps
+			SET generation=generation+1, status='pending', output='', error='', updated_at=?
+			WHERE job=? AND id=?`, time.Now().Unix(), job, id)
+		if err != nil {
+			return nil, fmt.Errorf("reset Step %s: %w", id, err)
+		}
+		changed, err := result.RowsAffected()
+		if err != nil {
+			return nil, fmt.Errorf("inspect reset Step %s: %w", id, err)
+		}
+		if changed != 1 {
+			return nil, fmt.Errorf("cannot reset missing Step %s for job %s", id, job)
+		}
+		var generation int64
+		if err := tx.QueryRow("SELECT generation FROM steps WHERE job=? AND id=?", job, id).Scan(&generation); err != nil {
+			return nil, fmt.Errorf("read reset generation for Step %s: %w", id, err)
+		}
+		generations[id] = generation
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit Step reset: %w", err)
+	}
+	return generations, nil
+}
 
 func (s *Store) SaveStep(job, id, agent, input, status, output, errMsg string, dependsOn []string) error {
 	dep := strings.Join(dependsOn, ",")
@@ -553,7 +735,7 @@ func (s *Store) ValidatePlan(job string, actualSteps int) error {
 }
 
 func (s *Store) LoadSteps(job string) (map[string]dag.StepRow, error) {
-	rows, err := s.DB.Query(`SELECT id, agent, input, status, output, error, depends_on FROM steps WHERE job=?`, job)
+	rows, err := s.DB.Query(`SELECT id, agent, input, status, output, error, depends_on, generation FROM steps WHERE job=?`, job)
 	if err != nil {
 		return nil, err
 	}
@@ -561,14 +743,15 @@ func (s *Store) LoadSteps(job string) (map[string]dag.StepRow, error) {
 	out := map[string]dag.StepRow{}
 	for rows.Next() {
 		var id, agent, input, status, output, errMsg, dep string
-		if err := rows.Scan(&id, &agent, &input, &status, &output, &errMsg, &dep); err != nil {
+		var generation int64
+		if err := rows.Scan(&id, &agent, &input, &status, &output, &errMsg, &dep, &generation); err != nil {
 			return nil, err
 		}
 		var deps []string
 		if dep != "" {
 			deps = strings.Split(dep, ",")
 		}
-		out[id] = dag.StepRow{Agent: agent, Input: input, Status: status, Output: output, Error: errMsg, DependsOn: deps}
+		out[id] = dag.StepRow{Agent: agent, Input: input, Status: status, Output: output, Error: errMsg, DependsOn: deps, Generation: generation}
 	}
 	return out, rows.Err()
 }

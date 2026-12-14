@@ -29,6 +29,63 @@ import (
 // map 加锁）在阅读时产生"类型名和接口名一样"的混淆——参照 kernel/api 里 Executor/
 // FactStore 等接口的命名风格（名词，不加 er 后缀的也有，这里选 Locker 是因为
 // "Lock"/"Lock 接口" 在英语里本身更自然读作"加锁者"）。
+// JobLease is an ownership token returned only after a successful JobLock acquisition.
+// Callers may pass it to execution code so the lock is not reacquired between queue claim
+// and execution. A lease is valid only for its Job and until Release succeeds.
+type JobLease struct {
+	mu       sync.Mutex
+	locker   Locker
+	jobID    string
+	holder   string
+	released bool
+}
+
+// TryAcquireJobLease acquires a Job lock and returns a token proving ownership to
+// downstream execution code. ok=false means another owner currently holds the lock.
+func TryAcquireJobLease(ctx context.Context, locker Locker, jobID, holder string) (*JobLease, bool, error) {
+	if locker == nil {
+		return nil, false, fmt.Errorf("coord: JobLock is required")
+	}
+	if strings.TrimSpace(jobID) == "" || strings.TrimSpace(holder) == "" {
+		return nil, false, fmt.Errorf("coord: job ID and holder are required")
+	}
+	ok, err := locker.Acquire(ctx, jobID, holder)
+	if err != nil {
+		return nil, false, fmt.Errorf("coord: acquire Job lock for %q: %w", jobID, err)
+	}
+	if !ok {
+		return nil, false, nil
+	}
+	return &JobLease{locker: locker, jobID: jobID, holder: holder}, true, nil
+}
+
+// ValidFor reports whether this unreleased lease owns the requested Job.
+func (l *JobLease) ValidFor(jobID string) bool {
+	if l == nil {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return !l.released && l.jobID == jobID
+}
+
+// Release relinquishes the lease independently of the execution context.
+func (l *JobLease) Release() error {
+	if l == nil {
+		return fmt.Errorf("coord: nil Job lease")
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.released {
+		return fmt.Errorf("coord: Job lease %q already released", l.jobID)
+	}
+	if err := l.locker.Release(context.Background(), l.jobID, l.holder); err != nil {
+		return err
+	}
+	l.released = true
+	return nil
+}
+
 type Locker interface {
 	// Acquire 尝试获取某 job 的执行锁；ok=false 表示已被其他持有者持有（不是错误，
 	// 是正常的"抢锁失败"结果，调用方应该据此决定拒绝这次 run/resume，而不是继续执行）。

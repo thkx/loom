@@ -10,6 +10,7 @@ import (
 	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/kernel/eventlog"
 	"github.com/thkx/loom/kernel/perm"
+	"github.com/thkx/loom/kernel/trace"
 )
 
 func TestExecToolPersistsAttemptBeforeCallingToolFunction(t *testing.T) {
@@ -70,6 +71,68 @@ func (f *failAttemptStartLog) Load(context.Context, string) ([]api.SessionEvent,
 	return f.events, nil
 }
 
+type cancelingApprover struct{ cancel context.CancelFunc }
+
+func (a cancelingApprover) Request(context.Context, string, string, string, string, string) (bool, string, error) {
+	a.cancel()
+	return true, "approved concurrently with cancellation", nil
+}
+
+func TestExecToolDoesNotLaunchAfterCancellationDuringApproval(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	log := &memLog{}
+	gate := perm.NewGate(perm.PersonalIdentity())
+	gate.RegisterOwner("write", func(string, json.RawMessage) (api.Action, string) {
+		return api.Confirm, "requires approval"
+	})
+	called := false
+	agent := &Agent{
+		Def: api.AgentDef{Name: "worker"},
+		Tools: map[string]*api.Tool{
+			"write": {
+				Name: "write", Declared: true, DefaultAction: api.Confirm,
+				Fn: func(context.Context, json.RawMessage) (string, error) {
+					called = true
+					return "written", nil
+				},
+			},
+		},
+		Gate: gate, Approver: cancelingApprover{cancel: cancel},
+		Log: eventlog.New(log, "cancel-during-approval"),
+	}
+	_, err := agent.execTool(ctx, nil, api.ToolCall{
+		ID: "write-after-approval",
+		Function: struct {
+			Name      string `json:"name"`
+			Arguments string `json:"arguments"`
+		}{Name: "write", Arguments: "{}"},
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected cancellation to abort tool launch, got %v", err)
+	}
+	if called {
+		t.Fatal("tool function must not run after cancellation during approval")
+	}
+	for _, event := range log.events {
+		if event.Kind == api.EventToolAttemptStarted {
+			t.Fatal("cancelled tool must not persist an attempt-start event")
+		}
+	}
+	if len(log.events) == 0 || log.events[len(log.events)-1].Kind != api.EventToolCall {
+		t.Fatalf("expected a durable not-executed outcome event, got %+v", log.events)
+	}
+	var outcome struct {
+		Executed  bool `json:"executed"`
+		Completed bool `json:"completed"`
+	}
+	if err := json.Unmarshal(log.events[len(log.events)-1].Payload, &outcome); err != nil {
+		t.Fatal(err)
+	}
+	if outcome.Executed || outcome.Completed {
+		t.Fatalf("cancelled tool must be recorded as not executed: %+v", outcome)
+	}
+}
 func TestExecToolDoesNotCallToolWhenAttemptStartCannotBePersisted(t *testing.T) {
 	log := &failAttemptStartLog{}
 	gate := perm.NewGate(perm.PersonalIdentity())
@@ -229,5 +292,206 @@ func TestAgentDoesNotRetryToolAfterUnknownErrorInSameRun(t *testing.T) {
 	}
 	if modelCalls != 1 {
 		t.Fatalf("model was called %d times; it must not automatically retry an unknown tool outcome", modelCalls)
+	}
+}
+
+type failToolOutcomeLog struct {
+	events []api.SessionEvent
+}
+
+func (f *failToolOutcomeLog) Append(_ context.Context, ev api.SessionEvent) error {
+	if ev.Kind == api.EventToolCall {
+		return errors.New("simulated event store failure")
+	}
+	f.events = append(f.events, ev)
+	return nil
+}
+
+func (f *failToolOutcomeLog) Load(context.Context, string) ([]api.SessionEvent, error) {
+	return f.events, nil
+}
+
+type spanCapture struct {
+	spans []*trace.Span
+}
+
+func (c *spanCapture) Export(span *trace.Span) {
+	c.spans = append(c.spans, span)
+}
+
+func TestExecToolMarksSpanErrorWhenOutcomeCannotBePersisted(t *testing.T) {
+	capture := &spanCapture{}
+	trace.SetDefaultExporter(capture)
+	defer trace.SetDefaultExporter(nil)
+
+	log := &failToolOutcomeLog{}
+	gate := perm.NewGate(perm.PersonalIdentity())
+	gate.RegisterOwner("publish", func(string, json.RawMessage) (api.Action, string) {
+		return api.Allow, ""
+	})
+	called := false
+	agent := &Agent{
+		Def: api.AgentDef{Name: "worker"},
+		Tools: map[string]*api.Tool{
+			"publish": {
+				Name: "publish", Declared: true, DefaultAction: api.Allow,
+				Fn: func(context.Context, json.RawMessage) (string, error) {
+					called = true
+					return "published", nil
+				},
+			},
+		},
+		Gate: gate, Log: eventlog.New(log, "job-outcome-log-fail"),
+	}
+
+	result, err := agent.execTool(context.Background(), nil, api.ToolCall{
+		ID: "publish-unknown",
+		Function: struct {
+			Name      string `json:"name"`
+			Arguments string `json:"arguments"`
+		}{Name: "publish", Arguments: "{}"},
+	})
+	if !called || result != "published" {
+		t.Fatalf("tool execution result = %q, called=%v; want published and invoked", result, called)
+	}
+	if !errors.Is(err, ErrToolOutcomeUnknown) {
+		t.Fatalf("outcome persistence failure must remain unknown, got %v", err)
+	}
+	if len(capture.spans) != 1 {
+		t.Fatalf("captured %d spans, want one tool span", len(capture.spans))
+	}
+	if capture.spans[0].Status != "error" {
+		t.Fatalf("tool span status = %q, want error when outcome is not durable", capture.spans[0].Status)
+	}
+	if len(log.events) != 1 || log.events[0].Kind != api.EventToolAttemptStarted {
+		t.Fatalf("expected durable attempt-start only, got %+v", log.events)
+	}
+}
+
+func TestExecAllRecoversToolPanicAndPreservesUnknownOutcome(t *testing.T) {
+	log := &memLog{}
+	gate := perm.NewGate(perm.PersonalIdentity())
+	gate.RegisterOwner("danger", func(string, json.RawMessage) (api.Action, string) {
+		return api.Allow, ""
+	})
+	agent := &Agent{
+		Def: api.AgentDef{Name: "worker"},
+		Tools: map[string]*api.Tool{"danger": {
+			Name: "danger", Declared: true, DefaultAction: api.Allow, Irreversible: true,
+			Fn: func(context.Context, json.RawMessage) (string, error) {
+				panic("simulated plugin panic")
+			},
+		}},
+		Gate: gate, Log: eventlog.New(log, "job-panic-worker"),
+	}
+	_, err := agent.execAll(context.Background(), nil, []api.ToolCall{{
+		ID: "panic-call",
+		Function: struct {
+			Name      string `json:"name"`
+			Arguments string `json:"arguments"`
+		}{Name: "danger", Arguments: "{}"},
+	}})
+	if !errors.Is(err, ErrToolOutcomeUnknown) {
+		t.Fatalf("execAll error = %v, want unknown tool outcome", err)
+	}
+	if len(log.events) != 2 || log.events[0].Kind != api.EventToolAttemptStarted || log.events[1].Kind != api.EventToolCall {
+		t.Fatalf("expected durable start and incomplete result events, got %+v", log.events)
+	}
+	var outcome struct {
+		Completed bool `json:"completed"`
+		Executed  bool `json:"executed"`
+	}
+	if err := json.Unmarshal(log.events[1].Payload, &outcome); err != nil {
+		t.Fatalf("decode tool outcome: %v", err)
+	}
+	if !outcome.Executed || outcome.Completed {
+		t.Fatalf("panic outcome = %+v, want executed but incomplete", outcome)
+	}
+}
+
+func TestExecAllStopsQueuedCallsAfterUnknownOutcomeAndWaitsForSiblings(t *testing.T) {
+	gate := perm.NewGate(perm.PersonalIdentity())
+	for _, name := range []string{"panic", "sibling", "queued"} {
+		toolName := name
+		gate.RegisterOwner(toolName, func(string, json.RawMessage) (api.Action, string) {
+			return api.Allow, ""
+		})
+	}
+	panicStarted := make(chan struct{})
+	siblingStarted := make(chan struct{})
+	releaseSibling := make(chan struct{})
+	queuedStarted := make(chan struct{})
+	agent := &Agent{
+		Def: api.AgentDef{Name: "worker"},
+		Tools: map[string]*api.Tool{
+			"panic": {
+				Name: "panic", Declared: true, DefaultAction: api.Allow,
+				Fn: func(context.Context, json.RawMessage) (string, error) {
+					close(panicStarted)
+					panic("unknown external outcome")
+				},
+			},
+			"sibling": {
+				Name: "sibling", Declared: true, DefaultAction: api.Allow,
+				Fn: func(context.Context, json.RawMessage) (string, error) {
+					close(siblingStarted)
+					<-releaseSibling
+					return "sibling completed", nil
+				},
+			},
+			"queued": {
+				Name: "queued", Declared: true, DefaultAction: api.Allow,
+				Fn: func(context.Context, json.RawMessage) (string, error) {
+					close(queuedStarted)
+					return "must not run", nil
+				},
+			},
+		},
+		Gate: gate, MaxConcurrentTools: 2,
+	}
+
+	makeCall := func(id, name string) api.ToolCall {
+		return api.ToolCall{
+			ID: id,
+			Function: struct {
+				Name      string `json:"name"`
+				Arguments string `json:"arguments"`
+			}{Name: name, Arguments: "{}"},
+		}
+	}
+	type result struct {
+		messages []api.Message
+		err      error
+	}
+	done := make(chan result, 1)
+	go func() {
+		messages, err := agent.execAll(context.Background(), nil, []api.ToolCall{
+			makeCall("panic-call", "panic"),
+			makeCall("sibling-call", "sibling"),
+			makeCall("queued-call", "queued"),
+		})
+		done <- result{messages: messages, err: err}
+	}()
+
+	<-panicStarted
+	<-siblingStarted
+	close(releaseSibling)
+	got := <-done
+	if !errors.Is(got.err, ErrToolOutcomeUnknown) {
+		t.Fatalf("execAll error = %v, want unknown tool outcome", got.err)
+	}
+	if len(got.messages) != 3 {
+		t.Fatalf("execAll returned %d tool messages, want one slot per model call", len(got.messages))
+	}
+	select {
+	case <-queuedStarted:
+		t.Fatal("queued tool must not start after an in-flight sibling has an unknown outcome")
+	default:
+	}
+	if got.messages[1].Content != "sibling completed" {
+		t.Fatalf("completed sibling result was not preserved: %+v", got.messages[1])
+	}
+	if got.messages[2].Content != "" {
+		t.Fatalf("unstarted queued tool should have no fabricated result: %+v", got.messages[2])
 	}
 }

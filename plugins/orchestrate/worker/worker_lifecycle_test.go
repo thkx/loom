@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/thkx/loom/kernel/coord"
 	"github.com/thkx/loom/plugins/store/sqlite"
 )
 
@@ -14,9 +15,9 @@ func TestWorkerRunnerErrorMarksClaimedJobFailed(t *testing.T) {
 	q := newMemoryQueue("error")
 	reported := make(chan error, 1)
 	w := &Worker{
-		Store: q, Concurrency: 1, PollInterval: time.Millisecond,
+		Store: q, JobLock: coord.NewInProcessLock(), Concurrency: 1, PollInterval: time.Millisecond,
 		OnError: func(err error) { reported <- err },
-		RunJob: func(context.Context, sqlite.QueuedJob) error {
+		RunJob: func(_ context.Context, _ sqlite.QueuedJob, _ *coord.JobLease) error {
 			return errors.New("provider unavailable")
 		},
 	}
@@ -48,8 +49,8 @@ func TestWorkerShutdownDrainsRunningJobWithoutCancellingIt(t *testing.T) {
 	release := make(chan struct{})
 	finished := make(chan struct{})
 	w := &Worker{
-		Store: q, Concurrency: 1, PollInterval: time.Millisecond,
-		RunJob: func(ctx context.Context, _ sqlite.QueuedJob) error {
+		Store: q, JobLock: coord.NewInProcessLock(), Concurrency: 1, PollInterval: time.Millisecond,
+		RunJob: func(ctx context.Context, _ sqlite.QueuedJob, _ *coord.JobLease) error {
 			close(started)
 			select {
 			case <-ctx.Done():
@@ -103,8 +104,8 @@ func TestWorkerJobTimeoutBoundsGracefulShutdown(t *testing.T) {
 	started := make(chan struct{})
 	jobResult := make(chan error, 1)
 	w := &Worker{
-		Store: q, Concurrency: 1, PollInterval: time.Millisecond, JobTimeout: 25 * time.Millisecond,
-		RunJob: func(ctx context.Context, _ sqlite.QueuedJob) error {
+		Store: q, JobLock: coord.NewInProcessLock(), Concurrency: 1, PollInterval: time.Millisecond, JobTimeout: 25 * time.Millisecond,
+		RunJob: func(ctx context.Context, _ sqlite.QueuedJob, _ *coord.JobLease) error {
 			close(started)
 			<-ctx.Done()
 			jobResult <- ctx.Err()
@@ -150,8 +151,8 @@ func TestWorkerJobTimeoutFailsWhenRunnerReturnsNil(t *testing.T) {
 	q := newMemoryQueue("timeout-nil")
 	started := make(chan struct{})
 	w := &Worker{
-		Store: q, Concurrency: 1, PollInterval: time.Millisecond, JobTimeout: 25 * time.Millisecond,
-		RunJob: func(ctx context.Context, _ sqlite.QueuedJob) error {
+		Store: q, JobLock: coord.NewInProcessLock(), Concurrency: 1, PollInterval: time.Millisecond, JobTimeout: 25 * time.Millisecond,
+		RunJob: func(ctx context.Context, _ sqlite.QueuedJob, _ *coord.JobLease) error {
 			close(started)
 			<-ctx.Done()
 			return nil
@@ -178,8 +179,8 @@ func TestWorkerWithCanceledContextLeavesQueuedJobUnclaimed(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	w := &Worker{
-		Store: q, Concurrency: 1, PollInterval: time.Millisecond,
-		RunJob: func(context.Context, sqlite.QueuedJob) error {
+		Store: q, JobLock: coord.NewInProcessLock(), Concurrency: 1, PollInterval: time.Millisecond,
+		RunJob: func(_ context.Context, _ sqlite.QueuedJob, _ *coord.JobLease) error {
 			t.Fatal("runner must not execute for an already-canceled worker")
 			return nil
 		},
@@ -201,5 +202,108 @@ func waitForStatus(t *testing.T, q *memoryQueue, id, want string) {
 			t.Fatalf("job %s status = %q, want %q", id, q.status(id), want)
 		case <-time.After(time.Millisecond):
 		}
+	}
+}
+
+func TestWorkerPanicReleasesLeaseBeforeBlockingErrorCallback(t *testing.T) {
+	q := newMemoryQueue("panic-callback")
+	lock := coord.NewInProcessLock()
+	callbackStarted := make(chan struct{})
+	unblockCallback := make(chan struct{})
+	w := &Worker{
+		Store: q, JobLock: lock, Concurrency: 1, PollInterval: time.Millisecond,
+		OnError: func(error) {
+			close(callbackStarted)
+			<-unblockCallback
+		},
+		RunJob: func(context.Context, sqlite.QueuedJob, *coord.JobLease) error {
+			panic("injected worker panic")
+		},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+
+	select {
+	case <-callbackStarted:
+	case <-time.After(2 * time.Second):
+		cancel()
+		t.Fatal("worker did not report the panic")
+	}
+
+	// A blocked reporting callback must not retain the Job execution lease.
+	acquired, err := lock.Acquire(context.Background(), "panic-callback", "test-owner")
+	if err != nil || !acquired {
+		close(unblockCallback)
+		cancel()
+		t.Fatalf("Job lease remained held while OnError was blocked: acquired=%t err=%v", acquired, err)
+	}
+	if err := lock.Release(context.Background(), "panic-callback", "test-owner"); err != nil {
+		t.Fatal(err)
+	}
+
+	cancel()
+	close(unblockCallback)
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Worker.Run error = %v, want context.Canceled", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("worker did not exit after callback was released")
+	}
+	if got := q.status("panic-callback"); got != "failed" {
+		t.Fatalf("panic Job status = %q, want failed", got)
+	}
+}
+
+func TestWorkerRunnerErrorReleasesLeaseBeforeBlockingErrorCallback(t *testing.T) {
+	q := newMemoryQueue("error-callback")
+	lock := coord.NewInProcessLock()
+	callbackStarted := make(chan struct{})
+	unblockCallback := make(chan struct{})
+	w := &Worker{
+		Store: q, JobLock: lock, Concurrency: 1, PollInterval: time.Millisecond,
+		OnError: func(error) {
+			close(callbackStarted)
+			<-unblockCallback
+		},
+		RunJob: func(context.Context, sqlite.QueuedJob, *coord.JobLease) error {
+			return errors.New("injected runner failure")
+		},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+
+	select {
+	case <-callbackStarted:
+	case <-time.After(2 * time.Second):
+		cancel()
+		t.Fatal("worker did not report the runner error")
+	}
+
+	acquired, err := lock.Acquire(context.Background(), "error-callback", "test-owner")
+	if err != nil || !acquired {
+		close(unblockCallback)
+		cancel()
+		t.Fatalf("Job lease remained held while OnError was blocked: acquired=%t err=%v", acquired, err)
+	}
+	if err := lock.Release(context.Background(), "error-callback", "test-owner"); err != nil {
+		t.Fatal(err)
+	}
+
+	cancel()
+	close(unblockCallback)
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Worker.Run error = %v, want context.Canceled", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Worker did not exit after callback was released")
+	}
+	if got := q.status("error-callback"); got != "failed" {
+		t.Fatalf("runner error Job status = %q, want failed", got)
 	}
 }

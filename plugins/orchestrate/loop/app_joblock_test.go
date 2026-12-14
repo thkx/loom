@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/thkx/loom/kernel/coord"
 	"github.com/thkx/loom/kernel/session"
 	"github.com/thkx/loom/plugins/orchestrate/dag"
 	"github.com/thkx/loom/plugins/orchestrate/planner"
@@ -168,5 +169,46 @@ func TestRunDAGAcquiresJobLockAroundNewJob(t *testing.T) {
 	}
 	if lock.acquires != 1 || lock.releases != 1 {
 		t.Fatalf("Job lock acquire/release = %d/%d, want 1/1", lock.acquires, lock.releases)
+	}
+}
+
+func TestResumeWithLeaseValidatesOwnershipWithoutReacquiring(t *testing.T) {
+	lock := &countingJobLock{}
+	lease, ok, err := coord.TryAcquireJobLease(context.Background(), lock, "job-x", "worker")
+	if err != nil || !ok {
+		t.Fatalf("TryAcquireJobLease = (%v, %t, %v)", lease, ok, err)
+	}
+	app := &App{JobLock: lock, Store: jobTaskErrorStore{err: errors.New("stop after lease validation")}}
+
+	_, err = app.ResumeWithLease(context.Background(), "job-x", lease)
+	if err == nil || err.Error() != "找不到任务 job-x: stop after lease validation" {
+		t.Fatalf("ResumeWithLease error = %v, want JobTask sentinel", err)
+	}
+	if lock.acquires != 1 {
+		t.Fatalf("ResumeWithLease reacquired the Job lock: acquire count = %d, want 1", lock.acquires)
+	}
+	if err := lease.Release(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestResumeWithLeaseRejectsMissingOrWrongJobLease(t *testing.T) {
+	app := &App{}
+	if _, err := app.ResumeWithLease(context.Background(), "job-x", nil); err == nil {
+		t.Fatal("ResumeWithLease accepted a nil lease")
+	}
+	lock := &countingJobLock{}
+	lease, ok, err := coord.TryAcquireJobLease(context.Background(), lock, "other-job", "worker")
+	if err != nil || !ok {
+		t.Fatalf("TryAcquireJobLease = (%v, %t, %v)", lease, ok, err)
+	}
+	if _, err := app.ResumeWithLease(context.Background(), "job-x", lease); err == nil {
+		t.Fatal("ResumeWithLease accepted a lease for another Job")
+	}
+	if lock.acquires != 1 {
+		t.Fatalf("wrong-job lease path unexpectedly acquired another lock: %d", lock.acquires)
+	}
+	if err := lease.Release(); err != nil {
+		t.Fatal(err)
 	}
 }

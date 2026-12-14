@@ -2,6 +2,7 @@ package loop
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/kernel/eventlog"
 	"github.com/thkx/loom/kernel/session"
+	"github.com/thkx/loom/kernel/trace"
 	"github.com/thkx/loom/plugins/orchestrate/delegation"
 )
 
@@ -76,6 +78,13 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 }
 
 func (a *App) delegationRuntime() (*delegation.Runtime, error) {
+	// Delegated child Jobs can also be resumed directly or reconciled by an
+	// operator. Refuse to expose delegation when those entry points cannot share
+	// the same Job lock; Runtime intentionally keeps its lock optional for
+	// isolated/in-memory unit tests, but the App integration must fail closed.
+	if a.JobLock == nil {
+		return nil, fmt.Errorf("durable delegation requires a JobLock")
+	}
 	store, ok := a.Store.(delegation.RuntimeStore)
 	if !ok {
 		return nil, fmt.Errorf("job store does not support durable delegation")
@@ -143,6 +152,41 @@ func (a *App) executeDelegationTool(ctx context.Context, args json.RawMessage) (
 
 type delegatedChildExecutor struct {
 	app *App
+}
+
+// ValidateTerminalChild cross-checks an immutable delegation report against the
+// child Job lifecycle whenever the durable Job row is still present. The report
+// remains authoritative if the Job row has been compacted or removed.
+func (e delegatedChildExecutor) ValidateTerminalChild(ctx context.Context, execution delegation.Execution, report delegation.Report) error {
+	if report.Status == delegation.ReportBlocked {
+		// Dependency-blocked tasks never materialize a child Job.
+		return nil
+	}
+	reader, ok := e.app.Store.(interface {
+		JobResult(id string) (status string, result json.RawMessage, errMsg string, err error)
+	})
+	if !ok {
+		return fmt.Errorf("job store does not expose durable JobResult snapshots")
+	}
+	status, _, _, err := reader.JobResult(execution.ChildJobID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read child JobResult %s: %w", execution.ChildJobID, err)
+	}
+	expected := map[delegation.ReportStatus]string{
+		delegation.ReportCompleted: "done",
+		delegation.ReportFailed:    "failed",
+		delegation.ReportCancelled: "cancelled",
+	}[report.Status]
+	if expected == "" {
+		return fmt.Errorf("unsupported terminal report status %q", report.Status)
+	}
+	if status != expected {
+		return fmt.Errorf("delegation report status %q conflicts with child Job status %q (expected %q)", report.Status, status, expected)
+	}
+	return nil
 }
 
 func (e delegatedChildExecutor) RecoverChild(ctx context.Context, execution delegation.Execution) (delegation.Report, bool, error) {
@@ -395,10 +439,17 @@ func (a *App) resumeSingleAgent(parent context.Context, jobID, task string) (str
 	if err != nil {
 		return "", a.finishJob(jobID, terminalJobStatus(err), a.sessionSpent(), nil, err)
 	}
-	if err := a.finishJob(jobID, "done", a.sessionSpent(), output, nil); err != nil {
+	if err := a.finishResumedSingleAgent(ctx, jobID, output); err != nil {
 		return "", err
 	}
 	return output, nil
+}
+
+func (a *App) finishResumedSingleAgent(ctx context.Context, jobID, output string) error {
+	if err := session.Checkpoint(ctx); err != nil {
+		return a.finishJob(jobID, terminalJobStatus(err), a.sessionSpent(), nil, err)
+	}
+	return a.finishJob(jobID, "done", a.sessionSpent(), output, nil)
 }
 
 // buildParentAgentFromJob is deliberately separate from the normal constructor so
@@ -512,6 +563,7 @@ func (a *App) reconcileDelegationAttempts(ctx context.Context, jobID string, eve
 		}
 		if err := a.EventLog.AppendEvent(eventlog.Row{
 			ID: session.NewID(), SessionID: jobID, Seq: maxSeq + 1,
+			TraceID: trace.TraceID(ctx), SpanID: trace.SpanID(ctx),
 			Kind: string(api.EventToolAttemptReconciled), Time: time.Now(), Payload: string(payload),
 		}); err != nil {
 			return nil, fmt.Errorf("persist delegation reconciliation event: %w", err)

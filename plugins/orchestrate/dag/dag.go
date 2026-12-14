@@ -88,17 +88,19 @@ type Step struct {
 	Input     string // 任务描述；执行前会把上游输出拼进去
 	DependsOn []string
 
-	Status Status
-	Output string
-	Error  string
+	Status     Status
+	Output     string
+	Error      string
+	Generation int64
 }
 
 type DAG struct {
 	JobID string
 	Steps []*Step
 
-	mu    sync.RWMutex // 保护下面的 index 之外，还保护每个 *Step 的 Status/Output/Error 字段
-	index map[string]*Step
+	mu       sync.RWMutex // protects Step state, the completion barrier, and index lookups
+	index    map[string]*Step
+	finished bool // once completion wins the transition lock, later Steer requests are rejected
 }
 
 func New(jobID string, steps []*Step) (*DAG, error) {
@@ -165,9 +167,10 @@ func (d *DAG) Get(id string) (*Step, bool) {
 
 // StepState 是 Status/Output/Error 的一次性快照，替代直接读 *Step 的这三个字段。
 type StepState struct {
-	Status Status
-	Output string
-	Error  string
+	Status     Status
+	Output     string
+	Error      string
+	Generation int64
 }
 
 // State 原子地读出一个步骤当前的 Status/Output/Error；步骤不存在时第二个返回值是 false。
@@ -178,7 +181,21 @@ func (d *DAG) State(id string) (StepState, bool) {
 	if !ok {
 		return StepState{}, false
 	}
-	return StepState{Status: s.Status, Output: s.Output, Error: s.Error}, true
+	return StepState{Status: s.Status, Output: s.Output, Error: s.Error, Generation: s.Generation}, true
+}
+
+// SnapshotSteps returns a consistent, detached copy of every Step. Mutable execution
+// state and dependency slices are copied while holding the DAG read lock.
+func (d *DAG) SnapshotSteps() []Step {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	out := make([]Step, 0, len(d.Steps))
+	for _, step := range d.Steps {
+		snapshot := *step
+		snapshot.DependsOn = append([]string(nil), step.DependsOn...)
+		out = append(out, snapshot)
+	}
+	return out
 }
 
 // SetRunning/SetDone/SetFailed 是 Step 状态转换的唯一入口（配合包注释），Executor 用它们
@@ -189,6 +206,47 @@ func (d *DAG) SetRunning(id string) {
 	if s, ok := d.index[id]; ok {
 		s.Status = Running
 	}
+}
+
+// StartStep atomically claims a currently-ready Pending Step and returns the
+// generation captured by this execution. A Steer reset after this point advances
+// the generation and fences this execution's eventual result.
+func (d *DAG) StartStep(id string) (StepState, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.finished {
+		return StepState{}, false
+	}
+	s, ok := d.index[id]
+	if !ok || s.Status != Pending {
+		return StepState{}, false
+	}
+	for _, dep := range s.DependsOn {
+		if d.index[dep].Status != Done {
+			return StepState{}, false
+		}
+	}
+	s.Status = Running
+	return StepState{Status: s.Status, Output: s.Output, Error: s.Error, Generation: s.Generation}, true
+}
+
+// TransitionAtGeneration persists and applies a Step transition under the same
+// lock used by Steer. The persistence callback runs only if the generation still
+// matches. A false applied result means the execution is stale and must be ignored.
+func (d *DAG) TransitionAtGeneration(id string, generation int64, status Status, output, errMsg string, persist func() error) (applied bool, err error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	s, ok := d.index[id]
+	if !ok || d.finished || s.Generation != generation {
+		return false, nil
+	}
+	if persist != nil {
+		if err := persist(); err != nil {
+			return false, err
+		}
+	}
+	s.Status, s.Output, s.Error = status, output, errMsg
+	return true, nil
 }
 
 func (d *DAG) SetDone(id, output string) {
@@ -241,12 +299,23 @@ func (d *DAG) Done() bool {
 	return true
 }
 
+// Failed returns an unsafe blocked failure before ordinary failures. A DAG must
+// never enter automatic replanning while any Step still requires explicit recovery.
 func (d *DAG) Failed() *Step {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
-	for _, s := range d.Steps {
-		if s.Status == Failed {
-			return s
+	for pass := 0; pass < 2; pass++ {
+		for _, s := range d.Steps {
+			if s.Status != Failed {
+				continue
+			}
+			blocked := IsRecoveryBlockedError(s.Error) || IsPersistenceBlockedError(s.Error)
+			if (pass == 0 && !blocked) || (pass == 1 && blocked) {
+				continue
+			}
+			snapshot := *s
+			snapshot.DependsOn = append([]string(nil), s.DependsOn...)
+			return &snapshot
 		}
 	}
 	return nil
@@ -284,16 +353,110 @@ func (d *DAG) Downstream(id string) []*Step {
 	return out
 }
 
-// Reset 对应 Steer：把一个步骤及其下游重置为 Pending，重新执行。
+// GenerationStepResetter atomically advances durable Step generations and clears
+// their current execution state. Implementations must leave all rows unchanged on error.
+type GenerationStepResetter interface {
+	ResetSteps(job string, ids []string) (map[string]int64, error)
+}
+
+// ResetPersistently serializes Steer with DAG completion checks. The durable reset
+// commits while the DAG state lock is held; memory is changed only after commit succeeds.
+// This deliberately holds the lock across the SQLite transaction: Steer is infrequent,
+// and observing a half-applied reset would be a correctness failure.
+func (d *DAG) ResetPersistently(id string, resetter GenerationStepResetter) error {
+	if resetter == nil {
+		return fmt.Errorf("persistent Step resetter is required")
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.finished {
+		return fmt.Errorf("DAG %s has already completed; Step reset is no longer accepted", d.JobID)
+	}
+	if _, ok := d.index[id]; !ok {
+		return fmt.Errorf("unknown DAG step %q", id)
+	}
+	affected := []*Step{d.index[id]}
+	affected = append(affected, d.downstreamLocked(id)...)
+	ids := make([]string, 0, len(affected))
+	for _, step := range affected {
+		ids = append(ids, step.ID)
+	}
+	generations, err := resetter.ResetSteps(d.JobID, ids)
+	if err != nil {
+		return fmt.Errorf("persist Steer reset for job %s step %s: %w", d.JobID, id, err)
+	}
+	for _, step := range affected {
+		generation, ok := generations[step.ID]
+		if !ok {
+			// The resetter contract requires a complete result. Treat a broken
+			// implementation as a fatal consistency error rather than guessing.
+			return fmt.Errorf("persistent reset omitted generation for step %s", step.ID)
+		}
+		step.Generation = generation
+		step.Status, step.Output, step.Error = Pending, "", ""
+	}
+	return nil
+}
+
+// FinishIfDone is the completion side of the Steer/finish barrier. Exactly one
+// transition wins: either Steer commits its reset first and this returns false,
+// or completion is recorded first and subsequent Steer requests are rejected.
+func (d *DAG) FinishIfDone() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.finished {
+		return true
+	}
+	for _, step := range d.Steps {
+		if step.Status != Done {
+			return false
+		}
+	}
+	d.finished = true
+	return true
+}
+
+// Reset is retained for in-memory DAG construction/tests. Runtime Steer must use
+// ResetPersistently so a process restart cannot resurrect the pre-Steer state.
 func (d *DAG) Reset(id string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.finished {
+		return
+	}
 	if s, ok := d.index[id]; ok {
 		s.Status, s.Output, s.Error = Pending, "", ""
 	}
-	for _, s := range d.Downstream(id) {
+	for _, s := range d.downstreamLocked(id) {
 		s.Status, s.Output, s.Error = Pending, "", ""
 	}
+}
+
+func (d *DAG) downstreamLocked(id string) []*Step {
+	affected := map[string]bool{id: true}
+	changed := true
+	for changed {
+		changed = false
+		for _, s := range d.Steps {
+			if affected[s.ID] {
+				continue
+			}
+			for _, dep := range s.DependsOn {
+				if affected[dep] {
+					affected[s.ID] = true
+					changed = true
+					break
+				}
+			}
+		}
+	}
+	var out []*Step
+	for _, s := range d.Steps {
+		if affected[s.ID] && s.ID != id {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // AgentRunner 是执行一个步骤需要的能力：内核 session.Agent 的最小子集。
@@ -306,12 +469,21 @@ type StepRow struct {
 	Agent, Input          string
 	Status, Output, Error string
 	DependsOn             []string
+	Generation            int64
 }
 
 // StepSaver 由 store 插件实现，用于 resume。sqlite.Store 实现了这个接口。
 type StepSaver interface {
 	SaveStep(job, id, agent, input, status, output, errMsg string, dependsOn []string) error
 	LoadSteps(job string) (map[string]StepRow, error)
+}
+
+// GenerationStepSaver adds update-only compare-and-swap persistence for active execution attempts.
+// The Step row must already exist (normally via AtomicPlanSaver.SavePlan); a missing row or
+// mismatched generation is rejected so a stale execution cannot recreate a replanned Step.
+type GenerationStepSaver interface {
+	SaveStepAtGeneration(job, id, agent, input, status, output, errMsg string, dependsOn []string, generation int64) error
+	ResetSteps(job string, ids []string) (map[string]int64, error)
 }
 
 // PlanStep is the immutable definition of one node in a persisted DAG plan.
@@ -366,6 +538,20 @@ func (e *Executor) persistPlan(d *DAG) error {
 			e.reportSaveError(d.JobID, "", err)
 			return fmt.Errorf("persist complete DAG plan atomically: %w", err)
 		}
+		// Replan may construct fresh Step objects with the default generation.
+		// Reload the durable rows after SavePlan so the next execution captures
+		// the generation already advanced by a prior Steer.
+		rows, err := e.Saver.LoadSteps(d.JobID)
+		if err != nil {
+			return fmt.Errorf("reload persisted Step generations after plan save: %w", err)
+		}
+		for _, st := range d.Steps {
+			row, ok := rows[st.ID]
+			if !ok {
+				return fmt.Errorf("persisted DAG plan is missing Step %s after save", st.ID)
+			}
+			st.Generation = row.Generation
+		}
 		return nil
 	}
 	// Compatibility path for third-party/legacy StepSaver implementations.
@@ -377,7 +563,12 @@ func (e *Executor) persistPlan(d *DAG) error {
 		if _, exists := rows[st.ID]; exists {
 			continue
 		}
-		if err := e.save(d.JobID, st, Pending, "", ""); err != nil {
+		if st.Generation != 0 {
+			return fmt.Errorf("cannot seed missing legacy Step %s at generation %d", st.ID, st.Generation)
+		}
+		// SaveStep is the creation path for legacy savers. A generation-aware
+		// saver may deliberately implement SaveStepAtGeneration as update-only.
+		if err := e.Saver.SaveStep(d.JobID, st.ID, st.Agent, st.Input, string(Pending), "", "", st.DependsOn); err != nil {
 			e.reportSaveError(d.JobID, st.ID, err)
 			return fmt.Errorf("persist DAG plan step %s: %w", st.ID, err)
 		}
@@ -385,15 +576,37 @@ func (e *Executor) persistPlan(d *DAG) error {
 	return nil
 }
 
-func (e *Executor) Run(parent context.Context, d *DAG) (failed *Step, err error) {
+// Prepare durably publishes the complete plan and loads its current generations.
+// Callers that expose a DAG to concurrent Steer requests should prepare it first.
+func (e *Executor) Prepare(d *DAG) error {
+	return e.persistPlan(d)
+}
+
+// Run executes a DAG, preparing its durable plan before the first Step starts.
+func (e *Executor) Run(parent context.Context, d *DAG) (*Step, error) {
+	return e.run(parent, d, false)
+}
+
+// RunPrepared executes a DAG whose plan has already been durably prepared.
+// The caller must not mutate the plan between Prepare and RunPrepared.
+func (e *Executor) RunPrepared(parent context.Context, d *DAG) (*Step, error) {
+	return e.run(parent, d, true)
+}
+
+func (e *Executor) run(parent context.Context, d *DAG, prepared bool) (failed *Step, err error) {
 	ctx, span := trace.Start(parent, "dag.Executor.Run", trace.Attr("job", d.JobID), trace.Attr("steps", len(d.Steps)))
 	defer func() { span.End(err) }()
 
-	if err := e.persistPlan(d); err != nil {
-		return nil, err
+	if !prepared {
+		if err := e.persistPlan(d); err != nil {
+			return nil, err
+		}
 	}
 
-	for !d.Done() {
+	for {
+		if d.FinishIfDone() {
+			return nil, nil
+		}
 		batch := d.Ready()
 		if len(batch) == 0 {
 			if f := d.Failed(); f != nil {
@@ -405,12 +618,15 @@ func (e *Executor) Run(parent context.Context, d *DAG) (failed *Step, err error)
 		}
 		var wg sync.WaitGroup
 		for _, step := range batch {
-			d.SetRunning(step.ID)
+			state, started := d.StartStep(step.ID)
+			if !started {
+				continue
+			}
 			wg.Add(1)
-			go func(st *Step) {
+			go func(st *Step, generation int64) {
 				defer wg.Done()
-				e.runOne(ctx, d, st)
-			}(step)
+				e.runOne(ctx, d, st, generation)
+			}(step, state.Generation)
 		}
 		wg.Wait()
 		if f := d.Failed(); f != nil {
@@ -418,21 +634,56 @@ func (e *Executor) Run(parent context.Context, d *DAG) (failed *Step, err error)
 			return
 		}
 	}
-	return nil, nil
 }
 
-func (e *Executor) runOne(ctx context.Context, d *DAG, st *Step) {
-	ctx, span := trace.Start(ctx, "dag.Step", trace.Attr("step", st.ID), trace.Attr("agent", st.Agent))
+func (e *Executor) runOne(ctx context.Context, d *DAG, st *Step, generations ...int64) {
+	generation := st.Generation
+	if len(generations) > 0 {
+		generation = generations[0]
+	} else if state, ok := d.State(st.ID); ok {
+		generation = state.Generation
+	}
+	ctx, span := trace.Start(ctx, "dag.Step", trace.Attr("step", st.ID), trace.Attr("agent", st.Agent), trace.Attr("generation", generation))
 	var stepErr error
 	defer func() { span.End(stepErr) }()
+
+	commit := func(status Status, output, errMsg string) (bool, error) {
+		return d.TransitionAtGeneration(st.ID, generation, status, output, errMsg, func() error {
+			return e.save(d.JobID, st, status, output, errMsg, generation)
+		})
+	}
+	fail := func(errMsg string) {
+		applied, err := commit(Failed, "", errMsg)
+		if err != nil {
+			blockedMsg := persistenceBlockedPrefix + fmt.Sprintf("步骤失败，但无法持久化失败状态；禁止自动重试: %s", err.Error())
+			applied, _ = d.TransitionAtGeneration(st.ID, generation, Failed, "", blockedMsg, nil)
+			e.reportSaveError(d.JobID, st.ID, err)
+		}
+		if !applied && err == nil && IsRecoveryBlockedError(errMsg) {
+			// A Steer may have advanced the generation while this Agent was in flight.
+			// If its external outcome is unknown, block the new generation rather than
+			// automatically replaying work that may duplicate an external side effect.
+			if current, ok := d.State(st.ID); ok && current.Generation != generation && current.Status == Pending {
+				blockedMsg := recoveryBlockedPrefix + fmt.Sprintf("previous generation %d returned with an unknown external outcome; reconcile it before executing generation %d: %s", generation, current.Generation, strings.TrimPrefix(errMsg, recoveryBlockedPrefix))
+				applied, err = d.TransitionAtGeneration(st.ID, current.Generation, Failed, "", blockedMsg, func() error {
+					return e.save(d.JobID, st, Failed, "", blockedMsg, current.Generation)
+				})
+				if err != nil {
+					e.reportSaveError(d.JobID, st.ID, err)
+					applied, _ = d.TransitionAtGeneration(st.ID, current.Generation, Failed, "", persistenceBlockedPrefix+blockedMsg, nil)
+				}
+			}
+		}
+		if applied {
+			e.notifyDone(d, st.ID)
+		}
+	}
 
 	ag, ok := e.Agents[st.Agent]
 	if !ok {
 		errMsg := fmt.Sprintf("未知 agent %q", st.Agent)
 		stepErr = errors.New(errMsg)
-		d.SetFailed(st.ID, errMsg)
-		e.saveOrWarn(d.JobID, st, Failed, "", errMsg)
-		e.notifyDone(d, st.ID)
+		fail(errMsg)
 		return
 	}
 	input := st.Input
@@ -441,63 +692,88 @@ func (e *Executor) runOne(ctx context.Context, d *DAG, st *Step) {
 			input += fmt.Sprintf("\n\n[上游步骤 %s 的结果]\n%s", dep, depState.Output)
 		}
 	}
-	_, sess, err := e.sessionFor(ctx, d.JobID, st.ID)
+	_, sess, err := e.sessionFor(ctx, d.JobID, st.ID, generation)
 	if err != nil {
 		stepErr = err
-		d.SetFailed(st.ID, err.Error())
-		e.saveOrWarn(d.JobID, st, Failed, "", err.Error())
-		e.notifyDone(d, st.ID)
+		fail(err.Error())
 		return
 	}
-	// resume 重放（docs/SESSION_LOG.md 第2.5节）：这个步骤如果之前跑过、中断了、
-	// 现在在 resume，子会话的事件日志里会有历史记录。有历史就重放成消息序列接着跑，
-	// 没有（全新任务，或者这个步骤从没真正开始过）就按原来的路径走，行为不变。
-	// Complete==true（日志显示这一步早就有最终答案）的情况不重放——直接用那条
-	// 最终答案当结果，不需要再调一次 ag.Run（那样会让模型又看一遍自己已经给出的
-	// 答案，继续对话，不是预期行为；见 eventlog.ReplayResult.Complete 的注释）。
 	if e.EventLog != nil {
-		replayed, handled := e.tryReplay(ctx, d, st)
+		replayed, handled := e.tryReplay(ctx, d, st, generation)
 		if handled {
-			if state, ok := d.State(st.ID); ok && state.Status == Failed {
+			if state, ok := d.State(st.ID); ok && state.Generation == generation && state.Status == Failed {
 				stepErr = errors.New(state.Error)
 			}
-			e.notifyDone(d, st.ID)
 			return
 		}
 		if replayed != nil {
 			ctx = eventlog.WithResumeHistory(ctx, replayed)
 		}
 	}
-	out, err := ag.Run(ctx, sess, input)
+	out, err := runAgentSafely(ctx, ag, sess, input)
 	if err != nil {
 		stepErr = err
 		errMsg := err.Error()
 		if errors.Is(err, session.ErrToolOutcomeUnknown) {
 			errMsg = recoveryBlockedPrefix + errMsg
 		}
-		d.SetFailed(st.ID, errMsg)
-		e.saveOrWarn(d.JobID, st, Failed, "", errMsg)
-	} else {
-		d.SetDone(st.ID, out)
-		// 这是用户报告的那个真实缺陷修复的地方：agent 本身跑成功了，但如果落库失败，
-		// 不能让内存状态继续停留在 Done——那样 Executor.Run 的主循环会认为这一步
-		// 已经完成，继续往下推进甚至整个任务成功，但数据库里这一步的状态是旧的
-		// （可能还是 running 或更早的状态）。resume 时会用数据库里的旧状态重建 DAG，
-		// 和内存里真实发生过的事完全对不上。正确做法是把这一步在内存里也改判为失败，
-		// 让 Executor.Run 的 d.Failed() 检查能捕到它、让整个任务停下来，而不是悄悄
-		// 带着一个只存在于内存、从未真正持久化的"成功"往后走。
-		if saveErr := e.save(d.JobID, st, Done, out, ""); saveErr != nil {
-			msg := persistenceBlockedPrefix + fmt.Sprintf("步骤执行成功，但保存结果失败（resume 时会丢失这一步的进度）；禁止自动重新规划或重试: %s", saveErr.Error())
-			stepErr = fmt.Errorf("%w: save step after success: %v", ErrPersistenceBlocked, saveErr)
-			d.SetFailed(st.ID, msg)
-			e.reportSaveError(d.JobID, st.ID, saveErr)
-			// 把失败原因也落库一次：这次 save 同样可能失败（比如数据库已经不可写），
-			// 但不能因为"可能也会失败"就不尝试——尽量让持久化状态跟上内存状态，
-			// 哪怕最终还是没写进去，至少试过——saveOrWarn 本身会在这次也失败时再报一次。
-			e.saveOrWarn(d.JobID, st, Failed, "", msg)
-		}
+		fail(errMsg)
+		return
 	}
-	e.notifyDone(d, st.ID)
+
+	applied, saveErr := commit(Done, out, "")
+	if saveErr == nil && !applied {
+		// A successful stale generation may still have performed external side
+		// effects. Its output cannot be committed to the new generation, and
+		// silently leaving that generation Pending would allow an unsafe replay.
+		// Require reconciliation before any new execution, even when the Agent
+		// returned a successful result.
+		if current, ok := d.State(st.ID); ok && current.Generation != generation && current.Status == Pending {
+			blockedMsg := recoveryBlockedPrefix + fmt.Sprintf("previous generation %d completed after generation %d was steered; its external side effects must be reconciled before re-execution", generation, current.Generation)
+			blocked, err := d.TransitionAtGeneration(st.ID, current.Generation, Failed, "", blockedMsg, func() error {
+				return e.save(d.JobID, st, Failed, "", blockedMsg, current.Generation)
+			})
+			if err != nil {
+				e.reportSaveError(d.JobID, st.ID, err)
+				blocked, _ = d.TransitionAtGeneration(st.ID, current.Generation, Failed, "", persistenceBlockedPrefix+blockedMsg, nil)
+			}
+			if blocked {
+				e.notifyDone(d, st.ID)
+			}
+		}
+		return
+	}
+	if saveErr != nil {
+		msg := persistenceBlockedPrefix + fmt.Sprintf("步骤执行成功，但保存结果失败；禁止自动重新规划或重试: %s", saveErr.Error())
+		stepErr = fmt.Errorf("%w: save step after success: %v", ErrPersistenceBlocked, saveErr)
+		// The same generation may still be current. Mark it blocked in memory,
+		// then make a best-effort durable write. If Steer already won, both writes
+		// are fenced and the new generation remains Pending.
+		blocked, _ := d.TransitionAtGeneration(st.ID, generation, Failed, "", msg, nil)
+		if blocked {
+			if err := e.save(d.JobID, st, Failed, "", msg, generation); err != nil {
+				e.reportSaveError(d.JobID, st.ID, err)
+			}
+			e.reportSaveError(d.JobID, st.ID, saveErr)
+			e.notifyDone(d, st.ID)
+		}
+		return
+	}
+	if applied {
+		e.notifyDone(d, st.ID)
+	}
+}
+
+// runAgentSafely contains a panic at the AgentRunner boundary. A panic may occur
+// after an external side effect has started, so it must be treated as an unknown
+// outcome rather than an ordinary agent error that the planner may retry.
+func runAgentSafely(ctx context.Context, agent AgentRunner, sess *session.Session, input string) (output string, err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			err = fmt.Errorf("%w: agent runner panicked; external side effects cannot be ruled out: %v", session.ErrToolOutcomeUnknown, recovered)
+		}
+	}()
+	return agent.Run(ctx, sess, input)
 }
 
 // saveOrWarn 用于"这一步本来就已经判定失败"的三个分支（未知 agent/session 错误/
@@ -506,7 +782,7 @@ func (e *Executor) runOne(ctx context.Context, d *DAG, st *Step) {
 // 失败原因。仍然要报出来（OnSaveError），因为 resume 时少了这条记录会影响进度重建，
 // 只是不需要像成功路径那样做"降级"处理（本来就是 Failed，没有更差的状态可以降级到）。
 func (e *Executor) saveOrWarn(job string, st *Step, status Status, output, errMsg string) {
-	if err := e.save(job, st, status, output, errMsg); err != nil {
+	if err := e.save(job, st, status, output, errMsg, st.Generation); err != nil {
 		e.reportSaveError(job, st.ID, err)
 	}
 }
@@ -516,11 +792,11 @@ func (e *Executor) reportSaveError(job, id string, err error) {
 		e.OnSaveError(job, id, err)
 	}
 }
-func (e *Executor) sessionFor(ctx context.Context, job, stepID string) (context.Context, *session.Session, error) {
+func (e *Executor) sessionFor(ctx context.Context, job, stepID string, generation int64) (context.Context, *session.Session, error) {
 	if e.Sess == nil {
 		return ctx, nil, nil
 	}
-	c, s := e.Sess.Start(ctx, job+":"+stepID)
+	c, s := e.Sess.Start(ctx, stepSessionID(job, stepID, generation))
 	return c, s, nil
 }
 
@@ -536,13 +812,40 @@ func (e *Executor) sessionFor(ctx context.Context, job, stepID string) (context.
 //
 // 事件日志读取或解析失败时必须 fail closed：日志可能包含已经开始但结果未知的工具副作用，
 // 把它当成没有历史从头运行可能重复外部操作。只有明确读取成功且日志为空时才按新步骤运行。
-func (e *Executor) tryReplay(ctx context.Context, d *DAG, st *Step) (history []api.Message, handled bool) {
-	sessionID := d.JobID + ":" + st.ID
+func (e *Executor) tryReplay(ctx context.Context, d *DAG, st *Step, generation int64) (history []api.Message, handled bool) {
+	sessionID := stepSessionID(d.JobID, st.ID, generation)
 	events, err := (eventlog.StoreAdapter{Backend: e.EventLog}).Load(ctx, sessionID)
+	commit := func(status Status, output, errMsg string) (bool, error) {
+		return d.TransitionAtGeneration(st.ID, generation, status, output, errMsg, func() error {
+			return e.save(d.JobID, st, status, output, errMsg, generation)
+		})
+	}
+	failReplay := func(message string) {
+		applied, saveErr := commit(Failed, "", message)
+		if saveErr != nil {
+			blocked := persistenceBlockedPrefix + "事件日志恢复失败，且失败状态无法持久化；禁止自动重试: " + saveErr.Error()
+			applied, _ = d.TransitionAtGeneration(st.ID, generation, Failed, "", blocked, nil)
+			e.reportSaveError(d.JobID, st.ID, saveErr)
+		}
+		if !applied && saveErr == nil && IsRecoveryBlockedError(message) {
+			if current, ok := d.State(st.ID); ok && current.Generation != generation && current.Status == Pending {
+				blocked := recoveryBlockedPrefix + fmt.Sprintf("previous generation %d has an unresolved EventLog outcome; reconcile it before executing generation %d: %s", generation, current.Generation, strings.TrimPrefix(message, recoveryBlockedPrefix))
+				applied, saveErr = d.TransitionAtGeneration(st.ID, current.Generation, Failed, "", blocked, func() error {
+					return e.save(d.JobID, st, Failed, "", blocked, current.Generation)
+				})
+				if saveErr != nil {
+					e.reportSaveError(d.JobID, st.ID, saveErr)
+					applied, _ = d.TransitionAtGeneration(st.ID, current.Generation, Failed, "", persistenceBlockedPrefix+blocked, nil)
+				}
+			}
+		}
+		if applied {
+			e.notifyDone(d, st.ID)
+		}
+	}
 	if err != nil {
 		msg := recoveryBlockedPrefix + "unable to read prior session events; refusing automatic replay because prior tool side effects cannot be ruled out: " + err.Error()
-		d.SetFailed(st.ID, msg)
-		e.saveOrWarn(d.JobID, st, Failed, "", msg)
+		failReplay(msg)
 		return nil, true
 	}
 	if len(events) == 0 {
@@ -551,17 +854,23 @@ func (e *Executor) tryReplay(ctx context.Context, d *DAG, st *Step) (history []a
 	result, err := eventlog.Replay(events)
 	if err != nil {
 		msg := recoveryBlockedPrefix + "prior session event log is malformed; refusing automatic replay because prior tool side effects cannot be ruled out: " + err.Error()
-		d.SetFailed(st.ID, msg)
-		e.saveOrWarn(d.JobID, st, Failed, "", msg)
+		failReplay(msg)
 		return nil, true
 	}
 	if result.Complete {
-		d.SetDone(st.ID, result.FinalAnswer)
-		if saveErr := e.save(d.JobID, st, Done, result.FinalAnswer, ""); saveErr != nil {
+		applied, saveErr := commit(Done, result.FinalAnswer, "")
+		if saveErr != nil {
 			msg := persistenceBlockedPrefix + fmt.Sprintf("步骤已从事件日志恢复完成，但保存结果失败；禁止自动重新规划或重试: %s", saveErr.Error())
-			d.SetFailed(st.ID, msg)
-			e.reportSaveError(d.JobID, st.ID, saveErr)
-			e.saveOrWarn(d.JobID, st, Failed, "", msg)
+			blocked, _ := d.TransitionAtGeneration(st.ID, generation, Failed, "", msg, nil)
+			if blocked {
+				if err := e.save(d.JobID, st, Failed, "", msg, generation); err != nil {
+					e.reportSaveError(d.JobID, st.ID, err)
+				}
+				e.reportSaveError(d.JobID, st.ID, saveErr)
+			}
+		}
+		if applied {
+			e.notifyDone(d, st.ID)
 		}
 		return nil, true
 	}
@@ -578,18 +887,39 @@ func (e *Executor) tryReplay(ctx context.Context, d *DAG, st *Step) (history []a
 			details = append(details, fmt.Sprintf("%s (%s; %s)", attempt.Name, attempt.ID, policy))
 		}
 		msg := recoveryBlockedPrefix + "tool outcome unknown; automatic replay is blocked pending reconciliation: " + strings.Join(details, "; ")
-		d.SetFailed(st.ID, msg)
-		e.saveOrWarn(d.JobID, st, Failed, "", msg)
+		failReplay(msg)
 		return nil, true
 	}
 	return result.Messages, false
 }
 
+func stepSessionID(jobID, stepID string, generation int64) string {
+	if generation == 0 {
+		// Preserve the original session identity for pre-generation event history.
+		return jobID + ":" + stepID
+	}
+	return fmt.Sprintf("%s:%s:generation:%d", jobID, stepID, generation)
+}
+
+// SessionIDForStep exposes the durable EventLog identity used by the Executor so
+// recovery and reconciliation code can inspect the exact generation that ran.
+func SessionIDForStep(jobID, stepID string, generation int64) string {
+	return stepSessionID(jobID, stepID, generation)
+}
+
 // save 返回 SaveStep 的错误（而不是像之前那样直接丢弃），调用方（runOne）必须检查
 // 这个返回值——持久化失败时内存状态和落盘状态就已经不一致了，不能假装什么都没发生。
-func (e *Executor) save(job string, st *Step, status Status, output, errMsg string) error {
+func (e *Executor) save(job string, st *Step, status Status, output, errMsg string, generation int64) error {
 	if e.Saver == nil {
 		return nil
+	}
+	if saver, ok := e.Saver.(interface {
+		SaveStepAtGeneration(string, string, string, string, string, string, string, []string, int64) error
+	}); ok {
+		return saver.SaveStepAtGeneration(job, st.ID, st.Agent, st.Input, string(status), output, errMsg, st.DependsOn, generation)
+	}
+	if generation != 0 {
+		return fmt.Errorf("Step saver does not support generation-fenced writes")
 	}
 	return e.Saver.SaveStep(job, st.ID, st.Agent, st.Input, string(status), output, errMsg, st.DependsOn)
 }
@@ -607,6 +937,6 @@ func (e *Executor) notifyDone(d *DAG, id string) {
 	}
 	state, _ := d.State(id)
 	snapshot := &Step{ID: st.ID, Agent: st.Agent, Input: st.Input, DependsOn: st.DependsOn,
-		Status: state.Status, Output: state.Output, Error: state.Error}
+		Status: state.Status, Output: state.Output, Error: state.Error, Generation: state.Generation}
 	e.OnStepDone(snapshot)
 }

@@ -19,6 +19,7 @@ import (
 	"fmt"
 	mathrand "math/rand"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -103,12 +104,12 @@ type App struct {
 	// 不合并成一个大接口（docs/TEAM_PROFILE.md 第2.1节的教训）。
 	EventLog eventlog.Backend
 
-	// runningDAGs 记录正在运行的 job -> *dag.DAG，供 Steer 判断一个 jobID 当前是不是
-	// 动态规划任务（见 Steer 方法的说明：这张表是 Tier1/Tier3 Steer 统一判断的依据）。
-	// 由运行 runDAG/Resume 的 goroutine 写（trackDAG/untrackDAG），由处理 Steer 请求的
-	// goroutine（通常是 ctl HTTP handler）读——跨 goroutine，必须加锁，dagMu 就是干这个的。
-	dagMu       sync.Mutex
-	runningDAGs map[string]*dag.DAG
+	// runningDAGs 记录正在运行的 job -> *dag.DAG，供 Steer 定位当前执行计划。
+	// replanningDAGs 标记初始持久化或 Replan 发布期间的短暂转换窗口；Steer 在此期间
+	// 明确拒绝请求，避免操作尚未发布或已经过期的 DAG。两张表由 dagMu 共同保护。
+	dagMu          sync.Mutex
+	runningDAGs    map[string]*dag.DAG
+	replanningDAGs map[string]bool
 }
 
 // SteerOptions 统一 Tier1（单 Agent）和 Tier3（DAG）两种任务的 Steer 参数。
@@ -161,7 +162,6 @@ func (a *App) RunReservedTask(parent context.Context, jobID, agentName, task str
 	if strings.TrimSpace(task) == "" {
 		return "", fmt.Errorf("task is required")
 	}
-	// Claiming reserves work; execution ownership begins only after this lock.
 	releaseJobLock, err := a.acquireJobLock(parent, jobID, "run reserved")
 	if err != nil {
 		return "", err
@@ -171,6 +171,24 @@ func (a *App) RunReservedTask(parent context.Context, jobID, agentName, task str
 			retErr = errors.Join(retErr, fmt.Errorf("run reserved %s: release Job lock: %w", jobID, err))
 		}
 	}()
+	return a.runReservedTaskLocked(parent, jobID, agentName, task)
+}
+
+// RunReservedTaskWithLease starts a queue-reserved Job while the Worker retains
+// the JobLock lease acquired before the durable queue claim. The caller owns
+// releasing the lease after this method and all worker-side finalization return.
+func (a *App) RunReservedTaskWithLease(parent context.Context, jobID, agentName, task string, lease *coord.JobLease) (string, error) {
+	if !lease.ValidFor(jobID) {
+		return "", fmt.Errorf("run reserved %s: caller does not hold a valid Job lock lease", jobID)
+	}
+	if strings.TrimSpace(task) == "" {
+		return "", fmt.Errorf("task is required")
+	}
+	return a.runReservedTaskLocked(parent, jobID, agentName, task)
+}
+
+// runReservedTaskLocked assumes the caller already owns the JobLock.
+func (a *App) runReservedTaskLocked(parent context.Context, jobID, agentName, task string) (string, error) {
 	starter, ok := a.Store.(interface{ StartClaimedJob(string) error })
 	if !ok {
 		return "", fmt.Errorf("store cannot start a claimed Job")
@@ -181,11 +199,24 @@ func (a *App) RunReservedTask(parent context.Context, jobID, agentName, task str
 	return a.runTask(parent, jobID, agentName, task, true)
 }
 
-func (a *App) runTask(parent context.Context, jobID, agentName, task string, reserved bool) (string, error) {
+func (a *App) runTask(parent context.Context, jobID, agentName, task string, reserved bool) (result string, retErr error) {
+	// Keep classification and the resulting Job execution in one trace. The Job
+	// span is created below, after classification chooses the execution path.
+	parent, taskSpan := trace.Start(parent, "orchestrate.task", trace.Attr("job_id", jobID))
+	defer taskSpan.End(retErr)
+
 	tier := intent.Tier1Single
 	var classificationTrace *intent.ClassificationTrace
 	if a.Classify != nil {
 		tier, classificationTrace = a.Classify.ClassifyWithTrace(parent, task)
+	}
+	// Classification may involve a model call. Do not start a Job after the
+	// caller has cancelled while that call was in flight.
+	if err := session.Checkpoint(parent); err != nil {
+		if reserved && jobID != "" {
+			return "", a.finishJob(jobID, terminalJobStatus(err), 0, nil, err)
+		}
+		return "", err
 	}
 	switch tier {
 	case intent.Tier0Direct:
@@ -266,11 +297,17 @@ func (a *App) runDirectWithIDMode(parent context.Context, jobID, task string, tr
 	if resp == nil {
 		return "", a.finishJob(jobID, "failed", 0, nil, fmt.Errorf("direct model call returned an empty response"))
 	}
+	checkpointErr := session.Checkpoint(ctx)
 	if a.EventLog != nil {
 		logger := eventlog.New(eventlog.StoreAdapter{Backend: a.EventLog}, jobID)
-		if err := logger.LogModelCall(ctx, req, *resp); err != nil {
+		if err := logger.LogModelCallWithAcceptance(ctx, req, *resp, checkpointErr == nil); err != nil {
 			return "", a.finishJob(jobID, "failed", 0, nil, fmt.Errorf("persist direct model call: %w", err))
 		}
+	}
+	// Preserve the provider response for diagnostics while preventing a cancelled
+	// response from being treated as an accepted final answer during recovery.
+	if checkpointErr != nil {
+		return "", a.finishJob(jobID, terminalJobStatus(checkpointErr), 0, nil, checkpointErr)
 	}
 	if err := a.finishJob(jobID, "done", 0, resp.Content, nil); err != nil {
 		return "", err
@@ -344,6 +381,9 @@ func (a *App) runSingleAgentWithTraceAndIDMode(parent context.Context, jobID, ag
 	if err != nil {
 		return "", a.finishJob(jobID, terminalJobStatus(err), spent, nil, err)
 	}
+	if err := session.Checkpoint(ctx); err != nil {
+		return "", a.finishJob(jobID, terminalJobStatus(err), spent, nil, err)
+	}
 	if err := a.finishJob(jobID, "done", spent, out, nil); err != nil {
 		return "", err
 	}
@@ -389,12 +429,26 @@ func (a *App) runDAG(parent context.Context, task string) (result string, retErr
 	if err != nil {
 		return "", a.finishJob(jobID, terminalJobStatus(err), 0, nil, err)
 	}
-	a.trackDAG(jobID, d)
+	if err := session.Checkpoint(ctx); err != nil {
+		return "", a.finishJob(jobID, terminalJobStatus(err), 0, nil, err)
+	}
+	a.trackDAGForPreparation(jobID, d)
 	defer a.untrackDAG(jobID)
+	exec := a.buildExecutor()
+	if err := exec.Prepare(d); err != nil {
+		// Keep Steer fenced until the deferred untrack runs after finishJob.
+		return "", a.finishJob(jobID, terminalJobStatus(err), 0, nil, err)
+	}
+	if err := a.finishDAGReplan(jobID, d, d, true); err != nil {
+		return "", a.finishJob(jobID, "failed", 0, nil, err)
+	}
 
-	out, err := a.execWithReplan(ctx, d, task)
+	out, err := a.execWithReplan(ctx, d, task, exec)
 	spent := a.sessionSpent()
 	if err != nil {
+		return "", a.finishJob(jobID, terminalJobStatus(err), spent, nil, err)
+	}
+	if err := session.Checkpoint(ctx); err != nil {
 		return "", a.finishJob(jobID, terminalJobStatus(err), spent, nil, err)
 	}
 	if err := a.finishJob(jobID, "done", spent, out, nil); err != nil {
@@ -405,14 +459,15 @@ func (a *App) runDAG(parent context.Context, task string) (result string, retErr
 
 // execWithReplan 执行 DAG；失败时调用 Planner.Replan 重新规划剩余步骤，最多 MaxReplan 次
 // （文档第 11.2 节 Level 2：纠正动作走和普通步骤一样的 agent/权限路径，不开特权后门）。
-func (a *App) execWithReplan(ctx context.Context, d *dag.DAG, task string) (string, error) {
-	exec := a.buildExecutor()
+var errDAGReplanSuperseded = errors.New("DAG state changed before replanning could start")
+
+func (a *App) execWithReplan(ctx context.Context, d *dag.DAG, task string, exec *dag.Executor) (string, error) {
 	max := a.MaxReplan
 	if max <= 0 {
 		max = 2
 	}
 	for attempt := 0; ; attempt++ {
-		failed, err := exec.Run(ctx, d)
+		failed, err := exec.RunPrepared(ctx, d)
 		if err == nil {
 			return lastOutput(d), nil
 		}
@@ -426,10 +481,30 @@ func (a *App) execWithReplan(ctx context.Context, d *dag.DAG, task string) (stri
 			return "", fmt.Errorf("%w; planner 未配置，无法自动重新规划", err)
 		}
 		originalErr := err
-		d, err = a.Plan.Replan(ctx, d, failed, task)
-		if err != nil {
-			return "", fmt.Errorf("replan 失败: %w（原始执行错误: %v）", err, originalErr)
+		tracked, beginErr := a.beginDAGReplan(d.JobID, d, failed)
+		if errors.Is(beginErr, errDAGReplanSuperseded) {
+			// Steer won after Run reported the failure but before Replan acquired
+			// the transition. Execute the newly reset generation instead of
+			// planning from an obsolete failure snapshot.
+			attempt--
+			continue
 		}
+		if beginErr != nil {
+			return "", fmt.Errorf("replan 失败: %w（原始执行错误: %v）", beginErr, originalErr)
+		}
+		next, replanErr := a.Plan.Replan(ctx, d, failed, task)
+		if replanErr != nil {
+			// Keep Steer fenced until runDAG finishes the Job and untracks it.
+			return "", fmt.Errorf("replan 失败: %w（原始执行错误: %v）", replanErr, originalErr)
+		}
+		if err := exec.Prepare(next); err != nil {
+			// Keep Steer fenced until runDAG finishes the Job and untracks it.
+			return "", fmt.Errorf("prepare replanned DAG: %w", err)
+		}
+		if err := a.finishDAGReplan(d.JobID, d, next, tracked); err != nil {
+			return "", fmt.Errorf("publish replanned DAG: %w", err)
+		}
+		d = next
 	}
 }
 
@@ -445,13 +520,26 @@ func (a *App) execWithReplan(ctx context.Context, d *dag.DAG, task string) (stri
 //   - jobID 不对应任何正在跑的 DAG（Tier1 任务，或者 jobID 根本不存在）：指定了 opts.Step
 //     直接报错（这不是一个能按步骤重置的任务）；否则走 Inbox，和原来的 Steer 行为一致。
 func (a *App) Steer(jobID string, opts SteerOptions) error {
-	if d, ok := a.dagFor(jobID); ok {
+	// Keep registry lookup and the durable reset in one critical section. Replan
+	// uses the same mutex to mark its transition, so it cannot snapshot a DAG while
+	// Steer mutates it or publish a replacement while Steer targets the old pointer.
+	a.dagMu.Lock()
+	d, tracked := a.runningDAGs[jobID]
+	if tracked {
+		defer a.dagMu.Unlock()
+		if a.replanningDAGs[jobID] {
+			return fmt.Errorf("job %s is being replanned; retry Steer after the new plan is published", jobID)
+		}
 		if opts.Step == "" {
 			return fmt.Errorf("job %s 是动态规划任务，Steer 必须指定要重置的步骤（-step）", jobID)
 		}
-		d.Reset(opts.Step)
-		return nil
+		resetter, ok := a.Store.(dag.GenerationStepSaver)
+		if !ok {
+			return fmt.Errorf("job %s: store does not support durable Step generation resets", jobID)
+		}
+		return d.ResetPersistently(opts.Step, resetter)
 	}
+	a.dagMu.Unlock()
 	if opts.Step != "" {
 		return fmt.Errorf("job %s 不是动态规划任务，不能指定 -step", jobID)
 	}
@@ -489,8 +577,8 @@ func (a *App) acquireJobLock(ctx context.Context, jobID, operation string) (func
 // Resume 对应文档第 11.2 节"崩溃/中断"：从 Store 读回一个失败任务已完成的步骤，
 // 跳过它们，只重跑 pending/failed 的部分。要求任务当初是走 Tier3 DAG 路径。
 func (a *App) Resume(parent context.Context, jobID string) (result string, retErr error) {
-	// Resume acquires the same database-derived Job lock used by new parent Jobs,
-	// delegated children, and operator reconciliation.
+	// Preserve the public API's existing optional-lock behavior. Internal automatic
+	// recovery uses ResumeWithLease so it never attempts to reacquire a held lock.
 	if a.JobLock != nil {
 		holder := processHolderID()
 		ok, err := a.JobLock.Acquire(parent, jobID, holder)
@@ -500,17 +588,25 @@ func (a *App) Resume(parent context.Context, jobID string) (result string, retEr
 		if !ok {
 			return "", fmt.Errorf("任务 %s 当前正被另一个进程 resume，拒绝并发执行", jobID)
 		}
-		// 用独立的 context.Background() 释放锁，而不是复用 parent：如果 parent 在
-		// Resume 执行期间被取消（比如上层超时），用一个已取消的 ctx 去释放锁，对分布式
-		// 实现（比如 Postgres advisory lock 需要真的发一次 RPC）会直接失败，锁会一直
-		// 挂到过期——释放锁本身不该受调用方取消信号的影响。
 		defer func() {
 			if err := a.JobLock.Release(context.Background(), jobID, holder); err != nil {
 				retErr = errors.Join(retErr, fmt.Errorf("resume %s: 释放任务锁失败: %w", jobID, err))
 			}
 		}()
 	}
+	return a.resumeLocked(parent, jobID)
+}
 
+// ResumeWithLease resumes a Job while reusing a lease already acquired by its caller.
+// The lease must remain held for the entire call.
+func (a *App) ResumeWithLease(parent context.Context, jobID string, lease *coord.JobLease) (string, error) {
+	if lease == nil || !lease.ValidFor(jobID) {
+		return "", fmt.Errorf("resume %s: a valid Job lease is required", jobID)
+	}
+	return a.resumeLocked(parent, jobID)
+}
+
+func (a *App) resumeLocked(parent context.Context, jobID string) (result string, retErr error) {
 	// Resolve the Job and authorize its Workspace before any recovery write.
 	// Even an unscoped App may only resume legacy Jobs with no Workspace identity.
 	task, err := a.Store.JobTask(jobID)
@@ -553,32 +649,41 @@ func (a *App) Resume(parent context.Context, jobID string) (result string, retEr
 	default:
 		return "", fmt.Errorf("resume %s: Job is terminal (%s) and cannot be resumed", jobID, status)
 	}
+	recovery, ok := a.Store.(interface {
+		RecoverJob(string) (int64, error)
+	})
+	if !ok {
+		return "", fmt.Errorf("resume %s: store cannot recover Job lifecycle and Step state safely", jobID)
+	}
 
 	traceCtx, traceSpan, err := a.startJobTrace(parent, jobID, "orchestrate.job.resume", true)
 	if err != nil {
 		return "", a.finishJob(jobID, "failed", 0, nil, err)
 	}
 	defer traceSpan.End(retErr)
+	// Cancellation must be observed before recovery mutates durable Step state.
+	if err := session.Checkpoint(parent); err != nil {
+		return "", err
+	}
 	// Recovery is scoped to this Job and happens only after both the execution
 	// lock and Workspace authorization have succeeded.
-	if recovery, ok := a.Store.(interface {
-		RecoverJob(string) (int64, error)
-	}); ok {
-		if _, err := recovery.RecoverJob(jobID); err != nil {
-			return "", fmt.Errorf("resume %s: 恢复任务状态失败: %w", jobID, err)
-		}
+	if _, err := recovery.RecoverJob(jobID); err != nil {
+		return "", fmt.Errorf("resume %s: 恢复任务状态失败: %w", jobID, err)
 	}
 	rows, err := a.Store.LoadSteps(jobID)
 	if err != nil {
 		return "", err
 	}
-	if len(rows) == 0 {
-		return a.resumeSingleAgent(traceCtx, jobID, task)
-	}
+	// Validate the durable plan marker before interpreting an empty step set as
+	// a legacy single-Agent Job. Otherwise deleting every row from a marked DAG
+	// would bypass the completeness check and resume through the wrong executor.
 	if validator, ok := a.Store.(interface{ ValidatePlan(string, int) error }); ok {
 		if err := validator.ValidatePlan(jobID, len(rows)); err != nil {
 			return "", fmt.Errorf("任务 %s 的 DAG 计划完整性校验失败: %w", jobID, err)
 		}
+	}
+	if len(rows) == 0 {
+		return a.resumeSingleAgent(traceCtx, jobID, task)
 	}
 	var steps []*dag.Step
 	for id, row := range rows {
@@ -586,7 +691,7 @@ func (a *App) Resume(parent context.Context, jobID string) (result string, retEr
 			return "", fmt.Errorf("任务 %s 的步骤 %s 缺少 Agent 信息，无法安全恢复；该任务可能由旧版本创建", jobID, id)
 		}
 		st := &dag.Step{ID: id, Agent: row.Agent, Input: row.Input, Status: dag.Status(row.Status), Output: row.Output,
-			Error: row.Error, DependsOn: row.DependsOn}
+			Error: row.Error, DependsOn: row.DependsOn, Generation: row.Generation}
 		if st.Status == dag.Running { // 悬空的 running 状态在 Recover() 里已经退回 pending，这里兜底
 			st.Status = dag.Pending
 		}
@@ -599,11 +704,21 @@ func (a *App) Resume(parent context.Context, jobID string) (result string, retEr
 	ctx, _ := a.Sess.Start(traceCtx, jobID)
 	ctx = api.WithJobID(ctx, jobID)
 	defer a.Sess.Done(jobID)
-	a.trackDAG(jobID, d)
+	a.trackDAGForPreparation(jobID, d)
 	defer a.untrackDAG(jobID)
+	exec := a.buildExecutor()
+	if err := exec.Prepare(d); err != nil {
+		return "", a.finishJob(jobID, terminalJobStatus(err), 0, nil, err)
+	}
+	if err := a.finishDAGReplan(jobID, d, d, true); err != nil {
+		return "", a.finishJob(jobID, "failed", 0, nil, err)
+	}
 
-	out, err := a.execWithReplan(ctx, d, task)
+	out, err := a.execWithReplan(ctx, d, task, exec)
 	if err != nil {
+		return "", a.finishJob(jobID, terminalJobStatus(err), 0, nil, err)
+	}
+	if err := session.Checkpoint(ctx); err != nil {
 		return "", a.finishJob(jobID, terminalJobStatus(err), 0, nil, err)
 	}
 	if err := a.finishJob(jobID, "done", 0, out, nil); err != nil {
@@ -866,6 +981,64 @@ func (a *App) trackDAG(jobID string, d *dag.DAG) {
 		a.runningDAGs = map[string]*dag.DAG{}
 	}
 	a.runningDAGs[jobID] = d
+	delete(a.replanningDAGs, jobID)
+}
+
+func (a *App) trackDAGForPreparation(jobID string, d *dag.DAG) {
+	a.dagMu.Lock()
+	defer a.dagMu.Unlock()
+	if a.runningDAGs == nil {
+		a.runningDAGs = make(map[string]*dag.DAG)
+	}
+	if a.replanningDAGs == nil {
+		a.replanningDAGs = make(map[string]bool)
+	}
+	a.runningDAGs[jobID] = d
+	a.replanningDAGs[jobID] = true
+}
+
+func (a *App) beginDAGReplan(jobID string, current *dag.DAG, failed *dag.Step) (bool, error) {
+	a.dagMu.Lock()
+	defer a.dagMu.Unlock()
+	registered, ok := a.runningDAGs[jobID]
+	if ok && registered != current {
+		return false, fmt.Errorf("running DAG for job %s changed before replan", jobID)
+	}
+	if a.replanningDAGs[jobID] {
+		return false, fmt.Errorf("job %s is already being replanned", jobID)
+	}
+	if failed != nil {
+		state, exists := current.State(failed.ID)
+		if !exists || state.Status != dag.Failed || state.Generation != failed.Generation || state.Error != failed.Error {
+			return false, errDAGReplanSuperseded
+		}
+	}
+	if !ok {
+		return false, nil
+	}
+	if a.replanningDAGs == nil {
+		a.replanningDAGs = make(map[string]bool)
+	}
+	a.replanningDAGs[jobID] = true
+	return true, nil
+}
+
+// finishDAGReplan atomically publishes the replacement DAG and re-enables Steer.
+// A nil replacement clears the transition marker when planning failed.
+func (a *App) finishDAGReplan(jobID string, previous, next *dag.DAG, tracked bool) error {
+	if !tracked {
+		return nil
+	}
+	a.dagMu.Lock()
+	defer a.dagMu.Unlock()
+	if a.runningDAGs[jobID] != previous || !a.replanningDAGs[jobID] {
+		return fmt.Errorf("running DAG registration changed during replan for job %s", jobID)
+	}
+	if next != nil {
+		a.runningDAGs[jobID] = next
+	}
+	delete(a.replanningDAGs, jobID)
+	return nil
 }
 
 // processHolderID 生成这个进程在 JobLock 里用的持有者标识：主机名 + PID + 一个随机数后缀
@@ -886,6 +1059,7 @@ func (a *App) untrackDAG(jobID string) {
 	a.dagMu.Lock()
 	defer a.dagMu.Unlock()
 	delete(a.runningDAGs, jobID)
+	delete(a.replanningDAGs, jobID)
 }
 
 // dagFor 查一个 jobID 当前有没有在跑动态规划流程；ok=false 表示没有（可能是 Tier1 任务，
@@ -914,11 +1088,21 @@ func lastOutput(d *dag.DAG) string {
 			depended[dep] = true
 		}
 	}
-	var out []string
+	// Resume reconstructs DAG steps from a map, whose iteration order is not
+	// stable. Sort terminal steps by their durable IDs so the same completed
+	// Step outputs always produce the same Job result before and after resume.
+	terminal := make([]*dag.Step, 0, len(d.Steps))
 	for _, s := range d.Steps {
 		if !depended[s.ID] {
-			out = append(out, s.Output)
+			terminal = append(terminal, s)
 		}
+	}
+	sort.Slice(terminal, func(i, j int) bool {
+		return terminal[i].ID < terminal[j].ID
+	})
+	var out []string
+	for _, s := range terminal {
+		out = append(out, s.Output)
 	}
 	return strings.Join(out, "\n\n")
 }

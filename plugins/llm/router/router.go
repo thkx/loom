@@ -386,13 +386,17 @@ func (r *Router) callModel(ctx context.Context, alias, model string, chat ChatFu
 			}
 		}
 		resp, err := chat(ctx, key, model, req)
+		if err == nil {
+			// A provider may complete successfully at the same moment its caller
+			// cancels the context. Preserve that completed outcome for durable
+			// logging; the caller decides whether the result may be accepted.
+			pool.Report(key, nil)
+			return resp, nil
+		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
 		pool.Report(key, err)
-		if err == nil {
-			return resp, nil
-		}
 		lastErr, lastKey = err, key
 		var re *keypool.RetryableError
 		lastRetryable = errors.As(err, &re)

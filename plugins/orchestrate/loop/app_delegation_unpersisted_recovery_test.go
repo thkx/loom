@@ -3,6 +3,7 @@ package loop
 import (
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -14,7 +15,8 @@ import (
 )
 
 func TestRecoverUnpersistedDelegationAsNotExecuted(t *testing.T) {
-	store, err := sqlite.Open(":memory:")
+	dbPath := filepath.Join(t.TempDir(), "loom.db")
+	store, err := sqlite.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -63,7 +65,7 @@ func TestRecoverUnpersistedDelegationAsNotExecuted(t *testing.T) {
 		}
 	}
 
-	app := &App{Store: store, EventLog: store}
+	app := &App{Store: store, EventLog: store, JobLock: mustTestJobLock(t, dbPath)}
 	events, err := (eventlog.StoreAdapter{Backend: store}).Load(context.Background(), "parent-job")
 	if err != nil {
 		t.Fatalf("load parent events: %v", err)

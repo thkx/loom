@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/thkx/loom/kernel/eventlog"
 	"github.com/thkx/loom/kernel/session"
 )
 
@@ -300,5 +301,558 @@ func TestExecutorRunConcurrentStepsNoDataRace(t *testing.T) {
 	}
 	if !d.Done() {
 		t.Fatal("expected DAG to be done")
+	}
+}
+
+type persistenceFailingSaver struct{}
+
+func (persistenceFailingSaver) LoadSteps(string) (map[string]StepRow, error) {
+	return map[string]StepRow{}, nil
+}
+
+func (persistenceFailingSaver) SaveStep(job, id, agent, input, status, output, errMsg string, dependsOn []string) error {
+	if status == string(Done) || status == string(Failed) {
+		return fmt.Errorf("injected %s persistence failure", status)
+	}
+	return nil
+}
+
+type countingRunner struct {
+	calls int
+}
+
+func (r *countingRunner) Run(ctx context.Context, sess *session.Session, input string) (string, error) {
+	r.calls++
+	return "side-effect-completed:" + input, nil
+}
+
+func TestExecutorBlocksDownstreamWhenSuccessAndFailurePersistenceBothFail(t *testing.T) {
+	d, err := New("job-persistence-failure", []*Step{
+		{ID: "first", Agent: "runner"},
+		{ID: "second", Agent: "runner", DependsOn: []string{"first"}},
+	})
+	if err != nil {
+		t.Fatalf("create DAG: %v", err)
+	}
+
+	runner := &countingRunner{}
+	saveErrors := 0
+	exec := &Executor{
+		Agents: map[string]AgentRunner{"runner": runner},
+		Saver:  persistenceFailingSaver{},
+		OnSaveError: func(job, stepID string, err error) {
+			saveErrors++
+		},
+	}
+
+	failed, err := exec.Run(context.Background(), d)
+	if !errors.Is(err, ErrPersistenceBlocked) {
+		t.Fatalf("expected ErrPersistenceBlocked, got %v", err)
+	}
+	if failed == nil || failed.ID != "first" {
+		t.Fatalf("expected first step to be reported as failed, got %#v", failed)
+	}
+	if runner.calls != 1 {
+		t.Fatalf("expected only the first step to execute once, got %d calls", runner.calls)
+	}
+	if saveErrors != 2 {
+		t.Fatalf("expected both failed persistence attempts to be reported, got %d", saveErrors)
+	}
+
+	first, _ := d.State("first")
+	if first.Status != Failed || !IsPersistenceBlockedError(first.Error) {
+		t.Fatalf("expected first step to remain persistence-blocked, got %+v", first)
+	}
+	second, _ := d.State("second")
+	if second.Status != Pending {
+		t.Fatalf("expected downstream step to remain pending, got %+v", second)
+	}
+}
+
+type siblingPersistenceSaver struct {
+	mu                     sync.Mutex
+	rows                   map[string]StepRow
+	brokenFailureAttempted chan struct{}
+}
+
+func newSiblingPersistenceSaver() *siblingPersistenceSaver {
+	return &siblingPersistenceSaver{
+		rows:                   make(map[string]StepRow),
+		brokenFailureAttempted: make(chan struct{}),
+	}
+}
+
+func (s *siblingPersistenceSaver) LoadSteps(string) (map[string]StepRow, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows := make(map[string]StepRow, len(s.rows))
+	for id, row := range s.rows {
+		row.DependsOn = append([]string(nil), row.DependsOn...)
+		rows[id] = row
+	}
+	return rows, nil
+}
+
+func (s *siblingPersistenceSaver) SaveStep(job, id, agent, input, status, output, errMsg string, dependsOn []string) error {
+	if id == "broken" && (status == string(Done) || status == string(Failed)) {
+		if status == string(Failed) {
+			close(s.brokenFailureAttempted)
+		}
+		return fmt.Errorf("injected %s persistence failure for %s", status, id)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.rows[id] = StepRow{
+		Agent: agent, Input: input, Status: status, Output: output, Error: errMsg,
+		DependsOn: append([]string(nil), dependsOn...),
+	}
+	return nil
+}
+
+type siblingPersistenceRunner struct {
+	saver *siblingPersistenceSaver
+	mu    sync.Mutex
+	calls map[string]int
+}
+
+func (r *siblingPersistenceRunner) Run(ctx context.Context, sess *session.Session, input string) (string, error) {
+	r.mu.Lock()
+	r.calls[input]++
+	r.mu.Unlock()
+
+	switch input {
+	case "broken":
+		return "external work completed", nil
+	case "sibling":
+		<-r.saver.brokenFailureAttempted
+		return "sibling result", nil
+	case "downstream":
+		return "must not run", nil
+	default:
+		return "", fmt.Errorf("unexpected input %q", input)
+	}
+}
+
+func (r *siblingPersistenceRunner) callCount(input string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.calls[input]
+}
+
+func TestExecutorWaitsForParallelSiblingsAndPreservesSuccessfulPersistence(t *testing.T) {
+	d, err := New("job-parallel-persistence-failure", []*Step{
+		{ID: "broken", Agent: "runner", Input: "broken"},
+		{ID: "sibling", Agent: "runner", Input: "sibling"},
+		{ID: "downstream", Agent: "runner", Input: "downstream", DependsOn: []string{"broken"}},
+	})
+	if err != nil {
+		t.Fatalf("create DAG: %v", err)
+	}
+
+	saver := newSiblingPersistenceSaver()
+	runner := &siblingPersistenceRunner{saver: saver, calls: make(map[string]int)}
+	exec := &Executor{
+		Agents: map[string]AgentRunner{"runner": runner},
+		Saver:  saver,
+	}
+
+	failed, err := exec.Run(context.Background(), d)
+	if !errors.Is(err, ErrPersistenceBlocked) {
+		t.Fatalf("expected persistence-blocked error, got %v", err)
+	}
+	if failed == nil || failed.ID != "broken" {
+		t.Fatalf("expected broken step to be reported as failed, got %#v", failed)
+	}
+
+	broken, _ := d.State("broken")
+	if broken.Status != Failed || !IsPersistenceBlockedError(broken.Error) {
+		t.Fatalf("expected broken step to be persistence-blocked, got %+v", broken)
+	}
+	sibling, _ := d.State("sibling")
+	if sibling.Status != Done || sibling.Output != "sibling result" {
+		t.Fatalf("expected parallel sibling to finish successfully, got %+v", sibling)
+	}
+	downstream, _ := d.State("downstream")
+	if downstream.Status != Pending {
+		t.Fatalf("expected downstream step to remain pending, got %+v", downstream)
+	}
+	if runner.callCount("downstream") != 0 {
+		t.Fatal("downstream step must not start after a batch member fails")
+	}
+
+	rows, err := saver.LoadSteps(d.JobID)
+	if err != nil {
+		t.Fatalf("load persisted steps: %v", err)
+	}
+	if rows["sibling"].Status != string(Done) || rows["sibling"].Output != "sibling result" {
+		t.Fatalf("expected successful sibling result to remain persisted, got %+v", rows["sibling"])
+	}
+	if rows["broken"].Status != string(Pending) {
+		t.Fatalf("expected failed writes to leave broken step's prior durable state unchanged, got %+v", rows["broken"])
+	}
+
+	// Resume reconstructs Step state from LoadSteps. A successfully persisted sibling
+	// must therefore remain Done and be skipped, even though another batch member failed.
+	resumedSteps := make([]*Step, 0, len(rows))
+	for id, row := range rows {
+		resumedSteps = append(resumedSteps, &Step{
+			ID: id, Agent: row.Agent, Input: row.Input, Status: Status(row.Status),
+			Output: row.Output, Error: row.Error, DependsOn: row.DependsOn,
+		})
+	}
+	resumed, err := New(d.JobID, resumedSteps)
+	if err != nil {
+		t.Fatalf("reconstruct DAG for resume: %v", err)
+	}
+	resumedSibling, _ := resumed.State("sibling")
+	if resumedSibling.Status != Done || resumedSibling.Output != "sibling result" {
+		t.Fatalf("resume must retain the persisted sibling result, got %+v", resumedSibling)
+	}
+	if runner.callCount("sibling") != 1 {
+		t.Fatalf("expected sibling to execute exactly once, got %d calls", runner.callCount("sibling"))
+	}
+}
+
+type panickingAgentRunner struct {
+	calls int
+}
+
+func (r *panickingAgentRunner) Run(context.Context, *session.Session, string) (string, error) {
+	r.calls++
+	panic("injected runner panic")
+}
+
+func TestExecutorBlocksRecoveryAfterAgentRunnerPanic(t *testing.T) {
+	d, err := New("job-agent-panic", []*Step{
+		{ID: "first", Agent: "runner"},
+		{ID: "downstream", Agent: "runner", DependsOn: []string{"first"}},
+	})
+	if err != nil {
+		t.Fatalf("create DAG: %v", err)
+	}
+
+	runner := &panickingAgentRunner{}
+	exec := &Executor{Agents: map[string]AgentRunner{"runner": runner}}
+	failed, err := exec.Run(context.Background(), d)
+	if !errors.Is(err, ErrRecoveryBlocked) {
+		t.Fatalf("expected panic to block recovery, got %v", err)
+	}
+	if failed == nil || failed.ID != "first" {
+		t.Fatalf("expected first step to be reported as failed, got %#v", failed)
+	}
+	if runner.calls != 1 {
+		t.Fatalf("expected the panicking runner to execute once and downstream not to start, got %d calls", runner.calls)
+	}
+
+	first, _ := d.State("first")
+	if first.Status != Failed || !IsRecoveryBlockedError(first.Error) {
+		t.Fatalf("expected first step to be recovery-blocked, got %+v", first)
+	}
+	downstream, _ := d.State("downstream")
+	if downstream.Status != Pending {
+		t.Fatalf("expected downstream step to remain pending, got %+v", downstream)
+	}
+}
+
+type failingEventLogBackend struct {
+	err error
+}
+
+func (b failingEventLogBackend) AppendEvent(eventlog.Row) error {
+	return nil
+}
+
+func (b failingEventLogBackend) LoadEvents(string) ([]eventlog.Row, error) {
+	return nil, b.err
+}
+
+func TestExecutorBlocksRecoveryWhenEventLogReadFails(t *testing.T) {
+	d, err := New("job-eventlog-read-failure", []*Step{
+		{ID: "step", Agent: "runner", Input: "must not execute"},
+	})
+	if err != nil {
+		t.Fatalf("create DAG: %v", err)
+	}
+	runner := &countingRunner{}
+	exec := &Executor{
+		Agents:   map[string]AgentRunner{"runner": runner},
+		EventLog: failingEventLogBackend{err: errors.New("injected event log read failure")},
+	}
+
+	failed, err := exec.Run(context.Background(), d)
+	if !errors.Is(err, ErrRecoveryBlocked) {
+		t.Fatalf("expected recovery-blocked error, got %v", err)
+	}
+	if failed == nil || failed.ID != "step" || !IsRecoveryBlockedError(failed.Error) {
+		t.Fatalf("expected step to be marked recovery-blocked, got %#v", failed)
+	}
+	if runner.calls != 0 {
+		t.Fatalf("runner must not execute when prior event history cannot be read, got %d calls", runner.calls)
+	}
+}
+
+func TestGenerationTransitionRejectsStaleExecutionAfterReset(t *testing.T) {
+	d, err := New("generation-transition", []*Step{{ID: "a"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	started, ok := d.StartStep("a")
+	if !ok || started.Generation != 0 {
+		t.Fatalf("StartStep = (%+v, %t), want generation 0", started, ok)
+	}
+	if err := d.ResetPersistently("a", generationResetterStub{generation: 1}); err != nil {
+		t.Fatal(err)
+	}
+	persisted := false
+	applied, err := d.TransitionAtGeneration("a", started.Generation, Done, "stale", "", func() error {
+		persisted = true
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if applied || persisted {
+		t.Fatalf("stale transition applied=%t persisted=%t", applied, persisted)
+	}
+	state, _ := d.State("a")
+	if state.Generation != 1 || state.Status != Pending || state.Output != "" {
+		t.Fatalf("stale execution changed current state: %+v", state)
+	}
+}
+
+type generationResetterStub struct {
+	generation int64
+}
+
+func (s generationResetterStub) ResetSteps(_ string, ids []string) (map[string]int64, error) {
+	out := make(map[string]int64, len(ids))
+	for _, id := range ids {
+		out[id] = s.generation
+	}
+	return out, nil
+}
+
+func TestDAGCompletionAndSteerShareTransitionBarrier(t *testing.T) {
+	d, err := New("completion-barrier", []*Step{{ID: "a", Status: Done}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !d.FinishIfDone() {
+		t.Fatal("expected completed DAG to win completion transition")
+	}
+	if err := d.ResetPersistently("a", generationResetterStub{generation: 1}); err == nil {
+		t.Fatal("Steer unexpectedly reset a DAG after completion won")
+	}
+	state, _ := d.State("a")
+	if state.Status != Done || state.Generation != 0 {
+		t.Fatalf("completed DAG was modified by late Steer: %+v", state)
+	}
+}
+
+type blockingGenerationResetter struct {
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (r blockingGenerationResetter) ResetSteps(_ string, ids []string) (map[string]int64, error) {
+	close(r.entered)
+	<-r.release
+	generations := make(map[string]int64, len(ids))
+	for _, id := range ids {
+		generations[id] = 1
+	}
+	return generations, nil
+}
+
+func TestSteerResetAndCompletionAreMutuallyExclusive(t *testing.T) {
+	d, err := New("steer-completion-race", []*Step{{ID: "a", Status: Done}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resetter := blockingGenerationResetter{entered: make(chan struct{}), release: make(chan struct{})}
+	resetDone := make(chan error, 1)
+	go func() { resetDone <- d.ResetPersistently("a", resetter) }()
+	<-resetter.entered
+
+	finishStarted := make(chan struct{})
+	finishDone := make(chan bool, 1)
+	go func() {
+		close(finishStarted)
+		finishDone <- d.FinishIfDone()
+	}()
+	<-finishStarted
+	select {
+	case finished := <-finishDone:
+		t.Fatalf("completion observed a partially committed Steer transition: %t", finished)
+	case <-time.After(20 * time.Millisecond):
+	}
+
+	close(resetter.release)
+	if err := <-resetDone; err != nil {
+		t.Fatal(err)
+	}
+	if finished := <-finishDone; finished {
+		t.Fatal("DAG completion won after Steer reset had committed")
+	}
+	state, _ := d.State("a")
+	if state.Generation != 1 || state.Status != Pending {
+		t.Fatalf("unexpected post-Steer state: %+v", state)
+	}
+}
+
+type failingGenerationResetter struct{}
+
+func (failingGenerationResetter) ResetSteps(string, []string) (map[string]int64, error) {
+	return nil, errors.New("simulated durable reset failure")
+}
+
+func TestFailedPersistentResetLeavesMemoryUnchanged(t *testing.T) {
+	d, err := New("failed-steer-reset", []*Step{{ID: "a", Status: Done, Output: "original"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.ResetPersistently("a", failingGenerationResetter{}); err == nil {
+		t.Fatal("expected durable reset failure")
+	}
+	state, _ := d.State("a")
+	if state.Generation != 0 || state.Status != Done || state.Output != "original" {
+		t.Fatalf("failed durable reset changed in-memory state: %+v", state)
+	}
+}
+
+func TestStepSessionIDIsGenerationScopedAndLegacyCompatible(t *testing.T) {
+	if got := stepSessionID("job", "step", 0); got != "job:step" {
+		t.Fatalf("generation zero session ID = %q, want legacy identity", got)
+	}
+	if got := stepSessionID("job", "step", 2); got != "job:step:generation:2" {
+		t.Fatalf("generation two session ID = %q", got)
+	}
+}
+
+func TestLateUnknownExecutionBlocksSteeredGeneration(t *testing.T) {
+	d, err := New("late-unknown", []*Step{{ID: "a", Agent: "unknown"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	started, ok := d.StartStep("a")
+	if !ok {
+		t.Fatal("expected initial Step execution to start")
+	}
+	if err := d.ResetPersistently("a", generationResetterStub{generation: 1}); err != nil {
+		t.Fatal(err)
+	}
+	exec := &Executor{Agents: map[string]AgentRunner{"unknown": unknownToolOutcomeRunnerForRecoveryTest{}}}
+	exec.runOne(context.Background(), d, d.Steps[0], started.Generation)
+	state, _ := d.State("a")
+	if state.Generation != 1 || state.Status != Failed || !IsRecoveryBlockedError(state.Error) {
+		t.Fatalf("late unknown outcome did not block the steered generation: %+v", state)
+	}
+}
+
+func TestLateSuccessfulExecutionCannotOverwriteSteeredGeneration(t *testing.T) {
+	d, err := New("late-success", []*Step{{ID: "a", Agent: "ok"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	started, ok := d.StartStep("a")
+	if !ok {
+		t.Fatal("expected initial Step execution to start")
+	}
+	if err := d.ResetPersistently("a", generationResetterStub{generation: 1}); err != nil {
+		t.Fatal(err)
+	}
+	exec := &Executor{Agents: map[string]AgentRunner{"ok": fakeRunner{}}}
+	exec.runOne(context.Background(), d, d.Steps[0], started.Generation)
+	state, _ := d.State("a")
+	if state.Generation != 1 || state.Status != Failed || state.Output != "" || !IsRecoveryBlockedError(state.Error) {
+		t.Fatalf("late successful execution must block re-execution pending side-effect reconciliation: %+v", state)
+	}
+}
+
+type generationPlanSaverStub struct {
+	rows map[string]StepRow
+}
+
+func (s *generationPlanSaverStub) SaveStep(string, string, string, string, string, string, string, []string) error {
+	return nil
+}
+
+func (s *generationPlanSaverStub) LoadSteps(string) (map[string]StepRow, error) {
+	rows := make(map[string]StepRow, len(s.rows))
+	for id, row := range s.rows {
+		rows[id] = row
+	}
+	return rows, nil
+}
+
+func (s *generationPlanSaverStub) SavePlan(_ string, plan []PlanStep) error {
+	for _, step := range plan {
+		if _, ok := s.rows[step.ID]; !ok {
+			s.rows[step.ID] = StepRow{Agent: step.Agent, Input: step.Input, DependsOn: step.DependsOn}
+		}
+	}
+	return nil
+}
+
+func TestPersistPlanReloadsDurableGenerationAfterReplan(t *testing.T) {
+	d, err := New("replan-generation", []*Step{{ID: "a", Agent: "coder"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	saver := &generationPlanSaverStub{rows: map[string]StepRow{
+		"a": {Agent: "coder", Input: "", Generation: 3},
+	}}
+	exec := &Executor{Saver: saver}
+	if err := exec.persistPlan(d); err != nil {
+		t.Fatal(err)
+	}
+	state, _ := d.State("a")
+	if state.Generation != 3 {
+		t.Fatalf("replanned DAG generation = %d, want persisted generation 3", state.Generation)
+	}
+}
+
+func TestSnapshotStepsReturnsDetachedConsistentState(t *testing.T) {
+	d, err := New("snapshot-steps", []*Step{
+		{ID: "upstream", Status: Done, Output: "upstream output"},
+		{ID: "a", DependsOn: []string{"upstream"}, Status: Done, Output: "original"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot := d.SnapshotSteps()
+	if len(snapshot) != 2 || snapshot[1].Status != Done || snapshot[1].Output != "original" {
+		t.Fatalf("unexpected initial snapshot: %+v", snapshot)
+	}
+	snapshot[1].Status = Failed
+	snapshot[1].Output = "mutated"
+	snapshot[1].DependsOn[0] = "mutated-dependency"
+
+	state, ok := d.State("a")
+	if !ok {
+		t.Fatal("step disappeared")
+	}
+	step, _ := d.Get("a")
+	if state.Status != Done || state.Output != "original" || step.DependsOn[0] != "upstream" {
+		t.Fatalf("snapshot mutation leaked into DAG: state=%+v step=%+v", state, step)
+	}
+}
+
+func TestFailedPrioritizesBlockedStepsOverOrdinaryFailures(t *testing.T) {
+	for _, blockedError := range []string{
+		"[recovery-blocked] external side effect outcome is unknown",
+		"[persistence-blocked] durable Step state could not be saved",
+	} {
+		d, err := New("blocked-failure-priority", []*Step{
+			{ID: "ordinary", Status: Failed, Error: "ordinary agent failure"},
+			{ID: "blocked", Status: Failed, Error: blockedError},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		failed := d.Failed()
+		if failed == nil || failed.ID != "blocked" {
+			t.Fatalf("Failed() = %+v, want blocked Step for error %q", failed, blockedError)
+		}
 	}
 }

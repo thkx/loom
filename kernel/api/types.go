@@ -249,12 +249,13 @@ type Fetcher interface {
 type SessionEventKind string
 
 const (
-	EventUserInput             SessionEventKind = "user_input"              // 用户/上游传入的消息（包括 Steer/Queue）
-	EventModelCall             SessionEventKind = "model_call"              // 一次模型请求+响应
-	EventToolCall              SessionEventKind = "tool_call"               // 一次工具调用+结果（含被拒绝/被审批的情况）
-	EventToolAttemptStarted    SessionEventKind = "tool_attempt_started"    // 工具函数调用前持久化的执行意图
-	EventToolAttemptReconciled SessionEventKind = "tool_attempt_reconciled" // 操作员核对未知工具结果
-	EventStepBoundary          SessionEventKind = "step_boundary"           // ReAct 循环的步数边界，供回放时定位
+	EventUserInput                SessionEventKind = "user_input"                 // 用户/上游传入的消息（包括 Steer/Queue）
+	EventModelCall                SessionEventKind = "model_call"                 // 一次模型请求+响应
+	EventToolCall                 SessionEventKind = "tool_call"                  // 一次工具调用+结果（含被拒绝/被审批的情况）
+	EventToolAttemptStarted       SessionEventKind = "tool_attempt_started"       // 工具函数调用前持久化的执行意图
+	EventToolAttemptReconciled    SessionEventKind = "tool_attempt_reconciled"    // 操作员核对未知工具结果
+	EventStaleExecutionReconciled SessionEventKind = "stale_execution_reconciled" // 操作员核对 Steer 前的整体执行结果
+	EventStepBoundary             SessionEventKind = "step_boundary"              // ReAct 循环的步数边界，供回放时定位
 )
 
 // SessionEvent 是会话日志里的一条记录。Payload 的具体结构由 Kind 决定（docs/SESSION_LOG.md
@@ -265,6 +266,8 @@ const (
 type SessionEvent struct {
 	ID        string
 	SessionID string // 对应 kernel/session.Session.ID；子会话用 "job:step" 这种复合 ID
+	TraceID   string // active execution trace; empty for untraced/legacy events
+	SpanID    string // active execution span; empty for untraced/legacy events
 	Seq       int    // 同一 SessionID 内的序号，从 0 开始；回放按它排序，不依赖时间戳精度
 	Kind      SessionEventKind
 	Time      time.Time

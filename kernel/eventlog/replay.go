@@ -47,6 +47,15 @@ type UnknownToolAttempt struct {
 // 对于没有开始事件的调用，可以安全地重新考虑；并行轮次中已经完成的调用结果必须保留，
 // 避免重新发起整个 assistant 工具轮次而重复执行已完成的副作用。
 func Replay(events []api.SessionEvent) (ReplayResult, error) {
+	// Load returns the complete append-only session history. Since Logger assigns
+	// sequence numbers from zero and advances only after a successful append, a
+	// gap means durable history is missing. Replaying across it could mistake a
+	// missing tool-attempt event for proof that no side effect occurred.
+	for i, event := range events {
+		if event.Seq != i {
+			return ReplayResult{}, fmt.Errorf("session event sequence is incomplete at index %d: got seq %d", i, event.Seq)
+		}
+	}
 	var msgs []api.Message
 	// pending 保存当前工具轮次。完整结果可直接提交；部分结果只在没有未知副作用时
 	// 以占位工具消息补齐，避免重放已经成功执行过的并行调用。
@@ -56,6 +65,9 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 	for _, ev := range events {
 		switch ev.Kind {
 		case api.EventUserInput:
+			if pending != nil || len(started) > 0 {
+				return ReplayResult{}, fmt.Errorf("user input at seq %d interrupts an unfinished tool round", ev.Seq)
+			}
 			var p struct {
 				Text string `json:"text"`
 				Mode string `json:"mode"`
@@ -72,8 +84,10 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 
 		case api.EventModelCall:
 			var p struct {
-				Request  api.Request  `json:"request"`
-				Response api.Response `json:"response"`
+				Request        api.Request  `json:"request"`
+				Response       api.Response `json:"response"`
+				Accepted       *bool        `json:"accepted"`
+				ToolsAvailable *bool        `json:"tools_available"`
 			}
 			if err := json.Unmarshal(ev.Payload, &p); err != nil {
 				return ReplayResult{}, err
@@ -85,7 +99,15 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 				msgs = appendPartialToolRound(msgs, pending)
 				pending = nil
 			}
-			if len(p.Response.ToolCalls) == 0 {
+			// A provider response observed after cancellation is diagnostic evidence,
+			// not an accepted conversation turn. Legacy events omit Accepted and
+			// retain their historical accepted semantics.
+			if p.Accepted != nil && !*p.Accepted {
+				continue
+			}
+			// Explicit availability is authoritative for new events. Older logs do not
+			// carry this marker, so retain their historical tool-call replay semantics.
+			if len(p.Response.ToolCalls) == 0 || (p.ToolsAvailable != nil && !*p.ToolsAvailable) {
 				return ReplayResult{Messages: msgs, Complete: true, FinalAnswer: p.Response.Content}, nil
 			}
 			pending = &pendingToolRound{
@@ -185,7 +207,11 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 				continue
 			}
 			if !executed {
-				pending.notExecuted[p.ID] = notExecutedReason(p.Action, p.Approved)
+				reason := notExecutedReason(p.Action, p.Approved)
+				if reason == "" {
+					reason = "tool was not executed before interruption; it is safe to reconsider this call"
+				}
+				pending.notExecuted[p.ID] = reason
 			} else {
 				pending.results[p.ID] = p.Result
 			}
@@ -194,8 +220,17 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 				pending = nil
 			}
 
+		case api.EventStaleExecutionReconciled:
+			// Operator audit record about a prior generation; it is not conversation history.
+
 		case api.EventStepBoundary:
 			// 纯粹的标记，不影响回放逻辑（docs/SESSION_LOG.md 2.1节）。
+
+		default:
+			// Unknown event kinds may carry execution facts this version does not
+			// understand. Ignoring them could turn an incomplete history into a
+			// replayable one and repeat external side effects.
+			return ReplayResult{}, fmt.Errorf("unsupported session event kind %q at seq %d", ev.Kind, ev.Seq)
 		}
 	}
 

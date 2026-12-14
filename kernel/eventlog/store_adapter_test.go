@@ -38,6 +38,7 @@ func TestStoreAdapterAppendConvertsPayloadWithoutDoubleEncoding(t *testing.T) {
 	ev := api.SessionEvent{
 		ID: "ev-1", SessionID: "job-1", Seq: 0, Kind: api.EventUserInput,
 		Time: time.Now(), Payload: payload,
+		TraceID: "trace-adapter", SpanID: "span-adapter",
 	}
 	if err := a.Append(context.Background(), ev); err != nil {
 		t.Fatalf("Append failed: %v", err)
@@ -56,12 +57,15 @@ func TestStoreAdapterAppendConvertsPayloadWithoutDoubleEncoding(t *testing.T) {
 	if rows[0].Kind != "user_input" {
 		t.Errorf("expected Kind=%q, got %q", "user_input", rows[0].Kind)
 	}
+	if rows[0].TraceID != "trace-adapter" || rows[0].SpanID != "span-adapter" {
+		t.Errorf("trace IDs were not mapped to storage row: %+v", rows[0])
+	}
 }
 
 func TestStoreAdapterLoadConvertsRowsBackToSessionEvents(t *testing.T) {
 	b := newMemBackend()
 	b.rows["job-2"] = []Row{
-		{ID: "ev-1", SessionID: "job-2", Seq: 0, Kind: "model_call", Time: time.Now(), Payload: `{"a":1}`},
+		{ID: "ev-1", SessionID: "job-2", Seq: 0, Kind: "model_call", Time: time.Now(), Payload: `{"a":1}`, TraceID: "trace-load", SpanID: "span-load"},
 	}
 	a := StoreAdapter{Backend: b}
 
@@ -77,6 +81,9 @@ func TestStoreAdapterLoadConvertsRowsBackToSessionEvents(t *testing.T) {
 	}
 	if string(got[0].Payload) != `{"a":1}` {
 		t.Errorf("expected Payload=%q, got %q", `{"a":1}`, string(got[0].Payload))
+	}
+	if got[0].TraceID != "trace-load" || got[0].SpanID != "span-load" {
+		t.Errorf("trace IDs were not restored from storage row: %+v", got[0])
 	}
 }
 

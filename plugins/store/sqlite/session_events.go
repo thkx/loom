@@ -15,9 +15,8 @@ import (
 // AppendEvent 在一个事务中写入 raw session event 和脱敏 search projection。
 // session_events 是只追加的日志（docs/SESSION_LOG.md 的核心设计原则），所以这里没有
 // ON CONFLICT 覆盖逻辑——和 SaveStep/Put 不一样，
-// 同一个 (session_id, seq) 理论上不应该被写两次；如果调用方真的传了重复的
-// (session_id, seq)，让它用主键 ID 冲突的方式报错，而不是静默覆盖，这样能第一时间
-// 发现调用方的序号分配逻辑有 bug，而不是悄悄丢失一条历史记录。
+// 同一个 (session_id, seq) 理论上不应该被写两次；唯一索引会拒绝重复序号，
+// 主键则拒绝重复事件 ID。两种冲突都必须显式报错，不能静默覆盖历史记录。
 func (s *Store) AppendEvent(e eventlog.Row) error {
 	ts := e.Time
 	if ts.IsZero() {
@@ -29,9 +28,9 @@ func (s *Store) AppendEvent(e eventlog.Row) error {
 	}
 	defer tx.Rollback()
 
-	if _, err := tx.Exec(`INSERT INTO session_events(id,session_id,seq,kind,ts,payload)
-		VALUES(?,?,?,?,?,?)`,
-		e.ID, e.SessionID, e.Seq, e.Kind, ts.UnixMilli(), e.Payload); err != nil {
+	if _, err := tx.Exec(`INSERT INTO session_events(id,session_id,seq,kind,ts,payload,trace_id,span_id)
+		VALUES(?,?,?,?,?,?,?,?)`,
+		e.ID, e.SessionID, e.Seq, e.Kind, ts.UnixMilli(), e.Payload, e.TraceID, e.SpanID); err != nil {
 		return err
 	}
 	var rowid int64
@@ -48,7 +47,7 @@ func (s *Store) AppendEvent(e eventlog.Row) error {
 // LoadEvents 按 session_id 读出全部事件，按 seq 升序——docs/SESSION_LOG.md 第2.2节：
 // 一个会话的事件量级不会大到需要分页，这里不做范围查询/LIMIT。
 func (s *Store) LoadEvents(sessionID string) ([]eventlog.Row, error) {
-	rows, err := s.DB.Query(`SELECT id, session_id, seq, kind, ts, payload
+	rows, err := s.DB.Query(`SELECT id, session_id, seq, kind, ts, payload, trace_id, span_id
 		FROM session_events WHERE session_id=? ORDER BY seq ASC`, sessionID)
 	if err != nil {
 		return nil, err
@@ -58,7 +57,7 @@ func (s *Store) LoadEvents(sessionID string) ([]eventlog.Row, error) {
 	for rows.Next() {
 		var r eventlog.Row
 		var ts int64
-		if err := rows.Scan(&r.ID, &r.SessionID, &r.Seq, &r.Kind, &ts, &r.Payload); err != nil {
+		if err := rows.Scan(&r.ID, &r.SessionID, &r.Seq, &r.Kind, &ts, &r.Payload, &r.TraceID, &r.SpanID); err != nil {
 			return nil, err
 		}
 		r.Time = time.UnixMilli(ts)
