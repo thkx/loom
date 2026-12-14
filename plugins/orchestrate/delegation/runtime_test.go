@@ -615,14 +615,14 @@ func TestRuntimeRejectsConcurrentDelegationForSameChildJob(t *testing.T) {
 	}
 	first := Runtime{
 		Store: store, Children: firstChild, JobLock: firstLock,
-		Policy: RuntimePolicy{MaxTasks: 1, MaxConcurrent: 1},
+		Policy:        RuntimePolicy{MaxTasks: 1, MaxConcurrent: 1},
 		ValidateAgent: func(string) error { return nil },
 		NewJobID:      func() string { return "stable-child-job" },
 	}
 	secondChildren := &fakeChildren{runs: map[string]int{}}
 	second := Runtime{
 		Store: store, Children: secondChildren, JobLock: secondLock,
-		Policy: RuntimePolicy{MaxTasks: 1, MaxConcurrent: 1},
+		Policy:        RuntimePolicy{MaxTasks: 1, MaxConcurrent: 1},
 		ValidateAgent: func(string) error { return nil },
 		NewJobID:      func() string { return "stable-child-job" },
 	}
