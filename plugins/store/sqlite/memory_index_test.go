@@ -454,12 +454,9 @@ func TestRebuildEventSearchIndexAcrossStoreInstances(t *testing.T) {
 		}
 	}
 
-	// A final rebuild makes the assertion independent of which concurrent
-	// rebuild committed last, while still requiring every concurrent operation
-	// above to succeed without losing an append.
-	if err := first.RebuildEventSearchIndex(); err != nil {
-		t.Fatalf("final projection reconciliation: %v", err)
-	}
+	// Do not run a final rebuild here: the assertions below must verify that
+	// concurrent appends and rebuilds leave the live FTS index synchronized,
+	// rather than allowing a cleanup rebuild to hide stale-index races.
 
 	var rawCount, projectionCount int
 	if err := first.DB.QueryRow("SELECT COUNT(*) FROM session_events WHERE session_id=?", "job-rebuild-multi:step").Scan(&rawCount); err != nil {
