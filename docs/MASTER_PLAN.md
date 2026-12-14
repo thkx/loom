@@ -338,3 +338,14 @@ The roadmap is a stable baseline, not a substitute for engineering judgment. New
 - [ ] Refresh CI for the exact heads selected for integration.
 
 **P0 outcome so far:** PR/branch topology is now sufficiently mapped to avoid treating all open PRs as independent tasks. The next work is semantic comparison and integration-candidate selection, not opening more feature branches. Detailed evidence and the proposed order are in [PR_BRANCH_AUDIT_2026-12-15.md](PR_BRANCH_AUDIT_2026-12-15.md).
+
+
+## 6.6 Artifact contract review (2026-12-15)
+
+- [x] Compare #28 capture API/schema with #29's workspace-scoped capture design.
+- [x] Compare #30/#31 bounded read implementations and search normalization.
+- [!] #28 and #29 overlap but are not ancestry-compatible; verify deletion/GC and referential-integrity guarantees before choosing the #29 design as replacement.
+- [x] Identify #31's ASCII query normalization as consistent with SQLite built-in `lower()`; #30's Go Unicode lowercasing does not match SQLite's default behavior.
+- [ ] Review artifact deletion, workspace purge, read/search tests, and external call sites before selecting #29/#31 integration candidates.
+
+**PR #112 CI:** The previous head `4a67344...` passed 8/8 jobs. The updated head `26e2d5b...` has run `49419041126` in progress; the latest poll showed one cancelled Windows ARM64 job and other jobs still running. Do not reuse the prior head's green result as evidence for the new head.
