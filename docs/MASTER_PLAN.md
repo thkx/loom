@@ -314,3 +314,15 @@ At each meaningful engineering milestone:
 - Never mark DONE without evidence for the stated acceptance criteria.
 
 The roadmap is a stable baseline, not a substitute for engineering judgment. New evidence may change priorities or design; such changes must be explained and recorded here.
+
+
+## 6.4 EventLog and Trace branch review (2026-12-15)
+
+- [x] Compare #54/#106 EventLog Logger and Trace lifecycle implementations.
+- [x] Record #106's durable TraceID/SpanID event correlation, event-ID fallback, append-sequence refresh, model-call acceptance metadata, synchronized span termination, exporter panic isolation, and resume trace continuity.
+- [ ] Verify associated tests and call sites for each behavior, including backward-compatible replay and trace privacy.
+- [ ] Continue review of the remaining differing shared paths and the 21 #54-only ancestry commits.
+
+**CI update:** PR #112 head `4a6734483bde07317f4b85525d76184b548e19ae`, run `49332554485`, completed successfully with 8/8 jobs passing (Go checks, Chromium browser E2E, and six platform cross-builds). PR #112 remains open, Draft, and unmerged.
+
+**Integration implication:** #106 has meaningful reliability improvements in EventLog/Trace, while the previously recorded Steer/Resume differences remain unresolved. The canonical integration decision must preserve the former and close the latter; neither branch should be accepted solely on size, commit count, or CI status.
