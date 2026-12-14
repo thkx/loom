@@ -514,3 +514,34 @@ The reviewed trace/runtime line is a dependency stack:
 The chain root is not yet established: #100 targets `docs/agent-observability-foundation-v1`. The branch owning that root and the remaining privacy/trace patches must be checked before publishing a final integration sequence. All listed PRs remain open/unmerged.
 
 **Updated P0 judgment:** runtime-reliability mechanics and focused UI/lifecycle checks are now reviewed with green exact-head CI. P0 remains open only for the bounded integration-baseline work: identify the intended root, reconcile #105/#108 privacy scope, account for #107–#111, and publish the exact dependency-preserving integration sequence. No code PR was merged or closed.
+
+
+## 2026-12-15 correction: upstream root is #54, but #54/#106 heads diverge
+
+The trace/runtime branch chain was followed upstream beyond #100:
+
+`main` → #54 → #56 → #59 → #60 → #63 → #65 → #70 → #71 → #72 → #73 → #74 → #75 → #76 → #77 → #78 → #79 → #80 → #81 → #82 → #83 → #84 → #87 → #89 → #90 → #91 → #92 → #93 → #94 → #95 → #96 → #97 → #98 → #99 → #100 → #101 → #103 → #104 → #106.
+
+This list records the direct base/head ownership chain found by resolving each PR's base branch to the PR that owns that branch; skipped PR numbers are not implied to be dependencies.
+
+### Current-head comparison
+
+- #54 base: `main`; head: `158c74cd2254358f90f14c7b26f0dd72aef8ec6b`.
+- #54 is 177 commits ahead of `main`, 0 behind.
+- #106 head: `74d05b71c234452317ae533423a0d18894caba72`.
+- Comparing current #54 branch → #106: **diverged**, #106 ahead by 900 and behind by 21; merge base `0d3a7dc74cae36f22169865cf7f809123284f276`.
+- This matches the previously recorded 21 #54-only ancestry commits. The branch chain originated from an earlier #54 base; #54 subsequently advanced, so the current heads are not fast-forward compatible.
+
+### Semantic reconciliation status
+
+The 21 #54-only commits were reviewed by behavior group:
+- workspace-safe Resume/recovery;
+- Steer/reset serialization, durable atomicity, and generation-aware event replay;
+- terminal Job lifecycle;
+- formatting-only changes.
+
+#106 has a newer generation-fenced DAG transition architecture and tests covering the principal reset/replay/workspace contracts. The remaining concrete generic-error-after-side-effect gap was addressed in #113; its exact-head CI passed 8/8. PR #114 adds terminal UI privacy/bounds tests and its exact-head CI passed 8/8.
+
+This does **not** make #106 a commit-level descendant or a proven behavioral superset of current #54. The correct integration approach is to reconcile the 21 contracts against the newer implementation, then validate the combined result. Do not blindly cherry-pick all 21 historical commits, and do not merge the current #106 head directly into #54/main without a controlled integration strategy.
+
+**Updated P0 exit gate:** root identified (#54 on main); reliability contracts reviewed; #113/#114 exact-head CI green. Still required: document and validate the #54↔#106 reconciliation method, decide #105/#108 privacy overlap, and account for #107–#111 and #112–#114 in the final stack. No merge or close action performed.
