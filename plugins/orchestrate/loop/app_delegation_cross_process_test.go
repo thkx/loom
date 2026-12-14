@@ -2,8 +2,8 @@ package loop
 
 import (
 	"context"
-	"errors"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,8 +13,8 @@ import (
 	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/kernel/coord"
 	"github.com/thkx/loom/kernel/eventlog"
-	"github.com/thkx/loom/kernel/plugin"
 	"github.com/thkx/loom/kernel/perm"
+	"github.com/thkx/loom/kernel/plugin"
 	"github.com/thkx/loom/kernel/session"
 	"github.com/thkx/loom/plugins/llm/router"
 	"github.com/thkx/loom/plugins/orchestrate/delegation"
@@ -247,7 +247,6 @@ func TestDelegationRecoveryUsesDurableChildResultAcrossProcesses(t *testing.T) {
 	}
 }
 
-
 // TestDelegationUnknownToolOutcomeProcessHelper seeds an interrupted child whose
 // external side effect happened after the durable attempt-start event.
 func TestDelegationUnknownToolOutcomeProcessHelper(t *testing.T) {
@@ -356,7 +355,7 @@ func seedUnknownToolOutcomeForProcessRecovery(t *testing.T, store *sqlite.Store,
 	toolCall := api.ToolCall{
 		ID: "side-effect-call", Type: "function",
 		Function: struct {
-			Name string `json:"name"`
+			Name      string `json:"name"`
 			Arguments string `json:"arguments"`
 		}{Name: "charge_account", Arguments: "{\"amount\":\"10\"}"},
 	}
