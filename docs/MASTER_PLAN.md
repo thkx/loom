@@ -397,3 +397,14 @@ The roadmap is a stable baseline, not a substitute for engineering judgment. New
 - [ ] If green, include PR #113 in the proposed integration stack; do not merge without explicit authorization.
 
 PR #113: [fix: block stale Agent failures after Steer](https://github.com/thkx/loom/pull/113). Head `edafa640...`; CI run `49419703117` is in progress.
+
+
+## 6.11 P0 follow-up validation (2026-12-15)
+
+- [x] PR #113 exact head `edafa640e05d6be20e03c6f81a9f6d54cc04e195` CI run `49419790440`: **8/8 jobs passed** (Chromium E2E, Go checks/race tests, and six platform cross-builds).
+- [x] Confirm #113 remains Draft/open/unmerged; no integration action taken.
+- [x] Confirm completed Job reports are retrievable without Resume through the read-only `/ui/execution?job=<id>` page; `ExecutionJob` loads persisted report data and the page renders a Final result section.
+- [ ] Confirm terminal-result retrieval test coverage and whether CLI needs a dedicated result command.
+- [ ] Finish stale-reconciliation edge-case review, ResetSteps serialization contract review, and Worker lease/cross-process recovery review.
+
+**P0 judgment:** The concrete late-generic-error-after-Steer duplicate-side-effect blocker is fixed on the candidate branch and exact-head CI is green. P0 is not yet closed: integration semantics and remaining Worker/reconciliation contracts still need review. No PR has been merged or closed.
