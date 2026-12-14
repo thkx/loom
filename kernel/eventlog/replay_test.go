@@ -102,6 +102,30 @@ func TestReplayStopsAtFinalAnswerAndMarksComplete(t *testing.T) {
 	}
 }
 
+func TestReplayTreatsToolCallsWithoutAdvertisedToolsAsFinal(t *testing.T) {
+	tool := toolCall("ignored-call", "unavailable_tool", `{}`)
+	events := []api.SessionEvent{
+		{Seq: 0, Kind: api.EventUserInput, Payload: mustJSON(t, map[string]string{"text": "answer this", "mode": "queue"})},
+		{Seq: 1, Kind: api.EventModelCall, Payload: mustJSON(t, struct {
+			Request  api.Request  `json:"request"`
+			Response api.Response `json:"response"`
+		}{
+			Request:  api.Request{Tools: nil},
+			Response: api.Response{Content: "completed without tools", ToolCalls: []api.ToolCall{tool}},
+		})},
+	}
+	got, err := Replay(events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Complete || got.FinalAnswer != "completed without tools" {
+		t.Fatalf("Replay = complete:%t answer:%q; want completed final response", got.Complete, got.FinalAnswer)
+	}
+	if len(got.Messages) != 1 || got.Messages[0].Role != "user" {
+		t.Fatalf("unexpected replay history: %+v", got.Messages)
+	}
+}
+
 func TestReplayCompletesAFullToolRoundIntoAssistantAndToolMessages(t *testing.T) {
 	tc := toolCall("call-1", "read_file", `{"path":"a.txt"}`)
 	events := []api.SessionEvent{
