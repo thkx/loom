@@ -86,7 +86,8 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			var p struct {
 				Request  api.Request  `json:"request"`
 				Response api.Response `json:"response"`
-				Accepted *bool        `json:"accepted"`
+				Accepted       *bool        `json:"accepted"`
+				ToolsAvailable *bool        `json:"tools_available"`
 			}
 			if err := json.Unmarshal(ev.Payload, &p); err != nil {
 				return ReplayResult{}, err
@@ -104,7 +105,9 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			if p.Accepted != nil && !*p.Accepted {
 				continue
 			}
-			if len(p.Response.ToolCalls) == 0 || len(p.Request.Tools) == 0 {
+			// Explicit availability is authoritative for new events. Older logs do not
+			// carry this marker, so retain their historical tool-call replay semantics.
+			if len(p.Response.ToolCalls) == 0 || (p.ToolsAvailable != nil && !*p.ToolsAvailable) {
 				return ReplayResult{Messages: msgs, Complete: true, FinalAnswer: p.Response.Content}, nil
 			}
 			pending = &pendingToolRound{
