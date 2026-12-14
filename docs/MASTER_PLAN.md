@@ -280,6 +280,18 @@ PR/CI statuses must be refreshed against current head SHAs before any integratio
 
 **Updated assessment:** #44 is superseded by #54 at the commit-graph and changed-path level, but no PR has been closed. #106 has broader changed-path coverage than #54, and the principal behavior from #54's 21 non-ancestor commits appears in #106's source and tests. However, 38 shared files differ at blob level, so #106 is not yet proven to be a strict semantic superset. Integration baseline remains unresolved.
 
+## 6.3 Targeted branch regression findings (2026-12-15)
+
+- [x] Compare #54 and #106 Resume and Steer implementations.
+- [!] #106 Steer reset currently lacks #54's explicit affected-running-step rejection.
+- [!] #106 SQLite reset contract is keyed by Job/Step IDs and does not compare the expected Step definition/generation as #54 does.
+- [ ] Add equivalent atomic rollback tests for #106's persistent Steer path.
+- [ ] Restore or replace generation-preservation coverage for changed/reintroduced Step IDs.
+- [ ] Decide whether Resume on a completed Job returns its persisted result or rejects terminal state; align tests and docs.
+- [ ] Resolve these differences before accepting #106 as canonical baseline.
+
+These findings are recorded in [PR_BRANCH_AUDIT_2026-12-15.md](PR_BRANCH_AUDIT_2026-12-15.md). They are integration blockers, not permission to blindly transplant #54 code: the #106 branch also contains a DAG registry/replan transition barrier, so the final fix must preserve that protection while restoring the missing safety guarantees.
+
 ## 7. Immediate execution queue
 
 1. Complete the full open-PR inventory and paginate all results.
