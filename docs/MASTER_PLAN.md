@@ -408,3 +408,17 @@ PR #113: [fix: block stale Agent failures after Steer](https://github.com/thkx/l
 - [ ] Finish stale-reconciliation edge-case review, ResetSteps serialization contract review, and Worker lease/cross-process recovery review.
 
 **P0 judgment:** The concrete late-generic-error-after-Steer duplicate-side-effect blocker is fixed on the candidate branch and exact-head CI is green. P0 is not yet closed: integration semantics and remaining Worker/reconciliation contracts still need review. No PR has been merged or closed.
+
+
+## 6.12 Worker and Step-reset audit (2026-12-15)
+
+- [x] Worker acquires Job lease before queue claim and retains it through execution.
+- [x] Recovery revalidates Job lifecycle and Workspace identity after lease acquisition.
+- [x] Release failure is fail-stop; callbacks cannot delay lease cleanup/intake shutdown.
+- [x] Cross-process subprocess tests cover Worker claim/run crash recovery.
+- [x] SQLite ResetSteps is transactional; SaveStepAtGeneration is update-only CAS.
+- [x] Record operational shutdown behavior: dispatched work drains on service cancellation; configure JobTimeout if bounded shutdown is required.
+- [ ] Do not claim cross-process DAG Steer support: runningDAGs is process-local. A future shared-Job Steer command needs explicit coordination and durable intent.
+- [ ] Confirm focused terminal-result UI rendering test, then close P0 review.
+
+**Boundary decision:** Local multi-process Worker execution/recovery is protected by the DB-derived FileLock. DAG Steer is currently a process-local operation against the live in-memory DAG and is not a distributed coordination API. Preserve this distinction in product and architecture claims.
