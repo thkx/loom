@@ -104,7 +104,7 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			if p.Accepted != nil && !*p.Accepted {
 				continue
 			}
-			if len(p.Response.ToolCalls) == 0 {
+			if len(p.Response.ToolCalls) == 0 || len(p.Request.Tools) == 0 {
 				return ReplayResult{Messages: msgs, Complete: true, FinalAnswer: p.Response.Content}, nil
 			}
 			pending = &pendingToolRound{
