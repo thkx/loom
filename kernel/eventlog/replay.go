@@ -136,11 +136,13 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			if _, exists := started[p.ID]; exists {
 				return ReplayResult{}, fmt.Errorf("duplicate tool attempt-start for call %q", p.ID)
 			}
-			if _, exists := pending.results[p.ID]; exists {
-				return ReplayResult{}, fmt.Errorf("tool attempt-start for already completed call %q", p.ID)
-			}
-			if _, exists := pending.notExecuted[p.ID]; exists {
-				return ReplayResult{}, fmt.Errorf("tool attempt-start for already resolved call %q", p.ID)
+			if pending != nil {
+				if _, exists := pending.results[p.ID]; exists {
+					return ReplayResult{}, fmt.Errorf("tool attempt-start for already completed call %q", p.ID)
+				}
+				if _, exists := pending.notExecuted[p.ID]; exists {
+					return ReplayResult{}, fmt.Errorf("tool attempt-start for already resolved call %q", p.ID)
+				}
 			}
 			p.StartedAt = ev.Time
 			started[p.ID] = p
