@@ -150,10 +150,11 @@ func (l *Logger) LogModelCall(ctx context.Context, req api.Request, resp api.Res
 // and remain accepted for backward compatibility.
 func (l *Logger) LogModelCallWithAcceptance(ctx context.Context, req api.Request, resp api.Response, accepted bool) error {
 	return l.append(ctx, api.EventModelCall, struct {
-		Request  api.Request  `json:"request"`
-		Response api.Response `json:"response"`
-		Accepted bool         `json:"accepted"`
-	}{Request: req, Response: resp, Accepted: accepted})
+		Request        api.Request  `json:"request"`
+		Response       api.Response `json:"response"`
+		Accepted       bool         `json:"accepted"`
+		ToolsAvailable bool         `json:"tools_available"`
+	}{Request: req, Response: resp, Accepted: accepted, ToolsAvailable: len(req.Tools) > 0})
 }
 
 // LogToolCall 明确记录工具函数是否实际执行；兼容旧调用方，executed=true 也视为已返回。
