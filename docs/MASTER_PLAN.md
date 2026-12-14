@@ -490,3 +490,15 @@ Current graph evidence:
 **Integration decision:** #54 remains the root integration candidate on `main`. #106 is a later, heavily stacked candidate that must be reconciled with the current #54 head while preserving the reviewed 21-commit behavioral contracts. Do not merge #106 directly into #54 or main based only on its current green CI. The final integration plan must choose a controlled rebase/merge/port strategy and prove the resulting combined head with full CI.
 
 The ancestry root is therefore known; the remaining P0 work is no longer “find the root.” It is to complete the bounded semantic reconciliation of #54 and #106, then account for sibling patches (#105 and #107–#114) in a dependency-preserving sequence. P0 remains IN_PROGRESS until that sequence is explicit and verifiable.
+
+
+## 6.15 Privacy patch deduplication: #105 vs #108 (2026-12-15)
+
+- [x] Compare the #105 and #108 changed-file sets and inspect both `kernel/trace/trace.go` implementations and tests.
+- [x] Confirm their core privacy behavior is equivalent: sensitive/payload-like attribute keys are dropped, scalar strings are redacted and capped, non-scalar values are rejected, and error spans retain stable error classes rather than raw error text.
+- [x] Confirm #108 additionally protects exporter panics, exposes active SpanID, and has fallback ID uniqueness/width coverage.
+- [x] Port #105's missing observability-documentation statement into the #108 branch, commit `3e433c384abae95106f248d1815c580f40d7f1ee`.
+- [ ] Re-run exact-head CI for the updated #108 branch before accepting the combined patch.
+- [ ] Keep #105 open pending final accounting; do not merge both implementations or close either PR automatically.
+
+**Candidate selection:** Prefer #108 as the privacy implementation because it contains the same core privacy filtering plus additional exporter/ID safety. Preserve #105's documentation contract in #108. This is a candidate integration decision, not merge authorization.
