@@ -391,7 +391,7 @@ func seedUnknownToolOutcomeForProcessRecovery(t *testing.T, store *sqlite.Store,
 	}{Response: api.Response{ToolCalls: []api.ToolCall{{
 		ID: callID, Type: "function",
 		Function: struct {
-			Name string `json:"name"`
+			Name      string `json:"name"`
 			Arguments string `json:"arguments"`
 		}{Name: "delegate_tasks", Arguments: mustJSON(t, struct {
 			Plan delegation.Plan `json:"plan"`
