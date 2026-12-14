@@ -255,6 +255,19 @@ This snapshot is intentionally conservative. It records evidence known at plan c
 
 PR/CI statuses must be refreshed against current head SHAs before any integration decision. A historical green run is not evidence for a later changed head.
 
+## 6.1 P0 audit progress (2026-12-15)
+
+- [x] Enumerate all open PRs: **92** returned across the complete open-PR listing.
+- [x] Enumerate repository branches: **120** returned across two pages.
+- [x] Record the major PR ancestry groups and integration anchors in [PR_BRANCH_AUDIT_2026-12-15.md](PR_BRANCH_AUDIT_2026-12-15.md).
+- [x] Compare `main`, #44, #54, and #106 at the commit-graph level.
+- [ ] Explain the #54/#106 divergence: #54 has 21 commits not contained in #106; #106 reports 900 commits ahead of #54 from their merge base.
+- [ ] Compare #44 and #54 changed trees and verify whether #54 fully subsumes the reliability candidate.
+- [ ] Inspect all sibling PR patches for duplicates, superseded variants, and unaccounted changes.
+- [ ] Refresh CI evidence against current head SHAs for the candidate integration sequence.
+
+**Finding:** #54 is a strict descendant of #44 (147 commits ahead, 0 behind), but #106 is not a clean fast-forward descendant of #54. Therefore the integration baseline remains **unresolved**. No PR has been merged or closed as part of this audit.
+
 ## 7. Immediate execution queue
 
 1. Complete the full open-PR inventory and paginate all results.
