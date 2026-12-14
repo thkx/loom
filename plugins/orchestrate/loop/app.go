@@ -19,6 +19,7 @@ import (
 	"fmt"
 	mathrand "math/rand"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -1087,11 +1088,21 @@ func lastOutput(d *dag.DAG) string {
 			depended[dep] = true
 		}
 	}
-	var out []string
+	// Resume reconstructs DAG steps from a map, whose iteration order is not
+	// stable. Sort terminal steps by their durable IDs so the same completed
+	// Step outputs always produce the same Job result before and after resume.
+	terminal := make([]*dag.Step, 0, len(d.Steps))
 	for _, s := range d.Steps {
 		if !depended[s.ID] {
-			out = append(out, s.Output)
+			terminal = append(terminal, s)
 		}
+	}
+	sort.Slice(terminal, func(i, j int) bool {
+		return terminal[i].ID < terminal[j].ID
+	})
+	var out []string
+	for _, s := range terminal {
+		out = append(out, s.Output)
 	}
 	return strings.Join(out, "\n\n")
 }
