@@ -455,3 +455,56 @@ func TestReplayRejectsUserInputInsideUnfinishedToolRound(t *testing.T) {
 		t.Fatalf("expected interrupted tool round to fail closed, got %v", err)
 	}
 }
+
+
+func TestReplayRejectsDuplicateToolAttemptStart(t *testing.T) {
+	call := toolCall("call-duplicate", "publish", `{}`)
+	started := api.SessionEvent{Kind: api.EventToolAttemptStarted, Payload: mustJSON(t, map[string]any{
+		"id": call.ID, "name": "publish", "args": "{}",
+	})}
+	events := []api.SessionEvent{
+		modelCallEvent(t, 0, "", []api.ToolCall{call}),
+		started,
+		{Kind: api.EventToolAttemptStarted, Payload: started.Payload},
+	}
+	events[2].Seq = 2
+	events[1].Seq = 1
+	if _, err := Replay(events); err == nil || !strings.Contains(err.Error(), "duplicate tool attempt-start") {
+		t.Fatalf("expected duplicate attempt-start to fail closed, got %v", err)
+	}
+}
+
+func TestReplayRejectsDuplicateCompletedToolResult(t *testing.T) {
+	call := toolCall("call-duplicate-result", "publish", `{}`)
+	start := api.SessionEvent{Kind: api.EventToolAttemptStarted, Payload: mustJSON(t, map[string]any{
+		"id": call.ID, "name": "publish", "args": "{}",
+	})}
+	result := api.SessionEvent{Kind: api.EventToolCall, Payload: mustJSON(t, map[string]any{
+		"id": call.ID, "result": "published", "executed": true, "completed": true,
+	})}
+	events := []api.SessionEvent{
+		modelCallEvent(t, 0, "", []api.ToolCall{call}),
+		start,
+		result,
+		result,
+	}
+	events[1].Seq, events[2].Seq, events[3].Seq = 1, 2, 3
+	if _, err := Replay(events); err == nil || !strings.Contains(err.Error(), "duplicate tool result") {
+		t.Fatalf("expected duplicate completed result to fail closed, got %v", err)
+	}
+}
+
+func TestReplayRejectsAttemptStartAfterCompletedResult(t *testing.T) {
+	call := toolCall("call-start-after-result", "publish", `{}`)
+	result := api.SessionEvent{Kind: api.EventToolCall, Payload: mustJSON(t, map[string]any{
+		"id": call.ID, "result": "published", "executed": true, "completed": true,
+	})}
+	start := api.SessionEvent{Kind: api.EventToolAttemptStarted, Payload: mustJSON(t, map[string]any{
+		"id": call.ID, "name": "publish", "args": "{}",
+	})}
+	events := []api.SessionEvent{modelCallEvent(t, 0, "", []api.ToolCall{call}), result, start}
+	events[1].Seq, events[2].Seq = 1, 2
+	if _, err := Replay(events); err == nil || !strings.Contains(err.Error(), "already completed") {
+		t.Fatalf("expected attempt after completion to fail closed, got %v", err)
+	}
+}
