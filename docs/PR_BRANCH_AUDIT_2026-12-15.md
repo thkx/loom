@@ -433,3 +433,40 @@ The earlier question about whether completed results can be retrieved without Re
 - [ ] Verify the complete stale reconciliation test matrix and all failure/partial-write cases.
 - [ ] Decide whether `ResetSteps` needs expected-generation preconditions beyond the current Job lock, DAG mutex, and generation-CAS discipline.
 - [ ] Finish the remaining Worker lease/recovery and cross-process lifecycle review.
+
+
+## 2026-12-15 follow-up: Worker lease and Step reset contract
+
+### Worker lease lifecycle review
+
+Reviewed `plugins/orchestrate/worker/worker.go`, `plugins/orchestrate/worker/worker_test.go`, and `kernel/coord/lock.go`.
+
+Confirmed:
+- Worker acquires a per-Job lease before the durable queue claim and holds it through runner completion.
+- Recovery candidates are treated as hints: after acquiring the lease, Worker re-reads Job status and Workspace identity/path before calling Resume.
+- Queue claim loss/error releases the lease; execution cleanup releases it after runner completion.
+- Lease release failure is fail-stop: intake stops, Worker returns the release error, and it does not continue claiming more Jobs.
+- Error callbacks are not allowed to hold the lease or block the Worker's fail-stop path.
+- FileLock is derived from the canonical SQLite database path, uses OS file locks, and is released by the kernel on process exit. Its documented guarantee is local processes sharing the same local DB; network filesystems and hard-link aliases are explicitly outside scope.
+- Existing tests cover real subprocess crash/recovery after claim and during a running model call, workspace mismatch rejection, locked-candidate scan fairness, failed recovery no-hot-retry, release failure fail-stop, and blocked OnError callbacks.
+
+### Shutdown semantics
+
+Worker intentionally uses `context.WithoutCancel(ctx)` for already-dispatched work: cancellation stops intake, then waits for active Jobs to finish. This is graceful-drain behavior, not immediate cancellation. `JobTimeout` is the only per-Job upper bound when configured; if it is zero and a runner never returns, shutdown can wait indefinitely. This is a documented operational tradeoff to preserve active work, not currently classified as a correctness bug. Operations guidance should make the timeout choice explicit.
+
+### ResetSteps / generation review
+
+- SQLite `ResetSteps` runs all requested Step updates in one transaction, increments generation, resets status/output/error, and checks every row exists before commit. A missing row or SQL error rolls the whole transaction back.
+- Execution writes use `SaveStepAtGeneration` update-only CAS; stale generations cannot overwrite or resurrect a Step.
+- Runtime Steer targets the in-memory running DAG under `App.dagMu`; it serializes against in-process replanning and calls `DAG.ResetPersistently`, which holds the DAG mutex across the durable transaction and only then updates memory.
+- The Store reset method itself does not accept expected prior generations. That is currently protected by the single in-process DAG registry / replan critical section for supported runtime Steer paths, while execution result writes are independently generation-fenced.
+- Remaining limitation to track before multi-process shared-Job Steer: the current running-DAG registry is process-local. A different process cannot safely steer an active DAG by merely calling this API; it has no shared DAG object and must not mutate Step rows directly. Cross-process Steer requires a future explicit coordination/command protocol, not just adding a generation predicate.
+- The ResetPersistently interface assumes a conforming resetter returns a generation for every requested ID. SQLite satisfies this; a custom implementation violating the contract could commit durable changes before the DAG detects an incomplete result map. Keep this contract explicit for future Store implementations.
+
+### Updated P0 judgment
+
+- [x] Worker lease acquisition / release / fail-stop paths reviewed against code and tests.
+- [x] SQLite reset transaction and generation-CAS behavior reviewed.
+- [x] Confirmed graceful shutdown drains active jobs and can wait indefinitely when JobTimeout is disabled.
+- [ ] Before P0 closure, complete the remaining cross-process lifecycle boundary review and add/confirm a focused terminal-result rendering test.
+- [ ] Multi-process Steer remains out of scope for current local Worker reliability baseline; do not imply distributed Steer support.
