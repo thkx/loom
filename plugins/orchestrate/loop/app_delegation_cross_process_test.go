@@ -266,6 +266,12 @@ func TestDelegationUnknownToolOutcomeProcessHelper(t *testing.T) {
 	case "seed":
 		seedUnknownToolOutcomeForProcessRecovery(t, store, markerPath)
 	case "recover":
+		// Both parent and child were active when the owning process exited.
+		// Recover the parent first, then the child, as a new process would
+		// observe their durable records after the previous process was lost.
+		if _, err := store.RecoverJob("parent-job"); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := store.RecoverJob("child-job"); err != nil {
 			t.Fatal(err)
 		}
@@ -315,6 +321,20 @@ func TestDelegationUnknownToolOutcomeProcessHelper(t *testing.T) {
 		}
 		if jobs != 2 {
 			t.Fatalf("recovery created a replacement child Job: jobs=%d", jobs)
+		}
+		parentStatus, err := store.JobStatus("parent-job")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if parentStatus != "failed" {
+			t.Fatalf("parent Job status after blocked recovery = %q, want failed (never done)", parentStatus)
+		}
+		childStatus, err := store.JobStatus("child-job")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if childStatus != "failed" {
+			t.Fatalf("child Job status after blocked recovery = %q, want failed pending reconciliation", childStatus)
 		}
 		data, err := os.ReadFile(markerPath)
 		if err != nil {
