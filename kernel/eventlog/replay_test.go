@@ -456,7 +456,6 @@ func TestReplayRejectsUserInputInsideUnfinishedToolRound(t *testing.T) {
 	}
 }
 
-
 func TestReplayRejectsDuplicateToolAttemptStart(t *testing.T) {
 	call := toolCall("call-duplicate", "publish", `{}`)
 	started := api.SessionEvent{Kind: api.EventToolAttemptStarted, Payload: mustJSON(t, map[string]any{
