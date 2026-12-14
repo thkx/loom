@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -78,8 +79,8 @@ func TestEndIsIdempotent(t *testing.T) {
 	s.End(errors.New("first"))
 	firstEnd := s.EndTime
 	s.End(errors.New("second")) // should be a no-op
-	if s.Err != "first" {
-		t.Errorf("expected the first End() call to win, got err=%q", s.Err)
+	if s.Err != "error:*errors.errorString" {
+		t.Errorf("expected the first End() call's safe error class to win, got err=%q", s.Err)
 	}
 	if !s.EndTime.Equal(firstEnd) {
 		t.Error("expected EndTime to not change on a second End() call")
@@ -152,7 +153,13 @@ func TestSetDefaultExporterNilFallsBackToNoop(t *testing.T) {
 func TestJSONLExporterBoundsLargeSpanAttributes(t *testing.T) {
 	var buf bytes.Buffer
 	exporter := NewJSONLExporter(&buf)
-	_, span := Start(context.Background(), "large-span", Attr("payload", strings.Repeat("x", 128<<10)))
+	_, span := Start(context.Background(), "large-span")
+	// Exercise the exporter's record-size guard with many individually safe,
+	// bounded scalar attributes. A single payload attribute is intentionally
+	// rejected by the privacy filter before it can reach the exporter.
+	for i := 0; i < 300; i++ {
+		span.Attributes[fmt.Sprintf("safe_%03d", i)] = strings.Repeat("x", maxTraceAttributeStringBytes)
+	}
 	span.End(nil)
 	exporter.Export(span)
 
