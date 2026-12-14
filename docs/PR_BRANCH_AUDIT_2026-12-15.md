@@ -364,3 +364,25 @@ A deeper read of the #106 head tests changes the earlier preliminary assessment.
 3. #106 deliberately rejects Resume for terminal Jobs; #54's older behavior returned the durable completed result for a done Job. This is an API contract change, not necessarily a reliability defect. Confirm CLI/UI callers have a separate way to retrieve completed results and document the intended contract.
 
 These are now the focused P0 questions. The broad earlier claim that #106 lacked atomic-reset and stale-success tests is superseded by this evidence.
+
+
+## Confirmed residual defect: late generic Agent error can reopen side-effecting work
+
+Source tracing found a concrete gap in the otherwise strong #106 generation-fenced Steer policy.
+
+1. `kernel/session/loop.go` can return a raw provider/model-call error after one or more tool calls have already completed and been durably logged. The tool calls themselves are correctly logged with durable attempt-start/result events, but a later `a.Call(ctx, req)` error at the next model turn is returned without `ErrToolOutcomeUnknown`.
+2. `dag.Executor.runOne` then enters its `fail` closure. If Steer has advanced the Step generation while the Agent was in flight, the generation-guarded transition is rejected.
+3. The stale-failure branch only blocks the current generation when `errMsg` is tagged `ErrRecoveryBlocked`. A raw provider error is not tagged, so the new generation remains Pending.
+4. `Executor.Run` waits for the old batch and then schedules Pending work again. The new generation has a different session ID, so its replay does not automatically reuse the old generation's completed tool results. The already-completed external tool side effect may therefore be repeated.
+
+This is a real safety gap in the current code path, not merely missing test coverage. Existing tests cover late success and explicitly unknown tool outcomes, but not a late generic Agent error after a completed side effect.
+
+### Required fix direction
+
+- Before allowing a stale failed generation to leave the new generation Pending, inspect the prior generation's durable EventLog.
+- If the old generation contains any completed tool execution, an unresolved attempt, malformed/unreadable history, or otherwise ambiguous side-effect evidence, mark the current generation `recovery-blocked` and require the existing operator reconciliation path.
+- Only permit automatic retry when durable history proves no side-effecting tool was executed (or when all attempts were explicitly reconciled as not executed).
+- Add a regression test where an Agent completes and logs a side-effecting tool, then the subsequent model call returns a generic provider error after Steer has advanced the generation. Assert the new generation is blocked and the Agent is not invoked again.
+- Add negative coverage proving a stale failure before any tool attempt can still be safely retried, if that is the chosen policy.
+
+**Integration status:** #106 remains the preferred architectural candidate, but this issue is a P0 reliability blocker. Do not accept its Steer/retry contract until fixed and tested.
