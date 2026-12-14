@@ -432,10 +432,17 @@ func (a *App) resumeSingleAgent(parent context.Context, jobID, task string) (str
 	if err != nil {
 		return "", a.finishJob(jobID, terminalJobStatus(err), a.sessionSpent(), nil, err)
 	}
-	if err := a.finishJob(jobID, "done", a.sessionSpent(), output, nil); err != nil {
+	if err := a.finishResumedSingleAgent(ctx, jobID, output); err != nil {
 		return "", err
 	}
 	return output, nil
+}
+
+func (a *App) finishResumedSingleAgent(ctx context.Context, jobID, output string) error {
+	if err := session.Checkpoint(ctx); err != nil {
+		return a.finishJob(jobID, terminalJobStatus(err), a.sessionSpent(), nil, err)
+	}
+	return a.finishJob(jobID, "done", a.sessionSpent(), output, nil)
 }
 
 // buildParentAgentFromJob is deliberately separate from the normal constructor so
