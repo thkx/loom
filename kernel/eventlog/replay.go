@@ -122,6 +122,21 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			if err := json.Unmarshal(ev.Payload, &p); err != nil {
 				return ReplayResult{}, err
 			}
+			if strings.TrimSpace(p.ID) == "" {
+				return ReplayResult{}, fmt.Errorf("tool attempt-start event at seq %d has an empty call ID", ev.Seq)
+			}
+			if pending == nil || !pendingHasCall(pending, p.ID) {
+				return ReplayResult{}, fmt.Errorf("tool attempt-start %q has no matching pending model_call", p.ID)
+			}
+			if _, exists := started[p.ID]; exists {
+				return ReplayResult{}, fmt.Errorf("duplicate tool attempt-start for call %q", p.ID)
+			}
+			if _, exists := pending.results[p.ID]; exists {
+				return ReplayResult{}, fmt.Errorf("tool attempt-start for already completed call %q", p.ID)
+			}
+			if _, exists := pending.notExecuted[p.ID]; exists {
+				return ReplayResult{}, fmt.Errorf("tool attempt-start for already resolved call %q", p.ID)
+			}
 			p.StartedAt = ev.Time
 			started[p.ID] = p
 
@@ -170,6 +185,17 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			}
 			if err := json.Unmarshal(ev.Payload, &p); err != nil {
 				return ReplayResult{}, err
+			}
+			if strings.TrimSpace(p.ID) == "" {
+				return ReplayResult{}, fmt.Errorf("tool result event at seq %d has an empty call ID", ev.Seq)
+			}
+			if pending != nil {
+				if _, exists := pending.results[p.ID]; exists {
+					return ReplayResult{}, fmt.Errorf("duplicate tool result for call %q", p.ID)
+				}
+				if _, exists := pending.notExecuted[p.ID]; exists {
+					return ReplayResult{}, fmt.Errorf("duplicate tool outcome for call %q", p.ID)
+				}
 			}
 			executed := p.Result != ""
 			if p.Executed != nil {
