@@ -83,20 +83,55 @@ func TestRecoverCompletedChildJobBeforeDelegationReportPersistence(t *testing.T)
 		}
 	}
 
-	host := plugin.NewHost()
-	if err := host.Slots.Provide(api.SlotAgentDef, "worker", api.AgentDef{
-		Name: "worker", Route: "worker", System: "You are a research worker.", MaxSteps: 2,
-	}); err != nil {
-		t.Fatalf("register child Agent: %v", err)
+	newHost := func() *plugin.Host {
+		host := plugin.NewHost()
+		if err := host.Slots.Provide(api.SlotAgentDef, "worker", api.AgentDef{
+			Name: "worker", Route: "worker", System: "You are a research worker.", MaxSteps: 2,
+		}); err != nil {
+			t.Fatalf("register child Agent: %v", err)
+		}
+		return host
 	}
-	app := &App{Host: host, Store: store, EventLog: store}
+	app := &App{Host: newHost(), Store: store, EventLog: store}
 	events, err := (eventlog.StoreAdapter{Backend: store}).Load(context.Background(), "parent-job")
 	if err != nil {
 		t.Fatalf("load parent events: %v", err)
 	}
+
+	// Simulate a crash after the child report is durable but before the parent
+	// reconciliation event can be appended. A second App instance must recover
+	// from the persisted report without rerunning the child or duplicating it.
+	if _, err := store.DB.Exec(`CREATE TRIGGER reject_parent_reconciliation
+		BEFORE INSERT ON session_events
+		WHEN NEW.session_id = 'parent-job' AND NEW.kind = 'tool_attempt_reconciled'
+		BEGIN SELECT RAISE(ABORT, 'injected parent reconciliation append failure'); END`); err != nil {
+		t.Fatalf("create reconciliation failure trigger: %v", err)
+	}
+	if _, err := app.reconcileDelegationAttempts(context.Background(), "parent-job", events); err == nil {
+		t.Fatal("expected parent reconciliation append to fail after report persistence")
+	}
+	persisted, err := store.ListDelegationExecutions("parent-job", toolCallID)
+	if err != nil {
+		t.Fatalf("load report after interrupted reconciliation: %v", err)
+	}
+	if len(persisted) != 1 || persisted[0].Report == nil ||
+		persisted[0].Report.Status != delegation.ReportCompleted ||
+		persisted[0].Report.Summary != "durable child output" {
+		t.Fatalf("child report was not durable before parent event failure: %+v", persisted)
+	}
+	if _, err := store.DB.Exec("DROP TRIGGER reject_parent_reconciliation"); err != nil {
+		t.Fatalf("remove reconciliation failure trigger: %v", err)
+	}
+
+	// A fresh App instance models another worker/process taking over recovery.
+	app = &App{Host: newHost(), Store: store, EventLog: store}
+	events, err = (eventlog.StoreAdapter{Backend: store}).Load(context.Background(), "parent-job")
+	if err != nil {
+		t.Fatalf("reload parent events after interrupted reconciliation: %v", err)
+	}
 	events, err = app.reconcileDelegationAttempts(context.Background(), "parent-job", events)
 	if err != nil {
-		t.Fatalf("recover completed child: %v", err)
+		t.Fatalf("recover completed child in replacement App: %v", err)
 	}
 
 	executions, err := store.ListDelegationExecutions("parent-job", toolCallID)
