@@ -817,7 +817,6 @@ func TestRuntimePersistsAllInFlightCancellationsAndDoesNotLaunchNextWave(t *test
 	}
 }
 
-
 type delayedRecoveryChildExecutor struct {
 	entered chan struct{}
 	release chan struct{}
