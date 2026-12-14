@@ -268,6 +268,18 @@ PR/CI statuses must be refreshed against current head SHAs before any integratio
 
 **Finding:** #54 is a strict descendant of #44 (147 commits ahead, 0 behind), but #106 is not a clean fast-forward descendant of #54. Therefore the integration baseline remains **unresolved**. No PR has been merged or closed as part of this audit.
 
+## 6.2 Integration comparison progress (2026-12-15)
+
+- [x] Confirm #44 is a strict ancestor of #54: #54 is 147 commits ahead and 0 behind; all 23 paths changed by #44 are also changed by #54.
+- [x] Identify the 21 commits present on #54 after the common ancestor with #106.
+- [x] Compare actual trees: #54 changes 55 paths; #106 changes 143 paths; 53 paths are changed in both; 15 of those have identical blobs and 38 have different blobs.
+- [x] Identify the two #54-only test paths and locate consolidated equivalent workspace/terminal Resume tests in #106.
+- [~] Review semantic equivalence for the 38 differing shared files, especially Workspace authorization, DAG Steer generation/persistence, Resume lifecycle, and SQLite transaction behavior.
+- [ ] Decide whether #106 is a valid canonical integration candidate or whether #54's branch should be the base for a controlled integration/rebase.
+- [ ] Review sibling branches and duplicate memory/artifact variants.
+
+**Updated assessment:** #44 is superseded by #54 at the commit-graph and changed-path level, but no PR has been closed. #106 has broader changed-path coverage than #54, and the principal behavior from #54's 21 non-ancestor commits appears in #106's source and tests. However, 38 shared files differ at blob level, so #106 is not yet proven to be a strict semantic superset. Integration baseline remains unresolved.
+
 ## 7. Immediate execution queue
 
 1. Complete the full open-PR inventory and paginate all results.
