@@ -126,14 +126,15 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			if strings.TrimSpace(p.ID) == "" {
 				return ReplayResult{}, fmt.Errorf("tool attempt-start event at seq %d has an empty call ID", ev.Seq)
 			}
-			if pending == nil || !pendingHasCall(pending, p.ID) {
-				return ReplayResult{}, fmt.Errorf("tool attempt-start %q has no matching pending model_call", p.ID)
+			// Attempt-start events can outlive or be detached from their model_call
+			// in legacy/delegated session histories. Preserve the fail-closed behavior:
+			// an unmatched start remains an UnknownToolAttempt and blocks automatic
+			// replay; it must not be silently discarded or treated as safe to retry.
+			if resolved[p.ID] {
+				return ReplayResult{}, fmt.Errorf("tool attempt-start for already completed or reconciled call %q", p.ID)
 			}
 			if _, exists := started[p.ID]; exists {
 				return ReplayResult{}, fmt.Errorf("duplicate tool attempt-start for call %q", p.ID)
-			}
-			if resolved[p.ID] {
-				return ReplayResult{}, fmt.Errorf("tool attempt-start for already resolved call %q", p.ID)
 			}
 			if _, exists := pending.results[p.ID]; exists {
 				return ReplayResult{}, fmt.Errorf("tool attempt-start for already completed call %q", p.ID)
@@ -195,7 +196,7 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 				return ReplayResult{}, fmt.Errorf("tool result event at seq %d has an empty call ID", ev.Seq)
 			}
 			if resolved[p.ID] {
-				return ReplayResult{}, fmt.Errorf("duplicate tool outcome for call %q", p.ID)
+				return ReplayResult{}, fmt.Errorf("duplicate tool result or reconciliation outcome for call %q", p.ID)
 			}
 			if pending != nil {
 				if _, exists := pending.results[p.ID]; exists {
