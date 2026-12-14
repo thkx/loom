@@ -34,6 +34,48 @@ func TestDelegationRecoveryProcessHelper(t *testing.T) {
 	switch phase {
 	case "seed":
 		seedCompletedDelegationForProcessRecovery(t, store)
+	case "interrupt":
+		lock, err := coord.NewFileLock(dbPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ok, err := lock.Acquire(context.Background(), "parent-job", "interrupt-process")
+		if err != nil || !ok {
+			t.Fatalf("acquire parent Job lock: acquired=%t err=%v", ok, err)
+		}
+		if _, err := store.DB.Exec(`CREATE TRIGGER reject_parent_reconciliation
+			BEFORE INSERT ON session_events
+			WHEN NEW.session_id = 'parent-job' AND NEW.kind = 'tool_attempt_reconciled'
+			BEGIN SELECT RAISE(ABORT, 'injected parent reconciliation append failure'); END`); err != nil {
+			t.Fatal(err)
+		}
+		host := plugin.NewHost()
+		if err := host.Slots.Provide(api.SlotAgentDef, "worker", api.AgentDef{
+			Name: "worker", Route: "worker", System: "You are a research worker.", MaxSteps: 2,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		app := &App{Host: host, Store: store, EventLog: store, JobLock: lock}
+		events, err := (eventlog.StoreAdapter{Backend: store}).Load(context.Background(), "parent-job")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := app.reconcileDelegationAttempts(context.Background(), "parent-job", events); err == nil {
+			t.Fatal("expected injected parent reconciliation append failure")
+		}
+		executions, err := store.ListDelegationExecutions("parent-job", "delegate-call")
+		if err != nil || len(executions) != 1 || executions[0].Report == nil ||
+			executions[0].Status != delegation.ExecutionCompleted ||
+			executions[0].Report.Summary != "durable child output" {
+			t.Fatalf("child report was not durable before process exit: executions=%+v err=%v", executions, err)
+		}
+		// Exit without running defers: the next helper is a genuinely new OS
+		// process recovering after the report commit and failed parent append.
+		os.Exit(0)
+	case "clear-trigger":
+		if _, err := store.DB.Exec("DROP TRIGGER reject_parent_reconciliation"); err != nil {
+			t.Fatal(err)
+		}
 	case "recover":
 		lock, err := coord.NewFileLock(dbPath)
 		if err != nil {
@@ -156,10 +198,12 @@ func TestDelegationRecoveryUsesDurableChildResultAcrossProcesses(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The first process represents the worker that completed the child before
-	// the parent report/reconciliation was made durable.
+	// Seed a durable completed child, then kill the parent recovery process
+	// after its report commit but while the parent EventLog append is failing.
 	runDelegationRecoveryProcess(t, dbPath, "seed")
-	// A separate process takes the parent Job lock and performs reconciliation.
+	runDelegationRecoveryProcess(t, dbPath, "interrupt")
+	// A fresh process removes the injected storage fault and takes over recovery.
+	runDelegationRecoveryProcess(t, dbPath, "clear-trigger")
 	runDelegationRecoveryProcess(t, dbPath, "recover")
 	// A second independent recovery process proves the operation is idempotent.
 	runDelegationRecoveryProcess(t, dbPath, "recover")
