@@ -78,6 +78,13 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 }
 
 func (a *App) delegationRuntime() (*delegation.Runtime, error) {
+	// Delegated child Jobs can also be resumed directly or reconciled by an
+	// operator. Refuse to expose delegation when those entry points cannot share
+	// the same Job lock; Runtime intentionally keeps its lock optional for
+	// isolated/in-memory unit tests, but the App integration must fail closed.
+	if a.JobLock == nil {
+		return nil, fmt.Errorf("durable delegation requires a JobLock")
+	}
 	store, ok := a.Store.(delegation.RuntimeStore)
 	if !ok {
 		return nil, fmt.Errorf("job store does not support durable delegation")
