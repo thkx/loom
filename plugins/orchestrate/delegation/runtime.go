@@ -310,6 +310,13 @@ func (r *Runtime) executeOne(ctx context.Context, parentJobID, toolCallID string
 		return recovered, nil
 	}
 
+	// Recovery may involve storage or reconciliation work that does not promptly
+	// observe context cancellation. Re-check before starting a new child execution:
+	// cancellation during recovery must not turn into a fresh run.
+	if err := ctx.Err(); err != nil {
+		return Report{}, err
+	}
+
 	report, runErr := r.Children.RunChild(ctx, execution, dependencies)
 	if runErr != nil {
 		// Infrastructure and persistence errors are not child task outcomes. Do not
