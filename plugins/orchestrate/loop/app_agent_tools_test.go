@@ -132,7 +132,7 @@ func TestResumeDoesNotGiveDelegatedChildParentOnlyTool(t *testing.T) {
 	}
 	app := &App{
 		Host: host, Router: router.New(), Store: store, EventLog: store,
-		Gate: perm.NewGate(perm.PersonalIdentity()),
+		Gate:    perm.NewGate(perm.PersonalIdentity()),
 		JobLock: mustTestJobLock(t, dbPath),
 	}
 	parent, err := app.buildParentAgentFromJob("parent-job")
