@@ -107,11 +107,13 @@ func TestReplayTreatsToolCallsWithoutAdvertisedToolsAsFinal(t *testing.T) {
 	events := []api.SessionEvent{
 		{Seq: 0, Kind: api.EventUserInput, Payload: mustJSON(t, map[string]string{"text": "answer this", "mode": "queue"})},
 		{Seq: 1, Kind: api.EventModelCall, Payload: mustJSON(t, struct {
-			Request  api.Request  `json:"request"`
-			Response api.Response `json:"response"`
+			Request        api.Request  `json:"request"`
+			Response       api.Response `json:"response"`
+			ToolsAvailable bool         `json:"tools_available"`
 		}{
 			Request:  api.Request{Tools: nil},
 			Response: api.Response{Content: "completed without tools", ToolCalls: []api.ToolCall{tool}},
+			ToolsAvailable: false,
 		})},
 	}
 	got, err := Replay(events)
