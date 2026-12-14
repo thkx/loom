@@ -816,3 +816,70 @@ func TestRuntimePersistsAllInFlightCancellationsAndDoesNotLaunchNextWave(t *test
 		t.Fatalf("next wave task should remain planned: %+v", record)
 	}
 }
+
+
+type delayedRecoveryChildExecutor struct {
+	entered chan struct{}
+	release chan struct{}
+	runs    int
+}
+
+func (d *delayedRecoveryChildExecutor) RecoverChild(context.Context, Execution) (Report, bool, error) {
+	close(d.entered)
+	<-d.release
+	return Report{}, false, nil
+}
+
+func (d *delayedRecoveryChildExecutor) RunChild(_ context.Context, execution Execution, _ map[string]Report) (Report, error) {
+	d.runs++
+	return Report{
+		Version: ContractVersion, TaskID: execution.Task.ID, Agent: execution.Task.Agent,
+		Status: ReportCompleted, Summary: "must not start after cancellation",
+	}, nil
+}
+
+func TestRuntimeDoesNotStartChildWhenParentCancelledDuringRecovery(t *testing.T) {
+	store := newMemoryRuntimeStore()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	children := &delayedRecoveryChildExecutor{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	runtime := Runtime{
+		Store: store, Children: children,
+		Policy:        RuntimePolicy{MaxTasks: 1, MaxConcurrent: 1},
+		ValidateAgent: func(string) error { return nil },
+		NewJobID:      func() string { return "stable-child" },
+	}
+	plan := Plan{Version: ContractVersion, Tasks: []Task{
+		{ID: "task", Agent: "worker", Objective: "must not start after cancellation"},
+	}}
+	result := make(chan error, 1)
+	go func() {
+		_, err := runtime.Execute(ctx, "parent", "cancel-during-recovery", plan)
+		result <- err
+	}()
+
+	select {
+	case <-children.entered:
+	case <-time.After(5 * time.Second):
+		close(children.release)
+		<-result
+		t.Fatal("child recovery did not start")
+	}
+	cancel()
+	close(children.release)
+
+	select {
+	case err := <-result:
+		if err != context.Canceled {
+			t.Fatalf("Execute error = %v, want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Execute did not return after recovery completed")
+	}
+	if children.runs != 0 {
+		t.Fatalf("RunChild called %d times after parent cancellation, want 0", children.runs)
+	}
+}
