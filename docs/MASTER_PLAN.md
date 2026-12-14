@@ -385,3 +385,15 @@ The roadmap is a stable baseline, not a substitute for engineering judgment. New
 - [ ] Run targeted race tests, full Go tests, and relevant integration CI on the candidate branch.
 
 **Acceptance gate:** no automatic re-execution of a steered generation while the prior generation's side-effect outcome is unresolved or known to have completed.
+
+
+## 6.10 P0 reliability fix opened as PR #113
+
+- [x] Implement conservative fencing for every stale-generation Agent error after Steer.
+- [x] Add regression coverage simulating a completed external side effect followed by a generic provider error.
+- [x] Verify the test asserts the steered generation remains blocked and is not re-executed.
+- [x] Open focused Draft PR #113 against the #106 candidate branch; no merge performed.
+- [ ] Wait for PR #113 CI and review all checks.
+- [ ] If green, include PR #113 in the proposed integration stack; do not merge without explicit authorization.
+
+PR #113: [fix: block stale Agent failures after Steer](https://github.com/thkx/loom/pull/113). Head `edafa640...`; CI run `49419703117` is in progress.
