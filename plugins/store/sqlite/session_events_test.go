@@ -410,7 +410,6 @@ func TestAppendEventRollsBackRawEventWhenProjectionWriteFails(t *testing.T) {
 	}
 }
 
-
 func TestOpenIsIdempotentForMigratedLegacySessionEvents(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "legacy-reopen.db")
 	db, err := sql.Open("sqlite", dbPath)
