@@ -14,17 +14,22 @@
 //     先把"关键路径有没有被追踪到"这个问题解决，"追踪数据最终去哪"是可以后续替换的实现细节。
 //
 // 使用方式：ctx, span := trace.Start(ctx, "router.Do", trace.Attr("route", route));
-// defer span.End(err)——err 为 nil 时 span.Status 是 "ok"，否则是 "error" 并记录 err.Error()。
+// defer span.End(err)。导出的属性经过敏感字段过滤和长度限制；错误只记录稳定分类，
+// 不记录 err.Error()，避免 provider/tool 错误把凭证、请求内容或用户数据带入诊断文件。
 package trace
 
 import (
 	"context"
 	"crypto/rand"
-	"encoding/binary"
 	"encoding/hex"
+	"errors"
+	"os"
+	"reflect"
+	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
+
+	"github.com/thkx/loom/kernel/security"
 )
 
 // Span 是一次操作的记录。字段都是导出的，方便 Exporter 实现读取——这个包本身不序列化
@@ -38,7 +43,7 @@ type Span struct {
 	EndTime      time.Time // End() 调用前是零值；用 EndTime.IsZero() 判断 span 是否已经结束
 	Attributes   map[string]any
 	Status       string // "ok" | "error"；span 结束前是空字符串
-	Err          string // Status=="error" 时的错误信息
+	Err          string // Status=="error" 时的安全错误分类，不包含原始错误文本
 
 	exporter Exporter
 	endOnce  sync.Once
@@ -60,9 +65,8 @@ type Attribute struct {
 
 func Attr(key string, value any) Attribute { return Attribute{Key: key, Value: value} }
 
-// Exporter 接收已经结束的 span。Export 在调用 Span.End 的 goroutine 中同步执行，
-// 实现必须快速返回且不得阻塞；Exporter 的 panic 会被隔离，不得传播到业务执行路径。
-// 这个包默认提供 JSONLExporter（见 exporter.go），真的要接 OTel Collector 时实现此接口即可。
+// Exporter 接收已经结束的 span。实现方自己决定导出到哪——这个包默认提供一个
+// JSONLExporter（见 exporter.go），真的要接 OTel Collector 时实现这个接口转发即可。
 type Exporter interface {
 	Export(s *Span)
 }
@@ -80,9 +84,8 @@ func activeSpan(ctx context.Context) *Span {
 }
 
 var (
-	fallbackIDSequence atomic.Uint64
-	defaultMu          sync.RWMutex
-	defaultExporter    Exporter = NoopExporter{}
+	defaultMu       sync.RWMutex
+	defaultExporter Exporter = NoopExporter{}
 )
 
 // SetDefaultExporter 设置 Start 创建的 span 结束时默认导出到哪里；为 nil 时等同于
@@ -116,7 +119,9 @@ func Start(ctx context.Context, name string, attrs ...Attribute) (context.Contex
 		s.TraceID = newTraceID()
 	}
 	for _, a := range attrs {
-		s.Attributes[a.Key] = a.Value
+		if key, value, ok := safeAttribute(a.Key, a.Value); ok {
+			s.Attributes[key] = value
+		}
 	}
 	return withActive(ctx, s), s
 }
@@ -135,7 +140,9 @@ func StartWithTraceID(ctx context.Context, traceID, name string, attrs ...Attrib
 	s := &Span{TraceID: traceID, SpanID: newSpanID(), Name: name, StartTime: time.Now(),
 		Attributes: map[string]any{}, exporter: currentExporter()}
 	for _, a := range attrs {
-		s.Attributes[a.Key] = a.Value
+		if key, value, ok := safeAttribute(a.Key, a.Value); ok {
+			s.Attributes[key] = value
+		}
 	}
 	return withActive(ctx, s), s
 }
@@ -152,18 +159,6 @@ func TraceID(ctx context.Context) string {
 	return ""
 }
 
-// SpanID returns the active span identity, or an empty string when the context
-// is not currently inside a traced execution.
-func SpanID(ctx context.Context) string {
-	if ctx == nil {
-		return ""
-	}
-	if s := activeSpan(ctx); s != nil {
-		return s.SpanID
-	}
-	return ""
-}
-
 // SetAttr 在 span 结束前追加一个属性（比如模型调用真正用了哪个模型别名，这个信息要等
 // 调用返回才知道，没法在 Start 时就给出）。
 func (s *Span) SetAttr(key string, value any) {
@@ -173,10 +168,12 @@ func (s *Span) SetAttr(key string, value any) {
 	if s.Attributes == nil {
 		s.Attributes = map[string]any{}
 	}
-	s.Attributes[key] = value
+	if safeKey, safeValue, ok := safeAttribute(key, value); ok {
+		s.Attributes[safeKey] = safeValue
+	}
 }
 
-// End 结束 span 并导出。err 为 nil 记成功，否则记错误信息。重复调用 End 只有第一次
+// End 结束 span 并导出。err 为 nil 记成功，否则只记录安全错误分类。重复调用 End 只有第一次
 // 生效（和 sync.Once 的"只做一次"是同一个考虑：调用方经常用 defer span.End(err)，
 // 如果中途也显式调用过一次，defer 那次应该是no-op，不应该覆盖已经记录的时间/状态）。
 func (s *Span) End(err error) {
@@ -186,21 +183,15 @@ func (s *Span) End(err error) {
 	s.endOnce.Do(func() {
 		s.EndTime = time.Now()
 		if err != nil {
-			s.Status, s.Err = "error", err.Error()
+			s.Status, s.Err = "error", safeErrorClass(err)
 		} else {
 			s.Status = "ok"
 		}
+		s.Attributes = sanitizeAttributes(s.Attributes)
 		if s.exporter != nil {
 			exportSafely(s.exporter, s)
 		}
 	})
-}
-
-// exportSafely prevents a faulty exporter from changing execution semantics.
-// Export remains synchronous by contract, so implementations must not block.
-func exportSafely(exporter Exporter, span *Span) {
-	defer func() { _ = recover() }()
-	exporter.Export(span)
 }
 
 func newTraceID() string { return randomID(16) }
@@ -233,4 +224,10 @@ func fallbackID(size int) string {
 		}
 	}
 	return hex.EncodeToString(b)
+}
+
+// exportSafely prevents exporter failures from affecting business execution.
+func exportSafely(exporter Exporter, span *Span) {
+	defer func() { _ = recover() }()
+	exporter.Export(span)
 }
