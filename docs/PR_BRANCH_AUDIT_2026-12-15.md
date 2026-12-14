@@ -266,3 +266,29 @@ Direct #30-to-#31 compare is also divergent: #31 is 70 commits ahead and 16 behi
 6. Evaluate #39/#40 against the accepted memory retrieval interface; keep #41 Interview Edition separate; revisit #25/#26 only if their validation capabilities remain needed and can be repaired.
 
 This order is not an authorization to merge, close, or rewrite branches. It is a review/integration proposal grounded in the current ancestry graph.
+
+
+## Artifact capture/read implementation comparison
+
+Additional source review shows the artifact branches represent a design evolution, not simple additive PRs.
+
+### #28 capture prototype vs #29 workspace artifact store
+
+- #28 adds `artifact_store.go` with a `CaptureArtifact(...)` API that opens a path relative to `os.Root`, auto-generates a Ref ID, validates Job/Step/Event ownership, stores Blob+Ref transactionally, and includes explicit Blob/Ref deletion behavior.
+- #29 does not inherit #28's one commit (compare is divergent by one commit). It instead introduces `artifact.go` with an `ArtifactCapture` input contract, caller-supplied Ref ID, bounded Reader, optional explicit capture time, workspace-root identity validation, and shared capture path for already-open readers and workspace-relative file capture.
+- #29's schema adds media type and uses a workspace-composite Ref primary key. It validates event ownership through the canonical `eventlog.JobIDFromSessionID` helper and retains opaque provenance for pruned events.
+- The two implementations overlap in purpose but differ in API, schema, and lifecycle contract. #29 appears to be the more developed design, but #28's exact deletion and referential-integrity semantics must be checked against #29's artifact deletion/purge paths before discarding it.
+
+**Assessment:** Treat #28 as a prototype/design predecessor candidate, not a commit to cherry-pick automatically. Verify that #29 preserves required delete/GC and FK behavior, and that its capture API is used consistently by callers.
+
+### #30 vs #31 read/search
+
+- The inspected `artifact_read.go` implementations are byte-for-byte identical at the source level: both require a workspace/ref, a positive maxBytes bound, a read-only transaction, size consistency, and SHA-256 verification before returning bytes.
+- `artifact_search.go` differs: #30 lowercases the query with Go's Unicode-aware `strings.ToLower`, while SQLite's built-in `lower()` only folds ASCII by default. #31 uses an `asciiLower` helper and documents the actual matching contract, avoiding a mismatch between query normalization and SQLite's stored-field normalization.
+- #31's search implementation is therefore the more internally consistent contract for the current SQLite query, though its tests and surrounding branch changes still need review.
+
+**Assessment:** Prefer the #31 search normalization behavior if it survives test review; the ReadArtifact implementation itself does not justify selecting one branch over the other. Continue comparing the complete branch diffs before choosing a read/search PR.
+
+## Latest documentation CI status
+
+After updating the audit and roadmap, PR #112 head advanced to `26e2d5bdb1cf5faf4650f80117631e5c7154c67c`. Its new workflow run `49419041126` is in progress; at the latest poll, Go checks, Chromium E2E, and several cross-builds were still running, one Windows ARM64 job was cancelled, and Darwin ARM64 had succeeded. The earlier 8/8 success applies to the previous head `4a67344...`, not this latest head. Refresh the current run before treating the updated documentation PR as CI-verified.
