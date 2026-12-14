@@ -196,6 +196,19 @@ func TestStartWithTraceIDCreatesNewRootSegment(t *testing.T) {
 	}
 }
 
+func TestSpanIDReturnsActiveIdentity(t *testing.T) {
+	ctx, span := Start(context.Background(), "span-id")
+	if got := SpanID(ctx); got != span.SpanID {
+		t.Fatalf("SpanID(ctx) = %q, want %q", got, span.SpanID)
+	}
+	if got := SpanID(context.Background()); got != "" {
+		t.Fatalf("SpanID on untraced context = %q, want empty", got)
+	}
+	if got := SpanID(nil); got != "" {
+		t.Fatalf("SpanID on nil context = %q, want empty", got)
+	}
+}
+
 func TestTraceIDReturnsActiveIdentity(t *testing.T) {
 	const traceID = "stable-trace-id"
 	ctx, _ := StartWithTraceID(context.Background(), traceID, "job.resume")
