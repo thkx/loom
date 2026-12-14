@@ -422,3 +422,51 @@ PR #113: [fix: block stale Agent failures after Steer](https://github.com/thkx/l
 - [ ] Confirm focused terminal-result UI rendering test, then close P0 review.
 
 **Boundary decision:** Local multi-process Worker execution/recovery is protected by the DB-derived FileLock. DAG Steer is currently a process-local operation against the live in-memory DAG and is not a distributed coordination API. Preserve this distinction in product and architecture claims.
+
+
+## 6.13 Terminal execution view and P0 reliability closeout evidence (2026-12-15)
+
+### Focused terminal-result UI coverage
+
+- [x] Added PR #114 tests for failed Job diagnostic privacy, oversized persisted report truncation, and blocked child status/report privacy.
+- [x] PR #114 exact head: `f8156d87127a12e1151c099a4e87520921a64bbc`.
+- [x] CI run `49423106686` completed successfully: all 8/8 jobs passed (Go checks including formatting/vet/race tests, Chromium browser E2E, and six platform cross-builds).
+- [x] Confirm PR #114 remains Draft/open/mergeable and unmerged.
+- [x] Existing SQLite lifecycle tests cover rejection of unsupported transitions, no overwrite of terminal snapshots, failed-Job finalization after Resume, transactional rollback, and parent/child completion constraints.
+
+### Lifecycle semantics clarified
+
+- `done` and `cancelled` Jobs are not reopened by ordinary recovery/finalization paths.
+- `failed` is intentionally resumable; it is not an immutable terminal state. An authorized Resume can return it to execution and later finalize it as `done`.
+- `JobEnd` performs its state update and Step/Delegation consistency checks in one transaction. Failed checks roll back the Job transition.
+- `RecoverJob` is the supported per-Job recovery path after Worker acquires the Job lease and revalidates workspace identity. The older unscoped `Recover()` path is deprecated/unsafe and is not the normal Worker path.
+- This is an intentional lifecycle contract; do not simplify it into “all terminal statuses are immutable.”
+
+### Candidate integration topology and CI evidence
+
+The currently reviewed trace/runtime chain is stacked, not a single flat branch:
+
+`#100` (private trace-file permissions) → `#101` (bounded local command output) → `#103` (bounded JSONL trace storage) → `#104` (persist Job trace identity) → `#106` (EventLog/trace correlation).
+
+- Exact-head CI is green for #101, #103, #104, and #106.
+- #100 has no workflow run recorded for its exact head; it must not be described as CI-verified.
+- #105 is a sibling to #106 on #104's base and adds export-boundary telemetry privacy; its recorded exact-head CI is green. It needs semantic ordering/review against #108's separate privacy-boundary work before final integration sequencing.
+- #102 is a sibling to #103 on #101's base; its exact-head CI is green and it retains diagnostics for incomplete tool calls.
+- #107–#111, #113, and #114 are separate children/patches against the #106 candidate line; each must be treated as an independent patch until its behavior is explicitly included in a proposed stack.
+- #112 is documentation-only against #106. Its exact head `1cfc24fac45859af543183e4804e0aa14acc4d2c` has CI run `49421004524` completed successfully (8/8 jobs).
+
+No PR in this topology has been merged or closed by this audit. A green CI result is attached to the exact head only and does not itself establish semantic compatibility or integration approval.
+
+### P0 closeout judgment
+
+- [x] Candidate #106 exact-head CI verified.
+- [x] Stale-generation generic-error fence #113 exact-head CI verified.
+- [x] Terminal execution view privacy/bounds tests #114 exact-head CI verified.
+- [x] Worker lease, local multi-process recovery, Step reset transaction, generation CAS, shutdown semantics, and process-local Steer boundary reviewed.
+- [x] Terminal Job lifecycle semantics and durable result retrieval path reviewed.
+- [ ] Complete the upstream ancestry audit before #100 (its base is `docs/agent-observability-foundation-v1`) and determine the intended root/integration target.
+- [ ] Finish the bounded comparison of #105 and #108 privacy responsibilities and account for #107–#111 patches in the candidate stack.
+- [ ] Publish one explicit integration sequence from the intended root to the candidate baseline, with every required patch and its exact-head CI evidence.
+- [ ] Refresh the master plan and audit after that sequence is reviewed.
+
+**Decision:** The focused P0 runtime-reliability review is substantially complete, but P0 as a repository/integration-baseline phase remains IN_PROGRESS. The remaining blockers are branch ancestry and patch composition, not the terminal UI test or the already-reviewed Worker/Steer mechanics. Do not start broad P1 implementation against an unresolved root stack, and do not merge any PR without explicit authorization.
