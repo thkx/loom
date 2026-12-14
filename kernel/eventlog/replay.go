@@ -111,6 +111,18 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			if len(p.Response.ToolCalls) == 0 || (p.ToolsAvailable != nil && !*p.ToolsAvailable) {
 				return ReplayResult{Messages: msgs, Complete: true, FinalAnswer: p.Response.Content}, nil
 			}
+			// Tool-call IDs are the durable correlation key for attempt/result events.
+			// Duplicate or empty IDs make the round ambiguous because replay state is keyed by ID.
+			seenCallIDs := make(map[string]struct{}, len(p.Response.ToolCalls))
+			for _, call := range p.Response.ToolCalls {
+				if strings.TrimSpace(call.ID) == "" {
+					return ReplayResult{}, fmt.Errorf("model_call at seq %d contains a tool call with an empty ID", ev.Seq)
+				}
+				if _, exists := seenCallIDs[call.ID]; exists {
+					return ReplayResult{}, fmt.Errorf("model_call at seq %d contains duplicate tool call ID %q", ev.Seq, call.ID)
+				}
+				seenCallIDs[call.ID] = struct{}{}
+			}
 			pending = &pendingToolRound{
 				assistant:   api.Message{Role: "assistant", Content: p.Response.Content, ToolCalls: p.Response.ToolCalls},
 				want:        len(p.Response.ToolCalls),
