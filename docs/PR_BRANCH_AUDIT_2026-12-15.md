@@ -470,3 +470,47 @@ Worker intentionally uses `context.WithoutCancel(ctx)` for already-dispatched wo
 - [x] Confirmed graceful shutdown drains active jobs and can wait indefinitely when JobTimeout is disabled.
 - [ ] Before P0 closure, complete the remaining cross-process lifecycle boundary review and add/confirm a focused terminal-result rendering test.
 - [ ] Multi-process Steer remains out of scope for current local Worker reliability baseline; do not imply distributed Steer support.
+
+
+## 2026-12-15 closeout evidence: terminal UI and lifecycle semantics
+
+### PR #114 exact-head validation
+
+- Added focused tests in `plugins/frontend/ctl/execution_terminal_view_test.go`:
+  - Failed Job diagnostic details are not rendered into the execution page.
+  - Oversized durable reports are bounded and display the truncation marker; content after the bound is not rendered.
+  - Blocked child status/identity remains visible while its private report summary is not rendered.
+- PR #114 head `f8156d87127a12e1151c099a4e87520921a64bbc`; CI run `49423106686` completed successfully, all 8/8 jobs passed.
+- PR #114 remains Draft/open/mergeable/unmerged.
+
+### Lifecycle contract confirmation
+
+Reviewed `plugins/store/sqlite/store.go` and `plugins/store/sqlite/job_lifecycle_test.go`.
+
+- `JobEnd` accepts only `done`, `failed`, or `cancelled`, and updates only Jobs currently `running` or `failed`.
+- The update and consistency checks share a transaction. Completing as `done` requires no running Steps, no planned/running delegation tasks, and no non-terminal delegated child Jobs.
+- Failed/cancelled completion resets interrupted running Steps to pending in the same transaction.
+- Existing tests prove unsupported statuses do not mutate state, queued/claimed Jobs cannot be finalized, terminal snapshots cannot be overwritten, failed Jobs can be finalized after Resume, and partial Step reset failures roll back the Job transition.
+- Therefore “terminal immutability” must be stated precisely: `done` and `cancelled` are not ordinarily reopened; `failed` is an intentionally resumable state. The API must not be described as making every terminal status immutable.
+- Worker uses the per-Job lease and `RecoverJob` lifecycle path; the older unscoped `Recover()` is deprecated/unsafe and not the normal Worker recovery route.
+
+## 2026-12-15 closeout evidence: stacked integration topology
+
+The reviewed trace/runtime line is a dependency stack:
+
+`#100` → `#101` → `#103` → `#104` → `#106`.
+
+- #100: base `docs/agent-observability-foundation-v1`, head `fix/trace-file-permissions`; no workflow run was returned for the exact head.
+- #101: base #100's head; exact-head CI run `48804087423` passed.
+- #103: base #101's head; exact-head CI run `48909591626` passed.
+- #104: base #103's head; exact-head CI run `49066211500` passed.
+- #106: base #104's head; exact-head CI run `49273364772` passed.
+- #102 is a sibling of #103 on #101's base; exact-head CI run `48805829720` passed.
+- #105 is a sibling of #106 on #104's base; exact-head CI run `48919034898` passed. Its export-boundary telemetry privacy scope must be compared with #108's privacy-boundary work before selecting both.
+- #112 documentation PR exact head `1cfc24fac45859af543183e4804e0aa14acc4d2c`; CI run `49421004524` passed 8/8.
+- #113 stale-Steer generic-error fence exact head `edafa640e05d6be20e03c6f81a9f6d54cc04e195`; CI run `49419790440` passed 8/8.
+- #114 terminal UI tests exact head `f8156d87127a12e1151c099a4e87520921a64bbc`; CI run `49423106686` passed 8/8.
+
+The chain root is not yet established: #100 targets `docs/agent-observability-foundation-v1`. The branch owning that root and the remaining privacy/trace patches must be checked before publishing a final integration sequence. All listed PRs remain open/unmerged.
+
+**Updated P0 judgment:** runtime-reliability mechanics and focused UI/lifecycle checks are now reviewed with green exact-head CI. P0 remains open only for the bounded integration-baseline work: identify the intended root, reconcile #105/#108 privacy scope, account for #107–#111, and publish the exact dependency-preserving integration sequence. No code PR was merged or closed.
