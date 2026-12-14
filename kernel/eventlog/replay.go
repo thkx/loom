@@ -61,6 +61,7 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 	// 以占位工具消息补齐，避免重放已经成功执行过的并行调用。
 	var pending *pendingToolRound
 	started := map[string]UnknownToolAttempt{}
+	resolved := map[string]bool{}
 
 	for _, ev := range events {
 		switch ev.Kind {
@@ -131,6 +132,9 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			if _, exists := started[p.ID]; exists {
 				return ReplayResult{}, fmt.Errorf("duplicate tool attempt-start for call %q", p.ID)
 			}
+			if resolved[p.ID] {
+				return ReplayResult{}, fmt.Errorf("tool attempt-start for already resolved call %q", p.ID)
+			}
 			if _, exists := pending.results[p.ID]; exists {
 				return ReplayResult{}, fmt.Errorf("tool attempt-start for already completed call %q", p.ID)
 			}
@@ -159,6 +163,7 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 				return ReplayResult{}, fmt.Errorf("tool call %q reconciliation detail is required", p.ID)
 			}
 			delete(started, p.ID)
+			resolved[p.ID] = true
 			switch p.Resolution {
 			case "completed":
 				delete(pending.notExecuted, p.ID)
@@ -188,6 +193,9 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			}
 			if strings.TrimSpace(p.ID) == "" {
 				return ReplayResult{}, fmt.Errorf("tool result event at seq %d has an empty call ID", ev.Seq)
+			}
+			if resolved[p.ID] {
+				return ReplayResult{}, fmt.Errorf("duplicate tool outcome for call %q", p.ID)
 			}
 			if pending != nil {
 				if _, exists := pending.results[p.ID]; exists {
@@ -232,6 +240,7 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			if !completed && executed {
 				continue
 			}
+			resolved[p.ID] = true
 			if !executed {
 				reason := notExecutedReason(p.Action, p.Approved)
 				if reason == "" {
