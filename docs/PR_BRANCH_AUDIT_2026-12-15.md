@@ -545,3 +545,26 @@ The 21 #54-only commits were reviewed by behavior group:
 This does **not** make #106 a commit-level descendant or a proven behavioral superset of current #54. The correct integration approach is to reconcile the 21 contracts against the newer implementation, then validate the combined result. Do not blindly cherry-pick all 21 historical commits, and do not merge the current #106 head directly into #54/main without a controlled integration strategy.
 
 **Updated P0 exit gate:** root identified (#54 on main); reliability contracts reviewed; #113/#114 exact-head CI green. Still required: document and validate the #54↔#106 reconciliation method, decide #105/#108 privacy overlap, and account for #107–#111 and #112–#114 in the final stack. No merge or close action performed.
+
+
+## 2026-12-15 privacy patch comparison: #105 vs #108
+
+Compared:
+- #105 head `460c14a3179d4369a73c7773a119ebf23a9b0662`, base `feat/persist-job-trace-identity`.
+- #108 head `6e8fc9fe37acf67b9a2f53302a5ed7ec4cc210df`, base `feat/eventlog-trace-correlation`.
+
+Both modify `kernel/trace/trace.go` and `kernel/trace/trace_test.go`. Their common privacy functions are equivalent:
+- `safeAttribute`: reject payload/sensitive keys and non-scalars, redact string values, cap strings at 256 bytes.
+- `safeErrorClass`: persist stable error categories, not arbitrary error messages.
+- `sanitizeAttributes`: sanitize the final map again at End to cover direct exported-map mutation.
+- #108 includes the same privacy regression test set as #105.
+
+#108 additionally includes:
+- `SpanID(ctx)` accessor;
+- panic isolation around exporter invocation (`exportSafely`);
+- fallback ID generation with monotonic uniqueness if the system RNG fails;
+- regression tests for exporter panic, SpanID, and fallback IDs.
+
+The #105 branch also changes one privacy statement in `docs/AGENT_OBSERVABILITY.md`. That documentation contract was not present in #108's base. It has now been ported to #108's branch in commit `3e433c384abae95106f248d1815c580f40d7f1ee`, explicitly documenting attribute filtering, redaction, 256-byte bounds, and safe error classes.
+
+**Assessment:** #108 is the preferred implementation candidate; #105's core code/tests are behaviorally redundant once #108 is selected. Preserve the #105 documentation change in #108. The new #108 head requires its own exact-head CI run. Leave #105 open until its useful change accounting is complete; no PR has been merged or closed.
