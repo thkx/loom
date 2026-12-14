@@ -111,8 +111,8 @@ func TestReplayTreatsToolCallsWithoutAdvertisedToolsAsFinal(t *testing.T) {
 			Response       api.Response `json:"response"`
 			ToolsAvailable bool         `json:"tools_available"`
 		}{
-			Request:  api.Request{Tools: nil},
-			Response: api.Response{Content: "completed without tools", ToolCalls: []api.ToolCall{tool}},
+			Request:        api.Request{Tools: nil},
+			Response:       api.Response{Content: "completed without tools", ToolCalls: []api.ToolCall{tool}},
 			ToolsAvailable: false,
 		})},
 	}
