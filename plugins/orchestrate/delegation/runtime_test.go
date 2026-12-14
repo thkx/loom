@@ -730,3 +730,90 @@ func TestRuntimeDoesNotPersistPlanWhenAlreadyCancelled(t *testing.T) {
 		t.Fatalf("cancelled invocation persisted or launched work: plans=%d runs=%d", len(store.plans), len(children.runs))
 	}
 }
+
+
+type cancellingWaveChildren struct {
+	started chan string
+}
+
+func (c *cancellingWaveChildren) RecoverChild(context.Context, Execution) (Report, bool, error) {
+	return Report{}, false, nil
+}
+
+func (c *cancellingWaveChildren) RunChild(ctx context.Context, execution Execution, _ map[string]Report) (Report, error) {
+	c.started <- execution.Task.ID
+	<-ctx.Done()
+	return Report{
+		Version: ContractVersion, TaskID: execution.Task.ID, Agent: execution.Task.Agent,
+		Status: ReportCancelled, Summary: "parent context cancelled",
+	}, nil
+}
+
+func TestRuntimePersistsAllInFlightCancellationsAndDoesNotLaunchNextWave(t *testing.T) {
+	store := newMemoryRuntimeStore()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	children := &cancellingWaveChildren{started: make(chan string, 2)}
+	nextID := 0
+	runtime := Runtime{
+		Store: store, Children: children,
+		Policy:        RuntimePolicy{MaxTasks: 3, MaxConcurrent: 2},
+		ValidateAgent: func(string) error { return nil },
+		NewJobID: func() string {
+			nextID++
+			return fmt.Sprintf("stable-%d", nextID)
+		},
+	}
+	plan := Plan{Version: ContractVersion, Tasks: []Task{
+		{ID: "first", Agent: "worker", Objective: "first in-flight task"},
+		{ID: "second", Agent: "worker", Objective: "second in-flight task"},
+		{ID: "next", Agent: "worker", Objective: "must remain planned"},
+	}}
+
+	result := make(chan error, 1)
+	go func() {
+		_, err := runtime.Execute(ctx, "parent", "cancel-wave-call", plan)
+		result <- err
+	}()
+
+	started := map[string]bool{}
+	for range 2 {
+		select {
+		case taskID := <-children.started:
+			started[taskID] = true
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for both in-flight children to start")
+		}
+	}
+	cancel()
+
+	select {
+	case err := <-result:
+		if err != context.Canceled {
+			t.Fatalf("Execute error = %v, want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Execute did not return after in-flight children observed cancellation")
+	}
+	if !started["first"] || !started["second"] {
+		t.Fatalf("started children = %#v, want first and second", started)
+	}
+
+	records, err := store.ListDelegationExecutions("parent", "cancel-wave-call")
+	if err != nil {
+		t.Fatalf("load persisted executions: %v", err)
+	}
+	byID := make(map[string]Execution, len(records))
+	for _, record := range records {
+		byID[record.Task.ID] = record
+	}
+	for _, taskID := range []string{"first", "second"} {
+		record := byID[taskID]
+		if record.Status != ExecutionCancelled || record.Report == nil || record.Report.Status != ReportCancelled {
+			t.Fatalf("in-flight task %s was not durably cancelled: %+v", taskID, record)
+		}
+	}
+	if record := byID["next"]; record.Status != ExecutionPlanned || record.Report != nil {
+		t.Fatalf("next wave task should remain planned: %+v", record)
+	}
+}
