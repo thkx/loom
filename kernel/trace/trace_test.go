@@ -293,7 +293,6 @@ func TestTraceAndSpanIDsUseStandardWidths(t *testing.T) {
 	}
 }
 
-
 func TestTraceFiltersSensitiveAttributesAndRedactsSecretValues(t *testing.T) {
 	_, span := Start(context.Background(), "safe-attrs",
 		Attr("prompt", "private user prompt"),
