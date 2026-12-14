@@ -409,3 +409,130 @@ func TestAppendEventRollsBackRawEventWhenProjectionWriteFails(t *testing.T) {
 		t.Fatalf("successful retry produced %d projections, want 1", projectionCount)
 	}
 }
+
+
+func TestOpenIsIdempotentForMigratedLegacySessionEvents(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "legacy-reopen.db")
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open legacy database: %v", err)
+	}
+	_, err = db.Exec(`CREATE TABLE session_events (
+		id TEXT PRIMARY KEY, session_id TEXT NOT NULL, seq INTEGER NOT NULL,
+		kind TEXT NOT NULL, ts INTEGER NOT NULL, payload TEXT NOT NULL
+	)`)
+	if err != nil {
+		db.Close()
+		t.Fatalf("create legacy session_events table: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO session_events(id,session_id,seq,kind,ts,payload)
+		VALUES('legacy-reopen-event','legacy-reopen-job',0,'user_input',1,'{}')`); err != nil {
+		db.Close()
+		t.Fatalf("insert legacy event: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close legacy database: %v", err)
+	}
+
+	for attempt := 1; attempt <= 2; attempt++ {
+		st, err := Open(dbPath)
+		if err != nil {
+			t.Fatalf("Open attempt %d should succeed: %v", attempt, err)
+		}
+		events, err := st.LoadEvents("legacy-reopen-job")
+		if err != nil {
+			st.Close()
+			t.Fatalf("load legacy events on attempt %d: %v", attempt, err)
+		}
+		if len(events) != 1 || events[0].ID != "legacy-reopen-event" ||
+			events[0].TraceID != "" || events[0].SpanID != "" {
+			st.Close()
+			t.Fatalf("unexpected legacy events on attempt %d: %+v", attempt, events)
+		}
+		if attempt == 2 {
+			if err := st.AppendEvent(eventlog.Row{
+				ID: "post-reopen-event", SessionID: "legacy-reopen-job", Seq: 1,
+				Kind: "step_boundary", Payload: "{}", TraceID: "trace-after-reopen",
+				SpanID: "span-after-reopen",
+			}); err != nil {
+				st.Close()
+				t.Fatalf("append after repeated migration: %v", err)
+			}
+		}
+		if err := st.Close(); err != nil {
+			t.Fatalf("close store after attempt %d: %v", attempt, err)
+		}
+	}
+}
+
+func TestOpenCanRetryLegacyMigrationAfterExplicitSequenceRepair(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "legacy-repair-retry.db")
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open legacy database: %v", err)
+	}
+	_, err = db.Exec(`CREATE TABLE session_events (
+		id TEXT PRIMARY KEY, session_id TEXT NOT NULL, seq INTEGER NOT NULL,
+		kind TEXT NOT NULL, ts INTEGER NOT NULL, payload TEXT NOT NULL
+	)`)
+	if err != nil {
+		db.Close()
+		t.Fatalf("create legacy session_events table: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO session_events(id,session_id,seq,kind,ts,payload) VALUES
+		('repair-a','repair-job',3,'user_input',1,'{"text":"keep"}'),
+		('repair-b','repair-job',3,'model_call',2,'{"text":"ambiguous"}'),
+		('repair-c','other-job',3,'user_input',3,'{"text":"other session"}')`); err != nil {
+		db.Close()
+		t.Fatalf("insert legacy events: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close legacy database: %v", err)
+	}
+
+	if st, err := Open(dbPath); err == nil {
+		st.Close()
+		t.Fatal("Open should reject duplicate sequence numbers before explicit repair")
+	}
+
+	// Simulate an explicit operator decision: retain repair-a and remove only the
+	// ambiguous duplicate repair-b. The migration itself must never choose a row.
+	repair, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open database for explicit repair: %v", err)
+	}
+	if _, err := repair.Exec("DELETE FROM session_events WHERE id='repair-b'"); err != nil {
+		repair.Close()
+		t.Fatalf("apply explicit sequence repair: %v", err)
+	}
+	if err := repair.Close(); err != nil {
+		t.Fatalf("close database after explicit repair: %v", err)
+	}
+
+	st, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("Open should succeed after explicit sequence repair: %v", err)
+	}
+	defer st.Close()
+
+	kept, err := st.LoadEvents("repair-job")
+	if err != nil {
+		t.Fatalf("load repaired session history: %v", err)
+	}
+	if len(kept) != 1 || kept[0].ID != "repair-a" {
+		t.Fatalf("explicit repair did not preserve the selected event: %+v", kept)
+	}
+	other, err := st.LoadEvents("other-job")
+	if err != nil {
+		t.Fatalf("load independent session history: %v", err)
+	}
+	if len(other) != 1 || other[0].ID != "repair-c" {
+		t.Fatalf("repair unexpectedly changed another session: %+v", other)
+	}
+	if err := st.AppendEvent(eventlog.Row{
+		ID: "repair-next", SessionID: "repair-job", Seq: 4,
+		Kind: "step_boundary", Payload: "{}",
+	}); err != nil {
+		t.Fatalf("unique sequence index was not installed after repair: %v", err)
+	}
+}
