@@ -470,3 +470,23 @@ No PR in this topology has been merged or closed by this audit. A green CI resul
 - [ ] Refresh the master plan and audit after that sequence is reviewed.
 
 **Decision:** The focused P0 runtime-reliability review is substantially complete, but P0 as a repository/integration-baseline phase remains IN_PROGRESS. The remaining blockers are branch ancestry and patch composition, not the terminal UI test or the already-reviewed Worker/Steer mechanics. Do not start broad P1 implementation against an unresolved root stack, and do not merge any PR without explicit authorization.
+
+
+## 6.14 Upstream root and #54/#106 divergence re-confirmed (2026-12-15)
+
+The ancestry lookup now reaches the repository mainline:
+
+`main` → #54 (`integration/multi-agent-runtime-20261210`) → #56 and subsequent feature stack → #98 → #99 → #100 → #101 → #103 → #104 → #106.
+
+This is the ancestry of the branch chain, not proof that the current heads are fast-forward compatible.
+
+Current graph evidence:
+- #54 targets `main`; its head is `158c74cd2254358f90f14c7b26f0dd72aef8ec6b`, 177 commits ahead of `main` and 0 behind.
+- #56's base is the #54 integration branch. The later feature stack builds on that historical base.
+- Current #106 head is `74d05b71c234452317ae533423a0d18894caba72`; comparing current #54 branch to #106 reports **diverged**, with #106 900 commits ahead and 21 commits behind from merge base `0d3a7dc74cae36f22169865cf7f809123284f276`.
+- The 21 commits unique to current #54 were individually classified in the audit: workspace-safe recovery, Steer/reset atomicity and generation-aware replay, terminal Job lifecycle, plus formatting-only commits.
+- Source-level review found #106 has newer equivalents for the main safety contracts; the uncovered late generic Agent error after Steer was fixed by #113 and verified by exact-head CI. This is a semantic comparison, not a clean ancestry/fast-forward relationship.
+
+**Integration decision:** #54 remains the root integration candidate on `main`. #106 is a later, heavily stacked candidate that must be reconciled with the current #54 head while preserving the reviewed 21-commit behavioral contracts. Do not merge #106 directly into #54 or main based only on its current green CI. The final integration plan must choose a controlled rebase/merge/port strategy and prove the resulting combined head with full CI.
+
+The ancestry root is therefore known; the remaining P0 work is no longer “find the root.” It is to complete the bounded semantic reconciliation of #54 and #106, then account for sibling patches (#105 and #107–#114) in a dependency-preserving sequence. P0 remains IN_PROGRESS until that sequence is explicit and verifiable.
