@@ -86,6 +86,7 @@ func activeSpan(ctx context.Context) *Span {
 }
 
 var (
+	fallbackIDSequence atomic.Uint64
 	defaultMu       sync.RWMutex
 	defaultExporter Exporter = NoopExporter{}
 )
@@ -232,4 +233,65 @@ func fallbackID(size int) string {
 func exportSafely(exporter Exporter, span *Span) {
 	defer func() { _ = recover() }()
 	exporter.Export(span)
+}
+
+const maxTraceAttributeStringBytes = 256
+
+// safeAttribute filters payload-like fields and bounds scalar values before
+// they can reach any exporter. Trace attributes are diagnostic metadata only.
+func safeAttribute(key string, value any) (string, any, bool) {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return "", nil, false
+	}
+	normalized := strings.ToLower(strings.NewReplacer("-", "", "_", "", ".", "").Replace(key))
+	for _, sensitive := range []string{
+		"prompt", "completion", "content", "argument", "args", "result", "output",
+		"message", "request", "response", "authorization", "token", "secret",
+		"password", "credential", "private", "payload", "body", "input", "query", "data",
+	} {
+		if strings.Contains(normalized, sensitive) {
+			return "", nil, false
+		}
+	}
+	switch v := value.(type) {
+	case string:
+		v = security.RedactMemoryPayload(v)
+		if len(v) > maxTraceAttributeStringBytes {
+			v = v[:maxTraceAttributeStringBytes]
+		}
+		return key, v, true
+	case bool, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64:
+		return key, value, true
+	default:
+		return "", nil, false
+	}
+}
+
+// safeErrorClass records a stable class, never the arbitrary error message.
+// Provider and tool errors can embed request bodies, credentials, or user data.
+func safeErrorClass(err error) string {
+	switch {
+	case errors.Is(err, context.Canceled):
+		return "context_canceled"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "deadline_exceeded"
+	case errors.Is(err, os.ErrPermission):
+		return "permission_denied"
+	default:
+		return "error:" + reflect.TypeOf(err).String()
+	}
+}
+
+func sanitizeAttributes(attributes map[string]any) map[string]any {
+	if len(attributes) == 0 {
+		return nil
+	}
+	safe := make(map[string]any, len(attributes))
+	for key, value := range attributes {
+		if safeKey, safeValue, ok := safeAttribute(key, value); ok {
+			safe[safeKey] = safeValue
+		}
+	}
+	return safe
 }
