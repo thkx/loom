@@ -326,3 +326,15 @@ The roadmap is a stable baseline, not a substitute for engineering judgment. New
 **CI update:** PR #112 head `4a6734483bde07317f4b85525d76184b548e19ae`, run `49332554485`, completed successfully with 8/8 jobs passing (Go checks, Chromium browser E2E, and six platform cross-builds). PR #112 remains open, Draft, and unmerged.
 
 **Integration implication:** #106 has meaningful reliability improvements in EventLog/Trace, while the previously recorded Steer/Resume differences remain unresolved. The canonical integration decision must preserve the former and close the latter; neither branch should be accepted solely on size, commit count, or CI status.
+
+
+## 6.5 Memory/Artifact PR topology (2026-12-15)
+
+- [x] Map #10–#14 ancestry: #10 → #12 → #13 → #14 is strict; #11 is a diverged retention sibling.
+- [x] Compare CLI continuations: #23 is heavily diverged/stale relative to #14; #27 is a clean four-commit continuation from #14.
+- [x] Map artifact branches: #29 is a broad strict continuation from #14; #30/#31 are divergent read/search implementations, not a linear v1/v2 chain.
+- [x] Record auxiliary PR status: #39/#40 independent memory branches; #25/#26 historical head CI failures; #41 isolated Interview Edition with recorded successful CI.
+- [ ] Perform contract-level review of retention/import interactions, artifact read/search semantics, and CLI behavior before selecting candidates.
+- [ ] Refresh CI for the exact heads selected for integration.
+
+**P0 outcome so far:** PR/branch topology is now sufficiently mapped to avoid treating all open PRs as independent tasks. The next work is semantic comparison and integration-candidate selection, not opening more feature branches. Detailed evidence and the proposed order are in [PR_BRANCH_AUDIT_2026-12-15.md](PR_BRANCH_AUDIT_2026-12-15.md).
