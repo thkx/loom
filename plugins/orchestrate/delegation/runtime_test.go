@@ -731,7 +731,6 @@ func TestRuntimeDoesNotPersistPlanWhenAlreadyCancelled(t *testing.T) {
 	}
 }
 
-
 type cancellingWaveChildren struct {
 	started chan string
 }
