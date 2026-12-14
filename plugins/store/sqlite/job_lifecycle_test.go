@@ -1,6 +1,7 @@
 package sqlite
 
 import (
+	"sync"
 	"testing"
 
 	"github.com/thkx/loom/plugins/orchestrate/delegation"
@@ -310,5 +311,61 @@ func TestJobEndRequiresDelegatedChildrenToBeTerminal(t *testing.T) {
 	}
 	if err := store.JobEnd("parent-job", "done", 0, "all delegated work complete", ""); err != nil {
 		t.Fatalf("complete parent after child and report are terminal: %v", err)
+	}
+}
+
+// TestJobEndConcurrentCompletionHasSingleWinner verifies that two concurrent
+// terminal writes cannot both publish a successful terminal snapshot.
+func TestJobEndConcurrentCompletionHasSingleWinner(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("open in-memory store: %v", err)
+	}
+	defer store.Close()
+
+	if err := store.JobStart("job-concurrent-finish", "task", "", ""); err != nil {
+		t.Fatalf("start Job: %v", err)
+	}
+
+	start := make(chan struct{})
+	errs := make(chan error, 2)
+	var wg sync.WaitGroup
+	for _, result := range []string{"result-a", "result-b"} {
+		result := result
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			errs <- store.JobEnd("job-concurrent-finish", "done", 1, result, "")
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+
+	successes, failures := 0, 0
+	for err := range errs {
+		if err == nil {
+			successes++
+		} else {
+			failures++
+		}
+	}
+	if successes != 1 || failures != 1 {
+		t.Fatalf("concurrent JobEnd results: successes=%d failures=%d; want exactly one winner", successes, failures)
+	}
+
+	status, result, message, err := store.JobResult("job-concurrent-finish")
+	if err != nil {
+		t.Fatalf("read terminal Job snapshot: %v", err)
+	}
+	if status != "done" {
+		t.Fatalf("Job status = %q, want done", status)
+	}
+	if message != "" {
+		t.Fatalf("Job error = %q, want empty", message)
+	}
+	if string(result) != `"result-a"` && string(result) != `"result-b"` {
+		t.Fatalf("unexpected winning result snapshot: %s", result)
 	}
 }
