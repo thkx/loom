@@ -1,0 +1,200 @@
+package loop
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/thkx/loom/kernel/api"
+	"github.com/thkx/loom/kernel/coord"
+	"github.com/thkx/loom/kernel/eventlog"
+	"github.com/thkx/loom/kernel/plugin"
+	"github.com/thkx/loom/plugins/orchestrate/delegation"
+	"github.com/thkx/loom/plugins/store/sqlite"
+)
+
+// TestDelegationRecoveryProcessHelper is invoked in separate OS processes to
+// establish durable child state and then reconcile it from a fresh process.
+func TestDelegationRecoveryProcessHelper(t *testing.T) {
+	phase := os.Getenv("LOOM_DELEGATION_RECOVERY_PHASE")
+	if phase == "" {
+		return
+	}
+	dbPath := os.Getenv("LOOM_DELEGATION_RECOVERY_DB")
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	switch phase {
+	case "seed":
+		seedCompletedDelegationForProcessRecovery(t, store)
+	case "recover":
+		lock, err := coord.NewFileLock(dbPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ok, err := lock.Acquire(context.Background(), "parent-job", "recovery-process")
+		if err != nil || !ok {
+			t.Fatalf("acquire parent Job lock: acquired=%t err=%v", ok, err)
+		}
+		defer func() {
+			if err := lock.Release(context.Background(), "parent-job", "recovery-process"); err != nil {
+				t.Errorf("release parent Job lock: %v", err)
+			}
+		}()
+
+		host := plugin.NewHost()
+		if err := host.Slots.Provide(api.SlotAgentDef, "worker", api.AgentDef{
+			Name: "worker", Route: "worker", System: "You are a research worker.", MaxSteps: 2,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		app := &App{Host: host, Store: store, EventLog: store, JobLock: lock}
+		events, err := (eventlog.StoreAdapter{Backend: store}).Load(context.Background(), "parent-job")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := app.reconcileDelegationAttempts(context.Background(), "parent-job", events); err != nil {
+			t.Fatal(err)
+		}
+	default:
+		t.Fatalf("unknown helper phase %q", phase)
+	}
+}
+
+func seedCompletedDelegationForProcessRecovery(t *testing.T, store *sqlite.Store) {
+	t.Helper()
+	if err := store.JobStart("parent-job", "complete delegated work", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetJobAgent("parent-job", "parent"); err != nil {
+		t.Fatal(err)
+	}
+	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{{
+		ID: "research", Agent: "worker", Objective: "research the topic",
+	}}}
+	const callID = "delegate-call"
+	if _, err := store.CreateDelegationPlan("parent-job", callID, plan, map[string]string{
+		"research": "child-job",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := store.EnsureDelegatedJob("parent-job", callID, "research"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetJobAgent("child-job", "worker"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.JobEnd("child-job", "done", 0, "durable child output", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	args, err := json.Marshal(struct {
+		Plan delegation.Plan `json:"plan"`
+	}{Plan: plan})
+	if err != nil {
+		t.Fatal(err)
+	}
+	modelPayload, err := json.Marshal(struct {
+		Response api.Response `json:"response"`
+	}{Response: api.Response{ToolCalls: []api.ToolCall{{
+		ID: callID, Type: "function",
+		Function: struct {
+			Name      string `json:"name"`
+			Arguments string `json:"arguments"`
+		}{Name: "delegate_tasks", Arguments: string(args)},
+	}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	attemptPayload, err := json.Marshal(map[string]any{
+		"id": callID, "name": "delegate_tasks", "args": string(args),
+		"idempotent": false, "irreversible": true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []eventlog.Row{
+		{ID: "parent-model", SessionID: "parent-job", Seq: 0, Kind: string(api.EventModelCall), Time: time.Now(), Payload: string(modelPayload)},
+		{ID: "parent-attempt", SessionID: "parent-job", Seq: 1, Kind: string(api.EventToolAttemptStarted), Time: time.Now(), Payload: string(attemptPayload)},
+	} {
+		if err := store.AppendEvent(row); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func runDelegationRecoveryProcess(t *testing.T, dbPath, phase string) {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestDelegationRecoveryProcessHelper$")
+	cmd.Env = append(os.Environ(),
+		"LOOM_DELEGATION_RECOVERY_PHASE="+phase,
+		"LOOM_DELEGATION_RECOVERY_DB="+dbPath,
+	)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("delegation recovery subprocess (%s): %v\n%s", phase, err, output)
+	}
+}
+
+// TestDelegationRecoveryUsesDurableChildResultAcrossProcesses verifies that a
+// fresh OS process can reconstruct the parent report from a completed child
+// JobResult, reconcile the parent EventLog, and do so idempotently.
+func TestDelegationRecoveryUsesDurableChildResultAcrossProcesses(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "loom.db")
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// The first process represents the worker that completed the child before
+	// the parent report/reconciliation was made durable.
+	runDelegationRecoveryProcess(t, dbPath, "seed")
+	// A separate process takes the parent Job lock and performs reconciliation.
+	runDelegationRecoveryProcess(t, dbPath, "recover")
+	// A second independent recovery process proves the operation is idempotent.
+	runDelegationRecoveryProcess(t, dbPath, "recover")
+
+	store, err = sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	executions, err := store.ListDelegationExecutions("parent-job", "delegate-call")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(executions) != 1 || executions[0].Status != delegation.ExecutionCompleted ||
+		executions[0].Report == nil || executions[0].Report.Summary != "durable child output" {
+		t.Fatalf("cross-process recovery did not persist the completed report: %+v", executions)
+	}
+	events, err := (eventlog.StoreAdapter{Backend: store}).Load(context.Background(), "parent-job")
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayed, err := eventlog.Replay(events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(replayed.UnknownToolAttempts) != 0 || len(replayed.Messages) != 2 ||
+		replayed.Messages[1].Role != "tool" {
+		t.Fatalf("cross-process recovery did not reconcile the parent attempt: %+v", replayed)
+	}
+	var jobs int
+	if err := store.DB.QueryRow("SELECT COUNT(*) FROM jobs").Scan(&jobs); err != nil {
+		t.Fatal(err)
+	}
+	if jobs != 2 {
+		t.Fatalf("recovery created a replacement child Job: jobs=%d", jobs)
+	}
+}
