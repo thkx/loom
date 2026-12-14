@@ -159,7 +159,8 @@ func TestComplexRunTaskLetsParentAgentChooseDelegation(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("register parent AgentDef: %v", err)
 	}
-	store, err := sqlite.Open(":memory:")
+	dbPath := filepath.Join(t.TempDir(), "loom.db")
+	store, err := sqlite.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -215,7 +216,8 @@ func TestSimpleRunTaskCompletesWithoutDelegating(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("register parent AgentDef: %v", err)
 	}
-	store, err := sqlite.Open(":memory:")
+	dbPath := filepath.Join(t.TempDir(), "loom.db")
+	store, err := sqlite.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
