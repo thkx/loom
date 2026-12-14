@@ -349,3 +349,13 @@ The roadmap is a stable baseline, not a substitute for engineering judgment. New
 - [ ] Review artifact deletion, workspace purge, read/search tests, and external call sites before selecting #29/#31 integration candidates.
 
 **PR #112 CI:** The previous head `4a67344...` passed 8/8 jobs. The updated head `26e2d5b...` has run `49419041126` in progress; the latest poll showed one cancelled Windows ARM64 job and other jobs still running. Do not reuse the prior head's green result as evidence for the new head.
+
+
+## 6.7 #54-only commit review (2026-12-15)
+
+- [x] Fetch reverse compare and enumerate all 21 commits reachable from #54 but not #106.
+- [x] Classify them into workspace-safe recovery, Steer reset atomicity, generation-scoped replay, terminal Job lifecycle, and formatting-only changes.
+- [!] The #54-only history confirms that the previously identified Steer/Resume differences were deliberate safety fixes with dedicated regression tests.
+- [ ] Validate each behavioral contract against #106's newer transition-registry, lease, and recovery architecture; port behavior, not old implementation wholesale.
+
+**P0 integration blocker:** #106 cannot be accepted as a strict behavioral superset until these contracts are explicitly checked. The full commit classification is in [PR_BRANCH_AUDIT_2026-12-15.md](PR_BRANCH_AUDIT_2026-12-15.md).
