@@ -1127,7 +1127,7 @@ This ledger supplements, rather than replaces, the phase checklist and detailed 
 - [x] Workspace purge now deletes Artifact Refs/Blobs before Step/Job owner rows; regression coverage exercises a Step-linked artifact through purge.
 - [x] Direct Job/Step deletion is rejected while refs exist; deleting the Artifact Ref releases the owner rows for deletion.
 - [ ] Combined #29 + #106 integration must verify that SavePlan's removal of superseded pending/failed Steps fails closed when an Artifact Ref points to that Step; no dangling provenance may be allowed. Completed Steps are protected from SavePlan removal/rewrite; ResetSteps advances generation in place.
-- [ ] First lifecycle CI run `49477220009` stopped at the formatting gate only (one extra blank line); corrected the file. Latest exact-head CI run `49477470505` is running; require all 8 jobs to pass.
+- [ ] First lifecycle CI run `49477220009` stopped at the formatting gate only (one extra blank line); corrected the file. Latest exact-head CI run `49477470505` passed all 8 jobs (Go checks/race tests, native macOS, six platform cross-builds).
 
 **P0 artifact status: READ/SEARCH PORTED ON #29 FOUNDATION / EXACT-HEAD CI 8 OF 8 PASSED / JOB-STEP LIFECYCLE POLICY STILL OPEN.**
 
