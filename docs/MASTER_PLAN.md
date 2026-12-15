@@ -2016,3 +2016,12 @@ Implemented the first constrained code slice on PR #126: API-level typed evidenc
 Added tests for default-off after capture, explicit enable/revoke with policy-version tracking, rejection of missing/cross-workspace refs, and typed SessionEvent adapter provenance. The exact code head `23805c84d68adbe2d7f65173b54941d94d37126b` passed Standard CI run `49677276153`: format, Vet, full race suite, command build, Chromium browser E2E, all six cross-builds, and merge-tree audit. Host Runtime run `49677276167`: Linux Bubblewrap passed; macOS Seatbelt is still queued. The phase 1 code/tests are Standard-CI validated; the full host-runtime matrix remains pending.
 
 Not implemented in this slice: Artifact text extraction, redaction, separate Artifact content projection, deletion/rebuild, or mixed-source Agent `memory_search`. Those remain the next steps after CI validates the contract and migration.
+
+
+## 6.74 Artifact Memory phase 2: bounded redacted projection (2026-12-16)
+
+Added a separate Artifact search projection and FTS5 index on PR #126. Rebuild is explicit and workspace-scoped; only refs with explicit opt-in policy are considered. Each candidate is capped at 256 KiB, must pass source-path + filename extension allowlists, must be valid UTF-8 without NUL bytes, and is rejected when it resides in sensitive directories or uses credential-like filenames. Blob SHA-256 is verified before the redacted text is persisted. `artifact_blobs.media_type` is not trusted for eligibility.
+
+Projection rows preserve workspace ID, Ref ID, Blob SHA-256, source path/name, and policy version. Insert/update/delete triggers maintain the separate FTS index. Policy changes invalidate the projection transactionally; Ref deletion cascades to projection and FTS cleanup; rebuild replaces only the selected workspace. Tests cover default-off, redaction, unsupported/binary/oversize inputs, workspace isolation, repeat rebuild, policy revocation, and Ref deletion.
+
+Exact code head `e317987520f64ea1489ad5015e4852bcd03ff5c8` has passed formatting and Vet; the full race suite, browser E2E, cross-builds and host-runtime matrix are still running. Do not mark phase 2 validated until exact-head workflows complete. Artifact query/ranking API and mixed-source `memory_search` integration remain the next implementation slice.
