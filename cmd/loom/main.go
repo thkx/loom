@@ -691,7 +691,7 @@ func cmdMemoryImport(args []string) error {
 	if err != nil {
 		return fmt.Errorf("导入工作区记忆失败: %w", err)
 	}
-	fmt.Fprintf(os.Stderr, "已导入历史记忆到 workspace %s：jobs=%d steps=%d events=%d\\n",
+	fmt.Fprintf(os.Stderr, "已导入历史记忆到 workspace %s：jobs=%d steps=%d events=%d\n",
 		workspaceID, summary.Jobs, summary.Steps, summary.Events)
 	return nil
 }
