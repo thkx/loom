@@ -426,4 +426,6 @@ Postgres 实现和 `IdentityProvider` 的 team 实现需要真实 Postgres + Go 
 - [ ] 明确 Artifact Ref 对 Job/Step 的生命周期约束：PR #28 使用 RESTRICT 外键，PR #29 仅在捕获/导出时校验并依赖 workspace purge 清理；决定是否需要 DB 级保护或明确的解耦语义。
 - [ ] 对合并后的 Artifact Capture/Read/Search/Export/Import/Purge 树运行完整 race tests、8-job CI，并核对 workspace 隔离与 Blob GC。
 - [ ] 在可控真实 Provider 环境可用时，执行 Queue/Worker/App 与 Multi-Agent 的真实模型验收；确定性 Provider CI 不替代该验收。
-- [ ] 在移植 Artifact Read/Search 前，明确 Artifact Ref 的 StepID 是逻辑步骤槽位还是执行 generation；#106 的 Steer/Replan 会推进 generation，当前 Artifact V4 只保存 StepID。
+- [x] Artifact Step provenance 语义已明确：当前 V4 的 StepID 代表逻辑 DAG 步骤槽位，不代表某次执行 generation；EventID（如有）是更细粒度的不透明事件指针。不得把 StepID 当作执行尝试身份或回放授权依据。
+- [ ] 若未来真实 CaptureArtifact 调用方要求精确 generation 归属，再端到端增加 StepGeneration（Capture API/SQLite/Read-Search/Archive 校验与导入导出），并明确升级归档版本；当前不做推测性 schema 变更。
+- [ ] V4 导出要求关联的逻辑 Step 行仍存在；未来若支持单独删除/清理 Step，必须先处理依赖它的 Artifact Ref。Workspace purge 已按 Refs → Blobs → Jobs 的顺序清理。
