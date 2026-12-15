@@ -1890,3 +1890,8 @@ Key exact candidate test evidence:
 Disposition: the #71–#90 capability family is substantially represented in the candidate; do not re-port these PRs as independent missing features. Remaining acceptance boundaries are real Provider execution and operational recovery under actual process crashes / uncertain external side effects. Deterministic test-provider lifecycle tests do not prove those external conditions.
 
 Exact code head `18085f448991be9ff2eb253148990b1f8c79d76a`: Standard CI run `49670663307` SUCCESS (all jobs); Host Runtime run `49670663427`: Linux Bubblewrap SUCCESS, macOS Seatbelt remained queued at last poll. Host-runtime matrix is therefore not fully green. PR #126 and PR #112 remain Draft/Open/unmerged; main unchanged.
+
+
+### PR #91 worker timeout lineage follow-up
+
+A focused check of PR #91 confirms its per-Job cooperative timeout is also already present at the same candidate SHA: `Worker.JobTimeout`, CLI `-job-timeout` (default 30m; zero disables; negative values rejected), and timeout handling that persists `failed` even when a provider returns `context.Canceled` or nil after the deadline. Tests are in `plugins/orchestrate/worker/worker_lifecycle_test.go`: `TestWorkerJobTimeoutBoundsGracefulShutdown` and `TestWorkerJobTimeoutFailsWhenRunnerReturnsNil`. Timeout does not prove external side effects were absent; automatic retry remains disabled.
