@@ -340,7 +340,7 @@ method = """func (s *Store) ResetStepsWithDefinitions(job string, steps []dag.Pl
 		seen[step.ID] = struct{}{}
 
 		var agent, input, dependsOn, status string
-		if err := tx.QueryRow(\`SELECT agent,input,depends_on,status FROM steps WHERE job=? AND id=?\`, job, step.ID).
+		if err := tx.QueryRow(`SELECT agent,input,depends_on,status FROM steps WHERE job=? AND id=?`, job, step.ID).
 			Scan(&agent, &input, &dependsOn, &status); err != nil {
 			return nil, fmt.Errorf("inspect persisted Step %s before reset: %w", step.ID, err)
 		}
@@ -351,8 +351,8 @@ method = """func (s *Store) ResetStepsWithDefinitions(job string, steps []dag.Pl
 		if status == "running" {
 			return nil, fmt.Errorf("cannot reset running Step %s for job %s", step.ID, job)
 		}
-		result, err := tx.Exec(\`UPDATE steps SET generation=generation+1,status='pending',output='',error='',updated_at=?
-			WHERE job=? AND id=? AND status!='running'\`, time.Now().Unix(), job, step.ID)
+		result, err := tx.Exec(`UPDATE steps SET generation=generation+1,status='pending',output='',error='',updated_at=?
+			WHERE job=? AND id=? AND status!='running'`, time.Now().Unix(), job, step.ID)
 		if err != nil {
 			return nil, fmt.Errorf("reset Step %s: %w", step.ID, err)
 		}
