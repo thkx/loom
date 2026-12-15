@@ -418,3 +418,11 @@ Postgres 实现和 `IdentityProvider` 的 team 实现需要真实 Postgres + Go 
 - [x] Worker loopback UI 首页（/、/ui）：描述目标、查看当前 workspace 最近任务。
 - [x] 浏览器表单提交复用 durable POST /jobs 队列入口，校验与 JSON API 一致，提交后跳转执行详情。
 - [x] 首次启动 Provider/Model/API Key 本地配置体验：已实现设置页、连接测试、密钥脱敏、环境变量只读覆盖和 Router 热更新。\n- [ ] 首页、设置页和目标提交的真实浏览器端到端验证；CI 当前覆盖 HTTP/SQLite 集成，不等同于 Playwright 等真实浏览器引擎验收。
+
+
+## 六、本轮集成审查待办（2026-12-15）
+
+- [ ] 将 PR #31 的 Artifact Read/Search 四个文件移植到 PR #29 的精确候选树；保留 PR #29 的 immediate transaction 与 workspace purge 实现，不直接合并 #31 分支。
+- [ ] 明确 Artifact Ref 对 Job/Step 的生命周期约束：PR #28 使用 RESTRICT 外键，PR #29 仅在捕获/导出时校验并依赖 workspace purge 清理；决定是否需要 DB 级保护或明确的解耦语义。
+- [ ] 对合并后的 Artifact Capture/Read/Search/Export/Import/Purge 树运行完整 race tests、8-job CI，并核对 workspace 隔离与 Blob GC。
+- [ ] 在可控真实 Provider 环境可用时，执行 Queue/Worker/App 与 Multi-Agent 的真实模型验收；确定性 Provider CI 不替代该验收。
