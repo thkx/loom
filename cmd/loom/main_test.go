@@ -311,7 +311,6 @@ func TestMemoryImportCommandRejectsNonexistentDestinationBeforeOpeningDatabase(t
 	}
 }
 
-
 func TestWriteFileAtomicallyNoReplaceKeepsExistingOutputAndCleansTemp(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "memory.jsonl")
@@ -322,9 +321,15 @@ func TestWriteFileAtomicallyNoReplaceKeepsExistingOutputAndCleansTemp(t *testing
 		_, err := out.WriteString("replacement")
 		return err
 	})
-	if err == nil { t.Fatal("expected no-replace publication to fail") }
+	if err == nil {
+		t.Fatal("expected no-replace publication to fail")
+	}
 	data, err := os.ReadFile(path)
-	if err != nil || string(data) != "original" { t.Fatalf("existing output changed: %q err=%v", data, err) }
+	if err != nil || string(data) != "original" {
+		t.Fatalf("existing output changed: %q err=%v", data, err)
+	}
 	matches, err := filepath.Glob(filepath.Join(root, ".memory.jsonl.tmp-*"))
-	if err != nil || len(matches) != 0 { t.Fatalf("temporary files remain: %v err=%v", matches, err) }
+	if err != nil || len(matches) != 0 {
+		t.Fatalf("temporary files remain: %v err=%v", matches, err)
+	}
 }
