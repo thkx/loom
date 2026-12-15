@@ -738,3 +738,21 @@ The artifact passes the full integration workflow, and the reviewed contracts ab
 A redundant duplicate running-Step guard in the generated DAG source was identified and removed from the integration patch script. Follow-up workflow run [#30](https://github.com/thkx/loom/actions/runs/49439553262) passed all steps, including formatting, `go vet ./...`, `go test -race ./...`, command builds, and artifact packaging. The refreshed artifact (ID `16831319399`, SHA-256 `5061b69d01a386813a93cdefd90ced30afb6e026fa75cc03fbc31d902a9485f2`) was downloaded and inspected; generated commit `57ff46fa8382cc8040ade293d5bec437895b1a6e` contains exactly one running-Step guard.
 
 **Review status:** terminal Resume, Steered reset atomicity, in-flight Agent rejection, and stale-execution reconciliation are verified in the generated artifact. **P0 remains IN_PROGRESS** until the remaining shared-path semantic comparison and a permanent reviewable integration candidate are complete.
+
+
+### Shared-path semantic comparison progress (2026-12-15, follow-up)
+
+The generated run-30 source was compared against both PR patches and inspected directly. The following shared paths have now had their overlapping responsibilities checked:
+
+- [x] `kernel/session/loop.go`: PR54's durable tool-attempt start, tool-call identity context, outcome-unknown handling, and irreversible-tool serialization coexist with PR106's cancellation checkpoint, accepted-response marker, panic containment, and bounded batch execution. The generated source contains both sets of behavior.
+- [x] `kernel/eventlog/logger.go` and `kernel/eventlog/replay.go`: durable start/result/reconciliation events coexist with PR106's cancellation acceptance and tool-availability markers. Replay retains legacy-event compatibility, enforces contiguous sequence history, and fails closed on unknown event kinds or unresolved attempts.
+- [x] `plugins/orchestrate/dag/dag.go`: PR106 generation-aware transitions and Steer/finish barrier remain; the integration patch restores PR54's running-target/downstream rejection and persisted-plan identity check. SQLite definition-checked reset is the runtime implementation.
+- [x] `plugins/orchestrate/loop/app.go` and `app_delegation.go`: parent Agent delegation capability, trusted JobID/ToolCallID context, stable child execution, shared JobLock, and PR106's leased worker/trace lifecycle are present. Terminal Resume behavior is covered by the integration patch and PR54 terminal Resume tests.
+- [x] `plugins/orchestrate/delegation/runtime.go`: PR54's stable child identity, dependency-wave execution, and lock-before-exposure remain; PR106's terminal report validation, persisted execution-state validation, cancellation rechecks, and terminal child lifecycle cross-check are present.
+- [x] `plugins/orchestrate/loop/app_reconcile.go` and `app_stale_reconcile.go`: tool-attempt reconciliation and stale-generation reconciliation use JobLock, workspace/lifecycle checks, durable audit events, generation-guarded writes, and fail-closed history inspection.
+- [x] `plugins/store/sqlite/store.go` and `delegations.go`: PR54's DAG plan/high-water generation ledger and delegation tables/transactions coexist with PR106's trace/session-event migrations, unique session sequence index, terminal Job transition guards, and generation-aware Step CAS. The targeted integration reset additionally checks persisted Step definitions and running status in one transaction.
+- [x] `kernel/coord/lock.go`: FileLock canonicalizes the SQLite path, scopes locks by Job ID, checks holder identity, and releases OS locks on process exit; the documented guarantee remains local filesystem only, not network filesystems or hard-link aliases.
+
+No contradictory behavior was found in these reviewed paths. This is a source-level semantic comparison, not a substitute for the still-pending review of the remaining shared test/CLI/API files.
+
+**Shared-path review count:** 9 of 32 reviewed (including paired source files above); 23 remain. P0 remains IN_PROGRESS.
