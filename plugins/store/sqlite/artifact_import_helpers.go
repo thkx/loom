@@ -85,7 +85,7 @@ func appendEventTxPrepared(ctx context.Context, raw, projection *sql.Stmt, event
 	if ts.IsZero() {
 		ts = time.Now()
 	}
-	result, err := raw.ExecContext(ctx, event.ID, event.SessionID, event.Seq, event.Kind, ts.UnixMilli(), event.Payload)
+	result, err := raw.ExecContext(ctx, event.ID, event.SessionID, event.Seq, event.Kind, ts.UnixMilli(), event.Payload, event.TraceID, event.SpanID)
 	if err != nil {
 		return err
 	}
