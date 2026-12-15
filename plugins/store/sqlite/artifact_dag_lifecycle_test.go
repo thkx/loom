@@ -29,8 +29,8 @@ func TestOpenInitializesArtifactSchemaOnRuntimeStore(t *testing.T) {
 	if err := store.DB.QueryRow("SELECT depends_on_format FROM steps WHERE job=? AND id=?", "job-artifact-schema", "step-schema").Scan(&dependencyFormat); err != nil {
 		t.Fatal(err)
 	}
-	if executionMode != "live" || dependencyFormat != "legacy_csv" {
-		t.Fatalf("migration defaults = %q/%q, want live/legacy_csv", executionMode, dependencyFormat)
+	if executionMode != "live" || dependencyFormat != stepDependencyFormatJSONArray {
+		t.Fatalf("runtime write defaults = %q/%q, want live/%s", executionMode, dependencyFormat, stepDependencyFormatJSONArray)
 	}
 	var foreignKeys int
 	if err := store.DB.QueryRow("PRAGMA foreign_keys").Scan(&foreignKeys); err != nil {
