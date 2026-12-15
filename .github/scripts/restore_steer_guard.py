@@ -18,7 +18,7 @@ duplicate_field = "\tGeneration int64 // increments on Steer so old event histor
 if dag_source.count(duplicate_field) != 1:
     raise SystemExit("dag.go: expected the PR54 duplicate Generation field exactly once")
 dag_source = dag_source.replace(duplicate_field, "", 1)
-reset_block_start = "func (d *DAG) ResetWith("
+reset_block_start = "func (d *DAG) Reset(id string) error {"
 reset_block_end = "func (d *DAG) Reset(id string) {"
 start = dag_source.find(reset_block_start)
 end = dag_source.find(reset_block_end, start)
