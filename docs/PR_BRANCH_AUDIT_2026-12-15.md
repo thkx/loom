@@ -734,7 +734,7 @@ The #54→#126 compare still reports graph divergence (963 ahead / 21 behind) be
 
 ## Memory archive/import family reconciliation update (2026-12-15)
 
-The PR #10–#14/#24/#27 family has now been semantically reconciled into the cumulative candidate PR #126 (current code head at time of update: 429f9f34dc97d47855a0904bc72862c49b15b1a3). The integration is path-level and behavior-level, not a wholesale merge of the source branches:
+The PR #10–#14/#24/#27 family has now been semantically reconciled into the cumulative candidate PR #126 (current code head at time of update: 6ac641fe3af030abc575153f9ced5209320fcb7c). The integration is path-level and behavior-level, not a wholesale merge of the source branches:
 
 - #10: archive execution_mode migration, live-only recovery, and App Resume mode check under the Job lock. A further audit extended live-only enforcement to queue scans, claims, starts, recovery scans, and worker finalizers so queued/claimed historical archive statuses cannot be executed.
 - #11: archive-aware raw-event retention was already present and is retained.
@@ -746,3 +746,6 @@ The PR #10–#14/#24/#27 family has now been semantically reconciled into the cu
 - #23 is an older CLI-only branch based on #14; it is superseded by the more complete #27 CLI (duplicate-import checks and Ctrl-C cancellation) and must not be merged independently.
 
 All source PRs remain open for provenance; no source PR was closed or merged. PR #126 remains Draft and its latest exact-head CI/host-runtime runs must pass before the candidate is marked verified. The Artifact V4 archive is a separate format and is not conflated with Memory Export V2/V3. The Artifact Store API still lacks a complete user-facing capture/read workflow.
+
+
+Follow-up cross-module audit: shared Memory/Artifact archive Job-ID collision checks now include existing Artifact provenance refs (`artifact_refs.job_id`), with a rollback test. This prevents a newly imported Job from silently inheriting an orphaned Artifact reference. The same shared guard is used by both V2/V3 Memory and V4 Artifact import.
