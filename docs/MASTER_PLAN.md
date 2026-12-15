@@ -1122,10 +1122,10 @@ This ledger supplements, rather than replaces, the phase checklist and detailed 
 - [x] Confirmed #31 is not a strict continuation of #29: 9 commits ahead / 38 behind; its tree lacks #29's immediate transaction and workspace purge files.
 - [x] Recorded #28–#31 dispositions in the SHA ledger: #28 accounted, #29 verified candidate, #30 superseded, #31 blocked pending port/rebase.
 - [x] Ported the four #31 Read/Search files onto #29's exact head in Draft PR #123; exact compare is 4 commits ahead / 0 behind and changes only those four files.
-- [ ] Fresh exact-head CI run `49476359472` is in progress; require all 8 jobs to pass before marking the combined candidate verified.
+- [x] Exact-head GitHub Actions run `49476359472` passed all 8 jobs: Go checks/race tests, native macOS tests, and six platform cross-builds.
 - [ ] Decide whether Job/Step artifact provenance should be DB-enforced like #28 or intentionally decoupled under a documented lifecycle contract. #29 currently validates at capture/export and cleans refs during workspace purge, but does not define Job/Step foreign keys.
 
-**P0 artifact status: READ/SEARCH PORTED ON #29 FOUNDATION / CI RUNNING / JOB-STEP LIFECYCLE POLICY STILL OPEN.**
+**P0 artifact status: READ/SEARCH PORTED ON #29 FOUNDATION / EXACT-HEAD CI 8 OF 8 PASSED / JOB-STEP LIFECYCLE POLICY STILL OPEN.**
 
 
 - [x] Artifact Step provenance contract decided for the current V4 slice: StepID means the stable logical DAG step slot, not a particular execution generation. EventID remains the optional finer-grained opaque event pointer. Consumers must not infer generation-level attribution from StepID or use it as an execution-attempt/replay identity.
