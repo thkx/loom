@@ -756,3 +756,11 @@ The generated run-30 source was compared against both PR patches and inspected d
 No contradictory behavior was found in these reviewed paths. This is a source-level semantic comparison, not a substitute for the still-pending review of the remaining shared test/CLI/API files.
 
 **Shared-path review count:** 9 of 32 reviewed (including paired source files above); 23 remain. P0 remains IN_PROGRESS.
+
+
+Additional review items:
+
+- [x] `cmd/loom/main.go`: PR54's `reconcile` command and PR106's lease-aware worker entry points both survive in the generated tree. The CLI requires explicit confirmation for `not-executed`, joins multi-word verification detail, and delegates mutation to the JobLock-protected App method.
+- [x] `kernel/coord/lock_test.go`: subprocess exclusion, process-exit release, wrong-holder rejection, symlink canonicalization, and lease release retry are covered. These tests align with the documented local-filesystem scope.
+
+**Updated shared-path review count:** 11 of 32 review groups checked; 21 remain. The replay/session/SQLite test suites were also inspected for regressions covering sequence gaps, partial parallel tool rounds, panic/error outcomes, cancellation during approval, and atomic plan/reset behavior. P0 remains IN_PROGRESS.
