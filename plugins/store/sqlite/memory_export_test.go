@@ -135,7 +135,6 @@ func TestExportWorkspaceRejectsRecordLargerThanImportLimit(t *testing.T) {
 	}
 }
 
-
 func TestExportWorkspaceRejectsEmptyJobIdentity(t *testing.T) {
 	store, err := Open(filepath.Join(t.TempDir(), "export-empty-job-id.db"))
 	if err != nil {
