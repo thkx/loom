@@ -539,10 +539,10 @@ entries:
       candidate_branch: integration/runtime-artifact-v1-stack
       target_base_branch: test/executor-host-runtime-acceptance
       target_base_sha: 215a6a81b756ef2eee27f81589f26ef141c21499
-      candidate_sha: 6ac641fe3af030abc575153f9ced5209320fcb7c
-      commits_ahead: 99
+      candidate_sha: 5b3f8baf178f1dcd66314c425fdda2e7befd5ceb
+      commits_ahead: 101
       commits_behind: 0
-      changed_paths: 59
+      changed_paths: 58
       integration_decisions:
         - "Preserves PR #122 dag_step_generations high-water ledger and ResetStepsWithDefinitions behavior."
         - "New Step dependency writes use versioned JSON arrays; legacy CSV rows remain readable, including definition-checked reset."
@@ -557,24 +557,26 @@ entries:
         - "Memory Export V3 includes execution_mode and optional trace_id/span_id; V2 remains importable."
         - "Structured Step dependencies convert to legacy V2/V3 only when lossless; comma-containing IDs fail closed."
         - "Imported Jobs are forced to archive; archive Jobs are excluded from App Resume, queue scans, claims, starts, worker finalizers, and transactional crash recovery."
-        - "Memory and Artifact imports share bounded collision checks including jobs, facts, usage, decisions, events, steps, session_events, and artifact_refs."
+        - "Memory and Artifact imports share bounded collision checks including jobs, facts, usage, decisions, events, steps, session_events, and artifact_refs; orphaned Artifact provenance cannot be silently rebound."
         - "Raw event writes and redacted search projections share prepared transactional append; trace IDs and span IDs are preserved."
         - "Archive-aware retention, foreign-key pool checks, dependency migration tests, archive-to-Resume tests, and queue execution-boundary tests are included."
         - "Large archive benchmark and duplicate-key JSON scanner comparison are retained behind manual workflow dispatch."
     evidence:
       previous_verified_head: 9f8b98f524f65e76163992ace8fc6325ff897051
       previous_standard_ci_run: 49490271201
-      previous_host_runtime_run: 49497211390
+      previous_host_runtime_run: 49495674466
       previous_failed_standard_ci_run: 49489659699
       exact_head_ci_run: 49497211081
       exact_head_ci_status_at_update: success
-      host_runtime_run: 49495674466
-      host_runtime_status_at_update: partially_successful
+      host_runtime_run: 49497211390
+      host_runtime_status_at_update: success
+      host_runtime_linux_job: success
+      host_runtime_macos_job: success
       standard_ci_jobs_expected: 8
       host_runtime_jobs_expected: 2
-    status: STAGED
+    status: VERIFIED_CANDIDATE
     limitations:
-      - "The corrected exact-head standard CI passed 8/8. Host-runtime acceptance: Linux bubblewrap passed; macOS Seatbelt remains queued."
-      - "Exact-head standard CI run 49497211081 passed 8/8: full race tests, vet, command builds, Chromium E2E, and six platform cross-builds. Host-runtime acceptance is not complete until macOS Seatbelt passes."
+      - "Exact-head standard CI run 49497211081 passed 8/8: full race tests, vet, command builds, Chromium E2E, and six platform cross-builds."
+      - "Exact-head host-runtime run 49497211390 passed 2/2: Linux bubblewrap and macOS Seatbelt real isolation/cancellation checks."
       - "No real external Provider credentials are available in CI, so live multi-Agent Provider acceptance remains outstanding."
       - "Draft and unmerged. No merge to main; PR #125 remains open as independent provenance and is superseded as the cumulative integration target."
