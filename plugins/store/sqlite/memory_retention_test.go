@@ -78,7 +78,7 @@ func TestSessionEventRetentionIsWorkspaceScopedAndKeepsDerivedIndexConsistent(t 
 
 	cutoff := time.Unix(200, 0)
 	fixtures := []eventlog.Row{
-		{ID: "event-old-a", SessionID: "job-a:session", Seq: 0, Kind: "tool_call", Time: cutoff.Add(-time.Hour), Payload: `{"text":"old workspace A retention marker"}`},
+		{ID: "event-old-a", SessionID: "job-a:session", Seq: 0, Kind: "tool_call", Time: cutoff.Add(-time.Hour), Payload: `{"text":"old workspace A retention marker pruneonlytoken"}`},
 		{ID: "event-new-a", SessionID: "job-a:session", Seq: 1, Kind: "tool_call", Time: cutoff.Add(time.Hour), Payload: `{"text":"new workspace A retention marker"}`},
 		{ID: "event-at-cutoff", SessionID: "job-a:session", Seq: 2, Kind: "tool_call", Time: cutoff, Payload: `{"text":"event exactly at retention cutoff"}`},
 		{ID: "event-old-b", SessionID: "job-b:session", Seq: 0, Kind: "tool_call", Time: cutoff.Add(-time.Hour), Payload: `{"text":"old workspace B retention marker"}`},
@@ -144,7 +144,7 @@ func TestSessionEventRetentionIsWorkspaceScopedAndKeepsDerivedIndexConsistent(t 
 		t.Fatalf("pruned event projection remains: count=%d", projectionCount)
 	}
 
-	hits, err := store.SearchEvents(ctx, "workspace-a", "old workspace A retention marker", 10)
+	hits, err := store.SearchEvents(ctx, "workspace-a", "pruneonlytoken", 10)
 	if err != nil {
 		t.Fatalf("search after prune: %v", err)
 	}
@@ -155,7 +155,7 @@ func TestSessionEventRetentionIsWorkspaceScopedAndKeepsDerivedIndexConsistent(t 
 	if err := store.RebuildEventSearchIndex(); err != nil {
 		t.Fatalf("rebuild index after prune: %v", err)
 	}
-	hits, err = store.SearchEvents(ctx, "workspace-a", "old workspace A retention marker", 10)
+	hits, err = store.SearchEvents(ctx, "workspace-a", "pruneonlytoken", 10)
 	if err != nil {
 		t.Fatalf("search after index rebuild: %v", err)
 	}
