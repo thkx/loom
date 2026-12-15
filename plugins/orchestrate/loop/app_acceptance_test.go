@@ -3,6 +3,7 @@ package loop
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -25,6 +26,7 @@ import (
 	"github.com/thkx/loom/plugins/orchestrate/delegation"
 	"github.com/thkx/loom/plugins/orchestrate/intent"
 	"github.com/thkx/loom/plugins/orchestrate/planner"
+	"github.com/thkx/loom/plugins/orchestrate/worker"
 	"github.com/thkx/loom/plugins/pack/code"
 	"github.com/thkx/loom/plugins/store/sqlite"
 )
@@ -640,5 +642,140 @@ func TestRunTaskCompletesParentDelegationChildAndIntegrationLoop(t *testing.T) {
 		if gotTraceID != expectedTraceID || gotTraceID != reopenedParentTraceID {
 			t.Fatalf("child Job %s TraceID after reopen=%q, want %q", childJobID, gotTraceID, reopenedParentTraceID)
 		}
+	}
+}
+
+// TestQueueWorkerRunsReservedJobThroughAppAndPersistsModelResult exercises the
+// production queue boundary end to end: SQLite reservation -> Worker lease and
+// atomic claim -> App reserved execution -> deterministic model -> durable result.
+func TestQueueWorkerRunsReservedJobThroughAppAndPersistsModelResult(t *testing.T) {
+	root := t.TempDir()
+	var mu sync.Mutex
+	modelCalls := 0
+	llm := router.New()
+	if err := llm.Apply(router.Config{
+		Providers: map[string]router.ChatFunc{
+			"queue-acceptance": func(_ context.Context, _, model string, _ api.Request) (*api.Response, error) {
+				mu.Lock()
+				modelCalls++
+				mu.Unlock()
+				return &api.Response{Content: "Queue worker acceptance completed", Model: model}, nil
+			},
+		},
+		Keys: map[string][]keypool.KeyEntry{
+			"queue-acceptance": {{ID: "queue-key", Value: "queue-test-key"}},
+		},
+		Models: map[string]router.ModelSpec{
+			"default": {Provider: "queue-acceptance", Name: "queue-acceptance-model"},
+		},
+		Prices: map[string]router.Price{"default": {}},
+		Routes: map[string][]string{"default": {"default"}, "auto": {"default"}},
+	}); err != nil {
+		t.Fatalf("configure deterministic model router: %v", err)
+	}
+
+	store, err := sqlite.Open(filepath.Join(t.TempDir(), "queue-worker-acceptance.db"))
+	if err != nil {
+		t.Fatalf("open SQLite store: %v", err)
+	}
+	defer store.Close()
+
+	host := plugin.NewHost()
+	host.Register(&code.Pack{Exec: local.New(root), Root: root})
+	if err := host.Boot(); err != nil {
+		t.Fatalf("boot plugin host: %v", err)
+	}
+	defer host.Shutdown()
+
+	app := &App{
+		WorkspaceID: "queue-workspace", WorkspacePath: root,
+		Host: host, Router: llm, Store: store,
+		Gate: perm.NewGate(perm.PersonalIdentity()),
+		Sess: session.NewRegistry(), EventLog: store,
+	}
+	const jobID = "queue-worker-app-acceptance"
+	const task = "Return the deterministic queue acceptance result."
+	if err := store.ReserveJobWithAgent(jobID, task, "coder", app.WorkspaceID, root); err != nil {
+		t.Fatalf("durably reserve Job: %v", err)
+	}
+
+	jobLock := coord.NewInProcessLock()
+	w := &worker.Worker{
+		Store: store, JobLock: jobLock, WorkspaceID: app.WorkspaceID,
+		Concurrency: 1, BatchSize: 1, PollInterval: 5 * time.Millisecond,
+		JobTimeout: 5 * time.Second,
+		RunJob: func(ctx context.Context, job sqlite.QueuedJob, lease *coord.JobLease) error {
+			if job.ID != jobID || job.AgentName != "coder" || job.Task != task {
+				return fmt.Errorf("worker received unexpected queued Job: %+v", job)
+			}
+			_, runErr := app.RunReservedTaskWithLease(ctx, job.ID, job.AgentName, job.Task, lease)
+			return runErr
+		},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	workerDone := make(chan error, 1)
+	go func() { workerDone <- w.Run(ctx) }()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		status, _, _, resultErr := store.JobResult(jobID)
+		if resultErr != nil {
+			t.Fatalf("read persisted Job result: %v", resultErr)
+		}
+		if status == "done" {
+			break
+		}
+		if status == "failed" || status == "cancelled" {
+			_, _, failure, _ := store.JobResult(jobID)
+			t.Fatalf("queued Job reached unexpected terminal status %q: %s", status, failure)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	status, result, failure, err := store.JobResult(jobID)
+	if err != nil {
+		t.Fatalf("read final Job result: %v", err)
+	}
+	if status != "done" {
+		t.Fatalf("queued Job status = %q after worker execution, want done", status)
+	}
+	if !strings.Contains(string(result), "Queue worker acceptance completed") {
+		t.Fatalf("durable Job result = %s, want deterministic model output", result)
+	}
+	if failure != "" {
+		t.Fatalf("successful Job retained failure: %q", failure)
+	}
+	mu.Lock()
+	calls := modelCalls
+	mu.Unlock()
+	if calls != 1 {
+		t.Fatalf("deterministic model calls = %d, want exactly one", calls)
+	}
+
+	events, err := store.LoadEvents(jobID)
+	if err != nil {
+		t.Fatalf("load persisted Job session events: %v", err)
+	}
+	var sawUserInput, sawModelCall bool
+	for _, event := range events {
+		switch event.Kind {
+		case "user_input":
+			sawUserInput = true
+		case "model_call":
+			sawModelCall = true
+		}
+	}
+	if !sawUserInput || !sawModelCall {
+		t.Fatalf("persisted session history incomplete: user_input=%v model_call=%v", sawUserInput, sawModelCall)
+	}
+
+	cancel()
+	select {
+	case runErr := <-workerDone:
+		if !errors.Is(runErr, context.Canceled) {
+			t.Fatalf("Worker.Run error = %v, want context.Canceled after clean shutdown", runErr)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Worker did not stop after queue acceptance completed")
 	}
 }
