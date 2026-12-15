@@ -749,3 +749,15 @@ All source PRs remain open for provenance; no source PR was closed or merged. PR
 
 
 Follow-up cross-module audit: shared Memory/Artifact archive Job-ID collision checks now include existing Artifact provenance refs (`artifact_refs.job_id`), with a rollback test. This prevents a newly imported Job from silently inheriting an orphaned Artifact reference. The same shared guard is used by both V2/V3 Memory and V4 Artifact import.
+
+
+## Exact-head verification update — PR #126 (2026-12-15)
+
+Direct GitHub verification confirms the cumulative candidate at `5b3f8baf178f1dcd66314c425fdda2e7befd5ceb` is 101 commits ahead / 0 behind PR #122 base `215a6a81b756ef2eee27f81589f26ef141c21499`, with 58 changed files.
+
+- Standard CI run `49497211081`: completed successfully, 8/8 jobs.
+- Host-runtime run `49497211390`: completed successfully, 2/2 jobs (Linux Bubblewrap and macOS Seatbelt).
+- Focused review checked shared import collision detection including orphan Artifact refs, Artifact V4 transaction usage of the shared guard, workspace purge ordering under a fresh writer-reserved ownership snapshot, and SQLite foreign-key connection/migration setup. No new blocker was found in these paths.
+- The branch ledger now records PR #126 as `VERIFIED_CANDIDATE`; PR #126 remains Draft/unmerged. No source PR was merged or closed; `main` was not changed.
+
+This does not close the broader inventory audit (104 open PRs / 136 branches), and does not substitute for live external Provider/multi-Agent acceptance or final user acceptance. Artifact V4 still lacks a complete user-facing capture/read workflow.
