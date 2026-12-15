@@ -540,7 +540,7 @@ entries:
       target_base_branch: test/executor-host-runtime-acceptance
       target_base_sha: 215a6a81b756ef2eee27f81589f26ef141c21499
       candidate_sha: 5d8539cb647975171f171912aefc5a3008e2a375
-      commits_ahead: 110
+      commits_ahead: 112
       commits_behind: 0
       changed_paths: 64
       integration_decisions:
@@ -565,16 +565,13 @@ entries:
         - "Event replay rejects empty/duplicate tool-call IDs, duplicate attempt starts, duplicate outcomes, and attempts/results that reuse resolved IDs."
         - "Legacy session-event migration retry and concurrent Job terminal-write regression tests are included."
     evidence:
-      previous_verified_head: 5b3f8baf178f1dcd66314c425fdda2e7befd5ceb
-      previous_standard_ci_run: 49497211081
-      previous_host_runtime_run: 49497211390
-      previous_failed_standard_ci_run: 49489659699
-      previous_exact_head_ci_run: 49500562330
-      previous_exact_head_ci_status: success
+      previous_verified_head: 9635d20f026e9a0e96ee325752e143a66569d12c
+      previous_standard_ci_run: 49500562330
+      previous_standard_ci_status: success
       previous_host_runtime_run: 49500562313
       previous_host_runtime_status: success
       exact_head_ci_run: 49501486649
-      exact_head_ci_status_at_update: queued
+      exact_head_ci_status_at_update: in_progress
       host_runtime_run: 49501486604
       host_runtime_status_at_update: pending
       standard_ci_jobs_expected: 8
@@ -612,7 +609,7 @@ entries:
         - "PR #114: terminal execution-view failure-detail privacy, bounded final-report, and blocked-child privacy tests."
       evidence:
         exact_head_ci_run: 49500562330
-        exact_head_ci_status: queued
+        exact_head_ci_status: in_progress
         exact_head_host_runtime_run: 49501486604
         exact_head_host_runtime_status: pending
     status: STAGED
