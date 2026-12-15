@@ -417,7 +417,7 @@ func TestOpenRejectsLegacyDuplicateSessionSequencesWithoutDeletingRows(t *testin
 	if err != nil {
 		t.Fatalf("open initial store: %v", err)
 	}
-	if _, err := st.DB.Exec("DROP INDEX idx_session_events_session_seq_unique"); err != nil {
+	if _, err := st.DB.Exec("DROP INDEX idx_session_events_session_seq"); err != nil {
 		st.Close()
 		t.Fatalf("drop unique index to simulate legacy database: %v", err)
 	}
