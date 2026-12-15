@@ -1816,3 +1816,19 @@ Ledger detail commit: 0aec0b29b00b1051867c5ae835692d722157c073.
 No missing behavior from #51–#53 identified. Exact-head Standard CI `49588494054`: merge-tree and six cross-builds passed; Chromium E2E and race running, command build pending. Host `49588494091`: Bubblewrap passed, Seatbelt queued.
 
 Ledger detail commit: 49403170e07952d041234d6d733cca31f8ca64aa.
+
+
+## 6.60 Delegation contract family #45–#50 assertion-level reconciliation
+
+| PR | Scope | Candidate disposition |
+|---|---|---|
+| #45 | Base Plan/Report contract | All 4 base tests present. |
+| #46 | Graph and durable delegation persistence | All 4 graph tests and 13 persistence/recovery assertions present; later terminal and rollback coverage added. |
+| #47 | Persistence reopen/duplicate identity | Covered by reopen, plan identity validation, and same-tool-call idempotency/conflict tests. |
+| #48 | Temporary Agent, tool allowlist, budget/deadline, context refs | Deferred intentionally. Current V1 uses registered Agent names and explicitly rejects unsupported per-task budgets/context refs; do not port without enforcement and resolution design. |
+| #49 | ToolCallID context | Test present. |
+| #50 | Combined contract/context/persistence stack | All 14 added tests present. |
+
+The actionable adjacent Multi-Agent gap remains #55's read-only `list_agents` catalog. Temporary-Agent contract expansion stays deferred.
+
+Ledger detail commit: c658f7db668b32938b26519ff6246db03a304561.
