@@ -1163,7 +1163,8 @@ This ledger supplements, rather than replaces, the phase checklist and detailed 
 - [x] Exact PR #126 head: real host-runtime run [49487109115](https://github.com/thkx/loom/actions/runs/49487109115) passed both Linux bubblewrap and macOS Seatbelt acceptance jobs.
 - [x] SHA ledger refreshed: PR #125 is retained as a verified but superseded #106-based candidate; PR #126 is the current verified cumulative candidate (35 commits ahead / 0 behind its PR #122 base).
 - [x] Scope review: Artifact V1 is currently a Store-level contract; App and CLI expose no Artifact capture/read workflow. Do not add speculative UI/CLI surfaces to the storage convergence PR. Track a deliberate user-facing capture/read workflow as a later product/API phase.
-- [ ] Remaining before mainline integration: run the broad cross-module end-to-end regression matrix and complete live external-provider multi-agent acceptance. No external credentials are assumed by CI.
+- [x] Broad automated cross-module regression matrix: exact-head Go vet + full race-enabled package test suite + CLI builds, Chromium browser E2E, six OS/architecture cross-builds, and real Linux/macOS sandbox host acceptance all passed. The Go job exercised the `loop`, `worker`, `dag`, `sqlite`, MCP, model, and execution packages.
+- [ ] Remaining before mainline integration: complete live external-provider multi-agent acceptance with an explicitly configured provider/account, then perform final human acceptance. No external credentials are assumed by CI.
 - [ ] Review the complete final diff and migration compatibility once more before any merge decision. All candidates remain Draft/unmerged pending explicit approval.
 
-**P0 Runtime + Memory + Artifact status: CUMULATIVE CANDIDATE VERIFIED — 8/8 STANDARD CI + 2/2 REAL HOST SANDBOX ACCEPTANCE PASSED; APP/CLI AND LIVE PROVIDER ACCEPTANCE STILL OPEN.**
+**P0 Runtime + Memory + Artifact status: CUMULATIVE CANDIDATE VERIFIED — 8/8 STANDARD CI + 2/2 REAL HOST SANDBOX ACCEPTANCE PASSED; AUTOMATED CROSS-MODULE MATRIX COMPLETE; LIVE EXTERNAL-PROVIDER ACCEPTANCE STILL OPEN.**
