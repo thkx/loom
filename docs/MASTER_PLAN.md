@@ -1960,3 +1960,12 @@ The concrete gaps are cross-boundary:
 - Existing design documents contain stale status statements (e.g. artifact archive absent, list_agents awaiting integration, plugin isolation described as design-only despite later implementation notes).
 
 No wholesale rewrite, package consolidation, generic Workflow DSL, memory microservice, vector DB, or recursive/multi-user/distributed Agent expansion is recommended. Next steps: reconcile docs, create a source-of-truth/derived-projection ownership matrix, define an explicit Artifact-to-Memory indexing policy, then continue acceptance gates. This is an architecture audit, not a claim of product acceptance.
+
+
+## 6.68 Runtime / evidence ownership matrix and exact-head retrieval-test correction (2026-12-16)
+
+Added an explicit ownership matrix to `docs/ARCHITECTURE_BOUNDARIES_AUDIT.md` for Job, SessionEvent, DAG Step, Delegation, Artifact, and Memory projection. It names each source of truth, derived projection, primary writer, readers, recovery owner, and retention/deletion owner, followed by invariants for lifecycle authority, projection rebuildability, provenance, and deletion lineage.
+
+The exact-head Standard CI run `49673439539` on `fa816660ea05bbb81fa151ce637f0eb0e1f2d96f` failed one retention test, not the retention delete itself: the test searched a phrase containing four terms, while the intentional strict-first lexical fallback can return a still-existing event that matches multiple shared terms (the returned row was the newer event, not the pruned row). The regression fixture now adds a unique `pruneonlytoken` to the old event and searches that unique token, so the test directly verifies that deleted source content is absent from FTS rather than assuming the broader natural-language fallback must return zero unrelated-but-overlapping hits. No production retrieval behavior is changed by this test correction.
+
+This correction requires fresh exact-head Standard CI and Host Runtime results. The previous CI failure remains recorded and is not treated as a pass. PR #126 and #112 remain Draft/Open/unmerged; main unchanged.
