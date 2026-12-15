@@ -27,6 +27,7 @@ func TestExecutorCancellationKillsDescendantProcesses(t *testing.T) {
 	e.Bin = bin
 	e.Timeout = 5 * time.Second
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	done := make(chan error, 1)
 	go func() {
 		_, _, err := e.Run(ctx, ".", "ignored-command", nil)
