@@ -174,7 +174,9 @@ entries:
     limitations:
       - "Candidate remains unmerged; branch/base ancestry must be reconciled before mainline integration."
       - "Job/Step DB-level referential integrity is weaker than #28 and needs an explicit lifecycle decision."
-      - "Artifact Refs store StepID but not DAG generation; #106 resets/replans generation-aware Steps. Define logical-slot vs exact-generation provenance before integration; no production capture caller was found."
+      - "Current V4 contract defines StepID as the stable logical DAG step slot, not an exact execution generation; EventID remains an optional opaque finer-grained pointer. Consumers must not infer generation-level attribution or replay identity from StepID."
+      - "Exact generation attribution is deferred until a real capture caller requires it; then add an explicit generation field end-to-end and deliberately version the archive."
+      - "V4 export requires the referenced logical Step row to remain present; any future individual Step deletion/pruning path must first handle dependent Refs. Workspace purge already deletes Refs before Jobs."
 
   - id: pr30-artifact-read-search-v1
     source:
