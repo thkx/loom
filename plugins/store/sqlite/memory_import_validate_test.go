@@ -136,7 +136,6 @@ func TestValidateMemoryExportRejectsInvalidRecords(t *testing.T) {
 }
 
 func TestValidateMemoryExportRejectsInvalidUTF8(t *testing.T) {
-	validJob := `{"type":"job","job":{"id":"job-a","task":"task","status":"done","workspace_id":"workspace-a","created_at":1}}`
 	invalidID := strings.Replace(validJob, "job-a", string([]byte{'j', 0xff, 'b'}), 1)
 	input := memoryExportFixture(t, 3, invalidID)
 	if _, err := validateMemoryExport(strings.NewReader(input)); err == nil || !strings.Contains(err.Error(), "not valid UTF-8") {
@@ -385,7 +384,6 @@ func TestValidateMemoryExportRejectsUnknownJSONFields(t *testing.T) {
 		{name: "unknown top-level field", record: `{"type":"job","job":{"id":"job-a","task":"task","status":"done","workspace_id":"workspace-a","created_at":1},"future_field":true}`},
 		{name: "unknown nested job field", record: `{"type":"job","job":{"id":"job-a","task":"task","status":"done","workspace_id":"workspace-a","created_at":1,"future_field":true}}`},
 	}
-	_ = validJob
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			input := memoryExportFixture(t, 3, tc.record)
