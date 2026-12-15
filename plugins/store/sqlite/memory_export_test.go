@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -150,4 +151,26 @@ func TestExportWorkspaceRejectsEmptyJobIdentity(t *testing.T) {
 		!strings.Contains(err.Error(), "invalid identity") {
 		t.Fatalf("expected exporter to reject empty Job ID instead of producing an unimportable archive, got %v", err)
 	}
+}
+
+
+func TestMemoryExportArchiveWriterEnforcesTotalLimit(t *testing.T) {
+	var output bytes.Buffer
+	writer := &memoryExportArchiveWriter{writer: &output, maxBytes: 3}
+	if _, err := writer.Write([]byte("123")); err != nil { t.Fatalf("write within limit: %v", err) }
+	if _, err := writer.Write([]byte("4")); err == nil { t.Fatal("expected total archive size limit") }
+	if output.String() != "123" { t.Fatalf("writer emitted bytes beyond limit: %q", output.String()) }
+}
+
+func TestWriteMemoryExportDataRecordEnforcesRecordLimit(t *testing.T) {
+	records := memoryImportMaxRecords - 1
+	if err := writeMemoryExportDataRecord(io.Discard, &records, memoryExportRecord{Type: "job"}); err != nil { t.Fatalf("write final allowed record: %v", err) }
+	if records != memoryImportMaxRecords { t.Fatalf("unexpected record count: %d", records) }
+	if err := writeMemoryExportDataRecord(io.Discard, &records, memoryExportRecord{Type: "job"}); err == nil { t.Fatal("expected record count limit") }
+}
+
+func TestMemoryExportIdentityBudgetMatchesImporter(t *testing.T) {
+	var budget memoryImportIdentityBudget
+	if err := budget.add(strings.Repeat("x", memoryImportMaxIdentityFieldBytes)); err != nil { t.Fatalf("identity at field limit should be accepted: %v", err) }
+	if err := budget.add("y"); err == nil { t.Fatal("expected per-field identity limit") }
 }
