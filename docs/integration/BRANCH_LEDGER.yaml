@@ -541,9 +541,9 @@ entries:
       target_base_branch: test/executor-host-runtime-acceptance
       target_base_sha: 215a6a81b756ef2eee27f81589f26ef141c21499
       candidate_sha: fb5c983534307f906f6229c893a457711e6420e3
-      commits_ahead: 65
+      commits_ahead: 79
       commits_behind: 0
-      changed_paths: 49
+      changed_paths: 55
       integration_decisions:
         - "Preserves PR #122 dag_step_generations high-water ledger and ResetStepsWithDefinitions behavior."
         - "New Step dependency writes use versioned JSON arrays; legacy CSV rows remain readable, including definition-checked reset."
