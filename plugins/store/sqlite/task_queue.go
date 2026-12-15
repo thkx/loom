@@ -269,7 +269,7 @@ func (s *Store) finalizeWorkerJob(id, status, reason, defaultReason string) (boo
 	defer tx.Rollback()
 
 	result, err := tx.Exec(`UPDATE jobs SET status=?,error=?,ended_at=?
-		WHERE id=? AND status IN ('claimed','running')`, status, reason, time.Now().Unix(), id)
+		WHERE id=? AND status IN ('claimed','running') AND execution_mode='live'`, status, reason, time.Now().Unix(), id)
 	if err != nil {
 		return false, fmt.Errorf("%s Job %s: %w", status, id, err)
 	}
