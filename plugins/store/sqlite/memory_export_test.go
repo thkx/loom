@@ -204,12 +204,18 @@ func TestExportWorkspaceRejectsInvalidExecutionMode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get dedicated SQLite connection: %v", err)
 	}
-	defer conn.Close()
 	if _, err := conn.ExecContext(context.Background(), "PRAGMA ignore_check_constraints=ON"); err != nil {
+		_ = conn.Close()
 		t.Fatalf("temporarily disable CHECK constraints for legacy-corruption fixture: %v", err)
 	}
 	if _, err := conn.ExecContext(context.Background(), "UPDATE jobs SET execution_mode='unknown' WHERE id=?", "job-invalid-mode"); err != nil {
+		_ = conn.Close()
 		t.Fatalf("set malformed legacy execution mode: %v", err)
+	}
+	// Release the dedicated connection before ExportWorkspace acquires a
+	// connection from the pool. Holding it here can deadlock a single-conn pool.
+	if err := conn.Close(); err != nil {
+		t.Fatalf("close fixture connection before export: %v", err)
 	}
 	var output bytes.Buffer
 	if _, err := store.ExportWorkspace(context.Background(), "workspace-invalid-mode", "/work/invalid", &output); err == nil ||
