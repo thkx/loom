@@ -779,3 +779,16 @@ The generated run-30 source was reviewed for queue ownership, abandoned-Job reco
 **Verification boundary:** the exact generated run-30 artifact had already passed full CI including `go vet ./...`, `go test -race ./...`, and command builds. A fresh local focused race-test attempt in this review environment could not start because Go 1.27.3 was not cached and outbound toolchain download was unavailable; no local test pass is claimed. This does not invalidate the recorded run-30 CI result, but a later artifact change would require a new workflow run.
 
 **Updated review count:** 13 of 32 shared-path review groups checked; 19 remain. P0 remains IN_PROGRESS.
+
+### Shared-path semantic comparison progress (2026-12-15, API, DAG replan, and CLI follow-up)
+
+The generated run-30 source and regression tests were checked for API event contracts, generation-preserving DAG publication, replanning races, and operator reconciliation CLI behavior.
+
+- [x] `kernel/api/types.go` and API context/session-event tests: JobID and ToolCallID use distinct context keys; SessionEvent carries SessionID, TraceID, SpanID, sequence, kind, timestamp, and raw payload; the SQLite adapter stores and reloads the trace/span fields. The current SessionEventKind distinctness test enumerates only the original four kinds, not the three newer reconciliation/attempt kinds. This is a test-maintenance gap, not evidence of a runtime collision; add all constants when the API test suite is next changed.
+- [x] `plugins/store/sqlite/store.go:SavePlan` and atomic-plan tests: the transaction seeds a per-(job,step) generation high-water ledger before changing rows; changed definitions advance generation and clear stale output/error; removed nonterminal rows are deleted while their generation ledger survives; completed rows cannot be dropped or rewritten; the plan completeness marker commits in the same transaction. Failure injection proves rollback leaves old rows and marker unchanged.
+- [x] DAG replan and Steer transition tests: replan snapshots the failed Step's status/generation/error before setting the transition marker; if Steer wins first, stale failure snapshots are rejected and the loop retries the reset generation; Steer is fenced while a replacement plan is being prepared and published. The SQLite generation ledger protects reused Step IDs after deletion/reintroduction.
+- [x] `cmd/loom` reconcile path: list is read-only; completed/not-executed resolutions require a verification detail; not-executed additionally requires explicit `-confirm-no-side-effect`; mutation is delegated to the JobLock/workspace/lifecycle-protected App method. The CLI warning correctly describes the external side-effect risk.
+
+**Review result:** no new P0 defect established in these API, DAG, and CLI paths. One small test completeness gap is recorded: SessionEventKind uniqueness coverage should include all seven constants. This is not being expanded into a separate PR now; it belongs with the next coherent API/eventlog test update.
+
+**Updated review count:** 16 of 32 shared-path review groups checked; 16 remain. P0 remains IN_PROGRESS.
