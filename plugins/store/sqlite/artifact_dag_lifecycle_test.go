@@ -101,6 +101,9 @@ func TestSavePlanRoundTripsStructuredDependencyIDs(t *testing.T) {
 	if err := store.SavePlan(jobID, plan); err != nil {
 		t.Fatalf("save plan with opaque dependency IDs: %v", err)
 	}
+	if err := store.SaveStepAtGeneration(jobID, "consumer", "agent", "", string(dag.Pending), "", "", []string{"dep,a", "dep-b"}, 0); err != nil {
+		t.Fatalf("generation-guarded Step update: %v", err)
+	}
 	steps, err := store.LoadSteps(jobID)
 	if err != nil {
 		t.Fatalf("load persisted plan: %v", err)
