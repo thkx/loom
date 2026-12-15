@@ -129,11 +129,33 @@ entries:
     status: VERIFIED_CANDIDATE
     limitations:
       - "Draft and unmerged; not the mainline."
+  - id: pr121-queue-worker-app-acceptance
+    source:
+      pr: 121
+      branch: test/queue-worker-app-acceptance
+      head_sha: 985f1c10f4151f2b11d0a0007a80de501643dbbc
+    disposition:
+      type: cumulative_candidate
+      parent_candidate_pr: 120
+      parent_candidate_sha: fffaae3e1fa18fb969cc5529b90f97ad62e4f9a3
+      target_base_branch: fix/executor-process-tree-cancellation
+      added_paths:
+        - plugins/orchestrate/loop/app_acceptance_test.go
+      coverage: >
+        SQLite durable reservation -> Worker lease and atomic claim -> App
+        RunReservedTaskWithLease -> deterministic model provider -> persisted
+        Job result and session events -> clean Worker shutdown.
+      evidence:
+        exact_head_ci: pending
+    status: STAGED
+    limitations:
+      - "Draft and stacked on PR #120; parent must be approved before this test-only layer can integrate."
+      - "Uses a deterministic in-process model provider; live external-model acceptance remains separate."
   - id: pr120-sandbox-process-tree-cancellation
     source:
       pr: 120
       branch: fix/executor-process-tree-cancellation
-      head_sha: d59e0102db97de28afc7b88dcb16339cac3ca884
+      head_sha: fffaae3e1fa18fb969cc5529b90f97ad62e4f9a3
     disposition:
       type: cumulative_candidate
       parent_candidate_pr: 119
@@ -152,10 +174,11 @@ entries:
         first_ci_run: 49467210200
         first_ci_result: "failed in Go race tests: cancellation returned signal: killed instead of the documented context.Canceled contract"
         latest_ci_run: 49467593328
-        latest_ci_status: in_progress
-    status: STAGED
+        latest_ci_status: success
+        latest_ci_jobs_passed: 8
+    status: VERIFIED_CANDIDATE
     limitations:
-      - "Exact-head CI and final review are pending."
+      - "Tests use fake wrapper executables; actual bwrap and Seatbelt host-runtime acceptance remains separate."
       - "Tests use fake wrapper executables; actual bwrap and Seatbelt host-runtime acceptance remains separate."
       - "Windows process-tree termination remains a documented direct-child-only limitation."
   - id: pr119-mcp-duplicate-connect
