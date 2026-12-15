@@ -134,3 +134,21 @@ func TestExportWorkspaceRejectsRecordLargerThanImportLimit(t *testing.T) {
 		t.Fatalf("expected exporter to reject a record beyond the importer limit, got %v", err)
 	}
 }
+
+
+func TestExportWorkspaceRejectsEmptyJobIdentity(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "export-empty-job-id.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	if err := store.JobStart("", "legacy malformed job", "workspace-empty-job", "/work/empty"); err != nil {
+		t.Fatalf("create legacy empty-ID job: %v", err)
+	}
+	var output bytes.Buffer
+	if _, err := store.ExportWorkspace(context.Background(), "workspace-empty-job", "/work/empty", &output); err == nil ||
+		!strings.Contains(err.Error(), "invalid identity") {
+		t.Fatalf("expected exporter to reject empty Job ID instead of producing an unimportable archive, got %v", err)
+	}
+}
