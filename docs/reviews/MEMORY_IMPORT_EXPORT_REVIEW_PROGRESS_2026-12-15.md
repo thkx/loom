@@ -76,3 +76,19 @@ Latest code candidate is now `94390b04c80434f8b0252201e58c23a2d1fbef6a`. The exa
    - Exact-head Standard CI and Host Runtime runs have not yet appeared for this SHA. No test pass is claimed.
 
 Remaining scope: V2/V3 round-trip edge cases, import rollback/collision coverage, retention call sites, CLI path/flag behavior, and exact-head CI/Host Runtime verification. Keep review IN PROGRESS.
+
+
+9. **Retention removed history needed by failed single-Agent Resume**
+   - The Resume lifecycle explicitly accepts `failed` live Jobs. When a failed Job has no DAG steps, `resumeSingleAgent` loads and replays its durable Session Events before deciding whether to resume from prior messages or execute the original task.
+   - The previous retention predicate protected only `running` Jobs and Jobs with unfinished steps. A failed single-Agent Job with no Step rows therefore became eligible for pruning, even though its event history was still required for explicit Resume.
+   - Fixed the live-job eligibility predicate: live events are now prunable only when Job status is `done` or `cancelled` and no unfinished Step remains. Queued/claimed/running/failed states remain protected; archive history retains its separate policy.
+   - Added `event-failed-no-steps` to the retention regression fixture and asserted it remains after pruning.
+   - Code commits: `5d32404bbb04e476a3cb14d2565d3f369a9e26be` and `a08f740fb9a87e9294d9915d504b00a20270c7ca`.
+
+10. **Exact-head formatting correction**
+   - Standard CI first failed only because `memory_export_test.go` contained gofmt differences. Corrected the reported formatting and confirmed the latest exact-head Go checks advanced past the formatting step and Vet; race tests are running.
+   - Formatting commit: `66599f17e0b525603688171a1337e150106212ff`.
+
+Latest candidate: `a08f740fb9a87e9294d9915d504b00a20270c7ca` (PR #126). Exact-head Standard CI run `49541273510` is in progress; Host Runtime run `49541273404` is queued/in progress. Do not claim full verification until both finish on this exact SHA.
+
+Remaining review: retain review status IN PROGRESS pending exact-head CI/Host Runtime, plus final V2/V3 and CLI edge-case pass. No merge performed.
