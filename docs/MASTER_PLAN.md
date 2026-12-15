@@ -1459,3 +1459,30 @@ A Git tree blob comparison was also run for PR #126 code HEAD `7d1d82a319ee081a0
 - This is useful provenance evidence: PR #126 is a cumulative #106-based semantic integration candidate with explicit custom merges, not a raw branch merge or a direct PR #54 cherry-pick.
 - The 14 custom shared-path blobs still require semantic audit against both source versions. Prior Runtime/EventLog/Replay/Trace and Memory reviews cover many relevant behaviors, but the file-level provenance map is not itself proof that every PR #54 behavior is retained.
 - P0 remains IN_PROGRESS until the remaining semantic reconciliation is documented and a real isolated Git three-way merge-tree is executed. PR #126 remains Draft/Open/unmerged; PR #112 remains Draft/Open/unmerged; main unchanged.
+
+
+## 6.40 PR #126 custom shared-blob semantic audit — core runtime paths (2026-12-15)
+
+A source-level comparison was performed for the first seven priority custom shared-path files, reading the PR #54 source branch, PR #106 source branch, and PR #126 cumulative candidate rather than relying on blob IDs or marker searches alone.
+
+Reviewed files:
+- `kernel/eventlog/replay.go`
+- `kernel/session/loop.go`
+- `plugins/orchestrate/dag/dag.go`
+- `plugins/orchestrate/loop/app.go`
+- `plugins/orchestrate/loop/app_reconcile.go`
+- `plugins/store/sqlite/store.go`
+- `cmd/loom/main.go`
+
+Key reconciliation results:
+- Replay: PR #54's older replay implementation does not include the later PR #106 sequence-continuity check, interrupted-tool-round rejection, accepted-model-call/tool-availability semantics, or unsupported-event-kind fail-closed handling. PR #126 retains those PR #106 semantics and adds stricter validation for duplicate model tool-call IDs, duplicate attempt-starts, duplicate tool outcomes/reconciliations, and invalid event ordering. No source behavior regression was confirmed in this comparison.
+- Session tool execution: PR #54's implementation is materially smaller. PR #106 adds bounded parallel tool batches (drain the in-flight batch before starting another), panic-to-unknown-outcome handling, and prevents later batches from starting after an error/unknown result. PR #126 retains these protections. Durable attempt-start-before-invocation and unknown-outcome-on-result-persistence-failure remain present.
+- DAG: PR #54 includes atomic pending-step claiming (`TrySetRunning`) and attempt-oriented session identity; PR #106 introduces generation-fenced transitions and durable Steer reset/recovery. PR #126 retains the generation fence and the pending-step claim path, and adds definition-checked reset integration with SQLite. The custom PR #126 change broadens the stale-generation error fence: any late error after Steer blocks the newer generation, not only errors already classified as recovery-blocked. This is conservative and closes the case where a provider/model error follows an earlier successful side effect.
+- App Resume: PR #126 adds execution-mode checks under the Job lock, rejects archive/unknown modes, and returns a durable terminal result for already-done Jobs while refusing cancelled Jobs. This composes the Memory archive boundary with the existing Resume/recovery flow.
+- Operator reconciliation: PR #126 resolves the session ID using the persisted Step generation, so inspection/reconciliation addresses the exact generation history rather than a stale pre-generation identity.
+- SQLite Store: PR #126 combines the generation high-water ledger and generation-aware Step writes with versioned JSON dependency encoding/legacy CSV reads, archive execution-mode migration and filters, Artifact schema initialization, transactional live-only crash recovery, and definition-checked Step reset. SavePlan preserves a stable StepID row when its definition changes, advances generation, and keeps Artifact provenance attached to the logical slot; removal of referenced Steps is rejected by the Artifact guard. These are intentional cross-feature integrations, not raw PR #54 or #106 file copies.
+- CLI: PR #126 extends the Memory command dispatch with import and uses atomic no-replace export publication. The reviewed changes are additive to the existing command surface.
+
+Disposition: **the seven core custom paths have been semantically reconciled at source level; no confirmed correctness blocker was found in this subset.** This is not the end of the 14-file audit: the remaining custom shared paths and all relevant test-only divergent paths still need review. No local Git three-way merge-tree has been executed, so P0 remains IN_PROGRESS. PR #126 exact-head Standard CI `49545987318` and Host Runtime `49545986719` are SUCCESS on `7d1d82a319ee081a0c36760a0c0dd0773391890c`; those checks do not replace the outstanding three-way integration or live Provider/multi-Agent acceptance.
+
+PR #126 and PR #112 remain Draft/Open/unmerged; main unchanged.
