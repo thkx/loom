@@ -531,3 +531,28 @@ The focused patches directly based on #106, plus the #109→#111 replay chain, h
 - This is a useful observability/debuggability capability, but not a correctness prerequisite for P0's current duplicate-side-effect safety gate. Track it as a P1 observability follow-up; port it deliberately against #106's current implementation rather than merging the old sibling branch wholesale.
 
 **P0 patch-accounting status:** #107–#111 and #113–#114 are now individually classified with exact-head CI. #105's privacy behavior is represented by the selected #108 candidate. #102 remains a documented useful follow-up, not silently discarded.
+
+
+
+## 6.17 Latest verification refresh and integration execution boundary (2026-12-15)
+
+### Exact-head CI refresh
+
+- [x] PR #112 latest head `f49769055b9ef6febf3b07ac1ab585ebef45f451`: run `49424867578` completed successfully; all 8/8 jobs passed (Go checks, Chromium browser E2E, and six platform cross-builds).
+- [x] PR #54 head `158c74cd2254358f90f14c7b26f0dd72aef8ec6b`: exact-head run `48581704712` passed.
+- [x] PR #106 head `74d05b71c234452317ae533423a0d18894caba72`: exact-head run `49273364772` passed.
+- [x] PR #113 head `edafa640e05d6be20e03c6f81a9f6d54cc04e195`: exact-head run `49419790440` passed, 8/8.
+- [x] PR #114 head `f8156d87127a12e1151c099a4e87520921a64bbc`: exact-head run `49423106686` passed, 8/8.
+- [x] PR #108 updated head `3e433c384abae95106f248d1815c580f40d7f1ee`: exact-head run `49424202277` passed, 8/8.
+- [x] Refresh confirms #54, #106, #112, #113, and #114 remain open, Draft, and unmerged. No merge or close operation was performed.
+
+### Integration boundary
+
+- [x] Reconfirm current #54/#106 comparison: diverged; #106 is 900 commits ahead and 21 behind #54 from merge base `0d3a7dc74cae36f22169865cf7f809123284f276`.
+- [x] Reconfirm the 21 #54-only commits touch 12 paths: DAG transitions/replay, App Resume/Steer/reconciliation, and SQLite atomicity/terminal-result coverage.
+- [ ] Produce a real Git three-way integration candidate rooted at the current #54 head, preserving the reviewed #54-only behavior while applying the selected #106 feature line and focused patches.
+- [ ] Resolve conflicts and review every overlapping runtime contract in the resulting working tree; do not treat GitHub's mergeability flag or a synthetic merge commit as semantic validation.
+- [ ] Run the full required CI against the exact combined candidate head and publish its commit, test evidence, and remaining risks.
+
+**Execution decision:** Keep #54 as the root candidate and #106 as the feature line to reconcile. The GitHub connector can inspect refs, diffs, trees, and CI, but it does not provide a safe local three-way merge/test workspace in this workflow. Do not fabricate a merge tree from file-level API data, retarget the existing PR, or merge any PR merely to force convergence. The next implementation step requires a real Git workspace capable of checkout, merge/rebase, conflict resolution, and full local validation; until that is available, continue bounded source/contract review and keep P0 IN_PROGRESS.
+
