@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: loom-pr54-pr106-integration
@@ -41,6 +41,12 @@ jobs:
         run: |
           set -euo pipefail
           base="$(git rev-parse HEAD)"
+          git fetch origin feat/eventlog-trace-correlation:refs/remotes/origin/pr106-base
+          pr106_base="$(git rev-parse refs/remotes/origin/pr106-base)"
+          if ! git merge-base --is-ancestor "$pr106_base" "$base"; then
+            echo "Integration branch is stale relative to PR106 base; refusing to generate candidate." >&2
+            exit 1
+          fi
           git fetch origin refs/pull/54/head:refs/remotes/origin/pr-54
           pr54="$(git rev-parse refs/remotes/origin/pr-54)"
           echo "PR106 integration base: $base"
@@ -52,7 +58,8 @@ jobs:
           git commit -m "test: integrate PR54 with generation-safe Steer guard"
           {
             echo "result=integrated_with_conflict_policy"
-            echo "pr106_integration_base=$base"
+            echo "pr106_integration_base=$pr106_base"
+            echo "integration_harness_base=$base"
             echo "pr54_head=$pr54"
             echo "integrated_commit=$(git rev-parse HEAD)"
             echo "conflict_policy=PR106 wins overlapping files; PR54 non-conflicting changes retained"
@@ -81,6 +88,24 @@ jobs:
       - name: Build commands
         if: steps.merge.outputs.merge_result == 'clean'
         run: go build ./cmd/loom ./cmd/plugin-demo
+
+      - name: Publish clean integration candidate branch
+        if: steps.merge.outputs.merge_result == 'clean'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Exclude the temporary integration harness from the reviewable source tree.
+          git rm -f .github/scripts/restore_steer_guard.py .github/workflows/pr54-into-pr106-integration.yml
+          tree="$(git write-tree)"
+          candidate_commit="$(printf '%s\n' "feat: integrate PR54 into PR106 after semantic reconciliation" | git commit-tree "$tree" -p "$(git rev-parse refs/remotes/origin/pr106-base)")"
+          candidate_branch="integration/pr54-pr106-review-candidate-$GITHUB_RUN_NUMBER"
+          git push origin "$candidate_commit:refs/heads/$candidate_branch"
+          {
+            echo "candidate_branch=$candidate_branch"
+            echo "candidate_commit=$candidate_commit"
+          } >> integration-diagnostics.txt
+          echo "candidate_branch=$candidate_branch" >> "$GITHUB_OUTPUT"
+          echo "candidate_commit=$candidate_commit" >> "$GITHUB_OUTPUT"
 
       - name: Package integrated source
         if: steps.merge.outputs.merge_result == 'clean'
