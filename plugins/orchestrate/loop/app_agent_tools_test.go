@@ -143,7 +143,7 @@ func TestResumeDoesNotGiveDelegatedChildParentOnlyTool(t *testing.T) {
 	if _, ok := parent.Tools["delegate_tasks"]; !ok {
 		t.Fatal("restored parent Agent lost its delegation capability")
 	}
-if _, ok := parent.Tools["list_agents"]; !ok {
+	if _, ok := parent.Tools["list_agents"]; !ok {
 		t.Fatal("restored parent Agent lost its capability-discovery tool")
 	}
 	child, err := app.buildParentAgentFromJob("child-job")
@@ -153,7 +153,7 @@ if _, ok := parent.Tools["list_agents"]; !ok {
 	if _, ok := child.Tools["delegate_tasks"]; ok {
 		t.Fatal("restored child Agent inherited the parent-only delegation tool")
 	}
-if _, ok := child.Tools["list_agents"]; ok {
+	if _, ok := child.Tools["list_agents"]; ok {
 		t.Fatal("restored child Agent inherited the parent-only capability-discovery tool")
 	}
 }
@@ -217,7 +217,7 @@ func TestComplexRunTaskLetsParentAgentChooseDelegation(t *testing.T) {
 	if !sawDelegationTool {
 		t.Fatal("complex task bypassed the parent Agent's delegation capability")
 	}
-if !sawListAgentsTool {
+	if !sawListAgentsTool {
 		t.Fatal("parent Agent was not given the capability-discovery tool")
 	}
 }
