@@ -623,3 +623,6 @@ Related differences:
 - #54 `Resume` returns durable results for done Jobs and refuses cancelled Jobs; #106's `resumeLocked` instead rejects every terminal lifecycle state before recovery. Preserve the user-visible terminal result path through the ExecutionView/CLI contract rather than assuming these are interchangeable.
 - #106 adds explicit lifecycle/lease checks, trace propagation, generation-aware writes and stronger JobEnd transaction checks. These should be preserved; the integration is not a rollback to #54.
 - #54's `eventlog/replay.go` final blob is identical to the merge-base blob despite intermediate commits being classified as generation-aware replay work. #106 is the branch that changes the final file. Review the final tree, not commit-message ancestry, when assigning behavior ownership.
+
+
+The regression-test inventory corroborates the contract gap: #54 contains `TestSteerDAGRejectsResetWhenAffectedStepIsRunning`, `TestSteerDAGPersistsResetAtomically`, and `TestSteerDAGPersistenceFailureRollsBackMemoryAndDatabase`; the final #106 `app_steer_test.go` does not contain those three tests. #106 adds replan-publication race tests instead. The integrated suite must retain both the replan-race coverage and a deterministic no-overlapping-execution/atomic-failure contract.
