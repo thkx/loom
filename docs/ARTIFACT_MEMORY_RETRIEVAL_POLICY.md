@@ -59,3 +59,13 @@ Before enabling this for Agent `memory_search`, add a labelled mixed-source quer
 - Copying raw Artifact bytes into FTS or a second authoritative content table.
 - Making embeddings/vector search a prerequisite.
 - Merging Artifact and SessionEvent lifecycle/retention ownership.
+
+## 6. Implementation seams confirmed by code inspection
+
+The current code has three concrete constraints that shape the first slice:
+
+1. `kernel/api.MemoryHit` and `api.MemorySearcher.Search` are event-shaped today (`EventID`, `SessionID`, `Seq`, `Kind`, `Payload`). `plugins/pack/memory/context.go` expands every hit with neighboring SessionEvents when it has a session ID. Artifact hits must therefore be represented as a typed evidence union (at minimum `evidence_kind`, stable `source_id`, and source-specific provenance) and the response builder must only load neighboring events for `session_event` hits. Do not fabricate EventIDs or SessionIDs for Artifact hits.
+2. `artifact_blobs.media_type` is currently inserted as `application/octet-stream` by capture and is not reliable evidence of text type. Eligibility must be derived from validated content plus a conservative source filename/type allowlist (or a separately explicit caller-supplied trusted type); do not trust the existing media_type field as-is.
+3. The current Artifact schema has no indexing opt-in or content-policy version. Add explicit per-Ref opt-in/policy metadata with a default-off migration. Keep this metadata separate from immutable provenance fields, or add a separate indexing-policy table keyed by workspace + Ref ID if that keeps Artifact provenance immutable.
+
+Recommended first coding order: add schema/API contract and tests for default-off + typed evidence; add deterministic text eligibility/redaction/projection and delete/rebuild; only then adapt the `memory_search` response assembly and run mixed-source evaluation. Keep the existing event-only search semantics and context expansion unchanged for existing callers.
