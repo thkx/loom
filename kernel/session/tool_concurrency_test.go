@@ -110,27 +110,60 @@ func TestExecAllSerializesToolsUnlessExplicitlyReadOnly(t *testing.T) {
 	startedSecond := make(chan struct{})
 	gate := perm.NewGate(perm.PersonalIdentity())
 	for _, name := range []string{"write_a", "write_b"} {
-		gate.RegisterOwner(name, func(string, json.RawMessage) (api.Action, string) { return api.Allow, "" })
+		gate.RegisterOwner(name, func(string, json.RawMessage) (api.Action, string) {
+			return api.Allow, ""
+		})
 	}
 	agent := &Agent{Gate: gate, Tools: map[string]*api.Tool{
 		"write_a": {Name: "write_a", Fn: func(context.Context, json.RawMessage) (string, error) {
-			close(startedFirst); <-releaseFirst; return "a", nil
+			close(startedFirst)
+			<-releaseFirst
+			return "a", nil
 		}},
 		"write_b": {Name: "write_b", Fn: func(context.Context, json.RawMessage) (string, error) {
-			close(startedSecond); return "b", nil
+			close(startedSecond)
+			return "b", nil
 		}},
 	}}
 	calls := []api.ToolCall{
-		{ID: "a", Type: "function", Function: struct { Name string `json:"name"`; Arguments string `json:"arguments"` }{Name: "write_a", Arguments: "{}"}},
-		{ID: "b", Type: "function", Function: struct { Name string `json:"name"`; Arguments string `json:"arguments"` }{Name: "write_b", Arguments: "{}"}},
+		{ID: "a", Type: "function", Function: struct {
+			Name      string `json:"name"`
+			Arguments string `json:"arguments"`
+		}{Name: "write_a", Arguments: "{}"}},
+		{ID: "b", Type: "function", Function: struct {
+			Name      string `json:"name"`
+			Arguments string `json:"arguments"`
+		}{Name: "write_b", Arguments: "{}"}},
 	}
 	done := make(chan error, 1)
-	go func() { _, err := agent.execAll(context.Background(), nil, calls); done <- err }()
-	select { case <-startedFirst: case <-time.After(time.Second): t.Fatal("first tool did not start") }
-	select { case <-startedSecond: t.Fatal("second side-effecting tool started concurrently"); case <-time.After(50*time.Millisecond): }
+	go func() {
+		_, err := agent.execAll(context.Background(), nil, calls)
+		done <- err
+	}()
+	select {
+	case <-startedFirst:
+	case <-time.After(time.Second):
+		t.Fatal("first tool did not start")
+	}
+	select {
+	case <-startedSecond:
+		t.Fatal("second side-effecting tool started concurrently")
+	case <-time.After(50 * time.Millisecond):
+	}
 	close(releaseFirst)
-	select { case err := <-done: if err != nil { t.Fatal(err) }; case <-time.After(time.Second): t.Fatal("serialized round did not finish") }
-	select { case <-startedSecond: default: t.Fatal("second tool never started") }
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("serialized round did not finish")
+	}
+	select {
+	case <-startedSecond:
+	default:
+		t.Fatal("second tool never started")
+	}
 }
 
 func TestExecAllRunsExplicitlyReadOnlyToolsConcurrently(t *testing.T) {
@@ -140,23 +173,51 @@ func TestExecAllRunsExplicitlyReadOnlyToolsConcurrently(t *testing.T) {
 	tools := make(map[string]*api.Tool)
 	for _, name := range []string{"read_a", "read_b"} {
 		toolName := name
-		gate.RegisterOwner(toolName, func(string, json.RawMessage) (api.Action, string) { return api.Allow, "" })
+		gate.RegisterOwner(toolName, func(string, json.RawMessage) (api.Action, string) {
+			return api.Allow, ""
+		})
 		tools[toolName] = &api.Tool{Name: toolName, ReadOnly: true, Fn: func(context.Context, json.RawMessage) (string, error) {
-			started <- toolName; <-release; return toolName, nil
+			started <- toolName
+			<-release
+			return toolName, nil
 		}}
 	}
 	agent := &Agent{Gate: gate, Tools: tools}
 	calls := []api.ToolCall{
-		{ID: "a", Type: "function", Function: struct { Name string `json:"name"`; Arguments string `json:"arguments"` }{Name: "read_a", Arguments: "{}"}},
-		{ID: "b", Type: "function", Function: struct { Name string `json:"name"`; Arguments string `json:"arguments"` }{Name: "read_b", Arguments: "{}"}},
+		{ID: "a", Type: "function", Function: struct {
+			Name      string `json:"name"`
+			Arguments string `json:"arguments"`
+		}{Name: "read_a", Arguments: "{}"}},
+		{ID: "b", Type: "function", Function: struct {
+			Name      string `json:"name"`
+			Arguments string `json:"arguments"`
+		}{Name: "read_b", Arguments: "{}"}},
 	}
 	done := make(chan error, 1)
-	go func() { _, err := agent.execAll(context.Background(), nil, calls); done <- err }()
+	go func() {
+		_, err := agent.execAll(context.Background(), nil, calls)
+		done <- err
+	}()
 	seen := map[string]bool{}
 	for i := 0; i < 2; i++ {
-		select { case name := <-started: seen[name] = true; case <-time.After(time.Second): close(release); t.Fatal("read-only tools did not start concurrently") }
+		select {
+		case name := <-started:
+			seen[name] = true
+		case <-time.After(time.Second):
+			close(release)
+			t.Fatal("read-only tools did not start concurrently")
+		}
 	}
 	close(release)
-	select { case err := <-done: if err != nil { t.Fatal(err) }; case <-time.After(time.Second): t.Fatal("concurrent round did not finish") }
-	if !seen["read_a"] || !seen["read_b"] { t.Fatalf("unexpected concurrent starts: %v", seen) }
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("concurrent round did not finish")
+	}
+	if !seen["read_a"] || !seen["read_b"] {
+		t.Fatalf("unexpected concurrent starts: %v", seen)
+	}
 }
