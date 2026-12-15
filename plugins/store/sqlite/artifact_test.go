@@ -867,3 +867,39 @@ func TestArtifactRefsRestrictJobAndStepDeletion(t *testing.T) {
 		t.Fatalf("Job deletion should succeed after its artifact ref is removed: %v", err)
 	}
 }
+
+func TestArtifactArchiveImportRestoresEventTraceMetadata(t *testing.T) {
+	source := openArtifactTestStore(t)
+	if err := source.JobStart("job-trace-archive", "trace archive", "ws-trace-archive", "/workspace/source"); err != nil {
+		t.Fatal(err)
+	}
+	if err := source.AppendEvent(eventlog.Row{
+		ID: "event-trace-archive", SessionID: "job-trace-archive", Seq: 0,
+		Kind: "tool", Time: time.UnixMilli(4567), TraceID: "trace-archive", SpanID: "span-archive",
+		Payload: `{"text":"trace metadata round trip"}`,
+	}); err != nil {
+		t.Fatalf("append source event: %v", err)
+	}
+	var archive bytes.Buffer
+	if _, err := source.ExportArtifactArchive(context.Background(), "ws-trace-archive", "/workspace/source", &archive); err != nil {
+		t.Fatalf("export artifact archive: %v", err)
+	}
+
+	destination := openArtifactTestStore(t)
+	if _, err := destination.ImportArtifactArchive(context.Background(), bytes.NewReader(archive.Bytes()),
+		"ws-trace-archive-destination", "/workspace/destination", ArtifactImportLimits{
+			MaxArchiveBytes: 1 << 20, MaxMetadataBytes: 1 << 16, MaxRecords: 100,
+			MaxEventBytes: 1 << 16, MaxAggregateEventBytes: 1 << 18,
+			MaxBlobBytes: 1 << 16, MaxAggregateBlobBytes: 1 << 18,
+		}); err != nil {
+		t.Fatalf("import artifact archive: %v", err)
+	}
+	var traceID, spanID string
+	if err := destination.DB.QueryRow("SELECT trace_id,span_id FROM session_events WHERE id=?",
+		"event-trace-archive").Scan(&traceID, &spanID); err != nil {
+		t.Fatalf("load imported event trace metadata: %v", err)
+	}
+	if traceID != "trace-archive" || spanID != "span-archive" {
+		t.Fatalf("imported trace metadata changed: trace=%q span=%q", traceID, spanID)
+	}
+}
