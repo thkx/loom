@@ -86,19 +86,8 @@ func ensureSessionEventFTS(db *sql.DB) error {
 				VALUES (new.rowid, new.session_id, new.kind, new.payload);
 			END`,
 	}
-	// Rebuild the projection without firing FTS maintenance triggers. This is
-	// important when the FTS virtual table has just been recreated: delete
-	// commands for rows that were never indexed make an external-content FTS5
-	// table report SQLITE_CORRUPT_VTAB.
-	for _, name := range []string{
-		"session_event_search_projection_ai",
-		"session_event_search_projection_ad",
-		"session_event_search_projection_au",
-	} {
-		if _, err := db.Exec("DROP TRIGGER IF EXISTS " + name); err != nil {
-			return err
-		}
-	}
+	// Full rebuilds suspend projection triggers inside one writer transaction,
+	// then restore them before commit. Normal opens only ensure they exist.
 	if _, err := db.Exec(`DROP TRIGGER IF EXISTS session_events_search_ai;
 		DROP TRIGGER IF EXISTS session_events_search_ad;
 		DROP TRIGGER IF EXISTS session_events_search_au;
@@ -115,24 +104,16 @@ func ensureSessionEventFTS(db *sql.DB) error {
 		return err
 	}
 	if ftsCreated || errors.Is(err, sql.ErrNoRows) || version != sessionEventFTSVersion {
-		if err := rebuildMemorySearchProjection(db); err != nil {
+		if err := rebuildMemorySearchIndex(db); err != nil {
 			return err
 		}
-		if _, err := db.Exec("INSERT INTO session_event_search_fts(session_event_search_fts) VALUES('rebuild')"); err != nil {
-			return fmt.Errorf("rebuild redacted session event FTS5 index: %w", err)
-		}
-		if _, err := db.Exec(`INSERT INTO memory_index_meta(name,version,updated_at)
-			VALUES('session_event_search_fts',?,?)
-			ON CONFLICT(name) DO UPDATE SET version=excluded.version, updated_at=excluded.updated_at`,
-			sessionEventFTSVersion, time.Now().Unix()); err != nil {
-			return err
-		}
-	}
-	// Install projection maintenance triggers only after any full rebuild has
-	// completed, so subsequent appends/updates/deletes stay incremental.
-	for _, trigger := range triggers[:3] {
-		if _, err := db.Exec(trigger); err != nil {
-			return err
+	} else {
+		// Install projection maintenance triggers only when the current index is
+		// already valid. A rebuild installs them atomically before its commit.
+		for _, trigger := range triggers[:3] {
+			if _, err := db.Exec(trigger); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -217,11 +198,10 @@ func rebuildMemorySearchProjectionTx(tx *sql.Tx) error {
 	}
 }
 
-// RebuildEventSearchIndex reconstructs the redacted projection and its FTS index
-// from authoritative raw session_events. Projection triggers are suspended inside
-// the same writer transaction so stale/missing FTS rows cannot block recovery.
-func (s *Store) RebuildEventSearchIndex() error {
-	tx, err := s.DB.Begin()
+// rebuildMemorySearchIndex atomically replaces the redacted projection and FTS
+// postings, restoring projection triggers before the writer transaction commits.
+func rebuildMemorySearchIndex(db *sql.DB) error {
+	tx, err := db.Begin()
 	if err != nil {
 		return err
 	}
@@ -243,7 +223,7 @@ func (s *Store) RebuildEventSearchIndex() error {
 		return err
 	}
 	if _, err := tx.Exec("INSERT INTO session_event_search_fts(session_event_search_fts) VALUES('rebuild')"); err != nil {
-		return err
+		return fmt.Errorf("rebuild redacted session event FTS5 index: %w", err)
 	}
 
 	triggers := []string{
@@ -277,6 +257,12 @@ func (s *Store) RebuildEventSearchIndex() error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// RebuildEventSearchIndex reconstructs both the redacted projection and FTS postings
+// from authoritative raw events, without exposing a trigger-disabled intermediate state.
+func (s *Store) RebuildEventSearchIndex() error {
+	return rebuildMemorySearchIndex(s.DB)
 }
 
 // SearchEvents performs workspace-scoped lexical retrieval over redacted projections.
