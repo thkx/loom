@@ -1393,3 +1393,14 @@ The latest integration verification exposed and resolved several test-harness is
 - PR #126 remains unmerged; PR #112 remains Draft/Open; main is unchanged.
 
 Memory review remains IN PROGRESS until exact-current-head Standard CI and host-runtime checks complete and the remaining V2/V3, collision/rollback, retention and CLI path review is closed.
+
+
+## 6.34 Exact-head Standard CI closure; macOS host check pending (2026-12-15)
+
+- Current PR #126 code SHA: `7d1d82a319ee081a0c36760a0c0dd0773391890c`.
+- Exact-head Standard CI run `49545987318` completed successfully: changed-Go formatting, `go vet ./...`, full `go test -race ./...`, command builds, all six cross-builds, and Chromium browser E2E passed.
+- Exact-head Executor host-runtime run `49545986719`: Linux Bubblewrap descendant-cancellation check passed; macOS Seatbelt job remains queued.
+- The same real Seatbelt and Bubblewrap checks passed on prior SHA `81c4856cdb1eb49dae13f2af5876b8dd426ae9df`, but the current SHA's macOS job must complete before recording exact-head two-platform host-runtime acceptance.
+- PR #126 remains Draft/Open/unmerged. PR #112 remains Draft/Open/unmerged. Main and all source PRs remain unchanged.
+- Memory import/export review remains IN PROGRESS pending the exact-head macOS host-runtime result and remaining V2/V3/collision/rollback/retention/CLI review closure.
+- Repository-wide P0 #54/#106 real Git three-way integration remains IN_PROGRESS; this candidate's green Standard CI does not close that separate ancestry/integration requirement.
