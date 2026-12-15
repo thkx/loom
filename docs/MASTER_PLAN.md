@@ -1029,3 +1029,18 @@ A durable branch ledger now records source PR heads, exact candidate SHAs, migra
 **Mandatory rescan procedure:** read this ledger first; refresh current PR head SHAs and candidate refs; compare against recorded SHAs and dispositions; verify whether the recorded candidate still contains the expected paths/commits; then investigate only new commits, changed heads, uncovered paths, or stale evidence. Update the ledger in the same work unit whenever migration status changes.
 
 This ledger supplements, rather than replaces, the phase checklist and detailed review notes above. No merge authorization is implied.
+
+
+### P1 runtime acceptance — executor process-tree cancellation (2026-12-15)
+
+- [x] Re-inspected Local, Docker, bwrap, and macOS Seatbelt executor cancellation paths in the exact PR #119 candidate tree.
+- [x] Confirmed Local already installs a process-group cancellation callback and has a Unix descendant-process regression test.
+- [x] Confirmed Docker attempts to stop the named container on cancellation rather than only killing the Docker CLI process.
+- [x] Found a gap in bwrap and Seatbelt: both set a process group and killed it on deadline, but ordinary caller cancellation used `exec.CommandContext`'s default direct-process termination. Descendant commands could outlive the canceled call.
+- [x] Added process-group cancellation callbacks to both executors and Unix regression tests with fake wrappers that assert a delayed descendant cannot complete a side-effect marker after cancellation.
+- [x] Published Draft PR [#120](https://github.com/thkx/loom/pull/120), based on verified PR #119 head `92cc393dfc86addc94d8600726071c6ba1106539`; the incremental scope is four executor paths.
+- [ ] Exact-head CI run `49467210200` and final patch review pending.
+- [ ] After CI, keep actual host-runtime acceptance separate: run bwrap on a supported Linux host and Seatbelt on macOS. The fake-wrapper regression proves process-group cleanup wiring, not the host sandbox's full isolation behavior.
+- [ ] Windows process-tree termination remains a known limitation: current platform helper kills only the direct child; do not imply full descendant cleanup on Windows.
+
+**P1 executor cancellation status: IMPLEMENTED / CI PENDING.** This closes a concrete unknown-side-effect boundary on Unix for bwrap and Seatbelt. It does not prove arbitrary external side effects are reversible or that uncooperative processes on every platform can be forcibly stopped.
