@@ -30,7 +30,7 @@ while True:
 if len(reset_methods) != 2:
     raise SystemExit(f"dag.go: expected PR106 Reset plus one duplicate PR54 Reset, found {len(reset_methods)}")
 duplicate_start = reset_methods[1]
-next_function = dag_source.find("\\nfunc ", duplicate_start)
+next_function = dag_source.find("\nfunc ", duplicate_start)
 if next_function < 0:
     dag_source = dag_source[:duplicate_start]
 else:
