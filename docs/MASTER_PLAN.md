@@ -1222,3 +1222,16 @@ The first PR #113 semantic-port test did not respect the current DAG's explicit 
 Corrected the regression to model the supported sequence used by the existing late-completion tests: first persist a terminal result for the old generation, then Steer/reset to generation 1, then deliver the late generic provider error from the old in-flight execution. The production fence remains unchanged.
 
 Corrected head: `9f8b98f524f65e76163992ace8fc6325ff897051`. The PR #126 API snapshot reflects this head; the connector had not yet returned a new pull_request workflow run at the time of this note. The prior failing run is not reusable evidence. Candidate remains STAGED pending fresh exact-head standard CI and host-runtime acceptance. Do not merge.
+
+
+## 6.21 Memory import and Artifact product-surface boundary (2026-12-15)
+
+The open-PR inventory confirms a separate history-import stack that must not be conflated with PR #126's Artifact V1 storage candidate:
+
+- PR #10–#14 establish archive execution-mode isolation, archive-aware retention, Memory Export V3 provenance, streaming preflight validation, and transactional read-only history import.
+- PR #27 adds the user-facing `loom memory import` CLI on top of PR #14; it requires an explicit existing destination workspace and delegates to the bounded spool/preflight/atomic apply path.
+- PR #23 is an older divergent CLI candidate; its own PR notes say it is behind the current PR #14 importer and must not be merged independently.
+- PR #24 separately hardens atomic export publication.
+- PR #126 does not contain this V2/V3 import CLI stack. Its Artifact V4 archive semantics require a separate framed parser while preserving the same two-pass, same-spool, transaction-safe import model. The Artifact V1 storage candidate also still has no user-facing capture/read workflow.
+
+**Decision:** preserve the Memory Import CLI and its archive safety work as a distinct product-surface integration family. Do not transplant the older V2/V3 CLI into the Artifact V4 path as-is, and do not call the current Artifact candidate user-facing complete. After PR #126's exact-head CI passes, audit #10–#14/#27/#24 against the current Runtime/Memory/Artifact schema, then design one coherent archive/import surface that keeps V2/V3 compatibility and adds V4 explicitly. Keep source PRs open until their logic is reconciled and validated.
