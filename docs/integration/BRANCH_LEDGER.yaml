@@ -1,6 +1,13 @@
 schema_version: 1
 repository: thkx/loom
 updated_at: 2026-12-15
+repository_inventory:
+  open_pr_count: 104
+  open_pr_pages: [100, 4]
+  branch_count: 136
+  branch_pages: [100, 36]
+  main_sha: e3239da99c1c945ff3bfe64a32d4057bb9f6106f
+  inventory_checked_at: 2026-12-15
 policy:
   source_commit_sha_is_immutable_identity: true
   branch_name_is_not_sufficient_identity: true
@@ -517,6 +524,14 @@ entries:
       prs: [29, 31, 123, 124, 125]
       runtime_parent_pr: 122
       runtime_parent_sha: 215a6a81b756ef2eee27f81589f26ef141c21499
+      runtime_ancestor_prs: [116, 118, 119, 120, 122]
+      runtime_ancestry_note: >-
+        PR #116 semantically reconciles the 21 PR #54-only reliability commits onto
+        #106 (32/32 shared-path review; exact CI 8/8). PR #118 adds bounded tool
+        diagnostics; #119 adds MCP duplicate-name cleanup; #120 adds process-tree
+        cancellation; #122 adds real Linux/macOS host-sandbox acceptance. #122 is
+        a strict ancestor of this candidate (35 commits behind #126). Do not replay
+        the 21 #54-only commits as literal cherry-picks.
       memory_index_code_sha: 44828b3ae567484735251836a19d26b00169548b
       artifact_candidate_sha: 8c5a5a3e5199af09e41d3eb9eb8b3d90b2bb4eaf
     disposition:
