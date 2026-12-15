@@ -30,6 +30,11 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      - name: Configure integration commit identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
       - name: Merge PR54 into PR106 candidate
         id: merge
         shell: bash
@@ -42,13 +47,26 @@ jobs:
             echo "merge_result=clean" >> "$GITHUB_OUTPUT"
             git commit -m "test: integrate PR #54 into PR #106 candidate"
             echo "Integrated commit: $(git rev-parse HEAD)"
+            {
+              echo "result=clean"
+              echo "pr106_base=$(git rev-parse HEAD^1)"
+              echo "pr54_head=$(git rev-parse refs/remotes/origin/pr-54)"
+              echo "integrated_commit=$(git rev-parse HEAD)"
+            } > integration-diagnostics.txt
           else
             status=$?
             echo "merge_result=conflict" >> "$GITHUB_OUTPUT"
-            echo "Merge exit: $status"
-            echo "Conflicted paths:"
-            git diff --name-only --diff-filter=U || true
-            git status --short
+            {
+              echo "result=conflict"
+              echo "merge_exit=$status"
+              echo "pr106_base=$(git rev-parse HEAD)"
+              echo "pr54_head=$(git rev-parse refs/remotes/origin/pr-54)"
+              echo "conflicted_paths:"
+              git diff --name-only --diff-filter=U || true
+              echo "working_tree:"
+              git status --short
+            } > integration-diagnostics.txt
+            cat integration-diagnostics.txt
             exit 1
           fi
 
@@ -85,5 +103,6 @@ jobs:
           name: pr54-into-pr106-integration
           path: |
             integrated-source.tar.gz
+            integration-diagnostics.txt
           if-no-files-found: ignore
           retention-days: 7
