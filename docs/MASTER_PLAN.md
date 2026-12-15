@@ -973,3 +973,28 @@ Contracts that must be validated together in the next slice:
 - workspace-scoped atomic claims must remain enforced at the database boundary.
 
 **P1.1 status: IN_RECONNAISSANCE.** Next step is to establish a single exact base and dependency graph, then build one minimal integration candidate and run full CI. No worker PRs have been merged.
+
+
+### P1.1 worker lifecycle / queue ownership — candidate coverage verified (2026-12-15)
+
+The previous reconnaissance found that the worker PRs #81–#91 are not a clean independent stack to replay. Further inspection established that their resulting implementation is already present in the PR #106 base branch used by candidate #118; no duplicate cherry-pick or parallel PR is needed.
+
+Verified in the exact PR #118 candidate tree:
+- [x] Workspace-scoped atomic queue claims transition `queued -> claimed`, rather than falsely recording execution as started.
+- [x] Worker acquires the Job lease before claiming and holds it through execution; the App's reserved-task-with-lease path avoids reacquiring the same lock.
+- [x] Resume checks Job workspace and lifecycle state before recovery writes; queued Jobs remain under queue control.
+- [x] Cross-process Resume/Worker ownership regression tests are present in the candidate tree.
+- [x] Worker shutdown stops intake and drains in-flight Jobs without translating service shutdown into Job cancellation.
+- [x] Explicit cancellation is distinct from ordinary failure; terminal Job states are protected.
+- [x] Cooperative JobTimeout is documented and tested, including the runner-returned-nil-after-deadline case.
+- [x] Candidate #118 exact-head CI run `49464698932` passed all 8/8 jobs, including race-enabled Go tests, Chromium E2E, and six platform cross-builds.
+
+**P1.1 status: IMPLEMENTATION + CI VERIFIED IN THE #118 CANDIDATE.** This is not a claim that #118 has been merged or that every external side effect is forcibly cancellable. Timeout remains cooperative; an uncooperative runner can delay shutdown. The source PRs remain unmerged and no duplicate integration PR was created.
+
+### P1 next acceptance gate
+
+Proceed to product/runtime acceptance rather than replaying already-present worker PRs:
+1. Inspect real command/tool timeout and cancellation boundaries, especially side effects whose completion may be unknown.
+2. Validate the queue + Worker + App path end-to-end with a real local runtime and deterministic fake providers.
+3. Keep real external-model / multi-agent acceptance separate from CI and unit-level proof.
+4. Retain the MCP duplicate-server-name lifecycle issue as P2.
