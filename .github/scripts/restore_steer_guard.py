@@ -22,7 +22,7 @@ reset_marker = "func (d *DAG) Reset(id string) {"
 reset_start = dag_source.find(reset_marker)
 if reset_start < 0 or dag_source.find(reset_marker, reset_start + 1) >= 0:
     raise SystemExit("dag.go: expected exactly one in-memory Reset method")
-next_function = dag_source.find("\\nfunc ", reset_start)
+next_function = dag_source.find("\nfunc ", reset_start)
 if next_function < 0:
     raise SystemExit("dag.go: could not find end of in-memory Reset method")
 reset_impl = """func (d *DAG) Reset(id string) {
