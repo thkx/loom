@@ -169,3 +169,25 @@
 - No PR was merged or closed as part of creating this ledger.
 - The 9 non-main branches without a matching PR head need ancestry/tree classification before any retirement decision.
 - The 22 closed PRs remain unmerged in this snapshot; their branches are retained as historical provenance until their changes are confirmed present or explicitly rejected.
+
+
+## Focused classification of the nine non-main branches without direct PR heads
+
+Compared branch tips against the cumulative Runtime/Artifact candidate and inspected source/test files where the diff showed distinct work. This is a content disposition, not branch deletion authorization.
+
+| Branch | Evidence | Disposition |
+|---|---|---|
+| `docs/loom-progress-ledger-20261209` | 37 commits ahead of old main, 1 unique file: `docs/PROJECT_PROGRESS.md`; diverges from current candidate history | Historical progress documentation. Preserve; reconcile its useful facts into the current master plan if still current. Not product code. |
+| `feature/runtime-agent-tool-injection` | 2 unique commits; adds `buildAgentWithExtraTools` and two focused tests. Current candidate contains that method and both original tests plus additional delegation/resume coverage. | Semantically represented by current candidate; retain branch as provenance until PR #126 final acceptance. |
+| `fix/execution-view-privacy-boundary` | Branch tip is an ancestor of the cumulative candidate. | Already included through ancestry; no separate port needed. |
+| `fix/index-session-event-job-ownership` | Distinct historical implementation of indexed session-event ownership and import validation; candidate has newer bounded/indexable ownership predicates, prepared append + trace fields, and expanded archive/import checks. | Superseded by candidate implementation, not byte-for-byte merged. Audit found its standalone `TestExportWorkspacePreservesArchiveExecutionMode` was absent; restored that regression test to PR #126 in commit `54ef768623e7f34f4995550d4708e3d6d8b2b49c` (then formatted in `183601a6d0005e288f4af9ce38bd11ca7e482545`). |
+| `fix/tool-attempt-unknown-recovery-final` | Exact same SHA as the main baseline recorded in this snapshot. | Ref alias of baseline; no unique work to port. |
+| `fix/trace-export-privacy` | Two unique commits changing trace sanitization/export. Candidate trace implementation has trace/span IDs, bounded scalar attributes, direct-map sanitization, exporter panic isolation, and broader privacy tests. | Superseded by the stronger candidate implementation/tests; retain as provenance. |
+| `integration/multi-agent-runtime-p0-verified` | Exact same SHA as PR #116 head. | Duplicate ref to a PR-owned candidate; track PR #116 and cumulative integration, not a second independent branch. |
+| `integration/validate-pr54-into-pr106` | Adds only `.github/scripts/restore_steer_guard.py` and a dedicated integration workflow; based on PR #106 head. | Validation/provenance tooling, not product runtime code. Preserve as audit evidence; do not merge its workflow into product CI without a separate decision. |
+| `test/resume-cross-process-ownership-v1` | Branch tip is an ancestor of the cumulative candidate. | Already included through ancestry; no separate port needed. |
+
+### Open verification notes
+
+- The archive execution-mode export regression test was restored to PR #126. Its first CI attempt correctly failed the formatting gate; the formatting correction is commit `183601a6d0005e288f4af9ce38bd11ca7e482545`. Wait for the exact-head rerun before considering this restored test validated.
+- This closes the content-classification pass for the nine no-direct-PR refs at the branch/test level. It does not mean all 126 PR branches have undergone semantic review.
