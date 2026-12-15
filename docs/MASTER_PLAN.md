@@ -1266,3 +1266,10 @@ A cross-layer review found that Store import forced imported Jobs to execution_m
 - Ported PR #14 foreign-key pool checks, structured dependency format migration/round-trip/lossy-export tests, and large-archive benchmark harness. The performance workflow is manual-dispatch only to avoid running million-record profiling on every PR update.
 
 Current PR #126 head: 48c8d187a04df09cb0d95431defc78a270084679. Exact-head CI/host acceptance run IDs are tracked in the branch ledger. Candidate stays STAGED until both pass. No merge to main.
+
+
+## 6.24 Cross-module archive collision guard (2026-12-15)
+
+The Memory/Artifact importer collision audit now includes the new Artifact provenance table. A historical Artifact ref may retain a Job ID even when the corresponding Job row is absent (for example, legacy/orphaned provenance). Importing a new Job with that ID would silently attach the old Artifact to a new history record. The shared bounded collision helper now checks artifact_refs.job_id alongside jobs, facts, usage, decisions, events, steps, and session_events; the single-ID guard matches. Added a rollback regression test proving the archive import rejects the collision without partially inserting the Job. Artifact V4 import uses the same shared helper, so both archive paths enforce the same identity boundary.
+
+Current candidate PR #126 head: 6ac641fe3af030abc575153f9ced5209320fcb7c. Host-runtime acceptance is 2/2 success; standard CI is pending/in progress and remains the final gate for this code head. No merge.
