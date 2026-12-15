@@ -16,12 +16,21 @@ func TestOpenInitializesArtifactSchemaOnRuntimeStore(t *testing.T) {
 			t.Fatalf("artifact table %s was not initialized by Open: %v", table, err)
 		}
 	}
-	var executionMode, dependencyFormat string
-	if err := store.DB.QueryRow("SELECT execution_mode FROM jobs LIMIT 0").Scan(&executionMode); err != nil && err.Error() == "sql: no rows in result set" {
-		t.Fatalf("unexpected query shape: %v", err)
+	if err := store.JobStart("job-artifact-schema", "schema migration fixture", "workspace-artifact-schema", "/workspace/artifact-schema"); err != nil {
+		t.Fatal(err)
 	}
-	if err := store.DB.QueryRow("SELECT depends_on_format FROM steps LIMIT 0").Scan(&dependencyFormat); err != nil && err.Error() == "sql: no rows in result set" {
-		t.Fatalf("unexpected query shape: %v", err)
+	if err := store.SaveStep("job-artifact-schema", "step-schema", "agent", "", "pending", "", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	var executionMode, dependencyFormat string
+	if err := store.DB.QueryRow("SELECT execution_mode FROM jobs WHERE id=?", "job-artifact-schema").Scan(&executionMode); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.DB.QueryRow("SELECT depends_on_format FROM steps WHERE job=? AND id=?", "job-artifact-schema", "step-schema").Scan(&dependencyFormat); err != nil {
+		t.Fatal(err)
+	}
+	if executionMode != "live" || dependencyFormat != "legacy_csv" {
+		t.Fatalf("migration defaults = %q/%q, want live/legacy_csv", executionMode, dependencyFormat)
 	}
 	var foreignKeys int
 	if err := store.DB.QueryRow("PRAGMA foreign_keys").Scan(&foreignKeys); err != nil {
