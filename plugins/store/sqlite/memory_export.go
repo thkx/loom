@@ -99,6 +99,8 @@ type memoryExportEvent struct {
 	Kind      string    `json:"kind"`
 	Time      time.Time `json:"time"`
 	Payload   string    `json:"payload"`
+	TraceID   string    `json:"trace_id,omitempty"`
+	SpanID    string    `json:"span_id,omitempty"`
 }
 
 // ExportWorkspace writes a versioned JSONL snapshot of one workspace's jobs,
@@ -226,7 +228,7 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath 
 		THEN substr(e.session_id, 1, instr(e.session_id, ':') - 1)
 		ELSE e.session_id
 	END`
-	events, err := tx.QueryContext(ctx, `SELECT e.id, e.session_id, e.seq, e.kind, e.ts, e.payload
+	events, err := tx.QueryContext(ctx, `SELECT e.id, e.session_id, e.seq, e.kind, e.ts, e.payload, e.trace_id, e.span_id
 		FROM session_events e JOIN jobs j ON j.id=`+jobExpr+`
 		WHERE j.workspace_id=? ORDER BY e.session_id, e.seq`, workspaceID)
 	if err != nil {
@@ -235,7 +237,7 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath 
 	for events.Next() {
 		var event memoryExportEvent
 		var ts int64
-		if err := events.Scan(&event.ID, &event.SessionID, &event.Seq, &event.Kind, &ts, &event.Payload); err != nil {
+		if err := events.Scan(&event.ID, &event.SessionID, &event.Seq, &event.Kind, &ts, &event.Payload, &event.TraceID, &event.SpanID); err != nil {
 			events.Close()
 			return summary, err
 		}
