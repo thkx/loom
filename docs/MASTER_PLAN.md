@@ -764,3 +764,18 @@ Additional review items:
 - [x] `kernel/coord/lock_test.go`: subprocess exclusion, process-exit release, wrong-holder rejection, symlink canonicalization, and lease release retry are covered. These tests align with the documented local-filesystem scope.
 
 **Updated shared-path review count:** 11 of 32 review groups checked; 21 remain. The replay/session/SQLite test suites were also inspected for regressions covering sequence gaps, partial parallel tool rounds, panic/error outcomes, cancellation during approval, and atomic plan/reset behavior. P0 remains IN_PROGRESS.
+
+
+### Shared-path semantic comparison progress (2026-12-15, Worker and persistence follow-up)
+
+The generated run-30 source was reviewed for queue ownership, abandoned-Job recovery, SQLite session-event migration, and RAW-RAG index reconstruction.
+
+- [x] `plugins/orchestrate/worker/worker.go`, `plugins/store/sqlite/task_queue.go`, and Worker lifecycle tests: Worker requires a JobLock; it acquires the lease before the durable queue claim and passes the same lease into execution. Recovery candidates are treated as hints; after acquiring the lease, Worker re-reads Job status and workspace identity/path before Resume. Queue and recovery scans use bounded FIFO cursors so locked/contended older candidates do not permanently pin later work. Shutdown stops intake and drains already-claimed work; optional JobTimeout remains cooperative.
+- [x] `plugins/store/sqlite/store.go`, `session_events.go`, `memory_index.go`, and migration/search tests: legacy trace columns are added idempotently; duplicate legacy (session_id, seq) history causes an actionable startup error without deleting source rows; the unique index prevents future ambiguity. The redacted search projection is rebuilt transactionally from raw events, while the FTS index is rebuilt from that projection. Projection maintenance triggers are installed after rebuild, and raw session_events remain the replay source of truth.
+- [x] `kernel/api/types.go` SessionEvent/SessionLog and JobID/ToolCallID context contracts were checked against the SQLite eventlog adapter: API event fields include trace/span correlation and sequence ordering; the store adapter preserves event payload and correlation metadata. This is a contract comparison, not a complete audit of every public API type.
+
+**Review result:** no new P0 defect was established in these Worker and persistence paths. The lease-before-claim order and post-lease recovery recheck are the key cross-process safety properties. The migration deliberately fails closed on ambiguous legacy sequence history rather than attempting an unsafe automatic repair.
+
+**Verification boundary:** the exact generated run-30 artifact had already passed full CI including `go vet ./...`, `go test -race ./...`, and command builds. A fresh local focused race-test attempt in this review environment could not start because Go 1.27.3 was not cached and outbound toolchain download was unavailable; no local test pass is claimed. This does not invalidate the recorded run-30 CI result, but a later artifact change would require a new workflow run.
+
+**Updated review count:** 13 of 32 shared-path review groups checked; 19 remain. P0 remains IN_PROGRESS.
