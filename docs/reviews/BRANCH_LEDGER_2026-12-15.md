@@ -317,3 +317,14 @@ Compared the selected open-PR patches with PR #126 current code head `de752c303d
 - #121 queued Worker through App: `TestQueueWorkerRunsReservedJobThroughAppAndPersistsModelResult` is present. It covers SQLite reservation, Worker claim/lease, `App.RunReservedTaskWithLease`, deterministic model invocation, durable result/session events, and clean Worker shutdown.
 
 A formatting gate on intermediate code head `43cb315e2399d0448b1f9687914e5b44bf685988` correctly caught literal patch `+` prefixes in the newly ported #121 test. Those 133 prefixes were removed in commit `de752c303de83eef3652fd58c06ea3f90a207fd9`; direct raw-file verification confirms no leading patch markers remain. The new exact-head CI `49585136510` now passes formatting and has Vet/race/browser/cross-build jobs running; Host Runtime `49585136488` has Linux Bubblewrap running and macOS Seatbelt queued. No final pass claimed yet.
+
+
+## Open PRs #113, #114, #118 follow-up regression reconciliation (2026-12-16)
+
+Compared selected PR patches to current PR #126 code head `de752c303de83eef3652fd58c06ea3f90a207fd9`:
+
+- #113 stale Steer failure fencing: `TestLateGenericErrorBlocksSteeredGeneration` is present. It protects against a late generic provider error after an earlier external side effect, not only explicit unknown-tool errors.
+- #114 execution terminal view privacy/bounds: all three tests are present (`TestHandleExecutionPageKeepsFailureDetailsPrivate`, `TestHandleExecutionPageRendersBoundedFinalReport`, `TestExecutionPageShowsBlockedChildStatusWithoutPrivateReport`).
+- #118 bounded tool diagnostics: `TestExecToolPreservesDiagnosticsWhenOutcomeIsUnknown` and its implementation are present; this is the same diagnostic lineage already checked via #117/#102, not a second independent port.
+
+No missing test was found in this subset. This remains source/test comparison; the current-head CI is still running.
