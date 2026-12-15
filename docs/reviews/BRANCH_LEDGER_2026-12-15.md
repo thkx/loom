@@ -401,3 +401,21 @@ Compared patches with PR #126 candidate `de752c303de83eef3652fd58c06ea3f90a207fd
 - #77 bounded job history and metadata-only list tests present.
 
 No missing behavior/test found in this subset. One test name change is an intentional lifecycle expansion from running-only to all active states, not lost coverage. Exact-head CI `49585136510`: format/Vet, browser E2E, merge-tree, six cross-builds passed; race running, command build pending. Host `49585136488`: Bubblewrap passed, Seatbelt queued.
+
+
+## Open PRs #62–#69 execution view, CLI inspection, and usage accounting (2026-12-16)
+
+Compared patches with PR #126 candidate `de752c303de83eef3652fd58c06ea3f90a207fd9`:
+
+- #63 D1 read-only execution projection: all 6 core Builder/App/SQLite regression tests are present; candidate has additional trace correlation and privacy coverage.
+- #64 `loom status` offline CLI: not present in candidate (`cmd/loom/main.go` has neither `status` nor `inspect`, and no `cmd/loom/status.go`). The newer authenticated `/ui/execution` and `/ui/jobs` views cover interactive use, but they are not an offline CLI substitute. Record as a deliberate unresolved capability gap; do not claim it is ported.
+- #65 authenticated `GET /execution?job=` endpoint: route and all 4 tests are present in the newer `executionview` implementation; response uses an explicit sanitized projection.
+- #66 D3 execution-console design: `docs/EXECUTION_CONSOLE_UI.md` exists and the execution page/jobs history are implemented; current UI exceeds the design-only scope.
+- #67 model usage event logging and privacy: all relevant tests are present, including final summary usage, provider usage parsing, aggregate parent/child accounting, unavailable-metric handling, and private content omission.
+- #68 per-call SQLite usage accounting/callback: not fully ported. Candidate still has the legacy `RecordUsage` signature and legacy usage columns, and Router `OnUsage` remains the old `(route, model, in, out, cost)` callback; there is no durable cache-availability/provenance migration or estimated flag callback. However, the current execution UI derives token/cache/reasoning totals from durable Session Event Log usage records and correctly treats missing provider metrics as unavailable. Therefore the user-visible token/cache requirement is covered by the newer EventLog path, while per-call SQL cost/estimated provenance is not. Do not reintroduce a second usage ledger solely to duplicate existing event facts; retain per-call cost/provenance as a separately justified future requirement.
+- #69 bounded `/executions` JSON list and legacy SQL execution view: the exact JSON list endpoint is not present. Browser job history provides a bounded workspace-scoped list, and `/execution?job=` provides the newer richer read-only view. Treat browser behavior as superseding the UI need, but preserve the JSON list endpoint as an API capability gap if external API consumers become a requirement.
+- #62 read-only `loom inspect` CLI is likewise absent; the later #64 `status` CLI lineage is also absent. `OpenReadOnly` is not present. This is grouped with the offline inspection gap above.
+
+Important distinction: the current execution page's cache totals are sourced from persisted Session Event Log `Usage` fields, not from the legacy `usage` SQL table. The SQL table exists but its old write API is not wired to Router. No source-level claim is made that per-call SQL aggregates are live.
+
+Exact-head CI `49585136510` remains in progress: format/Vet, browser E2E, merge-tree, six cross-builds passed; race detector running and command build pending. Host `49585136488`: Bubblewrap passed, Seatbelt queued. No PR/main merge.
