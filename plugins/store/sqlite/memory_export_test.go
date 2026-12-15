@@ -174,3 +174,24 @@ func TestMemoryExportIdentityBudgetMatchesImporter(t *testing.T) {
 	if err := budget.add(strings.Repeat("x", memoryImportMaxIdentityFieldBytes)); err != nil { t.Fatalf("identity at field limit should be accepted: %v", err) }
 	if err := budget.add(strings.Repeat("y", memoryImportMaxIdentityFieldBytes+1)); err == nil { t.Fatal("expected per-field identity limit") }
 }
+
+
+func TestExportWorkspaceRejectsInvalidExecutionMode(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "export-invalid-mode.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	if err := store.JobStart("job-invalid-mode", "legacy malformed job", "workspace-invalid-mode", "/work/invalid"); err != nil {
+		t.Fatalf("create job: %v", err)
+	}
+	if _, err := store.DB.Exec("UPDATE jobs SET execution_mode='unknown' WHERE id=?", "job-invalid-mode"); err != nil {
+		t.Fatalf("set malformed legacy execution mode: %v", err)
+	}
+	var output bytes.Buffer
+	if _, err := store.ExportWorkspace(context.Background(), "workspace-invalid-mode", "/work/invalid", &output); err == nil ||
+		!strings.Contains(err.Error(), "invalid execution_mode") {
+		t.Fatalf("expected exporter to reject unimportable execution mode, got %v", err)
+	}
+}
