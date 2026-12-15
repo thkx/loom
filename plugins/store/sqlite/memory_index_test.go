@@ -477,3 +477,146 @@ func TestRebuildEventSearchIndexAcrossStoreInstances(t *testing.T) {
 		t.Fatalf("search lost events after multi-store rebuilds: got %d want %d", len(hits), appendCount)
 	}
 }
+
+func TestRebuildEventSearchIndexRecoversFromMissingFTSEntries(t *testing.T) {
+	store := newTestStore(t)
+	if err := store.JobStart("job-index-recovery", "index recovery fixture", "workspace-index-recovery", "/work/index-recovery"); err != nil {
+		t.Fatalf("create job: %v", err)
+	}
+	if err := store.JobEnd("job-index-recovery", "done", 0, nil, ""); err != nil {
+		t.Fatalf("complete job: %v", err)
+	}
+	event := eventlog.Row{
+		ID: "event-index-recovery", SessionID: "job-index-recovery:session",
+		Seq: 0, Kind: "tool_call", Payload: `{"text":"recoverable projection marker"}`,
+	}
+	if err := store.AppendEvent(event); err != nil {
+		t.Fatalf("append event: %v", err)
+	}
+
+	// Simulate a lost derived index while its external-content projection remains.
+	if _, err := store.DB.Exec("DROP TABLE session_event_search_fts"); err != nil {
+		t.Fatalf("drop derived FTS index: %v", err)
+	}
+	if _, err := store.DB.Exec(`CREATE VIRTUAL TABLE session_event_search_fts USING fts5(
+		session_id UNINDEXED,
+		kind UNINDEXED,
+		payload,
+		content='session_event_search_projection',
+		content_rowid='rowid',
+		tokenize='trigram'
+	)`); err != nil {
+		t.Fatalf("recreate empty derived FTS index: %v", err)
+	}
+	if err := store.RebuildEventSearchIndex(); err != nil {
+		t.Fatalf("rebuild stale FTS index: %v", err)
+	}
+	hits, err := store.SearchEvents(context.Background(), "workspace-index-recovery", "recoverable projection marker", 10)
+	if err != nil {
+		t.Fatalf("search rebuilt index: %v", err)
+	}
+	if len(hits) != 1 || hits[0].Event.ID != event.ID {
+		t.Fatalf("rebuilt index did not recover source event: %+v", hits)
+	}
+	loaded, err := store.LoadEvents(event.SessionID)
+	if err != nil {
+		t.Fatalf("load authoritative event: %v", err)
+	}
+	if len(loaded) != 1 || loaded[0].Payload != event.Payload {
+		t.Fatalf("index rebuild changed raw event payload: %+v", loaded)
+	}
+}
+
+func TestRebuildEventSearchIndexFailureRollsBackProjectionAndTriggers(t *testing.T) {
+	store := newTestStore(t)
+	if err := store.JobStart("job-rebuild-rollback", "rebuild rollback fixture", "workspace-rebuild-rollback", "/work/rebuild-rollback"); err != nil {
+		t.Fatalf("create job: %v", err)
+	}
+	first := eventlog.Row{
+		ID: "event-before-failed-rebuild", SessionID: "job-rebuild-rollback:session",
+		Seq: 0, Kind: "tool_call", Payload: `{"text":"existing projection survives failed rebuild"}`,
+	}
+	if err := store.AppendEvent(first); err != nil {
+		t.Fatalf("append initial event: %v", err)
+	}
+
+	// Force the projection replacement to fail after RebuildEventSearchIndex
+	// has transactionally dropped its maintenance triggers.
+	if _, err := store.DB.Exec(`CREATE TRIGGER fail_projection_rebuild
+		BEFORE INSERT ON session_event_search_projection
+		BEGIN
+			SELECT RAISE(ABORT, 'injected projection rebuild failure');
+		END`); err != nil {
+		t.Fatalf("install failure trigger: %v", err)
+	}
+	if err := store.RebuildEventSearchIndex(); err == nil {
+		t.Fatal("expected injected projection rebuild failure")
+	}
+
+	// The failed transaction must restore both the old projection/index and
+	// the projection maintenance triggers.
+	hits, err := store.SearchEvents(context.Background(), "workspace-rebuild-rollback", "existing projection survives", 10)
+	if err != nil {
+		t.Fatalf("search after failed rebuild: %v", err)
+	}
+	if len(hits) != 1 || hits[0].Event.ID != first.ID {
+		t.Fatalf("failed rebuild changed the previous searchable projection: %+v", hits)
+	}
+
+	if _, err := store.DB.Exec("DROP TRIGGER fail_projection_rebuild"); err != nil {
+		t.Fatalf("remove injected failure trigger: %v", err)
+	}
+	second := eventlog.Row{
+		ID: "event-after-failed-rebuild", SessionID: first.SessionID,
+		Seq: 1, Kind: "tool_call", Payload: `{"text":"append after failed rebuild"}`,
+	}
+	if err := store.AppendEvent(second); err != nil {
+		t.Fatalf("append event after failed rebuild: %v", err)
+	}
+	appended, err := store.SearchEvents(context.Background(), "workspace-rebuild-rollback", "append after failed rebuild", 10)
+	if err != nil {
+		t.Fatalf("search event appended after failed rebuild: %v", err)
+	}
+	if len(appended) != 1 || appended[0].Event.ID != second.ID {
+		t.Fatalf("projection maintenance trigger was not restored after rollback: %+v", appended)
+	}
+}
+
+func TestRebuildMemorySearchProjectionUsesBoundedBatches(t *testing.T) {
+	store := newTestStore(t)
+	if err := store.JobStart("job-batched-rebuild", "batched rebuild fixture", "workspace-batched-rebuild", "/work/batched-rebuild"); err != nil {
+		t.Fatalf("create job: %v", err)
+	}
+	const eventCount = 600
+	for i := 0; i < eventCount; i++ {
+		event := eventlog.Row{
+			ID:        "event-batched-" + strconv.Itoa(i),
+			SessionID: "job-batched-rebuild:session",
+			Seq:       i, Kind: "tool_call", Time: time.Unix(int64(i+1), 0),
+			Payload: `{"text":"batched projection rebuild marker"}`,
+		}
+		if err := store.AppendEvent(event); err != nil {
+			t.Fatalf("append event %d: %v", i, err)
+		}
+	}
+	if err := store.RebuildEventSearchIndex(); err != nil {
+		t.Fatalf("rebuild large projection: %v", err)
+	}
+	var rawCount, projectionCount int
+	if err := store.DB.QueryRow("SELECT COUNT(*) FROM session_events WHERE session_id=?", "job-batched-rebuild:session").Scan(&rawCount); err != nil {
+		t.Fatalf("count raw events: %v", err)
+	}
+	if err := store.DB.QueryRow("SELECT COUNT(*) FROM session_event_search_projection WHERE session_id=?", "job-batched-rebuild:session").Scan(&projectionCount); err != nil {
+		t.Fatalf("count projected events: %v", err)
+	}
+	if rawCount != eventCount || projectionCount != eventCount {
+		t.Fatalf("batched rebuild lost events: raw=%d projection=%d want=%d", rawCount, projectionCount, eventCount)
+	}
+	hits, err := store.SearchEvents(context.Background(), "workspace-batched-rebuild", "batched projection rebuild", 100)
+	if err != nil {
+		t.Fatalf("search after batched rebuild: %v", err)
+	}
+	if len(hits) != 100 {
+		t.Fatalf("expected bounded search result of 100, got %d", len(hits))
+	}
+}

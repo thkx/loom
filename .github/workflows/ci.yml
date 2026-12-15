@@ -8,6 +8,7 @@ on:
     branches:
       - main
       - 'integration/multi-agent-runtime-*'
+      - 'integration/runtime-*'
       - 'feature/dynamic-orchestration-design-*'
       - 'feature/execution-view-*'
       - 'feature/**'
