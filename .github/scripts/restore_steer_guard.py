@@ -18,13 +18,23 @@ duplicate_field = "\tGeneration int64 // increments on Steer so old event histor
 if dag_source.count(duplicate_field) != 1:
     raise SystemExit("dag.go: expected the PR54 duplicate Generation field exactly once")
 dag_source = dag_source.replace(duplicate_field, "", 1)
-reset_block_start = "func (d *DAG) Reset(id string) error {"
-reset_block_end = "func (d *DAG) Reset(id string) {"
-start = dag_source.find(reset_block_start)
-end = dag_source.find(reset_block_end, start)
-if start < 0 or end < 0:
-    raise SystemExit("dag.go: could not isolate PR54 ResetWith implementation")
-dag_source = dag_source[:start] + dag_source[end:]
+reset_methods = []
+needle = "func (d *DAG) Reset(id string)"
+offset = 0
+while True:
+    position = dag_source.find(needle, offset)
+    if position < 0:
+        break
+    reset_methods.append(position)
+    offset = position + len(needle)
+if len(reset_methods) != 2:
+    raise SystemExit(f"dag.go: expected PR106 Reset plus one duplicate PR54 Reset, found {len(reset_methods)}")
+duplicate_start = reset_methods[1]
+next_function = dag_source.find("\\nfunc ", duplicate_start)
+if next_function < 0:
+    dag_source = dag_source[:duplicate_start]
+else:
+    dag_source = dag_source[:duplicate_start] + dag_source[next_function + 1:]
 dag_file.write_text(dag_source)
 
 replace_once(
