@@ -277,3 +277,19 @@ The following closed-unmerged PRs received a source/test-level comparison agains
 - Standard CI run `49582391132`: format, Vet, Chromium E2E, merge-tree audit, and six cross-builds passed; Race Detector still in progress, Build Commands pending.
 - Host Runtime run `49582391284`: Linux Bubblewrap passed; macOS Seatbelt queued.
 - This audit covers PR #115, #33, and the #15–#22 Memory Import family in addition to the earlier focused checks. The full repository-wide 126-PR semantic audit is not complete.
+
+
+## Delegation contract family — superseding-PR lineage and assertion-level review (2026-12-16)
+
+The earlier family-level note is now refined using the actual supersession chain:
+
+- PR #45 was explicitly superseded by #46 (same contract implementation on a main-based branch).
+- PR #48 was explicitly superseded by #46; its richer temporary-Agent/task-budget contract was not the final selected contract. PR #46's bounded Plan/Task/Report contract is the authoritative continuation, so the eight PR #48-only `Task.Validate` tests are not missing candidate tests; they belong to the superseded alternate contract shape.
+- PR #49 was explicitly superseded by #50, and #50 explicitly superseded by #51 (clean main-based ToolCallID propagation).
+- PR #46 adds graph validation, atomic durable delegation plan persistence, stable child Job identity/materialization, workspace inheritance and fail-closed recovery. Its 15 added regression tests (4 contract, 3 graph, 8 SQLite lifecycle/recovery) are all present by exact test-name match in PR #126 at `4ba53311d516344e74350367d20a361dcb63c782`.
+- PR #51's API context-isolation and session-level JobID/ToolCallID propagation tests are present in the candidate.
+- PR #50's reintroduced contract implementation and SQLite persistence tests are also represented; the later #46 main-based branch is the stronger authoritative lineage and includes the additional graph/recovery assertions.
+
+Disposition: delegation contract provenance and historical regression-test inventory are now reconciled against the superseding PRs, not just the initially closed PRs. No confirmed missing test from the selected #46/#51 lineage was found. This is source/test equivalence, not live multi-Agent execution acceptance. PRs #46 and #51 remain open source PRs and are not closed or merged by this review.
+
+Exact-head CI remains unchanged: Standard run `49582391132` Go checks still in progress (race detector had not completed at last poll); Chromium E2E, merge-tree audit, six cross-builds passed. Host run `49582391284`: Linux Bubblewrap passed; macOS Seatbelt queued. PR #126 and main remain unmodified by this documentation-only audit.
