@@ -726,3 +726,36 @@ func TestImportWorkspaceConcurrentSameDestinationIsAtomic(t *testing.T) {
 		t.Fatalf("concurrent import left partial/inconsistent data: jobs=%d steps=%d events=%d projections=%d", jobs, steps, events, projections)
 	}
 }
+
+
+func TestImportWorkspaceRejectsJobIDCollisionWithArtifactProvenance(t *testing.T) {
+	input := makeImportSource(t)
+	store, err := Open(filepath.Join(t.TempDir(), "artifact-collision.db"))
+	if err != nil {
+		t.Fatalf("open destination store: %v", err)
+	}
+	defer store.Close()
+
+	const digest = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	if _, err := store.DB.Exec(`INSERT INTO artifact_blobs(workspace_id,sha256,size,payload,media_type,created_at)
+		VALUES('destination-workspace',?,1,?,'application/octet-stream',?)`, digest, []byte("x"), time.Now().UnixMilli()); err != nil {
+		t.Fatalf("create existing artifact blob: %v", err)
+	}
+	if _, err := store.DB.Exec(`INSERT INTO artifact_refs(
+		workspace_id,id,sha256,job_id,source_path,file_name,captured_at
+	) VALUES('destination-workspace','existing-ref',?,'job-import-a','src.txt','src.txt',?)`, digest, time.Now().UnixMilli()); err != nil {
+		t.Fatalf("create orphaned artifact provenance: %v", err)
+	}
+
+	_, err = store.ImportWorkspace(context.Background(), bytes.NewReader(input), "destination-workspace", "/destination/workspace")
+	if err == nil || !strings.Contains(err.Error(), "artifact_refs") {
+		t.Fatalf("expected Artifact provenance collision to reject import, got %v", err)
+	}
+	var jobs int
+	if err := store.DB.QueryRow("SELECT COUNT(*) FROM jobs WHERE id='job-import-a'").Scan(&jobs); err != nil {
+		t.Fatal(err)
+	}
+	if jobs != 0 {
+		t.Fatalf("collision failure partially imported Job: count=%d", jobs)
+	}
+}
