@@ -1285,3 +1285,17 @@ The current cumulative candidate was rechecked directly against GitHub at head `
 - The collision guard includes orphaned `artifact_refs.job_id` provenance, with a rollback regression test; a newly imported Job cannot silently inherit an old Artifact reference.
 
 **Disposition:** PR #126 is now a `VERIFIED_CANDIDATE`, not merely STAGED. It remains Draft and unmerged. This status certifies the exact code candidate and the listed automated checks; it does not certify live external Provider/multi-Agent behavior, the complete Artifact user-facing capture/read product workflow, the full 104-PR/136-branch repository inventory, or final user acceptance. No PR was merged or closed and `main` was not changed.
+
+
+## 6.26 Trace privacy and event replay identity hardening (2026-12-15)
+
+The next dependency-ordered audit slice identified five source PRs not yet represented in the cumulative candidate: #107–#111. Their behavior/tests have now been semantically ported into PR #126 (not wholesale merged):
+
+- #108: Trace API now drops payload-like and non-scalar attributes, redacts secrets in scalar strings, caps string values, sanitizes direct attribute-map mutations before export, and records stable error classes rather than raw provider/tool error text.
+- #109/#111: Event replay rejects empty or duplicate tool-call IDs, duplicate attempt-start events, duplicate results/reconciliations, and attempts/results that reuse already resolved call IDs. This prevents ambiguous durable correlation from being treated as safe replay state.
+- #107: legacy session-event migration is tested for repeated Open and for retry after explicit operator repair of duplicate sequence data; migration itself does not choose which ambiguous row to discard.
+- #110: concurrent JobEnd calls are tested for a single terminal-write winner.
+
+Current candidate: `c649ce1c678d71b443bdae34d81e2d2cca044147`, 109 commits ahead / 0 behind PR #122 base, 63 changed files. Exact-head standard CI run `49499622548` passed 8/8; exact-head host-runtime run `49499622516` passed 2/2 (Linux Bubblewrap and macOS Seatbelt). The complete race suite, Vet, command builds, Chromium E2E, and six platform cross-builds passed.
+
+**Disposition:** PR #126 remains the cumulative `VERIFIED_CANDIDATE`, Draft and unmerged. Source PRs #107–#111 remain open for provenance; no source PR was closed or merged and `main` was not changed. Live external Provider/multi-Agent acceptance and final user acceptance remain outstanding.
