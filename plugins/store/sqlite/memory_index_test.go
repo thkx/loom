@@ -582,7 +582,6 @@ func TestRebuildEventSearchIndexFailureRollsBackProjectionAndTriggers(t *testing
 	}
 }
 
-
 func TestRebuildMemorySearchProjectionUsesBoundedBatches(t *testing.T) {
 	store := newTestStore(t)
 	if err := store.JobStart("job-batched-rebuild", "batched rebuild fixture", "workspace-batched-rebuild", "/work/batched-rebuild"); err != nil {
@@ -591,9 +590,9 @@ func TestRebuildMemorySearchProjectionUsesBoundedBatches(t *testing.T) {
 	const eventCount = 600
 	for i := 0; i < eventCount; i++ {
 		event := eventlog.Row{
-			ID: "event-batched-" + strconv.Itoa(i),
+			ID:        "event-batched-" + strconv.Itoa(i),
 			SessionID: "job-batched-rebuild:session",
-			Seq: i, Kind: "tool_call", Time: time.Unix(int64(i+1), 0),
+			Seq:       i, Kind: "tool_call", Time: time.Unix(int64(i+1), 0),
 			Payload: `{"text":"batched projection rebuild marker"}`,
 		}
 		if err := store.AppendEvent(event); err != nil {
