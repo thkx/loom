@@ -1,7 +1,6 @@
 package sqlite
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -68,31 +67,33 @@ type memoryExportStep struct {
 	UpdatedAt int64  `json:"updated_at"`
 }
 
+// memoryExportLineWriter enforces the importer's per-record bound without
+// buffering a second copy of the encoded record.
+type memoryExportLineWriter struct {
+	writer  io.Writer
+	written int
+}
+
+func (w *memoryExportLineWriter) Write(p []byte) (int, error) {
+	if len(p) > memoryImportMaxLineBytes-w.written {
+		return 0, fmt.Errorf("memory export record exceeds %d-byte limit", memoryImportMaxLineBytes)
+	}
+	n, err := w.writer.Write(p)
+	w.written += n
+	if err == nil && n != len(p) {
+		return n, io.ErrShortWrite
+	}
+	return n, err
+}
+
 // writeMemoryExportRecord emits one bounded JSONL record. The import validator
 // uses the same per-record limit, so an exporter must never report success for
 // an archive that its paired importer will reject solely due to line length.
 func writeMemoryExportRecord(w io.Writer, record any) error {
-	var line bytes.Buffer
-	encoder := json.NewEncoder(&line)
+	lineWriter := &memoryExportLineWriter{writer: w}
+	encoder := json.NewEncoder(lineWriter)
 	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(record); err != nil {
-		return err
-	}
-	if line.Len() > memoryImportMaxLineBytes {
-		return fmt.Errorf("memory export record exceeds %d-byte limit", memoryImportMaxLineBytes)
-	}
-	data := line.Bytes()
-	for len(data) > 0 {
-		n, err := w.Write(data)
-		if err != nil {
-			return err
-		}
-		if n <= 0 {
-			return io.ErrShortWrite
-		}
-		data = data[n:]
-	}
-	return nil
+	return encoder.Encode(record)
 }
 
 // exportLegacyStepDependencies converts structured dependencies to the V2/V3
