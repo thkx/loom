@@ -1766,3 +1766,22 @@ Ledger detail commit: 3cd32dc929657793aa9bb6421029fb1441f91276.
 No missing behavior/test found in this subset. Exact-head CI `49585136510`: format/Vet, browser E2E, merge-tree, six cross-builds passed; race running, command build pending. Host `49585136488`: Bubblewrap passed, Seatbelt queued.
 
 Ledger detail commit: cea2fb374fc2b94c9d63189c0a4028d2a683a615.
+
+
+## 6.57 Open PRs #62–#69 execution view, offline CLI, and usage accounting
+
+| PR | Scope | Candidate disposition |
+|---|---|---|
+| #62/#64 | Offline read-only `inspect`/`status` CLI | Not present. New browser execution UI covers interactive use but not offline inspection; record as an unresolved capability gap. |
+| #63 | D1 read-only execution projection | All 6 core Builder/App/SQLite tests present; additional trace/privacy coverage exists. |
+| #65 | Authenticated execution JSON detail endpoint | Route and all 4 tests present in newer sanitized `executionview` implementation. |
+| #66 | D3 execution console design | Design doc and execution/jobs UI implemented. |
+| #67 | Durable EventLog usage and privacy | Relevant provider/event/UI aggregate tests present; cache/reasoning availability preserved and private content excluded. |
+| #68 | Per-call SQL usage ledger and callback | Partial only: old SQL table/write signature and Router callback remain; no cache availability/provenance migration or estimated callback. User-visible token/cache stats are instead derived from durable Session Event Log usage records. Avoid duplicate ledger absent a concrete need; per-call SQL cost/provenance remains a separately scoped gap. |
+| #69 | Bounded `/executions` JSON list and legacy SQL view | Exact JSON list endpoint absent; bounded workspace Jobs UI and newer detail endpoint cover browser workflow, not external API listing. |
+
+The SQL usage table is not the source of the current UI cache totals; the durable Session Event Log is. Offline CLI inspection remains a known gap and is not claimed complete.
+
+Exact-head CI `49585136510`: format/Vet, browser E2E, merge-tree, six cross-builds passed; race running, command build pending. Host `49585136488`: Bubblewrap passed, Seatbelt queued.
+
+Ledger detail commit: d132f05f04e7e119139cc24327c09e82f82a3586.
