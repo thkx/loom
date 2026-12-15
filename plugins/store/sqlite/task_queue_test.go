@@ -734,3 +734,42 @@ func TestListRecoverableJobsPageUsesStableFIFOScanBoundary(t *testing.T) {
 		t.Fatalf("next scan did not restart from oldest candidate: %+v", page)
 	}
 }
+
+
+func TestArchivedJobsAreExcludedFromWorkerQueueAndRecovery(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	if err := store.ReserveJob("archive-queued", "historical queued job", "workspace-a", "/workspace-a"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.Exec("UPDATE jobs SET execution_mode='archive' WHERE id='archive-queued'"); err != nil {
+		t.Fatal(err)
+	}
+	queued, err := store.ListQueuedJobsForWorkspace("workspace-a", 10)
+	if err != nil || len(queued) != 0 {
+		t.Fatalf("archive job appeared in queued scan: jobs=%+v err=%v", queued, err)
+	}
+	queuedPage, _, err := store.ListQueuedJobsForWorkspaceAfter("workspace-a", QueuedJobCursor{}, 10)
+	if err != nil || len(queuedPage) != 0 {
+		t.Fatalf("archive job appeared in paged queue scan: jobs=%+v err=%v", queuedPage, err)
+	}
+	if claimed, err := store.ClaimQueuedJobForWorkspace("archive-queued", "workspace-a"); err != nil || claimed {
+		t.Fatalf("archive job was claimable: claimed=%v err=%v", claimed, err)
+	}
+
+	if _, err := store.DB.Exec("UPDATE jobs SET status='running' WHERE id='archive-queued'"); err != nil {
+		t.Fatal(err)
+	}
+	recoverable, err := store.ListRecoverableJobsForWorkspaceAfter("workspace-a", "", 10)
+	if err != nil || len(recoverable) != 0 {
+		t.Fatalf("archive job appeared in legacy recovery scan: jobs=%+v err=%v", recoverable, err)
+	}
+	recoverablePage, _, err := store.ListRecoverableJobsForWorkspacePage("workspace-a", RecoverableJobCursor{}, 10)
+	if err != nil || len(recoverablePage) != 0 {
+		t.Fatalf("archive job appeared in paged recovery scan: jobs=%+v err=%v", recoverablePage, err)
+	}
+}
