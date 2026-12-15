@@ -1127,13 +1127,13 @@ This ledger supplements, rather than replaces, the phase checklist and detailed 
 - [x] Workspace purge now deletes Artifact Refs/Blobs before Step/Job owner rows; regression coverage exercises a Step-linked artifact through purge.
 - [x] Direct Job/Step deletion is rejected while refs exist; deleting the Artifact Ref releases the owner rows for deletion.
 - [ ] Combined #29 + #106 integration must verify that SavePlan's removal of superseded pending/failed Steps fails closed when an Artifact Ref points to that Step; no dangling provenance may be allowed. Completed Steps are protected from SavePlan removal/rewrite; ResetSteps advances generation in place.
-- [ ] First lifecycle CI run `49477220009` stopped at the formatting gate only (one extra blank line); corrected the file. Latest exact-head CI run `49477470505` passed all 8 jobs (Go checks/race tests, native macOS, six platform cross-builds).
+- [x] First lifecycle CI run `49477220009` stopped at the formatting gate only (one extra blank line); corrected the file. Latest exact-head CI run `49477470505` passed all 8 jobs (Go checks/race tests, native macOS, six platform cross-builds).
 
-**P0 artifact status: READ/SEARCH PORTED ON #29 FOUNDATION / EXACT-HEAD CI 8 OF 8 PASSED / JOB-STEP LIFECYCLE POLICY STILL OPEN.**
+**P0 artifact status: READ/SEARCH + OWNER DELETE GUARDS VERIFIED ON #29 / EXACT-HEAD CI 8 OF 8 PASSED / #106 REPLAN INTERACTION CHECK OPEN.**
 
 
 - [x] Artifact Step provenance contract decided for the current V4 slice: StepID means the stable logical DAG step slot, not a particular execution generation. EventID remains the optional finer-grained opaque event pointer. Consumers must not infer generation-level attribution from StepID or use it as an execution-attempt/replay identity.
 - [ ] Exact Step-generation provenance is not supported. If a real capture caller requires it, add an explicit generation field through capture API, SQLite schema, read/search, and archive validation/export/import, with a deliberate archive version change. Do not infer it from the mutable current Step row.
-- [ ] V4 export still requires a referenced logical Step row to exist. Any future individual Step deletion/pruning path must first remove or preserve dependent artifact provenance; workspace purge already removes artifact Refs before Jobs.
+- [ ] V4 export still requires a referenced logical Step row to exist. #106 SavePlan can delete superseded pending/failed Step rows; the new delete trigger makes that operation fail closed while a Ref exists. Verify this behavior in the eventual combined #29 + #106 candidate, including transaction rollback.
 
 **Integration decision:** no speculative schema/archive change is needed to port Read/Search now. The current contract is intentionally logical-slot provenance, not exact-generation provenance.
