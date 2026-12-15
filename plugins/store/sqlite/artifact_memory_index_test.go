@@ -10,10 +10,12 @@ import (
 func TestRebuildArtifactMemoryIndexRequiresExplicitOptInAndRedactsSecrets(t *testing.T) {
 	s := openArtifactTestStore(t)
 	ref, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
-		WorkspaceID: "artifact-index-ws", RefID: "artifact-index-ref",
-		SourcePath: "docs/design.md", FileName: "design.md",
-		Reader: strings.NewReader("# Design\nAPI_KEY=supersecretvalue123\nUse typed evidence for workspace retrieval."),
-		MaxBytes: 4096,
+		WorkspaceID: "artifact-index-ws",
+		RefID:       "artifact-index-ref",
+		SourcePath:  "docs/design.md",
+		FileName:    "design.md",
+		Reader:      strings.NewReader("# Design\nAPI_KEY=supersecretvalue123\nUse typed evidence for workspace retrieval."),
+		MaxBytes:    4096,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +59,10 @@ func TestRebuildArtifactMemoryIndexRequiresExplicitOptInAndRedactsSecrets(t *tes
 
 func TestArtifactMemoryIndexRejectsSensitiveBinaryAndOversizeFiles(t *testing.T) {
 	s := openArtifactTestStore(t)
-	fixtures := []struct{ ref, source, name string; payload []byte }{
+	fixtures := []struct {
+		ref, source, name string
+		payload           []byte
+	}{
 		{"env", ".env", ".env", []byte("TOKEN=secret")},
 		{"secret-dir", "secrets/notes.md", "notes.md", []byte("private note")},
 		{"key", "certs/client.pem", "client.pem", []byte("-----BEGIN PRIVATE KEY-----")},
@@ -67,9 +72,12 @@ func TestArtifactMemoryIndexRejectsSensitiveBinaryAndOversizeFiles(t *testing.T)
 	}
 	for _, fixture := range fixtures {
 		_, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
-			WorkspaceID: "artifact-ineligible-ws", RefID: fixture.ref,
-			SourcePath: fixture.source, FileName: fixture.name,
-			Reader: strings.NewReader(string(fixture.payload)), MaxBytes: int64(len(fixture.payload)+1),
+			WorkspaceID: "artifact-ineligible-ws",
+			RefID:       fixture.ref,
+			SourcePath:  fixture.source,
+			FileName:    fixture.name,
+			Reader:      strings.NewReader(string(fixture.payload)),
+			MaxBytes:    int64(len(fixture.payload) + 1),
 		})
 		if err != nil {
 			t.Fatalf("capture %s: %v", fixture.ref, err)
@@ -87,9 +95,12 @@ func TestArtifactMemoryIndexRejectsSensitiveBinaryAndOversizeFiles(t *testing.T)
 func TestArtifactMemoryProjectionPolicyMutationAndRefDeletionRemoveFTSContent(t *testing.T) {
 	s := openArtifactTestStore(t)
 	ref, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
-		WorkspaceID: "artifact-index-delete-ws", RefID: "artifact-index-delete-ref",
-		SourcePath: "docs/retention.md", FileName: "retention.md",
-		Reader: strings.NewReader("uniqueartifactretentionmarker"), MaxBytes: 1024,
+		WorkspaceID: "artifact-index-delete-ws",
+		RefID:       "artifact-index-delete-ref",
+		SourcePath:  "docs/retention.md",
+		FileName:    "retention.md",
+		Reader:      strings.NewReader("uniqueartifactretentionmarker"),
+		MaxBytes:    1024,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -135,9 +146,12 @@ func TestArtifactMemoryIndexRebuildIsWorkspaceScopedAndDeterministic(t *testing.
 	s := openArtifactTestStore(t)
 	for _, workspace := range []string{"artifact-index-a", "artifact-index-b"} {
 		_, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
-			WorkspaceID: workspace, RefID: "shared-ref-id",
-			SourcePath: "docs/plan.md", FileName: "plan.md",
-			Reader: strings.NewReader("workspace scoped artifact evidence"), MaxBytes: 1024,
+			WorkspaceID: workspace,
+			RefID:       "shared-ref-id",
+			SourcePath:  "docs/plan.md",
+			FileName:    "plan.md",
+			Reader:      strings.NewReader("workspace scoped artifact evidence"),
+			MaxBytes:    1024,
 		})
 		if err != nil {
 			t.Fatal(err)
