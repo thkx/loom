@@ -2028,3 +2028,5 @@ Exact code head `e317987520f64ea1489ad5015e4852bcd03ff5c8` has passed formatting
 
 
 Workflow progress update for phase 2 code head `e317987520f64ea1489ad5015e4852bcd03ff5c8`: formatting, Vet, Chromium browser E2E, all six cross-builds, merge-tree audit, and Linux Bubblewrap have passed. The Go race suite is still running; macOS Seatbelt remains queued. Full validation remains pending.
+
+CI correction/retry for Artifact Memory phase 2: exact-head Standard CI at `e317987520f64ea1489ad5015e4852bcd03ff5c8` failed only in the new FTS5 test query because a hyphenated query sample was interpreted as FTS syntax. Replaced it with an alphanumeric literal sample in fix commit `004cf10f7927fca2844dfb79e7948d767f843dd8`. New exact-head Standard CI run `49678937357` and Host Runtime run `49678937326` are running. Validation remains pending.
