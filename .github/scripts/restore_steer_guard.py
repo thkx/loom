@@ -453,3 +453,90 @@ replace_once(
     '\t\tt.Fatal(err)\n'
     '\t}',
 )
+
+
+# Exercise the real Agent-call window: Steer must not publish a new generation
+# while the prior Agent invocation is still blocked in external work.
+replace_once(
+    "plugins/orchestrate/loop/app_steer_test.go",
+    '\t"testing"\n',
+    '\t"testing"\n\t"time"\n',
+)
+steer_test = Path("plugins/orchestrate/loop/app_steer_test.go")
+steer_source = steer_test.read_text()
+steer_source += """
+
+type blockingSteerAgent struct {
+	started chan struct{}
+	release chan struct{}
+}
+
+func (r *blockingSteerAgent) Run(ctx context.Context, sess *session.Session, input string) (string, error) {
+	close(r.started)
+	<-r.release
+	return "completed:" + input, nil
+}
+
+func TestSteerRejectsWhileAgentCallIsInFlight(t *testing.T) {
+	store, err := sqlite.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.JobStart("blocked-steer", "test in-flight Steer", "", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	d, err := dag.New("blocked-steer", []*dag.Step{{ID: "a", Agent: "blocking", Input: "work"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := &App{Store: store}
+	app.trackDAG("blocked-steer", d)
+	defer app.untrackDAG("blocked-steer")
+
+	runner := &blockingSteerAgent{started: make(chan struct{}), release: make(chan struct{})}
+	exec := &dag.Executor{Agents: map[string]dag.AgentRunner{"blocking": runner}, Saver: store}
+	runDone := make(chan error, 1)
+	go func() {
+		_, runErr := exec.Run(context.Background(), d)
+		runDone <- runErr
+	}()
+
+	select {
+	case <-runner.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Agent call did not reach its deterministic blocking point")
+	}
+
+	if err := app.Steer("blocked-steer", SteerOptions{Step: "a"}); err == nil {
+		t.Fatal("Steer must reject a reset while the old Agent call is still in flight")
+	}
+	state, _ := d.State("a")
+	if state.Status != dag.Running || state.Generation != 0 {
+		t.Fatalf("rejected Steer changed in-memory execution: %+v", state)
+	}
+	rows, err := store.LoadSteps("blocked-steer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows["a"].Status != string(dag.Running) || rows["a"].Generation != 0 {
+		t.Fatalf("rejected Steer changed durable execution: %+v", rows["a"])
+	}
+
+	close(runner.release)
+	select {
+	case err := <-runDone:
+		if err != nil {
+			t.Fatalf("original Agent execution failed after release: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("original Agent execution did not finish after release")
+	}
+	state, _ = d.State("a")
+	if state.Status != dag.Done || state.Generation != 0 {
+		t.Fatalf("original generation did not complete cleanly: %+v", state)
+	}
+}
+"""
+steer_test.write_text(steer_source)
