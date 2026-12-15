@@ -1011,3 +1011,21 @@ Proceed to product/runtime acceptance rather than replaying already-present work
 - [ ] Fresh exact-head CI for commit `92cc393dfc86addc94d8600726071c6ba1106539` (run `49465459412`) is pending; do not mark P2 complete until all 8 jobs pass and the final patch is reviewed.
 
 **P2 MCP status: IMPLEMENTED / CI PENDING.** PR #119 remains Draft and unmerged.
+
+
+## 6.21 SHA-based branch integration ledger (2026-12-15)
+
+A durable branch ledger now records source PR heads, exact candidate SHAs, migration/disposition type, verification evidence, superseded candidates, and merge status:
+
+- [Branch integration ledger](integration/BRANCH_LEDGER.yaml)
+- The ledger is the source of truth for whether a source change was literally copied, semantically reconciled, already present in a base branch, minimally reapplied, superseded, or integrated.
+- Branch names alone are never treated as identity; source and candidate commit SHAs define the reviewed scope.
+- An open source PR is not automatically considered unprocessed. Before any new cherry-pick or reimplementation, compare its current head and commit range with the ledger and candidate ancestry/tree; process only new or uncovered changes.
+- `VERIFIED_CANDIDATE` means exact-head checks and the stated review evidence passed. It does not mean merged or product-accepted.
+- PR #115 is superseded by #116; PR #117 is superseded by #118. Neither superseded candidate may be reused.
+- Worker lifecycle PR family #80/#81/#85/#87/#89/#91 is accounted for as implementation already present in the PR #106 base/candidate; do not replay those branches without new uncovered changes.
+- PR #119 exact-head CI run `49465459412` completed successfully: all 8/8 jobs passed, including Go checks, Chromium E2E, and six cross-builds. PR #119 remains Draft and unmerged.
+
+**Mandatory rescan procedure:** read this ledger first; refresh current PR head SHAs and candidate refs; compare against recorded SHAs and dispositions; verify whether the recorded candidate still contains the expected paths/commits; then investigate only new commits, changed heads, uncovered paths, or stale evidence. Update the ledger in the same work unit whenever migration status changes.
+
+This ledger supplements, rather than replaces, the phase checklist and detailed review notes above. No merge authorization is implied.
