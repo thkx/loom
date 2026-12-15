@@ -61,6 +61,7 @@ type JobStore interface {
 	JobStart(id, task, workspaceID, workspacePath string) error
 	JobEnd(id, status string, spent float64, result any, errMsg string) error
 	JobTask(id string) (string, error)
+	JobExecutionMode(id string) (string, error)
 	JobWorkspace(id string) (workspaceID, workspacePath string, err error)
 	LoadSteps(job string) (map[string]dag.StepRow, error)
 	SaveStep(job, id, agent, input, status, output, errMsg string, dependsOn []string) error
@@ -607,6 +608,22 @@ func (a *App) ResumeWithLease(parent context.Context, jobID string, lease *coord
 }
 
 func (a *App) resumeLocked(parent context.Context, jobID string) (result string, retErr error) {
+	// The caller already holds the Job lock (directly or through a valid lease).
+	// Read execution mode under that lock so imported history cannot race into
+	// the live resume path. Unknown modes fail closed.
+	mode, err := a.Store.JobExecutionMode(jobID)
+	if err != nil {
+		return "", fmt.Errorf("读取任务 %s 的执行模式失败: %w", jobID, err)
+	}
+	switch mode {
+	case "live":
+		// Continue with normal workspace authorization and recovery.
+	case "archive":
+		return "", fmt.Errorf("任务 %s 是只读历史归档，不能 resume", jobID)
+	default:
+		return "", fmt.Errorf("任务 %s 的执行模式 %q 不受支持，拒绝 resume", jobID, mode)
+	}
+
 	// Resolve the Job and authorize its Workspace before any recovery write.
 	// Even an unscoped App may only resume legacy Jobs with no Workspace identity.
 	task, err := a.Store.JobTask(jobID)
