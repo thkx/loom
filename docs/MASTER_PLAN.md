@@ -1597,3 +1597,25 @@ Current candidate verification correction:
 - PR #112 remains Draft/Open/unmerged; the branch ledger is committed on its documentation branch. Main remains unchanged at `e3239da99c1c945ff3bfe64a32d4057bb9f6106f`.
 
 Disposition: repository-wide branch/PR provenance has now been enumerated and recorded. P0 still requires classifying the nine non-main refs without direct PR heads and reviewing whether each closed/open source branch's content is present in or superseded by the cumulative candidate. This inventory is not semantic integration acceptance.
+
+
+## 6.47 Historical no-direct-PR branch classification and recovered archive-export regression (2026-12-15)
+
+The nine non-main branches without direct PR heads were individually compared against the cumulative candidate and classified in `docs/reviews/BRANCH_LEDGER_2026-12-15.md`. The classification distinguishes:
+- ancestor refs already included in candidate history;
+- exact aliases of existing baseline/PR heads;
+- feature branches whose code and tests are represented by stronger candidate versions;
+- validation-only tooling that should remain provenance rather than be merged into runtime CI;
+- historical documentation requiring selective reconciliation; and
+- the session-event ownership branch whose older implementation is superseded by current bounded/indexable ownership logic.
+
+One concrete regression-test gap was found during that audit: `fix/index-session-event-job-ownership` contained `TestExportWorkspacePreservesArchiveExecutionMode`, which was not present in PR #126. The test was ported to `plugins/store/sqlite/memory_export_test.go`. First CI correctly caught a gofmt issue; that was fixed in commit `183601a6d0005e288f4af9ce38bd11ca7e482545`.
+
+Current PR #126 candidate:
+- Head: `183601a6d0005e288f4af9ce38bd11ca7e482545`.
+- PR remains Draft/Open/unmerged, base `test/executor-host-runtime-acceptance`.
+- Prior unformatted commit `54ef768623e7f34f4995550d4708e3d6d8b2b49c`: Standard CI failed only at changed-Go-file gofmt gate; vet/race/build were skipped by workflow dependency. The Host Runtime workflow for that SHA completed SUCCESS.
+- Formatting correction at `183601a6d0005e288f4af9ce38bd11ca7e482545): Standard CI run `49579023178` and Host Runtime run `49579023289` were in progress at the time this entry was written. Exact-head validation remains pending; do not infer success from the previous SHA.
+- PR #112 remains Draft/Open/unmerged. Main remains unchanged. No branch cleanup, PR close, or merge was performed.
+
+P0 update: the nine no-direct-PR refs now have an explicit first-pass content disposition. The remaining P0 work is the much larger semantic review of the 126 PR branches, especially the 22 closed-but-unmerged PRs and stacked/open PRs not represented by the cumulative candidate. The inventory is not full repository integration acceptance.
