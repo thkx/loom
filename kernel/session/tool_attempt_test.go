@@ -496,7 +496,6 @@ func TestExecAllStopsQueuedCallsAfterUnknownOutcomeAndWaitsForSiblings(t *testin
 	}
 }
 
-
 func TestExecToolPreservesDiagnosticsWhenOutcomeIsUnknown(t *testing.T) {
 	log := &memLog{}
 	gate := perm.NewGate(perm.PersonalIdentity())
