@@ -1832,3 +1832,22 @@ Ledger detail commit: 49403170e07952d041234d6d733cca31f8ca64aa.
 The actionable adjacent Multi-Agent gap remains #55's read-only `list_agents` catalog. Temporary-Agent contract expansion stays deferred.
 
 Ledger detail commit: c658f7db668b32938b26519ff6246db03a304561.
+
+
+
+## 6.61 PR #55 capability discovery integration and exact-head acceptance (2026-12-16)
+
+PR #55's missing parent-side Agent capability discovery has now been ported to the cumulative PR #126 candidate. This supersedes the earlier “#55 missing” dispositions in §§6.58–6.60 and the matching branch-ledger notes.
+
+- Parent invocation receives a read-only, invocation-scoped `list_agents` tool.
+- The catalog is deterministic (Agent definitions sorted by name) and reports registered Agent descriptions plus each Agent's allowlisted tool metadata.
+- Declared actions/permissions are metadata only; the catalog does not grant effective authorization or expose implementation/plugin internals.
+- The parent is excluded from child candidates. Child Agents do not inherit `list_agents`, including after Resume.
+- Invocation-scoped tool registration rejects global registry name collisions.
+- Regression coverage includes catalog ordering, allowlist scoping, absent registry, parent-only exposure, Resume scoping, and collision rejection.
+
+Exact code head: `18e969243e48155329e45305fb8257affa6c29af`.
+- Standard CI run `49589667463`: SUCCESS (Go format/Vet/race/tests/build, PR #54/#106 merge-tree audit, Chromium browser E2E, and all six linux/darwin/windows amd64/arm64 cross-build jobs).
+- Host Runtime run `49589667969`: SUCCESS (real Linux Bubblewrap and macOS Seatbelt runtime acceptance).
+
+This closes the code/CI gate for the #55 capability-catalog integration only. It does not establish live external Provider quality, real-world multi-Agent task success, or final user acceptance. PR #126 remains Draft/Open/unmerged; PR #112 remains Draft/Open/unmerged; main unchanged.
