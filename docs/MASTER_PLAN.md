@@ -1731,3 +1731,20 @@ Ledger detail commit: b6fa825ceffe7a54d20867b817ad330c20b119e0.
 No confirmed missing regression test in this lineage. Exact-head CI `49585136510`: format/Vet, browser E2E, merge-tree, six cross-builds passed; race running, command build pending. Host `49585136488`: Bubblewrap passed, Seatbelt queued.
 
 Ledger detail commit: 1ba3e973df3f7179fc22165ef97b3fdcbc8d875e.
+
+
+## 6.55 Open PRs #78–#84 queue lifecycle and workspace boundary reconciliation
+
+| PR | Scope | Candidate disposition |
+|---|---|---|
+| #78 | Jobs/execution pages | All 3 added page/refresh tests present. |
+| #79 | Browser submission through Worker/history | End-to-end test present. |
+| #80 | Worker errors/cancellation | Runner-error and pre-cancelled queue tests present. Historical cancel-active-job test is superseded by graceful drain semantics; current tests prove claimed work drains on shutdown and is not retried. |
+| #81 | Distinct cancelled terminal status | Test present. |
+| #82 | Terminal single-Agent reconciliation | Test present. |
+| #83 | Workspace isolation for App/history | Both added tests present. |
+| #84 | Workspace-scoped queue/Worker | Both added tests present. |
+
+No confirmed missing current-contract behavior in this subset; old cancellation expectation is documented as superseded, not silently dropped. Exact-head CI `49585136510`: format/Vet, browser E2E, merge-tree, six cross-builds passed; race running, command build pending. Host `49585136488`: Bubblewrap passed, Seatbelt queued.
+
+Ledger detail commit: 3cd32dc929657793aa9bb6421029fb1441f91276.
