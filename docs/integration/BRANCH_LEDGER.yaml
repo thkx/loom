@@ -254,7 +254,7 @@ entries:
         latest_exact_head_ci_status_at_update: success
         latest_exact_head_ci_jobs_passed: 8
         compare_status: ahead
-        commits_ahead: 9
+        commits_ahead: 49
         commits_behind: 0
         exact_tree_paths: 8
       lifecycle_guards:
@@ -437,7 +437,7 @@ entries:
       included_parent_candidate:
         pr: 124
         sha: 44828b3ae567484735251836a19d26b00169548b
-      candidate_sha: 2ab7348c28c086b638e090ded4d311d2124b32e7
+      candidate_sha: 4776de8d5c669b26ae9f99cf9f821094c91bae8f
       added_paths:
         - plugins/store/sqlite/artifact.go
         - plugins/store/sqlite/artifact_export_v4.go
@@ -476,8 +476,8 @@ entries:
         - "Memory search and retention both map empty derived Job IDs to SQL NULL, preventing malformed :step sessions from being attributed."
         - "SavePlan deletion of an Artifact-referenced Step fails closed via SQLite trigger; regression asserts transaction rollback and absence of the replacement dag_plans marker."
     evidence:
-      exact_head_ci_run: 49484198954
-      exact_head_ci_status_at_update: pending
+      exact_head_ci_run: 49484478841
+      exact_head_ci_status_at_update: in_progress
       exact_head_ci_jobs_expected: 8
       earlier_ci_runs:
         - run: 49482348576
