@@ -1,0 +1,89 @@
+name: Validate PR54 into PR106
+
+on:
+  push:
+    branches:
+      - integration/validate-pr54-into-pr106
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: loom-pr54-pr106-integration
+  cancel-in-progress: false
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout PR106 integration base
+        uses: actions/checkout@v4
+        with:
+          ref: integration/validate-pr54-into-pr106
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Merge PR54 into PR106 candidate
+        id: merge
+        shell: bash
+        run: |
+          set -uo pipefail
+          echo "PR106 base: $(git rev-parse HEAD)"
+          git fetch origin refs/pull/54/head:refs/remotes/origin/pr-54
+          echo "PR54 head: $(git rev-parse refs/remotes/origin/pr-54)"
+          if git merge --no-commit --no-ff refs/remotes/origin/pr-54; then
+            echo "merge_result=clean" >> "$GITHUB_OUTPUT"
+            git commit -m "test: integrate PR #54 into PR #106 candidate"
+            echo "Integrated commit: $(git rev-parse HEAD)"
+          else
+            status=$?
+            echo "merge_result=conflict" >> "$GITHUB_OUTPUT"
+            echo "Merge exit: $status"
+            echo "Conflicted paths:"
+            git diff --name-only --diff-filter=U || true
+            git status --short
+            exit 1
+          fi
+
+      - name: Check formatting
+        if: steps.merge.outputs.merge_result == 'clean'
+        run: |
+          files="$(find . -name '*.go' -not -path './.git/*' -print)"
+          unformatted="$(printf '%s\n' "$files" | xargs -r gofmt -l)"
+          if [ -n "$unformatted" ]; then
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Vet
+        if: steps.merge.outputs.merge_result == 'clean'
+        run: go vet ./...
+
+      - name: Test with race detector
+        if: steps.merge.outputs.merge_result == 'clean'
+        run: go test -race ./...
+
+      - name: Build commands
+        if: steps.merge.outputs.merge_result == 'clean'
+        run: go build ./cmd/loom ./cmd/plugin-demo
+
+      - name: Package integrated source
+        if: steps.merge.outputs.merge_result == 'clean'
+        run: tar --exclude=.git -czf integrated-source.tar.gz .
+
+      - name: Upload integration artifacts and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr54-into-pr106-integration
+          path: |
+            integrated-source.tar.gz
+          if-no-files-found: ignore
+          retention-days: 7
