@@ -526,7 +526,7 @@ entries:
       target_base_branch: test/executor-host-runtime-acceptance
       target_base_sha: 215a6a81b756ef2eee27f81589f26ef141c21499
       candidate_sha: fcc67b21468270b5ee759d1040fb58d0204b6647
-      commits_ahead: 34
+      commits_ahead: 35
       commits_behind: 0
       changed_paths: 33
       integration_decisions:
@@ -540,12 +540,13 @@ entries:
         - "Workspace purge removes Artifact refs/blobs before deleting owner rows."
     evidence:
       exact_head_ci_run: 49487109110
-      exact_head_ci_status_at_update: pending
+      exact_head_ci_status_at_update: success
       host_runtime_run: 49487109115
-      host_runtime_status_at_update: queued
+      host_runtime_status_at_update: success
       standard_ci_jobs_expected: 8
       host_runtime_jobs_expected: 2
-    status: IN_PROGRESS
+    status: VERIFIED_CANDIDATE
     limitations:
-      - "Exact-head standard CI and Linux/macOS host-runtime acceptance are pending."
+      - "Exact-head CI passed all 8 jobs: Go checks/race tests, Chromium E2E, and six platform cross-builds."
+      - "Exact-head host-runtime acceptance passed both real Seatbelt (macOS) and bubblewrap (Linux) jobs."
       - "Draft and unmerged; PR #125 remains as the independently verified #106-based candidate. No merge to main."
