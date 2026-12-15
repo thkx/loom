@@ -567,14 +567,14 @@ entries:
       previous_host_runtime_run: 49497211390
       previous_failed_standard_ci_run: 49489659699
       exact_head_ci_run: 49497211081
-      exact_head_ci_status_at_update: in_progress
+      exact_head_ci_status_at_update: success
       host_runtime_run: 49495674466
-      host_runtime_status_at_update: in_progress
+      host_runtime_status_at_update: partially_successful
       standard_ci_jobs_expected: 8
       host_runtime_jobs_expected: 2
     status: STAGED
     limitations:
-      - "The corrected exact-head run is in progress: Linux bubblewrap has passed; macOS Seatbelt is queued."
-      - "Exact-head standard CI run 49497211081 is running; six platform cross-builds have passed, Chromium E2E and full race tests are still running. Do not mark VERIFIED_CANDIDATE until all 8 jobs pass."
+      - "The corrected exact-head standard CI passed 8/8. Host-runtime acceptance: Linux bubblewrap passed; macOS Seatbelt remains queued."
+      - "Exact-head standard CI run 49497211081 passed 8/8: full race tests, vet, command builds, Chromium E2E, and six platform cross-builds. Host-runtime acceptance is not complete until macOS Seatbelt passes."
       - "No real external Provider credentials are available in CI, so live multi-Agent Provider acceptance remains outstanding."
       - "Draft and unmerged. No merge to main; PR #125 remains open as independent provenance and is superseded as the cumulative integration target."
