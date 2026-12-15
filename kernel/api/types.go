@@ -213,15 +213,37 @@ type Searcher interface {
 	Search(ctx context.Context, query string, n int) ([]SearchResult, error)
 }
 
+// MemoryEvidenceKind identifies the authoritative source behind a retrieval hit.
+type MemoryEvidenceKind string
+
+const (
+	MemoryEvidenceSessionEvent MemoryEvidenceKind = "session_event"
+	MemoryEvidenceArtifact     MemoryEvidenceKind = "artifact"
+)
+
+// ArtifactMemoryEvidence identifies an Artifact without pretending it is a SessionEvent.
+// Content excerpts are added only by an explicitly enabled, policy-versioned projection.
+type ArtifactMemoryEvidence struct {
+	WorkspaceID string    `json:"workspace_id"`
+	RefID       string    `json:"ref_id"`
+	SHA256      string    `json:"sha256"`
+	SourcePath  string    `json:"source_path"`
+	FileName    string    `json:"file_name"`
+	CapturedAt  time.Time `json:"captured_at"`
+}
+
 type MemoryHit struct {
-	JobID     string    `json:"job_id"`
-	EventID   string    `json:"event_id"`
-	SessionID string    `json:"session_id"`
-	Seq       int       `json:"seq"`
-	Kind      string    `json:"kind"`
-	Time      time.Time `json:"time"`
-	Payload   string    `json:"payload"`
-	Rank      float64   `json:"rank"`
+	EvidenceKind MemoryEvidenceKind    `json:"evidence_kind,omitempty"`
+	SourceID     string                `json:"source_id,omitempty"`
+	Artifact     *ArtifactMemoryEvidence `json:"artifact,omitempty"`
+	JobID        string                `json:"job_id"`
+	EventID      string                `json:"event_id"`
+	SessionID    string                `json:"session_id"`
+	Seq          int                   `json:"seq"`
+	Kind         string                `json:"kind"`
+	Time         time.Time             `json:"time"`
+	Payload      string                `json:"payload"`
+	Rank         float64               `json:"rank"`
 }
 
 // MemorySearcher returns raw, workspace-scoped historical evidence. Implementations
