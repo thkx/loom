@@ -57,3 +57,18 @@ Exact-head evidence for candidate SHA `7d1d82a319ee081a0c36760a0c0dd0773391890c`
 - Executor Host Runtime run `49545986719`: SUCCESS (Linux Bubblewrap and macOS Seatbelt).
 
 These CI results do not establish live external Provider or multi-Agent acceptance. PR #126 remains Draft/Open/unmerged; PR #112 remains Draft/Open/unmerged; main unchanged.
+
+
+## Paired test-path reconciliation
+
+The seven paired test files were compared across PR #54, PR #106 and PR #126:
+
+- Replay tests retain PR #106 cancellation, sequence, parallel reconciliation and unknown-kind cases; PR #126 adds duplicate starts/results, late start, duplicate/empty model tool-call IDs.
+- Session tests retain durable start-before-call, cancellation-before-launch, panic/error unknown outcomes, bounded batch draining and tracing; PR #126 adds unknown-outcome diagnostic preservation.
+- DAG tests retain dependency revalidation, persistence-failure blocking, sibling completion, generation fencing, Steer/completion barriers, stale success and stale unknown-outcome tests. PR #126 adds generic late-error and invalid identity cases.
+- Unknown-tool recovery retains both base recovery cases and the PR #106 stale-generation replay uncertainty case.
+- Job-lock tests retain acquire/release semantics and lease ownership checks.
+- Steer tests combine atomic reset/rollback and transition-race coverage, adding rejection while an Agent call is in flight.
+- SQLite plan tests retain atomic plan/completed-step invariants and add missing-plan-row and running-Step reset checks. The PR #54-specific `TestSavePlanPreservesGenerationAcrossChangedAndReintroducedIDs` name is absent in PR #126. The implementation now uses `dag_step_generations` as a high-water ledger and stable StepID rows, but test equivalence is not assumed. A focused search for equivalent regression coverage remains open.
+
+Thus the fourteen custom shared-path files have now been inventoried and compared at source/test level. No new concrete correctness defect was confirmed. The generation high-water regression-test equivalence is the remaining semantic-audit question. An isolated Git three-way merge-tree has still not been executed, so P0 remains IN_PROGRESS.
