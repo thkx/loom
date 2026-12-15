@@ -1253,3 +1253,16 @@ Current PR #126 head: fb5c983534307f906f6229c893a457711e6420e3, 55 commits ahead
 - Real host-runtime acceptance: run 49491890462 — queued at this update.
 
 The previous corrected candidate head 9f8b98f524f65e76163992ace8fc6325ff897051 passed 8/8 standard CI and 2/2 host-runtime jobs. That evidence does not certify the current head. Current candidate remains STAGED until exact-head CI and host-runtime acceptance both pass. Draft/unmerged; no mainline merge.
+
+
+## 6.23 Archive execution boundary closure (2026-12-15)
+
+A cross-layer review found that Store import forced imported Jobs to execution_mode=archive, but the existing Worker queue path still selected Jobs by status alone. A crafted or historical archive retaining queued/claimed/running status could therefore have been scheduled or recovered. This is now closed across the full execution boundary:
+- App.Resume/ResumeWithLease checks JobExecutionMode after the Job lock/lease is held; archive and unknown modes fail closed before loading Steps or writing recovery state.
+- Queue listing, paged queue listing, legacy recovery listing, paged recovery listing, ClaimQueuedJob, StartClaimedJob, and Worker failure/cancellation finalizers all require execution_mode='live'.
+- Per-Job and database-wide crash recovery are transactional and require execution_mode='live'.
+- Added regression coverage for archive import → Recover → Resume rejection → retention, plus queue/claim/start/finalizer/recovery exclusion for archived queued/running Jobs.
+- Memory V3 export/import now preserves optional event trace_id/span_id as well as execution_mode provenance. Prepared event writes retain trace fields and redacted search projection consistency.
+- Ported PR #14 foreign-key pool checks, structured dependency format migration/round-trip/lossy-export tests, and large-archive benchmark harness. The performance workflow is manual-dispatch only to avoid running million-record profiling on every PR update.
+
+Current PR #126 head: 48c8d187a04df09cb0d95431defc78a270084679. Exact-head CI/host acceptance run IDs are tracked in the branch ledger. Candidate stays STAGED until both pass. No merge to main.
