@@ -570,14 +570,46 @@ entries:
       previous_host_runtime_run: 49497211390
       previous_failed_standard_ci_run: 49489659699
       exact_head_ci_run: 49499622548
-      exact_head_ci_status_at_update: pending
+      exact_head_ci_status_at_update: success
       host_runtime_run: 49499622516
-      host_runtime_status_at_update: pending
+      host_runtime_status_at_update: success
+      host_runtime_linux_job: success
+      host_runtime_macos_job: success
       standard_ci_jobs_expected: 8
       host_runtime_jobs_expected: 2
-    status: STAGED
+    status: VERIFIED_CANDIDATE
     limitations:
-      - "Previous verified head 5b3f8baf178f1dcd66314c425fdda2e7befd5ceb passed exact-head standard CI 8/8 and host-runtime 2/2; this evidence does not certify the new head."
-      - "Current head c649ce1c678d71b443bdae34d81e2d2cca044147 adds Trace privacy, replay identity guards, legacy migration retry, and concurrent Job completion tests. Exact-head CI run 49499622548 and host-runtime run 49499622516 are pending."
+      - "Exact-head standard CI run 49499622548 passed 8/8, including full race tests, vet, command builds, Chromium E2E, and six platform cross-builds."
+      - "Exact-head host-runtime run 49499622516 passed 2/2: Linux Bubblewrap and macOS Seatbelt real isolation/cancellation checks."
       - "No real external Provider credentials are available in CI, so live multi-Agent Provider acceptance remains outstanding."
       - "Draft and unmerged. No merge to main; PR #125 remains open as independent provenance and is superseded as the cumulative integration target."
+
+  - id: pr107-pr111-trace-replay-and-sqlite-regressions
+    source:
+      prs: [107, 108, 109, 110, 111]
+      heads:
+        pr107: 0c61bfa4f87e93b995c550630073d46dec66b588
+        pr108: 3e433c384abae95106f248d1815c580f40d7f1ee
+        pr109: b48391fce7a43193e7a1ecd5aeadd9acea7f144e
+        pr110: 181b8fce0f1d663878bc766507deda2448ef4025
+        pr111: b3fd5c27e7ffb317e15c7093dbed9e39d470f4d8
+    disposition:
+      type: semantic_port_into_cumulative_candidate
+      candidate_pr: 126
+      candidate_sha: c649ce1c678d71b443bdae34d81e2d2cca044147
+      slices:
+        - "PR #107: repeated legacy session-event migration and explicit-repair retry regression tests."
+        - "PR #108: trace attribute filtering, bounded scalar values, secret redaction, and stable error classification."
+        - "PR #109/#111: fail-closed replay guards for empty/duplicate call IDs, duplicate attempt starts/results, and reuse of resolved IDs."
+        - "PR #110: concurrent JobEnd single-winner regression coverage."
+      evidence:
+        exact_head_ci_run: 49499622548
+        exact_head_ci_status: success
+        exact_head_ci_jobs_passed: 8
+        exact_head_host_runtime_run: 49499622516
+        exact_head_host_runtime_status: success
+        exact_head_host_runtime_jobs_passed: 2
+    status: VERIFIED_CANDIDATE
+    limitations:
+      - "These source PRs were semantically ported; their branches and PRs remain open as provenance. No wholesale branch merge or source PR closure."
+      - "Verified candidate is Draft/unmerged and is not integrated into main."
