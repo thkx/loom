@@ -1127,4 +1127,8 @@ This ledger supplements, rather than replaces, the phase checklist and detailed 
 **P0 artifact status: CORE AND PURGE REVIEWED / READ-SEARCH PORT REQUIRED / REFERENTIAL-INTEGRITY DECISION OPEN.**
 
 
-- [!] Additional integration boundary found: #29 stores optional JobID/StepID/EventID but no Step generation. The #106 runtime increments Step generation in place on reset/replan and may remove superseded Step rows. The Artifact V4 exporter joins by StepID and rejects missing Step rows, but cannot distinguish generations. No production CaptureArtifact call site was found in #29. Before porting, define whether StepID means a logical plan slot or an exact execution generation; do not add a schema/archive version field until a real caller requires it.
+- [x] Artifact Step provenance contract decided for the current V4 slice: StepID means the stable logical DAG step slot, not a particular execution generation. EventID remains the optional finer-grained opaque event pointer. Consumers must not infer generation-level attribution from StepID or use it as an execution-attempt/replay identity.
+- [ ] Exact Step-generation provenance is not supported. If a real capture caller requires it, add an explicit generation field through capture API, SQLite schema, read/search, and archive validation/export/import, with a deliberate archive version change. Do not infer it from the mutable current Step row.
+- [ ] V4 export still requires a referenced logical Step row to exist. Any future individual Step deletion/pruning path must first remove or preserve dependent artifact provenance; workspace purge already removes artifact Refs before Jobs.
+
+**Integration decision:** no speculative schema/archive change is needed to port Read/Search now. The current contract is intentionally logical-slot provenance, not exact-generation provenance.
