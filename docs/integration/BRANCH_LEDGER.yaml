@@ -254,7 +254,7 @@ entries:
         latest_exact_head_ci_status_at_update: success
         latest_exact_head_ci_jobs_passed: 8
         compare_status: ahead
-        commits_ahead: 54
+        commits_ahead: 56
         commits_behind: 0
         exact_tree_paths: 8
       lifecycle_guards:
@@ -437,7 +437,7 @@ entries:
       included_parent_candidate:
         pr: 124
         sha: 44828b3ae567484735251836a19d26b00169548b
-      candidate_sha: 0f7a51e1c711042b2f12aa95ca48c3f3c024ad59
+      candidate_sha: 8c5a5a3e5199af09e41d3eb9eb8b3d90b2bb4eaf
       added_paths:
         - plugins/store/sqlite/artifact.go
         - plugins/store/sqlite/artifact_export_v4.go
@@ -477,7 +477,7 @@ entries:
         - "Artifact V4 optional trace_id/span_id metadata preserves Runtime trace correlation across export/import; old archives remain readable."
         - "SavePlan deletion of an Artifact-referenced Step fails closed via SQLite trigger; regression asserts transaction rollback and absence of the replacement dag_plans marker."
     evidence:
-      exact_head_ci_run: 49484910153
+      exact_head_ci_run: 49485321289
       exact_head_ci_status_at_update: in_progress
       exact_head_ci_jobs_expected: 8
       earlier_ci_runs:
@@ -493,6 +493,9 @@ entries:
         - run: 49483040222
           result: cancelled
           cause: "Superseded after final provenance-guard and purge-order test reconciliation."
+        - run: 49484910153
+          result: failure
+          cause: "Go race tests found two fixture/legacy-row compatibility issues: new writes correctly use json_array rather than legacy_csv, and legacy Step output/error fields may be SQL NULL. Updated expectations and made LoadSteps null-safe."
         - run: 49483376881
           result: failure
           cause: "Six cross-builds and Chromium E2E passed; Go race tests found legacy CSV dependency encoding lost comma-containing IDs and Memory search attributed malformed :step sessions to an empty-ID Job. Both corrected in current head."
