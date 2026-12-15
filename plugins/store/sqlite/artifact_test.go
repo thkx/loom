@@ -813,7 +813,6 @@ func TestArtifactArchivePreservesOpaqueEventProvenanceAfterRawEventPruning(t *te
 	}
 }
 
-
 func TestArtifactRefsRestrictJobAndStepDeletion(t *testing.T) {
 	s := openArtifactTestStore(t)
 	ctx := context.Background()
