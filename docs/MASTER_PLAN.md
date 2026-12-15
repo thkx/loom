@@ -1748,3 +1748,21 @@ Ledger detail commit: 1ba3e973df3f7179fc22165ef97b3fdcbc8d875e.
 No confirmed missing current-contract behavior in this subset; old cancellation expectation is documented as superseded, not silently dropped. Exact-head CI `49585136510`: format/Vet, browser E2E, merge-tree, six cross-builds passed; race running, command build pending. Host `49585136488`: Bubblewrap passed, Seatbelt queued.
 
 Ledger detail commit: 3cd32dc929657793aa9bb6421029fb1441f91276.
+
+
+## 6.56 Open PRs #70–#77 usage/privacy, durable queue submission, and job history
+
+| PR | Scope | Candidate disposition |
+|---|---|---|
+| #70 | Execution observability/privacy baseline | Added tests/behavior represented; refresh test evolved from running-only to active states, and workspace/usage/privacy guards are present. |
+| #71 | Reserved Job IDs and direct lifecycle | Both tests present. |
+| #72 | Durable queue reservation and atomic claim | All 5 tests present. |
+| #73 | Reserved Job completion without duplicate insert | Test present. |
+| #74 | Worker concurrency/drain/panic | All 4 tests present. |
+| #75 | Worker startup/listener integration | Current main/operations path includes the behavior; no standalone test added by that patch. |
+| #76 | Durable submission validation | All 3 tests present. |
+| #77 | Bounded Job history | All 3 tests present. |
+
+No missing behavior/test found in this subset. Exact-head CI `49585136510`: format/Vet, browser E2E, merge-tree, six cross-builds passed; race running, command build pending. Host `49585136488`: Bubblewrap passed, Seatbelt queued.
+
+Ledger detail commit: cea2fb374fc2b94c9d63189c0a4028d2a683a615.
