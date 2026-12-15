@@ -175,6 +175,10 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath 
 			jobs.Close()
 			return summary, err
 		}
+		if strings.TrimSpace(job.ID) == "" || strings.ContainsAny(job.ID, ":\\x00") {
+			jobs.Close()
+			return summary, fmt.Errorf("job %q has invalid identity for memory export", job.ID)
+		}
 		if errMsg.Valid {
 			job.Error = errMsg.String
 		}
@@ -215,6 +219,10 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath 
 			steps.Close()
 			return summary, err
 		}
+		if strings.TrimSpace(step.ID) == "" || strings.ContainsRune(step.ID, '\x00') {
+			steps.Close()
+			return summary, fmt.Errorf("step %q/%q has invalid identity for memory export", step.Job, step.ID)
+		}
 		if agent.Valid {
 			step.Agent = agent.String
 		}
@@ -249,11 +257,11 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath 
 		return summary, err
 	}
 
-	jobExpr := `CASE
+	jobExpr := `NULLIF(CASE
 		WHEN instr(e.session_id, ':') > 0
 		THEN substr(e.session_id, 1, instr(e.session_id, ':') - 1)
 		ELSE e.session_id
-	END`
+	END, '')`
 	events, err := tx.QueryContext(ctx, `SELECT e.id, e.session_id, e.seq, e.kind, e.ts, e.payload, e.trace_id, e.span_id
 		FROM session_events e JOIN jobs j ON j.id=`+jobExpr+`
 		WHERE j.workspace_id=? ORDER BY e.session_id, e.seq`, workspaceID)
@@ -268,6 +276,12 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath 
 			return summary, err
 		}
 		event.Time = time.UnixMilli(ts)
+		if strings.TrimSpace(event.ID) == "" || strings.TrimSpace(event.SessionID) == "" ||
+			strings.ContainsRune(event.ID, '\x00') || strings.ContainsRune(event.SessionID, '\x00') ||
+			event.Seq < 0 || event.Time.IsZero() {
+			events.Close()
+			return summary, fmt.Errorf("session event %q has invalid identity or timestamp for memory export", event.ID)
+		}
 		if err := writeMemoryExportRecord(hashedWriter, memoryExportRecord{Type: "session_event", Event: &event}); err != nil {
 			events.Close()
 			return summary, fmt.Errorf("write session event %s: %w", event.ID, err)
