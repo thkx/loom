@@ -921,3 +921,18 @@ A post-publication review caught an important discrepancy in candidate run #31:
 **P0 status: READY FOR USER REVIEW / MERGE AUTHORIZATION.** The corrected integration candidate is validated and reviewed. Do not merge PR #116 or either source PR without explicit user authorization. Real-model end-to-end acceptance for the Multi-Agent runtime remains a separate later acceptance gate; this CI result does not claim real-model acceptance.
 
 **Next mainline task:** move to P1 product/runtime acceptance planning against the now-stable integration candidate. First reconcile the remaining open stacked PRs and identify the smallest coherent next integration slice; do not start a broad branch cleanup or create speculative infrastructure. Keep the MCP duplicate-name P2 item on the defect ledger.
+
+
+### P1.2 bounded tool-diagnostic preservation — integration slice started (2026-12-15)
+
+The verified #116 candidate is now the base for the next reliability slice. The existing stacked PR #102 was inspected rather than merged as-is:
+
+- [x] Confirm PR #102's original head CI passed (run `48805829720`).
+- [x] Confirm #102 is stacked on #101, which is itself stacked on #100; its four-commit head is 19 commits ahead of #100's head and contains only the two-file diagnostic-preservation delta relative to its immediate parent.
+- [x] Verify the safety contract in the patch: when a tool returns output and an error, the output is retained for diagnosis, but the durable event remains `executed=true, completed=false`; the call remains outcome-unknown and does not become replay-safe.
+- [x] Reapply the minimal two-file change directly on top of the verified #116 candidate rather than carrying the unrelated historical stack.
+- [x] Publish Draft PR [#117](https://github.com/thkx/loom/pull/117), based on `integration/pr54-pr106-review-candidate-32`. Its diff is exactly two files: `kernel/session/loop.go` and `kernel/session/tool_attempt_test.go`.
+- [ ] Run exact-head CI for #117 and review its final diff.
+- [ ] After #117 passes, decide whether to integrate it into the P0 candidate; do not merge automatically.
+
+**P1.2 status:** IN_PROGRESS. The change is isolated and its original stacked implementation passed CI, but the new exact-head candidate still needs its own CI and review. This work does not alter #116, #54, #106, or `main`.
