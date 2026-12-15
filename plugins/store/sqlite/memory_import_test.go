@@ -727,7 +727,6 @@ func TestImportWorkspaceConcurrentSameDestinationIsAtomic(t *testing.T) {
 	}
 }
 
-
 func TestImportWorkspaceRejectsJobIDCollisionWithArtifactProvenance(t *testing.T) {
 	input := makeImportSource(t)
 	store, err := Open(filepath.Join(t.TempDir(), "artifact-collision.db"))
