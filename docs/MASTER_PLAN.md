@@ -4,7 +4,7 @@
 > Plan version: 1.0  
 > Last updated: 2026-12-15  
 > Repository: `thkx/loom`  
-> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `fcc67b21468270b5ee759d1040fb58d0204b6647` (based on verified PR #122 runtime stack).
+> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `5d8539cb647975171f171912aefc5a3008e2a375` (based on verified PR #122 runtime stack).
 
 This document is the durable engineering roadmap for Loom. It is updated as work is verified. A checked item means its stated evidence and acceptance conditions have been met; implementation, passing CI, review, and product acceptance are tracked separately.
 
