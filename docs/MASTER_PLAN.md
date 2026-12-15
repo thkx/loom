@@ -792,3 +792,18 @@ The generated run-30 source and regression tests were checked for API event cont
 **Review result:** no new P0 defect established in these API, DAG, and CLI paths. One small test completeness gap is recorded: SessionEventKind uniqueness coverage should include all seven constants. This is not being expanded into a separate PR now; it belongs with the next coherent API/eventlog test update.
 
 **Updated review count:** 16 of 32 shared-path review groups checked; 16 remain. P0 remains IN_PROGRESS.
+
+### Shared-path semantic comparison progress (2026-12-15, control plane and plugin transports)
+
+The generated run-30 artifact was reviewed across the local control/submission HTTP surface, MCP client/manager, and process-plugin transport/lifecycle.
+
+- [x] `plugins/frontend/ctl`: the control listener rejects non-loopback binding; request Host validation blocks DNS-rebinding hostnames; mutating browser requests reject cross-site/same-site Fetch Metadata and mismatched Origin. The authenticated control server enforces Basic authentication when an IdentityProvider is configured, and approval additionally checks CanApprove. The separate personal-profile submission/settings server remains loopback-only and uses the same request guard. Job submission is bounded, rejects unknown/trailing JSON and duplicate form fields, persists workspace identity before returning 202, and history queries are workspace-scoped and bounded. Settings pages/responses do not echo API keys; settings writes are same-origin guarded.
+- [x] `plugins/mcp/client.go`, `http_transport.go`, `transport.go`, and `watch.go`: tool calls are context-bound; HTTP response bodies and SSE streams are closed on return; MCP server-initiated requests are handled separately from response dispatch; stdio child environments are restricted to PATH/HOME/LANG plus explicit values; Watch cleanly distinguishes unsupported notification streams from transport errors. Third-party MCP tools default to Confirm in the pack adapter.
+- [x] `plugins/pluginproc/transport.go` and `pack.go`: process-plugin RPC calls are correlated by request ID, bounded by per-tool timeout, and return on context cancellation or child exit. stderr is bounded; child environments do not inherit the host's full environment; Teardown attempts protocol cleanup and then closes the process. The transport is deliberately separate from MCP because its protocol is one-way host-request/child-response.
+- [x] Control-plane and plugin tests were inspected for loopback binding, CSRF/DNS-rebinding defenses, authentication/approval, workspace-scoped history, bounded submission payloads, settings-secret non-disclosure, MCP tool-name routing, and process-plugin RPC behavior.
+
+**Finding (P2, not a P0 integration blocker):** `mcp.Manager.Connect` currently overwrites an existing client/tool cache when a second server uses the same name, without closing the previous transport. The CLI accepts repeated `-mcp` flags but does not reject duplicate names, so this is reachable as a configuration mistake and can leave an orphaned MCP subprocess/connection. The next cohesive MCP lifecycle fix should reject duplicate names (and serialize concurrent Connect attempts) before replacing any live client. No patch was applied during this semantic audit.
+
+**Review result:** no P0 control-plane authorization, workspace-scope, or plugin execution defect was established in the inspected paths. This review is source-level; it does not extend run-30 CI evidence to any subsequent changes.
+
+**Updated review count:** 19 of 32 shared-path review groups checked; 13 remain. P0 remains IN_PROGRESS.
