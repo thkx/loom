@@ -668,8 +668,10 @@ This resolves the current integration gate without a speculative schema/archive 
 
 ### PR #123 exact-candidate review
 
-- The candidate is a strict child of #29's exact head and adds only `artifact_read.go`, `artifact_read_test.go`, `artifact_search.go`, and `artifact_search_test.go`.
+- The initial Read/Search candidate was a strict child of #29's exact head and added only `artifact_read.go`, `artifact_read_test.go`, `artifact_search.go`, and `artifact_search_test.go`. PR #123 was then extended with Job/Step delete guards and purge-order changes; its current eight-file exact-head CI run is tracked in the ledger.
 - Read checks the stored size and SQLite BLOB byte length before loading payload bytes, enforces the caller's positive limit, and verifies SHA-256 after loading.
 - Search is workspace-scoped and metadata-only; it returns bounded hits and never reads Blob payloads. Its limit bounds results, not total rows scanned.
-- Exact-head CI run `49476359472` passed 8/8, including race tests, native macOS tests, and six cross-builds.
-- This verifies the Read/Search port on #29. It does not resolve the separate Job/Step provenance lifecycle question or authorize integration/merge.
+- Initial Read/Search-only exact-head CI run `49476359472` passed 8/8, including race tests, native macOS tests, and six cross-builds.
+- The candidate now adds SQLite BEFORE DELETE guards for Job/Step provenance owners and reorders workspace purge to remove refs/blobs first. The latest eight-file exact-head CI run `49477220009` is pending.
+- A follow-up integration check against #106 must prove SavePlan fails closed when a replan would delete a Step still referenced by an Artifact Ref.
+- This does not authorize integration/merge.
