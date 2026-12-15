@@ -1926,3 +1926,21 @@ The current candidate includes the reviewed implementation/test slices:
 - #110: concurrent terminal Job completion has a single durable winner.
 
 These are source/test and exact-head CI findings, not proof of every operating-system runtime behavior. The current Host Runtime gate remains incomplete until the macOS Seatbelt job for exact SHA `18085f448991be9ff2eb253148990b1f8c79d76a` completes. PR #126 and PR #112 remain Draft/Open/unmerged; main is unchanged.
+
+
+## 6.66 Earlier mainline and RAW-RAG retrieval gap audit (PR #23–#44, 2026-12-16)
+
+Focused candidate/source reconciliation found:
+
+- #23/#27 Memory Import CLI and the earlier #10–#14/#24 archive lifecycle are represented in the cumulative candidate; the current archive import/export path remains bounded, workspace-scoped, and explicit about archive execution mode.
+- #28/#29 Artifact Blob/Ref capture and #30/#31 bounded workspace-scoped Artifact Read + metadata-only Search are present, with size, provenance, corruption, cancellation, and workspace-isolation tests.
+- #32–#38 DAG persistence, terminal Job finalization, durable tool-attempt events, fail-closed replay, and explicit unknown-outcome handling are represented by the current reliability implementation and focused tests.
+- #39's task-derived retrieval evaluation was absent. Added `plugins/store/sqlite/memory_retrieval_eval_test.go` and `docs/MEMORY_RETRIEVAL_EVAL.md` to the candidate. The deterministic smoke set reports fixed-cutoff P@3, Recall@3, and MRR@3; workspace leakage is a hard failure. It is not a benchmark over private production history.
+- #40's relaxed lexical fallback was absent. Ported a bounded strict-AND-first, pairwise-AND fallback; it only broadens when strict search returns no evidence, requires two distinct matching terms, caps query terms, and supports overlapping CJK trigrams. Added English and Chinese natural-language regression tests. This remains lexical retrieval, not semantic retrieval.
+- #41 Interview Edition remains an isolated release branch and is intentionally not folded into the product candidate.
+- #42's baseline/progress notes are superseded by the current master plan and branch ledger.
+- #43 Resume JobLock release errors are surfaced without hiding the original execution error; the candidate contains the combined-error regression test.
+- #25's stacked-PR CI behavior is represented by the current CI workflow. #26's optional local independent-validation script is not in the candidate; GitHub CI already provides the repository's standard validation path, so this is an operational convenience rather than a product blocker.
+- #44 is not merged wholesale. Its relevant reliability behavior was reconciled individually; its raw branch remains a separate provenance source.
+
+New retrieval candidate head: `0a57eaf152450746c92e6ea65afe58b56fadb448`. Exact-head Standard CI and Host Runtime checks are pending; the prior Host Runtime attempt was superseded/cancelled when later candidate commits arrived. No pass is claimed for this new head. PR #126 remains Draft/Open/unmerged; main unchanged.
