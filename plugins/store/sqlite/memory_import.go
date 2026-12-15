@@ -97,8 +97,8 @@ func (s *Store) ImportWorkspace(ctx context.Context, source io.Reader, destinati
 		return summary, fmt.Errorf("prepare imported step insert: %w", err)
 	}
 	defer stepInsert.Close()
-	rawEventInsert, err := tx.PrepareContext(ctx, `INSERT INTO session_events(id,session_id,seq,kind,ts,payload)
-		VALUES(?,?,?,?,?,?)`)
+	rawEventInsert, err := tx.PrepareContext(ctx, `INSERT INTO session_events(id,session_id,seq,kind,ts,payload,trace_id,span_id)
+		VALUES(?,?,?,?,?,?,?,?)`)
 	if err != nil {
 		return summary, fmt.Errorf("prepare imported raw event insert: %w", err)
 	}
@@ -167,7 +167,7 @@ func (s *Store) ImportWorkspace(ctx context.Context, source io.Reader, destinati
 			event := record.Event
 			return appendEventTxPrepared(ctx, rawEventInsert, projectionInsert, eventlog.Row{
 				ID: event.ID, SessionID: event.SessionID, Seq: event.Seq,
-				Kind: event.Kind, Time: event.Time, Payload: event.Payload,
+				Kind: event.Kind, Time: event.Time, Payload: event.Payload, TraceID: event.TraceID, SpanID: event.SpanID,
 			})
 		default:
 			return fmt.Errorf("unsupported record type %q", record.Type)
