@@ -538,7 +538,7 @@ The focused patches directly based on #106, plus the #109→#111 replay chain, h
 
 ### Exact-head CI refresh
 
-- [x] PR #112 latest head `f49769055b9ef6febf3b07ac1ab585ebef45f451`: run `49424867578` completed successfully; all 8/8 jobs passed (Go checks, Chromium browser E2E, and six platform cross-builds).
+- [x] PR #112 current head `a125842f08b2fb27eb6721657aa266e3532811da`: run `49428140008` completed successfully; all 8/8 jobs passed (Go checks, Chromium browser E2E, and six platform cross-builds).
 - [x] PR #54 head `158c74cd2254358f90f14c7b26f0dd72aef8ec6b`: exact-head run `48581704712` passed.
 - [x] PR #106 head `74d05b71c234452317ae533423a0d18894caba72`: exact-head run `49273364772` passed.
 - [x] PR #113 head `edafa640e05d6be20e03c6f81a9f6d54cc04e195`: exact-head run `49419790440` passed, 8/8.
@@ -575,8 +575,7 @@ The 21 commits unique to #54 were fetched directly from GitHub's compare endpoin
 
 ### Current document-head CI caveat
 
-- The earlier #112 head `f49769055b9ef6febf3b07ac1ab585ebef45f451` had run `49424867578` complete with 8/8 jobs successful.
-- This audit update is now at `86c708ff0e9229390d34628080230764e32e309e`. GitHub reports no workflow run and no combined status for this exact SHA at the time of inspection. Do not transfer the prior head's green CI result to this newer documentation commit.
+- The current #112 head at the time of this refresh is `a125842f08b2fb27eb6721657aa266e3532811da`; exact-head run `49428140008` completed successfully with 8/8 jobs. The result applies only to that SHA.
 
 
 ### Direct PR patch-overlap inventory
@@ -640,3 +639,46 @@ The #106 final tree establishes a useful separation that must survive integratio
 **Review caveat:** `recoveryEventGeneration` currently extracts the prior generation from the human-readable Step error prefix (`previous generation N`). This makes error text part of the recovery protocol. Keep the exact prefix stable and covered by tests; if this metadata is later made structured, migrate existing persisted errors compatibly rather than silently falling back to the current generation's EventLog.
 
 **Required integration tests:** retain generation-specific session identity; prove old and new generations cannot replay each other's events; cover missing sequence numbers and unsupported event kinds; cover unknown tool attempts in an old generation; and preserve the audit-append / Step-CAS crash-recovery behavior. These contracts complement (and do not replace) the still-open running-Step Steer concurrency hazard recorded above.
+
+
+## 6.18 Job lifecycle, durable delegation, and Worker lease review (2026-12-15)
+
+### Parent Job completion gate
+
+Direct review of #106 head `74d05b71c234452317ae533423a0d18894caba72` confirms `sqlite.Store.JobEnd` performs the terminal transition and its consistency checks in one SQLite transaction:
+
+- A Job can transition only from `running` or `failed` to `done`, `failed`, or `cancelled`; queued/claimed/unstarted and already-terminal Jobs cannot be overwritten.
+- A `done` transition is rejected while any Step is `running`, any delegation task is `planned`/`running`, or any materialized delegated child Job is not terminal (`done`/`failed`/`cancelled`). Any failed check rolls back the Job status/result update.
+- A failed/cancelled transition returns interrupted running Steps to pending in the same transaction. It does not silently convert unresolved delegation tasks into terminal reports.
+
+This is a useful invariant: the parent Agent's return value alone cannot mark the parent Job done while child work remains active. A terminal child failure/cancellation may still be incorporated into a successful parent result, but the parent must first have durable terminal child/report state.
+
+### Delegation persistence and recovery
+
+The #106 implementation has several complementary safeguards:
+
+- `CreateDelegationPlan` stores the immutable plan and all stable child Job IDs in one transaction. Repeating the same parent/tool-call pair returns the original identities; changing the plan under the same tool-call ID is rejected.
+- `EnsureDelegatedJob` creates the child Job row and advances the delegation task from planned to running atomically. It checks the task objective and inherited workspace identity on reuse, and refuses to recreate a missing child after the delegation record has left planned state.
+- The runtime acquires the child Job lock **before** materializing/exposing the child Job row. This closes the gap in which a direct Resume could otherwise claim a just-created child before the delegated runner owns it.
+- Child Job completion and delegation-report persistence are separate durable writes by design. If the process stops after JobEnd but before the report write, `RecoverChild` reconstructs the report from the terminal JobResult; if the Job is still running, the same stable child Job is resumed rather than replaced.
+- Terminal delegation reports are validated against the original task and made immutable. The runtime validates persisted execution/report consistency before scheduling and cross-checks a terminal report against a still-present child Job row; missing/compacted child rows leave the persisted report authoritative.
+- Dependency failures propagate to dependent tasks as blocked reports before another scheduling wave is selected. The runtime waits for the complete parallel wave before returning an infrastructure/persistence error, allowing successful siblings' durable reports to remain available for a later resume.
+
+### Worker ownership and shutdown
+
+The #106 Worker source review confirms:
+
+- A Worker obtains a Job lease before the durable queue claim and passes that same lease into the reserved execution path. The App starts the claimed Job only while the caller still owns that lease.
+- Recovery candidates are hints, not authority. After acquiring the lease, Worker re-reads Job status and workspace identity/path before calling Resume.
+- Shutdown stops intake and drains already-claimed work using a context detached from the service shutdown cancellation. A configured per-Job timeout still applies.
+- Lease-release failure signals fail-stop independently of a potentially blocking user error callback; intake stops and the Worker waits for in-flight work to drain before returning the release error.
+
+### Test evidence and remaining boundary
+
+Source-level test inventory includes SQLite Job lifecycle/parent-completion tests, delegation plan idempotency and terminal-report immutability tests, child Job creation/reuse/recovery tests, runtime partial-parallel-wave recovery and dependency-blocking tests, plus Worker lease/claim, cross-worker atomic-claim, concurrency, shutdown-drain, panic, workspace-scope, and release-failure tests.
+
+The exact #106 head CI run `49273364772` is green; the exact #112 documentation head `a125842f08b2fb27eb6721657aa266e3532811da` now has run `49428140008` green across all 8 jobs, including Go checks with race detector, browser E2E, and platform cross-builds.
+
+**Review result:** no new P0 defect was established in the reviewed JobEnd/delegation/Worker contracts. These safeguards should be retained in the integration candidate. This is a source-and-CI review, not a substitute for running tests on the combined #54/#106 tree.
+
+**P0 remains IN_PROGRESS:** the #54/#106 three-way integration is still unbuilt and untested in a real Git workspace. The previously identified Steer-while-running overlap hazard remains unresolved and is still the next correctness blocker. Do not merge either PR or claim integrated acceptance based on the independent green CI runs.
