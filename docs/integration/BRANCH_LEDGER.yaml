@@ -254,7 +254,7 @@ entries:
         latest_exact_head_ci_status_at_update: success
         latest_exact_head_ci_jobs_passed: 8
         compare_status: ahead
-        commits_ahead: 49
+        commits_ahead: 54
         commits_behind: 0
         exact_tree_paths: 8
       lifecycle_guards:
@@ -437,7 +437,7 @@ entries:
       included_parent_candidate:
         pr: 124
         sha: 44828b3ae567484735251836a19d26b00169548b
-      candidate_sha: 4776de8d5c669b26ae9f99cf9f821094c91bae8f
+      candidate_sha: 0f7a51e1c711042b2f12aa95ca48c3f3c024ad59
       added_paths:
         - plugins/store/sqlite/artifact.go
         - plugins/store/sqlite/artifact_export_v4.go
@@ -473,10 +473,11 @@ entries:
         - "SQLite foreign_keys pragma is enabled so the workspace-scoped Blob/Ref foreign key is enforced."
         - "Runtime steps.generation and trace-correlation columns are retained; Artifact StepID remains logical-slot provenance, not generation provenance."
         - "New Step dependency writes use JSON arrays; legacy CSV rows remain readable. Comma-containing dependency IDs round-trip through SavePlan/LoadSteps."
-        - "Memory search and retention both map empty derived Job IDs to SQL NULL, preventing malformed :step sessions from being attributed."
+        - "Memory search, Artifact V4 export, and retention map empty derived Job IDs to SQL NULL, preventing malformed :step sessions from being attributed."
+        - "Artifact V4 optional trace_id/span_id metadata preserves Runtime trace correlation across export/import; old archives remain readable."
         - "SavePlan deletion of an Artifact-referenced Step fails closed via SQLite trigger; regression asserts transaction rollback and absence of the replacement dag_plans marker."
     evidence:
-      exact_head_ci_run: 49484478841
+      exact_head_ci_run: 49484910153
       exact_head_ci_status_at_update: in_progress
       exact_head_ci_jobs_expected: 8
       earlier_ci_runs:
