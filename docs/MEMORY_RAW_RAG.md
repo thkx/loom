@@ -113,6 +113,18 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 
 **安全边界：** 当前脱敏是 best-effort heuristic，不是完整 DLP，也不能保证识别所有秘密（例如任意编码、拆分或未知凭据格式）。不能把它当成 raw source 加密或防泄漏的替代品。下一步仍需评估静态加密、密钥生命周期、导出保护和 retention。保留/清理策略必须覆盖原始事件、派生索引和关联导出/备份；需要先定义明确的保留范围和 dry-run，再实现删除。
 
+## 6.2 Session event retention（第一版）
+
+已提供 workspace-scoped 的 session event 清理入口：
+
+- `loom memory prune-events -before <RFC3339> -workdir <path>` 默认只做 dry-run；只有显式添加 `-apply` 才会永久删除。
+- workspace 归属沿用 session_id → job_id → jobs.workspace_id；无法关联到 job 的 orphan event 不会被自动删除。
+- 正在运行的 job，以及仍有非 `done` DAG step（pending/running/failed）的 job，其事件不会进入清理范围，以保护 resume 所需的历史回放。
+- 删除在 SQLite 事务中执行；raw `session_events`、脱敏 projection 和 FTS 派生索引保持一致。
+- 当前只清理 session events，不删除 jobs、steps、facts、usage，也不处理用户自行复制的 exports、数据库副本或 backups；这不是完整 workspace erasure。
+
+执行前应检查 dry-run 报告的 workspace、路径、截止时间和数量。完整数据治理仍需分别定义其他数据类型及外部备份的保留责任。
+
 ## 7. 分阶段落地
 
 ### R1：Raw Foundation
