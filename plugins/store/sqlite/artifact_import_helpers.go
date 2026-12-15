@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
+
+	"github.com/thkx/loom/kernel/eventlog"
 )
 
 // contextReader stops a multi-stage import between underlying reads when its
@@ -75,4 +78,21 @@ func ensureImportJobIDsUnclaimed(ctx context.Context, tx *sql.Tx, jobIDs []strin
 		return fmt.Errorf("destination contains orphaned %s for imported job ID %q", table.String, jobID)
 	}
 	return rows.Err()
+}
+
+func appendEventTxPrepared(ctx context.Context, raw, projection *sql.Stmt, event eventlog.Row) error {
+	ts := event.Time
+	if ts.IsZero() {
+		ts = time.Now()
+	}
+	result, err := raw.ExecContext(ctx, event.ID, event.SessionID, event.Seq, event.Kind, ts.UnixMilli(), event.Payload)
+	if err != nil {
+		return err
+	}
+	rowID, err := result.LastInsertId()
+	if err != nil {
+		return err
+	}
+	_, err = projection.ExecContext(ctx, rowID, event.ID, event.SessionID, event.Kind, redactMemoryPayload(event.Payload))
+	return err
 }
