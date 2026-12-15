@@ -228,3 +228,72 @@ func TestResetStepsRejectsRunningStepAtomically(t *testing.T) {
 }
 """
 sqlite_test.write_text(source)
+
+# A stale EventLog attempt may be reconciled only after the old Step has stopped.
+unknown_test = Path("plugins/orchestrate/dag/unknown_tool_recovery_test.go")
+unknown_source = unknown_test.read_text()
+old = '''\tif !ok {
+\t\tt.Fatal("expected generation zero to start")
+\t}
+\tif err := d.ResetPersistently("a", generationResetterStub{generation: 1}); err != nil {'''
+new = '''\tif !ok {
+\t\tt.Fatal("expected generation zero to start")
+\t}
+\tif applied, err := d.TransitionAtGeneration("a", started.Generation, Failed, "", "old attempt stopped", nil); err != nil || !applied {
+\t\tt.Fatalf("finish old generation before Steer: applied=%t err=%v", applied, err)
+\t}
+\tif err := d.ResetPersistently("a", generationResetterStub{generation: 1}); err != nil {'''
+if unknown_source.count(old) != 1:
+    raise SystemExit("unknown_tool_recovery_test.go: expected one stale replay reset anchor")
+unknown_test.write_text(unknown_source.replace(old, new, 1))
+
+# A running attempt must be rejected by Steer; the generation CAS test starts from a stopped attempt.
+sqlite_test = Path("plugins/store/sqlite/step_resume_test.go")
+sqlite_source = sqlite_test.read_text()
+old = '''if err := store.SaveStep(job, "a", "coder", "work", "running", "", "", nil); err != nil {
+\t\tt.Fatalf("save initial generation: %v", err)
+\t}
+\tgenerations, err := store.ResetSteps(job, []string{"a"})'''
+new = '''if err := store.SaveStep(job, "a", "coder", "work", "failed", "", "old attempt stopped", nil); err != nil {
+\t\tt.Fatalf("save stopped generation: %v", err)
+\t}
+\tgenerations, err := store.ResetSteps(job, []string{"a"})'''
+if sqlite_source.count(old) != 1:
+    raise SystemExit("step_resume_test.go: expected one stale CAS reset anchor")
+sqlite_test.write_text(sqlite_source.replace(old, new, 1))
+
+# Resume of a completed Job is a read-only retrieval of its durable result; cancelled Jobs stay terminal.
+app_file = Path("plugins/orchestrate/loop/app.go")
+app_source = app_file.read_text()
+old = '''\tswitch status {
+\tcase "running", "claimed", "failed":
+\t\t// Running may be a crashed execution; claimed has not started side effects.
+\tcase "queued":'''
+new = '''\tswitch status {
+\tcase "done":
+\t\treader, ok := a.Store.(interface {
+\t\t\tJobResult(string) (string, json.RawMessage, string, error)
+\t\t})
+\t\tif !ok {
+\t\t\treturn "", fmt.Errorf("resume %s: store cannot read the durable terminal result", jobID)
+\t\t}
+\t\t_, raw, _, err := reader.JobResult(jobID)
+\t\tif err != nil {
+\t\t\treturn "", fmt.Errorf("resume %s: read durable terminal result: %w", jobID, err)
+\t\t}
+\t\tif len(raw) == 0 || string(raw) == "null" {
+\t\t\treturn "", nil
+\t\t}
+\t\tvar value string
+\t\tif err := json.Unmarshal(raw, &value); err != nil {
+\t\t\treturn "", fmt.Errorf("resume %s: decode durable terminal result: %w", jobID, err)
+\t\t}
+\t\treturn value, nil
+\tcase "running", "claimed", "failed":
+\t\t// Running may be a crashed execution; claimed has not started side effects.
+\tcase "cancelled":
+\t\treturn "", fmt.Errorf("resume %s: cancelled Job cannot be restarted", jobID)
+\tcase "queued":'''
+if app_source.count(old) != 1:
+    raise SystemExit("app.go: expected one terminal Resume status switch")
+app_file.write_text(app_source.replace(old, new, 1))
