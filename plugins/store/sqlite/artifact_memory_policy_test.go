@@ -59,3 +59,26 @@ func TestArtifactMemoryIndexingPolicyCannotCrossWorkspaceOrReferenceMissingArtif
 		t.Fatal("expected invalid policy version to be rejected")
 	}
 }
+
+func TestDeletingArtifactRefCascadesItsIndexingPolicy(t *testing.T) {
+	s := openArtifactTestStore(t)
+	ref, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
+		WorkspaceID: "artifact-policy-delete", RefID: "ref-delete",
+		SourcePath: "docs/delete.md", FileName: "delete.md",
+		Reader: strings.NewReader("delete policy with ref"), MaxBytes: 1024,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetArtifactMemoryIndexing(context.Background(), ref.WorkspaceID, ref.ID, true, 1); err != nil {
+		t.Fatal(err)
+	}
+	deleted, err := s.DeleteArtifactRef(context.Background(), ref.WorkspaceID, ref.ID)
+	if err != nil || !deleted {
+		t.Fatalf("delete artifact ref: deleted=%v err=%v", deleted, err)
+	}
+	enabled, version, err := s.ArtifactMemoryIndexingEnabled(context.Background(), ref.WorkspaceID, ref.ID)
+	if err != nil || enabled || version != 0 {
+		t.Fatalf("deleted ref must not retain an indexing policy: enabled=%v version=%d err=%v", enabled, version, err)
+	}
+}
