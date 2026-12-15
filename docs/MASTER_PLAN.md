@@ -1448,3 +1448,14 @@ A fresh filename-set and Git tree-blob comparison of the current PR heads clarif
 - PR #116 also includes 1 PR #106-only changed path. Filename coverage alone is not semantic proof; tree blob IDs establish which exact file contents currently differ.
 - The earlier raw compare remains: PR #54 is 21 commits ahead / 900 behind PR #106 at merge base `0d3a7dc74cae36f22169865cf7f809123284f276`.
 - P0 remains IN_PROGRESS. Next safe step is a semantic review of the 32 divergent shared files and the five additional divergent files, then an actual Git three-way merge-tree in an isolated Git workspace. Do not merge PR #116/#126 or close source PRs as a substitute.
+
+
+## 6.39 PR #126 cumulative candidate provenance map (2026-12-15)
+
+A Git tree blob comparison was also run for PR #126 code HEAD `7d1d82a319ee081a0c36760a0c0dd0773391890c` against the PR #54 and PR #106 branch heads:
+
+- Across the 32 paths changed by both source PRs and having different final blobs on the source heads, PR #126 currently matches the PR #106 blob on 18 paths and contains a third, cumulative integration version on 14 paths. It matches the raw PR #54 blob on none of those 32 paths.
+- For the eight PR #54-only changed paths whose final blobs differ or are missing on #106, PR #126 carries the #54 versions of the three new DAG/resume tests, retains the #106 versions of `go.mod`, `go.sum`, `intent.go`, and `app_acceptance_test.go`, and has a distinct CI workflow blob.
+- This is useful provenance evidence: PR #126 is a cumulative #106-based semantic integration candidate with explicit custom merges, not a raw branch merge or a direct PR #54 cherry-pick.
+- The 14 custom shared-path blobs still require semantic audit against both source versions. Prior Runtime/EventLog/Replay/Trace and Memory reviews cover many relevant behaviors, but the file-level provenance map is not itself proof that every PR #54 behavior is retained.
+- P0 remains IN_PROGRESS until the remaining semantic reconciliation is documented and a real isolated Git three-way merge-tree is executed. PR #126 remains Draft/Open/unmerged; PR #112 remains Draft/Open/unmerged; main unchanged.
