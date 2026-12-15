@@ -252,6 +252,7 @@ entries:
       - "Draft PR and unmerged; verified candidate does not imply integration into main."
       - "The candidate is four commits directly on PR #29's exact head and preserves its immediate transaction and workspace purge files."
       - "StepID is logical-slot provenance, not generation-level provenance; see the artifact provenance contract."
+      - "Separate integration gate remains: #106 SavePlan may remove superseded pending/failed Step rows; #29 CaptureArtifact currently accepts any existing Step status while V4 export requires the row. Resolve this before mainline integration."
   - id: pr122-executor-host-runtime-acceptance
     source:
       pr: 122
