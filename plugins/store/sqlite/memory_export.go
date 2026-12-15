@@ -1,6 +1,7 @@
 package sqlite
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -67,6 +68,33 @@ type memoryExportStep struct {
 	UpdatedAt int64  `json:"updated_at"`
 }
 
+// writeMemoryExportRecord emits one bounded JSONL record. The import validator
+// uses the same per-record limit, so an exporter must never report success for
+// an archive that its paired importer will reject solely due to line length.
+func writeMemoryExportRecord(w io.Writer, record any) error {
+	var line bytes.Buffer
+	encoder := json.NewEncoder(&line)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(record); err != nil {
+		return err
+	}
+	if line.Len() > memoryImportMaxLineBytes {
+		return fmt.Errorf("memory export record exceeds %d-byte limit", memoryImportMaxLineBytes)
+	}
+	data := line.Bytes()
+	for len(data) > 0 {
+		n, err := w.Write(data)
+		if err != nil {
+			return err
+		}
+		if n <= 0 {
+			return io.ErrShortWrite
+		}
+		data = data[n:]
+	}
+	return nil
+}
+
 // exportLegacyStepDependencies converts structured dependencies to the V2/V3
 // comma-delimited representation only when the conversion is lossless.
 func exportLegacyStepDependencies(stepID, stored, format string) (string, error) {
@@ -124,10 +152,8 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath 
 
 	hasher := sha256.New()
 	hashedWriter := io.MultiWriter(w, hasher)
-	enc := json.NewEncoder(hashedWriter)
-	enc.SetEscapeHTML(false)
 	records := 1 // header
-	if err := enc.Encode(memoryExportHeader{
+	if err := writeMemoryExportRecord(hashedWriter, memoryExportHeader{
 		Type: "header", Version: 3, WorkspaceID: workspaceID,
 		WorkspacePath: workspacePath, ExportedAt: time.Now().UTC(),
 	}); err != nil {
@@ -159,7 +185,7 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath 
 			ended := endedAt.Int64
 			job.EndedAt = &ended
 		}
-		if err := enc.Encode(memoryExportRecord{Type: "job", Job: &job}); err != nil {
+		if err := writeMemoryExportRecord(hashedWriter, memoryExportRecord{Type: "job", Job: &job}); err != nil {
 			jobs.Close()
 			return summary, fmt.Errorf("write job %s: %w", job.ID, err)
 		}
@@ -208,7 +234,7 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath 
 			return summary, err
 		}
 		step.DependsOn = legacy
-		if err := enc.Encode(memoryExportRecord{Type: "step", Step: &step}); err != nil {
+		if err := writeMemoryExportRecord(hashedWriter, memoryExportRecord{Type: "step", Step: &step}); err != nil {
 			steps.Close()
 			return summary, fmt.Errorf("write step %s/%s: %w", step.Job, step.ID, err)
 		}
@@ -242,7 +268,7 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath 
 			return summary, err
 		}
 		event.Time = time.UnixMilli(ts)
-		if err := enc.Encode(memoryExportRecord{Type: "session_event", Event: &event}); err != nil {
+		if err := writeMemoryExportRecord(hashedWriter, memoryExportRecord{Type: "session_event", Event: &event}); err != nil {
 			events.Close()
 			return summary, fmt.Errorf("write session event %s: %w", event.ID, err)
 		}
