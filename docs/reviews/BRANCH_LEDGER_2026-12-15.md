@@ -167,5 +167,5 @@
 
 - Main remains at `e3239da99c1c945ff3bfe64a32d4057bb9f6106f` in this snapshot.
 - No PR was merged or closed as part of creating this ledger.
-- The 10 non-main branches without a matching PR head need ancestry/tree classification before any retirement decision.
+- The 9 non-main branches without a matching PR head need ancestry/tree classification before any retirement decision.
 - The 22 closed PRs remain unmerged in this snapshot; their branches are retained as historical provenance until their changes are confirmed present or explicitly rejected.
