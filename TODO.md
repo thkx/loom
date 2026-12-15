@@ -431,3 +431,7 @@ Postgres 实现和 `IdentityProvider` 的 team 实现需要真实 Postgres + Go 
 - [x] Artifact Step provenance 语义已明确：当前 V4 的 StepID 代表逻辑 DAG 步骤槽位，不代表某次执行 generation；EventID（如有）是更细粒度的不透明事件指针。不得把 StepID 当作执行尝试身份或回放授权依据。
 - [ ] 若未来真实 CaptureArtifact 调用方要求精确 generation 归属，再端到端增加 StepGeneration（Capture API/SQLite/Read-Search/Archive 校验与导入导出），并明确升级归档版本；当前不做推测性 schema 变更。
 - [ ] V4 导出要求关联的逻辑 Step 行仍存在；#106 的 SavePlan 会删除被新计划淘汰的 pending/failed Step，新增触发器应让存在 Artifact Ref 的删除失败。需在 #29 + #106 合并候选上验证事务回滚和错误路径。Workspace purge 已按 Refs → Blobs → Steps → Jobs 的顺序清理。
+
+
+- [x] Memory index 双分支修复已语义合并到 Runtime-based Draft PR #124：保留 #106 writer reservation，移植 #29 256-row bounded rebuild，并将 projection/FTS/meta/trigger 恢复放入同一事务。新增并保留跨 Store 并发测试、FTS 丢失恢复、失败回滚、600-event 分批重建测试；exact-head CI run 49480323792 通过 8/8。
+- [ ] 在 Runtime-based 候选中移植 Artifact V1 schema/capture/read/search/archive/purge；验证 #106 SavePlan 删除仍有 Artifact Ref 的 Step 时触发器拒绝删除且整个事务回滚。
