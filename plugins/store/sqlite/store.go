@@ -125,7 +125,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_users_name ON users(name);
 type Store struct{ DB *sql.DB }
 
 func Open(path string) (*Store, error) {
-	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"
+	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(ON)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -142,6 +142,14 @@ func Open(path string) (*Store, error) {
 	if err := ensureColumn(db, "steps", "generation", "INTEGER NOT NULL DEFAULT 0"); err != nil {
 		db.Close()
 		return nil, err
+	}
+	if err := ensureColumn(db, "steps", "depends_on_format", "TEXT NOT NULL DEFAULT 'legacy_csv'"); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("upgrade step dependency format: %w", err)
+	}
+	if err := ensureColumn(db, "jobs", "execution_mode", "TEXT NOT NULL DEFAULT 'live' CHECK (execution_mode IN ('live', 'archive'))"); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("upgrade job execution mode: %w", err)
 	}
 	if err := ensureJobWorkspaceColumns(db); err != nil {
 		db.Close()
@@ -168,6 +176,10 @@ func Open(path string) (*Store, error) {
 	if err := ensureSessionEventFTS(db); err != nil {
 		db.Close()
 		return nil, err
+	}
+	if err := ensureArtifactSchema(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("upgrade artifact schema: %w", err)
 	}
 	if _, err := db.Exec("CREATE INDEX IF NOT EXISTS idx_jobs_workspace_created ON jobs(workspace_id, created_at DESC)"); err != nil {
 		db.Close()
