@@ -91,3 +91,17 @@ The five remaining paths that differed on the PR #54 and PR #106 heads were comp
 No behavior loss or new correctness defect was found in these five paths. This completes source-level semantic reconciliation of the 14 custom shared paths plus these five divergent #54-only paths. It still does not constitute a Git three-way merge-tree execution.
 
 Host Runtime exact-head retry: first macOS Seatbelt job was cancelled; a specific job rerun is now in progress. Linux Bubblewrap passed. Standard CI on exact SHA `f859813813d96d6d41ba55a72a3435adbc27cae0` is SUCCESS.
+
+
+## Actual Git three-way merge-tree result
+
+An isolated GitHub Actions runner with full Git history executed `git merge-tree --write-tree` against:
+- PR #54 `158c74cd2254358f90f14c7b26f0dd72aef8ec6b`
+- PR #106 `74d05b71c234452317ae533423a0d18894caba72`
+- Merge base `0d3a7dc74cae36f22169865cf7f809123284f276`
+
+The output tree ID is `92abfadd460d4b917141bffeaed82dbe39ccb7c7` and the actual Git conflict set is eight paths: `dag/dag.go`, `dag/dag_test.go`, `loop/app.go`, `loop/app_reconcile.go`, `loop/app_tool_reconcile_test.go`, `sqlite/dag_plan_atomic_test.go`, `sqlite/job_result_test.go`, and `sqlite/store.go` (full paths are recorded in MASTER_PLAN §6.44). The output contains unmerged stages and is not itself a clean integration.
+
+All eight paths now have an explicit candidate resolution: six are custom semantic integrations already reviewed; `app_tool_reconcile_test.go` and `job_result_test.go` intentionally retain PR #106 versions, whose test inventory was checked against PR #54. The first diagnostic workflow revision had quoting defects and is not used as evidence; corrected workflow run `49569612270` produced the artifact and conflict inventory. The merge-tree output was diagnostic only and was not applied to any branch.
+
+This closes the immediate #54/#106 source-conflict audit, not the full repository-wide P0 inventory or live Provider/multi-Agent product acceptance. PR #126 remains Draft/Open/unmerged.
