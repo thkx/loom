@@ -92,3 +92,28 @@ Remaining scope: V2/V3 round-trip edge cases, import rollback/collision coverage
 Latest candidate: `a08f740fb9a87e9294d9915d504b00a20270c7ca` (PR #126). Exact-head Standard CI run `49541273510` is in progress; Host Runtime run `49541273404` is queued/in progress. Do not claim full verification until both finish on this exact SHA.
 
 Remaining review: retain review status IN PROGRESS pending exact-head CI/Host Runtime, plus final V2/V3 and CLI edge-case pass. No merge performed.
+
+
+## Latest verification and test-harness follow-up — 2026-12-15
+
+Current code candidate: `7d1d82a319ee081a0c36760a0c0dd0773391890c` on PR #126 (Draft/Open/unmerged).
+
+### Findings and corrections during exact-head validation
+
+1. `TestExportWorkspaceRejectsInvalidExecutionMode` held a dedicated SQLite connection while calling `ExportWorkspace`, which needed a pool connection. This caused a single-connection pool wait and the 10-minute Race-test timeout. The fixture now closes its dedicated connection before export.
+2. The first real Seatbelt cancellation run reported a delayed descendant side effect. The host acceptance test had cancelled after observing only the parent shell's start marker, before confirming the background child had been created. Seatbelt and Bubblewrap host tests now wait for the descendant PID file before cancellation.
+3. On parent SHA `17fbcc96ae0cc79a811043b366496ec0eb5bf8e5`, exact-head host-runtime run `49544742589` passed both real Seatbelt and Bubblewrap cancellation checks. The same host-runtime checks also passed on SHA `81c4856cdb1eb49dae13f2af5876b8dd426ae9df` in run `49545723682`.
+4. The first full Race run reached Memory tests and revealed that unknown-field fixtures were incorrectly included in the duplicate-key test group. The duplicate-key tests now assert duplicate-key errors only; a separate test verifies top-level and nested unknown fields are rejected.
+5. CI then caught an extra blank line, an accidentally removed invalid-UTF8 fixture, and an unused local fixture in the new unknown-field test. These test-only issues were corrected. No production Memory import/export behavior changed in these test-harness corrections.
+
+### Current exact-head verification
+
+- Current code SHA: `7d1d82a319ee081a0c36760a0c0dd0773391890c`.
+- Standard CI run `49545987318`: pending.
+- Executor host runtime run `49545986719`: queued.
+- Latest completed exact-host evidence on the prior SHA `81c4856cdb1eb49dae13f2af5876b8dd426ae9df`: Seatbelt and Bubblewrap both passed.
+- No Standard CI pass is claimed for the current SHA. No local test execution is claimed.
+
+### Disposition
+
+Memory review remains IN PROGRESS. Continue with exact-current-head CI/Host Runtime, then close remaining V2/V3 round-trip, import collision/preflight/rollback, retention and CLI argument/path checks. PR #126 remains Draft/Open/unmerged; PR #112 remains Draft/Open/unmerged; main is unchanged.
