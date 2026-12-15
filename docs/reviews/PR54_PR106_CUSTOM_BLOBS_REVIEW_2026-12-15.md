@@ -77,3 +77,17 @@ Thus the fourteen custom shared-path files have now been inventoried and compare
 ## Follow-up regression test
 
 The PR #54 StepID changed/reintroduced generation test was not present under an equivalent explicit test name in the candidate. A new test was added to PR #126, `TestSavePlanPreservesGenerationWhenStepIDIsRemovedAndReintroduced`, which checks generation 0 -> removal -> reintroduction at generation 1 and rejects a stale generation-0 write. Commit: `f859813813d96d6d41ba55a72a3435adbc27cae0`. Exact-head Standard CI `49552907663` is in progress and Host Runtime `49552907608` is queued; prior-head successes are not reusable evidence.
+
+
+## Remaining divergent PR #54-only paths
+
+The five remaining paths that differed on the PR #54 and PR #106 heads were compared directly:
+
+- CI workflow: PR #126 retains PR #106's Chromium browser E2E and expanded branch triggers, adding the runtime integration trigger; no PR #54-only job was lost.
+- `go.mod` / `go.sum`: PR #126 retains PR #106's JSON Schema and `x/text` dependencies, absent from the older PR #54 branch.
+- Intent classifier: PR #126 retains PR #106's `ClassificationTrace` / `ClassifyWithTrace` so fallback model tokens are attributable to the owning Job.
+- App acceptance test: PR #126 retains PR #54's parent/child delegation integration scenario and PR #106's additional parent/child TraceID persistence and restart assertions.
+
+No behavior loss or new correctness defect was found in these five paths. This completes source-level semantic reconciliation of the 14 custom shared paths plus these five divergent #54-only paths. It still does not constitute a Git three-way merge-tree execution.
+
+Host Runtime exact-head retry: first macOS Seatbelt job was cancelled; a specific job rerun is now in progress. Linux Bubblewrap passed. Standard CI on exact SHA `f859813813d96d6d41ba55a72a3435adbc27cae0` is SUCCESS.
