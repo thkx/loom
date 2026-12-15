@@ -1378,3 +1378,18 @@ A Memory retention audit found that `Resume` accepts failed live Jobs, and the n
 - Corrected gofmt-only CI failure in `memory_export_test.go` at `66599f17e0b525603688171a1337e150106212ff`.
 - Latest candidate `a08f740fb9a87e9294d9915d504b00a20270c7ca`: Standard CI run `49541273510` in progress; Host Runtime run `49541273404` queued/in progress. Exact-head verification remains open.
 - Memory review remains IN PROGRESS. PR #126 remains Draft/Open/unmerged; no source PR or main branch was merged.
+
+
+## 6.33 Runtime cancellation and Memory validator test follow-up (2026-12-15)
+
+The latest integration verification exposed and resolved several test-harness issues; the findings are recorded separately so a failed check is not mistaken for a production-code regression.
+
+- `TestExportWorkspaceRejectsInvalidExecutionMode` held a dedicated SQLite connection while calling `ExportWorkspace`. The exporter needed a pool connection, so the test could deadlock a single-connection pool. The fixture now closes its dedicated connection before export.
+- The first real macOS Seatbelt cancellation run reported a delayed descendant side effect. The host test originally cancelled after only the parent shell's start marker, before proving that the background child had been created. Both Seatbelt and Bubblewrap acceptance tests now wait for the descendant PID file before cancellation. On exact code SHA `81c4856cdb1eb49dae13f2af5876b8dd426ae9df`, both real host-runtime checks passed.
+- The first full Race run then reached the Memory tests and found that unknown-field fixtures were incorrectly grouped under a duplicate-key error assertion. The fixtures were separated into a dedicated unknown-field rejection test.
+- Follow-up CI caught a formatting-only extra blank line, then an accidentally removed invalid-UTF8 fixture, then an unused fixture variable. These test-only issues were corrected in the current candidate; no production Memory importer logic was changed by those corrections.
+- Current code candidate: `7d1d82a319ee081a0c36760a0c0dd0773391890c` (PR #126, Draft/Open/unmerged).
+- Exact-current-head Standard CI run `49545987318` is pending and host-runtime run `49545986719` is queued. Do not reuse the previous SHA's successful host-runtime result as proof for the current SHA.
+- PR #126 remains unmerged; PR #112 remains Draft/Open; main is unchanged.
+
+Memory review remains IN PROGRESS until exact-current-head Standard CI and host-runtime checks complete and the remaining V2/V3, collision/rollback, retention and CLI path review is closed.
