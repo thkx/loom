@@ -220,11 +220,38 @@ entries:
           - plugins/store/sqlite/artifact_read_test.go
           - plugins/store/sqlite/artifact_search.go
           - plugins/store/sqlite/artifact_search_test.go
-    status: BLOCKED
+    status: SUPERSEDED
     limitations:
-      - "CI is green for the isolated #31 tree, but that tree is not a strict continuation of #29 and omits its purge/transaction implementation."
+      - "The four Read/Search files were ported onto PR #29's exact tree in PR #123; do not use #31 as an integration source.""
       - "Port/rebase only the four read/search files onto the exact #29 foundation; do not integrate #31 wholesale."
 
+  - id: pr123-artifact-read-search-on-pr29
+    source:
+      pr: 123
+      branch: integration/artifact-read-search-on-pr29
+      head_sha: 4ea3428301e68b567e76e33aebbc7af07a154b6b
+    disposition:
+      type: read_search_port_on_verified_foundation
+      parent_pr: 29
+      parent_sha: 2da24671b818fb6233dd7136aa3a950c5065b9fe
+      ported_from_pr: 31
+      added_paths:
+        - plugins/store/sqlite/artifact_read.go
+        - plugins/store/sqlite/artifact_read_test.go
+        - plugins/store/sqlite/artifact_search.go
+        - plugins/store/sqlite/artifact_search_test.go
+      evidence:
+        compare_status: ahead
+        commits_ahead: 4
+        commits_behind: 0
+        exact_tree_paths: 4
+        ci_run: 49476359472
+        ci_status_at_update: queued
+    status: STAGED
+    limitations:
+      - "Draft PR; exact-head CI is running and must pass before VERIFIED_CANDIDATE."
+      - "The candidate is four commits directly on PR #29's exact head and preserves its immediate transaction and workspace purge files."
+      - "StepID is logical-slot provenance, not generation-level provenance; see the artifact provenance contract."
   - id: pr122-executor-host-runtime-acceptance
     source:
       pr: 122
