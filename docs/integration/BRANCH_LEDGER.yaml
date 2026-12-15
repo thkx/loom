@@ -129,6 +129,33 @@ entries:
     status: VERIFIED_CANDIDATE
     limitations:
       - "Draft and unmerged; not the mainline."
+  - id: pr120-sandbox-process-tree-cancellation
+    source:
+      pr: 120
+      branch: fix/executor-process-tree-cancellation
+      head_sha: d59e0102db97de28afc7b88dcb16339cac3ca884
+    disposition:
+      type: cumulative_candidate
+      parent_candidate_pr: 119
+      parent_candidate_sha: 92cc393dfc86addc94d8600726071c6ba1106539
+      added_paths:
+        - plugins/exec/bwrap/bwrap.go
+        - plugins/exec/bwrap/proc_unix_test.go
+        - plugins/exec/seatbelt/seatbelt.go
+        - plugins/exec/seatbelt/proc_unix_test.go
+      finding: >
+        bwrap and Seatbelt created process groups and killed them on timeout, but
+        ordinary context cancellation relied on exec.CommandContext's direct-process
+        kill. A descendant could outlive the canceled command. Both now install a
+        process-group cancellation callback, with Unix regression tests.
+      evidence:
+        ci_run: 49467210200
+        ci_status: queued
+    status: STAGED
+    limitations:
+      - "Exact-head CI and final review are pending."
+      - "Tests use fake wrapper executables; actual bwrap and Seatbelt host-runtime acceptance remains separate."
+      - "Windows process-tree termination remains a documented direct-child-only limitation."
   - id: pr119-mcp-duplicate-connect
     source:
       pr: 119
