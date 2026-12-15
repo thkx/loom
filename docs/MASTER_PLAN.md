@@ -1125,3 +1125,6 @@ This ledger supplements, rather than replaces, the phase checklist and detailed 
 - [ ] Decide whether Job/Step artifact provenance should be DB-enforced like #28 or intentionally decoupled under a documented lifecycle contract. #29 currently validates at capture/export and cleans refs during workspace purge, but does not define Job/Step foreign keys.
 
 **P0 artifact status: CORE AND PURGE REVIEWED / READ-SEARCH PORT REQUIRED / REFERENTIAL-INTEGRITY DECISION OPEN.**
+
+
+- [!] Additional integration boundary found: #29 stores optional JobID/StepID/EventID but no Step generation. The #106 runtime increments Step generation in place on reset/replan and may remove superseded Step rows. The Artifact V4 exporter joins by StepID and rejects missing Step rows, but cannot distinguish generations. No production CaptureArtifact call site was found in #29. Before porting, define whether StepID means a logical plan slot or an exact execution generation; do not add a schema/archive version field until a real caller requires it.
