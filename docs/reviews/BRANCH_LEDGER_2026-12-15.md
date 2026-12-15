@@ -11,7 +11,7 @@
 - Branches with a matching PR head: **126**.
 - Branches without a direct PR head: **9**, plus `main`.
 - PR #126 is the current cumulative code candidate; PR #112 carries this ledger documentation.
-- PR #126: `a08ec5f040febaf25d86930514d8ab2872ccb205`, base `test/executor-host-runtime-acceptance`, Draft/Open/unmerged.
+- PR #126 current head: `183601a6d0005e288f4af9ce38bd11ca7e482545` (151 commits / 68 changed paths), base `test/executor-host-runtime-acceptance`, Draft/Open/unmerged.
 - PR #112: `36442d0a6fb4d39d60742cb43a80c202663386b6`, base `feat/eventlog-trace-correlation`, Draft/Open/unmerged.
 
 ## Interpretation rules
@@ -141,7 +141,7 @@
 | `integration/pr54-pr106-review-candidate-31` | `f705b02b3346451e7438e40b4bded2127df2c8ab` | [#115](https://github.com/thkx/loom/pull/115) | CLOSED | Draft | `feat/eventlog-trace-correlation` |
 | `integration/pr54-pr106-review-candidate-32` | `a77629644ed4eca5273c67d6b02a62012ea19471` | [#116](https://github.com/thkx/loom/pull/116) | OPEN | Draft | `feat/eventlog-trace-correlation` |
 | `integration/reliability-mainline-20261210` | `e611f645ac0cd33046d83de2dfd80afdf597de5b` | [#44](https://github.com/thkx/loom/pull/44) | OPEN | Draft | `main` |
-| `integration/runtime-artifact-v1-stack` | `a08ec5f040febaf25d86930514d8ab2872ccb205` | [#126](https://github.com/thkx/loom/pull/126) | OPEN | Draft | `test/executor-host-runtime-acceptance` |
+| `integration/runtime-artifact-v1-stack` | `183601a6d0005e288f4af9ce38bd11ca7e482545` | [#126](https://github.com/thkx/loom/pull/126) | OPEN | Draft | `test/executor-host-runtime-acceptance` |
 | `integration/runtime-artifact-v1` | `8c5a5a3e5199af09e41d3eb9eb8b3d90b2bb4eaf` | [#125](https://github.com/thkx/loom/pull/125) | OPEN | Draft | `feat/eventlog-trace-correlation` |
 | `integration/runtime-memory-index-convergence` | `2bf172e00e4ac21cced6e7a94bc4bb5250dc9174` | [#124](https://github.com/thkx/loom/pull/124) | OPEN | Draft | `feat/eventlog-trace-correlation` |
 | `integration/validate-pr54-into-pr106` | `8f143e07175ccdbf5a049d454ba7dddb16696cf9` | — | NO DIRECT HEAD PR | — | `—` |
@@ -191,3 +191,11 @@ Compared branch tips against the cumulative Runtime/Artifact candidate and inspe
 
 - The archive execution-mode export regression test was restored to PR #126. Its first CI attempt correctly failed the formatting gate; the formatting correction is commit `183601a6d0005e288f4af9ce38bd11ca7e482545`. Wait for the exact-head rerun before considering this restored test validated.
 - This closes the content-classification pass for the nine no-direct-PR refs at the branch/test level. It does not mean all 126 PR branches have undergone semantic review.
+
+
+## Latest candidate verification addendum (2026-12-15 15:42 UTC)
+
+- PR #126 head: `183601a6d0005e288f4af9ce38bd11ca7e482545`.
+- Host Runtime run `49579023289`: both Linux Bubblewrap and macOS Seatbelt SUCCESS on this exact head.
+- Standard CI run `49579023178`: still in progress at this snapshot; merge-tree audit job SUCCESS; formatting correction is included. Do not mark full CI complete until Go checks, race tests, Chromium E2E, and remaining cross-builds finish.
+- Previous SHA `54ef768623e7f34f4995550d4708e3d6d8b2b49c` failed the gofmt gate only; the Host Runtime run on that SHA passed. That SHA is superseded by the formatted head above.
