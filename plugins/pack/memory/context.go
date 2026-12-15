@@ -58,14 +58,18 @@ func (p *Pack) buildResponse(ctx context.Context, query string, hits []api.Memor
 	unique := make([]api.MemoryHit, 0, len(hits))
 	hitIDs := make(map[string]struct{}, len(hits))
 	for _, hit := range hits {
-		if hit.EventID == "" {
+		sourceID := hit.SourceID
+		if sourceID == "" {
+			sourceID = hit.EventID
+		}
+		if sourceID == "" {
 			unique = append(unique, hit)
 			continue
 		}
-		if _, exists := hitIDs[hit.EventID]; exists {
+		if _, exists := hitIDs[sourceID]; exists {
 			continue
 		}
-		hitIDs[hit.EventID] = struct{}{}
+		hitIDs[sourceID] = struct{}{}
 		unique = append(unique, hit)
 	}
 
@@ -83,7 +87,10 @@ func (p *Pack) buildResponse(ctx context.Context, query string, hits []api.Memor
 			response.Trace.Truncated = true
 		}
 
-		if p.Log != nil && budget > 0 && hit.SessionID != "" {
+		// Only SessionEvent evidence has adjacent session context. Artifact evidence
+		// remains a distinct source and must never be expanded as a synthetic event.
+		isSessionEvent := hit.EvidenceKind == "" || hit.EvidenceKind == api.MemoryEvidenceSessionEvent
+		if isSessionEvent && p.Log != nil && budget > 0 && hit.SessionID != "" {
 			events, ok := sessionEvents[hit.SessionID]
 			if !ok {
 				var err error
