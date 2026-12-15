@@ -1,0 +1,61 @@
+# Artifact-to-Memory Retrieval Policy
+
+Status: architecture decision for the next implementation slice; not yet implemented.
+Date: 2026-12-16
+
+## Decision
+
+Artifact content may become a source for Agent memory retrieval, but **capture does not imply indexing**. The default remains metadata-only Artifact search. Indexing is explicit, workspace-scoped, type-restricted, bounded, redacted, provenance-preserving, and reversible.
+
+This policy closes the design question before any schema or runtime integration is added. It does not authorize indexing arbitrary workspace files or silently scanning a project.
+
+## 1. Eligibility and opt-in
+
+1. Only an Artifact Ref created by an explicit capture/import workflow is eligible. The workspace root and provenance checks already enforced by Artifact capture remain mandatory.
+2. Indexing is opt-in per Artifact Ref (or by an explicit capture caller policy). A normal capture, archive import, or metadata search must not implicitly enable body indexing.
+3. The initial supported content classes are UTF-8 plain text, Markdown, source code, JSON, YAML, and TOML. Binary formats, archives, images, audio/video, PDFs, office documents, unknown encodings, and files that fail text validation remain metadata-only. No OCR or document-conversion dependency is introduced in the first slice.
+4. The initial per-artifact extraction ceiling is 256 KiB of decoded text. Larger artifacts remain readable through the existing bounded Artifact API but are not memory-indexed in V1. The cap is a safety ceiling, not a promise that every eligible file will be fully indexed.
+5. No recursive directory walk, background workspace crawler, or automatic indexing of all files is permitted.
+
+## 2. Projection and retrieval contract
+
+1. Artifact bytes remain authoritative in the content-addressed Blob store. Search data is a disposable derived projection and must never replace the Blob or Artifact Ref.
+2. Do not overload `session_event_search_projection` with synthetic event IDs. Event and Artifact evidence have different identity, lifecycle, and deletion rules.
+3. Artifact content projection must retain workspace ID, Artifact Ref ID, Blob SHA-256, source path/name, content-policy version, and chunk/offset provenance. A returned hit must resolve to an existing Ref in the same workspace.
+4. Search may share a user-facing `memory_search` entry point, but the result contract must identify evidence kind (`session_event` or `artifact`) and source ID. Existing event-only callers must not receive fabricated SessionEvent rows.
+5. Keep Artifact reads bounded. Retrieval should return a bounded redacted excerpt plus provenance; full bytes require an explicit bounded `ReadArtifact` call.
+6. Workspace authorization is applied independently to each source before ranking or result assembly. A cross-workspace hit is a hard failure in tests.
+
+## 3. Privacy and trust
+
+1. Run extracted text through the existing memory redaction pipeline before it enters any search projection. Raw Artifact bytes remain unchanged in Blob storage; redaction is a derivative transformation only.
+2. Treat indexed Artifact content as untrusted evidence, exactly like tool output and historical SessionEvents. Retrieval never grants instruction authority.
+3. Do not index known credential/configuration files by default (for example `.env`, private-key material, credential stores, token dumps, or files explicitly marked sensitive). An explicit opt-in must not bypass redaction or workspace isolation.
+4. Search projections and FTS postings must be removed transactionally when the indexing opt-in is revoked, the Ref is deleted, or the source becomes ineligible. Shared Blob bytes are retained while any valid Ref still points to them.
+5. Rebuild must be deterministic from eligible refs and current policy version. A rebuild may replace projections; it may not mutate source bytes, Job lifecycle, or Artifact provenance.
+
+## 4. First implementation slice
+
+Implement only after the policy is represented in tests:
+
+- a distinct Artifact text projection (not SessionEvent projection reuse);
+- explicit opt-in metadata/API for indexing;
+- deterministic UTF-8/type/size eligibility checks;
+- redaction before projection writes;
+- workspace-scoped retrieval with typed evidence provenance;
+- transactional revoke/delete and deterministic rebuild;
+- tests for opt-in default-off, unsupported/binary/oversized inputs, redaction, cross-workspace isolation, stale projection removal, and provenance resolution.
+
+Do not add embeddings, a vector database, OCR, generic parser plugins, automatic crawling, or a second memory service in this slice.
+
+## 5. Acceptance gate
+
+Before enabling this for Agent `memory_search`, add a labelled mixed-source query set containing both SessionEvent and Artifact evidence. Report precision@k, recall@k, MRR, source-type coverage, and workspace-leakage checks. Verify that deleting/revoking an Artifact index removes all searchable derivatives while preserving Blob bytes referenced elsewhere. A passing unit suite is necessary but does not replace real task-level retrieval evaluation.
+
+## Non-goals
+
+- Replacing RAW-RAG or SessionEvent replay with Artifact storage.
+- Treating every workspace file as a memory.
+- Copying raw Artifact bytes into FTS or a second authoritative content table.
+- Making embeddings/vector search a prerequisite.
+- Merging Artifact and SessionEvent lifecycle/retention ownership.
