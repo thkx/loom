@@ -24,7 +24,7 @@ const sessionEventRetentionEligible = `
 		j.execution_mode = 'archive'
 		OR (
 			j.execution_mode = 'live'
-			AND j.status <> 'running'
+			AND j.status IN ('done','cancelled')
 			AND NOT EXISTS (
 				SELECT 1 FROM steps s
 				WHERE s.job=j.id AND s.status <> 'done'
@@ -45,7 +45,7 @@ func validateSessionEventRetention(workspaceID string, before time.Time) error {
 // PreviewSessionEventRetention counts raw session events older than before in
 // exactly one workspace. Events without a matching job are excluded because
 // ownership cannot be established safely. Live jobs that are active or have
-// unfinished DAG steps are protected; archive statuses are historical.
+// unfinished DAG steps and resumable live lifecycle states are protected; archive statuses are historical.
 func (s *Store) PreviewSessionEventRetention(ctx context.Context, workspaceID string, before time.Time) (SessionEventRetentionPreview, error) {
 	preview := SessionEventRetentionPreview{WorkspaceID: workspaceID, Before: before}
 	if err := validateSessionEventRetention(workspaceID, before); err != nil {
