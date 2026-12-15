@@ -10,6 +10,23 @@ def replace_once(path: str, old: str, new: str) -> None:
     file.write_text(source.replace(old, new, 1))
 
 
+# PR54 introduced a second generation field and a callback-based ResetWith API.
+# PR106 already owns generation updates through ResetPersistently + SQLite CAS.
+dag_file = Path("plugins/orchestrate/dag/dag.go")
+dag_source = dag_file.read_text()
+duplicate_field = "\tGeneration int64 // increments on Steer so old event history cannot satisfy a new execution\n"
+if dag_source.count(duplicate_field) != 1:
+    raise SystemExit("dag.go: expected the PR54 duplicate Generation field exactly once")
+dag_source = dag_source.replace(duplicate_field, "", 1)
+reset_block_start = "// Reset 对应 Steer：把一个步骤及其下游重置为 Pending，重新执行。"
+reset_block_end = "func (d *DAG) Reset(id string) {"
+start = dag_source.find(reset_block_start)
+end = dag_source.find(reset_block_end, start)
+if start < 0 or end < 0:
+    raise SystemExit("dag.go: could not isolate PR54 ResetWith implementation")
+dag_source = dag_source[:start] + dag_source[end:]
+dag_file.write_text(dag_source)
+
 replace_once(
     "plugins/orchestrate/dag/dag.go",
     "\taffected = append(affected, d.downstreamLocked(id)...)\n\tids := make([]string, 0, len(affected))",
