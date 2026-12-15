@@ -532,17 +532,17 @@ entries:
         cancellation; #122 adds real Linux/macOS host-sandbox acceptance. PR #122
         is a strict ancestor of this candidate, not a branch to replay.
       memory_index_code_sha: 44828b3ae567484735251836a19d26b00169548b
-      artifact_candidate_sha: c649ce1c678d71b443bdae34d81e2d2cca044147
+      artifact_candidate_sha: 9635d20f026e9a0e96ee325752e143a66569d12c
     disposition:
       type: semantic_port_onto_verified_runtime_stack
       candidate_pr: 126
       candidate_branch: integration/runtime-artifact-v1-stack
       target_base_branch: test/executor-host-runtime-acceptance
       target_base_sha: 215a6a81b756ef2eee27f81589f26ef141c21499
-      candidate_sha: c649ce1c678d71b443bdae34d81e2d2cca044147
-      commits_ahead: 109
+      candidate_sha: 9635d20f026e9a0e96ee325752e143a66569d12c
+      commits_ahead: 110
       commits_behind: 0
-      changed_paths: 63
+      changed_paths: 64
       integration_decisions:
         - "Preserves PR #122 dag_step_generations high-water ledger and ResetStepsWithDefinitions behavior."
         - "New Step dependency writes use versioned JSON arrays; legacy CSV rows remain readable, including definition-checked reset."
@@ -569,47 +569,50 @@ entries:
       previous_standard_ci_run: 49497211081
       previous_host_runtime_run: 49497211390
       previous_failed_standard_ci_run: 49489659699
-      exact_head_ci_run: 49499622548
-      exact_head_ci_status_at_update: success
-      host_runtime_run: 49499622516
-      host_runtime_status_at_update: success
-      host_runtime_linux_job: success
-      host_runtime_macos_job: success
+      exact_head_ci_run: 49500562330
+      exact_head_ci_status_at_update: pending
+      host_runtime_run: 49500562313
+      host_runtime_status_at_update: pending
       standard_ci_jobs_expected: 8
       host_runtime_jobs_expected: 2
-    status: VERIFIED_CANDIDATE
+    status: STAGED
     limitations:
-      - "Exact-head standard CI run 49499622548 passed 8/8, including full race tests, vet, command builds, Chromium E2E, and six platform cross-builds."
-      - "Exact-head host-runtime run 49499622516 passed 2/2: Linux Bubblewrap and macOS Seatbelt real isolation/cancellation checks."
+      - "Previous exact head c649ce1c678d71b443bdae34d81e2d2cca044147 passed standard CI 8/8 and host-runtime 2/2; that evidence does not certify the new head."
+      - "Current head 9635d20f026e9a0e96ee325752e143a66569d12c adds PR #114 terminal execution-view privacy/bounds regression coverage. Exact-head CI run 49500562330 and host-runtime run 49500562313 are pending."
       - "No real external Provider credentials are available in CI, so live multi-Agent Provider acceptance remains outstanding."
       - "Draft and unmerged. No merge to main; PR #125 remains open as independent provenance and is superseded as the cumulative integration target."
 
   - id: pr107-pr111-trace-replay-and-sqlite-regressions
     source:
-      prs: [107, 108, 109, 110, 111]
+      prs: [103, 105, 107, 108, 109, 110, 111, 114]
       heads:
+        pr103: de80789170af66beaa7da1cd76e3247b788165f5
+        pr105: 460c14a3179d4369a73c7773a119ebf23a9b0662
         pr107: 0c61bfa4f87e93b995c550630073d46dec66b588
         pr108: 3e433c384abae95106f248d1815c580f40d7f1ee
         pr109: b48391fce7a43193e7a1ecd5aeadd9acea7f144e
         pr110: 181b8fce0f1d663878bc766507deda2448ef4025
         pr111: b3fd5c27e7ffb317e15c7093dbed9e39d470f4d8
+        pr114: f8156d87127a12e1151c099a4e87520921a64bbc
     disposition:
       type: semantic_port_into_cumulative_candidate
       candidate_pr: 126
-      candidate_sha: c649ce1c678d71b443bdae34d81e2d2cca044147
+      candidate_sha: 9635d20f026e9a0e96ee325752e143a66569d12c
       slices:
+        - "PR #103: bounded local JSONL trace rotation and private file handling are already present through the selected #104/#106 ancestry."
+        - "PR #105: the 64 KiB JSONL exporter record cap is byte-identical in the candidate; its API privacy behavior is covered by the #108 port."
         - "PR #107: repeated legacy session-event migration and explicit-repair retry regression tests."
         - "PR #108: trace attribute filtering, bounded scalar values, secret redaction, and stable error classification."
         - "PR #109/#111: fail-closed replay guards for empty/duplicate call IDs, duplicate attempt starts/results, and reuse of resolved IDs."
         - "PR #110: concurrent JobEnd single-winner regression coverage."
+        - "PR #114: terminal execution-view failure-detail privacy, bounded final-report, and blocked-child privacy tests."
       evidence:
-        exact_head_ci_run: 49499622548
-        exact_head_ci_status: success
-        exact_head_ci_jobs_passed: 8
-        exact_head_host_runtime_run: 49499622516
-        exact_head_host_runtime_status: success
-        exact_head_host_runtime_jobs_passed: 2
-    status: VERIFIED_CANDIDATE
+        exact_head_ci_run: 49500562330
+        exact_head_ci_status: pending
+        exact_head_host_runtime_run: 49500562313
+        exact_head_host_runtime_status: pending
+    status: STAGED
     limitations:
-      - "These source PRs were semantically ported; their branches and PRs remain open as provenance. No wholesale branch merge or source PR closure."
+      - "The previous c649ce1c678d71b443bdae34d81e2d2cca044147 candidate passed 8/8 standard CI and 2/2 host-runtime checks; current head 9635d20f026e9a0e96ee325752e143a66569d12c awaits exact-head checks."
+      - "These source PRs were semantically ported or verified already present; their branches and PRs remain open as provenance. No wholesale branch merge or source PR closure."
       - "Verified candidate is Draft/unmerged and is not integrated into main."
