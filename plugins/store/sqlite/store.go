@@ -131,7 +131,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_users_name ON users(name);
 type Store struct{ DB *sql.DB }
 
 func Open(path string) (*Store, error) {
-	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"
+	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(ON)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -148,6 +148,14 @@ func Open(path string) (*Store, error) {
 	if err := ensureColumn(db, "steps", "generation", "INTEGER NOT NULL DEFAULT 0"); err != nil {
 		db.Close()
 		return nil, err
+	}
+	if err := ensureColumn(db, "steps", "depends_on_format", "TEXT NOT NULL DEFAULT 'legacy_csv'"); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("upgrade step dependency format: %w", err)
+	}
+	if err := ensureColumn(db, "jobs", "execution_mode", "TEXT NOT NULL DEFAULT 'live' CHECK (execution_mode IN ('live', 'archive'))"); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("upgrade job execution mode: %w", err)
 	}
 	if err := ensureJobWorkspaceColumns(db); err != nil {
 		db.Close()
@@ -174,6 +182,10 @@ func Open(path string) (*Store, error) {
 	if err := ensureSessionEventFTS(db); err != nil {
 		db.Close()
 		return nil, err
+	}
+	if err := ensureArtifactSchema(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("upgrade artifact schema: %w", err)
 	}
 	if _, err := db.Exec("CREATE INDEX IF NOT EXISTS idx_jobs_workspace_created ON jobs(workspace_id, created_at DESC)"); err != nil {
 		db.Close()
@@ -548,13 +560,16 @@ func (s *Store) SaveStepAtGeneration(job, id, agent, input, status, output, errM
 	if generation < 0 {
 		return fmt.Errorf("step generation must not be negative")
 	}
-	dep := strings.Join(dependsOn, ",")
+	dep, err := encodeStepDependencies(dependsOn)
+	if err != nil {
+		return err
+	}
 	// This is a compare-and-swap update, not an upsert. In particular, a Step
 	// removed by a concurrent replan must not be resurrected by an older
 	// execution generation.
 	result, err := s.DB.Exec(`UPDATE steps SET agent=?, input=?, status=?, output=?,
-		error=?, depends_on=?, updated_at=? WHERE job=? AND id=? AND generation=?`,
-		agent, input, status, output, errMsg, dep, time.Now().Unix(), job, id, generation)
+		error=?, depends_on=?, depends_on_format=?, updated_at=? WHERE job=? AND id=? AND generation=?`,
+		agent, input, status, output, errMsg, dep, stepDependencyFormatJSONArray, time.Now().Unix(), job, id, generation)
 	if err != nil {
 		return err
 	}
@@ -591,13 +606,17 @@ func (s *Store) ResetStepsWithDefinitions(job string, steps []dag.PlanStep) (map
 		}
 		seen[step.ID] = struct{}{}
 
-		var agent, input, dependsOn, status string
-		if err := tx.QueryRow(`SELECT agent,input,depends_on,status FROM steps WHERE job=? AND id=?`, job, step.ID).
-			Scan(&agent, &input, &dependsOn, &status); err != nil {
+		var agent, input, status, dependencyFormat string
+		var dependsOn sql.NullString
+		if err := tx.QueryRow(`SELECT agent,input,depends_on,depends_on_format,status FROM steps WHERE job=? AND id=?`, job, step.ID).
+			Scan(&agent, &input, &dependsOn, &dependencyFormat, &status); err != nil {
 			return nil, fmt.Errorf("inspect persisted Step %s before reset: %w", step.ID, err)
 		}
-		expectedDependsOn := strings.Join(step.DependsOn, ",")
-		if agent != step.Agent || input != step.Input || dependsOn != expectedDependsOn {
+		persistedDependencies, err := decodeStepDependencies(step.ID, dependsOn.String, dependencyFormat)
+		if err != nil {
+			return nil, fmt.Errorf("decode persisted Step %s before reset: %w", step.ID, err)
+		}
+		if agent != step.Agent || input != step.Input || !equalStepDependencies(persistedDependencies, step.DependsOn) {
 			return nil, fmt.Errorf("persisted Step %s definition differs from in-memory DAG", step.ID)
 		}
 		if status == "running" {
@@ -683,13 +702,17 @@ func (s *Store) ResetSteps(job string, ids []string) (map[string]int64, error) {
 }
 
 func (s *Store) SaveStep(job, id, agent, input, status, output, errMsg string, dependsOn []string) error {
-	dep := strings.Join(dependsOn, ",")
-	_, err := s.DB.Exec(`INSERT INTO steps(job,id,agent,input,status,output,error,depends_on,updated_at)
-		VALUES(?,?,?,?,?,?,?,?,?)
+	dep, err := encodeStepDependencies(dependsOn)
+	if err != nil {
+		return err
+	}
+	_, err = s.DB.Exec(`INSERT INTO steps(job,id,agent,input,status,output,error,depends_on,depends_on_format,updated_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(job,id) DO UPDATE SET agent=excluded.agent, input=excluded.input,
 		status=excluded.status, output=excluded.output, error=excluded.error,
-		depends_on=excluded.depends_on, updated_at=excluded.updated_at`,
-		job, id, agent, input, status, output, errMsg, dep, time.Now().Unix())
+		depends_on=excluded.depends_on, depends_on_format=excluded.depends_on_format,
+		updated_at=excluded.updated_at`,
+		job, id, agent, input, status, output, errMsg, dep, stepDependencyFormatJSONArray, time.Now().Unix())
 	return err
 }
 
@@ -713,18 +736,19 @@ func (s *Store) SavePlan(job string, plan []dag.PlanStep) error {
 		planByID[step.ID] = step
 	}
 
-	rows, err := tx.Query(`SELECT id,agent,input,depends_on,status,generation FROM steps WHERE job=?`, job)
+	rows, err := tx.Query(`SELECT id,agent,input,depends_on,depends_on_format,status,generation FROM steps WHERE job=?`, job)
 	if err != nil {
 		return fmt.Errorf("inspect existing DAG steps: %w", err)
 	}
 	type existingStep struct {
-		id, agent, input, dependsOn, status string
+		id, input, dependencyFormat, status string
+		agent, dependsOn                    sql.NullString
 		generation                          int64
 	}
 	var existing []existingStep
 	for rows.Next() {
 		var step existingStep
-		if err := rows.Scan(&step.id, &step.agent, &step.input, &step.dependsOn, &step.status, &step.generation); err != nil {
+		if err := rows.Scan(&step.id, &step.agent, &step.input, &step.dependsOn, &step.dependencyFormat, &step.status, &step.generation); err != nil {
 			rows.Close()
 			return fmt.Errorf("read existing DAG step: %w", err)
 		}
@@ -750,8 +774,12 @@ func (s *Store) SavePlan(job string, plan []dag.PlanStep) error {
 
 	for _, old := range existing {
 		step, retained := planByID[old.id]
-		dep := strings.Join(step.DependsOn, ",")
-		changed := retained && (old.agent != step.Agent || old.input != step.Input || old.dependsOn != dep)
+		oldDependencies, err := decodeStepDependencies(old.id, old.dependsOn.String, old.dependencyFormat)
+		if err != nil {
+			return fmt.Errorf("decode existing DAG step %s dependencies: %w", old.id, err)
+		}
+		changed := retained && (old.agent.String != step.Agent || old.input != step.Input ||
+			!equalStepDependencies(oldDependencies, step.DependsOn))
 		if !retained || changed {
 			if old.status == string(dag.Done) {
 				return fmt.Errorf("replan cannot remove or change completed step %s", old.id)
@@ -760,13 +788,22 @@ func (s *Store) SavePlan(job string, plan []dag.PlanStep) error {
 				return fmt.Errorf("advance generation for superseded step %s: %w", old.id, err)
 			}
 			if changed {
-				if _, err := tx.Exec(`UPDATE steps SET agent=?,input=?,status=?,output='',error='',depends_on=?,
-					generation=(SELECT generation FROM dag_step_generations WHERE job=? AND step_id=?),updated_at=?
+				dep, err := encodeStepDependencies(step.DependsOn)
+				if err != nil {
+					return fmt.Errorf("encode replacement step %s dependencies: %w", old.id, err)
+				}
+				// StepID is the stable logical slot. Keep the row and its Artifact
+				// provenance; the generation ledger distinguishes this new execution.
+				if _, err := tx.Exec(`UPDATE steps SET agent=?,input=?,status=?,output='',error='',
+					depends_on=?,depends_on_format=?,generation=(SELECT generation FROM dag_step_generations WHERE job=? AND step_id=?),updated_at=?
 					WHERE job=? AND id=?`,
-					step.Agent, step.Input, string(dag.Pending), dep, job, old.id, time.Now().Unix(), job, old.id); err != nil {
+					step.Agent, step.Input, string(dag.Pending), dep, stepDependencyFormatJSONArray,
+					job, old.id, time.Now().Unix(), job, old.id); err != nil {
 					return fmt.Errorf("replace superseded DAG step %s: %w", old.id, err)
 				}
 			} else {
+				// A removed logical slot may not be deleted while Artifact refs
+				// still point at it. The SQLite guard aborts this transaction.
 				if _, err := tx.Exec(`DELETE FROM steps WHERE job=? AND id=?`, job, old.id); err != nil {
 					return fmt.Errorf("remove superseded DAG step %s: %w", old.id, err)
 				}
@@ -775,22 +812,30 @@ func (s *Store) SavePlan(job string, plan []dag.PlanStep) error {
 	}
 
 	for _, step := range plan {
-		dep := strings.Join(step.DependsOn, ",")
-		_, err := tx.Exec(`INSERT INTO steps(job,id,agent,input,status,output,error,depends_on,generation,updated_at)
-			VALUES(?,?,?,?,?,?,?,?,COALESCE((SELECT generation FROM dag_step_generations WHERE job=? AND step_id=?),0),?)
+		dep, err := encodeStepDependencies(step.DependsOn)
+		if err != nil {
+			return fmt.Errorf("encode plan step %s dependencies: %w", step.ID, err)
+		}
+		_, err = tx.Exec(`INSERT INTO steps(job,id,agent,input,status,output,error,depends_on,depends_on_format,generation,updated_at)
+			VALUES(?,?,?,?,?,?,?,?,?,COALESCE((SELECT generation FROM dag_step_generations WHERE job=? AND step_id=?),0),?)
 			ON CONFLICT(job,id) DO NOTHING`,
-			job, step.ID, step.Agent, step.Input, string(dag.Pending), "", "", dep,
+			job, step.ID, step.Agent, step.Input, string(dag.Pending), "", "", dep, stepDependencyFormatJSONArray,
 			job, step.ID, time.Now().Unix())
 		if err != nil {
 			return fmt.Errorf("insert plan step %s: %w", step.ID, err)
 		}
 
-		var agent, input, dependsOn string
-		if err := tx.QueryRow(`SELECT agent,input,depends_on FROM steps WHERE job=? AND id=?`, job, step.ID).
-			Scan(&agent, &input, &dependsOn); err != nil {
+		var agent, input, dependencyFormat string
+		var dependsOn sql.NullString
+		if err := tx.QueryRow(`SELECT agent,input,depends_on,depends_on_format FROM steps WHERE job=? AND id=?`, job, step.ID).
+			Scan(&agent, &input, &dependsOn, &dependencyFormat); err != nil {
 			return fmt.Errorf("verify plan step %s: %w", step.ID, err)
 		}
-		if agent != step.Agent || input != step.Input || dependsOn != dep {
+		persistedDependencies, err := decodeStepDependencies(step.ID, dependsOn.String, dependencyFormat)
+		if err != nil {
+			return fmt.Errorf("verify plan step %s dependencies: %w", step.ID, err)
+		}
+		if agent != step.Agent || input != step.Input || !equalStepDependencies(persistedDependencies, step.DependsOn) {
 			return fmt.Errorf("persisted step %s conflicts with requested DAG plan", step.ID)
 		}
 	}
@@ -828,23 +873,24 @@ func (s *Store) ValidatePlan(job string, actualSteps int) error {
 }
 
 func (s *Store) LoadSteps(job string) (map[string]dag.StepRow, error) {
-	rows, err := s.DB.Query(`SELECT id, agent, input, status, output, error, depends_on, generation FROM steps WHERE job=?`, job)
+	rows, err := s.DB.Query(`SELECT id, agent, input, status, output, error, depends_on, depends_on_format, generation FROM steps WHERE job=?`, job)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := map[string]dag.StepRow{}
 	for rows.Next() {
-		var id, agent, input, status, output, errMsg, dep string
+		var id, input, status, dependencyFormat string
+		var agent, output, errMsg, dep sql.NullString
 		var generation int64
-		if err := rows.Scan(&id, &agent, &input, &status, &output, &errMsg, &dep, &generation); err != nil {
+		if err := rows.Scan(&id, &agent, &input, &status, &output, &errMsg, &dep, &dependencyFormat, &generation); err != nil {
 			return nil, err
 		}
-		var deps []string
-		if dep != "" {
-			deps = strings.Split(dep, ",")
+		dependencies, err := decodeStepDependencies(id, dep.String, dependencyFormat)
+		if err != nil {
+			return nil, err
 		}
-		out[id] = dag.StepRow{Agent: agent, Input: input, Status: status, Output: output, Error: errMsg, DependsOn: deps, Generation: generation}
+		out[id] = dag.StepRow{Agent: agent.String, Input: input, Status: status, Output: output.String, Error: errMsg.String, DependsOn: dependencies, Generation: generation}
 	}
 	return out, rows.Err()
 }
