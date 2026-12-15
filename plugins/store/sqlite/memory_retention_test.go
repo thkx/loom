@@ -25,6 +25,7 @@ func TestSessionEventRetentionIsWorkspaceScopedAndKeepsDerivedIndexConsistent(t 
 		{id: "job-running", workspace: "workspace-a"},
 		{id: "job-resumable", workspace: "workspace-a"},
 		{id: "job-failed-step", workspace: "workspace-a"},
+		{id: "job-failed-no-steps", workspace: "workspace-a"},
 		{id: "job-running-step", workspace: "workspace-a"},
 		{id: "job-archive", workspace: "workspace-a"},
 	} {
@@ -40,6 +41,9 @@ func TestSessionEventRetentionIsWorkspaceScopedAndKeepsDerivedIndexConsistent(t 
 	}
 	if err := store.JobEnd("job-failed-step", "failed", 0, nil, "step failed"); err != nil {
 		t.Fatalf("fail job with failed step: %v", err)
+	}
+	if err := store.JobEnd("job-failed-no-steps", "failed", 0, nil, "provider failed before plan"); err != nil {
+		t.Fatalf("fail job without steps: %v", err)
 	}
 	if err := store.JobEnd("job-running-step", "done", 0, nil, ""); err != nil {
 		t.Fatalf("complete job with stale running step: %v", err)
@@ -81,6 +85,7 @@ func TestSessionEventRetentionIsWorkspaceScopedAndKeepsDerivedIndexConsistent(t 
 		{ID: "event-running", SessionID: "job-running:session", Seq: 0, Kind: "tool_call", Time: cutoff.Add(-time.Hour), Payload: `{"text":"active job history"}`},
 		{ID: "event-resumable", SessionID: "job-resumable:session", Seq: 0, Kind: "tool_call", Time: cutoff.Add(-time.Hour), Payload: `{"text":"pending job resume history"}`},
 		{ID: "event-failed-step", SessionID: "job-failed-step:session", Seq: 0, Kind: "tool_call", Time: cutoff.Add(-time.Hour), Payload: `{"text":"failed step resume history"}`},
+		{ID: "event-failed-no-steps", SessionID: "job-failed-no-steps:session", Seq: 0, Kind: "tool_call", Time: cutoff.Add(-time.Hour), Payload: `{"text":"failed single-agent replay history"}`},
 		{ID: "event-running-step", SessionID: "job-running-step:session", Seq: 0, Kind: "tool_call", Time: cutoff.Add(-time.Hour), Payload: `{"text":"running step resume history"}`},
 		// An orphan event has no reliable workspace owner and must not be pruned.
 		{ID: "event-orphan", SessionID: "missing-job:session", Seq: 0, Kind: "tool_call", Time: cutoff.Add(-time.Hour), Payload: `{"text":"orphan retention marker"}`},
@@ -108,7 +113,7 @@ func TestSessionEventRetentionIsWorkspaceScopedAndKeepsDerivedIndexConsistent(t 
 		t.Fatalf("deleted %d events, want 2", deleted)
 	}
 
-	for _, id := range []string{"event-new-a", "event-at-cutoff", "event-old-b", "event-running", "event-resumable", "event-failed-step", "event-running-step", "event-orphan"} {
+	for _, id := range []string{"event-new-a", "event-at-cutoff", "event-old-b", "event-running", "event-resumable", "event-failed-step", "event-failed-no-steps", "event-running-step", "event-orphan"} {
 		var count int
 		if err := store.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM session_events WHERE id=?", id).Scan(&count); err != nil {
 			t.Fatalf("count raw event %s: %v", id, err)
