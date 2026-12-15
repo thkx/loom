@@ -157,8 +157,49 @@ func ensureArtifactSchema(db *sql.DB) error {
 		);
 		CREATE INDEX IF NOT EXISTS idx_artifact_memory_policy_enabled
 			ON artifact_memory_index_policy(workspace_id, enabled, updated_at);
+		CREATE TABLE IF NOT EXISTS artifact_memory_search_projection (
+			rowid INTEGER PRIMARY KEY,
+			workspace_id TEXT NOT NULL,
+			ref_id TEXT NOT NULL,
+			sha256 TEXT NOT NULL,
+			source_path TEXT NOT NULL,
+			file_name TEXT NOT NULL,
+			policy_version INTEGER NOT NULL CHECK(policy_version > 0),
+			content TEXT NOT NULL,
+			updated_at INTEGER NOT NULL,
+			UNIQUE(workspace_id, ref_id),
+			FOREIGN KEY(workspace_id, ref_id)
+				REFERENCES artifact_refs(workspace_id, id) ON DELETE CASCADE
+		);
+		CREATE INDEX IF NOT EXISTS idx_artifact_memory_projection_workspace
+			ON artifact_memory_search_projection(workspace_id, ref_id);
+		CREATE VIRTUAL TABLE IF NOT EXISTS artifact_memory_search_fts USING fts5(
+			source_path,
+			file_name,
+			content,
+			content='artifact_memory_search_projection',
+			content_rowid='rowid',
+			tokenize='trigram'
+		);
+		CREATE TRIGGER IF NOT EXISTS artifact_memory_projection_ai
+		AFTER INSERT ON artifact_memory_search_projection BEGIN
+			INSERT INTO artifact_memory_search_fts(rowid,source_path,file_name,content)
+			VALUES(new.rowid,new.source_path,new.file_name,new.content);
+		END;
+		CREATE TRIGGER IF NOT EXISTS artifact_memory_projection_ad
+		AFTER DELETE ON artifact_memory_search_projection BEGIN
+			INSERT INTO artifact_memory_search_fts(artifact_memory_search_fts,rowid,source_path,file_name,content)
+			VALUES('delete',old.rowid,old.source_path,old.file_name,old.content);
+		END;
+		CREATE TRIGGER IF NOT EXISTS artifact_memory_projection_au
+		AFTER UPDATE ON artifact_memory_search_projection BEGIN
+			INSERT INTO artifact_memory_search_fts(artifact_memory_search_fts,rowid,source_path,file_name,content)
+			VALUES('delete',old.rowid,old.source_path,old.file_name,old.content);
+			INSERT INTO artifact_memory_search_fts(rowid,source_path,file_name,content)
+			VALUES(new.rowid,new.source_path,new.file_name,new.content);
+		END;
 	`); err != nil {
-		return fmt.Errorf("create artifact memory indexing policy: %w", err)
+		return fmt.Errorf("create artifact memory search projection: %w", err)
 	}
 	return nil
 }
