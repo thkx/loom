@@ -1656,3 +1656,16 @@ First-pass source/test comparison against PR #126 exact code head `4ba53311d5163
 No missing regression test was found in this subset. Treat #105/#108 as one consolidated privacy lineage, not two independent ports. This is source/test audit only; current-head CI is not complete and no real Provider/multi-Agent acceptance is implied. Full open-PR review remains in progress.
 
 Ledger detail commit: 8a24fac175ad3d00843202041fce9a683eed450e.
+
+
+## 6.50 Open PRs #119–#121 acceptance/reliability reconciliation (2026-12-16)
+
+| PR | Scope | PR #126 candidate evidence |
+|---|---|---|
+| #119 | MCP duplicate server registration | Both duplicate-name and concurrent single-winner regression tests are present; rejected connection is closed without replacing the original. |
+| #120 | Sandbox process-tree cancellation | Descendant-cancellation test present in both Bubblewrap and Seatbelt; cancellation kills the process group. |
+| #121 | Queue Worker → App integration | Full SQLite reserve → Worker claim/lease → App execution → durable result/session test is present. |
+
+The #121 test initially arrived with 133 literal diff `+` prefixes. The format gate caught it on intermediate SHA `43cb315e...`; the prefixes were removed in `de752c303de83eef3652fd58c06ea3f90a207fd9`, and raw source was verified clean. Exact-head CI `49585136510` passes formatting; Vet/race/browser/cross-build jobs remain in progress. Host Runtime `49585136488`: Bubblewrap running, Seatbelt queued. No merge or full acceptance claimed.
+
+Ledger detail commit: 452983f9aed5f3398dc494c3bc428dd9a44cf289.
