@@ -1,0 +1,63 @@
+name: Executor host runtime acceptance
+
+on:
+  pull_request:
+    branches:
+      - main
+      - 'fix/**'
+      - 'test/**'
+      - 'feat/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: executor-host-runtime-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bubblewrap-linux:
+    name: Real bubblewrap runtime (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install bubblewrap
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          command -v bwrap
+          bwrap --version
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Verify real bubblewrap isolation and cancellation
+        run: go test -race ./plugins/exec/bwrap -run '^TestHostRuntimeCancellationKillsDescendantProcesses$' -count=1
+
+  seatbelt-macos:
+    name: Real Seatbelt runtime (macOS)
+    runs-on: macos-14
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Verify sandbox-exec is available
+        run: |
+          command -v sandbox-exec
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Verify real Seatbelt isolation and cancellation
+        run: go test -race ./plugins/exec/seatbelt -run '^TestHostRuntimeCancellationKillsDescendantProcesses$' -count=1
