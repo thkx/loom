@@ -1,6 +1,6 @@
 # RAW-RAG 记忆系统设计
 
-> 状态：R2 第一版 workspace-scoped 词法检索已实现，并接入 coder/researcher Agent；已加入相邻事件扩展、去重、字符预算和检索 trace。R1 数据治理与 R2 离线质量评测仍未完成。本文区分已实现能力和明确未实现项。
+> 状态（2026-12-16）：PR #126 候选已实现 workspace-scoped RAW-RAG 词法检索、strict-first/pairwise fallback、CJK trigram 查询、相邻事件扩展、去重、字符预算和检索 trace；增加了 task-derived P@3/Recall@3/MRR@3 确定性 smoke evaluation。真实任务标注集与检索质量验收仍未完成。Artifact V1 已有内容寻址 Blob、workspace-scoped provenance Ref、bounded read 和 metadata-only search；Artifact body 尚未接入 Agent `memory_search`。PR #126 仍为 Draft，候选能力不等于合并或产品验收。
 
 ## 1. 目标与原则
 
@@ -23,8 +23,8 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 | SQLite `jobs` | 保存任务标题、状态、结果、错误、workspace_id 和规范化 workspace_path | 任务级元数据，状态字段可变，不是只追加事件日志；workspace_id 由 CLI 对规范化工作区绝对路径做 SHA-256 得到 |
 | SQLite `steps` | 保存 DAG 步骤的 Agent、原始输入、依赖、状态和结果 | 执行结构和恢复检查点 |
 | `FactStore` / `facts` 表 | 按 job 隔离的版本化键值黑板 | 任务内临时共享状态，不等同跨 job 长期记忆 |
-| 工作区文件工具 | 读写当前工作区文件 | 当前没有独立的不可变 artifact archive；部分内容会通过工具事件进入 session log |
-| Retrieval / FTS / Embedding | 已实现 workspace-scoped FTS5/trigram 原始事件检索与只读 `memory_search` Agent 工具；Embedding 尚未实现 | 基础跨 job 词法检索已可用；上下文扩展、检索追踪和语义检索仍待完善 |
+| Artifact V1 | 内容寻址 Blob、workspace-scoped Ref/provenance、显式 capture/import、bounded read、metadata-only search | 已有独立不可变 artifact archive；Artifact body 尚未进入 `memory_search`，不得把 metadata search 描述成内容检索 |
+| Retrieval / FTS / Embedding | workspace-scoped redacted projection + FTS5/trigram；strict-first 与 bounded pairwise fallback；CJK overlapping trigram；只读 `memory_search`；Embedding 尚未实现 | 已有确定性 P@3/Recall@3/MRR@3 smoke evaluation；真实任务标注评测、Artifact body retrieval 和是否需要语义检索仍待决 |
 
 会话事件日志是已有 raw 记录基础，不应再复制一份内容相同的“总记忆表”。任务状态表和事实黑板也不应被误认为原始会话档案。
 
