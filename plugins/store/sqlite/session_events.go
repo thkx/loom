@@ -35,12 +35,6 @@ func appendEventTx(tx *sql.Tx, e eventlog.Row) error {
 	return appendEventTxExec(context.Background(), tx, nil, nil, e)
 }
 
-// appendEventTxPrepared reuses statements prepared for the enclosing import
-// transaction instead of preparing the same INSERTs for every event.
-func appendEventTxPrepared(ctx context.Context, raw, projection *sql.Stmt, e eventlog.Row) error {
-	return appendEventTxExec(ctx, nil, raw, projection, e)
-}
-
 func appendEventTxExec(ctx context.Context, tx *sql.Tx, raw, projection *sql.Stmt, e eventlog.Row) error {
 	ts := e.Time
 	if ts.IsZero() {
