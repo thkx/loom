@@ -1944,3 +1944,19 @@ Focused candidate/source reconciliation found:
 - #44 is not merged wholesale. Its relevant reliability behavior was reconciled individually; its raw branch remains a separate provenance source.
 
 New retrieval candidate head: `fa816660ea05bbb81fa151ce637f0eb0e1f2d96f`. The first exact-head CI attempt on predecessor `0a57eaf152450746c92e6ea65afe58b56fadb448` stopped at gofmt only (`memory_index_test.go`: one extra blank line and one field-alignment correction); both were corrected in `fa816660ea05bbb81fa151ce637f0eb0e1f2d96f`. Exact-head Standard CI run `49673439539` is in progress; Host Runtime run `49673439595` has Linux Bubblewrap in progress and macOS Seatbelt queued. No pass is claimed for this head. PR #126 remains Draft/Open/unmerged; main unchanged.
+
+
+## 6.67 Runtime / Memory / Artifact / Multi-Agent architecture-boundary audit (2026-12-16)
+
+Added `docs/ARCHITECTURE_BOUNDARIES_AUDIT.md` after inspecting the exact PR #126 candidate tree and key implementation paths.
+
+Decision: the code is not four unrelated systems and package count alone is not a defect. Shared Job identity, Session Event Log, SQLite persistence, JobLock, and read-only ExecutionView form a coherent substrate. Runtime, DAG, delegation, Worker, Memory, and Artifact have distinct responsibilities that should not be mechanically collapsed.
+
+The concrete gaps are cross-boundary:
+- Agent memory retrieval currently searches redacted session-event projections; Artifact search is metadata-only and Artifact bytes require explicit bounded reads. Artifact content is not yet a first-class source in memory_search.
+- Runtime execution semantics are distributed across Job lifecycle, session/event replay, optional DAG, per-invocation delegation graphs, Worker dispatch, and ExecutionView. Their distinction needs one canonical architecture/ownership map.
+- The top-level loop App remains a large integration coordinator; only extract responsibilities where a stable seam exists and one lifecycle owner is preserved.
+- Plugin extension is mixed: Tool/AgentDef use Slots, while several core dependencies use constructor injection. This is not a reason to route everything through a universal Slot mechanism.
+- Existing design documents contain stale status statements (e.g. artifact archive absent, list_agents awaiting integration, plugin isolation described as design-only despite later implementation notes).
+
+No wholesale rewrite, package consolidation, generic Workflow DSL, memory microservice, vector DB, or recursive/multi-user/distributed Agent expansion is recommended. Next steps: reconcile docs, create a source-of-truth/derived-projection ownership matrix, define an explicit Artifact-to-Memory indexing policy, then continue acceptance gates. This is an architecture audit, not a claim of product acceptance.
