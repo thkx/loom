@@ -1226,12 +1226,30 @@ Corrected head: `9f8b98f524f65e76163992ace8fc6325ff897051`. The PR #126 API snap
 
 ## 6.21 Memory import and Artifact product-surface boundary (2026-12-15)
 
-The open-PR inventory confirms a separate history-import stack that must not be conflated with PR #126's Artifact V1 storage candidate:
+The open-PR inventory identified a separate history-import stack. Its V2/V3 contracts have now been semantically ported into PR #126 alongside the Artifact V1 storage candidate:
 
 - PR #10–#14 establish archive execution-mode isolation, archive-aware retention, Memory Export V3 provenance, streaming preflight validation, and transactional read-only history import.
 - PR #27 adds the user-facing `loom memory import` CLI on top of PR #14; it requires an explicit existing destination workspace and delegates to the bounded spool/preflight/atomic apply path.
 - PR #23 is an older divergent CLI candidate; its own PR notes say it is behind the current PR #14 importer and must not be merged independently.
 - PR #24 separately hardens atomic export publication.
-- PR #126 does not contain this V2/V3 import CLI stack. Its Artifact V4 archive semantics require a separate framed parser while preserving the same two-pass, same-spool, transaction-safe import model. The Artifact V1 storage candidate also still has no user-facing capture/read workflow.
+- PR #126 now contains the V2/V3 Store import, explicit-destination CLI, atomic V2/V3 export publication, archive-aware retention/recovery, and the Artifact V1/V4 storage contract. Artifact V4 remains a separate archive format; the current candidate still has no user-facing Artifact capture/read workflow.
 
-**Decision:** preserve the Memory Import CLI and its archive safety work as a distinct product-surface integration family. Do not transplant the older V2/V3 CLI into the Artifact V4 path as-is, and do not call the current Artifact candidate user-facing complete. After PR #126's exact-head CI passes, audit #10–#14/#27/#24 against the current Runtime/Memory/Artifact schema, then design one coherent archive/import surface that keeps V2/V3 compatibility and adds V4 explicitly. Keep source PRs open until their logic is reconciled and validated.
+**Decision:** retain V2/V3 as the explicit legacy Memory-history format and Artifact V4 as a distinct Artifact archive contract. The two formats share safety principles (bounded spool, complete preflight, same-spool replay, transactional apply) but are not conflated. PR #10–#14/#27/#24 source PRs remain open as provenance; no wholesale branch merge or source PR closure is performed.
+
+
+## 6.22 Memory import integration and archive recovery safety (2026-12-15)
+
+Semantically ported the PR #10–#14/#24/#27 history-import contracts into the current Runtime + Memory + Artifact cumulative candidate:
+- Store.ImportWorkspace: bounded 512 MiB private spool, streaming preflight, same-spool replay/revalidation, explicit empty destination, global ID/orphan collision checks in bounded batches, transaction-scoped raw event + redacted projection writes, count verification, rollback on failure, and cancellation checks.
+- loom memory import: requires explicit existing destination directory and archive path; Ctrl-C cancels the operation.
+- Memory Export is now V3 and includes source execution_mode provenance. Imported jobs are always forced to archive, regardless of source mode/status.
+- V2/V3 export preserves legacy dependency representation only when conversion from structured JSON dependency arrays is lossless; comma-containing dependency IDs fail closed.
+- Memory Export file publication now uses a private synced temporary file and atomic no-replace publication.
+- Archive-aware retention was already present; a new audit found crash recovery still mutated archive-mode Jobs. Both RecoverJob and database-wide Recover now filter to execution_mode='live'; regression tests assert archive history remains unchanged and live recovery still works.
+- DAG construction rejects empty/whitespace/NUL Job and Step IDs and Job IDs containing the reserved colon delimiter. Import ownership lookup indexes for usage/decisions are present.
+
+Current PR #126 head: fb5c983534307f906f6229c893a457711e6420e3, 55 commits ahead / 0 behind PR #122 base, 43 changed paths. Exact-head CI was automatically triggered:
+- Standard CI: run 49491890391 — in progress at this update.
+- Real host-runtime acceptance: run 49491890462 — queued at this update.
+
+The previous corrected candidate head 9f8b98f524f65e76163992ace8fc6325ff897051 passed 8/8 standard CI and 2/2 host-runtime jobs. That evidence does not certify the current head. Current candidate remains STAGED until exact-head CI and host-runtime acceptance both pass. Draft/unmerged; no mainline merge.
