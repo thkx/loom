@@ -672,6 +672,6 @@ This resolves the current integration gate without a speculative schema/archive 
 - Read checks the stored size and SQLite BLOB byte length before loading payload bytes, enforces the caller's positive limit, and verifies SHA-256 after loading.
 - Search is workspace-scoped and metadata-only; it returns bounded hits and never reads Blob payloads. Its limit bounds results, not total rows scanned.
 - Initial Read/Search-only exact-head CI run `49476359472` passed 8/8, including race tests, native macOS tests, and six cross-builds.
-- The candidate now adds SQLite BEFORE DELETE guards for Job/Step provenance owners and reorders workspace purge to remove refs/blobs first. The latest eight-file exact-head CI run `49477220009` is pending.
+- The candidate now adds SQLite BEFORE DELETE guards for Job/Step provenance owners and reorders workspace purge to remove refs/blobs first. The eight-file lifecycle candidate initially hit a gofmt-only failure in run `49477220009`; the extra blank line was corrected. Current nine-commit head `7e78000b48281e024f99e83a89a9a0cfd2a64bd1` passed exact-head CI run `49477470505` (8/8).
 - A follow-up integration check against #106 must prove SavePlan fails closed when a replan would delete a Step still referenced by an Artifact Ref.
 - This does not authorize integration/merge.
