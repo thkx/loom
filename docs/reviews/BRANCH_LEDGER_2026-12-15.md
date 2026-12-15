@@ -225,3 +225,16 @@ The following closed-unmerged PRs received a source/test-level comparison agains
 - The intermediate CI run 49581737364 was on exact head 8fa1ce03f9738732c0b211c51de11e9fe302b694 and failed the changed-Go-file gofmt gate for spacing/blank-line differences in the three newly changed Go files. Host Runtime run 49581737323 passed both Linux Bubblewrap and macOS Seatbelt on that intermediate head.
 - Formatting and CLI usage-line corrections were committed sequentially; current PR #126 head is 4ba53311d516344e74350367d20a361dcb63c782.
 - Exact-head Standard CI run 49582391132 is queued; exact-head Host Runtime run 49582391284 has Linux Bubblewrap in progress and macOS Seatbelt queued. No exact-head pass is claimed yet.
+
+
+### Delegation contract lineage check (closed PRs #45, #48, #49, #50)
+
+- The historical PR family introduces a versioned parent/child delegation contract, durable child execution records, validated terminal reports, and model-issued tool-call identity propagation.
+- The current PR #126 candidate contains the delegation contract package, SQLite delegation persistence, API context accessors, API context tests, and session tool-context propagation tests. The inspected candidate files include plugins/orchestrate/delegation/contract.go, plugins/store/sqlite/delegations.go, kernel/api/context_test.go, and kernel/session/tool_context_test.go.
+- This is a first-pass family-level presence check. It does not yet establish that every historical edge-case assertion across all four PR diffs is preserved; detailed assertion-by-assertion review remains open.
+
+### Current exact-head CI progress
+
+- PR #126 exact head: 4ba53311d516344e74350367d20a361dcb63c782.
+- Standard CI run 49582391132: formatting SUCCESS, Vet SUCCESS, merge-tree audit SUCCESS, five platform cross-builds completed successfully; race tests, Chromium E2E, and linux-arm64 were still running at the last poll.
+- Host Runtime run 49582391284: Linux Bubblewrap SUCCESS; macOS Seatbelt still queued at the last poll.
