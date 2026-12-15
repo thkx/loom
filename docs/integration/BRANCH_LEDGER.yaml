@@ -571,15 +571,16 @@ entries:
       previous_host_runtime_run: 49500562313
       previous_host_runtime_status: success
       exact_head_ci_run: 49501486649
-      exact_head_ci_status_at_update: in_progress
+      exact_head_ci_status: success
+      exact_head_ci_jobs: 8/8
       host_runtime_run: 49501486604
-      host_runtime_status_at_update: pending
+      host_runtime_status: success
+      host_runtime_jobs: 2/2
       standard_ci_jobs_expected: 8
       host_runtime_jobs_expected: 2
-    status: STAGED
+    status: VERIFIED_CANDIDATE
     limitations:
-      - "Previous exact head c649ce1c678d71b443bdae34d81e2d2cca044147 passed standard CI 8/8 and host-runtime 2/2; that evidence does not certify the new head."
-      - "Head 9635d20f026e9a0e96ee325752e143a66569d12c passed exact-head standard CI 8/8 and host-runtime 2/2. Current head 5d8539cb647975171f171912aefc5a3008e2a375 adds explicit trace attribute filtering for api_key, access-key, and cookie fields; exact-head CI run 49501486649 and host-runtime run 49501486604 are pending."
+      - "Exact-head CI and host-runtime checks certify candidate SHA 5d8539cb647975171f171912aefc5a3008e2a375 only; later code changes require fresh exact-head checks."
       - "No real external Provider credentials are available in CI, so live multi-Agent Provider acceptance remains outstanding."
       - "Draft and unmerged. No merge to main; PR #125 remains open as independent provenance and is superseded as the cumulative integration target."
 
@@ -608,12 +609,12 @@ entries:
         - "PR #110: concurrent JobEnd single-winner regression coverage."
         - "PR #114: terminal execution-view failure-detail privacy, bounded final-report, and blocked-child privacy tests."
       evidence:
-        exact_head_ci_run: 49500562330
-        exact_head_ci_status: in_progress
+        exact_head_ci_run: 49501486649
+        exact_head_ci_status: success
         exact_head_host_runtime_run: 49501486604
-        exact_head_host_runtime_status: pending
-    status: STAGED
+        exact_head_host_runtime_status: success
+    status: VERIFIED_CANDIDATE
     limitations:
-      - "Previous head 9635d20f026e9a0e96ee325752e143a66569d12c passed 8/8 standard CI and 2/2 host-runtime checks; current head 5d8539cb647975171f171912aefc5a3008e2a375 awaits exact-head checks."
+      - "These source PRs were semantically ported or verified already present; their branches and PRs remain open as provenance. No wholesale branch merge or source PR closure."
       - "These source PRs were semantically ported or verified already present; their branches and PRs remain open as provenance. No wholesale branch merge or source PR closure."
       - "Verified candidate is Draft/unmerged and is not integrated into main."
