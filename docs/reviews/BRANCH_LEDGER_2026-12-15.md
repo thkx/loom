@@ -199,3 +199,22 @@ Compared branch tips against the cumulative Runtime/Artifact candidate and inspe
 - Host Runtime run `49579023289`: both Linux Bubblewrap and macOS Seatbelt SUCCESS on this exact head.
 - Standard CI run `49579023178`: still in progress at this snapshot; merge-tree audit job SUCCESS; formatting correction is included. Do not mark full CI complete until Go checks, race tests, Chromium E2E, and remaining cross-builds finish.
 - Previous SHA `54ef768623e7f34f4995550d4708e3d6d8b2b49c` failed the gofmt gate only; the Host Runtime run on that SHA passed. That SHA is superseded by the formatted head above.
+
+
+## Closed-PR semantic audit follow-up (2026-12-15)
+
+The following closed-unmerged PRs received a source/test-level comparison against PR #126. Their branches remain preserved; ported means relevant behavior and regression coverage are present in the candidate, not that the historical PR was merged.
+
+| Historical PR | Source finding | Candidate disposition |
+|---|---|---|
+| #57 tool-round side-effect serialization | Historical patch requires explicit ReadOnly for parallel execution; unknown and non-read-only tools serialize even when policy says Allow. Candidate had retained only Confirm/Irreversible checks. | Missing behavior restored in PR #126 kernel/session/loop.go; regression tests cover serial side-effecting tools and concurrent explicitly read-only tools. |
+| #117 incomplete-tool diagnostics | Candidate already retains diagnostic output when a tool returns an error, logs it with completed=false, and includes TestExecToolPreservesDiagnosticsWhenOutcomeIsUnknown. | Already semantically represented; no additional port needed. |
+| #8 workspace session-event retention | Candidate already had transactional workspace-scoped retention storage, including active/resumable-job protection and projection cleanup, but CLI dispatch and operator-facing documentation were absent. | Added loom memory prune-events with dry-run default and explicit -apply, a CLI regression test for dry-run/workspace scope/projection cleanup, and documented the scope boundary in docs/MEMORY_RAW_RAG.md. |
+
+### Latest candidate work and verification
+
+- PR #126 added the #57 serialization fix in commit 30f6cfaea1234cedd27f64e7d36872cdbe9091d4; concurrency regression coverage was added and then gofmt-corrected. Latest head at this ledger update: 8fa1ce03f9738732c0b211c51de11e9fe302b694.
+- PR #126 also ports the #8 retention CLI/docs/tests in commits b4ed5af2385ccffcb3d3ec84455a27fbdab4c9b4, 619d836acb01ca9bcb57e8dd3df5fd1e0dbc7f78, 1084d899b05b83d3cda323babf7e3a61642d4c89, and follow-up formatting/line-break corrections 554962c65ebe70fe04b5e1689e5d5c18c323fb11 and 18f93026f4a88b9f80578b4a770d69c3878dd764.
+- CI run 49581536131 on intermediate head 18f93026f4a88b9f80578b4a770d69c3878dd764 caught gofmt differences in the new tool-concurrency test. That intermediate head is superseded.
+- Current exact-head CI run 49581737364 and Host Runtime run 49581737323 are in progress for 8fa1ce03f9738732c0b211c51de11e9fe302b694. The merge-tree audit job in CI has passed; other checks have not yet completed.
+- This is a focused audit of three more closed PRs, not completion of the 22 closed-unmerged PR review or the 126-PR semantic audit. No PRs were merged/closed and no branches were deleted.
