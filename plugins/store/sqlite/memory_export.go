@@ -67,6 +67,30 @@ type memoryExportStep struct {
 	UpdatedAt int64  `json:"updated_at"`
 }
 
+type memoryExportArchiveWriter struct {
+	writer io.Writer
+	written int64
+	maxBytes int64
+}
+
+func (w *memoryExportArchiveWriter) Write(p []byte) (int, error) {
+	if w.maxBytes < 0 || int64(len(p)) > w.maxBytes-w.written {
+		return 0, fmt.Errorf("memory export archive exceeds %d-byte limit", w.maxBytes)
+	}
+	n, err := w.writer.Write(p)
+	w.written += int64(n)
+	if err == nil && n != len(p) { return n, io.ErrShortWrite }
+	return n, err
+}
+
+func writeMemoryExportDataRecord(w io.Writer, records *int, record any) error {
+	if records == nil { return errors.New("memory export record counter is required") }
+	if *records >= memoryImportMaxRecords { return fmt.Errorf("memory export exceeds %d-record limit", memoryImportMaxRecords) }
+	if err := writeMemoryExportRecord(w, record); err != nil { return err }
+	*records = *records + 1
+	return nil
+}
+
 // memoryExportLineWriter enforces the importer's per-record bound without
 // buffering a second copy of the encoded record.
 type memoryExportLineWriter struct {
@@ -138,7 +162,7 @@ type memoryExportEvent struct {
 // excluded because it is derived data and can be rebuilt from the raw event records.
 func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath string, w io.Writer) (ExportSummary, error) {
 	var summary ExportSummary
-	if strings.TrimSpace(workspaceID) == "" {
+	if strings.TrimSpace(workspaceID) == "" || strings.ContainsRune(workspaceID, '\x00') {
 		return summary, errors.New("workspace_id is required")
 	}
 	if w == nil {
@@ -151,9 +175,14 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath 
 	}
 	defer tx.Rollback()
 
+	archiveWriter := &memoryExportArchiveWriter{writer: w, maxBytes: memoryImportMaxArchiveBytes}
 	hasher := sha256.New()
-	hashedWriter := io.MultiWriter(w, hasher)
+	hashedWriter := io.MultiWriter(archiveWriter, hasher)
 	records := 1 // header
+	var identityBudget memoryImportIdentityBudget
+	if err := identityBudget.add(workspaceID); err != nil {
+		return summary, fmt.Errorf("memory export workspace identity: %w", err)
+	}
 	if err := writeMemoryExportRecord(hashedWriter, memoryExportHeader{
 		Type: "header", Version: 3, WorkspaceID: workspaceID,
 		WorkspacePath: workspacePath, ExportedAt: time.Now().UTC(),
@@ -180,6 +209,10 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath 
 			jobs.Close()
 			return summary, fmt.Errorf("job %q has invalid identity for memory export", job.ID)
 		}
+		if err := identityBudget.add(job.ID); err != nil {
+			jobs.Close()
+			return summary, fmt.Errorf("job %q: %w", job.ID, err)
+		}
 		if errMsg.Valid {
 			job.Error = errMsg.String
 		}
@@ -190,12 +223,11 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath 
 			ended := endedAt.Int64
 			job.EndedAt = &ended
 		}
-		if err := writeMemoryExportRecord(hashedWriter, memoryExportRecord{Type: "job", Job: &job}); err != nil {
+		if err := writeMemoryExportDataRecord(hashedWriter, &records, memoryExportRecord{Type: "job", Job: &job}); err != nil {
 			jobs.Close()
 			return summary, fmt.Errorf("write job %s: %w", job.ID, err)
 		}
 		summary.Jobs++
-		records++
 	}
 	if err := jobs.Err(); err != nil {
 		jobs.Close()
@@ -224,6 +256,10 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath 
 			steps.Close()
 			return summary, fmt.Errorf("step %q/%q has invalid identity for memory export", step.Job, step.ID)
 		}
+		if err := identityBudget.add(step.Job, step.ID); err != nil {
+			steps.Close()
+			return summary, fmt.Errorf("step %q/%q: %w", step.Job, step.ID, err)
+		}
 		if agent.Valid {
 			step.Agent = agent.String
 		}
@@ -243,12 +279,11 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath 
 			return summary, err
 		}
 		step.DependsOn = legacy
-		if err := writeMemoryExportRecord(hashedWriter, memoryExportRecord{Type: "step", Step: &step}); err != nil {
+		if err := writeMemoryExportDataRecord(hashedWriter, &records, memoryExportRecord{Type: "step", Step: &step}); err != nil {
 			steps.Close()
 			return summary, fmt.Errorf("write step %s/%s: %w", step.Job, step.ID, err)
 		}
 		summary.Steps++
-		records++
 	}
 	if err := steps.Err(); err != nil {
 		steps.Close()
@@ -283,12 +318,15 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath 
 			events.Close()
 			return summary, fmt.Errorf("session event %q has invalid identity or timestamp for memory export", event.ID)
 		}
-		if err := writeMemoryExportRecord(hashedWriter, memoryExportRecord{Type: "session_event", Event: &event}); err != nil {
+		if err := identityBudget.add(event.ID, event.SessionID); err != nil {
+			events.Close()
+			return summary, fmt.Errorf("session event %q: %w", event.ID, err)
+		}
+		if err := writeMemoryExportDataRecord(hashedWriter, &records, memoryExportRecord{Type: "session_event", Event: &event}); err != nil {
 			events.Close()
 			return summary, fmt.Errorf("write session event %s: %w", event.ID, err)
 		}
 		summary.Events++
-		records++
 	}
 	if err := events.Err(); err != nil {
 		events.Close()
@@ -301,9 +339,7 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath 
 	if err := tx.Commit(); err != nil {
 		return summary, err
 	}
-	trailer := json.NewEncoder(w)
-	trailer.SetEscapeHTML(false)
-	if err := trailer.Encode(memoryExportRecord{Type: "checksum", Checksum: &memoryExportChecksum{
+	if err := writeMemoryExportRecord(archiveWriter, memoryExportRecord{Type: "checksum", Checksum: &memoryExportChecksum{
 		Algorithm: "sha256", Digest: hex.EncodeToString(hasher.Sum(nil)), Records: records,
 	}}); err != nil {
 		return summary, fmt.Errorf("write memory export checksum: %w", err)
