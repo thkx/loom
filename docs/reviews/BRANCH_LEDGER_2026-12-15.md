@@ -435,3 +435,16 @@ Compared selected patches against PR #126 current code head `25d7005844da1e18b88
 ## Race test correction (2026-12-16)
 
 Exact-head CI on intermediate SHA `de752c303de83eef3652fd58c06ea3f90a207fd9` failed only because `TestExecAllStopsQueuedCallsAfterUnknownOutcomeAndWaitsForSiblings` waited for a sibling tool that could never start: all three synthetic tools were not marked `ReadOnly`, so the production safety rule correctly serialized them. Fixed the test fixtures (not production code) to explicitly declare the three synthetic tools read-only in commit `25d7005844da1e18b88063a8c6beee868f705777`. New exact-head Standard CI `49587952160` and Host Runtime `49587952059` are running; no result claimed yet.
+
+
+## Open PRs #51–#53 invocation-scoped tools, Job snapshots, and trusted tool context (2026-12-16)
+
+Compared patches with PR #126 candidate `16278cb9ff9844e4a7c8c4446f3bc2b145ea8397`:
+
+- #51 trusted ToolCallID context propagation: both tests are present (`TestToolCallIDContext`, `TestExecToolPropagatesJobAndToolCallIdentity`).
+- #52 durable Job result snapshots: all five added tests are present; candidate also has later terminal-state immutability and resumed-failure completion coverage.
+- #53 invocation-scoped Agent tools: both tests are present; later #55 collision protection is not present, and #55's `list_agents` capability catalog remains an open integration gap.
+
+No missing behavior from #51–#53 identified in this pass.
+
+Current code head is `16278cb9ff9844e4a7c8c4446f3bc2b145ea8397`. Exact-head Standard CI `49588494054`: merge-tree and six cross-builds passed; Chromium E2E and race test running; command build pending. Host Runtime `49588494091`: Linux Bubblewrap passed; macOS Seatbelt queued.
