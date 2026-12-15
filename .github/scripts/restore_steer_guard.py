@@ -50,6 +50,29 @@ if legacy_start >= 0:
 
 dag_file.write_text(dag_source)
 
+# PR54's reconciliation helper used an older exported name. Reuse PR106's
+# generation-aware public identity accessor instead of restoring a duplicate API.
+reconcile_file = Path("plugins/orchestrate/loop/app_reconcile.go")
+reconcile_source = reconcile_file.read_text()
+if reconcile_source.count("dag.StepSessionID(") != 2:
+    raise SystemExit("app_reconcile.go: expected two legacy StepSessionID references")
+reconcile_file.write_text(reconcile_source.replace("dag.StepSessionID(", "dag.SessionIDForStep("))
+
+# Keep the regression intent, but exercise the persistent reset API used by runtime.
+test_file = Path("plugins/orchestrate/dag/dag_test.go")
+test_source = test_file.read_text()
+test_source = test_source.replace(
+    'if err := d.Reset("a"); err == nil {',
+    'if err := d.ResetPersistently("a", generationResetterStub{generation: 1}); err == nil {',
+)
+test_source = test_source.replace(
+    'if err := d.Reset("missing"); err == nil {',
+    'if err := d.ResetPersistently("missing", generationResetterStub{generation: 1}); err == nil {',
+)
+if "if err := d.Reset(" in test_source:
+    raise SystemExit("dag_test.go: found an unconverted error-returning Reset assertion")
+test_file.write_text(test_source)
+
 replace_once(
     "plugins/orchestrate/dag/dag.go",
     "\taffected = append(affected, d.downstreamLocked(id)...)\n\tids := make([]string, 0, len(affected))",
