@@ -284,19 +284,34 @@ func (s *Store) RecoverJob(jobID string) (int64, error) {
 // Prefer RecoverJob for one Job after acquiring its canonical execution lock.
 // Use this method only when the caller has exclusive ownership of the database.
 func (s *Store) Recover() (int64, error) {
-	r, err := s.DB.Exec(`UPDATE jobs SET status='failed', error='process restarted', ended_at=?
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+
+	// Repair steps only for Jobs that are actually interrupted live executions.
+	// Keep both changes in one transaction so a failed step repair cannot leave
+	// a partially recovered Job. Archive Jobs are immutable historical records.
+	if _, err := tx.Exec(`UPDATE steps SET status='pending'
+		WHERE status='running' AND job IN (
+			SELECT id FROM jobs WHERE status='running' AND execution_mode='live'
+		)`); err != nil {
+		return 0, err
+	}
+	r, err := tx.Exec(`UPDATE jobs SET status='failed', error='process restarted', ended_at=?
 		WHERE status='running' AND execution_mode='live'`, time.Now().Unix())
 	if err != nil {
 		return 0, err
 	}
-	// 步骤本身不标记失败：resume 时要按"已完成的步骤跳过，running/pending 的步骤重跑"处理，
-	// 所以只把悬空的 running 步骤退回 pending，而不是标记失败（文档第 11.2 节"崩溃/中断"）。
-	if _, err := s.DB.Exec(`UPDATE steps SET status='pending'
-		WHERE status='running'
-		AND EXISTS (SELECT 1 FROM jobs WHERE jobs.id=steps.job AND jobs.status='failed' AND jobs.execution_mode='live')`); err != nil {
-		return 0, fmt.Errorf("reset running steps for recovered jobs: %w", err)
+	recovered, err := r.RowsAffected()
+	if err != nil {
+		return 0, err
 	}
-	return r.RowsAffected()
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return recovered, nil
 }
 
 // StartClaimedJob is called only after the worker has acquired the JobLock.
