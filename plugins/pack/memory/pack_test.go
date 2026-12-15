@@ -139,10 +139,10 @@ func TestMemorySearchDoesNotExpandArtifactEvidenceAsSessionEvents(t *testing.T) 
 		SourceID: "artifact-ref-1",
 		Artifact: &api.ArtifactMemoryEvidence{
 			WorkspaceID: "workspace-artifact",
-			RefID: "artifact-ref-1",
-			SHA256: strings.Repeat("a", 64),
-			SourcePath: "docs/design.md",
-			FileName: "design.md",
+			RefID:       "artifact-ref-1",
+			SHA256:      strings.Repeat("a", 64),
+			SourcePath:  "docs/design.md",
+			FileName:    "design.md",
 		},
 		// Even malformed/legacy session fields must not cause Artifact evidence
 		// to be expanded through SessionLog.
