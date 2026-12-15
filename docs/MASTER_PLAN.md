@@ -1121,7 +1121,7 @@ This ledger supplements, rather than replaces, the phase checklist and detailed 
 - [x] Confirmed #30's ReadArtifact implementation is byte-identical to #31; #31's search normalization is the consistent choice.
 - [x] Confirmed #31 is not a strict continuation of #29: 9 commits ahead / 38 behind; its tree lacks #29's immediate transaction and workspace purge files.
 - [x] Recorded #28–#31 dispositions in the SHA ledger: #28 accounted, #29 verified candidate, #30 superseded, #31 blocked pending port/rebase.
-- [x] Ported the four #31 Read/Search files onto #29's exact head in Draft PR #123; exact compare is 4 commits ahead / 0 behind and changes only those four files.
+- [x] Ported the four #31 Read/Search files onto #29's exact head in Draft PR #123, then extended the candidate with Job/Step delete guards and purge-order regression coverage; current candidate is nine commits ahead / zero behind #29 and changes eight file paths.
 - [x] Exact-head GitHub Actions run `49476359472` passed all 8 jobs: Go checks/race tests, native macOS tests, and six platform cross-builds.
 - [x] Job/Step referential lifecycle policy chosen: keep the Artifact V1 schema free of Job/Step foreign keys, but install SQLite BEFORE DELETE guards on Jobs and Steps while refs exist. This preserves explicit artifact ownership without forcing a schema rebuild.
 - [x] Workspace purge now deletes Artifact Refs/Blobs before Step/Job owner rows; regression coverage exercises a Step-linked artifact through purge.
