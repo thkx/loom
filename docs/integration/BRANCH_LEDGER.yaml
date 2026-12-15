@@ -384,3 +384,41 @@ entries:
     status: VERIFIED_CANDIDATE
     limitations:
       - "Draft and unmerged; no source branch or mainline merge is implied."
+
+
+  - id: pr124-runtime-memory-index-convergence
+    source:
+      pr: 124
+      branch: integration/runtime-memory-index-convergence
+      head_sha: 44828b3ae567484735251836a19d26b00169548b
+    disposition:
+      type: runtime_based_memory_index_convergence
+      parent_pr: 106
+      parent_sha: 74d05b71c234452317ae533423a0d18894caba72
+      added_paths:
+        - plugins/store/sqlite/memory_index.go
+        - plugins/store/sqlite/memory_index_test.go
+      finding: >
+        Combines the runtime branch's SQLite writer reservation (prevents append/rebuild
+        races and SQLITE_BUSY_SNAPSHOT) with the artifact branch's bounded 256-row
+        projection rebuild. Projection replacement, FTS5 rebuild, metadata update, and
+        projection trigger restoration now share one transaction; failure rolls back
+        without exposing a trigger-disabled intermediate state.
+      evidence:
+        exact_head: 44828b3ae567484735251836a19d26b00169548b
+        ci_run: 49480323792
+        ci_status: success
+        ci_jobs_passed: 8
+        jobs:
+          - Go checks (vet, race tests, command builds)
+          - Chromium browser E2E
+          - Cross-build linux-amd64
+          - Cross-build linux-arm64
+          - Cross-build darwin-amd64
+          - Cross-build darwin-arm64
+          - Cross-build windows-amd64
+          - Cross-build windows-arm64
+    status: VERIFIED_CANDIDATE
+    limitations:
+      - "Draft and unmerged; candidate is stacked on PR #106's runtime branch."
+      - "This verifies Memory index behavior on the #106 tree only; Artifact V1 schema/capture/archive integration remains separate."
