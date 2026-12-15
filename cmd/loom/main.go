@@ -201,7 +201,8 @@ loom [-env loom.env] worker [-db loom.db] [-workdir .] [-submit 127.0.0.1:8788] 
   loom [-env loom.env] ask [-ctl :8787] [list]                 # 列出 agent 正在等回答的问题
   loom [-env loom.env] ask [-ctl :8787] <question_id> "回答内容"
   loom [-env loom.env] ope [-route code] [-days 30] [-lambda 0.3,0.5] [-strong M] [-cheap M] [-db loom.db]
-  loom [-env loom.env] memory export [-db loom.db] [-workdir .] [-out loom-memory.jsonl]\n  loom [-env loom.env] memory prune-events -before <RFC3339> [-db loom.db] [-workdir .] [-apply]
+  loom [-env loom.env] memory export [-db loom.db] [-workdir .] [-out loom-memory.jsonl]
+  loom [-env loom.env] memory prune-events -before <RFC3339> [-db loom.db] [-workdir .] [-apply]
        # 离线评估：用已经积累的决策日志回答"换一个选模型策略，奖励会怎么变"，见下方说明
 
 -env 指定配置文件路径，默认 loom.env；也可以直接用 export 设置环境变量，两者可以混用，
