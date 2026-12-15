@@ -760,6 +760,18 @@ func TestArchivedJobsAreExcludedFromWorkerQueueAndRecovery(t *testing.T) {
 	if claimed, err := store.ClaimQueuedJobForWorkspace("archive-queued", "workspace-a"); err != nil || claimed {
 		t.Fatalf("archive job was claimable: claimed=%v err=%v", claimed, err)
 	}
+	if _, err := store.DB.Exec("UPDATE jobs SET status='claimed' WHERE id='archive-queued'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.StartClaimedJob("archive-queued"); err == nil {
+		t.Fatal("archive job unexpectedly started")
+	}
+	if finalized, err := store.FailRunningJob("archive-queued", "worker failure"); err != nil || finalized {
+		t.Fatalf("worker failure finalizer mutated archive: finalized=%v err=%v", finalized, err)
+	}
+	if finalized, err := store.CancelRunningJob("archive-queued", "worker cancellation"); err != nil || finalized {
+		t.Fatalf("worker cancellation finalizer mutated archive: finalized=%v err=%v", finalized, err)
+	}
 
 	if _, err := store.DB.Exec("UPDATE jobs SET status='running' WHERE id='archive-queued'"); err != nil {
 		t.Fatal(err)
