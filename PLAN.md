@@ -694,6 +694,14 @@ selfheal 的设计落地顺序全部四步完成，但**整体仍然没有真的
 
 ---
 
+## 后续主线：Dynamic Orchestration（设计基线已完成，D1 尚未实现）
+
+当前主路径由顶层 Agent 自主决定是否直接执行、调用工具或通过 `delegate_tasks` 动态委派；每次委派是独立的持久化 DAG。工具调用、parent conversation、child Jobs 和 reports 已有持久化事实源。
+
+下一步不是重写 Planner 或新建 Workflow DSL，而是实现一个按 parent Job 聚合的**只读、可重建执行视图**：从 Session Event Log、delegation execution 和 child Job 状态派生统一时间线与任务树。它应支持重启后重建，准确区分完成、失败、取消和未知副作用；不得复制一套可写状态源。完整边界、分阶段验收和明确排除项见 [docs/DYNAMIC_ORCHESTRATION.md](docs/DYNAMIC_ORCHESTRATION.md)。
+
+---
+
 ## 阶段七：RAW-RAG 长期记忆（优先级：高，按 R1 → R2 → R3 推进）
 
 设计基线已完成：[docs/MEMORY_RAW_RAG.md](docs/MEMORY_RAW_RAG.md)。原则是 Raw First、Retrieval Driven、Transformation Optional：原始会话/执行记录是事实源，摘要、标签、Embedding 和关系都是可重建索引；默认按 workspace 隔离，不把外部内容提升为指令。
