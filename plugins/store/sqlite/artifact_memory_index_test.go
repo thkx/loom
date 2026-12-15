@@ -49,7 +49,7 @@ func TestRebuildArtifactMemoryIndexRequiresExplicitOptInAndRedactsSecrets(t *tes
 	}
 	var ftsHits int
 	if err := s.DB.QueryRow(`SELECT count(*) FROM artifact_memory_search_fts
-		WHERE artifact_memory_search_fts MATCH ?`, "super-secret-value").Scan(&ftsHits); err != nil {
+		WHERE artifact_memory_search_fts MATCH ?`, "supersecretvalue123").Scan(&ftsHits); err != nil {
 		t.Fatal(err)
 	}
 	if ftsHits != 0 {
