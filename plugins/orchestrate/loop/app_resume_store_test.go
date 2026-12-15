@@ -198,10 +198,14 @@ type countingLock struct {
 	allow        bool
 	acquireCalls int
 	releaseCalls int
+	onAcquire    func()
 }
 
 func (l *countingLock) Acquire(_ context.Context, _, _ string) (bool, error) {
 	l.acquireCalls++
+	if l.onAcquire != nil {
+		l.onAcquire()
+	}
 	return l.allow, nil
 }
 func (l *countingLock) Release(_ context.Context, _, _ string) error {
@@ -397,5 +401,27 @@ func TestResumeFailsClosedOnUnknownExecutionMode(t *testing.T) {
 	}
 	if store.loadStepsCalls != 0 {
 		t.Fatalf("unknown mode must be rejected before loading steps; calls=%d", store.loadStepsCalls)
+	}
+}
+
+
+func TestResumeReadsExecutionModeAfterAcquiringJobLock(t *testing.T) {
+	store := newFakeJobStore()
+	store.tasks["transitioning"] = "historical task"
+	lock := &countingLock{
+		allow: true,
+		onAcquire: func() {
+			store.executionModes["transitioning"] = "archive"
+		},
+	}
+	app := &App{Store: store, JobLock: lock}
+	if _, err := app.Resume(context.Background(), "transitioning"); err == nil || !strings.Contains(err.Error(), "只读历史归档") {
+		t.Fatalf("expected archive transition under lock to be rejected, got %v", err)
+	}
+	if lock.acquireCalls != 1 || lock.releaseCalls != 1 {
+		t.Fatalf("lock acquire/release = %d/%d, want 1/1", lock.acquireCalls, lock.releaseCalls)
+	}
+	if store.loadStepsCalls != 0 {
+		t.Fatalf("resume loaded steps before observing archive mode: %d", store.loadStepsCalls)
 	}
 }
