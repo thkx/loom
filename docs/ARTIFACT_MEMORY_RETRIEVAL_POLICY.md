@@ -94,3 +94,6 @@ Still outstanding: extraction/type/size eligibility, redaction and separate Arti
 - Added tests for default-off, explicit opt-in, redaction, ineligible/binary/oversize files, workspace isolation, repeat rebuild, policy revocation, and Ref deletion.
 
 Not yet implemented: artifact-side query/ranking API, mixed-source rank merge, Artifact-specific result rendering in `memory_search`, and mixed-source retrieval evaluation. Current code head is `e317987520f64ea1489ad5015e4852bcd03ff5c8`; Standard CI is in progress.
+
+
+Validation note: the initial exact-head test run exposed an FTS5 test-query quoting issue (hyphen interpreted as query syntax). The fixture was corrected in code commit `004cf10f7927fca2844dfb79e7948d767f843dd8`; exact-head Standard CI and Host Runtime reruns are pending. No production behavior change was needed for this correction.
