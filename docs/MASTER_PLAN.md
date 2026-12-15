@@ -881,3 +881,16 @@ The integration workflow has been extended so a successful combined-tree validat
 - [ ] Do not merge PR54, PR106, the candidate PR, or any changes into `main` without explicit user authorization.
 
 **P0 status:** 32/32 shared-path semantic review complete. Permanent candidate publication and exact-head CI remain pending run #31.
+
+
+### Candidate-tree staging audit correction (2026-12-15)
+
+A post-publication review caught an important discrepancy in candidate run #31:
+
+- The validation workflow executed the patch script in the working tree, so tests and builds exercised the patched `app_reconcile.go`.
+- The subsequent commit staged only a fixed list of files and omitted some files edited by the patch script. Consequently, the published candidate commit did not exactly match the source tree that had been tested; in particular, it retained two legacy `dag.StepSessionID` references that are not exported by the PR106 DAG package.
+- Run #31's green test result therefore applies to its validated working tree, **not** to the published candidate commit. Candidate branch `integration/pr54-pr106-review-candidate-31` and draft PR #115 are superseded and must not be merged.
+- Corrective change: stage the complete generated tree with `git add -A` after running the patch script and gofmt. Run #32 (`49463589737`) is validating this corrected workflow. Only its newly generated candidate will be considered for review.
+- This is why the candidate is kept as a Draft PR and why the original PRs and `main` remain untouched.
+
+**P0 remains IN_PROGRESS.** A successful run must be followed by a direct comparison between the candidate commit tree and the tested generated source, plus normal PR CI. A green workflow alone is not sufficient if the published tree differs from the tested tree.
