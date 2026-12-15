@@ -140,7 +140,7 @@ func makeImportSource(t *testing.T) []byte {
 	if err := store.AppendEvent(eventlog.Row{
 		ID: "event-import-a", SessionID: "job-import-a:inspect", Seq: 0,
 		Kind: "tool_call", Time: time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC),
-		Payload: `{"content":"needle phrase","api_key":"secret-value"}`,
+		Payload: `{"content":"needle phrase","api_key":"secret-value"}`, TraceID: "trace-import-a", SpanID: "span-import-a",
 	}); err != nil {
 		t.Fatalf("append source event: %v", err)
 	}
@@ -195,7 +195,7 @@ func TestImportWorkspaceCreatesArchiveAndRebuildableProjection(t *testing.T) {
 	}
 
 	events, err := store.LoadEvents("job-import-a:inspect")
-	if err != nil || len(events) != 1 || events[0].Payload != `{"content":"needle phrase","api_key":"secret-value"}` {
+	if err != nil || len(events) != 1 || events[0].Payload != `{"content":"needle phrase","api_key":"secret-value"}` || events[0].TraceID != "trace-import-a" || events[0].SpanID != "span-import-a" {
 		t.Fatalf("raw event was not preserved: events=%+v err=%v", events, err)
 	}
 	hits, err := store.SearchEvents(context.Background(), "destination-workspace", "needle phrase", 10)
