@@ -334,8 +334,6 @@ func TestWriteFileAtomicallyNoReplaceKeepsExistingOutputAndCleansTemp(t *testing
 	}
 }
 
-
-
 func TestMemoryPruneEventsDefaultsToDryRunAndRequiresApply(t *testing.T) {
 	root := t.TempDir()
 	dbPath := filepath.Join(root, "loom.db")
