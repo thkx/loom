@@ -542,26 +542,6 @@ func TestSteerRejectsWhileAgentCallIsInFlight(t *testing.T) {
 steer_test.write_text(steer_source)
 
 
-# Reject reset based on the live DAG state before touching SQLite. Step execution
-# marks Running in memory before the Agent call; durable status is intentionally
-# left Pending until a terminal transition is committed.
-replace_once(
-    "plugins/orchestrate/dag/dag.go",
-    '\taffected := []*Step{d.index[id]}\n'
-    '\taffected = append(affected, d.downstreamLocked(id)... )',
-    '\taffected := []*Step{d.index[id]}\n'
-    '\taffected = append(affected, d.downstreamLocked(id)... )',
-) if False else None
-replace_once(
-    "plugins/orchestrate/dag/dag.go",
-    '\tids := make([]string, 0, len(affected))',
-    '\tfor _, step := range affected {\n'
-    '\t\tif step.Status == Running {\n'
-    '\t\t\treturn fmt.Errorf("cannot Steer job %s while affected Step %s is running", d.JobID, step.ID)\n'
-    '\t\t}\n'
-    '\t}\n'
-    '\tids := make([]string, 0, len(affected))',
-)
 # The SQLite row remains Pending while an Agent call is in flight; assert that
 # Steer's rejection preserves that durable pre-execution state and generation.
 replace_once(
