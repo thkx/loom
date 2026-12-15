@@ -894,3 +894,16 @@ A post-publication review caught an important discrepancy in candidate run #31:
 - This is why the candidate is kept as a Draft PR and why the original PRs and `main` remain untouched.
 
 **P0 remains IN_PROGRESS.** A successful run must be followed by a direct comparison between the candidate commit tree and the tested generated source, plus normal PR CI. A green workflow alone is not sufficient if the published tree differs from the tested tree.
+
+
+### Corrected candidate published (2026-12-15)
+
+- [x] Run #32 (`49463589737`) passed all steps: merge/patch, gofmt across every changed Go file, `go vet ./...`, `go test -race ./...`, command builds, clean candidate publication, and artifact packaging.
+- [x] Corrected candidate branch: `integration/pr54-pr106-review-candidate-32`.
+- [x] Candidate commit: `a77629644ed4eca5273c67d6b02a62012ea19471`; verified parent is exactly PR106 base `74d05b71c234452317ae533423a0d18894caba72`.
+- [x] Direct candidate-tree inspection confirms the patch-script changes are now committed, including `app_reconcile.go`'s use of the exported `dag.SessionIDForStep`, terminal Resume behavior in `app.go`, and the stale-recovery test/fixture updates.
+- [x] Draft PR #115 (the incomplete staged candidate from run #31) was closed and marked superseded.
+- [x] Corrected Draft PR [#116](https://github.com/thkx/loom/pull/116) opened against `feat/eventlog-trace-correlation`; it contains 12 changed paths, 635 additions, and 28 deletions.
+- [V] Normal PR CI for #116 is running (8 jobs including race tests, browser E2E, and platform cross-builds). Final diff review and CI completion remain required.
+
+**P0 status:** the corrected candidate exists and its isolated full validation passed. P0 remains IN_PROGRESS pending normal PR CI and final review. No source PR or `main` was merged or modified.
