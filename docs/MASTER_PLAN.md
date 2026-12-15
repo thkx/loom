@@ -1124,6 +1124,7 @@ This ledger supplements, rather than replaces, the phase checklist and detailed 
 - [x] Ported the four #31 Read/Search files onto #29's exact head in Draft PR #123; exact compare is 4 commits ahead / 0 behind and changes only those four files.
 - [x] Exact-head GitHub Actions run `49476359472` passed all 8 jobs: Go checks/race tests, native macOS tests, and six platform cross-builds.
 - [ ] Decide whether Job/Step artifact provenance should be DB-enforced like #28 or intentionally decoupled under a documented lifecycle contract. #29 currently validates at capture/export and cleans refs during workspace purge, but does not define Job/Step foreign keys.
+- [ ] Resolve the nonterminal-Step deletion edge: #106 SavePlan removes superseded pending/failed Step rows, while #29 CaptureArtifact currently accepts a StepID for any existing status and V4 export requires that Step row to remain. Before mainline integration, choose a minimal safe contract (e.g. only completed-Step provenance, or a durable Step snapshot) and add regression coverage. Completed Steps are protected from SavePlan removal/rewrite; ResetSteps advances generation in place.
 
 **P0 artifact status: READ/SEARCH PORTED ON #29 FOUNDATION / EXACT-HEAD CI 8 OF 8 PASSED / JOB-STEP LIFECYCLE POLICY STILL OPEN.**
 
