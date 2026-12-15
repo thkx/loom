@@ -998,3 +998,16 @@ Proceed to product/runtime acceptance rather than replaying already-present work
 2. Validate the queue + Worker + App path end-to-end with a real local runtime and deterministic fake providers.
 3. Keep real external-model / multi-agent acceptance separate from CI and unit-level proof.
 4. Retain the MCP duplicate-server-name lifecycle issue as P2.
+
+
+### P2 MCP Manager duplicate-name lifecycle fix — implementation published (2026-12-15)
+
+- [x] Confirmed duplicate `Manager.Connect` calls could overwrite a live client and its tool cache without closing the old transport.
+- [x] Added a guarded registration step: duplicate server names are rejected; the newly-created duplicate transport is closed; the original client and exposed tools remain unchanged.
+- [x] Blank server names are rejected before starting a transport.
+- [x] Added tests for duplicate registration cleanup and concurrent duplicate registration (exactly one winner).
+- [x] Opened Draft PR [#119](https://github.com/thkx/loom/pull/119), based on the verified P0/P1.2 candidate. The only additional source paths are `plugins/mcp/manager.go` and `plugins/mcp/manager_test.go`.
+- [x] First CI attempt caught gofmt-only whitespace issues in the test file; these were corrected. No vet/test failure was reached in those formatting-gated attempts.
+- [ ] Fresh exact-head CI for commit `92cc393dfc86addc94d8600726071c6ba1106539` (run `49465459412`) is pending; do not mark P2 complete until all 8 jobs pass and the final patch is reviewed.
+
+**P2 MCP status: IMPLEMENTED / CI PENDING.** PR #119 remains Draft and unmerged.
