@@ -297,3 +297,112 @@ new = '''\tswitch status {
 if app_source.count(old) != 1:
     raise SystemExit("app.go: expected one terminal Resume status switch")
 app_file.write_text(app_source.replace(old, new, 1))
+
+
+# Restore PR54's persisted-plan identity check inside the same SQLite transaction
+# that advances generations. Runtime SQLite resets must never clear a row whose
+# immutable definition differs from the in-memory DAG snapshot.
+replace_once(
+    "plugins/orchestrate/dag/dag.go",
+    "type GenerationStepResetter interface {\n\tResetSteps(job string, ids []string) (map[string]int64, error)\n}\n",
+    "type GenerationStepResetter interface {\n\tResetSteps(job string, ids []string) (map[string]int64, error)\n}\n\n"
+    "type GenerationStepDefinitionResetter interface {\n\tResetStepsWithDefinitions(job string, steps []PlanStep) (map[string]int64, error)\n}\n",
+)
+replace_once(
+    "plugins/orchestrate/dag/dag.go",
+    "\tids := make([]string, 0, len(affected))\n\tfor _, step := range affected {\n\t\tids = append(ids, step.ID)\n\t}\n\tgenerations, err := resetter.ResetSteps(d.JobID, ids)",
+    "\tids := make([]string, 0, len(affected))\n\tdefinitions := make([]PlanStep, 0, len(affected))\n\tfor _, step := range affected {\n\t\tids = append(ids, step.ID)\n\t\tdefinitions = append(definitions, PlanStep{ID: step.ID, Agent: step.Agent, Input: step.Input, DependsOn: append([]string(nil), step.DependsOn...)})\n\t}\n\tvar generations map[string]int64\n\tvar err error\n\tif checked, ok := resetter.(GenerationStepDefinitionResetter); ok {\n\t\tgenerations, err = checked.ResetStepsWithDefinitions(d.JobID, definitions)\n\t} else {\n\t\tgenerations, err = resetter.ResetSteps(d.JobID, ids)\n\t}",
+)
+sqlite_file = Path("plugins/store/sqlite/store.go")
+sqlite_source = sqlite_file.read_text()
+marker = "func (s *Store) ResetSteps(job string, ids []string) (map[string]int64, error) {"
+if sqlite_source.count(marker) != 1:
+    raise SystemExit("store.go: expected one ResetSteps implementation")
+method = """func (s *Store) ResetStepsWithDefinitions(job string, steps []dag.PlanStep) (map[string]int64, error) {
+	if strings.TrimSpace(job) == "" || len(steps) == 0 {
+		return nil, fmt.Errorf("job ID and at least one Step definition are required")
+	}
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return nil, fmt.Errorf("begin definition-checked Step reset: %w", err)
+	}
+	defer tx.Rollback()
+
+	generations := make(map[string]int64, len(steps))
+	seen := make(map[string]struct{}, len(steps))
+	for _, step := range steps {
+		if strings.TrimSpace(step.ID) == "" {
+			return nil, fmt.Errorf("Step ID must not be empty")
+		}
+		if _, ok := seen[step.ID]; ok {
+			return nil, fmt.Errorf("duplicate Step ID %q", step.ID)
+		}
+		seen[step.ID] = struct{}{}
+
+		var agent, input, dependsOn, status string
+		if err := tx.QueryRow(\`SELECT agent,input,depends_on,status FROM steps WHERE job=? AND id=?\`, job, step.ID).
+			Scan(&agent, &input, &dependsOn, &status); err != nil {
+			return nil, fmt.Errorf("inspect persisted Step %s before reset: %w", step.ID, err)
+		}
+		expectedDependsOn := strings.Join(step.DependsOn, ",")
+		if agent != step.Agent || input != step.Input || dependsOn != expectedDependsOn {
+			return nil, fmt.Errorf("persisted Step %s definition differs from in-memory DAG", step.ID)
+		}
+		if status == "running" {
+			return nil, fmt.Errorf("cannot reset running Step %s for job %s", step.ID, job)
+		}
+		result, err := tx.Exec(\`UPDATE steps SET generation=generation+1,status='pending',output='',error='',updated_at=?
+			WHERE job=? AND id=? AND status!='running'\`, time.Now().Unix(), job, step.ID)
+		if err != nil {
+			return nil, fmt.Errorf("reset Step %s: %w", step.ID, err)
+		}
+		changed, err := result.RowsAffected()
+		if err != nil {
+			return nil, fmt.Errorf("inspect reset Step %s: %w", step.ID, err)
+		}
+		if changed != 1 {
+			return nil, fmt.Errorf("cannot reset Step %s for job %s", step.ID, job)
+		}
+		var generation int64
+		if err := tx.QueryRow("SELECT generation FROM steps WHERE job=? AND id=?", job, step.ID).Scan(&generation); err != nil {
+			return nil, fmt.Errorf("read reset generation for Step %s: %w", step.ID, err)
+		}
+		generations[step.ID] = generation
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit definition-checked Step reset: %w", err)
+	}
+	return generations, nil
+}
+
+"""
+sqlite_file.write_text(sqlite_source.replace(marker, method + marker, 1))
+
+app_file = Path("plugins/orchestrate/loop/app.go")
+app_source = app_file.read_text()
+if app_source.count('return "", fmt.Errorf("resume %s: cancelled Job cannot be restarted", jobID)') != 1:
+    raise SystemExit("app.go: cancelled Resume branch anchor missing")
+app_file.write_text(app_source.replace(
+    'return "", fmt.Errorf("resume %s: cancelled Job cannot be restarted", jobID)',
+    'return "", fmt.Errorf("任务 %s 已被取消，不能重新启动", jobID)',
+    1,
+))
+
+test_file = Path("plugins/orchestrate/dag/dag_test.go")
+test_source = test_file.read_text()
+func_start = test_source.find("func TestGenerationTransitionRejectsStaleExecutionAfterReset")
+func_end = test_source.find("\nfunc ", func_start + 1)
+if func_start < 0 or func_end < 0:
+    raise SystemExit("dag_test.go: stale-generation test not found")
+block = test_source[func_start:func_end]
+old = '\tif err := d.ResetPersistently("a", generationResetterStub{generation: 1}); err != nil {'
+new = (
+    '\tif applied, err := d.TransitionAtGeneration("a", started.Generation, Failed, "", "old attempt stopped", nil); err != nil || !applied {\n'
+    '\t\tt.Fatalf("stop old generation before reset: applied=%t err=%v", applied, err)\n'
+    '\t}\n'
+    + old
+)
+if block.count(old) != 1:
+    raise SystemExit("dag_test.go: stale-generation reset anchor missing or ambiguous")
+test_source = test_source[:func_start] + block.replace(old, new, 1) + test_source[func_end:]
+test_file.write_text(test_source)
