@@ -907,3 +907,17 @@ A post-publication review caught an important discrepancy in candidate run #31:
 - [V] Normal PR CI for #116 is running (8 jobs including race tests, browser E2E, and platform cross-builds). Final diff review and CI completion remain required.
 
 **P0 status:** the corrected candidate exists and its isolated full validation passed. P0 remains IN_PROGRESS pending normal PR CI and final review. No source PR or `main` was merged or modified.
+
+
+### P0 integration candidate verification completed (2026-12-15)
+
+- [x] Normal PR CI for corrected candidate #116 completed successfully: all 8/8 jobs passed. This includes changed-Go formatting, `go vet ./...`, `go test -race ./...`, command builds, Chromium real-browser onboarding E2E, and six OS/architecture cross-builds (Linux/macOS/Windows × amd64/arm64).
+- [x] Final candidate comparison: `a77629644ed4eca5273c67d6b02a62012ea19471` is exactly one commit ahead of `74d05b71c234452317ae533423a0d18894caba72`, zero commits behind; the merge base is the exact PR106 base. The compare endpoint reports exactly the same 12 changed paths as the PR.
+- [x] Reviewed all 12 changed paths and the full patch. The durable reset checks persisted Step definitions and rejects persisted Running steps inside the SQLite transaction; in-memory DAG reset occurs only after persistence succeeds. The terminal Resume path returns the durable completed result and refuses to restart cancelled Jobs. Generation-specific recovery session IDs are used.
+- [x] Candidate tree has no stale `dag.StepSessionID` references; the earlier incomplete run-31 candidate remains superseded and closed as PR #115.
+- [x] PR #116 remains Draft and unmerged. Source PR #54 and PR #106 remain Draft/open/unmerged. `main` remains untouched.
+- [x] The outstanding MCP duplicate-server-name lifecycle issue remains a separate P2 follow-up; it is not silently included in this integration candidate.
+
+**P0 status: READY FOR USER REVIEW / MERGE AUTHORIZATION.** The corrected integration candidate is validated and reviewed. Do not merge PR #116 or either source PR without explicit user authorization. Real-model end-to-end acceptance for the Multi-Agent runtime remains a separate later acceptance gate; this CI result does not claim real-model acceptance.
+
+**Next mainline task:** move to P1 product/runtime acceptance planning against the now-stable integration candidate. First reconcile the remaining open stacked PRs and identify the smallest coherent next integration slice; do not start a broad branch cleanup or create speculative infrastructure. Keep the MCP duplicate-name P2 item on the defect ledger.
