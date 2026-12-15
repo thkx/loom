@@ -1053,7 +1053,8 @@ This ledger supplements, rather than replaces, the phase checklist and detailed 
 - [x] Confirmed PR #120 exact head `fffaae3e1fa18fb969cc5529b90f97ad62e4f9a3` passed all 8 CI jobs in run `49467593328`: Go checks (including race-enabled tests), Chromium E2E, and six platform cross-builds.
 - [x] Updated the SHA-based branch ledger: PR #120 is now `VERIFIED_CANDIDATE`, not merely staged. Host-runtime acceptance on real Linux bwrap and macOS Seatbelt remains separate from fake-wrapper regression coverage.
 - [x] Added Draft PR [#121](https://github.com/thkx/loom/pull/121), stacked on PR #120. It adds one deterministic end-to-end test covering SQLite reservation, Worker lease/claim, App `RunReservedTaskWithLease`, model invocation, persisted Job result/session events, and clean Worker shutdown.
-- [ ] PR #121 exact-head CI and review pending.
+- [x] PR #121 first CI run `49468165352` caught only gofmt import ordering in the new test; corrected in commit `292f5216e8c9b2c36f828c29f342c803eb361460`.
+- [ ] Fresh exact-head CI run `49468284269` and review pending.
 - [ ] After CI, extend acceptance to failure/timeout/restart boundaries: distinguish a known failed attempt from an unknown external side-effect outcome; verify recovery never silently repeats a non-idempotent tool call.
 - [ ] Live external-provider and real multi-agent acceptance remain separate gates; the new test uses a deterministic in-process model provider.
 
