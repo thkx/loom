@@ -1071,3 +1071,15 @@ This ledger supplements, rather than replaces, the phase checklist and detailed 
 - [x] Decision: do not add another overlapping test-only PR. The current missing evidence is host-runtime execution of bwrap/Seatbelt and real external-provider / multi-agent acceptance, not another copy of existing unit coverage.
 
 **P1 recovery semantics status: EXISTING AUTOMATED COVERAGE REVIEWED / NO NEW DEFECT FOUND.** This is a source/test review conclusion, not a claim that every real provider or external side effect has been exercised.
+
+
+### P1 host-runtime acceptance — bwrap and Seatbelt (2026-12-15)
+
+- [x] Added Draft PR [#122](https://github.com/thkx/loom/pull/122), stacked directly on PR #120, with Linux-only real bubblewrap and macOS-only real `sandbox-exec` cancellation tests plus a dedicated host-runtime workflow.
+- [x] Tests invoke each real sandbox's isolation self-check, cancel a command with a delayed descendant write, assert `context.Canceled`, and verify the delayed side effect never appears.
+- [x] First host run `49473023898` exposed a workflow-probe typo (the probe invoked `true` without a PATH inside bubblewrap); it did not reach the Go test. The probe was corrected to invoke `/usr/bin/true`.
+- [x] Ubuntu 24.04 runner's AppArmor unprivileged-user-namespace restriction is disabled only on the ephemeral CI runner before the real bwrap probe.
+- [ ] Latest exact-head host workflow `49473290582` and standard CI `49473290554` pending. The first attempt's macOS job was cancelled by the follow-up commit before it reached the test; the workflow now targets macOS 15, where `sandbox-exec` availability check succeeded.
+- [ ] Do not mark host-runtime acceptance complete until both actual host jobs pass. A successful cross-build or fake-wrapper test is not a substitute.
+
+**Host-runtime status: TESTS AND WORKFLOW ADDED / REAL EXECUTION PENDING.**
