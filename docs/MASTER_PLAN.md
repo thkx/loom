@@ -1356,3 +1356,13 @@ Further review found that duplicate JSON keys were rejected, but unknown JSON fi
 - Added atomic export publication tests: complete-file publication, no overwrite, cleanup after writer failure, and concurrent publication with exactly one winner.
 
 Latest code candidate: `94390b04c80434f8b0252201e58c23a2d1fbef6a` (PR #126, 133 commits, 64 paths, Draft/Open/unmerged). The most recent CI/host runs observed so far were attached to the superseded parent candidate `941a714f7eab24f2c9bc41d2a8bee21e95afe0c7`; those are not valid verification for the latest SHA. Await exact-head CI and host-runtime runs before closing this review.
+
+
+## 6.31 Memory import commit-outcome cleanup fix (2026-12-15)
+
+Memory import review identified a commit-outcome ambiguity: deferred temporary-spool cleanup ran after the SQLite transaction had committed, so a Close/Remove error could be returned even though imported rows were already durable. The implementation now closes/removes the spool before commit, while retaining deferred cleanup as a fallback for pre-commit error paths. Cleanup failure therefore aborts before commit instead of reporting a false failed import after durable success.
+
+- Code commit on PR #126: `1e544ba01cb0516e376ca0b002cd444738a00b7f`.
+- Exact-head CI and host-runtime verification are pending; no test pass is claimed.
+- Memory review remains IN PROGRESS. Remaining checks include V2/V3 round trips, collision/rollback paths, retention lifecycle, CLI path/flag behavior, and exact-head verification.
+- PR #126 remains Draft/Open/unmerged. No source PR or main branch was merged.
