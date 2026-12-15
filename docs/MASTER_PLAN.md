@@ -1312,3 +1312,18 @@ Completed a source-and-test review of the Artifact V1/V4 lifecycle on PR #126's 
 - Exact-head CI evidence remains valid: standard CI run `49501486649` success and Executor host runtime run `49501486604` success, both for `5d8539cb647975171f171912aefc5a3008e2a375`. No code changed during this review.
 
 **Disposition:** Artifact V1/V4 lifecycle review is `REVIEWED` with no confirmed blocker in scope. PR #126 remains Draft/unmerged. This does not close repository-wide P0 integration, live Provider/multi-Agent acceptance, or final user acceptance. The separate #54/#106 three-way Git integration blocker remains open.
+
+
+## 6.28 Memory import/export review progress (2026-12-15)
+
+Started the dependency-ordered Memory V2/V3 import/export and retention audit. Review scope includes Store export/import/validation/redaction/retention, CLI import/export, atomic no-replace publication, and associated regression tests.
+
+Two confirmed export/import compatibility defects have been corrected in PR #126:
+- Export previously allowed a JSONL record larger than the importer's 8 MiB line bound. Export now uses a matching bounded writer and has a regression test.
+- Export could emit malformed legacy Job identity (including an empty Job ID) that the importer rejects. Export now rejects invalid Job/Step/Event identities and event timestamps/sequences, rejects NUL workspace IDs, and maps empty derived session Job IDs to SQL NULL. Regression coverage was added.
+
+Latest code head: `c7851b3622633dd75ea719a96e54fb07f0c06d88`. Exact-head standard CI run `49538216301` was pending and host-runtime run `49538216677` was in progress when this update was written. Superseded-head runs were cancelled and are not reusable evidence.
+
+**Remaining open parity:** the importer additionally limits total archive size to 512 MiB, total records to 1,000,000, and retained identities to 64 MiB aggregate / 1 KiB per field. The exporter does not yet enforce all those same bounds. Memory import spool cleanup also does not surface deferred Close/Remove errors. Do not mark the Memory review complete until the parity gap is resolved and exact-head CI/host-runtime both pass.
+
+PR #126 remains Draft/unmerged. The separate P0 #54/#106 three-way Git integration blocker remains open.
