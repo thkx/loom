@@ -317,6 +317,9 @@ func TestTraceFiltersSensitiveAttributesAndRedactsSecretValues(t *testing.T) {
 	_, span := Start(context.Background(), "safe-attrs",
 		Attr("prompt", "private user prompt"),
 		Attr("tool_arguments", "{\"password\":\"hidden\"}"),
+		Attr("api_key", "provider-key-must-not-export"),
+		Attr("access-key", "access-key-must-not-export"),
+		Attr("cookie", "session-cookie-must-not-export"),
 		Attr("route", "Bearer abcdefghijklmnopqrstuvwxyz"),
 		Attr("model", "model-safe"),
 	)
@@ -325,6 +328,11 @@ func TestTraceFiltersSensitiveAttributesAndRedactsSecretValues(t *testing.T) {
 	}
 	if _, ok := span.Attributes["tool_arguments"]; ok {
 		t.Fatal("tool arguments attribute must be dropped")
+	}
+	for _, key := range []string{"api_key", "access-key", "cookie"} {
+		if _, ok := span.Attributes[key]; ok {
+			t.Fatalf("%s attribute must be dropped", key)
+		}
 	}
 	if got := span.Attributes["route"]; got != "[REDACTED]" {
 		t.Fatalf("route = %#v, want redacted", got)
