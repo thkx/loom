@@ -61,6 +61,7 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 	// 以占位工具消息补齐，避免重放已经成功执行过的并行调用。
 	var pending *pendingToolRound
 	started := map[string]UnknownToolAttempt{}
+	resolved := map[string]bool{}
 
 	for _, ev := range events {
 		switch ev.Kind {
@@ -110,6 +111,18 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			if len(p.Response.ToolCalls) == 0 || (p.ToolsAvailable != nil && !*p.ToolsAvailable) {
 				return ReplayResult{Messages: msgs, Complete: true, FinalAnswer: p.Response.Content}, nil
 			}
+			// Tool-call IDs are the durable correlation key for attempt/result events.
+			// Duplicate or empty IDs make the round ambiguous because replay state is keyed by ID.
+			seenCallIDs := make(map[string]struct{}, len(p.Response.ToolCalls))
+			for _, call := range p.Response.ToolCalls {
+				if strings.TrimSpace(call.ID) == "" {
+					return ReplayResult{}, fmt.Errorf("model_call at seq %d contains a tool call with an empty ID", ev.Seq)
+				}
+				if _, exists := seenCallIDs[call.ID]; exists {
+					return ReplayResult{}, fmt.Errorf("model_call at seq %d contains duplicate tool call ID %q", ev.Seq, call.ID)
+				}
+				seenCallIDs[call.ID] = struct{}{}
+			}
 			pending = &pendingToolRound{
 				assistant:   api.Message{Role: "assistant", Content: p.Response.Content, ToolCalls: p.Response.ToolCalls},
 				want:        len(p.Response.ToolCalls),
@@ -121,6 +134,27 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			var p UnknownToolAttempt
 			if err := json.Unmarshal(ev.Payload, &p); err != nil {
 				return ReplayResult{}, err
+			}
+			if strings.TrimSpace(p.ID) == "" {
+				return ReplayResult{}, fmt.Errorf("tool attempt-start event at seq %d has an empty call ID", ev.Seq)
+			}
+			// Attempt-start events can outlive or be detached from their model_call
+			// in legacy/delegated session histories. Preserve the fail-closed behavior:
+			// an unmatched start remains an UnknownToolAttempt and blocks automatic
+			// replay; it must not be silently discarded or treated as safe to retry.
+			if resolved[p.ID] {
+				return ReplayResult{}, fmt.Errorf("tool attempt-start for already completed or reconciled call %q", p.ID)
+			}
+			if _, exists := started[p.ID]; exists {
+				return ReplayResult{}, fmt.Errorf("duplicate tool attempt-start for call %q", p.ID)
+			}
+			if pending != nil {
+				if _, exists := pending.results[p.ID]; exists {
+					return ReplayResult{}, fmt.Errorf("tool attempt-start for already completed call %q", p.ID)
+				}
+				if _, exists := pending.notExecuted[p.ID]; exists {
+					return ReplayResult{}, fmt.Errorf("tool attempt-start for already resolved call %q", p.ID)
+				}
 			}
 			p.StartedAt = ev.Time
 			started[p.ID] = p
@@ -144,6 +178,7 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 				return ReplayResult{}, fmt.Errorf("tool call %q reconciliation detail is required", p.ID)
 			}
 			delete(started, p.ID)
+			resolved[p.ID] = true
 			switch p.Resolution {
 			case "completed":
 				delete(pending.notExecuted, p.ID)
@@ -170,6 +205,20 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			}
 			if err := json.Unmarshal(ev.Payload, &p); err != nil {
 				return ReplayResult{}, err
+			}
+			if strings.TrimSpace(p.ID) == "" {
+				return ReplayResult{}, fmt.Errorf("tool result event at seq %d has an empty call ID", ev.Seq)
+			}
+			if resolved[p.ID] {
+				return ReplayResult{}, fmt.Errorf("duplicate tool result or reconciliation outcome for call %q", p.ID)
+			}
+			if pending != nil {
+				if _, exists := pending.results[p.ID]; exists {
+					return ReplayResult{}, fmt.Errorf("duplicate tool result for call %q", p.ID)
+				}
+				if _, exists := pending.notExecuted[p.ID]; exists {
+					return ReplayResult{}, fmt.Errorf("duplicate tool outcome for call %q", p.ID)
+				}
 			}
 			executed := p.Result != ""
 			if p.Executed != nil {
@@ -206,6 +255,7 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			if !completed && executed {
 				continue
 			}
+			resolved[p.ID] = true
 			if !executed {
 				reason := notExecutedReason(p.Action, p.Approved)
 				if reason == "" {
