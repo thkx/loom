@@ -642,7 +642,7 @@ A direct tree comparison shows the core artifact capture/export/import/store fil
 
 The #31 head is graph-diverged from #29 (9 commits ahead and 38 behind in the direct compare), and its tree omits #29's workspace purge and immediate-transaction implementation. The common artifact.go, archive export/import, and store.go blobs are identical, but this does not make the branches interchangeable.
 
-**Disposition:** preserve #29's capture/archive/purge implementation as the candidate foundation; port/rebase the four #31 read/search files onto that exact tree after review. Do not merge #31 wholesale or treat its PR base label as proof that it contains current #29 ancestry. #30's read implementation is byte-identical to #31's; prefer #31's ASCII-compatible search normalization for SQLite's built-in lower() contract.
+**Disposition:** preserve #29's capture/archive/purge implementation as the candidate foundation. The four #31 Read/Search files have now been ported to exact #29 head in [PR #123](https://github.com/thkx/loom/pull/123), with no other source paths changed. Candidate head `4ea3428301e68b567e76e33aebbc7af07a154b6b` is exactly four commits ahead / zero behind #29; exact-head CI run `49476359472` passed all 8 jobs. PR #123 remains Draft/unmerged. PR #31 is superseded as an integration source; do not merge it wholesale. #30's read implementation is byte-identical to #31's; #31's ASCII-compatible search normalization is retained for SQLite's built-in lower() contract.
 
 
 ### Additional integration boundary: artifact Step provenance vs DAG generations
@@ -664,3 +664,12 @@ Consequences and limits:
 - No production CaptureArtifact caller exists in the inspected #29 tree, so this decision documents the current API's honest semantics rather than claiming generation-level provenance.
 
 This resolves the current integration gate without a speculative schema/archive change. It does not make historical generation attribution available.
+
+
+### PR #123 exact-candidate review
+
+- The candidate is a strict child of #29's exact head and adds only `artifact_read.go`, `artifact_read_test.go`, `artifact_search.go`, and `artifact_search_test.go`.
+- Read checks the stored size and SQLite BLOB byte length before loading payload bytes, enforces the caller's positive limit, and verifies SHA-256 after loading.
+- Search is workspace-scoped and metadata-only; it returns bounded hits and never reads Blob payloads. Its limit bounds results, not total rows scanned.
+- Exact-head CI run `49476359472` passed 8/8, including race tests, native macOS tests, and six cross-builds.
+- This verifies the Read/Search port on #29. It does not resolve the separate Job/Step provenance lifecycle question or authorize integration/merge.
