@@ -107,6 +107,7 @@ Dependencies: P0 establishes the trustworthy baseline. P1 should be closed to an
 - [ ] Verify orphan starts and unknown side effects cannot be automatically replayed.
 - [ ] Verify legacy event logs remain compatible.
 - [ ] Verify reconciliation and resolved-state handling.
+- [ ] Preserve bounded partial tool diagnostics when a tool returns output together with an error, while keeping the durable outcome incomplete/unknown and preventing automatic retry; add privacy and size-limit coverage.
 - [ ] Verify replay across multiple model-call rounds and tool-call IDs.
 - [ ] Verify restart recovery against durable events.
 
