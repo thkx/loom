@@ -209,6 +209,11 @@ func (e *Executor) Run(ctx context.Context, dir, cmdName string, args []string) 
 		return trunc(stdout.String(), e.maxOut()), trunc(stderr.String(), e.maxOut()),
 			fmt.Errorf("命令执行超时（%s）: %s", timeout, cmdName)
 	}
+	if errors.Is(cctx.Err(), context.Canceled) {
+		killGroup(cmd)
+		return trunc(stdout.String(), e.maxOut()), trunc(stderr.String(), e.maxOut()),
+			fmt.Errorf("命令已取消: %w", context.Canceled)
+	}
 	return trunc(stdout.String(), e.maxOut()), trunc(stderr.String(), e.maxOut()), runErr
 }
 
