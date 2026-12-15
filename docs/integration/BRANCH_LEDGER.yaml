@@ -245,10 +245,11 @@ entries:
         commits_behind: 0
         exact_tree_paths: 4
         ci_run: 49476359472
-        ci_status_at_update: queued
-    status: STAGED
+        ci_status_at_update: success
+        ci_jobs_passed: 8
+    status: VERIFIED_CANDIDATE
     limitations:
-      - "Draft PR; exact-head CI is running and must pass before VERIFIED_CANDIDATE."
+      - "Draft PR and unmerged; verified candidate does not imply integration into main."
       - "The candidate is four commits directly on PR #29's exact head and preserves its immediate transaction and workspace purge files."
       - "StepID is logical-slot provenance, not generation-level provenance; see the artifact provenance contract."
   - id: pr122-executor-host-runtime-acceptance
