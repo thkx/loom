@@ -1435,3 +1435,15 @@ GitHub compare metadata was re-read to keep the P0 integration blocker concrete:
 - P2 Memory archive contract code review: **REVIEWED**. This does not mean overall Memory/product acceptance is complete; real Provider behavior, multi-Agent workflow acceptance and user acceptance remain separate.
 - Exact evidence: code SHA `7d1d82a319ee081a0c36760a0c0dd0773391890c`; Standard CI `49545987318` SUCCESS; Host Runtime `49545986719` SUCCESS (real Seatbelt + Bubblewrap).
 - P0 #54/#106 real Git three-way integration remains IN_PROGRESS. PR #126 and PR #112 remain Draft/Open/unmerged; main unchanged.
+
+
+## 6.38 PR #116 path-coverage audit: semantic candidate is partial (2026-12-15)
+
+A fresh filename-set comparison of the current PRs clarifies the exact scope of the #116 candidate:
+
+- PR #54 changes 55 paths; PR #106 changes 65 paths; 32 paths are changed by both branches.
+- PR #116 changes 12 paths. By filename intersection, it touches only **8 of the 32 shared paths**; the other 24 shared paths are not present in its diff.
+- PR #116 also touches 3 paths unique to PR #54 and 1 path unique to PR #106. Of the 23 PR #54-only paths, 20 are not touched by PR #116. Those omitted #54-only paths include delegation contract/graph/intent and SQLite delegation persistence sources/tests, as well as CI/docs/dependency changes.
+- This is path coverage only, not proof that the touched paths are semantically reconciled. It does prove PR #116 cannot be treated as a complete PR #54→#106 integration or as a full conflict-resolution candidate.
+- The earlier raw compare remains: PR #54 is 21 commits ahead / 900 behind PR #106 at merge base `0d3a7dc74cae36f22169865cf7f809123284f276`.
+- P0 remains IN_PROGRESS. Next safe step is a complete semantic inventory of the 32 shared diffs plus the 23 #54-only paths, followed by an actual Git three-way merge-tree in an isolated Git workspace. Do not merge PR #116/#126 or close source PRs as a substitute.
