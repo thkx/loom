@@ -540,10 +540,10 @@ entries:
       candidate_branch: integration/runtime-artifact-v1-stack
       target_base_branch: test/executor-host-runtime-acceptance
       target_base_sha: 215a6a81b756ef2eee27f81589f26ef141c21499
-      candidate_sha: fcc67b21468270b5ee759d1040fb58d0204b6647
-      commits_ahead: 35
+      candidate_sha: 1c5f201b996ed89bd3e298094d9a77e36e5696f2
+      commits_ahead: 37
       commits_behind: 0
-      changed_paths: 33
+      changed_paths: 35
       integration_decisions:
         - "Preserves PR #122 dag_step_generations high-water ledger and ResetStepsWithDefinitions behavior."
         - "New Step dependency writes use versioned JSON arrays; legacy CSV rows remain readable, including definition-checked reset."
@@ -553,15 +553,19 @@ entries:
         - "Artifact V4 preserves optional event trace_id/span_id across export/import."
         - "Memory search, retention, and Artifact export reject empty derived Job ownership by mapping it to SQL NULL."
         - "Workspace purge removes Artifact refs/blobs before deleting owner rows."
+        - "Semantically ports PR #113's stale-generation failure fence: any late Agent error after Steer blocks the new Pending generation, not only ErrRecoveryBlocked; adds a generic-provider-error-after-side-effect regression test."
     evidence:
-      exact_head_ci_run: 49487109110
-      exact_head_ci_status_at_update: success
-      host_runtime_run: 49487109115
-      host_runtime_status_at_update: success
+      previous_verified_head: fcc67b21468270b5ee759d1040fb58d0204b6647
+      previous_standard_ci_run: 49487109110
+      previous_host_runtime_run: 49487109115
+      exact_head_ci_run: 49489659699
+      exact_head_ci_status_at_update: pending
+      host_runtime_run: 49489659705
+      host_runtime_status_at_update: pending
       standard_ci_jobs_expected: 8
       host_runtime_jobs_expected: 2
-    status: VERIFIED_CANDIDATE
+    status: STAGED
     limitations:
-      - "Exact-head CI passed all 8 jobs: Go checks/race tests, Chromium E2E, and six platform cross-builds."
-      - "Exact-head host-runtime acceptance passed both real Seatbelt (macOS) and bubblewrap (Linux) jobs."
+      - "Previous head fcc67b2 passed 8/8 standard CI and 2/2 host-runtime jobs; this does not certify the updated head."
+      - "New exact-head standard CI and host-runtime runs are pending; do not mark VERIFIED_CANDIDATE until both complete successfully."
       - "Draft and unmerged; PR #125 remains as the independently verified #106-based candidate. No merge to main."
