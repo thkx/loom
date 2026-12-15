@@ -945,3 +945,31 @@ The verified #116 candidate is now the base for the next reliability slice. The 
 - The PR base was normalized to `feat/eventlog-trace-correlation` so the repository's existing PR CI branch filter runs the combined candidate.
 - Opened Draft PR [#118](https://github.com/thkx/loom/pull/118) as the superseding 14-file candidate (12 P0 integration paths + 2 P1.2 paths). PR #117 was closed unmerged and marked superseded.
 - Exact-head CI run `49464698932` is now running on #118. Do not mark P1.2 verified until all 8 jobs pass and the final patch is reviewed.
+
+
+### P1.2 bounded tool-diagnostic preservation — verified (2026-12-15)
+
+- [x] Superseding PR #118 exact-head CI run `49464698932`: all 8/8 jobs passed.
+- [x] Go checks passed, including gofmt, vet, and the repository test suite with race detection.
+- [x] Chromium browser E2E passed.
+- [x] All six cross-build targets passed: Linux/macOS/Windows on amd64/arm64.
+- [x] Final PR diff is the expected 14-file candidate: the 12 validated P0 integration paths plus only `kernel/session/loop.go` and `kernel/session/tool_attempt_test.go` for P1.2.
+- [x] Reviewed the P1.2 control flow: a tool that returns output plus an error retains that output for the model/operator and durable EventToolCall diagnostic; `executed=true` but `completed=false`, and `ErrToolOutcomeUnknown` remains intact. This is diagnostic retention, not proof of success and not permission to retry.
+- [x] PR #118 remains Draft and unmerged. It is a candidate for explicit review/authorization, not merged mainline code.
+
+**P1.2 status: VERIFIED / READY FOR USER REVIEW.**
+
+### P1.1 worker lifecycle integration reconnaissance (2026-12-15)
+
+Reviewed the existing stacked PRs #80, #81, #85, #91, #87, and #89. They are not a single clean stack: they span distinct bases and contain dependencies across workspace-scoped queue claims, claim-to-execution handoff, lifecycle cancellation, graceful shutdown, and job timeout. Do not cherry-pick these PRs independently or combine them by title alone.
+
+Contracts that must be validated together in the next slice:
+- claim is a reservation (`claimed`), not proof execution started;
+- worker must acquire the same JobLock before transitioning claimed -> running;
+- shutdown stops new claims and drains in-flight Jobs without masquerading as explicit cancellation;
+- explicit Job cancellation is distinct from runner failure;
+- JobTimeout is cooperative; deadline must be persisted as timeout/failure even if a runner normalizes cancellation or returns nil;
+- resume/recovery must not mutate a Job owned by another worker/process or bypass workspace authorization;
+- workspace-scoped atomic claims must remain enforced at the database boundary.
+
+**P1.1 status: IN_RECONNAISSANCE.** Next step is to establish a single exact base and dependency graph, then build one minimal integration candidate and run full CI. No worker PRs have been merged.
