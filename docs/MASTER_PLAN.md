@@ -1516,3 +1516,17 @@ Added a focused regression test to PR #126:
 - Exact-head Standard CI run `49552907663` is in progress; Host Runtime run `49552907608` is queued. The previous SHA's green CI must not be reused as proof for this new head.
 
 This closes the identified test-equivalence gap at source level, pending exact-head CI. P0 still requires an actual isolated Git three-way merge-tree. PR #126 remains Draft/Open/unmerged; PR #112 remains Draft/Open/unmerged; main unchanged.
+
+
+## 6.43 Reconcile the five divergent PR #54-only paths (2026-12-15)
+
+Completed source-level comparison of the remaining five paths that differ between the PR #54 and PR #106 branch heads but were not touched by PR #116:
+
+- `.github/workflows/ci.yml`: PR #54's workflow is a narrower predecessor (no browser E2E job and only a subset of PR branch patterns). PR #106 adds Chromium onboarding E2E and broader feature/bugfix/test branch triggers. PR #126 retains the PR #106 test jobs and patterns, and adds the `integration/runtime-*` trigger needed by the cumulative runtime candidate. No PR #54-only validation job was dropped.
+- `go.mod` / `go.sum`: PR #54 lacks `github.com/santhosh-tekuri/jsonschema/v6` and `golang.org/x/text`; PR #106 adds these for the schema validation path. PR #126 matches PR #106 for both dependency files. This is required dependency retention, not accidental dependency drift.
+- `plugins/orchestrate/intent/intent.go`: PR #54 has the basic classifier; PR #106 adds `ClassificationTrace` and `ClassifyWithTrace`, preserving the successful fallback request/response so its token usage can be attributed to the owning Job. PR #126 matches PR #106 and retains this accounting behavior.
+- `plugins/orchestrate/loop/app_acceptance_test.go`: PR #54 adds the parent/child delegation integration acceptance test. PR #106 extends the same test with persisted parent/child TraceID correlation and restart durability checks. PR #126 matches PR #106, so the PR #54 delegation assertions are present along with the later trace assertions.
+
+Disposition: all five remaining divergent #54-only paths are semantically accounted for in PR #126. Together with §6.40–6.42, source-level semantic reconciliation now covers the 14 custom shared paths and the five divergent #54-only paths. No confirmed behavior loss or new correctness defect was found in these comparisons.
+
+P0 is still **IN_PROGRESS**: this source-level audit does not replace a real isolated Git three-way merge-tree. Host Runtime retry for exact code SHA `f859813813d96d6d41ba55a72a3435adbc27cae0` is now running after the first macOS Seatbelt job was cancelled; Linux Bubblewrap passed again. Standard CI on the same SHA is SUCCESS. Do not infer macOS Seatbelt success until its rerun concludes.
