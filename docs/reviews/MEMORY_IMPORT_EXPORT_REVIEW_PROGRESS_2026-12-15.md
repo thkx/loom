@@ -47,3 +47,21 @@ At documentation time:
 ## Disposition
 
 Do not mark Memory review complete yet. No merge was performed. PR #126 remains Draft/Open/unmerged. The separate repository-wide P0 #54/#106 three-way Git integration blocker remains unresolved.
+
+
+## Additional findings and changes
+
+5. **Unknown JSON fields were silently discarded**
+   - Duplicate object keys were already rejected by the pre-scan, but default `json.Unmarshal` ignores unknown struct fields.
+   - Import decoding now uses `json.Decoder.DisallowUnknownFields` and verifies EOF after the decoded value.
+   - Added top-level and nested unknown-field regressions.
+
+6. **Invalid V3 execution mode could be exported**
+   - V3 import accepts only `live` or `archive`; export now validates the stored mode before writing.
+   - Added a regression fixture using a dedicated SQLite connection with CHECK constraints temporarily ignored to represent malformed legacy/corrupt data.
+
+7. **CLI and atomic publication**
+   - Corrected the import success line terminator.
+   - Added tests for atomic no-replace publication, existing-target preservation, temporary-file cleanup on writer failure, and concurrent publishers (one winner, no partial output).
+
+Latest code candidate is now `94390b04c80434f8b0252201e58c23a2d1fbef6a`. The exact-head CI and host-runtime runs have not yet been observed for this SHA; previous-head runs are not reusable evidence.
