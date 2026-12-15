@@ -540,3 +540,56 @@ func TestSteerRejectsWhileAgentCallIsInFlight(t *testing.T) {
 }
 """
 steer_test.write_text(steer_source)
+
+
+# Reject reset based on the live DAG state before touching SQLite. Step execution
+# marks Running in memory before the Agent call; durable status is intentionally
+# left Pending until a terminal transition is committed.
+replace_once(
+    "plugins/orchestrate/dag/dag.go",
+    '\taffected := []*Step{d.index[id]}\n'
+    '\taffected = append(affected, d.downstreamLocked(id)... )',
+    '\taffected := []*Step{d.index[id]}\n'
+    '\taffected = append(affected, d.downstreamLocked(id)... )',
+) if False else None
+replace_once(
+    "plugins/orchestrate/dag/dag.go",
+    '\taffected := []*Step{d.index[id]}\n'
+    '\taffected = append(affected, d.downstreamLocked(id)...)\n'
+    '\tids := make([]string, 0, len(affected))',
+    '\taffected := []*Step{d.index[id]}\n'
+    '\taffected = append(affected, d.downstreamLocked(id)...)\n'
+    '\tfor _, step := range affected {\n'
+    '\t\tif step.Status == Running {\n'
+    '\t\t\treturn fmt.Errorf("cannot Steer job %s while affected Step %s is running", d.JobID, step.ID)\n'
+    '\t\t}\n'
+    '\t}\n'
+    '\tids := make([]string, 0, len(affected))',
+)
+# The SQLite row remains Pending while an Agent call is in flight; assert that
+# Steer's rejection preserves that durable pre-execution state and generation.
+replace_once(
+    "plugins/orchestrate/loop/app_steer_test.go",
+    'if err := app.Steer("blocked-steer", SteerOptions{Step: "a"}); err == nil {\n'
+    '\t\tt.Fatal("Steer must reject a reset while the old Agent call is still in flight")\n'
+    '\t}',
+    'if err := app.Steer("blocked-steer", SteerOptions{Step: "a"}); err == nil {\n'
+    '\t\tt.Fatal("Steer must reject a reset while the old Agent call is still in flight")\n'
+    '\t} else if !strings.Contains(err.Error(), "is running") {\n'
+    '\t\tt.Fatalf("Steer rejected for an unexpected reason: %v", err)\n'
+    '\t}',
+)
+replace_once(
+    "plugins/orchestrate/loop/app_steer_test.go",
+    '\tif rows["a"].Status != string(dag.Running) || rows["a"].Generation != 0 {\n'
+    '\t\tt.Fatalf("rejected Steer changed durable execution: %+v", rows["a"])\n'
+    '\t}',
+    '\tif rows["a"].Status != string(dag.Pending) || rows["a"].Generation != 0 {\n'
+    '\t\tt.Fatalf("rejected Steer changed durable pre-execution state: %+v", rows["a"])\n'
+    '\t}',
+)
+replace_once(
+    "plugins/orchestrate/loop/app_steer_test.go",
+    '\t"testing"\n\t"time"\n',
+    '\t"strings"\n\t"testing"\n\t"time"\n',
+)
