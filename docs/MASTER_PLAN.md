@@ -1366,3 +1366,15 @@ Memory import review identified a commit-outcome ambiguity: deferred temporary-s
 - Exact-head CI and host-runtime verification are pending; no test pass is claimed.
 - Memory review remains IN PROGRESS. Remaining checks include V2/V3 round trips, collision/rollback paths, retention lifecycle, CLI path/flag behavior, and exact-head verification.
 - PR #126 remains Draft/Open/unmerged. No source PR or main branch was merged.
+
+
+## 6.32 Protect failed single-Agent replay history from retention (2026-12-15)
+
+A Memory retention audit found that `Resume` accepts failed live Jobs, and the no-DAG-step single-Agent resume path loads/replays persisted Session Events. The prior retention predicate protected only running Jobs and Jobs with unfinished Steps, so a failed single-Agent Job with no Step rows could lose the exact event history needed for explicit Resume.
+
+- Changed live-job pruning eligibility: only `done` or `cancelled` Jobs with no unfinished Step rows are eligible. Queued, claimed, running and failed live Jobs remain protected. Archive Jobs retain their separate historical retention policy.
+- Added a regression fixture for a failed Job with no Steps and verified its Session Event remains after pruning.
+- Code commits: `5d32404bbb04e476a3cb14d2565d3f369a9e26be`, `a08f740fb9a87e9294d9915d504b00a20270c7ca`.
+- Corrected gofmt-only CI failure in `memory_export_test.go` at `66599f17e0b525603688171a1337e150106212ff`.
+- Latest candidate `a08f740fb9a87e9294d9915d504b00a20270c7ca`: Standard CI run `49541273510` in progress; Host Runtime run `49541273404` queued/in progress. Exact-head verification remains open.
+- Memory review remains IN PROGRESS. PR #126 remains Draft/Open/unmerged; no source PR or main branch was merged.
