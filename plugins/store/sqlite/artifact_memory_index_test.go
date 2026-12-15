@@ -1,0 +1,172 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"strings"
+	"testing"
+)
+
+func TestRebuildArtifactMemoryIndexRequiresExplicitOptInAndRedactsSecrets(t *testing.T) {
+	s := openArtifactTestStore(t)
+	ref, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
+		WorkspaceID: "artifact-index-ws", RefID: "artifact-index-ref",
+		SourcePath: "docs/design.md", FileName: "design.md",
+		Reader: strings.NewReader("# Design\nAPI_KEY=super-secret-value\nUse typed evidence for workspace retrieval."),
+		MaxBytes: 4096,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	count, err := s.RebuildArtifactMemoryIndex(context.Background(), ref.WorkspaceID)
+	if err != nil || count != 0 {
+		t.Fatalf("default-off artifact must not be indexed: count=%d err=%v", count, err)
+	}
+	var projectionCount int
+	if err := s.DB.QueryRow("SELECT count(*) FROM artifact_memory_search_projection WHERE workspace_id=?", ref.WorkspaceID).Scan(&projectionCount); err != nil || projectionCount != 0 {
+		t.Fatalf("unexpected default projection count=%d err=%v", projectionCount, err)
+	}
+
+	if err := s.SetArtifactMemoryIndexing(context.Background(), ref.WorkspaceID, ref.ID, true, 7); err != nil {
+		t.Fatal(err)
+	}
+	count, err = s.RebuildArtifactMemoryIndex(context.Background(), ref.WorkspaceID)
+	if err != nil || count != 1 {
+		t.Fatalf("explicitly opted-in artifact should be indexed: count=%d err=%v", count, err)
+	}
+	var content string
+	var version int
+	if err := s.DB.QueryRow(`SELECT content,policy_version FROM artifact_memory_search_projection
+		WHERE workspace_id=? AND ref_id=?`, ref.WorkspaceID, ref.ID).Scan(&content, &version); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(content, "super-secret-value") || !strings.Contains(content, "[REDACTED]") ||
+		!strings.Contains(content, "typed evidence") || version != 7 {
+		t.Fatalf("projection did not preserve redaction/content/version: content=%q version=%d", content, version)
+	}
+	var ftsHits int
+	if err := s.DB.QueryRow(`SELECT count(*) FROM artifact_memory_search_fts
+		WHERE artifact_memory_search_fts MATCH ?`, "super-secret-value").Scan(&ftsHits); err != nil {
+		t.Fatal(err)
+	}
+	if ftsHits != 0 {
+		t.Fatalf("secret value must not be searchable, got %d FTS hits", ftsHits)
+	}
+}
+
+func TestArtifactMemoryIndexRejectsSensitiveBinaryAndOversizeFiles(t *testing.T) {
+	s := openArtifactTestStore(t)
+	fixtures := []struct{ ref, source, name string; payload []byte }{
+		{"env", ".env", ".env", []byte("TOKEN=secret")},
+		{"secret-dir", "secrets/notes.md", "notes.md", []byte("private note")},
+		{"key", "certs/client.pem", "client.pem", []byte("-----BEGIN PRIVATE KEY-----")},
+		{"binary", "assets/data.txt", "data.txt", []byte{0, 1, 2, 0xff}},
+		{"archive", "archives/source.zip", "source.zip", []byte("not really zip")},
+		{"large", "docs/large.md", "large.md", []byte(strings.Repeat("x", maxArtifactMemoryIndexBytes+1))},
+	}
+	for _, fixture := range fixtures {
+		_, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
+			WorkspaceID: "artifact-ineligible-ws", RefID: fixture.ref,
+			SourcePath: fixture.source, FileName: fixture.name,
+			Reader: strings.NewReader(string(fixture.payload)), MaxBytes: int64(len(fixture.payload)+1),
+		})
+		if err != nil {
+			t.Fatalf("capture %s: %v", fixture.ref, err)
+		}
+		if err := s.SetArtifactMemoryIndexing(context.Background(), "artifact-ineligible-ws", fixture.ref, true, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	count, err := s.RebuildArtifactMemoryIndex(context.Background(), "artifact-ineligible-ws")
+	if err != nil || count != 0 {
+		t.Fatalf("ineligible files must not be indexed: count=%d err=%v", count, err)
+	}
+}
+
+func TestArtifactMemoryProjectionPolicyMutationAndRefDeletionRemoveFTSContent(t *testing.T) {
+	s := openArtifactTestStore(t)
+	ref, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
+		WorkspaceID: "artifact-index-delete-ws", RefID: "artifact-index-delete-ref",
+		SourcePath: "docs/retention.md", FileName: "retention.md",
+		Reader: strings.NewReader("uniqueartifactretentionmarker"), MaxBytes: 1024,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetArtifactMemoryIndexing(context.Background(), ref.WorkspaceID, ref.ID, true, 1); err != nil {
+		t.Fatal(err)
+	}
+	if count, err := s.RebuildArtifactMemoryIndex(context.Background(), ref.WorkspaceID); err != nil || count != 1 {
+		t.Fatalf("rebuild: count=%d err=%v", count, err)
+	}
+	if err := s.SetArtifactMemoryIndexing(context.Background(), ref.WorkspaceID, ref.ID, false, 2); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := s.DB.QueryRow("SELECT count(*) FROM artifact_memory_search_projection WHERE workspace_id=?", ref.WorkspaceID).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("policy revocation must remove projection: count=%d err=%v", count, err)
+	}
+	if err := s.DB.QueryRow(`SELECT count(*) FROM artifact_memory_search_fts
+		WHERE artifact_memory_search_fts MATCH ?`, "uniqueartifactretentionmarker").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("policy revocation must remove FTS postings: count=%d err=%v", count, err)
+	}
+
+	if err := s.SetArtifactMemoryIndexing(context.Background(), ref.WorkspaceID, ref.ID, true, 3); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.RebuildArtifactMemoryIndex(context.Background(), ref.WorkspaceID); err != nil || n != 1 {
+		t.Fatalf("second rebuild: count=%d err=%v", n, err)
+	}
+	deleted, err := s.DeleteArtifactRef(context.Background(), ref.WorkspaceID, ref.ID)
+	if err != nil || !deleted {
+		t.Fatalf("delete ref: deleted=%v err=%v", deleted, err)
+	}
+	if err := s.DB.QueryRow("SELECT count(*) FROM artifact_memory_search_projection WHERE workspace_id=?", ref.WorkspaceID).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("ref deletion must cascade projection: count=%d err=%v", count, err)
+	}
+	if err := s.DB.QueryRow(`SELECT count(*) FROM artifact_memory_search_fts
+		WHERE artifact_memory_search_fts MATCH ?`, "uniqueartifactretentionmarker").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("ref deletion must clear FTS postings: count=%d err=%v", count, err)
+	}
+}
+
+func TestArtifactMemoryIndexRebuildIsWorkspaceScopedAndDeterministic(t *testing.T) {
+	s := openArtifactTestStore(t)
+	for _, workspace := range []string{"artifact-index-a", "artifact-index-b"} {
+		_, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
+			WorkspaceID: workspace, RefID: "shared-ref-id",
+			SourcePath: "docs/plan.md", FileName: "plan.md",
+			Reader: strings.NewReader("workspace scoped artifact evidence"), MaxBytes: 1024,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SetArtifactMemoryIndexing(context.Background(), workspace, "shared-ref-id", true, 4); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 0; i < 2; i++ {
+		count, err := s.RebuildArtifactMemoryIndex(context.Background(), "artifact-index-a")
+		if err != nil || count != 1 {
+			t.Fatalf("workspace A rebuild %d: count=%d err=%v", i, count, err)
+		}
+	}
+	var countA, countB int
+	if err := s.DB.QueryRow("SELECT count(*) FROM artifact_memory_search_projection WHERE workspace_id='artifact-index-a'").Scan(&countA); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DB.QueryRow("SELECT count(*) FROM artifact_memory_search_projection WHERE workspace_id='artifact-index-b'").Scan(&countB); err != nil {
+		t.Fatal(err)
+	}
+	if countA != 1 || countB != 0 {
+		t.Fatalf("workspace isolation violated: A=%d B=%d", countA, countB)
+	}
+	var policyVersion int
+	if err := s.DB.QueryRow("SELECT policy_version FROM artifact_memory_search_projection WHERE workspace_id='artifact-index-a'").Scan(&policyVersion); err != nil && err != sql.ErrNoRows {
+		t.Fatal(err)
+	}
+	if policyVersion != 4 {
+		t.Fatalf("unexpected policy version %d", policyVersion)
+	}
+}
