@@ -58,6 +58,8 @@ func (a *App) ListUnknownToolAttempts(ctx context.Context, jobID, stepID string)
 			sessionID = jobID
 		} else if !dag.IsRecoveryBlockedError(rows[stepID].Error) {
 			return nil, fmt.Errorf("step %s is not recovery-blocked", stepID)
+		} else {
+			sessionID = dag.StepSessionID(jobID, stepID, rows[stepID].Generation)
 		}
 	} else {
 		row, ok := rows[stepID]
@@ -67,6 +69,7 @@ func (a *App) ListUnknownToolAttempts(ctx context.Context, jobID, stepID string)
 		if !dag.IsRecoveryBlockedError(row.Error) {
 			return nil, fmt.Errorf("step %s is not recovery-blocked", stepID)
 		}
+		sessionID = dag.StepSessionID(jobID, stepID, row.Generation)
 	}
 	if row, exists := rows[stepID]; exists && dag.IsRecoveryBlockedError(row.Error) {
 		sessionID = dag.SessionIDForStep(jobID, stepID, recoveryEventGeneration(row))

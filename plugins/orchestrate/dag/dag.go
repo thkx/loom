@@ -198,6 +198,22 @@ func (d *DAG) SnapshotSteps() []Step {
 	return out
 }
 
+// SetGeneration applies the durable event-history generation loaded after an atomic
+// plan save. It is used before execution starts, never while a step is running.
+func (d *DAG) SetGeneration(id string, generation int64) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	s, ok := d.index[id]
+	if !ok {
+		return fmt.Errorf("unknown DAG step %q", id)
+	}
+	if s.Status == Running {
+		return fmt.Errorf("cannot change generation of running DAG step %q", id)
+	}
+	s.Generation = generation
+	return nil
+}
+
 // SetRunning/SetDone/SetFailed 是 Step 状态转换的唯一入口（配合包注释），Executor 用它们
 // 代替直接给 *Step 的字段赋值。
 func (d *DAG) SetRunning(id string) {
@@ -359,6 +375,10 @@ type GenerationStepResetter interface {
 	ResetSteps(job string, ids []string) (map[string]int64, error)
 }
 
+type GenerationStepDefinitionResetter interface {
+	ResetStepsWithDefinitions(job string, steps []PlanStep) (map[string]int64, error)
+}
+
 // ResetPersistently serializes Steer with DAG completion checks. The durable reset
 // commits while the DAG state lock is held; memory is changed only after commit succeeds.
 // This deliberately holds the lock across the SQLite transaction: Steer is infrequent,
@@ -377,11 +397,24 @@ func (d *DAG) ResetPersistently(id string, resetter GenerationStepResetter) erro
 	}
 	affected := []*Step{d.index[id]}
 	affected = append(affected, d.downstreamLocked(id)...)
+	for _, step := range affected {
+		if step.Status == Running {
+			return fmt.Errorf("cannot Steer job %s while affected step %s is running", d.JobID, step.ID)
+		}
+	}
 	ids := make([]string, 0, len(affected))
+	definitions := make([]PlanStep, 0, len(affected))
 	for _, step := range affected {
 		ids = append(ids, step.ID)
+		definitions = append(definitions, PlanStep{ID: step.ID, Agent: step.Agent, Input: step.Input, DependsOn: append([]string(nil), step.DependsOn...)})
 	}
-	generations, err := resetter.ResetSteps(d.JobID, ids)
+	var generations map[string]int64
+	var err error
+	if checked, ok := resetter.(GenerationStepDefinitionResetter); ok {
+		generations, err = checked.ResetStepsWithDefinitions(d.JobID, definitions)
+	} else {
+		generations, err = resetter.ResetSteps(d.JobID, ids)
+	}
 	if err != nil {
 		return fmt.Errorf("persist Steer reset for job %s step %s: %w", d.JobID, id, err)
 	}
@@ -424,14 +457,13 @@ func (d *DAG) Reset(id string) {
 	if d.finished {
 		return
 	}
-	if s, ok := d.index[id]; ok {
-		s.Status, s.Output, s.Error = Pending, "", ""
+	if step, ok := d.index[id]; ok {
+		step.Status, step.Output, step.Error = Pending, "", ""
 	}
-	for _, s := range d.downstreamLocked(id) {
-		s.Status, s.Output, s.Error = Pending, "", ""
+	for _, step := range d.downstreamLocked(id) {
+		step.Status, step.Output, step.Error = Pending, "", ""
 	}
 }
-
 func (d *DAG) downstreamLocked(id string) []*Step {
 	affected := map[string]bool{id: true}
 	changed := true
