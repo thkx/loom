@@ -238,3 +238,15 @@ The following closed-unmerged PRs received a source/test-level comparison agains
 - PR #126 exact head: 4ba53311d516344e74350367d20a361dcb63c782.
 - Standard CI run 49582391132: formatting SUCCESS, Vet SUCCESS, merge-tree audit SUCCESS, five platform cross-builds completed successfully; race tests, Chromium E2E, and linux-arm64 were still running at the last poll.
 - Host Runtime run 49582391284: Linux Bubblewrap SUCCESS; macOS Seatbelt still queued at the last poll.
+
+
+### Unknown tool outcome recovery lineage check (closed PR #37)
+
+- The historical #37 behavior is present in the current PR #126 candidate: durable tool-attempt-start events, replay reporting of unknown tool attempts, fail-closed handling for malformed/unreadable history, and regression tests for unknown outcomes and no automatic retry. Inspected candidate files include kernel/eventlog/replay.go, kernel/session/tool_attempt_test.go, plugins/orchestrate/dag/unknown_tool_recovery_test.go, and the executor replay path.
+- Disposition: semantically represented in the candidate; no separate port required in this pass. Detailed assertion-level comparison of every historical #37 test remains part of the broader audit.
+
+### Latest verification poll
+
+- Exact-head PR #126 SHA remains 4ba53311d516344e74350367d20a361dcb63c782.
+- Standard CI run 49582391132: formatting, Vet, merge-tree audit, Chromium browser E2E, and all six cross-builds SUCCESS; race detector still in progress and command builds pending.
+- Host Runtime run 49582391284: Linux Bubblewrap SUCCESS; macOS Seatbelt still queued.
