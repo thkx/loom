@@ -761,3 +761,16 @@ Direct GitHub verification confirms the cumulative candidate at `5b3f8baf178f1dc
 - The branch ledger now records PR #126 as `VERIFIED_CANDIDATE`; PR #126 remains Draft/unmerged. No source PR was merged or closed; `main` was not changed.
 
 This does not close the broader inventory audit (104 open PRs / 136 branches), and does not substitute for live external Provider/multi-Agent acceptance or final user acceptance. Artifact V4 still lacks a complete user-facing capture/read workflow.
+
+
+## Trace / replay safety family reconciliation — PRs #107–#111 (2026-12-15)
+
+PR #126 now carries the following source behavior and regression tests:
+- #108 Trace privacy boundary: payload-like and non-scalar attributes are dropped, scalar strings are redacted and bounded, direct attribute-map mutations are sanitized before export, and errors are recorded by stable class only.
+- #109/#111 replay integrity: empty/duplicate tool-call IDs and duplicate/reused attempt/result/reconciliation identities fail closed.
+- #107 migration retry coverage: repeated legacy session-event Open and explicit repair/retry are tested without migration silently choosing ambiguous records.
+- #110 concurrent terminal-write coverage: exactly one concurrent JobEnd call may win.
+
+These were semantically ported into candidate SHA `c649ce1c678d71b443bdae34d81e2d2cca044147`. Exact-head CI `49499622548` passed 8/8 and host-runtime `49499622516` passed 2/2. The branch ledger records the source PRs as accounted for in this verified candidate; their original PRs remain open/unmerged for provenance.
+
+PR #126 remains Draft/unmerged; `main` is unchanged. Live external Provider/multi-Agent acceptance, final user acceptance, and the broader repository inventory audit remain outstanding.
