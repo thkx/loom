@@ -117,3 +117,21 @@ func TestExportWorkspaceRequiresScopeAndWriter(t *testing.T) {
 		t.Fatal("expected nil export writer to be rejected")
 	}
 }
+
+
+func TestExportWorkspaceRejectsRecordLargerThanImportLimit(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "export-large-record.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	if err := store.JobStart("job-large-record", strings.Repeat("x", memoryImportMaxLineBytes), "workspace-large", "/work/large"); err != nil {
+		t.Fatalf("create large job: %v", err)
+	}
+	var output bytes.Buffer
+	if _, err := store.ExportWorkspace(context.Background(), "workspace-large", "/work/large", &output); err == nil ||
+		!strings.Contains(err.Error(), "record exceeds") {
+		t.Fatalf("expected exporter to reject a record beyond the importer limit, got %v", err)
+	}
+}
