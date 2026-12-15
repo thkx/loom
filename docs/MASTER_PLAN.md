@@ -1803,3 +1803,16 @@ Ledger detail commit: d132f05f04e7e119139cc24327c09e82f82a3586.
 The test on intermediate SHA `de752c303...` deadlocked because its synthetic tools lacked `ReadOnly=true` while production correctly serializes non-read-only tools. Corrected only the test fixtures in `25d7005844da1e18b88063a8c6beee868f705777`; production concurrency policy unchanged. Exact-head CI `49587952160` and Host Runtime `49587952059` are running; pending.
 
 Ledger detail commit: 0aec0b29b00b1051867c5ae835692d722157c073.
+
+
+## 6.59 Open PRs #51–#53 invocation-scoped tools, Job snapshots, and trusted tool context
+
+| PR | Scope | Candidate disposition |
+|---|---|---|
+| #51 | Trusted ToolCallID context propagation | Both context and execution propagation tests present. |
+| #52 | Durable Job result snapshots | All 5 added tests present; later terminal-state and resume coverage also present. |
+| #53 | Invocation-scoped Agent tools | Both tests present; #55 collision guard and capability catalog remain outstanding. |
+
+No missing behavior from #51–#53 identified. Exact-head Standard CI `49588494054`: merge-tree and six cross-builds passed; Chromium E2E and race running, command build pending. Host `49588494091`: Bubblewrap passed, Seatbelt queued.
+
+Ledger detail commit: 49403170e07952d041234d6d733cca31f8ca64aa.
