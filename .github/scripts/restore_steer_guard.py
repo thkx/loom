@@ -71,6 +71,51 @@ test_source = test_source.replace(
 )
 if "if err := d.Reset(" in test_source:
     raise SystemExit("dag_test.go: found an unconverted error-returning Reset assertion")
+
+# Replace PR54's removed TrySetRunning test with the generation-aware atomic claim API.
+old_claim_test = """func TestTrySetRunningRevalidatesPendingDependencies(t *testing.T) {
+	d, err := New("job-claim", []*Step{
+		{ID: "a"},
+		{ID: "b", DependsOn: []string{"a"}},
+	})
+	if err != nil {
+		t.Fatalf("new DAG: %v", err)
+	}
+	if d.TrySetRunning("b") {
+		t.Fatal("step with incomplete dependency must not be claimed")
+	}
+	d.SetDone("a", "result")
+	if !d.TrySetRunning("b") {
+		t.Fatal("step with completed dependency should be claimed")
+	}
+	if d.TrySetRunning("b") {
+		t.Fatal("already-running step must not be claimed twice")
+	}
+}
+"""
+new_claim_test = """func TestStartStepRevalidatesPendingDependencies(t *testing.T) {
+	d, err := New("job-claim", []*Step{
+		{ID: "a"},
+		{ID: "b", DependsOn: []string{"a"}},
+	})
+	if err != nil {
+		t.Fatalf("new DAG: %v", err)
+	}
+	if _, ok := d.StartStep("b"); ok {
+		t.Fatal("step with incomplete dependency must not be claimed")
+	}
+	d.SetDone("a", "result")
+	if _, ok := d.StartStep("b"); !ok {
+		t.Fatal("step with completed dependency should be claimed")
+	}
+	if _, ok := d.StartStep("b"); ok {
+		t.Fatal("already-running step must not be claimed twice")
+	}
+}
+"""
+if old_claim_test not in test_source:
+    raise SystemExit("dag_test.go: expected legacy TrySetRunning test not found")
+test_source = test_source.replace(old_claim_test, new_claim_test)
 test_file.write_text(test_source)
 
 replace_once(
