@@ -239,18 +239,29 @@ entries:
         - plugins/store/sqlite/artifact_read_test.go
         - plugins/store/sqlite/artifact_search.go
         - plugins/store/sqlite/artifact_search_test.go
+        - plugins/store/sqlite/workspace_purge_apply.go
+        - plugins/store/sqlite/workspace_purge_apply_test.go
+        - plugins/store/sqlite/artifact.go
+        - plugins/store/sqlite/artifact_test.go
       evidence:
+        first_read_search_ci_run: 49476359472
+        first_read_search_ci_status: success
+        first_read_search_ci_jobs_passed: 8
+        latest_exact_head_ci_run: 49477220009
+        latest_exact_head_ci_status_at_update: in_progress
         compare_status: ahead
-        commits_ahead: 4
+        commits_ahead: 8
         commits_behind: 0
-        exact_tree_paths: 4
-        ci_run: 49476359472
-        ci_status_at_update: success
-        ci_jobs_passed: 8
-    status: VERIFIED_CANDIDATE
+        exact_tree_paths: 8
+      lifecycle_guards:
+        - "SQLite BEFORE DELETE triggers reject Job/Step deletion while artifact refs remain."
+        - "Workspace purge deletes artifact refs/blobs before Step/Job owners."
+        - "Tests cover direct owner-delete rejection and successful purge ordering."
+    status: STAGED
     limitations:
       - "Draft PR and unmerged; verified candidate does not imply integration into main."
-      - "The candidate is four commits directly on PR #29's exact head and preserves its immediate transaction and workspace purge files."
+      - "The candidate is eight commits directly on PR #29's exact head and preserves its immediate transaction implementation; workspace purge was updated to clear refs before owner rows."
+      - "Latest eight-file candidate CI is pending; first four-file Read/Search candidate CI passed 8/8."
       - "StepID is logical-slot provenance, not generation-level provenance; see the artifact provenance contract."
       - "Separate integration gate remains: #106 SavePlan may remove superseded pending/failed Step rows; #29 CaptureArtifact currently accepts any existing Step status while V4 export requires the row. Resolve this before mainline integration."
   - id: pr122-executor-host-runtime-acceptance
