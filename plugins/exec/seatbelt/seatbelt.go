@@ -193,6 +193,12 @@ func (e *Executor) Run(ctx context.Context, dir, cmdName string, args []string) 
 	env := []string{"HOME=" + tmp, "TMPDIR=" + tmp, "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "LANG=C"}
 	cmd.Env = append(env, e.Env...)
 	setProcGroup(cmd)
+	// A user cancellation must stop sandbox-exec and every command it started;
+	// killing only the wrapper can leave workspace side effects running.
+	cmd.Cancel = func() error {
+		killGroup(cmd)
+		return nil
+	}
 	cmd.WaitDelay = 5 * time.Second
 
 	var stdout, stderr bytes.Buffer
