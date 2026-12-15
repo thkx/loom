@@ -65,3 +65,14 @@ Do not mark Memory review complete yet. No merge was performed. PR #126 remains 
    - Added tests for atomic no-replace publication, existing-target preservation, temporary-file cleanup on writer failure, and concurrent publishers (one winner, no partial output).
 
 Latest code candidate is now `94390b04c80434f8b0252201e58c23a2d1fbef6a`. The exact-head CI and host-runtime runs have not yet been observed for this SHA; previous-head runs are not reusable evidence.
+
+
+## Additional finding — commit outcome versus spool cleanup (2026-12-15)
+
+8. **Import cleanup could report failure after a successful commit**
+   - The spool Close/Remove cleanup was deferred until function return. Since the transaction commit occurred first, a cleanup error could change the returned error after the imported rows were already durable. A caller could reasonably retry an import reported as failed and then collide with the already-populated destination.
+   - Fixed on PR #126 by closing and removing the spool after all replay/count verification but before the SQLite transaction commit. The deferred cleanup remains as a fallback for earlier failure paths. Cleanup failure now aborts before commit, preserving an unambiguous transaction outcome.
+   - Code commit: `1e544ba01cb0516e376ca0b002cd444738a00b7f`.
+   - Exact-head Standard CI and Host Runtime runs have not yet appeared for this SHA. No test pass is claimed.
+
+Remaining scope: V2/V3 round-trip edge cases, import rollback/collision coverage, retention call sites, CLI path/flag behavior, and exact-head CI/Host Runtime verification. Keep review IN PROGRESS.
