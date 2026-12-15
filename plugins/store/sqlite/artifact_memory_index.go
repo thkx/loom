@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	maxArtifactMemoryIndexBytes = 256 * 1024
+	maxArtifactMemoryIndexBytes  = 256 * 1024
 	artifactMemoryIndexBatchSize = 100
 )
 
@@ -65,10 +65,10 @@ func (s *Store) RebuildArtifactMemoryIndex(ctx context.Context, workspaceID stri
 			return 0, err
 		}
 		type candidate struct {
-			rowID int64
+			rowID                               int64
 			refID, digest, sourcePath, fileName string
-			size int64
-			policyVersion int
+			size                                int64
+			policyVersion                       int
 		}
 		batch := make([]candidate, 0, artifactMemoryIndexBatchSize)
 		for rows.Next() {
