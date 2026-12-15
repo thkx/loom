@@ -838,3 +838,17 @@ The remaining #54-only loop regression tests and the shared terminal/workspace b
 **Review result:** no P0 defect established in terminal status mapping, cancelled-child recovery, Plan Mode capability enforcement, or workspace-scoped Resume. No code or workflow script changed, so run-30 remains the applicable integration CI evidence for the exact generated artifact.
 
 **Updated review count:** 27 of 32 shared-path review groups checked; 5 remain. P0 remains IN_PROGRESS.
+
+
+### Shared-path semantic comparison progress (2026-12-15, persistence failure and delegation-store tests)
+
+The generated artifact's remaining persistence-failure and durable delegation-store regression suites were checked alongside invocation-scoped Agent capability tests.
+
+- [x] `plugins/orchestrate/dag/save_error_test.go`: a successful Agent result is not left as in-memory Done when SaveStep fails; the executor attempts to persist the downgraded Failed state, reports persistence errors, and returns `ErrPersistenceBlocked` rather than allowing the Job to complete with divergent memory/database state.
+- [x] `plugins/store/sqlite/delegations_test.go`: durable plans preserve task order and stable child IDs; retries are idempotent for the same parent/tool-call pair; conflicting plans/child identities roll back; terminal reports are validated, owner-bound, immutable, and survive reopen; child Job creation/reuse respects parent existence and terminal state; cycles are rejected before persistence.
+- [x] `plugins/orchestrate/loop/app_agent_tools_test.go`: delegation capability is invocation-scoped, requires durable EventLog support, is restored only for parent Jobs, and is not inherited by child Agents. End-to-end test paths demonstrate the parent can choose delegation for a complex task and can handle a simple task directly.
+- [x] The #54-only acceptance suite includes deterministic provider/tool execution, DAG persistence and SessionLog, pending-step Resume, and parent/child integration-loop scenarios; these are present in the generated artifact and align with the already-reviewed durable lifecycle contracts.
+
+**Review result:** no P0 persistence-divergence or delegation-store consistency defect established in these test families. Their coverage is stronger than simple happy-path checks: rollback, idempotency, immutable terminal reports, and restart persistence are exercised. No code or workflow script changed; run-30 remains the only full combined-tree CI evidence.
+
+**Updated review count:** 30 of 32 shared-path review groups checked; 2 remain. P0 remains IN_PROGRESS.
