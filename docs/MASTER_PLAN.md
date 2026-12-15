@@ -626,3 +626,17 @@ Related differences:
 
 
 The regression-test inventory corroborates the contract gap: #54 contains `TestSteerDAGRejectsResetWhenAffectedStepIsRunning`, `TestSteerDAGPersistsResetAtomically`, and `TestSteerDAGPersistenceFailureRollsBackMemoryAndDatabase`; the final #106 `app_steer_test.go` does not contain those three tests. #106 adds replan-publication race tests instead. The integrated suite must retain both the replan-race coverage and a deterministic no-overlapping-execution/atomic-failure contract.
+
+
+### Generation-scoped EventLog and stale-execution reconciliation review
+
+The #106 final tree establishes a useful separation that must survive integration:
+
+- DAG Step sessions are generation-scoped: `stepSessionID(job, step, generation)` is used by both execution and replay. A Steer therefore starts a distinct append-only EventLog stream instead of appending new-generation work to the old generation's history.
+- `eventlog.Replay` requires contiguous sequence numbers from zero, rejects unsupported event kinds, and fails closed when attempt-start events remain unresolved. It also distinguishes provider responses observed after cancellation from accepted conversation turns.
+- `ResolveToolAttempt` reads the generation encoded by the blocked Step's recovery metadata. For a stale generation, resolving individual unknown tool calls deliberately does **not** reopen the current Step; whole-execution reconciliation is required.
+- `ResolveStaleExecution` requires a strictly older generation, validates the prior generation's EventLog, rejects unresolved tool attempts, requires a durable final answer for the `completed` decision, appends an auditable decision to the prior-generation stream, and then uses `SaveStepAtGeneration` to update only the current generation. Its retry path handles a crash after audit append but before the guarded Step write.
+
+**Review caveat:** `recoveryEventGeneration` currently extracts the prior generation from the human-readable Step error prefix (`previous generation N`). This makes error text part of the recovery protocol. Keep the exact prefix stable and covered by tests; if this metadata is later made structured, migrate existing persisted errors compatibly rather than silently falling back to the current generation's EventLog.
+
+**Required integration tests:** retain generation-specific session identity; prove old and new generations cannot replay each other's events; cover missing sequence numbers and unsupported event kinds; cover unknown tool attempts in an old generation; and preserve the audit-append / Step-CAS crash-recovery behavior. These contracts complement (and do not replace) the still-open running-Step Steer concurrency hazard recorded above.
