@@ -133,7 +133,7 @@ entries:
     source:
       pr: 122
       branch: test/executor-host-runtime-acceptance
-      head_sha: 7276d7c1ae71c721db196c8f9efb0be9b69a5dfc
+      head_sha: 28af317a6b74dde7aaaeed6b34be441104b36066
     disposition:
       type: cumulative_candidate
       parent_candidate_pr: 120
@@ -149,7 +149,11 @@ entries:
         cancellation on macOS. Each test asserts context.Canceled and no delayed
         descendant side-effect marker.
       evidence:
-        exact_head_ci: pending
+        first_host_run: 49473023898
+        first_host_result: "Linux failed before test execution because the diagnostic probe used a PATH-unavailable command name; macOS job was cancelled by the subsequent commit update."
+        latest_host_run: 49473290582
+        exact_head_ci: 49473290554
+        latest_status: pending
         host_runtime_jobs: pending
     status: STAGED
     limitations:
