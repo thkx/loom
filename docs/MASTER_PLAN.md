@@ -1486,3 +1486,20 @@ Key reconciliation results:
 Disposition: **the seven core custom paths have been semantically reconciled at source level; no confirmed correctness blocker was found in this subset.** This is not the end of the 14-file audit: the remaining custom shared paths and all relevant test-only divergent paths still need review. No local Git three-way merge-tree has been executed, so P0 remains IN_PROGRESS. PR #126 exact-head Standard CI `49545987318` and Host Runtime `49545986719` are SUCCESS on `7d1d82a319ee081a0c36760a0c0dd0773391890c`; those checks do not replace the outstanding three-way integration or live Provider/multi-Agent acceptance.
 
 PR #126 and PR #112 remain Draft/Open/unmerged; main unchanged.
+
+
+## 6.41 PR #126 custom test-path reconciliation (2026-12-15)
+
+Completed source/test-inventory comparison for the seven custom test blobs paired with the core paths reviewed in §6.40:
+
+- `kernel/eventlog/replay_test.go`: PR #126 retains the PR #106 cancellation/sequence/parallel-reconciliation/unknown-event regressions and adds duplicate start/result, late attempt-start, duplicate tool-call ID, and empty tool-call ID cases.
+- `kernel/session/tool_attempt_test.go`: retains cancellation-before-launch, durable attempt-start, panic/error unknown-outcome, bounded-batch sibling-drain/queued-call-stop, and trace-error coverage; PR #126 adds diagnostics preservation for unknown outcomes.
+- `plugins/orchestrate/dag/dag_test.go`: retains dependency revalidation, persistence failure, parallel sibling, panic/replay failure, generation fence, Steer/completion barrier, and stale success/unknown-outcome coverage. It adds the generic late-error fence and invalid Job/Step identity tests.
+- `plugins/orchestrate/dag/unknown_tool_recovery_test.go`: retains the two base unknown-outcome recovery tests and the PR #106 stale-generation replay uncertainty test.
+- `plugins/orchestrate/loop/app_joblock_test.go`: retains process lock acquire/release behavior and PR #106 lease ownership validation.
+- `plugins/orchestrate/loop/app_steer_test.go`: combines atomic reset/rollback and replan transition tests, and adds rejection while an Agent call is in flight.
+- `plugins/store/sqlite/dag_plan_atomic_test.go`: preserves atomic plan and completed-step invariants, adds the missing-plan-row check and running-Step reset rejection. PR #54's prior explicit changed/reintroduced-StepID generation test is not present under the same name in the candidate file; the new Store implementation uses a durable `dag_step_generations` high-water ledger and stable logical StepID rows. This test-case relocation/equivalence is flagged for a focused follow-up search rather than assumed covered solely from implementation markers.
+
+This completes the source-level inventory of all fourteen custom shared-path blobs (seven core implementation files and seven paired test files). No additional concrete code defect was established in this pass. One explicit regression-test-equivalence question remains around the PR #54 changed/reintroduced StepID generation test and the new ledger/stable-slot semantics; it must be resolved before declaring the semantic audit fully closed.
+
+P0 remains IN_PROGRESS for that test-equivalence check and the still-unexecuted isolated Git three-way merge-tree. Exact-head CI evidence remains Standard CI `49545987318` SUCCESS and Host Runtime `49545986719` SUCCESS on code SHA `7d1d82a319ee081a0c36760a0c0dd0773391890c`. No PR/main merge was performed.
