@@ -425,6 +425,7 @@ Postgres 实现和 `IdentityProvider` 的 team 实现需要真实 Postgres + Go 
 - [x] 已将 PR #31 的 Artifact Read/Search 四个文件移植到 PR #29 精确 head 上，形成 Draft PR #123；Read/Search 最初只增加四个文件；随后扩展为九个提交、八个文件路径，加入 Job/Step 删除保护与 purge 顺序调整，保留 immediate transaction。exact-head CI run 49476359472 已通过 8/8（Go race tests、native macOS、六平台交叉构建）；候选仍为 Draft，尚未合并。
 - [x] Artifact Ref 的 Job/Step 删除保护已实现：SQLite BEFORE DELETE triggers 在仍有 Ref 时拒绝删除 Job/Step；workspace purge 改为先删 Refs/Blobs，再删 Step/Job。PR #123 增加了直接删除保护与 purge 顺序回归测试；首次 CI run 49477220009 仅因 artifact_test.go 多一空行在 gofmt gate 失败，已修正；修正后的 exact-head CI run 49477470505 已通过 8/8（Go race tests、native macOS、六平台交叉构建）。
 - [ ] 将 PR #123 的 8-file 候选与 #106 DAG SavePlan 语义合并验证：当重规划试图删除仍被 Artifact Ref 引用的 pending/failed Step 时，必须事务失败且不留下悬空 Ref。
+- [ ] P0 主线收敛：PR #29/#123 与 #106 共祖为 e3239da，但分别领先 450/1,056 commits，且有 14 个重叠改动路径。禁止整分支合并/整文件覆盖；逐项语义整合 store.go、memory_index.go、DAG、App、CLI、CI 后再形成 runtime-based candidate。
 - [ ] 对合并后的 Artifact Capture/Read/Search/Export/Import/Purge 树运行完整 race tests、8-job CI，并核对 workspace 隔离与 Blob GC。
 - [ ] 在可控真实 Provider 环境可用时，执行 Queue/Worker/App 与 Multi-Agent 的真实模型验收；确定性 Provider CI 不替代该验收。
 - [x] Artifact Step provenance 语义已明确：当前 V4 的 StepID 代表逻辑 DAG 步骤槽位，不代表某次执行 generation；EventID（如有）是更细粒度的不透明事件指针。不得把 StepID 当作执行尝试身份或回放授权依据。
