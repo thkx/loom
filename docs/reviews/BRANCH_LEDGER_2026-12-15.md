@@ -293,3 +293,16 @@ The earlier family-level note is now refined using the actual supersession chain
 Disposition: delegation contract provenance and historical regression-test inventory are now reconciled against the superseding PRs, not just the initially closed PRs. No confirmed missing test from the selected #46/#51 lineage was found. This is source/test equivalence, not live multi-Agent execution acceptance. PRs #46 and #51 remain open source PRs and are not closed or merged by this review.
 
 Exact-head CI remains unchanged: Standard run `49582391132` Go checks still in progress (race detector had not completed at last poll); Chromium E2E, merge-tree audit, six cross-builds passed. Host run `49582391284`: Linux Bubblewrap passed; macOS Seatbelt queued. PR #126 and main remain unmodified by this documentation-only audit.
+
+
+## Open PR event-log, trace privacy, and SQLite reliability audit (2026-12-16)
+
+Compared source patches and added regression-test names for open PRs #105, #107–#111 against PR #126 code head `4ba53311d516344e74350367d20a361dcb63c782`:
+
+- #109 duplicate tool attempt-start/result and start-after-result rejection: all three added replay tests are present. The candidate retains orphan starts as unknown outcomes/fail-closed recovery.
+- #111 empty/duplicate model tool-call ID rejection: both added replay tests are present; the candidate rejects ambiguous IDs before replay's ID-keyed correlation state is built.
+- #110 concurrent JobEnd terminal-write single-winner test: present in candidate SQLite lifecycle tests.
+- #107 legacy session-event migration idempotency and operator-repair retry tests: both present.
+- #105 trace privacy baseline is explicitly incorporated by #108; #108's own PR description says it contains the #105 filtering/safe-error behavior plus exporter panic isolation and fallback-ID behavior. Candidate has the privacy tests, API/finalization sanitization, bounded scalar values, stable error classes, exporter panic recovery, active SpanID and unique fallback-ID behavior.
+
+Disposition: no missing regression test was found in these six PRs. #108 is the consolidated privacy lineage; do not port #105 and #108 as separate implementations. These are source/test-level checks; exact runtime behavior still depends on current-head CI and real operational acceptance.
