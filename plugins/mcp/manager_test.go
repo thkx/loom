@@ -1,6 +1,10 @@
 package mcp
 
-import "testing"
+import (
+	"context"
+	"sync"
+	"testing"
+)
 
 func TestToolNameAndSplitRoundTrip(t *testing.T) {
 	cases := []struct{ server, tool string }{
@@ -68,5 +72,95 @@ func TestServerConfigIsHTTP(t *testing.T) {
 	http := ServerConfig{Name: "remote", URL: "https://example.com/mcp"}
 	if !http.isHTTP() {
 		t.Error("expected a config with URL set to be HTTP")
+	}
+}
+
+type managerTestTransport struct {
+	closed bool
+}
+
+func (t *managerTestTransport) call(context.Context, string, any) (*rpcMessage, error) {
+	return nil, nil
+}
+func (t *managerTestTransport) notify(context.Context, string, any) error { return nil }
+func (t *managerTestTransport) setNotify(func(*rpcMessage))               {}
+func (t *managerTestTransport) close() error {
+	t.closed = true
+	return nil
+}
+
+func TestManagerRejectsDuplicateServerNameAndClosesNewConnection(t *testing.T) {
+	m := NewManager()
+	originalTransport := &managerTestTransport{}
+	original := &Client{t: originalTransport, name: "same"}
+	if err := m.register("same", original, []rawTool{{Name: "original"}}); err != nil {
+		t.Fatalf("register original client: %v", err)
+	}
+
+	duplicateTransport := &managerTestTransport{}
+	duplicate := &Client{t: duplicateTransport, name: "same"}
+	if err := m.register("same", duplicate, []rawTool{{Name: "duplicate"}}); err == nil {
+		t.Fatal("expected duplicate server name to be rejected")
+	}
+	if duplicateTransport.closed != true {
+		t.Fatal("rejected duplicate transport was not closed")
+	}
+	if originalTransport.closed {
+		t.Fatal("existing live connection was unexpectedly closed")
+	}
+	got, ok := m.Client("same")
+	if !ok || got != original {
+		t.Fatal("duplicate connection replaced the existing client")
+	}
+	tools := m.Tools()
+	if len(tools) != 1 || tools[0].Tool != "original" {
+		t.Fatalf("duplicate connection replaced exposed tools: %+v", tools)
+	}
+}
+
+func TestManagerConcurrentDuplicateRegistrationHasSingleWinner(t *testing.T) {
+	m := NewManager()
+	clients := []*Client{
+		{t: &managerTestTransport{}, name: "shared"},
+		{t: &managerTestTransport{}, name: "shared"},
+	}
+	var wg sync.WaitGroup
+	results := make(chan error, len(clients))
+	for _, client := range clients {
+		wg.Add(1)
+		go func(client *Client) {
+			defer wg.Done()
+			results <- m.register("shared", client, []rawTool{{Name: client.name}})
+		}(client)
+	}
+	wg.Wait()
+	close(results)
+
+	successes, failures := 0, 0
+	for err := range results {
+		if err == nil {
+			successes++
+		} else {
+			failures++
+		}
+	}
+	if successes != 1 || failures != 1 {
+		t.Fatalf("registration outcomes = success:%d failure:%d, want one each", successes, failures)
+	}
+	got, ok := m.Client("shared")
+	if !ok || got == nil {
+		t.Fatal("exactly one client should remain registered")
+	}
+	closed := 0
+	for _, client := range clients {
+		if client.t.(*managerTestTransport).closed {
+			closed++
+			if got == client {
+				t.Fatal("registered client was closed")
+			}
+		}
+	}
+	if closed != 1 {
+		t.Fatalf("closed duplicate connections = %d, want 1", closed)
 	}
 }

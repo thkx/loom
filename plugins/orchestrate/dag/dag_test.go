@@ -131,6 +131,49 @@ func TestResetClearsStepAndDownstream(t *testing.T) {
 	}
 }
 
+func TestResetRejectsRunningAffectedStepAtomically(t *testing.T) {
+	d, err := New("job-reset-running", []*Step{
+		{ID: "a"},
+		{ID: "b", DependsOn: []string{"a"}},
+	})
+	if err != nil {
+		t.Fatalf("new DAG: %v", err)
+	}
+	d.SetDone("a", "a-output")
+	d.SetRunning("b")
+	if err := d.ResetPersistently("a", generationResetterStub{generation: 1}); err == nil {
+		t.Fatal("expected reset to reject while a downstream step is running")
+	}
+	a, _ := d.State("a")
+	b, _ := d.State("b")
+	if a.Status != Done || a.Output != "a-output" || b.Status != Running {
+		t.Fatalf("rejected reset partially mutated DAG: a=%+v b=%+v", a, b)
+	}
+	if err := d.ResetPersistently("missing", generationResetterStub{generation: 1}); err == nil {
+		t.Fatal("expected unknown step to be rejected")
+	}
+}
+
+func TestStartStepRevalidatesPendingDependencies(t *testing.T) {
+	d, err := New("job-claim", []*Step{
+		{ID: "a"},
+		{ID: "b", DependsOn: []string{"a"}},
+	})
+	if err != nil {
+		t.Fatalf("new DAG: %v", err)
+	}
+	if _, ok := d.StartStep("b"); ok {
+		t.Fatal("step with incomplete dependency must not be claimed")
+	}
+	d.SetDone("a", "result")
+	if _, ok := d.StartStep("b"); !ok {
+		t.Fatal("step with completed dependency should be claimed")
+	}
+	if _, ok := d.StartStep("b"); ok {
+		t.Fatal("already-running step must not be claimed twice")
+	}
+}
+
 func stepIDs(steps []*Step) []string {
 	out := make([]string, len(steps))
 	for i, s := range steps {
@@ -600,6 +643,9 @@ func TestGenerationTransitionRejectsStaleExecutionAfterReset(t *testing.T) {
 	if !ok || started.Generation != 0 {
 		t.Fatalf("StartStep = (%+v, %t), want generation 0", started, ok)
 	}
+	if applied, err := d.TransitionAtGeneration("a", started.Generation, Failed, "", "old attempt stopped", nil); err != nil || !applied {
+		t.Fatalf("stop old generation before reset: applied=%t err=%v", applied, err)
+	}
 	if err := d.ResetPersistently("a", generationResetterStub{generation: 1}); err != nil {
 		t.Fatal(err)
 	}
@@ -630,6 +676,36 @@ func (s generationResetterStub) ResetSteps(_ string, ids []string) (map[string]i
 		out[id] = s.generation
 	}
 	return out, nil
+}
+
+func TestResetPersistentlyRejectsRunningAffectedSteps(t *testing.T) {
+	tests := []struct {
+		name  string
+		steps []*Step
+		start string
+		reset string
+	}{
+		{name: "target", steps: []*Step{{ID: "a"}}, start: "a", reset: "a"},
+		{name: "downstream", steps: []*Step{{ID: "a", Status: Done}, {ID: "b", DependsOn: []string{"a"}}}, start: "b", reset: "a"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d, err := New("running-steer", tt.steps)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := d.StartStep(tt.start); !ok {
+				t.Fatalf("could not start %s", tt.start)
+			}
+			if err := d.ResetPersistently(tt.reset, generationResetterStub{generation: 1}); err == nil {
+				t.Fatal("Steer unexpectedly reset an affected running Step")
+			}
+			state, _ := d.State(tt.start)
+			if state.Status != Running || state.Generation != 0 {
+				t.Fatalf("rejected Steer changed running Step: %+v", state)
+			}
+		})
+	}
 }
 
 func TestDAGCompletionAndSteerShareTransitionBarrier(t *testing.T) {
@@ -738,6 +814,9 @@ func TestLateUnknownExecutionBlocksSteeredGeneration(t *testing.T) {
 	if !ok {
 		t.Fatal("expected initial Step execution to start")
 	}
+	if applied, err := d.TransitionAtGeneration("a", started.Generation, Failed, "", "execution stopped", nil); err != nil || !applied {
+		t.Fatalf("finish old generation before Steer: applied=%t err=%v", applied, err)
+	}
 	if err := d.ResetPersistently("a", generationResetterStub{generation: 1}); err != nil {
 		t.Fatal(err)
 	}
@@ -757,6 +836,9 @@ func TestLateSuccessfulExecutionCannotOverwriteSteeredGeneration(t *testing.T) {
 	started, ok := d.StartStep("a")
 	if !ok {
 		t.Fatal("expected initial Step execution to start")
+	}
+	if applied, err := d.TransitionAtGeneration("a", started.Generation, Failed, "", "execution stopped", nil); err != nil || !applied {
+		t.Fatalf("finish old generation before Steer: applied=%t err=%v", applied, err)
 	}
 	if err := d.ResetPersistently("a", generationResetterStub{generation: 1}); err != nil {
 		t.Fatal(err)

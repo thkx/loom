@@ -75,6 +75,12 @@ CREATE INDEX IF NOT EXISTS idx_steps_job ON steps(job);
 CREATE TABLE IF NOT EXISTS dag_plans (
   job TEXT PRIMARY KEY, step_count INTEGER NOT NULL, created_at INTEGER NOT NULL
 );
+-- Keep generation high-water marks for removed steps so a later replan cannot
+-- accidentally reuse an old session-event history for the same step ID.
+CREATE TABLE IF NOT EXISTS dag_step_generations (
+  job TEXT NOT NULL, step_id TEXT NOT NULL, generation INTEGER NOT NULL,
+  PRIMARY KEY (job, step_id)
+);
 
 CREATE TABLE IF NOT EXISTS delegation_plans (
   parent_job TEXT NOT NULL, tool_call_id TEXT NOT NULL,
@@ -564,6 +570,63 @@ func (s *Store) SaveStepAtGeneration(job, id, agent, input, status, output, errM
 
 // ResetSteps advances all affected generations and clears their current execution state
 // in one transaction. EventLog history is deliberately retained for audit.
+func (s *Store) ResetStepsWithDefinitions(job string, steps []dag.PlanStep) (map[string]int64, error) {
+	if strings.TrimSpace(job) == "" || len(steps) == 0 {
+		return nil, fmt.Errorf("job ID and at least one Step definition are required")
+	}
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return nil, fmt.Errorf("begin definition-checked Step reset: %w", err)
+	}
+	defer tx.Rollback()
+
+	generations := make(map[string]int64, len(steps))
+	seen := make(map[string]struct{}, len(steps))
+	for _, step := range steps {
+		if strings.TrimSpace(step.ID) == "" {
+			return nil, fmt.Errorf("Step ID must not be empty")
+		}
+		if _, ok := seen[step.ID]; ok {
+			return nil, fmt.Errorf("duplicate Step ID %q", step.ID)
+		}
+		seen[step.ID] = struct{}{}
+
+		var agent, input, dependsOn, status string
+		if err := tx.QueryRow(`SELECT agent,input,depends_on,status FROM steps WHERE job=? AND id=?`, job, step.ID).
+			Scan(&agent, &input, &dependsOn, &status); err != nil {
+			return nil, fmt.Errorf("inspect persisted Step %s before reset: %w", step.ID, err)
+		}
+		expectedDependsOn := strings.Join(step.DependsOn, ",")
+		if agent != step.Agent || input != step.Input || dependsOn != expectedDependsOn {
+			return nil, fmt.Errorf("persisted Step %s definition differs from in-memory DAG", step.ID)
+		}
+		if status == "running" {
+			return nil, fmt.Errorf("cannot reset running Step %s for job %s", step.ID, job)
+		}
+		result, err := tx.Exec(`UPDATE steps SET generation=generation+1,status='pending',output='',error='',updated_at=?
+			WHERE job=? AND id=? AND status!='running'`, time.Now().Unix(), job, step.ID)
+		if err != nil {
+			return nil, fmt.Errorf("reset Step %s: %w", step.ID, err)
+		}
+		changed, err := result.RowsAffected()
+		if err != nil {
+			return nil, fmt.Errorf("inspect reset Step %s: %w", step.ID, err)
+		}
+		if changed != 1 {
+			return nil, fmt.Errorf("cannot reset Step %s for job %s", step.ID, job)
+		}
+		var generation int64
+		if err := tx.QueryRow("SELECT generation FROM steps WHERE job=? AND id=?", job, step.ID).Scan(&generation); err != nil {
+			return nil, fmt.Errorf("read reset generation for Step %s: %w", step.ID, err)
+		}
+		generations[step.ID] = generation
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit definition-checked Step reset: %w", err)
+	}
+	return generations, nil
+}
+
 func (s *Store) ResetSteps(job string, ids []string) (map[string]int64, error) {
 	if strings.TrimSpace(job) == "" || len(ids) == 0 {
 		return nil, fmt.Errorf("job ID and at least one Step ID are required")
@@ -587,9 +650,16 @@ func (s *Store) ResetSteps(job string, ids []string) (map[string]int64, error) {
 
 	generations := make(map[string]int64, len(ids))
 	for _, id := range ids {
+		var status string
+		if err := tx.QueryRow("SELECT status FROM steps WHERE job=? AND id=?", job, id).Scan(&status); err != nil {
+			return nil, fmt.Errorf("inspect Step %s before reset: %w", id, err)
+		}
+		if status == "running" {
+			return nil, fmt.Errorf("cannot reset running Step %s for job %s", id, job)
+		}
 		result, err := tx.Exec(`UPDATE steps
 			SET generation=generation+1, status='pending', output='', error='', updated_at=?
-			WHERE job=? AND id=?`, time.Now().Unix(), job, id)
+			WHERE job=? AND id=? AND status!='running'`, time.Now().Unix(), job, id)
 		if err != nil {
 			return nil, fmt.Errorf("reset Step %s: %w", id, err)
 		}
@@ -643,20 +713,18 @@ func (s *Store) SavePlan(job string, plan []dag.PlanStep) error {
 		planByID[step.ID] = step
 	}
 
-	// Replans replace failed/pending work while retaining completed work.
-	// Remove superseded non-terminal rows inside the same transaction. A completed
-	// step may neither disappear nor silently change its definition.
-	rows, err := tx.Query(`SELECT id,agent,input,depends_on,status FROM steps WHERE job=?`, job)
+	rows, err := tx.Query(`SELECT id,agent,input,depends_on,status,generation FROM steps WHERE job=?`, job)
 	if err != nil {
 		return fmt.Errorf("inspect existing DAG steps: %w", err)
 	}
 	type existingStep struct {
 		id, agent, input, dependsOn, status string
+		generation                          int64
 	}
 	var existing []existingStep
 	for rows.Next() {
 		var step existingStep
-		if err := rows.Scan(&step.id, &step.agent, &step.input, &step.dependsOn, &step.status); err != nil {
+		if err := rows.Scan(&step.id, &step.agent, &step.input, &step.dependsOn, &step.status, &step.generation); err != nil {
 			rows.Close()
 			return fmt.Errorf("read existing DAG step: %w", err)
 		}
@@ -669,6 +737,17 @@ func (s *Store) SavePlan(job string, plan []dag.PlanStep) error {
 	if err := rows.Close(); err != nil {
 		return fmt.Errorf("close existing DAG steps: %w", err)
 	}
+
+	// Seed high-water marks from existing rows before changing the plan. The
+	// generation ledger survives row deletion and protects IDs reused by later replans.
+	for _, old := range existing {
+		if _, err := tx.Exec(`INSERT INTO dag_step_generations(job,step_id,generation) VALUES(?,?,?)
+			ON CONFLICT(job,step_id) DO UPDATE SET generation=MAX(generation,excluded.generation)`,
+			job, old.id, old.generation); err != nil {
+			return fmt.Errorf("seed generation for step %s: %w", old.id, err)
+		}
+	}
+
 	for _, old := range existing {
 		step, retained := planByID[old.id]
 		dep := strings.Join(step.DependsOn, ",")
@@ -677,17 +756,31 @@ func (s *Store) SavePlan(job string, plan []dag.PlanStep) error {
 			if old.status == string(dag.Done) {
 				return fmt.Errorf("replan cannot remove or change completed step %s", old.id)
 			}
-			if _, err := tx.Exec(`DELETE FROM steps WHERE job=? AND id=?`, job, old.id); err != nil {
-				return fmt.Errorf("remove superseded DAG step %s: %w", old.id, err)
+			if _, err := tx.Exec(`UPDATE dag_step_generations SET generation=generation+1 WHERE job=? AND step_id=?`, job, old.id); err != nil {
+				return fmt.Errorf("advance generation for superseded step %s: %w", old.id, err)
+			}
+			if changed {
+				if _, err := tx.Exec(`UPDATE steps SET agent=?,input=?,status=?,output='',error='',depends_on=?,
+					generation=(SELECT generation FROM dag_step_generations WHERE job=? AND step_id=?),updated_at=?
+					WHERE job=? AND id=?`,
+					step.Agent, step.Input, string(dag.Pending), dep, job, old.id, time.Now().Unix(), job, old.id); err != nil {
+					return fmt.Errorf("replace superseded DAG step %s: %w", old.id, err)
+				}
+			} else {
+				if _, err := tx.Exec(`DELETE FROM steps WHERE job=? AND id=?`, job, old.id); err != nil {
+					return fmt.Errorf("remove superseded DAG step %s: %w", old.id, err)
+				}
 			}
 		}
 	}
 
 	for _, step := range plan {
 		dep := strings.Join(step.DependsOn, ",")
-		_, err := tx.Exec(`INSERT INTO steps(job,id,agent,input,status,output,error,depends_on,updated_at)
-			VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(job,id) DO NOTHING`,
-			job, step.ID, step.Agent, step.Input, string(dag.Pending), "", "", dep, time.Now().Unix())
+		_, err := tx.Exec(`INSERT INTO steps(job,id,agent,input,status,output,error,depends_on,generation,updated_at)
+			VALUES(?,?,?,?,?,?,?,?,COALESCE((SELECT generation FROM dag_step_generations WHERE job=? AND step_id=?),0),?)
+			ON CONFLICT(job,id) DO NOTHING`,
+			job, step.ID, step.Agent, step.Input, string(dag.Pending), "", "", dep,
+			job, step.ID, time.Now().Unix())
 		if err != nil {
 			return fmt.Errorf("insert plan step %s: %w", step.ID, err)
 		}

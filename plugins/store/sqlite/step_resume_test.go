@@ -86,8 +86,8 @@ func TestStepGenerationCASRejectsStaleExecutionAfterReset(t *testing.T) {
 	if err := store.JobStart(job, "test generation fencing", "", ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SaveStep(job, "a", "coder", "work", "running", "", "", nil); err != nil {
-		t.Fatalf("save initial generation: %v", err)
+	if err := store.SaveStep(job, "a", "coder", "work", "failed", "", "old attempt stopped", nil); err != nil {
+		t.Fatalf("save stopped generation: %v", err)
 	}
 	generations, err := store.ResetSteps(job, []string{"a"})
 	if err != nil {
