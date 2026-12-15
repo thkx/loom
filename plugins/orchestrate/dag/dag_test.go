@@ -871,6 +871,9 @@ func TestLateGenericErrorBlocksSteeredGeneration(t *testing.T) {
 	if !ok {
 		t.Fatal("expected initial Step execution to start")
 	}
+	if applied, err := d.TransitionAtGeneration("a", started.Generation, Failed, "", "execution stopped", nil); err != nil || !applied {
+		t.Fatalf("finish old generation before Steer: applied=%t err=%v", applied, err)
+	}
 	if err := d.ResetPersistently("a", generationResetterStub{generation: 1}); err != nil {
 		t.Fatal(err)
 	}
