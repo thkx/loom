@@ -120,3 +120,25 @@ func TestSavePlanRoundTripsStructuredDependencyIDs(t *testing.T) {
 		t.Fatalf("new DAG plan dependency format = %q, want %q", format, stepDependencyFormatJSONArray)
 	}
 }
+
+func TestLoadStepsKeepsLegacyCSVDependencyCompatibility(t *testing.T) {
+	store := openArtifactTestStore(t)
+	const jobID = "job-legacy-csv-dependencies"
+	if err := store.JobStart(jobID, "legacy dependency compatibility", "workspace-legacy-dependencies", "/workspace/legacy-dependencies"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.Exec(`INSERT INTO steps(
+		job,id,agent,input,status,depends_on,depends_on_format,updated_at
+	) VALUES(?,?,?,?,?,?,?,?)`,
+		jobID, "consumer", "agent", "", string(dag.Pending), "dep-a,dep-b", stepDependencyFormatLegacyCSV, 1); err != nil {
+		t.Fatalf("insert legacy dependency row: %v", err)
+	}
+	steps, err := store.LoadSteps(jobID)
+	if err != nil {
+		t.Fatalf("load legacy dependency row: %v", err)
+	}
+	got := steps["consumer"].DependsOn
+	if len(got) != 2 || got[0] != "dep-a" || got[1] != "dep-b" {
+		t.Fatalf("legacy CSV dependencies changed during read: %#v", got)
+	}
+}
