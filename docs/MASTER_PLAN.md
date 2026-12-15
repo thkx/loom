@@ -1990,3 +1990,14 @@ PR #126 and #112 remain Draft/Open/unmerged; main unchanged. Real external Provi
 Added `docs/ARTIFACT_MEMORY_RETRIEVAL_POLICY.md` before implementation. Decision: Artifact capture does not imply content indexing; default remains metadata-only. Only explicitly opted-in, workspace-scoped, supported UTF-8 text artifacts may be indexed, with a 256 KiB initial extraction ceiling, redaction before projection, typed Artifact provenance, bounded excerpts, transactional revoke/delete, and deterministic rebuild. Binary/unknown formats, sensitive credential files, crawling, OCR, embeddings, and vector databases remain out of scope for the first slice.
 
 The policy requires a separate Artifact projection; it explicitly forbids synthetic SessionEvent IDs or reuse of the event projection as an Artifact authority. Agent `memory_search` integration is gated on typed mixed-source evidence results, workspace-isolation tests, deletion/rebuild tests, and labelled mixed-source retrieval evaluation. No Artifact body indexing code has been added yet.
+
+
+## 6.71 Executor host runtime acceptance completed on exact candidate SHA (2026-12-16)
+
+The previously queued macOS Seatbelt job has now completed. For exact code head `65d3268e917de139aa6ff8205a7b64065a33b25d`:
+
+- Standard CI run `49675125561`: SUCCESS.
+- Executor Host Runtime run `49675125155`: SUCCESS; Linux Bubblewrap and macOS Seatbelt jobs both completed successfully.
+- PR #126 remains Draft/Open/unmerged, based on `test/executor-host-runtime-acceptance`; main remains untouched.
+
+This closes the candidate's current CI and host-runtime automation gates. It does not close live external Provider behavior, end-to-end multi-Agent task quality, Artifact-to-Memory implementation, or final user acceptance. No code changes were made for this status update.
