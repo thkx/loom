@@ -52,7 +52,7 @@ The SHA-256 trailer detects accidental corruption and truncation. It is not an a
 
 ## Current implementation and tests
 
-`Store.ImportWorkspace` is implemented as a history-only Store API. It does not expose a CLI command in this branch. Tests cover:
+`Store.ImportWorkspace` is exposed as a history-only Store API and through `loom memory import`, which requires an explicit existing destination workspace and archive path. Memory Export writes V3 execution provenance; the validator/importer retains V2 compatibility. Tests cover:
 
 - V3 export/import and V2 legacy import where the source has no `execution_mode`.
 - Forced `archive` mode while preserving source job/step statuses as historical values.
