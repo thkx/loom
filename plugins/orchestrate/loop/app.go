@@ -642,8 +642,29 @@ func (a *App) resumeLocked(parent context.Context, jobID string) (result string,
 		return "", fmt.Errorf("resume %s: read Job lifecycle state: %w", jobID, err)
 	}
 	switch status {
+	case "done":
+		reader, ok := a.Store.(interface {
+			JobResult(string) (string, json.RawMessage, string, error)
+		})
+		if !ok {
+			return "", fmt.Errorf("resume %s: store cannot read the durable terminal result", jobID)
+		}
+		_, raw, _, err := reader.JobResult(jobID)
+		if err != nil {
+			return "", fmt.Errorf("resume %s: read durable terminal result: %w", jobID, err)
+		}
+		if len(raw) == 0 || string(raw) == "null" {
+			return "", nil
+		}
+		var value string
+		if err := json.Unmarshal(raw, &value); err != nil {
+			return "", fmt.Errorf("resume %s: decode durable terminal result: %w", jobID, err)
+		}
+		return value, nil
 	case "running", "claimed", "failed":
 		// Running may be a crashed execution; claimed has not started side effects.
+	case "cancelled":
+		return "", fmt.Errorf("任务 %s 已被取消，不能重新启动", jobID)
 	case "queued":
 		return "", fmt.Errorf("resume %s: Job is still queued; let the queue worker claim it first", jobID)
 	default:

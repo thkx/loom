@@ -172,3 +172,25 @@ func TestValidatePlanRejectsAllStepRowsMissing(t *testing.T) {
 		t.Fatal("expected completeness marker to reject an empty step set")
 	}
 }
+
+func TestResetStepsRejectsRunningStepAtomically(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.SaveStep("job-running", "step-a", "agent", "", "running", "", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ResetSteps("job-running", []string{"step-a"}); err == nil {
+		t.Fatal("expected running Step reset to be rejected")
+	}
+	var status string
+	var generation int64
+	if err := store.DB.QueryRow("SELECT status,generation FROM steps WHERE job=? AND id=?", "job-running", "step-a").Scan(&status, &generation); err != nil {
+		t.Fatal(err)
+	}
+	if status != "running" || generation != 0 {
+		t.Fatalf("rejected reset changed durable Step: status=%q generation=%d", status, generation)
+	}
+}
