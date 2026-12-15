@@ -419,3 +419,19 @@ Compared patches with PR #126 candidate `de752c303de83eef3652fd58c06ea3f90a207fd
 Important distinction: the current execution page's cache totals are sourced from persisted Session Event Log `Usage` fields, not from the legacy `usage` SQL table. The SQL table exists but its old write API is not wired to Router. No source-level claim is made that per-call SQL aggregates are live.
 
 Exact-head CI `49585136510` remains in progress: format/Vet, browser E2E, merge-tree, six cross-builds passed; race detector running and command build pending. Host `49585136488`: Bubblewrap passed, Seatbelt queued. No PR/main merge.
+
+
+## Open PRs #55–#61 capability discovery, tool contracts/concurrency, and D1 view (2026-12-16)
+
+Compared selected patches against PR #126 current code head `25d7005844da1e18b88063a8c6beee868f705777`:
+
+- #55 parent Agent `list_agents` capability catalog: NOT present. Candidate's delegation runtime validates that an Agent is registered, but parent has no invocation-scoped tool to discover registered Agent names/descriptions and per-Agent allowlisted tools. This is a real outstanding Multi-Agent usability gap, not considered superseded. Keep #55 as a high-priority integration candidate after this audit slice; do not silently omit it.
+- #56 JSON Schema tool-input contract: all 9 added validator/session regression tests are present, including local `$ref`, remote/invalid schema rejection, cache concurrency, validation before approval/execution, and model correction path.
+- #58 explicit read-only concurrency contract: both serializes-non-read-only and concurrent-read-only tests are present; the current production rule remains conservative.
+- #59 bounded parallel tool execution: bounded batch/order test and App concurrency-budget test are present. The shared final-summary usage test is present as well.
+- #60 dynamic orchestration design: current `docs/DYNAMIC_ORCHESTRATION.md` and the newer master plan retain the same no-second-writable-workflow-state direction; the execution view has since been implemented.
+- #61 early D1 execution-view branch: superseded by the newer `plugins/orchestrate/executionview` + App/SQLite implementation from #63. Current view tests cover parent-event ordering, malformed payload/order, missing child without fabricated success, reserved child, workspace isolation, and privacy. The older #61 implementation's exact test names are not carried verbatim; semantic parity for its remaining edge assertions remains part of the later focused view audit.
+
+## Race test correction (2026-12-16)
+
+Exact-head CI on intermediate SHA `de752c303de83eef3652fd58c06ea3f90a207fd9` failed only because `TestExecAllStopsQueuedCallsAfterUnknownOutcomeAndWaitsForSiblings` waited for a sibling tool that could never start: all three synthetic tools were not marked `ReadOnly`, so the production safety rule correctly serialized them. Fixed the test fixtures (not production code) to explicitly declare the three synthetic tools read-only in commit `25d7005844da1e18b88063a8c6beee868f705777`. New exact-head Standard CI `49587952160` and Host Runtime `49587952059` are running; no result claimed yet.
