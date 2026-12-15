@@ -149,8 +149,9 @@ entries:
         first_ci_run: 49468165352
         first_ci_result: "failed Go checks only on gofmt import ordering; corrected in the next commit"
         latest_ci_run: 49468284269
-        latest_ci_status: pending
-    status: STAGED
+        latest_ci_status: success
+        latest_ci_jobs_passed: 8
+    status: VERIFIED_CANDIDATE
     limitations:
       - "Draft and stacked on PR #120; parent must be approved before this test-only layer can integrate."
       - "Uses a deterministic in-process model provider; live external-model acceptance remains separate."
