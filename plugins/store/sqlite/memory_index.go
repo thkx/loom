@@ -485,6 +485,7 @@ func (s *Store) Search(ctx context.Context, workspaceID, query string, limit int
 	out := make([]api.MemoryHit, 0, len(hits))
 	for _, hit := range hits {
 		out = append(out, api.MemoryHit{
+			EvidenceKind: api.MemoryEvidenceSessionEvent, SourceID: hit.Event.ID,
 			JobID: hit.JobID, EventID: hit.Event.ID, SessionID: hit.Event.SessionID,
 			Seq: hit.Event.Seq, Kind: hit.Event.Kind, Time: hit.Event.Time,
 			Payload: hit.Event.Payload, Rank: hit.Rank,
