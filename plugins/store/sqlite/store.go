@@ -255,7 +255,7 @@ func (s *Store) RecoverJob(jobID string) (int64, error) {
 	defer tx.Rollback()
 
 	result, err := tx.Exec(`UPDATE jobs SET status='failed', error='process restarted', ended_at=?
-		WHERE id=? AND status IN ('running','claimed')`, time.Now().Unix(), jobID)
+		WHERE id=? AND status IN ('running','claimed') AND execution_mode='live'`, time.Now().Unix(), jobID)
 	if err != nil {
 		return 0, fmt.Errorf("recover job %s: %w", jobID, err)
 	}
@@ -267,7 +267,7 @@ func (s *Store) RecoverJob(jobID string) (int64, error) {
 	// cancelled Job must remain immutable even if stale step rows are present.
 	if _, err := tx.Exec(`UPDATE steps SET status='pending'
 		WHERE job=? AND status='running'
-		AND EXISTS (SELECT 1 FROM jobs WHERE id=? AND status IN ('running','failed'))`, jobID, jobID); err != nil {
+		AND EXISTS (SELECT 1 FROM jobs WHERE id=? AND status IN ('running','failed') AND execution_mode='live')`, jobID, jobID); err != nil {
 		return 0, fmt.Errorf("reset running steps for job %s: %w", jobID, err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -285,7 +285,7 @@ func (s *Store) RecoverJob(jobID string) (int64, error) {
 // Use this method only when the caller has exclusive ownership of the database.
 func (s *Store) Recover() (int64, error) {
 	r, err := s.DB.Exec(`UPDATE jobs SET status='failed', error='process restarted', ended_at=?
-		WHERE status='running'`, time.Now().Unix())
+		WHERE status='running' AND execution_mode='live'`, time.Now().Unix())
 	if err != nil {
 		return 0, err
 	}
@@ -293,7 +293,7 @@ func (s *Store) Recover() (int64, error) {
 	// 所以只把悬空的 running 步骤退回 pending，而不是标记失败（文档第 11.2 节"崩溃/中断"）。
 	if _, err := s.DB.Exec(`UPDATE steps SET status='pending'
 		WHERE status='running'
-		AND EXISTS (SELECT 1 FROM jobs WHERE jobs.id=steps.job AND jobs.status='failed')`); err != nil {
+		AND EXISTS (SELECT 1 FROM jobs WHERE jobs.id=steps.job AND jobs.status='failed' AND jobs.execution_mode='live')`); err != nil {
 		return 0, fmt.Errorf("reset running steps for recovered jobs: %w", err)
 	}
 	return r.RowsAffected()
