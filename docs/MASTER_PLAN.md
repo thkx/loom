@@ -1137,3 +1137,16 @@ This ledger supplements, rather than replaces, the phase checklist and detailed 
 - [ ] V4 export still requires a referenced logical Step row to exist. #106 SavePlan can delete superseded pending/failed Step rows; the new delete trigger makes that operation fail closed while a Ref exists. Verify this behavior in the eventual combined #29 + #106 candidate, including transaction rollback.
 
 **Integration decision:** no speculative schema/archive change is needed to port Read/Search now. The current contract is intentionally logical-slot provenance, not exact-generation provenance.
+
+
+### P0 Memory search-index convergence — Runtime-based candidate (2026-12-15)
+
+- [x] Compared the two competing memory_index.go implementations: #106's writer reservation prevents concurrent append/rebuild races and stale snapshots; #29's bounded batches avoid loading the full event history into memory.
+- [x] Combined both behaviors on an exact child of #106, without copying #29's divergent store.go, DAG, or App files.
+- [x] Made projection replacement, FTS5 rebuild, metadata version update, and trigger restoration atomic in one SQLite writer transaction. On failure, the previous projection/index and maintenance triggers are restored by rollback.
+- [x] Added regression tests for multi-Store concurrent appends/rebuilds, missing FTS entries, injected rebuild failure/trigger restoration, and 600-event batched rebuild.
+- [x] Draft PR [#124](https://github.com/thkx/loom/pull/124) exact-head CI run [49480323792](https://github.com/thkx/loom/actions/runs/49480323792) passed 8/8: Go vet/race tests/build, Chromium browser E2E, and six platform cross-builds.
+- [ ] Next: port the Artifact V1 schema and lifecycle into a Runtime-based candidate, then prove #106 SavePlan fails closed when a still-referenced Step would be removed. Do not merge #29/#123 wholesale.
+- [ ] Reconcile remaining overlapping paths (store.go, DAG, App, CLI, CI) semantically; the Memory-index slice alone does not establish full branch convergence.
+
+**P0 Memory index status: LOCKED + BATCHED + ATOMIC FTS REBUILD VERIFIED ON RUNTIME TREE / ARTIFACT INTEGRATION STILL OPEN.**
