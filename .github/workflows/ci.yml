@@ -187,10 +187,10 @@ jobs:
           {
             echo "## PR #54 / PR #106 read-only merge-tree"
             echo
-            echo "- PR #54 branch: `$branch54` (`$sha54`)"
-            echo "- PR #106 branch: `$branch106` (`$sha106`)"
-            echo "- Merge base: `$merge_base`"
-            echo "- `git merge-tree --write-tree` exit status: `$merge_status`"
+            echo "- PR #54 branch: $branch54 ($sha54)"
+            echo "- PR #106 branch: $branch106 ($sha106)"
+            echo "- Merge base: $merge_base"
+            echo "- Command exit status: $merge_status"
             echo
             if [ "$merge_status" -eq 0 ]; then
               echo "Result: clean automatic three-way merge."
@@ -200,9 +200,7 @@ jobs:
               echo "Result: merge-tree execution failed."
             fi
             echo
-            echo "```text"
             sed -n '1,160p' merge-tree-output.txt
-            echo "```"
           } >> "$GITHUB_STEP_SUMMARY"
 
           if [ "$merge_status" -gt 1 ]; then
