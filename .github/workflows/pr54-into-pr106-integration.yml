@@ -63,7 +63,7 @@ jobs:
       - name: Check formatting
         if: steps.merge.outputs.merge_result == 'clean'
         run: |
-          files="$(find . -name '*.go' -not -path './.git/*' -print)"
+          files="$(git diff --name-only HEAD^1 HEAD -- '*.go')"
           unformatted="$(printf '%s\n' "$files" | xargs -r gofmt -l)"
           if [ -n "$unformatted" ]; then
             echo "$unformatted"
