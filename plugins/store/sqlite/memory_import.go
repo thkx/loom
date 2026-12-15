@@ -17,8 +17,7 @@ import (
 // the destination transaction, then replays and revalidates the same bytes
 // while inserting. Any parse, checksum, projection, or constraint error rolls
 // the entire destination transaction back.
-func (s *Store) ImportWorkspace(ctx context.Context, source io.Reader, destinationWorkspaceID, destinationWorkspacePath string) (ExportSummary, error) {
-	var summary ExportSummary
+func (s *Store) ImportWorkspace(ctx context.Context, source io.Reader, destinationWorkspaceID, destinationWorkspacePath string) (summary ExportSummary, err error) {
 	if ctx == nil {
 		return summary, errors.New("memory import context is required")
 	}
@@ -40,8 +39,14 @@ func (s *Store) ImportWorkspace(ctx context.Context, source io.Reader, destinati
 		return summary, fmt.Errorf("create private memory import spool: %w", err)
 	}
 	spoolPath := spool.Name()
-	defer os.Remove(spoolPath)
-	defer spool.Close()
+	defer func() {
+		if closeErr := spool.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("close memory import spool: %w", closeErr))
+		}
+		if removeErr := os.Remove(spoolPath); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+			err = errors.Join(err, fmt.Errorf("remove memory import spool: %w", removeErr))
+		}
+	}()
 
 	if _, err := copyMemoryImportSpool(spool, contextReader{ctx: ctx, reader: source}, memoryImportMaxArchiveBytes); err != nil {
 		return summary, fmt.Errorf("spool memory import: %w", err)
