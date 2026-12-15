@@ -25,7 +25,13 @@ func (s *Store) SetArtifactMemoryIndexing(ctx context.Context, workspaceID, refI
 		return errors.New("artifact memory policy version must be positive")
 	}
 
-	result, err := s.DB.ExecContext(ctx, `INSERT INTO artifact_memory_index_policy(
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	result, err := tx.ExecContext(ctx, `INSERT INTO artifact_memory_index_policy(
 		workspace_id,ref_id,enabled,policy_version,updated_at
 	) SELECT workspace_id,id,?,?,? FROM artifact_refs
 	WHERE workspace_id=? AND id=?
@@ -44,7 +50,16 @@ func (s *Store) SetArtifactMemoryIndexing(ctx context.Context, workspaceID, refI
 	if changed == 0 {
 		return fmt.Errorf("artifact ref %q does not exist in workspace %q", refID, workspaceID)
 	}
-	return nil
+	// Every policy mutation invalidates previously extracted content. A later
+	// explicit rebuild must re-check eligibility and apply the selected version.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM artifact_memory_search_projection
+		WHERE workspace_id=? AND ref_id=?`, workspaceID, refID); err != nil {
+		return fmt.Errorf("invalidate artifact memory projection: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // ArtifactMemoryIndexingEnabled returns false when no explicit policy exists.
