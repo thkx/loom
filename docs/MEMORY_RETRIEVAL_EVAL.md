@@ -43,8 +43,8 @@ A practical first sample is 20–30 queries over 50–100 events, with at least 
 
 ## Current known limits
 
-- `trigramMatchQuery` combines whitespace-separated terms with AND. This is predictable but can reject otherwise useful results when a task query contains one irrelevant or differently phrased term.
-- Short queries fall back to substring matching; this is not semantic matching.
+- `trigramMatchQueries` first tries a bounded strict AND query, then only when it returns no evidence uses a bounded pairwise-AND fallback. This improves lexical recall without accepting a single generic matching word.
+- CJK runs are split into overlapping trigrams; queries with no usable trigram terms retain a bounded workspace-scoped substring fallback. None of these paths is semantic matching.
 - BM25 orders lexical matches; current retrieval does not incorporate task state, artifact type, explicit recency weighting, or user feedback.
 - The memory response budget counts Unicode runes, not model tokens.
 - Session-event retrieval cannot find relevant file artifacts that were never captured in the event log.
