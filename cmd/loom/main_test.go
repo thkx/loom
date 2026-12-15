@@ -333,3 +333,41 @@ func TestWriteFileAtomicallyNoReplaceKeepsExistingOutputAndCleansTemp(t *testing
 		t.Fatalf("temporary files remain: %v err=%v", matches, err)
 	}
 }
+
+
+func TestMemoryPruneEventsDefaultsToDryRunAndRequiresApply(t *testing.T) {
+	root := t.TempDir()
+	dbPath := filepath.Join(root, "loom.db")
+	workspacePath, workspaceID, err := resolveWorkspace(root)
+	if err != nil { t.Fatalf("resolve workspace: %v", err) }
+	store, err := sqlite.Open(dbPath)
+	if err != nil { t.Fatalf("open store: %v", err) }
+	if err := store.JobStart("job-prune-current", "current task", workspaceID, workspacePath); err != nil { t.Fatal(err) }
+	if err := store.JobStart("job-prune-other", "other task", "workspace-other", "/work/other"); err != nil { t.Fatal(err) }
+	cutoff := time.Unix(200, 0)
+	for _, event := range []eventlog.Row{
+		{ID:"event-prune-old", SessionID:"job-prune-current:step", Seq:0, Kind:"tool_call", Time:cutoff.Add(-time.Hour), Payload:`{"text":"old"}`},
+		{ID:"event-prune-other", SessionID:"job-prune-other:step", Seq:0, Kind:"tool_call", Time:cutoff.Add(-time.Hour), Payload:`{"text":"other"}`},
+	} { if err := store.AppendEvent(event); err != nil { t.Fatal(err) } }
+	if err := store.JobEnd("job-prune-current", "done", 0, nil, ""); err != nil { t.Fatal(err) }
+	if err := store.JobEnd("job-prune-other", "done", 0, nil, ""); err != nil { t.Fatal(err) }
+	if err := store.Close(); err != nil { t.Fatal(err) }
+	args := []string{"-db", dbPath, "-workdir", root, "-before", cutoff.Format(time.RFC3339)}
+	if err := cmdMemoryPruneEvents(args); err != nil { t.Fatalf("dry-run: %v", err) }
+	store, err = sqlite.Open(dbPath)
+	if err != nil { t.Fatal(err) }
+	var count int
+	if err := store.DB.QueryRow("SELECT COUNT(*) FROM session_events WHERE id=?", "event-prune-old").Scan(&count); err != nil { t.Fatal(err) }
+	if count != 1 { t.Fatalf("dry-run deleted data: count=%d", count) }
+	if err := store.Close(); err != nil { t.Fatal(err) }
+	if err := cmdMemoryPruneEvents(append(args, "-apply")); err != nil { t.Fatalf("apply: %v", err) }
+	store, err = sqlite.Open(dbPath)
+	if err != nil { t.Fatal(err) }
+	defer store.Close()
+	for id, want := range map[string]int{"event-prune-old":0, "event-prune-other":1} {
+		if err := store.DB.QueryRow("SELECT COUNT(*) FROM session_events WHERE id=?", id).Scan(&count); err != nil { t.Fatal(err) }
+		if count != want { t.Fatalf("event %s count=%d want=%d", id, count, want) }
+	}
+	if err := store.DB.QueryRow("SELECT COUNT(*) FROM session_event_search_projection WHERE event_id=?", "event-prune-old").Scan(&count); err != nil { t.Fatal(err) }
+	if count != 0 { t.Fatalf("pruned projection remains: %d", count) }
+}
