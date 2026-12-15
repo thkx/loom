@@ -675,3 +675,18 @@ This resolves the current integration gate without a speculative schema/archive 
 - The candidate now adds SQLite BEFORE DELETE guards for Job/Step provenance owners and reorders workspace purge to remove refs/blobs first. The eight-file lifecycle candidate initially hit a gofmt-only failure in run `49477220009`; the extra blank line was corrected. Current nine-commit head `7e78000b48281e024f99e83a89a9a0cfd2a64bd1` passed exact-head CI run `49477470505` (8/8).
 - A follow-up integration check against #106 must prove SavePlan fails closed when a replan would delete a Step still referenced by an Artifact Ref.
 - This does not authorize integration/merge.
+
+
+## 2026-12-15 artifact foundation vs runtime baseline convergence
+
+A direct ancestry/tree comparison was run before attempting to integrate the Artifact V1 candidate into the runtime candidate:
+
+- Common ancestor: `e3239da99c1c945ff3bfe64a32d4057bb9f6106f`.
+- Runtime PR #106 head `74d05b71c234452317ae533423a0d18894caba72`: 1,056 commits ahead of the common ancestor.
+- Artifact PR #29 head `2da24671b818fb6233dd7136aa3a950c5065b9fe`: 450 commits ahead of the common ancestor. The current PR #123 candidate is 459 commits ahead because it adds the nine candidate commits.
+- The two source trees are not a simple stack. A path-level comparison of each side against the common ancestor finds 14 overlapping changed paths:
+  `.github/workflows/ci.yml`, `README.md`, `cmd/loom/main.go`, `cmd/loom/main_test.go`, `plugins/orchestrate/dag/dag.go`, `plugins/orchestrate/dag/dag_test.go`, `plugins/orchestrate/loop/app.go`, `plugins/orchestrate/loop/app_resume_store_test.go`, `plugins/store/sqlite/memory_index.go`, `plugins/store/sqlite/memory_index_test.go`, `plugins/store/sqlite/session_events.go`, `plugins/store/sqlite/session_events_test.go`, `plugins/store/sqlite/step_resume_test.go`, and `plugins/store/sqlite/store.go`.
+
+**Integration decision:** do not merge or cherry-pick PR #29/#123 wholesale onto #106 or the cumulative runtime candidate. The artifact branch contains a large memory-import/archive stack as well as the Artifact Store; the runtime branch independently changed shared SQLite, DAG, app, CLI, and workflow files. Port the required artifact/memory slices by behavior and path, then reconcile the 14 overlapping files explicitly. In particular, merge `store.go`, `memory_index.go`, DAG persistence, app wiring, and CLI changes semantically, not by selecting one branch's file wholesale.
+
+This is a separate P0 integration boundary; PR #123's 8/8 CI verifies its own exact #29-based candidate only and is not evidence that it works on the runtime candidate.
