@@ -126,11 +126,12 @@ Dependencies: P0 establishes the trustworthy baseline. P1 should be closed to an
 - [ ] Verify exporter failures and panics do not break task execution.
 
 #### P1.5 Multi-agent execution
-- [ ] Verify delegation creation, result propagation, cancellation, and failure handling.
-- [ ] Verify parallel child tasks respect resource limits.
-- [ ] Verify recovery does not repeat completed side effects.
-- [ ] Verify parent plans and durable execution records remain consistent.
-- [ ] Verify replanning uses actual outcomes, not merely claimed completion.
+- [x] Verify delegation creation, result propagation, cancellation, and failure handling through App, Runtime, and child lifecycle tests.
+- [x] Verify parallel child tasks respect task-count and concurrency budgets.
+- [x] Verify recovery does not repeat completed side effects; unknown child tool outcomes remain blocked until operator reconciliation.
+- [x] Verify parent plans and durable execution records remain consistent across SQLite reopen and process-level recovery.
+- [x] Verify dependent tasks are blocked from durable child reports and Job lifecycle state, not merely claimed completion.
+- [ ] Run a live external-provider multi-agent acceptance scenario when a controlled provider credential/environment is available.
 
 **Required verification:** formatting, `go vet ./...`, `go test -race ./...`, supported builds/cross-builds, browser E2E, focused failure/concurrency tests, and real-provider end-to-end checks where credentials and environment are available.
 
@@ -1096,3 +1097,18 @@ This ledger supplements, rather than replaces, the phase checklist and detailed 
 - [ ] The three PRs remain Draft/unmerged pending explicit review/approval. No merge to `main`.
 
 **P1 executor cancellation status: VERIFIED ON LINUX + MACOS / WINDOWS LIMITATION DOCUMENTED.**
+
+
+### P1.5 Multi-Agent execution — automated acceptance review (2026-12-15)
+
+- [x] Reviewed the delegation Runtime scheduler and App child executor in the exact verified candidate tree.
+- [x] Delegation plan creation is persisted before child launch; task and concurrency budgets are enforced before persistence/launch.
+- [x] Terminal child reports are validated against durable child Job status; contradictory status/report combinations fail closed.
+- [x] Parent/child result propagation has an App-level integration test; SQLite tests cover stable child identities, immutable terminal reports, and transaction rollback on identity conflict.
+- [x] Cancellation tests cover no new scheduling wave after parent cancellation, persistence of in-flight cancellations, and waiting for active children to settle.
+- [x] Recovery tests cover completed child result recovery after report/parent EventLog persistence failures, including fresh-process recovery and idempotent replay.
+- [x] Unknown child tool outcomes remain blocked across processes; the child is not replaced or rerun until its EventLog outcome is reconciled.
+- [x] Exact-head CI run `49473562664` passed all 8 jobs, including race-enabled Go tests, browser E2E, and six platform cross-builds. This is automated proof, not a live external-provider test.
+- [ ] Live external-provider multi-agent acceptance remains outstanding; no external credentials were injected into this CI run.
+
+**P1.5 status: AUTOMATED LIFECYCLE / CONCURRENCY / RECOVERY COVERAGE VERIFIED; LIVE PROVIDER ACCEPTANCE PENDING.**
