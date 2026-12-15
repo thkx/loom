@@ -186,7 +186,15 @@ func TestExportWorkspaceRejectsInvalidExecutionMode(t *testing.T) {
 	if err := store.JobStart("job-invalid-mode", "legacy malformed job", "workspace-invalid-mode", "/work/invalid"); err != nil {
 		t.Fatalf("create job: %v", err)
 	}
-	if _, err := store.DB.Exec("UPDATE jobs SET execution_mode='unknown' WHERE id=?", "job-invalid-mode"); err != nil {
+	conn, err := store.DB.Conn(context.Background())
+	if err != nil {
+		t.Fatalf("get dedicated SQLite connection: %v", err)
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(context.Background(), "PRAGMA ignore_check_constraints=ON"); err != nil {
+		t.Fatalf("temporarily disable CHECK constraints for legacy-corruption fixture: %v", err)
+	}
+	if _, err := conn.ExecContext(context.Background(), "UPDATE jobs SET execution_mode='unknown' WHERE id=?", "job-invalid-mode"); err != nil {
 		t.Fatalf("set malformed legacy execution mode: %v", err)
 	}
 	var output bytes.Buffer
