@@ -43,7 +43,7 @@ A phase is not DONE merely because its PRs are green. Each item must have eviden
 
 | Phase | Objective | Current status |
 |---|---|---|
-| P0 | Repository, branch, PR and capability audit; establish integration baseline | IN_PROGRESS |
+| P0 | Repository, branch, PR and capability audit; establish integration baseline | IN_PROGRESS — immediate #54/#106 conflict audit reconciled; broader repository PR inventory remains open |
 | P1 | Reliable Agent Runtime and execution lifecycle | PARTIAL / REVIEW |
 | P2 | User context and durable memory | TODO (existing RAW-RAG foundation) |
 | P3 | Capability discovery and resource coordination | TODO (existing Plugin/MCP foundation) |
