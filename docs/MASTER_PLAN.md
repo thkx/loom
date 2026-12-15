@@ -823,3 +823,18 @@ A further pass checked the shared replay/DAG/delegation test intent and the #54-
 **Review result:** no new P0 defect established in replay, DAG resume, delegation contract, or intent classification. The reviewed #54-only paths are present in the generated run-30 artifact. This remains a source/test-intent review; no new CI run was performed.
 
 **Updated review count:** 23 of 32 shared-path review groups checked; 9 remain. P0 remains IN_PROGRESS.
+
+
+### Shared-path semantic comparison progress (2026-12-15, terminal lifecycle and permission-mode regressions)
+
+The remaining #54-only loop regression tests and the shared terminal/workspace boundaries were inspected in the generated run-30 tree.
+
+- [x] `app_job_end_test.go`: cancellation, wrapped cancellation, user cancellation, and interruption map to `cancelled`; deadline expiry and ordinary provider errors remain `failed`. Execution errors and terminal-persistence errors remain independently discoverable by the caller.
+- [x] `app_delegation_cancellation_test.go`: a cancelled child Job is persisted with a cancelled report and recovered as cancelled, rather than being restarted or rewritten as failed.
+- [x] `app_planmode_test.go`: the integration test exercises the full Agent-build/Gate wiring; declared read-only tools remain allowed in Plan Mode while tools without the ReadOnly capability are denied.
+- [x] `app_resume_terminal_test.go` and `app_resume_workspace_test.go`: completed Jobs return the durable final result without re-execution; cancelled Jobs remain terminal; a foreign-workspace Resume is rejected before recovery mutates the Job.
+- [x] The reviewed test cases are present in the generated artifact and align with the intended runtime contracts; no new production behavior was inferred solely from test names.
+
+**Review result:** no P0 defect established in terminal status mapping, cancelled-child recovery, Plan Mode capability enforcement, or workspace-scoped Resume. No code or workflow script changed, so run-30 remains the applicable integration CI evidence for the exact generated artifact.
+
+**Updated review count:** 27 of 32 shared-path review groups checked; 5 remain. P0 remains IN_PROGRESS.
