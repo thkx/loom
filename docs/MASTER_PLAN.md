@@ -556,3 +556,24 @@ The focused patches directly based on #106, plus the #109→#111 replay chain, h
 
 **Execution decision:** Keep #54 as the root candidate and #106 as the feature line to reconcile. The GitHub connector can inspect refs, diffs, trees, and CI, but it does not provide a safe local three-way merge/test workspace in this workflow. Do not fabricate a merge tree from file-level API data, retarget the existing PR, or merge any PR merely to force convergence. The next implementation step requires a real Git workspace capable of checkout, merge/rebase, conflict resolution, and full local validation; until that is available, continue bounded source/contract review and keep P0 IN_PROGRESS.
 
+
+
+### #54-only commit inventory from the merge base
+
+The 21 commits unique to #54 were fetched directly from GitHub's compare endpoint. They are not 21 unrelated feature requests; they form a small number of reliability contracts:
+
+| Contract | #54-only commits | Integration treatment |
+|---|---|---|
+| Workspace-scoped recovery and terminal Resume | `e4405ce`, `ef3c3a2`, `dfe23c8`, `158c74c` | Preserve foreign-workspace rejection before recovery mutation; completed/terminal Job Resume must return durable result without rerunning. |
+| Steer/reset atomicity under active scheduling | `fc156a7`, `ec3199b`, `3a5415b`, `23682df`, `1d0d3fb`, `be27059`, `9a5baa1`, `14ac58f` | Preserve rejection of unsafe running-step resets and durable-before-memory mutation; SQLite reset and DAG state must remain all-or-nothing. |
+| Generation-aware event replay and tool reconciliation | `40c912b`, `5d264d4`, `955156f`, `4fa7fac` | Preserve generation isolation for event history, plan replans, and tool-attempt reconciliation. Validate against #106's generation-aware execution path rather than transplanting older code mechanically. |
+| Terminal-state persistence | `dfe23c8`, `158c74c` | Ensure late completion cannot overwrite a terminal snapshot and Resume does not restart terminal work. |
+| Regression-only coverage | `ef3c3a2`, `3a5415b`, `451f33f`, `9a5baa1`, `14ac58f`, `955156f` | Retain or replace equivalent tests on the combined tree; test names/commit ancestry are not the acceptance criterion. |
+| Formatting-only commits | `5b41286`, `9d65409`, `4153b43`, `242529a` | No standalone semantic requirement; allow final formatter to own formatting. |
+
+**Important overlap:** the #54-only changes touch the same core files as #106's DAG generation, Resume/Steer, and SQLite lifecycle implementation. In particular, `dag.go`, `app.go`, `app_reconcile.go`, and `store.go` must be reconciled as behavior, not resolved by choosing one side wholesale. The #54 changes also include terminal-result/workspace tests that may not be represented by an equivalent #106 test merely because both branches pass their own CI.
+
+### Current document-head CI caveat
+
+- The earlier #112 head `f49769055b9ef6febf3b07ac1ab585ebef45f451` had run `49424867578` complete with 8/8 jobs successful.
+- This audit update is now at `86c708ff0e9229390d34628080230764e32e309e`. GitHub reports no workflow run and no combined status for this exact SHA at the time of inspection. Do not transfer the prior head's green CI result to this newer documentation commit.
