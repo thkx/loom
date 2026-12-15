@@ -50,6 +50,7 @@ func ensureImportJobIDsUnclaimed(ctx context.Context, tx *sql.Tx, jobIDs []strin
 			WHEN EXISTS(SELECT 1 FROM decisions WHERE job=incoming.id) THEN 'decisions'
 			WHEN EXISTS(SELECT 1 FROM events WHERE job=incoming.id) THEN 'events'
 			WHEN EXISTS(SELECT 1 FROM steps WHERE job=incoming.id) THEN 'steps'
+			WHEN EXISTS(SELECT 1 FROM artifact_refs WHERE job_id=incoming.id) THEN 'artifact_refs'
 			WHEN EXISTS(SELECT 1 FROM session_events WHERE session_id=incoming.id OR
 				(session_id>=(incoming.id || ':') AND session_id<(incoming.id || ';'))) THEN 'session_events'
 			ELSE NULL END
