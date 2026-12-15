@@ -18,7 +18,7 @@ duplicate_field = "\tGeneration int64 // increments on Steer so old event histor
 if dag_source.count(duplicate_field) != 1:
     raise SystemExit("dag.go: expected the PR54 duplicate Generation field exactly once")
 dag_source = dag_source.replace(duplicate_field, "", 1)
-reset_block_start = "// Reset 对应 Steer：把一个步骤及其下游重置为 Pending，重新执行。"
+reset_block_start = "type StepReset struct {"
 reset_block_end = "func (d *DAG) Reset(id string) {"
 start = dag_source.find(reset_block_start)
 end = dag_source.find(reset_block_end, start)
