@@ -1851,3 +1851,17 @@ Exact code head: `18e969243e48155329e45305fb8257affa6c29af`.
 - Host Runtime run `49589667969`: SUCCESS (real Linux Bubblewrap and macOS Seatbelt runtime acceptance).
 
 This closes the code/CI gate for the #55 capability-catalog integration only. It does not establish live external Provider quality, real-world multi-Agent task success, or final user acceptance. PR #126 remains Draft/Open/unmerged; PR #112 remains Draft/Open/unmerged; main unchanged.
+
+
+## 6.62 Offline execution status CLI integration (2026-12-16)
+
+The offline execution-status capability from the historical #62/#64 line was missing from the cumulative candidate. The two source PRs are not equivalent: #62 provides a JSON-only `inspect` command and an explicit SQLite `mode=ro` opener; #64 provides the more useful text + JSON `status` output, but its implementation calls `sqlite.Open`, which runs schema creation/migrations and chmod. That write-capable opener violates the intended read-only inspection contract.
+
+Decision: port the #64 text/JSON status consumer, but use a hardened `sqlite.OpenReadOnly` boundary informed by #62. The opener requires an existing regular file, rejects memory/URI inputs, resolves and URI-encodes the filesystem path, uses SQLite `mode=ro`, and performs no schema setup, migration, chmod, or write initialization. Added tests cover missing/directory paths, no accidental DB creation, and rejected writes. Status tests cover text output, JSON validity, unresolved side-effect warnings, privacy-conscious event summaries, and the missing-database case.
+
+Candidate code head: `18085f448991be9ff2eb253148990b1f8c79d76a`.
+- Standard CI run `49670663307`: in progress at documentation update.
+- Host Runtime run `49670663427`: Linux Bubblewrap in progress; macOS Seatbelt queued.
+- Do not reuse the previous #55-only SHA's green CI as evidence for this new code head.
+
+The earlier §§6.57 and PR #62/#64 audit notes describing the capability as absent remain historically accurate for their recorded SHAs; this section records the new integration candidate. CLI is not accepted until both exact-head workflows pass. PR #126 remains Draft/Open/unmerged; main unchanged.
