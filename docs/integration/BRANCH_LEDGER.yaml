@@ -247,7 +247,10 @@ entries:
         first_read_search_ci_run: 49476359472
         first_read_search_ci_status: success
         first_read_search_ci_jobs_passed: 8
-        latest_exact_head_ci_run: 49477220009
+        first_lifecycle_ci_run: 49477220009
+        first_lifecycle_ci_result: "failed formatting gate only: one extra blank line in artifact_test.go"
+        corrected_exact_head: 7e78000b48281e024f99e83a89a9a0cfd2a64bd1
+        latest_exact_head_ci_run: 49477470505
         latest_exact_head_ci_status_at_update: in_progress
         compare_status: ahead
         commits_ahead: 8
