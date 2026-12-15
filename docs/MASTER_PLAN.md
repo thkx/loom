@@ -936,3 +936,12 @@ The verified #116 candidate is now the base for the next reliability slice. The 
 - [ ] After #117 passes, decide whether to integrate it into the P0 candidate; do not merge automatically.
 
 **P1.2 status:** IN_PROGRESS. The change is isolated and its original stacked implementation passed CI, but the new exact-head candidate still needs its own CI and review. This work does not alter #116, #54, #106, or `main`.
+
+
+### P1.2 candidate CI correction and superseding PR (2026-12-15)
+
+- The first PR #117 exact-head CI attempt (run `49464646772`) caught one formatting-only issue: an extra blank line before the new regression test. The Go checks stopped at gofmt; no test/vet failure was observed because those steps were correctly skipped.
+- Corrected the test file and verified the branch diff still contains only the intended P1.2 change on top of the #116 candidate.
+- The PR base was normalized to `feat/eventlog-trace-correlation` so the repository's existing PR CI branch filter runs the combined candidate.
+- Opened Draft PR [#118](https://github.com/thkx/loom/pull/118) as the superseding 14-file candidate (12 P0 integration paths + 2 P1.2 paths). PR #117 was closed unmerged and marked superseded.
+- Exact-head CI run `49464698932` is now running on #118. Do not mark P1.2 verified until all 8 jobs pass and the final patch is reviewed.
