@@ -708,3 +708,33 @@ The integration branch contains the reproducible workflow and patch script; the 
 - Produce a clean integration branch/PR candidate only after this review; keep original PRs open and do not merge to `main` without explicit authorization.
 
 **P0 integration CI: PASS. Mainline return: NOT YET APPROVED; final semantic review remains.**
+
+
+## 6.20 Integrated artifact semantic review (2026-12-15)
+
+### Artifact inspection
+
+The successful run #29 artifact was downloaded and unpacked for direct source review. Its diagnostics identify the generated tree as:
+
+- PR106 integration workflow base: `54bc56367eb5be3b9b1194d740443dff37ca7e80`.
+- PR54 head: `158c74cd2254358f90f14c7b26f0dd72aef8ec6b`.
+- Generated integrated commit: `5abfa52cc44fd7dae6c3fee9ffa4e19f310f1382`.
+- Conflict policy: PR106 wins overlapping files; non-conflicting PR54 changes are retained; a targeted Steer guard is then applied.
+
+### Contracts directly verified in the generated source
+
+- [x] Terminal Resume: completed Jobs read and return the durable JobResult without entering recovery; cancelled Jobs are rejected without changing terminal state. Regression coverage exists in `app_resume_terminal_test.go`.
+- [x] Steer running-Step barrier: `DAG.ResetPersistently` rejects a running target or downstream Step before persistence; SQLite's definition-checked reset rechecks persisted definitions and running status in one transaction.
+- [x] Steer failure atomicity: `app_steer_test.go` verifies a persisted definition mismatch leaves both database rows and in-memory DAG state unchanged.
+- [x] Steer persistence success: the test verifies target and downstream generations advance together and stale outputs/errors are cleared.
+- [x] In-flight Agent scenario: `TestSteerRejectsWhileAgentCallIsInFlight` blocks the Agent call, attempts Steer, confirms no generation/state change, then releases and verifies the original execution completes.
+- [x] Stale-execution reconciliation: generated source includes tests for verified prior final answers, explicit safe retry, unresolved unknown tool attempts, idempotency, audit-append/Step-CAS crash recovery, and refusing to reapply a decision after the Step advances.
+- [x] Exact PR112 documentation head `8d64c95c88440cb33877a0b134d5f855422489a1` has CI run `49439085025` green across all 8 jobs, including browser E2E, Go race tests, and platform cross-builds.
+
+### Remaining integration caveat
+
+The artifact passes the full integration workflow, and the reviewed contracts above are present. However, the generator uses a broad `-X ours` conflict policy for overlapping paths. Passing tests plus a targeted patch do not prove that every behavior from all 32 shared paths in PR54 was semantically carried into the PR106 tree. The remaining review must compare the shared-path contracts and test intent, not simply accept the conflict policy. In particular, the permanent integration candidate still needs a clean, inspectable committed tree before P0 can exit.
+
+A small redundant duplicate running-Step guard in the generated DAG source was identified; the integration patch script has been cleaned up to emit only one guard. The follow-up workflow has not yet produced a run for that script-only commit, so the cleanup is not counted as newly verified.
+
+**Review status:** terminal Resume, Steered reset atomicity, in-flight Agent rejection, and stale-execution reconciliation are verified in the generated artifact. **P0 remains IN_PROGRESS** until the remaining shared-path semantic comparison and a permanent reviewable integration candidate are complete.
