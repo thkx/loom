@@ -606,3 +606,40 @@ Inspection of #106's current `execToolWithValidator` confirms it retains unknown
 - #106 exact-head CI run `49273364772` passed.
 
 Do not misreport #100 as independently CI-verified; the evidence is a passing combined-tree run on #101.
+
+
+## 2026-12-15 artifact lifecycle and read/search branch follow-up
+
+Refreshed exact PR heads:
+- #28 capture prototype: 0846b905de0398a5f440dc24e867bdb63361bb1e
+- #29 workspace artifact/archive implementation: 2da24671b818fb6233dd7136aa3a950c5065b9fe
+- #30 read/search candidate: 6502d54ee77dfeb384a288e8546793d73c989717
+- #31 read/search candidate: 1c25ad8fcb22d0a560cded742a0949f8ccf1ae4f
+
+### #29 deletion, GC, and purge behavior
+
+Verified directly in #29's source and tests:
+
+- DeleteArtifactRef removes one workspace-scoped Ref and deletes its Blob only when no same-workspace Ref still references that digest; both writes are transactional.
+- DeleteWorkspaceArtifacts explicitly deletes all Refs and Blobs for one workspace without deleting Jobs, Steps, or Session history.
+- TestDeleteArtifactRefCollectsOnlyLastWorkspaceReference, TestDeleteWorkspaceArtifactsErasesOnlySelectedWorkspace, and TestArtifactCaptureAndGCConcurrentConnectionsPreserveBlobClosure cover last-reference GC, workspace isolation, and concurrent capture/GC closure.
+- ApplyWorkspacePurge takes a fresh writer-locked Job ownership snapshot, counts targets, deletes artifact Refs and Blobs before Jobs, and commits the entire purge atomically. Tests cover workspace isolation, idempotency, artifact-only workspaces, and rollback when a delete fails.
+- Raw Session Event pruning preserves event_id as opaque provenance; TestArtifactArchivePreservesOpaqueEventProvenanceAfterRawEventPruning covers export after pruning.
+
+### #28 vs #29 referential-integrity contract
+
+- #28's prototype schema uses restrictive foreign keys from artifact Refs to Jobs and Steps, and TestArtifactRefsRestrictJobAndStepDeletion proves direct Job/Step deletion is rejected while a Ref exists.
+- #29 keeps the Blob foreign key but does not define Job/Step foreign keys. It validates Job/Step ownership at capture time and its supported workspace purge deletes Refs before Jobs.
+- #29's archive exporter expects referenced Jobs/Steps to still exist when those provenance fields are present; it rejects a Ref with missing Job/Step provenance rather than silently dropping it.
+- No individual Job deletion API was found in the inspected #29 store surface; workspace purge is the supported destructive lifecycle and cleans artifact rows first. Therefore this is not currently a demonstrated user-path failure, but it is a weaker DB-level invariant than #28 and should remain an explicit integration decision. Do not add foreign keys or triggers without first reconciling future Job/Step pruning and archive semantics.
+
+### #31 is not a strict continuation of #29
+
+A direct tree comparison shows the core artifact capture/export/import/store files are byte-identical between #29 and #31, but their SQLite module file sets differ:
+
+- #29-only: immediate_tx.go, immediate_tx_test.go, workspace_purge_apply.go, workspace_purge_apply_test.go, workspace_purge_preview.go, workspace_purge_preview_test.go.
+- #31-only: artifact_read.go, artifact_read_test.go, artifact_search.go, artifact_search_test.go.
+
+The #31 head is graph-diverged from #29 (9 commits ahead and 38 behind in the direct compare), and its tree omits #29's workspace purge and immediate-transaction implementation. The common artifact.go, archive export/import, and store.go blobs are identical, but this does not make the branches interchangeable.
+
+**Disposition:** preserve #29's capture/archive/purge implementation as the candidate foundation; port/rebase the four #31 read/search files onto that exact tree after review. Do not merge #31 wholesale or treat its PR base label as proof that it contains current #29 ancestry. #30's read implementation is byte-identical to #31's; prefer #31's ASCII-compatible search normalization for SQLite's built-in lower() contract.
