@@ -1,0 +1,122 @@
+from pathlib import Path
+
+
+def replace_once(path: str, old: str, new: str) -> None:
+    file = Path(path)
+    source = file.read_text()
+    count = source.count(old)
+    if count != 1:
+        raise SystemExit(f"{path}: expected one patch anchor, found {count}")
+    file.write_text(source.replace(old, new, 1))
+
+
+replace_once(
+    "plugins/orchestrate/dag/dag.go",
+    "\taffected = append(affected, d.downstreamLocked(id)...)\n\tids := make([]string, 0, len(affected))",
+    "\taffected = append(affected, d.downstreamLocked(id)...)\n"
+    "\tfor _, step := range affected {\n"
+    "\t\tif step.Status == Running {\n"
+    '\t\t\treturn fmt.Errorf("cannot Steer job %s while affected step %s is running", d.JobID, step.ID)\n'
+    "\t\t}\n"
+    "\t}\n"
+    "\tids := make([]string, 0, len(affected))",
+)
+
+replace_once(
+    "plugins/store/sqlite/store.go",
+    "\tfor _, id := range ids {\n"
+    "\t\tresult, err := tx.Exec(`UPDATE steps\n"
+    "\t\t\tSET generation=generation+1, status='pending', output='', error='', updated_at=?\n"
+    "\t\t\tWHERE job=? AND id=?`, time.Now().Unix(), job, id)",
+    "\tfor _, id := range ids {\n"
+    "\t\tvar status string\n"
+    '\t\tif err := tx.QueryRow("SELECT status FROM steps WHERE job=? AND id=?", job, id).Scan(&status); err != nil {\n'
+    '\t\t\treturn nil, fmt.Errorf("inspect Step %s before reset: %w", id, err)\n'
+    "\t\t}\n"
+    '\t\tif status == "running" {\n'
+    '\t\t\treturn nil, fmt.Errorf("cannot reset running Step %s for job %s", id, job)\n'
+    "\t\t}\n"
+    "\t\tresult, err := tx.Exec(`UPDATE steps\n"
+    "\t\t\tSET generation=generation+1, status='pending', output='', error='', updated_at=?\n"
+    "\t\t\tWHERE job=? AND id=? AND status!='running'`, time.Now().Unix(), job, id)",
+)
+
+test_file = Path("plugins/orchestrate/dag/dag_test.go")
+source = test_file.read_text()
+anchor = (
+    '\tstarted, ok := d.StartStep("a")\n'
+    '\tif !ok {\n'
+    '\t\tt.Fatal("expected initial Step execution to start")\n'
+    '\t}\n'
+    '\tif err := d.ResetPersistently("a", generationResetterStub{generation: 1}); err != nil {'
+)
+replacement = (
+    '\tstarted, ok := d.StartStep("a")\n'
+    '\tif !ok {\n'
+    '\t\tt.Fatal("expected initial Step execution to start")\n'
+    '\t}\n'
+    '\tif applied, err := d.TransitionAtGeneration("a", started.Generation, Failed, "", "execution stopped", nil); err != nil || !applied {\n'
+    '\t\tt.Fatalf("finish old generation before Steer: applied=%t err=%v", applied, err)\n'
+    '\t}\n'
+    '\tif err := d.ResetPersistently("a", generationResetterStub{generation: 1}); err != nil {'
+)
+if source.count(anchor) != 2:
+    raise SystemExit(f"dag_test.go: expected two stale-generation anchors, found {source.count(anchor)}")
+source = source.replace(anchor, replacement)
+insert_before = "func TestDAGCompletionAndSteerShareTransitionBarrier"
+test = """func TestResetPersistentlyRejectsRunningAffectedSteps(t *testing.T) {
+\ttests := []struct {
+\t\tname  string
+\t\tsteps []*Step
+\t\tstart string
+\t\treset string
+\t}{
+\t\t{name: "target", steps: []*Step{{ID: "a"}}, start: "a", reset: "a"},
+\t\t{name: "downstream", steps: []*Step{{ID: "a", Status: Done}, {ID: "b", DependsOn: []string{"a"}}}, start: "b", reset: "a"},
+\t}
+\tfor _, tt := range tests {
+\t\tt.Run(tt.name, func(t *testing.T) {
+\t\t\td, err := New("running-steer", tt.steps)
+\t\t\tif err != nil { t.Fatal(err) }
+\t\t\tif _, ok := d.StartStep(tt.start); !ok { t.Fatalf("could not start %s", tt.start) }
+\t\t\tif err := d.ResetPersistently(tt.reset, generationResetterStub{generation: 1}); err == nil {
+\t\t\t\tt.Fatal("Steer unexpectedly reset an affected running Step")
+\t\t\t}
+\t\t\tstate, _ := d.State(tt.start)
+\t\t\tif state.Status != Running || state.Generation != 0 {
+\t\t\t\tt.Fatalf("rejected Steer changed running Step: %+v", state)
+\t\t\t}
+\t\t})
+\t}
+}
+
+"""
+if source.count(insert_before) != 1:
+    raise SystemExit("dag_test.go: test insertion anchor is not unique")
+test_file.write_text(source.replace(insert_before, test + insert_before, 1))
+
+sqlite_test = Path("plugins/store/sqlite/dag_plan_atomic_test.go")
+source = sqlite_test.read_text()
+source += """
+
+func TestResetStepsRejectsRunningStepAtomically(t *testing.T) {
+\tstore, err := Open(":memory:")
+\tif err != nil { t.Fatal(err) }
+\tdefer store.Close()
+\tif err := store.SaveStep("job-running", "step-a", "agent", "", "running", "", "", nil); err != nil {
+\t\tt.Fatal(err)
+\t}
+\tif _, err := store.ResetSteps("job-running", []string{"step-a"}); err == nil {
+\t\tt.Fatal("expected running Step reset to be rejected")
+\t}
+\tvar status string
+\tvar generation int64
+\tif err := store.DB.QueryRow("SELECT status,generation FROM steps WHERE job=? AND id=?", "job-running", "step-a").Scan(&status, &generation); err != nil {
+\t\tt.Fatal(err)
+\t}
+\tif status != "running" || generation != 0 {
+\t\tt.Fatalf("rejected reset changed durable Step: status=%q generation=%d", status, generation)
+\t}
+}
+"""
+sqlite_test.write_text(source)
