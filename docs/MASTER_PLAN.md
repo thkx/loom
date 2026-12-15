@@ -2025,3 +2025,6 @@ Added a separate Artifact search projection and FTS5 index on PR #126. Rebuild i
 Projection rows preserve workspace ID, Ref ID, Blob SHA-256, source path/name, and policy version. Insert/update/delete triggers maintain the separate FTS index. Policy changes invalidate the projection transactionally; Ref deletion cascades to projection and FTS cleanup; rebuild replaces only the selected workspace. Tests cover default-off, redaction, unsupported/binary/oversize inputs, workspace isolation, repeat rebuild, policy revocation, and Ref deletion.
 
 Exact code head `e317987520f64ea1489ad5015e4852bcd03ff5c8` has passed formatting and Vet; the full race suite, browser E2E, cross-builds and host-runtime matrix are still running. Do not mark phase 2 validated until exact-head workflows complete. Artifact query/ranking API and mixed-source `memory_search` integration remain the next implementation slice.
+
+
+Workflow progress update for phase 2 code head `e317987520f64ea1489ad5015e4852bcd03ff5c8`: formatting, Vet, Chromium browser E2E, all six cross-builds, merge-tree audit, and Linux Bubblewrap have passed. The Go race suite is still running; macOS Seatbelt remains queued. Full validation remains pending.
