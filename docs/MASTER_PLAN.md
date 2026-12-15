@@ -1715,3 +1715,19 @@ Ledger detail commit: 9cb26eab71378d53222ba2d9d1244cd02e68a8c9.
 No missing core behavior/test identified in this subset. Browser test definitions are not manual user acceptance. Exact-head CI `49585136510`: formatting/Vet, merge-tree, six cross-builds, and browser E2E passed; race running, command build pending. Host Runtime `49585136488`: Bubblewrap passed, Seatbelt queued.
 
 Ledger detail commit: b6fa825ceffe7a54d20867b817ad330c20b119e0.
+
+
+## 6.54 Open PRs #85–#91 Worker, queue, workspace recovery, and cross-process ownership
+
+| PR | Scope | Candidate disposition |
+|---|---|---|
+| #85 | Graceful Worker shutdown | Drain-without-cancelling test present. |
+| #86/#88/#89 | Workspace-safe recovery | Later #88/#89 coverage supersedes the narrower #86 assertion; all seven #89 authorization/recovery tests present, plus explicit foreign-workspace no-mutation test. |
+| #87 | Workspace-scoped queue claims/concurrency | All 7 added tests present. |
+| #89 | Claim-to-execution lock handoff | Lock-before-start test present; candidate adds Worker lease ownership coverage. |
+| #90 | Cross-process Resume/Worker ownership | All 6 subprocess and lease-recovery tests present. |
+| #91 | Worker timeout/cancellation | All 3 timeout and cancelled-context tests present. |
+
+No confirmed missing regression test in this lineage. Exact-head CI `49585136510`: format/Vet, browser E2E, merge-tree, six cross-builds passed; race running, command build pending. Host `49585136488`: Bubblewrap passed, Seatbelt queued.
+
+Ledger detail commit: 1ba3e973df3f7179fc22165ef97b3fdcbc8d875e.
