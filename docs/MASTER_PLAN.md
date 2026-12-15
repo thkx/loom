@@ -1299,3 +1299,16 @@ The next dependency-ordered audit slice identified five source PRs not yet repre
 Current candidate: `c649ce1c678d71b443bdae34d81e2d2cca044147`, 109 commits ahead / 0 behind PR #122 base, 63 changed files. Exact-head standard CI run `49499622548` passed 8/8; exact-head host-runtime run `49499622516` passed 2/2 (Linux Bubblewrap and macOS Seatbelt). The complete race suite, Vet, command builds, Chromium E2E, and six platform cross-builds passed.
 
 **Disposition:** PR #126 remains the cumulative `VERIFIED_CANDIDATE`, Draft and unmerged. Source PRs #107–#111 remain open for provenance; no source PR was closed or merged and `main` was not changed. Live external Provider/multi-Agent acceptance and final user acceptance remain outstanding.
+
+
+## 6.27 Artifact lifecycle review (2026-12-15)
+
+Completed a source-and-test review of the Artifact V1/V4 lifecycle on PR #126's exact candidate head `5d8539cb647975171f171912aefc5a3008e2a375`.
+
+- Reviewed capture/root confinement, workspace/Job/Step/Event provenance, Blob deduplication and collection, owner-delete guards, read/search limits and isolation, V4 export snapshot/ordering/integrity, V4 preflight/reader/spool/import transaction, trace/span preservation, and workspace purge ownership/rollback.
+- Reviewed the associated Artifact, V4 import/preflight/reader/spool, read/search, DAG lifecycle, and workspace purge regression tests.
+- No confirmed correctness or security defect was identified in the inspected Artifact lifecycle paths.
+- Explicitly retained boundaries: user-facing App/CLI capture/read workflow is not implemented; duplicate Ref IDs fail via uniqueness rather than retry-idempotent semantics; source review did not execute a fresh local test suite.
+- Exact-head CI evidence remains valid: standard CI run `49501486649` success and Executor host runtime run `49501486604` success, both for `5d8539cb647975171f171912aefc5a3008e2a375`. No code changed during this review.
+
+**Disposition:** Artifact V1/V4 lifecycle review is `REVIEWED` with no confirmed blocker in scope. PR #126 remains Draft/unmerged. This does not close repository-wide P0 integration, live Provider/multi-Agent acceptance, or final user acceptance. The separate #54/#106 three-way Git integration blocker remains open.
