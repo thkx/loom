@@ -1192,3 +1192,21 @@ Current repository inventory was refreshed directly from paginated GitHub listin
 - PR #126 remains Draft and unmerged. No merge or branch cleanup was performed.
 
 **Decision:** continue treating PR #126 as the cumulative verified candidate. P0 is not globally complete: the full 104-PR / 136-branch inventory still contains historical and independent work not all semantically reconciled. The immediate candidate lineage is accounted for; remaining P0 work is the bounded classification of other potentially relevant open PRs, not a replay of the #54-only commits. Live external-provider acceptance and final user acceptance remain separate P1 gates.
+
+
+## 6.19 Late generic Agent failure after Steer — safety gap found and patched (2026-12-15)
+
+A final source-to-candidate check found that PR #113's stale-generation failure fence was not present in the PR #126 predecessor. The prior code fenced a steered generation only when the old Agent returned `ErrRecoveryBlocked`. A generic model/provider error can arrive after an earlier tool call in that same Agent run has already completed an external side effect; leaving the new generation Pending would permit automatic duplicate execution.
+
+The relevant diff was checked directly:
+- PR #113 changes `plugins/orchestrate/dag/dag.go` and adds `TestLateGenericErrorBlocksSteeredGeneration` in `dag_test.go`.
+- The PR #126 predecessor still had the narrower `IsRecoveryBlockedError(errMsg)` condition and did not contain the regression test.
+- The PR #113 fix was semantically ported (not cherry-picked wholesale) to the current cumulative candidate:
+  - `dag.go`: every late error from an older generation after Steer fences the current Pending generation as recovery-blocked; the original error detail is retained safely.
+  - `dag_test.go`: regression simulates one completed side effect followed by a generic provider error, then asserts the steered generation cannot execute again.
+
+Current PR #126 head: `1c5f201b996ed89bd3e298094d9a77e36e5696f2` (37 commits ahead / 0 behind PR #122 base; 35 changed paths). Exact-head CI was triggered:
+- Standard CI: run `49489659699` — pending at this update.
+- Real host-runtime acceptance: run `49489659705` — pending at this update.
+
+The predecessor head `fcc67b21468270b5ee759d1040fb58d0204b6647` had passed 8/8 standard CI plus 2/2 host-runtime jobs, but that evidence does **not** certify the new head. PR #126 remains Draft/unmerged and its ledger status is downgraded to STAGED until both new exact-head runs complete successfully. No merge to `main`.
