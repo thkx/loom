@@ -1669,3 +1669,16 @@ Ledger detail commit: 8a24fac175ad3d00843202041fce9a683eed450e.
 The #121 test initially arrived with 133 literal diff `+` prefixes. The format gate caught it on intermediate SHA `43cb315e...`; the prefixes were removed in `de752c303de83eef3652fd58c06ea3f90a207fd9`, and raw source was verified clean. Exact-head CI `49585136510` passes formatting; Vet/race/browser/cross-build jobs remain in progress. Host Runtime `49585136488`: Bubblewrap running, Seatbelt queued. No merge or full acceptance claimed.
 
 Ledger detail commit: 452983f9aed5f3398dc494c3bc428dd9a44cf289.
+
+
+## 6.51 Open PRs #113, #114, #118 follow-up regression reconciliation (2026-12-16)
+
+| PR | Scope | Candidate evidence |
+|---|---|---|
+| #113 | Late generic error after Steer | `TestLateGenericErrorBlocksSteeredGeneration` present; blocks replay of a new generation when prior external side effects cannot be ruled out. |
+| #114 | Execution terminal view privacy/bounds | All 3 failure-privacy, bounded-final-report, and blocked-child-status tests present. |
+| #118 | Bounded tool diagnostics | Diagnostic preservation test and implementation present; consolidated with #102/#117 lineage. |
+
+No missing regression test found in this subset. Source/test audit only; exact-head CI still in progress.
+
+Ledger detail commit: 484b42b67bc6c54c73f6995f9000d36cbd4980f0.
