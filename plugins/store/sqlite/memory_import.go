@@ -245,7 +245,7 @@ func copyMemoryImportSpool(dst io.Writer, src io.Reader, maxBytes int64) (int64,
 // ensureImportJobIDUnclaimed preserves the single-ID guard for focused tests and
 // callers; production import uses the bounded batch variant above.
 func ensureImportJobIDUnclaimed(ctx context.Context, tx *sql.Tx, jobID string) error {
-	var jobs, facts, usage, decisions, events, steps, sessionEvents bool
+	var jobs, facts, usage, decisions, events, steps, artifactRefs, sessionEvents bool
 	err := tx.QueryRowContext(ctx, `SELECT
 		EXISTS(SELECT 1 FROM jobs WHERE id=?),
 		EXISTS(SELECT 1 FROM facts WHERE job=?),
@@ -253,9 +253,10 @@ func ensureImportJobIDUnclaimed(ctx context.Context, tx *sql.Tx, jobID string) e
 		EXISTS(SELECT 1 FROM decisions WHERE job=?),
 		EXISTS(SELECT 1 FROM events WHERE job=?),
 		EXISTS(SELECT 1 FROM steps WHERE job=?),
+		EXISTS(SELECT 1 FROM artifact_refs WHERE job_id=?),
 		EXISTS(SELECT 1 FROM session_events WHERE session_id=? OR (session_id>=? AND session_id<?))`,
-		jobID, jobID, jobID, jobID, jobID, jobID, jobID, jobID+":", jobID+";",
-	).Scan(&jobs, &facts, &usage, &decisions, &events, &steps, &sessionEvents)
+		jobID, jobID, jobID, jobID, jobID, jobID, jobID, jobID, jobID+":", jobID+";",
+	).Scan(&jobs, &facts, &usage, &decisions, &events, &steps, &artifactRefs, &sessionEvents)
 	if err != nil {
 		return fmt.Errorf("check existing records for imported job %q: %w", jobID, err)
 	}
@@ -269,6 +270,7 @@ func ensureImportJobIDUnclaimed(ctx context.Context, tx *sql.Tx, jobID string) e
 		{table: "decisions", exists: decisions},
 		{table: "events", exists: events},
 		{table: "steps", exists: steps},
+		{table: "artifact_refs", exists: artifactRefs},
 		{table: "session_events", exists: sessionEvents},
 	} {
 		if !check.exists {
