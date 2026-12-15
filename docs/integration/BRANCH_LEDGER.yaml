@@ -540,8 +540,8 @@ entries:
       candidate_branch: integration/runtime-artifact-v1-stack
       target_base_branch: test/executor-host-runtime-acceptance
       target_base_sha: 215a6a81b756ef2eee27f81589f26ef141c21499
-      candidate_sha: 1c5f201b996ed89bd3e298094d9a77e36e5696f2
-      commits_ahead: 37
+      candidate_sha: 9f8b98f524f65e76163992ace8fc6325ff897051
+      commits_ahead: 39
       commits_behind: 0
       changed_paths: 35
       integration_decisions:
@@ -558,14 +558,16 @@ entries:
       previous_verified_head: fcc67b21468270b5ee759d1040fb58d0204b6647
       previous_standard_ci_run: 49487109110
       previous_host_runtime_run: 49487109115
-      exact_head_ci_run: 49489659699
-      exact_head_ci_status_at_update: in_progress
-      host_runtime_run: 49489659705
-      host_runtime_status_at_update: success
+      previous_failed_standard_ci_run: 49489659699
+      previous_host_runtime_run: 49489659705
+      exact_head_ci_run: null
+      exact_head_ci_status_at_update: awaiting_new_run
+      host_runtime_run: null
+      host_runtime_status_at_update: awaiting_new_run
       standard_ci_jobs_expected: 8
       host_runtime_jobs_expected: 2
     status: STAGED
     limitations:
-      - "Previous head fcc67b2 passed 8/8 standard CI and 2/2 host-runtime jobs; this does not certify the updated head."
-      - "New exact-head standard CI and host-runtime runs are pending; do not mark VERIFIED_CANDIDATE until both complete successfully."
+      - "Previous head fcc67b2 passed 8/8 standard CI and 2/2 host-runtime jobs; this does not certify later heads. Head 1c5f201 failed 1 Go regression test because its setup tried to Steer a Running Step; the test was corrected to terminalize the old generation before reset."
+      - "Corrected head 9f8b98f has not yet returned fresh exact-head CI run IDs; do not mark VERIFIED_CANDIDATE until standard CI and host-runtime acceptance both complete successfully."
       - "Draft and unmerged; PR #125 remains as the independently verified #106-based candidate. No merge to main."
