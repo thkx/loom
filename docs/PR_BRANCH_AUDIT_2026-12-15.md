@@ -12,7 +12,7 @@
 - The largest runtime chain is rooted at PR **#54** and extends through many layers to #106, with side branches for tests and fixes.
 - A separate memory/archive chain is rooted at PR **#10**, with downstream import and artifact work.
 - There are two integration candidates based directly on `main`: #44 (reliability) and #54 (multi-agent runtime). #54 contains #44's commit history and is 147 commits ahead of it.
-- The trace/EventLog branch chain leading to #106 is **not a clean fast-forward continuation** of the current #54 integration head: comparing #54 to #106 reports 900 commits ahead and 21 behind, with merge base `0d3a7dc74cae36f22169865cf7f809123284f276`. This must be explained before selecting an integration path.
+- The trace/EventLog branch chain leading to #106 is **not a clean fast-forward continuation** of #54: the compare reports 900 commits ahead and 21 behind from merge base `0d3a7dc74cae36f22169865cf7f809123284f276`. This was operationally reconciled by PR #116 through a semantic port of the 21 #54-only contracts (32/32 shared-path review), then carried forward through #118/#119/#120/#122 into current candidate #126. Do not replay the 21 commits literally.
 
 ## Repository anchors
 
@@ -98,21 +98,21 @@ The open-PR snapshot also contains independent branches or integration candidate
 
 ## Risks and decisions still open
 
-1. **Integration baseline is unresolved.** Do not treat #106 as the integration baseline simply because it is the newest large branch.
-2. **The #54/#106 divergence needs explanation.** Identify the 21 commits present in #54 but absent from #106, and determine whether they are intentionally omitted, duplicated, or lost.
-3. **The 900-commit compare count needs normalization.** Use merge-base-aware patch/file comparison and PR-by-PR content review rather than counting commits as features.
-4. **Stacked PR status is not acceptance.** Each PR must be checked at its current head SHA; CI success on an older head is stale evidence.
-5. **No PR is merged or closed by this audit.** Preserve all work until its content is accounted for.
-6. **Potential duplicate branches must be compared before consolidation.** This particularly applies to execution-view variants and memory import/artifact variants.
+1. **Selected candidate is not mainline integration.** PR #126 is verified as a cumulative candidate but remains Draft/unmerged; no merge is authorized.
+2. **Broader inventory remains incomplete.** The 104 open PRs and 136 branches include historical/independent families not all reconciled.
+3. **The #54/#106 graph divergence is explained operationally.** PR #116 records the semantic reconciliation of the 21 #54-only commits; do not replay them literally.
+4. **Stacked PR status is not acceptance.** Exact-head CI is evidence for the tested SHA only; live external-provider and final user acceptance remain outstanding.
+5. **No PR is merged or closed by this audit.** Preserve source branches and provenance until their content is accounted for.
+6. **Potential duplicate branches must be compared before consolidation.** Execution-view variants and memory import/artifact variants remain part of the broader audit.
 
 ## Next audit steps
 
-- [ ] Fetch full commit lists and identify the 21 commits in #54 not contained in #106.
-- [ ] Compare the #44 and #54 trees by changed paths and semantic overlap.
-- [ ] Review the full PR chain in dependency order, not just the latest PRs.
-- [ ] Compare sibling PR patches for duplicated/superseded work.
-- [ ] Refresh CI for current heads of candidate PRs.
-- [ ] Produce a canonical integration sequence with explicit keep/fold/close recommendations (no action until content is preserved).
+- [x] Fetch and classify the 21 commits in #54 not contained in #106; semantic reconciliation is recorded in PR #116 and the branch ledger.
+- [x] Compare the #44 and #54 trees by changed paths and semantic overlap; #54 contains #44's history and all 23 #44 paths.
+- [x] Establish and verify the selected candidate sequence through PR #126, with exact-head CI and host-runtime evidence.
+- [ ] Review remaining historical and independent PR families in dependency order.
+- [ ] Compare remaining sibling PR patches for duplicated/superseded work, especially execution-view and memory import/artifact variants.
+- [ ] Produce a complete keep/fold/supersede disposition for the full 104-PR / 136-branch inventory; no branch cleanup or merge until provenance is preserved.
 
 
 ## Follow-up tree and content comparison
