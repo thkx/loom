@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -53,6 +54,9 @@ func ToolName(server, tool string) string { return server + "__" + tool }
 // 或旧版握手，见 client.go 的 negotiate）、连接并握手一个服务器，立刻拉取一次工具列表
 // 缓存起来。
 func (m *Manager) Connect(ctx context.Context, cfg ServerConfig) error {
+	if strings.TrimSpace(cfg.Name) == "" {
+		return fmt.Errorf("MCP server name is required")
+	}
 	var c *Client
 	var err error
 	if cfg.isHTTP() {
@@ -68,9 +72,26 @@ func (m *Manager) Connect(ctx context.Context, cfg ServerConfig) error {
 		c.Close()
 		return fmt.Errorf("拉取 %s 的工具列表失败: %w", cfg.Name, err)
 	}
+	if err := m.register(cfg.Name, c, tools); err != nil {
+		return err
+	}
+	return nil
+}
+
+// register publishes a fully initialized connection. A duplicate name must never
+// replace a live client: callers may still hold it, and overwriting it would leak
+// its transport/process while silently routing new calls to a different server.
+func (m *Manager) register(name string, c *Client, tools []rawTool) error {
 	m.mu.Lock()
-	m.clients[cfg.Name] = c
-	m.tools[cfg.Name] = tools
+	if _, exists := m.clients[name]; exists {
+		m.mu.Unlock()
+		if err := c.Close(); err != nil {
+			return fmt.Errorf("MCP server %s is already connected; close duplicate connection: %w", name, err)
+		}
+		return fmt.Errorf("MCP server %s is already connected", name)
+	}
+	m.clients[name] = c
+	m.tools[name] = tools
 	m.mu.Unlock()
 	return nil
 }
