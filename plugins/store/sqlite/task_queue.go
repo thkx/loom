@@ -333,7 +333,7 @@ func (s *Store) ListRecoverableJobsForWorkspaceAfter(workspaceID, afterID string
 	}
 	rows, err := s.DB.Query(`SELECT id,task,agent,workspace_id,workspace_path,created_at
 		FROM jobs
-		WHERE status IN ('claimed','running') AND workspace_id=? AND id>?
+		WHERE status IN ('claimed','running') AND execution_mode='live' AND workspace_id=? AND id>?
 		ORDER BY id
 		LIMIT ?`, workspaceID, afterID, limit)
 	if err != nil {
