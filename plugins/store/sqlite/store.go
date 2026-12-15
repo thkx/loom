@@ -60,7 +60,7 @@ CREATE TABLE IF NOT EXISTS session_events (
 CREATE INDEX IF NOT EXISTS idx_session_events_session ON session_events(session_id, seq);
 
 -- steps：DAG 执行的步骤级状态，用于 resume（文档第 11.2 节、第 5.2 节）。
--- depends_on 以逗号分隔存成文本，骨架版本不需要专门的关系表。
+-- 新写入的 depends_on 使用带格式标记的 JSON 数组；旧数据库的 CSV 行按 legacy_csv 继续读取。
 CREATE TABLE IF NOT EXISTS steps (
   job TEXT NOT NULL, id TEXT NOT NULL, agent TEXT, input TEXT NOT NULL DEFAULT '', status TEXT NOT NULL,
   output TEXT, error TEXT, depends_on TEXT,
