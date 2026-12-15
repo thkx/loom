@@ -341,3 +341,18 @@ Compared patches and added regression-test names against PR #126 code head `de75
 - #104 durable Job TraceID: all 5 trace identity/resume tests present; workflow includes `feat/**` branch trigger.
 
 No missing regression test or behavior from these selected patches was found in this pass. This is source/test equivalence, not a claim that every OS runtime or real Provider scenario has passed. Exact-head CI `49585136510` currently has format/Vet and six cross-builds passed, race and browser E2E running, command build pending; Host Runtime `49585136488` Linux Bubblewrap passed and macOS Seatbelt queued.
+
+
+## Open PRs #92–#99 Workspace UI, provider settings, browser E2E, and observability plan (2026-12-16)
+
+Compared patches and candidate source at `de752c303de83eef3652fd58c06ea3f90a207fd9`:
+
+- #92 Home goal entry and durable browser submission: all 7 handler/loopback lifecycle tests are present, including form validation, redirect, queue-to-Worker execution, and history.
+- #93 protected local provider configuration: all 4 config persistence/validation/secrecy tests are present.
+- #94 runtime provider settings UI: all 8 modelconfig/manager and 5 settings-page security/behavior tests are present; candidate supports local runtime updates, environment override protection, secret non-echo, and candidate connection testing.
+- #95 first-run browser onboarding: Playwright config/dependencies and browser flow are present in candidate CI.
+- #96 durable final execution report: all 3 report/refresh/UTF-8-bounds tests are present; report is sourced from durable parent Job result and excluded from public JSON projection.
+- #97 single-Agent browser lifecycle and #98 dynamic delegation browser lifecycle: both corresponding browser scenarios are present in `tests/browser/first-run.spec.js`.
+- #99 observability architecture baseline: `docs/AGENT_OBSERVABILITY.md` and the related execution console documentation are present.
+
+No missing core behavior/test was found in this UI/onboarding subset. These are browser-test definitions and CI evidence, not manual user acceptance of the product UI. Current exact-head CI `49585136510`: formatting/Vet, merge-tree, six cross-builds, and Chromium browser E2E passed; race test still running, command build pending. Host Runtime `49585136488`: Bubblewrap passed, Seatbelt queued.
