@@ -122,3 +122,26 @@ The next work should be sequenced as follows:
 6. Defer recursive delegation, multi-user coordination, and distributed execution until a concrete acceptance requirement exists.
 
 This audit is an architecture assessment, not a claim that all runtime, memory, artifact, or multi-Agent product gates have passed.
+
+
+## 6. Boundary and ownership matrix
+
+The matrix below distinguishes durable authority from rebuildable views. “Writer” identifies the normal mutation path; it does not grant every reader permission to mutate the record.
+
+| Record / concept | Source of truth | Derived projection | Primary writer | Readers | Recovery owner | Retention / deletion owner |
+|---|---|---|---|---|---|---|
+| Job | `jobs` row (identity, workspace, lifecycle, result, execution mode, trace identity) | ExecutionView summaries; queue/history views | App task-entry/finalization and Worker lifecycle through Store APIs | App, Worker, Resume, CLI status, HTTP/UI projections | App Resume and Worker recovery under the canonical JobLock; SQLite conditional transitions enforce terminal/claim state | Explicit Job/archive lifecycle policy; session-event pruning must not silently delete Jobs |
+| SessionEvent | `session_events` append-only rows, scoped by Session/Job | Redacted `session_event_search_projection` and FTS5 postings; execution timeline projection | Session/EventLog append path | Replay/Resume, MemorySearcher, ExecutionView | EventLog replay/reconciliation; ambiguous tool attempts fail closed rather than inferred success | Workspace-scoped explicit retention operation; protect resumable live Jobs; raw-row delete trigger removes projection/FTS transactionally |
+| DAG Step | `steps` rows plus `dag_plans` and `dag_step_generations` | DAG execution state and ExecutionView step summaries | DAG planner/executor via Store atomic plan/state methods | DAG runner, Resume/replay, ExecutionView | DAG Resume/reconciliation under parent Job ownership and JobLock | No independent step pruning while the owning Job remains resumable; Job/archive retention policy governs |
+| Delegation | `delegation_plans` and `delegation_tasks` keyed by parent Job + ToolCallID | Parent/child report and dependency summaries in ExecutionView | Parent Agent's invocation-scoped `delegate_tasks` flow | Parent orchestration, child task startup, ExecutionView | Parent orchestration validates durable plan/report state; child Job lifecycle remains owned by Worker/App | Parent Job retention/archive policy; no independent deletion that breaks provenance |
+| Artifact | Content-addressed artifact blob plus workspace-scoped `artifact_refs` provenance | Metadata search results and bounded read response | Explicit artifact capture/import paths | Artifact metadata search and bounded read; future retrieval adapter only by policy | Artifact store integrity checks and archive import validation; no automatic re-execution | Explicit workspace artifact retention/export policy; shared blobs may be reclaimed only when no refs remain and policy permits |
+| Memory projection | Not an authority; derived from redacted SessionEvent source (and future explicitly eligible Artifact sources) | Search projection + FTS5 index | Projection builder/triggers and explicit rebuild | Memory search / context assembly | Rebuild from authoritative sources; projection may be discarded and reconstructed | Follows source retention and redaction policy; never retain deleted source content in FTS |
+
+### Ownership invariants
+
+1. A Job is the durable execution root. DAG steps and delegation records are subordinate structures, not alternate Job authorities.
+2. SessionEvent is durable evidence; search projections and ExecutionView are disposable/rebuildable derivatives and must never become replay authority.
+3. Artifact bytes and provenance are separate from event history. Artifact-to-memory indexing must be opt-in by eligible type and preserve source reference, workspace boundary, redaction, and deletion lineage.
+4. Recovery is performed by the owner of the corresponding execution boundary under the canonical JobLock. A projection rebuild cannot mutate Job lifecycle or fabricate successful tool outcomes.
+5. Deletion follows provenance downward: deleting a source event removes its redacted projection and FTS posting atomically; deleting an Artifact reference must not remove shared blob bytes while another valid reference remains.
+6. No consumer should independently invent a second durable lifecycle or retention ledger for facts already owned by Job, EventLog, DAG, delegation, or Artifact storage.
