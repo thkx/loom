@@ -298,7 +298,7 @@ entries:
         exact_head_ci_status: success
         exact_head_ci_jobs_passed: 8
         latest_status: success
-        host_runtime_jobs: pending
+        host_runtime_jobs: success
     status: VERIFIED_CANDIDATE
     limitations:
       - "Verified candidate remains Draft/unmerged; host tests validate cancellation behavior, not every isolation policy edge case."
@@ -421,4 +421,64 @@ entries:
     status: VERIFIED_CANDIDATE
     limitations:
       - "Draft and unmerged; candidate is stacked on PR #106's runtime branch."
-      - "This verifies Memory index behavior on the #106 tree only; Artifact V1 schema/capture/archive integration remains separate."
+      - "Draft and unmerged; Artifact V1 integration is tracked in PR #125."
+
+  - id: pr125-runtime-artifact-v1-convergence
+    source:
+      prs: [29, 31, 123]
+      source_foundation_sha: 2da24671b818fb6233dd7136aa3a950c5065b9fe
+      read_search_candidate_sha: 7e78000b48281e024f99e83a89a9a0cfd2a64bd1
+    disposition:
+      type: semantic_port_onto_runtime_memory_candidate
+      candidate_pr: 125
+      candidate_branch: integration/runtime-artifact-v1
+      target_base_branch: feat/eventlog-trace-correlation
+      target_base_sha: 74d05b71c234452317ae533423a0d18894caba72
+      included_parent_candidate:
+        pr: 124
+        sha: 44828b3ae567484735251836a19d26b00169548b
+      candidate_sha: f24d1fdfba1d8ac33371b25cd4ebb62bb614dd63
+      added_paths:
+        - plugins/store/sqlite/artifact.go
+        - plugins/store/sqlite/artifact_export_v4.go
+        - plugins/store/sqlite/artifact_import_v4.go
+        - plugins/store/sqlite/artifact_import_v4_preflight.go
+        - plugins/store/sqlite/artifact_import_v4_preflight_test.go
+        - plugins/store/sqlite/artifact_import_v4_reader.go
+        - plugins/store/sqlite/artifact_import_v4_reader_test.go
+        - plugins/store/sqlite/artifact_import_v4_spool.go
+        - plugins/store/sqlite/artifact_import_v4_spool_test.go
+        - plugins/store/sqlite/artifact_import_v4_test.go
+        - plugins/store/sqlite/artifact_read.go
+        - plugins/store/sqlite/artifact_read_test.go
+        - plugins/store/sqlite/artifact_search.go
+        - plugins/store/sqlite/artifact_search_test.go
+        - plugins/store/sqlite/artifact_test.go
+        - plugins/store/sqlite/artifact_dag_lifecycle_test.go
+        - plugins/store/sqlite/immediate_tx.go
+        - plugins/store/sqlite/immediate_tx_test.go
+        - plugins/store/sqlite/memory_retention.go
+        - plugins/store/sqlite/memory_retention_test.go
+        - plugins/store/sqlite/store.go
+        - plugins/store/sqlite/workspace_purge_apply.go
+        - plugins/store/sqlite/workspace_purge_apply_test.go
+        - plugins/store/sqlite/workspace_purge_preview.go
+        - plugins/store/sqlite/workspace_purge_preview_test.go
+      integration_decisions:
+        - "Runtime Store.Open now runs Artifact schema initialization and explicit compatibility migrations for jobs.execution_mode and steps.depends_on_format."
+        - "SQLite foreign_keys pragma is enabled so the workspace-scoped Blob/Ref foreign key is enforced."
+        - "Runtime steps.generation and trace-correlation columns are retained; Artifact StepID remains logical-slot provenance, not generation provenance."
+        - "SavePlan deletion of an Artifact-referenced Step fails closed via SQLite trigger; regression asserts transaction rollback and absence of the replacement dag_plans marker."
+    evidence:
+      exact_head_ci_run: 49482348576
+      exact_head_ci_status_at_update: in_progress
+      exact_head_ci_jobs_expected: 8
+      compare_to_runtime_base:
+        status: ahead
+        commits_ahead: 32
+        commits_behind: 0
+    status: IN_PROGRESS
+    limitations:
+      - "CI is running; do not mark verified until all eight jobs pass on the exact candidate head."
+      - "CLI/App integration and full runtime acceptance remain outside this candidate slice."
+      - "Draft and unmerged; no merge to main or source PR closure."
