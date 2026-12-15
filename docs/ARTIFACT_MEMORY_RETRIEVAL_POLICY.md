@@ -1,6 +1,6 @@
 # Artifact-to-Memory Retrieval Policy
 
-Status (2026-12-16): policy accepted; typed evidence contract and default-off per-Ref opt-in are implemented in the PR #126 candidate. Artifact text extraction/projection and mixed-source retrieval are not implemented.
+Status (2026-12-16): policy accepted. PR #126 candidate now contains typed evidence, default-off per-Ref opt-in, and a separate bounded/redacted Artifact text projection with FTS lifecycle. Exact-head CI for `e317987520f64ea1489ad5015e4852bcd03ff5c8` is still running; do not treat the projection implementation as validated until it completes. Mixed-source retrieval into Agent `memory_search` remains unimplemented.
 Date: 2026-12-16
 
 ## Decision
@@ -82,3 +82,15 @@ Completed in PR #126 candidate (not yet accepted as final product code):
 - Added workspace-scoped enable/revoke/query methods. A missing or cross-workspace Ref cannot be opted in.
 
 Still outstanding: extraction/type/size eligibility, redaction and separate Artifact text projection, transactional projection deletion/rebuild, typed mixed-source ranking/response assembly, and mixed-source retrieval evaluation. Exact-head Standard CI for code SHA `23805c84d68adbe2d7f65173b54941d94d37126b` passed (run `49677276153`): formatting, Vet, race suite, command build, browser E2E, six cross-builds, and merge-tree audit. Host Runtime run `49677276167`: Linux Bubblewrap passed; macOS Seatbelt remains queued. The code slice is Standard-CI validated; full host-runtime matrix validation is still pending.
+
+
+## Candidate implementation added (validation pending)
+
+- Separate `artifact_memory_search_projection` and `artifact_memory_search_fts`; Artifact body is not written to the SessionEvent projection.
+- Explicit per-Ref opt-in is required. Policy mutation invalidates any existing projection in the same transaction.
+- Rebuild is workspace-scoped, bounded to 256 KiB per Artifact, and only indexes an extension allowlist of UTF-8, non-binary text/source files. Eligibility checks both source path and display filename; sensitive directories and credential-like filenames are excluded. `media_type` is not trusted.
+- Projection content passes through the existing memory redaction function. Blob SHA-256 is re-verified before indexing. Provenance includes workspace, Ref, Blob SHA-256, path/name, and policy version.
+- Projection FTS postings are maintained by insert/update/delete triggers. Ref deletion cascades to the projection; policy changes revoke and clear it; rebuild replaces only the selected workspace's derived rows.
+- Added tests for default-off, explicit opt-in, redaction, ineligible/binary/oversize files, workspace isolation, repeat rebuild, policy revocation, and Ref deletion.
+
+Not yet implemented: artifact-side query/ranking API, mixed-source rank merge, Artifact-specific result rendering in `memory_search`, and mixed-source retrieval evaluation. Current code head is `e317987520f64ea1489ad5015e4852bcd03ff5c8`; Standard CI is in progress.
