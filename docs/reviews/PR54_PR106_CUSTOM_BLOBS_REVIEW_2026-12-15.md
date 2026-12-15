@@ -72,3 +72,8 @@ The seven paired test files were compared across PR #54, PR #106 and PR #126:
 - SQLite plan tests retain atomic plan/completed-step invariants and add missing-plan-row and running-Step reset checks. The PR #54-specific `TestSavePlanPreservesGenerationAcrossChangedAndReintroducedIDs` name is absent in PR #126. The implementation now uses `dag_step_generations` as a high-water ledger and stable StepID rows, but test equivalence is not assumed. A focused search for equivalent regression coverage remains open.
 
 Thus the fourteen custom shared-path files have now been inventoried and compared at source/test level. No new concrete correctness defect was confirmed. The generation high-water regression-test equivalence is the remaining semantic-audit question. An isolated Git three-way merge-tree has still not been executed, so P0 remains IN_PROGRESS.
+
+
+## Follow-up regression test
+
+The PR #54 StepID changed/reintroduced generation test was not present under an equivalent explicit test name in the candidate. A new test was added to PR #126, `TestSavePlanPreservesGenerationWhenStepIDIsRemovedAndReintroduced`, which checks generation 0 -> removal -> reintroduction at generation 1 and rejects a stale generation-0 write. Commit: `f859813813d96d6d41ba55a72a3435adbc27cae0`. Exact-head Standard CI `49552907663` is in progress and Host Runtime `49552907608` is queued; prior-head successes are not reusable evidence.
