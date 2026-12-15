@@ -108,7 +108,7 @@ func New(jobID string, steps []*Step) (*DAG, error) {
 	// Keep runtime IDs inside the same domain accepted by memory archives:
 	// job IDs cannot contain the delimiter, and neither identity may be empty
 	// (or contain NUL, which breaks SQLite text/prefix semantics).
-	if strings.TrimSpace(jobID) == "" || strings.ContainsAny(jobID, ":\x00) {
+	if strings.TrimSpace(jobID) == "" || strings.ContainsAny(jobID, ":\x00") {
 		return nil, fmt.Errorf("invalid DAG job ID %q", jobID)
 	}
 	d := &DAG{JobID: jobID, Steps: steps, index: map[string]*Step{}}
