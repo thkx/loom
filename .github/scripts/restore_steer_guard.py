@@ -18,23 +18,28 @@ duplicate_field = "\tGeneration int64 // increments on Steer so old event histor
 if dag_source.count(duplicate_field) != 1:
     raise SystemExit("dag.go: expected the PR54 duplicate Generation field exactly once")
 dag_source = dag_source.replace(duplicate_field, "", 1)
-reset_methods = []
-needle = "func (d *DAG) Reset(id string)"
-offset = 0
-while True:
-    position = dag_source.find(needle, offset)
-    if position < 0:
-        break
-    reset_methods.append(position)
-    offset = position + len(needle)
-if len(reset_methods) != 2:
-    raise SystemExit(f"dag.go: expected PR106 Reset plus one duplicate PR54 Reset, found {len(reset_methods)}")
-duplicate_start = reset_methods[0]
-next_function = dag_source.find("\nfunc ", duplicate_start)
+reset_marker = "func (d *DAG) Reset(id string) {"
+reset_start = dag_source.find(reset_marker)
+if reset_start < 0 or dag_source.find(reset_marker, reset_start + 1) >= 0:
+    raise SystemExit("dag.go: expected exactly one in-memory Reset method")
+next_function = dag_source.find("\\nfunc ", reset_start)
 if next_function < 0:
-    dag_source = dag_source[:duplicate_start]
-else:
-    dag_source = dag_source[:duplicate_start] + dag_source[next_function + 1:]
+    raise SystemExit("dag.go: could not find end of in-memory Reset method")
+reset_impl = """func (d *DAG) Reset(id string) {
+    d.mu.Lock()
+    defer d.mu.Unlock()
+    if d.finished {
+        return
+    }
+    if step, ok := d.index[id]; ok {
+        step.Status, step.Output, step.Error = Pending, "", ""
+    }
+    for _, step := range d.downstreamLocked(id) {
+        step.Status, step.Output, step.Error = Pending, "", ""
+    }
+}
+"""
+dag_source = dag_source[:reset_start] + reset_impl + dag_source[next_function + 1:]
 dag_file.write_text(dag_source)
 
 replace_once(
