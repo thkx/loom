@@ -1,7 +1,8 @@
 # Architecture Boundary Audit: Runtime, Memory, Artifact, and Multi-Agent
 
 Date: 2026-12-16
-Reviewed candidate: fa816660ea05bbb81fa151ce637f0eb0e1f2d96f
+Reviewed candidate baseline: fa816660ea05bbb81fa151ce637f0eb0e1f2d96f
+Ownership-matrix follow-up validated against cumulative candidate code head: 65d3268e917de139aa6ff8205a7b64065a33b25d (retention test-only correction; no production behavior changed)
 
 ## Executive conclusion
 
