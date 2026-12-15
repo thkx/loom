@@ -529,9 +529,8 @@ entries:
         PR #116 semantically reconciles the 21 PR #54-only reliability commits onto
         #106 (32/32 shared-path review; exact CI 8/8). PR #118 adds bounded tool
         diagnostics; #119 adds MCP duplicate-name cleanup; #120 adds process-tree
-        cancellation; #122 adds real Linux/macOS host-sandbox acceptance. #122 is
-        a strict ancestor of this candidate (35 commits behind #126). Do not replay
-        the 21 #54-only commits as literal cherry-picks.
+        cancellation; #122 adds real Linux/macOS host-sandbox acceptance. PR #122
+        is a strict ancestor of this candidate, not a branch to replay.
       memory_index_code_sha: 44828b3ae567484735251836a19d26b00169548b
       artifact_candidate_sha: 8c5a5a3e5199af09e41d3eb9eb8b3d90b2bb4eaf
     disposition:
@@ -540,10 +539,10 @@ entries:
       candidate_branch: integration/runtime-artifact-v1-stack
       target_base_branch: test/executor-host-runtime-acceptance
       target_base_sha: 215a6a81b756ef2eee27f81589f26ef141c21499
-      candidate_sha: fb5c983534307f906f6229c893a457711e6420e3
-      commits_ahead: 79
+      candidate_sha: 6ac641fe3af030abc575153f9ced5209320fcb7c
+      commits_ahead: 98
       commits_behind: 0
-      changed_paths: 55
+      changed_paths: 58
       integration_decisions:
         - "Preserves PR #122 dag_step_generations high-water ledger and ResetStepsWithDefinitions behavior."
         - "New Step dependency writes use versioned JSON arrays; legacy CSV rows remain readable, including definition-checked reset."
@@ -553,30 +552,29 @@ entries:
         - "Artifact V4 preserves optional event trace_id/span_id across export/import."
         - "Memory search, retention, and Artifact export reject empty derived Job ownership by mapping it to SQL NULL."
         - "Workspace purge removes Artifact refs/blobs before deleting owner rows."
-        - "Semantically ports PR #113's stale-generation failure fence: any late Agent error after Steer blocks the new Pending generation, not only ErrRecoveryBlocked; adds a generic-provider-error-after-side-effect regression test."
-        - "Ports PR #10–#14 transactional V2/V3 Memory import, explicit-destination CLI from #27, and atomic no-replace export publication from #24."
-        - "Memory Export emits V3 execution_mode provenance and safely converts structured dependencies to legacy V2/V3 only when lossless."
-        - "Archive-mode Jobs are excluded from per-Job and database-wide transactional crash recovery, App Resume, queue scans, claims, starts, and worker finalizers; regression tests protect historical state."
-        - "Memory V3 import/export preserves optional event trace_id/span_id and redacted projections through prepared transaction writes."
-        - "Ports PR #14 foreign-key pool, dependency-format, and archive-to-Resume cross-layer tests; manual large-archive benchmark workflow retained."
-        - "DAG validates archive-safe Job/Step identities; import collision lookups have usage/decisions indexes."
+        - "PR #113 late-generic-error-after-Steer fence is ported with a regression test for a completed side effect followed by a generic provider error."
+        - "PR #10–#14 V2/V3 history import, PR #27 explicit-destination CLI, and PR #24 atomic no-replace export are semantically integrated; PR #23 is superseded by #27."
+        - "Memory Export V3 includes execution_mode and optional trace_id/span_id; V2 remains importable."
+        - "Structured Step dependencies convert to legacy V2/V3 only when lossless; comma-containing IDs fail closed."
+        - "Imported Jobs are forced to archive; archive Jobs are excluded from App Resume, queue scans, claims, starts, worker finalizers, and transactional crash recovery."
+        - "Memory and Artifact imports share bounded collision checks including jobs, facts, usage, decisions, events, steps, session_events, and artifact_refs."
+        - "Raw event writes and redacted search projections share prepared transactional append; trace IDs and span IDs are preserved."
+        - "Archive-aware retention, foreign-key pool checks, dependency migration tests, archive-to-Resume tests, and queue execution-boundary tests are included."
+        - "Large archive benchmark and duplicate-key JSON scanner comparison are retained behind manual workflow dispatch."
     evidence:
-      previous_verified_head: fcc67b21468270b5ee759d1040fb58d0204b6647
-      previous_standard_ci_run: 49487109110
-      previous_host_runtime_run: 49487109115
-      previous_failed_standard_ci_run: 49489659699
-      previous_host_runtime_run: 49489659705
       previous_verified_head: 9f8b98f524f65e76163992ace8fc6325ff897051
       previous_standard_ci_run: 49490271201
       previous_host_runtime_run: 49490266941
-      exact_head_ci_run: 49491890391
+      previous_failed_standard_ci_run: 49489659699
+      exact_head_ci_run: 49495674472
       exact_head_ci_status_at_update: in_progress
-      host_runtime_run: 49493632680
-      host_runtime_status_at_update: queued
+      host_runtime_run: 49495674466
+      host_runtime_status_at_update: success
       standard_ci_jobs_expected: 8
       host_runtime_jobs_expected: 2
     status: STAGED
     limitations:
-      - "Previous head fcc67b2 passed 8/8 standard CI and 2/2 host-runtime jobs; this does not certify later heads. Head 1c5f201 failed 1 Go regression test because its setup tried to Steer a Running Step; the test was corrected to terminalize the old generation before reset."
-      - "Current head exact-head standard CI is running and host-runtime acceptance is queued; do not mark VERIFIED_CANDIDATE until both complete successfully."
-      - "Draft and unmerged; PR #125 remains as the independently verified #106-based candidate. No merge to main."
+      - "Exact-head host-runtime acceptance passed 2/2 Linux bubblewrap and macOS Seatbelt jobs."
+      - "Exact-head standard CI run 49495674472 is still running; do not mark VERIFIED_CANDIDATE until all 8 jobs pass."
+      - "No real external Provider credentials are available in CI, so live multi-Agent Provider acceptance remains outstanding."
+      - "Draft and unmerged. No merge to main; PR #125 remains open as independent provenance and is superseded as the cumulative integration target."
