@@ -39,12 +39,18 @@ func (s *Store) ImportWorkspace(ctx context.Context, source io.Reader, destinati
 		return summary, fmt.Errorf("create private memory import spool: %w", err)
 	}
 	spoolPath := spool.Name()
+	spoolClosed := false
+	spoolRemoved := false
 	defer func() {
-		if closeErr := spool.Close(); closeErr != nil {
-			err = errors.Join(err, fmt.Errorf("close memory import spool: %w", closeErr))
+		if !spoolClosed {
+			if closeErr := spool.Close(); closeErr != nil {
+				err = errors.Join(err, fmt.Errorf("close memory import spool: %w", closeErr))
+			}
 		}
-		if removeErr := os.Remove(spoolPath); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
-			err = errors.Join(err, fmt.Errorf("remove memory import spool: %w", removeErr))
+		if !spoolRemoved {
+			if removeErr := os.Remove(spoolPath); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+				err = errors.Join(err, fmt.Errorf("remove memory import spool: %w", removeErr))
+			}
 		}
 	}()
 
@@ -218,6 +224,19 @@ func (s *Store) ImportWorkspace(ctx context.Context, source io.Reader, destinati
 		return summary, fmt.Errorf("memory import verification mismatch: records=%+v actual=%+v projections=%d",
 			applied.Summary, actual, projections)
 	}
+	// Finish spool cleanup before committing. Returning a cleanup error after
+	// Commit would tell callers the import failed even though its rows are durable,
+	// making a retry collide with an already-imported destination.
+	if closeErr := spool.Close(); closeErr != nil {
+		spoolClosed = true
+		return summary, fmt.Errorf("close memory import spool before commit: %w", closeErr)
+	}
+	spoolClosed = true
+	if removeErr := os.Remove(spoolPath); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+		return summary, fmt.Errorf("remove memory import spool before commit: %w", removeErr)
+	}
+	spoolRemoved = true
+
 	// Cancellation can arrive after the final record callback and during the
 	// pre-commit count checks. Do not commit a completed import in that window.
 	if err := ctx.Err(); err != nil {
