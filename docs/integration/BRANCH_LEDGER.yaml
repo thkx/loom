@@ -390,7 +390,7 @@ entries:
     source:
       pr: 124
       branch: integration/runtime-memory-index-convergence
-      head_sha: 44828b3ae567484735251836a19d26b00169548b
+      head_sha: 2bf172e00e4ac21cced6e7a94bc4bb5250dc9174
     disposition:
       type: runtime_based_memory_index_convergence
       parent_pr: 106
@@ -504,10 +504,48 @@ entries:
           cause: "Go checks stopped at gofmt gate only; the single alignment difference in store.go was corrected."
       compare_to_runtime_base:
         status: ahead
-        commits_ahead: 44
+        commits_ahead: 56
         commits_behind: 0
-    status: VERIFIED_CANDIDATE
+    status: SUPERSEDED
     limitations:
-      - "Exact candidate head passed all eight CI jobs: Go vet/race tests, Chromium browser E2E, and six platform cross-builds."
-      - "CLI/App integration and full runtime acceptance remain outside this candidate slice."
-      - "Draft and unmerged; no merge to main or source PR closure."
+      - "Exact candidate head passed all eight CI jobs on the PR #106-based tree."
+      - "Superseded as the cumulative integration target by PR #126, which carries this feature slice onto PR #122's newer Runtime reliability/host-runtime tree."
+      - "Draft and unmerged; retained as independently verified provenance. No merge to main or source PR closure."
+
+  - id: pr126-runtime-stack-artifact-v1-convergence
+    source:
+      prs: [29, 31, 123, 124, 125]
+      runtime_parent_pr: 122
+      runtime_parent_sha: 215a6a81b756ef2eee27f81589f26ef141c21499
+      memory_index_code_sha: 44828b3ae567484735251836a19d26b00169548b
+      artifact_candidate_sha: 8c5a5a3e5199af09e41d3eb9eb8b3d90b2bb4eaf
+    disposition:
+      type: semantic_port_onto_verified_runtime_stack
+      candidate_pr: 126
+      candidate_branch: integration/runtime-artifact-v1-stack
+      target_base_branch: test/executor-host-runtime-acceptance
+      target_base_sha: 215a6a81b756ef2eee27f81589f26ef141c21499
+      candidate_sha: fcc67b21468270b5ee759d1040fb58d0204b6647
+      commits_ahead: 34
+      commits_behind: 0
+      changed_paths: 33
+      integration_decisions:
+        - "Preserves PR #122 dag_step_generations high-water ledger and ResetStepsWithDefinitions behavior."
+        - "New Step dependency writes use versioned JSON arrays; legacy CSV rows remain readable, including definition-checked reset."
+        - "SavePlan updates retained changed StepID logical slots in place while advancing generation; Artifact refs remain attached to the logical slot."
+        - "SavePlan removal of an Artifact-referenced Step is rejected by SQLite BEFORE DELETE guard and rolls back the generation ledger and plan marker."
+        - "Runtime Store.Open enables foreign keys via DSN, migrates depends_on_format and jobs.execution_mode, and initializes Artifact schema."
+        - "Artifact V4 preserves optional event trace_id/span_id across export/import."
+        - "Memory search, retention, and Artifact export reject empty derived Job ownership by mapping it to SQL NULL."
+        - "Workspace purge removes Artifact refs/blobs before deleting owner rows."
+    evidence:
+      exact_head_ci_run: 49487109110
+      exact_head_ci_status_at_update: pending
+      host_runtime_run: 49487109115
+      host_runtime_status_at_update: queued
+      standard_ci_jobs_expected: 8
+      host_runtime_jobs_expected: 2
+    status: IN_PROGRESS
+    limitations:
+      - "Exact-head standard CI and Linux/macOS host-runtime acceptance are pending."
+      - "Draft and unmerged; PR #125 remains as the independently verified #106-based candidate. No merge to main."
