@@ -1343,3 +1343,16 @@ Continued the Memory V2/V3 audit and closed the previously identified exporter/i
 Latest code candidate: `97b762bb2d8036c5fa14d9d9f1a7b7edbdd1bfd7` (PR #126, 125 commits, 64 changed paths; Draft/Open/unmerged). Exact-head CI run `49538815348` and host-runtime run `49538815309` were pending at the time of this update. Earlier-head successes/cancellations are not substitutes for exact-head evidence.
 
 Repository-wide P0 remains `IN_PROGRESS`: the #54/#106 real Git three-way integration workspace is still unavailable. No PR or main branch was merged.
+
+
+## 6.30 Strict Memory archive decoding and CLI publication coverage (2026-12-15)
+
+Further review found that duplicate JSON keys were rejected, but unknown JSON fields were still silently ignored by the default `encoding/json` decoder. This could make an older importer appear to succeed while discarding fields from a newer/extended archive.
+
+- `decodeMemoryImportJSON` now uses `json.Decoder.DisallowUnknownFields` after the duplicate-key scanner, and confirms there is no second JSON value.
+- Added regressions for unknown top-level and nested Job fields.
+- Export now also rejects an invalid stored `execution_mode` instead of producing a V3 archive the importer will reject.
+- Fixed the Memory import CLI success message to emit a real newline.
+- Added atomic export publication tests: complete-file publication, no overwrite, cleanup after writer failure, and concurrent publication with exactly one winner.
+
+Latest code candidate: `94390b04c80434f8b0252201e58c23a2d1fbef6a` (PR #126, 133 commits, 64 paths, Draft/Open/unmerged). The most recent CI/host runs observed so far were attached to the superseded parent candidate `941a714f7eab24f2c9bc41d2a8bee21e95afe0c7`; those are not valid verification for the latest SHA. Await exact-head CI and host-runtime runs before closing this review.
