@@ -26,7 +26,11 @@ func TestHostRuntimeCancellationKillsDescendantProcesses(t *testing.T) {
 	checkCtx, checkCancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer checkCancel()
 	if err := e.Check(checkCtx); err != nil {
-		t.Fatalf("real bubblewrap isolation self-check failed: %v", err)
+		// Preserve the real wrapper's stderr in CI diagnostics; Check intentionally
+		// returns a concise user-facing error, while this acceptance test needs
+		// enough detail to distinguish kernel policy from executor regressions.
+		_, stderr, probeErr := e.Run(context.Background(), ".", "sh", []string{"-c", "echo host-runtime-probe"})
+		t.Fatalf("real bubblewrap isolation self-check failed: %v; diagnostic stderr=%q; probe=%v", err, stderr, probeErr)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
