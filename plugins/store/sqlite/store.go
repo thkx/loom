@@ -554,13 +554,16 @@ func (s *Store) SaveStepAtGeneration(job, id, agent, input, status, output, errM
 	if generation < 0 {
 		return fmt.Errorf("step generation must not be negative")
 	}
-	dep := strings.Join(dependsOn, ",")
+	dep, err := encodeStepDependencies(dependsOn)
+	if err != nil {
+		return err
+	}
 	// This is a compare-and-swap update, not an upsert. In particular, a Step
 	// removed by a concurrent replan must not be resurrected by an older
 	// execution generation.
 	result, err := s.DB.Exec(`UPDATE steps SET agent=?, input=?, status=?, output=?,
-		error=?, depends_on=?, updated_at=? WHERE job=? AND id=? AND generation=?`,
-		agent, input, status, output, errMsg, dep, time.Now().Unix(), job, id, generation)
+		error=?, depends_on=?, depends_on_format=?, updated_at=? WHERE job=? AND id=? AND generation=?`,
+		agent, input, status, output, errMsg, dep, stepDependencyFormatJSONArray, time.Now().Unix(), job, id, generation)
 	if err != nil {
 		return err
 	}
