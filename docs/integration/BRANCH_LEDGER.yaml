@@ -129,6 +129,32 @@ entries:
     status: VERIFIED_CANDIDATE
     limitations:
       - "Draft and unmerged; not the mainline."
+  - id: pr122-executor-host-runtime-acceptance
+    source:
+      pr: 122
+      branch: test/executor-host-runtime-acceptance
+      head_sha: 7276d7c1ae71c721db196c8f9efb0be9b69a5dfc
+    disposition:
+      type: cumulative_candidate
+      parent_candidate_pr: 120
+      parent_candidate_sha: fffaae3e1fa18fb969cc5529b90f97ad62e4f9a3
+      target_base_branch: fix/executor-process-tree-cancellation
+      added_paths:
+        - .github/workflows/executor-host-runtime.yml
+        - plugins/exec/bwrap/host_runtime_linux_test.go
+        - plugins/exec/seatbelt/host_runtime_darwin_test.go
+      coverage: >
+        Real bubblewrap isolation self-check and process-tree cancellation on
+        Ubuntu; real macOS sandbox-exec isolation self-check and process-tree
+        cancellation on macOS. Each test asserts context.Canceled and no delayed
+        descendant side-effect marker.
+      evidence:
+        exact_head_ci: pending
+        host_runtime_jobs: pending
+    status: STAGED
+    limitations:
+      - "Host runtime results are pending; fake-wrapper tests remain the only completed evidence until both jobs pass."
+      - "Windows process-tree termination remains a documented direct-child-only limitation."
   - id: pr121-queue-worker-app-acceptance
     source:
       pr: 121
@@ -182,8 +208,7 @@ entries:
         latest_ci_jobs_passed: 8
     status: VERIFIED_CANDIDATE
     limitations:
-      - "Tests use fake wrapper executables; actual bwrap and Seatbelt host-runtime acceptance remains separate."
-      - "Tests use fake wrapper executables; actual bwrap and Seatbelt host-runtime acceptance remains separate."
+      - "Tests use fake wrapper executables; actual bwrap and Seatbelt host-runtime acceptance is tracked separately in PR #122."
       - "Windows process-tree termination remains a documented direct-child-only limitation."
   - id: pr119-mcp-duplicate-connect
     source:
