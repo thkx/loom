@@ -314,7 +314,6 @@ func TestJobEndRequiresDelegatedChildrenToBeTerminal(t *testing.T) {
 	}
 }
 
-
 // TestJobEndConcurrentCompletionHasSingleWinner verifies that two concurrent
 // terminal writes cannot both publish a successful terminal snapshot.
 func TestJobEndConcurrentCompletionHasSingleWinner(t *testing.T) {
