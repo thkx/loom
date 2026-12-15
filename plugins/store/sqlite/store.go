@@ -625,13 +625,17 @@ func (s *Store) ResetSteps(job string, ids []string) (map[string]int64, error) {
 }
 
 func (s *Store) SaveStep(job, id, agent, input, status, output, errMsg string, dependsOn []string) error {
-	dep := strings.Join(dependsOn, ",")
-	_, err := s.DB.Exec(`INSERT INTO steps(job,id,agent,input,status,output,error,depends_on,updated_at)
-		VALUES(?,?,?,?,?,?,?,?,?)
+	dep, err := encodeStepDependencies(dependsOn)
+	if err != nil {
+		return err
+	}
+	_, err = s.DB.Exec(`INSERT INTO steps(job,id,agent,input,status,output,error,depends_on,depends_on_format,updated_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(job,id) DO UPDATE SET agent=excluded.agent, input=excluded.input,
 		status=excluded.status, output=excluded.output, error=excluded.error,
-		depends_on=excluded.depends_on, updated_at=excluded.updated_at`,
-		job, id, agent, input, status, output, errMsg, dep, time.Now().Unix())
+		depends_on=excluded.depends_on, depends_on_format=excluded.depends_on_format,
+		updated_at=excluded.updated_at`,
+		job, id, agent, input, status, output, errMsg, dep, stepDependencyFormatJSONArray, time.Now().Unix())
 	return err
 }
 
@@ -658,17 +662,18 @@ func (s *Store) SavePlan(job string, plan []dag.PlanStep) error {
 	// Replans replace failed/pending work while retaining completed work.
 	// Remove superseded non-terminal rows inside the same transaction. A completed
 	// step may neither disappear nor silently change its definition.
-	rows, err := tx.Query(`SELECT id,agent,input,depends_on,status FROM steps WHERE job=?`, job)
+	rows, err := tx.Query(`SELECT id,agent,input,depends_on,depends_on_format,status FROM steps WHERE job=?`, job)
 	if err != nil {
 		return fmt.Errorf("inspect existing DAG steps: %w", err)
 	}
 	type existingStep struct {
-		id, agent, input, dependsOn, status string
+		id, agent, input, dependsOnFormat, status string
+		dependsOn sql.NullString
 	}
 	var existing []existingStep
 	for rows.Next() {
 		var step existingStep
-		if err := rows.Scan(&step.id, &step.agent, &step.input, &step.dependsOn, &step.status); err != nil {
+		if err := rows.Scan(&step.id, &step.agent, &step.input, &step.dependsOn, &step.dependsOnFormat, &step.status); err != nil {
 			rows.Close()
 			return fmt.Errorf("read existing DAG step: %w", err)
 		}
@@ -683,8 +688,12 @@ func (s *Store) SavePlan(job string, plan []dag.PlanStep) error {
 	}
 	for _, old := range existing {
 		step, retained := planByID[old.id]
-		dep := strings.Join(step.DependsOn, ",")
-		changed := retained && (old.agent != step.Agent || old.input != step.Input || old.dependsOn != dep)
+		oldDependencies, err := decodeStepDependencies(old.id, old.dependsOn.String, old.dependsOnFormat)
+		if err != nil {
+			return fmt.Errorf("decode existing DAG step %s dependencies: %w", old.id, err)
+		}
+		changed := retained && (old.agent != step.Agent || old.input != step.Input ||
+			!equalStepDependencies(oldDependencies, step.DependsOn))
 		if !retained || changed {
 			if old.status == string(dag.Done) {
 				return fmt.Errorf("replan cannot remove or change completed step %s", old.id)
@@ -696,20 +705,28 @@ func (s *Store) SavePlan(job string, plan []dag.PlanStep) error {
 	}
 
 	for _, step := range plan {
-		dep := strings.Join(step.DependsOn, ",")
-		_, err := tx.Exec(`INSERT INTO steps(job,id,agent,input,status,output,error,depends_on,updated_at)
-			VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(job,id) DO NOTHING`,
-			job, step.ID, step.Agent, step.Input, string(dag.Pending), "", "", dep, time.Now().Unix())
+		dep, err := encodeStepDependencies(step.DependsOn)
+		if err != nil {
+			return fmt.Errorf("encode plan step %s dependencies: %w", step.ID, err)
+		}
+		_, err = tx.Exec(`INSERT INTO steps(job,id,agent,input,status,output,error,depends_on,depends_on_format,updated_at)
+			VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(job,id) DO NOTHING`,
+			job, step.ID, step.Agent, step.Input, string(dag.Pending), "", "", dep, stepDependencyFormatJSONArray, time.Now().Unix())
 		if err != nil {
 			return fmt.Errorf("insert plan step %s: %w", step.ID, err)
 		}
 
-		var agent, input, dependsOn string
-		if err := tx.QueryRow(`SELECT agent,input,depends_on FROM steps WHERE job=? AND id=?`, job, step.ID).
-			Scan(&agent, &input, &dependsOn); err != nil {
+		var agent, input, dependsOnFormat string
+		var dependsOn sql.NullString
+		if err := tx.QueryRow(`SELECT agent,input,depends_on,depends_on_format FROM steps WHERE job=? AND id=?`, job, step.ID).
+			Scan(&agent, &input, &dependsOn, &dependsOnFormat); err != nil {
 			return fmt.Errorf("verify plan step %s: %w", step.ID, err)
 		}
-		if agent != step.Agent || input != step.Input || dependsOn != dep {
+		persistedDependencies, err := decodeStepDependencies(step.ID, dependsOn.String, dependsOnFormat)
+		if err != nil {
+			return fmt.Errorf("verify plan step %s dependencies: %w", step.ID, err)
+		}
+		if agent != step.Agent || input != step.Input || !equalStepDependencies(persistedDependencies, step.DependsOn) {
 			return fmt.Errorf("persisted step %s conflicts with requested DAG plan", step.ID)
 		}
 	}
@@ -747,21 +764,22 @@ func (s *Store) ValidatePlan(job string, actualSteps int) error {
 }
 
 func (s *Store) LoadSteps(job string) (map[string]dag.StepRow, error) {
-	rows, err := s.DB.Query(`SELECT id, agent, input, status, output, error, depends_on, generation FROM steps WHERE job=?`, job)
+	rows, err := s.DB.Query(`SELECT id, agent, input, status, output, error, depends_on, depends_on_format, generation FROM steps WHERE job=?`, job)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := map[string]dag.StepRow{}
 	for rows.Next() {
-		var id, agent, input, status, output, errMsg, dep string
+		var id, agent, input, status, output, errMsg, depFormat string
+		var dep sql.NullString
 		var generation int64
-		if err := rows.Scan(&id, &agent, &input, &status, &output, &errMsg, &dep, &generation); err != nil {
+		if err := rows.Scan(&id, &agent, &input, &status, &output, &errMsg, &dep, &depFormat, &generation); err != nil {
 			return nil, err
 		}
-		var deps []string
-		if dep != "" {
-			deps = strings.Split(dep, ",")
+		deps, err := decodeStepDependencies(id, dep.String, depFormat)
+		if err != nil {
+			return nil, err
 		}
 		out[id] = dag.StepRow{Agent: agent, Input: input, Status: status, Output: output, Error: errMsg, DependsOn: deps, Generation: generation}
 	}
