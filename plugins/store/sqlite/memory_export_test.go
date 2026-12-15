@@ -190,7 +190,6 @@ func TestMemoryExportIdentityBudgetMatchesImporter(t *testing.T) {
 	}
 }
 
-
 func TestExportWorkspaceRejectsInvalidExecutionMode(t *testing.T) {
 	store, err := Open(filepath.Join(t.TempDir(), "export-invalid-mode.db"))
 	if err != nil {
