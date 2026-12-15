@@ -133,7 +133,7 @@ entries:
     source:
       pr: 122
       branch: test/executor-host-runtime-acceptance
-      head_sha: 28af317a6b74dde7aaaeed6b34be441104b36066
+      head_sha: 215a6a81b756ef2eee27f81589f26ef141c21499
     disposition:
       type: cumulative_candidate
       parent_candidate_pr: 120
@@ -151,8 +151,8 @@ entries:
       evidence:
         first_host_run: 49473023898
         first_host_result: "Linux failed before test execution because the diagnostic probe used a PATH-unavailable command name; macOS job was cancelled by the subsequent commit update."
-        latest_host_run: 49473290582
-        exact_head_ci: 49473290554
+        latest_host_run: 49473562554
+        exact_head_ci: 49473562664
         latest_status: pending
         host_runtime_jobs: pending
     status: STAGED
