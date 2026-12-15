@@ -40,6 +40,14 @@ reset_impl = """func (d *DAG) Reset(id string) {
 }
 """
 dag_source = dag_source[:reset_start] + reset_impl + dag_source[next_function + 1:]
+legacy_reset = "func (d *DAG) Reset(id string) error {"
+legacy_start = dag_source.find(legacy_reset)
+if legacy_start >= 0:
+    legacy_end = dag_source.find("\nfunc ", legacy_start)
+    if legacy_end < 0:
+        raise SystemExit("dag.go: could not find end of legacy error-returning Reset")
+    dag_source = dag_source[:legacy_start] + dag_source[legacy_end + 1:]
+
 dag_file.write_text(dag_source)
 
 replace_once(
