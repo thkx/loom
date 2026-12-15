@@ -2001,3 +2001,9 @@ The previously queued macOS Seatbelt job has now completed. For exact code head 
 - PR #126 remains Draft/Open/unmerged, based on `test/executor-host-runtime-acceptance`; main remains untouched.
 
 This closes the candidate's current CI and host-runtime automation gates. It does not close live external Provider behavior, end-to-end multi-Agent task quality, Artifact-to-Memory implementation, or final user acceptance. No code changes were made for this status update.
+
+## 6.72 Artifact retrieval implementation seams from code inspection (2026-12-16)
+
+Inspected the current code-level integration points before implementation. The existing `api.MemoryHit` / `MemorySearcher.Search` contract is SessionEvent-shaped, and `plugins/pack/memory/context.go` performs neighboring SessionEvent expansion. Artifact retrieval must therefore introduce typed evidence provenance and must not synthesize EventIDs or event context for Artifact hits. Existing Artifact `media_type` is currently always written as `application/octet-stream`, so it cannot safely determine text eligibility; use content validation plus conservative filename/type rules. The Artifact schema currently has no indexing opt-in or policy version; add default-off opt-in metadata separately from immutable provenance. The policy document now records these constraints and recommends schema/API tests before projection implementation.
+
+Current decision: no code integration yet. The next code slice starts with typed evidence + default-off indexing metadata, then redaction/projection/delete/rebuild, and only then `memory_search` mixed-source response assembly. This order avoids accidentally treating Artifact as a SessionEvent or making capture implicitly searchable.
