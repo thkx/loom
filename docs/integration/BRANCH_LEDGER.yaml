@@ -156,11 +156,13 @@ entries:
         linux_bwrap_job: success
         macos_seatbelt_job: success
         exact_head_ci: 49473562664
-        latest_status: host_runtime_passed_standard_ci_pending
+        exact_head_ci_status: success
+        exact_head_ci_jobs_passed: 8
+        latest_status: success
         host_runtime_jobs: pending
-    status: STAGED
+    status: VERIFIED_CANDIDATE
     limitations:
-      - "Host runtime results are pending; fake-wrapper tests remain the only completed evidence until both jobs pass."
+      - "Verified candidate remains Draft/unmerged; host tests validate cancellation behavior, not every isolation policy edge case."
       - "Windows process-tree termination remains a documented direct-child-only limitation."
   - id: pr121-queue-worker-app-acceptance
     source:
