@@ -174,6 +174,7 @@ entries:
     limitations:
       - "Candidate remains unmerged; branch/base ancestry must be reconciled before mainline integration."
       - "Job/Step DB-level referential integrity is weaker than #28 and needs an explicit lifecycle decision."
+      - "Artifact Refs store StepID but not DAG generation; #106 resets/replans generation-aware Steps. Define logical-slot vs exact-generation provenance before integration; no production capture caller was found."
 
   - id: pr30-artifact-read-search-v1
     source:
