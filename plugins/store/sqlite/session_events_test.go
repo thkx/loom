@@ -439,7 +439,7 @@ func TestOpenRejectsLegacyDuplicateSessionSequencesWithoutDeletingRows(t *testin
 		reopened.Close()
 		t.Fatal("expected legacy duplicate sequence to block startup")
 	}
-	if !strings.Contains(err.Error(), "session event sequence integrity conflict") {
+	if !strings.Contains(err.Error(), "cannot enforce unique session event sequence") {
 		t.Fatalf("expected actionable integrity error, got %v", err)
 	}
 	db, err := sql.Open("sqlite", path)
