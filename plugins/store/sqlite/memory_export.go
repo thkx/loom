@@ -175,7 +175,7 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath 
 			jobs.Close()
 			return summary, err
 		}
-		if strings.TrimSpace(job.ID) == "" || strings.ContainsAny(job.ID, ":\\x00") {
+		if strings.TrimSpace(job.ID) == "" || strings.ContainsAny(job.ID, ":\x00") {
 			jobs.Close()
 			return summary, fmt.Errorf("job %q has invalid identity for memory export", job.ID)
 		}
