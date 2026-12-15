@@ -1865,3 +1865,28 @@ Candidate code head: `18085f448991be9ff2eb253148990b1f8c79d76a`.
 - Do not reuse the previous #55-only SHA's green CI as evidence for this new code head.
 
 The earlier §§6.57 and PR #62/#64 audit notes describing the capability as absent remain historically accurate for their recorded SHAs; this section records the new integration candidate. CLI is not accepted until both exact-head workflows pass. PR #126 remains Draft/Open/unmerged; main unchanged.
+
+
+## 6.63 Durable task-entry and worker lineage audit (PR #71–#90, 2026-12-16)
+
+The cumulative candidate at code head `18085f448991be9ff2eb253148990b1f8c79d76a` contains the main execution path and regression coverage from the #71–#90 durable task-entry / queue / worker stack. This was checked against candidate source files and test functions, not inferred from branch ancestry alone.
+
+Present in the candidate:
+- Caller-reserved task IDs and durable Job lifecycle; pre-reserved execution uses `RunReservedTask` / `RunReservedTaskWithLease` rather than inserting a duplicate Job.
+- SQLite durable queue reservation, selected Agent persistence, FIFO paging/high-water marks, atomic workspace-scoped claim, and bounded worker dispatch.
+- Worker CLI service, loopback task submission (`POST /jobs`), bounded workspace-scoped Job history (`GET /jobs`), home submission page, Job history page, and read-only execution detail page.
+- Cross-package lifecycle tests drive browser submission through SQLite reservation, Worker dispatch, `RunReservedTask`, terminal persistence, and Job history; deterministic test provider only, not external Provider acceptance.
+- Worker tests cover bounded concurrency, graceful drain, cancellation vs failure, panic handling, workspace scoping, Job lease ownership, abandoned-job recovery boundaries, and no blind retry.
+- Queue claim uses a distinct `claimed` state. Worker acquires the durable Job lock before `StartClaimedJob` transitions to `running`; Resume uses the same lock/lifecycle checks. This closes the claim-to-execution ownership gap described in #89.
+- `plugins/orchestrate/loop/app_resume_cross_process_test.go` includes subprocess lock-holder tests for running-Job Resume ownership and claimed-Job recovery after worker process exit (the key #90 cross-process assertions).
+- Workspace authorization is checked before recovery mutation; exact-workspace history/execution reads and atomic queue claims are fail-closed. Terminal Job states are immutable under reconcile/failure finalization.
+
+Key exact candidate test evidence:
+- Worker: `TestWorkerHoldsJobLockFromBeforeClaimThroughRunnerReturn`, `TestWorkerLeavesQueuedJobUntouchedWhenJobLockIsHeld`, `TestWorkerRecoversAbandonedJobsOnlyAfterLeaseAndWorkspaceRecheck`, `TestWorkerDoesNotAutomaticallyRetryPreviouslyRunningJob`, `TestWorkerStopsIntakeAndDrainsClaimedJobOnShutdown`.
+- SQLite queue: `TestClaimQueuedJobForWorkspaceChecksScopeAtomically`, `TestConcurrentWorkspaceClaimsHaveSingleAuthorizedWinner`, `TestListQueuedJobsAfterUsesStableFIFOAndScanHighWaterMark`, `TestArchivedJobsAreExcludedFromWorkerQueueAndRecovery`.
+- HTTP/product path: `TestBrowserGoalSubmissionRunsThroughLoopbackServerEndToEnd`, `TestSubmittedJobRunsThroughWorkerAndAppearsInHistory`.
+- Cross-process: `TestResumeWaitsForCrossProcessExecutionOwnerBeforeRecovery`, `TestResumeRecoversClaimedJobOnlyAfterWorkerProcessExits`.
+
+Disposition: the #71–#90 capability family is substantially represented in the candidate; do not re-port these PRs as independent missing features. Remaining acceptance boundaries are real Provider execution and operational recovery under actual process crashes / uncertain external side effects. Deterministic test-provider lifecycle tests do not prove those external conditions.
+
+Exact code head `18085f448991be9ff2eb253148990b1f8c79d76a`: Standard CI run `49670663307` SUCCESS (all jobs); Host Runtime run `49670663427`: Linux Bubblewrap SUCCESS, macOS Seatbelt remained queued at last poll. Host-runtime matrix is therefore not fully green. PR #126 and PR #112 remain Draft/Open/unmerged; main unchanged.
