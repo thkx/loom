@@ -448,3 +448,17 @@ Compared patches with PR #126 candidate `16278cb9ff9844e4a7c8c4446f3bc2b145ea839
 No missing behavior from #51–#53 identified in this pass.
 
 Current code head is `16278cb9ff9844e4a7c8c4446f3bc2b145ea8397`. Exact-head Standard CI `49588494054`: merge-tree and six cross-builds passed; Chromium E2E and race test running; command build pending. Host Runtime `49588494091`: Linux Bubblewrap passed; macOS Seatbelt queued.
+
+
+## Delegation contract family #45–#50 assertion-level reconciliation (2026-12-16)
+
+Compared the historical patches and test assertions with PR #126 candidate `16278cb9ff9844e4a7c8c4446f3bc2b145ea8397`:
+
+- #45 contract basics: all 4 base Plan/Report tests are present.
+- #46 durable delegation implementation: all 4 graph tests and all 13 SQLite persistence/recovery assertions are present. Candidate also adds `TestIsDelegatedChildJob` and later terminal-state/rollback coverage.
+- #47 persistence lineage: reopen durability and duplicate task identity are represented by `TestDelegationExecutionsSurviveStoreReopen`, plan duplicate-ID validation, and idempotent/different-plan same-tool-call tests.
+- #49 ToolCallID propagation: `TestToolCallIDContext` present.
+- #50 combined contract/context/persistence stack: all 14 added tests are present across contract, SQLite, and session context suites.
+- #48 temporary-Agent contract is NOT implemented as a feature. Its seven tests for reusable-vs-temporary selection, temporary tool allowlist, mandatory task budget/deadline, context references, and expanded report schema are absent. Current V1 contract deliberately retains `Task.Agent` as a registered Agent name and explicitly rejects non-zero `BudgetUSD` and `ContextRefs` because runtime enforcement/resolution is not implemented. This is an intentional V1 scope boundary, not an accidental regression; do not port the old contract wholesale without first designing enforcement for temporary Agent construction, tool isolation, budget/deadline, and context resolution.
+
+The only currently actionable missing feature in this adjacent Multi-Agent set remains #55's safe `list_agents` capability catalog. It is a separate small additive capability; the #48 temporary-Agent contract remains deferred.
