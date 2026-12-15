@@ -1123,8 +1123,11 @@ This ledger supplements, rather than replaces, the phase checklist and detailed 
 - [x] Recorded #28–#31 dispositions in the SHA ledger: #28 accounted, #29 verified candidate, #30 superseded, #31 blocked pending port/rebase.
 - [x] Ported the four #31 Read/Search files onto #29's exact head in Draft PR #123; exact compare is 4 commits ahead / 0 behind and changes only those four files.
 - [x] Exact-head GitHub Actions run `49476359472` passed all 8 jobs: Go checks/race tests, native macOS tests, and six platform cross-builds.
-- [ ] Decide whether Job/Step artifact provenance should be DB-enforced like #28 or intentionally decoupled under a documented lifecycle contract. #29 currently validates at capture/export and cleans refs during workspace purge, but does not define Job/Step foreign keys.
-- [ ] Resolve the nonterminal-Step deletion edge: #106 SavePlan removes superseded pending/failed Step rows, while #29 CaptureArtifact currently accepts a StepID for any existing status and V4 export requires that Step row to remain. Before mainline integration, choose a minimal safe contract (e.g. only completed-Step provenance, or a durable Step snapshot) and add regression coverage. Completed Steps are protected from SavePlan removal/rewrite; ResetSteps advances generation in place.
+- [x] Job/Step referential lifecycle policy chosen: keep the Artifact V1 schema free of Job/Step foreign keys, but install SQLite BEFORE DELETE guards on Jobs and Steps while refs exist. This preserves explicit artifact ownership without forcing a schema rebuild.
+- [x] Workspace purge now deletes Artifact Refs/Blobs before Step/Job owner rows; regression coverage exercises a Step-linked artifact through purge.
+- [x] Direct Job/Step deletion is rejected while refs exist; deleting the Artifact Ref releases the owner rows for deletion.
+- [ ] Combined #29 + #106 integration must verify that SavePlan's removal of superseded pending/failed Steps fails closed when an Artifact Ref points to that Step; no dangling provenance may be allowed. Completed Steps are protected from SavePlan removal/rewrite; ResetSteps advances generation in place.
+- [ ] Latest eight-file Artifact candidate CI run `49477220009` must pass before marking this lifecycle-guard update verified.
 
 **P0 artifact status: READ/SEARCH PORTED ON #29 FOUNDATION / EXACT-HEAD CI 8 OF 8 PASSED / JOB-STEP LIFECYCLE POLICY STILL OPEN.**
 
