@@ -532,17 +532,17 @@ entries:
         cancellation; #122 adds real Linux/macOS host-sandbox acceptance. PR #122
         is a strict ancestor of this candidate, not a branch to replay.
       memory_index_code_sha: 44828b3ae567484735251836a19d26b00169548b
-      artifact_candidate_sha: 5b3f8baf178f1dcd66314c425fdda2e7befd5ceb
+      artifact_candidate_sha: c649ce1c678d71b443bdae34d81e2d2cca044147
     disposition:
       type: semantic_port_onto_verified_runtime_stack
       candidate_pr: 126
       candidate_branch: integration/runtime-artifact-v1-stack
       target_base_branch: test/executor-host-runtime-acceptance
       target_base_sha: 215a6a81b756ef2eee27f81589f26ef141c21499
-      candidate_sha: 5b3f8baf178f1dcd66314c425fdda2e7befd5ceb
-      commits_ahead: 101
+      candidate_sha: c649ce1c678d71b443bdae34d81e2d2cca044147
+      commits_ahead: 109
       commits_behind: 0
-      changed_paths: 58
+      changed_paths: 63
       integration_decisions:
         - "Preserves PR #122 dag_step_generations high-water ledger and ResetStepsWithDefinitions behavior."
         - "New Step dependency writes use versioned JSON arrays; legacy CSV rows remain readable, including definition-checked reset."
@@ -561,22 +561,23 @@ entries:
         - "Raw event writes and redacted search projections share prepared transactional append; trace IDs and span IDs are preserved."
         - "Archive-aware retention, foreign-key pool checks, dependency migration tests, archive-to-Resume tests, and queue execution-boundary tests are included."
         - "Large archive benchmark and duplicate-key JSON scanner comparison are retained behind manual workflow dispatch."
+        - "Trace attributes are filtered, scalar-bounded, secret-redacted, and error spans record stable classes rather than raw provider/tool error text."
+        - "Event replay rejects empty/duplicate tool-call IDs, duplicate attempt starts, duplicate outcomes, and attempts/results that reuse resolved IDs."
+        - "Legacy session-event migration retry and concurrent Job terminal-write regression tests are included."
     evidence:
-      previous_verified_head: 9f8b98f524f65e76163992ace8fc6325ff897051
-      previous_standard_ci_run: 49490271201
-      previous_host_runtime_run: 49495674466
+      previous_verified_head: 5b3f8baf178f1dcd66314c425fdda2e7befd5ceb
+      previous_standard_ci_run: 49497211081
+      previous_host_runtime_run: 49497211390
       previous_failed_standard_ci_run: 49489659699
-      exact_head_ci_run: 49497211081
-      exact_head_ci_status_at_update: success
-      host_runtime_run: 49497211390
-      host_runtime_status_at_update: success
-      host_runtime_linux_job: success
-      host_runtime_macos_job: success
+      exact_head_ci_run: 49499622548
+      exact_head_ci_status_at_update: pending
+      host_runtime_run: 49499622516
+      host_runtime_status_at_update: pending
       standard_ci_jobs_expected: 8
       host_runtime_jobs_expected: 2
-    status: VERIFIED_CANDIDATE
+    status: STAGED
     limitations:
-      - "Exact-head standard CI run 49497211081 passed 8/8: full race tests, vet, command builds, Chromium E2E, and six platform cross-builds."
-      - "Exact-head host-runtime run 49497211390 passed 2/2: Linux bubblewrap and macOS Seatbelt real isolation/cancellation checks."
+      - "Previous verified head 5b3f8baf178f1dcd66314c425fdda2e7befd5ceb passed exact-head standard CI 8/8 and host-runtime 2/2; this evidence does not certify the new head."
+      - "Current head c649ce1c678d71b443bdae34d81e2d2cca044147 adds Trace privacy, replay identity guards, legacy migration retry, and concurrent Job completion tests. Exact-head CI run 49499622548 and host-runtime run 49499622516 are pending."
       - "No real external Provider credentials are available in CI, so live multi-Agent Provider acceptance remains outstanding."
       - "Draft and unmerged. No merge to main; PR #125 remains open as independent provenance and is superseded as the cumulative integration target."
