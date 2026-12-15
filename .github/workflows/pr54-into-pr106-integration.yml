@@ -47,8 +47,8 @@ jobs:
           echo "PR54 head: $pr54"
           git merge --no-commit --no-ff -X ours refs/remotes/origin/pr-54
           python3 .github/scripts/restore_steer_guard.py
-          gofmt -w plugins/orchestrate/dag/dag.go plugins/orchestrate/dag/dag_test.go plugins/store/sqlite/store.go plugins/store/sqlite/dag_plan_atomic_test.go
-          git add plugins/orchestrate/dag/dag.go plugins/orchestrate/dag/dag_test.go plugins/store/sqlite/store.go plugins/store/sqlite/dag_plan_atomic_test.go
+          gofmt -w plugins/orchestrate/dag/dag.go plugins/orchestrate/dag/dag_test.go plugins/orchestrate/loop/app_steer_test.go plugins/store/sqlite/store.go plugins/store/sqlite/dag_plan_atomic_test.go
+          git add plugins/orchestrate/dag/dag.go plugins/orchestrate/dag/dag_test.go plugins/orchestrate/loop/app_steer_test.go plugins/store/sqlite/store.go plugins/store/sqlite/dag_plan_atomic_test.go
           git commit -m "test: integrate PR54 with generation-safe Steer guard"
           {
             echo "result=integrated_with_conflict_policy"
