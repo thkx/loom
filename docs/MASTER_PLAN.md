@@ -1210,3 +1210,15 @@ Current PR #126 head: `1c5f201b996ed89bd3e298094d9a77e36e5696f2` (37 commits ahe
 - Real host-runtime acceptance: run `49489659705` — pending at this update.
 
 The predecessor head `fcc67b21468270b5ee759d1040fb58d0204b6647` had passed 8/8 standard CI plus 2/2 host-runtime jobs, but that evidence does **not** certify the new head. PR #126 remains Draft/unmerged and its ledger status is downgraded to STAGED until both new exact-head runs complete successfully. No merge to `main`.
+
+
+## 6.20 Regression-test correction after CI feedback (2026-12-15)
+
+The first PR #113 semantic-port test did not respect the current DAG's explicit Steer contract: `ResetPersistently` rejects a reset while the affected Step is Running. Exact-head standard CI exposed this immediately:
+- Run `49489659699`: 7/8 jobs succeeded; Go race suite failed only at `TestLateGenericErrorBlocksSteeredGeneration`, because the test attempted to Steer a still-Running Step.
+- The same head's real host-runtime acceptance run `49489659705` passed 2/2.
+- Failure logs confirmed the issue is in the new test setup, not a production compile/vet failure.
+
+Corrected the regression to model the supported sequence used by the existing late-completion tests: first persist a terminal result for the old generation, then Steer/reset to generation 1, then deliver the late generic provider error from the old in-flight execution. The production fence remains unchanged.
+
+Corrected head: `9f8b98f524f65e76163992ace8fc6325ff897051`. The PR #126 API snapshot reflects this head; the connector had not yet returned a new pull_request workflow run at the time of this note. The prior failing run is not reusable evidence. Candidate remains STAGED pending fresh exact-head standard CI and host-runtime acceptance. Do not merge.
