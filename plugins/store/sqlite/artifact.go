@@ -120,6 +120,23 @@ func ensureArtifactSchema(db *sql.DB) error {
 			ON artifact_refs(workspace_id, sha256);
 		CREATE INDEX IF NOT EXISTS idx_artifact_refs_job
 			ON artifact_refs(workspace_id, job_id, step_id);
+		CREATE TRIGGER IF NOT EXISTS trg_artifact_refs_restrict_step_delete
+		BEFORE DELETE ON steps
+		WHEN EXISTS (
+			SELECT 1 FROM artifact_refs
+			WHERE job_id=OLD.job AND step_id=OLD.id
+		)
+		BEGIN
+			SELECT RAISE(ABORT, 'step has artifact references');
+		END;
+		CREATE TRIGGER IF NOT EXISTS trg_artifact_refs_restrict_job_delete
+		BEFORE DELETE ON jobs
+		WHEN EXISTS (
+			SELECT 1 FROM artifact_refs WHERE job_id=OLD.id
+		)
+		BEGIN
+			SELECT RAISE(ABORT, 'job has artifact references');
+		END;
 	`)
 	if err != nil {
 		return fmt.Errorf("create artifact schema: %w", err)

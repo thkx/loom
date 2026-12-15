@@ -812,3 +812,48 @@ func TestArtifactArchivePreservesOpaqueEventProvenanceAfterRawEventPruning(t *te
 		t.Fatalf("opaque event provenance changed during round trip: got %q", eventID)
 	}
 }
+
+func TestArtifactRefsRestrictJobAndStepDeletion(t *testing.T) {
+	s := openArtifactTestStore(t)
+	ctx := context.Background()
+	if err := s.JobStart("protected-job", "task", "protected-ws", "/workspace"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveStep("protected-job", "protected-step", "agent", "", "pending", "", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	ref, err := s.CaptureArtifact(ctx, ArtifactCapture{
+		WorkspaceID: "protected-ws", RefID: "protected-ref",
+		JobID: "protected-job", StepID: "protected-step",
+		SourcePath: "out/result.bin", FileName: "result.bin",
+		Reader: strings.NewReader("protected bytes"), MaxBytes: 1024,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := s.DB.Exec("DELETE FROM steps WHERE job=? AND id=?", ref.JobID, ref.StepID); err == nil {
+		t.Fatal("deleting a Step with artifact provenance must be rejected")
+	}
+	if _, err := s.DB.Exec("DELETE FROM jobs WHERE id=?", ref.JobID); err == nil {
+		t.Fatal("deleting a Job with artifact provenance must be rejected")
+	}
+	var refs int
+	if err := s.DB.QueryRow("SELECT COUNT(*) FROM artifact_refs WHERE workspace_id=? AND id=?", ref.WorkspaceID, ref.ID).Scan(&refs); err != nil {
+		t.Fatal(err)
+	}
+	if refs != 1 {
+		t.Fatalf("rejected owner deletes must preserve artifact provenance, refs=%d", refs)
+	}
+
+	deleted, err := s.DeleteArtifactRef(ctx, ref.WorkspaceID, ref.ID)
+	if err != nil || !deleted {
+		t.Fatalf("delete artifact ref: deleted=%v err=%v", deleted, err)
+	}
+	if _, err := s.DB.Exec("DELETE FROM steps WHERE job=? AND id=?", ref.JobID, ref.StepID); err != nil {
+		t.Fatalf("Step deletion should succeed after its artifact ref is removed: %v", err)
+	}
+	if _, err := s.DB.Exec("DELETE FROM jobs WHERE id=?", ref.JobID); err != nil {
+		t.Fatalf("Job deletion should succeed after its artifact ref is removed: %v", err)
+	}
+}
