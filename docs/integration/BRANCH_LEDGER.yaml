@@ -129,6 +129,99 @@ entries:
     status: VERIFIED_CANDIDATE
     limitations:
       - "Draft and unmerged; not the mainline."
+  - id: pr28-artifact-capture-prototype
+    source:
+      pr: 28
+      branch: feature/artifact-store-capture-20261208
+      head_sha: 0846b905de0398a5f440dc24e867bdb63361bb1e
+    disposition:
+      type: prototype_accounted_for
+      preferred_successor_pr: 29
+      accounted_behavior:
+        - "Bounded workspace-rooted capture and Blob/Ref deduplication."
+        - "Restrictive Job/Step foreign keys prevent deleting provenance owners while refs exist."
+      evidence:
+        successor_ci_run: 48195650173
+        successor_ci_jobs_passed: 8
+    status: ACCOUNTED_FOR
+    limitations:
+      - "Do not cherry-pick #28 wholesale; #29 has the more developed bounded-reader and Artifact V4 archive contract."
+      - "The stronger Job/Step FK behavior is explicitly recorded as a contract difference requiring a future decision."
+
+  - id: pr29-workspace-artifact-archive
+    source:
+      pr: 29
+      branch: feature/raw-artifact-store-v1
+      head_sha: 2da24671b818fb6233dd7136aa3a950c5065b9fe
+    disposition:
+      type: candidate_foundation
+      target_base_branch: feature/memory-import-apply
+      added_paths:
+        - plugins/store/sqlite/artifact.go
+        - plugins/store/sqlite/artifact_export_v4.go
+        - plugins/store/sqlite/artifact_import_v4.go
+        - plugins/store/sqlite/workspace_purge_apply.go
+        - plugins/store/sqlite/workspace_purge_preview.go
+        - plugins/store/sqlite/immediate_tx.go
+      evidence:
+        exact_head_ci_run: 48195650173
+        exact_head_ci_jobs_passed: 8
+      findings:
+        - "Workspace-scoped Blob/Ref capture, last-reference GC, transactional workspace purge, and Artifact V4 export/import are covered."
+        - "Raw event pruning preserves opaque event_id provenance."
+        - "Job/Step provenance is checked at capture and export; DB schema has no Job/Step foreign keys, unlike #28."
+    status: VERIFIED_CANDIDATE
+    limitations:
+      - "Candidate remains unmerged; branch/base ancestry must be reconciled before mainline integration."
+      - "Job/Step DB-level referential integrity is weaker than #28 and needs an explicit lifecycle decision."
+
+  - id: pr30-artifact-read-search-v1
+    source:
+      pr: 30
+      branch: feature/artifact-read-api
+      head_sha: 6502d54ee77dfeb384a288e8546793d73c989717
+    disposition:
+      type: superseded_sibling
+      preferred_successor_pr: 31
+      accounted_behavior:
+        - "Bounded workspace-scoped Artifact Read implementation is byte-identical to #31."
+        - "Search query normalization differs from SQLite built-in lower() semantics."
+    status: SUPERSEDED
+    limitations:
+      - "Do not merge or cherry-pick #30 independently of the reconciled #29 artifact foundation."
+
+  - id: pr31-artifact-read-search-v2
+    source:
+      pr: 31
+      branch: feature/artifact-read-api-v2
+      head_sha: 1c25ad8fcb22d0a560cded742a0949f8ccf1ae4f
+    disposition:
+      type: read_search_patch_candidate
+      preferred_foundation_pr: 29
+      exact_head_ci_run: 48185891555
+      exact_head_ci_jobs_passed: 8
+      direct_compare_to_pr29:
+        status: diverged
+        ahead_by: 9
+        behind_by: 38
+      path_accounting:
+        missing_from_pr31:
+          - plugins/store/sqlite/immediate_tx.go
+          - plugins/store/sqlite/immediate_tx_test.go
+          - plugins/store/sqlite/workspace_purge_apply.go
+          - plugins/store/sqlite/workspace_purge_apply_test.go
+          - plugins/store/sqlite/workspace_purge_preview.go
+          - plugins/store/sqlite/workspace_purge_preview_test.go
+        added_by_pr31:
+          - plugins/store/sqlite/artifact_read.go
+          - plugins/store/sqlite/artifact_read_test.go
+          - plugins/store/sqlite/artifact_search.go
+          - plugins/store/sqlite/artifact_search_test.go
+    status: BLOCKED
+    limitations:
+      - "CI is green for the isolated #31 tree, but that tree is not a strict continuation of #29 and omits its purge/transaction implementation."
+      - "Port/rebase only the four read/search files onto the exact #29 foundation; do not integrate #31 wholesale."
+
   - id: pr122-executor-host-runtime-acceptance
     source:
       pr: 122
