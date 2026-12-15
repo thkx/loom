@@ -478,7 +478,7 @@ entries:
         - "SavePlan deletion of an Artifact-referenced Step fails closed via SQLite trigger; regression asserts transaction rollback and absence of the replacement dag_plans marker."
     evidence:
       exact_head_ci_run: 49485321289
-      exact_head_ci_status_at_update: in_progress
+      exact_head_ci_status_at_update: success
       exact_head_ci_jobs_expected: 8
       earlier_ci_runs:
         - run: 49482348576
@@ -506,8 +506,8 @@ entries:
         status: ahead
         commits_ahead: 44
         commits_behind: 0
-    status: IN_PROGRESS
+    status: VERIFIED_CANDIDATE
     limitations:
-      - "CI is running; do not mark verified until all eight jobs pass on the exact candidate head."
+      - "Exact candidate head passed all eight CI jobs: Go vet/race tests, Chromium browser E2E, and six platform cross-builds."
       - "CLI/App integration and full runtime acceptance remain outside this candidate slice."
       - "Draft and unmerged; no merge to main or source PR closure."
