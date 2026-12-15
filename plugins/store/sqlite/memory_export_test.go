@@ -118,7 +118,6 @@ func TestExportWorkspaceRequiresScopeAndWriter(t *testing.T) {
 	}
 }
 
-
 func TestExportWorkspaceRejectsRecordLargerThanImportLimit(t *testing.T) {
 	store, err := Open(filepath.Join(t.TempDir(), "export-large-record.db"))
 	if err != nil {
