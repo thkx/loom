@@ -36,7 +36,7 @@ jobs:
           # mechanism that bubblewrap requires, then prove it works before
           # testing Loom's executor.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          bwrap --unshare-all --ro-bind /usr /usr --proc /proc --dev /dev --tmpfs /tmp true
+          bwrap --unshare-all --ro-bind /usr /usr --proc /proc --dev /dev --tmpfs /tmp /usr/bin/true
 
       - name: Set up Go
         uses: actions/setup-go@v5
