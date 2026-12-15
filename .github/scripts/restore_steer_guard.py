@@ -406,3 +406,33 @@ if block.count(old) != 1:
     raise SystemExit("dag_test.go: stale-generation reset anchor missing or ambiguous")
 test_source = test_source[:func_start] + block.replace(old, new, 1) + test_source[func_end:]
 test_file.write_text(test_source)
+
+
+# Existing Steer fixtures persisted coder/work but constructed DAGs without those
+# immutable fields. Make the in-memory plans accurately represent the durable plan.
+test_file = Path("plugins/orchestrate/loop/app_steer_test.go")
+test_source = test_file.read_text()
+replace_test = [
+    (
+        'dag.New("job3", []*dag.Step{{ID: "a", Status: dag.Done, Output: "a-output"}, {ID: "b", Status: dag.Done, Output: "b-output", DependsOn: []string{"a"}}})',
+        'dag.New("job3", []*dag.Step{{ID: "a", Agent: "coder", Input: "work", Status: dag.Done, Output: "a-output"}, {ID: "b", Agent: "coder", Input: "work", Status: dag.Done, Output: "b-output", DependsOn: []string{"a"}}})',
+    ),
+    (
+        'dag.New("job4", []*dag.Step{{ID: "a"}})',
+        'dag.New("job4", []*dag.Step{{ID: "a", Agent: "coder", Input: "work"}})',
+    ),
+    (
+        'dag.New("replan-steer", []*dag.Step{{ID: "a", Status: dag.Done, Output: "durable output"}})',
+        'dag.New("replan-steer", []*dag.Step{{ID: "a", Agent: "coder", Input: "work", Status: dag.Done, Output: "durable output"}})',
+    ),
+    (
+        'dag.New("steer-before-replan", []*dag.Step{{ID: "a", Status: dag.Failed, Error: "old failure"}})',
+        'dag.New("steer-before-replan", []*dag.Step{{ID: "a", Agent: "coder", Input: "work", Status: dag.Failed, Error: "old failure"}})',
+    ),
+]
+for old_fixture, new_fixture in replace_test:
+    count = test_source.count(old_fixture)
+    if count != (2 if "replan-steer" in old_fixture else 1):
+        raise SystemExit(f"app_steer_test.go: expected fixture count mismatch for {old_fixture!r}: {count}")
+    test_source = test_source.replace(old_fixture, new_fixture)
+test_file.write_text(test_source)
