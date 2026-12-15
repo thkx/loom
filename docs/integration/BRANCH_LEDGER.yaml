@@ -1,0 +1,157 @@
+schema_version: 1
+repository: thkx/loom
+updated_at: 2026-12-15
+policy:
+  source_commit_sha_is_immutable_identity: true
+  branch_name_is_not_sufficient_identity: true
+  no_automatic_merge: true
+  rescan_rule: >
+    Before proposing migration or cherry-pick, compare each source PR head SHA and
+    source commit range with this ledger and the current candidate ancestry/tree.
+    Reprocess only new or changed commits, uncovered paths, or entries whose evidence
+    is stale. A source PR remaining open does not mean its changes are unprocessed.
+  status_vocabulary:
+    NOT_STARTED: no migration or disposition work recorded
+    IN_PROGRESS: analysis or migration is underway
+    ACCOUNTED_FOR: source changes have a recorded disposition, but not necessarily copied
+    STAGED: changes are present in a named candidate branch but not fully verified
+    VERIFIED_CANDIDATE: exact candidate SHA and required checks/review are verified; not merged
+    INTEGRATED: changes are present in the approved target branch
+    SUPERSEDED: replaced by a newer candidate; never use as integration source
+    BLOCKED: explicit unresolved blocker prevents progress
+entries:
+  - id: pr54-into-pr106
+    source:
+      pr: 54
+      branch: integration/multi-agent-runtime-20261210
+      head_sha: 158c74cd2254358f90f14c7b26f0dd72aef8ec6b
+      unique_commit_count_at_review: 21
+    disposition:
+      type: semantic_reconciliation
+      target_base_branch: feat/eventlog-trace-correlation
+      target_base_sha: 74d05b71c234452317ae533423a0d18894caba72
+      candidate_pr: 116
+      candidate_branch: integration/pr54-pr106-review-candidate-32
+      candidate_sha: a77629644ed4eca5273c67d6b02a62012ea19471
+      candidate_changed_paths: 12
+      evidence:
+        integration_workflow_run: 49463589737
+        candidate_pr_ci_run: 49463746919
+        candidate_pr_ci_jobs_passed: 8
+        semantic_review: "32/32 shared-path review completed; no P0 found"
+    status: VERIFIED_CANDIDATE
+    limitations:
+      - "This is semantic reconciliation of the 21 source-only commits, not a literal preservation of the source commit history."
+      - "Candidate is not merged; source PR #54 remains open."
+  - id: pr106-base
+    source:
+      pr: 106
+      branch: feat/eventlog-trace-correlation
+      head_sha: 74d05b71c234452317ae533423a0d18894caba72
+    disposition:
+      type: integration_base
+      used_by_candidate_prs: [116, 118, 119]
+    status: ACCOUNTED_FOR
+    limitations:
+      - "Base branch is not merged to main; source PR #106 remains open."
+  - id: worker-lifecycle-pr-family
+    source:
+      prs: [80, 81, 85, 87, 89, 91]
+      note: "Historical branches are stacked/diverged; do not replay by PR title."
+    disposition:
+      type: already_present_in_base
+      verified_in_candidate_pr: 118
+      base_branch: feat/eventlog-trace-correlation
+      base_sha: 74d05b71c234452317ae533423a0d18894caba72
+      evidence:
+        candidate_ci_run: 49464698932
+        candidate_ci_jobs_passed: 8
+    status: ACCOUNTED_FOR
+    limitations:
+      - "The relevant worker lifecycle implementation was found in the PR #106 base/candidate tree; no independent cherry-pick was performed."
+      - "Historical source PRs remain unmerged and are not thereby declared merged."
+  - id: pr102-tool-diagnostics
+    source:
+      pr: 102
+      note: "Original implementation was stacked on #101/#100; only the minimal two-file behavior was ported."
+    disposition:
+      type: minimal_patch_reapplied
+      candidate_pr: 118
+      candidate_branch: "PR #118 head branch"
+      candidate_sha: a83b322202c55e9ea53143e819474881f09a8a77
+      added_paths:
+        - kernel/session/loop.go
+        - kernel/session/tool_attempt_test.go
+      evidence:
+        candidate_ci_run: 49464698932
+        candidate_ci_jobs_passed: 8
+    status: VERIFIED_CANDIDATE
+    limitations:
+      - "This records the minimal diagnostic-preservation slice, not wholesale migration of the #100/#101/#102 stack."
+      - "PR #102 remains open/unmerged unless separately reconciled."
+  - id: pr115-integration-attempt
+    source:
+      pr: 115
+      branch: integration/pr54-pr106-review-candidate-31
+      head_sha: f705b02b3346451e7438e40b4bded2127df2c8ab
+    disposition:
+      type: incomplete_candidate_superseded
+      replacement_pr: 116
+    status: SUPERSEDED
+    limitations:
+      - "Run #31 tested a working tree whose complete patch was not staged; its green result does not validate this commit."
+      - "Never merge or use this candidate as a source."
+  - id: pr117-tool-diagnostics-attempt
+    source:
+      pr: 117
+      branch: integration/p1-tool-diagnostics-on-pr116
+      head_sha: a83b322202c55e9ea53143e819474881f09a8a77
+    disposition:
+      type: superseded_candidate
+      replacement_pr: 118
+    status: SUPERSEDED
+    limitations:
+      - "The diagnostic patch is carried and verified in PR #118; do not replay PR #117."
+  - id: pr118-p1-candidate
+    source:
+      pr: 118
+      branch: "PR #118 head branch"
+      head_sha: a83b322202c55e9ea53143e819474881f09a8a77
+    disposition:
+      type: cumulative_candidate
+      includes:
+        - "PR #116 verified P0 integration candidate"
+        - "Minimal P1.2 diagnostic-preservation patch"
+        - "P1.1 worker lifecycle implementation already present in PR #106 base"
+      evidence:
+        ci_run: 49464698932
+        ci_jobs_passed: 8
+    status: VERIFIED_CANDIDATE
+    limitations:
+      - "Draft and unmerged; not the mainline."
+  - id: pr119-mcp-duplicate-connect
+    source:
+      pr: 119
+      branch: fix/mcp-manager-duplicate-connect
+      head_sha: 92cc393dfc86addc94d8600726071c6ba1106539
+    disposition:
+      type: cumulative_candidate
+      parent_candidate_sha: a83b322202c55e9ea53143e819474881f09a8a77
+      added_paths:
+        - plugins/mcp/manager.go
+        - plugins/mcp/manager_test.go
+      evidence:
+        ci_run: 49465459412
+        ci_jobs_passed: 8
+        jobs:
+          - Go checks
+          - Chromium browser E2E
+          - Cross-build linux-amd64
+          - Cross-build linux-arm64
+          - Cross-build darwin-amd64
+          - Cross-build darwin-arm64
+          - Cross-build windows-amd64
+          - Cross-build windows-arm64
+    status: VERIFIED_CANDIDATE
+    limitations:
+      - "Draft and unmerged; no source branch or mainline merge is implied."
