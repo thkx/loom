@@ -1,6 +1,6 @@
 # Dynamic Orchestration：动态编排设计基线
 
-状态：设计基线已完成；D1 只读执行视图已实现（PR #63）；D2 已增加受控 HTTP JSON 查询端点（本 PR），尚无专门的可视化前端。
+状态（2026-12-16）：设计基线已完成；只读 ExecutionView、受控 HTTP 查询和浏览器 Jobs/Execution 页面已在 PR #126 累积候选中实现。父 Agent 的 invocation-scoped `list_agents` 与 `delegate_tasks` 已集成；候选仍是单父级、单层级委派，不代表递归或分布式执行。PR #126 Draft/未合并；真实外部 Provider 与用户级 Multi-Agent 验收未完成。
 
 ## 1. 目标
 
@@ -22,7 +22,7 @@ Workflow 是一次目标执行过程中的动态执行结构，不是产品的�
 - 顶层 Agent 在具备持久化委派条件时获得 invocation-scoped `delegate_tasks` 工具。它可以在一次 ReAct 循环中决定是否委派、委派多少任务以及任务依赖。
 - 每次 `delegate_tasks` 调用以 parent Job ID + ToolCall ID 作为稳定身份；完整计划先持久化，再启动子任务。任务依赖由 DAG 校验，执行由有界 wave scheduler 负责。
 - 顶层 Agent 可以在收到一轮报告后再次调用 `delegate_tasks`，因此能够分批追加后续工作，而不是只能在开始时提交一次完整计划。不同委派调用目前是独立的持久化 DAG，不伪装成一张已经存在的全局 DAG。
-- 子 Agent 使用自己的 `AgentDef.Tools` allowlist；委派工具只授予顶层 Agent，子 Agent 不继承该能力。Agent 能力发现由 PR #55 提供的 `list_agents` 补充，尚需随 PR 集成。
+- 子 Agent 使用自己的 `AgentDef.Tools` allowlist；委派工具只授予顶层 Agent，子 Agent 不继承该能力。父 Agent 通过 invocation-scoped `list_agents` 发现已注册 Agent 与其 allowlisted tool metadata；该工具仅暴露能力描述，不替代权限校验。此实现已在 PR #126 候选中，尚未合并。
 - 单个 Agent 的并行工具调用预算与委派任务数、子 Agent 并发预算分开控制。工具调用输入在执行前按 JSON Schema 验证。
 - 工具调用意图和结果写入 Session Event Log。结果未知时 fail closed，不能因为超时或重启就自动重跑可能有副作用的操作；需要证据或操作员核对。
 
