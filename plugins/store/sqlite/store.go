@@ -915,6 +915,13 @@ func (s *Store) LoadSteps(job string) (map[string]dag.StepRow, error) {
 // IncompleteJobs 返回状态仍是 running 的任务 id（配合 LoadSteps 实现 resume：
 // 任务本身在 Recover() 里已经被标记失败，这里是给"显式恢复某个任务"的命令用，
 // 比如 `loom resume <job>` 从标记失败的任务里把已完成步骤的结果捞出来重新接着跑）。
+// JobExecutionMode reports whether a Job is executable work or immutable history.
+func (s *Store) JobExecutionMode(id string) (string, error) {
+	var mode string
+	err := s.DB.QueryRow(`SELECT execution_mode FROM jobs WHERE id=?`, id).Scan(&mode)
+	return mode, err
+}
+
 func (s *Store) JobTask(id string) (string, error) {
 	var task string
 	err := s.DB.QueryRow(`SELECT task FROM jobs WHERE id=?`, id).Scan(&task)
