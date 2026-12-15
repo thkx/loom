@@ -730,3 +730,19 @@ Exact anchors:
 The #54→#126 compare still reports graph divergence (963 ahead / 21 behind) because #54's unique commits were semantically ported/reconciled rather than preserved as literal ancestry. Do not cherry-pick those 21 commits again. The candidate lineage is accounted for by #116's recorded review and downstream ancestry.
 
 **Updated disposition:** PR #126 is the current cumulative verified candidate, still Draft/unmerged. The broader P0 audit remains IN_PROGRESS because the other historical and independent PRs/branches in the 104/136 inventory are not all reconciled. No PR was merged or closed and `main` was not changed.
+
+
+## Memory archive/import family reconciliation update (2026-12-15)
+
+The PR #10–#14/#24/#27 family has now been semantically reconciled into the cumulative candidate PR #126 (current code head at time of update: 429f9f34dc97d47855a0904bc72862c49b15b1a3). The integration is path-level and behavior-level, not a wholesale merge of the source branches:
+
+- #10: archive execution_mode migration, live-only recovery, and App Resume mode check under the Job lock. A further audit extended live-only enforcement to queue scans, claims, starts, recovery scans, and worker finalizers so queued/claimed historical archive statuses cannot be executed.
+- #11: archive-aware raw-event retention was already present and is retained.
+- #12: Memory Export V3 execution_mode provenance is integrated; optional event trace_id/span_id are preserved additively.
+- #13: streaming V2/V3 preflight validator is already present in the candidate and matches the final #14 validator blob.
+- #14: bounded private spool, same-spool preflight/replay, transaction-only history apply, bounded collision checks, redacted projection writes, count verification, cancellation, rollback, identity validation, dependency-format compatibility, and regression tests are integrated.
+- #24: atomic no-replace Memory Export publication is integrated.
+- #27: explicit-existing-destination `loom memory import` CLI and Ctrl-C cancellation are integrated.
+- #23 is an older CLI-only branch based on #14; it is superseded by the more complete #27 CLI (duplicate-import checks and Ctrl-C cancellation) and must not be merged independently.
+
+All source PRs remain open for provenance; no source PR was closed or merged. PR #126 remains Draft and its latest exact-head CI/host-runtime runs must pass before the candidate is marked verified. The Artifact V4 archive is a separate format and is not conflated with Memory Export V2/V3. The Artifact Store API still lacks a complete user-facing capture/read workflow.
