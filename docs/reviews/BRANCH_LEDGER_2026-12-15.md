@@ -306,3 +306,14 @@ Compared source patches and added regression-test names for open PRs #105, #107â
 - #105 trace privacy baseline is explicitly incorporated by #108; #108's own PR description says it contains the #105 filtering/safe-error behavior plus exporter panic isolation and fallback-ID behavior. Candidate has the privacy tests, API/finalization sanitization, bounded scalar values, stable error classes, exporter panic recovery, active SpanID and unique fallback-ID behavior.
 
 Disposition: no missing regression test was found in these six PRs. #108 is the consolidated privacy lineage; do not port #105 and #108 as separate implementations. These are source/test-level checks; exact runtime behavior still depends on current-head CI and real operational acceptance.
+
+
+## Open PRs #119â€“#121 acceptance/reliability reconciliation (2026-12-16)
+
+Compared the selected open-PR patches with PR #126 current code head `de752c303de83eef3652fd58c06ea3f90a207fd9`:
+
+- #119 MCP duplicate server registration: both `TestManagerRejectsDuplicateServerNameAndClosesNewConnection` and `TestManagerConcurrentDuplicateRegistrationHasSingleWinner` are present; duplicate registration preserves the original live connection and closes the rejected new client.
+- #120 sandbox process-tree cancellation: `TestExecutorCancellationKillsDescendantProcesses` is present in both Bubblewrap and Seatbelt test suites; the implementation kills the process group on cancellation.
+- #121 queued Worker through App: `TestQueueWorkerRunsReservedJobThroughAppAndPersistsModelResult` is present. It covers SQLite reservation, Worker claim/lease, `App.RunReservedTaskWithLease`, deterministic model invocation, durable result/session events, and clean Worker shutdown.
+
+A formatting gate on intermediate code head `43cb315e2399d0448b1f9687914e5b44bf685988` correctly caught literal patch `+` prefixes in the newly ported #121 test. Those 133 prefixes were removed in commit `de752c303de83eef3652fd58c06ea3f90a207fd9`; direct raw-file verification confirms no leading patch markers remain. The new exact-head CI `49585136510` now passes formatting and has Vet/race/browser/cross-build jobs running; Host Runtime `49585136488` has Linux Bubblewrap running and macOS Seatbelt queued. No final pass claimed yet.
