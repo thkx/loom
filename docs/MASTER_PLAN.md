@@ -1682,3 +1682,18 @@ Ledger detail commit: 452983f9aed5f3398dc494c3bc428dd9a44cf289.
 No missing regression test found in this subset. Source/test audit only; exact-head CI still in progress.
 
 Ledger detail commit: 484b42b67bc6c54c73f6995f9000d36cbd4980f0.
+
+
+## 6.52 Open PRs #100–#104 observability and local execution lineage (2026-12-16)
+
+| PR | Scope | Candidate disposition |
+|---|---|---|
+| #100 | Trace file privacy | 4 setup/close/permission tests and mode-0600 behavior present. |
+| #101 | Bounded local command output and cancellation | Buffer/output/cancellation/descendant tests present; Unix process group cleanup present. |
+| #102 | Tool diagnostics on unknown outcome | Implementation/test present; consolidated with #117/#118. |
+| #103 | Bounded JSONL rotation | 5 rotation tests + bounded span test present; CI Playwright install path also matches. |
+| #104 | Durable Job TraceID | 5 trace/resume tests and `feat/**` workflow trigger present. |
+
+No missing regression test identified in this subset. Source/test audit only. Exact-head CI `49585136510`: format/Vet and six cross-builds passed; race/browser running, command build pending. Host `49585136488`: Bubblewrap passed, Seatbelt queued.
+
+Ledger detail commit: 9cb26eab71378d53222ba2d9d1244cd02e68a8c9.
