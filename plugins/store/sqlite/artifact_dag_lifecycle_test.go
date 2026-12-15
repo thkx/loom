@@ -87,3 +87,33 @@ func TestSavePlanFailsClosedWhenReplanWouldDeleteArtifactReferencedStep(t *testi
 		t.Fatalf("failed replan did not roll back atomically: old=%d replacement=%d refs=%d plan_markers=%d", oldCount, replacementCount, refCount, planMarkerCount)
 	}
 }
+
+func TestSavePlanRoundTripsStructuredDependencyIDs(t *testing.T) {
+	store := openArtifactTestStore(t)
+	const jobID = "job-structured-dependencies"
+	if err := store.JobStart(jobID, "structured dependencies", "workspace-structured-dependencies", "/workspace/structured-dependencies"); err != nil {
+		t.Fatal(err)
+	}
+	plan := []dag.PlanStep{
+		{ID: "dep,a", Agent: "agent"},
+		{ID: "consumer", Agent: "agent", DependsOn: []string{"dep,a", "dep-b"}},
+	}
+	if err := store.SavePlan(jobID, plan); err != nil {
+		t.Fatalf("save plan with opaque dependency IDs: %v", err)
+	}
+	steps, err := store.LoadSteps(jobID)
+	if err != nil {
+		t.Fatalf("load persisted plan: %v", err)
+	}
+	got := steps["consumer"].DependsOn
+	if len(got) != 2 || got[0] != "dep,a" || got[1] != "dep-b" {
+		t.Fatalf("structured dependency IDs changed during round trip: %#v", got)
+	}
+	var format string
+	if err := store.DB.QueryRow("SELECT depends_on_format FROM steps WHERE job=? AND id='consumer'", jobID).Scan(&format); err != nil {
+		t.Fatal(err)
+	}
+	if format != stepDependencyFormatJSONArray {
+		t.Fatalf("new DAG plan dependency format = %q, want %q", format, stepDependencyFormatJSONArray)
+	}
+}
