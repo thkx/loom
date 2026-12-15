@@ -1,6 +1,9 @@
 package mcp
 
-import "testing"
+import (
+	"context"
+	"testing"
+)
 
 func TestToolNameAndSplitRoundTrip(t *testing.T) {
 	cases := []struct{ server, tool string }{
