@@ -426,7 +426,7 @@ func TestOpenRejectsLegacyDuplicateSessionSequencesWithoutDeletingRows(t *testin
 		{ID: "legacy-b", SessionID: "legacy-job", Seq: 2, Kind: "model_call", Payload: "{}"},
 	} {
 		if _, err := st.DB.Exec("INSERT INTO session_events(id,session_id,seq,kind,ts,payload,trace_id,span_id) VALUES(?,?,?,?,?,?,?,?)",
-			row.ID, row.SessionID, row.Seq, row.Kind, 1, row.Payload); err != nil {
+			row.ID, row.SessionID, row.Seq, row.Kind, 1, row.Payload, "", ""); err != nil {
 			st.Close()
 			t.Fatalf("insert legacy duplicate: %v", err)
 		}
