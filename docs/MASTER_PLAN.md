@@ -603,3 +603,23 @@ Shared regression-test files requiring explicit preservation/replacement review:
 Other shared paths: `cmd/loom/main.go`, `docs/SESSION_LOG.md`, `kernel/api/types.go`, `kernel/coord/lock.go`, `kernel/eventlog/logger.go`, `plugins/orchestrate/delegation/runtime.go`, and the remaining paths listed above. (The list is intentionally grouped by review responsibility, not treated as a complete Git conflict list.)
 
 **Integration review rule:** For each shared path, compare the merge-base version, #54 version, and #106 version. Preserve behavior contracts and tests, not one branch's patch wholesale. In particular, do not infer that #106 subsumes #54 simply because #106's patch is larger or its own CI is green.
+
+
+### Core semantic review: Steer while a Step is running (P0 integration blocker)
+
+A three-ref source read (merge-base `0d3a7dc...`, #54 head `158c74c...`, #106 head `74d05b7...`) confirms the central Steer difference:
+
+- #54 `DAG.ResetWith` snapshots each affected Step's ID, Agent, Input, DependsOn and Generation while holding the DAG mutex. It explicitly rejects the reset if **any affected Step is Running**. SQLite `ResetSteps` then updates each row only if its persisted definition and generation still match the snapshot; all rows are reset in one transaction. Memory is changed only after durable persistence succeeds.
+- #106 `DAG.ResetPersistently` holds the DAG mutex and calls `GenerationStepResetter.ResetSteps(job, ids)`; the SQLite implementation increments generations and resets status/output/error transactionally, returning the new generations. However, neither this DAG method nor this SQLite method checks that affected in-memory/persisted Steps are not Running, and the SQLite update is keyed only by Job+Step IDs.
+- #106's executor fences old writes with `TransitionAtGeneration` / `SaveStepAtGeneration`, and explicitly turns a late successful or unknown-outcome old generation into a recovery-blocked current generation. This prevents stale output from silently overwriting the new generation, but **generation fencing alone does not prove that a new generation cannot begin side effects while the old Agent call is still in flight**. `StartStep` only checks Pending/dependencies; it does not visibly account for an older in-flight generation.
+
+Therefore #106's generation fencing is valuable and should be retained, but the #54 running-Step rejection is a safety contract that must not be silently dropped. Before accepting concurrent Steer, the integrated design must prove one of:
+1. Steer rejects any affected in-flight Step (the simpler conservative behavior); or
+2. the scheduler durably/atomically prevents the new generation from starting until every prior-generation execution has returned or been explicitly reconciled.
+
+Current source review does not establish option 2. Treat this as a **P0 unresolved concurrency hazard**, not as a confirmed defect in production. Add a deterministic test with a blocked Agent call: Steer an affected running Step, release the Agent only after observing whether the new generation starts, and assert that no overlapping external execution occurs. Cover downstream affected Steps as well.
+
+Related differences:
+- #54 `Resume` returns durable results for done Jobs and refuses cancelled Jobs; #106's `resumeLocked` instead rejects every terminal lifecycle state before recovery. Preserve the user-visible terminal result path through the ExecutionView/CLI contract rather than assuming these are interchangeable.
+- #106 adds explicit lifecycle/lease checks, trace propagation, generation-aware writes and stronger JobEnd transaction checks. These should be preserved; the integration is not a rollback to #54.
+- #54's `eventlog/replay.go` final blob is identical to the merge-base blob despite intermediate commits being classified as generation-aware replay work. #106 is the branch that changes the final file. Review the final tree, not commit-message ancestry, when assigning behavior ownership.
