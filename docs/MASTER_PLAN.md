@@ -1327,3 +1327,19 @@ Latest code head: `c7851b3622633dd75ea719a96e54fb07f0c06d88`. Exact-head standar
 **Remaining open parity:** the importer additionally limits total archive size to 512 MiB, total records to 1,000,000, and retained identities to 64 MiB aggregate / 1 KiB per field. The exporter does not yet enforce all those same bounds. Memory import spool cleanup also does not surface deferred Close/Remove errors. Do not mark the Memory review complete until the parity gap is resolved and exact-head CI/host-runtime both pass.
 
 PR #126 remains Draft/unmerged. The separate P0 #54/#106 three-way Git integration blocker remains open.
+
+
+## 6.29 Memory import/export parity hardening (2026-12-15)
+
+Continued the Memory V2/V3 audit and closed the previously identified exporter/importer resource-bound mismatch in the current code candidate.
+
+- Export now enforces the importer's 8 MiB per-record limit, 512 MiB total archive limit, 1,000,000-record limit (including the header, excluding the checksum trailer, matching the validator), and identity budget (1 KiB per retained identity field / 64 MiB aggregate).
+- The total archive bound includes the checksum trailer. The data-record counter uses the importer's same header-inclusive count semantics.
+- Export validates workspace, Job, Step and Event identity constraints and rejects oversized retained identities rather than emitting an archive that import preflight will reject.
+- Added focused tests for the total-byte writer, maximum record count and identity-field budget, alongside the earlier oversized-record and malformed-Job regressions.
+- Import spool cleanup now reports Close and Remove errors instead of silently discarding them; cleanup failures are joined with the primary operation error and do not get reported as success.
+- This remains a source-level change pending exact-head CI. Do not mark Memory review complete until standard CI and Executor host runtime acceptance both pass on the same final SHA, and the remaining retention/import/export tests and CLI atomic publication paths are reviewed.
+
+Latest code candidate: `97b762bb2d8036c5fa14d9d9f1a7b7edbdd1bfd7` (PR #126, 125 commits, 64 changed paths; Draft/Open/unmerged). Exact-head CI run `49538815348` and host-runtime run `49538815309` were pending at the time of this update. Earlier-head successes/cancellations are not substitutes for exact-head evidence.
+
+Repository-wide P0 remains `IN_PROGRESS`: the #54/#106 real Git three-way integration workspace is still unavailable. No PR or main branch was merged.
