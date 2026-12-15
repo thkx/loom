@@ -1415,3 +1415,14 @@ GitHub compare metadata was re-read to keep the P0 integration blocker concrete:
 - The raw #54-vs-#106 divergence and the one-commit #116 semantic candidate are distinct provenance facts. The 32/32 shared-path review and prior CI do not substitute for a real Git three-way merge-tree/reconciliation check.
 - Do not close P0 based on PR #116 or PR #126 mergeability. A safe Git workspace capable of producing and testing the real three-way integration is still required.
 - No PR was merged; PR #54, #106, #116, #126 remain open/draft as applicable; main is unchanged.
+
+
+## 6.36 Exact-head CI and two-platform Host Runtime acceptance passed (2026-12-15)
+
+- Current PR #126 code SHA remains `7d1d82a319ee081a0c36760a0c0dd0773391890c`.
+- Standard CI run `49545987318`: **SUCCESS** — formatting, Vet, full Race suite, command builds, six cross-builds, and Chromium browser E2E all passed.
+- Executor host-runtime run `49545986719`: **SUCCESS** — real Linux Bubblewrap and real macOS Seatbelt isolation/descendant-cancellation checks both passed on the same exact code SHA.
+- The temporary SQLite test-connection deadlock and the host-test startup race were corrected; the final exact-head suite passed without weakening runtime assertions.
+- PR #126 remains Draft/Open/unmerged, mergeable=true, 146 commits / 67 changed files. Do not merge without user approval.
+- PR #112 remains Draft/Open/unmerged with updated plan/review records. Main remains unchanged.
+- This closes the current code-candidate CI/host-runtime gate only. P0 #54/#106 real three-way integration remains IN_PROGRESS; real Provider/multi-Agent scenario and final user acceptance remain separate.
