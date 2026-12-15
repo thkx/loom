@@ -318,7 +318,7 @@ func (s *Store) Recover() (int64, error) {
 // It closes the claim-to-execution handoff: Resume can safely recover a claimed
 // Job only when it wins the same lock before a worker begins execution.
 func (s *Store) StartClaimedJob(id string) error {
-	result, err := s.DB.Exec("UPDATE jobs SET status='running' WHERE id=? AND status='claimed'", id)
+	result, err := s.DB.Exec("UPDATE jobs SET status='running' WHERE id=? AND status='claimed' AND execution_mode='live'", id)
 	if err != nil {
 		return fmt.Errorf("start claimed Job %s: %w", id, err)
 	}
