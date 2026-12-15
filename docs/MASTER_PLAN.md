@@ -1,0 +1,2034 @@
+# Loom Master Development Plan
+
+> Status: Active baseline  
+> Plan version: 1.0  
+> Last updated: 2026-12-15  
+> Repository: `thkx/loom`  
+> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `5d8539cb647975171f171912aefc5a3008e2a375` (based on verified PR #122 runtime stack).
+
+This document is the durable engineering roadmap for Loom. It is updated as work is verified. A checked item means its stated evidence and acceptance conditions have been met; implementation, passing CI, review, and product acceptance are tracked separately.
+
+## 1. Product objective
+
+Loom is a user-centered intelligent system that understands the user and their context, coordinates information, tools, services, and agents, and helps the user plan and complete real-world work with less manual coordination.
+
+The product is not limited to software engineering or coding agents. Software engineering is one workload that Loom should support. The runtime, memory, orchestration, and plugin architecture are enabling foundations, not the product definition.
+
+## 2. Engineering principles
+
+1. Reuse working code and proven capabilities before adding abstractions.
+2. Let user problems and observed evidence determine priorities.
+3. Keep the personal/single-user path lightweight; defer multi-user infrastructure until justified.
+4. Preserve provenance: distinguish user-stated facts, observed facts, and model inferences.
+5. Make execution observable, recoverable, permissioned, and safe around unknown side effects.
+6. Do not equate implementation or green CI with acceptance.
+7. Do not create a long-lived PR for every small fix; group work by coherent review boundary.
+8. Never merge a PR without explicit user authorization.
+9. Update this plan and relevant module docs when work changes status.
+10. Re-plan when evidence justifies it; record the reason and impact instead of silently changing direction.
+
+## 3. Status vocabulary
+
+- [ ] TODO — not started.
+- [~] IN_PROGRESS — actively being investigated or implemented.
+- [R] REVIEW — implementation exists; review or integration remains.
+- [V] VERIFY — awaiting required automated or real-environment verification.
+- [x] DONE — acceptance criteria are met with recorded evidence.
+- [!] BLOCKED — cannot proceed; blocker is recorded.
+- [-] DROPPED — intentionally removed from scope with rationale.
+
+A phase is not DONE merely because its PRs are green. Each item must have evidence. Evidence can include commit/PR links, CI runs, test commands and results, manual acceptance notes, or product scenario results.
+
+## 4. Roadmap at a glance
+
+| Phase | Objective | Current status |
+|---|---|---|
+| P0 | Repository, branch, PR and capability audit; establish integration baseline | IN_PROGRESS — immediate #54/#106 conflict audit reconciled; broader repository PR inventory remains open |
+| P1 | Reliable Agent Runtime and execution lifecycle | PARTIAL / REVIEW |
+| P2 | User context and durable memory | TODO (existing RAW-RAG foundation) |
+| P3 | Capability discovery and resource coordination | TODO (existing Plugin/MCP foundation) |
+| P4 | User-goal-driven autonomous planning | PARTIAL (existing Planner/DAG/Delegation) |
+| P5 | User-centered assistant experience | PARTIAL (existing Workspace UI) |
+| P6 | End-to-end real-world scenario validation | TODO |
+| P7 | Multi-user, ecosystem and scale-out evolution | DEFERRED |
+
+Dependencies: P0 establishes the trustworthy baseline. P1 should be closed to an agreed reliability bar before broad product expansion. P2 and P3 provide context and capabilities for P4. P5 exposes these capabilities coherently. P6 validates the product end to end. P7 is driven by actual usage and deployment requirements.
+
+---
+
+## 5. Detailed execution plan
+
+### P0 — Repository audit and integration convergence
+
+**Objective:** Establish what code and capabilities actually exist, where they live, and what is safe to integrate.
+
+#### P0.1 Repository and branch inventory
+- [x] Refresh the repository inventory: 104 open PRs and 136 branches returned on 2026-12-15.
+- [~] Build the PR base/head dependency graph. The selected reliability/runtime/artifact candidate chain is now traced through #126; unrelated and older PR families remain to be reconciled.
+- [x] Identify common ancestors and actual branch diffs for the principal integration candidates (#54/#106) and the trace/runtime stack.
+- [~] Classify the candidate PR family as stacked, sibling, duplicate, or superseded; preserve unrelated historical branches until their useful changes are accounted for.
+- [x] Compare `main`, #54, and the #106 candidate line at the commit-graph level.
+- [x] Identify useful work outside #106, including #102's partial tool-diagnostic preservation.
+- [~] Record exact-head CI for the selected candidate stack; #100 has no standalone run, while #101's passing combined-tree CI includes #100 as its base.
+
+#### P0.2 Capability and code audit
+- [~] Audit the principal runtime path across Kernel/Session, Orchestration/DAG, Delegation, Worker, SQLite Store, EventLog, Trace, and Web UI. Memory and Plugin/MCP branches remain tracked separately.
+- [x] Map the reviewed reliability claims to source paths and regression tests.
+- [x] Separate implemented, tested, exact-head CI-passing, reviewed, and end-to-end accepted states.
+- [x] Identify the principal duplicate/superseded implementation: #108 contains #105's trace privacy behavior plus additional safeguards; #105's documentation contract has been ported.
+- [x] Record the reviewed concurrency, recovery, side-effect, lifecycle, privacy, and cross-process boundaries.
+
+#### P0.3 Integration plan
+- [x] Select a dependency-preserving candidate sequence: #54 semantics → #116 → #118 → #119 → #120 → #122 → #126; #116 semantically reconciles #54 onto #106, and downstream ancestry is verified.
+- [x] Define coherent patch boundaries; #111 remains stacked on #109, and #108 is preferred over independently integrating #105.
+- [x] Complete semantic reconciliation of the 21 #54-only commits against #106's newer implementation through PR #116; 32/32 shared-path review and exact candidate CI are recorded.
+- [x] Account for useful sibling work: #102 is deferred to P1; #107–#111 and #113–#114 are classified; #105's privacy code is represented by #108.
+- [x] Publish the current audit, risk register, and next-work queue in this plan and [PR_BRANCH_AUDIT_2026-12-15.md](PR_BRANCH_AUDIT_2026-12-15.md).
+
+**Deliverables:** Principal PR/branch graph, capability and test evidence, integration candidate sequence, risk register, updated TODO and audit docs.
+
+**Exit criteria:** The current #54/#106 divergence is reconciled in a controlled integration candidate; selected sibling patches are accounted for; the combined candidate passes required CI; the exact safe path to main is documented. Individual PR CI success alone does not satisfy this gate.
+
+### P1 — Agent Runtime reliability
+
+**Objective:** Make task execution observable, recoverable, permissioned, and safe under failure.
+
+#### P1.1 Job and Worker lifecycle
+- [ ] Verify job creation, queueing, claiming, execution, completion, failure, cancellation, and resume transitions.
+- [ ] Verify single-winner claiming and completion under concurrency.
+- [ ] Verify graceful shutdown and stale-worker recovery.
+- [ ] Verify terminal jobs cannot be mutated incorrectly.
+- [ ] Verify resume preserves workspace and permission boundaries.
+- [ ] Verify parent/child job lifecycle consistency.
+
+#### P1.2 EventLog and Replay
+- [ ] Verify tool-attempt start/outcome correlation and duplicate detection.
+- [ ] Verify empty or ambiguous tool-call IDs fail closed.
+- [ ] Verify orphan starts and unknown side effects cannot be automatically replayed.
+- [ ] Verify legacy event logs remain compatible.
+- [ ] Verify reconciliation and resolved-state handling.
+- [ ] Preserve bounded partial tool diagnostics when a tool returns output together with an error, while keeping the durable outcome incomplete/unknown and preventing automatic retry; add privacy and size-limit coverage.
+- [ ] Verify replay across multiple model-call rounds and tool-call IDs.
+- [ ] Verify restart recovery against durable events.
+
+#### P1.3 SQLite and persistence
+- [ ] Verify migration idempotency and retry after partial failure.
+- [ ] Verify transaction rollback and concurrent terminal transitions.
+- [ ] Verify DAG/step/job snapshots remain consistent.
+- [ ] Verify multi-connection locking and busy-timeout behavior.
+- [ ] Measure growth and cleanup behavior for long-lived local use.
+
+#### P1.4 Trace and privacy
+- [ ] Verify trace correlation across Job, Session, Agent, and tool calls.
+- [ ] Audit redaction implementation and all persistence/export boundaries.
+- [ ] Test nested JSON, mixed formats, unusual whitespace, truncation, and direct attribute mutation.
+- [ ] Ensure raw error messages and secrets are not persisted or exported.
+- [ ] Verify exporter failures and panics do not break task execution.
+
+#### P1.5 Multi-agent execution
+- [x] Verify delegation creation, result propagation, cancellation, and failure handling through App, Runtime, and child lifecycle tests.
+- [x] Verify parallel child tasks respect task-count and concurrency budgets.
+- [x] Verify recovery does not repeat completed side effects; unknown child tool outcomes remain blocked until operator reconciliation.
+- [x] Verify parent plans and durable execution records remain consistent across SQLite reopen and process-level recovery.
+- [x] Verify dependent tasks are blocked from durable child reports and Job lifecycle state, not merely claimed completion.
+- [ ] Run a live external-provider multi-agent acceptance scenario when a controlled provider credential/environment is available.
+
+**Required verification:** formatting, `go vet ./...`, `go test -race ./...`, supported builds/cross-builds, browser E2E, focused failure/concurrency tests, and real-provider end-to-end checks where credentials and environment are available.
+
+**Exit criteria:** A complex task can be submitted, executed, delegated, observed, cancelled, safely recovered, and delivered. Unknown side effects fail closed. The event history explains what actually happened.
+
+### P2 — User context and durable memory
+
+**Objective:** Move from understanding an isolated task to understanding relevant user context across tasks.
+
+#### P2.1 User context model
+- [ ] Inspect existing identity, workspace, profile, and memory representations before designing new tables/types.
+- [ ] Define the minimum context categories: identity, preferences, goals, routines, constraints, resources, and relevant history.
+- [ ] Record provenance, confidence, timestamps, scope, and expiry/validity.
+- [ ] Distinguish explicit user statements, observed facts, and model inferences.
+- [ ] Define correction, confirmation, deletion, and conflict-resolution behavior.
+
+#### P2.2 RAW-RAG integration
+- [ ] Audit existing RAW-RAG implementation and export/import lifecycle.
+- [ ] Preserve raw evidence and derive user-context projections from it; do not create a competing memory store.
+- [ ] Evaluate FTS5 retrieval quality on representative personal and engineering tasks.
+- [ ] Verify workspace isolation and sensitive-data handling.
+- [ ] Add provenance links from context projections to source events.
+- [ ] Add correction, expiry, decay, compaction, and deletion behavior.
+- [ ] Benchmark growth and retrieval before considering vector search.
+
+**Exit criteria:** Relevant context is reused across tasks; irrelevant context is excluded; facts and inferences are distinguishable; corrections supersede stale assumptions; derived context is traceable to evidence.
+
+### P3 — Capability discovery and resource coordination
+
+**Objective:** Make Loom aware of available capabilities and able to choose and combine them safely.
+
+- [ ] Inventory existing tools, Plugins, MCP servers, models, and agent capabilities.
+- [ ] Define a minimal capability description: purpose, input/output, constraints, permissions, risk, availability, timeout, and failure modes.
+- [ ] Reuse current registration and permission systems where possible.
+- [ ] Enable task-driven capability discovery and selection.
+- [ ] Support composition across tools, services, and agents.
+- [ ] Make authorization, revocation, and approval requirements explicit.
+- [ ] Add observability for capability selection, cost, failure, and fallback.
+- [ ] Add external integrations only when a real scenario requires them.
+
+**Exit criteria:** Given a goal, Loom can identify useful capabilities, explain why it selected them, request necessary authorization, combine them, and handle failures safely.
+
+### P4 — User-goal-driven autonomous planning
+
+**Objective:** Connect user intent, context, capabilities, execution, and feedback into one adaptive loop.
+
+- [ ] Define a goal/intent representation with constraints and success conditions.
+- [ ] Retrieve relevant user context and identify missing information.
+- [ ] Discover available capabilities and constraints.
+- [ ] Choose the lightest sufficient execution strategy: direct response, single-agent tool use, delegation, or DAG.
+- [ ] Persist plans only when task complexity or duration warrants it.
+- [ ] Track planned, running, completed, failed, and verified outcomes distinctly.
+- [ ] Replan when evidence or external conditions change.
+- [ ] Ask the user only for information or approval that materially affects the result.
+- [ ] Produce a concise result with evidence, unresolved items, and next actions.
+
+**Exit criteria:** Loom can take a multi-step goal from understanding through planning, execution, adaptation, verification, and delivery without requiring the user to prescribe every step.
+
+### P5 — User-centered assistant experience
+
+**Objective:** Make Loom usable without exposing internal Agent/Job/DAG concepts as the primary interaction model.
+
+- [ ] Audit current Workspace UI and preserve useful execution/diagnostic views.
+- [ ] Design a goal-centered entry point.
+- [ ] Present active work, decisions needed, completed outcomes, and relevant reminders.
+- [ ] Support user correction, steering, pause, resume, and cancellation.
+- [ ] Explain important decisions and provide inspectable execution history.
+- [ ] Expose connected capabilities and permission controls.
+- [ ] Design proactive behavior to be useful, contextual, rate-limited, and non-intrusive.
+- [ ] Keep developer/diagnostic workflows available without making them the default mental model.
+
+**Exit criteria:** A user who does not know what an Agent, Plugin, or DAG is can still use Loom to complete a multi-step task and understand what happened.
+
+### P6 — End-to-end product validation
+
+**Objective:** Validate the system through real user outcomes, not feature demos.
+
+Initial candidate scenario: personal outing/day planning. This is a validation workload, not a decision to turn Loom into a hiking or travel app.
+
+- [ ] Define a real scenario with user goal, preferences, constraints, and success criteria.
+- [ ] Use current external information where required (for example weather, routes, transport, schedules).
+- [ ] Produce one recommended plan and meaningful alternatives.
+- [ ] Adapt to user feedback and changing conditions.
+- [ ] Execute permitted actions and request approval for consequential actions.
+- [ ] Record outcome quality, user interventions, corrections, tool failures, latency, and cost.
+- [ ] Repeat with research/work and software-engineering scenarios to test generality.
+
+**Exit criteria:** At least one complete real-world workflow demonstrates reduced user coordination effort, with measurable results and documented failure cases.
+
+### P7 — Multi-user, ecosystem, and scale-out evolution
+
+**Objective:** Expand only when real usage justifies the additional complexity.
+
+- [ ] Define user/team/workspace isolation and authorization requirements.
+- [ ] Evaluate PostgreSQL based on multi-user concurrency and deployment needs.
+- [ ] Evaluate multi-instance Worker coordination based on actual load.
+- [ ] Harden Plugin lifecycle, isolation, and third-party integration boundaries.
+- [ ] Evaluate browser/computer-use capabilities with explicit permissions.
+- [ ] Support reusable agent roles and team collaboration where useful.
+- [ ] Add deployment, upgrade, backup, recovery, and operational monitoring.
+
+**Exit criteria:** Personal mode remains lightweight while multi-user/team deployments have verified isolation, reliability, and operational procedures.
+
+---
+
+## 6. Current verified status (baseline snapshot: 2026-12-15)
+
+This snapshot is intentionally conservative. It records evidence known at plan creation and does not claim that open PRs are integrated or accepted.
+
+| Area | Known evidence | Status |
+|---|---|---|
+| Existing runtime | Kernel, ReAct, Planner/DAG, Delegation, Plugin/MCP, SQLite, RAW-RAG and Workspace UI are present in repository/design history | Implemented foundation; full audit pending |
+| PR #106 | Integration branch; CI run #1914 passed on recorded head | REVIEW; not merged |
+| PR #107 | Legacy SQLite migration tests; CI run #1916 passed on recorded head | REVIEW; not merged |
+| PR #108 | Trace privacy-boundary fix; CI run #1924 passed (8/8) on recorded head | REVIEW; deeper redaction audit pending |
+| PR #109 | Replay duplicate-attempt guard; CI run #1932 passed (8/8) on recorded head | REVIEW; compatibility/reconciliation audit pending |
+| PR #110 | Concurrent JobEnd test; CI run #1930 passed on recorded head | REVIEW; concurrency stability review pending |
+| PR #111 | Tool Call ID integrity checks; CI run #1933 passed (8/8) on recorded head | REVIEW; should be assessed as part of #109 |
+| P0 complete audit | Full PR inventory and dependency graph not yet reconciled | IN_PROGRESS |
+| P1 acceptance | Several implementation and test increments exist; system-level acceptance incomplete | PARTIAL |
+| P2–P6 | Foundations or design exist, but roadmap acceptance has not been demonstrated | TODO / PARTIAL as above |
+| P7 | No current need established | DEFERRED |
+
+PR/CI statuses must be refreshed against current head SHAs before any integration decision. A historical green run is not evidence for a later changed head.
+
+## 6.1 P0 audit progress (2026-12-15)
+
+- [x] Enumerate all open PRs: **104** returned across two pages (100 + 4).
+- [x] Enumerate repository branches: **136** returned across two pages (100 + 36).
+- [x] Record the major PR ancestry groups and integration anchors in [PR_BRANCH_AUDIT_2026-12-15.md](PR_BRANCH_AUDIT_2026-12-15.md).
+- [x] Compare `main`, #44, #54, and #106 at the commit-graph level.
+- [x] Explain the #54/#106 divergence: the 21 #54-only commits were classified and semantically reconciled in PR #116; literal ancestry remains divergent by design.
+- [x] Compare #44 and #54 changed trees: #54 is a strict descendant of #44 and contains all 23 paths changed by #44.
+- [ ] Inspect all sibling PR patches for duplicates, superseded variants, and unaccounted changes.
+- [x] Refresh exact-head CI for the selected candidate sequence through PR #126; live external-provider acceptance remains a separate gate.
+
+**Finding:** #54 is a strict descendant of #44 (147 commits ahead, 0 behind), but #106 is not a clean fast-forward descendant of #54. Therefore the integration baseline remains **unresolved**. No PR has been merged or closed as part of this audit.
+
+## 6.2 Integration comparison progress (2026-12-15)
+
+- [x] Confirm #44 is a strict ancestor of #54: #54 is 147 commits ahead and 0 behind; all 23 paths changed by #44 are also changed by #54.
+- [x] Identify the 21 commits present on #54 after the common ancestor with #106.
+- [x] Compare actual trees: #54 changes 55 paths; #106 changes 143 paths; 53 paths are changed in both; 15 of those have identical blobs and 38 have different blobs.
+- [x] Identify the two #54-only test paths and locate consolidated equivalent workspace/terminal Resume tests in #106.
+- [~] Review semantic equivalence for the 38 differing shared files, especially Workspace authorization, DAG Steer generation/persistence, Resume lifecycle, and SQLite transaction behavior.
+- [ ] Decide whether #106 is a valid canonical integration candidate or whether #54's branch should be the base for a controlled integration/rebase.
+- [ ] Review sibling branches and duplicate memory/artifact variants.
+
+**Updated assessment:** #44 is superseded by #54 at the commit-graph and changed-path level, but no PR has been closed. #106 has broader changed-path coverage than #54, and the principal behavior from #54's 21 non-ancestor commits appears in #106's source and tests. However, 38 shared files differ at blob level, so #106 is not yet proven to be a strict semantic superset. Integration baseline remains unresolved.
+
+## 6.3 Targeted branch regression findings (2026-12-15)
+
+- [x] Compare #54 and #106 Resume and Steer implementations.
+- [!] #106 Steer reset currently lacks #54's explicit affected-running-step rejection.
+- [!] #106 SQLite reset contract is keyed by Job/Step IDs and does not compare the expected Step definition/generation as #54 does.
+- [ ] Add equivalent atomic rollback tests for #106's persistent Steer path.
+- [ ] Restore or replace generation-preservation coverage for changed/reintroduced Step IDs.
+- [ ] Decide whether Resume on a completed Job returns its persisted result or rejects terminal state; align tests and docs.
+- [ ] Resolve these differences before accepting #106 as canonical baseline.
+
+These findings are recorded in [PR_BRANCH_AUDIT_2026-12-15.md](PR_BRANCH_AUDIT_2026-12-15.md). They are integration blockers, not permission to blindly transplant #54 code: the #106 branch also contains a DAG registry/replan transition barrier, so the final fix must preserve that protection while restoring the missing safety guarantees.
+
+## 7. Immediate execution queue (refreshed 2026-12-15)
+
+1. **P0 artifact convergence:** preserve #29's workspace-scoped capture, Artifact V4 archive, and transactional workspace purge; rebase/port #31's four Read/Search files onto that exact foundation. #31's isolated CI is green, but its branch is diverged and omits six #29 SQLite paths.
+2. **P0 artifact lifecycle decision:** resolve the #28 vs #29 Job/Step referential-integrity difference. #29's supported workspace purge removes Refs/Blobs before Jobs, but its schema does not enforce Job/Step foreign keys; do not silently lose that contract.
+3. **P0 memory/archive convergence:** finish retention/import/archive interactions and verify the exact candidate tree, not just sibling PR CI. PR #29/#123 and #106 share ancestor `e3239da` but are heavily diverged (450 vs 1,056 commits ahead) with 14 overlapping changed paths; do not merge either branch wholesale. Reconcile shared SQLite/DAG/App/CLI/workflow paths semantically.
+4. **P0 canonical integration sequence:** account for every selected source PR by SHA and changed paths; publish keep/fold/supersede recommendations with exact target branches. No merge or close action without explicit authorization.
+5. **P1 live-provider acceptance:** run the already automated queue/Worker/App and Multi-Agent lifecycle scenarios against a controlled real provider when credentials and a safe environment are available. CI uses deterministic providers and does not claim live compatibility.
+6. **Mainline readiness review:** only after the above, produce one consolidated readiness report for the user to review.
+
+## 8. Progress update protocol
+
+At each meaningful engineering milestone:
+- Update the relevant checklist and phase status in this document.
+- Record commit/PR references and current head SHA.
+- Record test commands and exact outcomes.
+- Update `TODO.md` for actionable implementation items.
+- Update the relevant module documentation and `README.md` when user-visible behavior changes.
+- Record decisions, rejected alternatives, risks, and plan changes.
+- Never mark DONE without evidence for the stated acceptance criteria.
+
+The roadmap is a stable baseline, not a substitute for engineering judgment. New evidence may change priorities or design; such changes must be explained and recorded here.
+
+
+## 6.4 EventLog and Trace branch review (2026-12-15)
+
+- [x] Compare #54/#106 EventLog Logger and Trace lifecycle implementations.
+- [x] Record #106's durable TraceID/SpanID event correlation, event-ID fallback, append-sequence refresh, model-call acceptance metadata, synchronized span termination, exporter panic isolation, and resume trace continuity.
+- [ ] Verify associated tests and call sites for each behavior, including backward-compatible replay and trace privacy.
+- [ ] Continue review of the remaining differing shared paths and the 21 #54-only ancestry commits.
+
+**CI update:** PR #112 head `4a6734483bde07317f4b85525d76184b548e19ae`, run `49332554485`, completed successfully with 8/8 jobs passing (Go checks, Chromium browser E2E, and six platform cross-builds). PR #112 remains open, Draft, and unmerged.
+
+**Integration implication:** #106 has meaningful reliability improvements in EventLog/Trace, while the previously recorded Steer/Resume differences remain unresolved. The canonical integration decision must preserve the former and close the latter; neither branch should be accepted solely on size, commit count, or CI status.
+
+
+## 6.5 Memory/Artifact PR topology (2026-12-15)
+
+- [x] Map #10–#14 ancestry: #10 → #12 → #13 → #14 is strict; #11 is a diverged retention sibling.
+- [x] Compare CLI continuations: #23 is heavily diverged/stale relative to #14; #27 is a clean four-commit continuation from #14.
+- [x] Map artifact branches: #29 is a broad strict continuation from #14; #30/#31 are divergent read/search implementations, not a linear v1/v2 chain.
+- [x] Record auxiliary PR status: #39/#40 independent memory branches; #25/#26 historical head CI failures; #41 isolated Interview Edition with recorded successful CI.
+- [ ] Perform contract-level review of retention/import interactions, artifact read/search semantics, and CLI behavior before selecting candidates.
+- [ ] Refresh CI for the exact heads selected for integration.
+
+**P0 outcome so far:** PR/branch topology is now sufficiently mapped to avoid treating all open PRs as independent tasks. The next work is semantic comparison and integration-candidate selection, not opening more feature branches. Detailed evidence and the proposed order are in [PR_BRANCH_AUDIT_2026-12-15.md](PR_BRANCH_AUDIT_2026-12-15.md).
+
+
+## 6.6 Artifact contract review (2026-12-15)
+
+- [x] Compare #28 capture API/schema with #29's workspace-scoped capture design.
+- [x] Compare #30/#31 bounded read implementations and search normalization.
+- [!] #28 and #29 overlap but are not ancestry-compatible; verify deletion/GC and referential-integrity guarantees before choosing the #29 design as replacement.
+- [x] Identify #31's ASCII query normalization as consistent with SQLite built-in `lower()`; #30's Go Unicode lowercasing does not match SQLite's default behavior.
+- [ ] Review artifact deletion, workspace purge, read/search tests, and external call sites before selecting #29/#31 integration candidates.
+
+**PR #112 CI:** The previous head `4a67344...` passed 8/8 jobs. The updated head `26e2d5b...` has run `49419041126` in progress; the latest poll showed one cancelled Windows ARM64 job and other jobs still running. Do not reuse the prior head's green result as evidence for the new head.
+
+
+## 6.7 #54-only commit review (2026-12-15)
+
+- [x] Fetch reverse compare and enumerate all 21 commits reachable from #54 but not #106.
+- [x] Classify them into workspace-safe recovery, Steer reset atomicity, generation-scoped replay, terminal Job lifecycle, and formatting-only changes.
+- [!] The #54-only history confirms that the previously identified Steer/Resume differences were deliberate safety fixes with dedicated regression tests.
+- [ ] Validate each behavioral contract against #106's newer transition-registry, lease, and recovery architecture; port behavior, not old implementation wholesale.
+
+**P0 integration blocker:** #106 cannot be accepted as a strict behavioral superset until these contracts are explicitly checked. The full commit classification is in [PR_BRANCH_AUDIT_2026-12-15.md](PR_BRANCH_AUDIT_2026-12-15.md).
+
+
+## 6.8 Revised #106 Steer/Resume reliability assessment (2026-12-15)
+
+- [x] Verify #106 has generation-captured execution and generation-fenced state transitions.
+- [x] Verify late-success and unknown-outcome tests block the new generation rather than allowing unsafe replay.
+- [x] Verify Steer/finish mutual exclusion, in-memory persistence rollback, SQLite multi-row reset atomicity, stale-writer CAS, and workspace-before-recovery tests.
+- [!] The earlier preliminary finding that #106 lacked equivalent running-step safety/atomic reset coverage is superseded. #106 implements a different generation-fenced policy and has targeted tests.
+- [ ] Trace generic AgentRunner errors after Steer through Tool/Session/EventLog to ensure partial external side effects cannot be mistaken for safe retry.
+- [ ] Decide whether ResetSteps needs expected-generation/definition preconditions beyond current in-process locks and job lease discipline.
+- [ ] Confirm terminal Resume rejection is the intended public contract and completed-result retrieval is available elsewhere.
+
+**PR #112 CI:** Head remains `4ac7bbc9bb4b77737e1042466d4663048b1fbac1`; run `49419255792` is in progress. At latest poll, 7/8 jobs succeeded (including Chromium E2E and six platform builds); Go checks remained in progress. Do not mark CI complete yet.
+
+
+## 6.9 P0 blocker: late generic failure after side effects
+
+- [x] Trace the Session Agent model-call error path after successful tool execution.
+- [x] Confirm model/provider errors can be returned without `ErrToolOutcomeUnknown` even though earlier tool calls in the same generation completed.
+- [x] Trace the stale `runOne.fail` path: untagged error is ignored after generation mismatch, leaving the new generation Pending for automatic execution.
+- [!] Confirmed P0 safety defect: a new generation can repeat an external side effect completed by the prior generation.
+- [ ] Fix stale-failure handling using durable prior-generation EventLog evidence.
+- [ ] Add positive and negative regression tests (side effect present => blocked; proven no side effect => retry policy).
+- [ ] Run targeted race tests, full Go tests, and relevant integration CI on the candidate branch.
+
+**Acceptance gate:** no automatic re-execution of a steered generation while the prior generation's side-effect outcome is unresolved or known to have completed.
+
+
+## 6.10 P0 reliability fix opened as PR #113
+
+- [x] Implement conservative fencing for every stale-generation Agent error after Steer.
+- [x] Add regression coverage simulating a completed external side effect followed by a generic provider error.
+- [x] Verify the test asserts the steered generation remains blocked and is not re-executed.
+- [x] Open focused Draft PR #113 against the #106 candidate branch; no merge performed.
+- [ ] Wait for PR #113 CI and review all checks.
+- [ ] If green, include PR #113 in the proposed integration stack; do not merge without explicit authorization.
+
+PR #113: [fix: block stale Agent failures after Steer](https://github.com/thkx/loom/pull/113). Head `edafa640...`; CI run `49419703117` is in progress.
+
+
+## 6.11 P0 follow-up validation (2026-12-15)
+
+- [x] PR #113 exact head `edafa640e05d6be20e03c6f81a9f6d54cc04e195` CI run `49419790440`: **8/8 jobs passed** (Chromium E2E, Go checks/race tests, and six platform cross-builds).
+- [x] Confirm #113 remains Draft/open/unmerged; no integration action taken.
+- [x] Confirm completed Job reports are retrievable without Resume through the read-only `/ui/execution?job=<id>` page; `ExecutionJob` loads persisted report data and the page renders a Final result section.
+- [ ] Confirm terminal-result retrieval test coverage and whether CLI needs a dedicated result command.
+- [ ] Finish stale-reconciliation edge-case review, ResetSteps serialization contract review, and Worker lease/cross-process recovery review.
+
+**P0 judgment:** The concrete late-generic-error-after-Steer duplicate-side-effect blocker is fixed on the candidate branch and exact-head CI is green. P0 is not yet closed: integration semantics and remaining Worker/reconciliation contracts still need review. No PR has been merged or closed.
+
+
+## 6.12 Worker and Step-reset audit (2026-12-15)
+
+- [x] Worker acquires Job lease before queue claim and retains it through execution.
+- [x] Recovery revalidates Job lifecycle and Workspace identity after lease acquisition.
+- [x] Release failure is fail-stop; callbacks cannot delay lease cleanup/intake shutdown.
+- [x] Cross-process subprocess tests cover Worker claim/run crash recovery.
+- [x] SQLite ResetSteps is transactional; SaveStepAtGeneration is update-only CAS.
+- [x] Record operational shutdown behavior: dispatched work drains on service cancellation; configure JobTimeout if bounded shutdown is required.
+- [ ] Do not claim cross-process DAG Steer support: runningDAGs is process-local. A future shared-Job Steer command needs explicit coordination and durable intent.
+- [ ] Confirm focused terminal-result UI rendering test, then close P0 review.
+
+**Boundary decision:** Local multi-process Worker execution/recovery is protected by the DB-derived FileLock. DAG Steer is currently a process-local operation against the live in-memory DAG and is not a distributed coordination API. Preserve this distinction in product and architecture claims.
+
+
+## 6.13 Terminal execution view and P0 reliability closeout evidence (2026-12-15)
+
+### Focused terminal-result UI coverage
+
+- [x] Added PR #114 tests for failed Job diagnostic privacy, oversized persisted report truncation, and blocked child status/report privacy.
+- [x] PR #114 exact head: `f8156d87127a12e1151c099a4e87520921a64bbc`.
+- [x] CI run `49423106686` completed successfully: all 8/8 jobs passed (Go checks including formatting/vet/race tests, Chromium browser E2E, and six platform cross-builds).
+- [x] Confirm PR #114 remains Draft/open/mergeable and unmerged.
+- [x] Existing SQLite lifecycle tests cover rejection of unsupported transitions, no overwrite of terminal snapshots, failed-Job finalization after Resume, transactional rollback, and parent/child completion constraints.
+
+### Lifecycle semantics clarified
+
+- `done` and `cancelled` Jobs are not reopened by ordinary recovery/finalization paths.
+- `failed` is intentionally resumable; it is not an immutable terminal state. An authorized Resume can return it to execution and later finalize it as `done`.
+- `JobEnd` performs its state update and Step/Delegation consistency checks in one transaction. Failed checks roll back the Job transition.
+- `RecoverJob` is the supported per-Job recovery path after Worker acquires the Job lease and revalidates workspace identity. The older unscoped `Recover()` path is deprecated/unsafe and is not the normal Worker path.
+- This is an intentional lifecycle contract; do not simplify it into “all terminal statuses are immutable.”
+
+### Candidate integration topology and CI evidence
+
+The currently reviewed trace/runtime chain is stacked, not a single flat branch:
+
+`#100` (private trace-file permissions) → `#101` (bounded local command output) → `#103` (bounded JSONL trace storage) → `#104` (persist Job trace identity) → `#106` (EventLog/trace correlation).
+
+- Exact-head CI is green for #101, #103, #104, and #106.
+- #100 has no workflow run recorded for its exact head; it must not be described as CI-verified.
+- #105 is a sibling to #106 on #104's base and adds export-boundary telemetry privacy; its recorded exact-head CI is green. It needs semantic ordering/review against #108's separate privacy-boundary work before final integration sequencing.
+- #102 is a sibling to #103 on #101's base; its exact-head CI is green and it retains diagnostics for incomplete tool calls.
+- #107–#111, #113, and #114 are separate children/patches against the #106 candidate line; each must be treated as an independent patch until its behavior is explicitly included in a proposed stack.
+- #112 is documentation-only against #106. Its exact head `1cfc24fac45859af543183e4804e0aa14acc4d2c` has CI run `49421004524` completed successfully (8/8 jobs).
+
+No PR in this topology has been merged or closed by this audit. A green CI result is attached to the exact head only and does not itself establish semantic compatibility or integration approval.
+
+### P0 closeout judgment
+
+- [x] Candidate #106 exact-head CI verified.
+- [x] Stale-generation generic-error fence #113 exact-head CI verified.
+- [x] Terminal execution view privacy/bounds tests #114 exact-head CI verified.
+- [x] Worker lease, local multi-process recovery, Step reset transaction, generation CAS, shutdown semantics, and process-local Steer boundary reviewed.
+- [x] Terminal Job lifecycle semantics and durable result retrieval path reviewed.
+- [ ] Complete the upstream ancestry audit before #100 (its base is `docs/agent-observability-foundation-v1`) and determine the intended root/integration target.
+- [ ] Finish the bounded comparison of #105 and #108 privacy responsibilities and account for #107–#111 patches in the candidate stack.
+- [ ] Publish one explicit integration sequence from the intended root to the candidate baseline, with every required patch and its exact-head CI evidence.
+- [ ] Refresh the master plan and audit after that sequence is reviewed.
+
+**Decision:** The focused P0 runtime-reliability review is substantially complete, but P0 as a repository/integration-baseline phase remains IN_PROGRESS. The remaining blockers are branch ancestry and patch composition, not the terminal UI test or the already-reviewed Worker/Steer mechanics. Do not start broad P1 implementation against an unresolved root stack, and do not merge any PR without explicit authorization.
+
+
+## 6.14 Upstream root and #54/#106 divergence re-confirmed (2026-12-15)
+
+The ancestry lookup now reaches the repository mainline:
+
+`main` → #54 (`integration/multi-agent-runtime-20261210`) → #56 and subsequent feature stack → #98 → #99 → #100 → #101 → #103 → #104 → #106.
+
+This is the ancestry of the branch chain, not proof that the current heads are fast-forward compatible.
+
+Current graph evidence:
+- #54 targets `main`; its head is `158c74cd2254358f90f14c7b26f0dd72aef8ec6b`, 177 commits ahead of `main` and 0 behind.
+- #56's base is the #54 integration branch. The later feature stack builds on that historical base.
+- Current #106 head is `74d05b71c234452317ae533423a0d18894caba72`; comparing current #54 branch to #106 reports **diverged**, with #106 900 commits ahead and 21 commits behind from merge base `0d3a7dc74cae36f22169865cf7f809123284f276`.
+- The 21 commits unique to current #54 were individually classified in the audit: workspace-safe recovery, Steer/reset atomicity and generation-aware replay, terminal Job lifecycle, plus formatting-only commits.
+- Source-level review found #106 has newer equivalents for the main safety contracts; the uncovered late generic Agent error after Steer was fixed by #113 and verified by exact-head CI. This is a semantic comparison, not a clean ancestry/fast-forward relationship.
+
+**Integration decision:** #54 remains the root integration candidate on `main`. #106 is a later, heavily stacked candidate that must be reconciled with the current #54 head while preserving the reviewed 21-commit behavioral contracts. Do not merge #106 directly into #54 or main based only on its current green CI. The final integration plan must choose a controlled rebase/merge/port strategy and prove the resulting combined head with full CI.
+
+The ancestry root is therefore known; the remaining P0 work is no longer “find the root.” It is to complete the bounded semantic reconciliation of #54 and #106, then account for sibling patches (#105 and #107–#114) in a dependency-preserving sequence. P0 remains IN_PROGRESS until that sequence is explicit and verifiable.
+
+
+## 6.15 Privacy patch deduplication: #105 vs #108 (2026-12-15)
+
+- [x] Compare the #105 and #108 changed-file sets and inspect both `kernel/trace/trace.go` implementations and tests.
+- [x] Confirm their core privacy behavior is equivalent: sensitive/payload-like attribute keys are dropped, scalar strings are redacted and capped, non-scalar values are rejected, and error spans retain stable error classes rather than raw error text.
+- [x] Confirm #108 additionally protects exporter panics, exposes active SpanID, and has fallback ID uniqueness/width coverage.
+- [x] Port #105's missing observability-documentation statement into the #108 branch, commit `3e433c384abae95106f248d1815c580f40d7f1ee`.
+- [ ] Re-run exact-head CI for the updated #108 branch before accepting the combined patch.
+- [ ] Keep #105 open pending final accounting; do not merge both implementations or close either PR automatically.
+
+**Candidate selection:** Prefer #108 as the privacy implementation because it contains the same core privacy filtering plus additional exporter/ID safety. Preserve #105's documentation contract in #108. This is a candidate integration decision, not merge authorization.
+
+
+## 6.16 Candidate-line patch accounting (2026-12-15)
+
+The focused patches directly based on #106, plus the #109→#111 replay chain, have current exact-head CI evidence:
+
+| PR | Scope | Exact-head CI |
+|---|---|---|
+| #107 | Legacy SQLite session-event migration retry tests | Run `49280527118`, success |
+| #108 | Trace privacy boundary; now includes #105's documentation contract | Run `49424202277`, success, 8/8 |
+| #109 | Duplicate tool replay-attempt guard | Run `49320000824`, success |
+| #110 | Concurrent Job completion regression coverage | Run `49303617533`, success |
+| #111 | Tool Call ID integrity, stacked on #109 | Run `49326092786`, success |
+| #113 | Stale generic Agent failure after Steer fence | Run `49419790440`, success, 8/8 |
+| #114 | Terminal execution view privacy and report bounds | Run `49423106686`, success, 8/8 |
+
+#111 is a child of #109, not an independent patch against #106. Keep that dependency when building the integration stack.
+
+### Sibling #102: preserve tool diagnostics on unknown outcomes
+
+- #102 is stacked on #101, not included in the #103→#104→#106 trace/runtime chain.
+- It changes `kernel/session/loop.go` and `kernel/session/tool_attempt_test.go`.
+- When a tool function returns partial stdout/stderr together with an error, #102 preserves that diagnostic output in the returned model-facing text and durable tool event while keeping `completed=false`; the outcome remains unknown and must not be automatically retried.
+- #106's current `execToolWithValidator` path retains the unknown-outcome safety classification but does not preserve the tool's partial output in the same way.
+- #102 exact-head CI run `48805829720` passed.
+- This is a useful observability/debuggability capability, but not a correctness prerequisite for P0's current duplicate-side-effect safety gate. Track it as a P1 observability follow-up; port it deliberately against #106's current implementation rather than merging the old sibling branch wholesale.
+
+**P0 patch-accounting status:** #107–#111 and #113–#114 are now individually classified with exact-head CI. #105's privacy behavior is represented by the selected #108 candidate. #102 remains a documented useful follow-up, not silently discarded.
+
+
+
+## 6.17 Latest verification refresh and integration execution boundary (2026-12-15)
+
+### Exact-head CI refresh
+
+- [x] PR #112 current head `a125842f08b2fb27eb6721657aa266e3532811da`: run `49428140008` completed successfully; all 8/8 jobs passed (Go checks, Chromium browser E2E, and six platform cross-builds).
+- [x] PR #54 head `158c74cd2254358f90f14c7b26f0dd72aef8ec6b`: exact-head run `48581704712` passed.
+- [x] PR #106 head `74d05b71c234452317ae533423a0d18894caba72`: exact-head run `49273364772` passed.
+- [x] PR #113 head `edafa640e05d6be20e03c6f81a9f6d54cc04e195`: exact-head run `49419790440` passed, 8/8.
+- [x] PR #114 head `f8156d87127a12e1151c099a4e87520921a64bbc`: exact-head run `49423106686` passed, 8/8.
+- [x] PR #108 updated head `3e433c384abae95106f248d1815c580f40d7f1ee`: exact-head run `49424202277` passed, 8/8.
+- [x] Refresh confirms #54, #106, #112, #113, and #114 remain open, Draft, and unmerged. No merge or close operation was performed.
+
+### Integration boundary
+
+- [x] Reconfirm current #54/#106 comparison: diverged; #106 is 900 commits ahead and 21 behind #54 from merge base `0d3a7dc74cae36f22169865cf7f809123284f276`.
+- [x] Reconfirm the 21 #54-only commits touch 12 paths: DAG transitions/replay, App Resume/Steer/reconciliation, and SQLite atomicity/terminal-result coverage.
+- [ ] Produce a real Git three-way integration candidate rooted at the current #54 head, preserving the reviewed #54-only behavior while applying the selected #106 feature line and focused patches.
+- [ ] Resolve conflicts and review every overlapping runtime contract in the resulting working tree; do not treat GitHub's mergeability flag or a synthetic merge commit as semantic validation.
+- [ ] Run the full required CI against the exact combined candidate head and publish its commit, test evidence, and remaining risks.
+
+**Execution decision:** Keep #54 as the root candidate and #106 as the feature line to reconcile. The GitHub connector can inspect refs, diffs, trees, and CI, but it does not provide a safe local three-way merge/test workspace in this workflow. Do not fabricate a merge tree from file-level API data, retarget the existing PR, or merge any PR merely to force convergence. The next implementation step requires a real Git workspace capable of checkout, merge/rebase, conflict resolution, and full local validation; until that is available, continue bounded source/contract review and keep P0 IN_PROGRESS.
+
+
+
+### #54-only commit inventory from the merge base
+
+The 21 commits unique to #54 were fetched directly from GitHub's compare endpoint. They are not 21 unrelated feature requests; they form a small number of reliability contracts:
+
+| Contract | #54-only commits | Integration treatment |
+|---|---|---|
+| Workspace-scoped recovery and terminal Resume | `e4405ce`, `ef3c3a2`, `dfe23c8`, `158c74c` | Preserve foreign-workspace rejection before recovery mutation; completed/terminal Job Resume must return durable result without rerunning. |
+| Steer/reset atomicity under active scheduling | `fc156a7`, `ec3199b`, `3a5415b`, `23682df`, `1d0d3fb`, `be27059`, `9a5baa1`, `14ac58f` | Preserve rejection of unsafe running-step resets and durable-before-memory mutation; SQLite reset and DAG state must remain all-or-nothing. |
+| Generation-aware event replay and tool reconciliation | `40c912b`, `5d264d4`, `955156f`, `4fa7fac` | Preserve generation isolation for event history, plan replans, and tool-attempt reconciliation. Validate against #106's generation-aware execution path rather than transplanting older code mechanically. |
+| Terminal-state persistence | `dfe23c8`, `158c74c` | Ensure late completion cannot overwrite a terminal snapshot and Resume does not restart terminal work. |
+| Regression-only coverage | `ef3c3a2`, `3a5415b`, `451f33f`, `9a5baa1`, `14ac58f`, `955156f` | Retain or replace equivalent tests on the combined tree; test names/commit ancestry are not the acceptance criterion. |
+| Formatting-only commits | `5b41286`, `9d65409`, `4153b43`, `242529a` | No standalone semantic requirement; allow final formatter to own formatting. |
+
+**Important overlap:** the #54-only changes touch the same core files as #106's DAG generation, Resume/Steer, and SQLite lifecycle implementation. In particular, `dag.go`, `app.go`, `app_reconcile.go`, and `store.go` must be reconciled as behavior, not resolved by choosing one side wholesale. The #54 changes also include terminal-result/workspace tests that may not be represented by an equivalent #106 test merely because both branches pass their own CI.
+
+### Current document-head CI caveat
+
+- The current #112 head at the time of this refresh is `a125842f08b2fb27eb6721657aa266e3532811da`; exact-head run `49428140008` completed successfully with 8/8 jobs. The result applies only to that SHA.
+
+
+### Direct PR patch-overlap inventory
+
+A direct patch inventory of PR #54 and PR #106 shows **32 shared paths** (not merely the four files with the most obvious generation/Steer interactions). This matters because a file-level conflict count understates semantic overlap: tests and persistence contracts are also modified on both sides.
+
+Highest-risk shared runtime files:
+- `plugins/orchestrate/dag/dag.go` (#54 patch 13.6 KB; #106 patch 27.1 KB)
+- `plugins/orchestrate/loop/app.go` (16.2 KB; 18.3 KB)
+- `plugins/store/sqlite/store.go` (15.9 KB; 11.9 KB)
+- `kernel/session/loop.go` (6.8 KB; 10.0 KB)
+- `kernel/eventlog/replay.go` (10.8 KB; 3.7 KB)
+- `plugins/orchestrate/loop/app_reconcile.go` (9.0 KB; 4.5 KB)
+- `plugins/orchestrate/delegation/runtime.go` (11.5 KB; 5.3 KB)
+- `plugins/orchestrate/loop/app_delegation.go` (19.9 KB; 4.3 KB)
+
+Shared regression-test files requiring explicit preservation/replacement review:
+- `kernel/coord/lock_test.go`, `kernel/eventlog/replay_test.go`, `kernel/eventlog/replay_unknown_test.go`, `kernel/session/tool_attempt_test.go`
+- `plugins/orchestrate/dag/dag_test.go`, `plugins/orchestrate/dag/unknown_tool_recovery_test.go`
+- `plugins/orchestrate/delegation/runtime_test.go`
+- `plugins/orchestrate/loop/app_agent_tools_test.go`, `app_delegation_completed_child_recovery_test.go`, `app_delegation_recovery_test.go`, `app_delegation_unpersisted_recovery_test.go`, `app_joblock_test.go`, `app_recovery_blocked_test.go`, `app_replan_acceptance_test.go`, `app_steer_test.go`, `app_tool_reconcile_test.go`
+- `plugins/store/sqlite/dag_plan_atomic_test.go`, `job_result_test.go`, `store_recovery_test.go`
+
+Other shared paths: `cmd/loom/main.go`, `docs/SESSION_LOG.md`, `kernel/api/types.go`, `kernel/coord/lock.go`, `kernel/eventlog/logger.go`, `plugins/orchestrate/delegation/runtime.go`, and the remaining paths listed above. (The list is intentionally grouped by review responsibility, not treated as a complete Git conflict list.)
+
+**Integration review rule:** For each shared path, compare the merge-base version, #54 version, and #106 version. Preserve behavior contracts and tests, not one branch's patch wholesale. In particular, do not infer that #106 subsumes #54 simply because #106's patch is larger or its own CI is green.
+
+
+### Core semantic review: Steer while a Step is running (P0 integration blocker)
+
+A three-ref source read (merge-base `0d3a7dc...`, #54 head `158c74c...`, #106 head `74d05b7...`) confirms the central Steer difference:
+
+- #54 `DAG.ResetWith` snapshots each affected Step's ID, Agent, Input, DependsOn and Generation while holding the DAG mutex. It explicitly rejects the reset if **any affected Step is Running**. SQLite `ResetSteps` then updates each row only if its persisted definition and generation still match the snapshot; all rows are reset in one transaction. Memory is changed only after durable persistence succeeds.
+- #106 `DAG.ResetPersistently` holds the DAG mutex and calls `GenerationStepResetter.ResetSteps(job, ids)`; the SQLite implementation increments generations and resets status/output/error transactionally, returning the new generations. However, neither this DAG method nor this SQLite method checks that affected in-memory/persisted Steps are not Running, and the SQLite update is keyed only by Job+Step IDs.
+- #106's executor fences old writes with `TransitionAtGeneration` / `SaveStepAtGeneration`, and explicitly turns a late successful or unknown-outcome old generation into a recovery-blocked current generation. This prevents stale output from silently overwriting the new generation, but **generation fencing alone does not prove that a new generation cannot begin side effects while the old Agent call is still in flight**. `StartStep` only checks Pending/dependencies; it does not visibly account for an older in-flight generation.
+
+Therefore #106's generation fencing is valuable and should be retained, but the #54 running-Step rejection is a safety contract that must not be silently dropped. Before accepting concurrent Steer, the integrated design must prove one of:
+1. Steer rejects any affected in-flight Step (the simpler conservative behavior); or
+2. the scheduler durably/atomically prevents the new generation from starting until every prior-generation execution has returned or been explicitly reconciled.
+
+Current source review does not establish option 2. Treat this as a **P0 unresolved concurrency hazard**, not as a confirmed defect in production. Add a deterministic test with a blocked Agent call: Steer an affected running Step, release the Agent only after observing whether the new generation starts, and assert that no overlapping external execution occurs. Cover downstream affected Steps as well.
+
+Related differences:
+- #54 `Resume` returns durable results for done Jobs and refuses cancelled Jobs; #106's `resumeLocked` instead rejects every terminal lifecycle state before recovery. Preserve the user-visible terminal result path through the ExecutionView/CLI contract rather than assuming these are interchangeable.
+- #106 adds explicit lifecycle/lease checks, trace propagation, generation-aware writes and stronger JobEnd transaction checks. These should be preserved; the integration is not a rollback to #54.
+- #54's `eventlog/replay.go` final blob is identical to the merge-base blob despite intermediate commits being classified as generation-aware replay work. #106 is the branch that changes the final file. Review the final tree, not commit-message ancestry, when assigning behavior ownership.
+
+
+The regression-test inventory corroborates the contract gap: #54 contains `TestSteerDAGRejectsResetWhenAffectedStepIsRunning`, `TestSteerDAGPersistsResetAtomically`, and `TestSteerDAGPersistenceFailureRollsBackMemoryAndDatabase`; the final #106 `app_steer_test.go` does not contain those three tests. #106 adds replan-publication race tests instead. The integrated suite must retain both the replan-race coverage and a deterministic no-overlapping-execution/atomic-failure contract.
+
+
+### Generation-scoped EventLog and stale-execution reconciliation review
+
+The #106 final tree establishes a useful separation that must survive integration:
+
+- DAG Step sessions are generation-scoped: `stepSessionID(job, step, generation)` is used by both execution and replay. A Steer therefore starts a distinct append-only EventLog stream instead of appending new-generation work to the old generation's history.
+- `eventlog.Replay` requires contiguous sequence numbers from zero, rejects unsupported event kinds, and fails closed when attempt-start events remain unresolved. It also distinguishes provider responses observed after cancellation from accepted conversation turns.
+- `ResolveToolAttempt` reads the generation encoded by the blocked Step's recovery metadata. For a stale generation, resolving individual unknown tool calls deliberately does **not** reopen the current Step; whole-execution reconciliation is required.
+- `ResolveStaleExecution` requires a strictly older generation, validates the prior generation's EventLog, rejects unresolved tool attempts, requires a durable final answer for the `completed` decision, appends an auditable decision to the prior-generation stream, and then uses `SaveStepAtGeneration` to update only the current generation. Its retry path handles a crash after audit append but before the guarded Step write.
+
+**Review caveat:** `recoveryEventGeneration` currently extracts the prior generation from the human-readable Step error prefix (`previous generation N`). This makes error text part of the recovery protocol. Keep the exact prefix stable and covered by tests; if this metadata is later made structured, migrate existing persisted errors compatibly rather than silently falling back to the current generation's EventLog.
+
+**Required integration tests:** retain generation-specific session identity; prove old and new generations cannot replay each other's events; cover missing sequence numbers and unsupported event kinds; cover unknown tool attempts in an old generation; and preserve the audit-append / Step-CAS crash-recovery behavior. These contracts complement (and do not replace) the still-open running-Step Steer concurrency hazard recorded above.
+
+
+## 6.18 Job lifecycle, durable delegation, and Worker lease review (2026-12-15)
+
+### Parent Job completion gate
+
+Direct review of #106 head `74d05b71c234452317ae533423a0d18894caba72` confirms `sqlite.Store.JobEnd` performs the terminal transition and its consistency checks in one SQLite transaction:
+
+- A Job can transition only from `running` or `failed` to `done`, `failed`, or `cancelled`; queued/claimed/unstarted and already-terminal Jobs cannot be overwritten.
+- A `done` transition is rejected while any Step is `running`, any delegation task is `planned`/`running`, or any materialized delegated child Job is not terminal (`done`/`failed`/`cancelled`). Any failed check rolls back the Job status/result update.
+- A failed/cancelled transition returns interrupted running Steps to pending in the same transaction. It does not silently convert unresolved delegation tasks into terminal reports.
+
+This is a useful invariant: the parent Agent's return value alone cannot mark the parent Job done while child work remains active. A terminal child failure/cancellation may still be incorporated into a successful parent result, but the parent must first have durable terminal child/report state.
+
+### Delegation persistence and recovery
+
+The #106 implementation has several complementary safeguards:
+
+- `CreateDelegationPlan` stores the immutable plan and all stable child Job IDs in one transaction. Repeating the same parent/tool-call pair returns the original identities; changing the plan under the same tool-call ID is rejected.
+- `EnsureDelegatedJob` creates the child Job row and advances the delegation task from planned to running atomically. It checks the task objective and inherited workspace identity on reuse, and refuses to recreate a missing child after the delegation record has left planned state.
+- The runtime acquires the child Job lock **before** materializing/exposing the child Job row. This closes the gap in which a direct Resume could otherwise claim a just-created child before the delegated runner owns it.
+- Child Job completion and delegation-report persistence are separate durable writes by design. If the process stops after JobEnd but before the report write, `RecoverChild` reconstructs the report from the terminal JobResult; if the Job is still running, the same stable child Job is resumed rather than replaced.
+- Terminal delegation reports are validated against the original task and made immutable. The runtime validates persisted execution/report consistency before scheduling and cross-checks a terminal report against a still-present child Job row; missing/compacted child rows leave the persisted report authoritative.
+- Dependency failures propagate to dependent tasks as blocked reports before another scheduling wave is selected. The runtime waits for the complete parallel wave before returning an infrastructure/persistence error, allowing successful siblings' durable reports to remain available for a later resume.
+
+### Worker ownership and shutdown
+
+The #106 Worker source review confirms:
+
+- A Worker obtains a Job lease before the durable queue claim and passes that same lease into the reserved execution path. The App starts the claimed Job only while the caller still owns that lease.
+- Recovery candidates are hints, not authority. After acquiring the lease, Worker re-reads Job status and workspace identity/path before calling Resume.
+- Shutdown stops intake and drains already-claimed work using a context detached from the service shutdown cancellation. A configured per-Job timeout still applies.
+- Lease-release failure signals fail-stop independently of a potentially blocking user error callback; intake stops and the Worker waits for in-flight work to drain before returning the release error.
+
+### Test evidence and remaining boundary
+
+Source-level test inventory includes SQLite Job lifecycle/parent-completion tests, delegation plan idempotency and terminal-report immutability tests, child Job creation/reuse/recovery tests, runtime partial-parallel-wave recovery and dependency-blocking tests, plus Worker lease/claim, cross-worker atomic-claim, concurrency, shutdown-drain, panic, workspace-scope, and release-failure tests.
+
+The exact #106 head CI run `49273364772` is green; the exact #112 documentation head `a125842f08b2fb27eb6721657aa266e3532811da` now has run `49428140008` green across all 8 jobs, including Go checks with race detector, browser E2E, and platform cross-builds.
+
+**Review result:** no new P0 defect was established in the reviewed JobEnd/delegation/Worker contracts. These safeguards should be retained in the integration candidate. This is a source-and-CI review, not a substitute for running tests on the combined #54/#106 tree.
+
+**Historical status note (superseded by §6.19):** at the time of this review the combined #54/#106 tree had not yet been tested. The isolated integration acceptance and current remaining work are recorded below.
+
+
+## 6.19 PR54 into PR106 isolated integration acceptance (2026-12-15)
+
+### Exact candidate and CI evidence
+
+- Integration branch: `integration/validate-pr54-into-pr106`.
+- PR106 base: `74d05b71c234452317ae533423a0d18894caba72`.
+- Latest integration workflow commit: `54bc56367eb5be3b9b1194d740443dff37ca7e80`.
+- Successful workflow run: [#29](https://github.com/thkx/loom/actions/runs/49438600774), run ID `49438600774`.
+- All workflow steps passed: checkout, Go setup, merge/apply targeted Steer safety patch, gofmt, `go vet ./...`, `go test -race ./...`, `go build ./cmd/loom ./cmd/plugin-demo`, package integrated source, and upload diagnostics/artifact.
+- Artifact `pr54-into-pr106-integration` was uploaded (artifact ID `16832617088`, SHA-256 `a224db4e52bcc24ca9592dac728cdf34d34e6a9cf6e2087229e4af035432020d`, expires 2026-12-22).
+
+### What this proves—and does not prove
+
+This is the first successful full CI acceptance of the isolated merged candidate. The deterministic blocked-Agent Steer test passed under the race detector, together with the full package test suite and command builds. The candidate retains #106 generation fencing/lifecycle/lease work while restoring the #54 running-Step reset prohibition and persisted Step-definition checks.
+
+The integration branch contains the reproducible workflow and patch script; the merged source is assembled inside the workflow from the exact PR106 base and fetched PR54 head. The successful run therefore validates that generated candidate, not a committed permanent merge of PR54 into PR106. The original PRs and `main` remain unchanged.
+
+### Remaining pre-mainline gates
+
+- Review the complete integrated artifact/diff for semantic omissions and API/CLI contract compatibility, especially terminal Resume behavior and stale-execution reconciliation.
+- Confirm the added Steer guard and persistence definition checks have adequate failure-atomicity coverage, not only the blocked-Agent scenario.
+- Produce a clean integration branch/PR candidate only after this review; keep original PRs open and do not merge to `main` without explicit authorization.
+
+**P0 integration CI: PASS. Mainline return: NOT YET APPROVED; final semantic review remains.**
+
+
+## 6.20 Integrated artifact semantic review (2026-12-15)
+
+### Artifact inspection
+
+The successful run #29 artifact was downloaded and unpacked for direct source review. Its diagnostics identify the generated tree as:
+
+- PR106 integration workflow base: `54bc56367eb5be3b9b1194d740443dff37ca7e80`.
+- PR54 head: `158c74cd2254358f90f14c7b26f0dd72aef8ec6b`.
+- Generated integrated commit: `5abfa52cc44fd7dae6c3fee9ffa4e19f310f1382`.
+- Conflict policy: PR106 wins overlapping files; non-conflicting PR54 changes are retained; a targeted Steer guard is then applied.
+
+### Contracts directly verified in the generated source
+
+- [x] Terminal Resume: completed Jobs read and return the durable JobResult without entering recovery; cancelled Jobs are rejected without changing terminal state. Regression coverage exists in `app_resume_terminal_test.go`.
+- [x] Steer running-Step barrier: `DAG.ResetPersistently` rejects a running target or downstream Step before persistence; SQLite's definition-checked reset rechecks persisted definitions and running status in one transaction.
+- [x] Steer failure atomicity: `app_steer_test.go` verifies a persisted definition mismatch leaves both database rows and in-memory DAG state unchanged.
+- [x] Steer persistence success: the test verifies target and downstream generations advance together and stale outputs/errors are cleared.
+- [x] In-flight Agent scenario: `TestSteerRejectsWhileAgentCallIsInFlight` blocks the Agent call, attempts Steer, confirms no generation/state change, then releases and verifies the original execution completes.
+- [x] Stale-execution reconciliation: generated source includes tests for verified prior final answers, explicit safe retry, unresolved unknown tool attempts, idempotency, audit-append/Step-CAS crash recovery, and refusing to reapply a decision after the Step advances.
+- [x] Exact PR112 documentation head `8d64c95c88440cb33877a0b134d5f855422489a1` has CI run `49439085025` green across all 8 jobs, including browser E2E, Go race tests, and platform cross-builds.
+
+### Remaining integration caveat
+
+The artifact passes the full integration workflow, and the reviewed contracts above are present. However, the generator uses a broad `-X ours` conflict policy for overlapping paths. Passing tests plus a targeted patch do not prove that every behavior from all 32 shared paths in PR54 was semantically carried into the PR106 tree. The remaining review must compare the shared-path contracts and test intent, not simply accept the conflict policy. In particular, the permanent integration candidate still needs a clean, inspectable committed tree before P0 can exit.
+
+A redundant duplicate running-Step guard in the generated DAG source was identified and removed from the integration patch script. Follow-up workflow run [#30](https://github.com/thkx/loom/actions/runs/49439553262) passed all steps, including formatting, `go vet ./...`, `go test -race ./...`, command builds, and artifact packaging. The refreshed artifact (ID `16831319399`, SHA-256 `5061b69d01a386813a93cdefd90ced30afb6e026fa75cc03fbc31d902a9485f2`) was downloaded and inspected; generated commit `57ff46fa8382cc8040ade293d5bec437895b1a6e` contains exactly one running-Step guard.
+
+**Review status:** terminal Resume, Steered reset atomicity, in-flight Agent rejection, and stale-execution reconciliation are verified in the generated artifact. **P0 remains IN_PROGRESS** until the remaining shared-path semantic comparison and a permanent reviewable integration candidate are complete.
+
+
+### Shared-path semantic comparison progress (2026-12-15, follow-up)
+
+The generated run-30 source was compared against both PR patches and inspected directly. The following shared paths have now had their overlapping responsibilities checked:
+
+- [x] `kernel/session/loop.go`: PR54's durable tool-attempt start, tool-call identity context, outcome-unknown handling, and irreversible-tool serialization coexist with PR106's cancellation checkpoint, accepted-response marker, panic containment, and bounded batch execution. The generated source contains both sets of behavior.
+- [x] `kernel/eventlog/logger.go` and `kernel/eventlog/replay.go`: durable start/result/reconciliation events coexist with PR106's cancellation acceptance and tool-availability markers. Replay retains legacy-event compatibility, enforces contiguous sequence history, and fails closed on unknown event kinds or unresolved attempts.
+- [x] `plugins/orchestrate/dag/dag.go`: PR106 generation-aware transitions and Steer/finish barrier remain; the integration patch restores PR54's running-target/downstream rejection and persisted-plan identity check. SQLite definition-checked reset is the runtime implementation.
+- [x] `plugins/orchestrate/loop/app.go` and `app_delegation.go`: parent Agent delegation capability, trusted JobID/ToolCallID context, stable child execution, shared JobLock, and PR106's leased worker/trace lifecycle are present. Terminal Resume behavior is covered by the integration patch and PR54 terminal Resume tests.
+- [x] `plugins/orchestrate/delegation/runtime.go`: PR54's stable child identity, dependency-wave execution, and lock-before-exposure remain; PR106's terminal report validation, persisted execution-state validation, cancellation rechecks, and terminal child lifecycle cross-check are present.
+- [x] `plugins/orchestrate/loop/app_reconcile.go` and `app_stale_reconcile.go`: tool-attempt reconciliation and stale-generation reconciliation use JobLock, workspace/lifecycle checks, durable audit events, generation-guarded writes, and fail-closed history inspection.
+- [x] `plugins/store/sqlite/store.go` and `delegations.go`: PR54's DAG plan/high-water generation ledger and delegation tables/transactions coexist with PR106's trace/session-event migrations, unique session sequence index, terminal Job transition guards, and generation-aware Step CAS. The targeted integration reset additionally checks persisted Step definitions and running status in one transaction.
+- [x] `kernel/coord/lock.go`: FileLock canonicalizes the SQLite path, scopes locks by Job ID, checks holder identity, and releases OS locks on process exit; the documented guarantee remains local filesystem only, not network filesystems or hard-link aliases.
+
+No contradictory behavior was found in these reviewed paths. This is a source-level semantic comparison, not a substitute for the still-pending review of the remaining shared test/CLI/API files.
+
+**Shared-path review count:** 9 of 32 reviewed (including paired source files above); 23 remain. P0 remains IN_PROGRESS.
+
+
+Additional review items:
+
+- [x] `cmd/loom/main.go`: PR54's `reconcile` command and PR106's lease-aware worker entry points both survive in the generated tree. The CLI requires explicit confirmation for `not-executed`, joins multi-word verification detail, and delegates mutation to the JobLock-protected App method.
+- [x] `kernel/coord/lock_test.go`: subprocess exclusion, process-exit release, wrong-holder rejection, symlink canonicalization, and lease release retry are covered. These tests align with the documented local-filesystem scope.
+
+**Updated shared-path review count:** 11 of 32 review groups checked; 21 remain. The replay/session/SQLite test suites were also inspected for regressions covering sequence gaps, partial parallel tool rounds, panic/error outcomes, cancellation during approval, and atomic plan/reset behavior. P0 remains IN_PROGRESS.
+
+
+### Shared-path semantic comparison progress (2026-12-15, Worker and persistence follow-up)
+
+The generated run-30 source was reviewed for queue ownership, abandoned-Job recovery, SQLite session-event migration, and RAW-RAG index reconstruction.
+
+- [x] `plugins/orchestrate/worker/worker.go`, `plugins/store/sqlite/task_queue.go`, and Worker lifecycle tests: Worker requires a JobLock; it acquires the lease before the durable queue claim and passes the same lease into execution. Recovery candidates are treated as hints; after acquiring the lease, Worker re-reads Job status and workspace identity/path before Resume. Queue and recovery scans use bounded FIFO cursors so locked/contended older candidates do not permanently pin later work. Shutdown stops intake and drains already-claimed work; optional JobTimeout remains cooperative.
+- [x] `plugins/store/sqlite/store.go`, `session_events.go`, `memory_index.go`, and migration/search tests: legacy trace columns are added idempotently; duplicate legacy (session_id, seq) history causes an actionable startup error without deleting source rows; the unique index prevents future ambiguity. The redacted search projection is rebuilt transactionally from raw events, while the FTS index is rebuilt from that projection. Projection maintenance triggers are installed after rebuild, and raw session_events remain the replay source of truth.
+- [x] `kernel/api/types.go` SessionEvent/SessionLog and JobID/ToolCallID context contracts were checked against the SQLite eventlog adapter: API event fields include trace/span correlation and sequence ordering; the store adapter preserves event payload and correlation metadata. This is a contract comparison, not a complete audit of every public API type.
+
+**Review result:** no new P0 defect was established in these Worker and persistence paths. The lease-before-claim order and post-lease recovery recheck are the key cross-process safety properties. The migration deliberately fails closed on ambiguous legacy sequence history rather than attempting an unsafe automatic repair.
+
+**Verification boundary:** the exact generated run-30 artifact had already passed full CI including `go vet ./...`, `go test -race ./...`, and command builds. A fresh local focused race-test attempt in this review environment could not start because Go 1.27.3 was not cached and outbound toolchain download was unavailable; no local test pass is claimed. This does not invalidate the recorded run-30 CI result, but a later artifact change would require a new workflow run.
+
+**Updated review count:** 13 of 32 shared-path review groups checked; 19 remain. P0 remains IN_PROGRESS.
+
+### Shared-path semantic comparison progress (2026-12-15, API, DAG replan, and CLI follow-up)
+
+The generated run-30 source and regression tests were checked for API event contracts, generation-preserving DAG publication, replanning races, and operator reconciliation CLI behavior.
+
+- [x] `kernel/api/types.go` and API context/session-event tests: JobID and ToolCallID use distinct context keys; SessionEvent carries SessionID, TraceID, SpanID, sequence, kind, timestamp, and raw payload; the SQLite adapter stores and reloads the trace/span fields. The current SessionEventKind distinctness test enumerates only the original four kinds, not the three newer reconciliation/attempt kinds. This is a test-maintenance gap, not evidence of a runtime collision; add all constants when the API test suite is next changed.
+- [x] `plugins/store/sqlite/store.go:SavePlan` and atomic-plan tests: the transaction seeds a per-(job,step) generation high-water ledger before changing rows; changed definitions advance generation and clear stale output/error; removed nonterminal rows are deleted while their generation ledger survives; completed rows cannot be dropped or rewritten; the plan completeness marker commits in the same transaction. Failure injection proves rollback leaves old rows and marker unchanged.
+- [x] DAG replan and Steer transition tests: replan snapshots the failed Step's status/generation/error before setting the transition marker; if Steer wins first, stale failure snapshots are rejected and the loop retries the reset generation; Steer is fenced while a replacement plan is being prepared and published. The SQLite generation ledger protects reused Step IDs after deletion/reintroduction.
+- [x] `cmd/loom` reconcile path: list is read-only; completed/not-executed resolutions require a verification detail; not-executed additionally requires explicit `-confirm-no-side-effect`; mutation is delegated to the JobLock/workspace/lifecycle-protected App method. The CLI warning correctly describes the external side-effect risk.
+
+**Review result:** no new P0 defect established in these API, DAG, and CLI paths. One small test completeness gap is recorded: SessionEventKind uniqueness coverage should include all seven constants. This is not being expanded into a separate PR now; it belongs with the next coherent API/eventlog test update.
+
+**Updated review count:** 16 of 32 shared-path review groups checked; 16 remain. P0 remains IN_PROGRESS.
+
+### Shared-path semantic comparison progress (2026-12-15, control plane and plugin transports)
+
+The generated run-30 artifact was reviewed across the local control/submission HTTP surface, MCP client/manager, and process-plugin transport/lifecycle.
+
+- [x] `plugins/frontend/ctl`: the control listener rejects non-loopback binding; request Host validation blocks DNS-rebinding hostnames; mutating browser requests reject cross-site/same-site Fetch Metadata and mismatched Origin. The authenticated control server enforces Basic authentication when an IdentityProvider is configured, and approval additionally checks CanApprove. The separate personal-profile submission/settings server remains loopback-only and uses the same request guard. Job submission is bounded, rejects unknown/trailing JSON and duplicate form fields, persists workspace identity before returning 202, and history queries are workspace-scoped and bounded. Settings pages/responses do not echo API keys; settings writes are same-origin guarded.
+- [x] `plugins/mcp/client.go`, `http_transport.go`, `transport.go`, and `watch.go`: tool calls are context-bound; HTTP response bodies and SSE streams are closed on return; MCP server-initiated requests are handled separately from response dispatch; stdio child environments are restricted to PATH/HOME/LANG plus explicit values; Watch cleanly distinguishes unsupported notification streams from transport errors. Third-party MCP tools default to Confirm in the pack adapter.
+- [x] `plugins/pluginproc/transport.go` and `pack.go`: process-plugin RPC calls are correlated by request ID, bounded by per-tool timeout, and return on context cancellation or child exit. stderr is bounded; child environments do not inherit the host's full environment; Teardown attempts protocol cleanup and then closes the process. The transport is deliberately separate from MCP because its protocol is one-way host-request/child-response.
+- [x] Control-plane and plugin tests were inspected for loopback binding, CSRF/DNS-rebinding defenses, authentication/approval, workspace-scoped history, bounded submission payloads, settings-secret non-disclosure, MCP tool-name routing, and process-plugin RPC behavior.
+
+**Finding (P2, not a P0 integration blocker):** `mcp.Manager.Connect` currently overwrites an existing client/tool cache when a second server uses the same name, without closing the previous transport. The CLI accepts repeated `-mcp` flags but does not reject duplicate names, so this is reachable as a configuration mistake and can leave an orphaned MCP subprocess/connection. The next cohesive MCP lifecycle fix should reject duplicate names (and serialize concurrent Connect attempts) before replacing any live client. No patch was applied during this semantic audit.
+
+**Review result:** no P0 control-plane authorization, workspace-scope, or plugin execution defect was established in the inspected paths. This review is source-level; it does not extend run-30 CI evidence to any subsequent changes.
+
+**Updated review count:** 19 of 32 shared-path review groups checked; 13 remain. P0 remains IN_PROGRESS.
+
+
+### Shared-path semantic comparison progress (2026-12-15, replay and delegation contract tests)
+
+A further pass checked the shared replay/DAG/delegation test intent and the #54-only contract/intent files that must survive integration.
+
+- [x] `kernel/eventlog/replay_test.go` and `replay_unknown_test.go`: coverage includes cancellation-rejected model responses, tool-free final answers, tool-call/result pairing, denied calls, parallel tool-result reordering, partial tool rounds, orphan results/attempt starts, sequence gaps, malformed payloads, and unresolved side effects. The replay model preserves original tool-call order even when results arrive out of order.
+- [x] `kernel/eventlog/replay_reconciliation_test.go`: operator-confirmed completed and not-executed outcomes are reconstructed into history; reconciliation without a corresponding durable attempt-start is rejected.
+- [x] `plugins/orchestrate/dag/dag_test.go`, `unknown_tool_recovery_test.go`, and `resume_replay_test.go`: DAG dependency readiness and transitive downstream behavior are covered; reset rejects running affected Steps atomically; resume uses generation-specific sessions; malformed history, unknown outcomes, and failure to persist a replayed final answer all fail closed.
+- [x] #54-only delegation contract/graph files (`contract.go`, `graph.go`, and tests): the V1 boundary rejects invalid versions, missing/duplicate IDs, missing agent/objective, unsupported per-task budgets/context refs, invalid dependencies, and cycles before child materialization. Child reports are bound to the assigned task/agent and constrained to recognized terminal states.
+- [x] #54-only intent classifier: rule-first classification and bounded model fallback preserve cancellation behavior and retain successful fallback request/response data for usage accounting. Unrecognized output safely falls back to Tier1 rather than silently selecting the direct-answer path.
+- [x] #54-only acceptance, plan-mode, cancellation, JobEnd, terminal Resume, workspace Resume, and SQLite delegation tests are present in the generated artifact; these are retained as regression evidence rather than treated as separate production features.
+
+**Review result:** no new P0 defect established in replay, DAG resume, delegation contract, or intent classification. The reviewed #54-only paths are present in the generated run-30 artifact. This remains a source/test-intent review; no new CI run was performed.
+
+**Updated review count:** 23 of 32 shared-path review groups checked; 9 remain. P0 remains IN_PROGRESS.
+
+
+### Shared-path semantic comparison progress (2026-12-15, terminal lifecycle and permission-mode regressions)
+
+The remaining #54-only loop regression tests and the shared terminal/workspace boundaries were inspected in the generated run-30 tree.
+
+- [x] `app_job_end_test.go`: cancellation, wrapped cancellation, user cancellation, and interruption map to `cancelled`; deadline expiry and ordinary provider errors remain `failed`. Execution errors and terminal-persistence errors remain independently discoverable by the caller.
+- [x] `app_delegation_cancellation_test.go`: a cancelled child Job is persisted with a cancelled report and recovered as cancelled, rather than being restarted or rewritten as failed.
+- [x] `app_planmode_test.go`: the integration test exercises the full Agent-build/Gate wiring; declared read-only tools remain allowed in Plan Mode while tools without the ReadOnly capability are denied.
+- [x] `app_resume_terminal_test.go` and `app_resume_workspace_test.go`: completed Jobs return the durable final result without re-execution; cancelled Jobs remain terminal; a foreign-workspace Resume is rejected before recovery mutates the Job.
+- [x] The reviewed test cases are present in the generated artifact and align with the intended runtime contracts; no new production behavior was inferred solely from test names.
+
+**Review result:** no P0 defect established in terminal status mapping, cancelled-child recovery, Plan Mode capability enforcement, or workspace-scoped Resume. No code or workflow script changed, so run-30 remains the applicable integration CI evidence for the exact generated artifact.
+
+**Updated review count:** 27 of 32 shared-path review groups checked; 5 remain. P0 remains IN_PROGRESS.
+
+
+### Shared-path semantic comparison progress (2026-12-15, persistence failure and delegation-store tests)
+
+The generated artifact's remaining persistence-failure and durable delegation-store regression suites were checked alongside invocation-scoped Agent capability tests.
+
+- [x] `plugins/orchestrate/dag/save_error_test.go`: a successful Agent result is not left as in-memory Done when SaveStep fails; the executor attempts to persist the downgraded Failed state, reports persistence errors, and returns `ErrPersistenceBlocked` rather than allowing the Job to complete with divergent memory/database state.
+- [x] `plugins/store/sqlite/delegations_test.go`: durable plans preserve task order and stable child IDs; retries are idempotent for the same parent/tool-call pair; conflicting plans/child identities roll back; terminal reports are validated, owner-bound, immutable, and survive reopen; child Job creation/reuse respects parent existence and terminal state; cycles are rejected before persistence.
+- [x] `plugins/orchestrate/loop/app_agent_tools_test.go`: delegation capability is invocation-scoped, requires durable EventLog support, is restored only for parent Jobs, and is not inherited by child Agents. End-to-end test paths demonstrate the parent can choose delegation for a complex task and can handle a simple task directly.
+- [x] The #54-only acceptance suite includes deterministic provider/tool execution, DAG persistence and SessionLog, pending-step Resume, and parent/child integration-loop scenarios; these are present in the generated artifact and align with the already-reviewed durable lifecycle contracts.
+
+**Review result:** no P0 persistence-divergence or delegation-store consistency defect established in these test families. Their coverage is stronger than simple happy-path checks: rollback, idempotency, immutable terminal reports, and restart persistence are exercised. No code or workflow script changed; run-30 remains the only full combined-tree CI evidence.
+
+**Updated review count:** 30 of 32 shared-path review groups checked; 2 remain. P0 remains IN_PROGRESS.
+
+
+### Shared-path semantic comparison progress (2026-12-15, recovery blocking and durable Job snapshots)
+
+The final outstanding shared test groups were reviewed against the generated run-30 implementation.
+
+- [x] `plugins/orchestrate/loop/app_recovery_blocked_test.go`: both unknown external side effects and failed durable Step persistence prevent automatic Planner replan. A blocked Step also prevents replanning around an ordinary failed sibling in a parallel DAG.
+- [x] `plugins/store/sqlite/job_result_test.go`: durable Job snapshots round-trip success/failure state, reject missing Jobs and invalid persisted JSON, reject unencodable terminal results without ending the Job, preserve Agent identity, prohibit overwriting terminal state, and allow a failed Job to complete after a valid Resume.
+- [x] `plugins/store/sqlite/store_recovery_test.go`: targeted recovery changes only the requested interrupted Job, leaves unrelated running and legacy terminal Jobs untouched, and recovers a claimed reservation into a failed state.
+- [x] `docs/SESSION_LOG.md` was checked against the current implementation boundary: it documents the event-log source-of-truth rationale, replay/fail-closed behavior, operator reconciliation, and explicit exclusions; historical design notes are not being mistaken for proof of unimplemented Fork or long-term memory features.
+
+**Review result:** no P0 defect established in blocked-recovery/replan boundaries or durable Job snapshot/recovery tests. All 32 shared paths between PR54 and PR106 have now been assigned a semantic review pass in the generated artifact. This is a source-and-test-intent conclusion, not a claim that every possible runtime scenario has been formally proven.
+
+**P0 status:** shared-path semantic comparison COMPLETE (32/32). P0 is still IN_PROGRESS because the clean permanent integration candidate and final exact-head CI/branch review have not been completed. The original PRs and `main` remain untouched.
+
+
+### P0 candidate publication automation (2026-12-15)
+
+The integration workflow has been extended so a successful combined-tree validation produces a clean, reviewable branch rather than only a short-lived artifact.
+
+- [x] Verify PR54 head remains `158c74cd2254358f90f14c7b26f0dd72aef8ec6b` and PR106 base/head remains `74d05b71c234452317ae533423a0d18894caba72`; both source PRs remain open and unmerged.
+- [x] Add a freshness guard: the integration harness refuses to publish if its base is no longer an ancestor of the current PR106 base.
+- [x] After formatting, vet, race tests, and command builds succeed, create a single-parent candidate commit whose parent is the exact PR106 base; exclude the temporary integration workflow and patch script from the candidate tree.
+- [x] Candidate branch names are run-specific to avoid overwriting prior evidence. The candidate branch is pushed only after all validation steps pass.
+- [V] Run #31 (`49463273788`) is executing this updated workflow. Merge/patch, gofmt, and vet have passed; `go test -race ./...` is currently running. Candidate publication has not yet occurred.
+- [ ] After run #31 succeeds, open a Draft PR from the generated candidate branch into `feat/eventlog-trace-correlation`, then require the repository's normal PR CI and a final diff review.
+- [ ] Do not merge PR54, PR106, the candidate PR, or any changes into `main` without explicit user authorization.
+
+**P0 status:** 32/32 shared-path semantic review complete. Permanent candidate publication and exact-head CI remain pending run #31.
+
+
+### Candidate-tree staging audit correction (2026-12-15)
+
+A post-publication review caught an important discrepancy in candidate run #31:
+
+- The validation workflow executed the patch script in the working tree, so tests and builds exercised the patched `app_reconcile.go`.
+- The subsequent commit staged only a fixed list of files and omitted some files edited by the patch script. Consequently, the published candidate commit did not exactly match the source tree that had been tested; in particular, it retained two legacy `dag.StepSessionID` references that are not exported by the PR106 DAG package.
+- Run #31's green test result therefore applies to its validated working tree, **not** to the published candidate commit. Candidate branch `integration/pr54-pr106-review-candidate-31` and draft PR #115 are superseded and must not be merged.
+- Corrective change: stage the complete generated tree with `git add -A` after running the patch script and gofmt. Run #32 (`49463589737`) is validating this corrected workflow. Only its newly generated candidate will be considered for review.
+- This is why the candidate is kept as a Draft PR and why the original PRs and `main` remain untouched.
+
+**P0 remains IN_PROGRESS.** A successful run must be followed by a direct comparison between the candidate commit tree and the tested generated source, plus normal PR CI. A green workflow alone is not sufficient if the published tree differs from the tested tree.
+
+
+### Corrected candidate published (2026-12-15)
+
+- [x] Run #32 (`49463589737`) passed all steps: merge/patch, gofmt across every changed Go file, `go vet ./...`, `go test -race ./...`, command builds, clean candidate publication, and artifact packaging.
+- [x] Corrected candidate branch: `integration/pr54-pr106-review-candidate-32`.
+- [x] Candidate commit: `a77629644ed4eca5273c67d6b02a62012ea19471`; verified parent is exactly PR106 base `74d05b71c234452317ae533423a0d18894caba72`.
+- [x] Direct candidate-tree inspection confirms the patch-script changes are now committed, including `app_reconcile.go`'s use of the exported `dag.SessionIDForStep`, terminal Resume behavior in `app.go`, and the stale-recovery test/fixture updates.
+- [x] Draft PR #115 (the incomplete staged candidate from run #31) was closed and marked superseded.
+- [x] Corrected Draft PR [#116](https://github.com/thkx/loom/pull/116) opened against `feat/eventlog-trace-correlation`; it contains 12 changed paths, 635 additions, and 28 deletions.
+- [V] Normal PR CI for #116 is running (8 jobs including race tests, browser E2E, and platform cross-builds). Final diff review and CI completion remain required.
+
+**P0 status:** the corrected candidate exists and its isolated full validation passed. P0 remains IN_PROGRESS pending normal PR CI and final review. No source PR or `main` was merged or modified.
+
+
+### P0 integration candidate verification completed (2026-12-15)
+
+- [x] Normal PR CI for corrected candidate #116 completed successfully: all 8/8 jobs passed. This includes changed-Go formatting, `go vet ./...`, `go test -race ./...`, command builds, Chromium real-browser onboarding E2E, and six OS/architecture cross-builds (Linux/macOS/Windows × amd64/arm64).
+- [x] Final candidate comparison: `a77629644ed4eca5273c67d6b02a62012ea19471` is exactly one commit ahead of `74d05b71c234452317ae533423a0d18894caba72`, zero commits behind; the merge base is the exact PR106 base. The compare endpoint reports exactly the same 12 changed paths as the PR.
+- [x] Reviewed all 12 changed paths and the full patch. The durable reset checks persisted Step definitions and rejects persisted Running steps inside the SQLite transaction; in-memory DAG reset occurs only after persistence succeeds. The terminal Resume path returns the durable completed result and refuses to restart cancelled Jobs. Generation-specific recovery session IDs are used.
+- [x] Candidate tree has no stale `dag.StepSessionID` references; the earlier incomplete run-31 candidate remains superseded and closed as PR #115.
+- [x] PR #116 remains Draft and unmerged. Source PR #54 and PR #106 remain Draft/open/unmerged. `main` remains untouched.
+- [x] The outstanding MCP duplicate-server-name lifecycle issue remains a separate P2 follow-up; it is not silently included in this integration candidate.
+
+**P0 status: READY FOR USER REVIEW / MERGE AUTHORIZATION.** The corrected integration candidate is validated and reviewed. Do not merge PR #116 or either source PR without explicit user authorization. Real-model end-to-end acceptance for the Multi-Agent runtime remains a separate later acceptance gate; this CI result does not claim real-model acceptance.
+
+**Next mainline task:** move to P1 product/runtime acceptance planning against the now-stable integration candidate. First reconcile the remaining open stacked PRs and identify the smallest coherent next integration slice; do not start a broad branch cleanup or create speculative infrastructure. Keep the MCP duplicate-name P2 item on the defect ledger.
+
+
+### P1.2 bounded tool-diagnostic preservation — integration slice started (2026-12-15)
+
+The verified #116 candidate is now the base for the next reliability slice. The existing stacked PR #102 was inspected rather than merged as-is:
+
+- [x] Confirm PR #102's original head CI passed (run `48805829720`).
+- [x] Confirm #102 is stacked on #101, which is itself stacked on #100; its four-commit head is 19 commits ahead of #100's head and contains only the two-file diagnostic-preservation delta relative to its immediate parent.
+- [x] Verify the safety contract in the patch: when a tool returns output and an error, the output is retained for diagnosis, but the durable event remains `executed=true, completed=false`; the call remains outcome-unknown and does not become replay-safe.
+- [x] Reapply the minimal two-file change directly on top of the verified #116 candidate rather than carrying the unrelated historical stack.
+- [x] Publish Draft PR [#117](https://github.com/thkx/loom/pull/117), based on `integration/pr54-pr106-review-candidate-32`. Its diff is exactly two files: `kernel/session/loop.go` and `kernel/session/tool_attempt_test.go`.
+- [ ] Run exact-head CI for #117 and review its final diff.
+- [ ] After #117 passes, decide whether to integrate it into the P0 candidate; do not merge automatically.
+
+**P1.2 status:** IN_PROGRESS. The change is isolated and its original stacked implementation passed CI, but the new exact-head candidate still needs its own CI and review. This work does not alter #116, #54, #106, or `main`.
+
+
+### P1.2 candidate CI correction and superseding PR (2026-12-15)
+
+- The first PR #117 exact-head CI attempt (run `49464646772`) caught one formatting-only issue: an extra blank line before the new regression test. The Go checks stopped at gofmt; no test/vet failure was observed because those steps were correctly skipped.
+- Corrected the test file and verified the branch diff still contains only the intended P1.2 change on top of the #116 candidate.
+- The PR base was normalized to `feat/eventlog-trace-correlation` so the repository's existing PR CI branch filter runs the combined candidate.
+- Opened Draft PR [#118](https://github.com/thkx/loom/pull/118) as the superseding 14-file candidate (12 P0 integration paths + 2 P1.2 paths). PR #117 was closed unmerged and marked superseded.
+- Exact-head CI run `49464698932` is now running on #118. Do not mark P1.2 verified until all 8 jobs pass and the final patch is reviewed.
+
+
+### P1.2 bounded tool-diagnostic preservation — verified (2026-12-15)
+
+- [x] Superseding PR #118 exact-head CI run `49464698932`: all 8/8 jobs passed.
+- [x] Go checks passed, including gofmt, vet, and the repository test suite with race detection.
+- [x] Chromium browser E2E passed.
+- [x] All six cross-build targets passed: Linux/macOS/Windows on amd64/arm64.
+- [x] Final PR diff is the expected 14-file candidate: the 12 validated P0 integration paths plus only `kernel/session/loop.go` and `kernel/session/tool_attempt_test.go` for P1.2.
+- [x] Reviewed the P1.2 control flow: a tool that returns output plus an error retains that output for the model/operator and durable EventToolCall diagnostic; `executed=true` but `completed=false`, and `ErrToolOutcomeUnknown` remains intact. This is diagnostic retention, not proof of success and not permission to retry.
+- [x] PR #118 remains Draft and unmerged. It is a candidate for explicit review/authorization, not merged mainline code.
+
+**P1.2 status: VERIFIED / READY FOR USER REVIEW.**
+
+### P1.1 worker lifecycle integration reconnaissance (2026-12-15)
+
+Reviewed the existing stacked PRs #80, #81, #85, #91, #87, and #89. They are not a single clean stack: they span distinct bases and contain dependencies across workspace-scoped queue claims, claim-to-execution handoff, lifecycle cancellation, graceful shutdown, and job timeout. Do not cherry-pick these PRs independently or combine them by title alone.
+
+Contracts that must be validated together in the next slice:
+- claim is a reservation (`claimed`), not proof execution started;
+- worker must acquire the same JobLock before transitioning claimed -> running;
+- shutdown stops new claims and drains in-flight Jobs without masquerading as explicit cancellation;
+- explicit Job cancellation is distinct from runner failure;
+- JobTimeout is cooperative; deadline must be persisted as timeout/failure even if a runner normalizes cancellation or returns nil;
+- resume/recovery must not mutate a Job owned by another worker/process or bypass workspace authorization;
+- workspace-scoped atomic claims must remain enforced at the database boundary.
+
+**P1.1 status: IN_RECONNAISSANCE.** Next step is to establish a single exact base and dependency graph, then build one minimal integration candidate and run full CI. No worker PRs have been merged.
+
+
+### P1.1 worker lifecycle / queue ownership — candidate coverage verified (2026-12-15)
+
+The previous reconnaissance found that the worker PRs #81–#91 are not a clean independent stack to replay. Further inspection established that their resulting implementation is already present in the PR #106 base branch used by candidate #118; no duplicate cherry-pick or parallel PR is needed.
+
+Verified in the exact PR #118 candidate tree:
+- [x] Workspace-scoped atomic queue claims transition `queued -> claimed`, rather than falsely recording execution as started.
+- [x] Worker acquires the Job lease before claiming and holds it through execution; the App's reserved-task-with-lease path avoids reacquiring the same lock.
+- [x] Resume checks Job workspace and lifecycle state before recovery writes; queued Jobs remain under queue control.
+- [x] Cross-process Resume/Worker ownership regression tests are present in the candidate tree.
+- [x] Worker shutdown stops intake and drains in-flight Jobs without translating service shutdown into Job cancellation.
+- [x] Explicit cancellation is distinct from ordinary failure; terminal Job states are protected.
+- [x] Cooperative JobTimeout is documented and tested, including the runner-returned-nil-after-deadline case.
+- [x] Candidate #118 exact-head CI run `49464698932` passed all 8/8 jobs, including race-enabled Go tests, Chromium E2E, and six platform cross-builds.
+
+**P1.1 status: IMPLEMENTATION + CI VERIFIED IN THE #118 CANDIDATE.** This is not a claim that #118 has been merged or that every external side effect is forcibly cancellable. Timeout remains cooperative; an uncooperative runner can delay shutdown. The source PRs remain unmerged and no duplicate integration PR was created.
+
+### P1 next acceptance gate
+
+Proceed to product/runtime acceptance rather than replaying already-present worker PRs:
+1. Inspect real command/tool timeout and cancellation boundaries, especially side effects whose completion may be unknown.
+2. Validate the queue + Worker + App path end-to-end with a real local runtime and deterministic fake providers.
+3. Keep real external-model / multi-agent acceptance separate from CI and unit-level proof.
+4. Retain the MCP duplicate-server-name lifecycle issue as P2.
+
+
+### P2 MCP Manager duplicate-name lifecycle fix — implementation published (2026-12-15)
+
+- [x] Confirmed duplicate `Manager.Connect` calls could overwrite a live client and its tool cache without closing the old transport.
+- [x] Added a guarded registration step: duplicate server names are rejected; the newly-created duplicate transport is closed; the original client and exposed tools remain unchanged.
+- [x] Blank server names are rejected before starting a transport.
+- [x] Added tests for duplicate registration cleanup and concurrent duplicate registration (exactly one winner).
+- [x] Opened Draft PR [#119](https://github.com/thkx/loom/pull/119), based on the verified P0/P1.2 candidate. The only additional source paths are `plugins/mcp/manager.go` and `plugins/mcp/manager_test.go`.
+- [x] First CI attempt caught gofmt-only whitespace issues in the test file; these were corrected. No vet/test failure was reached in those formatting-gated attempts.
+- [ ] Fresh exact-head CI for commit `92cc393dfc86addc94d8600726071c6ba1106539` (run `49465459412`) is pending; do not mark P2 complete until all 8 jobs pass and the final patch is reviewed.
+
+**P2 MCP status: IMPLEMENTED / CI PENDING.** PR #119 remains Draft and unmerged.
+
+
+## 6.21 SHA-based branch integration ledger (2026-12-15)
+
+A durable branch ledger now records source PR heads, exact candidate SHAs, migration/disposition type, verification evidence, superseded candidates, and merge status:
+
+- [Branch integration ledger](integration/BRANCH_LEDGER.yaml)
+- The ledger is the source of truth for whether a source change was literally copied, semantically reconciled, already present in a base branch, minimally reapplied, superseded, or integrated.
+- Branch names alone are never treated as identity; source and candidate commit SHAs define the reviewed scope.
+- An open source PR is not automatically considered unprocessed. Before any new cherry-pick or reimplementation, compare its current head and commit range with the ledger and candidate ancestry/tree; process only new or uncovered changes.
+- `VERIFIED_CANDIDATE` means exact-head checks and the stated review evidence passed. It does not mean merged or product-accepted.
+- PR #115 is superseded by #116; PR #117 is superseded by #118. Neither superseded candidate may be reused.
+- Worker lifecycle PR family #80/#81/#85/#87/#89/#91 is accounted for as implementation already present in the PR #106 base/candidate; do not replay those branches without new uncovered changes.
+- PR #119 exact-head CI run `49465459412` completed successfully: all 8/8 jobs passed, including Go checks, Chromium E2E, and six cross-builds. PR #119 remains Draft and unmerged.
+
+**Mandatory rescan procedure:** read this ledger first; refresh current PR head SHAs and candidate refs; compare against recorded SHAs and dispositions; verify whether the recorded candidate still contains the expected paths/commits; then investigate only new commits, changed heads, uncovered paths, or stale evidence. Update the ledger in the same work unit whenever migration status changes.
+
+This ledger supplements, rather than replaces, the phase checklist and detailed review notes above. No merge authorization is implied.
+
+
+### P1 runtime acceptance — executor process-tree cancellation (2026-12-15)
+
+- [x] Re-inspected Local, Docker, bwrap, and macOS Seatbelt executor cancellation paths in the exact PR #119 candidate tree.
+- [x] Confirmed Local already installs a process-group cancellation callback and has a Unix descendant-process regression test.
+- [x] Confirmed Docker attempts to stop the named container on cancellation rather than only killing the Docker CLI process.
+- [x] Found a gap in bwrap and Seatbelt: both set a process group and killed it on deadline, but ordinary caller cancellation used `exec.CommandContext`'s default direct-process termination. Descendant commands could outlive the canceled call.
+- [x] Added process-group cancellation callbacks to both executors and Unix regression tests with fake wrappers that assert a delayed descendant cannot complete a side-effect marker after cancellation.
+- [x] Published Draft PR [#120](https://github.com/thkx/loom/pull/120), based on verified PR #119 head `92cc393dfc86addc94d8600726071c6ba1106539`; the incremental scope is four executor paths.
+- [x] First exact-head CI run `49467210200` exposed a contract mismatch in the new tests: process-group termination worked, but the executor surfaced `signal: killed` rather than normalizing caller cancellation to `context.Canceled`.
+- [x] Corrected both executors to preserve captured output, terminate the process group, and return a cancellation error matching `context.Canceled`.
+- [x] Fresh exact-head CI run `49467593328` passed all 8 jobs; exact candidate head and cumulative diff were rechecked. PR #120 remains Draft/unmerged.
+- [ ] After CI, keep actual host-runtime acceptance separate: run bwrap on a supported Linux host and Seatbelt on macOS. The fake-wrapper regression proves process-group cleanup wiring, not the host sandbox's full isolation behavior.
+- [ ] Windows process-tree termination remains a known limitation: current platform helper kills only the direct child; do not imply full descendant cleanup on Windows.
+
+**P1 executor cancellation status: IMPLEMENTED / CI VERIFIED; HOST-RUNTIME ACCEPTANCE PENDING.** This closes a concrete unknown-side-effect boundary on Unix for bwrap and Seatbelt. It does not prove arbitrary external side effects are reversible or that uncooperative processes on every platform can be forcibly stopped.
+
+
+### P1 runtime acceptance — durable queue through Worker and App (2026-12-15)
+
+- [x] Confirmed PR #120 exact head `fffaae3e1fa18fb969cc5529b90f97ad62e4f9a3` passed all 8 CI jobs in run `49467593328`: Go checks (including race-enabled tests), Chromium E2E, and six platform cross-builds.
+- [x] Updated the SHA-based branch ledger: PR #120 is now `VERIFIED_CANDIDATE`, not merely staged. Host-runtime acceptance on real Linux bwrap and macOS Seatbelt remains separate from fake-wrapper regression coverage.
+- [x] Added Draft PR [#121](https://github.com/thkx/loom/pull/121), stacked on PR #120. It adds one deterministic end-to-end test covering SQLite reservation, Worker lease/claim, App `RunReservedTaskWithLease`, model invocation, persisted Job result/session events, and clean Worker shutdown.
+- [x] PR #121 first CI run `49468165352` caught only gofmt import ordering in the new test; corrected in commit `292f5216e8c9b2c36f828c29f342c803eb361460`.
+- [x] Fresh exact-head CI run `49468284269` passed all 8 jobs; final review confirms the PR adds exactly one acceptance test file and is based on the exact PR #120 candidate head. PR #121 remains Draft/unmerged.
+- [x] Reviewed the existing failure/timeout/restart/reconciliation suites before adding more tests: Worker timeout and panic finalization, queued/claimed/running crash recovery, cross-process lease ownership, unknown tool-attempt replay, operator reconciliation, stale-generation decisions, and idempotent recovery-after-audit-write are already covered. No duplicate test PR opened.
+- [ ] Live external-provider and real multi-agent acceptance remain separate gates; the new test uses a deterministic in-process model provider.
+
+**Queue runtime acceptance status: END-TO-END TEST ADDED / CI VERIFIED.** This closes the gap between isolated SQLite/Worker/App tests and a single real-component queue-to-result path, but does not yet prove cross-process crash recovery under a live provider.
+
+
+### P1 acceptance review — failure, timeout, restart, and unknown side effects (2026-12-15)
+
+- [x] Reviewed the exact PR #121 candidate's surrounding test suites rather than assuming the new happy-path test covered failure modes.
+- [x] Confirmed Worker tests cover runner error, panic, graceful shutdown, configured JobTimeout (including a runner returning nil after deadline), no claim after canceled startup, and lease release before error callbacks.
+- [x] Confirmed queue/SQLite tests cover atomic one-shot claims, workspace scope, claimed/running finalization, terminal-state immutability, rollback on partial finalization failure, and bounded recovery scans.
+- [x] Confirmed cross-process tests cover Worker claim/running ownership and recovery only after the owning process exits.
+- [x] Confirmed EventLog/DAG/App tests cover unknown tool outcome fail-closed behavior, no replan around blocked steps, operator-only reconciliation with verification detail, multiple unresolved calls, prior-generation reconciliation, and restart-safe idempotent audit application.
+- [x] Decision: do not add another overlapping test-only PR. The current missing evidence is host-runtime execution of bwrap/Seatbelt and real external-provider / multi-agent acceptance, not another copy of existing unit coverage.
+
+**P1 recovery semantics status: EXISTING AUTOMATED COVERAGE REVIEWED / NO NEW DEFECT FOUND.** This is a source/test review conclusion, not a claim that every real provider or external side effect has been exercised.
+
+
+### P1 host-runtime acceptance — bwrap and Seatbelt (2026-12-15)
+
+- [x] Added Draft PR [#122](https://github.com/thkx/loom/pull/122), stacked directly on PR #120, with Linux-only real bubblewrap and macOS-only real `sandbox-exec` cancellation tests plus a dedicated host-runtime workflow.
+- [x] Tests invoke each real sandbox's isolation self-check, cancel a command with a delayed descendant write, assert `context.Canceled`, and verify the delayed side effect never appears.
+- [x] First host run `49473023898` exposed a workflow-probe typo (the probe invoked `true` without a PATH inside bubblewrap); it did not reach the Go test. The probe was corrected to invoke `/usr/bin/true`.
+- [x] Ubuntu 24.04 runner's AppArmor unprivileged-user-namespace restriction is disabled only on the ephemeral CI runner before the real bwrap probe.
+- [x] Latest host workflow `49473562554` passed both real-runtime jobs on exact PR #122 head `215a6a81b756ef2eee27f81589f26ef141c21499`: Ubuntu bubblewrap and macOS 15 Seatbelt.
+- [x] Standard CI run `49473562664` passed all 8 jobs, including Go checks/race tests, Chromium E2E, and six platform cross-builds.
+- [ ] Do not mark host-runtime acceptance complete until both actual host jobs pass. A successful cross-build or fake-wrapper test is not a substitute.
+
+**Host-runtime status: REAL LINUX + MACOS EXECUTION VERIFIED / STANDARD CI 8 OF 8 PASSED.**
+
+
+### P1 executor cancellation — final acceptance disposition (2026-12-15)
+
+- [x] PR #120 process-group cancellation changes passed 8/8 CI.
+- [x] PR #122 real bubblewrap and Seatbelt host-runtime jobs passed 2/2.
+- [x] PR #122 standard CI passed 8/8 at exact head `215a6a81b756ef2eee27f81589f26ef141c21499`.
+- [x] SHA ledger now records PR #120 and PR #122 as `VERIFIED_CANDIDATE`.
+- [ ] Windows descendant-process termination remains a known direct-child-only limitation; no claim of cross-platform process-tree parity.
+- [ ] The three PRs remain Draft/unmerged pending explicit review/approval. No merge to `main`.
+
+**P1 executor cancellation status: VERIFIED ON LINUX + MACOS / WINDOWS LIMITATION DOCUMENTED.**
+
+
+### P1.5 Multi-Agent execution — automated acceptance review (2026-12-15)
+
+- [x] Reviewed the delegation Runtime scheduler and App child executor in the exact verified candidate tree.
+- [x] Delegation plan creation is persisted before child launch; task and concurrency budgets are enforced before persistence/launch.
+- [x] Terminal child reports are validated against durable child Job status; contradictory status/report combinations fail closed.
+- [x] Parent/child result propagation has an App-level integration test; SQLite tests cover stable child identities, immutable terminal reports, and transaction rollback on identity conflict.
+- [x] Cancellation tests cover no new scheduling wave after parent cancellation, persistence of in-flight cancellations, and waiting for active children to settle.
+- [x] Recovery tests cover completed child result recovery after report/parent EventLog persistence failures, including fresh-process recovery and idempotent replay.
+- [x] Unknown child tool outcomes remain blocked across processes; the child is not replaced or rerun until its EventLog outcome is reconciled.
+- [x] Exact-head CI run `49473562664` passed all 8 jobs, including race-enabled Go tests, browser E2E, and six platform cross-builds. This is automated proof, not a live external-provider test.
+- [ ] Live external-provider multi-agent acceptance remains outstanding; no external credentials were injected into this CI run.
+
+**P1.5 status: AUTOMATED LIFECYCLE / CONCURRENCY / RECOVERY COVERAGE VERIFIED; LIVE PROVIDER ACCEPTANCE PENDING.**
+
+
+### P0 artifact capture/read convergence — branch decision (2026-12-15)
+
+- [x] Refreshed #28–#31 exact head SHAs and exact-head CI evidence. #29 and #31 each passed 8/8 on their own trees.
+- [x] Verified #29's last-reference Blob GC, workspace artifact deletion, workspace purge ordering, rollback, concurrency, and opaque event provenance tests.
+- [x] Verified #31's bounded read path checks size before loading the BLOB and verifies SHA-256; Search is workspace-scoped, metadata-only, result-bounded, and uses ASCII folding consistent with SQLite lower().
+- [x] Confirmed #30's ReadArtifact implementation is byte-identical to #31; #31's search normalization is the consistent choice.
+- [x] Confirmed #31 is not a strict continuation of #29: 9 commits ahead / 38 behind; its tree lacks #29's immediate transaction and workspace purge files.
+- [x] Recorded #28–#31 dispositions in the SHA ledger: #28 accounted, #29 verified candidate, #30 superseded, #31 blocked pending port/rebase.
+- [x] Ported the four #31 Read/Search files onto #29's exact head in Draft PR #123, then extended the candidate with Job/Step delete guards and purge-order regression coverage; current candidate is nine commits ahead / zero behind #29 and changes eight file paths.
+- [x] Exact-head GitHub Actions run `49476359472` passed all 8 jobs: Go checks/race tests, native macOS tests, and six platform cross-builds.
+- [x] Job/Step referential lifecycle policy chosen: keep the Artifact V1 schema free of Job/Step foreign keys, but install SQLite BEFORE DELETE guards on Jobs and Steps while refs exist. This preserves explicit artifact ownership without forcing a schema rebuild.
+- [x] Workspace purge now deletes Artifact Refs/Blobs before Step/Job owner rows; regression coverage exercises a Step-linked artifact through purge.
+- [x] Direct Job/Step deletion is rejected while refs exist; deleting the Artifact Ref releases the owner rows for deletion.
+- [ ] Combined #29 + #106 integration must verify that SavePlan's removal of superseded pending/failed Steps fails closed when an Artifact Ref points to that Step; no dangling provenance may be allowed. Completed Steps are protected from SavePlan removal/rewrite; ResetSteps advances generation in place.
+- [x] First lifecycle CI run `49477220009` stopped at the formatting gate only (one extra blank line); corrected the file. Latest exact-head CI run `49477470505` passed all 8 jobs (Go checks/race tests, native macOS, six platform cross-builds).
+
+**P0 artifact status: READ/SEARCH + OWNER DELETE GUARDS VERIFIED ON #29 / EXACT-HEAD CI 8 OF 8 PASSED / #106 REPLAN INTERACTION CHECK OPEN.**
+
+
+- [x] Artifact Step provenance contract decided for the current V4 slice: StepID means the stable logical DAG step slot, not a particular execution generation. EventID remains the optional finer-grained opaque event pointer. Consumers must not infer generation-level attribution from StepID or use it as an execution-attempt/replay identity.
+- [ ] Exact Step-generation provenance is not supported. If a real capture caller requires it, add an explicit generation field through capture API, SQLite schema, read/search, and archive validation/export/import, with a deliberate archive version change. Do not infer it from the mutable current Step row.
+- [ ] V4 export still requires a referenced logical Step row to exist. #106 SavePlan can delete superseded pending/failed Step rows; the new delete trigger makes that operation fail closed while a Ref exists. Verify this behavior in the eventual combined #29 + #106 candidate, including transaction rollback.
+
+**Integration decision:** no speculative schema/archive change is needed to port Read/Search now. The current contract is intentionally logical-slot provenance, not exact-generation provenance.
+
+
+### P0 Memory search-index convergence — Runtime-based candidate (2026-12-15)
+
+- [x] Compared the two competing memory_index.go implementations: #106's writer reservation prevents concurrent append/rebuild races and stale snapshots; #29's bounded batches avoid loading the full event history into memory.
+- [x] Combined both behaviors on an exact child of #106, without copying #29's divergent store.go, DAG, or App files.
+- [x] Made projection replacement, FTS5 rebuild, metadata version update, and trigger restoration atomic in one SQLite writer transaction. On failure, the previous projection/index and maintenance triggers are restored by rollback.
+- [x] Added regression tests for multi-Store concurrent appends/rebuilds, missing FTS entries, injected rebuild failure/trigger restoration, and 600-event batched rebuild.
+- [x] Draft PR [#124](https://github.com/thkx/loom/pull/124) exact-head CI run [49480323792](https://github.com/thkx/loom/actions/runs/49480323792) passed 8/8: Go vet/race tests/build, Chromium browser E2E, and six platform cross-builds.
+- [ ] Next: port the Artifact V1 schema and lifecycle into a Runtime-based candidate, then prove #106 SavePlan fails closed when a still-referenced Step would be removed. Do not merge #29/#123 wholesale.
+- [ ] Reconcile remaining overlapping paths (store.go, DAG, App, CLI, CI) semantically; the Memory-index slice alone does not establish full branch convergence.
+
+**P0 Memory index status: LOCKED + BATCHED + ATOMIC FTS REBUILD VERIFIED ON RUNTIME TREE / ARTIFACT INTEGRATION STILL OPEN.**
+
+
+### P0 Runtime + Memory + Artifact convergence — verified candidate (2026-12-15)
+
+- [x] Rebased the integration target conceptually onto PR #122's exact Runtime/host-runtime tree (`215a6a81b756ef2eee27f81589f26ef141c21499`), not the older PR #106-only base.
+- [x] Semantically ported the Artifact V1 and Memory-index slices into Draft PR [#126](https://github.com/thkx/loom/pull/126), preserving Runtime generation fencing and trace-correlation behavior.
+- [x] Reconciled `SavePlan` with Artifact's stable logical-Step provenance: changed definitions retain the StepID row and advance its generation; removing an Artifact-referenced Step fails closed and rolls back the transaction.
+- [x] New DAG dependency writes use versioned JSON arrays across SaveStep, SaveStepAtGeneration, SavePlan, and definition-checked reset; legacy CSV rows remain readable.
+- [x] Added regression coverage for Artifact provenance surviving a Step generation change and structured dependency IDs surviving definition-checked reset.
+- [x] Exact PR #126 head `fcc67b21468270b5ee759d1040fb58d0204b6647`: standard CI run [49487109110](https://github.com/thkx/loom/actions/runs/49487109110) passed all 8 jobs (Go checks/race, Chromium E2E, six platform cross-builds).
+- [x] Exact PR #126 head: real host-runtime run [49487109115](https://github.com/thkx/loom/actions/runs/49487109115) passed both Linux bubblewrap and macOS Seatbelt acceptance jobs.
+- [x] SHA ledger refreshed: PR #125 is retained as a verified but superseded #106-based candidate; PR #126 is the current verified cumulative candidate (35 commits ahead / 0 behind its PR #122 base).
+- [x] Scope review: Artifact V1 is currently a Store-level contract; App and CLI expose no Artifact capture/read workflow. Do not add speculative UI/CLI surfaces to the storage convergence PR. Track a deliberate user-facing capture/read workflow as a later product/API phase.
+- [x] Broad automated cross-module regression matrix: exact-head Go vet + full race-enabled package test suite + CLI builds, Chromium browser E2E, six OS/architecture cross-builds, and real Linux/macOS sandbox host acceptance all passed. The Go job exercised the `loop`, `worker`, `dag`, `sqlite`, MCP, model, and execution packages.
+- [ ] Remaining before mainline integration: complete live external-provider multi-agent acceptance with an explicitly configured provider/account, then perform final human acceptance. No external credentials are assumed by CI.
+- [ ] Review the complete final diff and migration compatibility once more before any merge decision. All candidates remain Draft/unmerged pending explicit approval.
+
+**P0 Runtime + Memory + Artifact status: CUMULATIVE CANDIDATE VERIFIED — 8/8 STANDARD CI + 2/2 REAL HOST SANDBOX ACCEPTANCE PASSED; AUTOMATED CROSS-MODULE MATRIX COMPLETE; LIVE EXTERNAL-PROVIDER ACCEPTANCE STILL OPEN.**
+
+
+## 6.18 Current integration ancestry and repository inventory refresh (2026-12-15)
+
+The latest ancestry check resolves an important question: PR #126 is not an isolated Artifact patch that bypasses the earlier PR #54 reliability reconciliation. Its base PR #122 is a strict descendant of the verified cumulative reliability candidate chain.
+
+| Layer | Candidate | Exact head | Relationship / evidence |
+|---|---|---|---|
+| PR #54 reliability semantics reconciled onto #106 | #116 | `a77629644ed4eca5273c67d6b02a62012ea19471` | 21 source-only #54 commits were semantically reviewed; 32/32 shared-path review recorded; exact CI 8/8 |
+| Bounded tool diagnostics | #118 | `a83b322202c55e9ea53143e819474881f09a8a77` | Descendant of #116; exact CI run `49464698932`, 8/8 |
+| MCP duplicate-name lifecycle | #119 | `92cc393dfc86addc94d8600726071c6ba1106539` | Carries #118 plus isolated MCP cleanup; verified in the subsequent #120 lineage |
+| Executor process-tree cancellation | #120 | `fffaae3e1fa18fb969cc5529b90f97ad62e4f9a3` | Based on #119; exact CI run `49467593328`, 8/8 |
+| Real host sandbox acceptance | #122 | `215a6a81b756ef2eee27f81589f26ef141c21499` | Descendant of #118 by 23 commits / 0 behind; includes #119/#120 lineage; host CI run `49487109115`, 2/2 |
+| Runtime + Memory + Artifact cumulative candidate | #126 | `fcc67b21468270b5ee759d1040fb58d0204b6647` | 35 commits ahead / 0 behind #122; standard CI 8/8 and real host-runtime 2/2 |
+
+The direct #54-to-#126 graph remains divergent by commit ancestry (the candidate does not literally contain the 21 source commits). This is expected for the documented semantic-port strategy, not evidence by itself that the safety behavior is absent. The semantic reconciliation record for #116 explicitly accounts for the 21 #54-only commits and records the 32/32 shared-path review. The current #122 ancestry then carries that candidate forward. Do not replay the 21 commits wholesale.
+
+Current repository inventory was refreshed directly from paginated GitHub listings:
+- Open PRs: **104** (100 on page 1, 4 on page 2).
+- Branches: **136** (100 on page 1, 36 on page 2).
+- `main` remains at `e3239da99c1c945ff3bfe64a32d4057bb9f6106f`.
+- PR #126 remains Draft and unmerged. No merge or branch cleanup was performed.
+
+**Decision:** continue treating PR #126 as the cumulative verified candidate. P0 is not globally complete: the full 104-PR / 136-branch inventory still contains historical and independent work not all semantically reconciled. The immediate candidate lineage is accounted for; remaining P0 work is the bounded classification of other potentially relevant open PRs, not a replay of the #54-only commits. Live external-provider acceptance and final user acceptance remain separate P1 gates.
+
+
+## 6.19 Late generic Agent failure after Steer — safety gap found and patched (2026-12-15)
+
+A final source-to-candidate check found that PR #113's stale-generation failure fence was not present in the PR #126 predecessor. The prior code fenced a steered generation only when the old Agent returned `ErrRecoveryBlocked`. A generic model/provider error can arrive after an earlier tool call in that same Agent run has already completed an external side effect; leaving the new generation Pending would permit automatic duplicate execution.
+
+The relevant diff was checked directly:
+- PR #113 changes `plugins/orchestrate/dag/dag.go` and adds `TestLateGenericErrorBlocksSteeredGeneration` in `dag_test.go`.
+- The PR #126 predecessor still had the narrower `IsRecoveryBlockedError(errMsg)` condition and did not contain the regression test.
+- The PR #113 fix was semantically ported (not cherry-picked wholesale) to the current cumulative candidate:
+  - `dag.go`: every late error from an older generation after Steer fences the current Pending generation as recovery-blocked; the original error detail is retained safely.
+  - `dag_test.go`: regression simulates one completed side effect followed by a generic provider error, then asserts the steered generation cannot execute again.
+
+Current PR #126 head: `1c5f201b996ed89bd3e298094d9a77e36e5696f2` (37 commits ahead / 0 behind PR #122 base; 35 changed paths). Exact-head CI was triggered:
+- Standard CI: run `49489659699` — pending at this update.
+- Real host-runtime acceptance: run `49489659705` — pending at this update.
+
+The predecessor head `fcc67b21468270b5ee759d1040fb58d0204b6647` had passed 8/8 standard CI plus 2/2 host-runtime jobs, but that evidence does **not** certify the new head. PR #126 remains Draft/unmerged and its ledger status is downgraded to STAGED until both new exact-head runs complete successfully. No merge to `main`.
+
+
+## 6.20 Regression-test correction after CI feedback (2026-12-15)
+
+The first PR #113 semantic-port test did not respect the current DAG's explicit Steer contract: `ResetPersistently` rejects a reset while the affected Step is Running. Exact-head standard CI exposed this immediately:
+- Run `49489659699`: 7/8 jobs succeeded; Go race suite failed only at `TestLateGenericErrorBlocksSteeredGeneration`, because the test attempted to Steer a still-Running Step.
+- The same head's real host-runtime acceptance run `49489659705` passed 2/2.
+- Failure logs confirmed the issue is in the new test setup, not a production compile/vet failure.
+
+Corrected the regression to model the supported sequence used by the existing late-completion tests: first persist a terminal result for the old generation, then Steer/reset to generation 1, then deliver the late generic provider error from the old in-flight execution. The production fence remains unchanged.
+
+Corrected head: `9f8b98f524f65e76163992ace8fc6325ff897051`. The PR #126 API snapshot reflects this head; the connector had not yet returned a new pull_request workflow run at the time of this note. The prior failing run is not reusable evidence. Candidate remains STAGED pending fresh exact-head standard CI and host-runtime acceptance. Do not merge.
+
+
+## 6.21 Memory import and Artifact product-surface boundary (2026-12-15)
+
+The open-PR inventory identified a separate history-import stack. Its V2/V3 contracts have now been semantically ported into PR #126 alongside the Artifact V1 storage candidate:
+
+- PR #10–#14 establish archive execution-mode isolation, archive-aware retention, Memory Export V3 provenance, streaming preflight validation, and transactional read-only history import.
+- PR #27 adds the user-facing `loom memory import` CLI on top of PR #14; it requires an explicit existing destination workspace and delegates to the bounded spool/preflight/atomic apply path.
+- PR #23 is an older divergent CLI candidate; its own PR notes say it is behind the current PR #14 importer and must not be merged independently.
+- PR #24 separately hardens atomic export publication.
+- PR #126 now contains the V2/V3 Store import, explicit-destination CLI, atomic V2/V3 export publication, archive-aware retention/recovery, and the Artifact V1/V4 storage contract. Artifact V4 remains a separate archive format; the current candidate still has no user-facing Artifact capture/read workflow.
+
+**Decision:** retain V2/V3 as the explicit legacy Memory-history format and Artifact V4 as a distinct Artifact archive contract. The two formats share safety principles (bounded spool, complete preflight, same-spool replay, transactional apply) but are not conflated. PR #10–#14/#27/#24 source PRs remain open as provenance; no wholesale branch merge or source PR closure is performed.
+
+
+## 6.22 Memory import integration and archive recovery safety (2026-12-15)
+
+Semantically ported the PR #10–#14/#24/#27 history-import contracts into the current Runtime + Memory + Artifact cumulative candidate:
+- Store.ImportWorkspace: bounded 512 MiB private spool, streaming preflight, same-spool replay/revalidation, explicit empty destination, global ID/orphan collision checks in bounded batches, transaction-scoped raw event + redacted projection writes, count verification, rollback on failure, and cancellation checks.
+- loom memory import: requires explicit existing destination directory and archive path; Ctrl-C cancels the operation.
+- Memory Export is now V3 and includes source execution_mode provenance. Imported jobs are always forced to archive, regardless of source mode/status.
+- V2/V3 export preserves legacy dependency representation only when conversion from structured JSON dependency arrays is lossless; comma-containing dependency IDs fail closed.
+- Memory Export file publication now uses a private synced temporary file and atomic no-replace publication.
+- Archive-aware retention was already present; a new audit found crash recovery still mutated archive-mode Jobs. Both RecoverJob and database-wide Recover now filter to execution_mode='live'; regression tests assert archive history remains unchanged and live recovery still works.
+- DAG construction rejects empty/whitespace/NUL Job and Step IDs and Job IDs containing the reserved colon delimiter. Import ownership lookup indexes for usage/decisions are present.
+
+Current PR #126 head: fb5c983534307f906f6229c893a457711e6420e3, 55 commits ahead / 0 behind PR #122 base, 43 changed paths. Exact-head CI was automatically triggered:
+- Standard CI: run 49491890391 — in progress at this update.
+- Real host-runtime acceptance: run 49491890462 — queued at this update.
+
+The previous corrected candidate head 9f8b98f524f65e76163992ace8fc6325ff897051 passed 8/8 standard CI and 2/2 host-runtime jobs. That evidence does not certify the current head. Current candidate remains STAGED until exact-head CI and host-runtime acceptance both pass. Draft/unmerged; no mainline merge.
+
+
+## 6.23 Archive execution boundary closure (2026-12-15)
+
+A cross-layer review found that Store import forced imported Jobs to execution_mode=archive, but the existing Worker queue path still selected Jobs by status alone. A crafted or historical archive retaining queued/claimed/running status could therefore have been scheduled or recovered. This is now closed across the full execution boundary:
+- App.Resume/ResumeWithLease checks JobExecutionMode after the Job lock/lease is held; archive and unknown modes fail closed before loading Steps or writing recovery state.
+- Queue listing, paged queue listing, legacy recovery listing, paged recovery listing, ClaimQueuedJob, StartClaimedJob, and Worker failure/cancellation finalizers all require execution_mode='live'.
+- Per-Job and database-wide crash recovery are transactional and require execution_mode='live'.
+- Added regression coverage for archive import → Recover → Resume rejection → retention, plus queue/claim/start/finalizer/recovery exclusion for archived queued/running Jobs.
+- Memory V3 export/import now preserves optional event trace_id/span_id as well as execution_mode provenance. Prepared event writes retain trace fields and redacted search projection consistency.
+- Ported PR #14 foreign-key pool checks, structured dependency format migration/round-trip/lossy-export tests, and large-archive benchmark harness. The performance workflow is manual-dispatch only to avoid running million-record profiling on every PR update.
+
+Current PR #126 head: 48c8d187a04df09cb0d95431defc78a270084679. Exact-head CI/host acceptance run IDs are tracked in the branch ledger. Candidate stays STAGED until both pass. No merge to main.
+
+
+## 6.24 Cross-module archive collision guard (2026-12-15)
+
+The Memory/Artifact importer collision audit now includes the new Artifact provenance table. A historical Artifact ref may retain a Job ID even when the corresponding Job row is absent (for example, legacy/orphaned provenance). Importing a new Job with that ID would silently attach the old Artifact to a new history record. The shared bounded collision helper now checks artifact_refs.job_id alongside jobs, facts, usage, decisions, events, steps, and session_events; the single-ID guard matches. Added a rollback regression test proving the archive import rejects the collision without partially inserting the Job. Artifact V4 import uses the same shared helper, so both archive paths enforce the same identity boundary.
+
+Current candidate PR #126 head: 6ac641fe3af030abc575153f9ced5209320fcb7c. Host-runtime acceptance is 2/2 success; standard CI is pending/in progress and remains the final gate for this code head. No merge.
+
+
+## 6.25 PR #126 exact-head verification closure (2026-12-15)
+
+The current cumulative candidate was rechecked directly against GitHub at head `5b3f8baf178f1dcd66314c425fdda2e7befd5ceb`:
+- Base: PR #122 `215a6a81b756ef2eee27f81589f26ef141c21499`; compare is 101 commits ahead / 0 behind, with 58 changed files.
+- Exact-head standard CI run `49497211081`: 8/8 jobs passed, including formatting, vet, full `go test -race ./...`, command builds, Chromium browser E2E, and six platform cross-builds.
+- Exact-head host-runtime run `49497211390`: 2/2 jobs passed, including real Linux Bubblewrap and macOS Seatbelt isolation/cancellation checks.
+- A final focused source review checked the shared Memory/Artifact Job-ID collision helper, Artifact V4's use of that helper inside its import transaction, workspace purge's fresh ownership snapshot and refs/blobs-before-owner deletion order, and SQLite foreign-key DSN/migration setup. No new blocking defect was found in those reviewed paths.
+- The collision guard includes orphaned `artifact_refs.job_id` provenance, with a rollback regression test; a newly imported Job cannot silently inherit an old Artifact reference.
+
+**Disposition:** PR #126 is now a `VERIFIED_CANDIDATE`, not merely STAGED. It remains Draft and unmerged. This status certifies the exact code candidate and the listed automated checks; it does not certify live external Provider/multi-Agent behavior, the complete Artifact user-facing capture/read product workflow, the full 104-PR/136-branch repository inventory, or final user acceptance. No PR was merged or closed and `main` was not changed.
+
+
+## 6.26 Trace privacy and event replay identity hardening (2026-12-15)
+
+The next dependency-ordered audit slice identified five source PRs not yet represented in the cumulative candidate: #107–#111. Their behavior/tests have now been semantically ported into PR #126 (not wholesale merged):
+
+- #108: Trace API now drops payload-like and non-scalar attributes, redacts secrets in scalar strings, caps string values, sanitizes direct attribute-map mutations before export, and records stable error classes rather than raw provider/tool error text.
+- #109/#111: Event replay rejects empty or duplicate tool-call IDs, duplicate attempt-start events, duplicate results/reconciliations, and attempts/results that reuse already resolved call IDs. This prevents ambiguous durable correlation from being treated as safe replay state.
+- #107: legacy session-event migration is tested for repeated Open and for retry after explicit operator repair of duplicate sequence data; migration itself does not choose which ambiguous row to discard.
+- #110: concurrent JobEnd calls are tested for a single terminal-write winner.
+
+Current candidate: `c649ce1c678d71b443bdae34d81e2d2cca044147`, 109 commits ahead / 0 behind PR #122 base, 63 changed files. Exact-head standard CI run `49499622548` passed 8/8; exact-head host-runtime run `49499622516` passed 2/2 (Linux Bubblewrap and macOS Seatbelt). The complete race suite, Vet, command builds, Chromium E2E, and six platform cross-builds passed.
+
+**Disposition:** PR #126 remains the cumulative `VERIFIED_CANDIDATE`, Draft and unmerged. Source PRs #107–#111 remain open for provenance; no source PR was closed or merged and `main` was not changed. Live external Provider/multi-Agent acceptance and final user acceptance remain outstanding.
+
+
+## 6.27 Artifact lifecycle review (2026-12-15)
+
+Completed a source-and-test review of the Artifact V1/V4 lifecycle on PR #126's exact candidate head `5d8539cb647975171f171912aefc5a3008e2a375`.
+
+- Reviewed capture/root confinement, workspace/Job/Step/Event provenance, Blob deduplication and collection, owner-delete guards, read/search limits and isolation, V4 export snapshot/ordering/integrity, V4 preflight/reader/spool/import transaction, trace/span preservation, and workspace purge ownership/rollback.
+- Reviewed the associated Artifact, V4 import/preflight/reader/spool, read/search, DAG lifecycle, and workspace purge regression tests.
+- No confirmed correctness or security defect was identified in the inspected Artifact lifecycle paths.
+- Explicitly retained boundaries: user-facing App/CLI capture/read workflow is not implemented; duplicate Ref IDs fail via uniqueness rather than retry-idempotent semantics; source review did not execute a fresh local test suite.
+- Exact-head CI evidence remains valid: standard CI run `49501486649` success and Executor host runtime run `49501486604` success, both for `5d8539cb647975171f171912aefc5a3008e2a375`. No code changed during this review.
+
+**Disposition:** Artifact V1/V4 lifecycle review is `REVIEWED` with no confirmed blocker in scope. PR #126 remains Draft/unmerged. This does not close repository-wide P0 integration, live Provider/multi-Agent acceptance, or final user acceptance. The separate #54/#106 three-way Git integration blocker remains open.
+
+
+## 6.28 Memory import/export review progress (2026-12-15)
+
+Started the dependency-ordered Memory V2/V3 import/export and retention audit. Review scope includes Store export/import/validation/redaction/retention, CLI import/export, atomic no-replace publication, and associated regression tests.
+
+Two confirmed export/import compatibility defects have been corrected in PR #126:
+- Export previously allowed a JSONL record larger than the importer's 8 MiB line bound. Export now uses a matching bounded writer and has a regression test.
+- Export could emit malformed legacy Job identity (including an empty Job ID) that the importer rejects. Export now rejects invalid Job/Step/Event identities and event timestamps/sequences, rejects NUL workspace IDs, and maps empty derived session Job IDs to SQL NULL. Regression coverage was added.
+
+Latest code head: `c7851b3622633dd75ea719a96e54fb07f0c06d88`. Exact-head standard CI run `49538216301` was pending and host-runtime run `49538216677` was in progress when this update was written. Superseded-head runs were cancelled and are not reusable evidence.
+
+**Remaining open parity:** the importer additionally limits total archive size to 512 MiB, total records to 1,000,000, and retained identities to 64 MiB aggregate / 1 KiB per field. The exporter does not yet enforce all those same bounds. Memory import spool cleanup also does not surface deferred Close/Remove errors. Do not mark the Memory review complete until the parity gap is resolved and exact-head CI/host-runtime both pass.
+
+PR #126 remains Draft/unmerged. The separate P0 #54/#106 three-way Git integration blocker remains open.
+
+
+## 6.29 Memory import/export parity hardening (2026-12-15)
+
+Continued the Memory V2/V3 audit and closed the previously identified exporter/importer resource-bound mismatch in the current code candidate.
+
+- Export now enforces the importer's 8 MiB per-record limit, 512 MiB total archive limit, 1,000,000-record limit (including the header, excluding the checksum trailer, matching the validator), and identity budget (1 KiB per retained identity field / 64 MiB aggregate).
+- The total archive bound includes the checksum trailer. The data-record counter uses the importer's same header-inclusive count semantics.
+- Export validates workspace, Job, Step and Event identity constraints and rejects oversized retained identities rather than emitting an archive that import preflight will reject.
+- Added focused tests for the total-byte writer, maximum record count and identity-field budget, alongside the earlier oversized-record and malformed-Job regressions.
+- Import spool cleanup now reports Close and Remove errors instead of silently discarding them; cleanup failures are joined with the primary operation error and do not get reported as success.
+- This remains a source-level change pending exact-head CI. Do not mark Memory review complete until standard CI and Executor host runtime acceptance both pass on the same final SHA, and the remaining retention/import/export tests and CLI atomic publication paths are reviewed.
+
+Latest code candidate: `97b762bb2d8036c5fa14d9d9f1a7b7edbdd1bfd7` (PR #126, 125 commits, 64 changed paths; Draft/Open/unmerged). Exact-head CI run `49538815348` and host-runtime run `49538815309` were pending at the time of this update. Earlier-head successes/cancellations are not substitutes for exact-head evidence.
+
+Repository-wide P0 remains `IN_PROGRESS`: the #54/#106 real Git three-way integration workspace is still unavailable. No PR or main branch was merged.
+
+
+## 6.30 Strict Memory archive decoding and CLI publication coverage (2026-12-15)
+
+Further review found that duplicate JSON keys were rejected, but unknown JSON fields were still silently ignored by the default `encoding/json` decoder. This could make an older importer appear to succeed while discarding fields from a newer/extended archive.
+
+- `decodeMemoryImportJSON` now uses `json.Decoder.DisallowUnknownFields` after the duplicate-key scanner, and confirms there is no second JSON value.
+- Added regressions for unknown top-level and nested Job fields.
+- Export now also rejects an invalid stored `execution_mode` instead of producing a V3 archive the importer will reject.
+- Fixed the Memory import CLI success message to emit a real newline.
+- Added atomic export publication tests: complete-file publication, no overwrite, cleanup after writer failure, and concurrent publication with exactly one winner.
+
+Latest code candidate: `94390b04c80434f8b0252201e58c23a2d1fbef6a` (PR #126, 133 commits, 64 paths, Draft/Open/unmerged). The most recent CI/host runs observed so far were attached to the superseded parent candidate `941a714f7eab24f2c9bc41d2a8bee21e95afe0c7`; those are not valid verification for the latest SHA. Await exact-head CI and host-runtime runs before closing this review.
+
+
+## 6.31 Memory import commit-outcome cleanup fix (2026-12-15)
+
+Memory import review identified a commit-outcome ambiguity: deferred temporary-spool cleanup ran after the SQLite transaction had committed, so a Close/Remove error could be returned even though imported rows were already durable. The implementation now closes/removes the spool before commit, while retaining deferred cleanup as a fallback for pre-commit error paths. Cleanup failure therefore aborts before commit instead of reporting a false failed import after durable success.
+
+- Code commit on PR #126: `1e544ba01cb0516e376ca0b002cd444738a00b7f`.
+- Exact-head CI and host-runtime verification are pending; no test pass is claimed.
+- Memory review remains IN PROGRESS. Remaining checks include V2/V3 round trips, collision/rollback paths, retention lifecycle, CLI path/flag behavior, and exact-head verification.
+- PR #126 remains Draft/Open/unmerged. No source PR or main branch was merged.
+
+
+## 6.32 Protect failed single-Agent replay history from retention (2026-12-15)
+
+A Memory retention audit found that `Resume` accepts failed live Jobs, and the no-DAG-step single-Agent resume path loads/replays persisted Session Events. The prior retention predicate protected only running Jobs and Jobs with unfinished Steps, so a failed single-Agent Job with no Step rows could lose the exact event history needed for explicit Resume.
+
+- Changed live-job pruning eligibility: only `done` or `cancelled` Jobs with no unfinished Step rows are eligible. Queued, claimed, running and failed live Jobs remain protected. Archive Jobs retain their separate historical retention policy.
+- Added a regression fixture for a failed Job with no Steps and verified its Session Event remains after pruning.
+- Code commits: `5d32404bbb04e476a3cb14d2565d3f369a9e26be`, `a08f740fb9a87e9294d9915d504b00a20270c7ca`.
+- Corrected gofmt-only CI failure in `memory_export_test.go` at `66599f17e0b525603688171a1337e150106212ff`.
+- Latest candidate `a08f740fb9a87e9294d9915d504b00a20270c7ca`: Standard CI run `49541273510` in progress; Host Runtime run `49541273404` queued/in progress. Exact-head verification remains open.
+- Memory review remains IN PROGRESS. PR #126 remains Draft/Open/unmerged; no source PR or main branch was merged.
+
+
+## 6.33 Runtime cancellation and Memory validator test follow-up (2026-12-15)
+
+The latest integration verification exposed and resolved several test-harness issues; the findings are recorded separately so a failed check is not mistaken for a production-code regression.
+
+- `TestExportWorkspaceRejectsInvalidExecutionMode` held a dedicated SQLite connection while calling `ExportWorkspace`. The exporter needed a pool connection, so the test could deadlock a single-connection pool. The fixture now closes its dedicated connection before export.
+- The first real macOS Seatbelt cancellation run reported a delayed descendant side effect. The host test originally cancelled after only the parent shell's start marker, before proving that the background child had been created. Both Seatbelt and Bubblewrap acceptance tests now wait for the descendant PID file before cancellation. On exact code SHA `81c4856cdb1eb49dae13f2af5876b8dd426ae9df`, both real host-runtime checks passed.
+- The first full Race run then reached the Memory tests and found that unknown-field fixtures were incorrectly grouped under a duplicate-key error assertion. The fixtures were separated into a dedicated unknown-field rejection test.
+- Follow-up CI caught a formatting-only extra blank line, then an accidentally removed invalid-UTF8 fixture, then an unused fixture variable. These test-only issues were corrected in the current candidate; no production Memory importer logic was changed by those corrections.
+- Current code candidate: `7d1d82a319ee081a0c36760a0c0dd0773391890c` (PR #126, Draft/Open/unmerged).
+- Exact-current-head Standard CI run `49545987318` is pending and host-runtime run `49545986719` is queued. Do not reuse the previous SHA's successful host-runtime result as proof for the current SHA.
+- PR #126 remains unmerged; PR #112 remains Draft/Open; main is unchanged.
+
+Memory review remains IN PROGRESS until exact-current-head Standard CI and host-runtime checks complete and the remaining V2/V3, collision/rollback, retention and CLI path review is closed.
+
+
+## 6.34 Exact-head Standard CI closure; macOS host check pending (2026-12-15)
+
+- Current PR #126 code SHA: `7d1d82a319ee081a0c36760a0c0dd0773391890c`.
+- Exact-head Standard CI run `49545987318` completed successfully: changed-Go formatting, `go vet ./...`, full `go test -race ./...`, command builds, all six cross-builds, and Chromium browser E2E passed.
+- Exact-head Executor host-runtime run `49545986719`: Linux Bubblewrap descendant-cancellation check passed; macOS Seatbelt job remains queued.
+- The same real Seatbelt and Bubblewrap checks passed on prior SHA `81c4856cdb1eb49dae13f2af5876b8dd426ae9df`, but the current SHA's macOS job must complete before recording exact-head two-platform host-runtime acceptance.
+- PR #126 remains Draft/Open/unmerged. PR #112 remains Draft/Open/unmerged. Main and all source PRs remain unchanged.
+- Memory import/export review remains IN PROGRESS pending the exact-head macOS host-runtime result and remaining V2/V3/collision/rollback/retention/CLI review closure.
+- Repository-wide P0 #54/#106 real Git three-way integration remains IN_PROGRESS; this candidate's green Standard CI does not close that separate ancestry/integration requirement.
+
+
+## 6.35 Recheck PR #54 / #106 ancestry and semantic-port boundary (2026-12-15)
+
+GitHub compare metadata was re-read to keep the P0 integration blocker concrete:
+
+- Compare base `feat/eventlog-trace-correlation` (PR #106 head `74d05b71c234452317ae533423a0d18894caba72`) against head `integration/multi-agent-runtime-20261210` (PR #54 head `158c74cd2254358f90f14c7b26f0dd72aef8ec6b`): **diverged**, 21 commits ahead on the PR #54 side and 900 behind, with merge base `0d3a7dc74cae36f22169865cf7f809123284f276`. GitHub reports 12 changed paths in the comparison.
+- PR #116 candidate branch `integration/pr54-pr106-review-candidate-32` is exactly one commit ahead of PR #106 head `74d05b71...`, with 12 changed paths. This is a semantic-port/review candidate, not a merge of the original PR #54 branch.
+- The raw #54-vs-#106 divergence and the one-commit #116 semantic candidate are distinct provenance facts. The 32/32 shared-path review and prior CI do not substitute for a real Git three-way merge-tree/reconciliation check.
+- Do not close P0 based on PR #116 or PR #126 mergeability. A safe Git workspace capable of producing and testing the real three-way integration is still required.
+- No PR was merged; PR #54, #106, #116, #126 remain open/draft as applicable; main is unchanged.
+
+
+## 6.36 Exact-head CI and two-platform Host Runtime acceptance passed (2026-12-15)
+
+- Current PR #126 code SHA remains `7d1d82a319ee081a0c36760a0c0dd0773391890c`.
+- Standard CI run `49545987318`: **SUCCESS** — formatting, Vet, full Race suite, command builds, six cross-builds, and Chromium browser E2E all passed.
+- Executor host-runtime run `49545986719`: **SUCCESS** — real Linux Bubblewrap and real macOS Seatbelt isolation/descendant-cancellation checks both passed on the same exact code SHA.
+- The temporary SQLite test-connection deadlock and the host-test startup race were corrected; the final exact-head suite passed without weakening runtime assertions.
+- PR #126 remains Draft/Open/unmerged, mergeable=true, 146 commits / 67 changed files. Do not merge without user approval.
+- PR #112 remains Draft/Open/unmerged with updated plan/review records. Main remains unchanged.
+- This closes the current code-candidate CI/host-runtime gate only. P0 #54/#106 real three-way integration remains IN_PROGRESS; real Provider/multi-Agent scenario and final user acceptance remain separate.
+
+
+## 6.37 Memory archive contract code review closed (2026-12-15)
+
+- The final Memory import/export source and test pass is complete for the archive contract: V2/V3 compatibility, strict JSONL validation and resource bounds, destination collision/orphan checks, transaction rollback, preflight/apply digest consistency, raw-event plus redacted-projection consistency, retention behavior, and CLI argument/path/publication behavior.
+- No additional confirmed correctness defect was found in this review pass. Detailed evidence and explicit limitations are recorded in `docs/reviews/MEMORY_IMPORT_EXPORT_REVIEW_PROGRESS_2026-12-15.md`.
+- P2 Memory archive contract code review: **REVIEWED**. This does not mean overall Memory/product acceptance is complete; real Provider behavior, multi-Agent workflow acceptance and user acceptance remain separate.
+- Exact evidence: code SHA `7d1d82a319ee081a0c36760a0c0dd0773391890c`; Standard CI `49545987318` SUCCESS; Host Runtime `49545986719` SUCCESS (real Seatbelt + Bubblewrap).
+- P0 #54/#106 real Git three-way integration remains IN_PROGRESS. PR #126 and PR #112 remain Draft/Open/unmerged; main unchanged.
+
+
+## 6.38 PR #116 path-coverage audit: semantic candidate is partial (2026-12-15)
+
+A fresh filename-set and Git tree-blob comparison of the current PR heads clarifies the exact scope of the #116 candidate:
+
+- PR #54 changes 55 paths; PR #106 changes 65 paths; 32 paths are changed by both branches.
+- The final branch trees have different blob contents for all 32 shared changed paths.
+- PR #116 changes 12 paths and touches only **8 of those 32 shared paths**. The other 24 shared paths still have the PR #106 blob at the candidate head; their PR #54 versions have not been reconciled by #116.
+- Of the 23 paths changed only by PR #54 relative to PR #106's changed-path set, 15 already have identical final blobs on both branch heads. Eight have different/missing final blobs on the #106 head: `.github/workflows/ci.yml`, `go.mod`, `go.sum`, `plugins/orchestrate/dag/resume_replay_test.go`, `plugins/orchestrate/intent/intent.go`, `plugins/orchestrate/loop/app_acceptance_test.go`, `plugins/orchestrate/loop/app_resume_terminal_test.go`, and `plugins/orchestrate/loop/app_resume_workspace_test.go`. PR #116 carries the three DAG/resume test files with the PR #54 blob; it does not touch the other five divergent paths.
+- PR #116 also includes 1 PR #106-only changed path. Filename coverage alone is not semantic proof; tree blob IDs establish which exact file contents currently differ.
+- The earlier raw compare remains: PR #54 is 21 commits ahead / 900 behind PR #106 at merge base `0d3a7dc74cae36f22169865cf7f809123284f276`.
+- P0 remains IN_PROGRESS. Next safe step is a semantic review of the 32 divergent shared files and the five additional divergent files, then an actual Git three-way merge-tree in an isolated Git workspace. Do not merge PR #116/#126 or close source PRs as a substitute.
+
+
+## 6.39 PR #126 cumulative candidate provenance map (2026-12-15)
+
+A Git tree blob comparison was also run for PR #126 code HEAD `7d1d82a319ee081a0c36760a0c0dd0773391890c` against the PR #54 and PR #106 branch heads:
+
+- Across the 32 paths changed by both source PRs and having different final blobs on the source heads, PR #126 currently matches the PR #106 blob on 18 paths and contains a third, cumulative integration version on 14 paths. It matches the raw PR #54 blob on none of those 32 paths.
+- For the eight PR #54-only changed paths whose final blobs differ or are missing on #106, PR #126 carries the #54 versions of the three new DAG/resume tests, retains the #106 versions of `go.mod`, `go.sum`, `intent.go`, and `app_acceptance_test.go`, and has a distinct CI workflow blob.
+- This is useful provenance evidence: PR #126 is a cumulative #106-based semantic integration candidate with explicit custom merges, not a raw branch merge or a direct PR #54 cherry-pick.
+- The 14 custom shared-path blobs still require semantic audit against both source versions. Prior Runtime/EventLog/Replay/Trace and Memory reviews cover many relevant behaviors, but the file-level provenance map is not itself proof that every PR #54 behavior is retained.
+- P0 remains IN_PROGRESS until the remaining semantic reconciliation is documented and a real isolated Git three-way merge-tree is executed. PR #126 remains Draft/Open/unmerged; PR #112 remains Draft/Open/unmerged; main unchanged.
+
+
+## 6.40 PR #126 custom shared-blob semantic audit — core runtime paths (2026-12-15)
+
+A source-level comparison was performed for the first seven priority custom shared-path files, reading the PR #54 source branch, PR #106 source branch, and PR #126 cumulative candidate rather than relying on blob IDs or marker searches alone.
+
+Reviewed files:
+- `kernel/eventlog/replay.go`
+- `kernel/session/loop.go`
+- `plugins/orchestrate/dag/dag.go`
+- `plugins/orchestrate/loop/app.go`
+- `plugins/orchestrate/loop/app_reconcile.go`
+- `plugins/store/sqlite/store.go`
+- `cmd/loom/main.go`
+
+Key reconciliation results:
+- Replay: PR #54's older replay implementation does not include the later PR #106 sequence-continuity check, interrupted-tool-round rejection, accepted-model-call/tool-availability semantics, or unsupported-event-kind fail-closed handling. PR #126 retains those PR #106 semantics and adds stricter validation for duplicate model tool-call IDs, duplicate attempt-starts, duplicate tool outcomes/reconciliations, and invalid event ordering. No source behavior regression was confirmed in this comparison.
+- Session tool execution: PR #54's implementation is materially smaller. PR #106 adds bounded parallel tool batches (drain the in-flight batch before starting another), panic-to-unknown-outcome handling, and prevents later batches from starting after an error/unknown result. PR #126 retains these protections. Durable attempt-start-before-invocation and unknown-outcome-on-result-persistence-failure remain present.
+- DAG: PR #54 includes atomic pending-step claiming (`TrySetRunning`) and attempt-oriented session identity; PR #106 introduces generation-fenced transitions and durable Steer reset/recovery. PR #126 retains the generation fence and the pending-step claim path, and adds definition-checked reset integration with SQLite. The custom PR #126 change broadens the stale-generation error fence: any late error after Steer blocks the newer generation, not only errors already classified as recovery-blocked. This is conservative and closes the case where a provider/model error follows an earlier successful side effect.
+- App Resume: PR #126 adds execution-mode checks under the Job lock, rejects archive/unknown modes, and returns a durable terminal result for already-done Jobs while refusing cancelled Jobs. This composes the Memory archive boundary with the existing Resume/recovery flow.
+- Operator reconciliation: PR #126 resolves the session ID using the persisted Step generation, so inspection/reconciliation addresses the exact generation history rather than a stale pre-generation identity.
+- SQLite Store: PR #126 combines the generation high-water ledger and generation-aware Step writes with versioned JSON dependency encoding/legacy CSV reads, archive execution-mode migration and filters, Artifact schema initialization, transactional live-only crash recovery, and definition-checked Step reset. SavePlan preserves a stable StepID row when its definition changes, advances generation, and keeps Artifact provenance attached to the logical slot; removal of referenced Steps is rejected by the Artifact guard. These are intentional cross-feature integrations, not raw PR #54 or #106 file copies.
+- CLI: PR #126 extends the Memory command dispatch with import and uses atomic no-replace export publication. The reviewed changes are additive to the existing command surface.
+
+Disposition: **the seven core custom paths have been semantically reconciled at source level; no confirmed correctness blocker was found in this subset.** This is not the end of the 14-file audit: the remaining custom shared paths and all relevant test-only divergent paths still need review. No local Git three-way merge-tree has been executed, so P0 remains IN_PROGRESS. PR #126 exact-head Standard CI `49545987318` and Host Runtime `49545986719` are SUCCESS on `7d1d82a319ee081a0c36760a0c0dd0773391890c`; those checks do not replace the outstanding three-way integration or live Provider/multi-Agent acceptance.
+
+PR #126 and PR #112 remain Draft/Open/unmerged; main unchanged.
+
+
+## 6.41 PR #126 custom test-path reconciliation (2026-12-15)
+
+Completed source/test-inventory comparison for the seven custom test blobs paired with the core paths reviewed in §6.40:
+
+- `kernel/eventlog/replay_test.go`: PR #126 retains the PR #106 cancellation/sequence/parallel-reconciliation/unknown-event regressions and adds duplicate start/result, late attempt-start, duplicate tool-call ID, and empty tool-call ID cases.
+- `kernel/session/tool_attempt_test.go`: retains cancellation-before-launch, durable attempt-start, panic/error unknown-outcome, bounded-batch sibling-drain/queued-call-stop, and trace-error coverage; PR #126 adds diagnostics preservation for unknown outcomes.
+- `plugins/orchestrate/dag/dag_test.go`: retains dependency revalidation, persistence failure, parallel sibling, panic/replay failure, generation fence, Steer/completion barrier, and stale success/unknown-outcome coverage. It adds the generic late-error fence and invalid Job/Step identity tests.
+- `plugins/orchestrate/dag/unknown_tool_recovery_test.go`: retains the two base unknown-outcome recovery tests and the PR #106 stale-generation replay uncertainty test.
+- `plugins/orchestrate/loop/app_joblock_test.go`: retains process lock acquire/release behavior and PR #106 lease ownership validation.
+- `plugins/orchestrate/loop/app_steer_test.go`: combines atomic reset/rollback and replan transition tests, and adds rejection while an Agent call is in flight.
+- `plugins/store/sqlite/dag_plan_atomic_test.go`: preserves atomic plan and completed-step invariants, adds the missing-plan-row check and running-Step reset rejection. PR #54's prior explicit changed/reintroduced-StepID generation test is not present under the same name in the candidate file; the new Store implementation uses a durable `dag_step_generations` high-water ledger and stable logical StepID rows. This test-case relocation/equivalence is flagged for a focused follow-up search rather than assumed covered solely from implementation markers.
+
+This completes the source-level inventory of all fourteen custom shared-path blobs (seven core implementation files and seven paired test files). No additional concrete code defect was established in this pass. One explicit regression-test-equivalence question remains around the PR #54 changed/reintroduced StepID generation test and the new ledger/stable-slot semantics; it must be resolved before declaring the semantic audit fully closed.
+
+P0 remains IN_PROGRESS for that test-equivalence check and the still-unexecuted isolated Git three-way merge-tree. Exact-head CI evidence remains Standard CI `49545987318` SUCCESS and Host Runtime `49545986719` SUCCESS on code SHA `7d1d82a319ee081a0c36760a0c0dd0773391890c`. No PR/main merge was performed.
+
+
+## 6.42 Close StepID reuse regression-test gap (2026-12-15)
+
+The follow-up search found that the new Artifact lifecycle test covered a stable logical StepID across a changed definition, but did not explicitly cover deletion followed by reintroduction of the same StepID. The older PR #54 test `TestSavePlanPreservesGenerationAcrossChangedAndReintroducedIDs` was therefore not treated as equivalent coverage.
+
+Added a focused regression test to PR #126:
+- Test: `TestSavePlanPreservesGenerationWhenStepIDIsRemovedAndReintroduced` in `plugins/store/sqlite/dag_plan_atomic_test.go`.
+- It saves generation 0, removes the non-terminal StepID from the active plan, reintroduces that ID with a new definition, asserts generation 1 and pending state, then verifies a stale generation-0 write is rejected.
+- Code commit / current candidate SHA: `f859813813d96d6d41ba55a72a3435adbc27cae0`.
+- Exact-head Standard CI run `49552907663` is in progress; Host Runtime run `49552907608` is queued. The previous SHA's green CI must not be reused as proof for this new head.
+
+This closes the identified test-equivalence gap at source level, pending exact-head CI. P0 still requires an actual isolated Git three-way merge-tree. PR #126 remains Draft/Open/unmerged; PR #112 remains Draft/Open/unmerged; main unchanged.
+
+
+## 6.43 Reconcile the five divergent PR #54-only paths (2026-12-15)
+
+Completed source-level comparison of the remaining five paths that differ between the PR #54 and PR #106 branch heads but were not touched by PR #116:
+
+- `.github/workflows/ci.yml`: PR #54's workflow is a narrower predecessor (no browser E2E job and only a subset of PR branch patterns). PR #106 adds Chromium onboarding E2E and broader feature/bugfix/test branch triggers. PR #126 retains the PR #106 test jobs and patterns, and adds the `integration/runtime-*` trigger needed by the cumulative runtime candidate. No PR #54-only validation job was dropped.
+- `go.mod` / `go.sum`: PR #54 lacks `github.com/santhosh-tekuri/jsonschema/v6` and `golang.org/x/text`; PR #106 adds these for the schema validation path. PR #126 matches PR #106 for both dependency files. This is required dependency retention, not accidental dependency drift.
+- `plugins/orchestrate/intent/intent.go`: PR #54 has the basic classifier; PR #106 adds `ClassificationTrace` and `ClassifyWithTrace`, preserving the successful fallback request/response so its token usage can be attributed to the owning Job. PR #126 matches PR #106 and retains this accounting behavior.
+- `plugins/orchestrate/loop/app_acceptance_test.go`: PR #54 adds the parent/child delegation integration acceptance test. PR #106 extends the same test with persisted parent/child TraceID correlation and restart durability checks. PR #126 matches PR #106, so the PR #54 delegation assertions are present along with the later trace assertions.
+
+Disposition: all five remaining divergent #54-only paths are semantically accounted for in PR #126. Together with §6.40–6.42, source-level semantic reconciliation now covers the 14 custom shared paths and the five divergent #54-only paths. No confirmed behavior loss or new correctness defect was found in these comparisons.
+
+P0 is still **IN_PROGRESS**: this source-level audit does not replace a real isolated Git three-way merge-tree. Host Runtime retry for exact code SHA `f859813813d96d6d41ba55a72a3435adbc27cae0` is now running after the first macOS Seatbelt job was cancelled; Linux Bubblewrap passed again. Standard CI on the same SHA is SUCCESS. Do not infer macOS Seatbelt success until its rerun concludes.
+
+
+## 6.44 Actual isolated Git three-way merge-tree and conflict reconciliation (2026-12-15)
+
+A real, read-only `git merge-tree --write-tree` was executed on an ephemeral GitHub Actions Ubuntu runner with full repository history. This is the first actual Git merge-tree evidence for the PR #54 / PR #106 source branches; prior file/Blob comparisons were not represented as a merge-tree run.
+
+Exact inputs:
+- PR #54 branch `integration/multi-agent-runtime-20261210`: `158c74cd2254358f90f14c7b26f0dd72aef8ec6b`.
+- PR #106 branch `feat/eventlog-trace-correlation`: `74d05b71c234452317ae533423a0d18894caba72`.
+- Git merge base: `0d3a7dc74cae36f22169865cf7f809123284f276`.
+- Diagnostic workflow run: `49569612270`; job: `PR54 PR106 three-way merge-tree audit`.
+- The merge-tree output tree ID is `92abfadd460d4b917141bffeaed82dbe39ccb7c7`. It contains unmerged stages and is not a clean merge result.
+
+Git reported content conflicts in exactly eight paths:
+1. `plugins/orchestrate/dag/dag.go`
+2. `plugins/orchestrate/dag/dag_test.go`
+3. `plugins/orchestrate/loop/app.go`
+4. `plugins/orchestrate/loop/app_reconcile.go`
+5. `plugins/orchestrate/loop/app_tool_reconcile_test.go`
+6. `plugins/store/sqlite/dag_plan_atomic_test.go`
+7. `plugins/store/sqlite/job_result_test.go`
+8. `plugins/store/sqlite/store.go`
+
+Conflict resolution accounting against PR #126:
+- Six implementation/test paths already received direct source-level reconciliation in §6.40–6.42: DAG implementation/tests, App, reconciliation implementation, atomic plan tests, and SQLite Store. PR #126 carries deliberate custom integration blobs for these paths.
+- `app_tool_reconcile_test.go`: PR #126 intentionally selects the PR #106 version. It retains PR #54's unknown-tool reconciliation, current-generation session, lock ownership, and explicit verification cases, and adds prior-generation-after-Steer plus stale-execution reconciliation tests (verified prior final answer, safe retry, unresolved-attempt gate, idempotency, append-before-step-write recovery, and no reapply after generation advance).
+- `job_result_test.go`: PR #126 intentionally selects the PR #106 version. It retains durable result snapshots and invalid-persisted-JSON checks, renames the terminal overwrite test without weakening its contract, and adds the required failed-Job Resume-to-done transition test absent from PR #54's older version.
+
+The other merge-tree auto-merged path `plugins/orchestrate/loop/app_steer_test.go` was not reported as a content conflict; its candidate test coverage was already inspected in §6.41.
+
+Disposition: the actual Git conflict set is now known, and all eight conflicted paths have an explicit PR #126 resolution rationale backed by source/test comparison. The merge-tree output itself is not applied to any branch; PR #126 remains the semantic integration candidate. The first diagnostic workflow revision had shell-summary quoting defects and is not used as evidence; corrected workflow commit `a08ec5f040febaf25d86930514d8ab2872ccb205` produced the above artifact and conflict inventory.
+
+Scope boundary: this closes the immediate PR #54/#106 three-way source-conflict audit, not the entire repository-wide P0 inventory of historical/independent PRs. PR #126 still requires exact-head CI/Host Runtime after the workflow-only update, and remains Draft/Open/unmerged. No source PR or `main` was merged.
+
+
+## 6.45 Exact-head verification after merge-tree audit workflow correction (2026-12-15)
+
+Candidate head: `a08ec5f040febaf25d86930514d8ab2872ccb205` (workflow-only correction to the read-only merge-tree audit job).
+
+- Standard CI run `49569612270`: all nine jobs SUCCESS, including Go vet/race tests, Chromium browser E2E, six cross-builds, and the PR #54/#106 merge-tree audit job.
+- The merge-tree job successfully fetched both source branch heads, computed the merge base, executed `git merge-tree --write-tree`, and uploaded the full output artifact (ID `16894557980`). The merge-tree itself reports eight content-conflict paths; job SUCCESS means the diagnostic ran and preserved the conflict output, not that the branches merge cleanly.
+- Host Runtime run `49569612160`: Linux Bubblewrap SUCCESS. The first macOS Seatbelt job was cancelled (not a test failure); an individual rerun was accepted and is queued as job `152659881311`. Do not mark macOS acceptance complete until that rerun finishes.
+- PR #126 remains Draft/Open/unmerged. PR #112 remains Draft/Open/unmerged. Main unchanged.
+
+The immediate #54/#106 source-conflict reconciliation is complete at the candidate-review level. The overall repository-wide P0 phase remains IN_PROGRESS because the wider historical/independent PR inventory and final candidate/user review are not yet closed. Live external Provider and real multi-Agent product acceptance remain separate gates.
+
+
+## 6.46 Repository-wide branch and PR provenance snapshot (2026-12-15)
+
+A complete read-only enumeration was performed through GitHub REST pagination:
+
+- Branches: **136** total (page 1: 100; page 2: 36).
+- Pull requests: **126** total (page 1: 100; page 2: 26).
+- PR states: **104 open**, **22 closed** (including **4 merged**), **4 merged total**, and **18 closed-unmerged** in this snapshot.
+- Every one of the 126 PRs maps to a distinct current branch head.
+- The remaining refs are nine non-main branches without a direct PR head, plus `main`. These are not automatically obsolete: some may be base branches, test/provenance anchors, or unsubmitted work.
+- Exact branch-head SHAs, PR numbers, open/closed/draft state, and base-branch relationships are recorded in [`docs/reviews/BRANCH_LEDGER_2026-12-15.md`](reviews/BRANCH_LEDGER_2026-12-15.md).
+
+The ledger is intentionally descriptive. Of the 22 closed PRs, 4 are merged and 18 are closed-unmerged; no branches were deleted or PRs closed/merged as part of this ledger update. Branch retirement requires a separate ancestry/tree comparison against the chosen cumulative candidate. In particular, stacked bases must not be treated as independent features or discarded based only on branch age/name.
+
+Current candidate verification correction:
+- PR #126 remains Draft/Open/unmerged at `a08ec5f040febaf25d86930514d8ab2872ccb205`.
+- Standard CI `49569612270` is SUCCESS.
+- Host Runtime run `49569612160`: Linux Bubblewrap SUCCESS; macOS Seatbelt's initial job was cancelled, and its individual rerun is queued (job `152659881311`). This is an incomplete gate, not a code failure and not a pass.
+- PR #112 remains Draft/Open/unmerged; the branch ledger is committed on its documentation branch. Main remains unchanged at `e3239da99c1c945ff3bfe64a32d4057bb9f6106f`.
+
+Disposition: repository-wide branch/PR provenance has now been enumerated and recorded. P0 still requires classifying the nine non-main refs without direct PR heads and reviewing whether each closed/open source branch's content is present in or superseded by the cumulative candidate. This inventory is not semantic integration acceptance.
+
+
+## 6.47 Historical no-direct-PR branch classification and recovered archive-export regression (2026-12-15)
+
+The nine non-main branches without direct PR heads were individually compared against the cumulative candidate and classified in `docs/reviews/BRANCH_LEDGER_2026-12-15.md`. The classification distinguishes:
+- ancestor refs already included in candidate history;
+- exact aliases of existing baseline/PR heads;
+- feature branches whose code and tests are represented by stronger candidate versions;
+- validation-only tooling that should remain provenance rather than be merged into runtime CI;
+- historical documentation requiring selective reconciliation; and
+- the session-event ownership branch whose older implementation is superseded by current bounded/indexable ownership logic.
+
+One concrete regression-test gap was found during that audit: `fix/index-session-event-job-ownership` contained `TestExportWorkspacePreservesArchiveExecutionMode`, which was not present in PR #126. The test was ported to `plugins/store/sqlite/memory_export_test.go`. First CI correctly caught a gofmt issue; that was fixed in commit `183601a6d0005e288f4af9ce38bd11ca7e482545`.
+
+Current PR #126 candidate:
+- Head: `183601a6d0005e288f4af9ce38bd11ca7e482545`.
+- PR remains Draft/Open/unmerged, base `test/executor-host-runtime-acceptance`.
+- Prior unformatted commit `54ef768623e7f34f4995550d4708e3d6d8b2b49c`: Standard CI failed only at changed-Go-file gofmt gate; vet/race/build were skipped by workflow dependency. The Host Runtime workflow for that SHA completed SUCCESS.
+- Formatting correction at `183601a6d0005e288f4af9ce38bd11ca7e482545): Standard CI run `49579023178` and Host Runtime run `49579023289` were in progress at the time this entry was written. Exact-head validation remains pending; do not infer success from the previous SHA.
+- PR #112 remains Draft/Open/unmerged. Main remains unchanged. No branch cleanup, PR close, or merge was performed.
+
+P0 update: the nine no-direct-PR refs now have an explicit first-pass content disposition. The remaining P0 work is the much larger semantic review of the 126 PR branches, especially the 18 closed-but-unmerged PRs and stacked/open PRs not represented by the cumulative candidate. The inventory is not full repository integration acceptance.
+
+
+## 6.48 Closed-unmerged PR first-pass semantic reconciliation (2026-12-15)
+
+The complete closed-PR API snapshot contains 22 closed PRs: 4 merged (#1–#4) and 18 closed-unmerged. The 18 closed-unmerged PRs have now all received at least a source/test-level first-pass disposition; stacked Memory Import PRs #15–#22 are treated as one feature lineage rather than eight independent capabilities.
+
+| PR family | First-pass disposition |
+|---|---|
+| #117 | Diagnostic output on incomplete tool outcomes is already present with its regression test. |
+| #115 | All 14 added DAG/Steer/Resume/workspace/generation regression tests are present in the cumulative candidate. |
+| #57 | Missing explicit-ReadOnly-only parallel execution rule restored with serial/concurrent regression tests. |
+| #50/#49/#48/#45 | Delegation contract, persistence, tool-call identity propagation, and context tests are present; this remains a family-level presence check, not full historical assertion-by-assertion acceptance. |
+| #37 | Unknown tool outcome remains fail-closed with durable attempt/replay tests present. |
+| #33 | Terminal Job persistence failures are surfaced and all three historical regression tests are present. |
+| #22–#15 | One iterative Memory Import CLI lineage; CLI/test and bounded archive/record/count validation are present. |
+| #8 | Workspace-scoped retention storage existed; missing CLI dispatch/docs/test restored with dry-run default and explicit destructive apply. |
+
+This closes the **first-pass inventory** of the 18 closed-unmerged PRs, not the entire semantic audit. The four delegation PRs still need assertion-level edge-case comparison, and the 104 open PRs still require relevance/stacking analysis. No PR was merged or closed and no branch was deleted.
+
+PR #126 code head at this update: `4ba53311d516344e74350367d20a361dcb63c782`. Exact-head Standard CI `49582391132` has format, Vet, browser E2E, merge-tree audit, and six cross-builds successful; race detector is still running and command builds are pending. Host Runtime `49582391284` has Linux Bubblewrap successful and macOS Seatbelt queued. No exact-head full pass is claimed.
+
+
+## 6.49 Open event-log, trace privacy, and SQLite reliability PR audit (2026-12-16)
+
+First-pass source/test comparison against PR #126 exact code head `4ba53311d516344e74350367d20a361dcb63c782`:
+
+| PR | Scope | Candidate disposition |
+|---|---|---|
+| #109 | Duplicate attempt-start/result replay events | All 3 added regression tests present; fail-closed replay preserved. |
+| #111 | Empty/duplicate model tool-call IDs | Both added regression tests present; ambiguous ID lists rejected. |
+| #110 | Concurrent JobEnd single-winner behavior | Regression test present. |
+| #107 | Legacy session-event migration reopen/retry | Both migration tests present. |
+| #105/#108 | Trace privacy boundary | #108 explicitly consolidates #105 and adds exporter panic/fallback-ID hardening; candidate contains both privacy behavior and #108 additions. |
+
+No missing regression test was found in this subset. Treat #105/#108 as one consolidated privacy lineage, not two independent ports. This is source/test audit only; current-head CI is not complete and no real Provider/multi-Agent acceptance is implied. Full open-PR review remains in progress.
+
+Ledger detail commit: 8a24fac175ad3d00843202041fce9a683eed450e.
+
+
+## 6.50 Open PRs #119–#121 acceptance/reliability reconciliation (2026-12-16)
+
+| PR | Scope | PR #126 candidate evidence |
+|---|---|---|
+| #119 | MCP duplicate server registration | Both duplicate-name and concurrent single-winner regression tests are present; rejected connection is closed without replacing the original. |
+| #120 | Sandbox process-tree cancellation | Descendant-cancellation test present in both Bubblewrap and Seatbelt; cancellation kills the process group. |
+| #121 | Queue Worker → App integration | Full SQLite reserve → Worker claim/lease → App execution → durable result/session test is present. |
+
+The #121 test initially arrived with 133 literal diff `+` prefixes. The format gate caught it on intermediate SHA `43cb315e...`; the prefixes were removed in `de752c303de83eef3652fd58c06ea3f90a207fd9`, and raw source was verified clean. Exact-head CI `49585136510` passes formatting; Vet/race/browser/cross-build jobs remain in progress. Host Runtime `49585136488`: Bubblewrap running, Seatbelt queued. No merge or full acceptance claimed.
+
+Ledger detail commit: 452983f9aed5f3398dc494c3bc428dd9a44cf289.
+
+
+## 6.51 Open PRs #113, #114, #118 follow-up regression reconciliation (2026-12-16)
+
+| PR | Scope | Candidate evidence |
+|---|---|---|
+| #113 | Late generic error after Steer | `TestLateGenericErrorBlocksSteeredGeneration` present; blocks replay of a new generation when prior external side effects cannot be ruled out. |
+| #114 | Execution terminal view privacy/bounds | All 3 failure-privacy, bounded-final-report, and blocked-child-status tests present. |
+| #118 | Bounded tool diagnostics | Diagnostic preservation test and implementation present; consolidated with #102/#117 lineage. |
+
+No missing regression test found in this subset. Source/test audit only; exact-head CI still in progress.
+
+Ledger detail commit: 484b42b67bc6c54c73f6995f9000d36cbd4980f0.
+
+
+## 6.52 Open PRs #100–#104 observability and local execution lineage (2026-12-16)
+
+| PR | Scope | Candidate disposition |
+|---|---|---|
+| #100 | Trace file privacy | 4 setup/close/permission tests and mode-0600 behavior present. |
+| #101 | Bounded local command output and cancellation | Buffer/output/cancellation/descendant tests present; Unix process group cleanup present. |
+| #102 | Tool diagnostics on unknown outcome | Implementation/test present; consolidated with #117/#118. |
+| #103 | Bounded JSONL rotation | 5 rotation tests + bounded span test present; CI Playwright install path also matches. |
+| #104 | Durable Job TraceID | 5 trace/resume tests and `feat/**` workflow trigger present. |
+
+No missing regression test identified in this subset. Source/test audit only. Exact-head CI `49585136510`: format/Vet and six cross-builds passed; race/browser running, command build pending. Host `49585136488`: Bubblewrap passed, Seatbelt queued.
+
+Ledger detail commit: 9cb26eab71378d53222ba2d9d1244cd02e68a8c9.
+
+
+## 6.53 Open PRs #92–#99 Workspace UI, provider settings, browser E2E, and observability baseline
+
+| PR | Scope | Candidate disposition |
+|---|---|---|
+| #92 | Home goal entry and durable browser submission | All 7 handler/loopback/Worker lifecycle tests present. |
+| #93 | Protected local provider config | All 4 config persistence, validation, and secret-exclusion tests present. |
+| #94 | Runtime provider settings UI | All 8 modelconfig/manager and 5 settings security/behavior tests present. |
+| #95 | First-run browser onboarding | Playwright setup and onboarding browser flow present in CI. |
+| #96 | Durable final execution report | All 3 report, refresh, and UTF-8 bound tests present; report excluded from public JSON projection. |
+| #97 | Single-Agent browser lifecycle | Browser scenario present. |
+| #98 | Dynamic delegation browser lifecycle | Browser scenario present. |
+| #99 | Observability architecture baseline | `docs/AGENT_OBSERVABILITY.md` and execution console design docs present. |
+
+No missing core behavior/test identified in this subset. Browser test definitions are not manual user acceptance. Exact-head CI `49585136510`: formatting/Vet, merge-tree, six cross-builds, and browser E2E passed; race running, command build pending. Host Runtime `49585136488`: Bubblewrap passed, Seatbelt queued.
+
+Ledger detail commit: b6fa825ceffe7a54d20867b817ad330c20b119e0.
+
+
+## 6.54 Open PRs #85–#91 Worker, queue, workspace recovery, and cross-process ownership
+
+| PR | Scope | Candidate disposition |
+|---|---|---|
+| #85 | Graceful Worker shutdown | Drain-without-cancelling test present. |
+| #86/#88/#89 | Workspace-safe recovery | Later #88/#89 coverage supersedes the narrower #86 assertion; all seven #89 authorization/recovery tests present, plus explicit foreign-workspace no-mutation test. |
+| #87 | Workspace-scoped queue claims/concurrency | All 7 added tests present. |
+| #89 | Claim-to-execution lock handoff | Lock-before-start test present; candidate adds Worker lease ownership coverage. |
+| #90 | Cross-process Resume/Worker ownership | All 6 subprocess and lease-recovery tests present. |
+| #91 | Worker timeout/cancellation | All 3 timeout and cancelled-context tests present. |
+
+No confirmed missing regression test in this lineage. Exact-head CI `49585136510`: format/Vet, browser E2E, merge-tree, six cross-builds passed; race running, command build pending. Host `49585136488`: Bubblewrap passed, Seatbelt queued.
+
+Ledger detail commit: 1ba3e973df3f7179fc22165ef97b3fdcbc8d875e.
+
+
+## 6.55 Open PRs #78–#84 queue lifecycle and workspace boundary reconciliation
+
+| PR | Scope | Candidate disposition |
+|---|---|---|
+| #78 | Jobs/execution pages | All 3 added page/refresh tests present. |
+| #79 | Browser submission through Worker/history | End-to-end test present. |
+| #80 | Worker errors/cancellation | Runner-error and pre-cancelled queue tests present. Historical cancel-active-job test is superseded by graceful drain semantics; current tests prove claimed work drains on shutdown and is not retried. |
+| #81 | Distinct cancelled terminal status | Test present. |
+| #82 | Terminal single-Agent reconciliation | Test present. |
+| #83 | Workspace isolation for App/history | Both added tests present. |
+| #84 | Workspace-scoped queue/Worker | Both added tests present. |
+
+No confirmed missing current-contract behavior in this subset; old cancellation expectation is documented as superseded, not silently dropped. Exact-head CI `49585136510`: format/Vet, browser E2E, merge-tree, six cross-builds passed; race running, command build pending. Host `49585136488`: Bubblewrap passed, Seatbelt queued.
+
+Ledger detail commit: 3cd32dc929657793aa9bb6421029fb1441f91276.
+
+
+## 6.56 Open PRs #70–#77 usage/privacy, durable queue submission, and job history
+
+| PR | Scope | Candidate disposition |
+|---|---|---|
+| #70 | Execution observability/privacy baseline | Added tests/behavior represented; refresh test evolved from running-only to active states, and workspace/usage/privacy guards are present. |
+| #71 | Reserved Job IDs and direct lifecycle | Both tests present. |
+| #72 | Durable queue reservation and atomic claim | All 5 tests present. |
+| #73 | Reserved Job completion without duplicate insert | Test present. |
+| #74 | Worker concurrency/drain/panic | All 4 tests present. |
+| #75 | Worker startup/listener integration | Current main/operations path includes the behavior; no standalone test added by that patch. |
+| #76 | Durable submission validation | All 3 tests present. |
+| #77 | Bounded Job history | All 3 tests present. |
+
+No missing behavior/test found in this subset. Exact-head CI `49585136510`: format/Vet, browser E2E, merge-tree, six cross-builds passed; race running, command build pending. Host `49585136488`: Bubblewrap passed, Seatbelt queued.
+
+Ledger detail commit: cea2fb374fc2b94c9d63189c0a4028d2a683a615.
+
+
+## 6.57 Open PRs #62–#69 execution view, offline CLI, and usage accounting
+
+| PR | Scope | Candidate disposition |
+|---|---|---|
+| #62/#64 | Offline read-only `inspect`/`status` CLI | Not present. New browser execution UI covers interactive use but not offline inspection; record as an unresolved capability gap. |
+| #63 | D1 read-only execution projection | All 6 core Builder/App/SQLite tests present; additional trace/privacy coverage exists. |
+| #65 | Authenticated execution JSON detail endpoint | Route and all 4 tests present in newer sanitized `executionview` implementation. |
+| #66 | D3 execution console design | Design doc and execution/jobs UI implemented. |
+| #67 | Durable EventLog usage and privacy | Relevant provider/event/UI aggregate tests present; cache/reasoning availability preserved and private content excluded. |
+| #68 | Per-call SQL usage ledger and callback | Partial only: old SQL table/write signature and Router callback remain; no cache availability/provenance migration or estimated callback. User-visible token/cache stats are instead derived from durable Session Event Log usage records. Avoid duplicate ledger absent a concrete need; per-call SQL cost/provenance remains a separately scoped gap. |
+| #69 | Bounded `/executions` JSON list and legacy SQL view | Exact JSON list endpoint absent; bounded workspace Jobs UI and newer detail endpoint cover browser workflow, not external API listing. |
+
+The SQL usage table is not the source of the current UI cache totals; the durable Session Event Log is. Offline CLI inspection remains a known gap and is not claimed complete.
+
+Exact-head CI `49585136510`: format/Vet, browser E2E, merge-tree, six cross-builds passed; race running, command build pending. Host `49585136488`: Bubblewrap passed, Seatbelt queued.
+
+Ledger detail commit: d132f05f04e7e119139cc24327c09e82f82a3586.
+
+
+## 6.58 Open PRs #55–#61 capability discovery, tool contracts/concurrency, and D1 view
+
+| PR | Scope | Candidate disposition |
+|---|---|---|
+| #55 | Parent `list_agents` capability discovery | Missing; real Multi-Agent usability gap. Runtime validates registered names but parent cannot inspect capability catalog. High-priority integration candidate. |
+| #56 | JSON Schema tool input contract | All 9 validator/session tests present. |
+| #58 | Read-only concurrency contract | Both serialization and read-only concurrency tests present. |
+| #59 | Bounded parallel tool execution | Bounded batch/order and App concurrency-budget tests present. |
+| #60 | Dynamic orchestration design | Design direction retained; D1 implementation subsequently completed. |
+| #61 | Early D1 execution view | Superseded by #63's newer Builder/App/SQLite projection; semantic parity for older edge assertions remains in focused audit. |
+
+### Race test correction
+
+The test on intermediate SHA `de752c303...` deadlocked because its synthetic tools lacked `ReadOnly=true` while production correctly serializes non-read-only tools. Corrected only the test fixtures in `25d7005844da1e18b88063a8c6beee868f705777`; production concurrency policy unchanged. Exact-head CI `49587952160` and Host Runtime `49587952059` are running; pending.
+
+Ledger detail commit: 0aec0b29b00b1051867c5ae835692d722157c073.
+
+
+## 6.59 Open PRs #51–#53 invocation-scoped tools, Job snapshots, and trusted tool context
+
+| PR | Scope | Candidate disposition |
+|---|---|---|
+| #51 | Trusted ToolCallID context propagation | Both context and execution propagation tests present. |
+| #52 | Durable Job result snapshots | All 5 added tests present; later terminal-state and resume coverage also present. |
+| #53 | Invocation-scoped Agent tools | Both tests present; #55 collision guard and capability catalog remain outstanding. |
+
+No missing behavior from #51–#53 identified. Exact-head Standard CI `49588494054`: merge-tree and six cross-builds passed; Chromium E2E and race running, command build pending. Host `49588494091`: Bubblewrap passed, Seatbelt queued.
+
+Ledger detail commit: 49403170e07952d041234d6d733cca31f8ca64aa.
+
+
+## 6.60 Delegation contract family #45–#50 assertion-level reconciliation
+
+| PR | Scope | Candidate disposition |
+|---|---|---|
+| #45 | Base Plan/Report contract | All 4 base tests present. |
+| #46 | Graph and durable delegation persistence | All 4 graph tests and 13 persistence/recovery assertions present; later terminal and rollback coverage added. |
+| #47 | Persistence reopen/duplicate identity | Covered by reopen, plan identity validation, and same-tool-call idempotency/conflict tests. |
+| #48 | Temporary Agent, tool allowlist, budget/deadline, context refs | Deferred intentionally. Current V1 uses registered Agent names and explicitly rejects unsupported per-task budgets/context refs; do not port without enforcement and resolution design. |
+| #49 | ToolCallID context | Test present. |
+| #50 | Combined contract/context/persistence stack | All 14 added tests present. |
+
+The actionable adjacent Multi-Agent gap remains #55's read-only `list_agents` catalog. Temporary-Agent contract expansion stays deferred.
+
+Ledger detail commit: c658f7db668b32938b26519ff6246db03a304561.
+
+
+
+## 6.61 PR #55 capability discovery integration and exact-head acceptance (2026-12-16)
+
+PR #55's missing parent-side Agent capability discovery has now been ported to the cumulative PR #126 candidate. This supersedes the earlier “#55 missing” dispositions in §§6.58–6.60 and the matching branch-ledger notes.
+
+- Parent invocation receives a read-only, invocation-scoped `list_agents` tool.
+- The catalog is deterministic (Agent definitions sorted by name) and reports registered Agent descriptions plus each Agent's allowlisted tool metadata.
+- Declared actions/permissions are metadata only; the catalog does not grant effective authorization or expose implementation/plugin internals.
+- The parent is excluded from child candidates. Child Agents do not inherit `list_agents`, including after Resume.
+- Invocation-scoped tool registration rejects global registry name collisions.
+- Regression coverage includes catalog ordering, allowlist scoping, absent registry, parent-only exposure, Resume scoping, and collision rejection.
+
+Exact code head: `18e969243e48155329e45305fb8257affa6c29af`.
+- Standard CI run `49589667463`: SUCCESS (Go format/Vet/race/tests/build, PR #54/#106 merge-tree audit, Chromium browser E2E, and all six linux/darwin/windows amd64/arm64 cross-build jobs).
+- Host Runtime run `49589667969`: SUCCESS (real Linux Bubblewrap and macOS Seatbelt runtime acceptance).
+
+This closes the code/CI gate for the #55 capability-catalog integration only. It does not establish live external Provider quality, real-world multi-Agent task success, or final user acceptance. PR #126 remains Draft/Open/unmerged; PR #112 remains Draft/Open/unmerged; main unchanged.
+
+
+## 6.62 Offline execution status CLI integration (2026-12-16)
+
+The offline execution-status capability from the historical #62/#64 line was missing from the cumulative candidate. The two source PRs are not equivalent: #62 provides a JSON-only `inspect` command and an explicit SQLite `mode=ro` opener; #64 provides the more useful text + JSON `status` output, but its implementation calls `sqlite.Open`, which runs schema creation/migrations and chmod. That write-capable opener violates the intended read-only inspection contract.
+
+Decision: port the #64 text/JSON status consumer, but use a hardened `sqlite.OpenReadOnly` boundary informed by #62. The opener requires an existing regular file, rejects memory/URI inputs, resolves and URI-encodes the filesystem path, uses SQLite `mode=ro`, and performs no schema setup, migration, chmod, or write initialization. Added tests cover missing/directory paths, no accidental DB creation, and rejected writes. Status tests cover text output, JSON validity, unresolved side-effect warnings, privacy-conscious event summaries, and the missing-database case.
+
+Candidate code head: `18085f448991be9ff2eb253148990b1f8c79d76a`.
+- Standard CI run `49670663307`: in progress at documentation update.
+- Host Runtime run `49670663427`: Linux Bubblewrap in progress; macOS Seatbelt queued.
+- Do not reuse the previous #55-only SHA's green CI as evidence for this new code head.
+
+The earlier §§6.57 and PR #62/#64 audit notes describing the capability as absent remain historically accurate for their recorded SHAs; this section records the new integration candidate. CLI is not accepted until both exact-head workflows pass. PR #126 remains Draft/Open/unmerged; main unchanged.
+
+
+## 6.63 Durable task-entry and worker lineage audit (PR #71–#90, 2026-12-16)
+
+The cumulative candidate at code head `18085f448991be9ff2eb253148990b1f8c79d76a` contains the main execution path and regression coverage from the #71–#90 durable task-entry / queue / worker stack. This was checked against candidate source files and test functions, not inferred from branch ancestry alone.
+
+Present in the candidate:
+- Caller-reserved task IDs and durable Job lifecycle; pre-reserved execution uses `RunReservedTask` / `RunReservedTaskWithLease` rather than inserting a duplicate Job.
+- SQLite durable queue reservation, selected Agent persistence, FIFO paging/high-water marks, atomic workspace-scoped claim, and bounded worker dispatch.
+- Worker CLI service, loopback task submission (`POST /jobs`), bounded workspace-scoped Job history (`GET /jobs`), home submission page, Job history page, and read-only execution detail page.
+- Cross-package lifecycle tests drive browser submission through SQLite reservation, Worker dispatch, `RunReservedTask`, terminal persistence, and Job history; deterministic test provider only, not external Provider acceptance.
+- Worker tests cover bounded concurrency, graceful drain, cancellation vs failure, panic handling, workspace scoping, Job lease ownership, abandoned-job recovery boundaries, and no blind retry.
+- Queue claim uses a distinct `claimed` state. Worker acquires the durable Job lock before `StartClaimedJob` transitions to `running`; Resume uses the same lock/lifecycle checks. This closes the claim-to-execution ownership gap described in #89.
+- `plugins/orchestrate/loop/app_resume_cross_process_test.go` includes subprocess lock-holder tests for running-Job Resume ownership and claimed-Job recovery after worker process exit (the key #90 cross-process assertions).
+- Workspace authorization is checked before recovery mutation; exact-workspace history/execution reads and atomic queue claims are fail-closed. Terminal Job states are immutable under reconcile/failure finalization.
+
+Key exact candidate test evidence:
+- Worker: `TestWorkerHoldsJobLockFromBeforeClaimThroughRunnerReturn`, `TestWorkerLeavesQueuedJobUntouchedWhenJobLockIsHeld`, `TestWorkerRecoversAbandonedJobsOnlyAfterLeaseAndWorkspaceRecheck`, `TestWorkerDoesNotAutomaticallyRetryPreviouslyRunningJob`, `TestWorkerStopsIntakeAndDrainsClaimedJobOnShutdown`.
+- SQLite queue: `TestClaimQueuedJobForWorkspaceChecksScopeAtomically`, `TestConcurrentWorkspaceClaimsHaveSingleAuthorizedWinner`, `TestListQueuedJobsAfterUsesStableFIFOAndScanHighWaterMark`, `TestArchivedJobsAreExcludedFromWorkerQueueAndRecovery`.
+- HTTP/product path: `TestBrowserGoalSubmissionRunsThroughLoopbackServerEndToEnd`, `TestSubmittedJobRunsThroughWorkerAndAppearsInHistory`.
+- Cross-process: `TestResumeWaitsForCrossProcessExecutionOwnerBeforeRecovery`, `TestResumeRecoversClaimedJobOnlyAfterWorkerProcessExits`.
+
+Disposition: the #71–#90 capability family is substantially represented in the candidate; do not re-port these PRs as independent missing features. Remaining acceptance boundaries are real Provider execution and operational recovery under actual process crashes / uncertain external side effects. Deterministic test-provider lifecycle tests do not prove those external conditions.
+
+Exact code head `18085f448991be9ff2eb253148990b1f8c79d76a`: Standard CI run `49670663307` SUCCESS (all jobs); Host Runtime run `49670663427`: Linux Bubblewrap SUCCESS, macOS Seatbelt remained queued at last poll. Host-runtime matrix is therefore not fully green. PR #126 and PR #112 remain Draft/Open/unmerged; main unchanged.
+
+
+### PR #91 worker timeout lineage follow-up
+
+A focused check of PR #91 confirms its per-Job cooperative timeout is also already present at the same candidate SHA: `Worker.JobTimeout`, CLI `-job-timeout` (default 30m; zero disables; negative values rejected), and timeout handling that persists `failed` even when a provider returns `context.Canceled` or nil after the deadline. Tests are in `plugins/orchestrate/worker/worker_lifecycle_test.go`: `TestWorkerJobTimeoutBoundsGracefulShutdown` and `TestWorkerJobTimeoutFailsWhenRunnerReturnsNil`. Timeout does not prove external side effects were absent; automatic retry remains disabled.
+
+
+## 6.64 Workspace onboarding, Provider settings, and execution UX audit (PR #92–#98)
+
+The cumulative code candidate at `18085f448991be9ff2eb253148990b1f8c79d76a` contains the following source and regression coverage:
+
+- #92: server-rendered Workspace home goal form, recent workspace Jobs, browser form submission through the existing durable `POST /jobs` queue path, and redirect to the execution page. Browser form fields are validated; callers cannot override workspace identity through form parameters.
+- #93/#94: local OpenAI-compatible Provider configuration and runtime manager; API keys are excluded from the public settings projection and page rendering, blank updates preserve the current key, environment overrides are read-only, and connection-test failures do not return provider response bodies. Config parsing rejects unknown fields/trailing JSON; settings routes retain loopback/same-origin guards.
+- #95: real Chromium onboarding suite starts the Worker and a local mock OpenAI-compatible Provider. It exercises first-run setup, connection test, save/apply, goal submission, Worker execution, and persisted completion.
+- #96: the execution view reads the durable final Job result and renders it with HTML escaping; raw model prompts/output and private task/error content remain outside the public execution projection.
+- #97/#98: the same browser suite has separate single-Agent and dynamic-delegation scenarios. The delegation scenario checks parent/child persistence, dependency report handoff, parent report validation, and terminal parent completion.
+
+This is a usable local Workspace/onboarding path with deterministic mock-Provider browser coverage. It is not evidence of live external Provider quality, billing behavior, or final user acceptance. Exact-head Standard CI run `49670663307` is SUCCESS; Host Runtime run `49670663427` has Linux Bubblewrap SUCCESS and macOS Seatbelt still QUEUED, so the host matrix remains open.
+
+## 6.65 Observability, process lifecycle, and replay-integrity audit (PR #99–#111)
+
+The current candidate includes the reviewed implementation/test slices:
+
+- #99: observability contract documentation distinguishes durable execution facts, trace spans, and derived operational metrics.
+- #100: opt-in local JSONL trace files are created/restricted to owner-only permissions; tests cover new and pre-existing files and exporter shutdown.
+- #101/#120: local command output is bounded while stdout/stderr continue to drain; Unix cancellation kills the process group and has descendant-process regression coverage. Windows currently terminates only the direct child; cross-compilation does not establish Windows process-tree cleanup.
+- #102/#117/#118: tool stdout/stderr diagnostics are retained when a tool returns an error, while the durable outcome remains incomplete/unknown and is not treated as successful execution.
+- #103: rotating JSONL trace storage is bounded (10 MiB active file, three backups, bounded span records); tests cover rotation, oversized records, close behavior, and restrictive permissions.
+- #104: stable Job TraceID is persisted and inherited by delegated child Jobs; Resume starts a new root span under that identity rather than claiming continuity with an old in-memory span. Regression tests cover legacy Resume and persistence failure.
+- #105/#108: trace attributes are filtered/redacted at creation and finalization, scalar values are bounded, and raw error strings are replaced with stable classifications; direct attribute-map mutation and exporter panic/concurrency cases are tested.
+- #106: SessionEvent TraceID/SpanID correlation is persisted through the API/EventLog/SQLite path with a backward-compatible migration; untraced and legacy events remain valid.
+- #107: legacy session-event migration is idempotent and can be retried after explicit operator repair; migration does not choose or delete conflicting history.
+- #109/#111: replay rejects duplicate attempt starts, duplicate outcomes, start-after-completion, and empty/duplicate model tool-call IDs. Ambiguous orphan attempts remain recovery-blocking rather than being silently retried.
+- #110: concurrent terminal Job completion has a single durable winner.
+
+These are source/test and exact-head CI findings, not proof of every operating-system runtime behavior. The current Host Runtime gate remains incomplete until the macOS Seatbelt job for exact SHA `18085f448991be9ff2eb253148990b1f8c79d76a` completes. PR #126 and PR #112 remain Draft/Open/unmerged; main is unchanged.
+
+
+## 6.66 Earlier mainline and RAW-RAG retrieval gap audit (PR #23–#44, 2026-12-16)
+
+Focused candidate/source reconciliation found:
+
+- #23/#27 Memory Import CLI and the earlier #10–#14/#24 archive lifecycle are represented in the cumulative candidate; the current archive import/export path remains bounded, workspace-scoped, and explicit about archive execution mode.
+- #28/#29 Artifact Blob/Ref capture and #30/#31 bounded workspace-scoped Artifact Read + metadata-only Search are present, with size, provenance, corruption, cancellation, and workspace-isolation tests.
+- #32–#38 DAG persistence, terminal Job finalization, durable tool-attempt events, fail-closed replay, and explicit unknown-outcome handling are represented by the current reliability implementation and focused tests.
+- #39's task-derived retrieval evaluation was absent. Added `plugins/store/sqlite/memory_retrieval_eval_test.go` and `docs/MEMORY_RETRIEVAL_EVAL.md` to the candidate. The deterministic smoke set reports fixed-cutoff P@3, Recall@3, and MRR@3; workspace leakage is a hard failure. It is not a benchmark over private production history.
+- #40's relaxed lexical fallback was absent. Ported a bounded strict-AND-first, pairwise-AND fallback; it only broadens when strict search returns no evidence, requires two distinct matching terms, caps query terms, and supports overlapping CJK trigrams. Added English and Chinese natural-language regression tests. This remains lexical retrieval, not semantic retrieval.
+- #41 Interview Edition remains an isolated release branch and is intentionally not folded into the product candidate.
+- #42's baseline/progress notes are superseded by the current master plan and branch ledger.
+- #43 Resume JobLock release errors are surfaced without hiding the original execution error; the candidate contains the combined-error regression test.
+- #25's stacked-PR CI behavior is represented by the current CI workflow. #26's optional local independent-validation script is not in the candidate; GitHub CI already provides the repository's standard validation path, so this is an operational convenience rather than a product blocker.
+- #44 is not merged wholesale. Its relevant reliability behavior was reconciled individually; its raw branch remains a separate provenance source.
+
+New retrieval candidate head: `fa816660ea05bbb81fa151ce637f0eb0e1f2d96f`. The first exact-head CI attempt on predecessor `0a57eaf152450746c92e6ea65afe58b56fadb448` stopped at gofmt only (`memory_index_test.go`: one extra blank line and one field-alignment correction); both were corrected in `fa816660ea05bbb81fa151ce637f0eb0e1f2d96f`. Exact-head Standard CI run `49673439539` is in progress; Host Runtime run `49673439595` has Linux Bubblewrap in progress and macOS Seatbelt queued. No pass is claimed for this head. PR #126 remains Draft/Open/unmerged; main unchanged.
+
+
+## 6.67 Runtime / Memory / Artifact / Multi-Agent architecture-boundary audit (2026-12-16)
+
+Added `docs/ARCHITECTURE_BOUNDARIES_AUDIT.md` after inspecting the exact PR #126 candidate tree and key implementation paths.
+
+Decision: the code is not four unrelated systems and package count alone is not a defect. Shared Job identity, Session Event Log, SQLite persistence, JobLock, and read-only ExecutionView form a coherent substrate. Runtime, DAG, delegation, Worker, Memory, and Artifact have distinct responsibilities that should not be mechanically collapsed.
+
+The concrete gaps are cross-boundary:
+- Agent memory retrieval currently searches redacted session-event projections; Artifact search is metadata-only and Artifact bytes require explicit bounded reads. Artifact content is not yet a first-class source in memory_search.
+- Runtime execution semantics are distributed across Job lifecycle, session/event replay, optional DAG, per-invocation delegation graphs, Worker dispatch, and ExecutionView. Their distinction needs one canonical architecture/ownership map.
+- The top-level loop App remains a large integration coordinator; only extract responsibilities where a stable seam exists and one lifecycle owner is preserved.
+- Plugin extension is mixed: Tool/AgentDef use Slots, while several core dependencies use constructor injection. This is not a reason to route everything through a universal Slot mechanism.
+- Existing design documents contain stale status statements (e.g. artifact archive absent, list_agents awaiting integration, plugin isolation described as design-only despite later implementation notes).
+
+No wholesale rewrite, package consolidation, generic Workflow DSL, memory microservice, vector DB, or recursive/multi-user/distributed Agent expansion is recommended. Next steps: reconcile docs, create a source-of-truth/derived-projection ownership matrix, define an explicit Artifact-to-Memory indexing policy, then continue acceptance gates. This is an architecture audit, not a claim of product acceptance.
+
+
+## 6.68 Runtime / evidence ownership matrix and exact-head retrieval-test correction (2026-12-16)
+
+Added an explicit ownership matrix to `docs/ARCHITECTURE_BOUNDARIES_AUDIT.md` for Job, SessionEvent, DAG Step, Delegation, Artifact, and Memory projection. It names each source of truth, derived projection, primary writer, readers, recovery owner, and retention/deletion owner, followed by invariants for lifecycle authority, projection rebuildability, provenance, and deletion lineage.
+
+The exact-head Standard CI run `49673439539` on `fa816660ea05bbb81fa151ce637f0eb0e1f2d96f` failed one retention test, not the retention delete itself: the test searched a phrase containing four terms, while the intentional strict-first lexical fallback can return a still-existing event that matches multiple shared terms (the returned row was the newer event, not the pruned row). The regression fixture now adds a unique `pruneonlytoken` to the old event and searches that unique token, so the test directly verifies that deleted source content is absent from FTS rather than assuming the broader natural-language fallback must return zero unrelated-but-overlapping hits. No production retrieval behavior is changed by this test correction.
+
+This correction requires fresh exact-head Standard CI and Host Runtime results. The previous CI failure remains recorded and is not treated as a pass. PR #126 and #112 remain Draft/Open/unmerged; main unchanged.
+
+
+## 6.69 Architecture ownership matrix and design-document status reconciliation (2026-12-16)
+
+Added the explicit source-of-truth / derived-projection ownership matrix in `docs/ARCHITECTURE_BOUNDARIES_AUDIT.md` for Job, SessionEvent, DAG Step, Delegation, Artifact, and Memory projection. The matrix names primary writers, readers, recovery owners, and retention/deletion owners, and records the invariants that prevent derived projections from becoming lifecycle or replay authorities.
+
+Reconciled current status summaries in the domain design documents:
+- `MEMORY_RAW_RAG.md`: Artifact V1 archive/read/metadata-search now exists in the cumulative candidate; its body is not yet a source for Agent `memory_search`. Retrieval smoke metrics exist, but real labelled-task evaluation remains open.
+- `DYNAMIC_ORCHESTRATION.md`: invocation-scoped `list_agents` is present in the candidate; it is metadata discovery, not authorization. ExecutionView and browser task surfaces are candidate implementation, not final product acceptance.
+- `PLUGIN_ISOLATION.md`: process-level plugin isolation implementation is distinguished from the still-unimplemented wasm design. Historical “zero infrastructure” wording is explicitly time-scoped to the original design review.
+- `MULTI_AGENT_RUNTIME_V1.md`: current candidate implementation is distinguished from final real-provider/user acceptance; scope remains single-parent and single-level.
+
+PR #126's retention regression test was corrected in code commit `65d3268e917de139aa6ff8205a7b64065a33b25d`: it now queries a unique token that exists only in the pruned event, avoiding a false failure caused by the intentionally broader strict-first/pairwise lexical fallback matching a different surviving event. This changes only the test fixture/assertion, not production retrieval semantics. Exact-head Standard CI run `49675125561` on code SHA `65d3268e917de139aa6ff8205a7b64065a33b25d` completed SUCCESS: Go formatting/Vet/race tests, command build, Chromium browser E2E, PR54/PR106 merge-tree audit, and all six cross-builds passed. Exact-head Host Runtime run `49675125155`: Linux Bubblewrap SUCCESS; macOS Seatbelt remains QUEUED at this update. The host-runtime matrix is not yet fully green.
+
+PR #126 and #112 remain Draft/Open/unmerged; main unchanged. Real external Provider, operational crash/side-effect, Artifact-body retrieval policy, and final multi-Agent user acceptance remain separate gates.
+
+## 6.70 Artifact-to-Memory retrieval policy decision (2026-12-16)
+
+Added `docs/ARTIFACT_MEMORY_RETRIEVAL_POLICY.md` before implementation. Decision: Artifact capture does not imply content indexing; default remains metadata-only. Only explicitly opted-in, workspace-scoped, supported UTF-8 text artifacts may be indexed, with a 256 KiB initial extraction ceiling, redaction before projection, typed Artifact provenance, bounded excerpts, transactional revoke/delete, and deterministic rebuild. Binary/unknown formats, sensitive credential files, crawling, OCR, embeddings, and vector databases remain out of scope for the first slice.
+
+The policy requires a separate Artifact projection; it explicitly forbids synthetic SessionEvent IDs or reuse of the event projection as an Artifact authority. Agent `memory_search` integration is gated on typed mixed-source evidence results, workspace-isolation tests, deletion/rebuild tests, and labelled mixed-source retrieval evaluation. No Artifact body indexing code has been added yet.
+
+
+## 6.71 Executor host runtime acceptance completed on exact candidate SHA (2026-12-16)
+
+The previously queued macOS Seatbelt job has now completed. For exact code head `65d3268e917de139aa6ff8205a7b64065a33b25d`:
+
+- Standard CI run `49675125561`: SUCCESS.
+- Executor Host Runtime run `49675125155`: SUCCESS; Linux Bubblewrap and macOS Seatbelt jobs both completed successfully.
+- PR #126 remains Draft/Open/unmerged, based on `test/executor-host-runtime-acceptance`; main remains untouched.
+
+This closes the candidate's current CI and host-runtime automation gates. It does not close live external Provider behavior, end-to-end multi-Agent task quality, Artifact-to-Memory implementation, or final user acceptance. No code changes were made for this status update.
+
+## 6.72 Artifact retrieval implementation seams from code inspection (2026-12-16)
+
+Inspected the current code-level integration points before implementation. The existing `api.MemoryHit` / `MemorySearcher.Search` contract is SessionEvent-shaped, and `plugins/pack/memory/context.go` performs neighboring SessionEvent expansion. Artifact retrieval must therefore introduce typed evidence provenance and must not synthesize EventIDs or event context for Artifact hits. Existing Artifact `media_type` is currently always written as `application/octet-stream`, so it cannot safely determine text eligibility; use content validation plus conservative filename/type rules. The Artifact schema currently has no indexing opt-in or policy version; add default-off opt-in metadata separately from immutable provenance. The policy document now records these constraints and recommends schema/API tests before projection implementation.
+
+Current decision: no code integration yet. The next code slice starts with typed evidence + default-off indexing metadata, then redaction/projection/delete/rebuild, and only then `memory_search` mixed-source response assembly. This order avoids accidentally treating Artifact as a SessionEvent or making capture implicitly searchable.
+
+
+## 6.73 Artifact Memory phase 1: typed evidence and default-off opt-in (2026-12-16)
+
+Implemented the first constrained code slice on PR #126: API-level typed evidence (`session_event` vs `artifact`), stable source ID, an Artifact provenance envelope, and an explicit per-Ref indexing policy table keyed by workspace + ref. Missing policy rows are default-off; normal Artifact capture does not create an opt-in. Store methods support workspace-scoped enable/revoke/query and reject missing/cross-workspace refs. Existing SessionEvent search now populates the typed source kind and source ID without changing its query semantics.
+
+Added tests for default-off after capture, explicit enable/revoke with policy-version tracking, rejection of missing/cross-workspace refs, and typed SessionEvent adapter provenance. The exact code head `23805c84d68adbe2d7f65173b54941d94d37126b` passed Standard CI run `49677276153`: format, Vet, full race suite, command build, Chromium browser E2E, all six cross-builds, and merge-tree audit. Host Runtime run `49677276167`: Linux Bubblewrap passed; macOS Seatbelt is still queued. The phase 1 code/tests are Standard-CI validated; the full host-runtime matrix remains pending.
+
+Not implemented in this slice: Artifact text extraction, redaction, separate Artifact content projection, deletion/rebuild, or mixed-source Agent `memory_search`. Those remain the next steps after CI validates the contract and migration.
+
+
+## 6.74 Artifact Memory phase 2: bounded redacted projection (2026-12-16)
+
+Added a separate Artifact search projection and FTS5 index on PR #126. Rebuild is explicit and workspace-scoped; only refs with explicit opt-in policy are considered. Each candidate is capped at 256 KiB, must pass source-path + filename extension allowlists, must be valid UTF-8 without NUL bytes, and is rejected when it resides in sensitive directories or uses credential-like filenames. Blob SHA-256 is verified before the redacted text is persisted. `artifact_blobs.media_type` is not trusted for eligibility.
+
+Projection rows preserve workspace ID, Ref ID, Blob SHA-256, source path/name, and policy version. Insert/update/delete triggers maintain the separate FTS index. Policy changes invalidate the projection transactionally; Ref deletion cascades to projection and FTS cleanup; rebuild replaces only the selected workspace. Tests cover default-off, redaction, unsupported/binary/oversize inputs, workspace isolation, repeat rebuild, policy revocation, and Ref deletion.
+
+Exact code head `e317987520f64ea1489ad5015e4852bcd03ff5c8` has passed formatting and Vet; the full race suite, browser E2E, cross-builds and host-runtime matrix are still running. Do not mark phase 2 validated until exact-head workflows complete. Artifact query/ranking API and mixed-source `memory_search` integration remain the next implementation slice.
+
+
+Workflow progress update for phase 2 code head `e317987520f64ea1489ad5015e4852bcd03ff5c8`: formatting, Vet, Chromium browser E2E, all six cross-builds, merge-tree audit, and Linux Bubblewrap have passed. The Go race suite is still running; macOS Seatbelt remains queued. Full validation remains pending.
+
+CI correction/retry for Artifact Memory phase 2: exact-head Standard CI at `e317987520f64ea1489ad5015e4852bcd03ff5c8` failed only in the new FTS5 test query because a hyphenated query sample was interpreted as FTS syntax. Replaced it with an alphanumeric literal sample in fix commit `004cf10f7927fca2844dfb79e7948d767f843dd8`. New exact-head Standard CI run `49678937357` and Host Runtime run `49678937326` are running. Validation remains pending.
+
+Host Runtime retry result for code head `004cf10f7927fca2844dfb79e7948d767f843dd8`: both Linux Bubblewrap and macOS Seatbelt passed. Standard CI has passed formatting and Vet; the race suite is still running, while browser E2E and remaining cross-build jobs are in progress. The previous FTS test-query failure is corrected in this head.
