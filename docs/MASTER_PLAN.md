@@ -1162,7 +1162,8 @@ This ledger supplements, rather than replaces, the phase checklist and detailed 
 - [x] Exact PR #126 head `fcc67b21468270b5ee759d1040fb58d0204b6647`: standard CI run [49487109110](https://github.com/thkx/loom/actions/runs/49487109110) passed all 8 jobs (Go checks/race, Chromium E2E, six platform cross-builds).
 - [x] Exact PR #126 head: real host-runtime run [49487109115](https://github.com/thkx/loom/actions/runs/49487109115) passed both Linux bubblewrap and macOS Seatbelt acceptance jobs.
 - [x] SHA ledger refreshed: PR #125 is retained as a verified but superseded #106-based candidate; PR #126 is the current verified cumulative candidate (35 commits ahead / 0 behind its PR #122 base).
-- [ ] Remaining before mainline integration: reconcile App/CLI call paths against this cumulative tree, run the broad end-to-end regression matrix, and complete live external-provider multi-agent acceptance. No external credentials are assumed by CI.
+- [x] Scope review: Artifact V1 is currently a Store-level contract; App and CLI expose no Artifact capture/read workflow. Do not add speculative UI/CLI surfaces to the storage convergence PR. Track a deliberate user-facing capture/read workflow as a later product/API phase.
+- [ ] Remaining before mainline integration: run the broad cross-module end-to-end regression matrix and complete live external-provider multi-agent acceptance. No external credentials are assumed by CI.
 - [ ] Review the complete final diff and migration compatibility once more before any merge decision. All candidates remain Draft/unmerged pending explicit approval.
 
 **P0 Runtime + Memory + Artifact status: CUMULATIVE CANDIDATE VERIFIED — 8/8 STANDARD CI + 2/2 REAL HOST SANDBOX ACCEPTANCE PASSED; APP/CLI AND LIVE PROVIDER ACCEPTANCE STILL OPEN.**
