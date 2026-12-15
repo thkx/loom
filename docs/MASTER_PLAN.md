@@ -1639,3 +1639,20 @@ The complete closed-PR API snapshot contains 22 closed PRs: 4 merged (#1–#4) a
 This closes the **first-pass inventory** of the 18 closed-unmerged PRs, not the entire semantic audit. The four delegation PRs still need assertion-level edge-case comparison, and the 104 open PRs still require relevance/stacking analysis. No PR was merged or closed and no branch was deleted.
 
 PR #126 code head at this update: `4ba53311d516344e74350367d20a361dcb63c782`. Exact-head Standard CI `49582391132` has format, Vet, browser E2E, merge-tree audit, and six cross-builds successful; race detector is still running and command builds are pending. Host Runtime `49582391284` has Linux Bubblewrap successful and macOS Seatbelt queued. No exact-head full pass is claimed.
+
+
+## 6.49 Open event-log, trace privacy, and SQLite reliability PR audit (2026-12-16)
+
+First-pass source/test comparison against PR #126 exact code head `4ba53311d516344e74350367d20a361dcb63c782`:
+
+| PR | Scope | Candidate disposition |
+|---|---|---|
+| #109 | Duplicate attempt-start/result replay events | All 3 added regression tests present; fail-closed replay preserved. |
+| #111 | Empty/duplicate model tool-call IDs | Both added regression tests present; ambiguous ID lists rejected. |
+| #110 | Concurrent JobEnd single-winner behavior | Regression test present. |
+| #107 | Legacy session-event migration reopen/retry | Both migration tests present. |
+| #105/#108 | Trace privacy boundary | #108 explicitly consolidates #105 and adds exporter panic/fallback-ID hardening; candidate contains both privacy behavior and #108 additions. |
+
+No missing regression test was found in this subset. Treat #105/#108 as one consolidated privacy lineage, not two independent ports. This is source/test audit only; current-head CI is not complete and no real Provider/multi-Agent acceptance is implied. Full open-PR review remains in progress.
+
+Ledger detail commit: 8a24fac175ad3d00843202041fce9a683eed450e.
