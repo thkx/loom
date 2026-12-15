@@ -161,8 +161,8 @@ func (s *Store) ImportArtifactArchive(
 		return empty, fmt.Errorf("prepare artifact step insert: %w", err)
 	}
 	defer stepInsert.Close()
-	rawEventInsert, err := tx.PrepareContext(ctx, `INSERT INTO session_events(id,session_id,seq,kind,ts,payload)
-		VALUES(?,?,?,?,?,?)`)
+	rawEventInsert, err := tx.PrepareContext(ctx, `INSERT INTO session_events(id,session_id,seq,kind,ts,payload,trace_id,span_id)
+		VALUES(?,?,?,?,?,?,?,?)`)
 	if err != nil {
 		return empty, fmt.Errorf("prepare artifact event insert: %w", err)
 	}
@@ -229,6 +229,7 @@ func (s *Store) ImportArtifactArchive(
 				return appendEventTxPrepared(ctx, rawEventInsert, projectionInsert, eventlog.Row{
 					ID: event.EventID, SessionID: event.SessionID, Seq: event.Seq,
 					Kind: event.Kind, Time: time.UnixMilli(event.TimeMS),
+					TraceID: event.TraceID, SpanID: event.SpanID,
 					Payload: string(payloadBytes.Bytes()),
 				})
 			case "artifact_blob":
