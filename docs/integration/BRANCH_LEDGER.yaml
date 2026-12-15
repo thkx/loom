@@ -437,7 +437,7 @@ entries:
       included_parent_candidate:
         pr: 124
         sha: 44828b3ae567484735251836a19d26b00169548b
-      candidate_sha: f24d1fdfba1d8ac33371b25cd4ebb62bb614dd63
+      candidate_sha: d57b63a7758d93a7015886a7f5877a7366ad66e1
       added_paths:
         - plugins/store/sqlite/artifact.go
         - plugins/store/sqlite/artifact_export_v4.go
@@ -455,6 +455,9 @@ entries:
         - plugins/store/sqlite/artifact_search_test.go
         - plugins/store/sqlite/artifact_test.go
         - plugins/store/sqlite/artifact_dag_lifecycle_test.go
+        - kernel/eventlog/session_owner.go
+        - plugins/store/sqlite/artifact_import_helpers.go
+        - plugins/store/sqlite/memory_import_validate.go
         - plugins/store/sqlite/immediate_tx.go
         - plugins/store/sqlite/immediate_tx_test.go
         - plugins/store/sqlite/memory_retention.go
@@ -470,12 +473,25 @@ entries:
         - "Runtime steps.generation and trace-correlation columns are retained; Artifact StepID remains logical-slot provenance, not generation provenance."
         - "SavePlan deletion of an Artifact-referenced Step fails closed via SQLite trigger; regression asserts transaction rollback and absence of the replacement dag_plans marker."
     evidence:
-      exact_head_ci_run: 49482348576
+      exact_head_ci_run: 49483376881
       exact_head_ci_status_at_update: in_progress
       exact_head_ci_jobs_expected: 8
+      earlier_ci_runs:
+        - run: 49482348576
+          result: failure
+          cause: "Missing Runtime-compatible archive support helpers; first integration attempt."
+        - run: 49482655949
+          result: failure
+          cause: "Added import helpers; remaining Memory archive metadata compatibility was missing."
+        - run: 49482868560
+          result: cancelled
+          cause: "Superseded after adding execution_mode to the shared archive Job record."
+        - run: 49483040222
+          result: cancelled
+          cause: "Superseded after final provenance-guard and purge-order test reconciliation."
       compare_to_runtime_base:
         status: ahead
-        commits_ahead: 32
+        commits_ahead: 41
         commits_behind: 0
     status: IN_PROGRESS
     limitations:
