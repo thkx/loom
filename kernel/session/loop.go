@@ -214,10 +214,11 @@ func (a *Agent) execAllWithValidator(ctx context.Context, sess *Session, calls [
 		if act, _ := a.Gate.Decide(tc.Function.Name, json.RawMessage(tc.Function.Arguments)); act == api.Confirm {
 			serial = true
 		}
-		// Irreversible tools are serialized with the rest of the model tool round.
-		// This prevents a delegation launch from racing unrelated side effects in
-		// the same assistant response.
-		if tool := a.Tools[tc.Function.Name]; tool != nil && tool.Irreversible {
+		tool := a.Tools[tc.Function.Name]
+		// Only explicitly read-only tools may share a concurrent model tool round.
+		// Allow is an approval policy, not a guarantee that a tool has no side effects.
+		// Unknown and non-read-only tools therefore serialize conservatively.
+		if tool == nil || !tool.ReadOnly || tool.Irreversible {
 			serial = true
 		}
 	}
