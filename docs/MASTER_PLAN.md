@@ -1984,3 +1984,9 @@ Reconciled current status summaries in the domain design documents:
 PR #126's retention regression test was corrected in code commit `65d3268e917de139aa6ff8205a7b64065a33b25d`: it now queries a unique token that exists only in the pruned event, avoiding a false failure caused by the intentionally broader strict-first/pairwise lexical fallback matching a different surviving event. This changes only the test fixture/assertion, not production retrieval semantics. Exact-head CI run `49675125561` and Host Runtime run `49675125155` are pending/in progress; no pass is claimed until both exact-head workflows complete.
 
 PR #126 and #112 remain Draft/Open/unmerged; main unchanged. Real external Provider, operational crash/side-effect, Artifact-body retrieval policy, and final multi-Agent user acceptance remain separate gates.
+
+## 6.70 Artifact-to-Memory retrieval policy decision (2026-12-16)
+
+Added `docs/ARTIFACT_MEMORY_RETRIEVAL_POLICY.md` before implementation. Decision: Artifact capture does not imply content indexing; default remains metadata-only. Only explicitly opted-in, workspace-scoped, supported UTF-8 text artifacts may be indexed, with a 256 KiB initial extraction ceiling, redaction before projection, typed Artifact provenance, bounded excerpts, transactional revoke/delete, and deterministic rebuild. Binary/unknown formats, sensitive credential files, crawling, OCR, embeddings, and vector databases remain out of scope for the first slice.
+
+The policy requires a separate Artifact projection; it explicitly forbids synthetic SessionEvent IDs or reuse of the event projection as an Artifact authority. Agent `memory_search` integration is gated on typed mixed-source evidence results, workspace-isolation tests, deletion/rebuild tests, and labelled mixed-source retrieval evaluation. No Artifact body indexing code has been added yet.
