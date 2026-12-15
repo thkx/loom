@@ -559,9 +559,9 @@ entries:
       previous_standard_ci_run: 49487109110
       previous_host_runtime_run: 49487109115
       exact_head_ci_run: 49489659699
-      exact_head_ci_status_at_update: pending
+      exact_head_ci_status_at_update: in_progress
       host_runtime_run: 49489659705
-      host_runtime_status_at_update: pending
+      host_runtime_status_at_update: success
       standard_ci_jobs_expected: 8
       host_runtime_jobs_expected: 2
     status: STAGED
