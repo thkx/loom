@@ -668,7 +668,7 @@ func (s *Store) SavePlan(job string, plan []dag.PlanStep) error {
 	}
 	type existingStep struct {
 		id, agent, input, dependsOnFormat, status string
-		dependsOn sql.NullString
+		dependsOn                                 sql.NullString
 	}
 	var existing []existingStep
 	for rows.Next() {
