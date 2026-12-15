@@ -560,10 +560,10 @@ entries:
       previous_host_runtime_run: 49487109115
       previous_failed_standard_ci_run: 49489659699
       previous_host_runtime_run: 49489659705
-      exact_head_ci_run: null
-      exact_head_ci_status_at_update: awaiting_new_run
-      host_runtime_run: null
-      host_runtime_status_at_update: awaiting_new_run
+      exact_head_ci_run: 49490271201
+      exact_head_ci_status_at_update: in_progress
+      host_runtime_run: 49490266941
+      host_runtime_status_at_update: in_progress
       standard_ci_jobs_expected: 8
       host_runtime_jobs_expected: 2
     status: STAGED
