@@ -1,6 +1,6 @@
 # Artifact-to-Memory Retrieval Policy
 
-Status: architecture decision for the next implementation slice; not yet implemented.
+Status (2026-12-16): policy accepted; typed evidence contract and default-off per-Ref opt-in are implemented in the PR #126 candidate. Artifact text extraction/projection and mixed-source retrieval are not implemented.
 Date: 2026-12-16
 
 ## Decision
@@ -69,3 +69,16 @@ The current code has three concrete constraints that shape the first slice:
 3. The current Artifact schema has no indexing opt-in or content-policy version. Add explicit per-Ref opt-in/policy metadata with a default-off migration. Keep this metadata separate from immutable provenance fields, or add a separate indexing-policy table keyed by workspace + Ref ID if that keeps Artifact provenance immutable.
 
 Recommended first coding order: add schema/API contract and tests for default-off + typed evidence; add deterministic text eligibility/redaction/projection and delete/rebuild; only then adapt the `memory_search` response assembly and run mixed-source evaluation. Keep the existing event-only search semantics and context expansion unchanged for existing callers.
+
+
+## Implementation progress
+
+Completed in PR #126 candidate (not yet accepted as final product code):
+
+- Added `api.MemoryEvidenceKind` with distinct `session_event` and `artifact` values.
+- Added `api.ArtifactMemoryEvidence` so Artifact provenance has a typed shape and does not require synthetic EventID/SessionID values.
+- Existing SessionEvent search adapter now marks results as `session_event` and sets `SourceID` to the authoritative event ID.
+- Added `artifact_memory_index_policy`, keyed by workspace + Artifact Ref, with explicit enabled state and positive policy version. No row means default-off; ordinary capture does not create a policy row.
+- Added workspace-scoped enable/revoke/query methods. A missing or cross-workspace Ref cannot be opted in.
+
+Still outstanding: extraction/type/size eligibility, redaction and separate Artifact text projection, transactional projection deletion/rebuild, typed mixed-source ranking/response assembly, and mixed-source retrieval evaluation. CI for the current code head must pass before this slice is considered validated.
