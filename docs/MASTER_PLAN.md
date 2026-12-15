@@ -2007,3 +2007,12 @@ This closes the candidate's current CI and host-runtime automation gates. It doe
 Inspected the current code-level integration points before implementation. The existing `api.MemoryHit` / `MemorySearcher.Search` contract is SessionEvent-shaped, and `plugins/pack/memory/context.go` performs neighboring SessionEvent expansion. Artifact retrieval must therefore introduce typed evidence provenance and must not synthesize EventIDs or event context for Artifact hits. Existing Artifact `media_type` is currently always written as `application/octet-stream`, so it cannot safely determine text eligibility; use content validation plus conservative filename/type rules. The Artifact schema currently has no indexing opt-in or policy version; add default-off opt-in metadata separately from immutable provenance. The policy document now records these constraints and recommends schema/API tests before projection implementation.
 
 Current decision: no code integration yet. The next code slice starts with typed evidence + default-off indexing metadata, then redaction/projection/delete/rebuild, and only then `memory_search` mixed-source response assembly. This order avoids accidentally treating Artifact as a SessionEvent or making capture implicitly searchable.
+
+
+## 6.73 Artifact Memory phase 1: typed evidence and default-off opt-in (2026-12-16)
+
+Implemented the first constrained code slice on PR #126: API-level typed evidence (`session_event` vs `artifact`), stable source ID, an Artifact provenance envelope, and an explicit per-Ref indexing policy table keyed by workspace + ref. Missing policy rows are default-off; normal Artifact capture does not create an opt-in. Store methods support workspace-scoped enable/revoke/query and reject missing/cross-workspace refs. Existing SessionEvent search now populates the typed source kind and source ID without changing its query semantics.
+
+Added tests for default-off after capture, explicit enable/revoke with policy-version tracking, rejection of missing/cross-workspace refs, and typed SessionEvent adapter provenance. The candidate code head at the time of this update is `25ec88dc24e59158eee1d535c6a80d1285e8c1fa`; exact-head CI has been queued/in progress, so these tests are not yet declared passing.
+
+Not implemented in this slice: Artifact text extraction, redaction, separate Artifact content projection, deletion/rebuild, or mixed-source Agent `memory_search`. Those remain the next steps after CI validates the contract and migration.
