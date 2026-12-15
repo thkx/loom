@@ -1503,3 +1503,16 @@ Completed source/test-inventory comparison for the seven custom test blobs paire
 This completes the source-level inventory of all fourteen custom shared-path blobs (seven core implementation files and seven paired test files). No additional concrete code defect was established in this pass. One explicit regression-test-equivalence question remains around the PR #54 changed/reintroduced StepID generation test and the new ledger/stable-slot semantics; it must be resolved before declaring the semantic audit fully closed.
 
 P0 remains IN_PROGRESS for that test-equivalence check and the still-unexecuted isolated Git three-way merge-tree. Exact-head CI evidence remains Standard CI `49545987318` SUCCESS and Host Runtime `49545986719` SUCCESS on code SHA `7d1d82a319ee081a0c36760a0c0dd0773391890c`. No PR/main merge was performed.
+
+
+## 6.42 Close StepID reuse regression-test gap (2026-12-15)
+
+The follow-up search found that the new Artifact lifecycle test covered a stable logical StepID across a changed definition, but did not explicitly cover deletion followed by reintroduction of the same StepID. The older PR #54 test `TestSavePlanPreservesGenerationAcrossChangedAndReintroducedIDs` was therefore not treated as equivalent coverage.
+
+Added a focused regression test to PR #126:
+- Test: `TestSavePlanPreservesGenerationWhenStepIDIsRemovedAndReintroduced` in `plugins/store/sqlite/dag_plan_atomic_test.go`.
+- It saves generation 0, removes the non-terminal StepID from the active plan, reintroduces that ID with a new definition, asserts generation 1 and pending state, then verifies a stale generation-0 write is rejected.
+- Code commit / current candidate SHA: `f859813813d96d6d41ba55a72a3435adbc27cae0`.
+- Exact-head Standard CI run `49552907663` is in progress; Host Runtime run `49552907608` is queued. The previous SHA's green CI must not be reused as proof for this new head.
+
+This closes the identified test-equivalence gap at source level, pending exact-head CI. P0 still requires an actual isolated Git three-way merge-tree. PR #126 remains Draft/Open/unmerged; PR #112 remains Draft/Open/unmerged; main unchanged.
