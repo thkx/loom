@@ -223,3 +223,52 @@ func TestExportWorkspaceRejectsInvalidExecutionMode(t *testing.T) {
 		t.Fatalf("expected exporter to reject unimportable execution mode, got %v", err)
 	}
 }
+
+func TestExportWorkspacePreservesArchiveExecutionMode(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "export-archive.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	for _, job := range []struct {
+		id   string
+		mode string
+	}{
+		{id: "job-export-live", mode: "live"},
+		{id: "job-export-archive", mode: "archive"},
+	} {
+		if err := store.JobStart(job.id, "task "+job.id, "workspace-a", "/work/workspace-a"); err != nil {
+			t.Fatalf("create job %s: %v", job.id, err)
+		}
+		if _, err := store.DB.Exec("UPDATE jobs SET execution_mode=? WHERE id=?", job.mode, job.id); err != nil {
+			t.Fatalf("set execution mode for %s: %v", job.id, err)
+		}
+	}
+
+	var output bytes.Buffer
+	if _, err := store.ExportWorkspace(context.Background(), "workspace-a", "/work/workspace-a", &output); err != nil {
+		t.Fatalf("export workspace: %v", err)
+	}
+
+	var modes = map[string]string{}
+	for _, line := range strings.Split(strings.TrimSpace(output.String()), "\n") {
+		var record struct {
+			Type string `json:"type"`
+			Job struct {
+				ID            string `json:"id"`
+				ExecutionMode string `json:"execution_mode"`
+			} `json:"job"`
+		}
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			t.Fatalf("decode export record: %v", err)
+		}
+		if record.Type == "job" {
+			modes[record.Job.ID] = record.Job.ExecutionMode
+		}
+	}
+	if modes["job-export-live"] != "live" || modes["job-export-archive"] != "archive" {
+		t.Fatalf("execution modes were not preserved: %+v", modes)
+	}
+}
+
