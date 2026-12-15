@@ -201,7 +201,7 @@ loom [-env loom.env] worker [-db loom.db] [-workdir .] [-submit 127.0.0.1:8788] 
   loom [-env loom.env] ask [-ctl :8787] [list]                 # 列出 agent 正在等回答的问题
   loom [-env loom.env] ask [-ctl :8787] <question_id> "回答内容"
   loom [-env loom.env] ope [-route code] [-days 30] [-lambda 0.3,0.5] [-strong M] [-cheap M] [-db loom.db]
-  loom [-env loom.env] memory export [-db loom.db] [-workdir .] [-out loom-memory.jsonl]
+  loom [-env loom.env] memory export [-db loom.db] [-workdir .] [-out loom-memory.jsonl]\n  loom [-env loom.env] memory prune-events -before <RFC3339> [-db loom.db] [-workdir .] [ -apply ]
        # 离线评估：用已经积累的决策日志回答"换一个选模型策略，奖励会怎么变"，见下方说明
 
 -env 指定配置文件路径，默认 loom.env；也可以直接用 export 设置环境变量，两者可以混用，
@@ -640,6 +640,8 @@ func cmdMemory(args []string) {
 		err = cmdMemoryExport(args[1:])
 	case "import":
 		err = cmdMemoryImport(args[1:])
+	case "prune-events":
+		err = cmdMemoryPruneEvents(args[1:])
 	default:
 		usage()
 		os.Exit(1)
@@ -647,6 +649,57 @@ func cmdMemory(args []string) {
 	if err != nil {
 		fatal(err)
 	}
+}
+
+
+// cmdMemoryPruneEvents previews workspace-scoped event retention by default.
+// Permanent deletion requires the explicit -apply flag.
+func cmdMemoryPruneEvents(args []string) error {
+	fs := flag.NewFlagSet("memory prune-events", flag.ExitOnError)
+	dbPath := fs.String("db", "loom.db", "SQLite 数据库文件路径")
+	workDir := fs.String("workdir", "", "要清理的工作区，默认当前目录")
+	beforeText := fs.String("before", "", "保留截止时间（RFC3339）；更早的 session events 将被清理")
+	apply := fs.Bool("apply", false, "执行永久删除；默认只预览，不修改数据")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return fmt.Errorf("memory prune-events 不接受额外参数: %v", fs.Args())
+	}
+	if strings.TrimSpace(*beforeText) == "" {
+		return errors.New("必须指定 -before RFC3339")
+	}
+	before, err := time.Parse(time.RFC3339, *beforeText)
+	if err != nil {
+		return fmt.Errorf("解析 -before 失败（需要 RFC3339 时间及明确时区）: %w", err)
+	}
+	workspacePath, workspaceID, err := resolveWorkspace(*workDir)
+	if err != nil {
+		return err
+	}
+	store, err := sqlite.Open(*dbPath)
+	if err != nil {
+		return fmt.Errorf("打开 Loom 数据库失败: %w", err)
+	}
+	defer store.Close()
+	if !*apply {
+		preview, err := store.PreviewSessionEventRetention(context.Background(), workspaceID, before)
+		if err != nil {
+			return fmt.Errorf("预览 session event 清理失败: %w", err)
+		}
+		fmt.Fprintf(os.Stderr, "DRY RUN：workspace=%s path=%s before=%s，匹配 %d 条可清理的 session events；未删除任何数据。\\n",
+			workspaceID, workspacePath, before.Format(time.RFC3339), preview.Events)
+		fmt.Fprintln(os.Stderr, "仅清理非运行中且没有未完成 DAG step 的 job 历史；无法确认 workspace 归属的 orphan events 不会删除。确认范围后添加 -apply 才会永久删除 raw events 及其派生检索索引。")
+		return nil
+	}
+	deleted, err := store.PruneSessionEventsBefore(context.Background(), workspaceID, before)
+	if err != nil {
+		return fmt.Errorf("清理 session events 失败: %w", err)
+	}
+	fmt.Fprintf(os.Stderr, "已清理 workspace=%s path=%s before=%s：删除 %d 条可清理的 session events。\\n",
+		workspaceID, workspacePath, before.Format(time.RFC3339), deleted)
+	fmt.Fprintln(os.Stderr, "注意：jobs、steps、facts、usage 和用户自行创建的 exports/backups 未被删除。")
+	return nil
 }
 
 func cmdMemoryImport(args []string) error {
