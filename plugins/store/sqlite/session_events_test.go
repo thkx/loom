@@ -1,6 +1,7 @@
 package sqlite
 
 import (
+	"errors"
 	"context"
 	"database/sql"
 	"fmt"
@@ -407,5 +408,175 @@ func TestAppendEventRollsBackRawEventWhenProjectionWriteFails(t *testing.T) {
 	}
 	if projectionCount != 1 {
 		t.Fatalf("successful retry produced %d projections, want 1", projectionCount)
+	}
+}
+
+func TestOpenRejectsLegacyDuplicateSessionSequencesWithoutDeletingRows(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy-duplicates.db")
+	st, err := Open(path)
+	if err != nil {
+		t.Fatalf("open initial store: %v", err)
+	}
+	if _, err := st.DB.Exec("DROP INDEX idx_session_events_session_seq_unique"); err != nil {
+		st.Close()
+		t.Fatalf("drop unique index to simulate legacy database: %v", err)
+	}
+	for _, row := range []eventlog.Row{
+		{ID: "legacy-a", SessionID: "legacy-job", Seq: 2, Kind: "user_input", Payload: "{}"},
+		{ID: "legacy-b", SessionID: "legacy-job", Seq: 2, Kind: "model_call", Payload: "{}"},
+	} {
+		if _, err := st.DB.Exec("INSERT INTO session_events(id,session_id,seq,kind,ts,payload) VALUES(?,?,?,?,?,?)",
+			row.ID, row.SessionID, row.Seq, row.Kind, 1, row.Payload); err != nil {
+			st.Close()
+			t.Fatalf("insert legacy duplicate: %v", err)
+		}
+	}
+	if err := st.Close(); err != nil {
+		t.Fatalf("close legacy store: %v", err)
+	}
+	reopened, err := Open(path)
+	if err == nil {
+		reopened.Close()
+		t.Fatal("expected legacy duplicate sequence to block startup")
+	}
+	if !strings.Contains(err.Error(), "session event sequence integrity conflict") {
+		t.Fatalf("expected actionable integrity error, got %v", err)
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatalf("open legacy DB for preservation check: %v", err)
+	}
+	defer db.Close()
+	var count int
+	if err := db.QueryRow("SELECT COUNT(*) FROM session_events WHERE session_id=? AND seq=?",
+		"legacy-job", 2).Scan(&count); err != nil {
+		t.Fatalf("count preserved legacy events: %v", err)
+	}
+	if count != 2 {
+		t.Fatalf("legacy rows were changed or removed: got %d, want 2", count)
+	}
+}
+
+func TestAppendEventPreparedHonorsContextCancellation(t *testing.T) {
+	st := newTestStore(t)
+	tx, err := st.DB.Begin()
+	if err != nil {
+		t.Fatalf("begin transaction: %v", err)
+	}
+	defer tx.Rollback()
+
+	raw, err := tx.Prepare(`INSERT INTO session_events(id,session_id,seq,kind,ts,payload)
+		VALUES(?,?,?,?,?,?)`)
+	if err != nil {
+		t.Fatalf("prepare raw event insert: %v", err)
+	}
+	defer raw.Close()
+	projection, err := tx.Prepare(`INSERT INTO session_event_search_projection(rowid,event_id,session_id,kind,payload)
+		VALUES(?,?,?,?,?)`)
+	if err != nil {
+		t.Fatalf("prepare projection insert: %v", err)
+	}
+	defer projection.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err = appendEventTxPrepared(ctx, raw, projection, eventlog.Row{
+		ID: "cancelled-event", SessionID: "job-cancelled", Seq: 0,
+		Kind: "user_input", Payload: `{"text":"must not persist"}`,
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+	var count int
+	if err := tx.QueryRow("SELECT COUNT(*) FROM session_events WHERE id=?", "cancelled-event").Scan(&count); err != nil {
+		t.Fatalf("count raw event: %v", err)
+	}
+	if count != 0 {
+		t.Fatalf("cancelled event was inserted: count=%d", count)
+	}
+}
+
+func TestAppendEventRollsBackRawWhenProjectionInsertFails(t *testing.T) {
+	st := newTestStore(t)
+	if _, err := st.DB.Exec(`CREATE TRIGGER reject_search_projection
+		BEFORE INSERT ON session_event_search_projection
+		BEGIN
+			SELECT RAISE(ABORT, 'projection rejected');
+		END`); err != nil {
+		t.Fatalf("create projection failure trigger: %v", err)
+	}
+
+	ev := eventlog.Row{
+		ID: "projection-failure-event", SessionID: "job-projection-failure",
+		Seq: 0, Kind: "user_input", Payload: `{"text":"atomicity"}`,
+	}
+	if err := st.AppendEvent(ev); err == nil {
+		t.Fatal("expected projection insert failure")
+	}
+	var rawCount, projectionCount int
+	if err := st.DB.QueryRow("SELECT COUNT(*) FROM session_events WHERE id=?", ev.ID).Scan(&rawCount); err != nil {
+		t.Fatalf("count raw events: %v", err)
+	}
+	if err := st.DB.QueryRow("SELECT COUNT(*) FROM session_event_search_projection WHERE event_id=?", ev.ID).Scan(&projectionCount); err != nil {
+		t.Fatalf("count projections: %v", err)
+	}
+	if rawCount != 0 || projectionCount != 0 {
+		t.Fatalf("partial event persisted after projection failure: raw=%d projection=%d", rawCount, projectionCount)
+	}
+}
+
+func TestAppendEventPreparedRollsBackRawWhenProjectionInsertFails(t *testing.T) {
+	st := newTestStore(t)
+	if _, err := st.DB.Exec(`CREATE TRIGGER reject_prepared_search_projection
+		BEFORE INSERT ON session_event_search_projection
+		BEGIN
+			SELECT RAISE(ABORT, 'prepared projection rejected');
+		END`); err != nil {
+		t.Fatalf("create projection failure trigger: %v", err)
+	}
+
+	tx, err := st.DB.BeginTx(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("begin transaction: %v", err)
+	}
+	defer tx.Rollback()
+	raw, err := tx.PrepareContext(context.Background(), `INSERT INTO session_events(id,session_id,seq,kind,ts,payload) VALUES(?,?,?,?,?,?)`)
+	if err != nil {
+		tx.Rollback()
+		t.Fatalf("prepare raw insert: %v", err)
+	}
+	projection, err := tx.PrepareContext(context.Background(), `INSERT INTO session_event_search_projection(rowid,event_id,session_id,kind,payload) VALUES(?,?,?,?,?)`)
+	if err != nil {
+		raw.Close()
+		tx.Rollback()
+		t.Fatalf("prepare projection insert: %v", err)
+	}
+	ev := eventlog.Row{
+		ID: "prepared-projection-failure-event", SessionID: "job-prepared-projection-failure",
+		Seq: 0, Kind: "user_input", Payload: `{"text":"prepared atomicity"}`,
+	}
+	writeErr := appendEventTxPrepared(context.Background(), raw, projection, ev)
+	if err := raw.Close(); err != nil {
+		t.Fatalf("close raw statement: %v", err)
+	}
+	if err := projection.Close(); err != nil {
+		t.Fatalf("close projection statement: %v", err)
+	}
+	if writeErr == nil {
+		t.Fatal("expected prepared projection insert failure")
+	}
+	if err := tx.Rollback(); err != nil {
+		t.Fatalf("rollback failed transaction: %v", err)
+	}
+
+	var rawCount, projectionCount int
+	if err := st.DB.QueryRow("SELECT COUNT(*) FROM session_events WHERE id=?", ev.ID).Scan(&rawCount); err != nil {
+		t.Fatalf("count raw events: %v", err)
+	}
+	if err := st.DB.QueryRow("SELECT COUNT(*) FROM session_event_search_projection WHERE event_id=?", ev.ID).Scan(&projectionCount); err != nil {
+		t.Fatalf("count projections: %v", err)
+	}
+	if rawCount != 0 || projectionCount != 0 {
+		t.Fatalf("partial prepared event persisted after projection failure: raw=%d projection=%d", rawCount, projectionCount)
 	}
 }
