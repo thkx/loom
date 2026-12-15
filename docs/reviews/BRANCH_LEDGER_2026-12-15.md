@@ -385,3 +385,19 @@ Compared selected patches against PR #126 candidate `de752c303de83eef3652fd58c06
 - #84 configured-workspace queue filtering and worker claim tests present.
 
 Disposition: no confirmed missing current-contract behavior in this subset; one old cancellation assertion is explicitly superseded by the later graceful-drain contract, not silently dropped. Exact-head CI `49585136510`: formatting/Vet, browser E2E, merge-tree, six cross-builds passed; race running, command build pending. Host `49585136488`: Bubblewrap passed, Seatbelt queued.
+
+
+## Open PRs #70–#77 usage/privacy, durable queue submission, and job history (2026-12-16)
+
+Compared patches with PR #126 candidate `de752c303de83eef3652fd58c06ea3f90a207fd9`:
+
+- #70 execution observability/privacy baseline: all added test assertions are represented. `TestExecutionPageRefreshesOnlyRunningJobs` evolved to `TestExecutionPageRefreshesOnlyActiveJobs` as queued/claimed states were introduced; workspace isolation and classifier usage tests are present in the App execution-view suite. Provider usage parsing, safe summaries, public projection privacy, loopback request guards, and verifier usage persistence are present.
+- #71 caller-reserved Job ID validation and durable direct Job lifecycle tests present.
+- #72 durable queue reservation/atomic claim/FIFO listing/recovery availability tests present.
+- #73 reserved Job completion without reinserting duplicate row test present.
+- #74 Worker concurrency/drain, panic handling, Agent selection persistence, and failed-running lifecycle tests present.
+- #75 worker startup/listener integration is represented in current `cmd/loom/main.go` and operations flow; no independent regression test in the patch.
+- #76 submission handler durability, method/payload validation, and queue-failure non-acknowledgement tests present.
+- #77 bounded job history and metadata-only list tests present.
+
+No missing behavior/test found in this subset. One test name change is an intentional lifecycle expansion from running-only to all active states, not lost coverage. Exact-head CI `49585136510`: format/Vet, browser E2E, merge-tree, six cross-builds passed; race running, command build pending. Host `49585136488`: Bubblewrap passed, Seatbelt queued.
