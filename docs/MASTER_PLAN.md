@@ -1583,12 +1583,12 @@ A complete read-only enumeration was performed through GitHub REST pagination:
 
 - Branches: **136** total (page 1: 100; page 2: 36).
 - Pull requests: **126** total (page 1: 100; page 2: 26).
-- PR states: **104 open**, **22 closed**, **0 merged** in this snapshot.
+- PR states: **104 open**, **22 closed** (including **4 merged**), **4 merged total**, and **18 closed-unmerged** in this snapshot.
 - Every one of the 126 PRs maps to a distinct current branch head.
 - The remaining refs are nine non-main branches without a direct PR head, plus `main`. These are not automatically obsolete: some may be base branches, test/provenance anchors, or unsubmitted work.
 - Exact branch-head SHAs, PR numbers, open/closed/draft state, and base-branch relationships are recorded in [`docs/reviews/BRANCH_LEDGER_2026-12-15.md`](reviews/BRANCH_LEDGER_2026-12-15.md).
 
-The ledger is intentionally descriptive. Closed PRs are **not merged** in this snapshot; no branches were deleted, no PRs were closed, and no PR was merged. Branch retirement requires a separate ancestry/tree comparison against the chosen cumulative candidate. In particular, stacked bases must not be treated as independent features or discarded based only on branch age/name.
+The ledger is intentionally descriptive. Of the 22 closed PRs, 4 are merged and 18 are closed-unmerged; no branches were deleted or PRs closed/merged as part of this ledger update. Branch retirement requires a separate ancestry/tree comparison against the chosen cumulative candidate. In particular, stacked bases must not be treated as independent features or discarded based only on branch age/name.
 
 Current candidate verification correction:
 - PR #126 remains Draft/Open/unmerged at `a08ec5f040febaf25d86930514d8ab2872ccb205`.
@@ -1618,4 +1618,4 @@ Current PR #126 candidate:
 - Formatting correction at `183601a6d0005e288f4af9ce38bd11ca7e482545): Standard CI run `49579023178` and Host Runtime run `49579023289` were in progress at the time this entry was written. Exact-head validation remains pending; do not infer success from the previous SHA.
 - PR #112 remains Draft/Open/unmerged. Main remains unchanged. No branch cleanup, PR close, or merge was performed.
 
-P0 update: the nine no-direct-PR refs now have an explicit first-pass content disposition. The remaining P0 work is the much larger semantic review of the 126 PR branches, especially the 22 closed-but-unmerged PRs and stacked/open PRs not represented by the cumulative candidate. The inventory is not full repository integration acceptance.
+P0 update: the nine no-direct-PR refs now have an explicit first-pass content disposition. The remaining P0 work is the much larger semantic review of the 126 PR branches, especially the 18 closed-but-unmerged PRs and stacked/open PRs not represented by the cumulative candidate. The inventory is not full repository integration acceptance.
