@@ -261,6 +261,7 @@ func safeAttribute(key string, value any) (string, any, bool) {
 		"prompt", "completion", "content", "argument", "args", "result", "output",
 		"message", "request", "response", "authorization", "token", "secret",
 		"password", "credential", "private", "payload", "body", "input", "query", "data",
+		"apikey", "accesskey", "cookie",
 	} {
 		if strings.Contains(normalized, sensitive) {
 			return "", nil, false
