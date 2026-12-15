@@ -142,3 +142,72 @@ func TestLoadStepsKeepsLegacyCSVDependencyCompatibility(t *testing.T) {
 		t.Fatalf("legacy CSV dependencies changed during read: %#v", got)
 	}
 }
+
+func TestSavePlanRetainsArtifactLogicalSlotAcrossGenerationChange(t *testing.T) {
+	store := openArtifactTestStore(t)
+	ctx := context.Background()
+	const jobID = "job-artifact-stable-slot"
+	const workspaceID = "workspace-artifact-stable-slot"
+	if err := store.JobStart(jobID, "artifact stable slot", workspaceID, "/workspace/artifact-stable-slot"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SavePlan(jobID, []dag.PlanStep{{ID: "stable-slot", Agent: "agent", Input: "v1"}}); err != nil {
+		t.Fatalf("save initial plan: %v", err)
+	}
+	if _, err := store.CaptureArtifact(ctx, ArtifactCapture{
+		WorkspaceID: workspaceID, RefID: "artifact-stable-slot", JobID: jobID,
+		StepID: "stable-slot", SourcePath: "src/main.go", FileName: "main.go",
+		Reader: strings.NewReader("captured from generation zero"), MaxBytes: 1024,
+	}); err != nil {
+		t.Fatalf("capture logical-slot artifact: %v", err)
+	}
+	if err := store.SavePlan(jobID, []dag.PlanStep{{ID: "stable-slot", Agent: "agent", Input: "v2"}}); err != nil {
+		t.Fatalf("replan changed logical slot in place: %v", err)
+	}
+	steps, err := store.LoadSteps(jobID)
+	if err != nil {
+		t.Fatalf("load replanned steps: %v", err)
+	}
+	step := steps["stable-slot"]
+	if step.Input != "v2" || step.Generation != 1 {
+		t.Fatalf("replanned logical slot = input %q generation %d, want v2/1", step.Input, step.Generation)
+	}
+	var refs int
+	if err := store.DB.QueryRow("SELECT COUNT(*) FROM artifact_refs WHERE workspace_id=? AND id=? AND job_id=? AND step_id=?",
+		workspaceID, "artifact-stable-slot", jobID, "stable-slot").Scan(&refs); err != nil {
+		t.Fatal(err)
+	}
+	if refs != 1 {
+		t.Fatalf("logical-slot artifact provenance was lost across generation change: refs=%d", refs)
+	}
+}
+
+func TestResetStepsWithDefinitionsUsesStructuredDependencyEncoding(t *testing.T) {
+	store := openArtifactTestStore(t)
+	const jobID = "job-reset-structured-dependencies"
+	if err := store.JobStart(jobID, "reset structured dependencies", "workspace-reset-structured", "/workspace/reset-structured"); err != nil {
+		t.Fatal(err)
+	}
+	plan := []dag.PlanStep{
+		{ID: "dep,a", Agent: "agent"},
+		{ID: "consumer", Agent: "agent", DependsOn: []string{"dep,a", "dep-b"}},
+	}
+	if err := store.SavePlan(jobID, plan); err != nil {
+		t.Fatalf("save structured plan: %v", err)
+	}
+	generations, err := store.ResetStepsWithDefinitions(jobID, plan)
+	if err != nil {
+		t.Fatalf("reset against structured definitions: %v", err)
+	}
+	if generations["consumer"] != 1 {
+		t.Fatalf("consumer reset generation = %d, want 1", generations["consumer"])
+	}
+	steps, err := store.LoadSteps(jobID)
+	if err != nil {
+		t.Fatalf("load reset steps: %v", err)
+	}
+	got := steps["consumer"].DependsOn
+	if len(got) != 2 || got[0] != "dep,a" || got[1] != "dep-b" {
+		t.Fatalf("structured dependencies changed after definition-checked reset: %#v", got)
+	}
+}
