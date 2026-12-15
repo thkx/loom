@@ -70,7 +70,7 @@ func TestSavePlanFailsClosedWhenReplanWouldDeleteArtifactReferencedStep(t *testi
 		t.Fatal("SavePlan succeeded after attempting to delete an artifact-referenced Step")
 	}
 
-	var oldCount, replacementCount, refCount int
+	var oldCount, replacementCount, refCount, planMarkerCount int
 	if err := store.DB.QueryRow("SELECT COUNT(*) FROM steps WHERE job=? AND id='old-step'", jobID).Scan(&oldCount); err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,10 @@ func TestSavePlanFailsClosedWhenReplanWouldDeleteArtifactReferencedStep(t *testi
 	if err := store.DB.QueryRow("SELECT COUNT(*) FROM artifact_refs WHERE id='artifact-ref-old-step'").Scan(&refCount); err != nil {
 		t.Fatal(err)
 	}
-	if oldCount != 1 || replacementCount != 0 || refCount != 1 {
-		t.Fatalf("failed replan did not roll back atomically: old=%d replacement=%d refs=%d", oldCount, replacementCount, refCount)
+	if err := store.DB.QueryRow("SELECT COUNT(*) FROM dag_plans WHERE job=?", jobID).Scan(&planMarkerCount); err != nil {
+		t.Fatal(err)
+	}
+	if oldCount != 1 || replacementCount != 0 || refCount != 1 || planMarkerCount != 0 {
+		t.Fatalf("failed replan did not roll back atomically: old=%d replacement=%d refs=%d plan_markers=%d", oldCount, replacementCount, refCount, planMarkerCount)
 	}
 }
