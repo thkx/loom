@@ -233,17 +233,17 @@ type ArtifactMemoryEvidence struct {
 }
 
 type MemoryHit struct {
-	EvidenceKind MemoryEvidenceKind    `json:"evidence_kind,omitempty"`
-	SourceID     string                `json:"source_id,omitempty"`
+	EvidenceKind MemoryEvidenceKind      `json:"evidence_kind,omitempty"`
+	SourceID     string                  `json:"source_id,omitempty"`
 	Artifact     *ArtifactMemoryEvidence `json:"artifact,omitempty"`
-	JobID        string                `json:"job_id"`
-	EventID      string                `json:"event_id"`
-	SessionID    string                `json:"session_id"`
-	Seq          int                   `json:"seq"`
-	Kind         string                `json:"kind"`
-	Time         time.Time             `json:"time"`
-	Payload      string                `json:"payload"`
-	Rank         float64               `json:"rank"`
+	JobID        string                  `json:"job_id"`
+	EventID      string                  `json:"event_id"`
+	SessionID    string                  `json:"session_id"`
+	Seq          int                     `json:"seq"`
+	Kind         string                  `json:"kind"`
+	Time         time.Time               `json:"time"`
+	Payload      string                  `json:"payload"`
+	Rank         float64                 `json:"rank"`
 }
 
 // MemorySearcher returns raw, workspace-scoped historical evidence. Implementations
