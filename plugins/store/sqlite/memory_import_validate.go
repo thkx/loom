@@ -271,7 +271,18 @@ func decodeMemoryImportJSON(data []byte, dst any) error {
 	if err := scanMemoryImportJSONKeys(data); err != nil {
 		return err
 	}
-	return json.Unmarshal(data, dst)
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(dst); err != nil {
+		return err
+	}
+	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
+		if err == nil {
+			return errors.New("multiple JSON values")
+		}
+		return err
+	}
+	return nil
 }
 
 type validatedMemoryExport struct {
