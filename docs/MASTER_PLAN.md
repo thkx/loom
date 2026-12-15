@@ -1439,11 +1439,12 @@ GitHub compare metadata was re-read to keep the P0 integration blocker concrete:
 
 ## 6.38 PR #116 path-coverage audit: semantic candidate is partial (2026-12-15)
 
-A fresh filename-set comparison of the current PRs clarifies the exact scope of the #116 candidate:
+A fresh filename-set and Git tree-blob comparison of the current PR heads clarifies the exact scope of the #116 candidate:
 
 - PR #54 changes 55 paths; PR #106 changes 65 paths; 32 paths are changed by both branches.
-- PR #116 changes 12 paths. By filename intersection, it touches only **8 of the 32 shared paths**; the other 24 shared paths are not present in its diff.
-- PR #116 also touches 3 paths unique to PR #54 and 1 path unique to PR #106. Of the 23 PR #54-only paths, 20 are not touched by PR #116. Those omitted #54-only paths include delegation contract/graph/intent and SQLite delegation persistence sources/tests, as well as CI/docs/dependency changes.
-- This is path coverage only, not proof that the touched paths are semantically reconciled. It does prove PR #116 cannot be treated as a complete PR #54→#106 integration or as a full conflict-resolution candidate.
+- The final branch trees have different blob contents for all 32 shared changed paths.
+- PR #116 changes 12 paths and touches only **8 of those 32 shared paths**. The other 24 shared paths still have the PR #106 blob at the candidate head; their PR #54 versions have not been reconciled by #116.
+- Of the 23 paths changed only by PR #54 relative to PR #106's changed-path set, 18 already have identical final blobs on both branch heads. Five have genuinely different final blobs: `.github/workflows/ci.yml`, `go.mod`, `go.sum`, `plugins/orchestrate/intent/intent.go`, and `plugins/orchestrate/loop/app_acceptance_test.go`. PR #116 does not touch those five.
+- PR #116 also includes 3 PR #54-only changed paths and 1 PR #106-only changed path. Filename coverage alone is not semantic proof; tree blob IDs establish which exact file contents currently differ.
 - The earlier raw compare remains: PR #54 is 21 commits ahead / 900 behind PR #106 at merge base `0d3a7dc74cae36f22169865cf7f809123284f276`.
-- P0 remains IN_PROGRESS. Next safe step is a complete semantic inventory of the 32 shared diffs plus the 23 #54-only paths, followed by an actual Git three-way merge-tree in an isolated Git workspace. Do not merge PR #116/#126 or close source PRs as a substitute.
+- P0 remains IN_PROGRESS. Next safe step is a semantic review of the 32 divergent shared files and the five additional divergent files, then an actual Git three-way merge-tree in an isolated Git workspace. Do not merge PR #116/#126 or close source PRs as a substitute.
