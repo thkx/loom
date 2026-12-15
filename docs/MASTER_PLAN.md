@@ -1426,3 +1426,12 @@ GitHub compare metadata was re-read to keep the P0 integration blocker concrete:
 - PR #126 remains Draft/Open/unmerged, mergeable=true, 146 commits / 67 changed files. Do not merge without user approval.
 - PR #112 remains Draft/Open/unmerged with updated plan/review records. Main remains unchanged.
 - This closes the current code-candidate CI/host-runtime gate only. P0 #54/#106 real three-way integration remains IN_PROGRESS; real Provider/multi-Agent scenario and final user acceptance remain separate.
+
+
+## 6.37 Memory archive contract code review closed (2026-12-15)
+
+- The final Memory import/export source and test pass is complete for the archive contract: V2/V3 compatibility, strict JSONL validation and resource bounds, destination collision/orphan checks, transaction rollback, preflight/apply digest consistency, raw-event plus redacted-projection consistency, retention behavior, and CLI argument/path/publication behavior.
+- No additional confirmed correctness defect was found in this review pass. Detailed evidence and explicit limitations are recorded in `docs/reviews/MEMORY_IMPORT_EXPORT_REVIEW_PROGRESS_2026-12-15.md`.
+- P2 Memory archive contract code review: **REVIEWED**. This does not mean overall Memory/product acceptance is complete; real Provider behavior, multi-Agent workflow acceptance and user acceptance remain separate.
+- Exact evidence: code SHA `7d1d82a319ee081a0c36760a0c0dd0773391890c`; Standard CI `49545987318` SUCCESS; Host Runtime `49545986719` SUCCESS (real Seatbelt + Bubblewrap).
+- P0 #54/#106 real Git three-way integration remains IN_PROGRESS. PR #126 and PR #112 remain Draft/Open/unmerged; main unchanged.
