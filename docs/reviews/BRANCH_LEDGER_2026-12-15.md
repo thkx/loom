@@ -1,0 +1,171 @@
+# Loom branch ledger — 2026-12-15
+
+> Snapshot of GitHub branch refs and pull-request head relationships. This is a provenance ledger, not a deletion or merge authorization list.
+
+## Snapshot
+
+- Repository: `thkx/loom`
+- Branch refs enumerated: **136** (REST pages 1–2, 100 + 36).
+- Pull requests enumerated: **126** (REST pages 1–2).
+- PR state: **104 open**, **22 closed**, **0 merged** in this snapshot.
+- Branches with a matching PR head: **126**.
+- Branches without a direct PR head: **9**, plus `main`.
+- PR #126 is the current cumulative code candidate; PR #112 carries this ledger documentation.
+- PR #126: `a08ec5f040febaf25d86930514d8ab2872ccb205`, base `test/executor-host-runtime-acceptance`, Draft/Open/unmerged.
+- PR #112: `36442d0a6fb4d39d60742cb43a80c202663386b6`, base `feat/eventlog-trace-correlation`, Draft/Open/unmerged.
+
+## Interpretation rules
+
+1. `OPEN` / `CLOSED` describe the PR state only. **Closed does not mean merged**; the merged flag was checked separately.
+2. `NO DIRECT HEAD PR` means no PR in the enumerated set uses that branch as its head. It does not prove the branch is obsolete; it may be a base, test fixture, provenance anchor, or an unsubmitted candidate.
+3. Base-branch relationships are recorded so stacked PRs are not mistaken for independent mainline candidates.
+4. Do not delete branches or merge/close PRs based on this snapshot alone. Before any cleanup, compare the branch's tree/commits against the selected cumulative candidate and preserve source provenance.
+5. This snapshot records branch-head SHAs, not a claim that every branch's full history has been semantically reviewed.
+
+## Branch inventory
+
+| Branch | Head SHA | PR | PR state | Review state | Base |
+|---|---|---:|---|---|---|
+| `agent/r1-fts-delete-consistency` | `70321b5417822fa027d14d64930cb970bf4bb3ad` | [#3](https://github.com/thkx/loom/pull/3) | CLOSED | Ready | `main` |
+| `agent/r1-memory-export-integrity` | `e914fcc175bc0295b4ee7444c9adc62f0ba6456e` | [#1](https://github.com/thkx/loom/pull/1) | CLOSED | Ready | `main` |
+| `agent/r1-redacted-search-projection` | `43ebc7d18b2d6c6a5ad3767252e1ae45369945b2` | [#4](https://github.com/thkx/loom/pull/4) | CLOSED | Ready | `main` |
+| `agent/r1-session-event-security-audit` | `e292155d210cb1ef52f54d5b2c47f95d598d2c07` | [#2](https://github.com/thkx/loom/pull/2) | CLOSED | Ready | `main` |
+| `design/raw-artifact-capture` | `b56837f1f720809aae112715fdd90b4a9d4168c2` | [#9](https://github.com/thkx/loom/pull/9) | OPEN | Draft | `main` |
+| `docs/agent-observability-foundation-v1` | `2c6ad5f0dbd743dd4f349029a13909e202722c6f` | [#99](https://github.com/thkx/loom/pull/99) | OPEN | Draft | `test/browser-dynamic-delegation-v1` |
+| `docs/loom-baseline-audit-20261209` | `c9ed5f296bc5d875e8e79281dd5579e7926402aa` | [#42](https://github.com/thkx/loom/pull/42) | OPEN | Draft | `main` |
+| `docs/loom-master-plan` | `36442d0a6fb4d39d60742cb43a80c202663386b6` | [#112](https://github.com/thkx/loom/pull/112) | OPEN | Draft | `feat/eventlog-trace-correlation` |
+| `docs/loom-progress-ledger-20261209` | `33c674f3b515e5421b7d6376dd94e104d825241d` | — | NO DIRECT HEAD PR | — | `—` |
+| `feat/eventlog-trace-correlation` | `74d05b71c234452317ae533423a0d18894caba72` | [#106](https://github.com/thkx/loom/pull/106) | OPEN | Draft | `feat/persist-job-trace-identity` |
+| `feat/persist-job-trace-identity` | `27994ba8d263c18cd896294ec669a223ff47dfa9` | [#104](https://github.com/thkx/loom/pull/104) | OPEN | Draft | `fix/trace-jsonl-rotation` |
+| `feature/archive-aware-event-retention` | `d391d146732066d39cca72d68481929c5b755e73` | [#11](https://github.com/thkx/loom/pull/11) | OPEN | Draft | `feature/archive-job-execution-mode` |
+| `feature/archive-job-execution-mode` | `e20aaeda74cd15b1150d3cbba24b01f27153626d` | [#10](https://github.com/thkx/loom/pull/10) | OPEN | Draft | `main` |
+| `feature/artifact-read-api` | `6502d54ee77dfeb384a288e8546793d73c989717` | [#30](https://github.com/thkx/loom/pull/30) | OPEN | Draft | `feature/raw-artifact-store-v1` |
+| `feature/artifact-read-api-v2` | `1c25ad8fcb22d0a560cded742a0949f8ccf1ae4f` | [#31](https://github.com/thkx/loom/pull/31) | OPEN | Draft | `feature/raw-artifact-store-v1` |
+| `feature/artifact-store-capture-20261208` | `0846b905de0398a5f440dc24e867bdb63361bb1e` | [#28](https://github.com/thkx/loom/pull/28) | OPEN | Draft | `feature/memory-import-apply` |
+| `feature/bounded-queue-worker-v1` | `2c594ac9ae0a8b04245afecbfad356dba85fc9c2` | [#74](https://github.com/thkx/loom/pull/74) | OPEN | Draft | `feature/reserved-job-execution-v1` |
+| `feature/bounded-tool-concurrency-v1` | `c2dc8ec3b8b816d848ed1b32cb611e8657b882b4` | [#59](https://github.com/thkx/loom/pull/59) | OPEN | Draft | `feature/tool-input-contract-v1` |
+| `feature/cli-execution-inspect-v1` | `fbdf4837a139bfce55ae987531e78598a406464b` | [#62](https://github.com/thkx/loom/pull/62) | OPEN | Draft | `feature/dynamic-execution-view-v1` |
+| `feature/delegation-contract-v1` | `75f922f9852bd8a1e4d403ae2c8ab81551657040` | [#48](https://github.com/thkx/loom/pull/48) | CLOSED | Draft | `integration/reliability-mainline-20261210` |
+| `feature/delegation-persistence-v1` | `8bc078bdcbf917b645ce666934e81e97be54cb66` | [#47](https://github.com/thkx/loom/pull/47) | OPEN | Draft | `main` |
+| `feature/delegation-tool-context-acceptance` | `b20fd54d9bdf5291322a73a6749b5a71259dfade` | [#50](https://github.com/thkx/loom/pull/50) | CLOSED | Draft | `main` |
+| `feature/delegation-tool-context-v1` | `cff4d8d51e7c24b3ef9e64e96b84175c929f787c` | [#49](https://github.com/thkx/loom/pull/49) | CLOSED | Draft | `feature/multi-agent-contract-v1-main` |
+| `feature/durable-job-queue-store-v1` | `e239cfc87e250d4fc951457a9829f73ffbee6f46` | [#72](https://github.com/thkx/loom/pull/72) | OPEN | Draft | `feature/durable-task-entry-v1` |
+| `feature/durable-task-entry-v1` | `e9f1894e28dee44a5018e0b192d13b6797e53675` | [#71](https://github.com/thkx/loom/pull/71) | OPEN | Draft | `feature/execution-view-privacy-boundary` |
+| `feature/dynamic-execution-view-v1` | `3cf754a0e43d3014bcf3e41d0e9dc85b0f48a4b2` | [#61](https://github.com/thkx/loom/pull/61) | OPEN | Draft | `feature/dynamic-orchestration-design-v1` |
+| `feature/dynamic-orchestration-design-v1` | `3cb58d5c353c6050b2fb9f34675640ea45531ec2` | [#60](https://github.com/thkx/loom/pull/60) | OPEN | Draft | `feature/bounded-tool-concurrency-v1` |
+| `feature/execution-console-d3-a-v1` | `518e9ce8bec922bbb79632f269c732a92c679889` | [#67](https://github.com/thkx/loom/pull/67) | OPEN | Draft | `feature/execution-view-d2-http-v1` |
+| `feature/execution-console-d3-v1` | `c526ff0da2b71d3ad9d61c7dba2a74791fe71ed9` | [#66](https://github.com/thkx/loom/pull/66) | OPEN | Draft | `feature/execution-view-d2-http-v1` |
+| `feature/execution-final-report-v1` | `bbf1ad2e67f7ec348a006fb1327cd64894c723fd` | [#96](https://github.com/thkx/loom/pull/96) | OPEN | Draft | `test/playwright-first-run-onboarding-v1` |
+| `feature/execution-read-model-v1` | `aab20f7fee2124817680cb8d1937e12b5c65c6f2` | [#69](https://github.com/thkx/loom/pull/69) | OPEN | Draft | `feature/usage-accounting-v1` |
+| `feature/execution-view-cli-v1` | `6c9172bc485ed269ba0bffd758ab518c920f44e9` | [#64](https://github.com/thkx/loom/pull/64) | OPEN | Draft | `feature/execution-view-d1-v1` |
+| `feature/execution-view-d1-v1` | `8eb6b6bf3e30be9c40b83c00e09a3d6bde4dbe59` | [#63](https://github.com/thkx/loom/pull/63) | OPEN | Draft | `feature/dynamic-orchestration-design-v1` |
+| `feature/execution-view-d2-http-v1` | `6e4e76895472cb788f36c4a72baf1f8ee7094e39` | [#65](https://github.com/thkx/loom/pull/65) | OPEN | Draft | `feature/execution-view-d1-v1` |
+| `feature/execution-view-privacy-boundary` | `255145989a0fab23e82118e13b19610927e0cb14` | [#70](https://github.com/thkx/loom/pull/70) | OPEN | Draft | `feature/execution-view-d2-http-v1` |
+| `feature/home-task-entry-v1` | `5ba809ef8ea428d6466ed589ca0b1255ab73b024` | [#92](https://github.com/thkx/loom/pull/92) | OPEN | Draft | `feature/worker-job-timeout-v1` |
+| `feature/job-history-api-v1` | `c4d4ee47143154edd6d04f46423855a0a2cf0303` | [#77](https://github.com/thkx/loom/pull/77) | OPEN | Draft | `feature/queued-job-submission-api-v1` |
+| `feature/job-history-ui-v1` | `bbc22e05d2d692c1a555e992974d75b6b74beace` | [#78](https://github.com/thkx/loom/pull/78) | OPEN | Draft | `feature/job-history-api-v1` |
+| `feature/job-lifecycle-e2e-v1` | `791baab6f55fd1e51bcd11a091bdab6764ad9e4f` | [#79](https://github.com/thkx/loom/pull/79) | OPEN | Draft | `feature/job-history-ui-v1` |
+| `feature/memory-export-v3-execution-mode` | `91b0dc62c68d501cb6e5d25b82ab69c40beb908f` | [#12](https://github.com/thkx/loom/pull/12) | OPEN | Draft | `feature/archive-job-execution-mode` |
+| `feature/memory-import-apply` | `596820b041fc2aeec3c3f0c6f03f51436779f064` | [#14](https://github.com/thkx/loom/pull/14) | OPEN | Ready | `feature/memory-import-validation` |
+| `feature/memory-import-cli` | `ab0140a58161c353403e8a85d86ba29b8e33bc22` | [#15](https://github.com/thkx/loom/pull/15) | CLOSED | Draft | `feature/memory-import-apply` |
+| `feature/memory-import-cli-final` | `5a95991f72fb74099f0cb6c967249e83dc0cf1f0` | [#17](https://github.com/thkx/loom/pull/17) | CLOSED | Draft | `feature/memory-import-apply` |
+| `feature/memory-import-cli-final-stack` | `c07975f6bcaee534e0af105b33bd80ad50097921` | [#20](https://github.com/thkx/loom/pull/20) | CLOSED | Draft | `feature/memory-import-apply` |
+| `feature/memory-import-cli-final-stack-v2` | `946116661c825740390c488edf7951d155d291aa` | [#21](https://github.com/thkx/loom/pull/21) | CLOSED | Draft | `feature/memory-import-apply` |
+| `feature/memory-import-cli-final-stack-v3` | `6d282f47b299968a62504637142be02a682badd7` | [#22](https://github.com/thkx/loom/pull/22) | CLOSED | Draft | `feature/memory-import-apply` |
+| `feature/memory-import-cli-final-stack-v4` | `e9f2ccef982d99db95d76fcc049adbab779d3add` | [#23](https://github.com/thkx/loom/pull/23) | OPEN | Draft | `feature/memory-import-apply` |
+| `feature/memory-import-cli-pr14-sync-20261206` | `b850ccd7fb1a2ffd651e239551ededa05c075800` | [#27](https://github.com/thkx/loom/pull/27) | OPEN | Draft | `feature/memory-import-apply` |
+| `feature/memory-import-cli-rebased` | `a5bffbba910d38be72c9fd53165f4c8963bc0eb4` | [#18](https://github.com/thkx/loom/pull/18) | CLOSED | Draft | `feature/memory-import-apply` |
+| `feature/memory-import-cli-rebased-v2` | `b84221699e6750bfdcc786af6317d7a1011c54ea` | [#19](https://github.com/thkx/loom/pull/19) | CLOSED | Draft | `feature/memory-import-apply` |
+| `feature/memory-import-cli-synced` | `ebed68d901e26351f71a401a033fec394640de86` | [#16](https://github.com/thkx/loom/pull/16) | CLOSED | Draft | `feature/memory-import-apply` |
+| `feature/memory-import-validation` | `3b0048618350eb4cfb21a111e29fa058e3c99249` | [#13](https://github.com/thkx/loom/pull/13) | OPEN | Draft | `feature/memory-export-v3-execution-mode` |
+| `feature/multi-agent-contract-v1-main` | `8ea50c79404edb480f95dcaf7c0f6fbc35910bae` | [#46](https://github.com/thkx/loom/pull/46) | OPEN | Draft | `main` |
+| `feature/multi-agent-contract-v1` | `549840dc71eae6f7d9d0f07df60f40e9d362113d` | [#45](https://github.com/thkx/loom/pull/45) | CLOSED | Draft | `integration/reliability-mainline-20261210` |
+| `feature/provider-settings-runtime-ui-v1` | `62f234e5f7ad079cbaaee9f9f43fab842aaf1a5a` | [#94](https://github.com/thkx/loom/pull/94) | OPEN | Draft | `feature/provider-settings-v1` |
+| `feature/provider-settings-v1` | `5782db7da2df9232fb77893b235dd353c7cdcbf7` | [#93](https://github.com/thkx/loom/pull/93) | OPEN | Draft | `feature/home-task-entry-v1` |
+| `feature/queued-job-submission-api-v1` | `63a0ecd4a3fa9b6405afe92a29b1ca3c74f8ee44` | [#76](https://github.com/thkx/loom/pull/76) | OPEN | Draft | `feature/worker-service-integration-v1` |
+| `feature/raw-artifact-store-v1` | `2da24671b818fb6233dd7136aa3a950c5065b9fe` | [#29](https://github.com/thkx/loom/pull/29) | OPEN | Draft | `feature/memory-import-apply` |
+| `feature/raw-memory-event-retention` | `0c767ad06d893aca2411d4e9aa48e94be2c31585` | [#8](https://github.com/thkx/loom/pull/8) | CLOSED | Draft | `main` |
+| `feature/reserved-job-execution-v1` | `cae5110dd9e31010218c52c6b2bf292c0bc4b850` | [#73](https://github.com/thkx/loom/pull/73) | OPEN | Draft | `feature/durable-job-queue-store-v1` |
+| `feature/runtime-agent-tool-injection` | `79e8f4d609bef329e646dfc35d385b944be936a1` | — | NO DIRECT HEAD PR | — | `—` |
+| `feature/runtime-agent-tool-injection-main` | `af61e5d3e90b9b7cd6f723520627093a1ff6e6be` | [#53](https://github.com/thkx/loom/pull/53) | OPEN | Draft | `main` |
+| `feature/sqlite-job-result-snapshot` | `9eeb7d808b4b7832f5e4dba9c1a10b638a880f72` | [#52](https://github.com/thkx/loom/pull/52) | OPEN | Draft | `main` |
+| `feature/tool-call-context-main` | `a1f1f85ace14fb3ee0ef5c6c5a2845cf530a4017` | [#51](https://github.com/thkx/loom/pull/51) | OPEN | Draft | `main` |
+| `feature/tool-capability-discovery-v1` | `bb2236832463ecd3972d65ec3a66e14c940cd693` | [#55](https://github.com/thkx/loom/pull/55) | OPEN | Draft | `integration/multi-agent-runtime-20261210` |
+| `feature/tool-input-contract-v1` | `01edfc2528b7663470eb3408c1e6382122a949ae` | [#56](https://github.com/thkx/loom/pull/56) | OPEN | Draft | `integration/multi-agent-runtime-20261210` |
+| `feature/usage-accounting-v1` | `80064d0988e085b94d0087060a5b2e2b0ff512cd` | [#68](https://github.com/thkx/loom/pull/68) | OPEN | Draft | `integration/multi-agent-runtime-20261210` |
+| `feature/worker-job-timeout-v1` | `d5d5dedb20ae2754974e07e5097c3ece0b67b77f` | [#91](https://github.com/thkx/loom/pull/91) | OPEN | Draft | `fix/resume-cross-process-ownership-v1` |
+| `feature/worker-lifecycle-tests-v1` | `10e73a0d4bbce55f84cd88dc0127cee26f240ae9` | [#80](https://github.com/thkx/loom/pull/80) | OPEN | Draft | `feature/job-lifecycle-e2e-v1` |
+| `feature/worker-service-integration-v1` | `a405b96e706649e41afea895275387ad39bd6427` | [#75](https://github.com/thkx/loom/pull/75) | OPEN | Draft | `feature/bounded-queue-worker-v1` |
+| `fix/atomic-memory-export-publication` | `287cd458bc810b5a0bf20fda654049ccd6e83167` | [#24](https://github.com/thkx/loom/pull/24) | OPEN | Draft | `main` |
+| `fix/atomic-workspace-job-claims-v1` | `5a8da8c17bc8c2bf7e70e5bef1d35ca3bea65aee` | [#87](https://github.com/thkx/loom/pull/87) | OPEN | Draft | `fix/workspace-scoped-queue-claims-v1` |
+| `fix/ci-run-stacked-pull-requests` | `155f312fa2feae31c620bc5cb3147645b1e8d8aa` | [#25](https://github.com/thkx/loom/pull/25) | OPEN | Ready | `main` |
+| `fix/dag-atomic-plan-persistence` | `c3384a411164bba6fd04ced2256a4e6f52db9757` | [#36](https://github.com/thkx/loom/pull/36) | OPEN | Draft | `main` |
+| `fix/dag-replay-save-failure` | `2c4a3a36d08b0d176203facd8e1bd825d82ee11a` | [#32](https://github.com/thkx/loom/pull/32) | OPEN | Draft | `main` |
+| `fix/eventlog-replay-duplicate-attempt-guard` | `b48391fce7a43193e7a1ecd5aeadd9acea7f144e` | [#109](https://github.com/thkx/loom/pull/109) | OPEN | Draft | `feat/eventlog-trace-correlation` |
+| `fix/eventlog-replay-tool-call-id-integrity` | `b3fd5c27e7ffb317e15c7093dbed9e39d470f4d8` | [#111](https://github.com/thkx/loom/pull/111) | OPEN | Draft | `fix/eventlog-replay-duplicate-attempt-guard` |
+| `fix/execution-view-privacy-boundary` | `a0804749f5fade8101deefc42e2fc200500ecf72` | — | NO DIRECT HEAD PR | — | `—` |
+| `fix/executor-process-tree-cancellation` | `fffaae3e1fa18fb969cc5529b90f97ad62e4f9a3` | [#120](https://github.com/thkx/loom/pull/120) | OPEN | Draft | `feat/eventlog-trace-correlation` |
+| `fix/index-session-event-job-ownership` | `a5fb24bc2e754f73b16ac26564f24612f6225bbd` | — | NO DIRECT HEAD PR | — | `—` |
+| `fix/job-end-persistence` | `829bf9ebfa2482a3cc2d8a1cf72ed0093c4d5560` | [#33](https://github.com/thkx/loom/pull/33) | CLOSED | Draft | `fix/dag-replay-save-failure` |
+| `fix/job-end-persistence-main` | `409ddaa66add1ba236e1778f9686e2cf617c2a8b` | [#34](https://github.com/thkx/loom/pull/34) | OPEN | Draft | `main` |
+| `fix/local-exec-bounded-output` | `ac23ab34c62f1982e5900e2d86d77266708ffc32` | [#101](https://github.com/thkx/loom/pull/101) | OPEN | Draft | `fix/trace-file-permissions` |
+| `fix/mcp-manager-duplicate-connect` | `92cc393dfc86addc94d8600726071c6ba1106539` | [#119](https://github.com/thkx/loom/pull/119) | OPEN | Draft | `feat/eventlog-trace-correlation` |
+| `fix/memory-query-relaxed-fallback` | `7d495ca281876a95d5152c03d6a43bb67a716136` | [#40](https://github.com/thkx/loom/pull/40) | OPEN | Draft | `main` |
+| `fix/queue-claim-execution-handoff-v1` | `138ac953c4a6cc2d014eb595037c0618b15e81fc` | [#89](https://github.com/thkx/loom/pull/89) | OPEN | Draft | `fix/atomic-workspace-job-claims-v1` |
+| `fix/reconcile-terminal-job-guard-v1` | `8b069aacf973ffd8a54422064f9d514311e72339` | [#82](https://github.com/thkx/loom/pull/82) | OPEN | Draft | `fix/worker-cancellation-status-v1` |
+| `fix/resume-cross-process-ownership-v1` | `6564eb78b70c90a9c018a0d0dc4816acf1b4c43d` | [#90](https://github.com/thkx/loom/pull/90) | OPEN | Draft | `fix/queue-claim-execution-handoff-v1` |
+| `fix/resume-lock-release-error` | `7c9c93ab4a6761b2cf97bb895a2bd8ed8e46619f` | [#43](https://github.com/thkx/loom/pull/43) | OPEN | Draft | `main` |
+| `fix/resume-workspace-auth-before-recovery-v2` | `195e2da32a27466a20e37bae3fb533c3225df44f` | [#88](https://github.com/thkx/loom/pull/88) | OPEN | Draft | `fix/atomic-workspace-job-claims-v1` |
+| `fix/resume-workspace-before-recovery-v1` | `fb4827d4079b1e6bf9b8ef9dc29dcabc1eb14098` | [#86](https://github.com/thkx/loom/pull/86) | OPEN | Draft | `fix/workspace-scoped-job-history-v1` |
+| `fix/stale-steer-failure-fencing` | `edafa640e05d6be20e03c6f81a9f6d54cc04e195` | [#113](https://github.com/thkx/loom/pull/113) | OPEN | Draft | `feat/eventlog-trace-correlation` |
+| `fix/tool-attempt-unknown-recovery` | `66c5ccf4e3bdbd24fa8f790ae3c10d624fe893cc` | [#37](https://github.com/thkx/loom/pull/37) | CLOSED | Draft | `main` |
+| `fix/tool-attempt-unknown-recovery-clean` | `85b2d48075dc7d59cc4f683ecf072df06d86d776` | [#38](https://github.com/thkx/loom/pull/38) | OPEN | Draft | `main` |
+| `fix/tool-attempt-unknown-recovery-final` | `e3239da99c1c945ff3bfe64a32d4057bb9f6106f` | — | NO DIRECT HEAD PR | — | `—` |
+| `fix/tool-error-diagnostic-output` | `a68631b5d2e03b2b51df9aac661cc9824fb65f40` | [#102](https://github.com/thkx/loom/pull/102) | OPEN | Draft | `fix/local-exec-bounded-output` |
+| `fix/tool-round-side-effect-serialization` | `1560ddc909e2a6001569954e014b951d1defdb27` | [#57](https://github.com/thkx/loom/pull/57) | CLOSED | Draft | `feature/tool-capability-discovery-v1` |
+| `fix/tool-round-side-effect-serialization-v2` | `4bf45280737d222908a5325fe0824f69dedc6402` | [#58](https://github.com/thkx/loom/pull/58) | OPEN | Draft | `integration/multi-agent-runtime-20261210` |
+| `fix/trace-export-privacy` | `af56fff2223b1b1b91cfa7847edcd8c7c06a232e` | — | NO DIRECT HEAD PR | — | `—` |
+| `fix/trace-export-privacy-v2` | `460c14a3179d4369a73c7773a119ebf23a9b0662` | [#105](https://github.com/thkx/loom/pull/105) | OPEN | Draft | `feat/persist-job-trace-identity` |
+| `fix/trace-file-permissions` | `c88f5692d1d53df4350ae6ef213d45e77b41fe18` | [#100](https://github.com/thkx/loom/pull/100) | OPEN | Draft | `docs/agent-observability-foundation-v1` |
+| `fix/trace-jsonl-rotation` | `de80789170af66beaa7da1cd76e3247b788165f5` | [#103](https://github.com/thkx/loom/pull/103) | OPEN | Draft | `fix/local-exec-bounded-output` |
+| `fix/trace-privacy-boundary` | `3e433c384abae95106f248d1815c580f40d7f1ee` | [#108](https://github.com/thkx/loom/pull/108) | OPEN | Draft | `feat/eventlog-trace-correlation` |
+| `fix/worker-cancellation-status-v1` | `7fed77f4c5c1a72c0662f43b409251a0145289f3` | [#81](https://github.com/thkx/loom/pull/81) | OPEN | Draft | `feature/worker-lifecycle-tests-v1` |
+| `fix/worker-graceful-shutdown-v1` | `a01987a8eecab1badfc51382c1e6b9223ea1a694` | [#85](https://github.com/thkx/loom/pull/85) | OPEN | Draft | `fix/workspace-scoped-job-history-v1` |
+| `fix/workspace-scoped-job-history-v1` | `b35b796ff7c7e921e5aba9960d57a22692a80d6b` | [#83](https://github.com/thkx/loom/pull/83) | OPEN | Draft | `fix/reconcile-terminal-job-guard-v1` |
+| `fix/workspace-scoped-queue-claims-v1` | `3640415dd4f428d39f0181547b24bcec2cb9aa2c` | [#84](https://github.com/thkx/loom/pull/84) | OPEN | Draft | `fix/workspace-scoped-job-history-v1` |
+| `integration/artifact-read-search-on-pr29` | `7e78000b48281e024f99e83a89a9a0cfd2a64bd1` | [#123](https://github.com/thkx/loom/pull/123) | OPEN | Draft | `feature/raw-artifact-store-v1` |
+| `integration/multi-agent-runtime-20261210` | `158c74cd2254358f90f14c7b26f0dd72aef8ec6b` | [#54](https://github.com/thkx/loom/pull/54) | OPEN | Draft | `main` |
+| `integration/multi-agent-runtime-p0-verified` | `a77629644ed4eca5273c67d6b02a62012ea19471` | — | NO DIRECT HEAD PR | — | `—` |
+| `integration/p1-diagnostics-verified-candidate` | `a83b322202c55e9ea53143e819474881f09a8a77` | [#118](https://github.com/thkx/loom/pull/118) | OPEN | Draft | `feat/eventlog-trace-correlation` |
+| `integration/p1-tool-diagnostics-on-pr116` | `a83b322202c55e9ea53143e819474881f09a8a77` | [#117](https://github.com/thkx/loom/pull/117) | CLOSED | Draft | `feat/eventlog-trace-correlation` |
+| `integration/pr54-pr106-review-candidate-31` | `f705b02b3346451e7438e40b4bded2127df2c8ab` | [#115](https://github.com/thkx/loom/pull/115) | CLOSED | Draft | `feat/eventlog-trace-correlation` |
+| `integration/pr54-pr106-review-candidate-32` | `a77629644ed4eca5273c67d6b02a62012ea19471` | [#116](https://github.com/thkx/loom/pull/116) | OPEN | Draft | `feat/eventlog-trace-correlation` |
+| `integration/reliability-mainline-20261210` | `e611f645ac0cd33046d83de2dfd80afdf597de5b` | [#44](https://github.com/thkx/loom/pull/44) | OPEN | Draft | `main` |
+| `integration/runtime-artifact-v1-stack` | `a08ec5f040febaf25d86930514d8ab2872ccb205` | [#126](https://github.com/thkx/loom/pull/126) | OPEN | Draft | `test/executor-host-runtime-acceptance` |
+| `integration/runtime-artifact-v1` | `8c5a5a3e5199af09e41d3eb9eb8b3d90b2bb4eaf` | [#125](https://github.com/thkx/loom/pull/125) | OPEN | Draft | `feat/eventlog-trace-correlation` |
+| `integration/runtime-memory-index-convergence` | `2bf172e00e4ac21cced6e7a94bc4bb5250dc9174` | [#124](https://github.com/thkx/loom/pull/124) | OPEN | Draft | `feat/eventlog-trace-correlation` |
+| `integration/validate-pr54-into-pr106` | `8f143e07175ccdbf5a049d454ba7dddb16696cf9` | — | NO DIRECT HEAD PR | — | `—` |
+| `main` | `e3239da99c1c945ff3bfe64a32d4057bb9f6106f` | — | MAIN | — | `—` |
+| `ops/independent-validation` | `c7d1cfcb36fe08a85130892c63fa4ccc2f8c87b5` | [#26](https://github.com/thkx/loom/pull/26) | OPEN | Draft | `main` |
+| `release/interview-mvp` | `5d3c5ee29e90c628b564f77a6853d14098f15302` | [#41](https://github.com/thkx/loom/pull/41) | OPEN | Draft | `main` |
+| `research/raw-memory-encryption-design` | `9658e44e04b68d5e78fc53e26dd7b753f266c890` | [#5](https://github.com/thkx/loom/pull/5) | OPEN | Draft | `main` |
+| `research/sqlcipher-poc` | `6ca5098c9dd3e88082648e1173c7341f060554b1` | [#7](https://github.com/thkx/loom/pull/7) | OPEN | Draft | `main` |
+| `research/vault-encryption-poc` | `cd62244f3cf2dcc9a8240b649b419d0dc3386d21` | [#6](https://github.com/thkx/loom/pull/6) | OPEN | Draft | `main` |
+| `test/browser-dynamic-delegation-v1` | `db2b3bcbf86101c53946f91545e97cbb6b642a16` | [#98](https://github.com/thkx/loom/pull/98) | OPEN | Draft | `test/browser-single-agent-execution-v1` |
+| `test/browser-single-agent-execution-v1` | `2db1325d9d6b7ae4bafdffc7f1b9a143facdaf6e` | [#97](https://github.com/thkx/loom/pull/97) | OPEN | Draft | `feature/execution-final-report-v1` |
+| `test/dag-plan-partial-write` | `865b749f1d13224c010e194f789e2112760a626b` | [#35](https://github.com/thkx/loom/pull/35) | OPEN | Draft | `main` |
+| `test/executor-host-runtime-acceptance` | `215a6a81b756ef2eee27f81589f26ef141c21499` | [#122](https://github.com/thkx/loom/pull/122) | OPEN | Draft | `fix/executor-process-tree-cancellation` |
+| `test/memory-retrieval-evaluation` | `e4ee96bc10c1c9078c3d2425ea0e0ff25d6a84d1` | [#39](https://github.com/thkx/loom/pull/39) | OPEN | Draft | `main` |
+| `test/p0-terminal-execution-view` | `f8156d87127a12e1151c099a4e87520921a64bbc` | [#114](https://github.com/thkx/loom/pull/114) | OPEN | Draft | `feat/eventlog-trace-correlation` |
+| `test/playwright-first-run-onboarding-v1` | `805c39529d33dd892a288cb94b6f5a330fdfa287` | [#95](https://github.com/thkx/loom/pull/95) | OPEN | Draft | `feature/provider-settings-runtime-ui-v1` |
+| `test/queue-worker-app-acceptance` | `292f5216e8c9b2c36f828c29f342c803eb361460` | [#121](https://github.com/thkx/loom/pull/121) | OPEN | Draft | `fix/executor-process-tree-cancellation` |
+| `test/resume-cross-process-ownership-v1` | `41f668288d0c8dc678a9c2bde6675c6f485be761` | — | NO DIRECT HEAD PR | — | `—` |
+| `test/sqlite-job-end-concurrency` | `181b8fce0f1d663878bc766507deda2448ef4025` | [#110](https://github.com/thkx/loom/pull/110) | OPEN | Draft | `feat/eventlog-trace-correlation` |
+| `test/sqlite-legacy-session-event-migrations` | `0c61bfa4f87e93b995c550630073d46dec66b588` | [#107](https://github.com/thkx/loom/pull/107) | OPEN | Draft | `feat/eventlog-trace-correlation` |
+
+## Current disposition
+
+- Main remains at `e3239da99c1c945ff3bfe64a32d4057bb9f6106f` in this snapshot.
+- No PR was merged or closed as part of creating this ledger.
+- The 10 non-main branches without a matching PR head need ancestry/tree classification before any retirement decision.
+- The 22 closed PRs remain unmerged in this snapshot; their branches are retained as historical provenance until their changes are confirmed present or explicitly rejected.
