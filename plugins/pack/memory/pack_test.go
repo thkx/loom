@@ -136,7 +136,7 @@ func TestMemorySearchToolRejectsMissingWorkspace(t *testing.T) {
 func TestMemorySearchDoesNotExpandArtifactEvidenceAsSessionEvents(t *testing.T) {
 	searcher := &fakeSearcher{hits: []api.MemoryHit{{
 		EvidenceKind: api.MemoryEvidenceArtifact,
-		SourceID: "artifact-ref-1",
+		SourceID:     "artifact-ref-1",
 		Artifact: &api.ArtifactMemoryEvidence{
 			WorkspaceID: "workspace-artifact",
 			RefID:       "artifact-ref-1",
