@@ -117,3 +117,21 @@ Current code candidate: `7d1d82a319ee081a0c36760a0c0dd0773391890c` on PR #126 (D
 ### Disposition
 
 Memory review remains IN PROGRESS. Continue with exact-current-head CI/Host Runtime, then close remaining V2/V3 round-trip, import collision/preflight/rollback, retention and CLI argument/path checks. PR #126 remains Draft/Open/unmerged; PR #112 remains Draft/Open/unmerged; main is unchanged.
+
+
+## Exact-head Standard CI result — 2026-12-15
+
+Current code SHA: `7d1d82a319ee081a0c36760a0c0dd0773391890c`.
+
+- Standard CI run `49545987318`: **SUCCESS**.
+  - Changed-Go formatting: passed.
+  - `go vet ./...`: passed.
+  - Full `go test -race ./...`: passed.
+  - Command builds: passed.
+  - All six cross-build jobs: passed.
+  - Chromium browser E2E: passed.
+- Executor host-runtime run `49545986719`: Linux Bubblewrap passed; macOS Seatbelt remains queued.
+- Prior SHA `81c4856cdb1eb49dae13f2af5876b8dd426ae9df` had both host-runtime jobs pass, but exact-current-head macOS evidence is still required.
+- No local test execution is claimed.
+
+Memory review remains IN PROGRESS pending the exact-current-head macOS host-runtime job and final V2/V3, import collision/rollback, retention and CLI review closure. PR #126 remains Draft/Open/unmerged; PR #112 remains Draft/Open/unmerged; main is unchanged. The separate P0 #54/#106 real Git three-way integration blocker remains open.
