@@ -119,7 +119,6 @@ func TestManagerRejectsDuplicateServerNameAndClosesNewConnection(t *testing.T) {
 	}
 }
 
-
 func TestManagerConcurrentDuplicateRegistrationHasSingleWinner(t *testing.T) {
 	m := NewManager()
 	clients := []*Client{
