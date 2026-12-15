@@ -683,3 +683,31 @@ func TestSearchEventsFallsBackForCJKNaturalLanguageQueries(t *testing.T) {
 		t.Fatalf("expected CJK pairwise fallback to find only recovery evidence, got %+v", hits)
 	}
 }
+
+func TestMemorySearchAdapterTagsSessionEventEvidence(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "memory-evidence-contract.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+	if err := store.JobStart("job-evidence", "typed evidence fixture", "workspace-evidence", "/work/evidence"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AppendEvent(eventlog.Row{
+		ID: "event-evidence", SessionID: "job-evidence:step", Seq: 0,
+		Kind: "tool_call", Time: time.Unix(123, 0), Payload: `{"text":"typed source evidence"}`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	hits, err := store.Search(context.Background(), "workspace-evidence", "typed source evidence", 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 1 {
+		t.Fatalf("expected one typed evidence hit, got %+v", hits)
+	}
+	if hits[0].EvidenceKind != api.MemoryEvidenceSessionEvent || hits[0].SourceID != "event-evidence" ||
+		hits[0].EventID != "event-evidence" || hits[0].Artifact != nil {
+		t.Fatalf("unexpected typed evidence contract: %+v", hits[0])
+	}
+}
