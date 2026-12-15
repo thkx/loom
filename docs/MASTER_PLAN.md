@@ -1039,7 +1039,9 @@ This ledger supplements, rather than replaces, the phase checklist and detailed 
 - [x] Found a gap in bwrap and Seatbelt: both set a process group and killed it on deadline, but ordinary caller cancellation used `exec.CommandContext`'s default direct-process termination. Descendant commands could outlive the canceled call.
 - [x] Added process-group cancellation callbacks to both executors and Unix regression tests with fake wrappers that assert a delayed descendant cannot complete a side-effect marker after cancellation.
 - [x] Published Draft PR [#120](https://github.com/thkx/loom/pull/120), based on verified PR #119 head `92cc393dfc86addc94d8600726071c6ba1106539`; the incremental scope is four executor paths.
-- [ ] Exact-head CI run `49467210200` and final patch review pending.
+- [x] First exact-head CI run `49467210200` exposed a contract mismatch in the new tests: process-group termination worked, but the executor surfaced `signal: killed` rather than normalizing caller cancellation to `context.Canceled`.
+- [x] Corrected both executors to preserve captured output, terminate the process group, and return a cancellation error matching `context.Canceled`.
+- [ ] Fresh exact-head CI run `49467593328` and final patch review pending.
 - [ ] After CI, keep actual host-runtime acceptance separate: run bwrap on a supported Linux host and Seatbelt on macOS. The fake-wrapper regression proves process-group cleanup wiring, not the host sandbox's full isolation behavior.
 - [ ] Windows process-tree termination remains a known limitation: current platform helper kills only the direct child; do not imply full descendant cleanup on Windows.
 
