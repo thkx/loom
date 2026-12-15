@@ -328,3 +328,16 @@ Compared selected PR patches to current PR #126 code head `de752c303de83eef3652f
 - #118 bounded tool diagnostics: `TestExecToolPreservesDiagnosticsWhenOutcomeIsUnknown` and its implementation are present; this is the same diagnostic lineage already checked via #117/#102, not a second independent port.
 
 No missing test was found in this subset. This remains source/test comparison; the current-head CI is still running.
+
+
+## Open PRs #100–#104 observability and local execution lineage (2026-12-16)
+
+Compared patches and added regression-test names against PR #126 code head `de752c303de83eef3652fd58c06ea3f90a207fd9`:
+
+- #100 trace file privacy: all 4 setup/close/permission tests present; setup disables stale exporters on failure and trace files are mode 0600.
+- #101 bounded local command output/cancellation: bounded-buffer, stdout/stderr, prompt cancellation and descendant-process tests present; implementation retains bounded output while draining streams and terminates Unix process groups.
+- #102 diagnostic output after unknown tool outcome: test and implementation present; same lineage as #117/#118.
+- #103 bounded JSONL rotation: all 5 rotation tests plus large-span exporter bound test present; CI uses `playwright install chromium` without the redundant `--with-deps` install path.
+- #104 durable Job TraceID: all 5 trace identity/resume tests present; workflow includes `feat/**` branch trigger.
+
+No missing regression test or behavior from these selected patches was found in this pass. This is source/test equivalence, not a claim that every OS runtime or real Provider scenario has passed. Exact-head CI `49585136510` currently has format/Vet and six cross-builds passed, race and browser E2E running, command build pending; Host Runtime `49585136488` Linux Bubblewrap passed and macOS Seatbelt queued.
