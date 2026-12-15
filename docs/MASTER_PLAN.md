@@ -866,3 +866,18 @@ The final outstanding shared test groups were reviewed against the generated run
 **Review result:** no P0 defect established in blocked-recovery/replan boundaries or durable Job snapshot/recovery tests. All 32 shared paths between PR54 and PR106 have now been assigned a semantic review pass in the generated artifact. This is a source-and-test-intent conclusion, not a claim that every possible runtime scenario has been formally proven.
 
 **P0 status:** shared-path semantic comparison COMPLETE (32/32). P0 is still IN_PROGRESS because the clean permanent integration candidate and final exact-head CI/branch review have not been completed. The original PRs and `main` remain untouched.
+
+
+### P0 candidate publication automation (2026-12-15)
+
+The integration workflow has been extended so a successful combined-tree validation produces a clean, reviewable branch rather than only a short-lived artifact.
+
+- [x] Verify PR54 head remains `158c74cd2254358f90f14c7b26f0dd72aef8ec6b` and PR106 base/head remains `74d05b71c234452317ae533423a0d18894caba72`; both source PRs remain open and unmerged.
+- [x] Add a freshness guard: the integration harness refuses to publish if its base is no longer an ancestor of the current PR106 base.
+- [x] After formatting, vet, race tests, and command builds succeed, create a single-parent candidate commit whose parent is the exact PR106 base; exclude the temporary integration workflow and patch script from the candidate tree.
+- [x] Candidate branch names are run-specific to avoid overwriting prior evidence. The candidate branch is pushed only after all validation steps pass.
+- [V] Run #31 (`49463273788`) is executing this updated workflow. Merge/patch, gofmt, and vet have passed; `go test -race ./...` is currently running. Candidate publication has not yet occurred.
+- [ ] After run #31 succeeds, open a Draft PR from the generated candidate branch into `feat/eventlog-trace-correlation`, then require the repository's normal PR CI and a final diff review.
+- [ ] Do not merge PR54, PR106, the candidate PR, or any changes into `main` without explicit user authorization.
+
+**P0 status:** 32/32 shared-path semantic review complete. Permanent candidate publication and exact-head CI remain pending run #31.
