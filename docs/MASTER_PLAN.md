@@ -4,7 +4,7 @@
 > Plan version: 1.0  
 > Last updated: 2026-12-15  
 > Repository: `thkx/loom`  
-> Current planning baseline: `feat/eventlog-trace-correlation`
+> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `fcc67b21468270b5ee759d1040fb58d0204b6647` (based on verified PR #122 runtime stack).
 
 This document is the durable engineering roadmap for Loom. It is updated as work is verified. A checked item means its stated evidence and acceptance conditions have been met; implementation, passing CI, review, and product acceptance are tracked separately.
 
@@ -63,7 +63,7 @@ Dependencies: P0 establishes the trustworthy baseline. P1 should be closed to an
 **Objective:** Establish what code and capabilities actually exist, where they live, and what is safe to integrate.
 
 #### P0.1 Repository and branch inventory
-- [x] Enumerate all open PRs (92 in the recorded inventory) and repository branches (120 in the recorded inventory).
+- [x] Refresh the repository inventory: 104 open PRs and 136 branches returned on 2026-12-15.
 - [~] Build the PR base/head dependency graph. The main runtime candidate chain is traced from #54 through #106; the full set of unrelated/older PRs is not exhaustively reconciled.
 - [x] Identify common ancestors and actual branch diffs for the principal integration candidates (#54/#106) and the trace/runtime stack.
 - [~] Classify the candidate PR family as stacked, sibling, duplicate, or superseded; preserve unrelated historical branches until their useful changes are accounted for.
@@ -259,8 +259,8 @@ PR/CI statuses must be refreshed against current head SHAs before any integratio
 
 ## 6.1 P0 audit progress (2026-12-15)
 
-- [x] Enumerate all open PRs: **92** returned across the complete open-PR listing.
-- [x] Enumerate repository branches: **120** returned across two pages.
+- [x] Enumerate all open PRs: **104** returned across two pages (100 + 4).
+- [x] Enumerate repository branches: **136** returned across two pages (100 + 36).
 - [x] Record the major PR ancestry groups and integration anchors in [PR_BRANCH_AUDIT_2026-12-15.md](PR_BRANCH_AUDIT_2026-12-15.md).
 - [x] Compare `main`, #44, #54, and #106 at the commit-graph level.
 - [ ] Explain the #54/#106 divergence: #54 has 21 commits not contained in #106; #106 reports 900 commits ahead of #54 from their merge base.
@@ -1168,3 +1168,27 @@ This ledger supplements, rather than replaces, the phase checklist and detailed 
 - [ ] Review the complete final diff and migration compatibility once more before any merge decision. All candidates remain Draft/unmerged pending explicit approval.
 
 **P0 Runtime + Memory + Artifact status: CUMULATIVE CANDIDATE VERIFIED — 8/8 STANDARD CI + 2/2 REAL HOST SANDBOX ACCEPTANCE PASSED; AUTOMATED CROSS-MODULE MATRIX COMPLETE; LIVE EXTERNAL-PROVIDER ACCEPTANCE STILL OPEN.**
+
+
+## 6.18 Current integration ancestry and repository inventory refresh (2026-12-15)
+
+The latest ancestry check resolves an important question: PR #126 is not an isolated Artifact patch that bypasses the earlier PR #54 reliability reconciliation. Its base PR #122 is a strict descendant of the verified cumulative reliability candidate chain.
+
+| Layer | Candidate | Exact head | Relationship / evidence |
+|---|---|---|---|
+| PR #54 reliability semantics reconciled onto #106 | #116 | `a77629644ed4eca5273c67d6b02a62012ea19471` | 21 source-only #54 commits were semantically reviewed; 32/32 shared-path review recorded; exact CI 8/8 |
+| Bounded tool diagnostics | #118 | `a83b322202c55e9ea53143e819474881f09a8a77` | Descendant of #116; exact CI run `49464698932`, 8/8 |
+| MCP duplicate-name lifecycle | #119 | `92cc393dfc86addc94d8600726071c6ba1106539` | Carries #118 plus isolated MCP cleanup; verified in the subsequent #120 lineage |
+| Executor process-tree cancellation | #120 | `fffaae3e1fa18fb969cc5529b90f97ad62e4f9a3` | Based on #119; exact CI run `49467593328`, 8/8 |
+| Real host sandbox acceptance | #122 | `215a6a81b756ef2eee27f81589f26ef141c21499` | Descendant of #118 by 23 commits / 0 behind; includes #119/#120 lineage; host CI run `49487109115`, 2/2 |
+| Runtime + Memory + Artifact cumulative candidate | #126 | `fcc67b21468270b5ee759d1040fb58d0204b6647` | 35 commits ahead / 0 behind #122; standard CI 8/8 and real host-runtime 2/2 |
+
+The direct #54-to-#126 graph remains divergent by commit ancestry (the candidate does not literally contain the 21 source commits). This is expected for the documented semantic-port strategy, not evidence by itself that the safety behavior is absent. The semantic reconciliation record for #116 explicitly accounts for the 21 #54-only commits and records the 32/32 shared-path review. The current #122 ancestry then carries that candidate forward. Do not replay the 21 commits wholesale.
+
+Current repository inventory was refreshed directly from paginated GitHub listings:
+- Open PRs: **104** (100 on page 1, 4 on page 2).
+- Branches: **136** (100 on page 1, 36 on page 2).
+- `main` remains at `e3239da99c1c945ff3bfe64a32d4057bb9f6106f`.
+- PR #126 remains Draft and unmerged. No merge or branch cleanup was performed.
+
+**Decision:** continue treating PR #126 as the cumulative verified candidate. P0 is not globally complete: the full 104-PR / 136-branch inventory still contains historical and independent work not all semantically reconciled. The immediate candidate lineage is accounted for; remaining P0 work is the bounded classification of other potentially relevant open PRs, not a replay of the #54-only commits. Live external-provider acceptance and final user acceptance remain separate P1 gates.
