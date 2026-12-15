@@ -59,8 +59,11 @@ func TestExportWorkspaceWritesOnlySelectedWorkspace(t *testing.T) {
 	if err := json.Unmarshal([]byte(lines[0]), &header); err != nil {
 		t.Fatalf("decode export header: %v", err)
 	}
-	if header["type"] != "header" || header["version"] != float64(2) || header["workspace_id"] != "workspace-a" {
+	if header["type"] != "header" || header["version"] != float64(3) || header["workspace_id"] != "workspace-a" {
 		t.Fatalf("unexpected export header: %+v", header)
+	}
+	if !strings.Contains(lines[1], `"execution_mode":"live"`) {
+		t.Fatalf("V3 job record omitted execution provenance: %s", lines[1])
 	}
 	for _, line := range lines[1:4] {
 		if strings.Contains(line, "job-export-b") || strings.Contains(line, "workspace-b") {
