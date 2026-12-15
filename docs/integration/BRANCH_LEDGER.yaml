@@ -133,7 +133,7 @@ entries:
     source:
       pr: 121
       branch: test/queue-worker-app-acceptance
-      head_sha: 985f1c10f4151f2b11d0a0007a80de501643dbbc
+      head_sha: 292f5216e8c9b2c36f828c29f342c803eb361460
     disposition:
       type: cumulative_candidate
       parent_candidate_pr: 120
@@ -146,7 +146,10 @@ entries:
         RunReservedTaskWithLease -> deterministic model provider -> persisted
         Job result and session events -> clean Worker shutdown.
       evidence:
-        exact_head_ci: pending
+        first_ci_run: 49468165352
+        first_ci_result: "failed Go checks only on gofmt import ordering; corrected in the next commit"
+        latest_ci_run: 49468284269
+        latest_ci_status: pending
     status: STAGED
     limitations:
       - "Draft and stacked on PR #120; parent must be approved before this test-only layer can integrate."
