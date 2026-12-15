@@ -554,11 +554,7 @@ replace_once(
 ) if False else None
 replace_once(
     "plugins/orchestrate/dag/dag.go",
-    '\taffected := []*Step{d.index[id]}\n'
-    '\taffected = append(affected, d.downstreamLocked(id)...)\n'
     '\tids := make([]string, 0, len(affected))',
-    '\taffected := []*Step{d.index[id]}\n'
-    '\taffected = append(affected, d.downstreamLocked(id)...)\n'
     '\tfor _, step := range affected {\n'
     '\t\tif step.Status == Running {\n'
     '\t\t\treturn fmt.Errorf("cannot Steer job %s while affected Step %s is running", d.JobID, step.ID)\n'
