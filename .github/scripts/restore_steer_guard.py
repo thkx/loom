@@ -436,3 +436,20 @@ for old_fixture, new_fixture in replace_test:
         raise SystemExit(f"app_steer_test.go: expected fixture count mismatch for {old_fixture!r}: {count}")
     test_source = test_source.replace(old_fixture, new_fixture)
 test_file.write_text(test_source)
+
+
+# Keep the persisted dependency graph identical to the in-memory DAG fixture.
+replace_once(
+    "plugins/orchestrate/loop/app_steer_test.go",
+    '\tfor _, id := range []string{"a", "b"} {\n'
+    '\t\tif err := store.SaveStep("job3", id, "coder", "work", "done", id+"-output", "", nil); err != nil {\n'
+    '\t\t\tt.Fatal(err)\n'
+    '\t\t}\n'
+    '\t}',
+    '\tif err := store.SaveStep("job3", "a", "coder", "work", "done", "a-output", "", nil); err != nil {\n'
+    '\t\tt.Fatal(err)\n'
+    '\t}\n'
+    '\tif err := store.SaveStep("job3", "b", "coder", "work", "done", "b-output", "", []string{"a"}); err != nil {\n'
+    '\t\tt.Fatal(err)\n'
+    '\t}',
+)
