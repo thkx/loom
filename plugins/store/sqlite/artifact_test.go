@@ -500,7 +500,7 @@ func TestExportArtifactArchiveWritesSnapshotFramesAndOpaquePayloads(t *testing.T
 	eventPayload := []byte{0xff, 0x00, 0x7b}
 	if err := s.AppendEvent(eventlog.Row{
 		ID: "event-export", SessionID: "job-export:step-export", Seq: 0,
-		Kind: "tool", Time: time.UnixMilli(1234), Payload: string(eventPayload),
+		Kind: "tool", Time: time.UnixMilli(1234), TraceID: "trace-export", SpanID: "span-export", Payload: string(eventPayload),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -535,6 +535,7 @@ func TestExportArtifactArchiveWritesSnapshotFramesAndOpaquePayloads(t *testing.T
 	offset := len(artifactV4Magic)
 	var kinds []string
 	var gotEventPayload, gotBlobPayload []byte
+	var gotEventTraceID, gotEventSpanID string
 	var gotBlobDigest string
 	var gotDependencies []string
 	for offset < trailerAt {
@@ -584,6 +585,12 @@ func TestExportArtifactArchiveWritesSnapshotFramesAndOpaquePayloads(t *testing.T
 			if declared != int64(len(payload)) {
 				t.Fatalf("event payload size mismatch: %d != %d", declared, len(payload))
 			}
+			if err := json.Unmarshal(event["trace_id"], &gotEventTraceID); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(event["span_id"], &gotEventSpanID); err != nil {
+				t.Fatal(err)
+			}
 			gotEventPayload = payload
 		case "artifact_blob":
 			var blob map[string]json.RawMessage
@@ -602,6 +609,9 @@ func TestExportArtifactArchiveWritesSnapshotFramesAndOpaquePayloads(t *testing.T
 	}
 	if !bytes.Equal(gotEventPayload, eventPayload) {
 		t.Fatalf("event payload bytes changed: %v", gotEventPayload)
+	}
+	if gotEventTraceID != "trace-export" || gotEventSpanID != "span-export" {
+		t.Fatalf("event trace metadata changed: trace=%q span=%q", gotEventTraceID, gotEventSpanID)
 	}
 	if len(gotDependencies) != 2 || gotDependencies[0] != "dep-a" || gotDependencies[1] != "dep,b" {
 		t.Fatalf("V4 dependency array lost structured values: %v", gotDependencies)
