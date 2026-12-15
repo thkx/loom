@@ -1080,7 +1080,19 @@ This ledger supplements, rather than replaces, the phase checklist and detailed 
 - [x] First host run `49473023898` exposed a workflow-probe typo (the probe invoked `true` without a PATH inside bubblewrap); it did not reach the Go test. The probe was corrected to invoke `/usr/bin/true`.
 - [x] Ubuntu 24.04 runner's AppArmor unprivileged-user-namespace restriction is disabled only on the ephemeral CI runner before the real bwrap probe.
 - [x] Latest host workflow `49473562554` passed both real-runtime jobs on exact PR #122 head `215a6a81b756ef2eee27f81589f26ef141c21499`: Ubuntu bubblewrap and macOS 15 Seatbelt.
-- [ ] Standard CI run `49473562664` remains in progress; six cross-build jobs have passed, Go checks and Chromium E2E are still running.
+- [x] Standard CI run `49473562664` passed all 8 jobs, including Go checks/race tests, Chromium E2E, and six platform cross-builds.
 - [ ] Do not mark host-runtime acceptance complete until both actual host jobs pass. A successful cross-build or fake-wrapper test is not a substitute.
 
-**Host-runtime status: REAL LINUX + MACOS EXECUTION VERIFIED / STANDARD CI PENDING.**
+**Host-runtime status: REAL LINUX + MACOS EXECUTION VERIFIED / STANDARD CI 8 OF 8 PASSED.**
+
+
+### P1 executor cancellation — final acceptance disposition (2026-12-15)
+
+- [x] PR #120 process-group cancellation changes passed 8/8 CI.
+- [x] PR #122 real bubblewrap and Seatbelt host-runtime jobs passed 2/2.
+- [x] PR #122 standard CI passed 8/8 at exact head `215a6a81b756ef2eee27f81589f26ef141c21499`.
+- [x] SHA ledger now records PR #120 and PR #122 as `VERIFIED_CANDIDATE`.
+- [ ] Windows descendant-process termination remains a known direct-child-only limitation; no claim of cross-platform process-tree parity.
+- [ ] The three PRs remain Draft/unmerged pending explicit review/approval. No merge to `main`.
+
+**P1 executor cancellation status: VERIFIED ON LINUX + MACOS / WINDOWS LIMITATION DOCUMENTED.**
