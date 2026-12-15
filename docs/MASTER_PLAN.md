@@ -1079,7 +1079,8 @@ This ledger supplements, rather than replaces, the phase checklist and detailed 
 - [x] Tests invoke each real sandbox's isolation self-check, cancel a command with a delayed descendant write, assert `context.Canceled`, and verify the delayed side effect never appears.
 - [x] First host run `49473023898` exposed a workflow-probe typo (the probe invoked `true` without a PATH inside bubblewrap); it did not reach the Go test. The probe was corrected to invoke `/usr/bin/true`.
 - [x] Ubuntu 24.04 runner's AppArmor unprivileged-user-namespace restriction is disabled only on the ephemeral CI runner before the real bwrap probe.
-- [ ] Latest exact-head host workflow `49473290582` and standard CI `49473290554` pending. The first attempt's macOS job was cancelled by the follow-up commit before it reached the test; the workflow now targets macOS 15, where `sandbox-exec` availability check succeeded.
+- [x] Latest host workflow `49473562554` passed both real-runtime jobs on exact PR #122 head `215a6a81b756ef2eee27f81589f26ef141c21499`: Ubuntu bubblewrap and macOS 15 Seatbelt.
+- [ ] Standard CI run `49473562664` remains in progress; six cross-build jobs have passed, Go checks and Chromium E2E are still running.
 - [ ] Do not mark host-runtime acceptance complete until both actual host jobs pass. A successful cross-build or fake-wrapper test is not a substitute.
 
-**Host-runtime status: TESTS AND WORKFLOW ADDED / REAL EXECUTION PENDING.**
+**Host-runtime status: REAL LINUX + MACOS EXECUTION VERIFIED / STANDARD CI PENDING.**
