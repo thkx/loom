@@ -670,8 +670,8 @@ func (s *Store) SavePlan(job string, plan []dag.PlanStep) error {
 		return fmt.Errorf("inspect existing DAG steps: %w", err)
 	}
 	type existingStep struct {
-		id, agent, input, dependsOnFormat, status string
-		dependsOn                                 sql.NullString
+		id, input, dependsOnFormat, status string
+		agent, dependsOn                   sql.NullString
 	}
 	var existing []existingStep
 	for rows.Next() {
@@ -695,7 +695,7 @@ func (s *Store) SavePlan(job string, plan []dag.PlanStep) error {
 		if err != nil {
 			return fmt.Errorf("decode existing DAG step %s dependencies: %w", old.id, err)
 		}
-		changed := retained && (old.agent != step.Agent || old.input != step.Input ||
+		changed := retained && (old.agent.String != step.Agent || old.input != step.Input ||
 			!equalStepDependencies(oldDependencies, step.DependsOn))
 		if !retained || changed {
 			if old.status == string(dag.Done) {
@@ -774,8 +774,8 @@ func (s *Store) LoadSteps(job string) (map[string]dag.StepRow, error) {
 	defer rows.Close()
 	out := map[string]dag.StepRow{}
 	for rows.Next() {
-		var id, agent, input, status, output, errMsg, depFormat string
-		var dep sql.NullString
+		var id, input, status, depFormat string
+		var agent, output, errMsg, dep sql.NullString
 		var generation int64
 		if err := rows.Scan(&id, &agent, &input, &status, &output, &errMsg, &dep, &depFormat, &generation); err != nil {
 			return nil, err
@@ -784,7 +784,7 @@ func (s *Store) LoadSteps(job string) (map[string]dag.StepRow, error) {
 		if err != nil {
 			return nil, err
 		}
-		out[id] = dag.StepRow{Agent: agent, Input: input, Status: status, Output: output, Error: errMsg, DependsOn: deps, Generation: generation}
+		out[id] = dag.StepRow{Agent: agent.String, Input: input, Status: status, Output: output.String, Error: errMsg.String, DependsOn: deps, Generation: generation}
 	}
 	return out, rows.Err()
 }
