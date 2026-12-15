@@ -152,8 +152,11 @@ entries:
         first_host_run: 49473023898
         first_host_result: "Linux failed before test execution because the diagnostic probe used a PATH-unavailable command name; macOS job was cancelled by the subsequent commit update."
         latest_host_run: 49473562554
+        latest_host_result: success
+        linux_bwrap_job: success
+        macos_seatbelt_job: success
         exact_head_ci: 49473562664
-        latest_status: pending
+        latest_status: host_runtime_passed_standard_ci_pending
         host_runtime_jobs: pending
     status: STAGED
     limitations:
