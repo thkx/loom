@@ -135,3 +135,15 @@ Current code SHA: `7d1d82a319ee081a0c36760a0c0dd0773391890c`.
 - No local test execution is claimed.
 
 Memory review remains IN PROGRESS pending the exact-current-head macOS host-runtime job and final V2/V3, import collision/rollback, retention and CLI review closure. PR #126 remains Draft/Open/unmerged; PR #112 remains Draft/Open/unmerged; main is unchanged. The separate P0 #54/#106 real Git three-way integration blocker remains open.
+
+
+## Exact-head verification closure — 2026-12-15
+
+Candidate code SHA: `7d1d82a319ee081a0c36760a0c0dd0773391890c`.
+
+- Standard CI run `49545987318`: **SUCCESS** — changed-Go formatting, `go vet ./...`, full `go test -race ./...`, command builds, all six cross-builds, Chromium browser E2E.
+- Executor host-runtime run `49545986719`: **SUCCESS** — real Linux Bubblewrap and real macOS Seatbelt descendant-cancellation checks both passed on the same SHA.
+- No local test execution is claimed; this verification is based on exact-head GitHub Actions evidence.
+- The test fixture connection deadlock was fixed by closing the dedicated connection before export. The host cancellation tests now wait for the descendant PID file before cancellation, ensuring the descendant exists before asserting it is killed. The JSON duplicate-key and unknown-field cases now have separate error assertions.
+
+The exact-head verification gate is closed. The Memory review itself remains IN PROGRESS until the final V2/V3 compatibility, collision/rollback, retention and CLI path audit is explicitly closed. PR #126 remains Draft/Open/unmerged; PR #112 remains Draft/Open/unmerged; main is unchanged. P0 #54/#106 real three-way integration remains open.
