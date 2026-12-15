@@ -64,7 +64,7 @@ Dependencies: P0 establishes the trustworthy baseline. P1 should be closed to an
 
 #### P0.1 Repository and branch inventory
 - [x] Refresh the repository inventory: 104 open PRs and 136 branches returned on 2026-12-15.
-- [~] Build the PR base/head dependency graph. The main runtime candidate chain is traced from #54 through #106; the full set of unrelated/older PRs is not exhaustively reconciled.
+- [~] Build the PR base/head dependency graph. The selected reliability/runtime/artifact candidate chain is now traced through #126; unrelated and older PR families remain to be reconciled.
 - [x] Identify common ancestors and actual branch diffs for the principal integration candidates (#54/#106) and the trace/runtime stack.
 - [~] Classify the candidate PR family as stacked, sibling, duplicate, or superseded; preserve unrelated historical branches until their useful changes are accounted for.
 - [x] Compare `main`, #54, and the #106 candidate line at the commit-graph level.
@@ -79,9 +79,9 @@ Dependencies: P0 establishes the trustworthy baseline. P1 should be closed to an
 - [x] Record the reviewed concurrency, recovery, side-effect, lifecycle, privacy, and cross-process boundaries.
 
 #### P0.3 Integration plan
-- [~] Select a dependency-preserving integration sequence: #54 is the root candidate on `main`; #106 is a later candidate requiring reconciliation with the current #54 head.
+- [x] Select a dependency-preserving candidate sequence: #54 semantics → #116 → #118 → #119 → #120 → #122 → #126; #116 semantically reconciles #54 onto #106, and downstream ancestry is verified.
 - [x] Define coherent patch boundaries; #111 remains stacked on #109, and #108 is preferred over independently integrating #105.
-- [~] Complete semantic reconciliation of the 21 #54-only commits against #106's newer implementation and validate the combined result.
+- [x] Complete semantic reconciliation of the 21 #54-only commits against #106's newer implementation through PR #116; 32/32 shared-path review and exact candidate CI are recorded.
 - [x] Account for useful sibling work: #102 is deferred to P1; #107–#111 and #113–#114 are classified; #105's privacy code is represented by #108.
 - [x] Publish the current audit, risk register, and next-work queue in this plan and [PR_BRANCH_AUDIT_2026-12-15.md](PR_BRANCH_AUDIT_2026-12-15.md).
 
@@ -263,10 +263,10 @@ PR/CI statuses must be refreshed against current head SHAs before any integratio
 - [x] Enumerate repository branches: **136** returned across two pages (100 + 36).
 - [x] Record the major PR ancestry groups and integration anchors in [PR_BRANCH_AUDIT_2026-12-15.md](PR_BRANCH_AUDIT_2026-12-15.md).
 - [x] Compare `main`, #44, #54, and #106 at the commit-graph level.
-- [ ] Explain the #54/#106 divergence: #54 has 21 commits not contained in #106; #106 reports 900 commits ahead of #54 from their merge base.
-- [ ] Compare #44 and #54 changed trees and verify whether #54 fully subsumes the reliability candidate.
+- [x] Explain the #54/#106 divergence: the 21 #54-only commits were classified and semantically reconciled in PR #116; literal ancestry remains divergent by design.
+- [x] Compare #44 and #54 changed trees: #54 is a strict descendant of #44 and contains all 23 paths changed by #44.
 - [ ] Inspect all sibling PR patches for duplicates, superseded variants, and unaccounted changes.
-- [ ] Refresh CI evidence against current head SHAs for the candidate integration sequence.
+- [x] Refresh exact-head CI for the selected candidate sequence through PR #126; live external-provider acceptance remains a separate gate.
 
 **Finding:** #54 is a strict descendant of #44 (147 commits ahead, 0 behind), but #106 is not a clean fast-forward descendant of #54. Therefore the integration baseline remains **unresolved**. No PR has been merged or closed as part of this audit.
 
