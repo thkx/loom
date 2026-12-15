@@ -7,7 +7,7 @@
 - Repository: `thkx/loom`
 - Branch refs enumerated: **136** (REST pages 1–2, 100 + 36).
 - Pull requests enumerated: **126** (REST pages 1–2).
-- PR state: **104 open**, **22 closed**, **0 merged** in this snapshot.
+- PR state: **104 open**, **22 closed** (including **4 merged**), **4 merged total**, and **18 closed-unmerged** in this snapshot.
 - Branches with a matching PR head: **126**.
 - Branches without a direct PR head: **9**, plus `main`.
 - PR #126 is the current cumulative code candidate; PR #112 carries this ledger documentation.
@@ -168,7 +168,7 @@
 - Main remains at `e3239da99c1c945ff3bfe64a32d4057bb9f6106f` in this snapshot.
 - No PR was merged or closed as part of creating this ledger.
 - The 9 non-main branches without a matching PR head need ancestry/tree classification before any retirement decision.
-- The 22 closed PRs remain unmerged in this snapshot; their branches are retained as historical provenance until their changes are confirmed present or explicitly rejected.
+- The 18 closed-unmerged PRs remain retained as historical provenance until their changes are confirmed present or explicitly rejected. The 4 merged PRs must be treated as merged history, not pending work.
 
 
 ## Focused classification of the nine non-main branches without direct PR heads
@@ -217,7 +217,7 @@ The following closed-unmerged PRs received a source/test-level comparison agains
 - PR #126 also ports the #8 retention CLI/docs/tests in commits b4ed5af2385ccffcb3d3ec84455a27fbdab4c9b4, 619d836acb01ca9bcb57e8dd3df5fd1e0dbc7f78, 1084d899b05b83d3cda323babf7e3a61642d4c89, and follow-up formatting/line-break corrections 554962c65ebe70fe04b5e1689e5d5c18c323fb11 and 18f93026f4a88b9f80578b4a770d69c3878dd764.
 - CI run 49581536131 on intermediate head 18f93026f4a88b9f80578b4a770d69c3878dd764 caught gofmt differences in the new tool-concurrency test. That intermediate head is superseded.
 - Current exact-head CI run 49581737364 and Host Runtime run 49581737323 are in progress for 8fa1ce03f9738732c0b211c51de11e9fe302b694. The merge-tree audit job in CI has passed; other checks have not yet completed.
-- This is a focused audit of three more closed PRs, not completion of the 22 closed-unmerged PR review or the 126-PR semantic audit. No PRs were merged/closed and no branches were deleted.
+- This is a focused audit of three more closed PRs, not completion of the 18 closed-unmerged PR review or the 126-PR semantic audit. No PRs were merged/closed and no branches were deleted.
 
 
 ### Verification refresh after formatting corrections
