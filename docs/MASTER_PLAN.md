@@ -1969,3 +1969,18 @@ Added an explicit ownership matrix to `docs/ARCHITECTURE_BOUNDARIES_AUDIT.md` fo
 The exact-head Standard CI run `49673439539` on `fa816660ea05bbb81fa151ce637f0eb0e1f2d96f` failed one retention test, not the retention delete itself: the test searched a phrase containing four terms, while the intentional strict-first lexical fallback can return a still-existing event that matches multiple shared terms (the returned row was the newer event, not the pruned row). The regression fixture now adds a unique `pruneonlytoken` to the old event and searches that unique token, so the test directly verifies that deleted source content is absent from FTS rather than assuming the broader natural-language fallback must return zero unrelated-but-overlapping hits. No production retrieval behavior is changed by this test correction.
 
 This correction requires fresh exact-head Standard CI and Host Runtime results. The previous CI failure remains recorded and is not treated as a pass. PR #126 and #112 remain Draft/Open/unmerged; main unchanged.
+
+
+## 6.69 Architecture ownership matrix and design-document status reconciliation (2026-12-16)
+
+Added the explicit source-of-truth / derived-projection ownership matrix in `docs/ARCHITECTURE_BOUNDARIES_AUDIT.md` for Job, SessionEvent, DAG Step, Delegation, Artifact, and Memory projection. The matrix names primary writers, readers, recovery owners, and retention/deletion owners, and records the invariants that prevent derived projections from becoming lifecycle or replay authorities.
+
+Reconciled current status summaries in the domain design documents:
+- `MEMORY_RAW_RAG.md`: Artifact V1 archive/read/metadata-search now exists in the cumulative candidate; its body is not yet a source for Agent `memory_search`. Retrieval smoke metrics exist, but real labelled-task evaluation remains open.
+- `DYNAMIC_ORCHESTRATION.md`: invocation-scoped `list_agents` is present in the candidate; it is metadata discovery, not authorization. ExecutionView and browser task surfaces are candidate implementation, not final product acceptance.
+- `PLUGIN_ISOLATION.md`: process-level plugin isolation implementation is distinguished from the still-unimplemented wasm design. Historical “zero infrastructure” wording is explicitly time-scoped to the original design review.
+- `MULTI_AGENT_RUNTIME_V1.md`: current candidate implementation is distinguished from final real-provider/user acceptance; scope remains single-parent and single-level.
+
+PR #126's retention regression test was corrected in code commit `65d3268e917de139aa6ff8205a7b64065a33b25d`: it now queries a unique token that exists only in the pruned event, avoiding a false failure caused by the intentionally broader strict-first/pairwise lexical fallback matching a different surviving event. This changes only the test fixture/assertion, not production retrieval semantics. Exact-head CI run `49675125561` and Host Runtime run `49675125155` are pending/in progress; no pass is claimed until both exact-head workflows complete.
+
+PR #126 and #112 remain Draft/Open/unmerged; main unchanged. Real external Provider, operational crash/side-effect, Artifact-body retrieval policy, and final multi-Agent user acceptance remain separate gates.
