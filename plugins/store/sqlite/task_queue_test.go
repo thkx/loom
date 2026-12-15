@@ -735,7 +735,6 @@ func TestListRecoverableJobsPageUsesStableFIFOScanBoundary(t *testing.T) {
 	}
 }
 
-
 func TestArchivedJobsAreExcludedFromWorkerQueueAndRecovery(t *testing.T) {
 	store, err := Open(":memory:")
 	if err != nil {
