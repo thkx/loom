@@ -643,3 +643,16 @@ A direct tree comparison shows the core artifact capture/export/import/store fil
 The #31 head is graph-diverged from #29 (9 commits ahead and 38 behind in the direct compare), and its tree omits #29's workspace purge and immediate-transaction implementation. The common artifact.go, archive export/import, and store.go blobs are identical, but this does not make the branches interchangeable.
 
 **Disposition:** preserve #29's capture/archive/purge implementation as the candidate foundation; port/rebase the four #31 read/search files onto that exact tree after review. Do not merge #31 wholesale or treat its PR base label as proof that it contains current #29 ancestry. #30's read implementation is byte-identical to #31's; prefer #31's ASCII-compatible search normalization for SQLite's built-in lower() contract.
+
+
+### Additional integration boundary: artifact Step provenance vs DAG generations
+
+The current #29 artifact Ref contract stores optional JobID, StepID, and EventID, but no Step generation. The #106 candidate's SQLite DAG contract now has generation-aware Step identity:
+
+- ResetSteps / ResetStepsWithDefinitions increment a Step's generation in place.
+- SavePlan can change a Step definition and increment its generation, or remove the Step row while preserving a generation high-water mark in dag_step_generations.
+- The Artifact V4 exporter joins a Ref's StepID to the current steps row and rejects a missing referenced Step. It does not record or validate a generation.
+
+This creates a design question before combining the branches: is artifact StepID provenance intended to mean the stable logical Step slot, or the exact execution generation that produced the artifact? If exact execution provenance is required, StepID alone is insufficient after Steer/replan. If it is only logical provenance, that weaker meaning must be explicit and the optional EventID remains the finer-grained event pointer when available.
+
+No production CaptureArtifact call site was found in the inspected #29 tree; this is currently a schema/API integration decision, not a demonstrated runtime regression. Avoid adding a generation column or changing the archive format speculatively before a real capture caller defines the required provenance. Record this as a pre-integration contract gate.
