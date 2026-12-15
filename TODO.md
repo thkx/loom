@@ -422,7 +422,7 @@ Postgres 实现和 `IdentityProvider` 的 team 实现需要真实 Postgres + Go 
 
 ## 六、本轮集成审查待办（2026-12-15）
 
-- [x] 已将 PR #31 的 Artifact Read/Search 四个文件移植到 PR #29 精确 head 上，形成 Draft PR #123；候选树仅增加这四个文件，保留 immediate transaction 与 workspace purge。CI run 49476359472 正在执行，8 项全部通过后才能标记 VERIFIED。
+- [x] 已将 PR #31 的 Artifact Read/Search 四个文件移植到 PR #29 精确 head 上，形成 Draft PR #123；候选树仅增加这四个文件，保留 immediate transaction 与 workspace purge。exact-head CI run 49476359472 已通过 8/8（Go race tests、native macOS、六平台交叉构建）；候选仍为 Draft，尚未合并。
 - [ ] 明确 Artifact Ref 对 Job/Step 的生命周期约束：PR #28 使用 RESTRICT 外键，PR #29 仅在捕获/导出时校验并依赖 workspace purge 清理；决定是否需要 DB 级保护或明确的解耦语义。
 - [ ] 对合并后的 Artifact Capture/Read/Search/Export/Import/Purge 树运行完整 race tests、8-job CI，并核对 workspace 隔离与 Blob GC。
 - [ ] 在可控真实 Provider 环境可用时，执行 Queue/Worker/App 与 Multi-Agent 的真实模型验收；确定性 Provider CI 不替代该验收。
