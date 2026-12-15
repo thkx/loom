@@ -76,6 +76,9 @@ func TestStaleGenerationReplayUncertaintyBlocksCurrentGeneration(t *testing.T) {
 	if !ok {
 		t.Fatal("expected generation zero to start")
 	}
+	if applied, err := d.TransitionAtGeneration("a", started.Generation, Failed, "", "old attempt stopped", nil); err != nil || !applied {
+		t.Fatalf("finish old generation before Steer: applied=%t err=%v", applied, err)
+	}
 	if err := d.ResetPersistently("a", generationResetterStub{generation: 1}); err != nil {
 		t.Fatal(err)
 	}

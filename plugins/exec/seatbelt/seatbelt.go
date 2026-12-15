@@ -13,6 +13,7 @@ package seatbelt
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -193,6 +194,12 @@ func (e *Executor) Run(ctx context.Context, dir, cmdName string, args []string) 
 	env := []string{"HOME=" + tmp, "TMPDIR=" + tmp, "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "LANG=C"}
 	cmd.Env = append(env, e.Env...)
 	setProcGroup(cmd)
+	// A user cancellation must stop sandbox-exec and every command it started;
+	// killing only the wrapper can leave workspace side effects running.
+	cmd.Cancel = func() error {
+		killGroup(cmd)
+		return nil
+	}
 	cmd.WaitDelay = 5 * time.Second
 
 	var stdout, stderr bytes.Buffer
@@ -202,6 +209,11 @@ func (e *Executor) Run(ctx context.Context, dir, cmdName string, args []string) 
 		killGroup(cmd)
 		return trunc(stdout.String(), e.maxOut()), trunc(stderr.String(), e.maxOut()),
 			fmt.Errorf("命令执行超时（%s）: %s", timeout, cmdName)
+	}
+	if errors.Is(cctx.Err(), context.Canceled) {
+		killGroup(cmd)
+		return trunc(stdout.String(), e.maxOut()), trunc(stderr.String(), e.maxOut()),
+			fmt.Errorf("命令已取消: %w", context.Canceled)
 	}
 	return trunc(stdout.String(), e.maxOut()), trunc(stderr.String(), e.maxOut()), runErr
 }

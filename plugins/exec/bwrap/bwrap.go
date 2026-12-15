@@ -15,6 +15,7 @@ package bwrap
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -141,6 +142,13 @@ func (e *Executor) Run(ctx context.Context, dir, cmdName string, args []string) 
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "XDG_RUNTIME_DIR=" + os.Getenv("XDG_RUNTIME_DIR"),
 		"DBUS_SESSION_BUS_ADDRESS=" + os.Getenv("DBUS_SESSION_BUS_ADDRESS")}
 	setProcGroup(cmd)
+	// CommandContext normally kills only the wrapper process. The sandbox may
+	// have descendants (or systemd-run may wrap bwrap), so cancellation must
+	// terminate the complete process group just like the timeout path does.
+	cmd.Cancel = func() error {
+		killGroup(cmd)
+		return nil
+	}
 	cmd.WaitDelay = 5 * time.Second
 
 	var stdout, stderr bytes.Buffer
@@ -150,6 +158,11 @@ func (e *Executor) Run(ctx context.Context, dir, cmdName string, args []string) 
 		killGroup(cmd)
 		return trunc(stdout.String(), e.maxOut()), trunc(stderr.String(), e.maxOut()),
 			fmt.Errorf("命令执行超时（%s）: %s", timeout, cmdName)
+	}
+	if errors.Is(cctx.Err(), context.Canceled) {
+		killGroup(cmd)
+		return trunc(stdout.String(), e.maxOut()), trunc(stderr.String(), e.maxOut()),
+			fmt.Errorf("命令已取消: %w", context.Canceled)
 	}
 	return trunc(stdout.String(), e.maxOut()), trunc(stderr.String(), e.maxOut()), runErr
 }
