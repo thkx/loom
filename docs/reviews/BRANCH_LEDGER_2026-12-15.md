@@ -250,3 +250,30 @@ The following closed-unmerged PRs received a source/test-level comparison agains
 - Exact-head PR #126 SHA remains 4ba53311d516344e74350367d20a361dcb63c782.
 - Standard CI run 49582391132: formatting, Vet, merge-tree audit, Chromium browser E2E, and all six cross-builds SUCCESS; race detector still in progress and command builds pending.
 - Host Runtime run 49582391284: Linux Bubblewrap SUCCESS; macOS Seatbelt still queued.
+
+
+## Additional closed-unmerged PR semantic audit (2026-12-15)
+
+### PR #115 — PR54/PR106 integration candidate
+
+- Compared the full patch's added regression-test names against PR #126. All 14 added tests are present in the candidate, covering atomic Steer rejection for running affected steps, dependency revalidation before claim, generation transitions, fresh generation-specific replay sessions, completed/cancelled Resume behavior, workspace ownership, persistence rollback, in-flight agent-call protection, and SQLite reset atomicity.
+- The candidate's relevant DAG, Resume, Steer, reconciliation, and SQLite files contain the matching test coverage. Disposition: semantically represented; no new port identified in this pass.
+
+### PR #33 — terminal Job persistence errors
+
+- The candidate contains the shared `finishJob` path and uses it for single-agent execution, DAG planning/execution, and Resume terminal outcomes.
+- All three historical regression tests are present: terminal persistence failure reaches the caller; simultaneous execution and persistence errors remain discoverable via `errors.Is`; execution failure is still returned when persistence succeeds.
+- Disposition: semantically represented; no additional port needed.
+
+### PRs #15–#22 — Memory Import CLI lineage
+
+- The eight closed PRs are iterative/stacked variants of the same workspace-scoped Memory Import CLI change, not eight independent features. Their repeated CLI dispatch and end-to-end import test are present in PR #126.
+- Candidate also includes subsequent bounded-import protections: 512 MiB archive spool cap, 8 MiB per-record cap, one-million-record cap, and regression coverage for size-limit rejection. These protections are beyond the initial repeated CLI patch.
+- Disposition: lineage consolidated as one feature family; do not count these duplicate PRs as eight separate missing capabilities.
+
+### Current exact-head CI status (last poll)
+
+- PR #126 exact code head remains `4ba53311d516344e74350367d20a361dcb63c782`.
+- Standard CI run `49582391132`: format, Vet, Chromium E2E, merge-tree audit, and six cross-builds passed; Race Detector still in progress, Build Commands pending.
+- Host Runtime run `49582391284`: Linux Bubblewrap passed; macOS Seatbelt queued.
+- This audit covers PR #115, #33, and the #15–#22 Memory Import family in addition to the earlier focused checks. The full repository-wide 126-PR semantic audit is not complete.
