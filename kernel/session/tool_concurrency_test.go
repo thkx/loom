@@ -29,7 +29,7 @@ func TestExecAllBoundsParallelToolCallsAndPreservesOrder(t *testing.T) {
 			return api.Allow, ""
 		})
 		toolName := name
-		agent.Tools[name] = &api.Tool{Name: name, Fn: func(context.Context, json.RawMessage) (string, error) {
+		agent.Tools[name] = &api.Tool{Name: name, ReadOnly: true, Fn: func(context.Context, json.RawMessage) (string, error) {
 			current := active.Add(1)
 			defer active.Add(-1)
 			for {
