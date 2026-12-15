@@ -77,6 +77,8 @@ type artifactV4Event struct {
 	Seq              int    `json:"seq"`
 	Kind             string `json:"kind"`
 	TimeMS           int64  `json:"time_ms"`
+	TraceID          string `json:"trace_id,omitempty"`
+	SpanID           string `json:"span_id,omitempty"`
 	PayloadSizeBytes int64  `json:"payload_size_bytes"`
 }
 
@@ -291,9 +293,9 @@ func (s *Store) ExportArtifactArchive(ctx context.Context, workspaceID, workspac
 		return summary, err
 	}
 
-	jobExpr := `CASE WHEN instr(e.session_id, ':') > 0
-		THEN substr(e.session_id, 1, instr(e.session_id, ':') - 1) ELSE e.session_id END`
-	events, err := tx.QueryContext(ctx, `SELECT e.id, e.session_id, e.seq, e.kind, e.ts, e.payload
+	jobExpr := `NULLIF(CASE WHEN instr(e.session_id, ':') > 0
+		THEN substr(e.session_id, 1, instr(e.session_id, ':') - 1) ELSE e.session_id END, '')`
+	events, err := tx.QueryContext(ctx, `SELECT e.id, e.session_id, e.seq, e.kind, e.ts, e.trace_id, e.span_id, e.payload
 		FROM session_events e JOIN jobs j ON j.id=`+jobExpr+`
 		WHERE j.workspace_id=? ORDER BY e.session_id, e.seq`, workspaceID)
 	if err != nil {
@@ -306,7 +308,7 @@ func (s *Store) ExportArtifactArchive(ctx context.Context, workspaceID, workspac
 		}
 		var event artifactV4Event
 		var payload []byte
-		if err := events.Scan(&event.EventID, &event.SessionID, &event.Seq, &event.Kind, &event.TimeMS, &payload); err != nil {
+		if err := events.Scan(&event.EventID, &event.SessionID, &event.Seq, &event.Kind, &event.TimeMS, &event.TraceID, &event.SpanID, &payload); err != nil {
 			events.Close()
 			return summary, err
 		}
