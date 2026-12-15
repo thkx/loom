@@ -370,3 +370,18 @@ Compared selected patches against PR #126 candidate `de752c303de83eef3652fd58c06
 - #91 bounded Worker timeout: all three timeout/cancelled-context tests are present.
 
 No confirmed missing regression test in this lineage. The #86 test is not treated as missing because the later #88/#89 tests assert the same authorization-before-recovery invariant with broader failure cases. Exact-head CI `49585136510`: format/Vet, browser E2E, merge-tree, six cross-builds passed; race running, command build pending. Host `49585136488`: Bubblewrap passed, Seatbelt queued.
+
+
+## Open PRs #78–#84 queue lifecycle and workspace boundary reconciliation (2026-12-16)
+
+Compared selected patches against PR #126 candidate `de752c303de83eef3652fd58c06ea3f90a207fd9`:
+
+- #78 jobs/execution pages: all 3 jobs-page and execution refresh tests present.
+- #79 browser-submitted Job through Worker/history: end-to-end integration test present.
+- #80 Worker error and cancellation behavior: runner-error and pre-cancelled-queue tests present. The historical `TestWorkerCancellationDrainsRunningJobAndDoesNotRetry` is intentionally superseded: the old test expected Worker shutdown to cancel active execution and mark it failed, while the selected lifecycle contract detaches claimed work from service cancellation and drains it; current tests `TestWorkerBoundsConcurrencyAndDrainsOnCancel` and `TestWorkerStopsIntakeAndDrainsClaimedJobOnShutdown` cover the replacement semantics. No automatic retry is introduced.
+- #81 distinct cancelled terminal status test present.
+- #82 terminal single-Agent tool reconciliation rejection test present.
+- #83 unscoped App and job-history workspace isolation tests present.
+- #84 configured-workspace queue filtering and worker claim tests present.
+
+Disposition: no confirmed missing current-contract behavior in this subset; one old cancellation assertion is explicitly superseded by the later graceful-drain contract, not silently dropped. Exact-head CI `49585136510`: formatting/Vet, browser E2E, merge-tree, six cross-builds passed; race running, command build pending. Host `49585136488`: Bubblewrap passed, Seatbelt queued.
