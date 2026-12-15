@@ -1697,3 +1697,21 @@ Ledger detail commit: 484b42b67bc6c54c73f6995f9000d36cbd4980f0.
 No missing regression test identified in this subset. Source/test audit only. Exact-head CI `49585136510`: format/Vet and six cross-builds passed; race/browser running, command build pending. Host `49585136488`: Bubblewrap passed, Seatbelt queued.
 
 Ledger detail commit: 9cb26eab71378d53222ba2d9d1244cd02e68a8c9.
+
+
+## 6.53 Open PRs #92–#99 Workspace UI, provider settings, browser E2E, and observability baseline
+
+| PR | Scope | Candidate disposition |
+|---|---|---|
+| #92 | Home goal entry and durable browser submission | All 7 handler/loopback/Worker lifecycle tests present. |
+| #93 | Protected local provider config | All 4 config persistence, validation, and secret-exclusion tests present. |
+| #94 | Runtime provider settings UI | All 8 modelconfig/manager and 5 settings security/behavior tests present. |
+| #95 | First-run browser onboarding | Playwright setup and onboarding browser flow present in CI. |
+| #96 | Durable final execution report | All 3 report, refresh, and UTF-8 bound tests present; report excluded from public JSON projection. |
+| #97 | Single-Agent browser lifecycle | Browser scenario present. |
+| #98 | Dynamic delegation browser lifecycle | Browser scenario present. |
+| #99 | Observability architecture baseline | `docs/AGENT_OBSERVABILITY.md` and execution console design docs present. |
+
+No missing core behavior/test identified in this subset. Browser test definitions are not manual user acceptance. Exact-head CI `49585136510`: formatting/Vet, merge-tree, six cross-builds, and browser E2E passed; race running, command build pending. Host Runtime `49585136488`: Bubblewrap passed, Seatbelt queued.
+
+Ledger detail commit: b6fa825ceffe7a54d20867b817ad330c20b119e0.
