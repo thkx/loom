@@ -651,7 +651,6 @@ func cmdMemory(args []string) {
 	}
 }
 
-
 // cmdMemoryPruneEvents previews workspace-scoped event retention by default.
 // Permanent deletion requires the explicit -apply flag.
 func cmdMemoryPruneEvents(args []string) error {
