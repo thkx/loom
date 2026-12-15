@@ -437,7 +437,7 @@ entries:
       included_parent_candidate:
         pr: 124
         sha: 44828b3ae567484735251836a19d26b00169548b
-      candidate_sha: d57b63a7758d93a7015886a7f5877a7366ad66e1
+      candidate_sha: b0f6f98134a68aeb0899aed498d155c26df41c4d
       added_paths:
         - plugins/store/sqlite/artifact.go
         - plugins/store/sqlite/artifact_export_v4.go
@@ -458,6 +458,7 @@ entries:
         - kernel/eventlog/session_owner.go
         - plugins/store/sqlite/artifact_import_helpers.go
         - plugins/store/sqlite/memory_import_validate.go
+        - plugins/store/sqlite/step_dependencies.go
         - plugins/store/sqlite/immediate_tx.go
         - plugins/store/sqlite/immediate_tx_test.go
         - plugins/store/sqlite/memory_retention.go
@@ -471,10 +472,12 @@ entries:
         - "Runtime Store.Open now runs Artifact schema initialization and explicit compatibility migrations for jobs.execution_mode and steps.depends_on_format."
         - "SQLite foreign_keys pragma is enabled so the workspace-scoped Blob/Ref foreign key is enforced."
         - "Runtime steps.generation and trace-correlation columns are retained; Artifact StepID remains logical-slot provenance, not generation provenance."
+        - "New Step dependency writes use JSON arrays; legacy CSV rows remain readable. Comma-containing dependency IDs round-trip through SavePlan/LoadSteps."
+        - "Memory search and retention both map empty derived Job IDs to SQL NULL, preventing malformed :step sessions from being attributed."
         - "SavePlan deletion of an Artifact-referenced Step fails closed via SQLite trigger; regression asserts transaction rollback and absence of the replacement dag_plans marker."
     evidence:
-      exact_head_ci_run: 49483376881
-      exact_head_ci_status_at_update: in_progress
+      exact_head_ci_run: 49484068476
+      exact_head_ci_status_at_update: queued
       exact_head_ci_jobs_expected: 8
       earlier_ci_runs:
         - run: 49482348576
@@ -489,9 +492,12 @@ entries:
         - run: 49483040222
           result: cancelled
           cause: "Superseded after final provenance-guard and purge-order test reconciliation."
+        - run: 49483376881
+          result: failure
+          cause: "Six cross-builds and Chromium E2E passed; Go race tests found legacy CSV dependency encoding lost comma-containing IDs and Memory search attributed malformed :step sessions to an empty-ID Job. Both corrected in current head."
       compare_to_runtime_base:
         status: ahead
-        commits_ahead: 41
+        commits_ahead: 43
         commits_behind: 0
     status: IN_PROGRESS
     limitations:
