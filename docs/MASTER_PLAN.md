@@ -1785,3 +1785,21 @@ The SQL usage table is not the source of the current UI cache totals; the durabl
 Exact-head CI `49585136510`: format/Vet, browser E2E, merge-tree, six cross-builds passed; race running, command build pending. Host `49585136488`: Bubblewrap passed, Seatbelt queued.
 
 Ledger detail commit: d132f05f04e7e119139cc24327c09e82f82a3586.
+
+
+## 6.58 Open PRs #55–#61 capability discovery, tool contracts/concurrency, and D1 view
+
+| PR | Scope | Candidate disposition |
+|---|---|---|
+| #55 | Parent `list_agents` capability discovery | Missing; real Multi-Agent usability gap. Runtime validates registered names but parent cannot inspect capability catalog. High-priority integration candidate. |
+| #56 | JSON Schema tool input contract | All 9 validator/session tests present. |
+| #58 | Read-only concurrency contract | Both serialization and read-only concurrency tests present. |
+| #59 | Bounded parallel tool execution | Bounded batch/order and App concurrency-budget tests present. |
+| #60 | Dynamic orchestration design | Design direction retained; D1 implementation subsequently completed. |
+| #61 | Early D1 execution view | Superseded by #63's newer Builder/App/SQLite projection; semantic parity for older edge assertions remains in focused audit. |
+
+### Race test correction
+
+The test on intermediate SHA `de752c303...` deadlocked because its synthetic tools lacked `ReadOnly=true` while production correctly serializes non-read-only tools. Corrected only the test fixtures in `25d7005844da1e18b88063a8c6beee868f705777`; production concurrency policy unchanged. Exact-head CI `49587952160` and Host Runtime `49587952059` are running; pending.
+
+Ledger detail commit: 0aec0b29b00b1051867c5ae835692d722157c073.
