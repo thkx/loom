@@ -45,6 +45,7 @@ type memoryExportJob struct {
 	ID            string  `json:"id"`
 	Task          string  `json:"task"`
 	Status        string  `json:"status"`
+	ExecutionMode string  `json:"execution_mode,omitempty"`
 	WorkspaceID   string  `json:"workspace_id"`
 	WorkspacePath string  `json:"workspace_path,omitempty"`
 	Spent         float64 `json:"spent"`
