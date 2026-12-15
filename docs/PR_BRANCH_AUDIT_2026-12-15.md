@@ -655,4 +655,12 @@ The current #29 artifact Ref contract stores optional JobID, StepID, and EventID
 
 This creates a design question before combining the branches: is artifact StepID provenance intended to mean the stable logical Step slot, or the exact execution generation that produced the artifact? If exact execution provenance is required, StepID alone is insufficient after Steer/replan. If it is only logical provenance, that weaker meaning must be explicit and the optional EventID remains the finer-grained event pointer when available.
 
-No production CaptureArtifact call site was found in the inspected #29 tree; this is currently a schema/API integration decision, not a demonstrated runtime regression. Avoid adding a generation column or changing the archive format speculatively before a real capture caller defines the required provenance. Record this as a pre-integration contract gate.
+**Contract decision for the current Artifact V4 slice:** StepID denotes the stable logical DAG step slot, not a particular execution generation. This matches the current persisted key (JobID, StepID), avoids pretending that the mutable Step row is an immutable execution record, and keeps the existing V4 archive contract unchanged. EventID, when present, remains an opaque finer-grained event pointer; it may survive raw-event pruning and is not proof that a trace/span or generation snapshot remains available.
+
+Consequences and limits:
+- A Ref with StepID is associated with the logical step slot across Steer/Replan generations. Consumers must not interpret StepID as "the generation that produced these bytes", use it as an execution-attempt identifier, or use it to authorize replay.
+- Exact generation attribution is not supported by this slice. If a real capture caller needs it, add an explicit generation field end-to-end (capture API, SQLite schema, read/search projection, archive validation/export/import) and version the archive contract deliberately; do not overload StepID or infer generation from the current Step row.
+- V4 export still requires the referenced logical Step row to exist. A future individual Step deletion/pruning path must delete or otherwise preserve/resolve dependent artifact provenance before removing that row. Workspace purge already removes artifact Refs before Jobs.
+- No production CaptureArtifact caller exists in the inspected #29 tree, so this decision documents the current API's honest semantics rather than claiming generation-level provenance.
+
+This resolves the current integration gate without a speculative schema/archive change. It does not make historical generation attribution available.
