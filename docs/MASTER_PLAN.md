@@ -1404,3 +1404,14 @@ Memory review remains IN PROGRESS until exact-current-head Standard CI and host-
 - PR #126 remains Draft/Open/unmerged. PR #112 remains Draft/Open/unmerged. Main and all source PRs remain unchanged.
 - Memory import/export review remains IN PROGRESS pending the exact-head macOS host-runtime result and remaining V2/V3/collision/rollback/retention/CLI review closure.
 - Repository-wide P0 #54/#106 real Git three-way integration remains IN_PROGRESS; this candidate's green Standard CI does not close that separate ancestry/integration requirement.
+
+
+## 6.35 Recheck PR #54 / #106 ancestry and semantic-port boundary (2026-12-15)
+
+GitHub compare metadata was re-read to keep the P0 integration blocker concrete:
+
+- Compare base `feat/eventlog-trace-correlation` (PR #106 head `74d05b71c234452317ae533423a0d18894caba72`) against head `integration/multi-agent-runtime-20261210` (PR #54 head `158c74cd2254358f90f14c7b26f0dd72aef8ec6b`): **diverged**, 21 commits ahead on the PR #54 side and 900 behind, with merge base `0d3a7dc74cae36f22169865cf7f809123284f276`. GitHub reports 12 changed paths in the comparison.
+- PR #116 candidate branch `integration/pr54-pr106-review-candidate-32` is exactly one commit ahead of PR #106 head `74d05b71...`, with 12 changed paths. This is a semantic-port/review candidate, not a merge of the original PR #54 branch.
+- The raw #54-vs-#106 divergence and the one-commit #116 semantic candidate are distinct provenance facts. The 32/32 shared-path review and prior CI do not substitute for a real Git three-way merge-tree/reconciliation check.
+- Do not close P0 based on PR #116 or PR #126 mergeability. A safe Git workspace capable of producing and testing the real three-way integration is still required.
+- No PR was merged; PR #54, #106, #116, #126 remain open/draft as applicable; main is unchanged.
