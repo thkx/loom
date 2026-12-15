@@ -68,8 +68,8 @@ type memoryExportStep struct {
 }
 
 type memoryExportArchiveWriter struct {
-	writer io.Writer
-	written int64
+	writer   io.Writer
+	written  int64
 	maxBytes int64
 }
 
@@ -79,14 +79,22 @@ func (w *memoryExportArchiveWriter) Write(p []byte) (int, error) {
 	}
 	n, err := w.writer.Write(p)
 	w.written += int64(n)
-	if err == nil && n != len(p) { return n, io.ErrShortWrite }
+	if err == nil && n != len(p) {
+		return n, io.ErrShortWrite
+	}
 	return n, err
 }
 
 func writeMemoryExportDataRecord(w io.Writer, records *int, record any) error {
-	if records == nil { return errors.New("memory export record counter is required") }
-	if *records >= memoryImportMaxRecords { return fmt.Errorf("memory export exceeds %d-record limit", memoryImportMaxRecords) }
-	if err := writeMemoryExportRecord(w, record); err != nil { return err }
+	if records == nil {
+		return errors.New("memory export record counter is required")
+	}
+	if *records >= memoryImportMaxRecords {
+		return fmt.Errorf("memory export exceeds %d-record limit", memoryImportMaxRecords)
+	}
+	if err := writeMemoryExportRecord(w, record); err != nil {
+		return err
+	}
 	*records = *records + 1
 	return nil
 }
@@ -252,7 +260,8 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath 
 			steps.Close()
 			return summary, err
 		}
-		if strings.TrimSpace(step.ID) == "" || strings.ContainsRune(step.ID, '\x00') {
+		if strings.TrimSpace(step.Job) == "" || strings.TrimSpace(step.ID) == "" ||
+			strings.ContainsRune(step.Job, '\x00') || strings.ContainsRune(step.ID, '\x00') {
 			steps.Close()
 			return summary, fmt.Errorf("step %q/%q has invalid identity for memory export", step.Job, step.ID)
 		}
