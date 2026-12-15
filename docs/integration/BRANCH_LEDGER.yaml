@@ -149,8 +149,10 @@ entries:
         kill. A descendant could outlive the canceled command. Both now install a
         process-group cancellation callback, with Unix regression tests.
       evidence:
-        ci_run: 49467210200
-        ci_status: queued
+        first_ci_run: 49467210200
+        first_ci_result: "failed in Go race tests: cancellation returned signal: killed instead of the documented context.Canceled contract"
+        latest_ci_run: 49467593328
+        latest_ci_status: in_progress
     status: STAGED
     limitations:
       - "Exact-head CI and final review are pending."
