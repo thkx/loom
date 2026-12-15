@@ -1012,4 +1012,3 @@ func TestNewAllowsColonInStepID(t *testing.T) {
 		t.Fatalf("step IDs may contain colons: %v", err)
 	}
 }
-
