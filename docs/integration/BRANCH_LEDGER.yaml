@@ -437,7 +437,7 @@ entries:
       included_parent_candidate:
         pr: 124
         sha: 44828b3ae567484735251836a19d26b00169548b
-      candidate_sha: b0f6f98134a68aeb0899aed498d155c26df41c4d
+      candidate_sha: 2ab7348c28c086b638e090ded4d311d2124b32e7
       added_paths:
         - plugins/store/sqlite/artifact.go
         - plugins/store/sqlite/artifact_export_v4.go
@@ -476,8 +476,8 @@ entries:
         - "Memory search and retention both map empty derived Job IDs to SQL NULL, preventing malformed :step sessions from being attributed."
         - "SavePlan deletion of an Artifact-referenced Step fails closed via SQLite trigger; regression asserts transaction rollback and absence of the replacement dag_plans marker."
     evidence:
-      exact_head_ci_run: 49484068476
-      exact_head_ci_status_at_update: queued
+      exact_head_ci_run: 49484198954
+      exact_head_ci_status_at_update: pending
       exact_head_ci_jobs_expected: 8
       earlier_ci_runs:
         - run: 49482348576
@@ -495,9 +495,12 @@ entries:
         - run: 49483376881
           result: failure
           cause: "Six cross-builds and Chromium E2E passed; Go race tests found legacy CSV dependency encoding lost comma-containing IDs and Memory search attributed malformed :step sessions to an empty-ID Job. Both corrected in current head."
+        - run: 49484068476
+          result: failure
+          cause: "Go checks stopped at gofmt gate only; the single alignment difference in store.go was corrected."
       compare_to_runtime_base:
         status: ahead
-        commits_ahead: 43
+        commits_ahead: 44
         commits_behind: 0
     status: IN_PROGRESS
     limitations:
