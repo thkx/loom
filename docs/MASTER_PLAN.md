@@ -1895,3 +1895,34 @@ Exact code head `18085f448991be9ff2eb253148990b1f8c79d76a`: Standard CI run `496
 ### PR #91 worker timeout lineage follow-up
 
 A focused check of PR #91 confirms its per-Job cooperative timeout is also already present at the same candidate SHA: `Worker.JobTimeout`, CLI `-job-timeout` (default 30m; zero disables; negative values rejected), and timeout handling that persists `failed` even when a provider returns `context.Canceled` or nil after the deadline. Tests are in `plugins/orchestrate/worker/worker_lifecycle_test.go`: `TestWorkerJobTimeoutBoundsGracefulShutdown` and `TestWorkerJobTimeoutFailsWhenRunnerReturnsNil`. Timeout does not prove external side effects were absent; automatic retry remains disabled.
+
+
+## 6.64 Workspace onboarding, Provider settings, and execution UX audit (PR #92–#98)
+
+The cumulative code candidate at `18085f448991be9ff2eb253148990b1f8c79d76a` contains the following source and regression coverage:
+
+- #92: server-rendered Workspace home goal form, recent workspace Jobs, browser form submission through the existing durable `POST /jobs` queue path, and redirect to the execution page. Browser form fields are validated; callers cannot override workspace identity through form parameters.
+- #93/#94: local OpenAI-compatible Provider configuration and runtime manager; API keys are excluded from the public settings projection and page rendering, blank updates preserve the current key, environment overrides are read-only, and connection-test failures do not return provider response bodies. Config parsing rejects unknown fields/trailing JSON; settings routes retain loopback/same-origin guards.
+- #95: real Chromium onboarding suite starts the Worker and a local mock OpenAI-compatible Provider. It exercises first-run setup, connection test, save/apply, goal submission, Worker execution, and persisted completion.
+- #96: the execution view reads the durable final Job result and renders it with HTML escaping; raw model prompts/output and private task/error content remain outside the public execution projection.
+- #97/#98: the same browser suite has separate single-Agent and dynamic-delegation scenarios. The delegation scenario checks parent/child persistence, dependency report handoff, parent report validation, and terminal parent completion.
+
+This is a usable local Workspace/onboarding path with deterministic mock-Provider browser coverage. It is not evidence of live external Provider quality, billing behavior, or final user acceptance. Exact-head Standard CI run `49670663307` is SUCCESS; Host Runtime run `49670663427` has Linux Bubblewrap SUCCESS and macOS Seatbelt still QUEUED, so the host matrix remains open.
+
+## 6.65 Observability, process lifecycle, and replay-integrity audit (PR #99–#111)
+
+The current candidate includes the reviewed implementation/test slices:
+
+- #99: observability contract documentation distinguishes durable execution facts, trace spans, and derived operational metrics.
+- #100: opt-in local JSONL trace files are created/restricted to owner-only permissions; tests cover new and pre-existing files and exporter shutdown.
+- #101/#120: local command output is bounded while stdout/stderr continue to drain; Unix cancellation kills the process group and has descendant-process regression coverage. Windows currently terminates only the direct child; cross-compilation does not establish Windows process-tree cleanup.
+- #102/#117/#118: tool stdout/stderr diagnostics are retained when a tool returns an error, while the durable outcome remains incomplete/unknown and is not treated as successful execution.
+- #103: rotating JSONL trace storage is bounded (10 MiB active file, three backups, bounded span records); tests cover rotation, oversized records, close behavior, and restrictive permissions.
+- #104: stable Job TraceID is persisted and inherited by delegated child Jobs; Resume starts a new root span under that identity rather than claiming continuity with an old in-memory span. Regression tests cover legacy Resume and persistence failure.
+- #105/#108: trace attributes are filtered/redacted at creation and finalization, scalar values are bounded, and raw error strings are replaced with stable classifications; direct attribute-map mutation and exporter panic/concurrency cases are tested.
+- #106: SessionEvent TraceID/SpanID correlation is persisted through the API/EventLog/SQLite path with a backward-compatible migration; untraced and legacy events remain valid.
+- #107: legacy session-event migration is idempotent and can be retried after explicit operator repair; migration does not choose or delete conflicting history.
+- #109/#111: replay rejects duplicate attempt starts, duplicate outcomes, start-after-completion, and empty/duplicate model tool-call IDs. Ambiguous orphan attempts remain recovery-blocking rather than being silently retried.
+- #110: concurrent terminal Job completion has a single durable winner.
+
+These are source/test and exact-head CI findings, not proof of every operating-system runtime behavior. The current Host Runtime gate remains incomplete until the macOS Seatbelt job for exact SHA `18085f448991be9ff2eb253148990b1f8c79d76a` completes. PR #126 and PR #112 remain Draft/Open/unmerged; main is unchanged.
