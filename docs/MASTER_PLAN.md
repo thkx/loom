@@ -294,15 +294,14 @@ PR/CI statuses must be refreshed against current head SHAs before any integratio
 
 These findings are recorded in [PR_BRANCH_AUDIT_2026-12-15.md](PR_BRANCH_AUDIT_2026-12-15.md). They are integration blockers, not permission to blindly transplant #54 code: the #106 branch also contains a DAG registry/replan transition barrier, so the final fix must preserve that protection while restoring the missing safety guarantees.
 
-## 7. Immediate execution queue
+## 7. Immediate execution queue (refreshed 2026-12-15)
 
-1. Complete the full open-PR inventory and paginate all results.
-2. Build the complete base/head dependency graph, including historical stacked PRs.
-3. Compare branch trees and classify duplicate, superseded, and independent work.
-4. Establish the intended integration baseline and safe integration order.
-5. Produce a module-level implementation/test/CI/review/acceptance matrix.
-6. Refresh CI and review evidence for every PR selected for integration.
-7. Publish the P0 audit report and update this document before beginning broad new feature work.
+1. **P0 artifact convergence:** preserve #29's workspace-scoped capture, Artifact V4 archive, and transactional workspace purge; rebase/port #31's four Read/Search files onto that exact foundation. #31's isolated CI is green, but its branch is diverged and omits six #29 SQLite paths.
+2. **P0 artifact lifecycle decision:** resolve the #28 vs #29 Job/Step referential-integrity difference. #29's supported workspace purge removes Refs/Blobs before Jobs, but its schema does not enforce Job/Step foreign keys; do not silently lose that contract.
+3. **P0 memory/archive convergence:** finish retention/import/archive interactions and verify the exact candidate tree, not just sibling PR CI.
+4. **P0 canonical integration sequence:** account for every selected source PR by SHA and changed paths; publish keep/fold/supersede recommendations with exact target branches. No merge or close action without explicit authorization.
+5. **P1 live-provider acceptance:** run the already automated queue/Worker/App and Multi-Agent lifecycle scenarios against a controlled real provider when credentials and a safe environment are available. CI uses deterministic providers and does not claim live compatibility.
+6. **Mainline readiness review:** only after the above, produce one consolidated readiness report for the user to review.
 
 ## 8. Progress update protocol
 
@@ -1112,3 +1111,17 @@ This ledger supplements, rather than replaces, the phase checklist and detailed 
 - [ ] Live external-provider multi-agent acceptance remains outstanding; no external credentials were injected into this CI run.
 
 **P1.5 status: AUTOMATED LIFECYCLE / CONCURRENCY / RECOVERY COVERAGE VERIFIED; LIVE PROVIDER ACCEPTANCE PENDING.**
+
+
+### P0 artifact capture/read convergence — branch decision (2026-12-15)
+
+- [x] Refreshed #28–#31 exact head SHAs and exact-head CI evidence. #29 and #31 each passed 8/8 on their own trees.
+- [x] Verified #29's last-reference Blob GC, workspace artifact deletion, workspace purge ordering, rollback, concurrency, and opaque event provenance tests.
+- [x] Verified #31's bounded read path checks size before loading the BLOB and verifies SHA-256; Search is workspace-scoped, metadata-only, result-bounded, and uses ASCII folding consistent with SQLite lower().
+- [x] Confirmed #30's ReadArtifact implementation is byte-identical to #31; #31's search normalization is the consistent choice.
+- [x] Confirmed #31 is not a strict continuation of #29: 9 commits ahead / 38 behind; its tree lacks #29's immediate transaction and workspace purge files.
+- [x] Recorded #28–#31 dispositions in the SHA ledger: #28 accounted, #29 verified candidate, #30 superseded, #31 blocked pending port/rebase.
+- [ ] Port the four #31 Read/Search files onto #29's exact tree and run fresh full CI on the combined candidate.
+- [ ] Decide whether Job/Step artifact provenance should be DB-enforced like #28 or intentionally decoupled under a documented lifecycle contract. #29 currently validates at capture/export and cleans refs during workspace purge, but does not define Job/Step foreign keys.
+
+**P0 artifact status: CORE AND PURGE REVIEWED / READ-SEARCH PORT REQUIRED / REFERENTIAL-INTEGRITY DECISION OPEN.**
