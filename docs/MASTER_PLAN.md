@@ -577,3 +577,29 @@ The 21 commits unique to #54 were fetched directly from GitHub's compare endpoin
 
 - The earlier #112 head `f49769055b9ef6febf3b07ac1ab585ebef45f451` had run `49424867578` complete with 8/8 jobs successful.
 - This audit update is now at `86c708ff0e9229390d34628080230764e32e309e`. GitHub reports no workflow run and no combined status for this exact SHA at the time of inspection. Do not transfer the prior head's green CI result to this newer documentation commit.
+
+
+### Direct PR patch-overlap inventory
+
+A direct patch inventory of PR #54 and PR #106 shows **32 shared paths** (not merely the four files with the most obvious generation/Steer interactions). This matters because a file-level conflict count understates semantic overlap: tests and persistence contracts are also modified on both sides.
+
+Highest-risk shared runtime files:
+- `plugins/orchestrate/dag/dag.go` (#54 patch 13.6 KB; #106 patch 27.1 KB)
+- `plugins/orchestrate/loop/app.go` (16.2 KB; 18.3 KB)
+- `plugins/store/sqlite/store.go` (15.9 KB; 11.9 KB)
+- `kernel/session/loop.go` (6.8 KB; 10.0 KB)
+- `kernel/eventlog/replay.go` (10.8 KB; 3.7 KB)
+- `plugins/orchestrate/loop/app_reconcile.go` (9.0 KB; 4.5 KB)
+- `plugins/orchestrate/delegation/runtime.go` (11.5 KB; 5.3 KB)
+- `plugins/orchestrate/loop/app_delegation.go` (19.9 KB; 4.3 KB)
+
+Shared regression-test files requiring explicit preservation/replacement review:
+- `kernel/coord/lock_test.go`, `kernel/eventlog/replay_test.go`, `kernel/eventlog/replay_unknown_test.go`, `kernel/session/tool_attempt_test.go`
+- `plugins/orchestrate/dag/dag_test.go`, `plugins/orchestrate/dag/unknown_tool_recovery_test.go`
+- `plugins/orchestrate/delegation/runtime_test.go`
+- `plugins/orchestrate/loop/app_agent_tools_test.go`, `app_delegation_completed_child_recovery_test.go`, `app_delegation_recovery_test.go`, `app_delegation_unpersisted_recovery_test.go`, `app_joblock_test.go`, `app_recovery_blocked_test.go`, `app_replan_acceptance_test.go`, `app_steer_test.go`, `app_tool_reconcile_test.go`
+- `plugins/store/sqlite/dag_plan_atomic_test.go`, `job_result_test.go`, `store_recovery_test.go`
+
+Other shared paths: `cmd/loom/main.go`, `docs/SESSION_LOG.md`, `kernel/api/types.go`, `kernel/coord/lock.go`, `kernel/eventlog/logger.go`, `plugins/orchestrate/delegation/runtime.go`, and the remaining paths listed above. (The list is intentionally grouped by review responsibility, not treated as a complete Git conflict list.)
+
+**Integration review rule:** For each shared path, compare the merge-base version, #54 version, and #106 version. Preserve behavior contracts and tests, not one branch's patch wholesale. In particular, do not infer that #106 subsumes #54 simply because #106's patch is larger or its own CI is green.
