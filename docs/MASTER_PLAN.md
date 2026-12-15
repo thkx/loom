@@ -852,3 +852,17 @@ The generated artifact's remaining persistence-failure and durable delegation-st
 **Review result:** no P0 persistence-divergence or delegation-store consistency defect established in these test families. Their coverage is stronger than simple happy-path checks: rollback, idempotency, immutable terminal reports, and restart persistence are exercised. No code or workflow script changed; run-30 remains the only full combined-tree CI evidence.
 
 **Updated review count:** 30 of 32 shared-path review groups checked; 2 remain. P0 remains IN_PROGRESS.
+
+
+### Shared-path semantic comparison progress (2026-12-15, recovery blocking and durable Job snapshots)
+
+The final outstanding shared test groups were reviewed against the generated run-30 implementation.
+
+- [x] `plugins/orchestrate/loop/app_recovery_blocked_test.go`: both unknown external side effects and failed durable Step persistence prevent automatic Planner replan. A blocked Step also prevents replanning around an ordinary failed sibling in a parallel DAG.
+- [x] `plugins/store/sqlite/job_result_test.go`: durable Job snapshots round-trip success/failure state, reject missing Jobs and invalid persisted JSON, reject unencodable terminal results without ending the Job, preserve Agent identity, prohibit overwriting terminal state, and allow a failed Job to complete after a valid Resume.
+- [x] `plugins/store/sqlite/store_recovery_test.go`: targeted recovery changes only the requested interrupted Job, leaves unrelated running and legacy terminal Jobs untouched, and recovers a claimed reservation into a failed state.
+- [x] `docs/SESSION_LOG.md` was checked against the current implementation boundary: it documents the event-log source-of-truth rationale, replay/fail-closed behavior, operator reconciliation, and explicit exclusions; historical design notes are not being mistaken for proof of unimplemented Fork or long-term memory features.
+
+**Review result:** no P0 defect established in blocked-recovery/replan boundaries or durable Job snapshot/recovery tests. All 32 shared paths between PR54 and PR106 have now been assigned a semantic review pass in the generated artifact. This is a source-and-test-intent conclusion, not a claim that every possible runtime scenario has been formally proven.
+
+**P0 status:** shared-path semantic comparison COMPLETE (32/32). P0 is still IN_PROGRESS because the clean permanent integration candidate and final exact-head CI/branch review have not been completed. The original PRs and `main` remain untouched.
