@@ -425,7 +425,7 @@ func TestOpenRejectsLegacyDuplicateSessionSequencesWithoutDeletingRows(t *testin
 		{ID: "legacy-a", SessionID: "legacy-job", Seq: 2, Kind: "user_input", Payload: "{}"},
 		{ID: "legacy-b", SessionID: "legacy-job", Seq: 2, Kind: "model_call", Payload: "{}"},
 	} {
-		if _, err := st.DB.Exec("INSERT INTO session_events(id,session_id,seq,kind,ts,payload) VALUES(?,?,?,?,?,?)",
+		if _, err := st.DB.Exec("INSERT INTO session_events(id,session_id,seq,kind,ts,payload,trace_id,span_id) VALUES(?,?,?,?,?,?,?,?)",
 			row.ID, row.SessionID, row.Seq, row.Kind, 1, row.Payload); err != nil {
 			st.Close()
 			t.Fatalf("insert legacy duplicate: %v", err)
@@ -465,8 +465,8 @@ func TestAppendEventPreparedHonorsContextCancellation(t *testing.T) {
 	}
 	defer tx.Rollback()
 
-	raw, err := tx.Prepare(`INSERT INTO session_events(id,session_id,seq,kind,ts,payload)
-		VALUES(?,?,?,?,?,?)`)
+	raw, err := tx.Prepare(`INSERT INTO session_events(id,session_id,seq,kind,ts,payload,trace_id,span_id)
+		VALUES(?,?,?,?,?,?,?,?)`)
 	if err != nil {
 		t.Fatalf("prepare raw event insert: %v", err)
 	}
@@ -540,7 +540,7 @@ func TestAppendEventPreparedRollsBackRawWhenProjectionInsertFails(t *testing.T) 
 		t.Fatalf("begin transaction: %v", err)
 	}
 	defer tx.Rollback()
-	raw, err := tx.PrepareContext(context.Background(), `INSERT INTO session_events(id,session_id,seq,kind,ts,payload) VALUES(?,?,?,?,?,?)`)
+	raw, err := tx.PrepareContext(context.Background(), `INSERT INTO session_events(id,session_id,seq,kind,ts,payload,trace_id,span_id) VALUES(?,?,?,?,?,?,?,?)`)
 	if err != nil {
 		tx.Rollback()
 		t.Fatalf("prepare raw insert: %v", err)
