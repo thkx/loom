@@ -52,18 +52,19 @@ func TestApplyWorkspacePurgeDeletesOnlyProvenWorkspaceData(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	capture := func(workspaceID, refID string) {
+	capture := func(workspaceID, refID, jobID, stepID string) {
 		t.Helper()
 		if _, err := s.CaptureArtifact(ctx, ArtifactCapture{
-			WorkspaceID: workspaceID, RefID: refID, SourcePath: "artifact.bin",
-			FileName: "artifact.bin", Reader: strings.NewReader("same payload"), MaxBytes: 100,
+			WorkspaceID: workspaceID, RefID: refID, JobID: jobID, StepID: stepID,
+			SourcePath: "artifact.bin", FileName: "artifact.bin",
+			Reader: strings.NewReader("same payload"), MaxBytes: 100,
 		}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	capture("ws-owned", "owned-ref-1")
-	capture("ws-owned", "owned-ref-2") // Same-workspace refs share one blob.
-	capture("ws-other", "other-ref")   // Same digest, distinct workspace-scoped blob.
+	capture("ws-owned", "owned-ref-1", "job-owned", "step-1")
+	capture("ws-owned", "owned-ref-2", "", "") // Same-workspace refs share one blob.
+	capture("ws-other", "other-ref", "", "")   // Same digest, distinct workspace-scoped blob.
 	if _, err := s.DB.Exec(`INSERT INTO policy_state(name,version,data,updated_at) VALUES('global',1,'{}',1)`); err != nil {
 		t.Fatal(err)
 	}
