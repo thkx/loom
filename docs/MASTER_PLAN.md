@@ -681,4 +681,30 @@ The exact #106 head CI run `49273364772` is green; the exact #112 documentation 
 
 **Review result:** no new P0 defect was established in the reviewed JobEnd/delegation/Worker contracts. These safeguards should be retained in the integration candidate. This is a source-and-CI review, not a substitute for running tests on the combined #54/#106 tree.
 
-**P0 remains IN_PROGRESS:** the #54/#106 three-way integration is still unbuilt and untested in a real Git workspace. The previously identified Steer-while-running overlap hazard remains unresolved and is still the next correctness blocker. Do not merge either PR or claim integrated acceptance based on the independent green CI runs.
+**Historical status note (superseded by §6.19):** at the time of this review the combined #54/#106 tree had not yet been tested. The isolated integration acceptance and current remaining work are recorded below.
+
+
+## 6.19 PR54 into PR106 isolated integration acceptance (2026-12-15)
+
+### Exact candidate and CI evidence
+
+- Integration branch: `integration/validate-pr54-into-pr106`.
+- PR106 base: `74d05b71c234452317ae533423a0d18894caba72`.
+- Latest integration workflow commit: `54bc56367eb5be3b9b1194d740443dff37ca7e80`.
+- Successful workflow run: [#29](https://github.com/thkx/loom/actions/runs/49438600774), run ID `49438600774`.
+- All workflow steps passed: checkout, Go setup, merge/apply targeted Steer safety patch, gofmt, `go vet ./...`, `go test -race ./...`, `go build ./cmd/loom ./cmd/plugin-demo`, package integrated source, and upload diagnostics/artifact.
+- Artifact `pr54-into-pr106-integration` was uploaded (artifact ID `16832617088`, SHA-256 `a224db4e52bcc24ca9592dac728cdf34d34e6a9cf6e2087229e4af035432020d`, expires 2026-12-22).
+
+### What this proves—and does not prove
+
+This is the first successful full CI acceptance of the isolated merged candidate. The deterministic blocked-Agent Steer test passed under the race detector, together with the full package test suite and command builds. The candidate retains #106 generation fencing/lifecycle/lease work while restoring the #54 running-Step reset prohibition and persisted Step-definition checks.
+
+The integration branch contains the reproducible workflow and patch script; the merged source is assembled inside the workflow from the exact PR106 base and fetched PR54 head. The successful run therefore validates that generated candidate, not a committed permanent merge of PR54 into PR106. The original PRs and `main` remain unchanged.
+
+### Remaining pre-mainline gates
+
+- Review the complete integrated artifact/diff for semantic omissions and API/CLI contract compatibility, especially terminal Resume behavior and stale-execution reconciliation.
+- Confirm the added Steer guard and persistence definition checks have adequate failure-atomicity coverage, not only the blocked-Agent scenario.
+- Produce a clean integration branch/PR candidate only after this review; keep original PRs open and do not merge to `main` without explicit authorization.
+
+**P0 integration CI: PASS. Mainline return: NOT YET APPROVED; final semantic review remains.**
