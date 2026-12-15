@@ -75,7 +75,6 @@ func TestServerConfigIsHTTP(t *testing.T) {
 	}
 }
 
-
 type managerTestTransport struct {
 	closed bool
 }
