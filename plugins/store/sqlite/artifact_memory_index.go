@@ -138,8 +138,10 @@ func (s *Store) RebuildArtifactMemoryIndex(ctx context.Context, workspaceID stri
 // artifactMemoryTextEligible deliberately uses a small extension allowlist.
 // It never trusts artifact_blobs.media_type, which is capture metadata only.
 func artifactMemoryTextEligible(sourcePath, fileName string) bool {
-	base := strings.ToLower(path.Base(fileName))
-	if base == "" || base == "." || base == "/" {
+	pathBase := strings.ToLower(path.Base(sourcePath))
+	fileBase := strings.ToLower(path.Base(fileName))
+	if pathBase == "" || pathBase == "." || pathBase == "/" ||
+		fileBase == "" || fileBase == "." || fileBase == "/" {
 		return false
 	}
 	for _, component := range strings.Split(strings.ToLower(sourcePath), "/") {
@@ -148,12 +150,23 @@ func artifactMemoryTextEligible(sourcePath, fileName string) bool {
 			return false
 		}
 	}
-	if base == ".env" || strings.HasPrefix(base, ".env.") || strings.HasPrefix(base, ".env_") ||
-		base == ".netrc" || base == ".npmrc" || base == ".pypirc" ||
-		base == ".git-credentials" || base == "credentials" {
+	for _, base := range []string{pathBase, fileBase} {
+		if base == ".env" || strings.HasPrefix(base, ".env.") || strings.HasPrefix(base, ".env_") ||
+			base == ".netrc" || base == ".npmrc" || base == ".pypirc" ||
+			base == ".git-credentials" || base == "credentials" {
+			return false
+		}
+	}
+	// Both the captured source path and caller-provided display name must be
+	// in the allowlist; a misleading FileName cannot make a secret path indexable.
+	if !artifactMemoryAllowedExtension(path.Ext(pathBase)) {
 		return false
 	}
-	switch strings.ToLower(path.Ext(base)) {
+	return artifactMemoryAllowedExtension(path.Ext(fileBase))
+}
+
+func artifactMemoryAllowedExtension(ext string) bool {
+	switch strings.ToLower(ext) {
 	case ".txt", ".md", ".markdown", ".rst",
 		".go", ".js", ".jsx", ".ts", ".tsx", ".vue", ".dart",
 		".py", ".rs", ".java", ".c", ".h", ".cc", ".cpp", ".hpp", ".cs",
