@@ -1041,11 +1041,11 @@ This ledger supplements, rather than replaces, the phase checklist and detailed 
 - [x] Published Draft PR [#120](https://github.com/thkx/loom/pull/120), based on verified PR #119 head `92cc393dfc86addc94d8600726071c6ba1106539`; the incremental scope is four executor paths.
 - [x] First exact-head CI run `49467210200` exposed a contract mismatch in the new tests: process-group termination worked, but the executor surfaced `signal: killed` rather than normalizing caller cancellation to `context.Canceled`.
 - [x] Corrected both executors to preserve captured output, terminate the process group, and return a cancellation error matching `context.Canceled`.
-- [ ] Fresh exact-head CI run `49467593328` and final patch review pending.
+- [x] Fresh exact-head CI run `49467593328` passed all 8 jobs; exact candidate head and cumulative diff were rechecked. PR #120 remains Draft/unmerged.
 - [ ] After CI, keep actual host-runtime acceptance separate: run bwrap on a supported Linux host and Seatbelt on macOS. The fake-wrapper regression proves process-group cleanup wiring, not the host sandbox's full isolation behavior.
 - [ ] Windows process-tree termination remains a known limitation: current platform helper kills only the direct child; do not imply full descendant cleanup on Windows.
 
-**P1 executor cancellation status: IMPLEMENTED / CI PENDING.** This closes a concrete unknown-side-effect boundary on Unix for bwrap and Seatbelt. It does not prove arbitrary external side effects are reversible or that uncooperative processes on every platform can be forcibly stopped.
+**P1 executor cancellation status: IMPLEMENTED / CI VERIFIED; HOST-RUNTIME ACCEPTANCE PENDING.** This closes a concrete unknown-side-effect boundary on Unix for bwrap and Seatbelt. It does not prove arbitrary external side effects are reversible or that uncooperative processes on every platform can be forcibly stopped.
 
 
 ### P1 runtime acceptance — durable queue through Worker and App (2026-12-15)
@@ -1054,8 +1054,20 @@ This ledger supplements, rather than replaces, the phase checklist and detailed 
 - [x] Updated the SHA-based branch ledger: PR #120 is now `VERIFIED_CANDIDATE`, not merely staged. Host-runtime acceptance on real Linux bwrap and macOS Seatbelt remains separate from fake-wrapper regression coverage.
 - [x] Added Draft PR [#121](https://github.com/thkx/loom/pull/121), stacked on PR #120. It adds one deterministic end-to-end test covering SQLite reservation, Worker lease/claim, App `RunReservedTaskWithLease`, model invocation, persisted Job result/session events, and clean Worker shutdown.
 - [x] PR #121 first CI run `49468165352` caught only gofmt import ordering in the new test; corrected in commit `292f5216e8c9b2c36f828c29f342c803eb361460`.
-- [ ] Fresh exact-head CI run `49468284269` and review pending.
-- [ ] After CI, extend acceptance to failure/timeout/restart boundaries: distinguish a known failed attempt from an unknown external side-effect outcome; verify recovery never silently repeats a non-idempotent tool call.
+- [x] Fresh exact-head CI run `49468284269` passed all 8 jobs; final review confirms the PR adds exactly one acceptance test file and is based on the exact PR #120 candidate head. PR #121 remains Draft/unmerged.
+- [x] Reviewed the existing failure/timeout/restart/reconciliation suites before adding more tests: Worker timeout and panic finalization, queued/claimed/running crash recovery, cross-process lease ownership, unknown tool-attempt replay, operator reconciliation, stale-generation decisions, and idempotent recovery-after-audit-write are already covered. No duplicate test PR opened.
 - [ ] Live external-provider and real multi-agent acceptance remain separate gates; the new test uses a deterministic in-process model provider.
 
-**Queue runtime acceptance status: END-TO-END TEST ADDED / CI PENDING.** This closes the gap between isolated SQLite/Worker/App tests and a single real-component queue-to-result path, but does not yet prove cross-process crash recovery under a live provider.
+**Queue runtime acceptance status: END-TO-END TEST ADDED / CI VERIFIED.** This closes the gap between isolated SQLite/Worker/App tests and a single real-component queue-to-result path, but does not yet prove cross-process crash recovery under a live provider.
+
+
+### P1 acceptance review — failure, timeout, restart, and unknown side effects (2026-12-15)
+
+- [x] Reviewed the exact PR #121 candidate's surrounding test suites rather than assuming the new happy-path test covered failure modes.
+- [x] Confirmed Worker tests cover runner error, panic, graceful shutdown, configured JobTimeout (including a runner returning nil after deadline), no claim after canceled startup, and lease release before error callbacks.
+- [x] Confirmed queue/SQLite tests cover atomic one-shot claims, workspace scope, claimed/running finalization, terminal-state immutability, rollback on partial finalization failure, and bounded recovery scans.
+- [x] Confirmed cross-process tests cover Worker claim/running ownership and recovery only after the owning process exits.
+- [x] Confirmed EventLog/DAG/App tests cover unknown tool outcome fail-closed behavior, no replan around blocked steps, operator-only reconciliation with verification detail, multiple unresolved calls, prior-generation reconciliation, and restart-safe idempotent audit application.
+- [x] Decision: do not add another overlapping test-only PR. The current missing evidence is host-runtime execution of bwrap/Seatbelt and real external-provider / multi-agent acceptance, not another copy of existing unit coverage.
+
+**P1 recovery semantics status: EXISTING AUTOMATED COVERAGE REVIEWED / NO NEW DEFECT FOUND.** This is a source/test review conclusion, not a claim that every real provider or external side effect has been exercised.
