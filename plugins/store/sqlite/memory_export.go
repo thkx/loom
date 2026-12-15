@@ -221,6 +221,10 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath 
 			jobs.Close()
 			return summary, fmt.Errorf("job %q: %w", job.ID, err)
 		}
+		if job.ExecutionMode != "live" && job.ExecutionMode != "archive" {
+			jobs.Close()
+			return summary, fmt.Errorf("job %q has invalid execution_mode %q for memory export", job.ID, job.ExecutionMode)
+		}
 		if errMsg.Valid {
 			job.Error = errMsg.String
 		}
