@@ -84,7 +84,9 @@ jobs:
 
       - name: Package integrated source
         if: steps.merge.outputs.merge_result == 'clean'
-        run: tar --exclude=.git --exclude=integrated-source.tar.gz -czf integrated-source.tar.gz .
+        run: |
+          tar --exclude=.git -czf /tmp/integrated-source.tar.gz .
+          mv /tmp/integrated-source.tar.gz integrated-source.tar.gz
 
       - name: Upload integration artifacts and diagnostics
         if: always()
