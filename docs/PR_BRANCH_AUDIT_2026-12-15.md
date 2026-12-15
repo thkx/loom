@@ -690,3 +690,22 @@ A direct ancestry/tree comparison was run before attempting to integrate the Art
 **Integration decision:** do not merge or cherry-pick PR #29/#123 wholesale onto #106 or the cumulative runtime candidate. The artifact branch contains a large memory-import/archive stack as well as the Artifact Store; the runtime branch independently changed shared SQLite, DAG, app, CLI, and workflow files. Port the required artifact/memory slices by behavior and path, then reconcile the 14 overlapping files explicitly. In particular, merge `store.go`, `memory_index.go`, DAG persistence, app wiring, and CLI changes semantically, not by selecting one branch's file wholesale.
 
 This is a separate P0 integration boundary; PR #123's 8/8 CI verifies its own exact #29-based candidate only and is not evidence that it works on the runtime candidate.
+
+
+## 2026-12-15 Runtime Memory index semantic convergence
+
+The overlapping plugins/store/sqlite/memory_index.go changes were not mutually exclusive:
+
+- #106 adds a writer reservation before reading session_events, preventing another Store connection from committing an append between source snapshot and projection replacement; this avoids a stale projection and SQLITE_BUSY_SNAPSHOT.
+- #29 changes projection rebuild to bounded 256-row batches and rebuilds FTS without firing projection maintenance triggers, avoiding full-history buffering and FTS5 external-content delete errors.
+
+Draft PR #124 combines both on exact #106 head 74d05b71c234452317ae533423a0d18894caba72:
+- Acquire the writer reservation before any source read.
+- Rebuild projection in 256-row batches.
+- Rebuild FTS postings, update the index version, and restore projection triggers in the same SQLite transaction.
+- If rebuild fails, rollback restores the previous projection/index and triggers; no trigger-disabled intermediate state is committed.
+- Tests retain #106's concurrent append/rebuild coverage and add missing-FTS recovery, injected-failure rollback/trigger recovery, and a 600-event batched rebuild.
+
+Exact candidate head 44828b3ae567484735251836a19d26b00169548b passed CI run 49480323792 8/8 (Go vet/race/build, Chromium browser E2E, six platform cross-builds). PR #124 remains Draft/unmerged.
+
+This is one focused overlap-path convergence, not full branch convergence. Artifact V1 schema/capture/archive/purge still needs to be ported onto the Runtime tree and reconciled with #106's SavePlan Step deletion behavior.
