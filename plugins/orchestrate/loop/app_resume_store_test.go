@@ -374,7 +374,6 @@ func TestFinishResumedSingleAgentDoesNotCompleteAfterCancellation(t *testing.T) 
 	}
 }
 
-
 func TestResumeRejectsArchiveBeforeLoadingSteps(t *testing.T) {
 	store := newFakeJobStore()
 	store.tasks["archived"] = "historical task"
@@ -403,7 +402,6 @@ func TestResumeFailsClosedOnUnknownExecutionMode(t *testing.T) {
 		t.Fatalf("unknown mode must be rejected before loading steps; calls=%d", store.loadStepsCalls)
 	}
 }
-
 
 func TestResumeReadsExecutionModeAfterAcquiringJobLock(t *testing.T) {
 	store := newFakeJobStore()
