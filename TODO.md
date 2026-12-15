@@ -423,7 +423,7 @@ Postgres 实现和 `IdentityProvider` 的 team 实现需要真实 Postgres + Go 
 ## 六、本轮集成审查待办（2026-12-15）
 
 - [x] 已将 PR #31 的 Artifact Read/Search 四个文件移植到 PR #29 精确 head 上，形成 Draft PR #123；候选树仅增加这四个文件，保留 immediate transaction 与 workspace purge。exact-head CI run 49476359472 已通过 8/8（Go race tests、native macOS、六平台交叉构建）；候选仍为 Draft，尚未合并。
-- [x] Artifact Ref 的 Job/Step 删除保护已实现：SQLite BEFORE DELETE triggers 在仍有 Ref 时拒绝删除 Job/Step；workspace purge 改为先删 Refs/Blobs，再删 Step/Job。PR #123 增加了直接删除保护与 purge 顺序回归测试；首次 CI run 49477220009 仅因 artifact_test.go 多一空行在 gofmt gate 失败，已修正；最新 exact-head CI run 49477470505 正在执行。
+- [x] Artifact Ref 的 Job/Step 删除保护已实现：SQLite BEFORE DELETE triggers 在仍有 Ref 时拒绝删除 Job/Step；workspace purge 改为先删 Refs/Blobs，再删 Step/Job。PR #123 增加了直接删除保护与 purge 顺序回归测试；首次 CI run 49477220009 仅因 artifact_test.go 多一空行在 gofmt gate 失败，已修正；修正后的 exact-head CI run 49477470505 已通过 8/8（Go race tests、native macOS、六平台交叉构建）。
 - [ ] 将 PR #123 的 8-file 候选与 #106 DAG SavePlan 语义合并验证：当重规划试图删除仍被 Artifact Ref 引用的 pending/failed Step 时，必须事务失败且不留下悬空 Ref。
 - [ ] 对合并后的 Artifact Capture/Read/Search/Export/Import/Purge 树运行完整 race tests、8-job CI，并核对 workspace 隔离与 Blob GC。
 - [ ] 在可控真实 Provider 环境可用时，执行 Queue/Worker/App 与 Multi-Agent 的真实模型验收；确定性 Provider CI 不替代该验收。
