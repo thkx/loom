@@ -13,6 +13,7 @@ package seatbelt
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
