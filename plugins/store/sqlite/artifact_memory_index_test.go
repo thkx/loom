@@ -12,7 +12,7 @@ func TestRebuildArtifactMemoryIndexRequiresExplicitOptInAndRedactsSecrets(t *tes
 	ref, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
 		WorkspaceID: "artifact-index-ws", RefID: "artifact-index-ref",
 		SourcePath: "docs/design.md", FileName: "design.md",
-		Reader: strings.NewReader("# Design\nAPI_KEY=super-secret-value\nUse typed evidence for workspace retrieval."),
+		Reader: strings.NewReader("# Design\nAPI_KEY=supersecretvalue123\nUse typed evidence for workspace retrieval."),
 		MaxBytes: 4096,
 	})
 	if err != nil {
@@ -41,7 +41,7 @@ func TestRebuildArtifactMemoryIndexRequiresExplicitOptInAndRedactsSecrets(t *tes
 		WHERE workspace_id=? AND ref_id=?`, ref.WorkspaceID, ref.ID).Scan(&content, &version); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(content, "super-secret-value") || !strings.Contains(content, "[REDACTED]") ||
+	if strings.Contains(content, "supersecretvalue123") || !strings.Contains(content, "[REDACTED]") ||
 		!strings.Contains(content, "typed evidence") || version != 7 {
 		t.Fatalf("projection did not preserve redaction/content/version: content=%q version=%d", content, version)
 	}
