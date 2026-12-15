@@ -1563,3 +1563,15 @@ The other merge-tree auto-merged path `plugins/orchestrate/loop/app_steer_test.g
 Disposition: the actual Git conflict set is now known, and all eight conflicted paths have an explicit PR #126 resolution rationale backed by source/test comparison. The merge-tree output itself is not applied to any branch; PR #126 remains the semantic integration candidate. The first diagnostic workflow revision had shell-summary quoting defects and is not used as evidence; corrected workflow commit `a08ec5f040febaf25d86930514d8ab2872ccb205` produced the above artifact and conflict inventory.
 
 Scope boundary: this closes the immediate PR #54/#106 three-way source-conflict audit, not the entire repository-wide P0 inventory of historical/independent PRs. PR #126 still requires exact-head CI/Host Runtime after the workflow-only update, and remains Draft/Open/unmerged. No source PR or `main` was merged.
+
+
+## 6.45 Exact-head verification after merge-tree audit workflow correction (2026-12-15)
+
+Candidate head: `a08ec5f040febaf25d86930514d8ab2872ccb205` (workflow-only correction to the read-only merge-tree audit job).
+
+- Standard CI run `49569612270`: all nine jobs SUCCESS, including Go vet/race tests, Chromium browser E2E, six cross-builds, and the PR #54/#106 merge-tree audit job.
+- The merge-tree job successfully fetched both source branch heads, computed the merge base, executed `git merge-tree --write-tree`, and uploaded the full output artifact (ID `16894557980`). The merge-tree itself reports eight content-conflict paths; job SUCCESS means the diagnostic ran and preserved the conflict output, not that the branches merge cleanly.
+- Host Runtime run `49569612160`: Linux Bubblewrap SUCCESS; macOS Seatbelt is still QUEUED at the time of this snapshot.
+- PR #126 remains Draft/Open/unmerged. PR #112 remains Draft/Open/unmerged. Main unchanged.
+
+The immediate #54/#106 source-conflict reconciliation is complete at the candidate-review level. The overall repository-wide P0 phase remains IN_PROGRESS because the wider historical/independent PR inventory and final candidate/user review are not yet closed. Live external Provider and real multi-Agent product acceptance remain separate gates.
