@@ -7,7 +7,7 @@
 ## Executive summary
 
 - **92 open PRs** were returned by the complete open-PR listing (one page of 100; no second page of PRs).
-- **120 branches** were returned across two branch-list pages (100 + 20).
+- **136 branches** were returned across two branch-list pages (100 + 36).
 - The open PRs are not 92 independent changes. They form several long stacked chains, side branches, and standalone proposals.
 - The largest runtime chain is rooted at PR **#54** and extends through many layers to #106, with side branches for tests and fixes.
 - A separate memory/archive chain is rooted at PR **#10**, with downstream import and artifact work.
@@ -709,3 +709,24 @@ Draft PR #124 combines both on exact #106 head 74d05b71c234452317ae533423a0d1889
 Exact candidate head 44828b3ae567484735251836a19d26b00169548b passed CI run 49480323792 8/8 (Go vet/race/build, Chromium browser E2E, six platform cross-builds). PR #124 remains Draft/unmerged.
 
 This is one focused overlap-path convergence, not full branch convergence. Artifact V1 schema/capture/archive/purge still needs to be ported onto the Runtime tree and reconciled with #106's SavePlan Step deletion behavior.
+
+
+## Refresh addendum — 2026-12-15 (PR #126 ancestry and inventory)
+
+The original snapshot above is retained as historical evidence. A fresh paginated listing now returns **104 open PRs** (100 + 4) and **136 branches** (100 + 36). The earlier 92/120 counts are superseded.
+
+The main candidate lineage has advanced beyond the original #54/#106 divergence review:
+
+`#54` source semantics → **#116** (semantic reconciliation onto #106) → **#118** (bounded tool diagnostics) → **#119** (MCP duplicate-name cleanup) → **#120** (executor process-tree cancellation) → **#122** (real Linux/macOS host-sandbox acceptance) → **#126** (Runtime + Memory + Artifact V1).
+
+Exact anchors:
+- #116: `a77629644ed4eca5273c67d6b02a62012ea19471`; ledger records the 21 #54-only source commits as semantically reconciled and 32/32 shared-path review complete; exact CI 8/8.
+- #118: `a83b322202c55e9ea53143e819474881f09a8a77`; exact CI `49464698932`, 8/8.
+- #119: `92cc393dfc86addc94d8600726071c6ba1106539`; isolated MCP duplicate-name cleanup carried by #120.
+- #120: `fffaae3e1fa18fb969cc5529b90f97ad62e4f9a3`; exact CI `49467593328`, 8/8.
+- #122: `215a6a81b756ef2eee27f81589f26ef141c21499`; #118→#122 compare is 23 commits ahead / 0 behind; real Seatbelt and bubblewrap acceptance passed 2/2.
+- #126: `fcc67b21468270b5ee759d1040fb58d0204b6647`; #122→#126 is 35 commits ahead / 0 behind; standard CI 8/8 plus host-runtime acceptance 2/2.
+
+The #54→#126 compare still reports graph divergence (963 ahead / 21 behind) because #54's unique commits were semantically ported/reconciled rather than preserved as literal ancestry. Do not cherry-pick those 21 commits again. The candidate lineage is accounted for by #116's recorded review and downstream ancestry.
+
+**Updated disposition:** PR #126 is the current cumulative verified candidate, still Draft/unmerged. The broader P0 audit remains IN_PROGRESS because the other historical and independent PRs/branches in the 104/136 inventory are not all reconciled. No PR was merged or closed and `main` was not changed.
