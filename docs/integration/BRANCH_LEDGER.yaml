@@ -228,9 +228,9 @@ entries:
     source:
       pr: 123
       branch: integration/artifact-read-search-on-pr29
-      head_sha: 4ea3428301e68b567e76e33aebbc7af07a154b6b
+      head_sha: 7e78000b48281e024f99e83a89a9a0cfd2a64bd1
     disposition:
-      type: read_search_port_on_verified_foundation
+      type: read_search_port_and_provenance_lifecycle_guards
       parent_pr: 29
       parent_sha: 2da24671b818fb6233dd7136aa3a950c5065b9fe
       ported_from_pr: 31
@@ -261,11 +261,11 @@ entries:
         - "SQLite BEFORE DELETE triggers reject Job/Step deletion while artifact refs remain."
         - "Workspace purge deletes artifact refs/blobs before Step/Job owners."
         - "Tests cover direct owner-delete rejection and successful purge ordering."
-    status: STAGED
+    status: VERIFIED_CANDIDATE
     limitations:
       - "Draft PR and unmerged; verified candidate does not imply integration into main."
-      - "The candidate is eight commits directly on PR #29's exact head and preserves its immediate transaction implementation; workspace purge was updated to clear refs before owner rows."
-      - "Latest eight-file candidate CI is pending; first four-file Read/Search candidate CI passed 8/8."
+      - "The candidate is nine commits directly on PR #29's exact head and preserves its immediate transaction implementation; workspace purge clears refs before owner rows."
+      - "Exact-head CI run 49477470505 passed all 8 jobs; the first lifecycle attempt failed only the formatting gate and was corrected."
       - "StepID is logical-slot provenance, not generation-level provenance; see the artifact provenance contract."
       - "Separate integration gate remains: #106 SavePlan may remove superseded pending/failed Step rows; #29 CaptureArtifact currently accepts any existing Step status while V4 export requires the row. Resolve this before mainline integration."
   - id: pr122-executor-host-runtime-acceptance
