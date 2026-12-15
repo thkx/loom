@@ -218,3 +218,10 @@ The following closed-unmerged PRs received a source/test-level comparison agains
 - CI run 49581536131 on intermediate head 18f93026f4a88b9f80578b4a770d69c3878dd764 caught gofmt differences in the new tool-concurrency test. That intermediate head is superseded.
 - Current exact-head CI run 49581737364 and Host Runtime run 49581737323 are in progress for 8fa1ce03f9738732c0b211c51de11e9fe302b694. The merge-tree audit job in CI has passed; other checks have not yet completed.
 - This is a focused audit of three more closed PRs, not completion of the 22 closed-unmerged PR review or the 126-PR semantic audit. No PRs were merged/closed and no branches were deleted.
+
+
+### Verification refresh after formatting corrections
+
+- The intermediate CI run 49581737364 was on exact head 8fa1ce03f9738732c0b211c51de11e9fe302b694 and failed the changed-Go-file gofmt gate for spacing/blank-line differences in the three newly changed Go files. Host Runtime run 49581737323 passed both Linux Bubblewrap and macOS Seatbelt on that intermediate head.
+- Formatting and CLI usage-line corrections were committed sequentially; current PR #126 head is 4ba53311d516344e74350367d20a361dcb63c782.
+- Exact-head Standard CI run 49582391132 is queued; exact-head Host Runtime run 49582391284 has Linux Bubblewrap in progress and macOS Seatbelt queued. No exact-head pass is claimed yet.
