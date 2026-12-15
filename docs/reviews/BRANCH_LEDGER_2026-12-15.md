@@ -356,3 +356,17 @@ Compared patches and candidate source at `de752c303de83eef3652fd58c06ea3f90a207f
 - #99 observability architecture baseline: `docs/AGENT_OBSERVABILITY.md` and the related execution console documentation are present.
 
 No missing core behavior/test was found in this UI/onboarding subset. These are browser-test definitions and CI evidence, not manual user acceptance of the product UI. Current exact-head CI `49585136510`: formatting/Vet, merge-tree, six cross-builds, and Chromium browser E2E passed; race test still running, command build pending. Host Runtime `49585136488`: Bubblewrap passed, Seatbelt queued.
+
+
+## Open PRs #85–#91 Worker, queue, workspace recovery, and cross-process ownership (2026-12-16)
+
+Compared selected patches against PR #126 candidate `de752c303de83eef3652fd58c06ea3f90a207fd9`:
+
+- #85 graceful shutdown: `TestWorkerShutdownDrainsRunningJobWithoutCancellingIt` present; shutdown drains claimed work without cancelling the active execution.
+- #86/#88/#89 workspace-safe recovery: #86's narrower workspace-before-recovery case is superseded by the broader #88/#89 coverage. All #89 recovery authorization tests are present: foreign workspace, unscoped workspace Job, lookup failure, authorization-before-recovery, legacy unscoped Job, mismatch, and queued Job rejection. Candidate additionally has explicit `TestResumeRejectsForeignWorkspaceBeforeRecoveryMutation`.
+- #87 workspace-scoped queue claims and worker concurrency: all seven added tests present, including atomic single-winner claim and different-workspace isolation.
+- #89 claim-to-execution ownership handoff: the lock-before-start test `TestRunReservedTaskAcquiresLockBeforeStartingClaimedJob` is present in `app_task_id_test.go`; candidate also has Worker lease-before-claim and finalization rollback tests.
+- #90 cross-process Resume/Worker ownership: all six subprocess/lease recovery tests are present across the two cross-process test files.
+- #91 bounded Worker timeout: all three timeout/cancelled-context tests are present.
+
+No confirmed missing regression test in this lineage. The #86 test is not treated as missing because the later #88/#89 tests assert the same authorization-before-recovery invariant with broader failure cases. Exact-head CI `49585136510`: format/Vet, browser E2E, merge-tree, six cross-builds passed; race running, command build pending. Host `49585136488`: Bubblewrap passed, Seatbelt queued.
