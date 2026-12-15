@@ -144,6 +144,22 @@ func ensureArtifactSchema(db *sql.DB) error {
 	if err := ensureColumn(db, "artifact_blobs", "media_type", "TEXT NOT NULL DEFAULT 'application/octet-stream'"); err != nil {
 		return fmt.Errorf("upgrade artifact blob media type: %w", err)
 	}
+	if _, err := db.Exec(`
+		CREATE TABLE IF NOT EXISTS artifact_memory_index_policy (
+			workspace_id TEXT NOT NULL,
+			ref_id TEXT NOT NULL,
+			enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),
+			policy_version INTEGER NOT NULL CHECK(policy_version > 0),
+			updated_at INTEGER NOT NULL,
+			PRIMARY KEY(workspace_id, ref_id),
+			FOREIGN KEY(workspace_id, ref_id)
+				REFERENCES artifact_refs(workspace_id, id) ON DELETE CASCADE
+		);
+		CREATE INDEX IF NOT EXISTS idx_artifact_memory_policy_enabled
+			ON artifact_memory_index_policy(workspace_id, enabled, updated_at);
+	`); err != nil {
+		return fmt.Errorf("create artifact memory indexing policy: %w", err)
+	}
 	return nil
 }
 
