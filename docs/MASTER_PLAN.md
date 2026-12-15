@@ -807,3 +807,19 @@ The generated run-30 artifact was reviewed across the local control/submission H
 **Review result:** no P0 control-plane authorization, workspace-scope, or plugin execution defect was established in the inspected paths. This review is source-level; it does not extend run-30 CI evidence to any subsequent changes.
 
 **Updated review count:** 19 of 32 shared-path review groups checked; 13 remain. P0 remains IN_PROGRESS.
+
+
+### Shared-path semantic comparison progress (2026-12-15, replay and delegation contract tests)
+
+A further pass checked the shared replay/DAG/delegation test intent and the #54-only contract/intent files that must survive integration.
+
+- [x] `kernel/eventlog/replay_test.go` and `replay_unknown_test.go`: coverage includes cancellation-rejected model responses, tool-free final answers, tool-call/result pairing, denied calls, parallel tool-result reordering, partial tool rounds, orphan results/attempt starts, sequence gaps, malformed payloads, and unresolved side effects. The replay model preserves original tool-call order even when results arrive out of order.
+- [x] `kernel/eventlog/replay_reconciliation_test.go`: operator-confirmed completed and not-executed outcomes are reconstructed into history; reconciliation without a corresponding durable attempt-start is rejected.
+- [x] `plugins/orchestrate/dag/dag_test.go`, `unknown_tool_recovery_test.go`, and `resume_replay_test.go`: DAG dependency readiness and transitive downstream behavior are covered; reset rejects running affected Steps atomically; resume uses generation-specific sessions; malformed history, unknown outcomes, and failure to persist a replayed final answer all fail closed.
+- [x] #54-only delegation contract/graph files (`contract.go`, `graph.go`, and tests): the V1 boundary rejects invalid versions, missing/duplicate IDs, missing agent/objective, unsupported per-task budgets/context refs, invalid dependencies, and cycles before child materialization. Child reports are bound to the assigned task/agent and constrained to recognized terminal states.
+- [x] #54-only intent classifier: rule-first classification and bounded model fallback preserve cancellation behavior and retain successful fallback request/response data for usage accounting. Unrecognized output safely falls back to Tier1 rather than silently selecting the direct-answer path.
+- [x] #54-only acceptance, plan-mode, cancellation, JobEnd, terminal Resume, workspace Resume, and SQLite delegation tests are present in the generated artifact; these are retained as regression evidence rather than treated as separate production features.
+
+**Review result:** no new P0 defect established in replay, DAG resume, delegation contract, or intent classification. The reviewed #54-only paths are present in the generated run-30 artifact. This remains a source/test-intent review; no new CI run was performed.
+
+**Updated review count:** 23 of 32 shared-path review groups checked; 9 remain. P0 remains IN_PROGRESS.
