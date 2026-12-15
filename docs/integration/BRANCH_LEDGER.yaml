@@ -222,8 +222,7 @@ entries:
           - plugins/store/sqlite/artifact_search_test.go
     status: SUPERSEDED
     limitations:
-      - "The four Read/Search files were ported onto PR #29's exact tree in PR #123; do not use #31 as an integration source.""
-      - "Port/rebase only the four read/search files onto the exact #29 foundation; do not integrate #31 wholesale."
+      - "The four Read/Search files were ported onto PR #29's exact tree in PR #123; do not use #31 as an integration source."
 
   - id: pr123-artifact-read-search-on-pr29
     source:
