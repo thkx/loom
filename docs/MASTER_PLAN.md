@@ -1619,3 +1619,23 @@ Current PR #126 candidate:
 - PR #112 remains Draft/Open/unmerged. Main remains unchanged. No branch cleanup, PR close, or merge was performed.
 
 P0 update: the nine no-direct-PR refs now have an explicit first-pass content disposition. The remaining P0 work is the much larger semantic review of the 126 PR branches, especially the 18 closed-but-unmerged PRs and stacked/open PRs not represented by the cumulative candidate. The inventory is not full repository integration acceptance.
+
+
+## 6.48 Closed-unmerged PR first-pass semantic reconciliation (2026-12-15)
+
+The complete closed-PR API snapshot contains 22 closed PRs: 4 merged (#1–#4) and 18 closed-unmerged. The 18 closed-unmerged PRs have now all received at least a source/test-level first-pass disposition; stacked Memory Import PRs #15–#22 are treated as one feature lineage rather than eight independent capabilities.
+
+| PR family | First-pass disposition |
+|---|---|
+| #117 | Diagnostic output on incomplete tool outcomes is already present with its regression test. |
+| #115 | All 14 added DAG/Steer/Resume/workspace/generation regression tests are present in the cumulative candidate. |
+| #57 | Missing explicit-ReadOnly-only parallel execution rule restored with serial/concurrent regression tests. |
+| #50/#49/#48/#45 | Delegation contract, persistence, tool-call identity propagation, and context tests are present; this remains a family-level presence check, not full historical assertion-by-assertion acceptance. |
+| #37 | Unknown tool outcome remains fail-closed with durable attempt/replay tests present. |
+| #33 | Terminal Job persistence failures are surfaced and all three historical regression tests are present. |
+| #22–#15 | One iterative Memory Import CLI lineage; CLI/test and bounded archive/record/count validation are present. |
+| #8 | Workspace-scoped retention storage existed; missing CLI dispatch/docs/test restored with dry-run default and explicit destructive apply. |
+
+This closes the **first-pass inventory** of the 18 closed-unmerged PRs, not the entire semantic audit. The four delegation PRs still need assertion-level edge-case comparison, and the 104 open PRs still require relevance/stacking analysis. No PR was merged or closed and no branch was deleted.
+
+PR #126 code head at this update: `4ba53311d516344e74350367d20a361dcb63c782`. Exact-head Standard CI `49582391132` has format, Vet, browser E2E, merge-tree audit, and six cross-builds successful; race detector is still running and command builds are pending. Host Runtime `49582391284` has Linux Bubblewrap successful and macOS Seatbelt queued. No exact-head full pass is claimed.
