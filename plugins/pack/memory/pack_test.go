@@ -132,3 +132,41 @@ func TestMemorySearchToolRejectsMissingWorkspace(t *testing.T) {
 		t.Fatalf("expected workspace scope to be required, got %v", err)
 	}
 }
+
+func TestMemorySearchDoesNotExpandArtifactEvidenceAsSessionEvents(t *testing.T) {
+	searcher := &fakeSearcher{hits: []api.MemoryHit{{
+		EvidenceKind: api.MemoryEvidenceArtifact,
+		SourceID: "artifact-ref-1",
+		Artifact: &api.ArtifactMemoryEvidence{
+			WorkspaceID: "workspace-artifact",
+			RefID: "artifact-ref-1",
+			SHA256: strings.Repeat("a", 64),
+			SourcePath: "docs/design.md",
+			FileName: "design.md",
+		},
+		// Even malformed/legacy session fields must not cause Artifact evidence
+		// to be expanded through SessionLog.
+		EventID: "", SessionID: "job-artifact:step", Seq: 4,
+		Payload: "bounded redacted artifact excerpt",
+	}}}
+	log := &fakeSessionLog{events: map[string][]api.SessionEvent{
+		"job-artifact:step": {{ID: "event-neighbor", SessionID: "job-artifact:step", Seq: 3, Kind: api.EventToolCall}},
+	}}
+	pack := &Pack{Searcher: searcher, Log: log, WorkspaceID: "workspace-artifact"}
+	got, err := pack.searchTool().Fn(context.Background(), json.RawMessage(`{"query":"design excerpt"}`))
+	if err != nil {
+		t.Fatalf("memory_search: %v", err)
+	}
+	start := strings.IndexByte(got, '{')
+	var response memoryResponse
+	if err := json.Unmarshal([]byte(got[start:]), &response); err != nil {
+		t.Fatalf("decode memory response: %v", err)
+	}
+	if len(response.Results) != 1 || response.Results[0].EvidenceKind != api.MemoryEvidenceArtifact ||
+		response.Results[0].SourceID != "artifact-ref-1" || response.Results[0].Artifact == nil {
+		t.Fatalf("artifact source identity was not preserved: %+v", response.Results)
+	}
+	if len(response.Results[0].Context) != 0 || log.loads != 0 || response.Trace.ContextEvents != 0 {
+		t.Fatalf("artifact evidence must not load adjacent SessionEvents: results=%+v loads=%d trace=%+v", response.Results, log.loads, response.Trace)
+	}
+}
