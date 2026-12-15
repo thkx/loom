@@ -321,8 +321,6 @@ func TestValidateMemoryExportRejectsDuplicateJSONKeys(t *testing.T) {
 	}{
 		{name: "record type", record: `{"type":"job","type":"checksum","job":{}}`},
 		{name: "nested job identity", record: `{"type":"job","job":{"id":"job-a","id":"job-b","task":"task","status":"done","workspace_id":"workspace-a","created_at":1}}`},
-		{name: "unknown top-level field", record: `{"type":"job","job":{"id":"job-a","task":"task","status":"done","workspace_id":"workspace-a","created_at":1},"future_field":true}`},
-		{name: "unknown nested job field", record: `{"type":"job","job":{"id":"job-a","task":"task","status":"done","workspace_id":"workspace-a","created_at":1,"future_field":true}}`},
 		{name: "case-insensitive field alias", record: `{"type":"job","job":{"id":"job-a","ID":"job-b","task":"task","status":"done","workspace_id":"workspace-a","created_at":1}}`},
 		{name: "unicode simple-fold field alias", record: `{"type":"job","job":{"id":"job-a","task":"task","status":"done","ſtatus":"failed","workspace_id":"workspace-a","created_at":1}}`},
 		{name: "nested unknown object", record: `{"type":"job","job":{"id":"job-a","task":"task","status":"done","workspace_id":"workspace-a","created_at":1,"metadata":{"scope":"a","scope":"b"}}}`},
@@ -374,5 +372,26 @@ func TestDecodeMemoryImportJSONRejectsExcessiveNesting(t *testing.T) {
 	var value any
 	if err := decodeMemoryImportJSON([]byte(input), &value); err == nil || !strings.Contains(err.Error(), "JSON nesting exceeds") {
 		t.Fatalf("expected excessive JSON nesting to be rejected, got %v", err)
+	}
+}
+
+
+func TestValidateMemoryExportRejectsUnknownJSONFields(t *testing.T) {
+	validJob := `{"type":"job","job":{"id":"job-a","task":"task","status":"done","workspace_id":"workspace-a","created_at":1}}`
+	cases := []struct {
+		name   string
+		record string
+	}{
+		{name: "unknown top-level field", record: `{"type":"job","job":{"id":"job-a","task":"task","status":"done","workspace_id":"workspace-a","created_at":1},"future_field":true}`},
+		{name: "unknown nested job field", record: `{"type":"job","job":{"id":"job-a","task":"task","status":"done","workspace_id":"workspace-a","created_at":1,"future_field":true}}`},
+	}
+	_ = validJob
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			input := memoryExportFixture(t, 3, tc.record)
+			if _, err := validateMemoryExport(strings.NewReader(input)); err == nil || !strings.Contains(err.Error(), "unknown field") {
+				t.Fatalf("expected unknown JSON field rejection, got %v", err)
+			}
+		})
 	}
 }
