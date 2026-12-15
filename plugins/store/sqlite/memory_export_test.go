@@ -172,5 +172,5 @@ func TestWriteMemoryExportDataRecordEnforcesRecordLimit(t *testing.T) {
 func TestMemoryExportIdentityBudgetMatchesImporter(t *testing.T) {
 	var budget memoryImportIdentityBudget
 	if err := budget.add(strings.Repeat("x", memoryImportMaxIdentityFieldBytes)); err != nil { t.Fatalf("identity at field limit should be accepted: %v", err) }
-	if err := budget.add("y"); err == nil { t.Fatal("expected per-field identity limit") }
+	if err := budget.add(strings.Repeat("y", memoryImportMaxIdentityFieldBytes+1)); err == nil { t.Fatal("expected per-field identity limit") }
 }
