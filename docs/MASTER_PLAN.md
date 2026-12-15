@@ -1530,3 +1530,36 @@ Completed source-level comparison of the remaining five paths that differ betwee
 Disposition: all five remaining divergent #54-only paths are semantically accounted for in PR #126. Together with §6.40–6.42, source-level semantic reconciliation now covers the 14 custom shared paths and the five divergent #54-only paths. No confirmed behavior loss or new correctness defect was found in these comparisons.
 
 P0 is still **IN_PROGRESS**: this source-level audit does not replace a real isolated Git three-way merge-tree. Host Runtime retry for exact code SHA `f859813813d96d6d41ba55a72a3435adbc27cae0` is now running after the first macOS Seatbelt job was cancelled; Linux Bubblewrap passed again. Standard CI on the same SHA is SUCCESS. Do not infer macOS Seatbelt success until its rerun concludes.
+
+
+## 6.44 Actual isolated Git three-way merge-tree and conflict reconciliation (2026-12-15)
+
+A real, read-only `git merge-tree --write-tree` was executed on an ephemeral GitHub Actions Ubuntu runner with full repository history. This is the first actual Git merge-tree evidence for the PR #54 / PR #106 source branches; prior file/Blob comparisons were not represented as a merge-tree run.
+
+Exact inputs:
+- PR #54 branch `integration/multi-agent-runtime-20261210`: `158c74cd2254358f90f14c7b26f0dd72aef8ec6b`.
+- PR #106 branch `feat/eventlog-trace-correlation`: `74d05b71c234452317ae533423a0d18894caba72`.
+- Git merge base: `0d3a7dc74cae36f22169865cf7f809123284f276`.
+- Diagnostic workflow run: `49569612270`; job: `PR54 PR106 three-way merge-tree audit`.
+- The merge-tree output tree ID is `92abfadd460d4b917141bffeaed82dbe39ccb7c7`. It contains unmerged stages and is not a clean merge result.
+
+Git reported content conflicts in exactly eight paths:
+1. `plugins/orchestrate/dag/dag.go`
+2. `plugins/orchestrate/dag/dag_test.go`
+3. `plugins/orchestrate/loop/app.go`
+4. `plugins/orchestrate/loop/app_reconcile.go`
+5. `plugins/orchestrate/loop/app_tool_reconcile_test.go`
+6. `plugins/store/sqlite/dag_plan_atomic_test.go`
+7. `plugins/store/sqlite/job_result_test.go`
+8. `plugins/store/sqlite/store.go`
+
+Conflict resolution accounting against PR #126:
+- Six implementation/test paths already received direct source-level reconciliation in §6.40–6.42: DAG implementation/tests, App, reconciliation implementation, atomic plan tests, and SQLite Store. PR #126 carries deliberate custom integration blobs for these paths.
+- `app_tool_reconcile_test.go`: PR #126 intentionally selects the PR #106 version. It retains PR #54's unknown-tool reconciliation, current-generation session, lock ownership, and explicit verification cases, and adds prior-generation-after-Steer plus stale-execution reconciliation tests (verified prior final answer, safe retry, unresolved-attempt gate, idempotency, append-before-step-write recovery, and no reapply after generation advance).
+- `job_result_test.go`: PR #126 intentionally selects the PR #106 version. It retains durable result snapshots and invalid-persisted-JSON checks, renames the terminal overwrite test without weakening its contract, and adds the required failed-Job Resume-to-done transition test absent from PR #54's older version.
+
+The other merge-tree auto-merged path `plugins/orchestrate/loop/app_steer_test.go` was not reported as a content conflict; its candidate test coverage was already inspected in §6.41.
+
+Disposition: the actual Git conflict set is now known, and all eight conflicted paths have an explicit PR #126 resolution rationale backed by source/test comparison. The merge-tree output itself is not applied to any branch; PR #126 remains the semantic integration candidate. The first diagnostic workflow revision had shell-summary quoting defects and is not used as evidence; corrected workflow commit `a08ec5f040febaf25d86930514d8ab2872ccb205` produced the above artifact and conflict inventory.
+
+Scope boundary: this closes the immediate PR #54/#106 three-way source-conflict audit, not the entire repository-wide P0 inventory of historical/independent PRs. PR #126 still requires exact-head CI/Host Runtime after the workflow-only update, and remains Draft/Open/unmerged. No source PR or `main` was merged.
