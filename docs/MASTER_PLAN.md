@@ -1571,7 +1571,29 @@ Candidate head: `a08ec5f040febaf25d86930514d8ab2872ccb205` (workflow-only correc
 
 - Standard CI run `49569612270`: all nine jobs SUCCESS, including Go vet/race tests, Chromium browser E2E, six cross-builds, and the PR #54/#106 merge-tree audit job.
 - The merge-tree job successfully fetched both source branch heads, computed the merge base, executed `git merge-tree --write-tree`, and uploaded the full output artifact (ID `16894557980`). The merge-tree itself reports eight content-conflict paths; job SUCCESS means the diagnostic ran and preserved the conflict output, not that the branches merge cleanly.
-- Host Runtime run `49569612160`: Linux Bubblewrap SUCCESS; macOS Seatbelt is still QUEUED at the time of this snapshot.
+- Host Runtime run `49569612160`: Linux Bubblewrap SUCCESS. The first macOS Seatbelt job was cancelled (not a test failure); an individual rerun was accepted and is queued as job `152659881311`. Do not mark macOS acceptance complete until that rerun finishes.
 - PR #126 remains Draft/Open/unmerged. PR #112 remains Draft/Open/unmerged. Main unchanged.
 
 The immediate #54/#106 source-conflict reconciliation is complete at the candidate-review level. The overall repository-wide P0 phase remains IN_PROGRESS because the wider historical/independent PR inventory and final candidate/user review are not yet closed. Live external Provider and real multi-Agent product acceptance remain separate gates.
+
+
+## 6.46 Repository-wide branch and PR provenance snapshot (2026-12-15)
+
+A complete read-only enumeration was performed through GitHub REST pagination:
+
+- Branches: **136** total (page 1: 100; page 2: 36).
+- Pull requests: **126** total (page 1: 100; page 2: 26).
+- PR states: **104 open**, **22 closed**, **0 merged** in this snapshot.
+- Every one of the 126 PRs maps to a distinct current branch head.
+- The remaining refs are nine non-main branches without a direct PR head, plus `main`. These are not automatically obsolete: some may be base branches, test/provenance anchors, or unsubmitted work.
+- Exact branch-head SHAs, PR numbers, open/closed/draft state, and base-branch relationships are recorded in [`docs/reviews/BRANCH_LEDGER_2026-12-15.md`](reviews/BRANCH_LEDGER_2026-12-15.md).
+
+The ledger is intentionally descriptive. Closed PRs are **not merged** in this snapshot; no branches were deleted, no PRs were closed, and no PR was merged. Branch retirement requires a separate ancestry/tree comparison against the chosen cumulative candidate. In particular, stacked bases must not be treated as independent features or discarded based only on branch age/name.
+
+Current candidate verification correction:
+- PR #126 remains Draft/Open/unmerged at `a08ec5f040febaf25d86930514d8ab2872ccb205`.
+- Standard CI `49569612270` is SUCCESS.
+- Host Runtime run `49569612160`: Linux Bubblewrap SUCCESS; macOS Seatbelt's initial job was cancelled, and its individual rerun is queued (job `152659881311`). This is an incomplete gate, not a code failure and not a pass.
+- PR #112 remains Draft/Open/unmerged; the branch ledger is committed on its documentation branch. Main remains unchanged at `e3239da99c1c945ff3bfe64a32d4057bb9f6106f`.
+
+Disposition: repository-wide branch/PR provenance has now been enumerated and recorded. P0 still requires classifying the nine non-main refs without direct PR heads and reviewing whether each closed/open source branch's content is present in or superseded by the cumulative candidate. This inventory is not semantic integration acceptance.
