@@ -50,12 +50,14 @@ func (s *Store) ApplyWorkspacePurge(ctx context.Context, workspaceID string) (Wo
 			{`SELECT COUNT(*) FROM decisions WHERE job IN (SELECT id FROM loom_workspace_purge_job_ids)`, &counts.Decisions},
 			{`SELECT COUNT(*) FROM events WHERE job IN (SELECT id FROM loom_workspace_purge_job_ids)`, &counts.Events},
 			{`SELECT COUNT(*) FROM session_events e WHERE ` + sessionEventWorkspaceJobIDExpr + ` IN (SELECT id FROM loom_workspace_purge_job_ids)`, &counts.SessionEvents},
+			{`SELECT COUNT(*) FROM delegation_plans WHERE parent_job IN (SELECT id FROM loom_workspace_purge_job_ids)`, &counts.DelegationPlans},
+			{`SELECT COUNT(*) FROM delegation_tasks WHERE parent_job IN (SELECT id FROM loom_workspace_purge_job_ids)`, &counts.DelegationTasks},
 			{`SELECT COUNT(*) FROM artifact_refs WHERE workspace_id=?`, &counts.ArtifactRefs},
 			{`SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id=?`, &counts.ArtifactBlobs},
 		}
 		for i, item := range countsByQuery {
 			var err error
-			if i >= 7 {
+			if i >= 9 {
 				err = conn.QueryRowContext(ctx, item.query, workspaceID).Scan(item.dest)
 			} else {
 				err = conn.QueryRowContext(ctx, item.query).Scan(item.dest)
@@ -82,6 +84,8 @@ func (s *Store) ApplyWorkspacePurge(ctx context.Context, workspaceID string) (Wo
 			{"decisions", `DELETE FROM decisions WHERE job IN (SELECT id FROM loom_workspace_purge_job_ids)`, nil},
 			{"legacy events", `DELETE FROM events WHERE job IN (SELECT id FROM loom_workspace_purge_job_ids)`, nil},
 			{"session events", `DELETE FROM session_events WHERE id IN (SELECT e.id FROM session_events e WHERE ` + sessionEventWorkspaceJobIDExpr + ` IN (SELECT id FROM loom_workspace_purge_job_ids))`, nil},
+			{"delegation tasks", `DELETE FROM delegation_tasks WHERE parent_job IN (SELECT id FROM loom_workspace_purge_job_ids)`, nil},
+			{"delegation plans", `DELETE FROM delegation_plans WHERE parent_job IN (SELECT id FROM loom_workspace_purge_job_ids)`, nil},
 			{"jobs", `DELETE FROM jobs WHERE id IN (SELECT id FROM loom_workspace_purge_job_ids)`, nil},
 		}
 		for _, item := range deletes {
