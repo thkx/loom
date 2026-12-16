@@ -903,7 +903,7 @@ func TestArtifactArchiveImportRestoresEventTraceMetadata(t *testing.T) {
 		t.Fatalf("imported trace metadata changed: trace=%q span=%q", traceID, spanID)
 	}
 }
- 
+
 func TestExportArtifactArchiveRejectsConflictingPrunedEventProvenance(t *testing.T) {
 	s := openArtifactTestStore(t)
 	ctx := context.Background()
