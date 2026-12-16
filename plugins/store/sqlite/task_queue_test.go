@@ -775,6 +775,10 @@ func TestArchivedJobsAreExcludedFromWorkerQueueAndRecovery(t *testing.T) {
 	if _, err := store.DB.Exec("UPDATE jobs SET status='running' WHERE id='archive-queued'"); err != nil {
 		t.Fatal(err)
 	}
+	legacyRecoverable, err := store.ListRecoverableJobsForWorkspace("workspace-a", 10)
+	if err != nil || len(legacyRecoverable) != 0 {
+		t.Fatalf("archive job appeared in unpaged recovery scan: jobs=%+v err=%v", legacyRecoverable, err)
+	}
 	recoverable, err := store.ListRecoverableJobsForWorkspaceAfter("workspace-a", "", 10)
 	if err != nil || len(recoverable) != 0 {
 		t.Fatalf("archive job appeared in legacy recovery scan: jobs=%+v err=%v", recoverable, err)
