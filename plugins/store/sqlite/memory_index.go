@@ -478,8 +478,8 @@ func splitCJKQueryTerms(value string) []string {
 }
 
 // Search combines SessionEvent and explicitly opted-in Artifact evidence.
- // Each independent FTS index contributes an ordinal rank; reciprocal-rank fusion
- // avoids comparing BM25 scores produced by different corpora.
+// Each independent FTS index contributes an ordinal rank; reciprocal-rank fusion
+// avoids comparing BM25 scores produced by different corpora.
 func (s *Store) Search(ctx context.Context, workspaceID, query string, limit int) ([]api.MemoryHit, error) {
 	if ctx == nil {
 		return nil, errors.New("memory search context is required")
@@ -534,11 +534,11 @@ func (s *Store) Search(ctx context.Context, workspaceID, query string, limit int
 	for i, eventHit := range eventHits {
 		add(api.MemoryHit{
 			EvidenceKind: api.MemoryEvidenceSessionEvent,
-			SourceID: eventHit.Event.ID,
-			JobID: eventHit.JobID, EventID: eventHit.Event.ID,
-			SessionID: eventHit.Event.SessionID, Seq: eventHit.Event.Seq,
-			Kind: eventHit.Event.Kind, Time: eventHit.Event.Time,
-			Payload: eventHit.Event.Payload, Rank: eventHit.Rank,
+			SourceID:     eventHit.Event.ID,
+			JobID:        eventHit.JobID, EventID: eventHit.Event.ID,
+			SessionID:    eventHit.Event.SessionID, Seq: eventHit.Event.Seq,
+			Kind:         eventHit.Event.Kind, Time: eventHit.Event.Time,
+			Payload:      eventHit.Event.Payload, Rank: eventHit.Rank,
 		}, api.MemoryEvidenceSessionEvent, eventHit.Event.ID, i)
 	}
 	for i, artifactHit := range artifactHits {
