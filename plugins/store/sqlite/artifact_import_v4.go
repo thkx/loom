@@ -232,6 +232,8 @@ func (s *Store) ImportArtifactArchive(
 					TraceID: event.TraceID, SpanID: event.SpanID,
 					Payload: string(payloadBytes.Bytes()),
 				})
+			case "event_provenance":
+				return nil
 			case "artifact_blob":
 				blob := record.Blob
 				_, err := blobInsert.ExecContext(ctx, destinationWorkspaceID, blob.SHA256,
