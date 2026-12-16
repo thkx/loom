@@ -66,6 +66,9 @@ func TestArtifactMemoryIndexRejectsSensitiveBinaryAndOversizeFiles(t *testing.T)
 	}{
 		{"env", ".env", ".env", []byte("TOKEN=secret")},
 		{"secret-dir", "secrets/notes.md", "notes.md", []byte("private note")},
+		{"secret-dir-windows", `secrets\notes.md`, "notes.md", []byte("private note")},
+		{"ssh-dir-windows", `.ssh\notes.md`, "notes.md", []byte("private note")},
+		{"env-name-windows", "docs/notes.md", `secrets\notes.md`, []byte("private note")},
 		{"key", "certs/client.pem", "client.pem", []byte("-----BEGIN PRIVATE KEY-----")},
 		{"binary", "assets/data.txt", "data.txt", []byte{0, 1, 2, 0xff}},
 		{"archive", "archives/source.zip", "source.zip", []byte("not really zip")},
