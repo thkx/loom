@@ -2226,3 +2226,10 @@ Exact-head Standard CI `49752402911` stopped at gofmt only: the new rollback ass
 ### §6.86 delegated child creation rollback regression
 
 Added `TestEnsureDelegatedJobRollsBackChildWhenExecutionTransitionFails`. It injects a failure into the planned → running update after the child Job insert and verifies the transaction leaves neither a child Job row nor a partially advanced delegation record. This directly exercises the atomicity guarantee for Child Job creation plus durable association. Test commits: `7651101331a1b42ec9d33f64e975852c5eece32b` and formatting correction `3d21c2c8c06b5f9a2dfd9da58aa6c75b27b9ca80`. Exact-head CI/Host Runtime runs for the new head are pending; no prior-head results are inherited.
+
+
+### §6.86 parent Job ownership required before plan persistence
+
+A final orphan-lineage check found that `CreateDelegationPlan` could persist a plan/task set even when its `parent_job` did not exist. `EnsureDelegatedJob` later rejected child materialization, but the plan itself remained orphaned. The SQLite persistence boundary now checks parent Job existence inside the same transaction before accepting either a new or idempotent plan. The missing-parent regression now asserts that no plan, task, or child Job row is left behind; existing storage fixtures explicitly create their parent Jobs. This makes the parent → plan → task → child identity chain complete from its first durable write.
+
+Code commits: `8f60be0cfadfb04f27bf62b33b56e5fa52514ba8` and `e0914381bacf595235ddcdf393f681ac9ad9daa2`. Exact-head Standard CI `49753235447` is pending and Host Runtime `49753233286` is running for this head; no earlier-head validation is inherited.
