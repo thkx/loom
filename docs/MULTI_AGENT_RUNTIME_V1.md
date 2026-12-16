@@ -86,3 +86,23 @@ Existing delegation runtime tests additionally cover bounded parallel waves, par
 - [ ] Final P0 source-branch semantic coverage audit and P1 real side-effect recovery acceptance.
 
 Do not describe Multi-Agent Runtime V1 as fully accepted until these remaining gates are closed. The current result is a passing scripted HTTP/runtime integration gate plus deterministic recovery-unit coverage.
+
+
+## Recovery acceptance review (2026-12-16, exact branch refresh)
+
+The current PR head is `fad30e61e0605bc85f7a03d5a5f6bc57d0212d85`. This is a documentation-only commit whose parent code head is `d72bf1584456b1ccf6880593bf26e088d435684d`; no production or test source changed in the documentation commit.
+
+Exact-current-head workflows completed successfully:
+- Standard CI run `49807589543`: SUCCESS.
+- Executor Host Runtime run `49807589561`: SUCCESS (Linux Bubblewrap and macOS Seatbelt).
+
+A source-level review of `resumeSingleAgent`, `reconcileDelegationAttempts`, `Runtime.Execute`, and the scripted HTTP acceptance test confirms the recovery implementation has a narrow evidence boundary: only an unresolved `delegate_tasks` call is reconciled from its durable plan/executions; other unknown tool outcomes still fail closed. Terminal child JobResults can reconstruct a missing delegation report, and a child with an unresolved tool attempt remains non-terminal until its own event log is reconciled.
+
+The current scripted HTTP test covers the uninterrupted parent -> two children -> parent path. It does **not** simulate process termination or invoke Parent Resume after a partially persisted delegation. The existing scheduler unit tests cover partial-wave resume, but do not prove the App/SQLite/EventLog crash windows end to end. This remains a concrete acceptance gap, not a known production defect.
+
+Next recovery tests should use a real temporary SQLite store and durable EventLog rows, with stable parent/child Job IDs, and independently construct these states:
+1. Child JobResult is terminal while its delegation execution has no report; Parent Resume must reconstruct and persist the report without another child model call.
+2. All child reports are durable while the parent `delegate_tasks` attempt has no tool-result/reconciliation event; Parent Resume must append the structured parent-facing result and continue without rerunning terminal children.
+3. A child has an unresolved side-effecting tool attempt; Parent Resume must remain blocked, operator reconciliation must resolve that child event, and a subsequent Resume must reuse the same child Job ID.
+
+These tests should be added at the App/SQLite acceptance boundary. Do not change production recovery code unless a test demonstrates a reproducible invariant violation. Live external-provider and real side-effecting-tool acceptance remain separate gates.
