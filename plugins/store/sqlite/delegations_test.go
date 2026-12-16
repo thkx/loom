@@ -121,7 +121,7 @@ func TestCreateDelegationPlanRejectsDifferentPlanForSameToolCall(t *testing.T) {
 func TestCreateDelegationPlanRollsBackOnChildIdentityConflict(t *testing.T) {
 	store := openDelegationStore(t)
 	startDelegationParent(t, store, "parent-1")
-		startDelegationParent(t, store, "parent-2")
+	startDelegationParent(t, store, "parent-2")
 	plan := delegationPlanForStore()
 	if _, err := store.CreateDelegationPlan("parent-1", "call-1", plan, map[string]string{
 		"research": "shared-child",
