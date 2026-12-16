@@ -2123,3 +2123,11 @@ The policy/rebuild/ref-deletion audit confirmed that policy mutation transaction
 One lifecycle edge was not directly asserted: the workspace-wide `DeleteWorkspaceArtifacts` path. Added a regression test that indexes the same content in two workspaces, purges one workspace, verifies its projection is gone and only one FTS posting remains, then confirms the other workspace can still retrieve its Artifact. Code commit: `600a5aec3d8c9b4d0dba546bf0003f30b8fa0122`.
 
 Exact-head CI is pending for this new test. This is additional lifecycle/isolation coverage; no production behavior was changed.
+
+## 6.80 Workspace purge and Artifact Memory FTS lifecycle cross-path coverage (2026-12-16)
+
+The DeleteWorkspaceArtifacts path already has a workspace-isolation regression that verifies projection cascade, FTS posting cleanup, and continued searchability in a second workspace. The separate ApplyWorkspacePurge path also deletes workspace Artifact refs and blobs inside its immediate transaction, but its existing tests did not explicitly prove that Artifact Memory policy/projection rows and FTS postings are removed through the foreign-key and trigger chain.
+
+Added TestApplyWorkspacePurgeClearsOnlyWorkspaceArtifactMemoryProjectionAndFTS to plugins/store/sqlite/workspace_purge_apply_test.go. It indexes identical content in two workspaces, purges one workspace through ApplyWorkspacePurge, then verifies the purged workspace has no policy or projection, exactly one FTS posting remains, and the other workspace can still retrieve its Artifact.
+
+Code commit: 18c4cbc26b358688ace16d695d80302b0a2a6036. Exact-head Standard CI and Host Runtime validation are pending. This is regression coverage for an existing cleanup path; production behavior is unchanged.
