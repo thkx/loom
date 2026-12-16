@@ -30,14 +30,14 @@ type ArtifactExportSummary struct {
 }
 
 type artifactV4Envelope struct {
-	Type       string                   `json:"type"`
-	Header     *artifactV4Header        `json:"header,omitempty"`
-	Job        *artifactV4Job           `json:"job,omitempty"`
-	Step       *artifactV4Step          `json:"step,omitempty"`
-	Event      *artifactV4Event         `json:"event,omitempty"`
+	Type       string                     `json:"type"`
+	Header     *artifactV4Header          `json:"header,omitempty"`
+	Job        *artifactV4Job             `json:"job,omitempty"`
+	Step       *artifactV4Step            `json:"step,omitempty"`
+	Event      *artifactV4Event           `json:"event,omitempty"`
 	Provenance *artifactV4EventProvenance `json:"event_provenance,omitempty"`
-	Blob       *artifactV4Blob          `json:"blob,omitempty"`
-	Ref        *artifactV4Ref           `json:"ref,omitempty"`
+	Blob       *artifactV4Blob            `json:"blob,omitempty"`
+	Ref        *artifactV4Ref             `json:"ref,omitempty"`
 }
 
 type artifactV4EventProvenance struct {
