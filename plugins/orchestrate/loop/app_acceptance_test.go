@@ -821,6 +821,7 @@ func TestRunTaskUsesOpenAICompatibleProviderForMultiAgentDelegation(t *testing.T
 
 	var mu sync.Mutex
 	parentCalls, childCalls := 0, 0
+	var parentResumeMessages []api.Message
 	var handlerErr string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/chat/completions" {
@@ -869,15 +870,7 @@ func TestRunTaskUsesOpenAICompatibleProviderForMultiAgentDelegation(t *testing.T
 				message = api.Message{Role: "assistant", ToolCalls: []api.ToolCall{call}}
 				finishReason = "tool_calls"
 			case 2:
-				if len(req.Messages) == 0 || req.Messages[len(req.Messages)-1].Role != "tool" ||
-					!strings.Contains(req.Messages[len(req.Messages)-1].Content, "child evidence summary A") ||
-					!strings.Contains(req.Messages[len(req.Messages)-1].Content, "child evidence summary B") {
-					encodedMessages, _ := json.Marshal(req.Messages)
-					handlerErr = "parent did not receive both durable child reports: " + string(encodedMessages)
-					mu.Unlock()
-					http.Error(w, handlerErr, http.StatusBadRequest)
-					return
-				}
+				parentResumeMessages = append([]api.Message(nil), req.Messages...)
 				message = api.Message{Role: "assistant", Content: "Integrated result accepted by the parent."}
 			default:
 				handlerErr = fmt.Sprintf("unexpected parent request %d", parentCalls)
@@ -979,6 +972,25 @@ func TestRunTaskUsesOpenAICompatibleProviderForMultiAgentDelegation(t *testing.T
 	}
 	if gotParentCalls != 2 || gotChildCalls != 2 {
 		t.Fatalf("HTTP model calls parent=%d child=%d, want 2 and 2", gotParentCalls, gotChildCalls)
+	}
+	var reports []delegation.Report
+	for _, message := range parentResumeMessages {
+		if message.Role != "tool" {
+			continue
+		}
+		var decoded []delegation.Report
+		if err := json.Unmarshal([]byte(message.Content), &decoded); err != nil {
+			t.Fatalf("decode parent delegation tool result %q: %v", message.Content, err)
+		}
+		reports = append(reports, decoded...)
+	}
+	if len(reports) != 2 {
+		t.Fatalf("parent received %d delegation reports, want 2; messages=%+v", len(reports), parentResumeMessages)
+	}
+	for _, report := range reports {
+		if report.Status != delegation.ReportCompleted || report.Summary == "" {
+			t.Fatalf("parent received incomplete child report: %+v", report)
+		}
 	}
 
 	var parentJobID, parentStatus string
