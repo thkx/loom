@@ -336,3 +336,11 @@ type SessionLog interface {
 修复在 exporter 开始写 archive 前查询仍有 Artifact ref 引用、但原始 SessionEvent 已不存在的 EventID，按 EventID 分组检查是否存在多个不同 JobID；若存在则明确拒绝导出，不再生成结构上无法自洽的 archive。新增 `TestExportArtifactArchiveRejectsConflictingPrunedEventProvenance` 覆盖两个 Job 共用已清理 EventID 的情况。没有改变合法单一 Job provenance 的导出格式，也没有把历史 EventID 伪装成可 replay 的 SessionEvent。
 
 本次修改已写入 PR #126 分支；当前仅完成远程文件回读确认，尚未获得该新 HEAD 的 CI/Host Runtime 结果，也没有本地 Go 工具链测试结果可报告。P2 仍未关闭，后续继续检查 purge preview/apply 的并发与故障注入边界。
+
+## 9. Artifact provenance regression fixture correction and purge snapshot audit（2026-12-16）
+
+第一次运行新增 provenance 回归测试时，测试在调用第二个 Job 的 `CaptureArtifact` 时即被既有校验拒绝（`artifact event ... does not belong to job ...`），说明公开捕获 API 已阻止正常路径写入这种跨 Job EventID 归属。原测试夹具并未真正抵达 exporter 的防御逻辑。随后修正夹具：两个 refs 先合法地绑定到事件所属 Job；删除原始 SessionEvent 后，直接更新其中一个 ref 的 job_id，模拟历史/外部数据库损坏状态。Exporter 必须在写 archive header 前识别同一 pruned EventID 的多个 Job owner 并拒绝导出。修正后的测试随提交 `32107cde` 进入 PR #126。
+
+继续审查 Workspace purge：Preview 使用只读 SQL transaction，所有计数与不可归属数据诊断共享同一读快照；Apply 使用 `BEGIN IMMEDIATE`，在取得 SQLite writer reservation 后捕获准确 Job ID 集合，并在同一事务内完成计数和删除。因此 Preview 内部不会因并发写入形成混合快照；Preview 与稍后 Apply 的数量不同是预期行为，因为 Apply 必须基于执行时的新快照，且绝不把 Preview 数字当作删除授权。已有故障注入测试验证中途删除失败会整体回滚；已有隔离测试验证其他 workspace 和无法证明归属的 orphan 数据不被误删。本轮没有发现需要新增 purge 生产代码改动的确定性缺陷。
+
+提交 `32107cde` 的 Standard CI 正在运行：截至本记录更新时，gofmt、go vet、merge-tree audit 和所有已完成的交叉编译均通过；race detector 测试、浏览器 E2E 仍在运行。Linux Bubblewrap Host Runtime 已通过，macOS Seatbelt 尚在队列。尚未将本轮变更标记为完整验收通过。
