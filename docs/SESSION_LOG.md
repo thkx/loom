@@ -314,3 +314,15 @@ type SessionLog interface {
 - Parent/Child 恢复使用持久化 Child Job ID 和 JobResult。Child 已结束但报告未落盘时可以重建报告；未知工具副作用在跨进程恢复后仍 fail-closed。父任务只对 `delegate_tasks` 使用有持久化 Delegation Plan 作为依据的专门 reconcile，其他工具未知结果仍须显式处理。
 
 本轮代码审查未发现足以支持新的生产代码改动的确定性缺陷，因此没有扩大运行时改动。**P1 不标记为完成**：现有测试虽然覆盖多进程协调和崩溃窗口，但尚未等同于真实 Provider + 真实外部副作用下的强杀/恢复端到端验收。后续验收需明确验证“副作用已发生但结果未落日志”时不会重复执行，并验证操作员 reconcile 后能安全继续。
+
+
+## 7. Memory / Artifact 生命周期审查（P2 部分，2026-12-16）
+
+本轮开始 P2 审查，覆盖 Artifact Memory policy、检索投影、Artifact ref/blob 删除、workspace purge 和 Session Event retention：
+
+- Artifact Memory 默认不启用，必须对 workspace-scoped Artifact ref 显式 opt-in。policy 变更会在事务中删除旧 projection；检索还会重新验证 policy enabled/version、Artifact SHA、source path 和 file name，避免使用过期投影。
+- `artifact_memory_search_projection` 通过外键引用 Artifact ref，删除 ref 时级联清理 policy/projection；projection 的 FTS delete trigger 同步删除全文索引项。Blob 按 workspace + digest 隔离，只在同一 workspace 已无其他 ref 时回收。
+- Workspace purge 使用 immediate transaction 固定待删除 Job ID 集合，先删除 Artifact refs/blobs，再清理 Steps、Session Events、Delegation 和 Jobs；现有测试覆盖其他 workspace 和无法归属 workspace 的 orphan 数据不被误删。
+- Session Event retention 只删除可由 Job 归属证明属于指定 workspace 的记录，并保护 active/resumable live Job 和未完成 DAG Step；Session Event 删除触发器负责同步清理 redacted projection 与 FTS。
+
+本轮在上述路径未发现明确的生产逻辑缺陷，暂不修改代码。P2 仍是部分完成：下一步需审查 Artifact V4 import/export、retention 后 provenance 的可恢复边界，以及 workspace purge preview/apply 在并发和故障注入下的一致性。不能把本轮局部审查描述成完整生命周期验收。
