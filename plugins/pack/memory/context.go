@@ -46,8 +46,10 @@ type memoryTrace struct {
 	Truncated     bool `json:"truncated"`
 }
 
-// buildResponse expands each raw hit with at most one event on either side.
-// The raw source remains unchanged; truncation applies only to this tool response.
+// buildResponse expands each redacted retrieval hit with at most one adjacent event
+// on either side. Hit payloads are search projections; adjacent SessionEvents are loaded
+// from the authoritative log and redacted before inclusion. Truncation affects only this
+// tool response and never mutates either source.
 func (p *Pack) buildResponse(ctx context.Context, query string, hits []api.MemoryHit) (memoryResponse, error) {
 	response := memoryResponse{
 		Query: query, WorkspaceID: p.WorkspaceID, Scope: "workspace",
