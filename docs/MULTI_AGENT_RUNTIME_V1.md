@@ -190,3 +190,21 @@ P0 source-branch semantic coverage for PR #54 and PR #106 is closed. The origina
 Updated acceptance status:
 - [x] P0 historical source-branch semantic coverage audit for PR #54 and PR #106.
 - [ ] P1 live external-provider Parent -> Child -> Parent acceptance and real remote side-effect interruption/reconciliation audit.
+
+
+## P1 external side-effect boundary audit (2026-12-17)
+
+The current tool boundary provides useful local evidence but does not yet provide a universal remote idempotency/reconciliation protocol:
+
+- Before calling a tool function, `kernel/session.Agent.execToolWithValidator` persists `tool_attempt_started` with the model ToolCallID, tool name/arguments, and the tool's declared `Idempotent` / `Irreversible` metadata. Failure to persist the start event prevents invocation.
+- The tool function receives trusted JobID and ToolCallID context (`api.JobIDFrom` / `api.ToolCallIDFrom`). This lets a concrete integration derive a provider-specific idempotency key when the remote API supports one.
+- If the function returns an error, panics, or its outcome cannot be durably recorded, replay remains fail-closed and requires explicit operator reconciliation. The `Idempotent` declaration is metadata, not proof that a remote service deduplicated the request; Loom deliberately does not infer a safe retry from that flag.
+- The current public reconciliation path records an operator's verified `completed` or `not_executed` decision in the local EventLog. It does not query a remote provider to discover the authoritative outcome.
+
+Therefore the local marker/subprocess acceptance proves that Loom does not repeat the tested local side effect after reconciliation; it does not prove at-most-once behavior against a real remote service. No provider credentials or concrete remote side-effecting integration are configured in this acceptance environment, so no live-provider claim is made.
+
+P1 remains open for two concrete gates:
+1. A real tool integration with a provider-supported idempotency key derived from a stable Loom invocation identity, plus tests proving duplicate requests map to one remote operation.
+2. A provider-specific outcome lookup/reconciliation test covering interruption after the remote operation succeeds but before Loom durably records the result.
+
+Do not add a generic automatic retry based only on `Tool.Idempotent`. Keep the current fail-closed/manual-reconciliation behavior until a concrete provider contract and acceptance test prove a safe alternative.
