@@ -2072,3 +2072,9 @@ The prior exact code head `2092101ee57f56f324401d0816280c304eb15565` passed Stan
 Added `plugins/store/sqlite/memory_mixed_retrieval_eval_test.go` in code commit `e1e0a40ae417de57cc900cb4de1654e5e235914a`. The deterministic task-derived smoke evaluation exercises both SessionEvent and Artifact evidence, typed source identity, repeat-query ordering stability, and workspace isolation. This is not a labelled benchmark on real user histories.
 
 **Exact-head validation for `e1e0a40ae417de57cc900cb4de1654e5e235914a` is pending.** The previous SHA's green checks are not inherited. Agent memory_search integration is code-wired and covered by pack-level regression tests; live external Provider behavior, operational multi-Agent quality, and final user acceptance remain separate gates.
+
+### §6.77 validation follow-up — formatting-only correction (2026-12-16)
+
+The first CI attempt for mixed retrieval evaluation commit `e1e0a40ae417de57cc900cb4de1654e5e235914a` stopped at the changed-Go-file gofmt gate. The exact diff identified only two struct-literal alignment changes in `memory_mixed_retrieval_eval_test.go`; Vet and race tests were skipped and therefore no test result was produced by that attempt.
+
+Applied the exact gofmt alignment correction in code commit `76714ed0a707aaf6c76113d55c5375840549f61e`. New exact-head Standard CI run `49718941020` and Executor Host Runtime run `49718940955` are in progress. No previous-head result is being carried forward.
