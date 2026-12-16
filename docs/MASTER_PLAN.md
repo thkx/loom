@@ -2221,3 +2221,8 @@ Code commits: `acee6727b7fc08be012f01251b37d6f36cbb9ac1` and `5afa748c3fade5ce35
 ### §6.86 rollback-test formatting correction
 
 Exact-head Standard CI `49752402911` stopped at gofmt only: the new rollback assertion map needed column alignment after two delegation checks were added. Vet and race tests were skipped in that attempt; no behavioral failure was observed. Corrected in `c6676ff861dcc96e5ff535180ec45c1246be638b`. New exact-head Standard CI `49752538426` and Host Runtime `49752538430` are pending/running for that SHA. Earlier-head results are not inherited.
+
+
+### §6.86 delegated child creation rollback regression
+
+Added `TestEnsureDelegatedJobRollsBackChildWhenExecutionTransitionFails`. It injects a failure into the planned → running update after the child Job insert and verifies the transaction leaves neither a child Job row nor a partially advanced delegation record. This directly exercises the atomicity guarantee for Child Job creation plus durable association. Test commits: `7651101331a1b42ec9d33f64e975852c5eece32b` and formatting correction `3d21c2c8c06b5f9a2dfd9da58aa6c75b27b9ca80`. Exact-head CI/Host Runtime runs for the new head are pending; no prior-head results are inherited.
