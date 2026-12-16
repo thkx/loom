@@ -31,6 +31,13 @@ func recoveryEventGeneration(row dag.StepRow) int64 {
 
 // ListUnknownToolAttempts returns the tool calls that still require operator reconciliation.
 func (a *App) ListUnknownToolAttempts(ctx context.Context, jobID, stepID string) ([]eventlog.UnknownToolAttempt, error) {
+	mode, err := a.Store.JobExecutionMode(jobID)
+	if err != nil {
+		return nil, fmt.Errorf("read Job execution mode: %w", err)
+	}
+	if mode != "live" {
+		return nil, fmt.Errorf("Job %s is read-only history (execution mode %q); tool reconciliation is unavailable", jobID, mode)
+	}
 	if a.EventLog == nil {
 		return nil, fmt.Errorf("event log is unavailable")
 	}
@@ -110,6 +117,13 @@ func (a *App) ResolveToolAttempt(ctx context.Context, jobID, stepID, callID, res
 	}
 	if strings.TrimSpace(detail) == "" {
 		return fmt.Errorf("reconciliation detail is required")
+	}
+	mode, err := a.Store.JobExecutionMode(jobID)
+	if err != nil {
+		return fmt.Errorf("read Job execution mode before tool reconciliation: %w", err)
+	}
+	if mode != "live" {
+		return fmt.Errorf("Job %s is read-only history (execution mode %q); refusing tool reconciliation", jobID, mode)
 	}
 	if a.EventLog == nil {
 		return fmt.Errorf("event log is unavailable; cannot safely reconcile tool outcomes")
