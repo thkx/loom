@@ -2248,3 +2248,10 @@ For code head `05b500bbc7151064f99d965a03b918a6b1f2c54f`, Host Runtime run `4975
 ### §6.86 exact-head validation completed
 
 Code head `05b500bbc7151064f99d965a03b918a6b1f2c54f` passed exact-head Standard CI run `49753385660` and Executor Host Runtime run `49753385588`. Standard CI passed all nine jobs: changed-Go-file gofmt, Vet, full `go test -race ./...`, command builds, Chromium browser E2E, PR #54/#106 merge-tree audit, and all six cross-builds. Host Runtime passed real Linux Bubblewrap and macOS Seatbelt. This validates the current source/test candidate and host isolation checks; it is not live external Provider acceptance, real-world multi-Agent quality acceptance, or final user acceptance.
+
+
+### §6.87 Artifact V4 event provenance must resolve
+
+A cross-lifecycle audit found that Artifact V4 preflight rejected a ref whose referenced Event existed under a different Job, but accidentally accepted a non-empty `event_id` that did not exist in the archive at all. That allowed an imported Artifact Ref to retain dangling event provenance. Preflight now requires every non-empty EventID to resolve in the archive's event index and then verifies exact Job ownership. Added an import regression that rewrites a valid archive's ref to a missing Event ID, recomputes the archive digest, and verifies rejection occurs before any destination Job, event, blob, or ref is inserted.
+
+Code commits: `0be65d27e63f05d20893394d7367bb1d95082a1c` and `367cbc268d8a633a32975faa2b6014bb85429f23`. Exact-head CI and Host Runtime runs for this new head are not yet visible; validation is pending and no earlier-head results apply.
