@@ -154,7 +154,7 @@ Added `TestDelegationUnknownToolOutcomeReconcilesAndResumesSameChildAcrossProces
 
 The final assertions require both Jobs to be done, exactly two Jobs total, one completed delegation execution retaining the original child Job ID, and the side-effect marker to remain exactly one write. This is process-boundary recovery acceptance with a local marker and scripted HTTP provider; it is **not** a live external-provider test or proof against a real remote side-effecting service.
 
-Exact-head standard CI for `4c169aedc2d6dcdb6d1be4b251ceb5460ca73dfd` passed: Go formatting, Vet, race tests, command builds, Chromium browser E2E, all six cross-build targets, and the read-only PR54/PR106 merge-tree audit. Linux Bubblewrap runtime acceptance also passed. The macOS Seatbelt job in the corresponding Host Runtime run was cancelled by the runner. A targeted retry was also cancelled before producing test logs; this is inconclusive (neither pass nor code failure), so do not count Seatbelt as passed. Further investigation of runner availability is required before treating the host matrix as green.
+Exact-head standard CI for `4c169aedc2d6dcdb6d1be4b251ceb5460ca73dfd` passed: Go formatting, Vet, race tests, command builds, Chromium browser E2E, all six cross-build targets, and the read-only PR54/PR106 merge-tree audit. Linux Bubblewrap runtime acceptance also passed. The macOS Seatbelt job in the corresponding Host Runtime run was cancelled by the runner. Two targeted attempts were also cancelled before producing test logs; these were inconclusive (neither pass nor code failure). A third targeted retry, job `153878741693`, completed successfully, including `Verify real Seatbelt isolation and cancellation`. The Linux Bubblewrap job `153878743309` also completed successfully. Both host-runtime isolation jobs are now green for this code head.
 
 Updated acceptance status:
 - [x] Public Parent Resume reconstructs a missing report from a terminal child JobResult and continues the parent turn.
@@ -164,3 +164,8 @@ Updated acceptance status:
 - [ ] Final P0 historical source-branch semantic coverage audit and P1 real side-effect recovery audit.
 
 The Multi-Agent Runtime remains an integration candidate, not fully accepted. No production runtime code was changed by this test-only acceptance increment.
+
+
+## Host Runtime retry resolved (2026-12-17)
+
+For Standard CI code head `4c169aedc2d6dcdb6d1be4b251ceb5460ca73dfd`, the previously inconclusive macOS Seatbelt check was retried a third time. Host Runtime run `49843896057` now has both jobs completed successfully: macOS Seatbelt job `153878741693` and Linux Bubblewrap job `153878743309`. The Seatbelt isolation/cancellation step itself completed successfully. This resolves the runner-cancellation uncertainty for this code head; it does not establish live external-provider or real remote side-effecting-service acceptance. The later branch commits `a53b151` and `ddac543` are documentation-only.
