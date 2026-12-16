@@ -2058,3 +2058,17 @@ Second formatting retry: run `49697174422` also stopped at the gofmt gate becaus
 
 
 Latest status for corrected mixed-source code head `2092101ee57f56f324401d0816280c304eb15565`: gofmt and Vet passed; all six cross-builds and merge-tree audit passed; Chromium E2E and full Go race test remain in progress. Executor Host Runtime run `49697283754` completed SUCCESS on both Linux Bubblewrap and macOS Seatbelt. Standard CI run `49697283733` remains in progress; phase 3 mixed-source retrieval is still pending exact-head validation.
+
+## 6.77 Mixed-source Agent memory_search integration audit and offline smoke evaluation (2026-12-16)
+
+Inspected the complete runtime path on PR #126:
+- `cmd/loom/main.go` registers `memory.Pack` with the SQLite Store as its `api.MemorySearcher`.
+- `plugins/pack/memory/pack.go` invokes the mixed-source Store.Search implementation and serializes its typed evidence.
+- `plugins/pack/memory/context.go` expands neighboring SessionEvents only for SessionEvent evidence (or legacy hits with an empty evidence kind). Artifact evidence retains its typed provenance and is never expanded through SessionLog.
+- `plugins/pack/memory/pack_test.go` has a regression test proving Artifact hits do not load adjacent SessionEvents, even if malformed legacy session fields are populated.
+
+The prior exact code head `2092101ee57f56f324401d0816280c304eb15565` passed Standard CI run `49697283733` and Executor Host Runtime run `49697283754`; the latter passed both real Linux Bubblewrap and macOS Seatbelt jobs. Standard CI included Go checks/race tests, Chromium browser E2E, merge-tree audit, and all six cross-builds.
+
+Added `plugins/store/sqlite/memory_mixed_retrieval_eval_test.go` in code commit `e1e0a40ae417de57cc900cb4de1654e5e235914a`. The deterministic task-derived smoke evaluation exercises both SessionEvent and Artifact evidence, typed source identity, repeat-query ordering stability, and workspace isolation. This is not a labelled benchmark on real user histories.
+
+**Exact-head validation for `e1e0a40ae417de57cc900cb4de1654e5e235914a` is pending.** The previous SHA's green checks are not inherited. Agent memory_search integration is code-wired and covered by pack-level regression tests; live external Provider behavior, operational multi-Agent quality, and final user acceptance remain separate gates.
