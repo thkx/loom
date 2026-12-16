@@ -23,38 +23,37 @@ func TestMixedMemoryRetrievalTaskDerivedEvaluation(t *testing.T) {
 
 	const workspace = "mixed-eval-workspace"
 	type fixture struct {
-		query, expectedSource string
-		kind                  api.MemoryEvidenceKind
+		query, expectedID string
+		kind              api.MemoryEvidenceKind
 	}
 	cases := []fixture{
-		{"eventrecoverymarker", "event:mixed-eval-event-recovery", api.MemoryEvidenceSessionEvent},
+		{"eventrecoverymarker", "mixed-eval-event-recovery", api.MemoryEvidenceSessionEvent},
 		{"artifactdesignmarker", "artifact:" + workspace + ":mixed-eval-artifact-design", api.MemoryEvidenceArtifact},
-		{"eventresumemarker", "event:mixed-eval-event-resume", api.MemoryEvidenceSessionEvent},
-		{"artifactpolicy marker", "artifact:" + workspace + ":mixed-eval-artifact-policy", api.MemoryEvidenceArtifact},
+		{"eventresumemarker", "mixed-eval-event-resume", api.MemoryEvidenceSessionEvent},
+		{"artifactpolicymarker", "artifact:" + workspace + ":mixed-eval-artifact-policy", api.MemoryEvidenceArtifact},
 	}
 
 	for i, tc := range cases {
 		if tc.kind == api.MemoryEvidenceSessionEvent {
-			jobID := "mixed-eval-job-" + tc.expectedSource
+			jobID := "mixed-eval-job-" + strings.TrimPrefix(tc.expectedID, "mixed-eval-event-")
 			if err := store.JobStart(jobID, "mixed retrieval evaluation", workspace, "/work/mixed-eval"); err != nil {
 				t.Fatalf("create job %s: %v", jobID, err)
 			}
 			if err := store.AppendEvent(eventlog.Row{
-				ID: strings.TrimPrefix(tc.expectedSource, "event:"),
-				SessionID: jobID + ":step", Seq: 0, Kind: "tool_call",
+				ID: tc.expectedID, SessionID: jobID + ":step", Seq: 0, Kind: "tool_call",
 				Time: time.Unix(int64(100+i), 0),
-				Payload: `{"text":"` + strings.ReplaceAll(tc.query, " ", "") + ` authoritative event evidence"}`,
+				Payload: `{"text":"` + tc.query + ` authoritative event evidence"}`,
 			}); err != nil {
 				t.Fatalf("append event for %q: %v", tc.query, err)
 			}
 			continue
 		}
 
-		refID := strings.TrimPrefix(tc.expectedSource, "artifact:"+workspace+":")
+		refID := strings.TrimPrefix(tc.expectedID, "artifact:"+workspace+":")
 		ref, err := store.CaptureArtifact(context.Background(), ArtifactCapture{
 			WorkspaceID: workspace, RefID: refID,
 			SourcePath: "docs/" + refID + ".md", FileName: refID + ".md",
-			Reader: strings.NewReader(strings.ReplaceAll(tc.query, " ", "") + " authoritative artifact evidence"),
+			Reader: strings.NewReader(tc.query + " authoritative artifact evidence"),
 			MaxBytes: 2048,
 		})
 		if err != nil {
@@ -79,20 +78,14 @@ func TestMixedMemoryRetrievalTaskDerivedEvaluation(t *testing.T) {
 			}
 			found := false
 			for i, hit := range hits {
-				key := string(hit.EvidenceKind) + ":" + hit.SourceID
-				if tc.kind == api.MemoryEvidenceArtifact {
-					key = string(hit.EvidenceKind) + ":" + hit.SourceID
-				}
-				if key == string(tc.kind)+":"+strings.TrimPrefix(tc.expectedSource, string(tc.kind)+":") ||
-					(tc.kind == api.MemoryEvidenceSessionEvent && hit.EventID == strings.TrimPrefix(tc.expectedSource, "event:")) ||
-					(tc.kind == api.MemoryEvidenceArtifact && hit.SourceID == strings.TrimPrefix(tc.expectedSource, "artifact:")) {
+				if hit.EvidenceKind == tc.kind && hit.SourceID == tc.expectedID {
 					found = true
 					reciprocalRankSum += 1 / float64(i+1)
 					break
 				}
 			}
 			if !found {
-				t.Errorf("expected %s evidence %q in top %d; got %+v", tc.kind, tc.expectedSource, k, hits)
+				t.Errorf("expected %s evidence %q in top %d; got %+v", tc.kind, tc.expectedID, k, hits)
 			}
 
 			// A second identical query must preserve the complete typed ordering.
