@@ -536,9 +536,9 @@ func (s *Store) Search(ctx context.Context, workspaceID, query string, limit int
 			EvidenceKind: api.MemoryEvidenceSessionEvent,
 			SourceID:     eventHit.Event.ID,
 			JobID:        eventHit.JobID, EventID: eventHit.Event.ID,
-			SessionID:    eventHit.Event.SessionID, Seq: eventHit.Event.Seq,
-			Kind:         eventHit.Event.Kind, Time: eventHit.Event.Time,
-			Payload:      eventHit.Event.Payload, Rank: eventHit.Rank,
+			SessionID: eventHit.Event.SessionID, Seq: eventHit.Event.Seq,
+			Kind: eventHit.Event.Kind, Time: eventHit.Event.Time,
+			Payload: eventHit.Event.Payload, Rank: eventHit.Rank,
 		}, api.MemoryEvidenceSessionEvent, eventHit.Event.ID, i)
 	}
 	for i, artifactHit := range artifactHits {
