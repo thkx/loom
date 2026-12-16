@@ -2089,3 +2089,10 @@ The mixed-source smoke evaluation passed on exact code head `76714ed0a707aaf6c76
 A further retrieval-order review found that SessionEvent FTS results were ordered only by BM25 before applying the source-level limit. Equal BM25 scores therefore had no explicit stable secondary order, which could make source ordinals—and consequently RRF scores—vary when multiple equally ranked events compete. Fixed the query ordering to BM25 ascending, event timestamp descending, then event ID ascending. Added a regression test with identical-content/equal-time events inserted in a different order and repeated searches asserting the stable ID order.
 
 Code commits: `06fc67cfe174cff453e82f9b723525bbc7ebf387` and `c23567dd230a55096a088736df9c17308b771653`. **This follow-up has not yet passed exact-head CI; validation is pending for code head `c23567dd230a55096a088736df9c17308b771653`.** The previous head's green CI is not inherited. This is a deterministic ranking correctness fix, not a change to retrieval scope or ranking formula.
+
+
+### §6.78 validation correction — formatting-only retry (2026-12-16)
+
+The first exact-head Standard CI attempt for `c23567dd230a55096a088736df9c17308b771653` stopped at changed-Go-file gofmt. The only reported diff was one extra blank line before the newly appended deterministic tie-order test in `memory_mixed_search_test.go`; Vet, race tests, and command builds were skipped. No test failure was observed because tests did not run.
+
+Removed that extra blank line in code commit `a156f59bf3d5d7c47c749515901dd60cb88e5994`. This is the new exact code head. The prior head's CI results do not validate this correction; new exact-head Standard CI and Host Runtime results are pending.
