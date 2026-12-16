@@ -202,8 +202,8 @@ func TestApplyWorkspacePurgeRollsBackAllDeletesOnFailure(t *testing.T) {
 
 	// Fail late in Apply, after dependent rows and session events have
 	// already been deleted inside the transaction.
-	if _, err := s.DB.Exec(`CREATE TRIGGER fail_workspace_purge_artifact_ref
-		BEFORE DELETE ON artifact_refs
+	if _, err := s.DB.Exec(`CREATE TRIGGER fail_workspace_purge_job
+		BEFORE DELETE ON jobs
 		BEGIN
 			SELECT RAISE(ABORT, 'injected workspace purge failure');
 		END`); err != nil {
@@ -290,5 +290,52 @@ func TestApplyWorkspacePurgeClearsOnlyWorkspaceArtifactMemoryProjectionAndFTS(t 
 	hits, err := s.SearchArtifactMemory(ctx, "purge-memory-keep", "workspacepurgeapplyartifactmemorymarker", 10)
 	if err != nil || len(hits) != 1 {
 		t.Fatalf("other workspace artifact must remain searchable: hits=%d err=%v", len(hits), err)
+	}
+}
+
+
+func TestApplyWorkspacePurgeDeletesDelegationPlansAndTasks(t *testing.T) {
+	s := openArtifactTestStore(t)
+	ctx := context.Background()
+	if err := s.JobStart("parent-delegation", "coordinate work", "ws-delegation", "/workspace/delegation"); err != nil {
+		t.Fatal(err)
+	}
+	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{
+		{ID: "child-task", Agent: "worker", Objective: "perform child work"},
+	}}
+	if _, err := s.CreateDelegationPlan("parent-delegation", "call-1", plan, map[string]string{"child-task": "child-delegation"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := s.EnsureDelegatedJob("parent-delegation", "call-1", "child-task"); err != nil {
+		t.Fatal(err)
+	}
+
+	preview, err := s.PreviewWorkspacePurge(ctx, "ws-delegation")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preview.Counts.Jobs != 2 || preview.Counts.DelegationPlans != 1 || preview.Counts.DelegationTasks != 1 {
+		t.Fatalf("delegation purge preview = %+v", preview.Counts)
+	}
+	counts, err := s.ApplyWorkspacePurge(ctx, "ws-delegation")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counts.Jobs != 2 || counts.DelegationPlans != 1 || counts.DelegationTasks != 1 {
+		t.Fatalf("delegation purge counts = %+v", counts)
+	}
+	for table, query := range map[string]string{
+		"delegation_plans": "SELECT COUNT(*) FROM delegation_plans WHERE parent_job='parent-delegation'",
+		"delegation_tasks": "SELECT COUNT(*) FROM delegation_tasks WHERE parent_job='parent-delegation'",
+		"parent job": "SELECT COUNT(*) FROM jobs WHERE id='parent-delegation'",
+		"child job": "SELECT COUNT(*) FROM jobs WHERE id='child-delegation'",
+	} {
+		var got int
+		if err := s.DB.QueryRow(query).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != 0 {
+			t.Errorf("%s remains after workspace purge: %d", table, got)
+		}
 	}
 }
