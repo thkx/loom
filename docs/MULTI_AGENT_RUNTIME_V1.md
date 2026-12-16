@@ -141,3 +141,26 @@ No production code change was justified by this review. The next code acceptance
 Added `plugins/orchestrate/loop/app_delegation_parent_resume_acceptance_test.go` with `TestParentResumeReconcilesDelegationAndContinuesParent`. Unlike the lower-level reconciliation tests, this fixture calls the public `App.Resume` entry point against a real temporary SQLite store and a local scripted OpenAI-compatible HTTP server. It seeds a running parent, a durable delegation plan, a stable terminal child JobResult, and an unresolved parent `delegate_tasks` attempt with no child report.
 
 The acceptance assertions require Resume to reconstruct the child report before parent replay, send the structured report back to the parent model, continue the parent turn to a final answer, mark the parent Job done, preserve the original child Job ID, and make zero child model calls / create no replacement child Job. The test is deterministic and exercises the public Resume + SQLite + EventLog + OpenAI-compatible adapter path; it is not live external-provider acceptance or an OS-level process-kill test. CI for the new test commit is pending at the time of this note.
+
+
+## Cross-process child side-effect recovery acceptance (2026-12-17)
+
+Added `TestDelegationUnknownToolOutcomeReconcilesAndResumesSameChildAcrossProcesses` in `plugins/orchestrate/loop/app_delegation_cross_process_test.go`. The test uses four independent subprocess phases over a durable temporary SQLite fixture:
+
+1. Seed the parent/child delegation, start a child model/tool attempt, write a local marker representing an irreversible side effect, then exit without recording a tool result or JobEnd.
+2. Attempt public Parent `App.Resume`; require it to fail closed with `session.ErrToolOutcomeUnknown`, and verify the child attempt remains unresolved and the marker is unchanged.
+3. Reconcile that exact child tool attempt through the public App API, then resume the same child Job ID through a local scripted OpenAI-compatible HTTP server. Verify the child continues once and does not repeat the marker effect.
+4. Resume the parent through the public App API and verify it receives the reconstructed child report and completes.
+
+The final assertions require both Jobs to be done, exactly two Jobs total, one completed delegation execution retaining the original child Job ID, and the side-effect marker to remain exactly one write. This is process-boundary recovery acceptance with a local marker and scripted HTTP provider; it is **not** a live external-provider test or proof against a real remote side-effecting service.
+
+Exact-head standard CI for `4c169aedc2d6dcdb6d1be4b251ceb5460ca73dfd` passed: Go formatting, Vet, race tests, command builds, Chromium browser E2E, all six cross-build targets, and the read-only PR54/PR106 merge-tree audit. Linux Bubblewrap runtime acceptance also passed. The macOS Seatbelt job in the corresponding Host Runtime run was cancelled by the runner and is being retried separately; do not count it as passed until the retry completes.
+
+Updated acceptance status:
+- [x] Public Parent Resume reconstructs a missing report from a terminal child JobResult and continues the parent turn.
+- [x] Cross-process unknown child tool outcome remains blocked until operator reconciliation; the same child Job resumes without repeating the local marker effect; Parent Resume then completes.
+- [ ] Live external-provider Parent -> Child -> Parent acceptance.
+- [ ] Real remote side-effecting-tool interruption/reconciliation acceptance; local marker coverage is not a substitute.
+- [ ] Final P0 historical source-branch semantic coverage audit and P1 real side-effect recovery audit.
+
+The Multi-Agent Runtime remains an integration candidate, not fully accepted. No production runtime code was changed by this test-only acceptance increment.
