@@ -116,7 +116,6 @@ func TestSearchMixedSourcesHonorsArtifactRevocation(t *testing.T) {
 	}
 }
 
-
 // Equal FTS5 BM25 scores must have a stable secondary order before LIMIT is
 // applied; otherwise mixed-source RRF can inherit nondeterministic event ranks.
 func TestSearchEventsBreaksEqualRankTiesDeterministically(t *testing.T) {
