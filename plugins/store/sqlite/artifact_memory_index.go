@@ -138,6 +138,10 @@ func (s *Store) RebuildArtifactMemoryIndex(ctx context.Context, workspaceID stri
 // artifactMemoryTextEligible deliberately uses a small extension allowlist.
 // It never trusts artifact_blobs.media_type, which is capture metadata only.
 func artifactMemoryTextEligible(sourcePath, fileName string) bool {
+	// Artifact paths may originate on Windows or Unix hosts. Normalize both
+	// separator styles before checking path components and sensitive basenames.
+	sourcePath = strings.ReplaceAll(sourcePath, "\\", "/")
+	fileName = strings.ReplaceAll(fileName, "\\", "/")
 	pathBase := strings.ToLower(path.Base(sourcePath))
 	fileBase := strings.ToLower(path.Base(fileName))
 	if pathBase == "" || pathBase == "." || pathBase == "/" ||
