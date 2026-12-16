@@ -104,7 +104,6 @@ func TestResumeRejectsImportedArchiveWithoutMutatingHistoricalState(t *testing.T
 	}
 }
 
-
 func TestArchiveJobsRejectToolAttemptInspectionAndReconciliation(t *testing.T) {
 	ctx := context.Background()
 	store, err := sqlite.Open(filepath.Join(t.TempDir(), "archive-tool-reconcile.db"))
