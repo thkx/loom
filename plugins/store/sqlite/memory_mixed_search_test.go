@@ -115,3 +115,45 @@ func TestSearchMixedSourcesHonorsArtifactRevocation(t *testing.T) {
 		t.Fatalf("revoked Artifact remained in mixed search: hits=%d err=%v", len(hits), err)
 	}
 }
+
+
+// Equal FTS5 BM25 scores must have a stable secondary order before LIMIT is
+// applied; otherwise mixed-source RRF can inherit nondeterministic event ranks.
+func TestSearchEventsBreaksEqualRankTiesDeterministically(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "mixed-memory-ties.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	const workspace = "mixed-memory-ties-workspace"
+	const jobID = "mixed-memory-ties-job"
+	if err := store.JobStart(jobID, "equal-rank event fixtures", workspace, "/work/mixed-ties"); err != nil {
+		t.Fatalf("create job: %v", err)
+	}
+	for i, id := range []string{"tie-event-c", "tie-event-a", "tie-event-b"} {
+		if err := store.AppendEvent(eventlog.Row{
+			ID: id, SessionID: jobID + ":step", Seq: int64(i + 1),
+			Kind: "tool_call", Time: time.Unix(500, 0),
+			Payload: `{"text":"stableorderingmarker identical evidence payload"}`,
+		}); err != nil {
+			t.Fatalf("append event %s: %v", id, err)
+		}
+	}
+
+	want := []string{"tie-event-a", "tie-event-b", "tie-event-c"}
+	for attempt := 0; attempt < 5; attempt++ {
+		hits, err := store.SearchEvents(context.Background(), workspace, "stableorderingmarker", 10)
+		if err != nil {
+			t.Fatalf("search events attempt %d: %v", attempt, err)
+		}
+		if len(hits) != len(want) {
+			t.Fatalf("expected %d equal-rank hits, got %d: %+v", len(want), len(hits), hits)
+		}
+		for i, id := range want {
+			if hits[i].Event.ID != id {
+				t.Fatalf("attempt %d rank %d: got %q, want %q", attempt, i, hits[i].Event.ID, id)
+			}
+		}
+	}
+}
