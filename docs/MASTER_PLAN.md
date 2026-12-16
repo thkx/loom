@@ -2142,3 +2142,12 @@ Added `TestArtifactV4ImportDoesNotTransferMemoryIndexOptIn` to `plugins/store/sq
 This locks down the security boundary already implemented by Artifact V4: archives transport raw refs/blobs, not derived search authorization or FTS state. An import cannot silently inherit the source workspace's indexing consent. The test changes no production behavior.
 
 Initial code commit: `760a14bc1f2cb3fc5b66c00a3d8d958d3fc3d557`. Its first Standard CI attempt stopped at changed-Go-file gofmt because of one extra blank line before the new test; Vet and tests were skipped, so no behavioral failure was observed. Removed only that blank line in follow-up commit `2a2bd927877f18125f99590ca52840655e672a58`. Exact-head Standard CI and Host Runtime validation for the corrected head are pending; prior-head results are not inherited.
+
+
+## 6.82 Archive Jobs excluded from the legacy recovery listing (2026-12-16)
+
+A Runtime lifecycle review found that the paginated recovery APIs and worker claim/start/finalize paths excluded `execution_mode='archive'`, but the older unpaged `ListRecoverableJobsForWorkspace` query still selected any `claimed` or `running` Job in the workspace. Imported archive history is normally terminally inert, but malformed or legacy archive rows with those statuses could still appear as recovery candidates to callers using this compatibility API.
+
+Updated the legacy listing query to require `execution_mode='live'` and extended `TestArchivedJobsAreExcludedFromWorkerQueueAndRecovery` to assert the unpaged API also excludes archive history. This aligns all recovery-listing surfaces without changing recovery policy for live Jobs.
+
+Code commits: `0c7d5373e731af3298692f056c0886be2dafa643` and `ea1999ac102dcdaeb8ee9ec81cf6d283009bc015`. Exact-head Standard CI and Host Runtime validation for `ea1999ac102dcdaeb8ee9ec81cf6d283009bc015` are pending; previous CI results do not validate this follow-up.
