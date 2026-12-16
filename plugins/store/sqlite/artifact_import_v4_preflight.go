@@ -238,7 +238,11 @@ func (p *artifactV4Preflight) accept(record artifactV4Envelope, payload io.Reade
 			}
 		}
 		if ref.EventID != "" {
-			if owner, exists := p.events[ref.EventID]; exists && owner != ref.JobID {
+			owner, exists := p.events[ref.EventID]
+			if !exists {
+				return fmt.Errorf("artifact ref %q references unknown event %q", ref.ID, ref.EventID)
+			}
+			if owner != ref.JobID {
 				return fmt.Errorf("artifact ref %q event %q belongs to job %q, not %q", ref.ID, ref.EventID, owner, ref.JobID)
 			}
 		}
