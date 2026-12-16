@@ -367,7 +367,9 @@ func TestDelegationUnknownToolOutcomeProcessHelper(t *testing.T) {
 		}
 	case "reconcile-and-resume-child":
 		lock, err := coord.NewFileLock(dbPath)
-		if err != nil { t.Fatal(err) }
+		if err != nil {
+			t.Fatal(err)
+		}
 		app, server := newRecoveryTestApp(t, store, lock, "child-model", "child resumed without repeating the side effect")
 		defer server.Close()
 		if err := app.ResolveToolAttempt(context.Background(), "child-job", "main", "side-effect-call", "completed", "verified the durable external-effect marker; the side effect completed before process interruption"); err != nil {
@@ -389,7 +391,9 @@ func TestDelegationUnknownToolOutcomeProcessHelper(t *testing.T) {
 		}
 	case "resume-parent-after-child":
 		lock, err := coord.NewFileLock(dbPath)
-		if err != nil { t.Fatal(err) }
+		if err != nil {
+			t.Fatal(err)
+		}
 		app, server := newRecoveryTestApp(t, store, lock, "parent-model", "parent resumed after child reconciliation")
 		defer server.Close()
 		got, err := app.Resume(context.Background(), "parent-job")
