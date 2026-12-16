@@ -2030,3 +2030,11 @@ Exact code head `e317987520f64ea1489ad5015e4852bcd03ff5c8` has passed formatting
 Workflow progress update for phase 2 code head `e317987520f64ea1489ad5015e4852bcd03ff5c8`: formatting, Vet, Chromium browser E2E, all six cross-builds, merge-tree audit, and Linux Bubblewrap have passed. The Go race suite is still running; macOS Seatbelt remains queued. Full validation remains pending.
 
 CI correction/retry for Artifact Memory phase 2: exact-head Standard CI at `e317987520f64ea1489ad5015e4852bcd03ff5c8` failed only in the new FTS5 test query because a hyphenated query sample was interpreted as FTS syntax. Replaced it with an alphanumeric literal sample in fix commit `004cf10f7927fca2844dfb79e7948d767f843dd8`. New exact-head Standard CI run `49678937357` and Host Runtime run `49678937326` are running. Validation remains pending.
+
+## 6.75 Artifact Memory phase 3: workspace-scoped query API (2026-12-16)
+
+Added `Store.SearchArtifactMemory(ctx, workspaceID, query, limit)` on PR #126. It searches only the separate redacted Artifact FTS5 projection, joins the current per-Ref opt-in policy, enforces workspace scope in SQL, and rejects stale policy-version rows. Results carry the typed `artifact` evidence kind, a stable workspace-qualified source ID, and the Artifact provenance envelope (Ref ID, digest, source path, filename, capture time). Artifact results leave SessionEvent-only fields empty; they do not invent EventID, SessionID, JobID, sequence, or event kind.
+
+Added tests for typed provenance, absence of synthetic SessionEvent identifiers, workspace isolation, policy revocation, missing workspace rejection, and cancelled contexts. Code commits: `b65b65d7623b254096ef40c5c878c0acea6f9ff1` and `b43bcb4ece8f90a5d761bab3fd50bd01737b9aff`. This slice is committed to the PR #126 branch but **not yet CI-validated**; no test pass is claimed for these commits.
+
+Not implemented yet: mixed-source rank merge, wiring Artifact hits into Agent `memory_search`, and mixed-source retrieval evaluation. The next step is exact-head CI for this query API; only after it passes should mixed-source assembly begin.
