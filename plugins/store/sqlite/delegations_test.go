@@ -487,7 +487,6 @@ func TestIsDelegatedChildJob(t *testing.T) {
 	}
 }
 
-
 func TestUpdateDelegationExecutionRejectsSuccessOrFailureBeforeChildStarts(t *testing.T) {
 	store := openDelegationStore(t)
 	plan := delegationPlanForStore()
