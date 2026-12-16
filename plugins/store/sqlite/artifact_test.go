@@ -903,3 +903,48 @@ func TestArtifactArchiveImportRestoresEventTraceMetadata(t *testing.T) {
 		t.Fatalf("imported trace metadata changed: trace=%q span=%q", traceID, spanID)
 	}
 }
+ 
+func TestExportArtifactArchiveRejectsConflictingPrunedEventProvenance(t *testing.T) {
+	s := openArtifactTestStore(t)
+	ctx := context.Background()
+	for _, job := range []struct {
+		id string
+	}{
+		{id: "job-pruned-owner-a"},
+		{id: "job-pruned-owner-b"},
+	} {
+		if err := s.JobStart(job.id, "task", "ws-pruned-conflict", "/workspace"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.AppendEvent(eventlog.Row{
+		ID: "event-pruned-conflict", SessionID: "job-pruned-owner-a:session",
+		Seq: 0, Kind: "tool", Time: time.Now(), Payload: `{"text":"historical"}`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range []struct {
+		refID string
+		jobID string
+	}{
+		{refID: "ref-pruned-owner-a", jobID: "job-pruned-owner-a"},
+		{refID: "ref-pruned-owner-b", jobID: "job-pruned-owner-b"},
+	} {
+		if _, err := s.CaptureArtifact(ctx, ArtifactCapture{
+			WorkspaceID: "ws-pruned-conflict", RefID: item.refID, JobID: item.jobID,
+			EventID: "event-pruned-conflict", SourcePath: "out/result.bin", FileName: "result.bin",
+			Reader: strings.NewReader("artifact payload"), MaxBytes: 1024,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.DB.Exec("DELETE FROM session_events WHERE id=?", "event-pruned-conflict"); err != nil {
+		t.Fatal(err)
+	}
+
+	var archive bytes.Buffer
+	if _, err := s.ExportArtifactArchive(ctx, "ws-pruned-conflict", "/workspace", &archive); err == nil ||
+		!strings.Contains(err.Error(), "assigned to multiple jobs") {
+		t.Fatalf("expected ambiguous historical event ownership to fail export, got %v", err)
+	}
+}
