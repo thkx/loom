@@ -418,3 +418,11 @@ Postgres 实现和 `IdentityProvider` 的 team 实现需要真实 Postgres + Go 
 - [x] Worker loopback UI 首页（/、/ui）：描述目标、查看当前 workspace 最近任务。
 - [x] 浏览器表单提交复用 durable POST /jobs 队列入口，校验与 JSON API 一致，提交后跳转执行详情。
 - [x] 首次启动 Provider/Model/API Key 本地配置体验：已实现设置页、连接测试、密钥脱敏、环境变量只读覆盖和 Router 热更新。\n- [ ] 首页、设置页和目标提交的真实浏览器端到端验证；CI 当前覆盖 HTTP/SQLite 集成，不等同于 Playwright 等真实浏览器引擎验收。
+
+
+## 2026-12-16 Runtime Resume consistency follow-up
+
+- [x] 修复恢复历史重复记账：当进程在 `user_input` 已持久化、首个 `model_call` 尚未写入时中断，Resume 会重建只含用户消息的历史；此前 `RunHistory` 会再次把末尾 user 消息写成新输入。现在通过 `eventlog.ResumeHistoryFrom(ctx)` 判断恢复路径，恢复历史不再重复追加 `user_input`。
+- [x] 新增 `TestRunHistoryDoesNotDuplicatePersistedResumeInput`，断言恢复后只追加 `model_call`，原始用户输入事件仍只有一条。
+- [x] 失败日志写入的运行约束已有回归覆盖：关键输入事件无法持久化时，不得继续调用模型。
+- [ ] 最新代码头的完整 Standard CI 与 Host Runtime 验收；格式修复已提交，等待该 SHA 的新流水线结果。
