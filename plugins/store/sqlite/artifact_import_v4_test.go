@@ -352,8 +352,8 @@ func rewriteArtifactV4RefEventID(t *testing.T, archive []byte, eventID string) [
 		metadataLengthBytes := archive[offset : offset+4]
 		metadataLength := binary.BigEndian.Uint32(metadataLengthBytes)
 		if metadataLength == artifactV4TrailerMarker {
-			rebuilt.Write(metadataLengthBytes)
 			digest := sha256.Sum256(rebuilt.Bytes())
+			rebuilt.Write(metadataLengthBytes)
 			rebuilt.Write(digest[:])
 			return rebuilt.Bytes()
 		}
