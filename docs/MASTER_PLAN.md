@@ -2160,3 +2160,8 @@ A cross-layer lifecycle audit found that `Resume` already rejects `execution_mod
 Both `ListUnknownToolAttempts` and `ResolveToolAttempt` now require a live Job before inspecting or mutating tool-attempt state. Added `TestArchiveJobsRejectToolAttemptInspectionAndReconciliation` to assert that archived history is rejected and no session event is appended. This preserves Archive immutability consistently across Resume and operator recovery surfaces.
 
 Code commits: `24034c58d3b16ea3ddd8a1c452b66f45fffd9be2` and `0e87ed0391ffcf711e619016a242a1421b7cfceb`. Exact-head CI is pending; earlier green runs do not validate this follow-up.
+
+
+### §6.83 validation update
+
+The first exact-head run for `0e87ed0391ffcf711e619016a242a1421b7cfceb` stopped at the changed-Go-file gofmt gate due to one extra blank line in the new test; vet, race tests, and builds were skipped. Formatting was corrected in `8c9adf2481f9ce6de624e524622a5cf3c9171a96`. New exact-head runs: CI `49733677297` and Host Runtime `49733677142`, both pending at the time of this update.
