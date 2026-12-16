@@ -105,3 +105,63 @@ func TestSearchArtifactMemoryRejectsMissingWorkspaceAndHonorsCancellation(t *tes
 		t.Fatal("expected cancelled context to be rejected")
 	}
 }
+
+func TestSearchArtifactMemoryRejectsStaleRefMetadataProjection(t *testing.T) {
+	for _, field := range []string{"source_path", "file_name", "sha256"} {
+		t.Run(field, func(t *testing.T) {
+			s := openArtifactTestStore(t)
+			ref, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
+				WorkspaceID: "artifact-stale-metadata",
+				RefID:       "indexed-ref",
+				SourcePath:  "docs/original.md",
+				FileName:    "original.md",
+				Reader:      strings.NewReader("staleartifactprovenancemarker"),
+				MaxBytes:    1024,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.SetArtifactMemoryIndexing(context.Background(), ref.WorkspaceID, ref.ID, true, 1); err != nil {
+				t.Fatal(err)
+			}
+			if n, err := s.RebuildArtifactMemoryIndex(context.Background(), ref.WorkspaceID); err != nil || n != 1 {
+				t.Fatalf("rebuild: count=%d err=%v", n, err)
+			}
+
+			var update string
+			var args []any
+			switch field {
+			case "source_path":
+				update = "UPDATE artifact_refs SET source_path=? WHERE workspace_id=? AND id=?"
+				args = []any{"docs/renamed.md", ref.WorkspaceID, ref.ID}
+			case "file_name":
+				update = "UPDATE artifact_refs SET file_name=? WHERE workspace_id=? AND id=?"
+				args = []any{"renamed.md", ref.WorkspaceID, ref.ID}
+			case "sha256":
+				other, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
+					WorkspaceID: ref.WorkspaceID,
+					RefID:       "replacement-ref",
+					SourcePath:  "docs/replacement.md",
+					FileName:    "replacement.md",
+					Reader:      strings.NewReader("replacementartifactpayload"),
+					MaxBytes:    1024,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				update = "UPDATE artifact_refs SET sha256=? WHERE workspace_id=? AND id=?"
+				args = []any{other.SHA256, ref.WorkspaceID, ref.ID}
+			}
+			if _, err := s.DB.Exec(update, args...); err != nil {
+				t.Fatalf("mutate current ref %s: %v", field, err)
+			}
+			hits, err := s.SearchArtifactMemory(context.Background(), ref.WorkspaceID, "staleartifactprovenancemarker", 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(hits) != 0 {
+				t.Fatalf("stale projection must not be searchable after %s changes: %#v", field, hits)
+			}
+		})
+	}
+}
