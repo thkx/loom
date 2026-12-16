@@ -116,3 +116,22 @@ The current PR #126 head is `ef09f6be127496dd61a64aa3c2e4dd8cb03fe967`. This is 
 - Executor Host Runtime run `49808886812`: Linux Bubblewrap SUCCESS; macOS Seatbelt was CANCELLED by the runner, so the aggregate run initially reported failure. The cancelled Seatbelt job was explicitly re-run; its result is pending. This is not evidence of a Seatbelt code failure.
 - Source review confirms the current App-level recovery path is present, but the checked-in OpenAI-compatible acceptance test exercises only uninterrupted execution. No App + SQLite + EventLog process-kill acceptance test has yet been added. The three crash-window tests listed above remain open.
 - No production change was made during this refresh. The next implementation step remains the first App/SQLite recovery test, beginning with terminal Child JobResult present but delegation report absent, then the parent tool-result gap and unresolved child side-effect case.
+
+## Recovery test inventory refresh (2026-12-16, exact PR head)
+
+The current PR #126 head is `44ab358ab076c81a7a0056ad17ec4715852b67c2` (Draft/Open/unmerged; 290 commits, 101 changed files; base `test/executor-host-runtime-acceptance`). Exact-head workflows are green:
+- Standard CI run `49812139691`: SUCCESS.
+- Executor Host Runtime run `49812139733`: SUCCESS (Linux Bubblewrap and macOS Seatbelt).
+
+A targeted source/test inventory found that the first App/SQLite recovery seam already exists in `plugins/orchestrate/loop/app_delegation_completed_child_recovery_test.go` as `TestRecoverCompletedChildJobBeforeDelegationReportPersistence`. It seeds a real temporary SQLite parent/child state with a terminal child JobResult and a missing delegation report, injects failure when the parent reconciliation event is appended, constructs a replacement App, and verifies report reconstruction, stable child-job reuse, no duplicate reconciliation on a second pass, and successful event replay. This closes the narrow App/reconcile + SQLite recovery test for the terminal-child/report gap; it is not a process-kill test and does not call the public Parent `Resume` entry point.
+
+The test also exercises the adjacent all-reports-durable / parent-reconciliation-event-missing window by rejecting the parent reconciliation append and recovering it from a fresh App. It does not run the full provider-backed Parent ReAct loop after Resume, nor prove that a child model/tool invocation is not repeated through a real process restart.
+
+Updated acceptance status:
+- [x] App/SQLite recovery seam: terminal Child JobResult -> missing delegation report -> replacement App reconstructs report without creating another child Job.
+- [x] App/SQLite recovery seam: durable child report(s) -> failed parent reconciliation append -> replacement App persists the parent-facing structured tool result.
+- [ ] Public Parent `Resume` end-to-end after interrupted delegation, including reconstructed parent transcript and continued Parent model call.
+- [ ] Child unresolved side-effect attempt across process restart, operator reconciliation, and resume of the same stable Child Job ID.
+- [ ] Live external-provider Parent -> Child -> Parent acceptance and final P0/P1 audits.
+
+No production code change was justified by this review. The next code acceptance target is the public Parent `Resume` path over the same durable fixture, followed by the unresolved-child-side-effect path. Do not equate the passing scripted HTTP test or these deterministic SQLite recovery tests with live-provider/process-kill acceptance.
