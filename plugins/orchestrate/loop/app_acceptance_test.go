@@ -807,7 +807,7 @@ func TestRunTaskUsesOpenAICompatibleProviderForMultiAgentDelegation(t *testing.T
 	}
 
 	planJSON, err := json.Marshal(struct {
-		Plan delegation.Plan
+		Plan delegation.Plan `json:"plan"`
 	}{Plan: delegation.Plan{
 		Version: delegation.ContractVersion,
 		Tasks: []delegation.Task{
@@ -971,7 +971,7 @@ func TestRunTaskUsesOpenAICompatibleProviderForMultiAgentDelegation(t *testing.T
 		t.Fatalf("OpenAI-compatible server observed invalid interaction: %s", gotHandlerErr)
 	}
 	if gotParentCalls != 2 || gotChildCalls != 2 {
-		t.Fatalf("HTTP model calls parent=%d child=%d, want 2 and 2", gotParentCalls, gotChildCalls)
+		t.Fatalf("HTTP model calls parent=%d child=%d, want 2 and 2; parent transcript=%+v", gotParentCalls, gotChildCalls, parentResumeMessages)
 	}
 	var reports []delegation.Report
 	for _, message := range parentResumeMessages {
