@@ -2141,4 +2141,4 @@ Added `TestArtifactV4ImportDoesNotTransferMemoryIndexOptIn` to `plugins/store/sq
 
 This locks down the security boundary already implemented by Artifact V4: archives transport raw refs/blobs, not derived search authorization or FTS state. An import cannot silently inherit the source workspace's indexing consent. The test changes no production behavior.
 
-Code commit: `760a14bc1f2cb3fc5b66c00a3d8d958d3fc3d557`. Exact-head Standard CI and Host Runtime validation have not yet been observed; prior-head results are not inherited.
+Initial code commit: `760a14bc1f2cb3fc5b66c00a3d8d958d3fc3d557`. Its first Standard CI attempt stopped at changed-Go-file gofmt because of one extra blank line before the new test; Vet and tests were skipped, so no behavioral failure was observed. Removed only that blank line in follow-up commit `2a2bd927877f18125f99590ca52840655e672a58`. Exact-head Standard CI and Host Runtime validation for the corrected head are pending; prior-head results are not inherited.
