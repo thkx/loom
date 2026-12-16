@@ -30,13 +30,19 @@ type ArtifactExportSummary struct {
 }
 
 type artifactV4Envelope struct {
-	Type   string            `json:"type"`
-	Header *artifactV4Header `json:"header,omitempty"`
-	Job    *artifactV4Job    `json:"job,omitempty"`
-	Step   *artifactV4Step   `json:"step,omitempty"`
-	Event  *artifactV4Event  `json:"event,omitempty"`
-	Blob   *artifactV4Blob   `json:"blob,omitempty"`
-	Ref    *artifactV4Ref    `json:"ref,omitempty"`
+	Type       string                   `json:"type"`
+	Header     *artifactV4Header        `json:"header,omitempty"`
+	Job        *artifactV4Job           `json:"job,omitempty"`
+	Step       *artifactV4Step          `json:"step,omitempty"`
+	Event      *artifactV4Event         `json:"event,omitempty"`
+	Provenance *artifactV4EventProvenance `json:"event_provenance,omitempty"`
+	Blob       *artifactV4Blob          `json:"blob,omitempty"`
+	Ref        *artifactV4Ref           `json:"ref,omitempty"`
+}
+
+type artifactV4EventProvenance struct {
+	EventID string `json:"event_id"`
+	JobID   string `json:"job_id"`
 }
 
 type artifactV4Header struct {
@@ -324,6 +330,44 @@ func (s *Store) ExportArtifactArchive(ctx context.Context, workspaceID, workspac
 		return summary, err
 	}
 	if err := events.Close(); err != nil {
+		return summary, err
+	}
+
+	// Preserve explicit historical EventID provenance when retention has
+	// pruned the raw SessionEvent. This is metadata only: importing it does
+	// not recreate a raw event or a searchable projection.
+	provenance, err := tx.QueryContext(ctx, `SELECT r.event_id, r.job_id
+		FROM artifact_refs r
+		JOIN jobs j ON j.id=r.job_id AND j.workspace_id=r.workspace_id
+		WHERE r.workspace_id=? AND r.event_id IS NOT NULL
+		AND NOT EXISTS (SELECT 1 FROM session_events e WHERE e.id=r.event_id)
+		ORDER BY r.event_id, r.job_id`, workspaceID)
+	if err != nil {
+		return summary, err
+	}
+	lastProvenanceID := ""
+	for provenance.Next() {
+		var eventID, jobID string
+		if err := provenance.Scan(&eventID, &jobID); err != nil {
+			provenance.Close()
+			return summary, err
+		}
+		if eventID == lastProvenanceID {
+			continue
+		}
+		if err := writeFrame(artifactV4Envelope{Type: "event_provenance", Provenance: &artifactV4EventProvenance{
+			EventID: eventID, JobID: jobID,
+		}}, nil); err != nil {
+			provenance.Close()
+			return summary, fmt.Errorf("write historical event provenance %q: %w", eventID, err)
+		}
+		lastProvenanceID = eventID
+	}
+	if err := provenance.Err(); err != nil {
+		provenance.Close()
+		return summary, err
+	}
+	if err := provenance.Close(); err != nil {
 		return summary, err
 	}
 
