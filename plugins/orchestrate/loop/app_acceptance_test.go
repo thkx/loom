@@ -872,7 +872,8 @@ func TestRunTaskUsesOpenAICompatibleProviderForMultiAgentDelegation(t *testing.T
 				if len(req.Messages) == 0 || req.Messages[len(req.Messages)-1].Role != "tool" ||
 					!strings.Contains(req.Messages[len(req.Messages)-1].Content, "child evidence summary A") ||
 					!strings.Contains(req.Messages[len(req.Messages)-1].Content, "child evidence summary B") {
-					handlerErr = "parent did not receive both durable child reports"
+					encodedMessages, _ := json.Marshal(req.Messages)
+					handlerErr = "parent did not receive both durable child reports: " + string(encodedMessages)
 					mu.Unlock()
 					http.Error(w, handlerErr, http.StatusBadRequest)
 					return
