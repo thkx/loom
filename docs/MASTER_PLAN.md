@@ -2255,3 +2255,8 @@ Code head `05b500bbc7151064f99d965a03b918a6b1f2c54f` passed exact-head Standard 
 A cross-lifecycle audit found that Artifact V4 preflight rejected a ref whose referenced Event existed under a different Job, but accidentally accepted a non-empty `event_id` that did not exist in the archive at all. That allowed an imported Artifact Ref to retain dangling event provenance. Preflight now requires every non-empty EventID to resolve in the archive's event index and then verifies exact Job ownership. Added an import regression that rewrites a valid archive's ref to a missing Event ID, recomputes the archive digest, and verifies rejection occurs before any destination Job, event, blob, or ref is inserted.
 
 Code commits: `0be65d27e63f05d20893394d7367bb1d95082a1c` and `367cbc268d8a633a32975faa2b6014bb85429f23`. Exact-head CI and Host Runtime runs for this new head are not yet visible; validation is pending and no earlier-head results apply.
+
+
+### §6.87 formatting correction and exact-head rerun
+
+The first Standard CI attempt for the missing-event provenance regression (`49754596850`, code head `367cbc268d8a633a32975faa2b6014bb85429f23`) stopped at the changed-Go-file gofmt gate only. The diff showed expression spacing and map-key alignment in the new test; Vet, race tests, and command builds were skipped. Corrected in `4be3e7573c35d7782525e7449669ee04edd91f3a`. New exact-head Standard CI `49754733505` and Host Runtime `49754733394` are queued/pending for that SHA; no earlier-head results are reused.
