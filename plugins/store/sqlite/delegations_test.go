@@ -523,7 +523,6 @@ func TestUpdateDelegationExecutionRejectsSuccessOrFailureBeforeChildStarts(t *te
 	}
 }
 
-
 func TestEnsureDelegatedJobRollsBackChildWhenExecutionTransitionFails(t *testing.T) {
 	store := openDelegationStore(t)
 	if err := store.JobStart("parent-job", "parent task", "workspace-a", "/workspace/a"); err != nil {
