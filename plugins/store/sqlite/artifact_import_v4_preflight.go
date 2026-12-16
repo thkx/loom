@@ -174,6 +174,27 @@ func (p *artifactV4Preflight) accept(record artifactV4Envelope, payload io.Reade
 		_, err := io.Copy(io.Discard, payload)
 		return err
 
+	case "event_provenance":
+		if p.header == nil || p.phase > 3 {
+			return errors.New("event provenance record is outside the event section")
+		}
+		p.phase = 3
+		provenance := record.Provenance
+		if strings.TrimSpace(provenance.EventID) == "" || strings.TrimSpace(provenance.JobID) == "" ||
+			strings.ContainsRune(provenance.EventID, '\x00') || strings.ContainsRune(provenance.JobID, '\x00') {
+			return errors.New("event provenance has invalid identity")
+		}
+		if _, exists := p.jobs[provenance.JobID]; !exists {
+			return fmt.Errorf("event provenance %q references unknown job %q", provenance.EventID, provenance.JobID)
+		}
+		if _, exists := p.events[provenance.EventID]; exists {
+			return fmt.Errorf("duplicate session event provenance %q", provenance.EventID)
+		}
+		if err := p.addIdentity(provenance.EventID, provenance.JobID); err != nil {
+			return err
+		}
+		p.events[provenance.EventID] = provenance.JobID
+
 	case "artifact_blob":
 		if p.header == nil || p.phase > 4 {
 			return errors.New("artifact blob record is outside the blob section")
