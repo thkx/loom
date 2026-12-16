@@ -232,6 +232,10 @@ type ArtifactMemoryEvidence struct {
 	CapturedAt  time.Time `json:"captured_at"`
 }
 
+// MemoryHit is a workspace-scoped retrieval result. Payload is a redacted search
+// projection, not the authoritative raw SessionEvent or Artifact content. Use the
+// source identifiers to locate authoritative records through their owning APIs;
+// never use a MemoryHit as replay input or as proof of execution.
 type MemoryHit struct {
 	EvidenceKind MemoryEvidenceKind      `json:"evidence_kind,omitempty"`
 	SourceID     string                  `json:"source_id,omitempty"`
@@ -246,8 +250,10 @@ type MemoryHit struct {
 	Rank         float64                 `json:"rank"`
 }
 
-// MemorySearcher returns raw, workspace-scoped historical evidence. Implementations
-// must enforce workspace isolation before returning any source record.
+// MemorySearcher returns workspace-scoped, redacted retrieval projections.
+// Implementations must enforce workspace isolation before returning any source record.
+// Results are discovery/context evidence only, not authoritative replay data; callers
+// must preserve the provenance fields and use the owning source API for raw records.
 type MemorySearcher interface {
 	Search(ctx context.Context, workspaceID, query string, limit int) ([]MemoryHit, error)
 }
