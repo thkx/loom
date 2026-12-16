@@ -148,10 +148,12 @@ func artifactMemoryTextEligible(sourcePath, fileName string) bool {
 		fileBase == "" || fileBase == "." || fileBase == "/" {
 		return false
 	}
-	for _, component := range strings.Split(strings.ToLower(sourcePath), "/") {
-		switch component {
-		case ".ssh", ".aws", ".azure", ".gnupg", "secrets", "credentials", "private":
-			return false
+	for _, candidatePath := range []string{sourcePath, fileName} {
+		for _, component := range strings.Split(strings.ToLower(candidatePath), "/") {
+			switch component {
+			case ".ssh", ".aws", ".azure", ".gnupg", "secrets", "credentials", "private":
+				return false
+			}
 		}
 	}
 	for _, base := range []string{pathBase, fileBase} {
