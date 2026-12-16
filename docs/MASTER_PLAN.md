@@ -2180,3 +2180,16 @@ A follow-up source audit traced the Runtime recovery boundaries without finding 
 - Parent cancellation is checked before scheduling another wave and again after child recovery, before starting new child work.
 
 This audit is source-level review plus the existing regression coverage; it is not a new live-provider or multi-Agent end-to-end acceptance result. No code change was made for this review. PR #126 and PR #112 remain Draft/Open/unmerged; main remains untouched.
+
+
+### §6.85 parent recovery of interrupted delegation calls (2026-12-16)
+
+A further source-level review traced the parent session's interrupted `delegate_tasks` call through `resumeSingleAgent` and `reconcileDelegationAttempts`:
+
+- Parent recovery replays the durable session log and handles only unresolved `delegate_tasks` attempts specially. Unknown outcomes for ordinary tools remain fail-closed and require operator reconciliation.
+- If no durable delegation plan exists for the interrupted call, recovery records `not_executed`; it does not start child work based only on the model-call/attempt-start event.
+- If a durable plan exists, recovery re-enters the same Runtime invocation using the original parent Job ID and tool-call ID. Persisted terminal child reports are reused, while unfinished children follow the stable child Job recovery path.
+- Only after the Runtime returns the full report set does parent recovery append the reconciliation event, reload the event log, and replay again. If the process crashes after child/report persistence but before that event append, the same recovery path can safely repeat from durable delegation state.
+- Parent Agent reconstruction checks whether the Job is a delegated child before granting parent-only delegation tools, preventing child sessions from inheriting the parent capability.
+
+No production change was justified by this pass. This is source-level lifecycle review, not live-provider or end-to-end multi-Agent acceptance. Existing exact-head CI evidence remains scoped to code head `8c9adf2481f9ce6de624e524622a5cf3c9171a96`; documentation update is on PR #112 only.
