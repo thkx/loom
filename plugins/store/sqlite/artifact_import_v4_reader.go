@@ -185,6 +185,7 @@ func validateArtifactV4EnvelopeShape(record artifactV4Envelope) error {
 		record.Job != nil,
 		record.Step != nil,
 		record.Event != nil,
+		record.Provenance != nil,
 		record.Blob != nil,
 		record.Ref != nil,
 	} {
@@ -211,6 +212,10 @@ func validateArtifactV4EnvelopeShape(record artifactV4Envelope) error {
 	case "session_event":
 		if record.Event == nil {
 			return errors.New("session_event record has the wrong payload")
+		}
+	case "event_provenance":
+		if record.Provenance == nil {
+			return errors.New("event_provenance record has the wrong payload")
 		}
 	case "artifact_blob":
 		if record.Blob == nil {
