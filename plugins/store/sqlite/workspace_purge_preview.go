@@ -19,6 +19,8 @@ type WorkspacePurgeCounts struct {
 	SessionEvents int64
 	ArtifactRefs  int64
 	ArtifactBlobs int64
+	DelegationPlans int64
+	DelegationTasks int64
 }
 
 // WorkspacePurgeUnattributable reports rows that cannot safely be assigned to
@@ -82,6 +84,8 @@ func (s *Store) PreviewWorkspacePurge(ctx context.Context, workspaceID string) (
 		{`SELECT COUNT(*) FROM decisions d JOIN jobs j ON j.id=d.job WHERE j.workspace_id=?`, &preview.Counts.Decisions},
 		{`SELECT COUNT(*) FROM events e JOIN jobs j ON j.id=e.job WHERE j.workspace_id=?`, &preview.Counts.Events},
 		{`SELECT COUNT(*) FROM session_events e JOIN jobs j ON j.id=` + sessionEventWorkspaceJobIDExpr + ` WHERE j.workspace_id=?`, &preview.Counts.SessionEvents},
+		{`SELECT COUNT(*) FROM delegation_plans p JOIN jobs j ON j.id=p.parent_job WHERE j.workspace_id=?`, &preview.Counts.DelegationPlans},
+		{`SELECT COUNT(*) FROM delegation_tasks t JOIN jobs j ON j.id=t.parent_job WHERE j.workspace_id=?`, &preview.Counts.DelegationTasks},
 		{`SELECT COUNT(*) FROM artifact_refs WHERE workspace_id=?`, &preview.Counts.ArtifactRefs},
 		{`SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id=?`, &preview.Counts.ArtifactBlobs},
 	}
