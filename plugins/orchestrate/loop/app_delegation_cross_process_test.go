@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -377,7 +379,7 @@ func TestDelegationUnknownToolOutcomeProcessHelper(t *testing.T) {
 		got, err := app.Resume(context.Background(), "parent-job")
 		if err != nil { t.Fatalf("Parent Resume after Child completion: %v", err) }
 		if got != "parent resumed after child reconciliation" { t.Fatalf("unexpected resumed Parent result: %q", got) }
-		if app.modelCalls != 1 { t.Fatalf("Parent model calls = %d, want one continuation call", app.modelCalls) }
+		if app.callCount() != 1 { t.Fatalf("Parent model calls = %d, want one continuation call", app.callCount()) }
 	default:
 		t.Fatalf("unknown helper phase %q", phase)
 	}
@@ -397,7 +399,7 @@ func recoveryTestHost(t *testing.T) *plugin.Host {
 
 type recoveryTestHarness struct {
 	*App
-	modelCalls int
+	modelCalls *int
 }
 
 func newRecoveryTestApp(t *testing.T, store *sqlite.Store, lock coord.Locker, model, answer string) (*recoveryTestHarness, *httptest.Server) {
@@ -433,10 +435,10 @@ func newRecoveryTestApp(t *testing.T, store *sqlite.Store, lock coord.Locker, mo
 	return &recoveryTestHarness{App: &App{
 		Host: recoveryTestHost(t), Router: llm, Store: store, EventLog: store, JobLock: lock,
 		Gate: perm.NewGate(perm.PersonalIdentity()), Sess: session.NewRegistry(),
-	}, modelCalls: modelCalls}, server
+	}, modelCalls: &modelCalls}, server
 }
 
-func (a *recoveryTestHarness) callCount() int { return a.modelCalls }
+func (a *recoveryTestHarness) callCount() int { return *a.modelCalls }
 
 func seedUnknownToolOutcomeForProcessRecovery(t *testing.T, store *sqlite.Store, markerPath string) {
 	t.Helper()
@@ -580,7 +582,7 @@ func TestDelegationUnknownToolOutcomeReconcilesAndResumesSameChildAcrossProcesse
 		cmd := exec.Command(os.Args[0], "-test.run=^TestDelegationUnknownToolOutcomeProcessHelper$")
 		cmd.Env = append(os.Environ(), "LOOM_DELEGATION_UNKNOWN_PHASE="+phase, "LOOM_DELEGATION_UNKNOWN_DB="+dbPath, "LOOM_DELEGATION_UNKNOWN_MARKER="+markerPath)
 		output, err := cmd.CombinedOutput()
-		if err != nil { t.Fatalf("unknown-outcome subprocess (%s): %v\\n%s", phase, err, output) }
+		if err != nil { t.Fatalf("unknown-outcome subprocess (%s): %v\n%s", phase, err, output) }
 	}
 	run("seed")
 	run("blocked-parent-resume")
