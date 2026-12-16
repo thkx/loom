@@ -2096,3 +2096,10 @@ Code commits: `06fc67cfe174cff453e82f9b723525bbc7ebf387` and `c23567dd230a55096a
 The first exact-head Standard CI attempt for `c23567dd230a55096a088736df9c17308b771653` stopped at changed-Go-file gofmt. The only reported diff was one extra blank line before the newly appended deterministic tie-order test in `memory_mixed_search_test.go`; Vet, race tests, and command builds were skipped. No test failure was observed because tests did not run.
 
 Removed that extra blank line in code commit `a156f59bf3d5d7c47c749515901dd60cb88e5994`. This is the new exact code head. The prior head's CI results do not validate this correction; new exact-head Standard CI and Host Runtime results are pending.
+
+
+### §6.78 validation correction — Vet type mismatch (2026-12-16)
+
+The exact-head Standard CI for `a156f59bf3d5d7c47c749515901dd60cb88e5994` passed gofmt but failed at Vet in the newly added tie-order test: `eventlog.Row.Seq` is an `int`, while the fixture supplied `int64`. Race tests and command builds were skipped after Vet failed. This was a compile-time fixture type mismatch, not a runtime test failure.
+
+Corrected the fixture to use `Seq: i + 1` in code commit `73f48d60739df0a0deeb5000a7e8ed67c79af948`. This is the current PR #126 code head. The previous run's green browser, cross-build, merge-tree, Bubblewrap, and Seatbelt jobs remain evidence for their own workflow attempt, but the full Go checks did not pass and no results are inherited by the corrected head. Exact-head CI validation for `73f48d60739df0a0deeb5000a7e8ed67c79af948` is pending.
