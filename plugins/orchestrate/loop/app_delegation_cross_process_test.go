@@ -392,7 +392,9 @@ func recoveryTestHost(t *testing.T) *plugin.Host {
 		{Name: "parent", Route: "parent", System: "You are the main Agent.", MaxSteps: 3},
 		{Name: "worker", Route: "child", System: "You are a focused child Agent.", MaxSteps: 3},
 	} {
-		if err := host.Slots.Provide(api.SlotAgentDef, def.Name, def); err != nil { t.Fatalf("register Agent %q: %v", def.Name, err) }
+		if err := host.Slots.Provide(api.SlotAgentDef, def.Name, def); err != nil {
+			t.Fatalf("register Agent %q: %v", def.Name, err)
+		}
 	}
 	return host
 }
@@ -406,17 +408,26 @@ func newRecoveryTestApp(t *testing.T, store *sqlite.Store, lock coord.Locker, mo
 	t.Helper()
 	modelCalls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/chat/completions" { http.Error(w, "unexpected endpoint", http.StatusNotFound); return }
+		if r.Method != http.MethodPost || r.URL.Path != "/chat/completions" {
+			http.Error(w, "unexpected endpoint", http.StatusNotFound)
+			return
+		}
 		var req struct {
 			Model string `json:"model"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil { http.Error(w, "invalid request JSON", http.StatusBadRequest); return }
-		if req.Model != model { http.Error(w, "unexpected model "+req.Model, http.StatusBadRequest); return }
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "invalid request JSON", http.StatusBadRequest)
+			return
+		}
+		if req.Model != model {
+			http.Error(w, "unexpected model "+req.Model, http.StatusBadRequest)
+			return
+		}
 		modelCalls++
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"choices": []any{map[string]any{
-				"message": api.Message{Role: "assistant", Content: answer},
+				"message":       api.Message{Role: "assistant", Content: answer},
 				"finish_reason": "stop",
 			}},
 			"usage": map[string]int{"prompt_tokens": 10, "completion_tokens": 5},
@@ -427,11 +438,13 @@ func newRecoveryTestApp(t *testing.T, store *sqlite.Store, lock coord.Locker, mo
 	llm := router.New()
 	if err := llm.Apply(router.Config{
 		Providers: map[string]router.ChatFunc{"recovery-test": provider.Chat},
-		Keys: map[string][]keypool.KeyEntry{"recovery-test": {{ID: "recovery-test-key", Value: "recovery-test-key"}}},
-		Models: map[string]router.ModelSpec{model: {Provider: "recovery-test", Name: model}},
-		Prices: map[string]router.Price{model: {}},
-		Routes: map[string][]string{"child": {model}, "parent": {model}, "default": {model}},
-	}); err != nil { t.Fatalf("configure recovery router: %v", err) }
+		Keys:      map[string][]keypool.KeyEntry{"recovery-test": {{ID: "recovery-test-key", Value: "recovery-test-key"}}},
+		Models:    map[string]router.ModelSpec{model: {Provider: "recovery-test", Name: model}},
+		Prices:    map[string]router.Price{model: {}},
+		Routes:    map[string][]string{"child": {model}, "parent": {model}, "default": {model}},
+	}); err != nil {
+		t.Fatalf("configure recovery router: %v", err)
+	}
 	return &recoveryTestHarness{App: &App{
 		Host: recoveryTestHost(t), Router: llm, Store: store, EventLog: store, JobLock: lock,
 		Gate: perm.NewGate(perm.PersonalIdentity()), Sess: session.NewRegistry(),
@@ -575,35 +588,55 @@ func TestDelegationUnknownToolOutcomeReconcilesAndResumesSameChildAcrossProcesse
 	dbPath := filepath.Join(t.TempDir(), "loom.db")
 	markerPath := filepath.Join(t.TempDir(), "external-effect.marker")
 	store, err := sqlite.Open(dbPath)
-	if err != nil { t.Fatalf("open SQLite store: %v", err) }
-	if err := store.Close(); err != nil { t.Fatalf("close initial SQLite store: %v", err) }
+	if err != nil {
+		t.Fatalf("open SQLite store: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close initial SQLite store: %v", err)
+	}
 	run := func(phase string) {
 		t.Helper()
 		cmd := exec.Command(os.Args[0], "-test.run=^TestDelegationUnknownToolOutcomeProcessHelper$")
 		cmd.Env = append(os.Environ(), "LOOM_DELEGATION_UNKNOWN_PHASE="+phase, "LOOM_DELEGATION_UNKNOWN_DB="+dbPath, "LOOM_DELEGATION_UNKNOWN_MARKER="+markerPath)
 		output, err := cmd.CombinedOutput()
-		if err != nil { t.Fatalf("unknown-outcome subprocess (%s): %v\n%s", phase, err, output) }
+		if err != nil {
+			t.Fatalf("unknown-outcome subprocess (%s): %v\n%s", phase, err, output)
+		}
 	}
 	run("seed")
 	run("blocked-parent-resume")
 	run("reconcile-and-resume-child")
 	run("resume-parent-after-child")
 	data, err := os.ReadFile(markerPath)
-	if err != nil { t.Fatalf("read external side-effect marker: %v", err) }
-	if string(data) != "effect\n" { t.Fatalf("external side effect occurred more than once: marker=%q", data) }
+	if err != nil {
+		t.Fatalf("read external side-effect marker: %v", err)
+	}
+	if string(data) != "effect\n" {
+		t.Fatalf("external side effect occurred more than once: marker=%q", data)
+	}
 	store, err = sqlite.Open(dbPath)
-	if err != nil { t.Fatalf("reopen SQLite store: %v", err) }
+	if err != nil {
+		t.Fatalf("reopen SQLite store: %v", err)
+	}
 	defer store.Close()
 	for _, jobID := range []string{"parent-job", "child-job"} {
 		status, err := store.JobStatus(jobID)
-		if err != nil || status != "done" { t.Fatalf("Job %s status=%q err=%v; want done", jobID, status, err) }
+		if err != nil || status != "done" {
+			t.Fatalf("Job %s status=%q err=%v; want done", jobID, status, err)
+		}
 	}
 	executions, err := store.ListDelegationExecutions("parent-job", "delegate-call")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(executions) != 1 || executions[0].ChildJobID != "child-job" || executions[0].Status != delegation.ExecutionCompleted || executions[0].Report == nil || executions[0].Report.Summary != "child resumed without repeating the side effect" {
 		t.Fatalf("delegation did not complete on the original Child Job: %+v", executions)
 	}
 	var jobs int
-	if err := store.DB.QueryRow("SELECT COUNT(*) FROM jobs").Scan(&jobs); err != nil { t.Fatal(err) }
-	if jobs != 2 { t.Fatalf("recovery created duplicate Jobs: got %d, want parent + original child", jobs) }
+	if err := store.DB.QueryRow("SELECT COUNT(*) FROM jobs").Scan(&jobs); err != nil {
+		t.Fatal(err)
+	}
+	if jobs != 2 {
+		t.Fatalf("recovery created duplicate Jobs: got %d, want parent + original child", jobs)
+	}
 }
