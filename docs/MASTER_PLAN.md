@@ -2216,3 +2216,8 @@ The first Standard CI run `49751834855` on intermediate code head `012acf7e36553
 The same persistence-boundary pass also found that `UpdateDelegationExecution` allowed a planned task to be written directly as completed or failed, even though those outcomes require a materialized child Job. The store now permits planned → running, planned → blocked, or planned → cancelled; completed/failed outcomes require the task to have entered running first. The final update uses the previously read status as a compare-and-swap predicate and checks `RowsAffected`, so a stale writer cannot silently overwrite a newer state. Added regressions for pre-start completed/failed rejection and adjusted terminal-report fixtures to pass through running.
 
 Code commits: `acee6727b7fc08be012f01251b37d6f36cbb9ac1` and `5afa748c3fade5ce35b8083f0b58aed8179ac3bb`, followed by formatting-only correction `17ffe6244deb00ab4fd55501416e48338386063e`. Exact-head Standard CI `49752402911` and Host Runtime `49752402970` are pending/running for the current head; no previous-head result is reused.
+
+
+### §6.86 rollback-test formatting correction
+
+Exact-head Standard CI `49752402911` stopped at gofmt only: the new rollback assertion map needed column alignment after two delegation checks were added. Vet and race tests were skipped in that attempt; no behavioral failure was observed. Corrected in `c6676ff861dcc96e5ff535180ec45c1246be638b`. New exact-head Standard CI `49752538426` and Host Runtime `49752538430` are pending/running for that SHA. Earlier-head results are not inherited.
