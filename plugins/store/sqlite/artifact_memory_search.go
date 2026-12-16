@@ -47,6 +47,9 @@ func (s *Store) SearchArtifactMemory(ctx context.Context, workspaceID, query str
 			WHERE artifact_memory_search_fts MATCH ?
 				AND p.workspace_id=? AND policy.enabled=1
 				AND policy.policy_version=p.policy_version
+				AND p.sha256=r.sha256
+				AND p.source_path=r.source_path
+				AND p.file_name=r.file_name
 			ORDER BY bm25(artifact_memory_search_fts) ASC,p.ref_id ASC
 			LIMIT ?`, match, workspaceID, limit)
 		if err != nil {
