@@ -154,7 +154,7 @@ Added `TestDelegationUnknownToolOutcomeReconcilesAndResumesSameChildAcrossProces
 
 The final assertions require both Jobs to be done, exactly two Jobs total, one completed delegation execution retaining the original child Job ID, and the side-effect marker to remain exactly one write. This is process-boundary recovery acceptance with a local marker and scripted HTTP provider; it is **not** a live external-provider test or proof against a real remote side-effecting service.
 
-Exact-head standard CI for `4c169aedc2d6dcdb6d1be4b251ceb5460ca73dfd` passed: Go formatting, Vet, race tests, command builds, Chromium browser E2E, all six cross-build targets, and the read-only PR54/PR106 merge-tree audit. Linux Bubblewrap runtime acceptance also passed. The macOS Seatbelt job in the corresponding Host Runtime run was cancelled by the runner and is being retried separately; do not count it as passed until the retry completes.
+Exact-head standard CI for `4c169aedc2d6dcdb6d1be4b251ceb5460ca73dfd` passed: Go formatting, Vet, race tests, command builds, Chromium browser E2E, all six cross-build targets, and the read-only PR54/PR106 merge-tree audit. Linux Bubblewrap runtime acceptance also passed. The macOS Seatbelt job in the corresponding Host Runtime run was cancelled by the runner. A targeted retry was also cancelled before producing test logs; this is inconclusive (neither pass nor code failure), so do not count Seatbelt as passed. Further investigation of runner availability is required before treating the host matrix as green.
 
 Updated acceptance status:
 - [x] Public Parent Resume reconstructs a missing report from a terminal child JobResult and continues the parent turn.
