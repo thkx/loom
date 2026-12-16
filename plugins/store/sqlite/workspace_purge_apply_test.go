@@ -201,6 +201,18 @@ func TestApplyWorkspacePurgeRollsBackAllDeletesOnFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	delegationPlan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{
+		{ID: "rollback-child", Agent: "worker", Objective: "child work that must survive rollback"},
+	}}
+	if _, err := s.CreateDelegationPlan("job-rollback", "rollback-call", delegationPlan, map[string]string{
+		"rollback-child": "job-rollback-child",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := s.EnsureDelegatedJob("job-rollback", "rollback-call", "rollback-child"); err != nil {
+		t.Fatal(err)
+	}
+
 	// Fail late in Apply, after dependent rows and session events have
 	// already been deleted inside the transaction.
 	if _, err := s.DB.Exec(`CREATE TRIGGER fail_workspace_purge_job
@@ -225,6 +237,9 @@ func TestApplyWorkspacePurgeRollsBackAllDeletesOnFailure(t *testing.T) {
 		"session_events": "SELECT COUNT(*) FROM session_events WHERE id='rollback-event'",
 		"artifact_refs":  "SELECT COUNT(*) FROM artifact_refs WHERE id='rollback-ref'",
 		"artifact_blobs": "SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id='ws-rollback'",
+		"delegation plan": "SELECT COUNT(*) FROM delegation_plans WHERE parent_job='job-rollback'",
+		"delegation task": "SELECT COUNT(*) FROM delegation_tasks WHERE parent_job='job-rollback'",
+		"delegated child Job": "SELECT COUNT(*) FROM jobs WHERE id='job-rollback-child'",
 	} {
 		var count int
 		if err := s.DB.QueryRow(query).Scan(&count); err != nil {
