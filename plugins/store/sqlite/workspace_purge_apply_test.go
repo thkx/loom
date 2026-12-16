@@ -228,17 +228,17 @@ func TestApplyWorkspacePurgeRollsBackAllDeletesOnFailure(t *testing.T) {
 	}
 
 	for table, query := range map[string]string{
-		"jobs":           "SELECT COUNT(*) FROM jobs WHERE id='job-rollback'",
-		"steps":          "SELECT COUNT(*) FROM steps WHERE job='job-rollback'",
-		"facts":          "SELECT COUNT(*) FROM facts WHERE job='job-rollback'",
-		"usage":          "SELECT COUNT(*) FROM usage WHERE job='job-rollback'",
-		"decisions":      "SELECT COUNT(*) FROM decisions WHERE id='rollback-decision'",
-		"legacy events":  "SELECT COUNT(*) FROM events WHERE id=99",
-		"session_events": "SELECT COUNT(*) FROM session_events WHERE id='rollback-event'",
-		"artifact_refs":  "SELECT COUNT(*) FROM artifact_refs WHERE id='rollback-ref'",
-		"artifact_blobs": "SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id='ws-rollback'",
-		"delegation plan": "SELECT COUNT(*) FROM delegation_plans WHERE parent_job='job-rollback'",
-		"delegation task": "SELECT COUNT(*) FROM delegation_tasks WHERE parent_job='job-rollback'",
+		"jobs":                "SELECT COUNT(*) FROM jobs WHERE id='job-rollback'",
+		"steps":               "SELECT COUNT(*) FROM steps WHERE job='job-rollback'",
+		"facts":               "SELECT COUNT(*) FROM facts WHERE job='job-rollback'",
+		"usage":               "SELECT COUNT(*) FROM usage WHERE job='job-rollback'",
+		"decisions":           "SELECT COUNT(*) FROM decisions WHERE id='rollback-decision'",
+		"legacy events":       "SELECT COUNT(*) FROM events WHERE id=99",
+		"session_events":      "SELECT COUNT(*) FROM session_events WHERE id='rollback-event'",
+		"artifact_refs":       "SELECT COUNT(*) FROM artifact_refs WHERE id='rollback-ref'",
+		"artifact_blobs":      "SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id='ws-rollback'",
+		"delegation plan":     "SELECT COUNT(*) FROM delegation_plans WHERE parent_job='job-rollback'",
+		"delegation task":     "SELECT COUNT(*) FROM delegation_tasks WHERE parent_job='job-rollback'",
 		"delegated child Job": "SELECT COUNT(*) FROM jobs WHERE id='job-rollback-child'",
 	} {
 		var count int
