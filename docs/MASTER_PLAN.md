@@ -2103,3 +2103,15 @@ Removed that extra blank line in code commit `a156f59bf3d5d7c47c749515901dd60cb8
 The exact-head Standard CI for `a156f59bf3d5d7c47c749515901dd60cb88e5994` passed gofmt but failed at Vet in the newly added tie-order test: `eventlog.Row.Seq` is an `int`, while the fixture supplied `int64`. Race tests and command builds were skipped after Vet failed. This was a compile-time fixture type mismatch, not a runtime test failure.
 
 Corrected the fixture to use `Seq: i + 1` in code commit `73f48d60739df0a0deeb5000a7e8ed67c79af948`. This is the current PR #126 code head. The previous run's green browser, cross-build, merge-tree, Bubblewrap, and Seatbelt jobs remain evidence for their own workflow attempt, but the full Go checks did not pass and no results are inherited by the corrected head. Exact-head CI validation for `73f48d60739df0a0deeb5000a7e8ed67c79af948` is pending.
+
+### §6.78 exact-head validation completed (2026-12-16)
+
+The corrected code head `73f48d60739df0a0deeb5000a7e8ed67c79af948` passed exact-head Standard CI run `49721125643` and Executor Host Runtime run `49721125667`. Standard CI passed changed-Go formatting, Vet, the complete race suite, command builds, Chromium browser E2E, merge-tree audit, and all six cross-builds. Host Runtime passed both real Linux Bubblewrap and macOS Seatbelt isolation/cancellation checks. This closes automated and host-runtime validation for that exact SHA only; external Provider, real multi-Agent quality, and final user acceptance remain open.
+
+## 6.79 Artifact Memory stale-provenance query guard (2026-12-16)
+
+A consistency review found that Artifact Memory search joined the current Artifact Ref and current enabled policy/version, but did not compare the indexed projection's digest and display provenance fields with the current Ref row. Artifact capture is append-only through the public API and `ArtifactRef` is documented as immutable, but the query boundary should still fail closed if stored Ref metadata is changed by a migration, repair, or direct database mutation.
+
+Updated `SearchArtifactMemory` to require exact equality for projection vs current Ref `sha256`, `source_path`, and `file_name`, in addition to workspace, policy-enabled, and policy-version checks. Added regression coverage that mutates each of those three current Ref fields after indexing (the digest case points to another valid same-workspace Blob to preserve the foreign-key constraint) and asserts the stale projection is no longer searchable.
+
+Code commits: `857abdfd26bb8588383336a09cd59cafaf2ef98f` and `b091e4291184006a3fe5c3b58abfe4ea12e09d93`. Exact-head CI has not yet been observed for `b091e4291184006a3fe5c3b58abfe4ea12e09d93`; do not treat the preceding §6.78 green runs as validation of this change. This is a fail-closed consistency guard and regression test, not a new indexing feature.
