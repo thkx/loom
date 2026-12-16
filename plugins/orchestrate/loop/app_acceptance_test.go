@@ -780,7 +780,6 @@ func TestQueueWorkerRunsReservedJobThroughAppAndPersistsModelResult(t *testing.T
 	}
 }
 
-
 // TestRunTaskUsesOpenAICompatibleProviderForMultiAgentDelegation exercises the
 // complete parent/child path through the actual OpenAI-compatible HTTP adapter.
 // The local server is scripted rather than a live model, so this is a wire and
@@ -954,9 +953,9 @@ func TestRunTaskUsesOpenAICompatibleProviderForMultiAgentDelegation(t *testing.T
 	}
 
 	app := &App{
-		WorkspaceID: "workspace-multi-agent-acceptance",
+		WorkspaceID:   "workspace-multi-agent-acceptance",
 		WorkspacePath: t.TempDir(),
-		Host: host, Router: llm, Store: store, EventLog: store, JobLock: jobLock,
+		Host:          host, Router: llm, Store: store, EventLog: store, JobLock: jobLock,
 		Gate: perm.NewGate(perm.PersonalIdentity()), Sess: session.NewRegistry(),
 		MaxConcurrentChildren: 2,
 		Classify: &intent.Classifier{Rules: []intent.Rule{{
