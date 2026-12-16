@@ -476,20 +476,92 @@ func splitCJKQueryTerms(value string) []string {
 	return terms
 }
 
-// Search adapts redacted SQLite search hits to the kernel's workspace-scoped memory interface.
+// Search combines SessionEvent and explicitly opted-in Artifact evidence.
+ // Each independent FTS index contributes an ordinal rank; reciprocal-rank fusion
+ // avoids comparing BM25 scores produced by different corpora.
 func (s *Store) Search(ctx context.Context, workspaceID, query string, limit int) ([]api.MemoryHit, error) {
-	hits, err := s.SearchEvents(ctx, workspaceID, query, limit)
+	if ctx == nil {
+		return nil, errors.New("memory search context is required")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(workspaceID) == "" {
+		return nil, errors.New("workspace_id is required for memory search")
+	}
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return nil, nil
+	}
+	if limit <= 0 {
+		limit = 10
+	}
+	if limit > 100 {
+		limit = 100
+	}
+
+	eventHits, err := s.SearchEvents(ctx, workspaceID, query, limit)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]api.MemoryHit, 0, len(hits))
-	for _, hit := range hits {
-		out = append(out, api.MemoryHit{
-			EvidenceKind: api.MemoryEvidenceSessionEvent, SourceID: hit.Event.ID,
-			JobID: hit.JobID, EventID: hit.Event.ID, SessionID: hit.Event.SessionID,
-			Seq: hit.Event.Seq, Kind: hit.Event.Kind, Time: hit.Event.Time,
-			Payload: hit.Event.Payload, Rank: hit.Rank,
+	artifactHits, err := s.SearchArtifactMemory(ctx, workspaceID, query, limit)
+	if err != nil {
+		return nil, err
+	}
+
+	const rrfConstant = 60.0
+	type rankedHit struct {
+		hit   api.MemoryHit
+		score float64
+		key   string
+	}
+	merged := make([]rankedHit, 0, len(eventHits)+len(artifactHits))
+	positions := make(map[string]int, len(eventHits)+len(artifactHits))
+	add := func(hit api.MemoryHit, kind api.MemoryEvidenceKind, sourceID string, position int) {
+		key := string(kind) + ":" + sourceID
+		if existing, ok := positions[key]; ok {
+			merged[existing].score += 1 / (rrfConstant + float64(position+1))
+			return
+		}
+		hit.EvidenceKind = kind
+		hit.SourceID = sourceID
+		positions[key] = len(merged)
+		merged = append(merged, rankedHit{
+			hit: hit, score: 1 / (rrfConstant + float64(position+1)), key: key,
 		})
+	}
+	for i, eventHit := range eventHits {
+		add(api.MemoryHit{
+			EvidenceKind: api.MemoryEvidenceSessionEvent,
+			SourceID: eventHit.Event.ID,
+			JobID: eventHit.JobID, EventID: eventHit.Event.ID,
+			SessionID: eventHit.Event.SessionID, Seq: eventHit.Event.Seq,
+			Kind: eventHit.Event.Kind, Time: eventHit.Event.Time,
+			Payload: eventHit.Event.Payload, Rank: eventHit.Rank,
+		}, api.MemoryEvidenceSessionEvent, eventHit.Event.ID, i)
+	}
+	for i, artifactHit := range artifactHits {
+		add(artifactHit, api.MemoryEvidenceArtifact, artifactHit.SourceID, i)
+	}
+
+	sort.SliceStable(merged, func(i, j int) bool {
+		if merged[i].score != merged[j].score {
+			return merged[i].score > merged[j].score
+		}
+		if !merged[i].hit.Time.Equal(merged[j].hit.Time) {
+			return merged[i].hit.Time.After(merged[j].hit.Time)
+		}
+		return merged[i].key < merged[j].key
+	})
+	if len(merged) > limit {
+		merged = merged[:limit]
+	}
+	out := make([]api.MemoryHit, 0, len(merged))
+	for _, item := range merged {
+		// Rank now represents the fused relevance score, not either source's
+		// incomparable raw BM25 value.
+		item.hit.Rank = item.score
+		out = append(out, item.hit)
 	}
 	return out, nil
 }
