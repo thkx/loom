@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/thkx/loom/kernel/eventlog"
+	"github.com/thkx/loom/plugins/orchestrate/delegation"
 )
 
 func TestApplyWorkspacePurgeDeletesOnlyProvenWorkspaceData(t *testing.T) {
