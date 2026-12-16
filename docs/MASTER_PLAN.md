@@ -2133,3 +2133,12 @@ Added TestApplyWorkspacePurgeClearsOnlyWorkspaceArtifactMemoryProjectionAndFTS t
 Code commit: 18c4cbc26b358688ace16d695d80302b0a2a6036. Exact-head Standard CI and Host Runtime validation are pending. This is regression coverage for an existing cleanup path; production behavior is unchanged.
 
 Archive-boundary review in the same pass confirmed that Artifact V4 exports raw Artifact refs/blobs but not the derived Artifact Memory policy or FTS projection. Import inserts refs/blobs without creating opt-in policy rows, so imported artifacts remain non-searchable until a caller explicitly opts in and rebuilds the projection. This is the intended fail-closed behavior: derived search data is rebuildable and is not portable authority. Memory Export V3 remains a separate event/job/step history format and does not serialize Artifact evidence as synthetic SessionEvents.
+
+
+## 6.81 Artifact V4 import resets derived Memory indexing authority (2026-12-16)
+
+Added `TestArtifactV4ImportDoesNotTransferMemoryIndexOptIn` to `plugins/store/sqlite/artifact_memory_index_test.go`. The regression creates an explicitly indexed Markdown Artifact in a source workspace, exports it through Artifact V4, and imports it into a different destination workspace. It asserts that import creates neither an `artifact_memory_index_policy` row nor an Artifact Memory projection, and that the imported content is not searchable by default. It then explicitly opts in the destination Ref, rebuilds its projection, and verifies the Artifact becomes searchable with destination-workspace provenance.
+
+This locks down the security boundary already implemented by Artifact V4: archives transport raw refs/blobs, not derived search authorization or FTS state. An import cannot silently inherit the source workspace's indexing consent. The test changes no production behavior.
+
+Code commit: `760a14bc1f2cb3fc5b66c00a3d8d958d3fc3d557`. Exact-head Standard CI and Host Runtime validation have not yet been observed; prior-head results are not inherited.
