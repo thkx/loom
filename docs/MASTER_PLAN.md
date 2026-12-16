@@ -2055,3 +2055,6 @@ Validation correction for mixed-source phase: first exact-head run `49696945714`
 
 
 Second formatting retry: run `49697174422` also stopped at the gofmt gate because grouped fields in a composite literal required canonical alignment. Corrected in `2092101ee57f56f324401d0816280c304eb15565`. New exact-head Standard CI run `49697283733` and Host Runtime run `49697283754` are pending. No code tests have run on the corrected exact head yet.
+
+
+Latest status for corrected mixed-source code head `2092101ee57f56f324401d0816280c304eb15565`: gofmt and Vet passed; all six cross-builds and merge-tree audit passed; Chromium E2E and full Go race test remain in progress. Executor Host Runtime run `49697283754` completed SUCCESS on both Linux Bubblewrap and macOS Seatbelt. Standard CI run `49697283733` remains in progress; phase 3 mixed-source retrieval is still pending exact-head validation.
