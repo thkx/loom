@@ -302,3 +302,15 @@ type SessionLog interface {
 回归测试 `TestRunHistoryDoesNotDuplicatePersistedResumeInput` 预置一条已持久化用户输入，将同一消息作为 Resume history 传入，执行一次模型调用后断言事件序列仍是单条 `user_input` 加单条 `model_call`。这是日志去重测试，不代表真实 Provider/多 Agent 恢复验收已经完成。
 
 同轮检查还确认：`MemorySearcher` 返回的是脱敏检索投影而非原始事实记录；该边界已在 `kernel/api` 和 Memory context 注释中明确。Artifact Memory revoke 路径已有 projection 删除和 policy/version 检查及对应测试，本轮未发现需要扩大修改的运行时缺陷。
+
+
+## 6. Runtime 恢复一致性审查补充（2026-12-16）
+
+本轮沿 P1 检查 Logger、Replay、Resume、SQLite Job/Step 恢复和 Parent/Child Delegation：
+
+- Logger 在同一实例内通过 mutex 串行分配序号；首次写入时从已有事件续号。多个 Logger 实例争用同一 Session 时，后端唯一约束冲突会触发序号刷新，调用方可重试。对应 `TestLoggerConcurrentWritesHaveUniqueSequentialIDs`、`TestLoggerResumesSequenceFromExistingEvents`、`TestLoggerRefreshesSequenceAfterConcurrentAppendConflict`。
+- Replay 要求事件序号连续；未知 attempt-start 保留为 `UnknownToolAttempts`，不能被当成未执行；并行轮次中已完成的工具结果会保留，未知结果未 reconcile 前不会提交不完整轮次。人工 reconcile 要求存在匹配的 pending model_call、未决 attempt 和非空验证细节。
+- Resume 在 JobLock 内读取执行模式、校验 Workspace 和 Job 生命周期，再调用 `RecoverJob`。SQLite `RecoverJob` 在单一事务中标记中断 Job 并重置其 running Steps；失败会回滚，且不会修改其他 Job。跨进程 Resume 测试覆盖等待原执行者释放锁后再恢复，以及 claimed Job 的交接窗口。
+- Parent/Child 恢复使用持久化 Child Job ID 和 JobResult。Child 已结束但报告未落盘时可以重建报告；未知工具副作用在跨进程恢复后仍 fail-closed。父任务只对 `delegate_tasks` 使用有持久化 Delegation Plan 作为依据的专门 reconcile，其他工具未知结果仍须显式处理。
+
+本轮代码审查未发现足以支持新的生产代码改动的确定性缺陷，因此没有扩大运行时改动。**P1 不标记为完成**：现有测试虽然覆盖多进程协调和崩溃窗口，但尚未等同于真实 Provider + 真实外部副作用下的强杀/恢复端到端验收。后续验收需明确验证“副作用已发生但结果未落日志”时不会重复执行，并验证操作员 reconcile 后能安全继续。
