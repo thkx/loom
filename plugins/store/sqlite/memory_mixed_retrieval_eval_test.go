@@ -41,7 +41,7 @@ func TestMixedMemoryRetrievalTaskDerivedEvaluation(t *testing.T) {
 			}
 			if err := store.AppendEvent(eventlog.Row{
 				ID: tc.expectedID, SessionID: jobID + ":step", Seq: 0, Kind: "tool_call",
-				Time: time.Unix(int64(100+i), 0),
+				Time:    time.Unix(int64(100+i), 0),
 				Payload: `{"text":"` + tc.query + ` authoritative event evidence"}`,
 			}); err != nil {
 				t.Fatalf("append event for %q: %v", tc.query, err)
@@ -53,7 +53,7 @@ func TestMixedMemoryRetrievalTaskDerivedEvaluation(t *testing.T) {
 		ref, err := store.CaptureArtifact(context.Background(), ArtifactCapture{
 			WorkspaceID: workspace, RefID: refID,
 			SourcePath: "docs/" + refID + ".md", FileName: refID + ".md",
-			Reader: strings.NewReader(tc.query + " authoritative artifact evidence"),
+			Reader:   strings.NewReader(tc.query + " authoritative artifact evidence"),
 			MaxBytes: 2048,
 		})
 		if err != nil {
