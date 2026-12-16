@@ -358,7 +358,7 @@ func TestDelegationUnknownToolOutcomeProcessHelper(t *testing.T) {
 		unknown, err := app.ListUnknownToolAttempts(context.Background(), "child-job", "main")
 		if err != nil || len(unknown) != 1 || unknown[0].ID != "side-effect-call" { t.Fatalf("child unresolved attempt = %+v, err=%v", unknown, err) }
 		data, err := os.ReadFile(markerPath)
-		if err != nil || string(data) != "effect\\n" { t.Fatalf("side-effect marker changed during blocked Parent Resume: %q err=%v", data, err) }
+		if err != nil || string(data) != "effect\n" { t.Fatalf("side-effect marker changed during blocked Parent Resume: %q err=%v", data, err) }
 	case "reconcile-and-resume-child":
 		lock, err := coord.NewFileLock(dbPath)
 		if err != nil { t.Fatal(err) }
@@ -370,7 +370,7 @@ func TestDelegationUnknownToolOutcomeProcessHelper(t *testing.T) {
 		if got != "child resumed without repeating the side effect" { t.Fatalf("unexpected resumed Child result: %q", got) }
 		if app.callCount() != 1 { t.Fatalf("Child model calls = %d, want one continuation call", app.callCount()) }
 		data, err := os.ReadFile(markerPath)
-		if err != nil || string(data) != "effect\\n" { t.Fatalf("side-effect marker changed during Child Resume: %q err=%v", data, err) }
+		if err != nil || string(data) != "effect\n" { t.Fatalf("side-effect marker changed during Child Resume: %q err=%v", data, err) }
 	case "resume-parent-after-child":
 		lock, err := coord.NewFileLock(dbPath)
 		if err != nil { t.Fatal(err) }
@@ -408,7 +408,7 @@ func newRecoveryTestApp(t *testing.T, store *sqlite.Store, lock coord.Locker, mo
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/chat/completions" { http.Error(w, "unexpected endpoint", http.StatusNotFound); return }
 		var req struct {
-			Model string \`json:"model"\`
+			Model string `json:"model"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil { http.Error(w, "invalid request JSON", http.StatusBadRequest); return }
 		if req.Model != model { http.Error(w, "unexpected model "+req.Model, http.StatusBadRequest); return }
@@ -590,7 +590,7 @@ func TestDelegationUnknownToolOutcomeReconcilesAndResumesSameChildAcrossProcesse
 	run("resume-parent-after-child")
 	data, err := os.ReadFile(markerPath)
 	if err != nil { t.Fatalf("read external side-effect marker: %v", err) }
-	if string(data) != "effect\\n" { t.Fatalf("external side effect occurred more than once: marker=%q", data) }
+	if string(data) != "effect\n" { t.Fatalf("external side effect occurred more than once: marker=%q", data) }
 	store, err = sqlite.Open(dbPath)
 	if err != nil { t.Fatalf("reopen SQLite store: %v", err) }
 	defer store.Close()
