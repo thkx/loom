@@ -291,3 +291,14 @@ type SessionLog interface {
 全部五步目前只做了静态审查（括号平衡、导入依赖图、接口签名核对），**没有真的跑过
 `go build`/`go test`**（环境没有 Go 工具链）——`session_events_test.go` 依赖真实的
 `modernc.org/sqlite` 执行 SQL，这一步的静态审查尤其不能替代真实编译和运行。
+
+
+## 5. Resume 输入事件去重（2026-12-16）
+
+发现一个恢复窗口中的日志一致性问题：如果进程在用户输入已经写入 `session_events`、但第一条模型响应尚未写入时退出，Replay 会得到只含该用户消息的历史。Resume 随后将这段历史交给 `RunHistory`；旧逻辑又把历史末尾的 user 消息当成一次新输入追加，导致同一输入重复记账。重复中断可能累积重复提示，污染后续重放。
+
+修复限定在输入记账边界：`RunHistory` 通过 `eventlog.ResumeHistoryFrom(ctx)` 区分新运行与恢复运行；只有新运行才追加初始 `user_input`。恢复历史仍照常参与模型请求，Steer/Queue 在运行期间新收到的输入仍按原路径单独记账。没有改变 Replay 格式、事件 schema 或工具副作用恢复策略。
+
+回归测试 `TestRunHistoryDoesNotDuplicatePersistedResumeInput` 预置一条已持久化用户输入，将同一消息作为 Resume history 传入，执行一次模型调用后断言事件序列仍是单条 `user_input` 加单条 `model_call`。这是日志去重测试，不代表真实 Provider/多 Agent 恢复验收已经完成。
+
+同轮检查还确认：`MemorySearcher` 返回的是脱敏检索投影而非原始事实记录；该边界已在 `kernel/api` 和 Memory context 注释中明确。Artifact Memory revoke 路径已有 projection 删除和 policy/version 检查及对应测试，本轮未发现需要扩大修改的运行时缺陷。
