@@ -299,7 +299,7 @@ func (s *Store) SearchEvents(ctx context.Context, workspaceID, query string, lim
 			JOIN session_events e ON e.id=p.event_id
 			JOIN jobs j ON j.id=`+jobExpr+`
 			WHERE session_event_search_fts MATCH ? AND j.workspace_id=?
-			ORDER BY bm25(session_event_search_fts) ASC
+			ORDER BY bm25(session_event_search_fts) ASC,e.ts DESC,e.id ASC
 			LIMIT ?`, match, workspaceID, limit)
 		if err != nil {
 			return nil, err
