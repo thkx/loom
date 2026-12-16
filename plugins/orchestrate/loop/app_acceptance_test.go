@@ -779,3 +779,226 @@ func TestQueueWorkerRunsReservedJobThroughAppAndPersistsModelResult(t *testing.T
 		t.Fatal("Worker did not stop after queue acceptance completed")
 	}
 }
+
+
+// TestRunTaskUsesOpenAICompatibleProviderForMultiAgentDelegation exercises the
+// complete parent/child path through the actual OpenAI-compatible HTTP adapter.
+// The local server is scripted rather than a live model, so this is a wire and
+// runtime integration gate, not a substitute for external-provider acceptance.
+func TestRunTaskUsesOpenAICompatibleProviderForMultiAgentDelegation(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "multi-agent-openai-acceptance.db")
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open SQLite store: %v", err)
+	}
+	defer store.Close()
+	jobLock, err := coord.NewFileLock(dbPath)
+	if err != nil {
+		t.Fatalf("create process-shared Job lock: %v", err)
+	}
+
+	host := plugin.NewHost()
+	for _, def := range []api.AgentDef{
+		{Name: "parent", Route: "parent", System: "You are the main Agent.", MaxSteps: 4},
+		{Name: "worker", Route: "child", System: "You are a focused child Agent.", MaxSteps: 2},
+	} {
+		if err := host.Slots.Provide(api.SlotAgentDef, def.Name, def); err != nil {
+			t.Fatalf("register AgentDef %q: %v", def.Name, err)
+		}
+	}
+
+	planJSON, err := json.Marshal(struct {
+		Plan delegation.Plan
+	}{Plan: delegation.Plan{
+		Version: delegation.ContractVersion,
+		Tasks: []delegation.Task{
+			{ID: "research-a", Agent: "worker", Objective: "Find key facts A."},
+			{ID: "research-b", Agent: "worker", Objective: "Find key facts B."},
+		},
+	}})
+	if err != nil {
+		t.Fatalf("marshal delegation plan: %v", err)
+	}
+
+	var mu sync.Mutex
+	parentCalls, childCalls := 0, 0
+	var handlerErr string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/chat/completions" {
+			http.Error(w, "unexpected endpoint", http.StatusNotFound)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer multi-agent-acceptance-key" {
+			http.Error(w, "missing bearer token", http.StatusUnauthorized)
+			return
+		}
+		var req struct {
+			Model    string
+			Messages []api.Message
+			Tools    []api.ToolDef
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "invalid request JSON", http.StatusBadRequest)
+			return
+		}
+
+		var message api.Message
+		finishReason := "stop"
+		mu.Lock()
+		switch req.Model {
+		case "parent-model":
+			parentCalls++
+			switch parentCalls {
+			case 1:
+				hasDelegate := false
+				for _, tool := range req.Tools {
+					if tool.Function.Name == "delegate_tasks" {
+						hasDelegate = true
+					}
+				}
+				if !hasDelegate {
+					handlerErr = "parent request did not expose delegate_tasks"
+					mu.Unlock()
+					http.Error(w, handlerErr, http.StatusBadRequest)
+					return
+				}
+				var call api.ToolCall
+				call.ID = "openai-delegate-call"
+				call.Type = "function"
+				call.Function.Name = "delegate_tasks"
+				call.Function.Arguments = string(planJSON)
+				message = api.Message{Role: "assistant", ToolCalls: []api.ToolCall{call}}
+				finishReason = "tool_calls"
+			case 2:
+				if len(req.Messages) == 0 || req.Messages[len(req.Messages)-1].Role != "tool" ||
+					!strings.Contains(req.Messages[len(req.Messages)-1].Content, "child evidence summary A") ||
+					!strings.Contains(req.Messages[len(req.Messages)-1].Content, "child evidence summary B") {
+					handlerErr = "parent did not receive both durable child reports"
+					mu.Unlock()
+					http.Error(w, handlerErr, http.StatusBadRequest)
+					return
+				}
+				message = api.Message{Role: "assistant", Content: "Integrated result accepted by the parent."}
+			default:
+				handlerErr = fmt.Sprintf("unexpected parent request %d", parentCalls)
+				mu.Unlock()
+				http.Error(w, handlerErr, http.StatusBadRequest)
+				return
+			}
+		case "child-model":
+			childCalls++
+			for _, tool := range req.Tools {
+				if tool.Function.Name == "delegate_tasks" {
+					handlerErr = "child request inherited parent-only delegation capability"
+					mu.Unlock()
+					http.Error(w, handlerErr, http.StatusBadRequest)
+					return
+				}
+			}
+			objective := ""
+			for i := len(req.Messages) - 1; i >= 0; i-- {
+				if req.Messages[i].Role == "user" {
+					objective = req.Messages[i].Content
+					break
+				}
+			}
+			switch {
+			case strings.Contains(objective, "Find key facts A."):
+				message = api.Message{Role: "assistant", Content: "child evidence summary A"}
+			case strings.Contains(objective, "Find key facts B."):
+				message = api.Message{Role: "assistant", Content: "child evidence summary B"}
+			default:
+				handlerErr = "child request did not contain a recognized objective"
+				mu.Unlock()
+				http.Error(w, handlerErr, http.StatusBadRequest)
+				return
+			}
+		default:
+			handlerErr = "unexpected model: " + req.Model
+			mu.Unlock()
+			http.Error(w, handlerErr, http.StatusBadRequest)
+			return
+		}
+		mu.Unlock()
+
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []any{map[string]any{
+				"message": message, "finish_reason": finishReason,
+			}},
+			"usage": map[string]int{"prompt_tokens": 10, "completion_tokens": 6},
+		})
+	}))
+	defer server.Close()
+
+	provider := openai.New(server.URL)
+	provider.Client = server.Client()
+	llm := router.New()
+	if err := llm.Apply(router.Config{
+		Providers: map[string]router.ChatFunc{"acceptance": provider.Chat},
+		Keys: map[string][]keypool.KeyEntry{
+			"acceptance": {{ID: "multi-agent-acceptance-key", Value: "multi-agent-acceptance-key"}},
+		},
+		Models: map[string]router.ModelSpec{
+			"parent-model": {Provider: "acceptance", Name: "parent-model"},
+			"child-model":  {Provider: "acceptance", Name: "child-model"},
+		},
+		Prices: map[string]router.Price{"parent-model": {}, "child-model": {}},
+		Routes: map[string][]string{
+			"default": {"parent-model"},
+			"parent":  {"parent-model"},
+			"child":   {"child-model"},
+		},
+	}); err != nil {
+		t.Fatalf("configure OpenAI-compatible router: %v", err)
+	}
+
+	app := &App{
+		WorkspaceID: "workspace-multi-agent-acceptance",
+		WorkspacePath: t.TempDir(),
+		Host: host, Router: llm, Store: store, EventLog: store, JobLock: jobLock,
+		Gate: perm.NewGate(perm.PersonalIdentity()), Sess: session.NewRegistry(),
+		MaxConcurrentChildren: 2,
+		Classify: &intent.Classifier{Rules: []intent.Rule{{
+			Keywords: []string{"complex"}, Tier: intent.Tier3Dynamic,
+		}}},
+	}
+	got, err := app.RunTask(context.Background(), "parent", "complex research and integrate")
+	if err != nil {
+		t.Fatalf("RunTask: %v", err)
+	}
+	if got != "Integrated result accepted by the parent." {
+		t.Fatalf("unexpected parent result: %q", got)
+	}
+
+	mu.Lock()
+	gotParentCalls, gotChildCalls, gotHandlerErr := parentCalls, childCalls, handlerErr
+	mu.Unlock()
+	if gotHandlerErr != "" {
+		t.Fatalf("OpenAI-compatible server observed invalid interaction: %s", gotHandlerErr)
+	}
+	if gotParentCalls != 2 || gotChildCalls != 2 {
+		t.Fatalf("HTTP model calls parent=%d child=%d, want 2 and 2", gotParentCalls, gotChildCalls)
+	}
+
+	var parentJobID, parentStatus string
+	if err := store.DB.QueryRow("SELECT id, status FROM jobs WHERE task=?",
+		"complex research and integrate").Scan(&parentJobID, &parentStatus); err != nil {
+		t.Fatalf("load parent Job: %v", err)
+	}
+	if parentStatus != "done" {
+		t.Fatalf("parent Job status=%q, want done", parentStatus)
+	}
+	executions, err := store.ListDelegationExecutions(parentJobID, "openai-delegate-call")
+	if err != nil {
+		t.Fatalf("load durable child reports: %v", err)
+	}
+	if len(executions) != 2 {
+		t.Fatalf("got %d child executions, want 2: %+v", len(executions), executions)
+	}
+	for _, execution := range executions {
+		if execution.Report == nil || execution.Report.Status != delegation.ReportCompleted {
+			t.Fatalf("child %s has no completed durable report: %+v", execution.Task.ID, execution.Report)
+		}
+	}
+}
