@@ -1,5 +1,6 @@
 // Package intent 实现文档第 5.1 节"意图分档"：Tier0 直答、Tier1 单 Agent、
-// Tier2 模板 DAG、Tier3 动态规划。先做规则匹配，模型兜底分类做了两层容错：
+// Tier2 模板任务、Tier3 复杂自主任务。Tier3 交给主 Agent 自主规划并按需委派，
+// 而不是由分类器预先决定 Agent 数量。先做规则匹配，模型兜底分类做了两层容错：
 // 一是对模型输出做更宽松的解析（允许标点/多余文字包裹答案词），二是瞬时错误（超时、
 // 限流）重试一次——都不行就退回最安全的默认档 Tier1，不会因为分类失败就拒绝执行任务。
 // 文档建议的完整三层（规则 → 嵌入相似度 → fast 模型兜底）里，嵌入相似度那一层还没做。
@@ -18,8 +19,8 @@ type Tier int
 const (
 	Tier0Direct   Tier = iota // 直答，不规划不带工具
 	Tier1Single               // 单 Agent + 工具
-	Tier2Template             // 模板 DAG（骨架版本暂未接模板存储，先降级到 Tier3）
-	Tier3Dynamic              // 动态规划（Planner 生成 DAG）
+	Tier2Template             // 模板任务（当前尚未接入模板存储）
+	Tier3Dynamic              // 复杂自主任务（主 Agent 自主规划并按需委派）
 )
 
 func (t Tier) String() string {
@@ -44,12 +45,12 @@ type Rule struct {
 
 // Classifier 先过规则，规则没命中就用一个 fast 模型做兜底分类。
 type Classifier struct {
-	Rules       []Rule
-	FallbackCall func(ctx context.Context, req api.Request) (*api.Response, error) // 可为 nil：没有兜底就默认 Tier1
+	Rules         []Rule
+	FallbackCall  func(ctx context.Context, req api.Request) (*api.Response, error) // 可为 nil：没有兜底就默认 Tier1
 	FallbackRoute string
 }
 
-// DefaultRules 给出一组保守的默认规则：复杂、多步骤的任务词命中就直接升到动态规划；
+// DefaultRules 给出一组保守的默认规则：复杂、多步骤的任务词命中就交给主 Agent 自主规划；
 // 简单问候语/概念问题直接判给 Tier0；其余默认 Tier1（单 Agent 带工具，最常见也最安全的默认档）。
 func DefaultRules() []Rule {
 	return []Rule{
@@ -80,7 +81,7 @@ func (c *Classifier) Classify(ctx context.Context, task string) Tier {
 		resp, err = c.FallbackCall(ctx, api.Request{Route: c.FallbackRoute, Messages: []api.Message{
 			{Role: "system", Content: "判断下面这句话属于哪一档，只回答一个词：direct / single_agent / dynamic_plan。" +
 				"direct：闲聊或概念问答，不需要工具。single_agent：需要查资料或跑一两个工具就能完成。" +
-				"dynamic_plan：需要拆成多个有依赖关系的步骤才能完成。不要输出任何其它文字或标点，只输出这一个词。"},
+				"dynamic_plan：需要拆成多个有依赖关系的步骤才能完成，由主 Agent 自主规划并按需委派。不要输出任何其它文字或标点，只输出这一个词。"},
 			{Role: "user", Content: task},
 		}})
 		if err == nil {

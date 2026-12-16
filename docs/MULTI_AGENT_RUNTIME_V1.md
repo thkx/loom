@@ -1,0 +1,64 @@
+# Multi-Agent Runtime V1: Execution and Recovery Contract
+
+Status: implementation design for the integration branch; not an acceptance claim.
+
+## Goal
+
+Close the parent-Agent -> durable child tasks -> parent-Agent loop using the existing session, event-log, DAG, and SQLite foundations. This is a single-parent, single-level delegation MVP. It is not multi-user collaboration, recursive delegation, or a distributed runner.
+
+## Non-negotiable semantics
+
+1. The parent decides whether delegation is useful and chooses the task decomposition, task count, dependencies, and registered Agent assignments.
+2. Task count is dynamic. Runtime configuration supplies the V1 safety budgets (maximum tasks per invocation and maximum concurrent children); these are resource guards, not a product-defined fixed Agent count. Per-task cost budgets and context-reference resolution are not supported in V1 and are rejected rather than silently ignored.
+3. Validate every assigned Agent against registered Agent definitions before persisting or launching work. A child receives only tools in its AgentDef allowlist. Parent-only delegation capability is never inherited.
+4. Persist the complete plan and stable child Job IDs before launching any child. The identity key is (parent Job ID, model ToolCallID, task ID).
+5. Child Jobs inherit the parent workspace identity. Child execution records and terminal reports outlive ephemeral Agent instances.
+6. A terminal child Job is never rerun merely because its delegation report was not persisted. Reconstruct the report from its durable JobResult and persist it.
+7. The parent owns acceptance. A child report marked completed is evidence, not proof that the overall user goal is complete.
+
+## Execution shape
+
+The parent conversation currently reuses the existing durable single-Agent Job and session event-log lifecycle, with its Agent definition persisted on the Job. Resume restores that same Agent and session history. This avoids introducing a second parent lifecycle or storing a synthetic DAG step when the parent has no actual DAG work.
+
+A parent-only `delegate_tasks` tool receives a versioned Plan. Its ToolCallID and parent Job ID come from trusted context, never from model arguments. The runtime validates the plan and budgets, atomically persists it, then schedules ready tasks. Each child is a separate durable Job with its own session/event log. The parent receives ordered structured reports and continues its own ReAct loop to inspect, request follow-up work, or deliver the final result.
+
+The child scheduler must respect dependency edges and a configurable concurrency budget. It may execute a ready wave concurrently and wait before opening the next wave. The number of tasks is not inferred from the concurrency limit: a plan may contain more tasks than can run simultaneously.
+
+## Critical crash window: delegation tool attempt vs child execution
+
+The generic session replay path deliberately blocks when a tool-attempt-start event has no durable result. That is correct for arbitrary side-effecting tools, but a naive `delegate_tasks` implementation would become unrecoverable if the process crashed after persisting/launching children but before the tool result was logged.
+
+Delegation therefore needs a narrow, evidence-based recovery adapter before generic parent-session replay:
+
+- Locate the unresolved `delegate_tasks` attempt by the parent session and ToolCallID.
+- Load the durable plan and child execution records for that exact identity.
+- For each child, reuse its stable Job ID. If the Job is terminal, read and validate its durable JobResult and reconstruct the immutable child report; do not rerun it.
+- If a child is still running or was left planned, resume/reconcile that child according to its own durable event log and Job state. If a child has an unknown tool side effect, keep the execution non-terminal and return a recovery-blocking error; do not persist a terminal `blocked` report or silently retry it. The operator must reconcile the child Job's own event log before that same child Job can resume.
+- Only when every task has a durable terminal report may the adapter append a completed tool-result reconciliation event containing the deterministic parent-facing report payload. Generic event replay can then safely continue.
+- If no plan exists for the ToolCallID, there is evidence the delegation tool did not reach plan persistence; it can be reconciled as not executed. If a plan exists but child state is incomplete or ambiguous, do not fabricate success.
+
+This is intentionally narrower than weakening generic replay rules. Other tools retain their existing fail-closed behavior.
+
+## Resume and user steering
+
+- Parent Resume restores the persisted single-Agent identity, runs delegation recovery first, then performs ordinary event-log replay.
+- Child Resume uses the same stable child Job ID and workspace identity.
+- Operator reconciliation supports both DAG step sessions and single-Agent Job sessions (selected as `main` by the CLI). A child with an unknown side-effect outcome remains non-terminal; the parent resume error identifies the child Job ID, after which the operator can run `loom reconcile <child_job_id> main list`, reconcile the reported tool call, and resume the parent again.
+- Parent user input is delivered to the parent `main` session Inbox. It must not be confused with ordinary DAG step-reset steering.
+- Child task progress is reported to the parent through durable reports, not by sharing child session objects or mutable in-memory state.
+
+## Validation gates
+
+Before calling the runtime complete, tests must cover:
+
+- A simple task that does not delegate.
+- A dynamic plan with independent and dependent tasks, including more tasks than the concurrency budget.
+- Unknown Agent, disallowed tool, invalid dependency, duplicate ID, and budget rejection before any child launch.
+- Idempotent duplicate ToolCallID invocation returning the original child identities.
+- Crash after plan persistence, after child Job creation, after child terminal JobEnd but before report persistence, and after all reports but before parent tool-result persistence.
+- Recovery of terminal children without rerunning them.
+- A child with an unknown external tool outcome remaining non-terminal and preventing parent completion until operator reconciliation.
+- Parent Resume and parent Inbox steering.
+- Exact-head CI plus a real-model end-to-end acceptance run.
+
+CI success alone is not real-model acceptance.

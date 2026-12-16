@@ -130,6 +130,49 @@ func TestResetClearsStepAndDownstream(t *testing.T) {
 	}
 }
 
+func TestResetRejectsRunningAffectedStepAtomically(t *testing.T) {
+	d, err := New("job-reset-running", []*Step{
+		{ID: "a"},
+		{ID: "b", DependsOn: []string{"a"}},
+	})
+	if err != nil {
+		t.Fatalf("new DAG: %v", err)
+	}
+	d.SetDone("a", "a-output")
+	d.SetRunning("b")
+	if err := d.Reset("a"); err == nil {
+		t.Fatal("expected reset to reject while a downstream step is running")
+	}
+	a, _ := d.State("a")
+	b, _ := d.State("b")
+	if a.Status != Done || a.Output != "a-output" || b.Status != Running {
+		t.Fatalf("rejected reset partially mutated DAG: a=%+v b=%+v", a, b)
+	}
+	if err := d.Reset("missing"); err == nil {
+		t.Fatal("expected unknown step to be rejected")
+	}
+}
+
+func TestTrySetRunningRevalidatesPendingDependencies(t *testing.T) {
+	d, err := New("job-claim", []*Step{
+		{ID: "a"},
+		{ID: "b", DependsOn: []string{"a"}},
+	})
+	if err != nil {
+		t.Fatalf("new DAG: %v", err)
+	}
+	if d.TrySetRunning("b") {
+		t.Fatal("step with incomplete dependency must not be claimed")
+	}
+	d.SetDone("a", "result")
+	if !d.TrySetRunning("b") {
+		t.Fatal("step with completed dependency should be claimed")
+	}
+	if d.TrySetRunning("b") {
+		t.Fatal("already-running step must not be claimed twice")
+	}
+}
+
 func stepIDs(steps []*Step) []string {
 	out := make([]string, len(steps))
 	for i, s := range steps {
@@ -300,5 +343,53 @@ func TestExecutorRunConcurrentStepsNoDataRace(t *testing.T) {
 	}
 	if !d.Done() {
 		t.Fatal("expected DAG to be done")
+	}
+}
+
+type generationTestSaver struct {
+	rows map[string]StepRow
+}
+
+func (s *generationTestSaver) SaveStep(job, id, agent, input, status, output, errMsg string, dependsOn []string) error {
+	if s.rows == nil {
+		s.rows = map[string]StepRow{}
+	}
+	s.rows[id] = StepRow{Agent: agent, Input: input, Status: status, Output: output, Error: errMsg, DependsOn: dependsOn}
+	return nil
+}
+
+func (s *generationTestSaver) LoadSteps(job string) (map[string]StepRow, error) {
+	out := make(map[string]StepRow, len(s.rows))
+	for id, row := range s.rows {
+		out[id] = row
+	}
+	return out, nil
+}
+
+func (s *generationTestSaver) SavePlan(job string, steps []PlanStep) error {
+	if s.rows == nil {
+		s.rows = map[string]StepRow{}
+	}
+	for _, step := range steps {
+		if _, exists := s.rows[step.ID]; !exists {
+			s.rows[step.ID] = StepRow{Agent: step.Agent, Input: step.Input, Status: string(Pending), Generation: 7}
+		}
+	}
+	return nil
+}
+
+func TestPersistPlanAppliesDurableGenerationBeforeExecution(t *testing.T) {
+	d, err := New("generation-sync-job", []*Step{{ID: "retry", Agent: "worker"}})
+	if err != nil {
+		t.Fatalf("new DAG: %v", err)
+	}
+	saver := &generationTestSaver{}
+	exec := &Executor{Saver: saver}
+	if err := exec.persistPlan(d); err != nil {
+		t.Fatalf("persist plan: %v", err)
+	}
+	step, _ := d.Get("retry")
+	if step.Generation != 7 {
+		t.Fatalf("in-memory generation = %d, want durable generation 7", step.Generation)
 	}
 }

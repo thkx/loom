@@ -2,7 +2,10 @@ module github.com/thkx/loom
 
 go 1.27.3
 
-require modernc.org/sqlite v1.33.1
+require (
+	github.com/gofrs/flock v0.12.1
+	modernc.org/sqlite v1.33.1
+)
 
 require (
 	github.com/dustin/go-humanize v1.0.1 // indirect
