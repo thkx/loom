@@ -2151,3 +2151,12 @@ A Runtime lifecycle review found that the paginated recovery APIs and worker cla
 Updated the legacy listing query to require `execution_mode='live'` and extended `TestArchivedJobsAreExcludedFromWorkerQueueAndRecovery` to assert the unpaged API also excludes archive history. This aligns all recovery-listing surfaces without changing recovery policy for live Jobs.
 
 Code commits: `0c7d5373e731af3298692f056c0886be2dafa643` and `ea1999ac102dcdaeb8ee9ec81cf6d283009bc015`. Exact-head Standard CI and Host Runtime validation for `ea1999ac102dcdaeb8ee9ec81cf6d283009bc015` are pending; previous CI results do not validate this follow-up.
+
+
+## 6.83 Tool-attempt reconciliation respects read-only Archive Jobs (2026-12-16)
+
+A cross-layer lifecycle audit found that `Resume` already rejects `execution_mode='archive'`, but the operator tool-attempt inspection and reconciliation entry points did not independently enforce the execution mode. In particular, `ResolveToolAttempt` could append a reconciliation event to imported historical session data when its Job status was still `running` or `failed`.
+
+Both `ListUnknownToolAttempts` and `ResolveToolAttempt` now require a live Job before inspecting or mutating tool-attempt state. Added `TestArchiveJobsRejectToolAttemptInspectionAndReconciliation` to assert that archived history is rejected and no session event is appended. This preserves Archive immutability consistently across Resume and operator recovery surfaces.
+
+Code commits: `24034c58d3b16ea3ddd8a1c452b66f45fffd9be2` and `0e87ed0391ffcf711e619016a242a1421b7cfceb`. Exact-head CI is pending; earlier green runs do not validate this follow-up.
