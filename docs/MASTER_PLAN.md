@@ -2238,3 +2238,8 @@ Code commits: `8f60be0cfadfb04f27bf62b33b56e5fa52514ba8` and `e0914381bacf595235
 ### §6.86 parent-fixture formatting correction
 
 The first Standard CI attempt for the parent-existence guard (`49753235447`) stopped at gofmt only: one `parent-2` fixture call was indented one tab too far. Vet and race tests were skipped. Corrected in `05b500bbc7151064f99d965a03b918a6b1f2c54f`; exact-head Standard CI and Host Runtime results for this SHA are pending and will be evaluated independently.
+
+
+### §6.86 current exact-head validation checkpoint
+
+For code head `05b500bbc7151064f99d965a03b918a6b1f2c54f`, Host Runtime run `49753385588` completed SUCCESS: real Linux Bubblewrap and macOS Seatbelt both passed. Standard CI run `49753385660` remains IN_PROGRESS. Its changed-Go-file gofmt and Vet steps have passed; the full race suite is running, Chromium browser E2E is running, and the merge-tree audit has passed. Cross-builds are still finishing. No overall Standard CI pass is claimed until all jobs complete.
