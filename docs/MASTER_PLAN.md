@@ -2078,3 +2078,5 @@ Added `plugins/store/sqlite/memory_mixed_retrieval_eval_test.go` in code commit 
 The first CI attempt for mixed retrieval evaluation commit `e1e0a40ae417de57cc900cb4de1654e5e235914a` stopped at the changed-Go-file gofmt gate. The exact diff identified only two struct-literal alignment changes in `memory_mixed_retrieval_eval_test.go`; Vet and race tests were skipped and therefore no test result was produced by that attempt.
 
 Applied the exact gofmt alignment correction in code commit `76714ed0a707aaf6c76113d55c5375840549f61e`. New exact-head Standard CI run `49718941020` and Executor Host Runtime run `49718940955` are in progress. No previous-head result is being carried forward.
+
+Latest checkpoint for exact code head `76714ed0a707aaf6c76113d55c5375840549f61e`: changed-Go-file gofmt gate has passed. Vet is currently running; race tests and command builds are pending behind it. Chromium E2E and the remaining cross-build jobs are still running, Linux Bubblewrap is running, and macOS Seatbelt is queued. Merge-tree audit has passed. This is an in-progress checkpoint, not a completed CI acceptance.
