@@ -435,3 +435,13 @@ Postgres 实现和 `IdentityProvider` 的 team 实现需要真实 Postgres + Go 
 - [x] 核对 Resume 的跨进程 JobLock、workspace 授权、queued/claimed/running/terminal 状态约束，以及 SQLite `RecoverJob` 的 Job/Step 原子恢复。
 - [x] 核对 Parent/Child 跨进程恢复：Child 使用稳定 Job ID；已完成 Child Job 可从持久化 JobResult 重建报告；未知工具副作用保持阻塞，不能自动重试。
 - [ ] P1 尚未最终关闭：仍需在真实 Provider 场景验证端到端 Resume；并补足真实进程强杀时序下的外部工具副作用验收。现有跨进程测试和模拟工具测试不能替代该项。
+
+
+## 2026-12-16 Memory / Artifact lifecycle audit — partial P2
+
+- [x] 核对 Artifact Memory 默认关闭、显式 opt-in、policy version 变更使旧 projection 失效、revoke 删除 projection。
+- [x] 核对检索同时约束 workspace、enabled policy/version、Artifact SHA、source path 与 file name；返回内容仍是 redacted projection。
+- [x] 核对 Artifact ref 删除时 policy/projection 通过外键级联删除，FTS delete trigger 同步清理索引；Blob 仅在 workspace 内无其他 ref 时回收。
+- [x] 核对 Workspace purge 在同一 immediate transaction 内先删 Artifact refs/blobs，再删 Steps/Jobs；跨 workspace 相同 digest 不共享 Blob。
+- [x] 核对 Session Event retention 仅删除可确认归属 workspace 且符合生命周期条件的事件；活动/可恢复 live Job 和未完成 DAG Step 受到保护，删除触发器同步清理脱敏 projection/FTS。
+- [ ] P2 尚未关闭：仍需完成 Artifact import/export 生命周期、provenance 在 retention/purge 后的边界，以及 workspace purge 预览/执行一致性与故障注入审查。
