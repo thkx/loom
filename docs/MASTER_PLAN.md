@@ -2209,3 +2209,10 @@ Code commits: `195f1bb7b1947b388aebc00152935a3f9709a3a4`, `2861ae84d9b9d461451a1
 ### §6.86 exact-head validation correction
 
 The first Standard CI run `49751834855` on intermediate code head `012acf7e365538760d87da039e59408e99e72fd3` stopped at the changed-Go-file gofmt gate. The output identified formatting only: struct-field alignment and extra blank lines in the new purge tests. Vet, race tests, and command builds were skipped; this was not a behavioral test failure. Corrected formatting in commits `3c1ac95c898ad44bf1fa08a7ac39707f8205cbe5`, `dc4e88c431484ce0ccacaaa5c9447a2a57460db7`, and `b5bd0e2db09bcbd5408a63fed10876885d16347a`. Exact-head Standard CI run `49752041280` and Host Runtime run `49752041265` are now running for code head `b5bd0e2db09bcbd5408a63fed10876885d16347a`; no previous-head result is reused.
+
+
+### §6.86 delegation execution-state guard
+
+The same persistence-boundary pass also found that `UpdateDelegationExecution` allowed a planned task to be written directly as completed or failed, even though those outcomes require a materialized child Job. The store now permits planned → running, planned → blocked, or planned → cancelled; completed/failed outcomes require the task to have entered running first. The final update uses the previously read status as a compare-and-swap predicate and checks `RowsAffected`, so a stale writer cannot silently overwrite a newer state. Added regressions for pre-start completed/failed rejection and adjusted terminal-report fixtures to pass through running.
+
+Code commits: `acee6727b7fc08be012f01251b37d6f36cbb9ac1` and `5afa748c3fade5ce35b8083f0b58aed8179ac3bb`, followed by formatting-only correction `17ffe6244deb00ab4fd55501416e48338386063e`. Exact-head Standard CI `49752402911` and Host Runtime `49752402970` are pending/running for the current head; no previous-head result is reused.
