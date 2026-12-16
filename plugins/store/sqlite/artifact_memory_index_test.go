@@ -1,6 +1,7 @@
 package sqlite
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"strings"
@@ -222,5 +223,72 @@ func TestDeleteWorkspaceArtifactsClearsOnlyWorkspaceMemoryProjectionAndFTS(t *te
 	hits, err := s.SearchArtifactMemory(context.Background(), "artifact-memory-purge-keep", "workspacepurgeartifactmemorymarker", 10)
 	if err != nil || len(hits) != 1 {
 		t.Fatalf("other workspace artifact must remain searchable: hits=%d err=%v", len(hits), err)
+	}
+}
+
+
+func TestArtifactV4ImportDoesNotTransferMemoryIndexOptIn(t *testing.T) {
+	ctx := context.Background()
+	source := openArtifactTestStore(t)
+	ref, err := source.CaptureArtifact(ctx, ArtifactCapture{
+		WorkspaceID: "archive-memory-source",
+		RefID:       "archive-memory-ref",
+		SourcePath:  "docs/archive-memory.md",
+		FileName:    "archive-memory.md",
+		Reader:      strings.NewReader("crossworkspacearchiveevidencephrase"),
+		MaxBytes:    1024,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := source.SetArtifactMemoryIndexing(ctx, ref.WorkspaceID, ref.ID, true, 9); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := source.RebuildArtifactMemoryIndex(ctx, ref.WorkspaceID); err != nil || n != 1 {
+		t.Fatalf("source rebuild: count=%d err=%v", n, err)
+	}
+
+	var archive bytes.Buffer
+	if _, err := source.ExportArtifactArchive(ctx, ref.WorkspaceID, "/source", &archive); err != nil {
+		t.Fatal(err)
+	}
+	destination := openArtifactTestStore(t)
+	if _, err := destination.ImportArtifactArchive(
+		ctx, bytes.NewReader(archive.Bytes()), "archive-memory-destination", "/destination",
+		testArtifactV4ImportLimits(),
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	var policies, projections int
+	if err := destination.DB.QueryRow(`SELECT count(*) FROM artifact_memory_index_policy
+		WHERE workspace_id='archive-memory-destination'`).Scan(&policies); err != nil {
+		t.Fatal(err)
+	}
+	if err := destination.DB.QueryRow(`SELECT count(*) FROM artifact_memory_search_projection
+		WHERE workspace_id='archive-memory-destination'`).Scan(&projections); err != nil {
+		t.Fatal(err)
+	}
+	if policies != 0 || projections != 0 {
+		t.Fatalf("archive import transferred derived memory state: policies=%d projections=%d", policies, projections)
+	}
+	hits, err := destination.SearchArtifactMemory(ctx, "archive-memory-destination", "crossworkspacearchiveevidencephrase", 10)
+	if err != nil || len(hits) != 0 {
+		t.Fatalf("imported artifact must remain default-off: hits=%d err=%v", len(hits), err)
+	}
+
+	if err := destination.SetArtifactMemoryIndexing(ctx, "archive-memory-destination", ref.ID, true, 1); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := destination.RebuildArtifactMemoryIndex(ctx, "archive-memory-destination"); err != nil || n != 1 {
+		t.Fatalf("destination opt-in rebuild: count=%d err=%v", n, err)
+	}
+	hits, err = destination.SearchArtifactMemory(ctx, "archive-memory-destination", "crossworkspacearchiveevidencephrase", 10)
+	if err != nil || len(hits) != 1 {
+		t.Fatalf("explicit destination opt-in should enable search: hits=%d err=%v", len(hits), err)
+	}
+	if hits[0].Artifact == nil || hits[0].Artifact.WorkspaceID != "archive-memory-destination" ||
+		hits[0].Artifact.RefID != ref.ID {
+		t.Fatalf("search result has incorrect destination provenance: %+v", hits[0].Artifact)
 	}
 }
