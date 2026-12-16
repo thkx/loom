@@ -132,7 +132,7 @@ func TestSearchEventsBreaksEqualRankTiesDeterministically(t *testing.T) {
 	}
 	for i, id := range []string{"tie-event-c", "tie-event-a", "tie-event-b"} {
 		if err := store.AppendEvent(eventlog.Row{
-			ID: id, SessionID: jobID + ":step", Seq: int64(i + 1),
+			ID: id, SessionID: jobID + ":step", Seq: i + 1,
 			Kind: "tool_call", Time: time.Unix(500, 0),
 			Payload: `{"text":"stableorderingmarker identical evidence payload"}`,
 		}); err != nil {
