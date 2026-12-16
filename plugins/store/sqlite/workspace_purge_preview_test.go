@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/thkx/loom/plugins/orchestrate/delegation"
 )
 
 func TestPreviewWorkspacePurgeReportsOwnedAndUnattributableRowsReadOnly(t *testing.T) {
