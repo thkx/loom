@@ -58,6 +58,24 @@ func TestRebuildArtifactMemoryIndexRequiresExplicitOptInAndRedactsSecrets(t *tes
 	}
 }
 
+func TestArtifactMemoryTextEligibilityRejectsWindowsSensitivePaths(t *testing.T) {
+	cases := []struct {
+		name, sourcePath, fileName string
+	}{
+		{name: "secret source directory", sourcePath: `secrets\notes.md`, fileName: "notes.md"},
+		{name: "ssh source directory", sourcePath: `.ssh\notes.md`, fileName: "notes.md"},
+		{name: "secret display directory", sourcePath: "docs/notes.md", fileName: `secrets\notes.md`},
+		{name: "credentials display directory", sourcePath: "docs/notes.md", fileName: `credentials\notes.md`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if artifactMemoryTextEligible(tc.sourcePath, tc.fileName) {
+				t.Fatalf("sensitive Windows-style path was considered indexable: source=%q file=%q", tc.sourcePath, tc.fileName)
+			}
+		})
+	}
+}
+
 func TestArtifactMemoryIndexRejectsSensitiveBinaryAndOversizeFiles(t *testing.T) {
 	s := openArtifactTestStore(t)
 	fixtures := []struct {
@@ -66,9 +84,6 @@ func TestArtifactMemoryIndexRejectsSensitiveBinaryAndOversizeFiles(t *testing.T)
 	}{
 		{"env", ".env", ".env", []byte("TOKEN=secret")},
 		{"secret-dir", "secrets/notes.md", "notes.md", []byte("private note")},
-		{"secret-dir-windows", `secrets\notes.md`, "notes.md", []byte("private note")},
-		{"ssh-dir-windows", `.ssh\notes.md`, "notes.md", []byte("private note")},
-		{"env-name-windows", "docs/notes.md", `secrets\notes.md`, []byte("private note")},
 		{"key", "certs/client.pem", "client.pem", []byte("-----BEGIN PRIVATE KEY-----")},
 		{"binary", "assets/data.txt", "data.txt", []byte{0, 1, 2, 0xff}},
 		{"archive", "archives/source.zip", "source.zip", []byte("not really zip")},
