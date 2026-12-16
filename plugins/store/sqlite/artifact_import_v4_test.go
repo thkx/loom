@@ -405,12 +405,12 @@ func TestImportArtifactArchiveRejectsRefToMissingEvent(t *testing.T) {
 	}
 	for _, table := range []string{"jobs", "session_events", "artifact_blobs", "artifact_refs"} {
 		var count int
-		if err := destination.DB.QueryRow("SELECT COUNT(*) FROM "+table+" WHERE "+
+		if err := destination.DB.QueryRow("SELECT COUNT(*) FROM " + table + " WHERE " +
 			map[string]string{
-				"jobs": "workspace_id='destination-ws'",
+				"jobs":           "workspace_id='destination-ws'",
 				"session_events": "session_id='reader-job'",
 				"artifact_blobs": "workspace_id='destination-ws'",
-				"artifact_refs": "workspace_id='destination-ws'",
+				"artifact_refs":  "workspace_id='destination-ws'",
 			}[table]).Scan(&count); err != nil {
 			t.Fatal(err)
 		}
