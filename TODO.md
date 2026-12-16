@@ -426,3 +426,12 @@ Postgres 实现和 `IdentityProvider` 的 team 实现需要真实 Postgres + Go 
 - [x] 新增 `TestRunHistoryDoesNotDuplicatePersistedResumeInput`，断言恢复后只追加 `model_call`，原始用户输入事件仍只有一条。
 - [x] 失败日志写入的运行约束已有回归覆盖：关键输入事件无法持久化时，不得继续调用模型。
 - [ ] 最新代码头的完整 Standard CI 与 Host Runtime 验收；格式修复已提交，等待该 SHA 的新流水线结果。
+
+
+## 2026-12-16 Runtime recovery audit — P1 follow-up
+
+- [x] 核对 Logger 的单实例并发序号保护、已有历史续号，以及多个 Logger 争用同一 Session 时的冲突刷新；对应 `TestLoggerConcurrentWritesHaveUniqueSequentialIDs`、`TestLoggerResumesSequenceFromExistingEvents`、`TestLoggerRefreshesSequenceAfterConcurrentAppendConflict`。
+- [x] 核对 EventLog Replay 对不完整序列、未知工具执行结果、并行工具部分完成、人工 reconcile 的 fail-closed 行为；已有测试覆盖已完成结果保留和未知结果不自动重放。
+- [x] 核对 Resume 的跨进程 JobLock、workspace 授权、queued/claimed/running/terminal 状态约束，以及 SQLite `RecoverJob` 的 Job/Step 原子恢复。
+- [x] 核对 Parent/Child 跨进程恢复：Child 使用稳定 Job ID；已完成 Child Job 可从持久化 JobResult 重建报告；未知工具副作用保持阻塞，不能自动重试。
+- [ ] P1 尚未最终关闭：仍需在真实 Provider 场景验证端到端 Resume；并补足真实进程强杀时序下的外部工具副作用验收。现有跨进程测试和模拟工具测试不能替代该项。
