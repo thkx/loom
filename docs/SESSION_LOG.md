@@ -326,3 +326,13 @@ type SessionLog interface {
 - Session Event retention 只删除可由 Job 归属证明属于指定 workspace 的记录，并保护 active/resumable live Job 和未完成 DAG Step；Session Event 删除触发器负责同步清理 redacted projection 与 FTS。
 
 本轮在上述路径未发现明确的生产逻辑缺陷，暂不修改代码。P2 仍是部分完成：下一步需审查 Artifact V4 import/export、retention 后 provenance 的可恢复边界，以及 workspace purge preview/apply 在并发和故障注入下的一致性。不能把本轮局部审查描述成完整生命周期验收。
+
+## 8. Artifact V4 retention provenance ownership guard（2026-12-16）
+
+继续审查 V4 导出/导入与 retention 后 provenance：正常路径会将仍存在的 SessionEvent 作为原始事件导出；若原始事件已被 retention 清理，则仅导出 `event_provenance` 元数据。Importer 的 preflight 将该元数据用于验证 Artifact ref 的 EventID/JobID 归属，apply 阶段忽略该 record，不重建原始 SessionEvent，也不生成检索 projection。该边界保持不变。
+
+发现一个异常数据库状态可使导出产生不可导入归档：同一个已清理 EventID 可以被同一 workspace 内两个不同 Job 的 Artifact refs 声明（捕获时原始事件已不存在，无法再核对归属）；旧 exporter 按 EventID 去重，只写入排序后的首个 JobID，随后另一个 ref 在 importer preflight 中因 owner 不匹配而被拒绝。
+
+修复在 exporter 开始写 archive 前查询仍有 Artifact ref 引用、但原始 SessionEvent 已不存在的 EventID，按 EventID 分组检查是否存在多个不同 JobID；若存在则明确拒绝导出，不再生成结构上无法自洽的 archive。新增 `TestExportArtifactArchiveRejectsConflictingPrunedEventProvenance` 覆盖两个 Job 共用已清理 EventID 的情况。没有改变合法单一 Job provenance 的导出格式，也没有把历史 EventID 伪装成可 replay 的 SessionEvent。
+
+本次修改已写入 PR #126 分支；当前仅完成远程文件回读确认，尚未获得该新 HEAD 的 CI/Host Runtime 结果，也没有本地 Go 工具链测试结果可报告。P2 仍未关闭，后续继续检查 purge preview/apply 的并发与故障注入边界。
