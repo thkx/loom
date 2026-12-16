@@ -2260,3 +2260,8 @@ Code commits: `0be65d27e63f05d20893394d7367bb1d95082a1c` and `367cbc268d8a633a32
 ### §6.87 formatting correction and exact-head rerun
 
 The first Standard CI attempt for the missing-event provenance regression (`49754596850`, code head `367cbc268d8a633a32975faa2b6014bb85429f23`) stopped at the changed-Go-file gofmt gate only. The diff showed expression spacing and map-key alignment in the new test; Vet, race tests, and command builds were skipped. Corrected in `4be3e7573c35d7782525e7449669ee04edd91f3a`. New exact-head Standard CI `49754733505` and Host Runtime `49754733394` are queued/pending for that SHA; no earlier-head results are reused.
+
+
+### §6.87 archive-fixture digest correction and latest validation
+
+While preparing the malformed-archive regression, review of its frame-rewrite helper caught a fixture bug before behavioral execution: the recomputed digest initially included the four-byte trailer marker, whereas the V4 reader hashes only the magic and frames before that marker. Corrected the helper to hash the frame stream first, then append marker and digest in `75b049149b76a5dd2fd4dc548a1ac07982edaff1`. The intermediate run `49754733505` was superseded/cancelled by the new push before its Go tests ran; its merge-tree audit and several cross-builds had passed, but it is not a validation result for the latest head. Latest exact-head Standard CI `49754892532` is pending and Host Runtime `49754892533` is running for `75b049149b76a5dd2fd4dc548a1ac07982edaff1`.
