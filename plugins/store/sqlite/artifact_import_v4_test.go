@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -336,5 +337,85 @@ func TestImportArtifactArchivePreservesRawEventAndRedactsSearchProjection(t *tes
 	}
 	if !strings.Contains(projection, "[REDACTED]") {
 		t.Fatalf("search projection did not contain redaction marker: %q", projection)
+	}
+}
+
+func rewriteArtifactV4RefEventID(t *testing.T, archive []byte, eventID string) []byte {
+	t.Helper()
+	var rebuilt bytes.Buffer
+	rebuilt.Write(archive[:len(artifactV4Magic)])
+	offset := len(artifactV4Magic)
+	for {
+		if offset+4 > len(archive) {
+			t.Fatal("truncated test archive frame")
+		}
+		metadataLengthBytes := archive[offset : offset+4]
+		metadataLength := binary.BigEndian.Uint32(metadataLengthBytes)
+		if metadataLength == artifactV4TrailerMarker {
+			rebuilt.Write(metadataLengthBytes)
+			digest := sha256.Sum256(rebuilt.Bytes())
+			rebuilt.Write(digest[:])
+			return rebuilt.Bytes()
+		}
+		offset += 4
+		metadataEnd := offset + int(metadataLength)
+		if metadataEnd+8 > len(archive) {
+			t.Fatal("truncated test archive metadata")
+		}
+		var record artifactV4Envelope
+		if err := decodeMemoryImportJSON(archive[offset:metadataEnd], &record); err != nil {
+			t.Fatal(err)
+		}
+		payloadLength := binary.BigEndian.Uint64(archive[metadataEnd : metadataEnd+8])
+		payloadStart := metadataEnd + 8
+		payloadEnd := payloadStart + int(payloadLength)
+		if payloadEnd > len(archive) {
+			t.Fatal("truncated test archive payload")
+		}
+		if record.Type == "artifact_ref" {
+			record.Ref.EventID = eventID
+			metadata, err := json.Marshal(record)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var length [4]byte
+			binary.BigEndian.PutUint32(length[:], uint32(len(metadata)))
+			rebuilt.Write(length[:])
+			rebuilt.Write(metadata)
+		} else {
+			rebuilt.Write(metadataLengthBytes)
+			rebuilt.Write(archive[offset:metadataEnd])
+		}
+		var payloadSize [8]byte
+		binary.BigEndian.PutUint64(payloadSize[:], payloadLength)
+		rebuilt.Write(payloadSize[:])
+		rebuilt.Write(archive[payloadStart:payloadEnd])
+		offset = payloadEnd
+	}
+}
+
+func TestImportArtifactArchiveRejectsRefToMissingEvent(t *testing.T) {
+	archive := rewriteArtifactV4RefEventID(t, makeArtifactV4ReaderArchive(t), "missing-event")
+	destination := openArtifactTestStore(t)
+	if _, err := destination.ImportArtifactArchive(
+		context.Background(), bytes.NewReader(archive), "destination-ws", "/destination",
+		testArtifactV4ImportLimits(),
+	); err == nil || !strings.Contains(err.Error(), "references unknown event") {
+		t.Fatalf("expected missing event provenance to be rejected, got %v", err)
+	}
+	for _, table := range []string{"jobs", "session_events", "artifact_blobs", "artifact_refs"} {
+		var count int
+		if err := destination.DB.QueryRow("SELECT COUNT(*) FROM "+table+" WHERE "+
+			map[string]string{
+				"jobs": "workspace_id='destination-ws'",
+				"session_events": "session_id='reader-job'",
+				"artifact_blobs": "workspace_id='destination-ws'",
+				"artifact_refs": "workspace_id='destination-ws'",
+			}[table]).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if count != 0 {
+			t.Fatalf("rejected archive left %d rows in %s", count, table)
+		}
 	}
 }
