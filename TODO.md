@@ -445,3 +445,10 @@ Postgres 实现和 `IdentityProvider` 的 team 实现需要真实 Postgres + Go 
 - [x] 核对 Workspace purge 在同一 immediate transaction 内先删 Artifact refs/blobs，再删 Steps/Jobs；跨 workspace 相同 digest 不共享 Blob。
 - [x] 核对 Session Event retention 仅删除可确认归属 workspace 且符合生命周期条件的事件；活动/可恢复 live Job 和未完成 DAG Step 受到保护，删除触发器同步清理脱敏 projection/FTS。
 - [ ] P2 尚未关闭：仍需完成 Artifact import/export 生命周期、provenance 在 retention/purge 后的边界，以及 workspace purge 预览/执行一致性与故障注入审查。
+
+## 2026-12-16 Artifact V4 provenance ownership follow-up
+
+- [x] 在 Artifact V4 导出前检查已被 retention 清理的 EventID 是否被同一 workspace 的多个 Job 声明；存在冲突时拒绝导出，避免生成无法通过自身 preflight 的归档。
+- [x] 新增 `TestExportArtifactArchiveRejectsConflictingPrunedEventProvenance`，覆盖两个 Job 引用同一已清理 EventID 的回归场景。
+- [ ] 等待本次精确 HEAD 的 Standard CI 与 Host Runtime 结果；当前尚未将代码修改标记为自动化验收通过。
+- [ ] P2 继续：检查 purge preview/apply 的并发快照差异、跨 workspace 关联异常与故障注入边界。
