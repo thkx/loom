@@ -63,6 +63,14 @@ func (s *Store) CreateDelegationPlan(
 	}
 	defer tx.Rollback()
 
+	var parentExists int
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM jobs WHERE id=?)`, parentJobID).Scan(&parentExists); err != nil {
+		return nil, fmt.Errorf("inspect parent job %s: %w", parentJobID, err)
+	}
+	if parentExists != 1 {
+		return nil, fmt.Errorf("parent job %s does not exist; refusing to persist an orphan delegation plan", parentJobID)
+	}
+
 	var existingPlan string
 	err = tx.QueryRow(`SELECT plan_json FROM delegation_plans WHERE parent_job=? AND tool_call_id=?`, parentJobID, toolCallID).Scan(&existingPlan)
 	if err == nil {
