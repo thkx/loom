@@ -184,3 +184,43 @@ func TestArtifactMemoryIndexRebuildIsWorkspaceScopedAndDeterministic(t *testing.
 		t.Fatalf("unexpected policy version %d", policyVersion)
 	}
 }
+
+func TestDeleteWorkspaceArtifactsClearsOnlyWorkspaceMemoryProjectionAndFTS(t *testing.T) {
+	s := openArtifactTestStore(t)
+	for _, workspace := range []string{"artifact-memory-purge-target", "artifact-memory-purge-keep"} {
+		ref, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
+			WorkspaceID: workspace,
+			RefID:       "shared-ref",
+			SourcePath:  "docs/retention.md",
+			FileName:    "retention.md",
+			Reader:      strings.NewReader("workspacepurgeartifactmemorymarker"),
+			MaxBytes:    1024,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SetArtifactMemoryIndexing(context.Background(), workspace, ref.ID, true, 1); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := s.RebuildArtifactMemoryIndex(context.Background(), workspace); err != nil || n != 1 {
+			t.Fatalf("rebuild %s: count=%d err=%v", workspace, n, err)
+		}
+	}
+
+	refs, blobs, err := s.DeleteWorkspaceArtifacts(context.Background(), "artifact-memory-purge-target")
+	if err != nil || refs != 1 || blobs != 1 {
+		t.Fatalf("delete workspace artifacts: refs=%d blobs=%d err=%v", refs, blobs, err)
+	}
+	var count int
+	if err := s.DB.QueryRow("SELECT count(*) FROM artifact_memory_search_projection WHERE workspace_id='artifact-memory-purge-target'").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("workspace purge must cascade its projection: count=%d err=%v", count, err)
+	}
+	if err := s.DB.QueryRow(`SELECT count(*) FROM artifact_memory_search_fts
+		WHERE artifact_memory_search_fts MATCH ?`, "workspacepurgeartifactmemorymarker").Scan(&count); err != nil || count != 1 {
+		t.Fatalf("workspace purge must remove only target FTS postings: remaining=%d err=%v", count, err)
+	}
+	hits, err := s.SearchArtifactMemory(context.Background(), "artifact-memory-purge-keep", "workspacepurgeartifactmemorymarker", 10)
+	if err != nil || len(hits) != 1 {
+		t.Fatalf("other workspace artifact must remain searchable: hits=%d err=%v", len(hits), err)
+	}
+}
