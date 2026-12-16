@@ -2115,3 +2115,11 @@ A consistency review found that Artifact Memory search joined the current Artifa
 Updated `SearchArtifactMemory` to require exact equality for projection vs current Ref `sha256`, `source_path`, and `file_name`, in addition to workspace, policy-enabled, and policy-version checks. Added regression coverage that mutates each of those three current Ref fields after indexing (the digest case points to another valid same-workspace Blob to preserve the foreign-key constraint) and asserts the stale projection is no longer searchable.
 
 Code commits: `857abdfd26bb8588383336a09cd59cafaf2ef98f` and `b091e4291184006a3fe5c3b58abfe4ea12e09d93`. Exact-head CI has not yet been observed for `b091e4291184006a3fe5c3b58abfe4ea12e09d93`; do not treat the preceding §6.78 green runs as validation of this change. This is a fail-closed consistency guard and regression test, not a new indexing feature.
+
+### §6.79 workspace artifact purge FTS regression coverage (2026-12-16)
+
+The policy/rebuild/ref-deletion audit confirmed that policy mutation transactionally deletes the projection (FTS delete trigger removes postings), re-enabling requires a subsequent explicit rebuild, and Ref deletion cascades both its policy and projection. The existing tests cover revoke → re-enable → rebuild → Ref delete and verify no stale FTS match remains.
+
+One lifecycle edge was not directly asserted: the workspace-wide `DeleteWorkspaceArtifacts` path. Added a regression test that indexes the same content in two workspaces, purges one workspace, verifies its projection is gone and only one FTS posting remains, then confirms the other workspace can still retrieve its Artifact. Code commit: `600a5aec3d8c9b4d0dba546bf0003f30b8fa0122`.
+
+Exact-head CI is pending for this new test. This is additional lifecycle/isolation coverage; no production behavior was changed.
