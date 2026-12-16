@@ -31,8 +31,16 @@ func openDelegationStore(t *testing.T) *Store {
 	return store
 }
 
+func startDelegationParent(t *testing.T, store *Store, jobID string) {
+	t.Helper()
+	if err := store.JobStart(jobID, "parent task", "workspace", "/workspace"); err != nil {
+		t.Fatalf("start parent Job %s: %v", jobID, err)
+	}
+}
+
 func TestCreateDelegationPlanPersistsOrderedChildIdentities(t *testing.T) {
 	store := openDelegationStore(t)
+	startDelegationParent(t, store, "parent-1")
 	plan := delegationPlanForStore()
 	records, err := store.CreateDelegationPlan("parent-1", "call-1", plan, map[string]string{
 		"research": "child-job-a",
@@ -65,6 +73,7 @@ func TestCreateDelegationPlanPersistsOrderedChildIdentities(t *testing.T) {
 
 func TestCreateDelegationPlanIsIdempotentForParentToolCall(t *testing.T) {
 	store := openDelegationStore(t)
+	startDelegationParent(t, store, "parent-1")
 	plan := delegationPlanForStore()
 	first, err := store.CreateDelegationPlan("parent-1", "call-1", plan, map[string]string{
 		"research": "stable-a",
@@ -92,6 +101,7 @@ func TestCreateDelegationPlanIsIdempotentForParentToolCall(t *testing.T) {
 
 func TestCreateDelegationPlanRejectsDifferentPlanForSameToolCall(t *testing.T) {
 	store := openDelegationStore(t)
+	startDelegationParent(t, store, "parent-1")
 	plan := delegationPlanForStore()
 	if _, err := store.CreateDelegationPlan("parent-1", "call-1", plan, map[string]string{
 		"research": "child-a",
@@ -110,6 +120,8 @@ func TestCreateDelegationPlanRejectsDifferentPlanForSameToolCall(t *testing.T) {
 
 func TestCreateDelegationPlanRollsBackOnChildIdentityConflict(t *testing.T) {
 	store := openDelegationStore(t)
+	startDelegationParent(t, store, "parent-1")
+		startDelegationParent(t, store, "parent-2")
 	plan := delegationPlanForStore()
 	if _, err := store.CreateDelegationPlan("parent-1", "call-1", plan, map[string]string{
 		"research": "shared-child",
@@ -138,6 +150,7 @@ func TestCreateDelegationPlanRollsBackOnChildIdentityConflict(t *testing.T) {
 
 func TestUpdateDelegationExecutionPersistsValidatedTerminalReport(t *testing.T) {
 	store := openDelegationStore(t)
+	startDelegationParent(t, store, "parent-1")
 	plan := delegationPlanForStore()
 	if _, err := store.CreateDelegationPlan("parent-1", "call-1", plan, map[string]string{
 		"research": "child-a",
@@ -177,6 +190,7 @@ func TestUpdateDelegationExecutionPersistsValidatedTerminalReport(t *testing.T) 
 
 func TestUpdateDelegationExecutionRejectsWrongOwnerAndStatusMismatch(t *testing.T) {
 	store := openDelegationStore(t)
+	startDelegationParent(t, store, "parent-1")
 	plan := delegationPlanForStore()
 	if _, err := store.CreateDelegationPlan("parent-1", "call-1", plan, map[string]string{
 		"research": "child-a",
@@ -214,6 +228,7 @@ func TestUpdateDelegationExecutionRejectsWrongOwnerAndStatusMismatch(t *testing.
 
 func TestUpdateDelegationExecutionMakesTerminalReportImmutable(t *testing.T) {
 	store := openDelegationStore(t)
+	startDelegationParent(t, store, "parent-1")
 	plan := delegationPlanForStore()
 	if _, err := store.CreateDelegationPlan("parent-1", "call-1", plan, map[string]string{
 		"research": "child-a",
@@ -249,6 +264,7 @@ func TestDelegationExecutionsSurviveStoreReopen(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open initial store: %v", err)
 	}
+	startDelegationParent(t, store, "parent-restart")
 	plan := delegationPlanForStore()
 	created, err := store.CreateDelegationPlan("parent-restart", "call-restart", plan, map[string]string{
 		"research": "stable-child-a",
@@ -348,7 +364,7 @@ func TestEnsureDelegatedJobCreatesAndReusesStableChildIdentity(t *testing.T) {
 	}
 }
 
-func TestEnsureDelegatedJobRequiresExistingParent(t *testing.T) {
+func TestCreateDelegationPlanRequiresExistingParent(t *testing.T) {
 	store := openDelegationStore(t)
 	plan := delegation.Plan{
 		Version: delegation.ContractVersion,
@@ -358,18 +374,21 @@ func TestEnsureDelegatedJobRequiresExistingParent(t *testing.T) {
 	}
 	if _, err := store.CreateDelegationPlan("missing-parent", "tool-call-1", plan, map[string]string{
 		"research": "stable-child-job",
-	}); err != nil {
-		t.Fatalf("create delegation plan fixture: %v", err)
+	}); err == nil {
+		t.Fatal("expected delegation plan creation without a parent Job to fail")
 	}
-	if _, _, _, err := store.EnsureDelegatedJob("missing-parent", "tool-call-1", "research"); err == nil {
-		t.Fatal("expected child job creation without a parent job to fail")
+	var plans, tasks, jobs int
+	if err := store.DB.QueryRow(`SELECT COUNT(*) FROM delegation_plans WHERE parent_job='missing-parent'`).Scan(&plans); err != nil {
+		t.Fatal(err)
 	}
-	var count int
-	if err := store.DB.QueryRow(`SELECT COUNT(*) FROM jobs WHERE id='stable-child-job'`).Scan(&count); err != nil {
-		t.Fatalf("count child job rows: %v", err)
+	if err := store.DB.QueryRow(`SELECT COUNT(*) FROM delegation_tasks WHERE parent_job='missing-parent'`).Scan(&tasks); err != nil {
+		t.Fatal(err)
 	}
-	if count != 0 {
-		t.Fatalf("failed ensure created %d child job rows, want zero", count)
+	if err := store.DB.QueryRow(`SELECT COUNT(*) FROM jobs WHERE id='stable-child-job'`).Scan(&jobs); err != nil {
+		t.Fatal(err)
+	}
+	if plans != 0 || tasks != 0 || jobs != 0 {
+		t.Fatalf("missing-parent attempt left orphan rows: plans=%d tasks=%d jobs=%d", plans, tasks, jobs)
 	}
 }
 
@@ -423,6 +442,7 @@ func TestEnsureDelegatedJobReturnsTerminalJobWithoutRecreatingIt(t *testing.T) {
 
 func TestCreateDelegationPlanRejectsCycleBeforePersistence(t *testing.T) {
 	store := openDelegationStore(t)
+	startDelegationParent(t, store, "parent-job")
 	plan := delegation.Plan{
 		Version: delegation.ContractVersion,
 		Tasks: []delegation.Task{
@@ -489,6 +509,7 @@ func TestIsDelegatedChildJob(t *testing.T) {
 
 func TestUpdateDelegationExecutionRejectsSuccessOrFailureBeforeChildStarts(t *testing.T) {
 	store := openDelegationStore(t)
+	startDelegationParent(t, store, "parent-1")
 	plan := delegationPlanForStore()
 	if _, err := store.CreateDelegationPlan("parent-1", "call-1", plan, map[string]string{
 		"research": "child-a",
