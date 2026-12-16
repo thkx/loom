@@ -2038,3 +2038,14 @@ Added `Store.SearchArtifactMemory(ctx, workspaceID, query, limit)` on PR #126. I
 Added tests for typed provenance, absence of synthetic SessionEvent identifiers, workspace isolation, policy revocation, missing workspace rejection, and cancelled contexts. Code commits: `b65b65d7623b254096ef40c5c878c0acea6f9ff1` and `b43bcb4ece8f90a5d761bab3fd50bd01737b9aff`. This slice is committed to the PR #126 branch but **not yet CI-validated**; no test pass is claimed for these commits.
 
 Not implemented yet: mixed-source rank merge, wiring Artifact hits into Agent `memory_search`, and mixed-source retrieval evaluation. The next step is exact-head CI for this query API; only after it passes should mixed-source assembly begin.
+
+
+## 6.76 Mixed-source Memory retrieval (2026-12-16)
+
+After the Artifact query API exact-head checks passed on `b43bcb4ece8f90a5d761bab3fd50bd01737b9aff` (Standard CI and Executor Host Runtime both SUCCESS), the SQLite `MemorySearcher.Search` adapter was extended to query SessionEvent and explicitly opted-in Artifact evidence in parallel sequence and merge the two independently ranked result sets using Reciprocal Rank Fusion (RRF, constant 60). Raw BM25 scores from separate FTS corpora are not compared directly. Results are deterministically ordered by fused score, evidence time, then typed source key; the requested result limit is applied after fusion.
+
+Typed evidence and source-specific provenance are retained. Artifact hits do not acquire EventID, SessionID, JobID, sequence, event kind, or adjacent SessionEvent context. Added mixed-source tests for both evidence kinds, workspace isolation, output limit, provenance, and Artifact policy revocation.
+
+Code commits on PR #126: `755be619bcdba9c2551db1058d7937c18741bb0d`, `30629baa278129e307926bf2b0471c9fb48ec36c`, `a077e7974682ff2d938e4a9bd3b38d110888f910`. Exact-head CI run `49696945714` and Executor Host Runtime run `49696945751` are pending/in progress; this mixed-source slice is **not yet validated**. Do not mark complete until all exact-head jobs finish.
+
+Next: if exact-head checks pass, inspect and test the complete Agent `memory_search` response path with mixed evidence and confirm SessionEvent-only context expansion remains isolated. Then add a small offline retrieval evaluation across both sources. No PR merge or main-branch changes are authorized.
