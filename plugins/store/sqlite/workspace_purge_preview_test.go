@@ -111,7 +111,6 @@ func TestPreviewWorkspacePurgeRequiresExactNonEmptyWorkspaceID(t *testing.T) {
 	}
 }
 
-
 func TestPreviewWorkspacePurgeCountsDelegationRecordsByParentWorkspace(t *testing.T) {
 	s := openArtifactTestStore(t)
 	if err := s.JobStart("parent-delegation", "coordinate work", "ws-delegation", "/workspace/delegation"); err != nil {
