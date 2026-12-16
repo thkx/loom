@@ -152,6 +152,27 @@ func (s *Store) ExportArtifactArchive(ctx context.Context, workspaceID, workspac
 		return summary, fmt.Errorf("workspace %q contains %d artifact refs without blobs", workspaceID, danglingRefs)
 	}
 
+	// A pruned EventID is exported as opaque provenance. If refs assign that
+	// same historical ID to multiple Jobs, there is no authoritative event left
+	// to resolve the conflict; reject the snapshot instead of emitting an
+	// archive whose provenance records cannot validate every ref on import.
+	var conflictingEventID string
+	err = tx.QueryRowContext(ctx, `SELECT r.event_id
+		FROM artifact_refs r
+		JOIN jobs j ON j.id=r.job_id AND j.workspace_id=r.workspace_id
+		WHERE r.workspace_id=? AND r.event_id IS NOT NULL
+		AND NOT EXISTS (SELECT 1 FROM session_events e WHERE e.id=r.event_id)
+		GROUP BY r.event_id
+		HAVING COUNT(DISTINCT r.job_id)>1
+		ORDER BY r.event_id
+		LIMIT 1`, workspaceID).Scan(&conflictingEventID)
+	if err == nil {
+		return summary, fmt.Errorf("historical event provenance %q is assigned to multiple jobs", conflictingEventID)
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return summary, fmt.Errorf("check historical event provenance ownership: %w", err)
+	}
+
 	hasher := sha256.New()
 	checked := io.MultiWriter(w, hasher)
 	if err := writeArtifactV4Bytes(checked, artifactV4Magic); err != nil {
