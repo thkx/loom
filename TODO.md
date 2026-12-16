@@ -450,5 +450,7 @@ Postgres 实现和 `IdentityProvider` 的 team 实现需要真实 Postgres + Go 
 
 - [x] 在 Artifact V4 导出前检查已被 retention 清理的 EventID 是否被同一 workspace 的多个 Job 声明；存在冲突时拒绝导出，避免生成无法通过自身 preflight 的归档。
 - [x] 新增 `TestExportArtifactArchiveRejectsConflictingPrunedEventProvenance`，覆盖两个 Job 引用同一已清理 EventID 的回归场景。
-- [ ] 等待本次精确 HEAD 的 Standard CI 与 Host Runtime 结果；当前尚未将代码修改标记为自动化验收通过。
-- [ ] P2 继续：检查 purge preview/apply 的并发快照差异、跨 workspace 关联异常与故障注入边界。
+- [ ] 等待 `32107cde` 精确 HEAD 的 Standard CI 与 Host Runtime 结果；上一版测试夹具曾被 CaptureArtifact 的既有所有权校验正确拒绝，现已改为直接模拟历史数据库归属损坏。
+- [x] 审查 purge Preview 使用只读事务维持一次预览内部的一致快照；Apply 使用 BEGIN IMMEDIATE 重新固定 Job ID 集合，Preview 与 Apply 之间允许因新写入而出现数量差异，且 Preview 不作为删除授权。
+- [x] 核对 Apply 的故障注入测试覆盖事务中途失败时所有删除回滚；已有测试覆盖跨 workspace 与 orphan 行不误删。
+- [ ] P2 继续：补齐更深的跨 workspace 关联异常审查，并完成本次精确 HEAD 自动化验收。
