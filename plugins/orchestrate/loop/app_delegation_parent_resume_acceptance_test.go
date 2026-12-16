@@ -165,7 +165,7 @@ func TestParentResumeReconcilesDelegationAndContinuesParent(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"choices": []any{map[string]any{
-				"message": api.Message{Role: "assistant", Content: "Parent resumed and accepted the child result."},
+				"message":       api.Message{Role: "assistant", Content: "Parent resumed and accepted the child result."},
 				"finish_reason": "stop",
 			}},
 			"usage": map[string]int{"prompt_tokens": 10, "completion_tokens": 5},
