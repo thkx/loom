@@ -2233,3 +2233,8 @@ Added `TestEnsureDelegatedJobRollsBackChildWhenExecutionTransitionFails`. It inj
 A final orphan-lineage check found that `CreateDelegationPlan` could persist a plan/task set even when its `parent_job` did not exist. `EnsureDelegatedJob` later rejected child materialization, but the plan itself remained orphaned. The SQLite persistence boundary now checks parent Job existence inside the same transaction before accepting either a new or idempotent plan. The missing-parent regression now asserts that no plan, task, or child Job row is left behind; existing storage fixtures explicitly create their parent Jobs. This makes the parent → plan → task → child identity chain complete from its first durable write.
 
 Code commits: `8f60be0cfadfb04f27bf62b33b56e5fa52514ba8` and `e0914381bacf595235ddcdf393f681ac9ad9daa2`. Exact-head Standard CI `49753235447` is pending and Host Runtime `49753233286` is running for this head; no earlier-head validation is inherited.
+
+
+### §6.86 parent-fixture formatting correction
+
+The first Standard CI attempt for the parent-existence guard (`49753235447`) stopped at gofmt only: one `parent-2` fixture call was indented one tab too far. Vet and race tests were skipped. Corrected in `05b500bbc7151064f99d965a03b918a6b1f2c54f`; exact-head Standard CI and Host Runtime results for this SHA are pending and will be evaluated independently.
