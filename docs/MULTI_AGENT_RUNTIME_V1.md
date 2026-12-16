@@ -169,3 +169,24 @@ The Multi-Agent Runtime remains an integration candidate, not fully accepted. No
 ## Host Runtime retry resolved (2026-12-17)
 
 For Standard CI code head `4c169aedc2d6dcdb6d1be4b251ceb5460ca73dfd`, the previously inconclusive macOS Seatbelt check was retried a third time. Host Runtime run `49843896057` now has both jobs completed successfully: macOS Seatbelt job `153878741693` and Linux Bubblewrap job `153878743309`. The Seatbelt isolation/cancellation step itself completed successfully. This resolves the runner-cancellation uncertainty for this code head; it does not establish live external-provider or real remote side-effecting-service acceptance. The later branch commits `a53b151` and `ddac543` are documentation-only.
+
+## Historical source-branch semantic coverage audit (2026-12-17)
+
+The PR #126 integration candidate was compared against the two historical source branches used by its read-only merge-tree audit:
+
+- PR #106 head `74d05b71c234452317ae533423a0d18894caba72` is an ancestor of the integration candidate; the candidate is 331 commits ahead and 0 commits behind. No source-only commit gap was found for this branch.
+- PR #54 head `158c74cd2254358f90f14c7b26f0dd72aef8ec6b` is not an ancestor of the candidate: the branch has 21 source-only commits. A commit-graph gap alone does not prove code loss, so the 21 commits and their affected files were reviewed semantically rather than cherry-picked.
+
+The 21 PR #54-only commits fall into three behavior groups:
+
+1. **Resume ownership and terminal-state safety** — verify workspace ownership before any recovery mutation; preserve completed/cancelled Job terminal states. Current equivalents are in `App.Resume`, with regression tests `TestResumeRejectsForeignWorkspaceBeforeRecoveryMutation`, `TestResumeCompletedDAGReturnsDurableResultWithoutReexecution`, and `TestResumeCancelledJobDoesNotRestartIt`.
+2. **Steer/reset concurrency and durability** — reject resets that affect running steps; persist reset state atomically; prevent stale Ready snapshots from claiming invalid work; serialize Steer against completion/replan; preserve reset state if persistence fails. The current implementation uses the stronger `ResetPersistently` / `StartStep` / `TransitionAtGeneration` / `FinishIfDone` path. Regression coverage includes `TestSteerDAGRejectsResetWhenAffectedStepIsRunning`, `TestSteerDAGPersistsResetAtomically`, `TestSteerDAGPersistenceFailureRollsBackMemoryAndDatabase`, `TestSteerRejectsWhileAgentCallIsInFlight`, `TestBeginDAGReplanDetectsSteerThatWonFirst`, and the DAG completion/reset barrier tests.
+3. **Generation isolation across replan and recovery** — prevent old session history or late execution results from contaminating a reset/reintroduced Step; preserve generation high-water marks; reconcile unknown attempts against the generation that actually produced them. Current equivalents include SQLite's generation ledger, generation-scoped `SessionIDForStep`, and `recoveryEventGeneration`. Regression coverage includes `TestSavePlanPreservesGenerationWhenStepIDIsRemovedAndReintroduced`, `TestStepSessionIDIsGenerationScopedAndLegacyCompatible`, `TestResolveToolAttemptUsesPriorGenerationAfterSteer`, `TestLateUnknownExecutionBlocksSteeredGeneration`, `TestLateSuccessfulExecutionCannotOverwriteSteeredGeneration`, `TestLateGenericErrorBlocksSteeredGeneration`, and `TestPersistPlanReloadsDurableGenerationAfterReplan`.
+
+Review of the current implementations in `plugins/orchestrate/dag/dag.go`, `plugins/orchestrate/loop/app.go`, `plugins/orchestrate/loop/app_reconcile.go`, and `plugins/store/sqlite/store.go` found the source-branch invariants represented by the current, stricter implementation and regression suite. No missing behavior was identified that justifies cherry-picking the 21 historical commits. This is semantic supersession, not commit ancestry.
+
+P0 source-branch semantic coverage for PR #54 and PR #106 is closed. The original PRs remain untouched; this audit does not merge, close, retarget, or delete either source PR/branch.
+
+Updated acceptance status:
+- [x] P0 historical source-branch semantic coverage audit for PR #54 and PR #106.
+- [ ] P1 live external-provider Parent -> Child -> Parent acceptance and real remote side-effect interruption/reconciliation audit.
