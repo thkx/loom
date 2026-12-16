@@ -2165,3 +2165,18 @@ Code commits: `24034c58d3b16ea3ddd8a1c452b66f45fffd9be2` and `0e87ed0391ffcf711e
 ### §6.83 validation update
 
 The first exact-head run for `0e87ed0391ffcf711e619016a242a1421b7cfceb` stopped at the changed-Go-file gofmt gate due to one extra blank line in the new test; vet, race tests, and builds were skipped. Formatting was corrected in `8c9adf2481f9ce6de624e524622a5cf3c9171a96`. New exact-head runs: CI `49733677297` and Host Runtime `49733677142`, both pending at the time of this update.
+
+
+### §6.84 exact-head validation and Runtime recovery audit (2026-12-16)
+
+The current PR #126 code head `8c9adf2481f9ce6de624e524622a5cf3c9171a96` passed exact-head Standard CI run `49733677297` and Executor Host Runtime run `49733677142`. Standard CI passed all nine jobs, including changed-Go formatting, Vet, the complete race suite, command builds, Chromium browser E2E, merge-tree audit, and all six cross-builds. Host Runtime passed both real Linux Bubblewrap and macOS Seatbelt isolation/cancellation checks.
+
+A follow-up source audit traced the Runtime recovery boundaries without finding a new production defect to patch in this pass:
+
+- Delegation persists its plan before launching children, validates each persisted task against the submitted task definition, and rejects inconsistent terminal execution/report pairs.
+- Each child Job uses the same durable JobLock as direct Resume; the App integration refuses to expose delegation if that lock is unavailable. The lock is acquired before the child Job is made visible and held through child execution and report persistence.
+- A terminal delegation report is reused rather than rerunning the child. If child JobEnd succeeded but report persistence did not, recovery reconstructs the report from the durable JobResult. Contradictory terminal child state is rejected.
+- Partial parallel waves retain completed reports and resume only unfinished tasks; dependency failures are propagated before dependent work is launched.
+- Parent cancellation is checked before scheduling another wave and again after child recovery, before starting new child work.
+
+This audit is source-level review plus the existing regression coverage; it is not a new live-provider or multi-Agent end-to-end acceptance result. No code change was made for this review. PR #126 and PR #112 remain Draft/Open/unmerged; main remains untouched.
