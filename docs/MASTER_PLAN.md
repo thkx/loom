@@ -2204,3 +2204,8 @@ Updated `WorkspacePurgeCounts` and the read-only preview to report delegation pl
 Added regressions for preview attribution, complete parent/child/plan/task deletion, and rollback when a late Job deletion fails after delegation rows have been removed. This closes a real data-retention and workspace-purge consistency gap; it does not change normal delegation execution or terminal report recovery.
 
 Code commits: `195f1bb7b1947b388aebc00152935a3f9709a3a4`, `2861ae84d9b9d461451a1a66c6e222d63acd8feb`, `5b0d2d18067b3209f0813ff2a6bdd9805d671656`, `b7e071d5c93023d4384b454af2c18188fb569bac`, `afd20986e6a207e8d7623d4329c4d315fdb1db61`, `8c6cb0b565fef65860b176e778784efc08cc0d44`, and `012acf7e365538760d87da039e59408e99e72fd3`. Exact-head Standard CI and Host Runtime results are being checked for the current code head; no earlier SHA's result is reused.
+
+
+### §6.86 exact-head validation correction
+
+The first Standard CI run `49751834855` on intermediate code head `012acf7e365538760d87da039e59408e99e72fd3` stopped at the changed-Go-file gofmt gate. The output identified formatting only: struct-field alignment and extra blank lines in the new purge tests. Vet, race tests, and command builds were skipped; this was not a behavioral test failure. Corrected formatting in commits `3c1ac95c898ad44bf1fa08a7ac39707f8205cbe5`, `dc4e88c431484ce0ccacaaa5c9447a2a57460db7`, and `b5bd0e2db09bcbd5408a63fed10876885d16347a`. Exact-head Standard CI run `49752041280` and Host Runtime run `49752041265` are now running for code head `b5bd0e2db09bcbd5408a63fed10876885d16347a`; no previous-head result is reused.
