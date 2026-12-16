@@ -233,7 +233,13 @@ func (s *Store) UpdateDelegationExecution(
 
 	switch delegation.ExecutionStatus(oldStatus) {
 	case delegation.ExecutionPlanned:
-		// A planned task may start or be terminally rejected/cancelled before launch.
+		// A planned task may start, be blocked by a failed prerequisite, or be
+		// cancelled before launch. Success/failure requires a materialized child.
+		if status != delegation.ExecutionRunning &&
+			status != delegation.ExecutionBlocked &&
+			status != delegation.ExecutionCancelled {
+			return fmt.Errorf("delegation task %s cannot transition from planned to %s", taskID, status)
+		}
 	case delegation.ExecutionRunning:
 		// A running task may be re-marked running or transition to a terminal state.
 	case delegation.ExecutionCompleted, delegation.ExecutionFailed, delegation.ExecutionBlocked, delegation.ExecutionCancelled:
@@ -253,10 +259,18 @@ func (s *Store) UpdateDelegationExecution(
 	if terminal {
 		reportValue = reportJSON
 	}
-	if _, err := tx.Exec(`UPDATE delegation_tasks SET status=?,report_json=?,updated_at=?
-		WHERE parent_job=? AND tool_call_id=? AND task_id=?`,
-		string(status), reportValue, now, parentJobID, toolCallID, taskID); err != nil {
+	result, err := tx.Exec(`UPDATE delegation_tasks SET status=?,report_json=?,updated_at=?
+		WHERE parent_job=? AND tool_call_id=? AND task_id=? AND status=?`,
+		string(status), reportValue, now, parentJobID, toolCallID, taskID, oldStatus)
+	if err != nil {
 		return fmt.Errorf("update delegation task %s: %w", taskID, err)
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("inspect delegation task %s transition: %w", taskID, err)
+	}
+	if changed != 1 {
+		return fmt.Errorf("delegation task %s changed concurrently; refusing stale transition from %s", taskID, oldStatus)
 	}
 	return tx.Commit()
 }
