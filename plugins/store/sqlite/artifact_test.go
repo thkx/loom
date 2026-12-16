@@ -923,15 +923,9 @@ func TestExportArtifactArchiveRejectsConflictingPrunedEventProvenance(t *testing
 	}); err != nil {
 		t.Fatal(err)
 	}
-	for _, item := range []struct {
-		refID string
-		jobID string
-	}{
-		{refID: "ref-pruned-owner-a", jobID: "job-pruned-owner-a"},
-		{refID: "ref-pruned-owner-b", jobID: "job-pruned-owner-b"},
-	} {
+	for _, refID := range []string{"ref-pruned-owner-a", "ref-pruned-owner-b"} {
 		if _, err := s.CaptureArtifact(ctx, ArtifactCapture{
-			WorkspaceID: "ws-pruned-conflict", RefID: item.refID, JobID: item.jobID,
+			WorkspaceID: "ws-pruned-conflict", RefID: refID, JobID: "job-pruned-owner-a",
 			EventID: "event-pruned-conflict", SourcePath: "out/result.bin", FileName: "result.bin",
 			Reader: strings.NewReader("artifact payload"), MaxBytes: 1024,
 		}); err != nil {
@@ -939,6 +933,11 @@ func TestExportArtifactArchiveRejectsConflictingPrunedEventProvenance(t *testing
 		}
 	}
 	if _, err := s.DB.Exec("DELETE FROM session_events WHERE id=?", "event-pruned-conflict"); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate a legacy/corrupt ownership mutation after the authoritative
+	// event has been pruned. The public capture API correctly rejects this.
+	if _, err := s.DB.Exec("UPDATE artifact_refs SET job_id=? WHERE id=?", "job-pruned-owner-b", "ref-pruned-owner-b"); err != nil {
 		t.Fatal(err)
 	}
 
