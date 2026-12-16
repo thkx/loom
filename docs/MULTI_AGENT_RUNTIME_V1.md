@@ -62,3 +62,27 @@ Before calling the runtime complete, tests must cover:
 - Exact-head CI plus a real-model end-to-end acceptance run.
 
 CI success alone is not real-model acceptance.
+
+
+## Integration status (2026-12-16)
+
+The integration branch now has a passing scripted OpenAI-compatible HTTP adapter acceptance test:
+
+- `TestRunTaskUsesOpenAICompatibleProviderForMultiAgentDelegation` exercises the real OpenAI-compatible HTTP adapter, router, parent Agent, invocation-scoped `delegate_tasks` tool, SQLite-backed delegation runtime, and two child Agents.
+- The test verifies the parent-only capability is present on the parent request and absent from child requests; both child reports return through the parent tool transcript; and the parent Job, child Jobs, and completed reports are durable.
+- The test server is a local scripted HTTP server. It validates request/response wire behavior and runtime integration, **not** a live external model/provider.
+- Exact-head validation for integration commit `d72bf1584456b1ccf6880593bf26e088d435684d` passed:
+  - Standard CI: https://github.com/thkx/loom/actions/runs/49806860629
+  - Executor Host Runtime (Linux Bubblewrap and macOS Seatbelt): https://github.com/thkx/loom/actions/runs/49806860696
+
+Existing delegation runtime tests additionally cover bounded parallel waves, partial-wave resume without rerunning completed children, stable child identity, dependency blocking, and cancellation boundaries. These deterministic tests are not a substitute for process-kill acceptance against an external side-effecting tool.
+
+### Remaining acceptance work
+
+- [ ] Live external-provider parent -> child -> parent acceptance using an explicitly configured provider/model.
+- [ ] Process-kill/restart acceptance at the child JobEnd-before-report-persistence and all-reports-before-parent-tool-result windows.
+- [ ] Real side-effecting child tool interruption: prove unknown outcomes remain unresolved until operator reconciliation, then resume the same stable child Job.
+- [ ] Parent Resume end-to-end after an interrupted delegation, including reconstruction of the parent-facing report transcript.
+- [ ] Final P0 source-branch semantic coverage audit and P1 real side-effect recovery acceptance.
+
+Do not describe Multi-Agent Runtime V1 as fully accepted until these remaining gates are closed. The current result is a passing scripted HTTP/runtime integration gate plus deterministic recovery-unit coverage.
