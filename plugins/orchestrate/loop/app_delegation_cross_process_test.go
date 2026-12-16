@@ -349,37 +349,59 @@ func TestDelegationUnknownToolOutcomeProcessHelper(t *testing.T) {
 		}
 	case "blocked-parent-resume":
 		lock, err := coord.NewFileLock(dbPath)
-		if err != nil { t.Fatal(err) }
+		if err != nil {
+			t.Fatal(err)
+		}
 		host := recoveryTestHost(t)
 		app := &App{Host: host, Store: store, EventLog: store, JobLock: lock, Sess: session.NewRegistry(), Gate: perm.NewGate(perm.PersonalIdentity())}
 		if _, err := app.Resume(context.Background(), "parent-job"); !errors.Is(err, session.ErrToolOutcomeUnknown) {
 			t.Fatalf("Parent Resume error = %v; want ErrToolOutcomeUnknown", err)
 		}
 		unknown, err := app.ListUnknownToolAttempts(context.Background(), "child-job", "main")
-		if err != nil || len(unknown) != 1 || unknown[0].ID != "side-effect-call" { t.Fatalf("child unresolved attempt = %+v, err=%v", unknown, err) }
+		if err != nil || len(unknown) != 1 || unknown[0].ID != "side-effect-call" {
+			t.Fatalf("child unresolved attempt = %+v, err=%v", unknown, err)
+		}
 		data, err := os.ReadFile(markerPath)
-		if err != nil || string(data) != "effect\n" { t.Fatalf("side-effect marker changed during blocked Parent Resume: %q err=%v", data, err) }
+		if err != nil || string(data) != "effect\n" {
+			t.Fatalf("side-effect marker changed during blocked Parent Resume: %q err=%v", data, err)
+		}
 	case "reconcile-and-resume-child":
 		lock, err := coord.NewFileLock(dbPath)
 		if err != nil { t.Fatal(err) }
 		app, server := newRecoveryTestApp(t, store, lock, "child-model", "child resumed without repeating the side effect")
 		defer server.Close()
-		if err := app.ResolveToolAttempt(context.Background(), "child-job", "main", "side-effect-call", "completed", "verified the durable external-effect marker; the side effect completed before process interruption"); err != nil { t.Fatalf("operator reconciliation: %v", err) }
+		if err := app.ResolveToolAttempt(context.Background(), "child-job", "main", "side-effect-call", "completed", "verified the durable external-effect marker; the side effect completed before process interruption"); err != nil {
+			t.Fatalf("operator reconciliation: %v", err)
+		}
 		got, err := app.Resume(context.Background(), "child-job")
-		if err != nil { t.Fatalf("resume the same Child Job after reconciliation: %v", err) }
-		if got != "child resumed without repeating the side effect" { t.Fatalf("unexpected resumed Child result: %q", got) }
-		if app.callCount() != 1 { t.Fatalf("Child model calls = %d, want one continuation call", app.callCount()) }
+		if err != nil {
+			t.Fatalf("resume the same Child Job after reconciliation: %v", err)
+		}
+		if got != "child resumed without repeating the side effect" {
+			t.Fatalf("unexpected resumed Child result: %q", got)
+		}
+		if app.callCount() != 1 {
+			t.Fatalf("Child model calls = %d, want one continuation call", app.callCount())
+		}
 		data, err := os.ReadFile(markerPath)
-		if err != nil || string(data) != "effect\n" { t.Fatalf("side-effect marker changed during Child Resume: %q err=%v", data, err) }
+		if err != nil || string(data) != "effect\n" {
+			t.Fatalf("side-effect marker changed during Child Resume: %q err=%v", data, err)
+		}
 	case "resume-parent-after-child":
 		lock, err := coord.NewFileLock(dbPath)
 		if err != nil { t.Fatal(err) }
 		app, server := newRecoveryTestApp(t, store, lock, "parent-model", "parent resumed after child reconciliation")
 		defer server.Close()
 		got, err := app.Resume(context.Background(), "parent-job")
-		if err != nil { t.Fatalf("Parent Resume after Child completion: %v", err) }
-		if got != "parent resumed after child reconciliation" { t.Fatalf("unexpected resumed Parent result: %q", got) }
-		if app.callCount() != 1 { t.Fatalf("Parent model calls = %d, want one continuation call", app.callCount()) }
+		if err != nil {
+			t.Fatalf("Parent Resume after Child completion: %v", err)
+		}
+		if got != "parent resumed after child reconciliation" {
+			t.Fatalf("unexpected resumed Parent result: %q", got)
+		}
+		if app.callCount() != 1 {
+			t.Fatalf("Parent model calls = %d, want one continuation call", app.callCount())
+		}
 	default:
 		t.Fatalf("unknown helper phase %q", phase)
 	}
