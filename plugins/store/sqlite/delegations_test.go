@@ -522,3 +522,43 @@ func TestUpdateDelegationExecutionRejectsSuccessOrFailureBeforeChildStarts(t *te
 		})
 	}
 }
+
+
+func TestEnsureDelegatedJobRollsBackChildWhenExecutionTransitionFails(t *testing.T) {
+	store := openDelegationStore(t)
+	if err := store.JobStart("parent-job", "parent task", "workspace-a", "/workspace/a"); err != nil {
+		t.Fatal(err)
+	}
+	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{
+		{ID: "research", Agent: "researcher", Objective: "Research the API behavior."},
+	}}
+	if _, err := store.CreateDelegationPlan("parent-job", "call-1", plan, map[string]string{
+		"research": "stable-child-job",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.Exec(`CREATE TRIGGER reject_delegation_start
+		BEFORE UPDATE OF status ON delegation_tasks
+		WHEN NEW.status = 'running'
+		BEGIN SELECT RAISE(ABORT, 'injected delegation transition failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, _, err := store.EnsureDelegatedJob("parent-job", "call-1", "research"); err == nil {
+		t.Fatal("EnsureDelegatedJob succeeded despite injected execution transition failure")
+	}
+	var childJobs int
+	if err := store.DB.QueryRow("SELECT COUNT(*) FROM jobs WHERE id='stable-child-job'").Scan(&childJobs); err != nil {
+		t.Fatal(err)
+	}
+	if childJobs != 0 {
+		t.Fatalf("failed delegated transition left %d child Job rows, want zero", childJobs)
+	}
+	records, err := store.ListDelegationExecutions("parent-job", "call-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 1 || records[0].Status != delegation.ExecutionPlanned {
+		t.Fatalf("failed delegated transition left inconsistent execution state: %+v", records)
+	}
+}
