@@ -242,3 +242,53 @@ func TestApplyWorkspacePurgeRollsBackAllDeletesOnFailure(t *testing.T) {
 		t.Fatalf("search hits after rollback = %d, want 1", len(hits))
 	}
 }
+
+func TestApplyWorkspacePurgeClearsOnlyWorkspaceArtifactMemoryProjectionAndFTS(t *testing.T) {
+	s := openArtifactTestStore(t)
+	ctx := context.Background()
+	for _, workspace := range []string{"purge-memory-target", "purge-memory-keep"} {
+		ref, err := s.CaptureArtifact(ctx, ArtifactCapture{
+			WorkspaceID: workspace,
+			RefID:       "shared-ref",
+			SourcePath:  "docs/retention.md",
+			FileName:    "retention.md",
+			Reader:      strings.NewReader("workspacepurgeapplyartifactmemorymarker"),
+			MaxBytes:    1024,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SetArtifactMemoryIndexing(ctx, workspace, ref.ID, true, 1); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := s.RebuildArtifactMemoryIndex(ctx, workspace); err != nil || n != 1 {
+			t.Fatalf("rebuild %s: count=%d err=%v", workspace, n, err)
+		}
+	}
+
+	counts, err := s.ApplyWorkspacePurge(ctx, "purge-memory-target")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counts.ArtifactRefs != 1 || counts.ArtifactBlobs != 1 {
+		t.Fatalf("unexpected artifact purge counts: %+v", counts)
+	}
+
+	var count int
+	if err := s.DB.QueryRow(`SELECT count(*) FROM artifact_memory_search_projection
+		WHERE workspace_id='purge-memory-target'`).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("purged workspace projection remains: count=%d err=%v", count, err)
+	}
+	if err := s.DB.QueryRow(`SELECT count(*) FROM artifact_memory_index_policy
+		WHERE workspace_id='purge-memory-target'`).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("purged workspace indexing policy remains: count=%d err=%v", count, err)
+	}
+	if err := s.DB.QueryRow(`SELECT count(*) FROM artifact_memory_search_fts
+		WHERE artifact_memory_search_fts MATCH ?`, "workspacepurgeapplyartifactmemorymarker").Scan(&count); err != nil || count != 1 {
+		t.Fatalf("purge must remove only target FTS postings: remaining=%d err=%v", count, err)
+	}
+	hits, err := s.SearchArtifactMemory(ctx, "purge-memory-keep", "workspacepurgeapplyartifactmemorymarker", 10)
+	if err != nil || len(hits) != 1 {
+		t.Fatalf("other workspace artifact must remain searchable: hits=%d err=%v", len(hits), err)
+	}
+}
