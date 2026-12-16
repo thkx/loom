@@ -33,7 +33,7 @@ func TestSearchFusesSessionEventsAndArtifactEvidence(t *testing.T) {
 	ref, err := store.CaptureArtifact(context.Background(), ArtifactCapture{
 		WorkspaceID: workspace, RefID: "mixed-artifact-ref",
 		SourcePath: "docs/design.md", FileName: "design.md",
-		Reader: strings.NewReader("sharedretrievalmarker artifact evidence"),
+		Reader:   strings.NewReader("sharedretrievalmarker artifact evidence"),
 		MaxBytes: 2048,
 	})
 	if err != nil {
@@ -95,7 +95,7 @@ func TestSearchMixedSourcesHonorsArtifactRevocation(t *testing.T) {
 	ref, err := store.CaptureArtifact(context.Background(), ArtifactCapture{
 		WorkspaceID: workspace, RefID: "revoked-artifact",
 		SourcePath: "docs/revoked.md", FileName: "revoked.md",
-		Reader: strings.NewReader("revokedmixedretrievalmarker"),
+		Reader:   strings.NewReader("revokedmixedretrievalmarker"),
 		MaxBytes: 1024,
 	})
 	if err != nil {
