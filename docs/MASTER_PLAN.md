@@ -2193,3 +2193,14 @@ A further source-level review traced the parent session's interrupted `delegate_
 - Parent Agent reconstruction checks whether the Job is a delegated child before granting parent-only delegation tools, preventing child sessions from inheriting the parent capability.
 
 No production change was justified by this pass. This is source-level lifecycle review, not live-provider or end-to-end multi-Agent acceptance. Existing exact-head CI evidence remains scoped to code head `8c9adf2481f9ce6de624e524622a5cf3c9171a96`; documentation update is on PR #112 only.
+
+
+## 6.86 Workspace purge removes durable delegation lineage (2026-12-16)
+
+A SQLite lifecycle audit found that `ApplyWorkspacePurge` deleted workspace-owned Jobs and their ordinary dependent rows, but did not delete the associated `delegation_plans` and `delegation_tasks`. Those tables intentionally do not use cascading Job foreign keys because child Job rows may be compacted while a terminal report remains authoritative. That design made explicit workspace cleanup responsible for deleting the delegation rows itself; omitting them left task objectives, reports, and child Job identities behind after the owning workspace was purged.
+
+Updated `WorkspacePurgeCounts` and the read-only preview to report delegation plan/task rows attributable through the parent Job's workspace. `ApplyWorkspacePurge` now deletes those task rows and then their plan rows inside the same `BEGIN IMMEDIATE` transaction, before deleting the workspace Job snapshot. Child Job rows are already included in the workspace Job snapshot because delegated children inherit the parent's workspace. The cleanup remains exact-workspace scoped; unrelated workspace delegation records are preserved.
+
+Added regressions for preview attribution, complete parent/child/plan/task deletion, and rollback when a late Job deletion fails after delegation rows have been removed. This closes a real data-retention and workspace-purge consistency gap; it does not change normal delegation execution or terminal report recovery.
+
+Code commits: `195f1bb7b1947b388aebc00152935a3f9709a3a4`, `2861ae84d9b9d461451a1a66c6e222d63acd8feb`, `5b0d2d18067b3209f0813ff2a6bdd9805d671656`, `b7e071d5c93023d4384b454af2c18188fb569bac`, `afd20986e6a207e8d7623d4329c4d315fdb1db61`, `8c6cb0b565fef65860b176e778784efc08cc0d44`, and `012acf7e365538760d87da039e59408e99e72fd3`. Exact-head Standard CI and Host Runtime results are being checked for the current code head; no earlier SHA's result is reused.
