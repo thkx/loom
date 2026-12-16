@@ -108,3 +108,29 @@ func TestPreviewWorkspacePurgeRequiresExactNonEmptyWorkspaceID(t *testing.T) {
 		}
 	}
 }
+
+
+func TestPreviewWorkspacePurgeCountsDelegationRecordsByParentWorkspace(t *testing.T) {
+	s := openArtifactTestStore(t)
+	if err := s.JobStart("parent-delegation", "coordinate work", "ws-delegation", "/workspace/delegation"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.JobStart("parent-other", "other work", "ws-other", "/workspace/other"); err != nil {
+		t.Fatal(err)
+	}
+	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{
+		{ID: "child-task", Agent: "worker", Objective: "perform child work"},
+	}}
+	for _, parent := range []string{"parent-delegation", "parent-other"} {
+		if _, err := s.CreateDelegationPlan(parent, "call-1", plan, map[string]string{"child-task": "child-" + parent}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	preview, err := s.PreviewWorkspacePurge(context.Background(), "ws-delegation")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preview.Counts.DelegationPlans != 1 || preview.Counts.DelegationTasks != 1 {
+		t.Fatalf("workspace delegation counts = %+v, want one plan and one task", preview.Counts)
+	}
+}
