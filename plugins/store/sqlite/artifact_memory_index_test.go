@@ -226,7 +226,6 @@ func TestDeleteWorkspaceArtifactsClearsOnlyWorkspaceMemoryProjectionAndFTS(t *te
 	}
 }
 
-
 func TestArtifactV4ImportDoesNotTransferMemoryIndexOptIn(t *testing.T) {
 	ctx := context.Background()
 	source := openArtifactTestStore(t)
