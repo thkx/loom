@@ -103,3 +103,42 @@ func TestResumeRejectsImportedArchiveWithoutMutatingHistoricalState(t *testing.T
 		t.Fatalf("retention changed historical step status: status=%q err=%v", stepStatus, err)
 	}
 }
+
+
+func TestArchiveJobsRejectToolAttemptInspectionAndReconciliation(t *testing.T) {
+	ctx := context.Background()
+	store, err := sqlite.Open(filepath.Join(t.TempDir(), "archive-tool-reconcile.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	if err := store.JobStart("archive-job", "historical task", "workspace-a", "/workspace-a"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.Exec("UPDATE jobs SET execution_mode='archive' WHERE id=?", "archive-job"); err != nil {
+		t.Fatal(err)
+	}
+	lock := &countingLock{allow: true}
+	app := &App{
+		Store: store, EventLog: store, JobLock: lock,
+		WorkspaceID: "workspace-a", WorkspacePath: "/workspace-a",
+	}
+
+	if _, err := app.ListUnknownToolAttempts(ctx, "archive-job", "main"); err == nil || !strings.Contains(err.Error(), "read-only history") {
+		t.Fatalf("archive tool-attempt inspection should be rejected, got %v", err)
+	}
+	if err := app.ResolveToolAttempt(ctx, "archive-job", "main", "call-1", "not_executed", "historical review"); err == nil || !strings.Contains(err.Error(), "read-only history") {
+		t.Fatalf("archive tool-attempt reconciliation should be rejected, got %v", err)
+	}
+	events, err := store.LoadEvents("archive-job")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 0 {
+		t.Fatalf("archive reconciliation appended events: %+v", events)
+	}
+	if lock.acquireCalls != 1 || lock.releaseCalls != 1 {
+		t.Fatalf("expected reconciliation lock to be released exactly once, got acquire=%d release=%d", lock.acquireCalls, lock.releaseCalls)
+	}
+}
