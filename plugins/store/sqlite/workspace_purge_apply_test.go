@@ -294,7 +294,6 @@ func TestApplyWorkspacePurgeClearsOnlyWorkspaceArtifactMemoryProjectionAndFTS(t 
 	}
 }
 
-
 func TestApplyWorkspacePurgeDeletesDelegationPlansAndTasks(t *testing.T) {
 	s := openArtifactTestStore(t)
 	ctx := context.Background()
@@ -328,8 +327,8 @@ func TestApplyWorkspacePurgeDeletesDelegationPlansAndTasks(t *testing.T) {
 	for table, query := range map[string]string{
 		"delegation_plans": "SELECT COUNT(*) FROM delegation_plans WHERE parent_job='parent-delegation'",
 		"delegation_tasks": "SELECT COUNT(*) FROM delegation_tasks WHERE parent_job='parent-delegation'",
-		"parent job": "SELECT COUNT(*) FROM jobs WHERE id='parent-delegation'",
-		"child job": "SELECT COUNT(*) FROM jobs WHERE id='child-delegation'",
+		"parent job":       "SELECT COUNT(*) FROM jobs WHERE id='parent-delegation'",
+		"child job":        "SELECT COUNT(*) FROM jobs WHERE id='child-delegation'",
 	} {
 		var got int
 		if err := s.DB.QueryRow(query).Scan(&got); err != nil {
