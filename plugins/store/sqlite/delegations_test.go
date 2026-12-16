@@ -225,6 +225,9 @@ func TestUpdateDelegationExecutionMakesTerminalReportImmutable(t *testing.T) {
 		Version: delegation.ContractVersion, TaskID: "research", Agent: "researcher",
 		Status: delegation.ReportCompleted, Summary: "Verified result.",
 	}
+	if err := store.UpdateDelegationExecution("parent-1", "call-1", "research", delegation.ExecutionRunning, nil); err != nil {
+		t.Fatalf("mark child running: %v", err)
+	}
 	if err := store.UpdateDelegationExecution("parent-1", "call-1", "research", delegation.ExecutionCompleted, report); err != nil {
 		t.Fatalf("complete child: %v", err)
 	}
@@ -258,6 +261,10 @@ func TestDelegationExecutionsSurviveStoreReopen(t *testing.T) {
 	report := &delegation.Report{
 		Version: delegation.ContractVersion, TaskID: "research", Agent: "researcher",
 		Status: delegation.ReportCompleted, Summary: "Persisted before process restart.",
+	}
+	if err := store.UpdateDelegationExecution("parent-restart", "call-restart", "research", delegation.ExecutionRunning, nil); err != nil {
+		store.Close()
+		t.Fatalf("mark child running: %v", err)
 	}
 	if err := store.UpdateDelegationExecution("parent-restart", "call-restart", "research", delegation.ExecutionCompleted, report); err != nil {
 		store.Close()
@@ -477,5 +484,42 @@ func TestIsDelegatedChildJob(t *testing.T) {
 	isChild, err = store.IsDelegatedChildJob("ordinary")
 	if err != nil || isChild {
 		t.Fatalf("ordinary Job classification = %v, err=%v; want false", isChild, err)
+	}
+}
+
+
+func TestUpdateDelegationExecutionRejectsSuccessOrFailureBeforeChildStarts(t *testing.T) {
+	store := openDelegationStore(t)
+	plan := delegationPlanForStore()
+	if _, err := store.CreateDelegationPlan("parent-1", "call-1", plan, map[string]string{
+		"research": "child-a",
+		"review":   "child-b",
+	}); err != nil {
+		t.Fatalf("create plan: %v", err)
+	}
+
+	for _, item := range []struct {
+		status delegation.ExecutionStatus
+		report delegation.ReportStatus
+	}{
+		{delegation.ExecutionCompleted, delegation.ReportCompleted},
+		{delegation.ExecutionFailed, delegation.ReportFailed},
+	} {
+		t.Run(string(item.status), func(t *testing.T) {
+			report := &delegation.Report{
+				Version: delegation.ContractVersion, TaskID: "research", Agent: "researcher",
+				Status: item.report, Summary: "impossible pre-start outcome",
+			}
+			if err := store.UpdateDelegationExecution("parent-1", "call-1", "research", item.status, report); err == nil {
+				t.Fatalf("planned child accepted impossible %s outcome", item.status)
+			}
+			records, err := store.ListDelegationExecutions("parent-1", "call-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if records[0].Status != delegation.ExecutionPlanned || records[0].Report != nil {
+				t.Fatalf("rejected transition changed durable state: %+v", records[0])
+			}
+		})
 	}
 }
