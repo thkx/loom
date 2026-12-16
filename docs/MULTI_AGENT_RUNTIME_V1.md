@@ -106,3 +106,13 @@ Next recovery tests should use a real temporary SQLite store and durable EventLo
 3. A child has an unresolved side-effecting tool attempt; Parent Resume must remain blocked, operator reconciliation must resolve that child event, and a subsequent Resume must reuse the same child Job ID.
 
 These tests should be added at the App/SQLite acceptance boundary. Do not change production recovery code unless a test demonstrates a reproducible invariant violation. Live external-provider and real side-effecting-tool acceptance remain separate gates.
+
+
+## Exact-head refresh after recovery review (2026-12-16)
+
+The current PR #126 head is `ef09f6be127496dd61a64aa3c2e4dd8cb03fe967`. This is a documentation-only commit; its parent code head is `d72bf1584456b1ccf6880593bf26e088d435684d`. The earlier subsection above naming `fad30e61` as current is historical and superseded by this refresh.
+
+- Standard CI run `49808886980`: SUCCESS on exact head `ef09f6b`.
+- Executor Host Runtime run `49808886812`: Linux Bubblewrap SUCCESS; macOS Seatbelt was CANCELLED by the runner, so the aggregate run initially reported failure. The cancelled Seatbelt job was explicitly re-run; its result is pending. This is not evidence of a Seatbelt code failure.
+- Source review confirms the current App-level recovery path is present, but the checked-in OpenAI-compatible acceptance test exercises only uninterrupted execution. No App + SQLite + EventLog process-kill acceptance test has yet been added. The three crash-window tests listed above remain open.
+- No production change was made during this refresh. The next implementation step remains the first App/SQLite recovery test, beginning with terminal Child JobResult present but delegation report absent, then the parent tool-result gap and unresolved child side-effect case.
