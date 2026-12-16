@@ -92,7 +92,8 @@ func (a *Agent) RunHistory(ctx context.Context, sess *Session, msgs []api.Messag
 	// 只记最后一条 user 消息（通常是 Run 拼的那条任务描述；refine 这类直接传完整历史
 	// 进来的调用方，msgs 的最后一条也应该是 user 角色的任务/修改意见），不是把整个
 	// msgs 都当成"初始输入"记一遍——系统消息和之前轮次的消息不是"这次调用的输入"。
-	if len(msgs) > 0 && msgs[len(msgs)-1].Role == "user" {
+	_, resumedHistory := eventlog.ResumeHistoryFrom(ctx)
+	if !resumedHistory && len(msgs) > 0 && msgs[len(msgs)-1].Role == "user" {
 		if err := a.Log.LogUserInput(ctx, msgs[len(msgs)-1].Content, "queue"); err != nil {
 			return "", fmt.Errorf("log user input: %w", err)
 		}
