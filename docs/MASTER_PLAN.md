@@ -2049,3 +2049,6 @@ Typed evidence and source-specific provenance are retained. Artifact hits do not
 Code commits on PR #126: `755be619bcdba9c2551db1058d7937c18741bb0d`, `30629baa278129e307926bf2b0471c9fb48ec36c`, `a077e7974682ff2d938e4a9bd3b38d110888f910`. Exact-head CI run `49696945714` and Executor Host Runtime run `49696945751` are pending/in progress; this mixed-source slice is **not yet validated**. Do not mark complete until all exact-head jobs finish.
 
 Next: if exact-head checks pass, inspect and test the complete Agent `memory_search` response path with mixed evidence and confirm SessionEvent-only context expansion remains isolated. Then add a small offline retrieval evaluation across both sources. No PR merge or main-branch changes are authorized.
+
+
+Validation correction for mixed-source phase: first exact-head run `49696945714` stopped at the changed-Go-file formatting gate; it did not reach Vet or tests. The failure was formatting-only (comment indentation and gofmt field alignment), not a test or implementation failure. Corrected in commits `d82bd97548fa303d6b23cc77530e5a12f4eab430` and `0bd36170eb9227504e954f9d096828d8ce3b4d09`. New exact-head CI run `49697174422` and Host Runtime run `49697174484` are queued. Mixed-source validation remains pending.
