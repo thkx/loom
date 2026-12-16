@@ -17,8 +17,8 @@ type WorkspacePurgeCounts struct {
 	Decisions     int64
 	Events        int64
 	SessionEvents int64
-	ArtifactRefs  int64
-	ArtifactBlobs int64
+	ArtifactRefs    int64
+	ArtifactBlobs   int64
 	DelegationPlans int64
 	DelegationTasks int64
 }
