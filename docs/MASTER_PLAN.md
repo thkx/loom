@@ -2052,3 +2052,6 @@ Next: if exact-head checks pass, inspect and test the complete Agent `memory_sea
 
 
 Validation correction for mixed-source phase: first exact-head run `49696945714` stopped at the changed-Go-file formatting gate; it did not reach Vet or tests. The failure was formatting-only (comment indentation and gofmt field alignment), not a test or implementation failure. Corrected in commits `d82bd97548fa303d6b23cc77530e5a12f4eab430` and `0bd36170eb9227504e954f9d096828d8ce3b4d09`. New exact-head CI run `49697174422` and Host Runtime run `49697174484` are queued. Mixed-source validation remains pending.
+
+
+Second formatting retry: run `49697174422` also stopped at the gofmt gate because grouped fields in a composite literal required canonical alignment. Corrected in `2092101ee57f56f324401d0816280c304eb15565`. New exact-head Standard CI run `49697283733` and Host Runtime run `49697283754` are pending. No code tests have run on the corrected exact head yet.
