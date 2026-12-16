@@ -135,3 +135,9 @@ Updated acceptance status:
 - [ ] Live external-provider Parent -> Child -> Parent acceptance and final P0/P1 audits.
 
 No production code change was justified by this review. The next code acceptance target is the public Parent `Resume` path over the same durable fixture, followed by the unresolved-child-side-effect path. Do not equate the passing scripted HTTP test or these deterministic SQLite recovery tests with live-provider/process-kill acceptance.
+
+## Public Parent Resume acceptance test added (2026-12-16)
+
+Added `plugins/orchestrate/loop/app_delegation_parent_resume_acceptance_test.go` with `TestParentResumeReconcilesDelegationAndContinuesParent`. Unlike the lower-level reconciliation tests, this fixture calls the public `App.Resume` entry point against a real temporary SQLite store and a local scripted OpenAI-compatible HTTP server. It seeds a running parent, a durable delegation plan, a stable terminal child JobResult, and an unresolved parent `delegate_tasks` attempt with no child report.
+
+The acceptance assertions require Resume to reconstruct the child report before parent replay, send the structured report back to the parent model, continue the parent turn to a final answer, mark the parent Job done, preserve the original child Job ID, and make zero child model calls / create no replacement child Job. The test is deterministic and exercises the public Resume + SQLite + EventLog + OpenAI-compatible adapter path; it is not live external-provider acceptance or an OS-level process-kill test. CI for the new test commit is pending at the time of this note.
