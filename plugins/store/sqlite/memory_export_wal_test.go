@@ -79,21 +79,21 @@ func TestSlowMemoryExportWriterExtendsWALReadSnapshot(t *testing.T) {
 	// commit must not appear in this export's snapshot, and the active snapshot
 	// must prevent PASSIVE checkpointing from advancing through every frame.
 	if err := writerStore.JobStart("job-during-export", "concurrent job", "workspace-slow-export", "/work/slow-export"); err != nil {
-		close(slowWriter.release)
+		releaseWriter()
 		t.Fatalf("create concurrent job: %v", err)
 	}
 
 	var busy, logFrames, checkpointedFrames int
 	if err := writerStore.DB.QueryRow("PRAGMA wal_checkpoint(PASSIVE)").Scan(&busy, &logFrames, &checkpointedFrames); err != nil {
-		close(slowWriter.release)
+		releaseWriter()
 		t.Fatalf("passive checkpoint during slow export: %v", err)
 	}
 	if logFrames <= checkpointedFrames {
-		close(slowWriter.release)
+		releaseWriter()
 		t.Fatalf("expected slow export reader to retain WAL frames: busy=%d log=%d checkpointed=%d", busy, logFrames, checkpointedFrames)
 	}
 
-	close(slowWriter.release)
+	releaseWriter()
 	select {
 	case result := <-done:
 		if result.err != nil {
