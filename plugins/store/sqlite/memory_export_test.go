@@ -15,6 +15,22 @@ import (
 	"github.com/thkx/loom/kernel/eventlog"
 )
 
+type cancelAfterLinesWriter struct {
+	buffer   bytes.Buffer
+	cancel   context.CancelFunc
+	lines    int
+	cancelAt int
+}
+
+func (w *cancelAfterLinesWriter) Write(p []byte) (int, error) {
+	n, err := w.buffer.Write(p)
+	w.lines += strings.Count(string(p), "\n")
+	if w.lines >= w.cancelAt {
+		w.cancel()
+	}
+	return n, err
+}
+
 func TestExportWorkspaceWritesOnlySelectedWorkspace(t *testing.T) {
 	store, err := Open(filepath.Join(t.TempDir(), "export.db"))
 	if err != nil {
@@ -287,5 +303,32 @@ func TestExportWorkspaceRejectsNilOrCanceledContext(t *testing.T) {
 	cancel()
 	if _, err := store.ExportWorkspace(ctx, "workspace-a", "/work/a", &bytes.Buffer{}); err != context.Canceled {
 		t.Fatalf("expected canceled export context, got %v", err)
+	}
+}
+
+func TestExportWorkspaceStopsBetweenRecordsWhenCanceled(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "export-cancel-between-records.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	for _, id := range []string{"job-cancel-first", "job-cancel-second"} {
+		if err := store.JobStart(id, "task "+id, "workspace-cancel", "/work/cancel"); err != nil {
+			t.Fatalf("create job %s: %v", id, err)
+		}
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	writer := &cancelAfterLinesWriter{cancel: cancel, cancelAt: 2}
+	if _, err := store.ExportWorkspace(ctx, "workspace-cancel", "/work/cancel", writer); err != context.Canceled {
+		t.Fatalf("expected cancellation between records, got %v", err)
+	}
+	if writer.lines != 2 || strings.Count(writer.buffer.String(), "\n") != 2 {
+		t.Fatalf("export continued after cancellation: lines=%d output=%q", writer.lines, writer.buffer.String())
+	}
+	if strings.Contains(writer.buffer.String(), "job-cancel-second") || strings.Contains(writer.buffer.String(), "checksum") {
+		t.Fatalf("canceled export emitted later records or a success checksum: %q", writer.buffer.String())
 	}
 }
