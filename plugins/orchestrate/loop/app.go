@@ -15,6 +15,7 @@ package loop
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	mathrand "math/rand"
 	"os"
@@ -176,8 +177,7 @@ func (a *App) runSingleAgent(parent context.Context, agentName, task string) (st
 		ag, err = a.buildAgent(agentName, jobID)
 	}
 	if err != nil {
-		a.Store.JobEnd(jobID, "failed", 0, nil, err.Error())
-		return "", err
+		return "", a.finishJob(jobID, "failed", 0, nil, err)
 	}
 
 	start := time.Now()
@@ -186,10 +186,11 @@ func (a *App) runSingleAgent(parent context.Context, agentName, task string) (st
 	_ = time.Since(start)
 
 	if err != nil {
-		a.Store.JobEnd(jobID, "failed", spent, nil, err.Error())
+		return "", a.finishJob(jobID, "failed", spent, nil, err)
+	}
+	if err := a.finishJob(jobID, "done", spent, out, nil); err != nil {
 		return "", err
 	}
-	a.Store.JobEnd(jobID, "done", spent, out, "")
 	return out, nil
 }
 
@@ -209,8 +210,7 @@ func (a *App) runDAG(parent context.Context, task string) (string, error) {
 
 	d, err := a.Plan.Plan(ctx, jobID, task)
 	if err != nil {
-		a.Store.JobEnd(jobID, "failed", 0, nil, err.Error())
-		return "", err
+		return "", a.finishJob(jobID, "failed", 0, nil, err)
 	}
 	a.trackDAG(jobID, d)
 	defer a.untrackDAG(jobID)
@@ -218,10 +218,11 @@ func (a *App) runDAG(parent context.Context, task string) (string, error) {
 	out, err := a.execWithReplan(ctx, d, task)
 	spent := a.sessionSpent()
 	if err != nil {
-		a.Store.JobEnd(jobID, "failed", spent, nil, err.Error())
+		return "", a.finishJob(jobID, "failed", spent, nil, err)
+	}
+	if err := a.finishJob(jobID, "done", spent, out, nil); err != nil {
 		return "", err
 	}
-	a.Store.JobEnd(jobID, "done", spent, out, "")
 	return out, nil
 }
 
@@ -354,11 +355,29 @@ func (a *App) Resume(parent context.Context, jobID string) (string, error) {
 
 	out, err := a.execWithReplan(ctx, d, task)
 	if err != nil {
-		a.Store.JobEnd(jobID, "failed", 0, nil, err.Error())
+		return "", a.finishJob(jobID, "failed", 0, nil, err)
+	}
+	if err := a.finishJob(jobID, "done", 0, out, nil); err != nil {
 		return "", err
 	}
-	a.Store.JobEnd(jobID, "done", 0, out, "")
 	return out, nil
+}
+
+// finishJob persists a terminal job state and never hides a persistence failure.
+// When execution and persistence both fail, errors.Join preserves both causes for callers.
+func (a *App) finishJob(jobID, status string, spent float64, result any, executionErr error) error {
+	errMsg := ""
+	if executionErr != nil {
+		errMsg = executionErr.Error()
+	}
+	if persistErr := a.Store.JobEnd(jobID, status, spent, result, errMsg); persistErr != nil {
+		persistErr = fmt.Errorf("persist job %s terminal status %q: %w", jobID, status, persistErr)
+		if executionErr != nil {
+			return errors.Join(executionErr, persistErr)
+		}
+		return persistErr
+	}
+	return executionErr
 }
 
 // ---------------- 内部辅助 ----------------
