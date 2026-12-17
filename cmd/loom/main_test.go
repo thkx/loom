@@ -533,3 +533,98 @@ func TestResolveWorkspaceCanonicalizesSymlinkAndTreatsMoveAsNewIdentity(t *testi
 		t.Fatalf("moved workspace unexpectedly retained path-derived identity %q", movedID)
 	}
 }
+
+
+func TestSQLiteBackupRestorePreservesWorkspaceIdentityAndFiles(t *testing.T) {
+	root := t.TempDir()
+	workspace := filepath.Join(root, "workspace")
+	if err := os.Mkdir(workspace, 0o700); err != nil {
+		t.Fatalf("create workspace: %v", err)
+	}
+	markerPath := filepath.Join(workspace, "deliverable.txt")
+	if err := os.WriteFile(markerPath, []byte("workspace snapshot marker"), 0o600); err != nil {
+		t.Fatalf("write workspace marker: %v", err)
+	}
+
+	workspacePath, workspaceID, err := resolveWorkspace(workspace)
+	if err != nil {
+		t.Fatalf("resolve workspace identity: %v", err)
+	}
+	dbPath := filepath.Join(root, "loom.db")
+	backupPath := filepath.Join(root, "restore-point", "loom.db")
+	if err := os.Mkdir(filepath.Dir(backupPath), 0o700); err != nil {
+		t.Fatalf("create backup directory: %v", err)
+	}
+
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open source database: %v", err)
+	}
+	if err := store.JobStart("restore-drill-job", "verify restored workspace lineage", workspaceID, workspacePath); err != nil {
+		t.Fatalf("create source Job: %v", err)
+	}
+	if err := store.BackupTo(context.Background(), backupPath); err != nil {
+		t.Fatalf("create online backup: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close source database before restore: %v", err)
+	}
+
+	// Simulate an operator restoring the database snapshot to its original
+	// configured path while keeping the matching workspace files in place.
+	oldDBPath := filepath.Join(root, "loom.before-restore.db")
+	if err := os.Rename(dbPath, oldDBPath); err != nil {
+		t.Fatalf("move old database aside: %v", err)
+	}
+	if err := os.Rename(backupPath, dbPath); err != nil {
+		t.Fatalf("publish restored database at original path: %v", err)
+	}
+
+	restored, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open restored database: %v", err)
+	}
+	defer restored.Close()
+
+	restoredWorkspaceID, restoredWorkspacePath, err := restored.JobWorkspace("restore-drill-job")
+	if err != nil {
+		t.Fatalf("read restored Job workspace identity: %v", err)
+	}
+	if restoredWorkspaceID != workspaceID || restoredWorkspacePath != workspacePath {
+		t.Fatalf("restored Job workspace identity = (%q, %q), want (%q, %q)",
+			restoredWorkspaceID, restoredWorkspacePath, workspaceID, workspacePath)
+	}
+	task, err := restored.JobTask("restore-drill-job")
+	if err != nil {
+		t.Fatalf("read restored Job task: %v", err)
+	}
+	if task != "verify restored workspace lineage" {
+		t.Fatalf("restored Job task = %q", task)
+	}
+	marker, err := os.ReadFile(markerPath)
+	if err != nil {
+		t.Fatalf("read restored workspace file: %v", err)
+	}
+	if string(marker) != "workspace snapshot marker" {
+		t.Fatalf("workspace marker = %q", marker)
+	}
+
+	var integrity string
+	if err := restored.DB.QueryRow("PRAGMA integrity_check").Scan(&integrity); err != nil {
+		t.Fatalf("check restored database integrity: %v", err)
+	}
+	if integrity != "ok" {
+		t.Fatalf("restored database integrity_check = %q", integrity)
+	}
+	rows, err := restored.DB.Query("PRAGMA foreign_key_check")
+	if err != nil {
+		t.Fatalf("check restored database foreign keys: %v", err)
+	}
+	defer rows.Close()
+	if rows.Next() {
+		t.Fatal("restored database contains a foreign-key violation")
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("iterate restored foreign-key check: %v", err)
+	}
+}
