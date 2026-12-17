@@ -2461,3 +2461,31 @@ Do not add a generic lock manager as a partial substitute: a process-local mutex
 The deterministic retrieval test has exactly one labelled relevant event per query and uses fixed cutoff `k=3`. Its Precision@3 calculation is therefore `1/3` when the expected event appears and `0` otherwise, even if fewer than three results are returned; Recall@3 is binary for that one relevant event; MRR@3 uses the expected event's reciprocal rank. This matches the evaluation document's stated convention. The test logs aggregate P@3 / Recall@3 / MRR@3, but only enforces Recall@3 = 1.0 as a hard quality assertion; P@3 and MRR@3 are diagnostic output, not acceptance thresholds. Workspace leakage remains a hard failure.
 
 No production code changed in this audit. The retrieval fixture remains a task-derived lexical smoke test, not a labelled private-history benchmark or evidence of semantic retrieval quality.
+
+## 6.96 P2/P3 evaluation execution contract (2026-12-17)
+
+This entry turns the existing P2 retrieval and P3 collaboration gates into an executable acceptance protocol without importing private user history into Git or CI.
+
+### P2: local retrieval evaluation
+
+- The current exporter is an archive/transfer mechanism, not a query-filtered benchmark exporter. Treat any export as sensitive raw history; never attach it to a PR, commit it, or use it as a CI fixture.
+- The first real-history evaluation must be assembled locally from a user-approved, manually minimized and redacted sample. Preserve stable synthetic event IDs and workspace labels, but remove credentials, personal data, client identifiers, and unrelated business content before annotation.
+- Keep query text, relevance labels, and retrieved payloads as separate local files. Label multiple relevant events where appropriate; report macro Recall@1/3/5, Precision@3/5, MRR, empty-result rate, and workspace leakage. Do not reuse the smoke test's one-relevant-event denominator for a multi-relevant labelled set without stating the metric convention.
+- Record a baseline before changing retrieval code. For every miss, identify whether the evidence was absent from the event corpus, removed by redaction, rejected by query construction, or ranked below the cutoff. Only the last two categories justify retrieval algorithm changes; missing capture is an ingestion/lifecycle problem.
+- No private sample is currently present in the repository, and no production retrieval-quality claim is made. P2 remains IN_PROGRESS pending this local evaluation and review of its aggregate results.
+
+### P3: representative collaboration acceptance
+
+Use a small, user-approved task set with explicit acceptance criteria and classify each task by write ownership before running it:
+
+1. **Read-only parallel tasks:** children may inspect different concerns and return evidence/report references; verify parent aggregation, provenance, unresolved questions, and bounded scheduling.
+2. **Disjoint-path code tasks:** only permit parallel edits when each child owns an explicitly non-overlapping path set; verify changed-file lists and run the integrated test suite after parent review.
+3. **Overlapping-path code tasks:** serialize writers under the current shared-workspace design. Do not interpret successful Job completion as conflict detection or isolation.
+
+For each task, compare delegated execution with a direct single-agent baseline using output acceptance, test outcomes, retries, wall time, token/cost, operator interventions, and changed-file overlap. Include at least one process-restart recovery run. A successful scripted provider test is not a substitute for representative live-provider collaboration.
+
+### Tool idempotency is not workspace ownership
+
+The code pack's `write_file` is marked `Idempotent: true` because repeating the same overwrite request has the same intended file contents in the absence of intervening writers. This flag does not serialize distinct writes, detect stale content, protect against lost updates, or isolate child workspaces. With concurrent writers, a replay of an otherwise idempotent request can still overwrite another child's newer change. Keep the existing conservative shared-workspace restriction until write ownership and parent integration are implemented and accepted.
+
+No production code or private user data changed in this audit. P2 remains IN_PROGRESS, P3 remains PARTIAL, and P4 remains NOT STARTED.
