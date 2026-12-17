@@ -28,7 +28,7 @@ type WorkspacePurgeCounts struct {
 // WorkspacePurgeUnattributable reports rows that cannot safely be assigned to
 // a workspace. These counts are database-wide diagnostics, not purge targets.
 type WorkspacePurgeUnattributable struct {
-	JobsWithoutWorkspaceID  int64
+	JobsWithoutWorkspaceID   int64
 	OrphanSteps              int64
 	OrphanFacts              int64
 	NullUsage                int64
