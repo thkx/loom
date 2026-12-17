@@ -2823,20 +2823,36 @@ Next P2 work should be a focused audit of backup failure/publication boundaries 
 
 ## 6.108 Property-based DAG invariant pilot (2026-12-18)
 
-After the automated SQLite backup/restore lineage test passed exact-head CI, a deliberately narrow property-based testing pilot was added to PR #126.
+A deliberately narrow property-based testing pilot was added to PR #126.
 
 - Test-only dependency: `pgregory.net/rapid v1.3.0`; it is not imported by production packages and introduces no production runtime behavior.
-- New test: `plugins/orchestrate/dag/dag_rapid_test.go`, `TestRapidGeneratedDAGInvariants`.
-- Generated graphs contain a guaranteed topological chain plus randomly selected backward-only dependencies, so every generated input is valid by construction while still exploring joins and transitive dependency shapes.
-- Properties checked: valid generated DAGs are accepted; readiness follows the generated topological order; `Downstream` matches a separately computed reachability relation; Reset clears exactly the target and its transitive descendants; adding a back-edge is rejected as a cycle; adding a dangling dependency is rejected.
-- The existing deterministic example/regression tests remain unchanged and continue to provide named, stable cases. Rapid is not being used to replace them or to rewrite production DAG code.
-- Module version and checksums are pinned to v1.3.0. Upstream package documentation identifies Rapid as stable, with automatic shrinking and no dependencies outside the Go standard library; license is MPL-2.0.
+- Test: `plugins/orchestrate/dag/dag_rapid_test.go`, `TestRapidGeneratedDAGInvariants`.
+- Generated graphs use backward-only dependency edges, so inputs are valid DAGs by construction while allowing disconnected nodes, parallel-ready sets, joins, and transitive dependency shapes.
+- Properties checked: generated DAG acceptance; exact `Ready` set against an independent dependency-state calculation after each topological completion; `Downstream` against independent reachability; Reset scope; cycle rejection; and dangling-dependency rejection.
+- Deterministic regression tests remain unchanged. Rapid is not replacing them or changing production DAG code.
+- Module version and checksums are pinned to v1.3.0.
+
+### First exact-head validation
+
+- Code head before the generator-quality correction: `3a059925606168520cad43063165675c7fe98fcd`.
+- Standard CI run `50110187225`: SUCCESS, including formatting, Vet, race tests, command builds, Chromium browser E2E, merge-tree audit, and all six cross-builds.
+- Host Runtime run `50110187194`: Linux Bubblewrap SUCCESS; macOS Seatbelt was still queued at the last observation.
+- Review found that the initial generator forced a chain, making the Ready property too weak to exercise real parallel readiness. The pilot was therefore strengthened before acceptance; the initial green Standard CI is not reused as evidence for the corrected test.
+- No local execution is claimed.
+
+## 6.109 Branching DAG property-test correction (2026-12-18)
+
+The Rapid generator was corrected in PR #126 commit `23708c85bb4c24391b85cfd2b4d1abbfa12213b3`.
+
+- Removed the mandatory chain. Each node may depend on any earlier node, producing valid acyclic graphs with disconnected components and genuinely parallel-ready nodes.
+- At each topological boundary, the test independently derives the complete expected Ready set from dependency completion state and compares membership and cardinality with `DAG.Ready()`.
+- Downstream reachability and Reset scope continue to be checked against independent calculations.
+- Cycle mutation now reverses one generated edge to guarantee a cycle; if a generated graph has no edges, the test injects a self-cycle. Dangling dependency rejection remains covered.
+- This is test-only; production DAG behavior and deterministic tests are unchanged.
 
 ### Validation state
 
-- Code head: `3a059925606168520cad43063165675c7fe98fcd`.
-- Standard CI run `50110187225`: queued/in progress at time of this record; Go checks, browser E2E, merge-tree audit, and cross-builds are not yet accepted.
-- Executor Host Runtime run `50110187194`: queued at time of this record.
-- No local execution is claimed. Do not treat the Rapid pilot as accepted until both exact-head workflows finish successfully.
-
-If the pilot passes and remains inexpensive in CI, the next candidate is a similarly narrow property around Memory import/export round-trip invariants. Do not expand to scheduler state-machine testing or broad dependency adoption until the first two pilots demonstrate clear value.
+- PR #126 exact code head: `23708c85bb4c24391b85cfd2b4d1abbfa12213b3`.
+- The prior SHA's Standard CI and Host Runtime results are not evidence for this corrected head.
+- New exact-head workflows have not yet been observed; do not claim validation until Standard CI and both Linux Bubblewrap/macOS Seatbelt checks pass.
+- PR #126 and PR #112 remain Draft/Open/unmerged on their existing bases; `main` is unchanged.
