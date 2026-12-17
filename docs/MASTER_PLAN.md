@@ -2886,3 +2886,20 @@ A test-only Rapid property pilot was added to PR #126 in commit `8cabc4d0db18f55
 ## 6.112 Memory round-trip property-test helper correction (2026-12-18)
 
 The first Standard CI run for code head `c92c09f636d5410bfc8c1aebd04dc0d3406dba01` reached Vet and failed because the new Rapid callback's `*rapid.T` was passed to a helper requiring `*testing.T`. Formatting, browser E2E, six cross-builds, and merge-tree audit passed; race tests and command builds were skipped after Vet failed. The helper did not need testing APIs, so PR #126 commit `c5b87ef7617d1d9a022d67fdb2e24236a2b557ce` changes it to return records plus an error and leaves failure reporting to the caller's Rapid test context. This is a test-only compatibility fix; no production code changed. Exact-head CI for the correction is pending and must be evaluated independently. The previous SHA's results are not reused. PR #126 and PR #112 remain Draft/Open/unmerged on their existing bases; `main` is unchanged.
+
+
+## 6.113 Empty Workspace Memory Export/Import round-trip boundary (2026-12-18)
+
+PR #126 adds a deterministic zero-record lifecycle test in commit `251a0dd1168a6d825af5d128e10aad4561aac035`.
+
+- Test: `plugins/store/sqlite/memory_empty_roundtrip_test.go`, `TestEmptyWorkspaceMemoryExportImportRoundTrip`.
+- Exercises an empty source Workspace through ExportWorkspace, full archive validation, ImportWorkspace into a distinct destination Workspace ID/path, and a second ExportWorkspace.
+- Asserts zero Jobs/Steps/Events at each stage, a valid V3 checksum archive, the destination Workspace identity in the re-exported header, and zero data records.
+- This closes a gap in the Rapid round-trip pilot, whose generated cases always contained one Job and at least one Step. It does not replace the existing deterministic tests for malformed archives, historical Job status, collisions, or transactional rollback.
+- Test is deterministic and adds no production behavior.
+
+### Validation state
+
+- PR #126 exact code head: `251a0dd1168a6d825af5d128e10aad4561aac035`.
+- Standard CI and Host Runtime workflows had not yet appeared when this entry was written. Exact-head validation is pending; no local execution is claimed.
+- PR #126 and PR #112 remain Draft/Open/unmerged on their existing bases; `main` is unchanged.
