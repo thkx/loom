@@ -2856,3 +2856,21 @@ The Rapid generator was corrected in PR #126 commit `23708c85bb4c24391b85cfd2b4d
 - The prior SHA's Standard CI and Host Runtime results are not evidence for this corrected head.
 - New exact-head workflows have not yet been observed; do not claim validation until Standard CI and both Linux Bubblewrap/macOS Seatbelt checks pass.
 - PR #126 and PR #112 remain Draft/Open/unmerged on their existing bases; `main` is unchanged.
+
+
+## 6.110 Memory Export/Import generated round-trip pilot (2026-12-18)
+
+A test-only Rapid property pilot was added to PR #126 in commit `8cabc4d0db18f559e503123300aba7b080bfcfba`.
+
+- Test: `plugins/store/sqlite/memory_roundtrip_rapid_test.go`, `TestRapidMemoryExportImportRoundTrip`.
+- Generates small acyclic step dependency graphs with optional backward edges, plus varied step input/output values.
+- Exercises the real SQLite path: create source Job/Steps/raw SessionEvents, ExportWorkspace, validate archive, ImportWorkspace into a different Workspace identity/path, then ExportWorkspace again and validate the second archive.
+- Compares all data records after normalizing the intentional import transformations: destination Workspace ID/path and forced `archive` execution mode. Job historical state, Step fields/dependencies, and raw SessionEvent payload/trace/span/timestamps must remain equivalent.
+- Existing deterministic validation, corruption, rollback, cancellation, and V2/V3 compatibility tests remain unchanged.
+- Test-only dependency; no production code changes.
+
+### Validation state
+
+- PR #126 code head: `8cabc4d0db18f559e503123300aba7b080bfcfba`.
+- Standard CI run `50112093402` and Host Runtime run `50112093751` were queued when this entry was written.
+- No local execution is claimed. This pilot is not accepted until the exact-head Standard CI and both Linux Bubblewrap/macOS Seatbelt checks succeed.
