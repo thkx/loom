@@ -2881,3 +2881,8 @@ A test-only Rapid property pilot was added to PR #126 in commit `8cabc4d0db18f55
 - The first CI attempt for commit `8cabc4d0db18f559e503123300aba7b080bfcfba` stopped at the changed-Go-file formatting gate. It identified one gofmt alignment in the new test; Vet and race tests were skipped, so this was not a test-logic result.
 - Corrected the alignment in PR #126 commit `c92c09f636d5410bfc8c1aebd04dc0d3406dba01`.
 - The exact-head Standard CI and Host Runtime workflows for `c92c09f` were queued at the time of this note. No acceptance is claimed until they complete successfully.
+
+
+## 6.112 Memory round-trip property-test helper correction (2026-12-18)
+
+The first Standard CI run for code head `c92c09f636d5410bfc8c1aebd04dc0d3406dba01` reached Vet and failed because the new Rapid callback's `*rapid.T` was passed to a helper requiring `*testing.T`. Formatting, browser E2E, six cross-builds, and merge-tree audit passed; race tests and command builds were skipped after Vet failed. The helper did not need testing APIs, so PR #126 commit `c5b87ef7617d1d9a022d67fdb2e24236a2b557ce` changes it to return records plus an error and leaves failure reporting to the caller's Rapid test context. This is a test-only compatibility fix; no production code changed. Exact-head CI for the correction is pending and must be evaluated independently. The previous SHA's results are not reused. PR #126 and PR #112 remain Draft/Open/unmerged on their existing bases; `main` is unchanged.
