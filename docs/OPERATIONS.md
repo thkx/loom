@@ -127,19 +127,68 @@ Worker 启动后会打印本机 Workspace UI 地址，默认是 http://127.0.0.1
 - 同时备份项目工作区和数据库。数据库记录任务状态，但并不包含工作区的全部文件内容。
 - 恢复时先停止 Loom，再恢复数据库与对应工作区；不要把一个数据库快照和另一个时间点的工作区混用。
 
-## RAW-RAG 工作区导出
+## RAW-RAG 工作区归档与恢复
 
-导出当前工作区的任务、DAG 步骤和原始会话事件：
+Memory JSONL 是**历史迁移格式**，不是完整数据库备份。导出当前工作区的 Jobs、DAG Steps 和原始 SessionEvents：
 
 ```sh
 loom memory export -db loom.db -workdir . -out loom-memory.jsonl
 ```
 
-- workspace 身份使用与 `loom run` 相同的规范化工作目录 SHA-256；只导出该 workspace 的记录，不会合并其他工作区。
-- JSONL v1 包含 header、job、step 和 session_event 记录；FTS5 索引属于派生数据，不导出，可从 raw events 重建。
-- 命令拒绝覆盖已有目标文件；Unix-like 系统新建导出文件权限为 0600。
-- 导出内容包含原始任务描述、模型交互、工具输入/输出和执行记录，可能含源代码或误写入日志的凭据。请把导出文件当作敏感数据保存，不要直接提交到 Git 或上传到公共位置。
-- 当前支持导出，不支持从 JSONL 导入或恢复数据库。
+- 当前导出格式为 V3；导入仍兼容 V2。V3 额外保留 Job 的 source execution mode provenance。
+- 导出只包含由当前规范化 workspace identity 归属的记录，不会合并其他工作区。
+- 导出文件以原始 SessionEvent payload 为内容，可能含提示词、模型请求/响应、工具参数/结果、代码或误写入日志的凭据。SHA-256 trailer 用于发现意外损坏/截断，不提供加密或来源真实性验证。
+- 命令拒绝覆盖已有目标文件；Unix-like 系统新建导出文件权限为 0600。仍应将导出文件放在私有目录中并单独保护。
+- FTS/projection 是派生数据，不导出；导入时会从 raw events 重建脱敏检索 projection。
+- V2/V3 Memory JSONL **不包含** Artifact blobs/refs、Facts、Usage、Decisions、Delegation 状态、工作区文件、模型/API secrets 或外部依赖；不能用它替代 SQLite + workspace 的一致备份。
+
+将历史归档导入一个**已存在且为空的目标工作区**：
+
+```sh
+mkdir -p /path/to/target-workspace
+loom memory import -db loom.db \
+  -workdir /path/to/target-workspace \
+  -in loom-memory.jsonl
+```
+
+- `-workdir` 必须显式指定，目录必须已存在；目标 Workspace 必须没有现存 Jobs。导入会把 Job 归属映射到目标 workspace，不沿用归档源 workspace ID。
+- 所有导入 Job 强制标记为 `execution_mode=archive`。这是历史迁移，不是恢复可执行任务；不要尝试 Resume 导入的 Job。
+- 导入前会校验归档结构、身份、引用、资源上限和 checksum，再在一个 SQLite transaction 中应用；失败时整体回滚。
+- 导入不覆盖已有数据；目标历史范围冲突会拒绝导入。不要为了绕过冲突手工修改 SQLite 身份字段。
+- 当前 CLI 没有 Artifact V4 导出/导入子命令。Artifact V4 是独立的 Store/API 归档合同，不等于 Memory JSONL，也不是完整部署备份。
+
+### 保留与删除
+
+只清理超过截止时间且可安全归属的 SessionEvents（默认 dry-run）：
+
+```sh
+loom memory prune-events -db loom.db -workdir . -before 2026-01-01T00:00:00Z
+loom memory prune-events -db loom.db -workdir . -before 2026-01-01T00:00:00Z -apply
+```
+
+这只删除符合条件的 raw SessionEvents 及其派生检索索引，不删除 Jobs、Steps、Facts、Usage、Artifacts、Delegation 或外部归档。
+
+预览并按 Workspace 删除所有可安全归属的本地记录（默认 dry-run）：
+
+```sh
+loom memory purge-workspace -db loom.db -workdir .
+loom memory purge-workspace -db loom.db -workdir . -apply
+```
+
+Purge 会在事务中删除可归属的 Job/Step/Fact/Usage/Decision/Event/SessionEvent/Delegation/Artifact 数据；无法确认归属的 orphan/NULL 记录会保留。执行前核对 Workspace ID、路径、各类数量和不可归属计数。**Purge 不会删除用户复制的数据库、WAL/SHM 副本、Memory JSONL、Artifact V4 归档、冷备份、云同步副本或其他外部副本；恢复旧备份可能重新引入已删除的数据。** SQLite 行删除也不等于存储介质上的安全擦除。
+
+### Artifact 命令
+
+```sh
+loom artifact capture -workdir . -path path/to/report.md
+loom artifact search -workdir . -query report
+loom artifact read -workdir . -ref <artifact-ref>
+loom artifact memory enable -workdir . -ref <artifact-ref>
+loom artifact memory disable -workdir . -ref <artifact-ref>
+loom artifact memory search -workdir . -query "test failure"
+```
+
+Capture 默认不授权 Memory 索引；只有显式 enable 才建立脱敏检索 projection。Read 会把有大小上限的原始 Artifact 内容写到标准输出，应注意终端记录和管道目标的敏感性。当前 Artifact V4 归档没有对应的 CLI export/import 命令。
 
 ## 检查与升级
 
