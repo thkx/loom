@@ -2297,3 +2297,19 @@ Conclusion: Loom currently has durable task/workspace identity, Git-managed sour
 No Worktree manager, automatic branch/commit policy, merge/conflict resolver, or Job-owned cleanup is being introduced in this pass. Those capabilities should be considered only when real parallel code-editing is an accepted product requirement. A future minimal design must first define ownership and recovery for: (1) Job/Child Job -> isolated path + branch, (2) stable commit/checkpoint identity across Resume, (3) explicit integration into the parent workspace, and (4) safe cleanup that never deletes a shared or still-recoverable workspace. Until then, keep shared-workspace behavior explicit and avoid adding speculative Git orchestration infrastructure.
 
 This is a source-level architecture audit, not a new runtime feature or end-to-end parallel-editing acceptance. PR #126 remains Draft/Open/unmerged on its existing base; this documentation entry is confined to the master-plan branch. No source PR or `main` was modified.
+
+## 6.90 Workspace path identity and recovery/rebind boundary audit (2026-12-17)
+
+A source audit traced Workspace identity from CLI startup through Job persistence, Worker recovery, Resume, and destructive cleanup:
+
+- `resolveWorkspace` converts the supplied path to an absolute path, resolves symlinks when possible, cleans it, and derives `workspace_id` as SHA-256 of that canonical path. The path and ID are therefore location-derived, not a portable project identity.
+- New Jobs persist the resolved Workspace ID/path. Moving or renaming the directory changes the derived ID; starting Loom at the new location therefore selects a different Workspace namespace. Existing Jobs are not silently adopted.
+- Direct Resume validates the Job's stored Workspace ID/path against the App's current Workspace before recovery mutation. Worker recovery independently re-reads Job status and ownership after acquiring its execution lease, then rejects candidates whose Workspace ID or canonical absolute path differs from the Worker's configured root.
+- Workspace purge is explicitly scoped by the derived Workspace ID and takes a fresh Job ownership snapshot inside `BEGIN IMMEDIATE`. It does not infer ownership from a similar directory name or a moved path.
+- No supported Workspace rebind/move operation was found. There is no migration that updates Job ownership, Artifact refs, delegation lineage, Memory projections, or other workspace-scoped records to a new path identity.
+
+Operational consequence: moving a Loom workspace/database pair is not currently a supported transparent Resume operation. Do not work around this by manually rewriting `workspace_id` or `workspace_path` in SQLite; that could split or misattribute Job, Artifact, Memory, and delegation provenance. Preserve the original path for recovery, or treat the moved directory as a separate Workspace until an explicit, transactional rebind design exists.
+
+Decision: keep path-derived identity for the current single-user/local model; do not add a rebind command as a quick path-string update. A future rebind must define whether identity is preserved or re-derived, validate the target root, hold the relevant Job execution locks, update all workspace-owned records atomically, rebuild derived projections, and prove that old/new paths cannot concurrently claim the same recoverable Jobs. Until those semantics and a real migration use case are established, fail-closed rejection is safer than automatic adoption.
+
+This is a source-level audit and documentation-only clarification, not a new migration or feature. PR #126 remains Draft/Open/unmerged on its existing base; this entry is confined to the master-plan branch. No source PR or `main` was modified.
