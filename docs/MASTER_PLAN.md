@@ -2635,3 +2635,35 @@ A follow-up source audit compared cancellation behavior across the Memory JSONL 
 - Artifact V4 provenance cancellation implementation is commit efa54603a5893ce883f668b654c17c1d7f3d0c07; its regression test is commit 117861944e68e365000f94fdd8adc152edc7b4ac. The new exact-head CI is pending and must be checked against the final PR #126 head before acceptance.
 - No local execution is claimed. The new regression is source-reviewed but not yet CI-accepted.
 - Both PRs remain Draft/Open/unmerged on their existing bases. No source PRs were closed, no branches deleted, and main was not modified.
+
+
+## 6.101 SQLite WAL, backup/restore, and workspace-purge operational boundary audit (2026-12-17)
+
+A source audit reviewed SQLite initialization, file permissions, retention, Workspace Purge, and the available CLI entry points at PR #126 code head `117861944e68e365000f94fdd8adc152edc7b4ac`.
+
+### Confirmed database configuration
+
+- `sqlite.Open` enables WAL mode, `busy_timeout=5000`, `synchronous=NORMAL`, and foreign keys through the SQLite DSN. The Go connection pool is limited to one open connection per Store.
+- On non-Windows systems, `Open` chmods the main database file to `0600`, but this happens after schema initialization. The implementation does not chmod the containing directory or explicitly chmod the WAL/SHM sidecars.
+- `store_permissions_test.go` explicitly documents that WAL/SHM sidecar modes follow the process umask (0644 under the default CI umask) and that the containing directory must therefore be private when raw session data is stored. The test verifies sidecar creation and main DB mode; it does not assert sidecar modes.
+- Operational implication: a private database file alone is not a sufficient confidentiality boundary while WAL sidecars exist. Users must keep the database and its sidecars inside a directory inaccessible to other local users. On Windows, the implementation relies on inherited ACLs; it does not establish a restrictive DACL itself.
+
+### Backup and restore inventory
+
+- No supported SQLite backup/restore CLI, Store API, checkpoint command, `VACUUM INTO` flow, or backup registry was found in the current code tree.
+- Memory JSONL V2/V3 export/import is not a database backup: it excludes Artifact blobs/refs, Facts, Usage, Decisions, Delegation state/policy, project files, model/API secrets, and external dependencies. Artifact V4 is a separate Store-level archive stream and is not a full database backup either.
+- Because the live database uses WAL, copying only the main `.db` file while the database is active is not a supported consistent-backup procedure. A future backup feature must use SQLite's online backup API or a documented SQLite-consistent snapshot procedure that accounts for WAL state; it must also define restore validation and sidecar handling.
+- No automatic checkpoint, secure-delete, media-sanitization, or backup-retention policy is implemented by the reviewed paths. Do not infer that closing a Store, pruning events, deleting Artifact Refs, or purging a Workspace securely erases old pages or copies.
+
+### Workspace retention and purge boundary
+
+- `memory prune-events` and `memory purge-workspace` are dry-run by default; permanent deletion requires explicit `-apply`.
+- Workspace Purge obtains a fresh Job ownership snapshot under an immediate writer transaction and deletes only rows attributable to the exact Workspace ID. Orphan/NULL/unattributable rows are intentionally preserved. Artifact refs/blobs are removed workspace-scoped; session-event deletion triggers derived projection/FTS cleanup transactionally.
+- Purge does not remove user-created exports, copied database files, external backups, filesystem snapshots, or old WAL/SHM copies. Restoring a prior database snapshot or importing an old archive can reintroduce data.
+- The existing sidecar permission test and CLI messaging already expose the key operational caveat. No production code change is justified by this audit; changing permissions on an arbitrary caller-owned parent directory would be unsafe, and chmodding transient sidecars once would not prove that future recreated sidecars remain private.
+
+### Decision and follow-up
+
+- Keep the current SQLite-first architecture; do not add a backup subsystem or server database solely to address this audit.
+- Before claiming production-grade backup/restore or secure erasure, define a dedicated operational contract: private DB directory creation/validation, SQLite-consistent backup, restore into a fresh path, integrity check, sidecar lifecycle, retention, and explicit limits on physical erasure.
+- P2 remains IN_PROGRESS. This source audit is not a backup/restore acceptance test, does not claim local execution, and does not change the existing data-erasure caveats. PR #126 remains Draft/Open/unmerged on its existing base; PR #112 remains Draft/Open/unmerged on its existing base. No source PRs were closed, no branches deleted, and `main` was not modified.
