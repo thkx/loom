@@ -203,6 +203,13 @@ The current tool boundary provides useful local evidence but does not yet provid
 
 Therefore the local marker/subprocess acceptance proves that Loom does not repeat the tested local side effect after reconciliation; it does not prove at-most-once behavior against a real remote service. No provider credentials or concrete remote side-effecting integration are configured in this acceptance environment, so no live-provider claim is made.
 
+A further identity-scope check is required before implementing the first provider adapter:
+
+- `api.JobIDFrom` and `api.ToolCallIDFrom` are the only invocation identity values currently exposed to tool functions. The ToolCallID is supplied by the model response; the durable event stream is scoped by a session ID, which can differ across DAG steps/generations under one Job.
+- The existing delegation identity `(parent Job ID, ToolCallID, task ID)` is valid for its persisted parent delegation plan, but it is not proof that `(JobID, ToolCallID)` is globally unique for every tool invocation across all sessions/generations of that Job.
+- Therefore a generic provider adapter must not assume that pair is collision-free. Before a concrete integration is accepted, Loom must either expose a durable, generation/session-scoped invocation identity to the tool context, or prove and enforce an equivalent uniqueness invariant at the persistence boundary. The identity must be replay-stable and must not be regenerated on Resume.
+- The identity contract should be added narrowly at the session/tool boundary and tested across two DAG sessions/generations that deliberately reuse the same model ToolCallID. The resulting provider idempotency keys must differ between distinct invocations and remain identical when the same invocation is resumed.
+
 P1 remains open for two concrete gates:
 1. A real tool integration with a provider-supported idempotency key derived from a stable Loom invocation identity, plus tests proving duplicate requests map to one remote operation.
 2. A provider-specific outcome lookup/reconciliation test covering interruption after the remote operation succeeds but before Loom durably records the result.
