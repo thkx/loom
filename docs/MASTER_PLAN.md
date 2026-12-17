@@ -2748,3 +2748,33 @@ PR #126 added `plugins/store/sqlite/wal_checkpoint_test.go` with `TestLongReadTr
 - Keep SQLite's default auto-checkpoint behavior and `synchronous=NORMAL`; do not add a background checkpoint scheduler, forced truncation, or new database infrastructure without workload measurements.
 - Next P2 acceptance: a controlled slow-writer export test that measures reader lifetime and WAL/checkpoint behavior, followed by an operator restore drill into a fresh database path with matching workspace validation. The existing `BackupTo` API remains a database snapshot primitive, not a full disaster-recovery workflow.
 - PR #126 remains Draft/Open/unmerged on base `test/executor-host-runtime-acceptance`; PR #112 remains Draft/Open/unmerged on base `feat/eventlog-trace-correlation`. No PR was merged or retargeted, and `main` was not modified.
+
+
+## 6.105 Slow Memory Export writer WAL regression and exact-head acceptance (2026-12-18)
+
+PR #126 added `plugins/store/sqlite/memory_export_wal_test.go` with `TestSlowMemoryExportWriterExtendsWALReadSnapshot`.
+
+### Regression coverage
+
+- Opens two independent Store handles against the same file-backed SQLite database and disables automatic checkpointing on the writer handle for a controlled test.
+- Starts a Memory JSONL workspace export and blocks its writer on the first Job record, after the exporter has begun traversing its read snapshot.
+- Commits another Job through the second Store handle while the export writer is blocked.
+- Runs `PRAGMA wal_checkpoint(PASSIVE)` and verifies that not all WAL frames can be checkpointed while the export snapshot remains active.
+- Releases the writer and verifies that the export completes with only the original Job (the concurrent Job is excluded from the established snapshot).
+- Runs PASSIVE checkpoint after export completion and verifies that all remaining frames can be checkpointed.
+
+This is a deterministic integration regression test for snapshot lifetime and checkpoint progress. It is not a throughput benchmark, does not establish a production maximum WAL size, and does not simulate a real network transport. The test does not justify adding an application checkpoint scheduler or forced TRUNCATE policy.
+
+### Exact-head verification
+
+- PR #126 exact code head: `5254b1b0f920ab804322fb112e38a8bc3241a9a9`.
+- Standard CI run `50106357425`: SUCCESS. Go checks (including the configured test/race gate), Chromium browser E2E, PR54/PR106 merge-tree audit, and all six cross-build jobs passed.
+- Executor Host Runtime run `50106357422`: SUCCESS. Real Linux Bubblewrap and macOS Seatbelt jobs both passed.
+- These results apply to the exact head above. No local execution is claimed.
+
+### Decision and remaining work
+
+- The controlled slow-writer regression is now covered and accepted by the exact-head CI and host-runtime workflows.
+- Keep SQLite's default auto-checkpoint behavior and `synchronous=NORMAL`; no background checkpoint scheduler, forced truncation, or new database infrastructure is justified by this test alone.
+- Next P2 acceptance is an operator restore drill into a fresh database path, validating SQLite integrity, foreign keys, restored records, matching workspace files, and the documented failure/rollback boundary. This remains an operational acceptance task, not a reason to claim that `BackupTo` is a complete disaster-recovery system.
+- PR #126 remains Draft/Open/unmerged on base `test/executor-host-runtime-acceptance`; PR #112 remains Draft/Open/unmerged on base `feat/eventlog-trace-correlation`. No PR was merged or retargeted, and `main` was not modified.
