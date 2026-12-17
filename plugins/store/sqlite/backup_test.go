@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestBackupToCreatesConsistentRestorableSnapshot(t *testing.T) {
@@ -50,6 +51,94 @@ func TestBackupToCreatesConsistentRestorableSnapshot(t *testing.T) {
 	}
 	if value != `{"ok":true}` {
 		t.Fatalf("restored fact = %q", value)
+	}
+}
+
+func TestBackupToPreservesTransactionBoundaryDuringConcurrentWrites(t *testing.T) {
+	dir := t.TempDir()
+	sourcePath := filepath.Join(dir, "concurrent.db")
+	source, err := Open(sourcePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Close()
+
+	if _, err := source.DB.Exec(`
+		CREATE TABLE backup_consistency_state (id INTEGER PRIMARY KEY CHECK(id=1), n INTEGER NOT NULL);
+		INSERT INTO backup_consistency_state(id, n) VALUES(1, 0);
+		CREATE TABLE backup_consistency_rows (n INTEGER PRIMARY KEY);
+	`); err != nil {
+		t.Fatal(err)
+	}
+
+	writer, err := Open(sourcePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+
+	started := make(chan struct{})
+	writerDone := make(chan error, 1)
+	go func() {
+		for n := 1; n <= 300; n++ {
+			tx, err := writer.DB.Begin()
+			if err != nil {
+				writerDone <- err
+				return
+			}
+			if _, err := tx.Exec("INSERT INTO backup_consistency_rows(n) VALUES(?)", n); err != nil {
+				_ = tx.Rollback()
+				writerDone <- err
+				return
+			}
+			if _, err := tx.Exec("UPDATE backup_consistency_state SET n=? WHERE id=1", n); err != nil {
+				_ = tx.Rollback()
+				writerDone <- err
+				return
+			}
+			if err := tx.Commit(); err != nil {
+				writerDone <- err
+				return
+			}
+			if n == 1 {
+				close(started)
+			}
+			time.Sleep(time.Millisecond)
+		}
+		writerDone <- nil
+	}()
+
+	<-started
+	backupPath := filepath.Join(dir, "concurrent-snapshot.db")
+	if err := source.BackupTo(context.Background(), backupPath); err != nil {
+		t.Fatalf("BackupTo during concurrent writes: %v", err)
+	}
+	if err := <-writerDone; err != nil {
+		t.Fatalf("concurrent writer: %v", err)
+	}
+
+	restored, err := Open(backupPath)
+	if err != nil {
+		t.Fatalf("open concurrent snapshot: %v", err)
+	}
+	defer restored.Close()
+
+	var stateN, rowCount int
+	if err := restored.DB.QueryRow("SELECT n FROM backup_consistency_state WHERE id=1").Scan(&stateN); err != nil {
+		t.Fatal(err)
+	}
+	if err := restored.DB.QueryRow("SELECT COUNT(*) FROM backup_consistency_rows").Scan(&rowCount); err != nil {
+		t.Fatal(err)
+	}
+	if stateN != rowCount {
+		t.Fatalf("snapshot crossed a transaction boundary: state n=%d, row count=%d", stateN, rowCount)
+	}
+	var maxN int
+	if err := restored.DB.QueryRow("SELECT COALESCE(MAX(n), 0) FROM backup_consistency_rows").Scan(&maxN); err != nil {
+		t.Fatal(err)
+	}
+	if stateN != maxN {
+		t.Fatalf("snapshot state n=%d, max committed row=%d", stateN, maxN)
 	}
 }
 
