@@ -205,10 +205,10 @@ Therefore the local marker/subprocess acceptance proves that Loom does not repea
 
 A further identity-scope check is required before implementing the first provider adapter:
 
-- `api.JobIDFrom` and `api.ToolCallIDFrom` are the only invocation identity values currently exposed to tool functions. The ToolCallID is supplied by the model response; the durable event stream is scoped by a session ID, which can differ across DAG steps/generations under one Job.
-- The existing delegation identity `(parent Job ID, ToolCallID, task ID)` is valid for its persisted parent delegation plan, but it is not proof that `(JobID, ToolCallID)` is globally unique for every tool invocation across all sessions/generations of that Job.
-- Therefore a generic provider adapter must not assume that pair is collision-free. Before a concrete integration is accepted, Loom must either expose a durable, generation/session-scoped invocation identity to the tool context, or prove and enforce an equivalent uniqueness invariant at the persistence boundary. The identity must be replay-stable and must not be regenerated on Resume.
-- The identity contract should be added narrowly at the session/tool boundary and tested across two DAG sessions/generations that deliberately reuse the same model ToolCallID. The resulting provider idempotency keys must differ between distinct invocations and remain identical when the same invocation is resumed.
+- The ToolCallID is supplied by the model response and is not globally unique across all sessions/generations of a Job. The durable event stream is scoped by a session ID, which can differ across DAG steps/generations.
+- The tool context now exposes all three values: `api.JobIDFrom`, `api.SessionIDFrom`, and `api.ToolCallIDFrom`. `kernel/session.Agent.execToolWithValidator` propagates the current durable session ID from the Session used by the event log.
+- Regression `TestExecToolPropagatesJobAndToolCallIdentity` now runs two generation-scoped sessions under the same Job while deliberately reusing the same model ToolCallID; it asserts the tool receives distinct session IDs and the unchanged ToolCallID. This establishes the local identity inputs needed for a provider key, not provider-side idempotency itself.
+- A concrete provider adapter should derive its stable key from the complete invocation scope (at minimum JobID + SessionID + ToolCallID, with workspace/provider operation context where required). The tuple must remain unchanged on Resume for the same invocation and differ for distinct session generations. Provider acceptance must still prove duplicate requests map to one remote operation.
 
 P1 remains open for two concrete gates:
 1. A real tool integration with a provider-supported idempotency key derived from a stable Loom invocation identity, plus tests proving duplicate requests map to one remote operation.
