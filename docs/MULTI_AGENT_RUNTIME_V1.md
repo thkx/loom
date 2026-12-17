@@ -267,3 +267,32 @@ Current remaining acceptance boundaries:
 - [ ] P3: live external-provider Parent -> Child -> Parent quality/behavior acceptance.
 
 Do not infer any of these remaining gates from green CI, local marker tests, or scripted OpenAI-compatible HTTP tests. Keep the current fail-closed recovery semantics until a concrete external provider contract is available.
+
+
+## Exact-head verification and next acceptance boundary (2026-12-17)
+
+The current PR #126 code head at this checkpoint is `3d4a3885df996e656129c565121efe3cc99f05af` (332 commits, 105 changed files). The PR remains Draft/Open/unmerged on base `test/executor-host-runtime-acceptance`.
+
+Exact-head workflows for `3d4a3885` both completed successfully:
+
+- Standard CI run `49956663180`: changed-Go formatting, Vet, full race suite, command builds, Chromium browser E2E, read-only PR #54/#106 merge-tree audit, and all six Darwin/Linux/Windows AMD64/ARM64 cross-builds passed.
+- Executor Host Runtime run `49956663213`: real Linux Bubblewrap and macOS Seatbelt isolation/cancellation checks passed.
+
+The latest Memory regression, `TestMemorySearchKeepsEqualArtifactAndEventIDsAsDistinctEvidence`, verifies that equal raw IDs from different evidence kinds remain distinct, Artifact evidence does not expand adjacent SessionEvents, and the SessionEvent result retains its adjacent context. This closes a specific cross-source identity collision regression; it does not change the broader retrieval-quality boundary.
+
+A targeted integration inventory found the MCP package is a generic protocol client/bridge: `Client.CallTool` forwards a remote tool name and arguments and formats its result. That protocol bridge alone does not supply a provider-specific idempotency key, remote operation lookup, or authoritative reconciliation contract. No concrete remote side-effecting provider acceptance was identified in this inspected path. Therefore do not treat generic MCP connectivity as closing P1, and do not infer remote at-most-once behavior from Loom's local ToolCallID/session identity.
+
+Current acceptance status:
+
+- [x] Exact-head Standard CI and Host Runtime workflows pass on `3d4a3885`.
+- [x] P0 PR #54/#106 semantic coverage audit.
+- [x] P3 local cross-process Child recovery, operator reconciliation, same Child Job reuse, and Parent Resume.
+- [x] Artifact/SessionEvent mixed retrieval implementation and typed-source collision regression.
+- [ ] P1 provider-specific idempotency key and duplicate remote-operation proof.
+- [ ] P1 provider-side outcome lookup/reconciliation after remote success but before local durable result.
+- [ ] P2 labelled real-task retrieval evaluation; encryption/key lifecycle; broader retention/erasure; external-copy responsibility; workspace identity rebind.
+- [ ] P3 live external-provider Parent -> Child -> Parent quality/behavior acceptance.
+
+Next work remains evidence-led: inspect candidate real provider integrations only when a provider contract and safe test environment exist; otherwise preserve fail-closed recovery. For P2, use a user-approved local sample for labelled retrieval evaluation rather than committing private history. Do not add embeddings, a vector database, generic retry, or broad retention infrastructure without evidence and a defined acceptance target.
+
+No production runtime code was changed by this checkpoint. No PR merge, base change, source-PR mutation, branch deletion, or `main` modification was performed.
