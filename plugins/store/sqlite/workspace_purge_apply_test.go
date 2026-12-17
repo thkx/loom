@@ -35,6 +35,20 @@ func TestApplyWorkspacePurgeDeletesOnlyProvenWorkspaceData(t *testing.T) {
 		('job-owned','step-1',2),('job-other','step-1',1)`); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.DB.Exec(`INSERT INTO dag_plans(job,step_count,created_at) VALUES('missing-job',1,1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`INSERT INTO dag_step_generations(job,step_id,generation) VALUES('missing-job','orphan-step',1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`INSERT INTO delegation_plans(parent_job,tool_call_id,version,plan_json,created_at)
+		VALUES('missing-job','orphan-call',1,'{}',1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`INSERT INTO delegation_tasks(parent_job,tool_call_id,task_id,ordinal,child_job,task_json,status,created_at,updated_at)
+		VALUES('missing-job','orphan-call','orphan-task',0,'orphan-child','{}','planned',1,1)`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.DB.Exec(`INSERT INTO facts(job,key,value,version,updated_at) VALUES
 		('job-owned','owned','{}',1,1),('missing-job','orphan','{}',1,1)`); err != nil {
 		t.Fatal(err)
@@ -128,6 +142,10 @@ func TestApplyWorkspacePurgeDeletesOnlyProvenWorkspaceData(t *testing.T) {
 		"empty-prefix raw event": "SELECT COUNT(*) FROM session_events WHERE id='empty-prefix-event'",
 		"other artifact ref":     "SELECT COUNT(*) FROM artifact_refs WHERE workspace_id='ws-other' AND id='other-ref'",
 		"other artifact blob":    "SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id='ws-other'",
+		"orphan DAG plan":        "SELECT COUNT(*) FROM dag_plans WHERE job='missing-job'",
+		"orphan DAG generation":  "SELECT COUNT(*) FROM dag_step_generations WHERE job='missing-job'",
+		"orphan delegation plan": "SELECT COUNT(*) FROM delegation_plans WHERE parent_job='missing-job'",
+		"orphan delegation task": "SELECT COUNT(*) FROM delegation_tasks WHERE parent_job='missing-job'",
 		"global policy":          "SELECT COUNT(*) FROM policy_state WHERE name='global'",
 	} {
 		var count int
