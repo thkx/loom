@@ -2532,8 +2532,11 @@ A source audit traced Memory JSONL V2/V3 and Artifact V4 export/import paths, in
 - Because imported Jobs are forced to `archive`, this does not make imported work automatically executable or bypass Resume's archive-mode guard. It does mean a malformed/corrupt-but-checksummed archive can be accepted as historical data even though its dependency graph could never be accepted as a runtime DAG.
 - Normal plan creation goes through DAG validation, so this is primarily a defensive archive-integrity gap (including protection against externally constructed archives or manually corrupted source databases), not evidence that normal Loom planning emits cycles.
 
-### Decision / acceptance follow-up
+### Decision / implementation
 
-Add cycle validation to Artifact V4 preflight before broadening archive interchange: reject self-loops and multi-node cycles, and add negative import tests proving the destination remains unchanged. Keep imported Jobs archived. Do not change the existing Memory V2/V3 format or add a new archive version for this validation-only hardening.
+- Implemented on the existing PR #126 integration candidate in commits `ede46f3` (Artifact V4 preflight cycle detection) and `c61656a` (focused preflight tests).
+- Preflight now rejects self-loops and multi-step cycles while continuing to accept valid acyclic dependencies. The implementation reuses the existing preflight graph and does not change the archive wire format.
+- Imported Jobs remain forced to `archive`. The new PR #126 CI is pending; do not mark the hardening accepted until the exact head `c61656a938ed8173aaaa0ef72c4f46359f087341` completes its checks.
+- Do not change the existing Memory V2/V3 format or add a new archive version for this validation-only hardening.
 
-This audit did not change production code or exercise a live external provider. P2 remains IN_PROGRESS pending the approved local retrieval evaluation and this narrow Artifact V4 validation hardening; no private session data was copied to Git or CI. PR #126 remains Draft/Open/unmerged on its existing base; PR #112 remains Draft/Open/unmerged on its existing base. No source PRs were closed, no branches deleted, and `main` was not modified.
+This audit and narrow hardening did not use private session data or exercise a live external provider. P2 remains IN_PROGRESS pending the approved local retrieval evaluation and successful CI/acceptance of the Artifact V4 cycle check. PR #126 remains Draft/Open/unmerged on its existing base; PR #112 remains Draft/Open/unmerged on its existing base. No source PRs were closed, no branches deleted, and `main` was not modified.
