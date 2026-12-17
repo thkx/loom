@@ -420,7 +420,6 @@ func TestImportArtifactArchiveRejectsRefToMissingEvent(t *testing.T) {
 	}
 }
 
-
 func addArtifactV4StepsAndRechecksum(t *testing.T, archive []byte, steps []artifactV4Step) []byte {
 	t.Helper()
 	var rebuilt bytes.Buffer
