@@ -103,6 +103,7 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 - Memory Export V2 仍原样导出原始 payload。SHA-256 trailer 只检测意外损坏/截断，不提供加密、访问控制或恶意篡改防护。
 - 模型供应商的 HTTP 认证头不属于 `api.Request`，当前这条日志路径不会主动记录传输层 Authorization header；但消息、工具内容和模型输出本身仍可能带有秘密。
 - 当前权限措施只覆盖 Unix-like 系统的 SQLite 主文件 chmod 0600。针对本次验收，SQLite WAL/SHM 侧文件在默认 CI umask 下实测为 0644；Open 尚未对运行时创建的侧文件实施 owner-only 权限控制，因此敏感数据库必须放在权限受限的父目录中。主文件 chmod 不是静态加密，也不能替代对 WAL/备份/导出文件的独立保护。Windows 权限依赖文件 ACL。
+- **部署要求（Unix-like）**：将数据库放在专用且仅当前用户可访问的目录中（目录权限建议 0700），不要把原始 session 数据库放在其他本地用户可遍历的共享目录。示例：`mkdir -p "$HOME/.local/share/loom" && chmod 700 "$HOME/.local/share/loom"`，并将 `-db` 指向该目录内的文件。该措施同时保护 WAL/SHM 文件名和内容免受其他本地用户通过目录遍历读取；它仍不提供静态加密，也不保护已复制到其他位置的备份/导出。
 
 **实现决策：不在当前原始事件上做不可逆的静默脱敏。** 这会改变 RAW source，损害回放和来源证据。也不把“正则扫描后提示用户”误称为数据保护，因为明文仍会进入 SQLite、FTS 和导出。
 
