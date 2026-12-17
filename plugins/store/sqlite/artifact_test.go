@@ -999,7 +999,6 @@ func TestExportArtifactArchiveRejectsConflictingPrunedEventProvenance(t *testing
 	}
 }
 
-
 func TestEmptyArtifactArchiveImportExportRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	source := openArtifactTestStore(t)
