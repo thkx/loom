@@ -17,6 +17,8 @@ type WorkspacePurgeCounts struct {
 	Decisions       int64
 	Events          int64
 	SessionEvents   int64
+	DAGPlans        int64
+	DAGStepGenerations int64
 	ArtifactRefs    int64
 	ArtifactBlobs   int64
 	DelegationPlans int64
@@ -84,6 +86,8 @@ func (s *Store) PreviewWorkspacePurge(ctx context.Context, workspaceID string) (
 		{`SELECT COUNT(*) FROM decisions d JOIN jobs j ON j.id=d.job WHERE j.workspace_id=?`, &preview.Counts.Decisions},
 		{`SELECT COUNT(*) FROM events e JOIN jobs j ON j.id=e.job WHERE j.workspace_id=?`, &preview.Counts.Events},
 		{`SELECT COUNT(*) FROM session_events e JOIN jobs j ON j.id=` + sessionEventWorkspaceJobIDExpr + ` WHERE j.workspace_id=?`, &preview.Counts.SessionEvents},
+		{`SELECT COUNT(*) FROM dag_plans p JOIN jobs j ON j.id=p.job WHERE j.workspace_id=?`, &preview.Counts.DAGPlans},
+		{`SELECT COUNT(*) FROM dag_step_generations g JOIN jobs j ON j.id=g.job WHERE j.workspace_id=?`, &preview.Counts.DAGStepGenerations},
 		{`SELECT COUNT(*) FROM delegation_plans p JOIN jobs j ON j.id=p.parent_job WHERE j.workspace_id=?`, &preview.Counts.DelegationPlans},
 		{`SELECT COUNT(*) FROM delegation_tasks t JOIN jobs j ON j.id=t.parent_job WHERE j.workspace_id=?`, &preview.Counts.DelegationTasks},
 		{`SELECT COUNT(*) FROM artifact_refs WHERE workspace_id=?`, &preview.Counts.ArtifactRefs},
