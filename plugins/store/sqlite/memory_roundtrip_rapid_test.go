@@ -56,7 +56,7 @@ func TestRapidMemoryExportImportRoundTrip(t *testing.T) {
 			if err := source.AppendEvent(eventlog.Row{
 				ID: fmt.Sprintf("event-%d", i), SessionID: "job-roundtrip:" + stepID,
 				Seq: 0, Kind: "step_result",
-				Time: time.Date(2026, 12, 18, 0, 0, i, 123_000_000, time.UTC),
+				Time:    time.Date(2026, 12, 18, 0, 0, i, 123_000_000, time.UTC),
 				Payload: fmt.Sprintf(`{"step":%d,"raw_token":"secret-%d"}`, i, i),
 				TraceID: "trace-roundtrip", SpanID: fmt.Sprintf("span-%d", i),
 			}); err != nil {
