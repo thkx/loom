@@ -2874,3 +2874,10 @@ A test-only Rapid property pilot was added to PR #126 in commit `8cabc4d0db18f55
 - PR #126 code head: `8cabc4d0db18f559e503123300aba7b080bfcfba`.
 - Standard CI run `50112093402` and Host Runtime run `50112093751` were queued when this entry was written.
 - No local execution is claimed. This pilot is not accepted until the exact-head Standard CI and both Linux Bubblewrap/macOS Seatbelt checks succeed.
+
+
+## 6.111 Memory round-trip pilot formatting correction (2026-12-18)
+
+- The first CI attempt for commit `8cabc4d0db18f559e503123300aba7b080bfcfba` stopped at the changed-Go-file formatting gate. It identified one gofmt alignment in the new test; Vet and race tests were skipped, so this was not a test-logic result.
+- Corrected the alignment in PR #126 commit `c92c09f636d5410bfc8c1aebd04dc0d3406dba01`.
+- The exact-head Standard CI and Host Runtime workflows for `c92c09f` were queued at the time of this note. No acceptance is claimed until they complete successfully.
