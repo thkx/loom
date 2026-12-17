@@ -10,9 +10,9 @@ import (
 func TestWrapToolTreatsExternalMCPOutcomeAsIrreversible(t *testing.T) {
 	p := &Pack{}
 	tool := p.wrapTool(mcp.Exposed{
-		Server: "billing",
-		Tool: "charge",
-		FullName: "billing__charge",
+		Server:      "billing",
+		Tool:        "charge",
+		FullName:    "billing__charge",
 		Description: "Charge a customer",
 	})
 
