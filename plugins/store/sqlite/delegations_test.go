@@ -583,7 +583,6 @@ func TestEnsureDelegatedJobRollsBackChildWhenExecutionTransitionFails(t *testing
 	}
 }
 
-
 func TestOpenEnforcesDelegationTaskForeignKey(t *testing.T) {
 	store := openDelegationStore(t)
 
