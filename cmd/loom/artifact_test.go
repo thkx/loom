@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -130,5 +131,78 @@ func TestArtifactCLICaptureRejectsTraversalAndOversizeFiles(t *testing.T) {
 	}
 	if len(hits) != 0 {
 		t.Fatalf("rejected captures left Artifact refs: %+v", hits)
+	}
+}
+
+
+func TestArtifactCLIReadIsBoundedAndWorkspaceScoped(t *testing.T) {
+	base := t.TempDir()
+	workspaceA := filepath.Join(base, "workspace-a")
+	workspaceB := filepath.Join(base, "workspace-b")
+	if err := os.MkdirAll(workspaceA, 0o700); err != nil {
+		t.Fatalf("create workspace A: %v", err)
+	}
+	if err := os.MkdirAll(workspaceB, 0o700); err != nil {
+		t.Fatalf("create workspace B: %v", err)
+	}
+	dbPath := filepath.Join(base, "loom.db")
+	payload := "bounded artifact payload"
+	if err := os.WriteFile(filepath.Join(workspaceA, "result.txt"), []byte(payload), 0o600); err != nil {
+		t.Fatalf("write source file: %v", err)
+	}
+	if err := cmdArtifact([]string{"capture", "-db", dbPath, "-workdir", workspaceA, "-path", "result.txt"}); err != nil {
+		t.Fatalf("capture artifact: %v", err)
+	}
+	_, workspaceID, err := resolveWorkspace(workspaceA)
+	if err != nil {
+		t.Fatalf("resolve workspace A: %v", err)
+	}
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	hits, err := store.SearchArtifacts(context.Background(), workspaceID, "result.txt", 10)
+	if err != nil {
+		t.Fatalf("search artifact: %v", err)
+	}
+	if len(hits) != 1 {
+		t.Fatalf("artifact hits = %d, want 1", len(hits))
+	}
+	refID := hits[0].Ref.ID
+	if err := store.Close(); err != nil {
+		t.Fatalf("close store: %v", err)
+	}
+
+	if err := cmdArtifact([]string{"read", "-db", dbPath, "-workdir", workspaceA, "-ref", refID, "-max-bytes", "3"}); err == nil {
+		t.Fatal("expected read larger than explicit limit to fail")
+	}
+
+	if err := cmdArtifact([]string{"read", "-db", dbPath, "-workdir", workspaceB, "-ref", refID}); err == nil {
+		t.Fatal("expected cross-workspace read to fail")
+	}
+
+	oldStdout := os.Stdout
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("create stdout pipe: %v", err)
+	}
+	os.Stdout = writer
+	readErr := cmdArtifact([]string{"read", "-db", dbPath, "-workdir", workspaceA, "-ref", refID, "-max-bytes", "1024"})
+	if err := writer.Close(); err != nil {
+		t.Fatalf("close stdout writer: %v", err)
+	}
+	os.Stdout = oldStdout
+	output, pipeErr := io.ReadAll(reader)
+	if err := reader.Close(); err != nil {
+		t.Fatalf("close stdout reader: %v", err)
+	}
+	if pipeErr != nil {
+		t.Fatalf("read captured stdout: %v", pipeErr)
+	}
+	if readErr != nil {
+		t.Fatalf("read artifact through CLI: %v", readErr)
+	}
+	if string(output) != payload {
+		t.Fatalf("CLI read payload = %q, want %q", string(output), payload)
 	}
 }
