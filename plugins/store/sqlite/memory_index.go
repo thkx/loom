@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/thkx/loom/kernel/api"
@@ -224,11 +225,9 @@ func (s *Store) SearchEvents(ctx context.Context, workspaceID, query string, lim
 		THEN substr(e.session_id, 1, instr(e.session_id, ':') - 1)
 		ELSE e.session_id
 	END`
-	matchQuery := trigramMatchQuery(query)
-	var rows *sql.Rows
-	var err error
-	if matchQuery != "" {
-		rows, err = s.DB.QueryContext(ctx, `SELECT e.id, e.session_id, e.seq, e.kind, e.ts, p.payload,
+	strictQuery, relaxedQuery := trigramMatchQueries(query)
+	searchFTS := func(match string) ([]EventSearchHit, error) {
+		rows, err := s.DB.QueryContext(ctx, `SELECT e.id, e.session_id, e.seq, e.kind, e.ts, p.payload,
 			`+jobExpr+`, bm25(session_event_search_fts)
 			FROM session_event_search_fts f
 			JOIN session_event_search_projection p ON p.rowid=f.rowid
@@ -236,24 +235,52 @@ func (s *Store) SearchEvents(ctx context.Context, workspaceID, query string, lim
 			JOIN jobs j ON j.id=`+jobExpr+`
 			WHERE session_event_search_fts MATCH ? AND j.workspace_id=?
 			ORDER BY bm25(session_event_search_fts) ASC
-			LIMIT ?`, matchQuery, workspaceID, limit)
-	} else {
-		// FTS5 trigram requires at least three runes. Preserve useful behavior for
-		// shorter queries with a bounded, workspace-scoped substring scan.
-		rows, err = s.DB.QueryContext(ctx, `SELECT e.id, e.session_id, e.seq, e.kind, e.ts, p.payload,
-			`+jobExpr+`, 0.0
-			FROM session_events e
-			JOIN session_event_search_projection p ON p.event_id=e.id
-			JOIN jobs j ON j.id=`+jobExpr+`
-			WHERE j.workspace_id=? AND instr(p.payload, ?)>0
-			ORDER BY e.ts DESC
-			LIMIT ?`, workspaceID, query, limit)
+			LIMIT ?`, match, workspaceID, limit)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		var hits []EventSearchHit
+		for rows.Next() {
+			var hit EventSearchHit
+			var ts int64
+			if err := rows.Scan(&hit.Event.ID, &hit.Event.SessionID, &hit.Event.Seq, &hit.Event.Kind,
+				&ts, &hit.Event.Payload, &hit.JobID, &hit.Rank); err != nil {
+				return nil, err
+			}
+			hit.Event.Time = time.UnixMilli(ts)
+			hits = append(hits, hit)
+		}
+		return hits, rows.Err()
 	}
+
+	if strictQuery != "" {
+		hits, err := searchFTS(strictQuery)
+		if err != nil {
+			return nil, err
+		}
+		if len(hits) > 0 || relaxedQuery == "" || relaxedQuery == strictQuery {
+			return hits, nil
+		}
+		// A strict AND query is precise but brittle for natural-language
+		// questions. Only broaden to OR when it produces no evidence at all.
+		return searchFTS(relaxedQuery)
+	}
+
+	// FTS5 trigram requires at least three runes. If no searchable terms remain,
+	// preserve useful behavior with a bounded, workspace-scoped substring scan.
+	rows, err := s.DB.QueryContext(ctx, `SELECT e.id, e.session_id, e.seq, e.kind, e.ts, p.payload,
+		`+jobExpr+`, 0.0
+		FROM session_events e
+		JOIN session_event_search_projection p ON p.event_id=e.id
+		JOIN jobs j ON j.id=`+jobExpr+`
+		WHERE j.workspace_id=? AND instr(p.payload, ?)>0
+		ORDER BY e.ts DESC
+		LIMIT ?`, workspaceID, query, limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-
 	var hits []EventSearchHit
 	for rows.Next() {
 		var hit EventSearchHit
@@ -269,19 +296,124 @@ func (s *Store) SearchEvents(ctx context.Context, workspaceID, query string, lim
 }
 
 func trigramMatchQuery(query string) string {
-	terms := strings.Fields(query)
+	strict, _ := trigramMatchQueries(query)
+	return strict
+}
+
+// trigramMatchQueries returns a precise AND query and a broader OR fallback.
+// Short stop words and surrounding punctuation are ignored because they add
+// little retrieval value and can make an otherwise useful natural query fail.
+// trigramMatchQueries returns a precise AND query and a bounded pairwise
+// fallback. Whitespace-separated terms work for languages such as English;
+// CJK runs are split into overlapping three-rune terms for queries without
+// spaces, matching SQLite's trigram tokenizer.
+func trigramMatchQueries(query string) (strict, relaxed string) {
+	rawTerms := make([]string, 0, len(strings.Fields(query)))
+	for _, field := range strings.Fields(query) {
+		field = strings.Trim(field, ".,!?;:()[]{}\\\"'\x60，。！？；：、（）")
+		if field == "" {
+			continue
+		}
+		if containsCJK(field) {
+			rawTerms = append(rawTerms, splitCJKQueryTerms(field)...)
+		} else if utf8.RuneCountInString(field) >= 3 {
+			rawTerms = append(rawTerms, field)
+		}
+	}
+
+	seen := make(map[string]struct{}, len(rawTerms))
+	terms := make([]string, 0, len(rawTerms))
+	for _, term := range rawTerms {
+		if utf8.RuneCountInString(term) < 3 {
+			continue
+		}
+		if _, ok := seen[term]; ok {
+			continue
+		}
+		seen[term] = struct{}{}
+		terms = append(terms, term)
+	}
+	// Bound strict and fallback query sizes while sampling across long queries.
+	if len(terms) > 12 {
+		limited := make([]string, 0, 12)
+		for i := 0; i < 12; i++ {
+			index := i * (len(terms) - 1) / 11
+			limited = append(limited, terms[index])
+		}
+		terms = limited
+	}
 	if len(terms) == 0 {
-		return ""
+		return "", ""
 	}
 	quoted := make([]string, 0, len(terms))
 	for _, term := range terms {
-		if utf8.RuneCountInString(term) < 3 {
-			return ""
-		}
-		term = strings.ReplaceAll(term, `"`, `""`)
-		quoted = append(quoted, `"`+term+`"`)
+		quoted = append(quoted, "\""+strings.ReplaceAll(term, "\"", "\"\"")+"\"")
 	}
-	return strings.Join(quoted, " AND ")
+	strict = strings.Join(quoted, " AND ")
+	if len(quoted) < 3 {
+		return strict, strict
+	}
+	// Require at least two distinct terms in the fallback. A plain OR query
+	// is too permissive: one generic word can surface unrelated records.
+	pairs := make([]string, 0, len(quoted)*(len(quoted)-1)/2)
+	for i := 0; i < len(quoted); i++ {
+		for j := i + 1; j < len(quoted); j++ {
+			pairs = append(pairs, "("+quoted[i]+" AND "+quoted[j]+")")
+		}
+	}
+	return strict, strings.Join(pairs, " OR ")
+}
+
+func containsCJK(value string) bool {
+	for _, r := range value {
+		if isCJKRune(r) {
+			return true
+		}
+	}
+	return false
+}
+
+func isCJKRune(r rune) bool {
+	return unicode.Is(unicode.Han, r) ||
+		unicode.Is(unicode.Hiragana, r) ||
+		unicode.Is(unicode.Katakana, r) ||
+		unicode.Is(unicode.Hangul, r)
+}
+
+// splitCJKQueryTerms extracts overlapping trigrams from CJK runs and retains
+// ordinary non-CJK words in mixed-language queries.
+func splitCJKQueryTerms(value string) []string {
+	var terms []string
+	var run []rune
+	var runIsCJK bool
+	flush := func() {
+		if len(run) >= 3 {
+			if runIsCJK {
+				for i := 0; i+3 <= len(run); i++ {
+					terms = append(terms, string(run[i:i+3]))
+				}
+			} else {
+				terms = append(terms, string(run))
+			}
+		}
+		run = nil
+	}
+	for _, r := range value {
+		if unicode.IsPunct(r) || unicode.IsSpace(r) {
+			flush()
+			continue
+		}
+		isCJK := isCJKRune(r)
+		if len(run) > 0 && isCJK != runIsCJK {
+			flush()
+		}
+		if len(run) == 0 {
+			runIsCJK = isCJK
+		}
+		run = append(run, r)
+	}
+	flush()
+	return terms
 }
 
 // Search adapts redacted SQLite search hits to the kernel's workspace-scoped memory interface.
