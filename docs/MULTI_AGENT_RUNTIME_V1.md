@@ -296,3 +296,32 @@ Current acceptance status:
 Next work remains evidence-led: inspect candidate real provider integrations only when a provider contract and safe test environment exist; otherwise preserve fail-closed recovery. For P2, use a user-approved local sample for labelled retrieval evaluation rather than committing private history. Do not add embeddings, a vector database, generic retry, or broad retention infrastructure without evidence and a defined acceptance target.
 
 No production runtime code was changed by this checkpoint. No PR merge, base change, source-PR mutation, branch deletion, or `main` modification was performed.
+
+
+## Exact-head verification and provider-integration inventory (2026-12-17)
+
+The current integration candidate head before this documentation-only checkpoint is `b11ed01e00b189df824a7818bf5fede3584a809a` on `integration/runtime-artifact-v1-stack` (PR #126, Draft/Open/unmerged; base remains `test/executor-host-runtime-acceptance`).
+
+Exact-head verification is complete:
+- Standard CI run `49975281908`: SUCCESS — changed-Go formatting, Vet, full `go test -race ./...`, command builds, Chromium onboarding E2E, read-only PR #54/#106 merge-tree audit, and six Darwin/Linux/Windows AMD64/ARM64 cross-builds.
+- Executor Host Runtime run `49975281780`: SUCCESS — real Linux Bubblewrap and macOS Seatbelt acceptance.
+- The Artifact CLI vertical slice is included in this exact-head validation. Its tests cover bounded reads, cross-workspace read denial, purge dry-run behavior, explicit apply, and preservation of another workspace's artifacts.
+
+A fresh inventory of the exact candidate tree confirms the integration boundary for P1:
+- The repository's available external-tool pack is `plugins/pack/mcptools`; the underlying `plugins/mcp` client exposes generic `ListTools` / `CallTool` protocol forwarding.
+- The inspected MCP adapter forwards remote tool names and arguments. It does not define a provider idempotency-key contract, remote operation lookup, or authoritative reconciliation API.
+- The other inspected packs are Loom-native code, files, general, memory, and research capabilities; no concrete remote side-effecting provider adapter with those guarantees was identified in this candidate tree.
+- The model provider package (`plugins/model/openai`) is an LLM transport, not a remote business-side-effect integration.
+
+Therefore P1 remains blocked on selecting a real provider integration and a safe provider-backed test environment. Do not infer remote at-most-once behavior from MCP transport, local ToolCallID/session identity, scripted HTTP tests, or green CI. Keep unknown outcomes fail-closed and require operator reconciliation; do not add generic retries based only on `Tool.Idempotent`.
+
+Updated acceptance status:
+- [x] P0 #54/#106 semantic coverage and isolated merge-tree audit.
+- [x] P2 Artifact CLI capture/search/read and explicit Memory opt-in/revoke vertical slice; exact-head CI green.
+- [x] P3 local cross-process Child recovery, operator reconciliation, same Child Job reuse, and Parent Resume.
+- [ ] P1 provider-supported idempotency key and duplicate remote-operation proof.
+- [ ] P1 provider-side outcome lookup/reconciliation after remote success but before Loom durably records the result.
+- [ ] P2 labelled real-task retrieval evaluation, at-rest encryption/key lifecycle, broader retention/erasure, external-copy responsibility, and workspace identity rebind.
+- [ ] P3 live external-provider Parent -> Child -> Parent quality/behavior acceptance.
+
+No production runtime code was changed by this checkpoint. PR #126 remains Draft/Open/unmerged on its existing base; no source PR was modified, no branch was deleted, and `main` was not changed.
