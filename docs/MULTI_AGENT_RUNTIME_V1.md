@@ -245,3 +245,25 @@ Updated acceptance status:
 - [ ] P3 live external-provider Parent -> Child -> Parent acceptance.
 
 PR #126 remains a draft integration candidate. No merge, base change, source-PR mutation, or `main` modification was performed.
+
+## Latest exact-head verification and scope refresh (2026-12-17)
+
+The current PR #126 candidate code head is `8b83375e74fa7748add4262ea68bad84b68b8db8`. The PR remains Draft/Open/unmerged, with base `test/executor-host-runtime-acceptance`; no source PR or `main` branch was changed.
+
+Exact-head workflows for this SHA are green:
+
+- Standard CI run `49955057185`: Go formatting, Vet, full race suite, command builds, Chromium browser E2E, PR #54/#106 read-only merge-tree audit, and all six Darwin/Linux/Windows AMD64/ARM64 cross-builds passed.
+- Executor Host Runtime run `49955057113`: real macOS Seatbelt and Linux Bubblewrap isolation/cancellation checks passed.
+
+The P3 process-boundary recovery path is now covered by `TestDelegationRecoveryUsesDurableChildResultAcrossProcesses` and `TestDelegationUnknownToolOutcomeReconcilesAndResumesSameChildAcrossProcesses`. The latter uses independent OS processes, durable SQLite state, a local side-effect marker, operator reconciliation, same-child Resume, and final Parent Resume. This closes the local process-restart acceptance path; it does not prove a remote service's idempotency or outcome lookup.
+
+The Artifact-to-Memory mixed retrieval path is also present: `Store.Search` combines workspace-scoped SessionEvent and explicitly opted-in Artifact projections using reciprocal-rank fusion. Typed source IDs/provenance are retained, Artifact evidence is not expanded as a synthetic SessionEvent, and revocation/workspace isolation are tested. `memory_mixed_retrieval_eval_test.go` is a deterministic synthetic smoke test, not a labelled evaluation over real user-approved histories.
+
+Current remaining acceptance boundaries:
+
+- [ ] P1: concrete remote provider adapter with provider-supported idempotency key and provider-side duplicate-operation proof.
+- [ ] P1: provider-specific remote outcome lookup/reconciliation after remote success but before Loom records the result.
+- [ ] P2: real-task labelled retrieval evaluation; encryption/key lifecycle; broader retention/erasure orchestration; external-copy deletion responsibility; workspace identity rebind after directory move.
+- [ ] P3: live external-provider Parent -> Child -> Parent quality/behavior acceptance.
+
+Do not infer any of these remaining gates from green CI, local marker tests, or scripted OpenAI-compatible HTTP tests. Keep the current fail-closed recovery semantics until a concrete external provider contract is available.
