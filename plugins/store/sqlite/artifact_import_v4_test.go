@@ -419,3 +419,119 @@ func TestImportArtifactArchiveRejectsRefToMissingEvent(t *testing.T) {
 		}
 	}
 }
+
+
+func addArtifactV4StepsAndRechecksum(t *testing.T, archive []byte, steps []artifactV4Step) []byte {
+	t.Helper()
+	var rebuilt bytes.Buffer
+	rebuilt.Write(archive[:len(artifactV4Magic)])
+	offset := len(artifactV4Magic)
+	inserted := false
+	writeFrame := func(record artifactV4Envelope, payload []byte) {
+		t.Helper()
+		metadata, err := json.Marshal(record)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var metadataLength [4]byte
+		binary.BigEndian.PutUint32(metadataLength[:], uint32(len(metadata)))
+		rebuilt.Write(metadataLength[:])
+		rebuilt.Write(metadata)
+		var payloadLength [8]byte
+		binary.BigEndian.PutUint64(payloadLength[:], uint64(len(payload)))
+		rebuilt.Write(payloadLength[:])
+		rebuilt.Write(payload)
+	}
+	for {
+		if offset+4 > len(archive) {
+			t.Fatal("truncated Artifact V4 fixture")
+		}
+		metadataLength := binary.BigEndian.Uint32(archive[offset : offset+4])
+		if metadataLength == artifactV4TrailerMarker {
+			digest := sha256.Sum256(rebuilt.Bytes())
+			var marker [4]byte
+			binary.BigEndian.PutUint32(marker[:], artifactV4TrailerMarker)
+			rebuilt.Write(marker[:])
+			rebuilt.Write(digest[:])
+			return rebuilt.Bytes()
+		}
+		frameStart := offset
+		metadataStart := offset + 4
+		metadataEnd := metadataStart + int(metadataLength)
+		if metadataEnd+8 > len(archive) {
+			t.Fatal("truncated Artifact V4 fixture metadata")
+		}
+		payloadLength := binary.BigEndian.Uint64(archive[metadataEnd : metadataEnd+8])
+		payloadStart := metadataEnd + 8
+		payloadEnd := payloadStart + int(payloadLength)
+		if payloadEnd > len(archive) {
+			t.Fatal("truncated Artifact V4 fixture payload")
+		}
+		var record artifactV4Envelope
+		if err := decodeMemoryImportJSON(archive[metadataStart:metadataEnd], &record); err != nil {
+			t.Fatal(err)
+		}
+		rebuilt.Write(archive[frameStart:payloadEnd])
+		if record.Type == "job" && !inserted {
+			for _, step := range steps {
+				stepCopy := step
+				writeFrame(artifactV4Envelope{Type: "step", Step: &stepCopy}, nil)
+			}
+			inserted = true
+		}
+		offset = payloadEnd
+	}
+}
+
+func TestImportArtifactArchiveRejectsCyclicStepsBeforeDestinationMutation(t *testing.T) {
+	cases := []struct {
+		name  string
+		steps []artifactV4Step
+	}{
+		{
+			name: "self-loop",
+			steps: []artifactV4Step{
+				{JobID: "reader-job", StepID: "a", Input: "a", Status: "pending", DependsOn: []string{"a"}},
+			},
+		},
+		{
+			name: "multi-step-cycle",
+			steps: []artifactV4Step{
+				{JobID: "reader-job", StepID: "a", Input: "a", Status: "pending", DependsOn: []string{"b"}},
+				{JobID: "reader-job", StepID: "b", Input: "b", Status: "pending", DependsOn: []string{"a"}},
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			archive := addArtifactV4StepsAndRechecksum(t, makeArtifactV4ReaderArchive(t), tc.steps)
+			destination := openArtifactTestStore(t)
+			if _, err := destination.ImportArtifactArchive(
+				context.Background(), bytes.NewReader(archive), "destination-ws", "/destination",
+				testArtifactV4ImportLimits(),
+			); err == nil || !strings.Contains(err.Error(), "dependency cycle") {
+				t.Fatalf("expected cyclic dependency archive to be rejected, got %v", err)
+			}
+
+			checks := []struct {
+				query string
+				value *int
+			}{
+				{"SELECT COUNT(*) FROM jobs WHERE workspace_id='destination-ws'", new(int)},
+				{"SELECT COUNT(*) FROM steps s JOIN jobs j ON j.id=s.job WHERE j.workspace_id='destination-ws'", new(int)},
+				{"SELECT COUNT(*) FROM session_events WHERE session_id='reader-job'", new(int)},
+				{"SELECT COUNT(*) FROM session_event_search_projection WHERE session_id='reader-job'", new(int)},
+				{"SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id='destination-ws'", new(int)},
+				{"SELECT COUNT(*) FROM artifact_refs WHERE workspace_id='destination-ws'", new(int)},
+			}
+			for _, check := range checks {
+				if err := destination.DB.QueryRow(check.query).Scan(check.value); err != nil {
+					t.Fatal(err)
+				}
+				if *check.value != 0 {
+					t.Fatalf("rejected cyclic archive mutated destination: query=%q count=%d", check.query, *check.value)
+				}
+			}
+		})
+	}
+}
