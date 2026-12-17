@@ -2667,3 +2667,29 @@ A source audit reviewed SQLite initialization, file permissions, retention, Work
 - Keep the current SQLite-first architecture; do not add a backup subsystem or server database solely to address this audit.
 - Before claiming production-grade backup/restore or secure erasure, define a dedicated operational contract: private DB directory creation/validation, SQLite-consistent backup, restore into a fresh path, integrity check, sidecar lifecycle, retention, and explicit limits on physical erasure.
 - P2 remains IN_PROGRESS. This source audit is not a backup/restore acceptance test, does not claim local execution, and does not change the existing data-erasure caveats. PR #126 remains Draft/Open/unmerged on its existing base; PR #112 remains Draft/Open/unmerged on its existing base. No source PRs were closed, no branches deleted, and `main` was not modified.
+
+
+## 6.102 SQLite WAL durability and checkpoint behavior audit (2026-12-17)
+
+Follow-up source review of `plugins/store/sqlite/store.go` and the existing export transaction boundaries:
+
+### Durability contract
+
+- The SQLite DSN explicitly selects WAL mode and `synchronous=NORMAL`; it does not configure `synchronous=FULL`, `wal_autocheckpoint`, or a custom checkpoint policy.
+- Under SQLite WAL semantics, `synchronous=NORMAL` preserves database consistency across power loss, but transactions committed since the most recent WAL sync/checkpoint may be lost after power failure. It is therefore not equivalent to a guarantee that every acknowledged commit survives sudden power loss.
+- This is a durability/performance trade-off, not evidence of a source bug. Do not silently change to FULL without measuring the write-latency impact and defining the product's durability promise.
+
+### Checkpoint and WAL growth
+
+- No application-owned `PRAGMA wal_checkpoint`, `wal_autocheckpoint`, checkpoint scheduler, or WAL-size monitoring path was found in the reviewed source tree. SQLite's built-in default auto-checkpoint behavior therefore remains in effect; Loom does not currently expose an operational checkpoint contract.
+- Long-lived read transactions can prevent a checkpoint from fully resetting/truncating WAL frames that are still needed by an active reader. The Artifact V4 and Memory JSONL exporters intentionally use a consistent read transaction while traversing their snapshot. This is correct for consistency, but a slow/blocked export over a large database can extend the reader lifetime and contribute to WAL growth.
+- Exporters release the read transaction before writing the final checksum/trailer. This bounds the read snapshot to the DB traversal, but does not make the overall streaming destination atomic.
+- A single-connection `database/sql` pool serializes operations through one Store handle; it does not by itself prevent another process/Store from holding a read snapshot or prevent WAL growth.
+
+### Decision
+
+- Keep `synchronous=NORMAL` for now; no evidence currently justifies changing the durability/performance contract.
+- Do not add a background checkpoint goroutine or automatic truncate checkpoint without measurements and multi-process coordination analysis. A forced truncate checkpoint can block or fail to complete while readers are active.
+- Future observability should report WAL size and checkpoint results, and a supported backup flow should use SQLite's online backup API or a validated consistent snapshot. Neither exists today.
+- Add a stress/acceptance test only when a reproducible checkpoint starvation or unbounded WAL-growth failure is demonstrated; current evidence is a documented operational risk, not a reproduced defect.
+- No production code was changed in this audit. No local execution is claimed. P2 remains IN_PROGRESS.
