@@ -101,7 +101,7 @@ func TestPreviewWorkspacePurgeReportsOwnedAndUnattributableRowsReadOnly(t *testi
 	}
 	diagnostics := WorkspacePurgeUnattributable{
 		JobsWithoutWorkspaceID: 1,
-		OrphanFacts: 1, NullUsage: 1, OrphanUsage: 1,
+		OrphanFacts:            1, NullUsage: 1, OrphanUsage: 1,
 		NullDecisions: 1, OrphanDecisions: 1,
 		NullEvents: 1, OrphanEvents: 1,
 		EmptyPrefixSessionEvents: 1, OrphanSessionEvents: 1,
