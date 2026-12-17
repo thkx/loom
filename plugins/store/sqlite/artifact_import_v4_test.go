@@ -536,7 +536,6 @@ func TestImportArtifactArchiveRejectsCyclicStepsBeforeDestinationMutation(t *tes
 	}
 }
 
-
 func TestImportArtifactArchiveConcurrentSameDestinationIsAtomic(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "concurrent-artifact-import.db")
 	first, err := Open(dbPath)
