@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -532,5 +533,75 @@ func TestImportArtifactArchiveRejectsCyclicStepsBeforeDestinationMutation(t *tes
 				}
 			}
 		})
+	}
+}
+
+
+func TestImportArtifactArchiveConcurrentSameDestinationIsAtomic(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "concurrent-artifact-import.db")
+	first, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("open first store: %v", err)
+	}
+	defer first.Close()
+	second, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("open second store: %v", err)
+	}
+	defer second.Close()
+
+	archive := makeArtifactV4ReaderArchive(t)
+	start := make(chan struct{})
+	type result struct {
+		summary ArtifactExportSummary
+		err     error
+	}
+	results := make(chan result, 2)
+	importArchive := func(store *Store) {
+		<-start
+		summary, err := store.ImportArtifactArchive(
+			context.Background(), bytes.NewReader(archive), "destination-ws", "/destination",
+			testArtifactV4ImportLimits(),
+		)
+		results <- result{summary: summary, err: err}
+	}
+	go importArchive(first)
+	go importArchive(second)
+	close(start)
+
+	successes := 0
+	for range 2 {
+		got := <-results
+		if got.err == nil {
+			successes++
+			if got.summary != (ArtifactExportSummary{Jobs: 1, Events: 1, Blobs: 1, Refs: 1}) {
+				t.Fatalf("successful import returned unexpected summary: %+v", got.summary)
+			}
+		}
+	}
+	if successes != 1 {
+		t.Fatalf("expected exactly one import to win, got %d successes", successes)
+	}
+
+	var jobs, steps, events, projections, blobs, refs int
+	checks := []struct {
+		query string
+		value *int
+	}{
+		{"SELECT COUNT(*) FROM jobs WHERE workspace_id=?", &jobs},
+		{"SELECT COUNT(*) FROM steps s JOIN jobs j ON j.id=s.job WHERE j.workspace_id=?", &steps},
+		{"SELECT COUNT(*) FROM session_events e JOIN jobs j ON j.id=CASE WHEN instr(e.session_id, ':')>0 THEN substr(e.session_id,1,instr(e.session_id,':')-1) ELSE e.session_id END WHERE j.workspace_id=?", &events},
+		{"SELECT COUNT(*) FROM session_event_search_projection p JOIN session_events e ON e.id=p.event_id JOIN jobs j ON j.id=CASE WHEN instr(e.session_id, ':')>0 THEN substr(e.session_id,1,instr(e.session_id,':')-1) ELSE e.session_id END WHERE j.workspace_id=?", &projections},
+		{"SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id=?", &blobs},
+		{"SELECT COUNT(*) FROM artifact_refs WHERE workspace_id=?", &refs},
+	}
+	for _, check := range checks {
+		if err := first.DB.QueryRow(check.query, "destination-ws").Scan(check.value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if jobs != 1 || events != 1 || projections != 1 || blobs != 1 || refs != 1 {
+		t.Fatalf("concurrent import left partial/inconsistent data: jobs=%d steps=%d events=%d projections=%d blobs=%d refs=%d",
+			jobs, steps, events, projections, blobs, refs)
 	}
 }
