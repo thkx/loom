@@ -2568,3 +2568,11 @@ This audit and narrow hardening did not use private session data or exercise a l
 - Exact-head Host Runtime run `50058105013` completed successfully (2/2 jobs): Linux Bubblewrap and macOS Seatbelt.
 - The cyclic-archive end-to-end non-mutation coverage gap is now closed at source/CI level. No claim is made that the test was run locally; GitHub CI is the verification evidence.
 - PR #126 remains Draft/Open/unmerged on base `test/executor-host-runtime-acceptance`; PR #112 remains Draft/Open/unmerged on base `feat/eventlog-trace-correlation`. No source PRs were closed, no branches deleted, and `main` was not modified.
+
+### Artifact V4 concurrent-import atomicity regression — verification in progress (2026-12-17)
+
+- Added `TestImportArtifactArchiveConcurrentSameDestinationIsAtomic` on PR #126 in commit `734e2b5dbfc0645009e3b80edeba5524a73611ac`. It opens two independent SQLite Store instances against the same database file, races imports of the same Artifact V4 archive into one destination workspace, requires exactly one successful import, and checks the persisted Job/Event/projection/Blob/Ref state for completeness.
+- Exact-head Host Runtime run `50060158589` passed. Standard CI run `50060158503` failed only at the changed-Go-file gofmt gate; the diff identified one extra blank line in the new test. Vet, race tests, and build steps were skipped by the workflow after that formatting gate failed.
+- Formatting-only follow-up commit `1bade10c7d1ef2aa8622aaeea8a4a7e85b9a2630` removes that blank line without changing test or production logic. Exact-head Standard CI run `50060578586` is queued and Host Runtime run `50060578596` is in progress; acceptance remains pending until both complete successfully.
+- PR #112 documentation head `200b08bcd1df7a596a125563f0d7bee7772d85bf` passed exact-head CI run `50060072052`. This documentation update is a subsequent commit and requires its own CI result.
+- Both PRs remain Draft/Open/unmerged on their existing bases. No source PRs were closed, no branches deleted, and `main` was not modified.
