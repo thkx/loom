@@ -2379,3 +2379,25 @@ Candidate commits:
 Validation status at audit time: source files were re-read from the exact PR #126 head `ccc946d126760d49dd82f952d78d7b72aa9fe1ee`; the help line and operations section were verified in that tree. Standard CI and Host Runtime CI were running for this exact head at the time of this entry; do not infer success until those exact runs complete. PR #126 remains Draft/Open/unmerged on its existing base. PR #112 remains Draft/Open/unmerged on its existing base. No source PRs were closed, no branches deleted, and `main` was not modified.
 
 Decision: keep P2 IN_PROGRESS only for the labelled, user-approved real-history retrieval evaluation and any concrete failure-driven follow-up. Do not add Artifact V4 CLI commands, a backup service, tombstone overlay, encryption/key management, or embedding infrastructure without a demonstrated requirement.
+
+
+
+## 6.93 MCP external-tool side-effect and recovery classification audit (2026-12-17)
+
+A focused source audit traced the MCP tool adapter into the durable tool-attempt protocol:
+
+- `plugins/pack/mcptools/pack.go` wraps arbitrary third-party MCP tools as Loom `api.Tool` values. The adapter already used explicit `DefaultAction: Confirm` and `Declared: true`, correctly refusing to trust server-provided read-only claims for approval.
+- The wrapper did not set `Irreversible`. Consequently, the durable `tool_attempt_started` event could record a generic MCP call as non-irreversible even though the adapter has no provider-specific knowledge of whether the remote operation writes state, sends a message, charges an account, or triggers another external effect.
+- `kernel/session/loop.go` persists attempt metadata before invoking the tool. If the process exits after invocation but before the result event is durable, recovery must not infer success or absence of a remote side effect. `Idempotent` is also not inferred from a tool name or a server annotation; it requires a provider-specific guarantee.
+
+Correction committed to PR #126:
+- `60a75240` — all generic MCP-wrapped tools now set `Irreversible: true`. This is deliberately conservative: unknown external outcomes cannot enter automatic self-heal/retry paths as if they were safe to repeat.
+- `ec6df65a` — added a regression test asserting MCP tools require explicit confirmation, are marked irreversible, do not claim idempotency, and do not claim read-only semantics.
+
+Decision and limits:
+- Keep `Idempotent` false for generic MCP tools. A future provider adapter may set it only when it can prove a stable remote idempotency-key contract and test duplicate submission against that provider.
+- This metadata correction improves fail-closed recovery classification; it does not make a remote operation idempotent, query its outcome, undo it, or guarantee exactly-once execution.
+- No provider-specific idempotency-key propagation or remote outcome lookup was found in the generic MCP bridge. P1 therefore remains OPEN until a concrete side-effecting provider integration proves duplicate suppression and post-timeout outcome reconciliation.
+- The new regression test and full CI for the exact PR #126 head must pass before treating this correction as validated. No live external provider or credentials were used.
+
+PR #126 remains Draft/Open/unmerged on its existing base. This entry is confined to the master-plan branch; no source PRs were closed, no branches deleted, and `main` was not modified.
