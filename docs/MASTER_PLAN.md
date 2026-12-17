@@ -2903,3 +2903,22 @@ PR #126 adds a deterministic zero-record lifecycle test in commit `251a0dd1168a6
 - PR #126 exact code head: `251a0dd1168a6d825af5d128e10aad4561aac035`.
 - Standard CI and Host Runtime workflows had not yet appeared when this entry was written. Exact-head validation is pending; no local execution is claimed.
 - PR #126 and PR #112 remain Draft/Open/unmerged on their existing bases; `main` is unchanged.
+
+
+## 6.114 SQLite Online Backup failure/publication boundary audit (2026-12-18)
+
+A focused source and test audit was performed against PR #126 code head `251a0dd1168a6d825af5d128e10aad4561aac035`.
+
+- `BackupTo` validates its inputs and destination parent, creates a same-directory temporary file, copies via SQLite Online Backup in bounded page batches, syncs the file, validates `integrity_check` and `foreign_key_check`, checks cancellation before publication, then uses a same-filesystem hard link for atomic no-replace publication.
+- Existing-destination behavior is fail-closed; a pre-canceled context leaves no destination; tests cover concurrent transaction consistency, restorable contents, URI-reserved paths, and missing parent directories.
+- Temporary database and SQLite sidecars are removed on the normal error/return path. The online-backup handle is finished on both success and early exit; cleanup Finish errors on early exit are intentionally secondary to the primary failure.
+- **Publication is the commit point.** If temporary-link removal or parent-directory sync fails after `os.Link` succeeds, `BackupTo` returns an error while the destination may already exist. The error explicitly names the published destination. Operators must inspect and validate that path before retrying; they must not assume every returned error means no backup was published.
+- The operational guide already documents this post-publication ambiguity, hard-link requirement, file/parent-directory sync behavior, and the absence of CLI/scheduling/retention/automated restore orchestration.
+- Current tests do not inject failures into `os.Link`, temporary-link removal, or directory sync, and the cancellation test exercises pre-cancellation rather than deterministic cancellation between page batches. These remain testability gaps, not evidence of a production defect.
+- No production code change was justified by this audit. Introducing a generic filesystem abstraction solely to inject rare publication failures would be disproportionate at this stage.
+
+### Decision / next step
+
+Keep the current fail-closed atomic publication design. Before adding fault-injection seams, first decide whether a narrow internal filesystem-operations interface is warranted by an actual supported deployment requirement. Continue P2 with Artifact/Memory lifecycle coverage and a separate bounded cancellation test only if it can be deterministic without broadening production abstractions.
+
+Validation context: PR #126 code head `251a0dd1168a6d825af5d128e10aad4561aac035` Standard CI passed 9/9; Linux Bubblewrap passed; macOS Seatbelt remained queued at the time of this audit. No local execution is claimed.
