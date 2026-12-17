@@ -456,6 +456,57 @@ func (w *artifactExportCancelWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
+type artifactExportCancelOnProvenanceWriter struct {
+	cancel context.CancelFunc
+	buf    bytes.Buffer
+	count  int
+}
+
+func (w *artifactExportCancelOnProvenanceWriter) Write(p []byte) (int, error) {
+	n, err := w.buf.Write(p)
+	if bytes.Contains(p, []byte("\"event_provenance\"")) {
+		w.count++
+		w.cancel()
+	}
+	return n, err
+}
+
+func TestExportArtifactArchiveStopsBetweenPrunedProvenanceRecordsWhenCanceled(t *testing.T) {
+	s := openArtifactTestStore(t)
+	if err := s.JobStart("job-export-pruned-cancel", "task", "ws-export-pruned-cancel", "/workspace"); err != nil {
+		t.Fatal(err)
+	}
+	for i, eventID := range []string{"event-pruned-a", "event-pruned-b"} {
+		if err := s.AppendEvent(eventlog.Row{
+			ID: eventID, SessionID: "job-export-pruned-cancel:session",
+			Seq: i, Kind: "tool", Time: time.UnixMilli(int64(i + 1)), Payload: "{}",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
+			WorkspaceID: "ws-export-pruned-cancel", RefID: "ref-" + eventID,
+			JobID: "job-export-pruned-cancel", EventID: eventID,
+			SourcePath: "out/" + eventID + ".bin", FileName: eventID + ".bin",
+			Reader: strings.NewReader("payload-" + eventID), MaxBytes: 1024,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.DB.Exec("DELETE FROM session_events WHERE id=?", eventID); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	writer := &artifactExportCancelOnProvenanceWriter{cancel: cancel}
+	if _, err := s.ExportArtifactArchive(ctx, "ws-export-pruned-cancel", "/workspace", writer); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected cancellation after first provenance record, got %v", err)
+	}
+	if writer.count != 1 {
+		t.Fatalf("export continued after cancellation: wrote %d historical provenance records", writer.count)
+	}
+}
+
 func TestExportArtifactArchiveStopsWhenContextIsCancelledBetweenRecords(t *testing.T) {
 	s := openArtifactTestStore(t)
 	if err := s.JobStart("job-export-cancel", "task", "ws-export-cancel", "/workspace"); err != nil {
