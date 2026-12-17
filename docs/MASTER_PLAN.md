@@ -2819,3 +2819,24 @@ This is an automated isolated restore exercise, not an operator-performed produc
 The automated database-plus-workspace restore-lineage regression is now covered and exact-head CI/Host Runtime validated. The operational capability remains intentionally narrower: `BackupTo` is a Store API; there is no backup/restore CLI, schedule/retention manager, automatic production database replacement, or rollback coordinator. Do not describe the test as full disaster-recovery acceptance.
 
 Next P2 work should be a focused audit of backup failure/publication boundaries and a clear operator decision record for the absence of a safe restore command, followed by the remaining Artifact/Memory lifecycle checks. Keep production restore orchestration out of scope until a real deployment contract exists. PR #126 and PR #112 remain Draft/Open/unmerged on their existing bases; `main` is unchanged.
+
+
+## 6.108 Property-based DAG invariant pilot (2026-12-18)
+
+After the automated SQLite backup/restore lineage test passed exact-head CI, a deliberately narrow property-based testing pilot was added to PR #126.
+
+- Test-only dependency: `pgregory.net/rapid v1.3.0`; it is not imported by production packages and introduces no production runtime behavior.
+- New test: `plugins/orchestrate/dag/dag_rapid_test.go`, `TestRapidGeneratedDAGInvariants`.
+- Generated graphs contain a guaranteed topological chain plus randomly selected backward-only dependencies, so every generated input is valid by construction while still exploring joins and transitive dependency shapes.
+- Properties checked: valid generated DAGs are accepted; readiness follows the generated topological order; `Downstream` matches a separately computed reachability relation; Reset clears exactly the target and its transitive descendants; adding a back-edge is rejected as a cycle; adding a dangling dependency is rejected.
+- The existing deterministic example/regression tests remain unchanged and continue to provide named, stable cases. Rapid is not being used to replace them or to rewrite production DAG code.
+- Module version and checksums are pinned to v1.3.0. Upstream package documentation identifies Rapid as stable, with automatic shrinking and no dependencies outside the Go standard library; license is MPL-2.0.
+
+### Validation state
+
+- Code head: `3a059925606168520cad43063165675c7fe98fcd`.
+- Standard CI run `50110187225`: queued/in progress at time of this record; Go checks, browser E2E, merge-tree audit, and cross-builds are not yet accepted.
+- Executor Host Runtime run `50110187194`: queued at time of this record.
+- No local execution is claimed. Do not treat the Rapid pilot as accepted until both exact-head workflows finish successfully.
+
+If the pilot passes and remains inexpensive in CI, the next candidate is a similarly narrow property around Memory import/export round-trip invariants. Do not expand to scheduler state-machine testing or broad dependency adoption until the first two pilots demonstrate clear value.
