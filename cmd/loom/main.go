@@ -646,6 +646,8 @@ func cmdMemory(args []string) {
 		err = cmdMemoryImport(args[1:])
 	case "prune-events":
 		err = cmdMemoryPruneEvents(args[1:])
+	case "purge-workspace":
+		err = cmdMemoryPurgeWorkspace(args[1:])
 	default:
 		usage()
 		os.Exit(1)
@@ -702,6 +704,62 @@ func cmdMemoryPruneEvents(args []string) error {
 	fmt.Fprintf(os.Stderr, "已清理 workspace=%s path=%s before=%s：删除 %d 条可清理的 session events。\n",
 		workspaceID, workspacePath, before.Format(time.RFC3339), deleted)
 	fmt.Fprintln(os.Stderr, "注意：jobs、steps、facts、usage 和用户自行创建的 exports/backups 未被删除。")
+	return nil
+}
+
+// cmdMemoryPurgeWorkspace previews a complete workspace erasure by default.
+// Permanent deletion requires the explicit -apply flag.
+func cmdMemoryPurgeWorkspace(args []string) error {
+	fs := flag.NewFlagSet("memory purge-workspace", flag.ExitOnError)
+	dbPath := fs.String("db", "loom.db", "SQLite 数据库文件路径")
+	workDir := fs.String("workdir", "", "要清理的工作区，默认当前目录")
+	apply := fs.Bool("apply", false, "执行永久删除；默认只预览，不修改数据")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return fmt.Errorf("memory purge-workspace 不接受额外参数: %v", fs.Args())
+	}
+	workspacePath, workspaceID, err := resolveWorkspace(*workDir)
+	if err != nil {
+		return err
+	}
+	store, err := sqlite.Open(*dbPath)
+	if err != nil {
+		return fmt.Errorf("打开 Loom 数据库失败: %w", err)
+	}
+	defer store.Close()
+
+	if !*apply {
+		preview, err := store.PreviewWorkspacePurge(context.Background(), workspaceID)
+		if err != nil {
+			return fmt.Errorf("预览 workspace 清理失败: %w", err)
+		}
+		fmt.Fprintf(os.Stderr, "DRY RUN：workspace=%s path=%s；不会删除任何数据。\n", workspaceID, workspacePath)
+		fmt.Fprintf(os.Stderr, "可归属数据：jobs=%d steps=%d facts=%d usage=%d decisions=%d legacy_events=%d session_events=%d artifact_refs=%d artifact_blobs=%d delegation_plans=%d delegation_tasks=%d\n",
+			preview.Counts.Jobs, preview.Counts.Steps, preview.Counts.Facts, preview.Counts.Usage,
+			preview.Counts.Decisions, preview.Counts.Events, preview.Counts.SessionEvents,
+			preview.Counts.ArtifactRefs, preview.Counts.ArtifactBlobs,
+			preview.Counts.DelegationPlans, preview.Counts.DelegationTasks)
+		fmt.Fprintf(os.Stderr, "无法安全归属、不会删除：orphan_steps=%d orphan_facts=%d null_usage=%d orphan_usage=%d null_decisions=%d orphan_decisions=%d null_events=%d orphan_events=%d empty_prefix_session_events=%d orphan_session_events=%d\n",
+			preview.Unattributable.OrphanSteps, preview.Unattributable.OrphanFacts,
+			preview.Unattributable.NullUsage, preview.Unattributable.OrphanUsage,
+			preview.Unattributable.NullDecisions, preview.Unattributable.OrphanDecisions,
+			preview.Unattributable.NullEvents, preview.Unattributable.OrphanEvents,
+			preview.Unattributable.EmptyPrefixSessionEvents, preview.Unattributable.OrphanSessionEvents)
+		fmt.Fprintln(os.Stderr, "确认 workspace ID、路径和数量后，添加 -apply 才会永久删除上述可归属数据。用户自行复制的数据库、exports 和外部 backups 不受影响。")
+		return nil
+	}
+
+	deleted, err := store.ApplyWorkspacePurge(context.Background(), workspaceID)
+	if err != nil {
+		return fmt.Errorf("执行 workspace 清理失败: %w", err)
+	}
+	fmt.Fprintf(os.Stderr, "已永久清理 workspace=%s path=%s：jobs=%d steps=%d facts=%d usage=%d decisions=%d legacy_events=%d session_events=%d artifact_refs=%d artifact_blobs=%d delegation_plans=%d delegation_tasks=%d。\n",
+		workspaceID, workspacePath, deleted.Jobs, deleted.Steps, deleted.Facts, deleted.Usage,
+		deleted.Decisions, deleted.Events, deleted.SessionEvents, deleted.ArtifactRefs,
+		deleted.ArtifactBlobs, deleted.DelegationPlans, deleted.DelegationTasks)
+	fmt.Fprintln(os.Stderr, "注意：无法归属的数据及用户自行复制的数据库、exports 和外部 backups 未被删除。")
 	return nil
 }
 
