@@ -2558,3 +2558,13 @@ This audit and narrow hardening did not use private session data or exercise a l
 - Both malformed-but-checksummed archives must fail with the dependency-cycle validation error. The test then asserts that destination Jobs, Steps, raw Events, search projections, Blobs, and Refs remain absent.
 - This closes the previously identified end-to-end test-coverage gap if the exact-head CI passes. CI has not yet appeared for b6f1f2b; do not mark it accepted until Standard CI and Host Runtime complete.
 - PR #112 documentation head da9323c099c70cc51b6fc23c9353961a15dc94db has exact-head CI run 50009916646 completed successfully. Both PRs remain Draft/Open/unmerged on their existing bases; main remains untouched.
+
+
+### Artifact V4 cyclic-import end-to-end regression — CI accepted (2026-12-17)
+
+- PR #126 test commit `b6f1f2b8304520372e9af48b14be401f172558fe` added a public-import-path regression using checksummed self-loop and two-node-cycle archives, asserting rejection before any destination Jobs, Steps, SessionEvents, search projections, Blobs, or Refs are written.
+- The test was formatted in follow-up commit `2b067c7d9a7376b6e41766ac3ed930893e626e6d`; no test logic or production behavior changed in that formatting-only commit.
+- Exact-head Standard CI run `50058105026` completed successfully (9/9 jobs), including Go checks, Chromium E2E, cross-builds, and historical merge-tree audit.
+- Exact-head Host Runtime run `50058105013` completed successfully (2/2 jobs): Linux Bubblewrap and macOS Seatbelt.
+- The cyclic-archive end-to-end non-mutation coverage gap is now closed at source/CI level. No claim is made that the test was run locally; GitHub CI is the verification evidence.
+- PR #126 remains Draft/Open/unmerged on base `test/executor-host-runtime-acceptance`; PR #112 remains Draft/Open/unmerged on base `feat/eventlog-trace-correlation`. No source PRs were closed, no branches deleted, and `main` was not modified.
