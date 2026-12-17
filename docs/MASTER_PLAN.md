@@ -2690,6 +2690,34 @@ Follow-up source review of `plugins/store/sqlite/store.go` and the existing expo
 
 - Keep `synchronous=NORMAL` for now; no evidence currently justifies changing the durability/performance contract.
 - Do not add a background checkpoint goroutine or automatic truncate checkpoint without measurements and multi-process coordination analysis. A forced truncate checkpoint can block or fail to complete while readers are active.
-- Future observability should report WAL size and checkpoint results, and a supported backup flow should use SQLite's online backup API or a validated consistent snapshot. Neither exists today.
+- Future observability should report WAL size and checkpoint results. A Store-level `(*Store).BackupTo(ctx, destinationPath)` now uses SQLite's Online Backup API, validates the resulting database, syncs it, and publishes without overwriting an existing destination; this is a consistent database snapshot primitive, not a complete backup/restore operations subsystem.
 - Add a stress/acceptance test only when a reproducible checkpoint starvation or unbounded WAL-growth failure is demonstrated; current evidence is a documented operational risk, not a reproduced defect.
 - No production code was changed in this audit. No local execution is claimed. P2 remains IN_PROGRESS.
+
+
+## 6.103 SQLite Online Backup implementation and streaming-export WAL implications (2026-12-18)
+
+Follow-up implementation review against PR #126 head `92fea34` and the operational documentation:
+
+### Online backup implementation
+
+- `plugins/store/sqlite/backup.go` adds `(*Store).BackupTo(ctx, destinationPath)` using the modernc SQLite driver's Online Backup API through `database/sql.Conn.Raw`. It copies in 128-page batches and checks cancellation between batches; an individual driver `Step` call is not forcibly interruptible by context.
+- The destination parent must already exist. A temporary database is created in that same directory, validated with `PRAGMA integrity_check` and `PRAGMA foreign_key_check`, synced, and published with an atomic no-replace hard link. Existing destinations are never overwritten; filesystems without the required hard-link behavior fail closed.
+- Unix temporary backup files inherit `os.CreateTemp` owner-only permissions (0600). Windows relies on inherited ACLs. The backup is not encrypted and must be stored in a private directory.
+- Errors after destination publication now explicitly name the published path. In that case the destination may exist even though the method returns an error; callers must inspect and validate it before retrying.
+- Tests cover restoration into a newly opened Store, destination no-overwrite, cancellation cleanup, URI-reserved path characters, and transaction-boundary consistency while a second Store performs concurrent writes. The concurrent test also waits for its writer goroutine before reporting backup errors and has a once-only startup signal to avoid a stranded waiter.
+- PR #126 head `92fea34` passed its CI and executor-host runtime workflows, including race tests, cross-builds, Chromium E2E, bubblewrap, and Seatbelt. This is CI evidence, not a local-machine run or a destructive in-place production restore acceptance.
+
+### Long read transaction and WAL implications
+
+- Both Memory JSONL and Artifact V4 exporters hold one read-only SQLite transaction while streaming rows/frames to the caller's `io.Writer`. This is required for a coherent snapshot. A slow network writer or blocked consumer can extend the read transaction and delay full WAL checkpoint progress.
+- Exporters check context at record boundaries, but cannot forcibly interrupt a `Write` call already blocked inside an arbitrary caller-provided writer. Callers should prefer a local file as the export target and transfer it after export, or provide a writer with its own timeout/cancellation behavior.
+- After database traversal, exporters commit the read transaction before writing their final checksum/trailer. This shortens the snapshot lifetime at the end, but the overall streamed output is still not an atomic file publication unless the caller adds that layer.
+- Operations guidance now describes observing the `-wal` file, using `PRAGMA wal_checkpoint(PASSIVE)` as a non-waiting best-effort checkpoint (which does perform checkpoint work), and avoiding forced `RESTART`/`TRUNCATE` while active readers may need the WAL.
+
+### Remaining boundary and decision
+
+- `BackupTo` is a Store API only. There is still no backup CLI, schedule, retention/rotation policy, automated restore/swap/rollback, encrypted backup format, or full workspace-plus-database snapshot orchestration.
+- No application-owned checkpoint scheduler or WAL metrics were added. Keep SQLite defaults and `synchronous=NORMAL`; do not add background checkpointing or forced truncation until real workloads demonstrate a measurable need and multi-process coordination is specified.
+- P2 remains IN_PROGRESS. The next useful acceptance is a documented operator restore drill into a fresh path that validates the DB and its matching workspace, followed by measured WAL behavior under a deliberately slow export writer. Do not call the current Store API a complete disaster-recovery system.
+- PR #112 remains Draft/Open/unmerged on its existing base. PR #126 remains Draft/Open/unmerged on its existing base. No PR was merged, no base was changed, and `main` was not modified.
