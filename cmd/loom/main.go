@@ -123,6 +123,10 @@ func main() {
 		cmdOPE(rest)
 	case "memory":
 		cmdMemory(rest)
+	case "artifact":
+		if err := cmdArtifact(rest); err != nil {
+			fatal(err)
+		}
 	default:
 		usage()
 		os.Exit(1)
@@ -207,6 +211,12 @@ loom [-env loom.env] worker [-db loom.db] [-workdir .] [-submit 127.0.0.1:8788] 
   loom [-env loom.env] memory export [-db loom.db] [-workdir .] [-out loom-memory.jsonl]
   loom [-env loom.env] memory prune-events -before <RFC3339> [-db loom.db] [-workdir .] [-apply]
   loom [-env loom.env] memory purge-workspace [-db loom.db] [-workdir .] [-apply]  # 默认 dry-run，-apply 永久删除可归属数据
+  loom [-env loom.env] artifact capture -path <relative-file> [-db loom.db] [-workdir .] [-max-bytes 1m]
+  loom [-env loom.env] artifact search -query <text> [-db loom.db] [-workdir .] [-limit 10]
+  loom [-env loom.env] artifact read -ref <artifact-ref> [-db loom.db] [-workdir .] [-max-bytes 1m]
+  loom [-env loom.env] artifact memory enable|disable -ref <artifact-ref> [-db loom.db] [-workdir .]
+  loom [-env loom.env] artifact memory search -query <text> [-db loom.db] [-workdir .] [-limit 10]
+       # capture 默认不启用 Memory；read 显式输出原始内容；memory enable/disable 控制脱敏索引授权。
        # 离线评估：用已经积累的决策日志回答"换一个选模型策略，奖励会怎么变"，见下方说明
 
 -env 指定配置文件路径，默认 loom.env；也可以直接用 export 设置环境变量，两者可以混用，
