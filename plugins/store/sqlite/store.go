@@ -67,6 +67,22 @@ CREATE TABLE IF NOT EXISTS steps (
 );
 CREATE INDEX IF NOT EXISTS idx_steps_job ON steps(job);
 
+-- delegations and delegation_tasks：父 Agent 的一次委派调用及其持久子任务。
+-- Agent 实例是运行时对象；这里持久化的是任务与报告，不持久化实例本身。
+CREATE TABLE IF NOT EXISTS delegations (
+  id TEXT PRIMARY KEY, parent_job TEXT NOT NULL, status TEXT NOT NULL,
+  created_at INTEGER NOT NULL, ended_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_delegations_parent ON delegations(parent_job, created_at);
+CREATE TABLE IF NOT EXISTS delegation_tasks (
+  delegation_id TEXT NOT NULL, task_id TEXT NOT NULL, child_job_id TEXT NOT NULL,
+  agent TEXT NOT NULL, objective TEXT NOT NULL, status TEXT NOT NULL,
+  report TEXT, error TEXT, updated_at INTEGER NOT NULL,
+  PRIMARY KEY (delegation_id, task_id),
+  UNIQUE (child_job_id)
+);
+CREATE INDEX IF NOT EXISTS idx_delegation_tasks_child_job ON delegation_tasks(child_job_id);
+
 -- policy_state：任意插件要跨进程重启保留的学习状态（比如 LinUCB 的岭回归参数），
 -- 按名字存一份 JSON。version 变了说明状态的含义或维度变了，旧状态要当作不兼容丢弃
 -- （原样迁移 agentflow internal/store 的同名表和 StateStore 接口）。
@@ -190,6 +206,70 @@ func (s *Store) JobStart(id, task, workspaceID, workspacePath string) error {
 	_, err := s.DB.Exec(`INSERT INTO jobs(id,task,status,workspace_id,workspace_path,created_at) VALUES(?,?,?,?,?,?)`,
 		id, task, "running", workspaceID, workspacePath, time.Now().Unix())
 	return err
+}
+
+// DelegationTaskRow is the durable task/report record. Runtime Agent instances are not stored.
+type DelegationTaskRow struct {
+	DelegationID string
+	TaskID       string
+	ChildJobID   string
+	Agent        string
+	Objective    string
+	Status       string
+	Report       string
+	Error        string
+}
+
+// CreateDelegation records the parent invocation before any child task starts.
+func (s *Store) CreateDelegation(id, parentJobID, status string) error {
+	_, err := s.DB.Exec(`INSERT INTO delegations(id,parent_job,status,created_at) VALUES(?,?,?,?)`,
+		id, parentJobID, status, time.Now().Unix())
+	return err
+}
+
+// CreateDelegationTask durably registers a child task before execution begins.
+func (s *Store) CreateDelegationTask(row DelegationTaskRow) error {
+	_, err := s.DB.Exec(`INSERT INTO delegation_tasks(
+		delegation_id,task_id,child_job_id,agent,objective,status,updated_at
+	) VALUES(?,?,?,?,?,?,?)`,
+		row.DelegationID, row.TaskID, row.ChildJobID, row.Agent, row.Objective, row.Status, time.Now().Unix())
+	return err
+}
+
+// UpdateDelegationTask stores the terminal state and serialized child report.
+func (s *Store) UpdateDelegationTask(delegationID, taskID, status, report, errMsg string) error {
+	_, err := s.DB.Exec(`UPDATE delegation_tasks SET status=?,report=?,error=?,updated_at=?
+		WHERE delegation_id=? AND task_id=?`,
+		status, report, errMsg, time.Now().Unix(), delegationID, taskID)
+	return err
+}
+
+// EndDelegation marks the parent delegation invocation terminal.
+func (s *Store) EndDelegation(id, status string) error {
+	_, err := s.DB.Exec(`UPDATE delegations SET status=?,ended_at=? WHERE id=?`,
+		status, time.Now().Unix(), id)
+	return err
+}
+
+// LoadDelegationTasks returns durable child task state in stable task-ID order.
+func (s *Store) LoadDelegationTasks(delegationID string) ([]DelegationTaskRow, error) {
+	rows, err := s.DB.Query(`SELECT delegation_id,task_id,child_job_id,agent,objective,status,
+		COALESCE(report,''),COALESCE(error,'') FROM delegation_tasks
+		WHERE delegation_id=? ORDER BY task_id`, delegationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []DelegationTaskRow
+	for rows.Next() {
+		var row DelegationTaskRow
+		if err := rows.Scan(&row.DelegationID, &row.TaskID, &row.ChildJobID, &row.Agent,
+			&row.Objective, &row.Status, &row.Report, &row.Error); err != nil {
+			return nil, err
+		}
+		out = append(out, row)
+	}
+	return out, rows.Err()
 }
 
 func (s *Store) JobWorkspace(id string) (string, string, error) {
