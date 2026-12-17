@@ -271,3 +271,21 @@ func TestExportWorkspacePreservesArchiveExecutionMode(t *testing.T) {
 		t.Fatalf("execution modes were not preserved: %+v", modes)
 	}
 }
+
+func TestExportWorkspaceRejectsNilOrCanceledContext(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "export-context.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	if _, err := store.ExportWorkspace(nil, "workspace-a", "/work/a", &bytes.Buffer{}); err == nil {
+		t.Fatal("expected nil export context to be rejected")
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := store.ExportWorkspace(ctx, "workspace-a", "/work/a", &bytes.Buffer{}); err != context.Canceled {
+		t.Fatalf("expected canceled export context, got %v", err)
+	}
+}
