@@ -206,3 +206,36 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 - 不把每次任务都强制总结成“永久记忆”。
 - 不做跨 workspace 的默认全局搜索。
 - 不在缺少检索评测前自动注入大量历史内容。
+
+
+### 6.5 Artifact 运行时接入审查（2026-12-17）
+
+本轮沿着存储 API、CLI、Agent Pack 和 Orchestrator 入口核对 Artifact 是否已经形成实际可用的工作流。
+
+已确认的底层能力：
+
+- `CaptureArtifactFromWorkspace` 提供 workspace-root 限制的文件打开和有界 capture；`CaptureArtifact` 负责内容哈希、blob/ref 和 provenance 的事务写入。
+- `ReadArtifact` 提供 workspace-scoped 读取、大小上限和 SHA-256 校验。
+- `SearchArtifacts` 只搜索来源元数据，不把 blob 内容读入搜索结果。
+- `SetArtifactMemoryIndexing` 提供显式的 per-ref Memory 授权/撤销；`SearchArtifactMemory` 只返回脱敏 Artifact projection。
+- Workspace purge 已包含 Artifact refs/blobs 的清理。
+
+本轮检查的接入边界：
+
+- `cmd/loom/main.go` 的用户可见 Memory 命令目前包括 export、prune-events 和 purge-workspace；未发现 Artifact capture/list/read/search/index 的 CLI 命令。
+- `plugins/pack/memory/pack.go` 注册的 `memory_search` 使用 `api.MemorySearcher` 检索历史会话证据；该工具没有调用 Artifact Memory 搜索接口，也没有 Artifact ref 的读取入口。
+- `plugins/pack/files/pack.go` 提供工作区目录/文件元数据工具，但没有调用 Artifact Capture/Read/Search API。
+- `plugins/orchestrate/loop/app.go` 与 `plugins/pack/code/pack.go` 的当前实现没有把 Artifact API 接入任务执行、产物发布或 Agent 工具链。
+- 因此现有 Artifact 能力主要由 SQLite 层 API 和存储层测试覆盖；不能据此声称普通用户或 Agent 已经拥有端到端 Artifact 工作流。底层 API 完成与产品入口完成是两个不同验收项。
+
+**阶段结论：** Artifact storage/provenance/index policy 属于已实现的底层能力；Artifact 的用户/Agent 运行时入口仍未闭环。本轮未发现需要立即修改存储实现的确定性缺陷，也不通过隐式自动索引来弥补入口缺失。
+
+**下一步最小垂直切片决策：**
+
+1. 先定义一个 workspace-scoped 的 Artifact 操作入口，覆盖 capture、list/search metadata、read（必须保留显式大小上限）和显式 Memory opt-in/revoke。
+2. Capture 默认不启用 Memory 索引；索引授权必须是独立、可审计的用户动作。
+3. 第一版优先复用现有 SQLite API，避免再造 Artifact repository/service 或第二套 blob 存储。
+4. 每个入口都要验证 workspace 身份；Agent 工具的历史内容必须标记为不可信数据；读取必须有大小上限。
+5. 为 CLI/Agent 入口补充集成测试，覆盖 workspace 越权、capture 大小限制、读取完整性、索引撤销后搜索不可见，以及 purge 后数据不可读。
+
+在这条垂直切片通过验收前，产品进度表应将 Artifact 标记为“底层实现完成、运行时入口待接入”，而不是“端到端完成”。
