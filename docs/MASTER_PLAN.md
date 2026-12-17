@@ -2778,3 +2778,16 @@ This is a deterministic integration regression test for snapshot lifetime and ch
 - Keep SQLite's default auto-checkpoint behavior and `synchronous=NORMAL`; no background checkpoint scheduler, forced truncation, or new database infrastructure is justified by this test alone.
 - Next P2 acceptance is an operator restore drill into a fresh database path, validating SQLite integrity, foreign keys, restored records, matching workspace files, and the documented failure/rollback boundary. This remains an operational acceptance task, not a reason to claim that `BackupTo` is a complete disaster-recovery system.
 - PR #126 remains Draft/Open/unmerged on base `test/executor-host-runtime-acceptance`; PR #112 remains Draft/Open/unmerged on base `feat/eventlog-trace-correlation`. No PR was merged or retargeted, and `main` was not modified.
+
+
+## 6.106 Restore path identity constraint and operator guidance (2026-12-18)
+
+A follow-up review of the current Workspace identity contract identified a restore constraint that must be explicit in the operator guide:
+
+- Workspace identity is derived from the normalized absolute workspace path. It is location-derived, not a portable repository identity.
+- Restoring a workspace's files under a different absolute path produces a different Workspace ID. Existing Jobs retain their recorded Workspace ID/path; the current implementation does not support moving or rebinding a Workspace, and Resume must not silently adopt the new path.
+- Therefore, a database backup and its matching workspace files must be restored to the original canonical absolute path if the goal is to preserve the existing Workspace identity and its resumable-job lineage. Restore testing should use an isolated environment that can reproduce that path.
+- If the original path cannot be preserved, treat the result as a new workspace or historical inspection/migration scenario. Do not manually rewrite Workspace IDs or paths to force Resume; no safe migration/rebinding protocol is implemented.
+- Updated `docs/OPERATIONS.md` on PR #126 with this explicit limitation in commit `2473761dc93201331da1e166593b7fe2f378cee5`.
+
+This closes a documentation gap, not the restore drill itself. The remaining P2 operational acceptance still needs a controlled, repeatable exercise that restores the database and matching workspace together, verifies database integrity/foreign keys and expected records/files, and documents rollback without touching a live deployment. No local or destructive production restore is claimed. PR #126 remains Draft/Open/unmerged on its existing base; PR #112 remains Draft/Open/unmerged on its existing base. No PR was merged or retargeted, and `main` was not modified.
