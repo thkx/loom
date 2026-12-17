@@ -2356,6 +2356,6 @@ Deleting SQLite rows is logical application-level deletion, not a verified secur
 2. Keep Workspace purge explicit and workspace-scoped; preserve unknown-owner rows rather than guessing.
 3. Keep Memory JSONL and Artifact V4 as distinct documented transfer formats. Do not label either as a complete backup.
 4. Do not add generic backup/tombstone infrastructure before there is a concrete backup inventory, restore workflow, retention requirement, and threat model.
-5. P2 remains IN_PROGRESS. Finish exporter/importer limit-parity review, document the operator's restore/retention responsibility and archive coverage at the CLI surface, and run a real user-approved retrieval evaluation. Static encryption/key lifecycle remains a separate deployment-driven decision.
+5. Memory JSONL exporter/importer resource-bound parity is now implemented in the candidate: total archive size, per-record line size, record count, and retained identity budgets are bounded on export as well as import; regression tests cover the limits. Keep P2 IN_PROGRESS until operator-facing CLI/help text is checked against the archive contract and a real user-approved retrieval evaluation is completed. Static encryption/key lifecycle remains a separate deployment-driven decision.
 
 No production code change was justified by this audit. This is a source/test and documentation-boundary review, not secure-erasure certification, a full backup/restore acceptance, or real-task retrieval-quality acceptance.
