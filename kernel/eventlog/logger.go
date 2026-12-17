@@ -29,9 +29,9 @@ type Logger struct {
 	Log       api.SessionLog
 	SessionID string
 
-	mu sync.Mutex
+	mu          sync.Mutex
 	initialized bool
-	seq int
+	seq         int
 }
 
 // LoadEvents 读出这个 Logger 绑定会话的全部历史事件，按 Seq 升序（委托给底层
@@ -101,6 +101,7 @@ func (l *Logger) append(ctx context.Context, kind api.SessionEventKind, payload 
 	l.seq++
 	return nil
 }
+
 // LogUserInput 记一条用户/上游输入事件。mode 是字符串而不是 session.InputMode
 // （见包注释：避免循环 import），调用方传 "queue"/"steer"/"interrupt" 这几个值，
 // 和 kernel/session.InputMode 的三个取值对应，但这个包本身不认识 session 包的类型。
@@ -120,17 +121,39 @@ func (l *Logger) LogModelCall(ctx context.Context, req api.Request, resp api.Res
 	}{Request: req, Response: resp})
 }
 
-// LogToolCall 明确记录工具函数是否实际执行；空字符串也可以是合法执行结果。
+// LogToolCall 明确记录工具函数是否实际执行；兼容旧调用方，executed=true 也视为已返回。
 func (l *Logger) LogToolCall(ctx context.Context, id, name, args, result string, executed bool, action string, approved bool) error {
+	return l.LogToolCallOutcome(ctx, id, name, args, result, executed, executed, action, approved)
+}
+
+// LogToolCallOutcome distinguishes entering the tool function from returning from it.
+// A panic or tool error after a side effect may have begun leaves completed=false and must be reconciled.
+func (l *Logger) LogToolCallOutcome(ctx context.Context, id, name, args, result string, executed, completed bool, action string, approved bool) error {
 	return l.append(ctx, api.EventToolCall, struct {
-		ID string `json:"id"`
-		Name string `json:"name"`
-		Args string `json:"args"`
-		Result string `json:"result"`
-		Executed bool `json:"executed"`
-		Action string `json:"action"`
-		Approved bool `json:"approved"`
-	}{ID:id, Name:name, Args:args, Result:result, Executed:executed, Action:action, Approved:approved})
+		ID        string `json:"id"`
+		Name      string `json:"name"`
+		Args      string `json:"args"`
+		Result    string `json:"result"`
+		Executed  bool   `json:"executed"`
+		Completed bool   `json:"completed"`
+		Action    string `json:"action"`
+		Approved  bool   `json:"approved"`
+	}{
+		ID: id, Name: name, Args: args, Result: result,
+		Executed: executed, Completed: completed, Action: action, Approved: approved,
+	})
+}
+
+// LogToolAttemptStarted 在调用外部工具函数之前持久化执行意图。
+// 如果进程随后中断且没有对应的 EventToolCall，恢复必须将结果视为未知，不能自动重试。
+func (l *Logger) LogToolAttemptStarted(ctx context.Context, id, name, args string, idempotent, irreversible bool) error {
+	return l.append(ctx, api.EventToolAttemptStarted, struct {
+		ID           string `json:"id"`
+		Name         string `json:"name"`
+		Args         string `json:"args"`
+		Idempotent   bool   `json:"idempotent"`
+		Irreversible bool   `json:"irreversible"`
+	}{ID: id, Name: name, Args: args, Idempotent: idempotent, Irreversible: irreversible})
 }
 
 // LogStepBoundary 记一个 ReAct 循环的步数边界，纯粹的标记，不影响重放逻辑，

@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"runtime"
 	"strings"
@@ -66,6 +67,12 @@ CREATE TABLE IF NOT EXISTS steps (
   PRIMARY KEY (job, id)
 );
 CREATE INDEX IF NOT EXISTS idx_steps_job ON steps(job);
+
+-- dag_plans marks plans written through the atomic path. Legacy jobs without a
+-- marker remain readable; marked jobs must have exactly the declared row count.
+CREATE TABLE IF NOT EXISTS dag_plans (
+  job TEXT PRIMARY KEY, step_count INTEGER NOT NULL, created_at INTEGER NOT NULL
+);
 
 -- policy_state：任意插件要跨进程重启保留的学习状态（比如 LinUCB 的岭回归参数），
 -- 按名字存一份 JSON。version 变了说明状态的含义或维度变了，旧状态要当作不兼容丢弃
@@ -269,6 +276,117 @@ func (s *Store) SaveStep(job, id, agent, input, status, output, errMsg string, d
 		depends_on=excluded.depends_on, updated_at=excluded.updated_at`,
 		job, id, agent, input, status, output, errMsg, dep, time.Now().Unix())
 	return err
+}
+
+// SavePlan atomically publishes all DAG step definitions and a completeness marker.
+// Existing step states are preserved; only missing rows are inserted.
+func (s *Store) SavePlan(job string, plan []dag.PlanStep) error {
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	planByID := make(map[string]dag.PlanStep, len(plan))
+	for _, step := range plan {
+		if step.ID == "" {
+			return fmt.Errorf("DAG plan contains an empty step ID")
+		}
+		if _, exists := planByID[step.ID]; exists {
+			return fmt.Errorf("DAG plan contains duplicate step ID %q", step.ID)
+		}
+		planByID[step.ID] = step
+	}
+
+	// Replans replace failed/pending work while retaining completed work.
+	// Remove superseded non-terminal rows inside the same transaction. A completed
+	// step may neither disappear nor silently change its definition.
+	rows, err := tx.Query(`SELECT id,agent,input,depends_on,status FROM steps WHERE job=?`, job)
+	if err != nil {
+		return fmt.Errorf("inspect existing DAG steps: %w", err)
+	}
+	type existingStep struct {
+		id, agent, input, dependsOn, status string
+	}
+	var existing []existingStep
+	for rows.Next() {
+		var step existingStep
+		if err := rows.Scan(&step.id, &step.agent, &step.input, &step.dependsOn, &step.status); err != nil {
+			rows.Close()
+			return fmt.Errorf("read existing DAG step: %w", err)
+		}
+		existing = append(existing, step)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return fmt.Errorf("iterate existing DAG steps: %w", err)
+	}
+	if err := rows.Close(); err != nil {
+		return fmt.Errorf("close existing DAG steps: %w", err)
+	}
+	for _, old := range existing {
+		step, retained := planByID[old.id]
+		dep := strings.Join(step.DependsOn, ",")
+		changed := retained && (old.agent != step.Agent || old.input != step.Input || old.dependsOn != dep)
+		if !retained || changed {
+			if old.status == string(dag.Done) {
+				return fmt.Errorf("replan cannot remove or change completed step %s", old.id)
+			}
+			if _, err := tx.Exec(`DELETE FROM steps WHERE job=? AND id=?`, job, old.id); err != nil {
+				return fmt.Errorf("remove superseded DAG step %s: %w", old.id, err)
+			}
+		}
+	}
+
+	for _, step := range plan {
+		dep := strings.Join(step.DependsOn, ",")
+		_, err := tx.Exec(`INSERT INTO steps(job,id,agent,input,status,output,error,depends_on,updated_at)
+			VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(job,id) DO NOTHING`,
+			job, step.ID, step.Agent, step.Input, string(dag.Pending), "", "", dep, time.Now().Unix())
+		if err != nil {
+			return fmt.Errorf("insert plan step %s: %w", step.ID, err)
+		}
+
+		var agent, input, dependsOn string
+		if err := tx.QueryRow(`SELECT agent,input,depends_on FROM steps WHERE job=? AND id=?`, job, step.ID).
+			Scan(&agent, &input, &dependsOn); err != nil {
+			return fmt.Errorf("verify plan step %s: %w", step.ID, err)
+		}
+		if agent != step.Agent || input != step.Input || dependsOn != dep {
+			return fmt.Errorf("persisted step %s conflicts with requested DAG plan", step.ID)
+		}
+	}
+
+	var persistedCount int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM steps WHERE job=?`, job).Scan(&persistedCount); err != nil {
+		return fmt.Errorf("count persisted DAG steps: %w", err)
+	}
+	if persistedCount != len(plan) {
+		return fmt.Errorf("persisted DAG plan has %d rows, requested plan has %d steps", persistedCount, len(plan))
+	}
+	if _, err := tx.Exec(`INSERT INTO dag_plans(job,step_count,created_at) VALUES(?,?,?)
+		ON CONFLICT(job) DO UPDATE SET step_count=excluded.step_count, created_at=excluded.created_at`,
+		job, len(plan), time.Now().Unix()); err != nil {
+		return fmt.Errorf("write DAG plan completeness marker: %w", err)
+	}
+	return tx.Commit()
+}
+
+// ValidatePlan rejects incomplete plans created by the atomic persistence path.
+// Jobs predating the marker table remain on the legacy compatibility path.
+func (s *Store) ValidatePlan(job string, actualSteps int) error {
+	var expected int
+	err := s.DB.QueryRow(`SELECT step_count FROM dag_plans WHERE job=?`, job).Scan(&expected)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if expected != actualSteps {
+		return fmt.Errorf("DAG plan %s is incomplete: expected %d steps, found %d", job, expected, actualSteps)
+	}
+	return nil
 }
 
 func (s *Store) LoadSteps(job string) (map[string]dag.StepRow, error) {

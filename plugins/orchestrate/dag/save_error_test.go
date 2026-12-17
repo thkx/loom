@@ -172,3 +172,34 @@ func TestRunOneReportsSaveErrorOnAgentFailurePathToo(t *testing.T) {
 		t.Error("expected SaveStep to have been attempted")
 	}
 }
+
+type failDoneSaver struct{}
+
+func (s *failDoneSaver) SaveStep(job, id, agent, input, status, output, errMsg string, dependsOn []string) error {
+	if status == string(Done) {
+		return errors.New("simulated disk full after execution")
+	}
+	return nil
+}
+
+func (s *failDoneSaver) LoadSteps(job string) (map[string]StepRow, error) {
+	return nil, nil
+}
+
+func TestExecutorReturnsPersistenceBlockedWhenSuccessfulStepCannotBeSaved(t *testing.T) {
+	d, err := New("job-persistence-blocked", []*Step{{ID: "publish", Agent: "ok"}})
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+	exec := &Executor{
+		Agents: map[string]AgentRunner{"ok": fakeRunner{}},
+		Saver:  &failDoneSaver{},
+	}
+	failed, err := exec.Run(context.Background(), d)
+	if !errors.Is(err, ErrPersistenceBlocked) {
+		t.Fatalf("expected persistence-blocked error, got %v", err)
+	}
+	if failed == nil || failed.ID != "publish" {
+		t.Fatalf("expected publish step to be returned as failed, got %+v", failed)
+	}
+}

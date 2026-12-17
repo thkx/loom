@@ -31,6 +31,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/thkx/loom/kernel/api"
@@ -40,6 +41,34 @@ import (
 )
 
 // Status 是一个步骤的执行状态，持久化到 Store，用于 resume 时判断要不要跳过。
+// ErrRecoveryBlocked marks a failure whose external side-effect outcome is not safe to
+// resolve by ordinary replanning. Callers must require explicit reconciliation first.
+var ErrRecoveryBlocked = errors.New("DAG recovery blocked")
+var ErrPersistenceBlocked = errors.New("DAG persistence blocked")
+
+const (
+	recoveryBlockedPrefix    = "[recovery-blocked] "
+	persistenceBlockedPrefix = "[persistence-blocked] "
+)
+
+func IsRecoveryBlockedError(message string) bool {
+	return strings.HasPrefix(message, recoveryBlockedPrefix)
+}
+
+func IsPersistenceBlockedError(message string) bool {
+	return strings.HasPrefix(message, persistenceBlockedPrefix)
+}
+
+func stepFailureError(step *Step) error {
+	if IsRecoveryBlockedError(step.Error) {
+		return fmt.Errorf("%w: step %s: %s", ErrRecoveryBlocked, step.ID, strings.TrimPrefix(step.Error, recoveryBlockedPrefix))
+	}
+	if IsPersistenceBlockedError(step.Error) {
+		return fmt.Errorf("%w: step %s: %s", ErrPersistenceBlocked, step.ID, strings.TrimPrefix(step.Error, persistenceBlockedPrefix))
+	}
+	return fmt.Errorf("步骤 %s 失败: %s", step.ID, step.Error)
+}
+
 type Status string
 
 const (
@@ -285,6 +314,18 @@ type StepSaver interface {
 	LoadSteps(job string) (map[string]StepRow, error)
 }
 
+// PlanStep is the immutable definition of one node in a persisted DAG plan.
+type PlanStep struct {
+	ID, Agent, Input string
+	DependsOn        []string
+}
+
+// AtomicPlanSaver persists a complete plan as one transaction. Implementations must
+// preserve existing execution state and reject conflicting step definitions.
+type AtomicPlanSaver interface {
+	SavePlan(job string, steps []PlanStep) error
+}
+
 // Executor 顺序/按依赖执行 DAG：没有依赖关系的步骤理论上可以并发，
 // 同批次步骤真的并发执行；批次内的所有 Step 字段读写都通过 DAG 的方法（见包注释），
 // 不直接触碰 *Step 的字段。
@@ -316,6 +357,18 @@ func (e *Executor) persistPlan(d *DAG) error {
 	if e.Saver == nil {
 		return nil
 	}
+	if saver, ok := e.Saver.(AtomicPlanSaver); ok {
+		plan := make([]PlanStep, 0, len(d.Steps))
+		for _, st := range d.Steps {
+			plan = append(plan, PlanStep{ID: st.ID, Agent: st.Agent, Input: st.Input, DependsOn: append([]string(nil), st.DependsOn...)})
+		}
+		if err := saver.SavePlan(d.JobID, plan); err != nil {
+			e.reportSaveError(d.JobID, "", err)
+			return fmt.Errorf("persist complete DAG plan atomically: %w", err)
+		}
+		return nil
+	}
+	// Compatibility path for third-party/legacy StepSaver implementations.
 	rows, err := e.Saver.LoadSteps(d.JobID)
 	if err != nil {
 		return fmt.Errorf("load persisted DAG steps: %w", err)
@@ -344,7 +397,7 @@ func (e *Executor) Run(parent context.Context, d *DAG) (failed *Step, err error)
 		batch := d.Ready()
 		if len(batch) == 0 {
 			if f := d.Failed(); f != nil {
-				failed, err = f, fmt.Errorf("步骤 %s 失败: %s", f.ID, f.Error)
+				failed, err = f, stepFailureError(f)
 				return
 			}
 			err = fmt.Errorf("DAG 卡住：没有可执行的步骤，但也没有全部完成（可能存在未处理的失败）")
@@ -361,7 +414,7 @@ func (e *Executor) Run(parent context.Context, d *DAG) (failed *Step, err error)
 		}
 		wg.Wait()
 		if f := d.Failed(); f != nil {
-			failed, err = f, fmt.Errorf("步骤 %s 失败: %s", f.ID, f.Error)
+			failed, err = f, stepFailureError(f)
 			return
 		}
 	}
@@ -405,6 +458,9 @@ func (e *Executor) runOne(ctx context.Context, d *DAG, st *Step) {
 	if e.EventLog != nil {
 		replayed, handled := e.tryReplay(ctx, d, st)
 		if handled {
+			if state, ok := d.State(st.ID); ok && state.Status == Failed {
+				stepErr = errors.New(state.Error)
+			}
 			e.notifyDone(d, st.ID)
 			return
 		}
@@ -415,8 +471,12 @@ func (e *Executor) runOne(ctx context.Context, d *DAG, st *Step) {
 	out, err := ag.Run(ctx, sess, input)
 	if err != nil {
 		stepErr = err
-		d.SetFailed(st.ID, err.Error())
-		e.saveOrWarn(d.JobID, st, Failed, "", err.Error())
+		errMsg := err.Error()
+		if errors.Is(err, session.ErrToolOutcomeUnknown) {
+			errMsg = recoveryBlockedPrefix + errMsg
+		}
+		d.SetFailed(st.ID, errMsg)
+		e.saveOrWarn(d.JobID, st, Failed, "", errMsg)
 	} else {
 		d.SetDone(st.ID, out)
 		// 这是用户报告的那个真实缺陷修复的地方：agent 本身跑成功了，但如果落库失败，
@@ -427,8 +487,8 @@ func (e *Executor) runOne(ctx context.Context, d *DAG, st *Step) {
 		// 让 Executor.Run 的 d.Failed() 检查能捕到它、让整个任务停下来，而不是悄悄
 		// 带着一个只存在于内存、从未真正持久化的"成功"往后走。
 		if saveErr := e.save(d.JobID, st, Done, out, ""); saveErr != nil {
-			msg := fmt.Sprintf("步骤执行成功，但保存结果失败（resume 时会丢失这一步的进度）: %s", saveErr.Error())
-			stepErr = fmt.Errorf("save step after success: %w", saveErr)
+			msg := persistenceBlockedPrefix + fmt.Sprintf("步骤执行成功，但保存结果失败（resume 时会丢失这一步的进度）；禁止自动重新规划或重试: %s", saveErr.Error())
+			stepErr = fmt.Errorf("%w: save step after success: %v", ErrPersistenceBlocked, saveErr)
 			d.SetFailed(st.ID, msg)
 			e.reportSaveError(d.JobID, st.ID, saveErr)
 			// 把失败原因也落库一次：这次 save 同样可能失败（比如数据库已经不可写），
@@ -474,22 +534,52 @@ func (e *Executor) sessionFor(ctx context.Context, job, stepID string) (context.
 //     （调用方应该把它放进 ctx 再调 ag.Run）；为 nil 表示没有历史（全新步骤，或者
 //     日志为空），调用方按原来的路径从 {system, user} 开始。
 //
-// 读/解析日志出错时不让整个步骤失败——resume 重放是"锦上添花"的优化，不是步骤能不能
-// 跑的前提条件；读失败就当作没有历史，退回原来"从头开始"的行为，不把一个可能跑得通的
-// 任务卡在"历史读不出来"这种次要问题上。
+// 事件日志读取或解析失败时必须 fail closed：日志可能包含已经开始但结果未知的工具副作用，
+// 把它当成没有历史从头运行可能重复外部操作。只有明确读取成功且日志为空时才按新步骤运行。
 func (e *Executor) tryReplay(ctx context.Context, d *DAG, st *Step) (history []api.Message, handled bool) {
 	sessionID := d.JobID + ":" + st.ID
 	events, err := (eventlog.StoreAdapter{Backend: e.EventLog}).Load(ctx, sessionID)
-	if err != nil || len(events) == 0 {
+	if err != nil {
+		msg := recoveryBlockedPrefix + "unable to read prior session events; refusing automatic replay because prior tool side effects cannot be ruled out: " + err.Error()
+		d.SetFailed(st.ID, msg)
+		e.saveOrWarn(d.JobID, st, Failed, "", msg)
+		return nil, true
+	}
+	if len(events) == 0 {
 		return nil, false
 	}
 	result, err := eventlog.Replay(events)
 	if err != nil {
-		return nil, false
+		msg := recoveryBlockedPrefix + "prior session event log is malformed; refusing automatic replay because prior tool side effects cannot be ruled out: " + err.Error()
+		d.SetFailed(st.ID, msg)
+		e.saveOrWarn(d.JobID, st, Failed, "", msg)
+		return nil, true
 	}
 	if result.Complete {
 		d.SetDone(st.ID, result.FinalAnswer)
-		e.saveOrWarn(d.JobID, st, Done, result.FinalAnswer, "")
+		if saveErr := e.save(d.JobID, st, Done, result.FinalAnswer, ""); saveErr != nil {
+			msg := persistenceBlockedPrefix + fmt.Sprintf("步骤已从事件日志恢复完成，但保存结果失败；禁止自动重新规划或重试: %s", saveErr.Error())
+			d.SetFailed(st.ID, msg)
+			e.reportSaveError(d.JobID, st.ID, saveErr)
+			e.saveOrWarn(d.JobID, st, Failed, "", msg)
+		}
+		return nil, true
+	}
+	if len(result.UnknownToolAttempts) > 0 {
+		var details []string
+		for _, attempt := range result.UnknownToolAttempts {
+			policy := "not declared idempotent"
+			if attempt.Idempotent {
+				policy = "declared idempotent"
+			}
+			if attempt.Irreversible {
+				policy += ", irreversible"
+			}
+			details = append(details, fmt.Sprintf("%s (%s; %s)", attempt.Name, attempt.ID, policy))
+		}
+		msg := recoveryBlockedPrefix + "tool outcome unknown; automatic replay is blocked pending reconciliation: " + strings.Join(details, "; ")
+		d.SetFailed(st.ID, msg)
+		e.saveOrWarn(d.JobID, st, Failed, "", msg)
 		return nil, true
 	}
 	return result.Messages, false

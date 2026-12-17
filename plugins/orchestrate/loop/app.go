@@ -15,6 +15,7 @@ package loop
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	mathrand "math/rand"
 	"os"
@@ -91,9 +92,9 @@ type App struct {
 	// 字段存在之前完全一样。
 	JobLock coord.Locker
 
-	// EventLog 是会话事件日志的存储后端（docs/SESSION_LOG.md）。为 nil 时
-	// buildAgent 构造的 Agent.Log 也是 nil，行为和这个字段出现之前完全一样
-	// （eventlog.Logger 对 nil 底层 Log 的处理，见 kernel/eventlog 包）。
+	// EventLog 是会话事件日志的存储后端（docs/SESSION_LOG.md）。只要 Agent
+	// 声明了工具，buildAgent 就要求此后端非 nil：工具调用前必须先持久化 attempt-start，
+	// 否则崩溃恢复无法区分“未执行”和“副作用已发生但结果丢失”。无工具 Agent 不依赖它。
 	// 类型是 eventlog.Backend 而不是 App.Store 复用的 JobStore——两者是同一个
 	// *sqlite.Store 实例满足的两个不同的窄接口，分别覆盖各自消费者真正用到的方法，
 	// 不合并成一个大接口（docs/TEAM_PROFILE.md 第2.1节的教训）。
@@ -176,8 +177,7 @@ func (a *App) runSingleAgent(parent context.Context, agentName, task string) (st
 		ag, err = a.buildAgent(agentName, jobID)
 	}
 	if err != nil {
-		a.Store.JobEnd(jobID, "failed", 0, nil, err.Error())
-		return "", err
+		return "", a.finishJob(jobID, "failed", 0, nil, err)
 	}
 
 	start := time.Now()
@@ -186,10 +186,11 @@ func (a *App) runSingleAgent(parent context.Context, agentName, task string) (st
 	_ = time.Since(start)
 
 	if err != nil {
-		a.Store.JobEnd(jobID, "failed", spent, nil, err.Error())
+		return "", a.finishJob(jobID, "failed", spent, nil, err)
+	}
+	if err := a.finishJob(jobID, "done", spent, out, nil); err != nil {
 		return "", err
 	}
-	a.Store.JobEnd(jobID, "done", spent, out, "")
 	return out, nil
 }
 
@@ -209,8 +210,7 @@ func (a *App) runDAG(parent context.Context, task string) (string, error) {
 
 	d, err := a.Plan.Plan(ctx, jobID, task)
 	if err != nil {
-		a.Store.JobEnd(jobID, "failed", 0, nil, err.Error())
-		return "", err
+		return "", a.finishJob(jobID, "failed", 0, nil, err)
 	}
 	a.trackDAG(jobID, d)
 	defer a.untrackDAG(jobID)
@@ -218,10 +218,11 @@ func (a *App) runDAG(parent context.Context, task string) (string, error) {
 	out, err := a.execWithReplan(ctx, d, task)
 	spent := a.sessionSpent()
 	if err != nil {
-		a.Store.JobEnd(jobID, "failed", spent, nil, err.Error())
+		return "", a.finishJob(jobID, "failed", spent, nil, err)
+	}
+	if err := a.finishJob(jobID, "done", spent, out, nil); err != nil {
 		return "", err
 	}
-	a.Store.JobEnd(jobID, "done", spent, out, "")
 	return out, nil
 }
 
@@ -238,15 +239,19 @@ func (a *App) execWithReplan(ctx context.Context, d *dag.DAG, task string) (stri
 		if err == nil {
 			return lastOutput(d), nil
 		}
+		if errors.Is(err, dag.ErrRecoveryBlocked) || errors.Is(err, dag.ErrPersistenceBlocked) {
+			return "", err
+		}
 		if failed == nil || attempt >= max {
 			return "", err
 		}
 		if a.Plan == nil {
 			return "", fmt.Errorf("%w; planner 未配置，无法自动重新规划", err)
 		}
+		originalErr := err
 		d, err = a.Plan.Replan(ctx, d, failed, task)
 		if err != nil {
-			return "", fmt.Errorf("replan 失败: %w（原始错误: %v）", err, err)
+			return "", fmt.Errorf("replan 失败: %w（原始执行错误: %v）", err, originalErr)
 		}
 	}
 }
@@ -287,7 +292,7 @@ func (a *App) SteerDAG(jobID, stepID string) error {
 
 // Resume 对应文档第 11.2 节"崩溃/中断"：从 Store 读回一个失败任务已完成的步骤，
 // 跳过它们，只重跑 pending/failed 的部分。要求任务当初是走 Tier3 DAG 路径。
-func (a *App) Resume(parent context.Context, jobID string) (string, error) {
+func (a *App) Resume(parent context.Context, jobID string) (result string, retErr error) {
 	// JobLock 只在这里用（见 App.JobLock 字段注释）：Resume 的 jobID 是调用方传入的
 	// 已存在的任务，两个进程可能真的同时对它调用 Resume——RunTask 系的路径每次都生成
 	// 全新 jobID，不存在这个风险，不需要加锁。
@@ -304,7 +309,11 @@ func (a *App) Resume(parent context.Context, jobID string) (string, error) {
 		// Resume 执行期间被取消（比如上层超时），用一个已取消的 ctx 去释放锁，对分布式
 		// 实现（比如 Postgres advisory lock 需要真的发一次 RPC）会直接失败，锁会一直
 		// 挂到过期——释放锁本身不该受调用方取消信号的影响。
-		defer a.JobLock.Release(context.Background(), jobID, holder)
+		defer func() {
+			if err := a.JobLock.Release(context.Background(), jobID, holder); err != nil {
+				retErr = errors.Join(retErr, fmt.Errorf("resume %s: 释放任务锁失败: %w", jobID, err))
+			}
+		}()
 	}
 
 	task, err := a.Store.JobTask(jobID)
@@ -330,6 +339,11 @@ func (a *App) Resume(parent context.Context, jobID string) (string, error) {
 	if len(rows) == 0 {
 		return "", fmt.Errorf("任务 %s 没有保存过任何步骤，无法 resume（可能不是 DAG 任务）", jobID)
 	}
+	if validator, ok := a.Store.(interface{ ValidatePlan(string, int) error }); ok {
+		if err := validator.ValidatePlan(jobID, len(rows)); err != nil {
+			return "", fmt.Errorf("任务 %s 的 DAG 计划完整性校验失败: %w", jobID, err)
+		}
+	}
 	var steps []*dag.Step
 	for id, row := range rows {
 		if strings.TrimSpace(row.Agent) == "" {
@@ -354,11 +368,29 @@ func (a *App) Resume(parent context.Context, jobID string) (string, error) {
 
 	out, err := a.execWithReplan(ctx, d, task)
 	if err != nil {
-		a.Store.JobEnd(jobID, "failed", 0, nil, err.Error())
+		return "", a.finishJob(jobID, "failed", 0, nil, err)
+	}
+	if err := a.finishJob(jobID, "done", 0, out, nil); err != nil {
 		return "", err
 	}
-	a.Store.JobEnd(jobID, "done", 0, out, "")
 	return out, nil
+}
+
+// finishJob persists a terminal job state and never hides a persistence failure.
+// When execution and persistence both fail, errors.Join preserves both causes for callers.
+func (a *App) finishJob(jobID, status string, spent float64, result any, executionErr error) error {
+	errMsg := ""
+	if executionErr != nil {
+		errMsg = executionErr.Error()
+	}
+	if persistErr := a.Store.JobEnd(jobID, status, spent, result, errMsg); persistErr != nil {
+		persistErr = fmt.Errorf("persist job %s terminal status %q: %w", jobID, status, persistErr)
+		if executionErr != nil {
+			return errors.Join(executionErr, persistErr)
+		}
+		return persistErr
+	}
+	return executionErr
 }
 
 // ---------------- 内部辅助 ----------------
@@ -375,6 +407,9 @@ func (a *App) buildAgent(agentName, sessionID string) (*session.Agent, error) {
 		return nil, fmt.Errorf("unknown agent %q", agentName)
 	}
 	def := defRaw.(api.AgentDef)
+	if len(def.Tools) > 0 && a.EventLog == nil {
+		return nil, fmt.Errorf("agent %q declares tools but the durable event log is unavailable; refusing tool execution", agentName)
+	}
 	tools := map[string]*api.Tool{}
 	for _, name := range def.Tools {
 		raw, ok := a.Host.Slots.Get(api.SlotTool, name)
