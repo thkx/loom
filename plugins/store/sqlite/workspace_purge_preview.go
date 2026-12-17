@@ -38,6 +38,10 @@ type WorkspacePurgeUnattributable struct {
 	OrphanEvents             int64
 	EmptyPrefixSessionEvents int64
 	OrphanSessionEvents      int64
+	OrphanDAGPlans           int64
+	OrphanDAGStepGenerations int64
+	OrphanDelegationPlans    int64
+	OrphanDelegationTasks    int64
 }
 
 // WorkspacePurgePreview is a read-only inventory. It is informational only:
@@ -113,6 +117,10 @@ func (s *Store) PreviewWorkspacePurge(ctx context.Context, workspaceID string) (
 		{`SELECT COUNT(*) FROM events e WHERE e.job IS NOT NULL AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.id=e.job)`, &preview.Unattributable.OrphanEvents},
 		{`SELECT COUNT(*) FROM session_events e WHERE ` + sessionEventWorkspaceJobIDExpr + ` IS NULL`, &preview.Unattributable.EmptyPrefixSessionEvents},
 		{`SELECT COUNT(*) FROM session_events e WHERE ` + sessionEventWorkspaceJobIDExpr + ` IS NOT NULL AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.id=` + sessionEventWorkspaceJobIDExpr + `)`, &preview.Unattributable.OrphanSessionEvents},
+		{`SELECT COUNT(*) FROM dag_plans p WHERE NOT EXISTS (SELECT 1 FROM jobs j WHERE j.id=p.job)`, &preview.Unattributable.OrphanDAGPlans},
+		{`SELECT COUNT(*) FROM dag_step_generations g WHERE NOT EXISTS (SELECT 1 FROM jobs j WHERE j.id=g.job)`, &preview.Unattributable.OrphanDAGStepGenerations},
+		{`SELECT COUNT(*) FROM delegation_plans p WHERE NOT EXISTS (SELECT 1 FROM jobs j WHERE j.id=p.parent_job)`, &preview.Unattributable.OrphanDelegationPlans},
+		{`SELECT COUNT(*) FROM delegation_tasks t WHERE NOT EXISTS (SELECT 1 FROM jobs j WHERE j.id=t.parent_job)`, &preview.Unattributable.OrphanDelegationTasks},
 	}
 	for _, item := range diagnostics {
 		if err := tx.QueryRowContext(ctx, item.query).Scan(item.dest); err != nil {
