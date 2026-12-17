@@ -493,3 +493,43 @@ func TestMemoryPruneEventsDefaultsToDryRunAndRequiresApply(t *testing.T) {
 		t.Fatalf("pruned projection remains: %d", count)
 	}
 }
+
+func TestResolveWorkspaceCanonicalizesSymlinkAndTreatsMoveAsNewIdentity(t *testing.T) {
+	parent := t.TempDir()
+	original := filepath.Join(parent, "workspace")
+	if err := os.Mkdir(original, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(parent, "workspace-alias")
+	if err := os.Symlink(original, alias); err != nil {
+		t.Fatalf("create workspace symlink: %v", err)
+	}
+
+	canonicalPath, canonicalID, err := resolveWorkspace(original)
+	if err != nil {
+		t.Fatalf("resolve canonical workspace: %v", err)
+	}
+	aliasPath, aliasID, err := resolveWorkspace(alias)
+	if err != nil {
+		t.Fatalf("resolve symlink alias: %v", err)
+	}
+	if aliasPath != canonicalPath || aliasID != canonicalID {
+		t.Fatalf("symlink alias changed workspace identity: canonical=(%q,%q) alias=(%q,%q)",
+			canonicalPath, canonicalID, aliasPath, aliasID)
+	}
+
+	moved := filepath.Join(parent, "workspace-moved")
+	if err := os.Rename(original, moved); err != nil {
+		t.Fatalf("move workspace directory: %v", err)
+	}
+	movedPath, movedID, err := resolveWorkspace(moved)
+	if err != nil {
+		t.Fatalf("resolve moved workspace: %v", err)
+	}
+	if movedPath == canonicalPath {
+		t.Fatalf("moved workspace unexpectedly retained old canonical path %q", movedPath)
+	}
+	if movedID == canonicalID {
+		t.Fatalf("moved workspace unexpectedly retained path-derived identity %q", movedID)
+	}
+}
