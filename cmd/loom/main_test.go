@@ -334,6 +334,87 @@ func TestWriteFileAtomicallyNoReplaceKeepsExistingOutputAndCleansTemp(t *testing
 	}
 }
 
+func TestMemoryPurgeWorkspaceDefaultsToDryRunAndRequiresApply(t *testing.T) {
+	root := t.TempDir()
+	dbPath := filepath.Join(root, "loom.db")
+	workspacePath, workspaceID, err := resolveWorkspace(root)
+	if err != nil {
+		t.Fatalf("resolve workspace: %v", err)
+	}
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	if err := store.JobStart("job-purge-current", "current workspace task", workspaceID, workspacePath); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.JobStart("job-purge-other", "other workspace task", "workspace-other", "/work/other"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AppendEvent(eventlog.Row{
+		ID: "event-purge-current", SessionID: "job-purge-current:step", Seq: 0,
+		Kind: "tool_call", Time: time.Unix(123, 0), Payload: `{"text":"workspace purge evidence"}`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CaptureArtifact(context.Background(), sqlite.ArtifactCapture{
+		WorkspaceID: workspaceID, RefID: "ref-purge-current", SourcePath: "notes.txt",
+		FileName: "notes.txt", Reader: strings.NewReader("workspace artifact"), MaxBytes: 1024,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	args := []string{"-db", dbPath, "-workdir", root}
+	if err := cmdMemoryPurgeWorkspace(args); err != nil {
+		t.Fatalf("dry-run: %v", err)
+	}
+	store, err = sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	for _, query := range []string{
+		"SELECT COUNT(*) FROM jobs WHERE id='job-purge-current'",
+		"SELECT COUNT(*) FROM session_events WHERE id='event-purge-current'",
+		"SELECT COUNT(*) FROM artifact_refs WHERE id='ref-purge-current'",
+	} {
+		if err := store.DB.QueryRow(query).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if count != 1 {
+			t.Fatalf("dry-run mutated data for %q: count=%d", query, count)
+		}
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := cmdMemoryPurgeWorkspace(append(args, "-apply")); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	store, err = sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	for query, want := range map[string]int{
+		"SELECT COUNT(*) FROM jobs WHERE id='job-purge-current'": 0,
+		"SELECT COUNT(*) FROM jobs WHERE id='job-purge-other'": 1,
+		"SELECT COUNT(*) FROM session_events WHERE id='event-purge-current'": 0,
+		"SELECT COUNT(*) FROM artifact_refs WHERE id='ref-purge-current'": 0,
+	} {
+		if err := store.DB.QueryRow(query).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if count != want {
+			t.Fatalf("query %q count=%d want=%d", query, count, want)
+		}
+	}
+}
+
 func TestMemoryPruneEventsDefaultsToDryRunAndRequiresApply(t *testing.T) {
 	root := t.TempDir()
 	dbPath := filepath.Join(root, "loom.db")
