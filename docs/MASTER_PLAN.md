@@ -2280,3 +2280,20 @@ Updated the RAW-RAG document to make its current-state summary consistent with t
 - WAL/SHM files follow process umask; sensitive Unix-like deployments require a private database directory and `umask 077` (or service-manager `UMask=0077`). This is operational access control, not encryption.
 
 Integration-candidate documentation commit: `df7af7d6abd1bd492117baac63ba74a7e8df69ea` on `integration/runtime-artifact-v1-stack`. This commit changes documentation only; exact-head CI and Host Runtime validation must be checked independently. No production code or test behavior changed. PR #126 remains Draft/Open/unmerged; PR #112 remains Draft/Open/unmerged; `main` and source PRs are unchanged.
+
+## 6.89 Git / Worktree execution-isolation boundary audit (2026-12-17)
+
+A follow-up architecture audit checked whether the current Runtime's durable Job/Workspace identity also owns a Git branch or Git Worktree. It does not. The distinction is now explicit:
+
+- The SQLite `jobs` row persists `workspace_id` and `workspace_path`; it has no Git repository identity, branch, commit SHA, Worktree path, or Worktree lifecycle fields.
+- The Worker is configured with one canonical `WorkspacePath`. Recovery revalidates that path against the persisted Job workspace before resuming, but it does not provision a per-Job directory.
+- `cmd/loom/main.go` resolves one `workDir`, constructs one Executor, and registers `plugins/pack/code.Pack{Exec: exec, Root: workDir}` plus `plugins/pack/files.Pack{Root: workDir}`.
+- `plugins/pack/code/pack.go` explicitly documents that the Executor.Root is fixed at Setup and concurrent Jobs share it; per-Job Git branches / working directories are future work.
+- Delegated child Agents are built through the same App and tool packs, so delegation does not implicitly create a separate filesystem root. Durable child Job identity and JobLock protect lifecycle ownership, not filesystem write isolation.
+- Docker, Bubblewrap, and Seatbelt constrain process capabilities around the configured workspace; they do not themselves create a unique Git Worktree or prevent two authorized Jobs from editing the same mounted files.
+
+Conclusion: Loom currently has durable task/workspace identity, Git-managed source history, and host/process sandboxing, but **not Job-scoped Git Worktree isolation**. Do not describe current multi-Agent execution as isolated parallel code work. In particular, increasing child concurrency is not equivalent to safe parallel editing when Agents share one workspace.
+
+No Worktree manager, automatic branch/commit policy, merge/conflict resolver, or Job-owned cleanup is being introduced in this pass. Those capabilities should be considered only when real parallel code-editing is an accepted product requirement. A future minimal design must first define ownership and recovery for: (1) Job/Child Job -> isolated path + branch, (2) stable commit/checkpoint identity across Resume, (3) explicit integration into the parent workspace, and (4) safe cleanup that never deletes a shared or still-recoverable workspace. Until then, keep shared-workspace behavior explicit and avoid adding speculative Git orchestration infrastructure.
+
+This is a source-level architecture audit, not a new runtime feature or end-to-end parallel-editing acceptance. PR #126 remains Draft/Open/unmerged on its existing base; this documentation entry is confined to the master-plan branch. No source PR or `main` was modified.
