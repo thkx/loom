@@ -213,3 +213,28 @@ Do not add a generic automatic retry based only on `Tool.Idempotent`. Keep the c
 ## P2 Memory / Artifact lifecycle audit pointer (2026-12-17)
 
 The first pass of the P2 lifecycle audit is recorded in `docs/MEMORY_RAW_RAG.md`, section 6.3. Artifact V4 capture/export/import, provenance closure, opt-in Artifact Memory indexing, revocation, workspace-scoped search, and session-event prune invariants were reviewed against their implementation and regression tests. No confirmed defect justified a production-code change. P2 remains open for raw database/WAL/backup/export encryption and key lifecycle, broader retention and workspace-erasure orchestration, external-copy deletion responsibility, and workspace identity rebind after moving a directory. Artifact V4 support is not equivalent to complete data governance.
+
+
+## Exact-head integration verification refresh (2026-12-17)
+
+The current PR #126 integration candidate head is `c55ddd52e698f14873be341db0a035c69d36eeef` (Draft/Open/unmerged; 320 commits, 104 changed files; base remains `test/executor-host-runtime-acceptance`).
+
+Both workflows completed successfully on this exact head:
+
+- Standard CI run `49950822650`: SUCCESS — PR54/PR106 merge-tree audit, Go checks (including race), Chromium browser E2E, and Windows AMD64/ARM64, Linux AMD64/ARM64, Darwin AMD64/ARM64 cross-builds.
+- Executor Host Runtime run `49950822630`: SUCCESS — real Linux Bubblewrap and macOS Seatbelt runtime acceptance.
+
+The SQLite permission acceptance added in this increment verifies the enforced Unix-like main database file mode (0600) and confirms WAL/SHM sidecars are created. It deliberately does not assert owner-only sidecar permissions: under the default CI umask, WAL/SHM were observed as 0644. `plugins/store/sqlite/store.go` chmods the main database file after schema initialization but does not currently secure runtime-created sidecars. Sensitive deployments must keep the database and its sidecars in a private parent directory; this is an operational mitigation, not a code-level sidecar permission guarantee or at-rest encryption.
+
+The task-derived Memory retrieval tests in `plugins/store/sqlite/memory_retrieval_eval_test.go` and `memory_mixed_retrieval_eval_test.go` are deterministic lexical smoke tests with synthetic fixtures. They verify known relevant evidence appears in the top-k and workspace isolation holds, but do not measure retrieval quality against labelled real engineering histories. P2 therefore remains open for a real-task precision/recall/ranking evaluation before considering embeddings or hybrid retrieval.
+
+Updated acceptance status:
+- [x] Exact-head Standard CI and Host Runtime workflows pass on `c55ddd52`.
+- [x] P0 PR #54 / PR #106 semantic coverage audit.
+- [x] Local SQLite main-file permission check and explicit WAL/SHM boundary documented.
+- [ ] P1 concrete provider idempotency + remote outcome lookup/reconciliation acceptance.
+- [ ] P2 at-rest encryption/key lifecycle, broader retention/erasure orchestration, external-copy responsibility, and workspace identity rebind.
+- [ ] P2 real-task labelled retrieval evaluation.
+- [ ] P3 live external-provider Parent -> Child -> Parent acceptance.
+
+PR #126 remains a draft integration candidate. No merge, base change, source-PR mutation, or `main` modification was performed.
