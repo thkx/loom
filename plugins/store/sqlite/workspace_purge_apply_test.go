@@ -102,7 +102,6 @@ func TestApplyWorkspacePurgeDeletesOnlyProvenWorkspaceData(t *testing.T) {
 		"session_events":  "SELECT COUNT(*) FROM session_events WHERE id='owned-event'",
 		"artifact_refs":   "SELECT COUNT(*) FROM artifact_refs WHERE workspace_id='ws-owned'",
 		"artifact_blobs":  "SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id='ws-owned'",
-
 	} {
 		var count int
 		if err := s.DB.QueryRow(query).Scan(&count); err != nil {
@@ -130,7 +129,6 @@ func TestApplyWorkspacePurgeDeletesOnlyProvenWorkspaceData(t *testing.T) {
 		"other artifact ref":     "SELECT COUNT(*) FROM artifact_refs WHERE workspace_id='ws-other' AND id='other-ref'",
 		"other artifact blob":    "SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id='ws-other'",
 		"global policy":          "SELECT COUNT(*) FROM policy_state WHERE name='global'",
-
 	} {
 		var count int
 		if err := s.DB.QueryRow(query).Scan(&count); err != nil {
