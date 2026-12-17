@@ -4,7 +4,7 @@
 > Plan version: 1.0  
 > Last updated: 2026-12-17  
 > Repository: `thkx/loom`  
-> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `5d8539cb647975171f171912aefc5a3008e2a375` (based on verified PR #122 runtime stack).
+> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `66110be3e72e5fd8a53532325fa79b0bb29c420a` (based on verified PR #122 runtime stack).
 
 This document is the durable engineering roadmap for Loom. It is updated as work is verified. A checked item means its stated evidence and acceptance conditions have been met; implementation, passing CI, review, and product acceptance are tracked separately.
 
@@ -2577,3 +2577,33 @@ This audit and narrow hardening did not use private session data or exercise a l
 - Follow-up source audit confirmed both importers use bounded private temporary spools, preflight validation, one destination transaction, replay-time revalidation, post-write count/projection checks, and spool cleanup before commit. Artifact V4 spool tests explicitly verify mode 0600 and removal on Close; Memory import closes/removes its spool before commit. Context cancellation is checked between reads, but cannot interrupt an underlying Reader already blocked inside Read.
 - PR #112 documentation head `eeb3b3fe17f5bb9a5346d40d049e2ba857a84979` passed exact-head CI run `50060658153`; this acceptance update is a subsequent commit and requires its own CI result.
 - Both PRs remain Draft/Open/unmerged on their existing bases. No source PRs were closed, no branches deleted, and `main` was not modified.
+
+## 6.99 Artifact Memory policy, projection, FTS, and Blob lifecycle audit (2026-12-17)
+
+A source-and-test audit reviewed `artifact_memory_index.go`, `artifact_memory_policy.go`, `artifact_memory_search.go`, the Artifact schema/triggers in `artifact.go`, and the corresponding SQLite tests at PR #126 head `66110be3e72e5fd8a53532325fa79b0bb29c420a`.
+
+### Confirmed lifecycle guarantees
+
+- Capture creates the immutable Artifact Ref and workspace-scoped content-addressed Blob, but does not create an indexing policy. Missing policy is default-off.
+- Opt-in is explicit and scoped by `(workspace_id, ref_id)`; the policy write is constrained by a matching Ref. Policy versions must be positive.
+- Every policy mutation invalidates the existing projection in the same transaction. Revocation therefore removes the derived projection, and the projection-delete trigger removes its FTS5 postings. Search additionally joins the current enabled policy and requires the policy version and current Ref metadata to match the projection.
+- Rebuild is workspace-scoped and transactional. It acquires the SQLite writer reservation before reading candidate metadata, processes bounded batches, checks size/text/extension/path eligibility, verifies Blob length and SHA-256, redacts the content, and commits the rebuilt projection as one unit. A failed or canceled rebuild rolls back the prior projection deletion and partial inserts.
+- The text eligibility gate uses an extension allowlist, checks both source path and display filename, rejects sensitive directory components and selected credential filenames, rejects binary/invalid UTF-8/NUL payloads, and enforces a 256 KiB projection limit. It does not trust the Blob media-type field.
+- Deleting a Ref cascades its policy and projection; the FTS delete trigger removes the matching postings. The Blob is collected only when no other Ref in the same Workspace references the digest. Workspace Artifact deletion and Workspace Purge remove only that Workspace's refs/blobs and derived index rows.
+- Artifact V4 archive import intentionally does not transfer source indexing policy or derived projections. Imported Refs remain default-off until the destination explicitly opts them in.
+- Existing tests cover default-off, explicit opt-in/revocation, redaction, sensitive/binary/oversize rejection, Windows-style path checks, stale projection metadata, workspace isolation, FTS cleanup, Ref deletion, shared-Blob retention, workspace purge, and import default-off behavior.
+
+### Remaining boundaries and decision
+
+- These guarantees describe logical SQLite state and transactional visibility. They do not securely erase prior page contents from database backups, copied database files, WAL/SHM files, filesystem snapshots, or exported archives. Restoring an older backup or re-importing an earlier export can reintroduce previously deleted content. Do not describe policy revocation, Ref deletion, or Workspace Purge as secure erasure.
+- FTS trigger cleanup is covered by focused tests, but no separate crash/power-loss test currently proves physical media reclamation. SQLite transaction atomicity protects logical consistency; physical erasure is a different operational problem.
+- The allowlist/redaction policy is conservative but not a formal secret classifier. It cannot guarantee detection of every credential or private datum embedded in otherwise eligible text. Explicit opt-in remains a user trust boundary; do not index all artifacts by default.
+- No production code change was justified by this audit. P2 remains IN_PROGRESS pending user-approved local retrieval-quality evaluation and the broader backup/retention operational contract. No private user history was copied to the repository or CI.
+
+### Verification state
+
+- PR #126 Standard CI exact head `66110be3e72e5fd8a53532325fa79b0bb29c420a`: run `50062106238`, 9/9 jobs successful.
+- PR #126 Host Runtime exact head `66110be3e72e5fd8a53532325fa79b0bb29c420a`: run `50062105737`; Linux Bubblewrap passed, macOS Seatbelt remained queued at the time of this audit. Host Runtime is therefore not yet fully accepted for this head.
+- PR #112 previous documentation head `8b9bb8d57ae58ff2962b51f6582ab29bf3f12a12`: exact-head CI run `50061455608` succeeded. This new documentation update requires its own exact-head CI.
+- Both PRs remain Draft/Open/unmerged on their existing bases. No source PRs were closed, no branches deleted, and `main` was not modified.
+
