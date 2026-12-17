@@ -223,19 +223,39 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 本轮检查的接入边界：
 
 - `cmd/loom/main.go` 的用户可见 Memory 命令目前包括 export、prune-events 和 purge-workspace；未发现 Artifact capture/list/read/search/index 的 CLI 命令。
-- `plugins/pack/memory/pack.go` 注册的 `memory_search` 使用 `api.MemorySearcher` 检索历史会话证据；该工具没有调用 Artifact Memory 搜索接口，也没有 Artifact ref 的读取入口。
+- `plugins/pack/memory/pack.go` 注册的 `memory_search` 使用 `api.MemorySearcher`；当前具体实现 `Store.Search` 已合并 SessionEvent 与显式授权的 Artifact Memory projection，并通过 RRF 融合排序。memory response builder 保留 Artifact evidence 类型和 provenance，不会把 Artifact 伪装成 SessionEvent 或扩展相邻会话上下文。因此 Agent 已能通过既有 `memory_search` 检索显式授权的脱敏 Artifact 内容，但还没有直接执行 Artifact capture/read 的 Agent 工具。
 - `plugins/pack/files/pack.go` 提供工作区目录/文件元数据工具，但没有调用 Artifact Capture/Read/Search API。
 - `plugins/orchestrate/loop/app.go` 与 `plugins/pack/code/pack.go` 的当前实现没有把 Artifact API 接入任务执行、产物发布或 Agent 工具链。
-- 因此现有 Artifact 能力主要由 SQLite 层 API 和存储层测试覆盖；不能据此声称普通用户或 Agent 已经拥有端到端 Artifact 工作流。底层 API 完成与产品入口完成是两个不同验收项。
+- 因此 Artifact Memory 检索已经接入现有 Agent `memory_search`，但普通用户的 capture/read 操作入口此前仍缺失；不能把“Agent 能检索已授权 projection”误写成“Agent 能管理原始 Artifact”。底层 API、Memory 检索接入和用户操作入口是三个不同验收项。
 
 **阶段结论：** Artifact storage/provenance/index policy 属于已实现的底层能力；Artifact 的用户/Agent 运行时入口仍未闭环。本轮未发现需要立即修改存储实现的确定性缺陷，也不通过隐式自动索引来弥补入口缺失。
 
-**下一步最小垂直切片决策：**
+**最小垂直切片决策（已开始落地）：**
 
-1. 先定义一个 workspace-scoped 的 Artifact 操作入口，覆盖 capture、list/search metadata、read（必须保留显式大小上限）和显式 Memory opt-in/revoke。
+1. 先交付 workspace-scoped CLI：capture、元数据 search、带大小上限的 read，以及独立的 Memory opt-in/revoke。
 2. Capture 默认不启用 Memory 索引；索引授权必须是独立、可审计的用户动作。
-3. 第一版优先复用现有 SQLite API，避免再造 Artifact repository/service 或第二套 blob 存储。
-4. 每个入口都要验证 workspace 身份；Agent 工具的历史内容必须标记为不可信数据；读取必须有大小上限。
-5. 为 CLI/Agent 入口补充集成测试，覆盖 workspace 越权、capture 大小限制、读取完整性、索引撤销后搜索不可见，以及 purge 后数据不可读。
+3. 复用现有 SQLite API，不增加 Artifact repository/service 或第二套 blob 存储。
+4. 每个命令都从本地 workspace 路径计算身份；原始读取必须显式指定 Ref 和字节上限。
+5. Agent 继续复用现有 `memory_search` 读取脱敏 Artifact projection；直接 Agent capture/read 工具暂缓，待操作审批与敏感内容暴露边界明确后再决定。
+6. CLI 集成测试覆盖默认关闭、授权可检索、撤销后不可检索、路径越界和超大文件拒绝；底层测试继续覆盖读取完整性、workspace 隔离和 purge。
 
-在这条垂直切片通过验收前，产品进度表应将 Artifact 标记为“底层实现完成、运行时入口待接入”，而不是“端到端完成”。
+CLI 通过精确 head 的 CI 后，可将 Artifact 状态更新为“底层实现完成、Agent Memory 检索已接入、CLI 操作入口已接入”；直接 Agent capture/read 与 UI 入口仍是后续产品工作。
+
+
+### 6.6 Artifact CLI 垂直切片（2026-12-17）
+
+已在 `cmd/loom/artifact.go` 增加第一条用户可调用入口，并在 `cmd/loom/main.go` 注册：
+
+- `loom artifact capture -path <relative-file>`：从 workspace 内捕获普通文件，默认上限 1 MiB，自动生成 Ref ID；底层 `os.Root` 路径约束拒绝 traversal/symlink escape；不会自动授权 Memory。
+- `loom artifact search -query <text>`：按文件名、路径、Job/Step/Event ID 或 digest 搜索 metadata；不返回 blob 内容。
+- `loom artifact read -ref <id> -max-bytes <n>`：按当前 workspace 读取，必须有正数大小上限；SHA-256 和 payload size 由既有 `ReadArtifact` 校验；原始 bytes 仅在显式 read 命令时写到 stdout。
+- `loom artifact memory enable -ref <id>`：显式记录授权并重建当前 workspace 中所有已授权 Artifact 的脱敏 projection。
+- `loom artifact memory disable -ref <id>`：撤销单个 Ref 授权并事务性清除派生 projection/FTS postings。
+- `loom artifact memory search -query <text>`：只搜索当前 workspace 中显式授权、已脱敏的 projection。
+
+新增 `cmd/loom/artifact_test.go` 覆盖 Capture 默认不进入 Memory、显式授权后可检索、撤销后不可检索，以及 traversal 和 oversized capture 被拒绝。现有 SQLite 测试继续覆盖 workspace 隔离、digest 验证、受限读取、索引敏感路径排除和 purge。
+
+验证状态（head `8cb91b6bf13187064ca7ebe00c341cf2a336f232`）：
+- Executor Host Runtime run `49973793112`：Linux Bubblewrap 与 macOS Seatbelt 均 SUCCESS。
+- Standard CI run `49973793081`：当时仍为 PENDING，不能据此标记完整验收。
+- PR #126 继续 Draft/Open/unmerged，base 未变化。
