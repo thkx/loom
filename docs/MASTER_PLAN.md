@@ -2549,3 +2549,12 @@ This audit and narrow hardening did not use private session data or exercise a l
 - There is not yet a dedicated end-to-end import test that constructs a checksummed cyclic Artifact V4 archive and asserts destination non-mutation. This is a narrow test-coverage improvement candidate, not a known bypass: the preflight gate is on the actual import path.
 - Exact-head Standard CI run `50004524553`: 9/9 jobs passed. Exact-head Host Runtime run `50004524758`: Linux Bubblewrap and macOS Seatbelt both passed.
 - PR #112 documentation head at this update: `5b72bf35fa83bb190ced28886647080c765ab08e`; its CI run `50004590015` passed all 8 jobs. Both PRs remain Draft/Open/unmerged on their existing bases; `main` remains untouched.
+
+
+### Artifact V4 cyclic-import end-to-end regression (2026-12-17)
+
+- Added TestImportArtifactArchiveRejectsCyclicStepsBeforeDestinationMutation on PR #126 head b6f1f2b8304520372e9af48b14be401f172558fe.
+- The test starts from a real exported V4 fixture, inserts self-loop and two-node-cycle Step frames, recomputes the archive checksum, and invokes the public ImportArtifactArchive path.
+- Both malformed-but-checksummed archives must fail with the dependency-cycle validation error. The test then asserts that destination Jobs, Steps, raw Events, search projections, Blobs, and Refs remain absent.
+- This closes the previously identified end-to-end test-coverage gap if the exact-head CI passes. CI has not yet appeared for b6f1f2b; do not mark it accepted until Standard CI and Host Runtime complete.
+- PR #112 documentation head da9323c099c70cc51b6fc23c9353961a15dc94db has exact-head CI run 50009916646 completed successfully. Both PRs remain Draft/Open/unmerged on their existing bases; main remains untouched.
