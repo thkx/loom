@@ -154,6 +154,20 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 
 因此 P2 继续开放于数据治理与生命周期闭环，不把 Artifact V4 功能存在等同于完整 retention/erasure 完成。
 
+
+### 6.4 Export、导入临时文件与外部副本边界（2026-12-17）
+
+补充核对了 `cmd/loom/memory_export_atomic.go`、`cmd/loom/main.go`、`plugins/store/sqlite/memory_export.go`、`artifact_export_v4.go` 和 `artifact_import_v4_spool.go`：
+
+- **Memory JSONL 文件导出**：CLI 先在目标文件同目录创建临时文件，显式设置 POSIX mode 0600，写完后 Sync/Close，再用 hard link 原子发布且不覆盖已有目标。失败时正常清理临时文件；进程被强制终止时可能遗留隐藏临时文件。Windows 上 Go 的 chmod 不建立限制性 DACL，最终访问权限依赖父目录继承的 ACL。
+- **Artifact V4 导出 API**：底层接收调用方提供的 `io.Writer`，负责一致性快照、归档帧和校验 trailer，不负责创建文件、设置文件权限或保护调用方目标目录。当前 CLI 没有独立的 Artifact V4 文件导出入口；不能把 Memory JSONL CLI 的 0600 文件保证套用到任意 V4 调用方。
+- **V4 导入 spool**：输入先复制到系统临时目录中的临时文件，显式 chmod 0600、Sync 并 rewind；正常流程由调用方 Close 删除。异常强制终止可能留下临时文件，临时目录及其宿主存储仍属于部署环境安全边界。
+- **导入源文件**：Memory Import 以只读方式打开用户指定归档，不复制或改写源文件，也不负责调整源文件权限。导入成功不代表源归档已安全删除。
+- **备份与副本**：当前没有统一在线备份、静态加密、密钥轮换或远端副本清理机制。SQLite 数据库、WAL/SHM、Memory JSONL、未来由调用方创建的 Artifact V4 文件，以及手工复制的备份都可能包含原始事件/工具内容；本地 prune/purge 不能撤销已复制的内容。
+
+**操作结论**：敏感数据部署仍应把数据库、导出目标和临时文件所在目录放在受控的私有存储位置；归档传输应使用受控通道，接收端限制访问；按组织策略管理副本保留和销毁。删除 Loom workspace 不等于删除其导出文件、备份或其他副本。当前不增加“自动清理临时文件”的定时任务，也不把文件权限描述成静态加密。
+
+
 ## 7. 分阶段落地
 
 ### R1：Raw Foundation
