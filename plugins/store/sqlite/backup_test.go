@@ -119,7 +119,7 @@ func TestBackupToRequiresDestinationDirectory(t *testing.T) {
 
 func TestBackupToEscapesURIReservedPathCharacters(t *testing.T) {
 	dir := t.TempDir()
-	store, err := Open(filepath.Join(dir, "source # database.db"))
+	store, err := Open(filepath.Join(dir, "source #? database.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
