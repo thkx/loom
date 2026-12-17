@@ -2922,3 +2922,20 @@ A focused source and test audit was performed against PR #126 code head `251a0dd
 Keep the current fail-closed atomic publication design. Before adding fault-injection seams, first decide whether a narrow internal filesystem-operations interface is warranted by an actual supported deployment requirement. Continue P2 with Artifact/Memory lifecycle coverage and a separate bounded cancellation test only if it can be deterministic without broadening production abstractions.
 
 Validation context: PR #126 code head `251a0dd1168a6d825af5d128e10aad4561aac035` Standard CI passed 9/9; Linux Bubblewrap passed; macOS Seatbelt remained queued at the time of this audit. No local execution is claimed.
+
+
+## 6.115 Empty Artifact V4 archive round-trip boundary (2026-12-18)
+
+PR #126 adds `TestEmptyArtifactArchiveImportExportRoundTrip` in commit `61c25967815356ca3892914135bf0004430bf20b`.
+
+- Exports a workspace with no Jobs, Steps, SessionEvents, Artifact blobs, or Artifact refs.
+- Imports the archive into a distinct empty destination workspace, re-exports it, and imports the second archive into a third empty workspace.
+- Asserts that every export/import summary remains exactly zero and that the archive can complete repeated V4 validation/import cycles.
+- This complements the empty Memory JSONL V3 round-trip test; both archive families now explicitly exercise their zero-record boundary.
+- Test-only change; no production behavior changed.
+
+### Validation state
+
+- PR #126 exact code head: `61c25967815356ca3892914135bf0004430bf20b`.
+- Exact-head Standard CI and Host Runtime checks are pending. Do not reuse the prior `251a0dd` Standard CI or Host Runtime results as acceptance for this new test.
+- PR #126 and PR #112 remain Draft/Open/unmerged on their existing bases; `main` is unchanged. No local execution is claimed.
