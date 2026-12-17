@@ -28,6 +28,20 @@ func TestPreviewWorkspacePurgeReportsOwnedAndUnattributableRowsReadOnly(t *testi
 		('job-owned','step-1',2),('job-other','step-1',1)`); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.DB.Exec(`INSERT INTO dag_plans(job,step_count,created_at) VALUES('missing-job',1,1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`INSERT INTO dag_step_generations(job,step_id,generation) VALUES('missing-job','orphan-step',1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`INSERT INTO delegation_plans(parent_job,tool_call_id,version,plan_json,created_at)
+		VALUES('missing-job','orphan-call',1,'{}',1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`INSERT INTO delegation_tasks(parent_job,tool_call_id,task_id,ordinal,child_job,task_json,status,created_at,updated_at)
+		VALUES('missing-job','orphan-call','orphan-task',0,'orphan-child','{}','planned',1,1)`); err != nil {
+		t.Fatal(err)
+	}
 	statements := []struct {
 		query string
 		args  []any
@@ -66,7 +80,7 @@ func TestPreviewWorkspacePurgeReportsOwnedAndUnattributableRowsReadOnly(t *testi
 	}
 
 	before := make(map[string]int)
-	for _, table := range []string{"jobs", "steps", "dag_plans", "dag_step_generations", "facts", "usage", "decisions", "events", "session_events", "artifact_refs", "artifact_blobs"} {
+	for _, table := range []string{"jobs", "steps", "dag_plans", "dag_step_generations", "delegation_plans", "delegation_tasks", "facts", "usage", "decisions", "events", "session_events", "artifact_refs", "artifact_blobs"} {
 		var count int
 		if err := s.DB.QueryRow("SELECT COUNT(*) FROM " + table).Scan(&count); err != nil {
 			t.Fatal(err)
@@ -87,6 +101,8 @@ func TestPreviewWorkspacePurgeReportsOwnedAndUnattributableRowsReadOnly(t *testi
 		NullDecisions: 1, OrphanDecisions: 1,
 		NullEvents: 1, OrphanEvents: 1,
 		EmptyPrefixSessionEvents: 1, OrphanSessionEvents: 1,
+		OrphanDAGPlans: 1, OrphanDAGStepGenerations: 1,
+		OrphanDelegationPlans: 1, OrphanDelegationTasks: 1,
 	}
 	if got.Unattributable != diagnostics {
 		t.Fatalf("unattributable = %+v, want %+v", got.Unattributable, diagnostics)
