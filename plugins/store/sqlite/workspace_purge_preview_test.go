@@ -20,6 +20,14 @@ func TestPreviewWorkspacePurgeReportsOwnedAndUnattributableRowsReadOnly(t *testi
 	if err := s.SaveStep("job-owned", "step-1", "agent", "", "done", "", "", nil); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.DB.Exec(`INSERT INTO dag_plans(job,step_count,created_at) VALUES
+		('job-owned',1,1),('job-other',1,1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`INSERT INTO dag_step_generations(job,step_id,generation) VALUES
+		('job-owned','step-1',2),('job-other','step-1',1)`); err != nil {
+		t.Fatal(err)
+	}
 	statements := []struct {
 		query string
 		args  []any
@@ -58,7 +66,7 @@ func TestPreviewWorkspacePurgeReportsOwnedAndUnattributableRowsReadOnly(t *testi
 	}
 
 	before := make(map[string]int)
-	for _, table := range []string{"jobs", "steps", "facts", "usage", "decisions", "events", "session_events", "artifact_refs", "artifact_blobs"} {
+	for _, table := range []string{"jobs", "steps", "dag_plans", "dag_step_generations", "facts", "usage", "decisions", "events", "session_events", "artifact_refs", "artifact_blobs"} {
 		var count int
 		if err := s.DB.QueryRow("SELECT COUNT(*) FROM " + table).Scan(&count); err != nil {
 			t.Fatal(err)
@@ -70,7 +78,7 @@ func TestPreviewWorkspacePurgeReportsOwnedAndUnattributableRowsReadOnly(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := WorkspacePurgeCounts{Jobs: 1, Steps: 1, Facts: 1, Usage: 1, Decisions: 1, Events: 1, SessionEvents: 1, ArtifactRefs: 1, ArtifactBlobs: 1}
+	want := WorkspacePurgeCounts{Jobs: 1, Steps: 1, Facts: 1, Usage: 1, Decisions: 1, Events: 1, SessionEvents: 1, DAGPlans: 1, DAGStepGenerations: 1, ArtifactRefs: 1, ArtifactBlobs: 1}
 	if got.Counts != want {
 		t.Fatalf("owned counts = %+v, want %+v", got.Counts, want)
 	}
