@@ -66,3 +66,40 @@ func TestValidateArtifactV4ArchiveRejectsUnreferencedBlob(t *testing.T) {
 		t.Fatal("expected unreferenced blob to fail closure validation")
 	}
 }
+
+func TestArtifactV4PreflightRejectsDependencyCycles(t *testing.T) {
+	for name, steps := range map[string]map[artifactV4StepKey][]string{
+		"self-loop": {
+			{jobID: "job", stepID: "a"}: {"a"},
+		},
+		"multi-step-cycle": {
+			{jobID: "job", stepID: "a"}: {"b"},
+			{jobID: "job", stepID: "b"}: {"c"},
+			{jobID: "job", stepID: "c"}: {"a"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			preflight := newArtifactV4Preflight()
+			preflight.header = &artifactV4Header{WorkspaceID: "workspace"}
+			preflight.jobs["job"] = struct{}{}
+			preflight.steps = steps
+			if _, err := preflight.finish(); err == nil {
+				t.Fatal("expected cyclic dependencies to be rejected")
+			}
+		})
+	}
+}
+
+func TestArtifactV4PreflightAcceptsAcyclicDependencies(t *testing.T) {
+	preflight := newArtifactV4Preflight()
+	preflight.header = &artifactV4Header{WorkspaceID: "workspace"}
+	preflight.jobs["job"] = struct{}{}
+	preflight.steps = map[artifactV4StepKey][]string{
+		{jobID: "job", stepID: "a"}: {},
+		{jobID: "job", stepID: "b"}: {"a"},
+		{jobID: "job", stepID: "c"}: {"a", "b"},
+	}
+	if _, err := preflight.finish(); err != nil {
+		t.Fatalf("valid acyclic dependencies rejected: %v", err)
+	}
+}
