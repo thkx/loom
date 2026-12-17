@@ -60,14 +60,13 @@ func (s *Store) BackupTo(ctx context.Context, destinationPath string) (retErr er
 		_ = os.Remove(tmpPath)
 		return fmt.Errorf("close temporary SQLite backup: %w", err)
 	}
-	published := false
 	defer func() {
-		if !published {
-			_ = os.Remove(tmpPath)
-			_ = os.Remove(tmpPath + "-wal")
-			_ = os.Remove(tmpPath + "-shm")
-			_ = os.Remove(tmpPath + "-journal")
-		}
+		// After publication tmpPath is only an extra hard link to the backup.
+		// Removing it is safe; the destination remains intact.
+		_ = os.Remove(tmpPath)
+		_ = os.Remove(tmpPath + "-wal")
+		_ = os.Remove(tmpPath + "-shm")
+		_ = os.Remove(tmpPath + "-journal")
 	}()
 
 	if err := s.copyOnlineSnapshot(ctx, tmpPath); err != nil {
@@ -89,22 +88,21 @@ func (s *Store) BackupTo(ctx context.Context, destinationPath string) (retErr er
 	if err := os.Link(tmpPath, absPath); err != nil {
 		return fmt.Errorf("publish SQLite backup without replacement: %w", err)
 	}
-	published = true
 	if err := os.Remove(tmpPath); err != nil {
-		return fmt.Errorf("remove temporary SQLite backup after publication: %w", err)
+		return fmt.Errorf("SQLite backup was published at %q, but temporary-link cleanup failed: %w", absPath, err)
 	}
 	if runtime.GOOS != "windows" {
 		dir, err := os.Open(parent)
 		if err != nil {
-			return fmt.Errorf("open backup directory for sync: %w", err)
+			return fmt.Errorf("SQLite backup was published at %q, but opening its directory for sync failed: %w", absPath, err)
 		}
 		syncErr := dir.Sync()
 		closeErr := dir.Close()
 		if syncErr != nil {
-			return fmt.Errorf("sync backup directory: %w", syncErr)
+			return fmt.Errorf("SQLite backup was published at %q, but directory sync failed: %w", absPath, syncErr)
 		}
 		if closeErr != nil {
-			return fmt.Errorf("close backup directory: %w", closeErr)
+			return fmt.Errorf("SQLite backup was published at %q, but closing its directory failed: %w", absPath, closeErr)
 		}
 	}
 	return nil
