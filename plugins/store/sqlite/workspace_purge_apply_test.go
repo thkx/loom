@@ -27,6 +27,14 @@ func TestApplyWorkspacePurgeDeletesOnlyProvenWorkspaceData(t *testing.T) {
 	if err := s.SaveStep("job-owned", "step-1", "agent", "", "done", "", "", nil); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.DB.Exec(`INSERT INTO dag_plans(job,step_count,created_at) VALUES
+		('job-owned',1,1),('job-other',1,1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`INSERT INTO dag_step_generations(job,step_id,generation) VALUES
+		('job-owned','step-1',2),('job-other','step-1',1)`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.DB.Exec(`INSERT INTO facts(job,key,value,version,updated_at) VALUES
 		('job-owned','owned','{}',1,1),('missing-job','orphan','{}',1,1)`); err != nil {
 		t.Fatal(err)
@@ -76,7 +84,7 @@ func TestApplyWorkspacePurgeDeletesOnlyProvenWorkspaceData(t *testing.T) {
 	}
 	want := WorkspacePurgeCounts{
 		Jobs: 1, Steps: 1, Facts: 1, Usage: 1, Decisions: 1,
-		Events: 1, SessionEvents: 1, ArtifactRefs: 2, ArtifactBlobs: 1,
+		Events: 1, SessionEvents: 1, DAGPlans: 1, DAGStepGenerations: 1, ArtifactRefs: 2, ArtifactBlobs: 1,
 	}
 	if got != want {
 		t.Fatalf("purge counts = %+v, want %+v", got, want)
@@ -85,6 +93,8 @@ func TestApplyWorkspacePurgeDeletesOnlyProvenWorkspaceData(t *testing.T) {
 	for table, query := range map[string]string{
 		"jobs":           "SELECT COUNT(*) FROM jobs WHERE workspace_id='ws-owned'",
 		"steps":          "SELECT COUNT(*) FROM steps WHERE job='job-owned'",
+		"DAG plans":       "SELECT COUNT(*) FROM dag_plans WHERE job='job-owned'",
+		"DAG generations": "SELECT COUNT(*) FROM dag_step_generations WHERE job='job-owned'",
 		"facts":          "SELECT COUNT(*) FROM facts WHERE job='job-owned'",
 		"usage":          "SELECT COUNT(*) FROM usage WHERE job='job-owned'",
 		"decisions":      "SELECT COUNT(*) FROM decisions WHERE job='job-owned'",
@@ -103,6 +113,8 @@ func TestApplyWorkspacePurgeDeletesOnlyProvenWorkspaceData(t *testing.T) {
 	}
 	for table, query := range map[string]string{
 		"other job":              "SELECT COUNT(*) FROM jobs WHERE id='job-other'",
+		"other DAG plan":        "SELECT COUNT(*) FROM dag_plans WHERE job='job-other'",
+		"other DAG generation": "SELECT COUNT(*) FROM dag_step_generations WHERE job='job-other'",
 		"legacy job":             "SELECT COUNT(*) FROM jobs WHERE id='job-legacy'",
 		"orphan fact":            "SELECT COUNT(*) FROM facts WHERE job='missing-job'",
 		"null usage":             "SELECT COUNT(*) FROM usage WHERE job IS NULL",
@@ -174,6 +186,12 @@ func TestApplyWorkspacePurgeRollsBackAllDeletesOnFailure(t *testing.T) {
 	if err := s.SaveStep("job-rollback", "step-1", "agent", "", "done", "", "", nil); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.DB.Exec(`INSERT INTO dag_plans(job,step_count,created_at) VALUES('job-rollback',1,1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`INSERT INTO dag_step_generations(job,step_id,generation) VALUES('job-rollback','step-1',3)`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.DB.Exec(`INSERT INTO facts(job,key,value,version,updated_at)
 		VALUES('job-rollback','rollback','{}',1,1)`); err != nil {
 		t.Fatal(err)
@@ -230,6 +248,8 @@ func TestApplyWorkspacePurgeRollsBackAllDeletesOnFailure(t *testing.T) {
 	for table, query := range map[string]string{
 		"jobs":                "SELECT COUNT(*) FROM jobs WHERE id='job-rollback'",
 		"steps":               "SELECT COUNT(*) FROM steps WHERE job='job-rollback'",
+		"DAG plan":            "SELECT COUNT(*) FROM dag_plans WHERE job='job-rollback'",
+		"DAG generation":      "SELECT COUNT(*) FROM dag_step_generations WHERE job='job-rollback'",
 		"facts":               "SELECT COUNT(*) FROM facts WHERE job='job-rollback'",
 		"usage":               "SELECT COUNT(*) FROM usage WHERE job='job-rollback'",
 		"decisions":           "SELECT COUNT(*) FROM decisions WHERE id='rollback-decision'",
