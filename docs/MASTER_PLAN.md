@@ -2607,3 +2607,31 @@ A source-and-test audit reviewed `artifact_memory_index.go`, `artifact_memory_po
 - PR #112 previous documentation head `8b9bb8d57ae58ff2962b51f6582ab29bf3f12a12`: exact-head CI run `50061455608` succeeded. This new documentation update requires its own exact-head CI.
 - Both PRs remain Draft/Open/unmerged on their existing bases. No source PRs were closed, no branches deleted, and `main` was not modified.
 
+
+
+## 6.100 Artifact V4 export cancellation audit (2026-12-17)
+
+A follow-up source audit compared cancellation behavior across the Memory JSONL V3 exporter and Artifact V4 exporter after the Memory JSONL per-record cancellation fix.
+
+### Finding and correction
+
+- Artifact V4 export already checks the request context while iterating Jobs, Steps, raw SessionEvents, Blobs, and Artifact Refs, and checks once more before committing its read transaction and writing the checksum trailer.
+- The separate opaque historical EventID provenance query (used when retention has pruned the raw SessionEvent but an Artifact Ref still retains its provenance) was the one iteration without a per-record cancellation check. A cancellation triggered while writing one provenance frame could therefore allow later provenance frames to be emitted before the final cancellation check.
+- PR #126 adds a cancellation check at the start of each historical-provenance iteration and closes the active rows on cancellation.
+- A regression test creates two pruned event references, cancels from the writer after the first opaque provenance frame, and asserts that the second frame is not emitted.
+- The preceding Memory JSONL V3 change checks cancellation before processing each Job, Step, and SessionEvent row. Its regression test cancels after the header and first Job record and verifies that no later Job or checksum record is emitted.
+
+### Snapshot and publication boundaries
+
+- Both exporters read through a single SQLite read transaction, so the exported logical rows are drawn from one database snapshot rather than independently timed per-table reads.
+- The exporters commit their read transaction before writing the final checksum/trailer. A writer failure or cancellation during final trailer publication can leave an incomplete stream at the caller's destination; the stream is not itself an atomic filesystem publication protocol.
+- The Memory JSONL CLI wraps export in a same-directory temporary file, sets POSIX mode 0600, syncs and closes it, and publishes with a no-replace hard link. A failed export does not publish the destination path; abrupt process termination can leave a hidden temporary file. On Windows, Go Chmod does not establish a restrictive DACL, so permissions inherit from the parent directory ACL.
+- Artifact V4 export is currently a Store-level streaming API; do not infer that the Memory JSONL CLI's atomic publication guarantees automatically apply to every caller of Artifact V4 export.
+- These are logical snapshot and publication guarantees, not secure-erasure guarantees. A partial stream, temporary file, backup, WAL/SHM copy, filesystem snapshot, or exported archive may retain sensitive data outside the live Workspace database state.
+
+### Verification state
+
+- Memory JSONL per-record cancellation implementation and regression test are in PR #126 commits 9321a626eefe6a6f776a9959f84df28e78d502cf and de3261aeea8188f7a99bea276ebcdbc2f25b0f5b; exact-head Standard CI run 50064828561 and Host Runtime run 50064828569 both succeeded.
+- Artifact V4 provenance cancellation implementation is commit efa54603a5893ce883f668b654c17c1d7f3d0c07; its regression test is commit 117861944e68e365000f94fdd8adc152edc7b4ac. The new exact-head CI is pending and must be checked against the final PR #126 head before acceptance.
+- No local execution is claimed. The new regression is source-reviewed but not yet CI-accepted.
+- Both PRs remain Draft/Open/unmerged on their existing bases. No source PRs were closed, no branches deleted, and main was not modified.
