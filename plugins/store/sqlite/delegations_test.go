@@ -582,3 +582,23 @@ func TestEnsureDelegatedJobRollsBackChildWhenExecutionTransitionFails(t *testing
 		t.Fatalf("failed delegated transition left inconsistent execution state: %+v", records)
 	}
 }
+
+
+func TestOpenEnforcesDelegationTaskForeignKey(t *testing.T) {
+	store := openDelegationStore(t)
+
+	var enabled int
+	if err := store.DB.QueryRow("PRAGMA foreign_keys").Scan(&enabled); err != nil {
+		t.Fatalf("read SQLite foreign-key setting: %v", err)
+	}
+	if enabled != 1 {
+		t.Fatalf("SQLite foreign-key enforcement = %d, want 1", enabled)
+	}
+
+	_, err := store.DB.Exec(`INSERT INTO delegation_tasks(
+		parent_job, tool_call_id, task_id, ordinal, child_job, task_json, status, created_at, updated_at
+	) VALUES('missing-parent', 'call-1', 'task-1', 0, 'child-1', '{}', 'planned', 1, 1)`)
+	if err == nil {
+		t.Fatal("delegation task without its parent plan was accepted")
+	}
+}
