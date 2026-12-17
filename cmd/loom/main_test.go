@@ -534,7 +534,6 @@ func TestResolveWorkspaceCanonicalizesSymlinkAndTreatsMoveAsNewIdentity(t *testi
 	}
 }
 
-
 func TestSQLiteBackupRestorePreservesWorkspaceIdentityAndFiles(t *testing.T) {
 	root := t.TempDir()
 	workspace := filepath.Join(root, "workspace")
