@@ -2513,3 +2513,27 @@ A follow-up source audit traced the generic MCP tool wrapper through Manager, Cl
 Keep the current blanket irreversible classification for generic MCP tools. Do not add automatic retries, trust remote read-only annotations, or infer a safe outcome from transport cancellation. A future provider-specific MCP integration may narrow this only when it supplies a concrete operation identity/idempotency contract and a remote outcome lookup/reconciliation path, with tests covering timeout-after-submit and duplicate submission.
 
 The elicitation and sampling limitations are explicit product-scope constraints, not blockers for the current P1 fail-closed behavior. If a structured form UX or independent sampling budget becomes a real requirement, design that as a separate capability with its own acceptance tests. No production code or live external provider was changed or exercised in this audit. PR #126 remains Draft/Open/unmerged on its existing base; PR #112 remains Draft/Open/unmerged on its existing base. No source PRs were closed, no branches deleted, and `main` was not modified.
+
+## 6.98 Memory and Artifact archive import integrity audit (2026-12-17)
+
+A source audit traced Memory JSONL V2/V3 and Artifact V4 export/import paths, including the preflight validators, private spool files, transaction boundaries, and DAG validation.
+
+### Confirmed import guarantees
+
+- Memory import copies the caller stream into a bounded private temporary spool, syncs it, performs a complete read-only validation pass, then opens one destination transaction and replays/revalidates the same spool. Checksum, parser, projection, or constraint errors roll the transaction back. Imported Jobs are forced to `archive`; the source execution mode is provenance, not permission to resume.
+- Memory JSONL validation is strict about supported versions, record order, unknown fields, duplicate JSON keys (including case-fold aliases), UTF-8, line/archive/record/identity limits, duplicate Job/Step/Event identities and event sequence pairs, ownership references, checksum, and physical EOF. The importer rebuilds the redacted search projection from preserved raw events.
+- Artifact V4 import similarly uses a bounded synced 0600 spool, strict framed metadata parsing, payload/aggregate limits, archive digest and physical EOF checks, blob SHA-256 verification, preflight identity/provenance checks, and one transactional replay. It verifies the applied summary and projection count before commit. Imported Jobs are forced to `archive`.
+- Both importers revalidate the exact spooled bytes during apply; the caller-owned input stream is not reread after preflight. The spool is removed on normal completion/error paths. Abrupt process termination can still leave a temporary spool file; this is cleanup residue, not a partially committed import.
+
+### Concrete validation gap: Artifact V4 dependency cycles
+
+- Artifact V4 preflight verifies that each Step dependency names an existing Step in the same Job and rejects duplicate dependency IDs, but `artifactV4Preflight.finish()` does not detect self-dependencies or longer dependency cycles.
+- The runtime DAG constructor (`plugins/orchestrate/dag.DAG.validate`) explicitly rejects cycles. Artifact import does not call that constructor; it validates and inserts the archived Step rows directly.
+- Because imported Jobs are forced to `archive`, this does not make imported work automatically executable or bypass Resume's archive-mode guard. It does mean a malformed/corrupt-but-checksummed archive can be accepted as historical data even though its dependency graph could never be accepted as a runtime DAG.
+- Normal plan creation goes through DAG validation, so this is primarily a defensive archive-integrity gap (including protection against externally constructed archives or manually corrupted source databases), not evidence that normal Loom planning emits cycles.
+
+### Decision / acceptance follow-up
+
+Add cycle validation to Artifact V4 preflight before broadening archive interchange: reject self-loops and multi-node cycles, and add negative import tests proving the destination remains unchanged. Keep imported Jobs archived. Do not change the existing Memory V2/V3 format or add a new archive version for this validation-only hardening.
+
+This audit did not change production code or exercise a live external provider. P2 remains IN_PROGRESS pending the approved local retrieval evaluation and this narrow Artifact V4 validation hardening; no private session data was copied to Git or CI. PR #126 remains Draft/Open/unmerged on its existing base; PR #112 remains Draft/Open/unmerged on its existing base. No source PRs were closed, no branches deleted, and `main` was not modified.
