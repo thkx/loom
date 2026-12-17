@@ -101,7 +101,8 @@ func TestApplyWorkspacePurgeDeletesOnlyProvenWorkspaceData(t *testing.T) {
 		"events":          "SELECT COUNT(*) FROM events WHERE job='job-owned'",
 		"session_events":  "SELECT COUNT(*) FROM session_events WHERE id='owned-event'",
 		"artifact_refs":   "SELECT COUNT(*) FROM artifact_refs WHERE workspace_id='ws-owned'",
-		"artifact_blobs":  "SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id='ws-owned''
+		"artifact_blobs":  "SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id='ws-owned'",
+
 	} {
 		var count int
 		if err := s.DB.QueryRow(query).Scan(&count); err != nil {
@@ -112,23 +113,24 @@ func TestApplyWorkspacePurgeDeletesOnlyProvenWorkspaceData(t *testing.T) {
 		}
 	}
 	for table, query := range map[string]string{
-		"other job":               "SELECT COUNT(*) FROM jobs WHERE id='job-other'",
-		"other DAG plan":          "SELECT COUNT(*) FROM dag_plans WHERE job='job-other'",
-		"other DAG generation":    "SELECT COUNT(*) FROM dag_step_generations WHERE job='job-other'",
-		"legacy job":              "SELECT COUNT(*) FROM jobs WHERE id='job-legacy'",
-		"orphan fact":             "SELECT COUNT(*) FROM facts WHERE job='missing-job'",
-		"null usage":              "SELECT COUNT(*) FROM usage WHERE job IS NULL",
-		"orphan usage":            "SELECT COUNT(*) FROM usage WHERE job='missing-job'",
-		"null decision":           "SELECT COUNT(*) FROM decisions WHERE id='null'",
-		"orphan decision":         "SELECT COUNT(*) FROM decisions WHERE id='orphan'",
-		"null event":              "SELECT COUNT(*) FROM events WHERE id=2",
-		"orphan event":             "SELECT COUNT(*) FROM events WHERE id=3",
-		"other raw event":          "SELECT COUNT(*) FROM session_events WHERE id='other-event'",
-		"orphan raw event":         "SELECT COUNT(*) FROM session_events WHERE id='orphan-event'",
-		"empty-prefix raw event":   "SELECT COUNT(*) FROM session_events WHERE id='empty-prefix-event'",
-		"other artifact ref":       "SELECT COUNT(*) FROM artifact_refs WHERE workspace_id='ws-other' AND id='other-ref'",
-		"other artifact blob":      "SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id='ws-other'",
-		"global policy":            "SELECT COUNT(*) FROM policy_state WHERE name='global''
+		"other job":              "SELECT COUNT(*) FROM jobs WHERE id='job-other'",
+		"other DAG plan":         "SELECT COUNT(*) FROM dag_plans WHERE job='job-other'",
+		"other DAG generation":   "SELECT COUNT(*) FROM dag_step_generations WHERE job='job-other'",
+		"legacy job":             "SELECT COUNT(*) FROM jobs WHERE id='job-legacy'",
+		"orphan fact":            "SELECT COUNT(*) FROM facts WHERE job='missing-job'",
+		"null usage":             "SELECT COUNT(*) FROM usage WHERE job IS NULL",
+		"orphan usage":           "SELECT COUNT(*) FROM usage WHERE job='missing-job'",
+		"null decision":          "SELECT COUNT(*) FROM decisions WHERE id='null'",
+		"orphan decision":        "SELECT COUNT(*) FROM decisions WHERE id='orphan'",
+		"null event":             "SELECT COUNT(*) FROM events WHERE id=2",
+		"orphan event":           "SELECT COUNT(*) FROM events WHERE id=3",
+		"other raw event":        "SELECT COUNT(*) FROM session_events WHERE id='other-event'",
+		"orphan raw event":       "SELECT COUNT(*) FROM session_events WHERE id='orphan-event'",
+		"empty-prefix raw event": "SELECT COUNT(*) FROM session_events WHERE id='empty-prefix-event'",
+		"other artifact ref":     "SELECT COUNT(*) FROM artifact_refs WHERE workspace_id='ws-other' AND id='other-ref'",
+		"other artifact blob":    "SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id='ws-other'",
+		"global policy":          "SELECT COUNT(*) FROM policy_state WHERE name='global'",
+
 	} {
 		var count int
 		if err := s.DB.QueryRow(query).Scan(&count); err != nil {
