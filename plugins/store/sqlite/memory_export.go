@@ -170,6 +170,12 @@ type memoryExportEvent struct {
 // excluded because it is derived data and can be rebuilt from the raw event records.
 func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath string, w io.Writer) (ExportSummary, error) {
 	var summary ExportSummary
+	if ctx == nil {
+		return summary, errors.New("export context is required")
+	}
+	if err := ctx.Err(); err != nil {
+		return summary, err
+	}
 	if strings.TrimSpace(workspaceID) == "" || strings.ContainsRune(workspaceID, '\x00') {
 		return summary, errors.New("workspace_id is required")
 	}
@@ -349,6 +355,12 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath 
 		return summary, err
 	}
 
+	// Cancellation may arrive after the final row has been read. Keep the
+	// snapshot transaction open until this check so a canceled export does not
+	// report success with a checksum trailer.
+	if err := ctx.Err(); err != nil {
+		return summary, err
+	}
 	if err := tx.Commit(); err != nil {
 		return summary, err
 	}
