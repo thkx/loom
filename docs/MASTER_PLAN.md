@@ -2791,3 +2791,31 @@ A follow-up review of the current Workspace identity contract identified a resto
 - Updated `docs/OPERATIONS.md` on PR #126 with this explicit limitation in commit `2473761dc93201331da1e166593b7fe2f378cee5`.
 
 This closes a documentation gap, not the restore drill itself. The remaining P2 operational acceptance still needs a controlled, repeatable exercise that restores the database and matching workspace together, verifies database integrity/foreign keys and expected records/files, and documents rollback without touching a live deployment. No local or destructive production restore is claimed. PR #126 remains Draft/Open/unmerged on its existing base; PR #112 remains Draft/Open/unmerged on its existing base. No PR was merged or retargeted, and `main` was not modified.
+
+
+## 6.107 SQLite backup/restore workspace-lineage drill (2026-12-18)
+
+PR #126 now includes `TestSQLiteBackupRestorePreservesWorkspaceIdentityAndFiles` in `cmd/loom/main_test.go`.
+
+### Exercise performed by the automated test
+
+- Creates a private temporary workspace and a marker file, then resolves its canonical absolute path and path-derived Workspace ID.
+- Creates a file-backed SQLite Store and a Job referencing that exact workspace identity/path.
+- Calls the existing `Store.BackupTo` Online Backup API into a separate restore-point directory.
+- Closes the source Store, moves the original database aside, and publishes the backup file at the original configured database path while leaving the matching workspace files at their original canonical path.
+- Reopens the restored database and verifies the Job's Workspace ID/path and task, reads the workspace marker file, runs `PRAGMA integrity_check`, and confirms `PRAGMA foreign_key_check` returns no rows.
+
+This is an automated isolated restore exercise, not an operator-performed production drill. It demonstrates database snapshot restoration plus workspace lineage preservation when the original canonical workspace path is retained. It does not test cross-path migration/rebinding, live service cutover, a restore CLI, backup retention, or a production rollback runbook.
+
+### Exact-head verification
+
+- PR #126 exact code head: `5ac28e0840edd0cde746cdfcd397d68bb5403ef4`.
+- Standard CI run `50109027006`: SUCCESS, including Go checks/race gate, Chromium browser E2E, merge-tree audit, and all six cross-build jobs.
+- Executor Host Runtime run `50109027027`: SUCCESS, including real Linux Bubblewrap and macOS Seatbelt checks.
+- The earlier run `50107988011` was cancelled while a newer commit superseded it; it is not used as evidence. No local execution is claimed.
+
+### P2 disposition
+
+The automated database-plus-workspace restore-lineage regression is now covered and exact-head CI/Host Runtime validated. The operational capability remains intentionally narrower: `BackupTo` is a Store API; there is no backup/restore CLI, schedule/retention manager, automatic production database replacement, or rollback coordinator. Do not describe the test as full disaster-recovery acceptance.
+
+Next P2 work should be a focused audit of backup failure/publication boundaries and a clear operator decision record for the absence of a safe restore command, followed by the remaining Artifact/Memory lifecycle checks. Keep production restore orchestration out of scope until a real deployment contract exists. PR #126 and PR #112 remain Draft/Open/unmerged on their existing bases; `main` is unchanged.
