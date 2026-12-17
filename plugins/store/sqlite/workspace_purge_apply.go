@@ -41,30 +41,25 @@ func (s *Store) ApplyWorkspacePurge(ctx context.Context, workspaceID string) (Wo
 
 		countsByQuery := []struct {
 			query string
+			args  []any
 			dest  *int64
 		}{
-			{`SELECT COUNT(*) FROM loom_workspace_purge_job_ids`, &counts.Jobs},
-			{`SELECT COUNT(*) FROM steps WHERE job IN (SELECT id FROM loom_workspace_purge_job_ids)`, &counts.Steps},
-			{`SELECT COUNT(*) FROM facts WHERE job IN (SELECT id FROM loom_workspace_purge_job_ids)`, &counts.Facts},
-			{`SELECT COUNT(*) FROM usage WHERE job IN (SELECT id FROM loom_workspace_purge_job_ids)`, &counts.Usage},
-			{`SELECT COUNT(*) FROM decisions WHERE job IN (SELECT id FROM loom_workspace_purge_job_ids)`, &counts.Decisions},
-			{`SELECT COUNT(*) FROM events WHERE job IN (SELECT id FROM loom_workspace_purge_job_ids)`, &counts.Events},
-			{`SELECT COUNT(*) FROM session_events e WHERE ` + sessionEventWorkspaceJobIDExpr + ` IN (SELECT id FROM loom_workspace_purge_job_ids)`, &counts.SessionEvents},
-			{`SELECT COUNT(*) FROM dag_plans WHERE job IN (SELECT id FROM loom_workspace_purge_job_ids)`, &counts.DAGPlans},
-			{`SELECT COUNT(*) FROM dag_step_generations WHERE job IN (SELECT id FROM loom_workspace_purge_job_ids)`, &counts.DAGStepGenerations},
-			{`SELECT COUNT(*) FROM delegation_plans WHERE parent_job IN (SELECT id FROM loom_workspace_purge_job_ids)`, &counts.DelegationPlans},
-			{`SELECT COUNT(*) FROM delegation_tasks WHERE parent_job IN (SELECT id FROM loom_workspace_purge_job_ids)`, &counts.DelegationTasks},
-			{`SELECT COUNT(*) FROM artifact_refs WHERE workspace_id=?`, &counts.ArtifactRefs},
-			{`SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id=?`, &counts.ArtifactBlobs},
+			{query: `SELECT COUNT(*) FROM loom_workspace_purge_job_ids`, dest: &counts.Jobs},
+			{query: `SELECT COUNT(*) FROM steps WHERE job IN (SELECT id FROM loom_workspace_purge_job_ids)`, dest: &counts.Steps},
+			{query: `SELECT COUNT(*) FROM facts WHERE job IN (SELECT id FROM loom_workspace_purge_job_ids)`, dest: &counts.Facts},
+			{query: `SELECT COUNT(*) FROM usage WHERE job IN (SELECT id FROM loom_workspace_purge_job_ids)`, dest: &counts.Usage},
+			{query: `SELECT COUNT(*) FROM decisions WHERE job IN (SELECT id FROM loom_workspace_purge_job_ids)`, dest: &counts.Decisions},
+			{query: `SELECT COUNT(*) FROM events WHERE job IN (SELECT id FROM loom_workspace_purge_job_ids)`, dest: &counts.Events},
+			{query: `SELECT COUNT(*) FROM session_events e WHERE ` + sessionEventWorkspaceJobIDExpr + ` IN (SELECT id FROM loom_workspace_purge_job_ids)`, dest: &counts.SessionEvents},
+			{query: `SELECT COUNT(*) FROM dag_plans WHERE job IN (SELECT id FROM loom_workspace_purge_job_ids)`, dest: &counts.DAGPlans},
+			{query: `SELECT COUNT(*) FROM dag_step_generations WHERE job IN (SELECT id FROM loom_workspace_purge_job_ids)`, dest: &counts.DAGStepGenerations},
+			{query: `SELECT COUNT(*) FROM delegation_plans WHERE parent_job IN (SELECT id FROM loom_workspace_purge_job_ids)`, dest: &counts.DelegationPlans},
+			{query: `SELECT COUNT(*) FROM delegation_tasks WHERE parent_job IN (SELECT id FROM loom_workspace_purge_job_ids)`, dest: &counts.DelegationTasks},
+			{query: `SELECT COUNT(*) FROM artifact_refs WHERE workspace_id=?`, args: []any{workspaceID}, dest: &counts.ArtifactRefs},
+			{query: `SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id=?`, args: []any{workspaceID}, dest: &counts.ArtifactBlobs},
 		}
-		for i, item := range countsByQuery {
-			var err error
-			if i >= 11 {
-				err = conn.QueryRowContext(ctx, item.query, workspaceID).Scan(item.dest)
-			} else {
-				err = conn.QueryRowContext(ctx, item.query).Scan(item.dest)
-			}
-			if err != nil {
+		for _, item := range countsByQuery {
+			if err := conn.QueryRowContext(ctx, item.query, item.args...).Scan(item.dest); err != nil {
 				return fmt.Errorf("count workspace purge targets: %w", err)
 			}
 		}
