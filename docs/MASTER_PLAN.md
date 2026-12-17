@@ -2489,3 +2489,27 @@ For each task, compare delegated execution with a direct single-agent baseline u
 The code pack's `write_file` is marked `Idempotent: true` because repeating the same overwrite request has the same intended file contents in the absence of intervening writers. This flag does not serialize distinct writes, detect stale content, protect against lost updates, or isolate child workspaces. The current `eventlog.Replay` reports every durable attempt-start without a result as `UnknownToolAttempt` and blocks automatic replay regardless of its `Idempotent` bit; that is the correct fail-closed behavior. If an operator later verifies `not_executed` and resolves the attempt, a subsequent write still has no content-version precondition and can overwrite a different writer's newer change. Keep the existing conservative shared-workspace restriction until write ownership and parent integration are implemented and accepted.
 
 No production code or private user data changed in this audit. P2 remains IN_PROGRESS, P3 remains PARTIAL, and P4 remains NOT STARTED.
+
+## 6.97 MCP transport, server-initiated requests, and side-effect boundary audit (2026-12-17)
+
+A follow-up source audit traced the generic MCP tool wrapper through Manager, Client, stdio/Streamable HTTP transports, and the server-initiated elicitation/sampling adapters.
+
+### Confirmed safety boundary
+
+- Every exposed MCP tool is wrapped with `DefaultAction: Confirm`, `Declared: true`, and `Irreversible: true`. The wrapper deliberately does not trust third-party annotations to claim read-only or idempotent behavior. The session layer therefore serializes these tools conservatively and treats an interrupted started call as an unknown outcome.
+- `Manager.Call` routes by the registered `server__tool` name to the selected Client; `Client.CallTool` sends a `tools/call` request using the caller's context. Streamable HTTP binds the request to that context and closes the response body on return; stdio waits on either the matching response, process exit, or caller cancellation.
+- A transport error, timeout, process exit, malformed response, or MCP tool-level `isError` response is not proof that the remote server performed no side effect. The conservative irreversible classification remains appropriate; do not downgrade MCP calls to retryable based on an error string or local timeout.
+- Stdio MCP server processes receive only explicitly configured environment entries plus PATH, HOME, and LANG, rather than the complete Loom process environment. This reduces accidental credential inheritance, but explicitly configured environment values and HTTP authorization headers remain sensitive configuration that must be scoped to the intended server.
+
+### Server-initiated elicitation and sampling
+
+- Elicitation is opt-in per server connection. The current approval adapter flattens URL/form requests into a text prompt; form answers are parsed as string key/value pairs, not validated against MCP field types, required constraints, or enum constraints locally. The remote server remains responsible for validating submitted values. This is a deliberately limited text interaction, not a structured-form UX.
+- Sampling is also opt-in. The protocol parser accepts bounded plain-text messages only (up to 100 messages and 200,000 characters), rejects tool use and non-text content, and rejects requests for other server context. The current adapter routes the request through Loom's configured model caller rather than inventing a second model stack; it defaults to the `default` route. The adapter itself does not add a distinct per-sampling approval step or a separate budget, so the effective budget/policy boundary is the injected Router/Call implementation.
+- Server-initiated requests are handled outside the normal Agent tool list. They are protocol callbacks nested within the active MCP operation, not independent Agent tool calls with their own durable ToolCallID. The enclosing MCP tool attempt remains the durable recovery boundary; if the outer call has no durable result, Resume must continue to fail closed.
+- In Streamable HTTP, a server-initiated request received in an SSE response is handled asynchronously, and its reply is posted separately. This is protocol plumbing, not evidence of remote tool idempotency or exactly-once execution.
+
+### Decision
+
+Keep the current blanket irreversible classification for generic MCP tools. Do not add automatic retries, trust remote read-only annotations, or infer a safe outcome from transport cancellation. A future provider-specific MCP integration may narrow this only when it supplies a concrete operation identity/idempotency contract and a remote outcome lookup/reconciliation path, with tests covering timeout-after-submit and duplicate submission.
+
+The elicitation and sampling limitations are explicit product-scope constraints, not blockers for the current P1 fail-closed behavior. If a structured form UX or independent sampling budget becomes a real requirement, design that as a separate capability with its own acceptance tests. No production code or live external provider was changed or exercised in this audit. PR #126 remains Draft/Open/unmerged on its existing base; PR #112 remains Draft/Open/unmerged on its existing base. No source PRs were closed, no branches deleted, and `main` was not modified.
