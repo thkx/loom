@@ -5,6 +5,7 @@ import (
 	"context"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -52,6 +53,10 @@ func TestSlowMemoryExportWriterExtendsWALReadSnapshot(t *testing.T) {
 		blocked: make(chan struct{}),
 		release: make(chan struct{}),
 	}
+	var releaseOnce sync.Once
+	releaseWriter := func() { releaseOnce.Do(func() { close(slowWriter.release) }) }
+	defer releaseWriter()
+
 	type exportResult struct {
 		output ExportSummary
 		err    error
