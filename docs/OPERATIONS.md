@@ -125,6 +125,8 @@ Worker 启动后会打印本机 Workspace UI 地址，默认是 http://127.0.0.1
 - 正常停止进程后再复制数据库文件，是最简单的冷备份方式。
 - 运行期间不要只用普通文件复制来制作 SQLite 备份；请使用 SQLite Online Backup API 或 sqlite3 .backup，以获得一致快照。
 - SQLite Store 现在提供 Go API `(*Store).BackupTo(ctx, destinationPath)`。它使用当前 modernc SQLite driver 的 Online Backup API，按 128 页批次复制到目标目录中的临时文件；完成后执行 `PRAGMA integrity_check` 与 `PRAGMA foreign_key_check`，同步文件，再以同文件系统硬链接进行原子且不覆盖已有目标的发布。目标目录必须预先存在；目标文件必须不存在；不支持硬链接的文件系统会安全失败，而不是退化为非原子复制。
+- Unix-like 系统上临时备份文件由 `os.CreateTemp` 创建，权限为 owner-only（0600）；Windows 使用目录/父目录继承的 ACL。备份内容未加密，仍应放在仅当前用户可访问的私有目录中。
+- 如果 API 在发布目标文件之后报告临时链接清理或目录同步错误，错误信息会明确指出备份目标路径；此时目标文件可能已经存在。调用方应先检查该路径和备份完整性，再决定是否重试，不能把这类错误理解为“肯定没有生成备份”。
 - 备份操作会在每个页面批次之间检查 context 取消；SQLite 当前批次调用本身不能被 context 强制中断。取消后临时文件会被清理。
 - 该 API 目前是 Store 层能力，**尚无备份 CLI、自动计划/保留策略或自动恢复命令**。备份通过完整性检查不等于已经验证了整个部署恢复流程。
 - 同时备份项目工作区和数据库。数据库记录任务状态，但并不包含工作区的全部文件内容。
