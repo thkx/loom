@@ -105,3 +105,29 @@ func TestMemoryExportCommandIsWorkspaceScopedAndRefusesOverwrite(t *testing.T) {
 		t.Fatal("expected export command to refuse overwriting an existing file")
 	}
 }
+
+func TestMCPFlagsSetSupportsStdioAndHTTPServers(t *testing.T) {
+	t.Setenv("LOOM_MCP_HTTP_HEADERS_REMOTE", "Authorization: Bearer test-token||X-Trace: interview")
+
+	var servers mcpFlags
+	if err := servers.Set("filesystem=npx -y @modelcontextprotocol/server-filesystem /tmp"); err != nil {
+		t.Fatalf("parse stdio MCP server: %v", err)
+	}
+	if err := servers.Set("remote=https://example.com/mcp"); err != nil {
+		t.Fatalf("parse HTTP MCP server: %v", err)
+	}
+	if len(servers) != 2 {
+		t.Fatalf("expected two MCP servers, got %d", len(servers))
+	}
+	if servers[0].Name != "filesystem" || servers[0].Command != "npx" ||
+		!reflect.DeepEqual(servers[0].Args, []string{"-y", "@modelcontextprotocol/server-filesystem", "/tmp"}) {
+		t.Fatalf("unexpected stdio MCP config: %#v", servers[0])
+	}
+	if servers[1].Name != "remote" || servers[1].URL != "https://example.com/mcp" {
+		t.Fatalf("unexpected HTTP MCP config: %#v", servers[1])
+	}
+	if servers[1].Headers["Authorization"] != "Bearer test-token" ||
+		servers[1].Headers["X-Trace"] != "interview" {
+		t.Fatalf("HTTP MCP headers were not restored: %#v", servers[1].Headers)
+	}
+}
