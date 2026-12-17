@@ -1,0 +1,118 @@
+package sqlite
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestBackupToCreatesConsistentRestorableSnapshot(t *testing.T) {
+	dir := t.TempDir()
+	sourcePath := filepath.Join(dir, "source.db")
+	store, err := Open(sourcePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	if err := store.JobStart("backup-job", "preserve this task", "workspace", dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.Exec("INSERT INTO facts(job,key,value,version,updated_at) VALUES(?,?,?,?,?)",
+		"backup-job", "answer", `{"ok":true}`, 1, 1); err != nil {
+		t.Fatal(err)
+	}
+
+	backupPath := filepath.Join(dir, "nested", "snapshot.db")
+	if err := os.Mkdir(filepath.Dir(backupPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.BackupTo(context.Background(), backupPath); err != nil {
+		t.Fatalf("BackupTo: %v", err)
+	}
+
+	restored, err := Open(backupPath)
+	if err != nil {
+		t.Fatalf("open backup: %v", err)
+	}
+	defer restored.Close()
+	task, err := restored.JobTask("backup-job")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task != "preserve this task" {
+		t.Fatalf("restored task = %q", task)
+	}
+	var value string
+	if err := restored.DB.QueryRow("SELECT value FROM facts WHERE job=? AND key=?", "backup-job", "answer").Scan(&value); err != nil {
+		t.Fatal(err)
+	}
+	if value != `{"ok":true}` {
+		t.Fatalf("restored fact = %q", value)
+	}
+}
+
+func TestBackupToDoesNotReplaceExistingDestination(t *testing.T) {
+	dir := t.TempDir()
+	store, err := Open(filepath.Join(dir, "source.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	destination := filepath.Join(dir, "existing.db")
+	if err := os.WriteFile(destination, []byte("keep me"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.BackupTo(context.Background(), destination); err == nil {
+		t.Fatal("BackupTo unexpectedly replaced an existing destination")
+	}
+	got, err := os.ReadFile(destination)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "keep me" {
+		t.Fatalf("existing destination changed to %q", got)
+	}
+}
+
+func TestBackupToRejectsCanceledContextAndCleansTemporaryFile(t *testing.T) {
+	dir := t.TempDir()
+	store, err := Open(filepath.Join(dir, "source.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	destination := filepath.Join(dir, "canceled.db")
+	if err := store.BackupTo(ctx, destination); err == nil {
+		t.Fatal("BackupTo unexpectedly succeeded with canceled context")
+	}
+	if _, err := os.Stat(destination); !os.IsNotExist(err) {
+		t.Fatalf("destination exists after canceled backup: %v", err)
+	}
+	matches, err := filepath.Glob(filepath.Join(dir, ".loom-sqlite-backup-*.tmp*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(matches) != 0 {
+		t.Fatalf("temporary backup files remain: %v", matches)
+	}
+}
+
+func TestBackupToRequiresDestinationDirectory(t *testing.T) {
+	dir := t.TempDir()
+	store, err := Open(filepath.Join(dir, "source.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	err = store.BackupTo(context.Background(), filepath.Join(dir, "missing", "backup.db"))
+	if err == nil {
+		t.Fatal("BackupTo unexpectedly accepted a missing parent directory")
+	}
+}
