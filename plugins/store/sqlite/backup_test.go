@@ -116,3 +116,36 @@ func TestBackupToRequiresDestinationDirectory(t *testing.T) {
 		t.Fatal("BackupTo unexpectedly accepted a missing parent directory")
 	}
 }
+
+
+func TestBackupToEscapesURIReservedPathCharacters(t *testing.T) {
+	dir := t.TempDir()
+	store, err := Open(filepath.Join(dir, "source # database.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	if err := store.JobStart("uri-job", "URI path survives", "workspace", dir); err != nil {
+		t.Fatal(err)
+	}
+	destination := filepath.Join(dir, "backup # folder", "snapshot #1.db")
+	if err := os.Mkdir(filepath.Dir(destination), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.BackupTo(context.Background(), destination); err != nil {
+		t.Fatalf("BackupTo with URI-reserved path characters: %v", err)
+	}
+	restored, err := Open(destination)
+	if err != nil {
+		t.Fatalf("open backup with URI-reserved path characters: %v", err)
+	}
+	defer restored.Close()
+	task, err := restored.JobTask("uri-job")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task != "URI path survives" {
+		t.Fatalf("restored task = %q", task)
+	}
+}
