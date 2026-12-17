@@ -211,6 +211,10 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath 
 		return summary, err
 	}
 	for jobs.Next() {
+		if err := ctx.Err(); err != nil {
+			jobs.Close()
+			return summary, err
+		}
 		var job memoryExportJob
 		var errMsg, result sql.NullString
 		var endedAt sql.NullInt64
@@ -263,6 +267,10 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath 
 		return summary, err
 	}
 	for steps.Next() {
+		if err := ctx.Err(); err != nil {
+			steps.Close()
+			return summary, err
+		}
 		var step memoryExportStep
 		var agent, output, errMsg, dependsOn, dependsOnFormat sql.NullString
 		if err := steps.Scan(&step.Job, &step.ID, &agent, &step.Input, &step.Status,
@@ -324,6 +332,10 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID, workspacePath 
 		return summary, err
 	}
 	for events.Next() {
+		if err := ctx.Err(); err != nil {
+			events.Close()
+			return summary, err
+		}
 		var event memoryExportEvent
 		var ts int64
 		if err := events.Scan(&event.ID, &event.SessionID, &event.Seq, &event.Kind, &ts, &event.Payload, &event.TraceID, &event.SpanID); err != nil {
