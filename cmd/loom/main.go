@@ -620,22 +620,17 @@ func cmdMemoryExport(args []string) error {
 	}
 	defer store.Close()
 
-	out, err := os.OpenFile(*outPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return fmt.Errorf("创建导出文件失败（不会覆盖已有文件）: %w", err)
-	}
-	summary, exportErr := store.ExportWorkspace(context.Background(), workspaceID, workspacePath, out)
-	syncErr := out.Sync()
-	closeErr := out.Close()
-	if exportErr != nil || syncErr != nil || closeErr != nil {
-		os.Remove(*outPath)
+	var summary sqlite.ExportSummary
+	err = writeFileAtomicallyNoReplace(*outPath, func(out *os.File) error {
+		var exportErr error
+		summary, exportErr = store.ExportWorkspace(context.Background(), workspaceID, workspacePath, out)
 		if exportErr != nil {
 			return fmt.Errorf("导出工作区记忆失败: %w", exportErr)
 		}
-		if syncErr != nil {
-			return fmt.Errorf("同步导出文件失败: %w", syncErr)
-		}
-		return fmt.Errorf("关闭导出文件失败: %w", closeErr)
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("发布导出文件失败（不会覆盖已有文件）: %w", err)
 	}
 	fmt.Fprintf(os.Stderr, "已导出 workspace %s：jobs=%d steps=%d events=%d -> %s\n",
 		workspaceID, summary.Jobs, summary.Steps, summary.Events, *outPath)
