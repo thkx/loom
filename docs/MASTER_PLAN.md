@@ -2437,3 +2437,27 @@ P4 (DAG/dynamic coordination) may begin with a narrow design spike only after P3
 4. Live-provider acceptance for at least one representative collaboration path, while retaining deterministic local recovery tests.
 
 Until those conditions are met, P3 remains PARTIAL and P4 remains NOT STARTED. This is a source-level readiness audit and plan update, not a live-provider benchmark or a new runtime feature. PR #126 remains Draft/Open/unmerged on its existing base; PR #112 remains Draft/Open/unmerged on its existing base. No source PRs were closed, no branches deleted, and `main` was not modified.
+
+## 6.95 Shared-workspace write-concurrency and retrieval-metric audit (2026-12-17)
+
+A source-level audit followed the P3 scheduler into the actual file tools and command executors, and reconciled the Memory retrieval smoke-test metric definitions against the implementation.
+
+### Shared-workspace write boundary
+
+- `cmd/loom/main.go` registers one `code.Pack` with `Root: workDir`, one `files.Pack` with the same root, and one shared command executor rooted at that same workspace. Child Agents are built through the same App/Host and therefore receive the same registered tool implementations.
+- `plugins/pack/code/pack.go` resolves each `write_file` path and calls `os.WriteFile` directly. There is no per-path mutex, atomic temp-file/rename protocol, optimistic content-version check, or child-specific write root in this tool. Concurrent writes to the same path are therefore not serialized or conflict-detected; callers must not assume deterministic last-writer semantics or safe merge behavior.
+- `run_command` uses the same configured executor root. The local executor starts commands in subdirectories of that root; Docker mounts the whole root at `/work` (with `.git` read-only), and the other sandbox modes constrain process access but do not provision a distinct workspace per Job.
+- `plugins/pack/internal/pathguard.Resolve` protects lexical traversal and existing symlink escapes, but its own comment explicitly warns that callers must avoid untrusted concurrent processes replacing path components between validation and file I/O. The check-then-open sequence is not a race-free filesystem capability boundary.
+- The durable JobLock protects Job lifecycle ownership/recovery. It is not a workspace-wide or path-level write lock, and distinct Child Job IDs do not mutually exclude writes to the same file.
+
+### Decision
+
+This is a real P3 boundary, not evidence that the current scheduler is incorrect for read-only/research tasks. Until workspace ownership exists, code-modifying child tasks that may overlap on the same files must be serialized by task design or explicitly assigned disjoint paths. Parent/child parallelism must not be described as isolated parallel code editing.
+
+Do not add a generic lock manager as a partial substitute: a process-local mutex would not coordinate multiple Loom processes, while a cross-process path lock still would not provide reviewable branch isolation, conflict resolution, or safe parent integration. The next code-editing slice should be designed as one coherent Job/Child Job workspace ownership contract: private working directory or Git Worktree, stable commit/checkpoint across Resume, explicit parent integration, conflict handling, and safe cleanup. It should be justified by a user-approved real task set and tested across process restart. Until then, keep P3 PARTIAL and keep P4 NOT STARTED; do not claim write isolation.
+
+### Memory smoke-metric implementation check
+
+The deterministic retrieval test has exactly one labelled relevant event per query and uses fixed cutoff `k=3`. Its Precision@3 calculation is therefore `1/3` when the expected event appears and `0` otherwise, even if fewer than three results are returned; Recall@3 is binary for that one relevant event; MRR@3 uses the expected event's reciprocal rank. This matches the evaluation document's stated convention. The test logs aggregate P@3 / Recall@3 / MRR@3, but only enforces Recall@3 = 1.0 as a hard quality assertion; P@3 and MRR@3 are diagnostic output, not acceptance thresholds. Workspace leakage remains a hard failure.
+
+No production code changed in this audit. The retrieval fixture remains a task-derived lexical smoke test, not a labelled private-history benchmark or evidence of semantic retrieval quality.
