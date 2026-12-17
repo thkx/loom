@@ -68,7 +68,7 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 - **Artifact**：被明确保留的文件、补丁、测试报告、构建产物等不可变版本。
 - **Environment**：项目技术栈、构建方式、运行约束和经验证的环境观察。
 
-关联优先使用现有稳定 ID：job_id、session_id、step_id、event_id、artifact_id。CLI 已将规范化 workdir 的 SHA-256 作为 workspace_id 写入 jobs，并保存 workspace_path；session_events 可通过 session_id 的 job 前缀关联 jobs 以获得 workspace 过滤。移动工作区路径会产生新的 workspace_id，当前还没有显式 ID 覆盖或 workspace 重绑功能。
+关联优先使用现有稳定 ID：job_id、session_id、step_id、event_id、artifact_id。CLI 将绝对化、清理并在可解析时通过 `filepath.EvalSymlinks` 解析的 workdir 路径做 SHA-256，作为 workspace_id 写入 jobs，并保存规范化 workspace_path；因此同一目录的真实路径与 symlink alias 得到相同身份。目录移动/重命名会改变路径和 workspace_id，即使底层目录 inode 未变也不会自动继承旧身份；当前没有显式 ID 覆盖或 workspace rebind 流程。回归测试 `TestResolveWorkspaceCanonicalizesSymlinkAndTreatsMoveAsNewIdentity` 固定了这两条边界。
 
 ## 5. 检索流程
 
