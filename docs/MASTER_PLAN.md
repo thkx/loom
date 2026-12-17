@@ -2401,3 +2401,39 @@ Decision and limits:
 - The new regression test and full CI for the exact PR #126 head must pass before treating this correction as validated. No live external provider or credentials were used.
 
 PR #126 remains Draft/Open/unmerged on its existing base. This entry is confined to the master-plan branch; no source PRs were closed, no branches deleted, and `main` was not modified.
+
+
+
+## 6.94 Bounded Multi-Agent delegation and P4 readiness audit (2026-12-17)
+
+A source-level pass compared the versioned delegation contract, scheduler, App wiring, child Agent construction, and DAG execution model.
+
+### What is implemented and durable
+
+- The parent receives `delegate_tasks` and `list_agents` as invocation-scoped tools. Child Agents are built without those parent-only tools, including after direct child Resume; this prevents accidental recursive delegation and capability leakage.
+- A delegation plan is structurally validated and its dependency graph is checked before child Jobs are materialized. The complete plan and stable child Job IDs are persisted before any child starts.
+- Runtime scheduling is bounded by host policy (defaults in App wiring: at most 16 tasks per invocation and 4 concurrent children). Ready tasks run in bounded waves; dependencies are passed to later tasks as structured prerequisite reports.
+- Each child has a stable Job identity, execution lock, durable event history, and report lifecycle. Recovery resumes the same child Job rather than creating a replacement. A terminal report is checked against the child Job result when that row remains available.
+- Parent Resume reconciles the persisted delegation invocation before replaying the parent conversation. Existing cross-process acceptance exercises a parent/child crash boundary and same-child recovery.
+- DAG execution separately persists the complete plan before starting steps, uses generation-fenced transitions for Steer/replan races, and blocks on ambiguous prior-generation outcomes rather than silently rerunning them.
+
+### Explicit V1 limits (not bugs to paper over)
+
+- Delegation is one level deep by construction: only the top-level parent receives delegation tools. Child Agents cannot recursively delegate.
+- `ContextRefs` and per-task `BudgetUSD` are rejected by contract validation because context resolution and per-task budget enforcement are not implemented.
+- The runtime supports a bounded static task graph for one parent invocation. It does not yet let a running child dynamically add tasks, revise a live graph, or transfer ownership of an execution to another parent.
+- Child reports carry summaries, artifact references, verification evidence, and unresolved items. The contract validates their shape and task/Agent identity, but it is not a general artifact authorization or cross-workspace reference resolver.
+- Concurrency is bounded, but this does not establish filesystem isolation. The existing code pack still uses the configured Workspace root; Jobs/Child Jobs do not receive private Git Worktrees or automatic branch/merge ownership.
+- Scripted/local acceptance proves persistence and recovery mechanics, not collaboration quality across live model providers, the quality of task decomposition, or correctness of generated code changes.
+
+### Decision / P4 entry gate
+
+Keep the current bounded one-level delegation model until a real task evaluation demonstrates that recursive or dynamically mutating delegation is necessary. Do not add context-reference resolution, per-task budgets, nested scheduling, or Worktree orchestration speculatively.
+
+P4 (DAG/dynamic coordination) may begin with a narrow design spike only after P3 has:
+1. A user-approved real task set with parent decomposition and child output acceptance criteria.
+2. Measured outcomes for delegated vs. direct execution (quality, retries, wall time, token/cost, and operator interventions).
+3. A clear artifact handoff and workspace-write ownership rule for tasks that modify code.
+4. Live-provider acceptance for at least one representative collaboration path, while retaining deterministic local recovery tests.
+
+Until those conditions are met, P3 remains PARTIAL and P4 remains NOT STARTED. This is a source-level readiness audit and plan update, not a live-provider benchmark or a new runtime feature. PR #126 remains Draft/Open/unmerged on its existing base; PR #112 remains Draft/Open/unmerged on its existing base. No source PRs were closed, no branches deleted, and `main` was not modified.
