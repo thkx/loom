@@ -15,6 +15,7 @@ package loop
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	mathrand "math/rand"
 	"os"
@@ -287,7 +288,7 @@ func (a *App) SteerDAG(jobID, stepID string) error {
 
 // Resume 对应文档第 11.2 节"崩溃/中断"：从 Store 读回一个失败任务已完成的步骤，
 // 跳过它们，只重跑 pending/failed 的部分。要求任务当初是走 Tier3 DAG 路径。
-func (a *App) Resume(parent context.Context, jobID string) (string, error) {
+func (a *App) Resume(parent context.Context, jobID string) (result string, retErr error) {
 	// JobLock 只在这里用（见 App.JobLock 字段注释）：Resume 的 jobID 是调用方传入的
 	// 已存在的任务，两个进程可能真的同时对它调用 Resume——RunTask 系的路径每次都生成
 	// 全新 jobID，不存在这个风险，不需要加锁。
@@ -304,7 +305,11 @@ func (a *App) Resume(parent context.Context, jobID string) (string, error) {
 		// Resume 执行期间被取消（比如上层超时），用一个已取消的 ctx 去释放锁，对分布式
 		// 实现（比如 Postgres advisory lock 需要真的发一次 RPC）会直接失败，锁会一直
 		// 挂到过期——释放锁本身不该受调用方取消信号的影响。
-		defer a.JobLock.Release(context.Background(), jobID, holder)
+		defer func() {
+			if err := a.JobLock.Release(context.Background(), jobID, holder); err != nil {
+				retErr = errors.Join(retErr, fmt.Errorf("resume %s: 释放任务锁失败: %w", jobID, err))
+			}
+		}()
 	}
 
 	task, err := a.Store.JobTask(jobID)
