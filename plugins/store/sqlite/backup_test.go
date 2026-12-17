@@ -110,11 +110,13 @@ func TestBackupToPreservesTransactionBoundaryDuringConcurrentWrites(t *testing.T
 
 	<-started
 	backupPath := filepath.Join(dir, "concurrent-snapshot.db")
-	if err := source.BackupTo(context.Background(), backupPath); err != nil {
-		t.Fatalf("BackupTo during concurrent writes: %v", err)
+	backupErr := source.BackupTo(context.Background(), backupPath)
+	writerErr := <-writerDone
+	if backupErr != nil {
+		t.Fatalf("BackupTo during concurrent writes: %v", backupErr)
 	}
-	if err := <-writerDone; err != nil {
-		t.Fatalf("concurrent writer: %v", err)
+	if writerErr != nil {
+		t.Fatalf("concurrent writer: %v", writerErr)
 	}
 
 	restored, err := Open(backupPath)
