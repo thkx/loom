@@ -12,17 +12,16 @@ import (
 	"pgregory.net/rapid"
 )
 
-func collectMemoryExportRecords(t *testing.T, data []byte) []memoryExportRecord {
-	t.Helper()
+func collectMemoryExportRecords(data []byte) ([]memoryExportRecord, error) {
 	var records []memoryExportRecord
 	_, err := walkMemoryExport(bytes.NewReader(data), func(record memoryExportRecord) error {
 		records = append(records, record)
 		return nil
 	})
 	if err != nil {
-		t.Fatalf("walk memory export: %v", err)
+		return nil, fmt.Errorf("walk memory export: %w", err)
 	}
-	return records
+	return records, nil
 }
 
 func TestRapidMemoryExportImportRoundTrip(t *testing.T) {
@@ -94,8 +93,14 @@ func TestRapidMemoryExportImportRoundTrip(t *testing.T) {
 			t.Fatalf("validate re-export: %v", err)
 		}
 
-		sourceRecords := collectMemoryExportRecords(t, first.Bytes())
-		destinationRecords := collectMemoryExportRecords(t, second.Bytes())
+		sourceRecords, err := collectMemoryExportRecords(first.Bytes())
+		if err != nil {
+			t.Fatalf("collect source export records: %v", err)
+		}
+		destinationRecords, err := collectMemoryExportRecords(second.Bytes())
+		if err != nil {
+			t.Fatalf("collect destination export records: %v", err)
+		}
 		if len(sourceRecords) != len(destinationRecords) {
 			t.Fatalf("record count changed across round trip: source=%d destination=%d", len(sourceRecords), len(destinationRecords))
 		}
