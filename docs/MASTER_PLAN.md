@@ -2265,3 +2265,18 @@ The first Standard CI attempt for the missing-event provenance regression (`4975
 ### §6.87 archive-fixture digest correction and latest validation
 
 While preparing the malformed-archive regression, review of its frame-rewrite helper caught a fixture bug before behavioral execution: the recomputed digest initially included the four-byte trailer marker, whereas the V4 reader hashes only the magic and frames before that marker. Corrected the helper to hash the frame stream first, then append marker and digest in `75b049149b76a5dd2fd4dc548a1ac07982edaff1`. The intermediate run `49754733505` was superseded/cancelled by the new push before its Go tests ran; its merge-tree audit and several cross-builds had passed, but it is not a validation result for the latest head. Latest exact-head Standard CI `49754892532` is pending and Host Runtime `49754892533` is running for `75b049149b76a5dd2fd4dc548a1ac07982edaff1`.
+
+
+
+## 6.88 RAW-RAG status and operational-permission documentation reconciliation (2026-12-17)
+
+A documentation consistency pass found that the opening status and the earlier Session Event security subsection in `docs/MEMORY_RAW_RAG.md` still described the pre-Artifact-CLI state and said the SQLite WAL/SHM permission boundary had not yet been addressed. Later sections already documented the completed mixed SessionEvent/Artifact retrieval, Artifact CLI, and workspace purge work, while `docs/OPERATIONS.md` now records the operational sidecar controls.
+
+Updated the RAW-RAG document to make its current-state summary consistent with the implemented candidate:
+- Workspace-scoped FTS5/trigram search uses the redacted projection; mixed SessionEvent/Artifact retrieval and provenance-preserving RRF are implemented.
+- Artifact CLI capture/read/metadata search and explicit Memory enable/disable are available; capture remains default-off for indexing.
+- V4 archive, workspace dry-run/explicit purge, and artifact projection/FTS cleanup are documented as implemented.
+- Real user-task retrieval evaluation, complete retention/erasure orchestration, static encryption/key lifecycle, external-copy deletion, and workspace rebind remain open.
+- WAL/SHM files follow process umask; sensitive Unix-like deployments require a private database directory and `umask 077` (or service-manager `UMask=0077`). This is operational access control, not encryption.
+
+Integration-candidate documentation commit: `df7af7d6abd1bd492117baac63ba74a7e8df69ea` on `integration/runtime-artifact-v1-stack`. This commit changes documentation only; exact-head CI and Host Runtime validation must be checked independently. No production code or test behavior changed. PR #126 remains Draft/Open/unmerged; PR #112 remains Draft/Open/unmerged; `main` and source PRs are unchanged.
