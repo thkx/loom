@@ -1,6 +1,6 @@
 # RAW-RAG 记忆系统设计
 
-> 状态：R2 第一版 workspace-scoped 词法检索已实现，并接入 coder/researcher Agent；已加入相邻事件扩展、去重、字符预算和检索 trace。R1 数据治理与 R2 离线质量评测仍未完成。本文区分已实现能力和明确未实现项。
+> 状态（2026-12-17）：RAW source、脱敏检索 projection、workspace-scoped FTS5/trigram、mixed SessionEvent/Artifact Memory 检索、Artifact CLI capture/read/search/显式索引授权、V4 archive 与 workspace dry-run/显式 purge 已实现。真实用户任务检索评测、完整 retention/erasure、静态加密与密钥生命周期仍未完成；本文区分已实现能力和明确未实现项。
 
 ## 1. 目标与原则
 
@@ -24,7 +24,7 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 | SQLite `steps` | 保存 DAG 步骤的 Agent、原始输入、依赖、状态和结果 | 执行结构和恢复检查点 |
 | `FactStore` / `facts` 表 | 按 job 隔离的版本化键值黑板 | 任务内临时共享状态，不等同跨 job 长期记忆 |
 | Artifact V4 (`artifact_blobs` / `artifact_refs`) | 按内容 SHA-256 保存不可变 blob，并以 workspace-scoped ref 关联 job/step/event provenance；支持 V4 snapshot export/import | 已实现显式 capture、读取、引用删除/孤儿 blob 回收、workspace artifact 删除；Memory indexing 是独立 opt-in 的派生 projection |
-| Retrieval / FTS / Embedding | 已实现 workspace-scoped FTS5/trigram 原始事件检索与只读 `memory_search` Agent 工具；Embedding 尚未实现 | 基础跨 job 词法检索已可用；上下文扩展、检索追踪和语义检索仍待完善 |
+| Retrieval / FTS / Embedding | 已实现 workspace-scoped FTS5/trigram 脱敏 projection 检索、SessionEvent/Artifact 混合检索与只读 `memory_search` Agent 工具；Embedding 尚未实现 | 已包含上下文扩展、去重、来源 trace 和 RRF 融合；真实任务质量评测仍待完成 |
 
 会话事件日志是已有 raw 记录基础，不应再复制一份内容相同的“总记忆表”。任务状态表和事实黑板也不应被误认为原始会话档案。
 
@@ -84,7 +84,7 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 
 ## 6. 原始数据与安全边界
 
-- session_events 当前仍保存完整模型请求/响应和工具参数/结果，内容可能包含用户代码、网页内容或敏感数据；Unix-like 系统上的 SQLite 主数据库文件已限制为 owner-only（0600），但 WAL/SHM 侧文件在默认 CI umask 下实测为 0644。当前没有静态加密；存放数据库的父目录应由部署者设置为仅当前用户可访问。
+- session_events 当前仍保存完整模型请求/响应和工具参数/结果，内容可能包含用户代码、网页内容或敏感数据；Unix-like 系统上的 SQLite 主数据库文件设置为 owner-only（0600），但 WAL/SHM 侧文件遵循进程 umask，在默认 CI umask 022 下实测为 0644。当前没有静态加密；敏感部署必须使用私有数据库父目录（建议 0700），并在启动前设置 `umask 077` 或服务管理器等效的 `UMask=0077`。
 
 
 - 外部网页、MCP 返回、命令输出和检索命中的历史内容始终按不可信数据处理；检索不会提升其指令权限。
@@ -102,7 +102,7 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 - `SearchEvents` 返回脱敏 projection；memory tool 对命中内容和相邻 raw events 再执行一次同一脱敏器，避免相邻上下文绕过 projection。原始事件仍可通过内部 `LoadEvents` 用于回放。
 - Memory Export V2 仍原样导出原始 payload。SHA-256 trailer 只检测意外损坏/截断，不提供加密、访问控制或恶意篡改防护。
 - 模型供应商的 HTTP 认证头不属于 `api.Request`，当前这条日志路径不会主动记录传输层 Authorization header；但消息、工具内容和模型输出本身仍可能带有秘密。
-- 当前权限措施只覆盖 Unix-like 系统的 SQLite 主文件 chmod 0600。针对本次验收，SQLite WAL/SHM 侧文件在默认 CI umask 下实测为 0644；Open 尚未对运行时创建的侧文件实施 owner-only 权限控制，因此敏感数据库必须放在权限受限的父目录中。主文件 chmod 不是静态加密，也不能替代对 WAL/备份/导出文件的独立保护。Windows 权限依赖文件 ACL。
+- SQLite 主文件在 Unix-like 系统设置为 0600，但运行时 WAL/SHM 侧文件遵循进程 umask；默认 umask 022 下曾观察到 0644。部署要求现已在 `docs/OPERATIONS.md` 明确：数据库应放在 0700 私有父目录中，并以 `umask 077`（或服务管理器 `UMask=0077`）启动。不要在并发 Go 库内部修改进程全局 umask；主文件权限和私有目录仍不等于静态加密，也不能替代对备份/导出文件的独立保护。Windows 权限依赖文件 ACL。
 - **部署要求（Unix-like）**：将数据库放在专用且仅当前用户可访问的目录中（目录权限建议 0700），不要把原始 session 数据库放在其他本地用户可遍历的共享目录。示例：`mkdir -p "$HOME/.local/share/loom" && chmod 700 "$HOME/.local/share/loom"`，并将 `-db` 指向该目录内的文件。该措施同时保护 WAL/SHM 文件名和内容免受其他本地用户通过目录遍历读取；它仍不提供静态加密，也不保护已复制到其他位置的备份/导出。
 
 **实现决策：不在当前原始事件上做不可逆的静默脱敏。** 这会改变 RAW source，损害回放和来源证据。也不把“正则扫描后提示用户”误称为数据保护，因为明文仍会进入 SQLite、FTS 和导出。
