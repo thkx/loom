@@ -30,6 +30,20 @@ func JobIDFrom(ctx context.Context) string {
 	return id
 }
 
+// sessionIDKeyType stores the durable event-log session identity for the current tool invocation.
+type sessionIDKeyType struct{}
+
+// WithSessionID attaches the durable session identity to a tool context.
+func WithSessionID(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, sessionIDKeyType{}, id)
+}
+
+// SessionIDFrom returns the durable session identity, or an empty string when unavailable.
+func SessionIDFrom(ctx context.Context) string {
+	id, _ := ctx.Value(sessionIDKeyType{}).(string)
+	return id
+}
+
 // toolCallIDKeyType stores the model-issued identity of the current tool invocation.
 type toolCallIDKeyType struct{}
 
