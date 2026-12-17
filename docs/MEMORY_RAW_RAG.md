@@ -23,7 +23,7 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 | SQLite `jobs` | 保存任务标题、状态、结果、错误、workspace_id 和规范化 workspace_path | 任务级元数据，状态字段可变，不是只追加事件日志；workspace_id 由 CLI 对规范化工作区绝对路径做 SHA-256 得到 |
 | SQLite `steps` | 保存 DAG 步骤的 Agent、原始输入、依赖、状态和结果 | 执行结构和恢复检查点 |
 | `FactStore` / `facts` 表 | 按 job 隔离的版本化键值黑板 | 任务内临时共享状态，不等同跨 job 长期记忆 |
-| 工作区文件工具 | 读写当前工作区文件 | 当前没有独立的不可变 artifact archive；部分内容会通过工具事件进入 session log |
+| Artifact V4 (`artifact_blobs` / `artifact_refs`) | 按内容 SHA-256 保存不可变 blob，并以 workspace-scoped ref 关联 job/step/event provenance；支持 V4 snapshot export/import | 已实现显式 capture、读取、引用删除/孤儿 blob 回收、workspace artifact 删除；Memory indexing 是独立 opt-in 的派生 projection |
 | Retrieval / FTS / Embedding | 已实现 workspace-scoped FTS5/trigram 原始事件检索与只读 `memory_search` Agent 工具；Embedding 尚未实现 | 基础跨 job 词法检索已可用；上下文扩展、检索追踪和语义检索仍待完善 |
 
 会话事件日志是已有 raw 记录基础，不应再复制一份内容相同的“总记忆表”。任务状态表和事实黑板也不应被误认为原始会话档案。
@@ -163,3 +163,29 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 - 不把每次任务都强制总结成“永久记忆”。
 - 不做跨 workspace 的默认全局搜索。
 - 不在缺少检索评测前自动注入大量历史内容。
+
+
+### 6.3 Artifact V4 与 Memory 生命周期审查（2026-12-17）
+
+本轮对 `plugins/store/sqlite/artifact.go`、`artifact_export_v4.go`、`artifact_import_v4.go`、`artifact_import_v4_preflight.go`、`artifact_memory_policy.go`、`artifact_memory_index.go`、`artifact_memory_search.go`、`memory_retention.go` 及对应测试进行了逐项核对。
+
+已验证的实现边界：
+
+- **Raw Artifact**：`artifact_blobs` 以 workspace + SHA-256 存储原始 bytes；`artifact_refs` 保存独立引用和 job/step/event provenance。Capture 有字节上限、规范化相对 POSIX source path、workspace/job/step/event 归属校验；工作区入口还校验根目录身份、拒绝 symlink escape 和非普通文件。
+- **V4 export**：使用单个只读 SQLite snapshot，按确定顺序输出 jobs、steps、raw session events、被保留的 opaque event provenance、blobs 和 refs；校验孤儿 blob、悬空 ref、冲突的已裁剪 event provenance、存储中的非法 ref metadata。payload 以 frame 传输，不做 Base64/JSON 二次编码。
+- **V4 import**：输入先进入权限为 0600 的私有 spool；完整 preflight 校验 record order、严格 metadata schema、身份唯一性、step dependency closure、event/session/job 归属、ref/blob/event/step 关联、blob digest、总 archive/record/event/blob/identity 限额和 trailer checksum。应用阶段在单个 SQLite transaction 内写入；目标 workspace 必须为空，job ID 与遗留表冲突会拒绝；所有导入 job 强制 `execution_mode=archive`，raw event projection 重建，任一失败整体 rollback。
+- **Memory policy**：Artifact capture 默认不创建索引策略，缺少 policy row 即 default-off；只有显式 opt-in 才可重建可检索 projection。索引只接受受限文本扩展、拒绝常见敏感目录/文件名、拒绝二进制/超限内容，并使用共享启发式脱敏器。检索按 workspace、enabled policy、policy version、当前 ref digest/path/name 一致性过滤；撤销策略会在事务中删除 projection，FTS delete trigger 同步清除；删除 ref 会级联清理 policy/projection。
+- **Retention/deletion**：Session-event prune 只针对可安全归属的 workspace、过期事件及不可恢复的历史 job；活跃/可恢复 live jobs 和未完成 steps 受保护，raw event 与 projection/FTS 同事务删除。Artifact refs 对 job/step 删除施加限制；显式 ref 删除仅在同 workspace 无其他 ref 时回收 blob；workspace artifact erase 删除该 workspace 的 refs/blobs。
+- **Archive semantics**：V4 archive 不传递 Artifact Memory opt-in policy；导入后默认不可被 Artifact Memory 检索，需在目标 workspace 再次显式授权。这避免把来源 workspace 的授权意图静默迁移到另一个 workspace。
+
+对应回归覆盖包括 `TestExportArtifactArchiveUsesOneReadSnapshot`、`TestArtifactArchivePreservesOpaqueEventProvenanceAfterRawEventPruning`、`TestImportArtifactArchiveRoundTripsIntoRemappedWorkspace`、`TestArtifactV4ExportImportExportPreservesPayloadAndProvenance`、`TestImportArtifactArchivePreservesRawEventAndRedactsSearchProjection`、`TestArtifactV4ImportDoesNotTransferMemoryIndexOptIn`、`TestArtifactMemoryProjectionPolicyMutationAndRefDeletionRemoveFTSContent`、`TestSessionEventRetentionIsWorkspaceScopedAndKeepsDerivedIndexConsistent` 以及 `TestSessionEventRetentionRollsBackWhenDeleteTriggerFails`。
+
+**审计结论：** 本轮未发现足以证明 Artifact V4 导入/导出、workspace provenance、Artifact Memory opt-in/revoke 或 session-event prune 存在确定性实现缺陷的证据；不做无依据的生产代码改动。以上测试是代码/SQLite 层回归证据，不代表静态加密或完整数据擦除已经实现。
+
+仍未完成的数据治理边界：
+1. SQLite raw source、WAL、备份和导出文件没有统一静态加密/密钥生命周期；0600 文件权限不是加密。
+2. Session retention 只清理 session events；没有统一的 jobs/steps/facts/usage/artifact TTL 或完整 workspace erasure orchestration。
+3. 用户自行复制的 exports、数据库副本和外部 backups 不受本地 prune/delete 控制；需要明确外部副本的保留与删除责任。
+4. Workspace path hash 作为 workspace identity；移动/重命名工作区后的显式 rebind 流程尚未实现。
+
+因此 P2 继续开放于数据治理与生命周期闭环，不把 Artifact V4 功能存在等同于完整 retention/erasure 完成。
