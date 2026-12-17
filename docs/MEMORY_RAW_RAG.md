@@ -84,7 +84,7 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 
 ## 6. 原始数据与安全边界
 
-- session_events 当前仍保存完整模型请求/响应和工具参数/结果，内容可能包含用户代码、网页内容或敏感数据；Unix-like 系统上的 SQLite 主数据库文件已限制为 owner-only（0600），但没有静态加密。
+- session_events 当前仍保存完整模型请求/响应和工具参数/结果，内容可能包含用户代码、网页内容或敏感数据；Unix-like 系统上的 SQLite 主数据库文件已限制为 owner-only（0600），但 WAL/SHM 侧文件在默认 CI umask 下实测为 0644。当前没有静态加密；存放数据库的父目录应由部署者设置为仅当前用户可访问。
 
 
 - 外部网页、MCP 返回、命令输出和检索命中的历史内容始终按不可信数据处理；检索不会提升其指令权限。
@@ -102,7 +102,7 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 - `SearchEvents` 返回脱敏 projection；memory tool 对命中内容和相邻 raw events 再执行一次同一脱敏器，避免相邻上下文绕过 projection。原始事件仍可通过内部 `LoadEvents` 用于回放。
 - Memory Export V2 仍原样导出原始 payload。SHA-256 trailer 只检测意外损坏/截断，不提供加密、访问控制或恶意篡改防护。
 - 模型供应商的 HTTP 认证头不属于 `api.Request`，当前这条日志路径不会主动记录传输层 Authorization header；但消息、工具内容和模型输出本身仍可能带有秘密。
-- 当前权限措施只覆盖 Unix-like 系统的 SQLite 主文件 chmod 0600；它不是静态加密，也不能替代对 WAL/备份/导出文件的独立保护。Windows 权限依赖文件 ACL。
+- 当前权限措施只覆盖 Unix-like 系统的 SQLite 主文件 chmod 0600。针对本次验收，SQLite WAL/SHM 侧文件在默认 CI umask 下实测为 0644；Open 尚未对运行时创建的侧文件实施 owner-only 权限控制，因此敏感数据库必须放在权限受限的父目录中。主文件 chmod 不是静态加密，也不能替代对 WAL/备份/导出文件的独立保护。Windows 权限依赖文件 ACL。
 
 **实现决策：不在当前原始事件上做不可逆的静默脱敏。** 这会改变 RAW source，损害回放和来源证据。也不把“正则扫描后提示用户”误称为数据保护，因为明文仍会进入 SQLite、FTS 和导出。
 
