@@ -281,11 +281,38 @@ func (p *artifactV4Preflight) finish() (ArtifactExportSummary, error) {
 	if p.header == nil {
 		return ArtifactExportSummary{}, errors.New("artifact V4 archive is missing header")
 	}
+	keys := make([]artifactV4StepKey, 0, len(p.steps))
 	for key, dependencies := range p.steps {
+		keys = append(keys, key)
 		for _, dependency := range dependencies {
 			if _, exists := p.steps[artifactV4StepKey{jobID: key.jobID, stepID: dependency}]; !exists {
 				return ArtifactExportSummary{}, fmt.Errorf("step %q references unknown dependency %q", key.stepID, dependency)
 			}
+		}
+	}
+	// Match runtime DAG validation: archive integrity includes rejecting
+	// self-dependencies and longer cycles, even though imported Jobs stay archived.
+	state := make(map[artifactV4StepKey]uint8, len(keys)) // 0=unvisited, 1=visiting, 2=done
+	var visit func(artifactV4StepKey) error
+	visit = func(key artifactV4StepKey) error {
+		switch state[key] {
+		case 1:
+			return fmt.Errorf("step dependency cycle detected at %q in job %q", key.stepID, key.jobID)
+		case 2:
+			return nil
+		}
+		state[key] = 1
+		for _, dependency := range p.steps[key] {
+			if err := visit(artifactV4StepKey{jobID: key.jobID, stepID: dependency}); err != nil {
+				return err
+			}
+		}
+		state[key] = 2
+		return nil
+	}
+	for _, key := range keys {
+		if err := visit(key); err != nil {
+			return ArtifactExportSummary{}, err
 		}
 	}
 	if len(p.blobs) != len(p.referencedBlobs) {
