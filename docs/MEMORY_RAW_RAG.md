@@ -182,6 +182,8 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 
 **审计结论：** 本轮未发现足以证明 Artifact V4 导入/导出、workspace provenance、Artifact Memory opt-in/revoke 或 session-event prune 存在确定性实现缺陷的证据；不做无依据的生产代码改动。以上测试是代码/SQLite 层回归证据，不代表静态加密或完整数据擦除已经实现。
 
+- **Workspace purge**：`PreviewWorkspacePurge` 是只读清点，按 workspace-owned Job IDs 统计 jobs/steps/facts/usage/decisions/legacy events/session events/delegation plans/tasks，并独立报告无法归属的 NULL/orphan rows；preview 不构成 apply 的删除授权。`ApplyWorkspacePurge` 在 `BEGIN IMMEDIATE` 后重新快照精确 Job ID 集合，再按依赖顺序删除 artifact refs/blobs、job-owned rows、session events（由 trigger 同步删除 projection/FTS）、delegation rows 和 jobs。无法证明归属的 orphan/NULL 数据、其他 workspace 数据和全局 policy state 保留。测试覆盖只读 preview、跨 workspace 隔离、artifact-only workspace、幂等二次执行、晚期删除失败全量 rollback、Artifact Memory projection/FTS 清理及 delegation 数据清理。
+
 仍未完成的数据治理边界：
 1. SQLite raw source、WAL、备份和导出文件没有统一静态加密/密钥生命周期；0600 文件权限不是加密。
 2. Session retention 只清理 session events；没有统一的 jobs/steps/facts/usage/artifact TTL 或完整 workspace erasure orchestration。
