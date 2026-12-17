@@ -206,3 +206,86 @@ func TestArtifactCLIReadIsBoundedAndWorkspaceScoped(t *testing.T) {
 		t.Fatalf("CLI read payload = %q, want %q", string(output), payload)
 	}
 }
+
+
+func TestArtifactCLIPurgeDefaultsToDryRunAndDeletesOnlyTargetWorkspace(t *testing.T) {
+	base := t.TempDir()
+	workspaceA := filepath.Join(base, "workspace-a")
+	workspaceB := filepath.Join(base, "workspace-b")
+	for _, root := range []string{workspaceA, workspaceB} {
+		if err := os.MkdirAll(root, 0o700); err != nil {
+			t.Fatalf("create workspace %s: %v", root, err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "same.txt"), []byte("same artifact payload"), 0o600); err != nil {
+			t.Fatalf("write source file in %s: %v", root, err)
+		}
+	}
+	dbPath := filepath.Join(base, "loom.db")
+	for _, root := range []string{workspaceA, workspaceB} {
+		if err := cmdArtifact([]string{"capture", "-db", dbPath, "-workdir", root, "-path", "same.txt"}); err != nil {
+			t.Fatalf("capture artifact in %s: %v", root, err)
+		}
+	}
+	_, workspaceAID, err := resolveWorkspace(workspaceA)
+	if err != nil {
+		t.Fatalf("resolve workspace A: %v", err)
+	}
+	_, workspaceBID, err := resolveWorkspace(workspaceB)
+	if err != nil {
+		t.Fatalf("resolve workspace B: %v", err)
+	}
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	hitsA, err := store.SearchArtifacts(context.Background(), workspaceAID, "same.txt", 10)
+	if err != nil {
+		t.Fatalf("search workspace A: %v", err)
+	}
+	hitsB, err := store.SearchArtifacts(context.Background(), workspaceBID, "same.txt", 10)
+	if err != nil {
+		t.Fatalf("search workspace B: %v", err)
+	}
+	if len(hitsA) != 1 || len(hitsB) != 1 {
+		t.Fatalf("artifact refs A=%d B=%d, want one each", len(hitsA), len(hitsB))
+	}
+	refA, refB := hitsA[0].Ref.ID, hitsB[0].Ref.ID
+	if _, _, err := store.ReadArtifact(context.Background(), workspaceAID, refA, 1024); err != nil {
+		t.Fatalf("read workspace A before purge: %v", err)
+	}
+	if _, _, err := store.ReadArtifact(context.Background(), workspaceBID, refB, 1024); err != nil {
+		t.Fatalf("read workspace B before purge: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close store: %v", err)
+	}
+
+	if err := cmdMemoryPurgeWorkspace([]string{"-db", dbPath, "-workdir", workspaceA}); err != nil {
+		t.Fatalf("dry-run workspace purge: %v", err)
+	}
+	store, err = sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("reopen store after dry-run: %v", err)
+	}
+	if _, _, err := store.ReadArtifact(context.Background(), workspaceAID, refA, 1024); err != nil {
+		t.Fatalf("dry-run unexpectedly removed workspace A artifact: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close store after dry-run: %v", err)
+	}
+
+	if err := cmdMemoryPurgeWorkspace([]string{"-db", dbPath, "-workdir", workspaceA, "-apply"}); err != nil {
+		t.Fatalf("apply workspace purge: %v", err)
+	}
+	store, err = sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("reopen store after apply: %v", err)
+	}
+	defer store.Close()
+	if _, _, err := store.ReadArtifact(context.Background(), workspaceAID, refA, 1024); err == nil {
+		t.Fatal("purged workspace A artifact remains readable")
+	}
+	if _, _, err := store.ReadArtifact(context.Background(), workspaceBID, refB, 1024); err != nil {
+		t.Fatalf("workspace B artifact was affected by workspace A purge: %v", err)
+	}
+}
