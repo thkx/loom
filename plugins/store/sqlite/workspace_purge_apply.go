@@ -59,7 +59,7 @@ func (s *Store) ApplyWorkspacePurge(ctx context.Context, workspaceID string) (Wo
 		}
 		for i, item := range countsByQuery {
 			var err error
-			if i >= 9 {
+			if i >= 11 {
 				err = conn.QueryRowContext(ctx, item.query, workspaceID).Scan(item.dest)
 			} else {
 				err = conn.QueryRowContext(ctx, item.query).Scan(item.dest)
