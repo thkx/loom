@@ -401,10 +401,10 @@ func TestMemoryPurgeWorkspaceDefaultsToDryRunAndRequiresApply(t *testing.T) {
 	}
 	defer store.Close()
 	for query, want := range map[string]int{
-		"SELECT COUNT(*) FROM jobs WHERE id='job-purge-current'": 0,
-		"SELECT COUNT(*) FROM jobs WHERE id='job-purge-other'": 1,
+		"SELECT COUNT(*) FROM jobs WHERE id='job-purge-current'":             0,
+		"SELECT COUNT(*) FROM jobs WHERE id='job-purge-other'":               1,
 		"SELECT COUNT(*) FROM session_events WHERE id='event-purge-current'": 0,
-		"SELECT COUNT(*) FROM artifact_refs WHERE id='ref-purge-current'": 0,
+		"SELECT COUNT(*) FROM artifact_refs WHERE id='ref-purge-current'":    0,
 	} {
 		if err := store.DB.QueryRow(query).Scan(&count); err != nil {
 			t.Fatal(err)
