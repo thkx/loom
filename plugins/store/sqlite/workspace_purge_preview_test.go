@@ -17,6 +17,9 @@ func TestPreviewWorkspacePurgeReportsOwnedAndUnattributableRowsReadOnly(t *testi
 	if err := s.JobStart("job-other", "task", "ws-other", "/workspace/other"); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.JobStart("job-legacy", "task", "", "/workspace/legacy"); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.SaveStep("job-owned", "step-1", "agent", "", "done", "", "", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -97,6 +100,7 @@ func TestPreviewWorkspacePurgeReportsOwnedAndUnattributableRowsReadOnly(t *testi
 		t.Fatalf("owned counts = %+v, want %+v", got.Counts, want)
 	}
 	diagnostics := WorkspacePurgeUnattributable{
+		JobsWithoutWorkspaceID: 1,
 		OrphanFacts: 1, NullUsage: 1, OrphanUsage: 1,
 		NullDecisions: 1, OrphanDecisions: 1,
 		NullEvents: 1, OrphanEvents: 1,
