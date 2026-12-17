@@ -998,3 +998,53 @@ func TestExportArtifactArchiveRejectsConflictingPrunedEventProvenance(t *testing
 		t.Fatalf("expected ambiguous historical event ownership to fail export, got %v", err)
 	}
 }
+
+
+func TestEmptyArtifactArchiveImportExportRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	source := openArtifactTestStore(t)
+
+	var first bytes.Buffer
+	exported, err := source.ExportArtifactArchive(ctx, "artifact-empty-source", "/workspace/source", &first)
+	if err != nil {
+		t.Fatalf("export empty artifact workspace: %v", err)
+	}
+	if exported != (ArtifactExportSummary{}) {
+		t.Fatalf("empty artifact export summary = %+v, want zero records", exported)
+	}
+
+	destination := openArtifactTestStore(t)
+	limits := ArtifactImportLimits{
+		MaxArchiveBytes: 1 << 20, MaxMetadataBytes: 1 << 16, MaxRecords: 100,
+		MaxEventBytes: 1 << 16, MaxAggregateEventBytes: 1 << 18,
+		MaxBlobBytes: 1 << 16, MaxAggregateBlobBytes: 1 << 18,
+	}
+	imported, err := destination.ImportArtifactArchive(ctx, bytes.NewReader(first.Bytes()),
+		"artifact-empty-destination", "/workspace/destination", limits)
+	if err != nil {
+		t.Fatalf("import empty artifact workspace: %v", err)
+	}
+	if imported != (ArtifactExportSummary{}) {
+		t.Fatalf("empty artifact import summary = %+v, want zero records", imported)
+	}
+
+	var second bytes.Buffer
+	reexported, err := destination.ExportArtifactArchive(ctx,
+		"artifact-empty-destination", "/workspace/destination", &second)
+	if err != nil {
+		t.Fatalf("re-export empty artifact workspace: %v", err)
+	}
+	if reexported != (ArtifactExportSummary{}) {
+		t.Fatalf("empty artifact re-export summary = %+v, want zero records", reexported)
+	}
+
+	third := openArtifactTestStore(t)
+	reimported, err := third.ImportArtifactArchive(ctx, bytes.NewReader(second.Bytes()),
+		"artifact-empty-third", "/workspace/third", limits)
+	if err != nil {
+		t.Fatalf("re-import empty artifact workspace: %v", err)
+	}
+	if reimported != (ArtifactExportSummary{}) {
+		t.Fatalf("empty artifact second import summary = %+v, want zero records", reimported)
+	}
+}
