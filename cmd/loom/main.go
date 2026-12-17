@@ -211,7 +211,7 @@ loom [-env loom.env] worker [-db loom.db] [-workdir .] [-submit 127.0.0.1:8788] 
   loom [-env loom.env] memory export [-db loom.db] [-workdir .] [-out loom-memory.jsonl]
   loom [-env loom.env] memory prune-events -before <RFC3339> [-db loom.db] [-workdir .] [-apply]
   loom [-env loom.env] memory purge-workspace [-db loom.db] [-workdir .] [-apply]  # 默认 dry-run，-apply 永久删除可归属数据
-  loom [-env loom.env] artifact capture -path <relative-file> [-db loom.db] [-workdir .] [-max-bytes 1m]
+  loom [-env loom.env] artifact capture -path <relative-file> [-db loom.db] [-workdir .] [-max-bytes 1048576]
   loom [-env loom.env] artifact search -query <text> [-db loom.db] [-workdir .] [-limit 10]
   loom [-env loom.env] artifact read -ref <artifact-ref> [-db loom.db] [-workdir .] [-max-bytes 1m]
   loom [-env loom.env] artifact memory enable|disable -ref <artifact-ref> [-db loom.db] [-workdir .]
