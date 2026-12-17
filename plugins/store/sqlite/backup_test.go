@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 )
@@ -78,8 +79,11 @@ func TestBackupToPreservesTransactionBoundaryDuringConcurrentWrites(t *testing.T
 	defer writer.Close()
 
 	started := make(chan struct{})
+	var startedOnce sync.Once
+	signalStarted := func() { startedOnce.Do(func() { close(started) }) }
 	writerDone := make(chan error, 1)
 	go func() {
+		defer signalStarted()
 		for n := 1; n <= 300; n++ {
 			tx, err := writer.DB.Begin()
 			if err != nil {
@@ -101,7 +105,7 @@ func TestBackupToPreservesTransactionBoundaryDuringConcurrentWrites(t *testing.T
 				return
 			}
 			if n == 1 {
-				close(started)
+				signalStarted()
 			}
 			time.Sleep(time.Millisecond)
 		}
