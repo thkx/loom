@@ -368,6 +368,10 @@ func (s *Store) ExportArtifactArchive(ctx context.Context, workspaceID, workspac
 	}
 	lastProvenanceID := ""
 	for provenance.Next() {
+		if err := ctx.Err(); err != nil {
+			provenance.Close()
+			return summary, err
+		}
 		var eventID, jobID string
 		if err := provenance.Scan(&eventID, &jobID); err != nil {
 			provenance.Close()
