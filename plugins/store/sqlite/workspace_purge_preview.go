@@ -28,6 +28,7 @@ type WorkspacePurgeCounts struct {
 // WorkspacePurgeUnattributable reports rows that cannot safely be assigned to
 // a workspace. These counts are database-wide diagnostics, not purge targets.
 type WorkspacePurgeUnattributable struct {
+	JobsWithoutWorkspaceID  int64
 	OrphanSteps              int64
 	OrphanFacts              int64
 	NullUsage                int64
@@ -107,6 +108,7 @@ func (s *Store) PreviewWorkspacePurge(ctx context.Context, workspaceID string) (
 		query string
 		dest  *int64
 	}{
+		{`SELECT COUNT(*) FROM jobs WHERE workspace_id IS NULL OR trim(workspace_id)=''`, &preview.Unattributable.JobsWithoutWorkspaceID},
 		{`SELECT COUNT(*) FROM steps s WHERE NOT EXISTS (SELECT 1 FROM jobs j WHERE j.id=s.job)`, &preview.Unattributable.OrphanSteps},
 		{`SELECT COUNT(*) FROM facts f WHERE NOT EXISTS (SELECT 1 FROM jobs j WHERE j.id=f.job)`, &preview.Unattributable.OrphanFacts},
 		{`SELECT COUNT(*) FROM usage WHERE job IS NULL`, &preview.Unattributable.NullUsage},
