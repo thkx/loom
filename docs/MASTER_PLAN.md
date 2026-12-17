@@ -2721,3 +2721,30 @@ Follow-up implementation review against PR #126 head `92fea34` and the operation
 - No application-owned checkpoint scheduler or WAL metrics were added. Keep SQLite defaults and `synchronous=NORMAL`; do not add background checkpointing or forced truncation until real workloads demonstrate a measurable need and multi-process coordination is specified.
 - P2 remains IN_PROGRESS. The next useful acceptance is a documented operator restore drill into a fresh path that validates the DB and its matching workspace, followed by measured WAL behavior under a deliberately slow export writer. Do not call the current Store API a complete disaster-recovery system.
 - PR #112 remains Draft/Open/unmerged on its existing base. PR #126 remains Draft/Open/unmerged on its existing base. No PR was merged, no base was changed, and `main` was not modified.
+
+
+## 6.104 Long-reader WAL checkpoint regression and exact-head validation (2026-12-18)
+
+PR #126 added `plugins/store/sqlite/wal_checkpoint_test.go` with `TestLongReadTransactionDefersWALCheckpointProgress`.
+
+### Regression coverage
+
+- Opens two independent Store handles against the same file-backed SQLite database and disables automatic checkpointing for the controlled test.
+- Establishes a read snapshot before a separate writer commits 256 rows with 16 KiB payloads.
+- Verifies that the long reader continues to observe its original snapshot and that `PRAGMA wal_checkpoint(PASSIVE)` cannot checkpoint all frames while that reader remains active.
+- Releases the read transaction, runs PASSIVE checkpoint again, and verifies all remaining frames are checkpointed and all 256 committed rows remain visible.
+- The test deliberately avoids RESTART/TRUNCATE; it proves checkpoint progress behavior without introducing a forced checkpoint policy into production.
+
+### Exact-head verification
+
+- PR #126 code head: `1e1d9adebd6d1a8dfa339a31fc6121e2095ddfdb`.
+- Standard CI run `50104702974`: SUCCESS. Go checks (including race detector), command builds, Chromium browser E2E, PR54/PR106 read-only merge-tree audit, and all six cross-builds passed.
+- Executor Host Runtime run `50104702864`: SUCCESS. Real Linux Bubblewrap and macOS Seatbelt isolation/cancellation checks both passed.
+- These results apply to the exact code head above. No local execution is claimed.
+
+### Decision and remaining work
+
+- This closes the deterministic long-reader/checkpoint regression test; it does not measure WAL growth under a deliberately slow export writer or prove a production workload's maximum WAL size.
+- Keep SQLite's default auto-checkpoint behavior and `synchronous=NORMAL`; do not add a background checkpoint scheduler, forced truncation, or new database infrastructure without workload measurements.
+- Next P2 acceptance: a controlled slow-writer export test that measures reader lifetime and WAL/checkpoint behavior, followed by an operator restore drill into a fresh database path with matching workspace validation. The existing `BackupTo` API remains a database snapshot primitive, not a full disaster-recovery workflow.
+- PR #126 remains Draft/Open/unmerged on base `test/executor-host-runtime-acceptance`; PR #112 remains Draft/Open/unmerged on base `feat/eventlog-trace-correlation`. No PR was merged or retargeted, and `main` was not modified.
