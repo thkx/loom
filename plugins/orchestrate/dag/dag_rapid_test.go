@@ -14,14 +14,11 @@ func TestRapidGeneratedDAGInvariants(t *testing.T) {
 		ids := make([]string, n)
 		dependencies := make([][]string, n)
 
-		// Every generated graph contains a chain, while optional edges add
-		// branches and joins without introducing a cycle.
+		// Edges only point from a lower index to a higher index, so every
+		// generated graph is acyclic while still allowing parallel branches.
 		for i := 0; i < n; i++ {
 			ids[i] = fmt.Sprintf("step-%d", i)
-			if i > 0 {
-				dependencies[i] = append(dependencies[i], ids[i-1])
-			}
-			for j := 0; j < i-1; j++ {
+			for j := 0; j < i; j++ {
 				if rapid.Bool().Draw(t, fmt.Sprintf("edge_%d_%d", i, j)) {
 					dependencies[i] = append(dependencies[i], ids[j])
 				}
@@ -34,14 +31,55 @@ func TestRapidGeneratedDAGInvariants(t *testing.T) {
 			t.Fatalf("valid generated DAG rejected: %v; dependencies=%v", err, dependencies)
 		}
 
-		// The mandatory chain makes exactly the next step ready after each
-		// topological completion, even when extra edges create joins.
-		for i := 0; i < n; i++ {
-			ready := d.Ready()
-			if len(ready) != 1 || ready[0].ID != ids[i] {
-				t.Fatalf("ready at topological position %d = %v, want [%s]", i, stepIDs(ready), ids[i])
+		// Complete nodes in their generated topological order. At every
+		// boundary, compare Ready against an independent dependency check;
+		// this exercises both parallel-ready sets and blocked joins.
+		done := make([]bool, n)
+		for completed := 0; completed < n; completed++ {
+			wantReady := make(map[string]bool)
+			for i, id := range ids {
+				if done[i] {
+					continue
+				}
+				ready := true
+				for _, dep := range dependencies[i] {
+					for depIndex, depID := range ids {
+						if depID == dep && !done[depIndex] {
+							ready = false
+							break
+						}
+					}
+					if !ready {
+						break
+					}
+				}
+				if ready {
+					wantReady[id] = true
+				}
 			}
-			d.SetDone(ids[i], "result")
+
+			gotReady := make(map[string]bool)
+			for _, step := range d.Ready() {
+				gotReady[step.ID] = true
+			}
+			if len(gotReady) != len(wantReady) {
+				t.Fatalf("Ready set size after %d completions = %v, want %v; deps=%v",
+					completed, gotReady, wantReady, dependencies)
+			}
+			for id := range wantReady {
+				if !gotReady[id] {
+					t.Fatalf("Ready omitted %s after %d completions; got=%v want=%v deps=%v",
+						id, completed, gotReady, wantReady, dependencies)
+				}
+			}
+
+			// Index order is a valid topological order because edges only
+			// point backward. The next node must therefore be ready.
+			if !wantReady[ids[completed]] {
+				t.Fatalf("generated topological step %s was not ready; deps=%v", ids[completed], dependencies)
+			}
+			d.SetDone(ids[completed], "result")
+			done[completed] = true
 		}
 		if !d.Done() {
 			t.Fatal("DAG did not become Done after every step completed topologically")
@@ -101,17 +139,33 @@ func TestRapidGeneratedDAGInvariants(t *testing.T) {
 			}
 		}
 
-		// Adding a back-edge from the root to the last node closes the
-		// mandatory chain into a cycle (including the one-node self-cycle).
+		// Adding a reverse edge for an existing edge must create a cycle.
+		// If the generated graph has no edges, use a self-cycle instead.
 		cyclic := make([]*Step, n)
 		for i, step := range steps {
 			copyStep := *step
 			copyStep.DependsOn = append([]string(nil), step.DependsOn...)
 			cyclic[i] = &copyStep
 		}
-		cyclic[0].DependsOn = append(cyclic[0].DependsOn, ids[n-1])
+		cycleAdded := false
+		for child := 0; child < n && !cycleAdded; child++ {
+			if len(dependencies[child]) == 0 {
+				continue
+			}
+			parentID := dependencies[child][0]
+			for parent := 0; parent < n; parent++ {
+				if ids[parent] == parentID {
+					cyclic[parent].DependsOn = append(cyclic[parent].DependsOn, ids[child])
+					cycleAdded = true
+					break
+				}
+			}
+		}
+		if !cycleAdded {
+			cyclic[target].DependsOn = append(cyclic[target].DependsOn, ids[target])
+		}
 		if _, err := New("rapid-cycle-job", cyclic); err == nil {
-			t.Fatalf("cycle accepted after adding back-edge; dependencies=%v", dependencies)
+			t.Fatalf("cycle accepted after adding a cycle edge; dependencies=%v", dependencies)
 		}
 
 		// A single dangling edge must always be rejected.
