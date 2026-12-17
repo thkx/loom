@@ -370,11 +370,21 @@ func (a *App) Resume(parent context.Context, jobID string) (string, error) {
 // 不加一层"空字符串就跳过"的特判，让没传 ID 的 bug 在日志里一看就能发现（一堆
 // SessionID 是空字符串的事件），而不是悄悄被吞掉。
 func (a *App) buildAgent(agentName, sessionID string) (*session.Agent, error) {
+	return a.buildAgentWithExtraTools(agentName, sessionID, nil)
+}
+
+// buildAgentWithExtraTools adds invocation-scoped tools without publishing them to
+// the global plugin registry. The parent Agent can receive its delegation tool
+// through this path; child Agents built with buildAgent do not inherit it.
+func (a *App) buildAgentWithExtraTools(agentName, sessionID string, extraTools map[string]*api.Tool) (*session.Agent, error) {
 	defRaw, ok := a.Host.Slots.Get(api.SlotAgentDef, agentName)
 	if !ok {
 		return nil, fmt.Errorf("unknown agent %q", agentName)
 	}
 	def := defRaw.(api.AgentDef)
+	if (len(def.Tools) > 0 || len(extraTools) > 0) && a.EventLog == nil {
+		return nil, fmt.Errorf("agent %q has tools but the durable event log is unavailable; refusing tool execution", agentName)
+	}
 	tools := map[string]*api.Tool{}
 	for _, name := range def.Tools {
 		raw, ok := a.Host.Slots.Get(api.SlotTool, name)
@@ -384,6 +394,19 @@ func (a *App) buildAgent(agentName, sessionID string) (*session.Agent, error) {
 		t := raw.(*api.Tool)
 		tools[name] = t
 		a.registerToolOwner(t)
+	}
+	for name, tool := range extraTools {
+		if strings.TrimSpace(name) == "" || tool == nil {
+			return nil, fmt.Errorf("invocation-scoped tool name and implementation are required")
+		}
+		if tool.Name != name {
+			return nil, fmt.Errorf("invocation-scoped tool key %q does not match implementation name %q", name, tool.Name)
+		}
+		if _, exists := tools[name]; exists {
+			return nil, fmt.Errorf("invocation-scoped tool %q conflicts with an AgentDef tool", name)
+		}
+		tools[name] = tool
+		a.registerToolOwner(tool)
 	}
 	var approver api.Approver
 	if a.Approver != nil {
