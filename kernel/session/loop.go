@@ -434,6 +434,7 @@ func (a *Agent) execToolWithValidator(ctx context.Context, sess *Session, tc api
 	if api.JobIDFrom(ctx) == "" {
 		toolCtx = api.WithJobID(ctx, sessID(sess))
 	}
+	toolCtx = api.WithSessionID(toolCtx, sessID(sess))
 	toolCtx = api.WithToolCallID(toolCtx, tc.ID)
 	// Hooks and approval may block after the initial checkpoint. Re-check immediately
 	// before recording the attempt so cancellation during those steps cannot launch
