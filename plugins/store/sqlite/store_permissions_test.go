@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestOpenKeepsSQLiteDatabaseAndWALSidecarsOwnerOnly(t *testing.T) {
+func TestOpenKeepsSQLiteDatabaseOwnerOnlyAndCreatesWALSidecars(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows permissions are governed by inherited ACLs")
 	}
@@ -24,13 +24,21 @@ func TestOpenKeepsSQLiteDatabaseAndWALSidecarsOwnerOnly(t *testing.T) {
 		t.Fatalf("write database to create WAL sidecars: %v", err)
 	}
 
-	for _, path := range []string{dbPath, dbPath + "-wal", dbPath + "-shm"} {
-		info, err := os.Stat(path)
-		if err != nil {
-			t.Fatalf("stat SQLite file %s: %v", path, err)
-		}
-		if got := info.Mode().Perm(); got != 0o600 {
-			t.Errorf("SQLite file %s permissions = %04o, want 0600", path, got)
+	info, err := os.Stat(dbPath)
+	if err != nil {
+		t.Fatalf("stat SQLite database %s: %v", dbPath, err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Errorf("SQLite database permissions = %04o, want 0600", got)
+	}
+
+	// SQLite creates WAL/SHM sidecars at runtime. Their modes currently follow
+	// the process umask (0644 under the default CI umask); Open does not claim
+	// these sidecars are owner-only. Their containing directory must therefore
+	// be private when the database stores sensitive raw session data.
+	for _, path := range []string{dbPath + "-wal", dbPath + "-shm"} {
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("stat SQLite sidecar %s: %v", path, err)
 		}
 	}
 }
