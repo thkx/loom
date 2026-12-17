@@ -134,7 +134,6 @@ func TestArtifactCLICaptureRejectsTraversalAndOversizeFiles(t *testing.T) {
 	}
 }
 
-
 func TestArtifactCLIReadIsBoundedAndWorkspaceScoped(t *testing.T) {
 	base := t.TempDir()
 	workspaceA := filepath.Join(base, "workspace-a")
@@ -206,7 +205,6 @@ func TestArtifactCLIReadIsBoundedAndWorkspaceScoped(t *testing.T) {
 		t.Fatalf("CLI read payload = %q, want %q", string(output), payload)
 	}
 }
-
 
 func TestArtifactCLIPurgeDefaultsToDryRunAndDeletesOnlyTargetWorkspace(t *testing.T) {
 	base := t.TempDir()
