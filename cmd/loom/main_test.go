@@ -559,6 +559,7 @@ func TestSQLiteBackupRestorePreservesWorkspaceIdentityAndFiles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open source database: %v", err)
 	}
+	defer func() { _ = store.Close() }()
 	if err := store.JobStart("restore-drill-job", "verify restored workspace lineage", workspaceID, workspacePath); err != nil {
 		t.Fatalf("create source Job: %v", err)
 	}
