@@ -208,3 +208,8 @@ P1 remains open for two concrete gates:
 2. A provider-specific outcome lookup/reconciliation test covering interruption after the remote operation succeeds but before Loom durably records the result.
 
 Do not add a generic automatic retry based only on `Tool.Idempotent`. Keep the current fail-closed/manual-reconciliation behavior until a concrete provider contract and acceptance test prove a safe alternative.
+
+
+## P2 Memory / Artifact lifecycle audit pointer (2026-12-17)
+
+The first pass of the P2 lifecycle audit is recorded in `docs/MEMORY_RAW_RAG.md`, section 6.3. Artifact V4 capture/export/import, provenance closure, opt-in Artifact Memory indexing, revocation, workspace-scoped search, and session-event prune invariants were reviewed against their implementation and regression tests. No confirmed defect justified a production-code change. P2 remains open for raw database/WAL/backup/export encryption and key lifecycle, broader retention and workspace-erasure orchestration, external-copy deletion responsibility, and workspace identity rebind after moving a directory. Artifact V4 support is not equivalent to complete data governance.
