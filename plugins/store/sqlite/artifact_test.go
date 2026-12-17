@@ -999,6 +999,75 @@ func TestExportArtifactArchiveRejectsConflictingPrunedEventProvenance(t *testing
 	}
 }
 
+func TestImportArtifactArchiveRollsBackAllRowsWhenReferenceInsertFails(t *testing.T) {
+	ctx := context.Background()
+	source := openArtifactTestStore(t)
+	if err := source.JobStart("job-import-rollback", "rollback archive", "ws-import-rollback-source", "/workspace/source"); err != nil {
+		t.Fatal(err)
+	}
+	if err := source.AppendEvent(eventlog.Row{
+		ID: "event-import-rollback", SessionID: "job-import-rollback", Seq: 0,
+		Kind: "tool", Time: time.UnixMilli(1234), Payload: `{"text":"rollback"}`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := source.CaptureArtifact(ctx, ArtifactCapture{
+		WorkspaceID: "ws-import-rollback-source", RefID: "ref-import-rollback",
+		JobID: "job-import-rollback", EventID: "event-import-rollback",
+		SourcePath: "out/result.bin", FileName: "result.bin",
+		Reader: strings.NewReader("artifact payload"), MaxBytes: 1024,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var archive bytes.Buffer
+	if _, err := source.ExportArtifactArchive(ctx, "ws-import-rollback-source", "/workspace/source", &archive); err != nil {
+		t.Fatal(err)
+	}
+
+	destination := openArtifactTestStore(t)
+	if _, err := destination.DB.Exec(`CREATE TRIGGER reject_artifact_import_ref
+		BEFORE INSERT ON artifact_refs
+		BEGIN SELECT RAISE(ABORT, 'injected artifact ref insert failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+	_, err := destination.ImportArtifactArchive(ctx, bytes.NewReader(archive.Bytes()),
+		"ws-import-rollback-destination", "/workspace/destination", ArtifactImportLimits{
+			MaxArchiveBytes: 1 << 20, MaxMetadataBytes: 1 << 16, MaxRecords: 100,
+			MaxEventBytes: 1 << 16, MaxAggregateEventBytes: 1 << 18,
+			MaxBlobBytes: 1 << 16, MaxAggregateBlobBytes: 1 << 18,
+		})
+	if err == nil || !strings.Contains(err.Error(), "injected artifact ref insert failure") {
+		t.Fatalf("expected injected reference insert failure, got %v", err)
+	}
+
+	checks := []struct {
+		table string
+		query string
+	}{
+		{table: "jobs", query: "SELECT COUNT(*) FROM jobs WHERE workspace_id=?"},
+		{table: "session_events", query: "SELECT COUNT(*) FROM session_events WHERE id=?"},
+		{table: "session_event_search_projection", query: "SELECT COUNT(*) FROM session_event_search_projection WHERE event_id=?"},
+		{table: "artifact_blobs", query: "SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id=?"},
+		{table: "artifact_refs", query: "SELECT COUNT(*) FROM artifact_refs WHERE workspace_id=?"},
+	}
+	args := []any{
+		"ws-import-rollback-destination",
+		"event-import-rollback",
+		"event-import-rollback",
+		"ws-import-rollback-destination",
+		"ws-import-rollback-destination",
+	}
+	for i, check := range checks {
+		var count int
+		if err := destination.DB.QueryRow(check.query, args[i]).Scan(&count); err != nil {
+			t.Fatalf("count %s after failed import: %v", check.table, err)
+		}
+		if count != 0 {
+			t.Fatalf("failed import left %d rows in %s", count, check.table)
+		}
+	}
+}
+
 func TestEmptyArtifactArchiveImportExportRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	source := openArtifactTestStore(t)
