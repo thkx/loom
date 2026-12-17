@@ -2,7 +2,7 @@
 
 > Status: Active baseline  
 > Plan version: 1.0  
-> Last updated: 2026-12-15  
+> Last updated: 2026-12-17  
 > Repository: `thkx/loom`  
 > Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `5d8539cb647975171f171912aefc5a3008e2a375` (based on verified PR #122 runtime stack).
 
@@ -45,7 +45,7 @@ A phase is not DONE merely because its PRs are green. Each item must have eviden
 |---|---|---|
 | P0 | Repository, branch, PR and capability audit; establish integration baseline | IN_PROGRESS — immediate #54/#106 conflict audit reconciled; broader repository PR inventory remains open |
 | P1 | Reliable Agent Runtime and execution lifecycle | PARTIAL / REVIEW |
-| P2 | User context and durable memory | TODO (existing RAW-RAG foundation) |
+| P2 | User context and durable memory | IN_PROGRESS — RAW-RAG/Artifact lifecycle implemented in candidate; retention, export scope, backup/erasure boundaries and real-task evaluation remain open |
 | P3 | Capability discovery and resource coordination | TODO (existing Plugin/MCP foundation) |
 | P4 | User-goal-driven autonomous planning | PARTIAL (existing Planner/DAG/Delegation) |
 | P5 | User-centered assistant experience | PARTIAL (existing Workspace UI) |
@@ -2313,3 +2313,49 @@ Operational consequence: moving a Loom workspace/database pair is not currently 
 Decision: keep path-derived identity for the current single-user/local model; do not add a rebind command as a quick path-string update. A future rebind must define whether identity is preserved or re-derived, validate the target root, hold the relevant Job execution locks, update all workspace-owned records atomically, rebuild derived projections, and prove that old/new paths cannot concurrently claim the same recoverable Jobs. Until those semantics and a real migration use case are established, fail-closed rejection is safer than automatic adoption.
 
 This is a source-level audit and documentation-only clarification, not a new migration or feature. PR #126 remains Draft/Open/unmerged on its existing base; this entry is confined to the master-plan branch. No source PR or `main` was modified.
+
+
+## 6.91 Memory / Artifact retention, archive and deletion boundary audit (2026-12-17)
+
+This pass separates four operations that must not be described as interchangeable: SessionEvent retention, Workspace purge, archive export/import, and deletion of external backup copies. The reviewed source is the cumulative candidate on PR #126 at `df7af7d6abd1bd492117baac63ba74a7e8df69ea`; the latest commit is documentation-only, so the inspected implementation is unchanged from the candidate code head. PR #126 remains Draft/Open/unmerged.
+
+### SessionEvent retention is deliberately narrow
+
+- `PreviewSessionEventRetention` and `PruneSessionEventsBefore` operate on raw `session_events` for one explicit Workspace and cutoff. Events without a provable Job owner are excluded.
+- Archive-mode Jobs are eligible regardless of their historical Job/Step statuses because imported archive history is non-executable.
+- Live-mode Jobs are eligible only when Job status is `done` or `cancelled` and no Step remains non-`done`. Failed live Jobs are retained, including a failed Job with no Steps, because the current lifecycle does not prove that its event history is no longer needed for recovery/reconciliation.
+- Raw event deletion and redacted search-projection/FTS cleanup are coupled through the SQLite delete trigger. Rebuilding the search index does not resurrect a pruned event because the raw source is gone.
+- This operation does not delete Jobs, Steps, Facts, Usage, Artifacts, Delegation records, or user-created exports/backups. It is event retention, not Workspace erasure.
+
+### Workspace purge is a separate logical deletion boundary
+
+- Preview is read-only and reports workspace-attributable Jobs, Steps, Facts, Usage, Decisions, legacy Events, SessionEvents, Delegation plans/tasks, and Artifact rows; unowned NULL/orphan records are reported separately rather than guessed into a Workspace.
+- Apply obtains a fresh exact Job ownership snapshot under `BEGIN IMMEDIATE`, then deletes dependent Artifact refs/blobs, Job-owned records, SessionEvents (with projection/FTS cleanup), Delegation rows, and Jobs in dependency order in one transaction.
+- Artifact-only Workspaces are handled even when no Job rows exist. Repeated apply is idempotent, other Workspaces are isolated, and injected late failures roll back the transaction.
+- Artifact Ref deletion cascades its Memory opt-in policy and projection; FTS deletion follows the projection trigger. A Blob is collected only after the last Ref in that same Workspace is gone.
+- Rows whose ownership cannot be established safely remain untouched. This is intentional fail-closed behavior, not a promise that every legacy/orphan row is included.
+
+### The two archive formats have different coverage
+
+| Format | Included | Not included / important semantics |
+|---|---|---|
+| Memory JSONL V2/V3 | Jobs, DAG Steps, raw SessionEvents, checksum and source workspace metadata | Not a full Workspace backup: excludes Artifact blobs/refs, Facts, Usage, Decisions, Delegation policy/state, project files, model/API secrets and external dependencies. Import remaps to an explicit destination Workspace and forces every imported Job to `execution_mode=archive`; imported history cannot be resumed as live work. |
+| Artifact V4 | Jobs, Steps, raw SessionEvents, Artifact blobs/refs, and opaque Job ownership for EventIDs whose raw events were already pruned | Does not transfer Artifact Memory opt-in policy. Imported Artifact refs remain default-off for Memory indexing and require explicit re-authorization. This is a separate archive contract, not a SQLite database backup or complete deployment restore. |
+
+Both formats preserve sensitive raw content. Checksums detect accidental corruption/truncation; they do not encrypt archives or authenticate their origin. Archive files and import spools must be treated as sensitive data. A successful import is a history migration, not proof that external tools, project files, secrets, model configuration, or remote side effects have been restored.
+
+### Backup resurrection and secure-erasure limits
+
+A local purge cannot revoke copies already made outside the live database: exported JSONL/V4 archives, cold backups, SQLite Online Backup snapshots, copied database/WAL files, cloud sync, or user-managed replicas. Restoring an older snapshot can reintroduce rows that were later pruned or purged. No backup inventory, deletion registry, tombstone overlay, or restore-time erasure reconciliation was found in the reviewed candidate.
+
+Deleting SQLite rows is logical application-level deletion, not a verified secure erase of storage media or every historical page/WAL/backup copy. The existing private-directory/umask guidance is access control, not at-rest encryption or cryptographic erasure. Do not promise that Workspace purge makes historical copies unrecoverable.
+
+### Decisions and remaining P2 work
+
+1. Keep SessionEvent retention narrow; do not silently extend it to Jobs/Steps/Facts/Usage/Artifacts.
+2. Keep Workspace purge explicit and workspace-scoped; preserve unknown-owner rows rather than guessing.
+3. Keep Memory JSONL and Artifact V4 as distinct documented transfer formats. Do not label either as a complete backup.
+4. Do not add generic backup/tombstone infrastructure before there is a concrete backup inventory, restore workflow, retention requirement, and threat model.
+5. P2 remains IN_PROGRESS. Finish exporter/importer limit-parity review, document the operator's restore/retention responsibility and archive coverage at the CLI surface, and run a real user-approved retrieval evaluation. Static encryption/key lifecycle remains a separate deployment-driven decision.
+
+No production code change was justified by this audit. This is a source/test and documentation-boundary review, not secure-erasure certification, a full backup/restore acceptance, or real-task retrieval-quality acceptance.
