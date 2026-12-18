@@ -2,6 +2,7 @@ package jobworkspace
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"os/exec"
@@ -194,12 +195,8 @@ func TestAllocateRejectsDirtySourceBeforePersistingIntent(t *testing.T) {
 	if _, err := allocator.Allocate(context.Background(), "child-job", source); err == nil {
 		t.Fatal("Allocate() unexpectedly accepted a dirty source workspace")
 	}
-	if _, err := store.JobWorkspaceSnapshot("child-job"); !errors.Is(err, os.ErrNotExist) {
-		// database/sql uses sql.ErrNoRows; the important invariant is that no
-		// allocation intent was persisted.
-		if err == nil {
-			t.Fatal("dirty source unexpectedly persisted an allocation intent")
-		}
+	if _, err := store.JobWorkspaceSnapshot("child-job"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("dirty source allocation record error = %v, want sql.ErrNoRows", err)
 	}
 }
 
