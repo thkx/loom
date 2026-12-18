@@ -81,7 +81,24 @@ type Snapshot struct {
 
 // Build materializes HEAD into a new destination directory. The source repository
 // must be clean; the destination must not exist. No Git metadata is copied.
+// Build is the compatibility convenience API: inspect the committed tree, then
+// materialize it. Callers that need crash-safe allocation should persist the
+// Inspect result before invoking Materialize.
 func Build(ctx context.Context, workspaceRoot, destination string, limits Limits) (Snapshot, error) {
+	snapshot, err := Inspect(ctx, workspaceRoot, limits)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	if err := Materialize(ctx, snapshot, destination, limits); err != nil {
+		return Snapshot{}, err
+	}
+	return snapshot, nil
+}
+
+// Inspect validates a clean Git workspace and returns an immutable manifest for
+// its exact HEAD commit. It creates no filesystem output, so the returned
+// identity can be durably recorded before allocating a Child execution directory.
+func Inspect(ctx context.Context, workspaceRoot string, limits Limits) (Snapshot, error) {
 	var result Snapshot
 	limits = limits.withDefaults()
 
@@ -93,8 +110,7 @@ func Build(ctx context.Context, workspaceRoot, destination string, limits Limits
 	if err != nil {
 		return result, fmt.Errorf("resolve Git root: %w", err)
 	}
-	topPath := strings.TrimSpace(string(top))
-	topPath, err = filepath.EvalSymlinks(topPath)
+	topPath, err := filepath.EvalSymlinks(strings.TrimSpace(string(top)))
 	if err != nil {
 		return result, fmt.Errorf("resolve Git root symlinks: %w", err)
 	}
@@ -118,36 +134,101 @@ func Build(ctx context.Context, workspaceRoot, destination string, limits Limits
 		return result, fmt.Errorf("resolve source commit: %w", err)
 	}
 	commit := strings.TrimSpace(string(commitBytes))
-	if commit == "" {
-		return result, errors.New("source repository has no HEAD commit")
+	if !validObjectID(commit) {
+		return result, errors.New("source repository has no valid HEAD commit")
 	}
 
-	treeBytes, err := gitOutputLimited(ctx, root, limits.MaxTreeListBytes, "ls-tree", "-rz", "--full-tree", commit)
-	if err != nil {
-		return result, fmt.Errorf("list committed tree: %w", err)
-	}
-	if int64(len(treeBytes)) > limits.MaxTreeListBytes {
-		return result, fmt.Errorf("Git tree listing exceeds %d bytes", limits.MaxTreeListBytes)
-	}
-	entries, err := parseTree(treeBytes, limits)
+	entries, total, err := inspectCommitTree(ctx, root, commit, limits)
 	if err != nil {
 		return result, err
+	}
+	finalStatus, err := gitOutput(ctx, root, "status", "--porcelain=v1", "--untracked-files=all")
+	if err != nil {
+		return result, fmt.Errorf("recheck source worktree: %w", err)
+	}
+	if len(finalStatus) != 0 {
+		return result, errors.New("workspace changed while snapshot was being inspected")
+	}
+	finalHead, err := gitOutput(ctx, root, "rev-parse", "--verify", "HEAD^{commit}")
+	if err != nil {
+		return result, fmt.Errorf("recheck source commit: %w", err)
+	}
+	if strings.TrimSpace(string(finalHead)) != commit {
+		return result, errors.New("source HEAD changed while snapshot was being inspected")
+	}
+
+	digest := manifestDigest(commit, entries)
+	if err := ValidateManifest(commit, entries, digest); err != nil {
+		return result, fmt.Errorf("validate inspected snapshot manifest: %w", err)
+	}
+	return Snapshot{
+		Manifest: Manifest{
+			SourceRoot: root, SourceCommit: commit, Digest: digest,
+			FileCount: len(entries), TotalBytes: total,
+		},
+		Entries: entries,
+	}, nil
+}
+
+// Materialize reconstructs the exact committed tree described by snapshot in a
+// new destination directory. It re-derives the tree from Git before writing, so
+// a persisted manifest cannot redirect materialization to arbitrary Git blobs.
+// The destination must not exist and must remain separate from the source repo.
+func Materialize(ctx context.Context, snapshot Snapshot, destination string, limits Limits) error {
+	limits = limits.withDefaults()
+	root, err := canonicalDirectory(snapshot.Manifest.SourceRoot)
+	if err != nil {
+		return fmt.Errorf("resolve snapshot source root: %w", err)
+	}
+	if root != snapshot.Manifest.SourceRoot {
+		return errors.New("snapshot source root identity changed")
+	}
+	if err := ValidateManifest(snapshot.Manifest.SourceCommit, snapshot.Entries, snapshot.Manifest.Digest); err != nil {
+		return fmt.Errorf("validate snapshot manifest before materialization: %w", err)
+	}
+	if snapshot.Manifest.FileCount != len(snapshot.Entries) {
+		return errors.New("snapshot manifest file count does not match entries")
+	}
+	var manifestTotal int64
+	for _, entry := range snapshot.Entries {
+		manifestTotal += entry.Size
+	}
+	if manifestTotal != snapshot.Manifest.TotalBytes {
+		return errors.New("snapshot manifest total size does not match entries")
+	}
+	if len(snapshot.Entries) > limits.MaxFiles || manifestTotal > limits.MaxTotalBytes {
+		return errors.New("snapshot manifest exceeds configured materialization limits")
+	}
+
+	// Re-read the immutable Git tree and compare every path, mode, blob, and size.
+	// This also verifies that every referenced object is a blob in SourceCommit.
+	verifiedEntries, verifiedTotal, err := inspectCommitTree(ctx, root, snapshot.Manifest.SourceCommit, limits)
+	if err != nil {
+		return fmt.Errorf("verify source commit before materialization: %w", err)
+	}
+	if len(verifiedEntries) != len(snapshot.Entries) || verifiedTotal != manifestTotal {
+		return errors.New("persisted snapshot manifest does not match source commit tree")
+	}
+	for i := range verifiedEntries {
+		if verifiedEntries[i] != snapshot.Entries[i] {
+			return fmt.Errorf("persisted snapshot manifest differs from source commit at entry %d", i)
+		}
 	}
 
 	dest, err := canonicalDestination(destination)
 	if err != nil {
-		return result, err
+		return err
 	}
 	if dest == root || within(root, dest) || within(dest, root) {
-		return result, errors.New("snapshot destination must be outside and separate from the source workspace")
+		return errors.New("snapshot destination must be outside and separate from the source workspace")
 	}
 	if _, err := os.Lstat(dest); err == nil {
-		return result, fmt.Errorf("snapshot destination already exists: %s", dest)
+		return fmt.Errorf("snapshot destination already exists: %s", dest)
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return result, fmt.Errorf("inspect snapshot destination: %w", err)
+		return fmt.Errorf("inspect snapshot destination: %w", err)
 	}
 	if err := os.Mkdir(dest, 0700); err != nil {
-		return result, fmt.Errorf("create snapshot root: %w", err)
+		return fmt.Errorf("create snapshot root: %w", err)
 	}
 	cleanup := true
 	defer func() {
@@ -156,77 +237,79 @@ func Build(ctx context.Context, workspaceRoot, destination string, limits Limits
 		}
 	}()
 
-	var total int64
-	for i := range entries {
-		sizeBytes, err := gitOutput(ctx, root, "cat-file", "-s", entries[i].Blob)
-		if err != nil {
-			return result, fmt.Errorf("inspect Git blob %s: %w", entries[i].Blob, err)
-		}
-		entries[i].Size, err = ParseBlobSize(strings.TrimSpace(string(sizeBytes)))
-		if err != nil {
-			return result, fmt.Errorf("inspect Git blob size for %q: %w", entries[i].Path, err)
-		}
-		entry := entries[i]
-		if entry.Size > limits.MaxFileBytes {
-			return result, fmt.Errorf("file %q exceeds per-file limit", entry.Path)
-		}
-		if entry.Size > limits.MaxTotalBytes-total {
-			return result, errors.New("snapshot exceeds total expanded-byte limit")
-		}
+	for _, entry := range snapshot.Entries {
 		blob, err := gitOutputLimited(ctx, root, entry.Size, "cat-file", "blob", entry.Blob)
 		if err != nil {
-			return result, fmt.Errorf("read Git blob %s: %w", entry.Blob, err)
+			return fmt.Errorf("read Git blob %s: %w", entry.Blob, err)
 		}
 		if int64(len(blob)) != entry.Size {
-			return result, fmt.Errorf("Git blob size changed for %q", entry.Path)
+			return fmt.Errorf("Git blob size changed for %q", entry.Path)
 		}
 		if bytes.HasPrefix(blob, []byte(lfsPointerPrefix)) {
-			return result, fmt.Errorf("Git LFS pointer detected at %q; LFS materialization is not supported", entry.Path)
+			return fmt.Errorf("Git LFS pointer detected at %q; LFS materialization is not supported", entry.Path)
 		}
 		target := filepath.Join(dest, filepath.FromSlash(entry.Path))
-		parent := filepath.Dir(target)
-		if err := os.MkdirAll(parent, 0700); err != nil {
-			return result, fmt.Errorf("create directory for %q: %w", entry.Path, err)
+		if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
+			return fmt.Errorf("create directory for %q: %w", entry.Path, err)
 		}
 		mode := os.FileMode(0600)
 		if entry.Mode == "100755" {
 			mode = 0700
 		}
-		f, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+		file, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 		if err != nil {
-			return result, fmt.Errorf("create snapshot file %q: %w", entry.Path, err)
+			return fmt.Errorf("create snapshot file %q: %w", entry.Path, err)
 		}
-		_, writeErr := f.Write(blob)
-		closeErr := f.Close()
+		n, writeErr := file.Write(blob)
+		closeErr := file.Close()
 		if writeErr != nil {
-			return result, fmt.Errorf("write snapshot file %q: %w", entry.Path, writeErr)
+			return fmt.Errorf("write snapshot file %q: %w", entry.Path, writeErr)
+		}
+		if n != len(blob) {
+			return fmt.Errorf("short write while materializing %q", entry.Path)
 		}
 		if closeErr != nil {
-			return result, fmt.Errorf("close snapshot file %q: %w", entry.Path, closeErr)
+			return fmt.Errorf("close snapshot file %q: %w", entry.Path, closeErr)
 		}
-		total += entry.Size
 	}
-	finalStatus, err := gitOutput(ctx, root, "status", "--porcelain=v1", "--untracked-files=all")
-	if err != nil {
-		return result, fmt.Errorf("recheck source worktree: %w", err)
-	}
-	if len(finalStatus) != 0 {
-		return result, errors.New("workspace changed while snapshot was being built")
-	}
-	finalHead, err := gitOutput(ctx, root, "rev-parse", "--verify", "HEAD^{commit}")
-	if err != nil {
-		return result, fmt.Errorf("recheck source commit: %w", err)
-	}
-	if strings.TrimSpace(string(finalHead)) != commit {
-		return result, errors.New("source HEAD changed while snapshot was being built")
-	}
-	digest := manifestDigest(commit, entries)
-	if err := ValidateManifest(commit, entries, digest); err != nil {
-		return result, fmt.Errorf("validate completed snapshot manifest: %w", err)
-	}
-	result = Snapshot{Manifest: Manifest{SourceRoot: root, SourceCommit: commit, Digest: digest, FileCount: len(entries), TotalBytes: total}, Entries: entries}
 	cleanup = false
-	return result, nil
+	return nil
+}
+
+// inspectCommitTree reads bounded metadata for one immutable commit and returns
+// entries in Git's stable tree order.
+func inspectCommitTree(ctx context.Context, root, commit string, limits Limits) ([]Entry, int64, error) {
+	treeBytes, err := gitOutputLimited(ctx, root, limits.MaxTreeListBytes, "ls-tree", "-rz", "--full-tree", commit)
+	if err != nil {
+		return nil, 0, fmt.Errorf("list committed tree: %w", err)
+	}
+	if int64(len(treeBytes)) > limits.MaxTreeListBytes {
+		return nil, 0, fmt.Errorf("Git tree listing exceeds %d bytes", limits.MaxTreeListBytes)
+	}
+	entries, err := parseTree(treeBytes, limits)
+	if err != nil {
+		return nil, 0, err
+	}
+	var total int64
+	for i := range entries {
+		sizeBytes, err := gitOutput(ctx, root, "cat-file", "-s", entries[i].Blob)
+		if err != nil {
+			return nil, 0, fmt.Errorf("inspect Git blob %s: %w", entries[i].Blob, err)
+		}
+		size, err := ParseBlobSize(strings.TrimSpace(string(sizeBytes)))
+		if err != nil {
+			return nil, 0, fmt.Errorf("inspect Git blob size for %q: %w", entries[i].Path, err)
+		}
+		if size > limits.MaxFileBytes {
+			return nil, 0, fmt.Errorf("file %q exceeds per-file limit", entries[i].Path)
+		}
+		if size > limits.MaxTotalBytes-total {
+			return nil, 0, errors.New("snapshot exceeds total expanded-byte limit")
+		}
+		entries[i].Size = size
+		total += size
+	}
+	return entries, total, nil
 }
 
 func parseTree(raw []byte, limits Limits) ([]Entry, error) {
