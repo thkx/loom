@@ -689,7 +689,6 @@ func TestJobExecutionPathSurvivesStoreReopen(t *testing.T) {
 	}
 }
 
-
 func TestJobExecutionPathLegacyDatabaseMigration(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "legacy.db")
 	legacy, err := sql.Open("sqlite", dbPath)
