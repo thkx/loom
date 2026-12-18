@@ -171,6 +171,39 @@ func TestJobWorkspaceSnapshotSurvivesStoreReopen(t *testing.T) {
 	}
 }
 
+func TestJobWorkspaceSnapshotRejectsPersistedIdentityDrift(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+	if err := store.JobStart("child-corrupt", "child task", "workspace", "/workspace/parent"); err != nil {
+		t.Fatalf("start child Job: %v", err)
+	}
+	snapshot := snapshotFixture("child-corrupt", filepath.Join(t.TempDir(), "child"))
+	if err := store.AssignJobWorkspaceSnapshot(snapshot); err != nil {
+		t.Fatalf("assign snapshot: %v", err)
+	}
+	if _, err := store.DB.Exec("UPDATE jobs SET execution_path=? WHERE id=?",
+		filepath.Join(t.TempDir(), "tampered"), "child-corrupt"); err != nil {
+		t.Fatalf("tamper Job execution path: %v", err)
+	}
+	if _, err := store.JobWorkspaceSnapshot("child-corrupt"); err == nil {
+		t.Fatal("snapshot read accepted a mismatched Job execution path")
+	}
+	if _, err := store.DB.Exec("UPDATE jobs SET execution_path=? WHERE id=?",
+		snapshot.ExecutionPath, "child-corrupt"); err != nil {
+		t.Fatalf("restore Job execution path: %v", err)
+	}
+	if _, err := store.DB.Exec("UPDATE job_workspace_snapshots SET entries_json='[]' WHERE job_id=?",
+		"child-corrupt"); err != nil {
+		t.Fatalf("tamper persisted manifest: %v", err)
+	}
+	if _, err := store.JobWorkspaceSnapshot("child-corrupt"); err == nil {
+		t.Fatal("snapshot read accepted a persisted manifest digest mismatch")
+	}
+}
+
 func TestAssignJobWorkspaceSnapshotRejectsInvalidIdentity(t *testing.T) {
 	store, err := Open(":memory:")
 	if err != nil {
@@ -190,6 +223,7 @@ func TestAssignJobWorkspaceSnapshotRejectsInvalidIdentity(t *testing.T) {
 		"empty entries":                func(s *JobWorkspaceSnapshot) { s.Entries = nil },
 		"invalid file mode":            func(s *JobWorkspaceSnapshot) { s.Entries[0].Mode = "120000" },
 		"invalid blob":                 func(s *JobWorkspaceSnapshot) { s.Entries[0].Blob = "invalid" },
+		"Git metadata path":            func(s *JobWorkspaceSnapshot) { s.Entries[0].Path = ".git/config" },
 		"negative size":                func(s *JobWorkspaceSnapshot) { s.Entries[0].Size = -1 },
 	}
 	for name, mutate := range tests {
