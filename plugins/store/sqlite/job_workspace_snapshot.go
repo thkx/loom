@@ -1,3 +1,5 @@
+package sqlite
+
 import (
 	"database/sql"
 	"encoding/json"
