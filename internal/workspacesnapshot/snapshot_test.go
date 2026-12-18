@@ -1,0 +1,135 @@
+package workspacesnapshot
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestBuildCreatesMetadataFreeCommittedSnapshot(t *testing.T) {
+	root := initRepo(t)
+	writeFile(t, filepath.Join(root, ".gitignore"), "ignored-secret\n")
+	runGit(t, root, "add", ".gitignore")
+	runGit(t, root, "commit", "-m", "add ignore rule")
+	writeFile(t, filepath.Join(root, "ignored-secret"), "must not be copied")
+	writeFile(t, filepath.Join(root, "src", "main.go"), "package main\n")
+	runGit(t, root, "add", "src/main.go")
+	runGit(t, root, "commit", "-m", "add source")
+	commit := strings.TrimSpace(runGit(t, root, "rev-parse", "HEAD"))
+
+	dest := filepath.Join(filepath.Dir(root), "child-snapshot")
+	got, err := Build(context.Background(), root, dest, Limits{})
+	if err != nil { t.Fatal(err) }
+	if got.Manifest.SourceCommit != commit { t.Fatalf("source commit = %q, want %q", got.Manifest.SourceCommit, commit) }
+	if got.Manifest.FileCount != 2 { t.Fatalf("file count = %d, want 2", got.Manifest.FileCount) }
+	if got.Manifest.Digest == "" { t.Fatal("manifest digest is empty") }
+	if _, err := os.Stat(filepath.Join(dest, ".git")); !os.IsNotExist(err) { t.Fatalf("snapshot unexpectedly contains .git: %v", err) }
+	if _, err := os.Stat(filepath.Join(dest, "ignored-secret")); !os.IsNotExist(err) { t.Fatalf("ignored file was copied: %v", err) }
+	if data, err := os.ReadFile(filepath.Join(dest, "src", "main.go")); err != nil || string(data) != "package main\n" { t.Fatalf("snapshot content = %q, err=%v", data, err) }
+	if got.Manifest.TotalBytes != int64(len("ignored-secret\n")+len("package main\n")) { t.Fatalf("total bytes = %d", got.Manifest.TotalBytes) }
+}
+
+func TestBuildRejectsDirtyWorkspace(t *testing.T) {
+	for _, change := range []string{"tracked", "untracked"} {
+		t.Run(change, func(t *testing.T) {
+			root := initRepo(t)
+			if change == "tracked" { writeFile(t, filepath.Join(root, "tracked.txt"), "changed") } else { writeFile(t, filepath.Join(root, "new.txt"), "new") }
+			dest := filepath.Join(filepath.Dir(root), "child")
+			if _, err := Build(context.Background(), root, dest, Limits{}); err == nil || !strings.Contains(err.Error(), "dirty") { t.Fatalf("Build error = %v, want dirty-workspace error", err) }
+			if _, err := os.Stat(dest); !os.IsNotExist(err) { t.Fatalf("destination should not be created: %v", err) }
+		})
+	}
+}
+
+func TestBuildRejectsSymlink(t *testing.T) {
+	root := initRepo(t)
+	if err := os.Symlink("tracked.txt", filepath.Join(root, "link")); err != nil { t.Fatal(err) }
+	runGit(t, root, "add", "link")
+	runGit(t, root, "commit", "-m", "add symlink")
+	_, err := Build(context.Background(), root, filepath.Join(filepath.Dir(root), "child"), Limits{})
+	if err == nil || !strings.Contains(err.Error(), "symbolic link") { t.Fatalf("Build error = %v, want symlink rejection", err) }
+}
+
+func TestBuildRejectsSubmodule(t *testing.T) {
+	parent := t.TempDir()
+	childRepo := filepath.Join(parent, "subrepo")
+	if err := os.Mkdir(childRepo, 0700); err != nil { t.Fatal(err) }
+	runGit(t, childRepo, "init", "-q")
+	runGit(t, childRepo, "config", "user.email", "loom-test@example.invalid")
+	runGit(t, childRepo, "config", "user.name", "Loom Test")
+	writeFile(t, filepath.Join(childRepo, "sub.txt"), "submodule")
+	runGit(t, childRepo, "add", "sub.txt")
+	runGit(t, childRepo, "commit", "-m", "submodule source")
+	root := filepath.Join(parent, "parentrepo")
+	if err := os.Mkdir(root, 0700); err != nil { t.Fatal(err) }
+	runGit(t, root, "init", "-q")
+	runGit(t, root, "config", "user.email", "loom-test@example.invalid")
+	runGit(t, root, "config", "user.name", "Loom Test")
+	runGit(t, root, "-c", "protocol.file.allow=always", "submodule", "add", childRepo, "vendor/sub")
+	runGit(t, root, "commit", "-m", "add submodule")
+	_, err := Build(context.Background(), root, filepath.Join(parent, "child"), Limits{})
+	if err == nil || !strings.Contains(err.Error(), "submodule") { t.Fatalf("Build error = %v, want submodule rejection", err) }
+}
+
+func TestBuildRejectsGitLFSPointer(t *testing.T) {
+	root := initRepo(t)
+	pointer := "version https://git-lfs.github.com/spec/v1\noid sha256:0123456789abcdef\nsize 4\n"
+	writeFile(t, filepath.Join(root, "large.bin"), pointer)
+	runGit(t, root, "add", "large.bin")
+	runGit(t, root, "commit", "-m", "add LFS pointer")
+	_, err := Build(context.Background(), root, filepath.Join(filepath.Dir(root), "child"), Limits{})
+	if err == nil || !strings.Contains(err.Error(), "Git LFS pointer") { t.Fatalf("Build error = %v, want LFS rejection", err) }
+}
+
+func TestBuildEnforcesFileAndTreeLimits(t *testing.T) {
+	root := initRepo(t)
+	writeFile(t, filepath.Join(root, "payload"), strings.Repeat("x", 128))
+	runGit(t, root, "add", "payload")
+	runGit(t, root, "commit", "-m", "add payload")
+	for name, limits := range map[string]Limits{
+		"file": {MaxFileBytes: 32},
+		"tree": {MaxTreeListBytes: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dest := filepath.Join(filepath.Dir(root), "child-"+name)
+			if _, err := Build(context.Background(), root, dest, limits); err == nil { t.Fatal("Build unexpectedly succeeded") }
+			if _, err := os.Stat(dest); !os.IsNotExist(err) { t.Fatalf("partial destination was not removed: %v", err) }
+		})
+	}
+}
+
+func TestBuildRequiresDestinationOutsideWorkspace(t *testing.T) {
+	root := initRepo(t)
+	_, err := Build(context.Background(), root, filepath.Join(root, "child"), Limits{})
+	if err == nil || !strings.Contains(err.Error(), "outside") { t.Fatalf("Build error = %v, want destination-boundary rejection", err) }
+}
+
+func initRepo(t *testing.T) string {
+	t.Helper()
+	root := filepath.Join(t.TempDir(), "repo")
+	if err := os.Mkdir(root, 0700); err != nil { t.Fatal(err) }
+	runGit(t, root, "init", "-q")
+	runGit(t, root, "config", "user.email", "loom-test@example.invalid")
+	runGit(t, root, "config", "user.name", "Loom Test")
+	writeFile(t, filepath.Join(root, "tracked.txt"), "committed")
+	runGit(t, root, "add", "tracked.txt")
+	runGit(t, root, "commit", "-m", "initial")
+	return root
+}
+
+func writeFile(t *testing.T, name, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(name), 0700); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(name, []byte(content), 0600); err != nil { t.Fatal(err) }
+}
+
+func runGit(t *testing.T, root string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
+	out, err := cmd.CombinedOutput()
+	if err != nil { t.Fatalf("git %v: %s: %v", args, out, err) }
+	return string(out)
+}
