@@ -17,6 +17,9 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"golang.org/x/text/cases"
+	"golang.org/x/text/unicode/norm"
 )
 
 const (
@@ -222,7 +225,7 @@ func parseTree(raw []byte, limits Limits) ([]Entry, error) {
 	records := bytes.Split(raw, []byte{0})
 	entries := make([]Entry, 0, len(records)-1)
 	seen := make(map[string]struct{}, len(records)-1)
-	portablePaths := make(map[string]bool, len(records)-1)
+	portablePaths := make(map[string]portablePath, len(records)-1)
 	for _, record := range records {
 		if len(record) == 0 {
 			continue
@@ -292,7 +295,7 @@ func validateTreePath(name string) error {
 			return fmt.Errorf("non-portable Git tree path %q: trailing dot or space", name)
 		}
 		for _, r := range part {
-			if unicode.IsControl(r) || strings.ContainsRune("<>:\"|?*", r) || unicode.IsMark(r) {
+			if unicode.IsControl(r) || strings.ContainsRune("<>:\"|?*", r) {
 				return fmt.Errorf("non-portable Git tree path %q: unsupported character", name)
 			}
 		}
@@ -308,24 +311,34 @@ func validateTreePath(name string) error {
 	return nil
 }
 
-// validatePortablePathAliases rejects case-insensitive file/directory aliases
-// that would collide on common Windows and macOS filesystems.
-func validatePortablePathAliases(name string, paths map[string]bool) error {
+type portablePath struct {
+	original string
+	isDir    bool
+}
+
+// validatePortablePathAliases rejects component aliases that can resolve to the
+// same path on common case-insensitive or normalization-insensitive filesystems.
+// It deliberately preserves the original spelling in the materialized snapshot.
+func validatePortablePathAliases(name string, paths map[string]portablePath) error {
 	parts := strings.Split(name, "/")
-	var current strings.Builder
+	var folded, original strings.Builder
 	for i, part := range parts {
 		if i > 0 {
-			current.WriteByte('/')
+			folded.WriteByte('/')
+			original.WriteByte('/')
 		}
-		current.WriteString(strings.ToLower(part))
-		key := current.String()
+		original.WriteString(part)
+		// NFD catches canonically equivalent spellings; full Unicode case folding
+		// catches more than ASCII-only strings.ToLower.
+		folded.WriteString(norm.NFD.String(cases.Fold().String(norm.NFD.String(part))))
+		key := folded.String()
 		isDir := i < len(parts)-1
-		if existingDir, exists := paths[key]; exists {
-			if !existingDir || !isDir {
-				return fmt.Errorf("case-insensitive Git tree path collision at %q", name)
+		if existing, exists := paths[key]; exists {
+			if existing.original != original.String() || existing.isDir != isDir {
+				return fmt.Errorf("case-insensitive or normalization-equivalent Git tree path collision at %q", name)
 			}
 		} else {
-			paths[key] = isDir
+			paths[key] = portablePath{original: original.String(), isDir: isDir}
 		}
 	}
 	return nil
