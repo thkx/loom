@@ -32,6 +32,7 @@ type JobWorkspaceSnapshot struct {
 	SourceCommit    string
 	ManifestVersion int
 	ManifestDigest  string
+	AllocationState string
 	Entries         []JobWorkspaceSnapshotEntry
 	CreatedAt       time.Time
 }
@@ -168,17 +169,20 @@ func (s *Store) JobWorkspaceSnapshot(jobID string) (JobWorkspaceSnapshot, error)
 	var createdAt int64
 	err := s.DB.QueryRow(`SELECT snapshot.execution_path,jobs.execution_path,snapshot.source_root,
 		snapshot.source_commit,snapshot.manifest_version,snapshot.manifest_digest,
-		snapshot.entries_json,snapshot.created_at
+		snapshot.allocation_state,snapshot.entries_json,snapshot.created_at
 		FROM job_workspace_snapshots AS snapshot
 		JOIN jobs ON jobs.id=snapshot.job_id
 		WHERE snapshot.job_id=?`, jobID).Scan(
 		&snapshot.ExecutionPath, &jobExecutionPath, &snapshot.SourceRoot, &snapshot.SourceCommit,
-		&snapshot.ManifestVersion, &snapshot.ManifestDigest, &entriesJSON, &createdAt)
+		&snapshot.ManifestVersion, &snapshot.ManifestDigest, &snapshot.AllocationState, &entriesJSON, &createdAt)
 	if err != nil {
 		return JobWorkspaceSnapshot{}, err
 	}
 	if snapshot.ExecutionPath != jobExecutionPath {
 		return JobWorkspaceSnapshot{}, errors.New("Job execution path does not match its immutable snapshot assignment")
+	}
+	if snapshot.AllocationState != "pending" && snapshot.AllocationState != "ready" {
+		return JobWorkspaceSnapshot{}, fmt.Errorf("Job workspace snapshot has unknown allocation state %q", snapshot.AllocationState)
 	}
 	if len(entriesJSON) > maxSnapshotEntriesJSONBytes {
 		return JobWorkspaceSnapshot{}, fmt.Errorf("persisted snapshot manifest exceeds %d bytes", maxSnapshotEntriesJSONBytes)
@@ -198,4 +202,62 @@ func (s *Store) JobWorkspaceSnapshot(jobID string) (JobWorkspaceSnapshot, error)
 	snapshot.JobID = jobID
 	snapshot.CreatedAt = time.Unix(createdAt, 0)
 	return snapshot, nil
+}
+
+
+// MarkJobWorkspaceSnapshotReady advances a persisted allocation intent only
+// after the allocator has materialized and verified the final execution directory.
+// Repeating the ready transition is idempotent; missing or drifted assignments fail closed.
+func (s *Store) MarkJobWorkspaceSnapshotReady(jobID string) error {
+	if strings.TrimSpace(jobID) == "" {
+		return errors.New("Job ID is required")
+	}
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return fmt.Errorf("begin Job workspace ready transition: %w", err)
+	}
+	defer tx.Rollback()
+	lockResult, err := tx.Exec("UPDATE jobs SET execution_path=execution_path WHERE id=?", jobID)
+	if err != nil {
+		return fmt.Errorf("lock Job workspace ready transition: %w", err)
+	}
+	locked, err := lockResult.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("inspect Job workspace ready lock: %w", err)
+	}
+	if locked == 0 {
+		return fmt.Errorf("Job %s does not exist", jobID)
+	}
+	var snapshotPath, jobPath, state string
+	if err := tx.QueryRow(`SELECT snapshot.execution_path,jobs.execution_path,snapshot.allocation_state
+		FROM job_workspace_snapshots AS snapshot
+		JOIN jobs ON jobs.id=snapshot.job_id
+		WHERE snapshot.job_id=?`, jobID).Scan(&snapshotPath, &jobPath, &state); err != nil {
+		return fmt.Errorf("load Job workspace allocation intent: %w", err)
+	}
+	if snapshotPath != jobPath {
+		return errors.New("Job execution path does not match its immutable snapshot assignment")
+	}
+	switch state {
+	case "ready":
+	case "pending":
+		result, err := tx.Exec(`UPDATE job_workspace_snapshots SET allocation_state='ready'
+			WHERE job_id=? AND allocation_state='pending'`, jobID)
+		if err != nil {
+			return fmt.Errorf("mark Job workspace snapshot ready: %w", err)
+		}
+		updated, err := result.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("inspect Job workspace ready transition: %w", err)
+		}
+		if updated != 1 {
+			return errors.New("Job workspace allocation state changed during ready transition")
+		}
+	default:
+		return fmt.Errorf("Job workspace snapshot has unknown allocation state %q", state)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit Job workspace ready transition: %w", err)
+	}
+	return nil
 }
