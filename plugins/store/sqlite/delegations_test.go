@@ -654,3 +654,36 @@ func TestJobExecutionPathRejectsInvalidAssignments(t *testing.T) {
 		t.Fatalf("invalid assignment changed execution path to %q", got)
 	}
 }
+
+func TestJobExecutionPathSurvivesStoreReopen(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "loom.db")
+	store, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("open initial store: %v", err)
+	}
+	if err := store.JobStart("job-reopen", "child task", "workspace", "/workspace"); err != nil {
+		store.Close()
+		t.Fatalf("start Job: %v", err)
+	}
+	assigned := filepath.Join(t.TempDir(), "persisted-child")
+	if err := store.SetJobExecutionPath("job-reopen", assigned); err != nil {
+		store.Close()
+		t.Fatalf("assign execution path: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close initial store: %v", err)
+	}
+
+	reopened, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("reopen store: %v", err)
+	}
+	defer reopened.Close()
+	got, err := reopened.JobExecutionPath("job-reopen")
+	if err != nil {
+		t.Fatalf("read execution path after reopen: %v", err)
+	}
+	if got != assigned {
+		t.Fatalf("reopened execution path = %q, want %q", got, assigned)
+	}
+}
