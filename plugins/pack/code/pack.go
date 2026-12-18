@@ -34,9 +34,14 @@ func (Pack) Manifest() api.Manifest {
 		Requires: []string{"executor"}}
 }
 
+// Tools builds fresh tool instances bound to this Pack's Root and Exec.
+// Call it for each Job instead of sharing tools registered by Setup globally.
+func (p *Pack) Tools() []*api.Tool {
+	return []*api.Tool{p.readFileTool(), p.writeFileTool(), p.runCommandTool()}
+}
+
 func (p *Pack) Setup(ctx api.Context) error {
-	tools := []*api.Tool{p.readFileTool(), p.writeFileTool(), p.runCommandTool()}
-	for _, t := range tools {
+	for _, t := range p.Tools() {
 		if err := ctx.Provide(api.SlotTool, t.Name, t); err != nil {
 			return err
 		}
