@@ -5,6 +5,7 @@ package workspacesnapshot
 import (
 	"bytes"
 	"context"
+	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"unicode"
@@ -288,6 +290,135 @@ func Materialize(ctx context.Context, snapshot Snapshot, destination string, lim
 		}
 	}
 	cleanup = false
+	return nil
+}
+
+// VerifyMaterialized checks that a materialized execution directory exactly matches
+// the immutable manifest: no missing or extra files, no symlinks or special files,
+// matching content hashes, and matching executable bits where the OS exposes them.
+// It intentionally does not require the source Git repository to remain available.
+func VerifyMaterialized(snapshot Snapshot, directory string) error {
+	if err := ValidateManifest(snapshot.Manifest.SourceCommit, snapshot.Entries, snapshot.Manifest.Digest); err != nil {
+		return fmt.Errorf("validate snapshot manifest before directory verification: %w", err)
+	}
+	if snapshot.Manifest.FileCount != len(snapshot.Entries) {
+		return errors.New("snapshot manifest file count does not match entries")
+	}
+	var total int64
+	expectedFiles := make(map[string]Entry, len(snapshot.Entries))
+	expectedDirs := make(map[string]struct{}, len(snapshot.Entries))
+	for _, entry := range snapshot.Entries {
+		total += entry.Size
+		expectedFiles[filepath.FromSlash(entry.Path)] = entry
+		parent := filepath.Dir(filepath.FromSlash(entry.Path))
+		for parent != "." && parent != string(filepath.Separator) {
+			expectedDirs[parent] = struct{}{}
+			parent = filepath.Dir(parent)
+		}
+	}
+	if total != snapshot.Manifest.TotalBytes {
+		return errors.New("snapshot manifest total size does not match entries")
+	}
+	root, err := filepath.Abs(directory)
+	if err != nil {
+		return fmt.Errorf("resolve materialized directory: %w", err)
+	}
+	root = filepath.Clean(root)
+	rootInfo, err := os.Lstat(root)
+	if err != nil {
+		return fmt.Errorf("inspect materialized directory: %w", err)
+	}
+	if !rootInfo.IsDir() || rootInfo.Mode()&os.ModeSymlink != 0 {
+		return errors.New("materialized execution root must be a real directory")
+	}
+	seenFiles := make(map[string]struct{}, len(expectedFiles))
+	err = filepath.WalkDir(root, func(name string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if name == root {
+			return nil
+		}
+		rel, err := filepath.Rel(root, name)
+		if err != nil {
+			return err
+		}
+		rel = filepath.Clean(rel)
+		info, err := os.Lstat(name)
+		if err != nil {
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("materialized directory contains symlink %q", rel)
+		}
+		if info.IsDir() {
+			if _, ok := expectedDirs[rel]; !ok {
+				return fmt.Errorf("materialized directory contains unexpected directory %q", rel)
+			}
+			return nil
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("materialized directory contains non-regular file %q", rel)
+		}
+		expected, ok := expectedFiles[rel]
+		if !ok {
+			return fmt.Errorf("materialized directory contains unexpected file %q", rel)
+		}
+		if info.Size() != expected.Size {
+			return fmt.Errorf("materialized file %q has size %d, want %d", rel, info.Size(), expected.Size)
+		}
+		if runtime.GOOS != "windows" {
+			executable := info.Mode().Perm()&0111 != 0
+			wantExecutable := expected.Mode == "100755"
+			if executable != wantExecutable {
+				return fmt.Errorf("materialized file %q executable mode does not match manifest", rel)
+			}
+		}
+		file, err := os.Open(name)
+		if err != nil {
+			return fmt.Errorf("open materialized file %q: %w", rel, err)
+		}
+		openedInfo, statErr := file.Stat()
+		if statErr != nil || !openedInfo.Mode().IsRegular() || !os.SameFile(info, openedInfo) {
+			_ = file.Close()
+			if statErr != nil {
+				return fmt.Errorf("stat opened materialized file %q: %w", rel, statErr)
+			}
+			return fmt.Errorf("materialized file %q changed during verification", rel)
+		}
+		var hasher io.Writer
+		var digest interface{ Sum([]byte) []byte }
+		if len(expected.Blob) == 40 {
+			h := sha1.New()
+			hasher, digest = h, h
+		} else {
+			h := sha256.New()
+			hasher, digest = h, h
+		}
+		if _, err := fmt.Fprintf(hasher, "blob %d\\x00", expected.Size); err != nil {
+			_ = file.Close()
+			return err
+		}
+		n, copyErr := io.Copy(hasher, io.LimitReader(file, expected.Size+1))
+		closeErr := file.Close()
+		if copyErr != nil {
+			return fmt.Errorf("hash materialized file %q: %w", rel, copyErr)
+		}
+		if closeErr != nil {
+			return fmt.Errorf("close materialized file %q: %w", rel, closeErr)
+		}
+		if n != expected.Size || hex.EncodeToString(digest.Sum(nil)) != expected.Blob {
+			return fmt.Errorf("materialized file %q content does not match manifest blob", rel)
+		}
+		seenFiles[rel] = struct{}{}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("verify materialized execution directory: %w", err)
+	}
+	if len(seenFiles) != len(expectedFiles) {
+		return fmt.Errorf("materialized directory has %d files, manifest requires %d", len(seenFiles), len(expectedFiles))
+	}
 	return nil
 }
 
