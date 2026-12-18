@@ -262,10 +262,10 @@ func (s *Store) captureArtifact(ctx context.Context, in ArtifactCapture, workspa
 	defer tx.Rollback()
 
 	if in.JobID != "" {
-		var jobWorkspace, jobRoot string
+		var jobWorkspace, workspacePath, executionPath string
 		if err := tx.QueryRowContext(ctx,
-			"SELECT workspace_id, workspace_path FROM jobs WHERE id=?", in.JobID,
-		).Scan(&jobWorkspace, &jobRoot); err != nil {
+			"SELECT workspace_id, workspace_path, execution_path FROM jobs WHERE id=?", in.JobID,
+		).Scan(&jobWorkspace, &workspacePath, &executionPath); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return out, fmt.Errorf("artifact job %q does not belong to workspace %q", in.JobID, in.WorkspaceID)
 			}
@@ -275,12 +275,19 @@ func (s *Store) captureArtifact(ctx context.Context, in ArtifactCapture, workspa
 			return out, fmt.Errorf("artifact job %q does not belong to workspace %q", in.JobID, in.WorkspaceID)
 		}
 		if workspaceRootInfo != nil {
+			// Isolated Jobs capture from their physical execution root while retaining
+			// the logical Workspace ID for Artifact ownership and Parent reads.
+			// Legacy/top-level Jobs without an execution_path keep workspace_path.
+			jobRoot := workspacePath
+			if executionPath != "" {
+				jobRoot = executionPath
+			}
 			storedRootInfo, err := os.Stat(jobRoot)
 			if err != nil {
-				return out, fmt.Errorf("stat job workspace root: %w", err)
+				return out, fmt.Errorf("stat job artifact root: %w", err)
 			}
 			if !os.SameFile(workspaceRootInfo, storedRootInfo) {
-				return out, errors.New("artifact root does not match the job workspace path")
+				return out, errors.New("artifact root does not match the job execution path")
 			}
 		}
 		var exists int
