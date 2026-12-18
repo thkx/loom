@@ -420,7 +420,7 @@ func (a *App) resumeSingleAgent(parent context.Context, jobID, task string) (str
 	ctx = api.WithJobID(ctx, jobID)
 	defer a.Sess.Done(jobID)
 
-	agent, err := a.buildParentAgentFromJob(jobID)
+	agent, err := a.buildParentAgentFromJob(ctx, jobID)
 	if err != nil {
 		return "", err
 	}
@@ -471,7 +471,36 @@ func (a *App) finishResumedSingleAgent(ctx context.Context, jobID, output string
 
 // buildParentAgentFromJob is deliberately separate from the normal constructor so
 // resume uses exactly the same invocation-scoped delegation capability as initial run.
-func (a *App) buildParentAgentFromJob(jobID string) (*session.Agent, error) {
+// buildChildAgentFromJob restores the same Job-scoped filesystem tools used by
+// the original delegated execution. Legacy child Jobs without an immutable
+// allocation record are rejected rather than silently resumed in the parent root.
+func (a *App) buildChildAgentFromJob(ctx context.Context, jobID, agentName string) (*session.Agent, error) {
+	if a.BuildChildTools == nil {
+		return nil, fmt.Errorf("Child Job %s cannot resume: Job-scoped workspace tools are not configured", jobID)
+	}
+	pathReader, ok := a.Store.(interface{ JobExecutionPath(string) (string, error) })
+	if !ok {
+		return nil, fmt.Errorf("Child Job %s cannot resume: store cannot read its execution path", jobID)
+	}
+	executionPath, err := pathReader.JobExecutionPath(jobID)
+	if err != nil {
+		return nil, fmt.Errorf("read Child Job %s execution path: %w", jobID, err)
+	}
+	if strings.TrimSpace(executionPath) == "" {
+		return nil, fmt.Errorf("Child Job %s has no persisted Job-scoped workspace; refusing to resume against the shared parent workspace", jobID)
+	}
+	_, parentWorkspaceRoot, err := a.Store.JobWorkspace(jobID)
+	if err != nil {
+		return nil, fmt.Errorf("load Child Job %s parent workspace identity: %w", jobID, err)
+	}
+	extraTools, err := a.BuildChildTools(ctx, jobID, agentName, parentWorkspaceRoot)
+	if err != nil {
+		return nil, fmt.Errorf("recover Child Job %s workspace tools: %w", jobID, err)
+	}
+	return a.buildAgentWithExtraTools(agentName, jobID, extraTools)
+}
+
+func (a *App) buildParentAgentFromJob(ctx context.Context, jobID string) (*session.Agent, error) {
 	taskAgent := ""
 	if lookup, ok := a.Store.(interface {
 		JobAgent(id string) (string, error)
@@ -495,7 +524,7 @@ func (a *App) buildParentAgentFromJob(jobID string) (*session.Agent, error) {
 			return nil, fmt.Errorf("identify parent/child role for job %s: %w", jobID, err)
 		}
 		if isChild {
-			return a.buildAgent(taskAgent, jobID)
+			return a.buildChildAgentFromJob(ctx, jobID, taskAgent)
 		}
 	}
 	if _, ok := a.ReviewedAgents[taskAgent]; ok {
