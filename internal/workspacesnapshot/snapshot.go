@@ -107,7 +107,12 @@ func Build(ctx context.Context, workspaceRoot, destination string, limits Limits
 	defer func() { if cleanup { _ = os.RemoveAll(dest) } }()
 
 	var total int64
-	for _, entry := range entries {
+	for i := range entries {
+		sizeBytes, err := gitOutput(ctx, root, "cat-file", "-s", entries[i].Blob)
+		if err != nil { return result, fmt.Errorf("inspect Git blob %s: %w", entries[i].Blob, err) }
+		entries[i].Size, err = ParseBlobSize(strings.TrimSpace(string(sizeBytes)))
+		if err != nil { return result, fmt.Errorf("inspect Git blob size for %q: %w", entries[i].Path, err) }
+		entry := entries[i]
 		if entry.Size > limits.MaxFileBytes { return result, fmt.Errorf("file %q exceeds per-file limit", entry.Path) }
 		if entry.Size > limits.MaxTotalBytes-total { return result, errors.New("snapshot exceeds total expanded-byte limit") }
 		blob, err := gitOutput(ctx, root, "cat-file", "blob", entry.Blob)
