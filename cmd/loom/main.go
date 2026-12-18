@@ -421,7 +421,6 @@ func executorForRoot(original code.Exec, root string) (code.Exec, error) {
 	}
 }
 
-
 // buildJobScopedTools binds every filesystem/code tool to one fresh executor
 // and one physical root. The caller must provide an already allocated Job root.
 func buildJobScopedTools(original code.Exec, root string) (map[string]*api.Tool, error) {
