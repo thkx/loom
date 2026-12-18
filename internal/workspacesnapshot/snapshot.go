@@ -234,6 +234,9 @@ func parseTree(raw []byte, limits Limits) ([]Entry, error) {
 			return nil, errors.New("malformed Git tree metadata")
 		}
 		mode, typ, oid := fields[0], fields[1], fields[2]
+		if !validObjectID(oid) {
+			return nil, fmt.Errorf("invalid Git object ID %q", oid)
+		}
 		name := string(record[tab+1:])
 		if err := validateTreePath(name); err != nil {
 			return nil, err
@@ -258,6 +261,18 @@ func parseTree(raw []byte, limits Limits) ([]Entry, error) {
 		entries = append(entries, Entry{Path: name, Mode: mode, Blob: oid})
 	}
 	return entries, nil
+}
+
+func validObjectID(value string) bool {
+	if len(value) != 40 && len(value) != 64 {
+		return false
+	}
+	for _, r := range value {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') && (r < 'A' || r > 'F') {
+			return false
+		}
+	}
+	return true
 }
 
 func validateTreePath(name string) error {
