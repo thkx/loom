@@ -2940,8 +2940,23 @@ PR #126 adds `TestArtifactArchiveImportPreservesSharedBlobReferenceLifecycle` in
 
 ### Validation state
 
-- PR #126 exact code head: `1b213b6e014967dd8ad3b7e17cfbb5fdc68504b1`; exact-head Standard CI and Host Runtime runs have not appeared at the time of this entry.
-- Prior exact code head `25818acf6851055f75172f1c7e167edd2d4e9ff2` passed Standard CI 9/9 and Host Runtime 2/2. Those results do not validate this newer test.
+- PR #126 exact code head `1b213b6e014967dd8ad3b7e17cfbb5fdc68504b1`: Standard CI run `50209434264` passed all 10/10 jobs, including Go formatting, Vet, the complete race suite, command builds, Chromium browser E2E, merge-tree audit, and all six cross-builds.
+- The same exact head passed Host Runtime run `50209434269`: real Linux Bubblewrap and macOS Seatbelt isolation/cancellation checks both succeeded.
+- A later test-only follow-up was briefly added and then cleaned up after source review found an existing, more complete default-off import test; the current PR #126 head is `dbf34bb3b9551052377897b5b13d6a0a7d48ac3e`. Its exact-head CI has not yet appeared, so the green result above applies only to `1b213b6e`.
+- PR #126 and PR #112 remain Draft/Open/unmerged on their existing bases; `main` is unchanged. No local execution is claimed.
+
+## 6.118 Artifact import and Memory lifecycle cross-boundary audit (2026-12-18)
+
+A follow-up source review at PR #126 head `1b213b6e014967dd8ad3b7e17cfbb5fdc68504b1` checked Artifact V4 import, Artifact Memory policy/rebuild/search, Ref deletion, and Workspace Purge.
+
+- Import writes the raw Artifact Blob and Ref records only. It does not insert `artifact_memory_index_policy`, `artifact_memory_search_projection`, or FTS postings.
+- The existing `TestArtifactV4ImportDoesNotTransferMemoryIndexOptIn` is stronger than a simple empty-policy assertion: it starts with a source Ref that is explicitly indexed, exports/imports it, verifies destination default-off and no search hits, then explicitly opts in and rebuilds at the destination before confirming searchable destination provenance.
+- Policy mutation deletes the old projection in the same transaction; projection triggers remove FTS postings. Search requires current enabled policy, matching policy version, and matching current Ref digest/path/name.
+- Ref deletion cascades policy and projection. Blob collection is workspace-scoped and waits for the final Ref.
+- `ApplyWorkspacePurge` takes a fresh Job ownership snapshot under an immediate transaction, deletes that Workspace's Artifact refs/blobs before dependent Job rows, and relies on FK/FTS triggers to clear derived index state. Existing tests cover rollback, idempotency, cross-workspace preservation, and FTS cleanup.
+- No production-code change was justified by this audit. The extra duplicate assertion considered during the review was removed; the existing end-to-end import test remains the canonical coverage.
+
+This is source/test coverage review, not a claim of physical secure erasure. SQLite/FTS deletion guarantees logical transactional state only; backups, WAL history, filesystem snapshots, and previously exported archives remain separate copies.
 - PR #112 documentation head before this entry: `0a935f7451c9760fee8a6259609f864c6d024ee3`; its CI was in progress.
 - No local execution is claimed. Both PRs remain Draft/Open/unmerged on their existing bases; `main` is unchanged.
 
