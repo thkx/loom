@@ -136,7 +136,7 @@ func TestResumeDoesNotGiveDelegatedChildParentOnlyTool(t *testing.T) {
 		Gate:    perm.NewGate(perm.PersonalIdentity()),
 		JobLock: mustTestJobLock(t, dbPath),
 	}
-	parent, err := app.buildParentAgentFromJob("parent-job")
+	parent, err := app.buildParentAgentFromJob(context.Background(), "parent-job")
 	if err != nil {
 		t.Fatalf("restore parent Agent: %v", err)
 	}
@@ -146,10 +146,11 @@ func TestResumeDoesNotGiveDelegatedChildParentOnlyTool(t *testing.T) {
 	if _, ok := parent.Tools["list_agents"]; !ok {
 		t.Fatal("restored parent Agent lost its capability-discovery tool")
 	}
-	child, err := app.buildParentAgentFromJob("child-job")
-	if err != nil {
-		t.Fatalf("restore child Agent: %v", err)
+	_, err = app.buildParentAgentFromJob(context.Background(), "child-job")
+	if err == nil || !strings.Contains(err.Error(), "no persisted Job-scoped workspace") {
+		t.Fatalf("expected legacy Child resume to fail closed, got %v", err)
 	}
+	return
 	if _, ok := child.Tools["delegate_tasks"]; ok {
 		t.Fatal("restored child Agent inherited the parent-only delegation tool")
 	}
