@@ -182,15 +182,15 @@ func TestAssignJobWorkspaceSnapshotRejectsInvalidIdentity(t *testing.T) {
 	}
 
 	tests := map[string]func(*JobWorkspaceSnapshot){
-		"relative execution path": func(s *JobWorkspaceSnapshot) { s.ExecutionPath = "child" },
-		"relative source root": func(s *JobWorkspaceSnapshot) { s.SourceRoot = "parent" },
-		"invalid commit": func(s *JobWorkspaceSnapshot) { s.SourceCommit = "not-a-commit" },
-		"invalid digest": func(s *JobWorkspaceSnapshot) { s.ManifestDigest = "not-a-digest" },
+		"relative execution path":      func(s *JobWorkspaceSnapshot) { s.ExecutionPath = "child" },
+		"relative source root":         func(s *JobWorkspaceSnapshot) { s.SourceRoot = "parent" },
+		"invalid commit":               func(s *JobWorkspaceSnapshot) { s.SourceCommit = "not-a-commit" },
+		"invalid digest":               func(s *JobWorkspaceSnapshot) { s.ManifestDigest = "not-a-digest" },
 		"unsupported manifest version": func(s *JobWorkspaceSnapshot) { s.ManifestVersion = 2 },
-		"empty entries": func(s *JobWorkspaceSnapshot) { s.Entries = nil },
-		"invalid file mode": func(s *JobWorkspaceSnapshot) { s.Entries[0].Mode = "120000" },
-		"invalid blob": func(s *JobWorkspaceSnapshot) { s.Entries[0].Blob = "invalid" },
-		"negative size": func(s *JobWorkspaceSnapshot) { s.Entries[0].Size = -1 },
+		"empty entries":                func(s *JobWorkspaceSnapshot) { s.Entries = nil },
+		"invalid file mode":            func(s *JobWorkspaceSnapshot) { s.Entries[0].Mode = "120000" },
+		"invalid blob":                 func(s *JobWorkspaceSnapshot) { s.Entries[0].Blob = "invalid" },
+		"negative size":                func(s *JobWorkspaceSnapshot) { s.Entries[0].Size = -1 },
 	}
 	for name, mutate := range tests {
 		t.Run(name, func(t *testing.T) {
