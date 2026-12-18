@@ -97,6 +97,10 @@ type App struct {
 	// Production CLI wiring uses one database-derived FileLock instance across these paths.
 	JobLock coord.Locker
 
+	// BuildChildTools allocates the Child's durable execution root and returns fresh
+	// Code/Files tools bound to it. It is host-injected to keep filesystem policy out of loop.
+	BuildChildTools func(context.Context, string, string) (map[string]*api.Tool, error)
+
 	// EventLog 是会话事件日志的存储后端（docs/SESSION_LOG.md）。只要 Agent
 	// 声明了工具，buildAgent 就要求此后端非 nil：工具调用前必须先持久化 attempt-start，
 	// 否则崩溃恢复无法区分“未执行”和“副作用已发生但结果丢失”。无工具 Agent 不依赖它。
