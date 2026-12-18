@@ -321,7 +321,8 @@ func validateTreePath(name string) error {
 		}
 		base := strings.ToUpper(strings.SplitN(part, ".", 2)[0])
 		switch base {
-		case "CON", "PRN", "AUX", "NUL":
+		case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$",
+			"COM¹", "COM²", "COM³", "LPT¹", "LPT²", "LPT³":
 			return fmt.Errorf("non-portable Git tree path %q: reserved device name", name)
 		}
 		if len(base) == 4 && (strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT")) && base[3] >= '1' && base[3] <= '9' {
