@@ -244,9 +244,9 @@ func TestParseTreeRejectsCaseInsensitivePathCollisions(t *testing.T) {
 func TestParseTreeRejectsDirectorySpellingAliases(t *testing.T) {
 	oid := strings.Repeat("a", 40)
 	for name, raw := range map[string][]byte{
-		"directory-case-alias": []byte("100644 blob " + oid + "\\tDocs/a.txt\\x00" + "100644 blob " + oid + "\\tdocs/b.txt\\x00"),
-		"unicode-canonical-alias": []byte("100644 blob " + oid + "\\tcafé/a.txt\\x00" + "100644 blob " + oid + "\\tcafe\\u0301/b.txt\\x00"),
-		"unicode-case-fold-alias": []byte("100644 blob " + oid + "\\tStraße/a.txt\\x00" + "100644 blob " + oid + "\\tSTRASSE/b.txt\\x00"),
+		"directory-case-alias": []byte("100644 blob " + oid + "\tDocs/a.txt\x00" + "100644 blob " + oid + "\tdocs/b.txt\x00"),
+		"unicode-canonical-alias": []byte("100644 blob " + oid + "\tcafé/a.txt\x00" + "100644 blob " + oid + "\tcafe\u0301/b.txt\x00"),
+		"unicode-case-fold-alias": []byte("100644 blob " + oid + "\tStraße/a.txt\x00" + "100644 blob " + oid + "\tSTRASSE/b.txt\x00"),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := parseTree(raw, Limits{}.withDefaults()); err == nil || !strings.Contains(err.Error(), "collision") {
