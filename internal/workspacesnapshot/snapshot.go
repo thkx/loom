@@ -19,9 +19,9 @@ import (
 )
 
 const (
-	lfsPointerPrefix = "version https://git-lfs.github.com/spec/v1"
+	lfsPointerPrefix     = "version https://git-lfs.github.com/spec/v1"
 	maxGitMetadataOutput = 1 << 20
-	maxGitStderrOutput = 64 << 10
+	maxGitStderrOutput   = 64 << 10
 )
 
 type Limits struct {
