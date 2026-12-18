@@ -6,7 +6,17 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/thkx/loom/internal/workspacesnapshot"
 )
+
+func snapshotEntriesDigest(commit string, entries []JobWorkspaceSnapshotEntry) string {
+	manifestEntries := make([]workspacesnapshot.Entry, len(entries))
+	for i, entry := range entries {
+		manifestEntries[i] = workspacesnapshot.Entry{Path: entry.Path, Mode: entry.Mode, Blob: entry.Blob, Size: entry.Size}
+	}
+	return workspacesnapshot.ManifestDigest(commit, manifestEntries)
+}
 
 func snapshotFixture(jobID, executionPath string) JobWorkspaceSnapshot {
 	snapshot := JobWorkspaceSnapshot{
