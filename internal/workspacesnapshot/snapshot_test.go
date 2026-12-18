@@ -50,6 +50,66 @@ func TestBuildCreatesMetadataFreeCommittedSnapshot(t *testing.T) {
 	}
 }
 
+func TestInspectDoesNotCreateExecutionDirectory(t *testing.T) {
+	root := initRepo(t)
+	snapshot, err := Inspect(context.Background(), root, Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.Manifest.SourceCommit == "" || snapshot.Manifest.Digest == "" {
+		t.Fatalf("incomplete snapshot identity: %+v", snapshot.Manifest)
+	}
+	if snapshot.Manifest.FileCount != len(snapshot.Entries) {
+		t.Fatalf("file count = %d, entries = %d", snapshot.Manifest.FileCount, len(snapshot.Entries))
+	}
+	entries, err := os.ReadDir(filepath.Dir(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != filepath.Base(root) {
+		t.Fatalf("Inspect created filesystem output: %v", entries)
+	}
+}
+
+func TestMaterializeUsesPersistedCommitAfterSourceHEADMoves(t *testing.T) {
+	root := initRepo(t)
+	snapshot, err := Inspect(context.Background(), root, Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(root, "later.txt"), "later commit")
+	runGit(t, root, "add", "later.txt")
+	runGit(t, root, "commit", "-m", "advance source HEAD")
+
+	dest := filepath.Join(filepath.Dir(root), "child-from-inspected-commit")
+	if err := Materialize(context.Background(), snapshot, dest, Limits{}); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(dest, "tracked.txt")); err != nil || string(data) != "committed" {
+		t.Fatalf("materialized original content = %q, err=%v", data, err)
+	}
+	if _, err := os.Stat(filepath.Join(dest, "later.txt")); !os.IsNotExist(err) {
+		t.Fatalf("materialization followed moved HEAD instead of inspected commit: %v", err)
+	}
+}
+
+func TestMaterializeRejectsManifestNotMatchingSourceCommit(t *testing.T) {
+	root := initRepo(t)
+	snapshot, err := Inspect(context.Background(), root, Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot.Entries[0].Path = "redirected.txt"
+	snapshot.Manifest.Digest = manifestDigest(snapshot.Manifest.SourceCommit, snapshot.Entries)
+	dest := filepath.Join(filepath.Dir(root), "child-invalid-manifest")
+	if err := Materialize(context.Background(), snapshot, dest, Limits{}); err == nil || !strings.Contains(err.Error(), "does not match source commit") {
+		t.Fatalf("Materialize error = %v, want source-commit manifest mismatch", err)
+	}
+	if _, err := os.Stat(dest); !os.IsNotExist(err) {
+		t.Fatalf("invalid manifest created destination: %v", err)
+	}
+}
+
 func TestBuildRejectsDirtyWorkspace(t *testing.T) {
 	for _, change := range []string{"tracked", "untracked"} {
 		t.Run(change, func(t *testing.T) {
