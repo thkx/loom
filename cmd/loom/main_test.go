@@ -17,8 +17,8 @@ import (
 	"github.com/thkx/loom/plugins/exec/docker"
 	"github.com/thkx/loom/plugins/exec/local"
 	"github.com/thkx/loom/plugins/exec/seatbelt"
-	"github.com/thkx/loom/plugins/pack/code"
 	"github.com/thkx/loom/plugins/orchestrate/loop"
+	"github.com/thkx/loom/plugins/pack/code"
 	"github.com/thkx/loom/plugins/store/sqlite"
 )
 
@@ -633,7 +633,6 @@ func TestSQLiteBackupRestorePreservesWorkspaceIdentityAndFiles(t *testing.T) {
 		t.Fatalf("iterate restored foreign-key check: %v", err)
 	}
 }
-
 
 func TestExecutorForRootPreservesSandboxConfiguration(t *testing.T) {
 	root := t.TempDir()
