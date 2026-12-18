@@ -288,7 +288,6 @@ func TestAssignJobWorkspaceSnapshotAllowsEmptyCommittedTree(t *testing.T) {
 	}
 }
 
-
 func TestMarkJobWorkspaceSnapshotReadyIsIdempotentAndRejectsMissingOrDriftedIntent(t *testing.T) {
 	store, err := Open(":memory:")
 	if err != nil {
@@ -326,7 +325,6 @@ func TestMarkJobWorkspaceSnapshotReadyIsIdempotentAndRejectsMissingOrDriftedInte
 		t.Fatal("ready transition accepted a drifted execution path")
 	}
 }
-
 
 func TestEnsureJobWorkspaceColumnsMigratesLegacySnapshotState(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
