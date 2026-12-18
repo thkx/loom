@@ -395,7 +395,7 @@ func VerifyMaterialized(snapshot Snapshot, directory string) error {
 			h := sha256.New()
 			hasher, digest = h, h
 		}
-		if _, err := fmt.Fprintf(hasher, "blob %d\\x00", expected.Size); err != nil {
+		if _, err := fmt.Fprintf(hasher, "blob %d\x00", expected.Size); err != nil {
 			_ = file.Close()
 			return err
 		}
