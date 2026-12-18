@@ -57,6 +57,9 @@ func TestAssignJobWorkspaceSnapshotIsAtomicImmutableAndIdempotent(t *testing.T) 
 	if err != nil {
 		t.Fatalf("load snapshot: %v", err)
 	}
+	if got.AllocationState != "pending" {
+		t.Fatalf("allocation state = %q, want pending", got.AllocationState)
+	}
 	if got.ExecutionPath != snapshot.ExecutionPath ||
 		got.SourceRoot != snapshot.SourceRoot ||
 		got.SourceCommit != snapshot.SourceCommit ||
@@ -162,6 +165,10 @@ func TestJobWorkspaceSnapshotSurvivesStoreReopen(t *testing.T) {
 		store.Close()
 		t.Fatalf("assign snapshot: %v", err)
 	}
+	if err := store.MarkJobWorkspaceSnapshotReady("child-reopen"); err != nil {
+		store.Close()
+		t.Fatalf("mark snapshot ready: %v", err)
+	}
 	if err := store.Close(); err != nil {
 		t.Fatalf("close initial store: %v", err)
 	}
@@ -176,7 +183,7 @@ func TestJobWorkspaceSnapshotSurvivesStoreReopen(t *testing.T) {
 		t.Fatalf("load snapshot after reopen: %v", err)
 	}
 	if got.ManifestDigest != snapshot.ManifestDigest || got.ExecutionPath != snapshot.ExecutionPath ||
-		len(got.Entries) != len(snapshot.Entries) {
+		got.AllocationState != "ready" || len(got.Entries) != len(snapshot.Entries) {
 		t.Fatalf("reopened snapshot differs from original: %#v", got)
 	}
 }
@@ -277,5 +284,38 @@ func TestAssignJobWorkspaceSnapshotAllowsEmptyCommittedTree(t *testing.T) {
 	}
 	if len(got.Entries) != 0 || got.ManifestDigest != snapshot.ManifestDigest {
 		t.Fatalf("loaded empty snapshot = %#v", got)
+	}
+}
+
+
+func TestMarkJobWorkspaceSnapshotReadyIsIdempotentAndRejectsMissingOrDriftedIntent(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil { t.Fatalf("open store: %v", err) }
+	defer store.Close()
+	if err := store.JobStart("child-ready", "child task", "workspace", "/workspace/parent"); err != nil {
+		t.Fatalf("start child Job: %v", err)
+	}
+	if err := store.MarkJobWorkspaceSnapshotReady("child-ready"); err == nil {
+		t.Fatal("ready transition without a snapshot unexpectedly succeeded")
+	}
+	snapshot := snapshotFixture("child-ready", filepath.Join(t.TempDir(), "child"))
+	if err := store.AssignJobWorkspaceSnapshot(snapshot); err != nil {
+		t.Fatalf("assign snapshot: %v", err)
+	}
+	if err := store.MarkJobWorkspaceSnapshotReady("child-ready"); err != nil {
+		t.Fatalf("mark snapshot ready: %v", err)
+	}
+	if err := store.MarkJobWorkspaceSnapshotReady("child-ready"); err != nil {
+		t.Fatalf("repeat ready transition: %v", err)
+	}
+	got, err := store.JobWorkspaceSnapshot("child-ready")
+	if err != nil { t.Fatalf("load ready snapshot: %v", err) }
+	if got.AllocationState != "ready" { t.Fatalf("allocation state = %q, want ready", got.AllocationState) }
+	if _, err := store.DB.Exec("UPDATE jobs SET execution_path=? WHERE id=?",
+		filepath.Join(t.TempDir(), "drifted"), "child-ready"); err != nil {
+		t.Fatalf("tamper Job execution path: %v", err)
+	}
+	if err := store.MarkJobWorkspaceSnapshotReady("child-ready"); err == nil {
+		t.Fatal("ready transition accepted a drifted execution path")
 	}
 }
