@@ -289,7 +289,6 @@ func TestCappedBufferRetainsOnlyLimit(t *testing.T) {
 	}
 }
 
-
 func TestValidateManifestSharesSnapshotPathAndDigestRules(t *testing.T) {
 	commit := strings.Repeat("a", 40)
 	blob := strings.Repeat("b", 40)
@@ -307,11 +306,11 @@ func TestValidateManifestSharesSnapshotPathAndDigestRules(t *testing.T) {
 			{Path: "Docs/a.txt", Mode: "100644", Blob: blob, Size: 1},
 			{Path: "docs/b.txt", Mode: "100644", Blob: blob, Size: 1},
 		},
-		"unsafe path": {{Path: "../escape", Mode: "100644", Blob: blob, Size: 1}},
+		"unsafe path":      {{Path: "../escape", Mode: "100644", Blob: blob, Size: 1}},
 		"unsupported mode": {{Path: "file", Mode: "120000", Blob: blob, Size: 1}},
-		"invalid blob": {{Path: "file", Mode: "100644", Blob: "not-an-object", Size: 1}},
-		"negative size": {{Path: "file", Mode: "100644", Blob: blob, Size: -1}},
-		"oversized file": {{Path: "file", Mode: "100644", Blob: blob, Size: 32<<20 + 1}},
+		"invalid blob":     {{Path: "file", Mode: "100644", Blob: "not-an-object", Size: 1}},
+		"negative size":    {{Path: "file", Mode: "100644", Blob: blob, Size: -1}},
+		"oversized file":   {{Path: "file", Mode: "100644", Blob: blob, Size: 32<<20 + 1}},
 	}
 	for name, invalidEntries := range tests {
 		t.Run(name, func(t *testing.T) {
