@@ -122,7 +122,7 @@ func TestMaterializeRejectsManifestNotMatchingSourceCommit(t *testing.T) {
 	snapshot.Entries[0].Path = "redirected.txt"
 	snapshot.Manifest.Digest = manifestDigest(snapshot.Manifest.SourceCommit, snapshot.Entries)
 	dest := filepath.Join(filepath.Dir(root), "child-invalid-manifest")
-	if err := Materialize(context.Background(), snapshot, dest, Limits{}); err == nil || !strings.Contains(err.Error(), "does not match source commit") {
+	if err := Materialize(context.Background(), snapshot, dest, Limits{}); err == nil || !strings.Contains(err.Error(), "differs from source commit") {
 		t.Fatalf("Materialize error = %v, want source-commit manifest mismatch", err)
 	}
 	if _, err := os.Stat(dest); !os.IsNotExist(err) {
