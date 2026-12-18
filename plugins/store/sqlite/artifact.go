@@ -279,15 +279,17 @@ func (s *Store) captureArtifact(ctx context.Context, in ArtifactCapture, workspa
 			// the logical Workspace ID for Artifact ownership and Parent reads.
 			// Legacy/top-level Jobs without an execution_path keep workspace_path.
 			jobRoot := workspacePath
+			rootDescription := "workspace path"
 			if executionPath != "" {
 				jobRoot = executionPath
+				rootDescription = "execution path"
 			}
 			storedRootInfo, err := os.Stat(jobRoot)
 			if err != nil {
 				return out, fmt.Errorf("stat job artifact root: %w", err)
 			}
 			if !os.SameFile(workspaceRootInfo, storedRootInfo) {
-				return out, errors.New("artifact root does not match the job execution path")
+				return out, fmt.Errorf("artifact root does not match the job %s", rootDescription)
 			}
 		}
 		var exists int
