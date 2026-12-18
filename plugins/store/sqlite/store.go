@@ -380,8 +380,8 @@ func (s *Store) JobWorkspace(id string) (string, string, error) {
 }
 
 // SetJobExecutionPath assigns the physical execution directory once. Repeating
- // the same assignment is idempotent; changing an existing assignment is rejected
- // so recovery cannot silently move a Job to a different filesystem snapshot.
+// the same assignment is idempotent; changing an existing assignment is rejected
+// so recovery cannot silently move a Job to a different filesystem snapshot.
 func (s *Store) SetJobExecutionPath(id, executionPath string) error {
 	if strings.TrimSpace(id) == "" || strings.TrimSpace(executionPath) == "" {
 		return fmt.Errorf("job ID and execution path are required")
