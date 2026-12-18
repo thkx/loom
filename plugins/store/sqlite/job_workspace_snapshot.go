@@ -204,7 +204,6 @@ func (s *Store) JobWorkspaceSnapshot(jobID string) (JobWorkspaceSnapshot, error)
 	return snapshot, nil
 }
 
-
 // MarkJobWorkspaceSnapshotReady advances a persisted allocation intent only
 // after the allocator has materialized and verified the final execution directory.
 // Repeating the ready transition is idempotent; missing or drifted assignments fail closed.

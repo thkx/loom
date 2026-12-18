@@ -290,7 +290,9 @@ func TestAssignJobWorkspaceSnapshotAllowsEmptyCommittedTree(t *testing.T) {
 
 func TestMarkJobWorkspaceSnapshotReadyIsIdempotentAndRejectsMissingOrDriftedIntent(t *testing.T) {
 	store, err := Open(":memory:")
-	if err != nil { t.Fatalf("open store: %v", err) }
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
 	defer store.Close()
 	if err := store.JobStart("child-ready", "child task", "workspace", "/workspace/parent"); err != nil {
 		t.Fatalf("start child Job: %v", err)
@@ -309,8 +311,12 @@ func TestMarkJobWorkspaceSnapshotReadyIsIdempotentAndRejectsMissingOrDriftedInte
 		t.Fatalf("repeat ready transition: %v", err)
 	}
 	got, err := store.JobWorkspaceSnapshot("child-ready")
-	if err != nil { t.Fatalf("load ready snapshot: %v", err) }
-	if got.AllocationState != "ready" { t.Fatalf("allocation state = %q, want ready", got.AllocationState) }
+	if err != nil {
+		t.Fatalf("load ready snapshot: %v", err)
+	}
+	if got.AllocationState != "ready" {
+		t.Fatalf("allocation state = %q, want ready", got.AllocationState)
+	}
 	if _, err := store.DB.Exec("UPDATE jobs SET execution_path=? WHERE id=?",
 		filepath.Join(t.TempDir(), "drifted"), "child-ready"); err != nil {
 		t.Fatalf("tamper Job execution path: %v", err)
