@@ -12,6 +12,8 @@ import (
 	"github.com/thkx/loom/internal/workspacesnapshot"
 )
 
+const maxSnapshotEntriesJSONBytes = 16 << 20
+
 // JobWorkspaceSnapshotEntry is one immutable entry in a Child Job's origin manifest.
 type JobWorkspaceSnapshotEntry struct {
 	Path string `json:"path"`
@@ -62,6 +64,9 @@ func (s *Store) AssignJobWorkspaceSnapshot(snapshot JobWorkspaceSnapshot) error 
 	entriesJSON, err := json.Marshal(snapshot.Entries)
 	if err != nil {
 		return fmt.Errorf("encode snapshot manifest entries: %w", err)
+	}
+	if len(entriesJSON) > maxSnapshotEntriesJSONBytes {
+		return fmt.Errorf("snapshot manifest encoding exceeds %d bytes", maxSnapshotEntriesJSONBytes)
 	}
 	createdAt := snapshot.CreatedAt
 	if createdAt.IsZero() {
@@ -174,6 +179,9 @@ func (s *Store) JobWorkspaceSnapshot(jobID string) (JobWorkspaceSnapshot, error)
 	}
 	if snapshot.ExecutionPath != jobExecutionPath {
 		return JobWorkspaceSnapshot{}, errors.New("Job execution path does not match its immutable snapshot assignment")
+	}
+	if len(entriesJSON) > maxSnapshotEntriesJSONBytes {
+		return JobWorkspaceSnapshot{}, fmt.Errorf("persisted snapshot manifest exceeds %d bytes", maxSnapshotEntriesJSONBytes)
 	}
 	if err := json.Unmarshal([]byte(entriesJSON), &snapshot.Entries); err != nil {
 		return JobWorkspaceSnapshot{}, fmt.Errorf("decode Job workspace snapshot manifest: %w", err)
