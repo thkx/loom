@@ -223,7 +223,6 @@ func TestAssignJobWorkspaceSnapshotRejectsInvalidIdentity(t *testing.T) {
 		"invalid commit":               func(s *JobWorkspaceSnapshot) { s.SourceCommit = "not-a-commit" },
 		"invalid digest":               func(s *JobWorkspaceSnapshot) { s.ManifestDigest = "not-a-digest" },
 		"unsupported manifest version": func(s *JobWorkspaceSnapshot) { s.ManifestVersion = 2 },
-		"empty entries":                func(s *JobWorkspaceSnapshot) { s.Entries = nil },
 		"invalid file mode":            func(s *JobWorkspaceSnapshot) { s.Entries[0].Mode = "120000" },
 		"invalid blob":                 func(s *JobWorkspaceSnapshot) { s.Entries[0].Blob = "invalid" },
 		"Git metadata path":            func(s *JobWorkspaceSnapshot) { s.Entries[0].Path = ".git/config" },
@@ -244,5 +243,30 @@ func TestAssignJobWorkspaceSnapshotRejectsInvalidIdentity(t *testing.T) {
 	path, err := store.JobExecutionPath("child-invalid")
 	if err != nil || path != "" {
 		t.Fatalf("invalid assignment changed execution path to %q, err=%v", path, err)
+	}
+}
+
+
+func TestAssignJobWorkspaceSnapshotAllowsEmptyCommittedTree(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+	if err := store.JobStart("child-empty", "empty tree task", "workspace", "/workspace/parent"); err != nil {
+		t.Fatalf("start child Job: %v", err)
+	}
+	snapshot := snapshotFixture("child-empty", filepath.Join(t.TempDir(), "empty-child"))
+	snapshot.Entries = nil
+	snapshot.ManifestDigest = snapshotEntriesDigest(snapshot.SourceCommit, nil)
+	if err := store.AssignJobWorkspaceSnapshot(snapshot); err != nil {
+		t.Fatalf("assign empty committed tree: %v", err)
+	}
+	got, err := store.JobWorkspaceSnapshot("child-empty")
+	if err != nil {
+		t.Fatalf("load empty committed tree: %v", err)
+	}
+	if len(got.Entries) != 0 || got.ManifestDigest != snapshot.ManifestDigest {
+		t.Fatalf("loaded empty snapshot = %#v", got)
 	}
 }
