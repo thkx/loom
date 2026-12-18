@@ -191,4 +191,3 @@ func (s *Store) JobWorkspaceSnapshot(jobID string) (JobWorkspaceSnapshot, error)
 	snapshot.CreatedAt = time.Unix(createdAt, 0)
 	return snapshot, nil
 }
-
