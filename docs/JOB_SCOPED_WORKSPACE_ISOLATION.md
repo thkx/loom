@@ -1,6 +1,6 @@
 # Job-Scoped Workspace Isolation
 
-Status: design boundary; implementation not yet accepted.
+Status: incremental implementation; isolated execution is not yet wired into Child Job execution.
 
 ## Current behavior
 
@@ -16,6 +16,13 @@ The current path is:
 6. Delegation can run up to four children concurrently by default.
 
 Consequently, distinct Job locks, Sessions, and EventLogs do not isolate filesystem reads or writes. Two children can concurrently write the same path. This is a known limitation, not a guarantee that every task will collide.
+
+## Implemented foundation
+
+- `jobs.execution_path` stores the physical Job execution directory separately from logical `workspace_id` / `workspace_path`.
+- Existing SQLite databases gain the column through the existing additive schema-upgrade path.
+- `SetJobExecutionPath` accepts only absolute, clean paths, is idempotent for the same assignment, and rejects reassignment to a different path. `JobExecutionPath` reads the durable value.
+- This is persistence plumbing only: no allocator creates the directory yet, and Child Jobs do not yet use this field to construct Code/Files tools or an executor. Empty assignments must therefore fail closed at the eventual execution integration point.
 
 ## Required invariants
 
@@ -50,12 +57,13 @@ These constraints mean the first implementation should introduce and test a sing
 
 ## Incremental implementation and acceptance
 
-1. Add durable Job execution-workspace assignment metadata, with schema migration and consistency checks. Preserve logical `workspace_id` / `workspace_path`.
-2. Introduce a narrow factory for constructing code/files tools and an executor rooted at the assigned directory. Keep existing global tools for top-level Jobs.
-3. Allocate/recover the Child Job execution root before exposing the Job to execution. The operation must be idempotent and protected by the Child Job lock.
-4. Add tests for same-path concurrent writes, process restart, repeated allocation, missing/corrupt assignment, and cleanup ownership.
-5. Add an explicit result handoff contract (revision or Artifact references). Parent integration remains an explicit action.
-6. Only after these pass, consider raising the default Child concurrency above one for isolated workspaces.
+1. [x] Add durable Job execution-workspace assignment metadata, with additive schema upgrade and immutable assignment checks. Preserve logical `workspace_id` / `workspace_path`.
+2. [ ] Introduce a narrow factory for constructing Code/Files tools and an executor rooted at the assigned directory. Keep existing global tools for top-level Jobs.
+3. [ ] Allocate/recover the Child Job execution root before exposing the Job to execution. The operation must be idempotent and protected by the Child Job lock.
+4. [ ] Add tests for same-path concurrent writes, process restart, repeated allocation, missing/corrupt assignment, and cleanup ownership.
+5. [ ] Add an explicit result handoff contract (revision or Artifact references). Parent integration remains an explicit action.
+6. [ ] Only after these pass, consider raising the default Child concurrency above one for isolated workspaces.
+
 
 ## Non-goals for the first increment
 
