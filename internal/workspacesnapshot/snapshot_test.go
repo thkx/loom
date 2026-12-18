@@ -24,7 +24,7 @@ func TestBuildCreatesMetadataFreeCommittedSnapshot(t *testing.T) {
 	got, err := Build(context.Background(), root, dest, Limits{})
 	if err != nil { t.Fatal(err) }
 	if got.Manifest.SourceCommit != commit { t.Fatalf("source commit = %q, want %q", got.Manifest.SourceCommit, commit) }
-	if got.Manifest.FileCount != 3 { t.Fatalf("file count = %d, want 2", got.Manifest.FileCount) }
+	if got.Manifest.FileCount != 3 { t.Fatalf("file count = %d, want 3", got.Manifest.FileCount) }
 	if got.Manifest.Digest == "" { t.Fatal("manifest digest is empty") }
 	if _, err := os.Stat(filepath.Join(dest, ".git")); !os.IsNotExist(err) { t.Fatalf("snapshot unexpectedly contains .git: %v", err) }
 	if _, err := os.Stat(filepath.Join(dest, "ignored-secret")); !os.IsNotExist(err) { t.Fatalf("ignored file was copied: %v", err) }
