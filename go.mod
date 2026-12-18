@@ -3,9 +3,9 @@ module github.com/thkx/loom
 go 1.27.3
 
 require (
-	golang.org/x/text v0.14.0
 	github.com/gofrs/flock v0.12.1
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
+	golang.org/x/text v0.14.0
 	modernc.org/sqlite v1.33.1
 	pgregory.net/rapid v1.3.0
 )
