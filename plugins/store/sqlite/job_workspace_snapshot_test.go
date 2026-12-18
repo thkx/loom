@@ -1,6 +1,7 @@
 package sqlite
 
 import (
+	"database/sql"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -323,5 +324,45 @@ func TestMarkJobWorkspaceSnapshotReadyIsIdempotentAndRejectsMissingOrDriftedInte
 	}
 	if err := store.MarkJobWorkspaceSnapshotReady("child-ready"); err == nil {
 		t.Fatal("ready transition accepted a drifted execution path")
+	}
+}
+
+
+func TestEnsureJobWorkspaceColumnsMigratesLegacySnapshotState(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatalf("open legacy database: %v", err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TABLE jobs (id TEXT PRIMARY KEY)`); err != nil {
+		t.Fatalf("create legacy jobs table: %v", err)
+	}
+	if _, err := db.Exec(`CREATE TABLE job_workspace_snapshots (
+		job_id TEXT PRIMARY KEY,
+		execution_path TEXT NOT NULL,
+		source_root TEXT NOT NULL,
+		source_commit TEXT NOT NULL,
+		manifest_version INTEGER NOT NULL,
+		manifest_digest TEXT NOT NULL,
+		entries_json TEXT NOT NULL,
+		created_at INTEGER NOT NULL
+	)`); err != nil {
+		t.Fatalf("create legacy snapshot table: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO job_workspace_snapshots
+		(job_id,execution_path,source_root,source_commit,manifest_version,manifest_digest,entries_json,created_at)
+		VALUES('legacy-job','/child','/parent','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',1,
+		'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb','[]',1)`); err != nil {
+		t.Fatalf("insert legacy snapshot row: %v", err)
+	}
+	if err := ensureJobWorkspaceColumns(db); err != nil {
+		t.Fatalf("upgrade legacy workspace schema: %v", err)
+	}
+	var state string
+	if err := db.QueryRow("SELECT allocation_state FROM job_workspace_snapshots WHERE job_id='legacy-job'").Scan(&state); err != nil {
+		t.Fatalf("read migrated allocation state: %v", err)
+	}
+	if state != "pending" {
+		t.Fatalf("migrated allocation state = %q, want pending", state)
 	}
 }
