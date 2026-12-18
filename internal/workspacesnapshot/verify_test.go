@@ -34,7 +34,7 @@ func TestVerifyMaterializedRejectsContentDrift(t *testing.T) {
 	if err := Materialize(context.Background(), snapshot, destination, Limits{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(destination, "tracked.txt"), []byte("tampered"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(destination, "tracked.txt"), []byte("tampered!"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := VerifyMaterialized(snapshot, destination); err == nil || !strings.Contains(err.Error(), "content does not match") {
