@@ -214,9 +214,9 @@ func TestValidateTreePathRejectsUnsafeNames(t *testing.T) {
 func TestParseTreeRejectsMalformedAndUnsupportedEntries(t *testing.T) {
 	for name, raw := range map[string][]byte{
 		"malformed":    []byte("not-a-tree-entry\x00"),
-		"symlink":      []byte("120000 blob abc\tlink\x00"),
-		"submodule":    []byte("160000 commit abc\tsub\x00"),
-		"git-metadata": []byte("100644 blob abc\t.git/config\x00"),
+		"symlink":      []byte("120000 blob " + strings.Repeat("a", 40) + "\tlink\x00"),
+		"submodule":    []byte("160000 commit " + strings.Repeat("a", 40) + "\tsub\x00"),
+		"git-metadata": []byte("100644 blob " + strings.Repeat("a", 40) + "\t.git/config\x00"),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := parseTree(raw, Limits{}.withDefaults()); err == nil {
