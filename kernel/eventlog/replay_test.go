@@ -525,7 +525,6 @@ func TestReplayRejectsEmptyToolCallIDInModelResponse(t *testing.T) {
 	}
 }
 
-
 func TestReplayCompletedReconciliationLabelsVerificationDetail(t *testing.T) {
 	call := toolCall("completed-call", "publish", `{"item":"release"}`)
 	const detail = "provider dashboard confirms release ID rel-123"
