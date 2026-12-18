@@ -750,3 +750,44 @@ type unsupportedExecForTest struct{}
 func (unsupportedExecForTest) Run(context.Context, string, string, []string) (string, string, error) {
 	return "", "", nil
 }
+
+
+func TestBuildJobScopedToolsBindAllFileOperationsToOneRoot(t *testing.T) {
+	sharedRoot := t.TempDir()
+	jobRoot := t.TempDir()
+	if err := os.WriteFile(filepath.Join(sharedRoot, "parent-only.txt"), []byte("parent"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	tools, err := buildJobScopedTools(&local.Executor{Root: sharedRoot, Timeout: time.Second, MaxOut: 1024}, jobRoot)
+	if err != nil {
+		t.Fatalf("build Job-scoped tools: %v", err)
+	}
+	for _, name := range []string{"read_file", "write_file", "run_command", "list_dir", "stat_path"} {
+		if tools[name] == nil {
+			t.Fatalf("Job-scoped tool %q is missing", name)
+		}
+	}
+
+	if _, err := tools["write_file"].Fn(context.Background(), []byte(`{"path":"child.txt","content":"child"}`)); err != nil {
+		t.Fatalf("write in Job root: %v", err)
+	}
+	got, err := tools["read_file"].Fn(context.Background(), []byte(`{"path":"child.txt"}`))
+	if err != nil || got != "child" {
+		t.Fatalf("read in Job root = %q, %v", got, err)
+	}
+	listing, err := tools["list_dir"].Fn(context.Background(), []byte(`{"path":""}`))
+	if err != nil || !strings.Contains(listing, "child.txt") || strings.Contains(listing, "parent-only.txt") {
+		t.Fatalf("Job root listing crossed workspace roots: %q, %v", listing, err)
+	}
+	stat, err := tools["stat_path"].Fn(context.Background(), []byte(`{"path":"child.txt"}`))
+	if err != nil || !strings.Contains(stat, `"exists":true`) {
+		t.Fatalf("stat in Job root = %q, %v", stat, err)
+	}
+	if _, err := os.Stat(filepath.Join(sharedRoot, "child.txt")); !os.IsNotExist(err) {
+		t.Fatalf("Job write leaked into shared parent root: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(jobRoot, "child.txt")); err != nil || string(got) != "child" {
+		t.Fatalf("Job root file = %q, %v", got, err)
+	}
+}
