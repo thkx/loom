@@ -44,8 +44,8 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"sort"
 	"slices"
+	"sort"
 	"strings"
 	"syscall"
 	"time"
@@ -377,7 +377,6 @@ func buildExecutor(workDir string, sandbox sandboxOpts) (code.Exec, bool) {
 		return nil, false // 不会执行到这里，fatal 已经 os.Exit
 	}
 }
-
 
 // executorForRoot creates a fresh executor instance for a Job while preserving
 // the configured sandbox mode and every security/resource setting. It refuses
