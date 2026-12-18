@@ -748,6 +748,7 @@ func cmdMemoryPurgeWorkspace(args []string) error {
 			return fmt.Errorf("预览 workspace 清理失败: %w", err)
 		}
 		fmt.Fprintf(os.Stderr, "DRY RUN：workspace=%s path=%s；不会删除任何数据。\n", workspaceID, workspacePath)
+		fmt.Fprintln(os.Stderr, "执行 -apply 前必须停止所有使用该数据库的 Loom Worker/进程；purge 不会中止正在运行的 Agent/工具调用，也不会阻止其他进程在清理后重新写入。")
 		fmt.Fprintf(os.Stderr, "可归属数据：jobs=%d steps=%d facts=%d usage=%d decisions=%d legacy_events=%d session_events=%d artifact_refs=%d artifact_blobs=%d delegation_plans=%d delegation_tasks=%d\n",
 			preview.Counts.Jobs, preview.Counts.Steps, preview.Counts.Facts, preview.Counts.Usage,
 			preview.Counts.Decisions, preview.Counts.Events, preview.Counts.SessionEvents,
@@ -763,6 +764,7 @@ func cmdMemoryPurgeWorkspace(args []string) error {
 		return nil
 	}
 
+	fmt.Fprintln(os.Stderr, "警告：正在执行离线 Workspace 清理；请确保没有其他 Loom Worker/进程使用此数据库。")
 	deleted, err := store.ApplyWorkspacePurge(context.Background(), workspaceID)
 	if err != nil {
 		return fmt.Errorf("执行 workspace 清理失败: %w", err)
