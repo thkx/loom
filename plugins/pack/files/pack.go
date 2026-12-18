@@ -23,9 +23,14 @@ func (Pack) Manifest() api.Manifest {
 	return api.Manifest{Name: "pack.files", Version: "0.1.0", API: ">=1.0 <2.0", Kind: "inprocess"}
 }
 
+// Tools builds fresh tool instances bound to this Pack's Root.
+// Call it for each Job instead of sharing tools registered by Setup globally.
+func (p *Pack) Tools() []*api.Tool {
+	return []*api.Tool{p.listDirTool(), p.statTool()}
+}
+
 func (p *Pack) Setup(ctx api.Context) error {
-	tools := []*api.Tool{p.listDirTool(), p.statTool()}
-	for _, t := range tools {
+	for _, t := range p.Tools() {
 		if err := ctx.Provide(api.SlotTool, t.Name, t); err != nil {
 			return err
 		}
