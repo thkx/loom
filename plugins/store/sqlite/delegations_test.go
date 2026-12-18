@@ -1,6 +1,7 @@
 package sqlite
 
 import (
+	"database/sql"
 	"path/filepath"
 	"testing"
 
@@ -685,5 +686,63 @@ func TestJobExecutionPathSurvivesStoreReopen(t *testing.T) {
 	}
 	if got != assigned {
 		t.Fatalf("reopened execution path = %q, want %q", got, assigned)
+	}
+}
+
+
+func TestJobExecutionPathLegacyDatabaseMigration(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "legacy.db")
+	legacy, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open legacy SQLite database: %v", err)
+	}
+	if _, err := legacy.Exec(`CREATE TABLE jobs (
+		id TEXT PRIMARY KEY,
+		task TEXT NOT NULL,
+		status TEXT NOT NULL,
+		workspace_id TEXT NOT NULL DEFAULT '',
+		workspace_path TEXT NOT NULL DEFAULT '',
+		spent REAL DEFAULT 0,
+		error TEXT,
+		result TEXT,
+		created_at INTEGER NOT NULL,
+		ended_at INTEGER
+	)`); err != nil {
+		legacy.Close()
+		t.Fatalf("create legacy jobs table: %v", err)
+	}
+	if _, err := legacy.Exec(`INSERT INTO jobs(id, task, status, workspace_id, workspace_path, created_at)
+		VALUES('legacy-job', 'existing task', 'completed', 'legacy-workspace', '/legacy/workspace', 1)`); err != nil {
+		legacy.Close()
+		t.Fatalf("insert legacy Job: %v", err)
+	}
+	if err := legacy.Close(); err != nil {
+		t.Fatalf("close legacy database: %v", err)
+	}
+
+	store, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("open and migrate legacy database: %v", err)
+	}
+	defer store.Close()
+
+	got, err := store.JobExecutionPath("legacy-job")
+	if err != nil {
+		t.Fatalf("read migrated execution path: %v", err)
+	}
+	if got != "" {
+		t.Fatalf("legacy Job execution path = %q, want empty until explicitly allocated", got)
+	}
+
+	assigned := filepath.Join(t.TempDir(), "legacy-child-execution")
+	if err := store.SetJobExecutionPath("legacy-job", assigned); err != nil {
+		t.Fatalf("assign execution path after migration: %v", err)
+	}
+	got, err = store.JobExecutionPath("legacy-job")
+	if err != nil {
+		t.Fatalf("read assigned execution path after migration: %v", err)
+	}
+	if got != assigned {
+		t.Fatalf("migrated Job execution path = %q, want %q", got, assigned)
 	}
 }
