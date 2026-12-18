@@ -19,6 +19,8 @@ Consequently, distinct Job locks, Sessions, and EventLogs do not isolate filesys
 
 ## Implemented foundation
 
+- The CLI now has `executorForRoot` and `buildJobScopedTools` helpers. They create fresh Local/Docker/Bubblewrap/Seatbelt executor instances and fresh Code/Files tool closures rooted at one supplied directory. Tests verify sandbox configuration preservation, independent mutable Env slices, fail-closed handling of unknown executor types, and that file operations stay under the supplied root.
+- This is a tested construction helper only. It is not injected into `App`, `RunChild` still calls the ordinary `buildAgent`, and no Child directory is allocated or consumed. It does not yet satisfy runtime integration.
 - `jobs.execution_path` stores the physical Job execution directory separately from logical `workspace_id` / `workspace_path`.
 - Existing SQLite databases gain the column through the existing additive schema-upgrade path.
 - `SetJobExecutionPath` accepts only absolute, clean paths, is idempotent for the same assignment, and rejects reassignment to a different path. `JobExecutionPath` reads the durable value.
@@ -70,7 +72,7 @@ These constraints mean the first implementation should introduce and test a sing
 ## Incremental implementation and acceptance
 
 1. [x] Add durable Job execution-workspace assignment metadata, with additive schema upgrade and immutable assignment checks. Preserve logical `workspace_id` / `workspace_path`.
-2. [ ] Introduce a narrow factory for constructing Code/Files tools and an executor rooted at the assigned directory. Keep existing global tools for top-level Jobs.
+2. [~] Add and test the CLI-local Code/Files/Executor construction helper. Remaining: inject a narrow factory into the orchestration App and use it only for Child Jobs; top-level Jobs must keep the existing global tools.
 3. [ ] Allocate/recover the Child Job execution root before exposing the Job to execution. The operation must be idempotent and protected by the Child Job lock.
 4. [ ] Add tests for same-path concurrent writes, process restart, repeated allocation, missing/corrupt assignment, and cleanup ownership.
 5. [ ] Add an explicit result handoff contract (revision or Artifact references). Parent integration remains an explicit action.
