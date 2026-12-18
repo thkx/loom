@@ -326,11 +326,11 @@ func TestBuildAgentWithExtraToolsRejectsGlobalRegistryCollision(t *testing.T) {
 func TestBuildAgentWithExtraToolsCanReplaceAllowlistedToolWithoutChangingContract(t *testing.T) {
 	host := plugin.NewHost()
 	global := &api.Tool{
-		Name:       "read_file",
+		Name:        "read_file",
 		Description: "Read from the shared workspace.",
-		Schema:     `{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}`,
-		Fn:         func(context.Context, json.RawMessage) (string, error) { return "global", nil },
-		Idempotent: true, Declared: true, DefaultAction: api.Allow, ReadOnly: true,
+		Schema:      `{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}`,
+		Fn:          func(context.Context, json.RawMessage) (string, error) { return "global", nil },
+		Idempotent:  true, Declared: true, DefaultAction: api.Allow, ReadOnly: true,
 	}
 	if err := host.Slots.Provide(api.SlotTool, global.Name, global); err != nil {
 		t.Fatalf("register global tool: %v", err)
