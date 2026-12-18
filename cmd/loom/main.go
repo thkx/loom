@@ -45,6 +45,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"sort"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -374,6 +375,50 @@ func buildExecutor(workDir string, sandbox sandboxOpts) (code.Exec, bool) {
 	default:
 		fatal(fmt.Errorf("未知的 -sandbox 取值 %q（可选 local / docker / podman / bwrap / seatbelt）", sandbox.Mode))
 		return nil, false // 不会执行到这里，fatal 已经 os.Exit
+	}
+}
+
+
+// executorForRoot creates a fresh executor instance for a Job while preserving
+// the configured sandbox mode and every security/resource setting. It refuses
+// unknown executor implementations rather than silently falling back to local.
+func executorForRoot(original code.Exec, root string) (code.Exec, error) {
+	if original == nil {
+		return nil, fmt.Errorf("job executor is required")
+	}
+	if !filepath.IsAbs(root) || filepath.Clean(root) != root {
+		return nil, fmt.Errorf("job execution root must be absolute and clean: %q", root)
+	}
+	info, err := os.Stat(root)
+	if err != nil {
+		return nil, fmt.Errorf("inspect job execution root %q: %w", root, err)
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("job execution root is not a directory: %q", root)
+	}
+
+	switch current := original.(type) {
+	case *local.Executor:
+		clone := *current
+		clone.Root = root
+		return &clone, nil
+	case *docker.Executor:
+		clone := *current
+		clone.Root = root
+		clone.Env = slices.Clone(current.Env)
+		return &clone, nil
+	case *bwrap.Executor:
+		clone := *current
+		clone.Root = root
+		clone.Env = slices.Clone(current.Env)
+		return &clone, nil
+	case *seatbelt.Executor:
+		clone := *current
+		clone.Root = root
+		clone.Env = slices.Clone(current.Env)
+		return &clone, nil
+	default:
+		return nil, fmt.Errorf("unsupported executor implementation %T; refusing unsafe Job scoping", original)
 	}
 }
 
