@@ -133,3 +133,24 @@ func runGit(t *testing.T, root string, args ...string) string {
 	if err != nil { t.Fatalf("git %v: %s: %v", args, out, err) }
 	return string(out)
 }
+
+func TestValidateTreePathRejectsUnsafeNames(t *testing.T) {
+	for _, name := range []string{"", "/absolute", "../escape", "a/../escape", "a//b", ".git/config", "a\\\\b"} {
+		t.Run(strings.ReplaceAll(name, "/", "_"), func(t *testing.T) {
+			if err := validateTreePath(name); err == nil { t.Fatalf("validateTreePath(%q) unexpectedly succeeded", name) }
+		})
+	}
+}
+
+func TestParseTreeRejectsMalformedAndUnsupportedEntries(t *testing.T) {
+	for name, raw := range map[string][]byte{
+		"malformed": []byte("not-a-tree-entry\\x00"),
+		"symlink": []byte("120000 blob abc\\tlink\\x00"),
+		"submodule": []byte("160000 commit abc\\tsub\\x00"),
+		"git-metadata": []byte("100644 blob abc\\t.git/config\\x00"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := parseTree(raw, Limits{}.withDefaults()); err == nil { t.Fatal("parseTree unexpectedly succeeded") }
+		})
+	}
+}
