@@ -202,7 +202,7 @@ func TestValidObjectID(t *testing.T) {
 }
 
 func TestValidateTreePathRejectsUnsafeNames(t *testing.T) {
-	for _, name := range []string{"", "/absolute", "../escape", "a/../escape", "a//b", ".git/config", "a\\b"} {
+	for _, name := range []string{"", "/absolute", "../escape", "a/../escape", "a//b", ".git/config", "a\\b", "CON", "nul.txt", "COM1.log", "name:", "trailing.", "trailing ", "combining-e\\u0301"} {
 		t.Run(strings.ReplaceAll(name, "/", "_"), func(t *testing.T) {
 			if err := validateTreePath(name); err == nil {
 				t.Fatalf("validateTreePath(%q) unexpectedly succeeded", name)
@@ -221,6 +221,21 @@ func TestParseTreeRejectsMalformedAndUnsupportedEntries(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			if _, err := parseTree(raw, Limits{}.withDefaults()); err == nil {
 				t.Fatal("parseTree unexpectedly succeeded")
+			}
+		})
+	}
+}
+
+func TestParseTreeRejectsCaseInsensitivePathCollisions(t *testing.T) {
+	oid := strings.Repeat("a", 40)
+	for name, raw := range map[string][]byte{
+		"case-only": []byte("100644 blob " + oid + "\tReadme\x00" + "100644 blob " + oid + "\tREADME\x00"),
+		"file-directory": []byte("100644 blob " + oid + "\tDocs\x00" + "100644 blob " + oid + "\tdocs/readme.txt\x00"),
+		"directory-file": []byte("100644 blob " + oid + "\tdocs/readme.txt\x00" + "100644 blob " + oid + "\tDocs\x00"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := parseTree(raw, Limits{}.withDefaults()); err == nil || !strings.Contains(err.Error(), "collision") {
+				t.Fatalf("parseTree error = %v, want portable path collision", err)
 			}
 		})
 	}
