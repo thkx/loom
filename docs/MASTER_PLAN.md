@@ -2926,6 +2926,25 @@ Validation context: PR #126 code head `251a0dd1168a6d825af5d128e10aad4561aac035`
 
 
 
+
+
+## 6.117 Artifact V4 imported shared-blob reference lifecycle (2026-12-18)
+
+PR #126 adds `TestArtifactArchiveImportPreservesSharedBlobReferenceLifecycle` in commit `1b213b6e014967dd8ad3b7e17cfbb5fdc68504b1`.
+
+- Captures two distinct Artifact refs with identical payload bytes and exports them in one V4 archive.
+- Imports the archive into a different empty Workspace and verifies that the destination contains one deduplicated workspace-scoped blob and both independent refs.
+- Deletes the first imported ref and verifies the shared blob remains; deletes the final ref and verifies the blob is collected.
+- This joins the archive import path with the existing last-reference garbage-collection behavior, ensuring import does not break shared-blob closure or deletion semantics.
+- Test-only change; no production behavior changed.
+
+### Validation state
+
+- PR #126 exact code head: `1b213b6e014967dd8ad3b7e17cfbb5fdc68504b1`; exact-head Standard CI and Host Runtime runs have not appeared at the time of this entry.
+- Prior exact code head `25818acf6851055f75172f1c7e167edd2d4e9ff2` passed Standard CI 9/9 and Host Runtime 2/2. Those results do not validate this newer test.
+- PR #112 documentation head before this entry: `0a935f7451c9760fee8a6259609f864c6d024ee3`; its CI was in progress.
+- No local execution is claimed. Both PRs remain Draft/Open/unmerged on their existing bases; `main` is unchanged.
+
 ## 6.116 Artifact V4 import transaction rollback boundary (2026-12-18)
 
 PR #126 adds `TestImportArtifactArchiveRollsBackAllRowsWhenReferenceInsertFails` in commit `25818acf6851055f75172f1c7e167edd2d4e9ff2`.
