@@ -453,6 +453,18 @@ func (s *Store) JobAgent(id string) (string, error) {
 }
 
 func ensureJobWorkspaceColumns(db *sql.DB) error {
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS job_workspace_snapshots (
+		job_id TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
+		execution_path TEXT NOT NULL,
+		source_root TEXT NOT NULL,
+		source_commit TEXT NOT NULL,
+		manifest_version INTEGER NOT NULL,
+		manifest_digest TEXT NOT NULL,
+		entries_json TEXT NOT NULL,
+		created_at INTEGER NOT NULL
+	)`); err != nil {
+		return fmt.Errorf("create Job workspace snapshot table: %w", err)
+	}
 	for _, column := range []struct {
 		name       string
 		definition string
