@@ -22,41 +22,69 @@ func TestBuildCreatesMetadataFreeCommittedSnapshot(t *testing.T) {
 
 	dest := filepath.Join(filepath.Dir(root), "child-snapshot")
 	got, err := Build(context.Background(), root, dest, Limits{})
-	if err != nil { t.Fatal(err) }
-	if got.Manifest.SourceCommit != commit { t.Fatalf("source commit = %q, want %q", got.Manifest.SourceCommit, commit) }
-	if got.Manifest.FileCount != 3 { t.Fatalf("file count = %d, want 3", got.Manifest.FileCount) }
-	if got.Manifest.Digest == "" { t.Fatal("manifest digest is empty") }
-	if _, err := os.Stat(filepath.Join(dest, ".git")); !os.IsNotExist(err) { t.Fatalf("snapshot unexpectedly contains .git: %v", err) }
-	if _, err := os.Stat(filepath.Join(dest, "ignored-secret")); !os.IsNotExist(err) { t.Fatalf("ignored file was copied: %v", err) }
-	if data, err := os.ReadFile(filepath.Join(dest, "src", "main.go")); err != nil || string(data) != "package main\n" { t.Fatalf("snapshot content = %q, err=%v", data, err) }
-	if got.Manifest.TotalBytes != int64(len("committed")+len("ignored-secret\n")+len("package main\n")) { t.Fatalf("total bytes = %d", got.Manifest.TotalBytes) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Manifest.SourceCommit != commit {
+		t.Fatalf("source commit = %q, want %q", got.Manifest.SourceCommit, commit)
+	}
+	if got.Manifest.FileCount != 3 {
+		t.Fatalf("file count = %d, want 3", got.Manifest.FileCount)
+	}
+	if got.Manifest.Digest == "" {
+		t.Fatal("manifest digest is empty")
+	}
+	if _, err := os.Stat(filepath.Join(dest, ".git")); !os.IsNotExist(err) {
+		t.Fatalf("snapshot unexpectedly contains .git: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dest, "ignored-secret")); !os.IsNotExist(err) {
+		t.Fatalf("ignored file was copied: %v", err)
+	}
+	if data, err := os.ReadFile(filepath.Join(dest, "src", "main.go")); err != nil || string(data) != "package main\n" {
+		t.Fatalf("snapshot content = %q, err=%v", data, err)
+	}
+	if got.Manifest.TotalBytes != int64(len("committed")+len("ignored-secret\n")+len("package main\n")) {
+		t.Fatalf("total bytes = %d", got.Manifest.TotalBytes)
+	}
 }
 
 func TestBuildRejectsDirtyWorkspace(t *testing.T) {
 	for _, change := range []string{"tracked", "untracked"} {
 		t.Run(change, func(t *testing.T) {
 			root := initRepo(t)
-			if change == "tracked" { writeFile(t, filepath.Join(root, "tracked.txt"), "changed") } else { writeFile(t, filepath.Join(root, "new.txt"), "new") }
+			if change == "tracked" {
+				writeFile(t, filepath.Join(root, "tracked.txt"), "changed") } else { writeFile(t, filepath.Join(root, "new.txt"), "new")
+			}
 			dest := filepath.Join(filepath.Dir(root), "child")
-			if _, err := Build(context.Background(), root, dest, Limits{}); err == nil || !strings.Contains(err.Error(), "dirty") { t.Fatalf("Build error = %v, want dirty-workspace error", err) }
-			if _, err := os.Stat(dest); !os.IsNotExist(err) { t.Fatalf("destination should not be created: %v", err) }
+			if _, err := Build(context.Background(), root, dest, Limits{}); err == nil || !strings.Contains(err.Error(), "dirty") {
+				t.Fatalf("Build error = %v, want dirty-workspace error", err)
+			}
+			if _, err := os.Stat(dest); !os.IsNotExist(err) {
+				t.Fatalf("destination should not be created: %v", err)
+			}
 		})
 	}
 }
 
 func TestBuildRejectsSymlink(t *testing.T) {
 	root := initRepo(t)
-	if err := os.Symlink("tracked.txt", filepath.Join(root, "link")); err != nil { t.Fatal(err) }
+	if err := os.Symlink("tracked.txt", filepath.Join(root, "link")); err != nil {
+		t.Fatal(err)
+	}
 	runGit(t, root, "add", "link")
 	runGit(t, root, "commit", "-m", "add symlink")
 	_, err := Build(context.Background(), root, filepath.Join(filepath.Dir(root), "child"), Limits{})
-	if err == nil || !strings.Contains(err.Error(), "symbolic link") { t.Fatalf("Build error = %v, want symlink rejection", err) }
+	if err == nil || !strings.Contains(err.Error(), "symbolic link") {
+		t.Fatalf("Build error = %v, want symlink rejection", err)
+	}
 }
 
 func TestBuildRejectsSubmodule(t *testing.T) {
 	parent := t.TempDir()
 	childRepo := filepath.Join(parent, "subrepo")
-	if err := os.Mkdir(childRepo, 0700); err != nil { t.Fatal(err) }
+	if err := os.Mkdir(childRepo, 0700); err != nil {
+		t.Fatal(err)
+	}
 	runGit(t, childRepo, "init", "-q")
 	runGit(t, childRepo, "config", "user.email", "loom-test@example.invalid")
 	runGit(t, childRepo, "config", "user.name", "Loom Test")
@@ -64,14 +92,18 @@ func TestBuildRejectsSubmodule(t *testing.T) {
 	runGit(t, childRepo, "add", "sub.txt")
 	runGit(t, childRepo, "commit", "-m", "submodule source")
 	root := filepath.Join(parent, "parentrepo")
-	if err := os.Mkdir(root, 0700); err != nil { t.Fatal(err) }
+	if err := os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
 	runGit(t, root, "init", "-q")
 	runGit(t, root, "config", "user.email", "loom-test@example.invalid")
 	runGit(t, root, "config", "user.name", "Loom Test")
 	runGit(t, root, "-c", "protocol.file.allow=always", "submodule", "add", childRepo, "vendor/sub")
 	runGit(t, root, "commit", "-m", "add submodule")
 	_, err := Build(context.Background(), root, filepath.Join(parent, "child"), Limits{})
-	if err == nil || !strings.Contains(err.Error(), "submodule") { t.Fatalf("Build error = %v, want submodule rejection", err) }
+	if err == nil || !strings.Contains(err.Error(), "submodule") {
+		t.Fatalf("Build error = %v, want submodule rejection", err)
+	}
 }
 
 func TestBuildRejectsGitLFSPointer(t *testing.T) {
@@ -81,7 +113,9 @@ func TestBuildRejectsGitLFSPointer(t *testing.T) {
 	runGit(t, root, "add", "large.bin")
 	runGit(t, root, "commit", "-m", "add LFS pointer")
 	_, err := Build(context.Background(), root, filepath.Join(filepath.Dir(root), "child"), Limits{})
-	if err == nil || !strings.Contains(err.Error(), "Git LFS pointer") { t.Fatalf("Build error = %v, want LFS rejection", err) }
+	if err == nil || !strings.Contains(err.Error(), "Git LFS pointer") {
+		t.Fatalf("Build error = %v, want LFS rejection", err)
+	}
 }
 
 func TestBuildEnforcesFileAndTreeLimits(t *testing.T) {
@@ -95,8 +129,12 @@ func TestBuildEnforcesFileAndTreeLimits(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			dest := filepath.Join(filepath.Dir(root), "child-"+name)
-			if _, err := Build(context.Background(), root, dest, limits); err == nil { t.Fatal("Build unexpectedly succeeded") }
-			if _, err := os.Stat(dest); !os.IsNotExist(err) { t.Fatalf("partial destination was not removed: %v", err) }
+			if _, err := Build(context.Background(), root, dest, limits); err == nil {
+				t.Fatal("Build unexpectedly succeeded")
+			}
+			if _, err := os.Stat(dest); !os.IsNotExist(err) {
+				t.Fatalf("partial destination was not removed: %v", err)
+			}
 		})
 	}
 }
@@ -104,13 +142,17 @@ func TestBuildEnforcesFileAndTreeLimits(t *testing.T) {
 func TestBuildRequiresDestinationOutsideWorkspace(t *testing.T) {
 	root := initRepo(t)
 	_, err := Build(context.Background(), root, filepath.Join(root, "child"), Limits{})
-	if err == nil || !strings.Contains(err.Error(), "outside") { t.Fatalf("Build error = %v, want destination-boundary rejection", err) }
+	if err == nil || !strings.Contains(err.Error(), "outside") {
+		t.Fatalf("Build error = %v, want destination-boundary rejection", err)
+	}
 }
 
 func initRepo(t *testing.T) string {
 	t.Helper()
 	root := filepath.Join(t.TempDir(), "repo")
-	if err := os.Mkdir(root, 0700); err != nil { t.Fatal(err) }
+	if err := os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
 	runGit(t, root, "init", "-q")
 	runGit(t, root, "config", "user.email", "loom-test@example.invalid")
 	runGit(t, root, "config", "user.name", "Loom Test")
@@ -122,22 +164,30 @@ func initRepo(t *testing.T) string {
 
 func writeFile(t *testing.T, name, content string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(name), 0700); err != nil { t.Fatal(err) }
-	if err := os.WriteFile(name, []byte(content), 0600); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(filepath.Dir(name), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(name, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func runGit(t *testing.T, root string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
 	out, err := cmd.CombinedOutput()
-	if err != nil { t.Fatalf("git %v: %s: %v", args, out, err) }
+	if err != nil {
+		t.Fatalf("git %v: %s: %v", args, out, err)
+	}
 	return string(out)
 }
 
 func TestValidateTreePathRejectsUnsafeNames(t *testing.T) {
 	for _, name := range []string{"", "/absolute", "../escape", "a/../escape", "a//b", ".git/config", "a\\\\b"} {
 		t.Run(strings.ReplaceAll(name, "/", "_"), func(t *testing.T) {
-			if err := validateTreePath(name); err == nil { t.Fatalf("validateTreePath(%q) unexpectedly succeeded", name) }
+			if err := validateTreePath(name); err == nil {
+				t.Fatalf("validateTreePath(%q) unexpectedly succeeded", name)
+			}
 		})
 	}
 }
@@ -150,7 +200,9 @@ func TestParseTreeRejectsMalformedAndUnsupportedEntries(t *testing.T) {
 		"git-metadata": []byte("100644 blob abc\\t.git/config\\x00"),
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := parseTree(raw, Limits{}.withDefaults()); err == nil { t.Fatal("parseTree unexpectedly succeeded") }
+			if _, err := parseTree(raw, Limits{}.withDefaults()); err == nil {
+				t.Fatal("parseTree unexpectedly succeeded")
+			}
 		})
 	}
 }
