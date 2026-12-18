@@ -78,6 +78,22 @@ The snapshot contract is still not finalized. In particular:
 
 Until those rules and the result-handoff format are tested, automatic Child workspace allocation remains blocked. Do not claim filesystem isolation merely because a distinct directory path has been persisted.
 
+### Narrow V1 snapshot candidate (not yet implemented)
+
+The lowest-risk first slice to prototype is a **committed-tree snapshot with no Git metadata inside the Child root**:
+
+- Require a Git repository whose resolved top-level directory is exactly the configured logical Workspace root.
+- Require `git status --porcelain --untracked-files=all` to be empty. Do not silently omit staged, modified, or ordinary untracked files; the Parent must checkpoint them itself before delegation. Ignored files are not part of the snapshot.
+- Resolve and persist the exact source `HEAD` commit before creating the Child directory. Generate the snapshot from that commit, not by copying the live directory.
+- Exclude all Git metadata from the Child root. Child code tools can read/edit/build/test, but V1 does not promise Git CLI operations inside a Child. Result transfer remains through explicit Artifact refs and Parent review.
+- Fail closed for repositories containing submodules or Git LFS-managed files until their materialization policy is implemented. Reject symlinks in the first prototype rather than risk writing through an escaping link; later support can be added with explicit target-containment tests.
+- Persist both the source commit identity and a digest of the produced snapshot manifest. On recovery, verify the existing Child directory against the persisted identity; never silently regenerate from a newer Parent HEAD.
+- Bound archive bytes, expanded bytes, file count, and per-file size. Reject absolute paths, parent traversal, duplicate paths, hardlinks, devices, and unsupported archive entry types while extracting.
+
+This is intentionally a constrained coding-Child mode, not a universal workspace snapshot solution. It avoids shared writable Git metadata and avoids copying ignored secrets/caches, at the cost of requiring a clean committed Parent tree and not supporting Git commands in Child V1. If that trade-off proves too restrictive in real tasks, revisit an independently owned Git directory with a separately reviewed writable-metadata policy rather than weakening the current read-only `.git` mount.
+
+Before implementation, prototype the snapshot builder against clean/dirty repositories, staged and untracked files, ignored secret/cache files, symlinks, submodules, LFS pointers, malformed/oversized archives, and restart verification. The prototype must prove that no file outside the newly allocated Child root is created or modified.
+
 ## Additional implementation constraints confirmed from source
 
 - `code.Pack` has a narrow command-execution interface (`Run`) and captures its `Root` in file-tool closures. `files.Pack` independently captures its `Root`. Both packs need fresh per-Job instances; changing only the command executor is incomplete.
