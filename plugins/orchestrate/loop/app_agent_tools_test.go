@@ -99,7 +99,7 @@ func TestDelegateTasksToolSchemaIsValidJSON(t *testing.T) {
 	}
 }
 
-func TestResumeDoesNotGiveDelegatedChildParentOnlyTool(t *testing.T) {
+func TestResumeRequiresJobScopedWorkspaceForChild(t *testing.T) {
 	host := plugin.NewHost()
 	for _, name := range []string{"parent", "child"} {
 		if err := host.Slots.Provide(api.SlotAgentDef, name, api.AgentDef{
@@ -149,13 +149,6 @@ func TestResumeDoesNotGiveDelegatedChildParentOnlyTool(t *testing.T) {
 	_, err = app.buildParentAgentFromJob(context.Background(), "child-job")
 	if err == nil || !strings.Contains(err.Error(), "no persisted Job-scoped workspace") {
 		t.Fatalf("expected legacy Child resume to fail closed, got %v", err)
-	}
-	return
-	if _, ok := child.Tools["delegate_tasks"]; ok {
-		t.Fatal("restored child Agent inherited the parent-only delegation tool")
-	}
-	if _, ok := child.Tools["list_agents"]; ok {
-		t.Fatal("restored child Agent inherited the parent-only capability-discovery tool")
 	}
 }
 
