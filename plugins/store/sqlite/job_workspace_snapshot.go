@@ -1,17 +1,13 @@
-package sqlite
-
 import (
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"path"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/thkx/loom/internal/workspacesnapshot"
 )
 
 // JobWorkspaceSnapshotEntry is one immutable entry in a Child Job's origin manifest.
@@ -52,32 +48,14 @@ func (s *Store) AssignJobWorkspaceSnapshot(snapshot JobWorkspaceSnapshot) error 
 	if !filepath.IsAbs(snapshot.SourceRoot) || filepath.Clean(snapshot.SourceRoot) != snapshot.SourceRoot {
 		return fmt.Errorf("snapshot source root must be absolute and clean: %q", snapshot.SourceRoot)
 	}
-	if !validHexIdentity(snapshot.SourceCommit, 40, 64) {
-		return errors.New("snapshot source commit must be a 40- or 64-character hexadecimal Git object ID")
-	}
-	if !validHexIdentity(snapshot.ManifestDigest, 64) {
-		return errors.New("snapshot manifest digest must be a 64-character SHA-256 digest")
-	}
-	if len(snapshot.Entries) == 0 {
-		return errors.New("snapshot manifest entries are required")
-	}
-	seenPaths := make(map[string]struct{}, len(snapshot.Entries))
-	for _, entry := range snapshot.Entries {
-		if entry.Path == "" || path.IsAbs(entry.Path) || path.Clean(entry.Path) != entry.Path ||
-			entry.Path == "." || strings.HasPrefix(entry.Path, "../") ||
-			strings.Contains(entry.Path, "\\") || strings.ContainsRune(entry.Path, 0) ||
-			containsGitMetadataComponent(entry.Path) ||
-			(entry.Mode != "100644" && entry.Mode != "100755") ||
-			!validHexIdentity(entry.Blob, 40, 64) || entry.Size < 0 {
-			return fmt.Errorf("invalid snapshot manifest entry %q", entry.Path)
+	manifestEntries := make([]workspacesnapshot.Entry, len(snapshot.Entries))
+	for i, entry := range snapshot.Entries {
+		manifestEntries[i] = workspacesnapshot.Entry{
+			Path: entry.Path, Mode: entry.Mode, Blob: entry.Blob, Size: entry.Size,
 		}
-		if _, exists := seenPaths[entry.Path]; exists {
-			return fmt.Errorf("duplicate snapshot manifest entry %q", entry.Path)
-		}
-		seenPaths[entry.Path] = struct{}{}
 	}
-	if got := snapshotEntriesDigest(snapshot.SourceCommit, snapshot.Entries); got != snapshot.ManifestDigest {
-		return errors.New("snapshot manifest digest does not match its entries and source commit")
+	if err := workspacesnapshot.ValidateManifest(snapshot.SourceCommit, manifestEntries, snapshot.ManifestDigest); err != nil {
+		return fmt.Errorf("validate Job workspace snapshot manifest: %w", err)
 	}
 	entriesJSON, err := json.Marshal(snapshot.Entries)
 	if err != nil {
@@ -198,43 +176,17 @@ func (s *Store) JobWorkspaceSnapshot(jobID string) (JobWorkspaceSnapshot, error)
 	if err := json.Unmarshal([]byte(entriesJSON), &snapshot.Entries); err != nil {
 		return JobWorkspaceSnapshot{}, fmt.Errorf("decode Job workspace snapshot manifest: %w", err)
 	}
-	if snapshotEntriesDigest(snapshot.SourceCommit, snapshot.Entries) != snapshot.ManifestDigest {
-		return JobWorkspaceSnapshot{}, errors.New("persisted Job workspace snapshot manifest digest mismatch")
+	manifestEntries := make([]workspacesnapshot.Entry, len(snapshot.Entries))
+	for i, entry := range snapshot.Entries {
+		manifestEntries[i] = workspacesnapshot.Entry{
+			Path: entry.Path, Mode: entry.Mode, Blob: entry.Blob, Size: entry.Size,
+		}
+	}
+	if err := workspacesnapshot.ValidateManifest(snapshot.SourceCommit, manifestEntries, snapshot.ManifestDigest); err != nil {
+		return JobWorkspaceSnapshot{}, fmt.Errorf("validate persisted Job workspace snapshot manifest: %w", err)
 	}
 	snapshot.JobID = jobID
 	snapshot.CreatedAt = time.Unix(createdAt, 0)
 	return snapshot, nil
 }
 
-func containsGitMetadataComponent(name string) bool {
-	for _, component := range strings.Split(name, "/") {
-		if component == ".git" {
-			return true
-		}
-	}
-	return false
-}
-
-func snapshotEntriesDigest(commit string, entries []JobWorkspaceSnapshotEntry) string {
-	h := sha256.New()
-	io.WriteString(h, commit)
-	for _, entry := range entries {
-		fmt.Fprintf(h, "\x00%s\x00%s\x00%s\x00%d", entry.Path, entry.Mode, entry.Blob, entry.Size)
-	}
-	return hex.EncodeToString(h.Sum(nil))
-}
-
-func validHexIdentity(value string, lengths ...int) bool {
-	validLength := false
-	for _, length := range lengths {
-		if len(value) == length {
-			validLength = true
-			break
-		}
-	}
-	if !validLength {
-		return false
-	}
-	_, err := hex.DecodeString(value)
-	return err == nil
-}
