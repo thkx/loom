@@ -206,25 +206,27 @@ func gitOutputLimited(ctx context.Context, root string, maxBytes int64, args ...
 }
 
 type cappedBuffer struct {
-	bytes.Buffer
+	dst   *bytes.Buffer
 	limit int64
 }
 
 func (b *cappedBuffer) Write(p []byte) (int, error) {
-	remaining := b.limit - int64(b.Len())
-	if remaining <= 0 { return 0, fmt.Errorf("command output exceeds %d-byte limit", b.limit) }
+	remaining := b.limit - int64(b.dst.Len())
+	if remaining <= 0 {
+		return 0, fmt.Errorf("command output exceeds %d-byte limit", b.limit)
+	}
 	if int64(len(p)) > remaining {
-		n, _ := b.Buffer.Write(p[:remaining])
+		n, _ := b.dst.Write(p[:remaining])
 		return n, fmt.Errorf("command output exceeds %d-byte limit", b.limit)
 	}
-	return b.Buffer.Write(p)
+	return b.dst.Write(p)
 }
 
 func runGitOutput(ctx context.Context, root string, maxBytes int64, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", root}, args...)...)
 	stdout := &bytes.Buffer{}
 	if maxBytes > 0 {
-		cmd.Stdout = &cappedBuffer{Buffer: stdout, limit: maxBytes}
+		cmd.Stdout = &cappedBuffer{dst: stdout, limit: maxBytes}
 	} else {
 		cmd.Stdout = stdout
 	}
