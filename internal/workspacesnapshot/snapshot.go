@@ -357,6 +357,12 @@ func manifestDigest(commit string, entries []Entry) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+// ManifestDigest returns the stable SHA-256 identity for a source commit and
+// its ordered manifest entries. Call ValidateManifest before trusting it.
+func ManifestDigest(commit string, entries []Entry) string {
+	return manifestDigest(commit, entries)
+}
+
 // ValidateManifest checks the portable file-path, Git object, mode, size, and
 // digest invariants for a persisted snapshot manifest. It is shared by snapshot
 // construction and durable-store boundaries so those rules cannot drift.
