@@ -328,7 +328,7 @@ func TestBuildAgentWithExtraToolsCanReplaceAllowlistedToolWithoutChangingContrac
 	host := plugin.NewHost()
 	global := &api.Tool{
 		Name: "read_file", Description: "Read from the shared workspace.",
-		Schema: `{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}`,
+		Schema: `{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}`,
 		Fn: func(context.Context, json.RawMessage) (string, error) { return "global", nil },
 		Idempotent: true, Declared: true, DefaultAction: api.Allow, ReadOnly: true,
 	}
@@ -373,7 +373,7 @@ func TestBuildAgentWithExtraToolsRejectsSecurityContractChangeOnOverride(t *test
 	host := plugin.NewHost()
 	global := &api.Tool{
 		Name: "read_file",
-		Schema: `{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}`,
+		Schema: `{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}`,
 		Fn: func(context.Context, json.RawMessage) (string, error) { return "global", nil },
 		Idempotent: true, Declared: true, DefaultAction: api.Allow, ReadOnly: true,
 	}
