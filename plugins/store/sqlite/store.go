@@ -461,9 +461,13 @@ func ensureJobWorkspaceColumns(db *sql.DB) error {
 		manifest_version INTEGER NOT NULL,
 		manifest_digest TEXT NOT NULL,
 		entries_json TEXT NOT NULL,
+		allocation_state TEXT NOT NULL DEFAULT 'pending' CHECK (allocation_state IN ('pending','ready')),
 		created_at INTEGER NOT NULL
 	)`); err != nil {
 		return fmt.Errorf("create Job workspace snapshot table: %w", err)
+	}
+	if err := ensureColumn(db, "job_workspace_snapshots", "allocation_state", "TEXT NOT NULL DEFAULT 'pending' CHECK (allocation_state IN ('pending','ready'))"); err != nil {
+		return fmt.Errorf("upgrade Job workspace allocation state: %w", err)
 	}
 	for _, column := range []struct {
 		name       string
