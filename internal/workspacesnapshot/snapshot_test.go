@@ -288,3 +288,39 @@ func TestCappedBufferRetainsOnlyLimit(t *testing.T) {
 		t.Fatalf("retained output = %q, want %q", got, "1234")
 	}
 }
+
+
+func TestValidateManifestSharesSnapshotPathAndDigestRules(t *testing.T) {
+	commit := strings.Repeat("a", 40)
+	blob := strings.Repeat("b", 40)
+	entries := []Entry{{Path: "src/main.go", Mode: "100644", Blob: blob, Size: 12}}
+	digest := manifestDigest(commit, entries)
+	if err := ValidateManifest(commit, entries, digest); err != nil {
+		t.Fatalf("ValidateManifest rejected a valid manifest: %v", err)
+	}
+	if err := ValidateManifest(commit, nil, manifestDigest(commit, nil)); err != nil {
+		t.Fatalf("ValidateManifest rejected an empty committed tree: %v", err)
+	}
+
+	tests := map[string][]Entry{
+		"case-fold alias": {
+			{Path: "Docs/a.txt", Mode: "100644", Blob: blob, Size: 1},
+			{Path: "docs/b.txt", Mode: "100644", Blob: blob, Size: 1},
+		},
+		"unsafe path": {{Path: "../escape", Mode: "100644", Blob: blob, Size: 1}},
+		"unsupported mode": {{Path: "file", Mode: "120000", Blob: blob, Size: 1}},
+		"invalid blob": {{Path: "file", Mode: "100644", Blob: "not-an-object", Size: 1}},
+		"negative size": {{Path: "file", Mode: "100644", Blob: blob, Size: -1}},
+		"oversized file": {{Path: "file", Mode: "100644", Blob: blob, Size: 32<<20 + 1}},
+	}
+	for name, invalidEntries := range tests {
+		t.Run(name, func(t *testing.T) {
+			if err := ValidateManifest(commit, invalidEntries, manifestDigest(commit, invalidEntries)); err == nil {
+				t.Fatal("ValidateManifest accepted invalid manifest entries")
+			}
+		})
+	}
+	if err := ValidateManifest(commit, entries, strings.Repeat("0", 64)); err == nil {
+		t.Fatal("ValidateManifest accepted a mismatched digest")
+	}
+}
