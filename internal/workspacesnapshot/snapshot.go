@@ -134,6 +134,12 @@ func Build(ctx context.Context, workspaceRoot, destination string, limits Limits
 		if closeErr != nil { return result, fmt.Errorf("close snapshot file %q: %w", entry.Path, closeErr) }
 		total += entry.Size
 	}
+	finalStatus, err := gitOutput(ctx, root, "status", "--porcelain=v1", "--untracked-files=all")
+	if err != nil { return result, fmt.Errorf("recheck source worktree: %w", err) }
+	if len(finalStatus) != 0 { return result, errors.New("workspace changed while snapshot was being built") }
+	finalHead, err := gitOutput(ctx, root, "rev-parse", "--verify", "HEAD^{commit}")
+	if err != nil { return result, fmt.Errorf("recheck source commit: %w", err) }
+	if strings.TrimSpace(string(finalHead)) != commit { return result, errors.New("source HEAD changed while snapshot was being built") }
 	digest := manifestDigest(commit, entries)
 	result = Snapshot{Manifest: Manifest{SourceRoot: root, SourceCommit: commit, Digest: digest, FileCount: len(entries), TotalBytes: total}, Entries: entries}
 	cleanup = false
@@ -177,7 +183,7 @@ func validateTreePath(name string) error {
 		return fmt.Errorf("unsafe Git tree path %q", name)
 	}
 	for _, part := range strings.Split(name, "/") {
-		if part == "" || part == "." || part == ".." { return fmt.Errorf("unsafe Git tree path %q", name) }
+		if part == "" || part == "." || part == ".." || part == ".git" { return fmt.Errorf("unsafe Git tree path %q", name) }
 	}
 	return nil
 }
