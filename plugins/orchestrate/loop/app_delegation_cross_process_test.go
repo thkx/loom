@@ -473,6 +473,9 @@ func newRecoveryTestApp(t *testing.T, store *sqlite.Store, lock coord.Locker, mo
 	}
 	return &recoveryTestHarness{App: &App{
 		Host: recoveryTestHost(t), Router: llm, Store: store, EventLog: store, JobLock: lock,
+		BuildChildTools: func(context.Context, string, string, string) (map[string]*api.Tool, error) {
+			return map[string]*api.Tool{}, nil
+		},
 		Gate: perm.NewGate(perm.PersonalIdentity()), Sess: session.NewRegistry(),
 	}, modelCalls: &modelCalls}, server
 }
@@ -481,7 +484,7 @@ func (a *recoveryTestHarness) callCount() int { return *a.modelCalls }
 
 func seedUnknownToolOutcomeForProcessRecovery(t *testing.T, store *sqlite.Store, markerPath string) {
 	t.Helper()
-	if err := store.JobStart("parent-job", "recover delegated work", "", ""); err != nil {
+	if err := store.JobStart("parent-job", "recover delegated work", "recovery-workspace", os.TempDir()); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.SetJobAgent("parent-job", "parent"); err != nil {
@@ -500,6 +503,9 @@ func seedUnknownToolOutcomeForProcessRecovery(t *testing.T, store *sqlite.Store,
 		t.Fatal(err)
 	}
 	if err := store.SetJobAgent("child-job", "worker"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetJobExecutionPath("child-job", filepath.Join(os.TempDir(), "loom-recovery-child-workspace")); err != nil {
 		t.Fatal(err)
 	}
 
