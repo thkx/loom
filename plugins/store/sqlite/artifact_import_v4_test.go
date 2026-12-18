@@ -89,6 +89,27 @@ func TestImportArtifactArchiveRoundTripsIntoRemappedWorkspace(t *testing.T) {
 	if refCount != 1 || projectionCount != 1 {
 		t.Fatalf("ref/projection counts = %d/%d", refCount, projectionCount)
 	}
+
+	// Import restores authoritative bytes and provenance only. It must not
+	// silently opt imported artifacts into Memory indexing or create derived
+	// artifact projections/FTS postings.
+	var policyRows, artifactProjectionRows, artifactFTSHits int
+	if err := destination.DB.QueryRow(`SELECT COUNT(*) FROM artifact_memory_index_policy
+		WHERE workspace_id=?`, "destination-ws").Scan(&policyRows); err != nil {
+		t.Fatal(err)
+	}
+	if err := destination.DB.QueryRow(`SELECT COUNT(*) FROM artifact_memory_search_projection
+		WHERE workspace_id=?`, "destination-ws").Scan(&artifactProjectionRows); err != nil {
+		t.Fatal(err)
+	}
+	if err := destination.DB.QueryRow(`SELECT COUNT(*) FROM artifact_memory_search_fts
+		WHERE artifact_memory_search_fts MATCH ?`, "blob-payload").Scan(&artifactFTSHits); err != nil {
+		t.Fatal(err)
+	}
+	if policyRows != 0 || artifactProjectionRows != 0 || artifactFTSHits != 0 {
+		t.Fatalf("import must leave Artifact Memory indexing default-off: policies=%d projections=%d FTS hits=%d",
+			policyRows, artifactProjectionRows, artifactFTSHits)
+	}
 }
 
 func TestImportArtifactArchiveRejectsInvalidBlobBeforeDestinationMutation(t *testing.T) {
