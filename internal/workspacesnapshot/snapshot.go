@@ -216,11 +216,11 @@ func (b *cappedBuffer) Write(p []byte) (int, error) {
 
 func runGitOutput(ctx context.Context, root string, maxBytes int64, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", root}, args...)...)
-	var stdout bytes.Buffer
+	stdout := &bytes.Buffer{}
 	if maxBytes > 0 {
 		cmd.Stdout = &cappedBuffer{Buffer: stdout, limit: maxBytes}
 	} else {
-		cmd.Stdout = &stdout
+		cmd.Stdout = stdout
 	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
