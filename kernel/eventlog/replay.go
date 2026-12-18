@@ -182,7 +182,7 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			switch p.Resolution {
 			case "completed":
 				delete(pending.notExecuted, p.ID)
-				pending.results[p.ID] = p.Detail
+				pending.results[p.ID] = "operator verified that the external side effect completed; the original tool output is unavailable. Verification detail (not the original tool output): " + p.Detail
 			case "not_executed":
 				delete(pending.results, p.ID)
 				pending.notExecuted[p.ID] = "operator verified that no external side effect occurred: " + p.Detail + "; it is safe to reconsider this tool call"
