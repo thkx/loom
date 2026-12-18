@@ -1,11 +1,14 @@
 package sqlite
 
 import (
+	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -58,11 +61,22 @@ func (s *Store) AssignJobWorkspaceSnapshot(snapshot JobWorkspaceSnapshot) error 
 	if len(snapshot.Entries) == 0 {
 		return errors.New("snapshot manifest entries are required")
 	}
+	seenPaths := make(map[string]struct{}, len(snapshot.Entries))
 	for _, entry := range snapshot.Entries {
-		if entry.Path == "" || (entry.Mode != "100644" && entry.Mode != "100755") ||
+		if entry.Path == "" || path.IsAbs(entry.Path) || path.Clean(entry.Path) != entry.Path ||
+			entry.Path == "." || strings.HasPrefix(entry.Path, "../") ||
+			strings.Contains(entry.Path, "\\") || strings.ContainsRune(entry.Path, 0) ||
+			(entry.Mode != "100644" && entry.Mode != "100755") ||
 			!validHexIdentity(entry.Blob, 40, 64) || entry.Size < 0 {
 			return fmt.Errorf("invalid snapshot manifest entry %q", entry.Path)
 		}
+		if _, exists := seenPaths[entry.Path]; exists {
+			return fmt.Errorf("duplicate snapshot manifest entry %q", entry.Path)
+		}
+		seenPaths[entry.Path] = struct{}{}
+	}
+	if got := snapshotEntriesDigest(snapshot.SourceCommit, snapshot.Entries); got != snapshot.ManifestDigest {
+		return errors.New("snapshot manifest digest does not match its entries and source commit")
 	}
 	entriesJSON, err := json.Marshal(snapshot.Entries)
 	if err != nil {
@@ -78,6 +92,21 @@ func (s *Store) AssignJobWorkspaceSnapshot(snapshot JobWorkspaceSnapshot) error 
 		return fmt.Errorf("begin Job workspace snapshot assignment: %w", err)
 	}
 	defer tx.Rollback()
+
+	// Acquire SQLite's writer reservation before reading the current assignment.
+	// This serializes concurrent first-time allocators instead of allowing both
+	// deferred transactions to observe an empty snapshot row.
+	lockResult, err := tx.Exec("UPDATE jobs SET execution_path=execution_path WHERE id=?", snapshot.JobID)
+	if err != nil {
+		return fmt.Errorf("lock Job workspace snapshot assignment: %w", err)
+	}
+	locked, err := lockResult.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("inspect Job workspace snapshot lock: %w", err)
+	}
+	if locked == 0 {
+		return fmt.Errorf("Job %s does not exist", snapshot.JobID)
+	}
 
 	var existing JobWorkspaceSnapshot
 	var existingEntries string
@@ -160,6 +189,15 @@ func (s *Store) JobWorkspaceSnapshot(jobID string) (JobWorkspaceSnapshot, error)
 	snapshot.JobID = jobID
 	snapshot.CreatedAt = time.Unix(createdAt, 0)
 	return snapshot, nil
+}
+
+func snapshotEntriesDigest(commit string, entries []JobWorkspaceSnapshotEntry) string {
+	h := sha256.New()
+	io.WriteString(h, commit)
+	for _, entry := range entries {
+		fmt.Fprintf(h, "\x00%s\x00%s\x00%s\x00%d", entry.Path, entry.Mode, entry.Blob, entry.Size)
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 func validHexIdentity(value string, lengths ...int) bool {
