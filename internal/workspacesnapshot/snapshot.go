@@ -322,6 +322,18 @@ func inspectCommitTree(ctx context.Context, root, commit string, limits Limits) 
 			return nil, 0, errors.New("snapshot exceeds total expanded-byte limit")
 		}
 		entries[i].Size = size
+		// Git LFS pointer files are small text blobs. Detect them during
+		// inspection so unsupported content is rejected before an allocator
+		// persists an intent that can never be materialized.
+		if size <= 1024 {
+			blob, err := gitOutputLimited(ctx, root, size, "cat-file", "blob", entries[i].Blob)
+			if err != nil {
+				return nil, 0, fmt.Errorf("inspect Git blob %s: %w", entries[i].Blob, err)
+			}
+			if bytes.HasPrefix(blob, []byte(lfsPointerPrefix)) {
+				return nil, 0, fmt.Errorf("Git LFS pointer detected at %q; LFS materialization is not supported", entries[i].Path)
+			}
+		}
 		total += size
 	}
 	return entries, total, nil
