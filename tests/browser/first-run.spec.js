@@ -1,5 +1,5 @@
 const { test, expect } = require("@playwright/test");
-const { spawn } = require("node:child_process");
+const { spawn, execFileSync } = require("node:child_process");
 const { createServer } = require("node:http");
 const { mkdtemp, mkdir, rm } = require("node:fs/promises");
 const { tmpdir } = require("node:os");
@@ -51,6 +51,10 @@ test.beforeAll(async () => {
   const configHome = path.join(root, "config");
   await mkdir(workspace, { recursive: true });
   await mkdir(configHome, { recursive: true });
+  execFileSync("git", ["init", "-q"], { cwd: workspace });
+  execFileSync("git", ["config", "user.name", "Loom Browser Tests"], { cwd: workspace });
+  execFileSync("git", ["config", "user.email", "loom-browser-tests@example.invalid"], { cwd: workspace });
+  execFileSync("git", ["-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "Initialize browser test workspace"], { cwd: workspace });
 
   provider = createServer(async (req, res) => {
     providerRequests++;
