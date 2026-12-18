@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/text/cases"
 	"golang.org/x/text/unicode/norm"
@@ -284,6 +285,9 @@ func validObjectID(value string) bool {
 }
 
 func validateTreePath(name string) error {
+	if !utf8.ValidString(name) {
+		return fmt.Errorf("non-portable Git tree path %q: invalid UTF-8", name)
+	}
 	if name == "" || strings.ContainsRune(name, '\\') || strings.HasPrefix(name, "/") || path.IsAbs(name) || path.Clean(name) != name || name == "." || name == ".." || strings.HasPrefix(name, "../") {
 		return fmt.Errorf("unsafe Git tree path %q", name)
 	}
