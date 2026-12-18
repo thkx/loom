@@ -53,7 +53,9 @@ func TestBuildRejectsDirtyWorkspace(t *testing.T) {
 		t.Run(change, func(t *testing.T) {
 			root := initRepo(t)
 			if change == "tracked" {
-				writeFile(t, filepath.Join(root, "tracked.txt"), "changed") } else { writeFile(t, filepath.Join(root, "new.txt"), "new")
+				writeFile(t, filepath.Join(root, "tracked.txt"), "changed")
+			} else {
+				writeFile(t, filepath.Join(root, "new.txt"), "new")
 			}
 			dest := filepath.Join(filepath.Dir(root), "child")
 			if _, err := Build(context.Background(), root, dest, Limits{}); err == nil || !strings.Contains(err.Error(), "dirty") {
@@ -183,7 +185,7 @@ func runGit(t *testing.T, root string, args ...string) string {
 }
 
 func TestValidateTreePathRejectsUnsafeNames(t *testing.T) {
-	for _, name := range []string{"", "/absolute", "../escape", "a/../escape", "a//b", ".git/config", "a\\\\b"} {
+	for _, name := range []string{"", "/absolute", "../escape", "a/../escape", "a//b", ".git/config", "a\\b"} {
 		t.Run(strings.ReplaceAll(name, "/", "_"), func(t *testing.T) {
 			if err := validateTreePath(name); err == nil {
 				t.Fatalf("validateTreePath(%q) unexpectedly succeeded", name)
@@ -194,10 +196,10 @@ func TestValidateTreePathRejectsUnsafeNames(t *testing.T) {
 
 func TestParseTreeRejectsMalformedAndUnsupportedEntries(t *testing.T) {
 	for name, raw := range map[string][]byte{
-		"malformed": []byte("not-a-tree-entry\\x00"),
-		"symlink": []byte("120000 blob abc\\tlink\\x00"),
-		"submodule": []byte("160000 commit abc\\tsub\\x00"),
-		"git-metadata": []byte("100644 blob abc\\t.git/config\\x00"),
+		"malformed":    []byte("not-a-tree-entry\x00"),
+		"symlink":      []byte("120000 blob abc\tlink\x00"),
+		"submodule":    []byte("160000 commit abc\tsub\x00"),
+		"git-metadata": []byte("100644 blob abc\t.git/config\x00"),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := parseTree(raw, Limits{}.withDefaults()); err == nil {
