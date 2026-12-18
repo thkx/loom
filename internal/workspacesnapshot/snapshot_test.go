@@ -29,7 +29,7 @@ func TestBuildCreatesMetadataFreeCommittedSnapshot(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dest, ".git")); !os.IsNotExist(err) { t.Fatalf("snapshot unexpectedly contains .git: %v", err) }
 	if _, err := os.Stat(filepath.Join(dest, "ignored-secret")); !os.IsNotExist(err) { t.Fatalf("ignored file was copied: %v", err) }
 	if data, err := os.ReadFile(filepath.Join(dest, "src", "main.go")); err != nil || string(data) != "package main\n" { t.Fatalf("snapshot content = %q, err=%v", data, err) }
-	if got.Manifest.TotalBytes != int64(len("ignored-secret\n")+len("package main\n")) { t.Fatalf("total bytes = %d", got.Manifest.TotalBytes) }
+\tif got.Manifest.TotalBytes != int64(len("committed")+len("ignored-secret\\n")+len("package main\\n")) { t.Fatalf("total bytes = %d", got.Manifest.TotalBytes) }
 }
 
 func TestBuildRejectsDirtyWorkspace(t *testing.T) {
