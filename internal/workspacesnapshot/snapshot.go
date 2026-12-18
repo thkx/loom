@@ -411,7 +411,6 @@ func ValidateManifest(commit string, entries []Entry, digest string) error {
 	return nil
 }
 
-
 func gitOutput(ctx context.Context, root string, args ...string) ([]byte, error) {
 	return runGitOutput(ctx, root, maxGitMetadataOutput, args...)
 }
