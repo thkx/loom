@@ -3,6 +3,7 @@ package jobworkspace
 
 import (
 	"context"
+	"database/sql"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -55,13 +56,8 @@ func (a *Allocator) Allocate(ctx context.Context, jobID, sourceRoot string) (str
 	staging := filepath.Join(jobDir, "workspace.staging")
 
 	persisted, err := a.Store.JobWorkspaceSnapshot(jobID)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		// SQLite returns sql.ErrNoRows for a missing assignment. Avoid coupling
-		// the allocator to a concrete driver error string: inspect via errors.Is
-		// after the standard database/sql sentinel below.
-		if !errors.Is(err, errNoSnapshot) {
-			return "", fmt.Errorf("load Child Job workspace allocation: %w", err)
-		}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("load Child Job workspace allocation: %w", err)
 	}
 	if err == nil {
 		if persisted.ExecutionPath != final {
