@@ -229,7 +229,7 @@ func TestParseTreeRejectsMalformedAndUnsupportedEntries(t *testing.T) {
 func TestParseTreeRejectsCaseInsensitivePathCollisions(t *testing.T) {
 	oid := strings.Repeat("a", 40)
 	for name, raw := range map[string][]byte{
-		"case-only": []byte("100644 blob " + oid + "\tReadme\x00" + "100644 blob " + oid + "\tREADME\x00"),
+		"case-only":      []byte("100644 blob " + oid + "\tReadme\x00" + "100644 blob " + oid + "\tREADME\x00"),
 		"file-directory": []byte("100644 blob " + oid + "\tDocs\x00" + "100644 blob " + oid + "\tdocs/readme.txt\x00"),
 		"directory-file": []byte("100644 blob " + oid + "\tdocs/readme.txt\x00" + "100644 blob " + oid + "\tDocs\x00"),
 	} {
