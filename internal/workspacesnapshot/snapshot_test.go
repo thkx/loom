@@ -331,7 +331,7 @@ func TestValidateManifestEnforcesAggregateSizeLimit(t *testing.T) {
 		entries[i] = Entry{
 			Path: fmt.Sprintf("file-%02d.bin", i),
 			Mode: "100644",
-			Blob: strings.Repeat(string(rune('a'+i)), 40),
+			Blob: strings.Repeat(string("0123456789abcdef"[i%16]), 40),
 			Size: maxSnapshotFileBytes,
 		}
 	}
