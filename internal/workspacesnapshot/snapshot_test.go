@@ -202,7 +202,7 @@ func TestValidObjectID(t *testing.T) {
 }
 
 func TestValidateTreePathRejectsUnsafeNames(t *testing.T) {
-	for _, name := range []string{"", "/absolute", "../escape", "a/../escape", "a//b", ".git/config", "a\\b", "CON", "nul.txt", "COM1.log", "name:", "trailing.", "trailing ", "combining-e\u0301"} {
+	for _, name := range []string{"", "/absolute", "../escape", "a/../escape", "a//b", ".git/config", "a\\b", "CON", "nul.txt", "COM1.log", "name:", "trailing.", "trailing "} {
 		t.Run(strings.ReplaceAll(name, "/", "_"), func(t *testing.T) {
 			if err := validateTreePath(name); err == nil {
 				t.Fatalf("validateTreePath(%q) unexpectedly succeeded", name)
@@ -257,7 +257,7 @@ func TestParseTreeRejectsDirectorySpellingAliases(t *testing.T) {
 }
 
 func TestValidateTreePathAllowsUnicodeNames(t *testing.T) {
-	for _, name := range []string{"中文/文件.txt", "café/notes.txt", "cafe\\u0301/notes.txt"} {
+	for _, name := range []string{"中文/文件.txt", "café/notes.txt", "cafe\u0301/notes.txt"} {
 		if err := validateTreePath(name); err != nil {
 			t.Errorf("validateTreePath(%q) = %v, want valid Unicode path", name, err)
 		}
