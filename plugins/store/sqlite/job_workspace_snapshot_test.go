@@ -256,7 +256,6 @@ func TestAssignJobWorkspaceSnapshotRejectsInvalidIdentity(t *testing.T) {
 	}
 }
 
-
 func TestAssignJobWorkspaceSnapshotAllowsEmptyCommittedTree(t *testing.T) {
 	store, err := Open(":memory:")
 	if err != nil {
