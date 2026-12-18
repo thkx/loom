@@ -241,6 +241,29 @@ func TestParseTreeRejectsCaseInsensitivePathCollisions(t *testing.T) {
 	}
 }
 
+func TestParseTreeRejectsDirectorySpellingAliases(t *testing.T) {
+	oid := strings.Repeat("a", 40)
+	for name, raw := range map[string][]byte{
+		"directory-case-alias": []byte("100644 blob " + oid + "\\tDocs/a.txt\\x00" + "100644 blob " + oid + "\\tdocs/b.txt\\x00"),
+		"unicode-canonical-alias": []byte("100644 blob " + oid + "\\tcafé/a.txt\\x00" + "100644 blob " + oid + "\\tcafe\\u0301/b.txt\\x00"),
+		"unicode-case-fold-alias": []byte("100644 blob " + oid + "\\tStraße/a.txt\\x00" + "100644 blob " + oid + "\\tSTRASSE/b.txt\\x00"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := parseTree(raw, Limits{}.withDefaults()); err == nil || !strings.Contains(err.Error(), "collision") {
+				t.Fatalf("parseTree error = %v, want normalized path collision", err)
+			}
+		})
+	}
+}
+
+func TestValidateTreePathAllowsUnicodeNames(t *testing.T) {
+	for _, name := range []string{"中文/文件.txt", "café/notes.txt", "cafe\\u0301/notes.txt"} {
+		if err := validateTreePath(name); err != nil {
+			t.Errorf("validateTreePath(%q) = %v, want valid Unicode path", name, err)
+		}
+	}
+}
+
 func TestGitOutputCapsStdout(t *testing.T) {
 	root := initRepo(t)
 	if _, err := runGitOutput(context.Background(), root, 8, "config", "--list"); err == nil || !strings.Contains(err.Error(), "output exceeds 8-byte limit") {
