@@ -214,6 +214,9 @@ func Build(ctx context.Context, workspaceRoot, destination string, limits Limits
 		return result, errors.New("source HEAD changed while snapshot was being built")
 	}
 	digest := manifestDigest(commit, entries)
+	if err := ValidateManifest(commit, entries, digest); err != nil {
+		return result, fmt.Errorf("validate completed snapshot manifest: %w", err)
+	}
 	result = Snapshot{Manifest: Manifest{SourceRoot: root, SourceCommit: commit, Digest: digest, FileCount: len(entries), TotalBytes: total}, Entries: entries}
 	cleanup = false
 	return result, nil
