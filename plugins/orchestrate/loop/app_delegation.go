@@ -272,7 +272,22 @@ func (e delegatedChildExecutor) RunChild(ctx context.Context, execution delegati
 		return delegation.Report{}, fmt.Errorf("persist child Agent identity: %w", err)
 	}
 
-	agent, err := a.buildAgent(execution.Task.Agent, execution.ChildJobID)
+	var agent *session.Agent
+	if a.BuildChildTools != nil {
+		_, parentWorkspaceRoot, err := a.Store.JobWorkspace(execution.ChildJobID)
+		if err != nil {
+			return delegation.Report{}, fmt.Errorf("load Child parent workspace identity: %w", err)
+		}
+		extraTools, err := a.BuildChildTools(childCtx, execution.ChildJobID, parentWorkspaceRoot)
+		if err != nil {
+			return delegation.Report{}, fmt.Errorf("allocate Child execution tools: %w", err)
+		}
+		agent, err = a.buildAgentWithExtraTools(execution.Task.Agent, execution.ChildJobID, extraTools)
+	} else {
+		// Non-CLI embedders and focused unit tests may omit the optional host
+		// factory. The production CLI always injects it before exposing delegation.
+		agent, err = a.buildAgent(execution.Task.Agent, execution.ChildJobID)
+	}
 	if err != nil {
 		return delegation.Report{}, err
 	}
