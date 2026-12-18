@@ -601,3 +601,57 @@ func TestOpenEnforcesDelegationTaskForeignKey(t *testing.T) {
 		t.Fatal("delegation task without its parent plan was accepted")
 	}
 }
+
+
+func TestJobExecutionPathAssignmentIsImmutableAndIdempotent(t *testing.T) {
+	store := openDelegationStore(t)
+	startDelegationParent(t, store, "parent-execution-path")
+
+	assigned := filepath.Join(t.TempDir(), "child-execution")
+	if err := store.SetJobExecutionPath("parent-execution-path", assigned); err != nil {
+		t.Fatalf("assign execution path: %v", err)
+	}
+	if err := store.SetJobExecutionPath("parent-execution-path", assigned); err != nil {
+		t.Fatalf("repeat identical execution path assignment: %v", err)
+	}
+	got, err := store.JobExecutionPath("parent-execution-path")
+	if err != nil {
+		t.Fatalf("read execution path: %v", err)
+	}
+	if got != assigned {
+		t.Fatalf("execution path = %q, want %q", got, assigned)
+	}
+
+	other := filepath.Join(t.TempDir(), "replacement-execution")
+	if err := store.SetJobExecutionPath("parent-execution-path", other); err == nil {
+		t.Fatal("expected reassignment to a different execution path to fail")
+	}
+	got, err = store.JobExecutionPath("parent-execution-path")
+	if err != nil {
+		t.Fatalf("read execution path after rejected reassignment: %v", err)
+	}
+	if got != assigned {
+		t.Fatalf("rejected reassignment changed execution path to %q, want %q", got, assigned)
+	}
+}
+
+func TestJobExecutionPathRejectsInvalidAssignments(t *testing.T) {
+	store := openDelegationStore(t)
+	startDelegationParent(t, store, "parent-invalid-execution-path")
+
+	for _, path := range []string{"", "relative/child", filepath.Join(".", "relative")} {
+		if err := store.SetJobExecutionPath("parent-invalid-execution-path", path); err == nil {
+			t.Errorf("SetJobExecutionPath accepted invalid path %q", path)
+		}
+	}
+	if err := store.SetJobExecutionPath("missing-job", filepath.Join(t.TempDir(), "child")); err == nil {
+		t.Fatal("expected assignment for a missing Job to fail")
+	}
+	got, err := store.JobExecutionPath("parent-invalid-execution-path")
+	if err != nil {
+		t.Fatalf("read unassigned execution path: %v", err)
+	}
+	if got != "" {
+		t.Fatalf("invalid assignment changed execution path to %q", got)
+	}
+}
