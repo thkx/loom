@@ -1,6 +1,7 @@
 package workspacesnapshot
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"os/exec"
@@ -206,5 +207,23 @@ func TestParseTreeRejectsMalformedAndUnsupportedEntries(t *testing.T) {
 				t.Fatal("parseTree unexpectedly succeeded")
 			}
 		})
+	}
+}
+
+func TestGitOutputCapsStdout(t *testing.T) {
+	root := initRepo(t)
+	if _, err := runGitOutput(context.Background(), root, 8, "config", "--list"); err == nil || !strings.Contains(err.Error(), "output exceeds 8-byte limit") {
+		t.Fatalf("runGitOutput error = %v, want bounded-output error", err)
+	}
+}
+
+func TestCappedBufferRetainsOnlyLimit(t *testing.T) {
+	var dst bytes.Buffer
+	writer := &cappedBuffer{dst: &dst, limit: 4}
+	if _, err := writer.Write([]byte("123456")); err == nil {
+		t.Fatal("Write unexpectedly accepted output beyond its limit")
+	}
+	if got := dst.String(); got != "1234" {
+		t.Fatalf("retained output = %q, want %q", got, "1234")
 	}
 }
