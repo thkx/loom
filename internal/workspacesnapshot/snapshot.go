@@ -84,7 +84,7 @@ func Build(ctx context.Context, workspaceRoot, destination string, limits Limits
 	commit := strings.TrimSpace(string(commitBytes))
 	if commit == "" { return result, errors.New("source repository has no HEAD commit") }
 
-	treeBytes, err := gitOutput(ctx, root, "ls-tree", "-rz", "--full-tree", commit)
+	treeBytes, err := gitOutputLimited(ctx, root, limits.MaxTreeListBytes, "ls-tree", "-rz", "--full-tree", commit)
 	if err != nil { return result, fmt.Errorf("list committed tree: %w", err) }
 	if int64(len(treeBytes)) > limits.MaxTreeListBytes {
 		return result, fmt.Errorf("Git tree listing exceeds %d bytes", limits.MaxTreeListBytes)
@@ -192,14 +192,43 @@ func manifestDigest(commit string, entries []Entry) string {
 }
 
 func gitOutput(ctx context.Context, root string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", root}, args...)...)
-	out, err := cmd.Output()
-	if err != nil {
-		var exit *exec.ExitError
-		if errors.As(err, &exit) { return nil, fmt.Errorf("git %s: %s: %w", strings.Join(args, " "), strings.TrimSpace(string(exit.Stderr)), err) }
-		return nil, err
+	return runGitOutput(ctx, root, 0, args...)
+}
+
+func gitOutputLimited(ctx context.Context, root string, maxBytes int64, args ...string) ([]byte, error) {
+	return runGitOutput(ctx, root, maxBytes, args...)
+}
+
+type cappedBuffer struct {
+	bytes.Buffer
+	limit int64
+}
+
+func (b *cappedBuffer) Write(p []byte) (int, error) {
+	remaining := b.limit - int64(b.Len())
+	if remaining <= 0 { return 0, fmt.Errorf("command output exceeds %d-byte limit", b.limit) }
+	if int64(len(p)) > remaining {
+		n, _ := b.Buffer.Write(p[:remaining])
+		return n, fmt.Errorf("command output exceeds %d-byte limit", b.limit)
 	}
-	return out, nil
+	return b.Buffer.Write(p)
+}
+
+func runGitOutput(ctx context.Context, root string, maxBytes int64, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", root}, args...)...)
+	var stdout bytes.Buffer
+	if maxBytes > 0 {
+		cmd.Stdout = &cappedBuffer{Buffer: stdout, limit: maxBytes}
+	} else {
+		cmd.Stdout = &stdout
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	if err != nil {
+		return nil, fmt.Errorf("git %s: %s: %w", strings.Join(args, " "), strings.TrimSpace(stderr.String()), err)
+	}
+	return stdout.Bytes(), nil
 }
 
 func canonicalDirectory(value string) (string, error) {
