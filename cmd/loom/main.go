@@ -50,6 +50,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/thkx/loom/internal/jobworkspace"
 	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/kernel/config"
 	"github.com/thkx/loom/kernel/coord"
@@ -477,6 +478,19 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 	// interrupted Jobs are recovered lazily by Resume while holding their Job execution lock.
 	factStore := facts.Adapter{Backend: st}
 
+	// Child execution roots live beside the durable database so pending allocations
+	// can be recovered after process restart. The in-memory DB path is test-only.
+	childWorkspaceBase := filepath.Join(filepath.Dir(dbPath), "job-workspaces")
+	if dbPath == ":memory:" {
+		childWorkspaceBase = filepath.Join(os.TempDir(), "loom-job-workspaces", workspaceID)
+	}
+	childWorkspaceBase, err = filepath.Abs(childWorkspaceBase)
+	if err != nil {
+		st.Close()
+		fatal(fmt.Errorf("resolve Child workspace allocation root: %w", err))
+	}
+	childWorkspaceAllocator := &jobworkspace.Allocator{Store: st, Root: childWorkspaceBase}
+
 	asker := approval.NewAsker(10 * time.Minute)
 
 	// 自动猜测搜索后端：配了 LOOM_SEARXNG_URL 就当 searxng；配了 LOOM_SEARCH_API_KEY
@@ -648,6 +662,28 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 		Classify: classifier, Plan: pl, MaxReplan: 2, Approver: approver, ReviewedAgents: reviewed,
 		// Resume, child Jobs, and Reconcile share one canonical database-derived lock set.
 		JobLock: jobLock,
+		BuildChildTools: func(ctx context.Context, childJobID, agentName, parentWorkspaceRoot string) (map[string]*api.Tool, error) {
+			childRoot, err := childWorkspaceAllocator.Allocate(ctx, childJobID, parentWorkspaceRoot)
+			if err != nil {
+				return nil, err
+			}
+			allScopedTools, err := buildJobScopedTools(exec, childRoot)
+			if err != nil {
+				return nil, err
+			}
+			raw, ok := host.Slots.Get(api.SlotAgentDef, agentName)
+			if !ok {
+				return nil, fmt.Errorf("unknown child Agent %q", agentName)
+			}
+			def := raw.(api.AgentDef)
+			allowedTools := make(map[string]*api.Tool)
+			for _, name := range def.Tools {
+				if tool, exists := allScopedTools[name]; exists {
+					allowedTools[name] = tool
+				}
+			}
+			return allowedTools, nil
+		},
 		// EventLog 默认开启（docs/SESSION_LOG.md 第4节第6步的建议：会话日志承担 resume
 		// 恢复步骤内部历史这个核心功能，不该默认关闭）。st 是 *sqlite.Store，隐式满足
 		// eventlog.Backend（AppendEvent/LoadEvents 操作的就是 eventlog.Row）。
