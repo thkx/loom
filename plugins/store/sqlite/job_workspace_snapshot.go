@@ -19,7 +19,7 @@ type JobWorkspaceSnapshotEntry struct {
 	Path string `json:"path"`
 	Mode string `json:"mode"`
 	Blob string `json:"blob"`
-	Size int64 `json:"size"`
+	Size int64  `json:"size"`
 }
 
 // JobWorkspaceSnapshot records the immutable origin of a Child execution directory.
