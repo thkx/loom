@@ -66,6 +66,7 @@ func (s *Store) AssignJobWorkspaceSnapshot(snapshot JobWorkspaceSnapshot) error 
 		if entry.Path == "" || path.IsAbs(entry.Path) || path.Clean(entry.Path) != entry.Path ||
 			entry.Path == "." || strings.HasPrefix(entry.Path, "../") ||
 			strings.Contains(entry.Path, "\\") || strings.ContainsRune(entry.Path, 0) ||
+			containsGitMetadataComponent(entry.Path) ||
 			(entry.Mode != "100644" && entry.Mode != "100755") ||
 			!validHexIdentity(entry.Blob, 40, 64) || entry.Size < 0 {
 			return fmt.Errorf("invalid snapshot manifest entry %q", entry.Path)
@@ -173,22 +174,40 @@ func (s *Store) JobWorkspaceSnapshot(jobID string) (JobWorkspaceSnapshot, error)
 		return JobWorkspaceSnapshot{}, errors.New("Job ID is required")
 	}
 	var snapshot JobWorkspaceSnapshot
-	var entriesJSON string
+	var jobExecutionPath, entriesJSON string
 	var createdAt int64
-	err := s.DB.QueryRow(`SELECT execution_path,source_root,source_commit,manifest_version,
-		manifest_digest,entries_json,created_at
-		FROM job_workspace_snapshots WHERE job_id=?`, jobID).Scan(
-		&snapshot.ExecutionPath, &snapshot.SourceRoot, &snapshot.SourceCommit,
+	err := s.DB.QueryRow(`SELECT snapshot.execution_path,jobs.execution_path,snapshot.source_root,
+		snapshot.source_commit,snapshot.manifest_version,snapshot.manifest_digest,
+		snapshot.entries_json,snapshot.created_at
+		FROM job_workspace_snapshots AS snapshot
+		JOIN jobs ON jobs.id=snapshot.job_id
+		WHERE snapshot.job_id=?`, jobID).Scan(
+		&snapshot.ExecutionPath, &jobExecutionPath, &snapshot.SourceRoot, &snapshot.SourceCommit,
 		&snapshot.ManifestVersion, &snapshot.ManifestDigest, &entriesJSON, &createdAt)
 	if err != nil {
 		return JobWorkspaceSnapshot{}, err
 	}
+	if snapshot.ExecutionPath != jobExecutionPath {
+		return JobWorkspaceSnapshot{}, errors.New("Job execution path does not match its immutable snapshot assignment")
+	}
 	if err := json.Unmarshal([]byte(entriesJSON), &snapshot.Entries); err != nil {
 		return JobWorkspaceSnapshot{}, fmt.Errorf("decode Job workspace snapshot manifest: %w", err)
+	}
+	if snapshotEntriesDigest(snapshot.SourceCommit, snapshot.Entries) != snapshot.ManifestDigest {
+		return JobWorkspaceSnapshot{}, errors.New("persisted Job workspace snapshot manifest digest mismatch")
 	}
 	snapshot.JobID = jobID
 	snapshot.CreatedAt = time.Unix(createdAt, 0)
 	return snapshot, nil
+}
+
+func containsGitMetadataComponent(name string) bool {
+	for _, component := range strings.Split(name, "/") {
+		if component == ".git" {
+			return true
+		}
+	}
+	return false
 }
 
 func snapshotEntriesDigest(commit string, entries []JobWorkspaceSnapshotEntry) string {
