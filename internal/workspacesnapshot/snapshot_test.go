@@ -211,6 +211,13 @@ func TestValidateTreePathRejectsUnsafeNames(t *testing.T) {
 	}
 }
 
+func TestValidateTreePathRejectsInvalidUTF8(t *testing.T) {
+	name := string([]byte{'b', 'a', 'd', 0xff})
+	if err := validateTreePath(name); err == nil || !strings.Contains(err.Error(), "UTF-8") {
+		t.Fatalf("validateTreePath(%q) = %v, want invalid UTF-8 error", name, err)
+	}
+}
+
 func TestParseTreeRejectsMalformedAndUnsupportedEntries(t *testing.T) {
 	for name, raw := range map[string][]byte{
 		"malformed":    []byte("not-a-tree-entry\x00"),
