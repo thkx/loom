@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -22,6 +23,7 @@ const schema = `
 CREATE TABLE IF NOT EXISTS jobs (
   id TEXT PRIMARY KEY, task TEXT NOT NULL, status TEXT NOT NULL,
   workspace_id TEXT NOT NULL DEFAULT '', workspace_path TEXT NOT NULL DEFAULT '',
+  execution_path TEXT NOT NULL DEFAULT '',
   spent REAL DEFAULT 0, error TEXT, result TEXT,
   created_at INTEGER NOT NULL, ended_at INTEGER
 );
@@ -377,6 +379,48 @@ func (s *Store) JobWorkspace(id string) (string, string, error) {
 	return workspaceID, workspacePath, err
 }
 
+ // SetJobExecutionPath assigns the physical execution directory once. Repeating
+ // the same assignment is idempotent; changing an existing assignment is rejected
+ // so recovery cannot silently move a Job to a different filesystem snapshot.
+func (s *Store) SetJobExecutionPath(id, executionPath string) error {
+	if strings.TrimSpace(id) == "" || strings.TrimSpace(executionPath) == "" {
+		return fmt.Errorf("job ID and execution path are required")
+	}
+	if !filepath.IsAbs(executionPath) || filepath.Clean(executionPath) != executionPath {
+		return fmt.Errorf("job execution path must be absolute and clean: %q", executionPath)
+	}
+	result, err := s.DB.Exec(`UPDATE jobs SET execution_path=?
+		WHERE id=? AND (execution_path='' OR execution_path=?)`, executionPath, id, executionPath)
+	if err != nil {
+		return fmt.Errorf("assign execution path for Job %s: %w", id, err)
+	}
+	updated, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("inspect execution path assignment for Job %s: %w", id, err)
+	}
+	if updated > 0 {
+		return nil
+	}
+	var existing string
+	if err := s.DB.QueryRow("SELECT execution_path FROM jobs WHERE id=?", id).Scan(&existing); err != nil {
+		return fmt.Errorf("read execution path for Job %s: %w", id, err)
+	}
+	if existing != executionPath {
+		return fmt.Errorf("Job %s already has a different execution path assigned", id)
+	}
+	return nil
+}
+
+// JobExecutionPath returns the persisted physical execution directory.
+// An empty path means the Job has not yet been assigned an isolated directory.
+func (s *Store) JobExecutionPath(id string) (string, error) {
+	var executionPath string
+	if err := s.DB.QueryRow("SELECT execution_path FROM jobs WHERE id=?", id).Scan(&executionPath); err != nil {
+		return "", err
+	}
+	return executionPath, nil
+}
+
 // SetJobAgent persists the Agent definition name needed to resume a single-Agent Job.
 func (s *Store) SetJobAgent(id, agent string) error {
 	if strings.TrimSpace(id) == "" || strings.TrimSpace(agent) == "" {
@@ -415,6 +459,7 @@ func ensureJobWorkspaceColumns(db *sql.DB) error {
 	}{
 		{name: "workspace_id", definition: "TEXT NOT NULL DEFAULT ''"},
 		{name: "workspace_path", definition: "TEXT NOT NULL DEFAULT ''"},
+		{name: "execution_path", definition: "TEXT NOT NULL DEFAULT ''"},
 	} {
 		if err := ensureColumn(db, "jobs", column.name, column.definition); err != nil {
 			return err
