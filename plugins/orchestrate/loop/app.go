@@ -869,7 +869,7 @@ func (a *App) buildAgentWithExtraTools(agentName, sessionID string, extraTools m
 		}
 		if globalRaw, exists := a.Host.Slots.Get(api.SlotTool, name); exists {
 			global := globalRaw.(*api.Tool)
-			allowlisted, assigned := tools[name]
+			_, assigned := tools[name]
 			if !assigned {
 				return nil, fmt.Errorf("invocation-scoped tool %q conflicts with a globally registered tool not allowlisted for Agent %q", name, agentName)
 			}
@@ -880,7 +880,6 @@ func (a *App) buildAgentWithExtraTools(agentName, sessionID string, extraTools m
 			// its schema and execution-policy metadata remain identical. This lets
 			// Job-scoped packs bind a different workspace without changing authority.
 			tools[name] = tool
-			_ = allowlisted
 		} else {
 			if _, exists := tools[name]; exists {
 				return nil, fmt.Errorf("invocation-scoped tool %q conflicts with an AgentDef tool", name)
