@@ -135,6 +135,9 @@ func TestResumeRequiresJobScopedWorkspaceForChild(t *testing.T) {
 		Host: host, Router: router.New(), Store: store, EventLog: store,
 		Gate:    perm.NewGate(perm.PersonalIdentity()),
 		JobLock: mustTestJobLock(t, dbPath),
+		BuildChildTools: func(context.Context, string, string, string) (map[string]*api.Tool, error) {
+			return map[string]*api.Tool{}, nil
+		},
 	}
 	parent, err := app.buildParentAgentFromJob(context.Background(), "parent-job")
 	if err != nil {
