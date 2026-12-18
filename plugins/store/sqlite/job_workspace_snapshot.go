@@ -117,13 +117,18 @@ func (s *Store) AssignJobWorkspaceSnapshot(snapshot JobWorkspaceSnapshot) error 
 		&existing.ExecutionPath, &existing.SourceRoot, &existing.SourceCommit,
 		&existing.ManifestVersion, &existing.ManifestDigest, &existingEntries)
 	if err == nil {
-		if existing.ExecutionPath != snapshot.ExecutionPath ||
+		var jobExecutionPath string
+		if err := tx.QueryRow("SELECT execution_path FROM jobs WHERE id=?", snapshot.JobID).Scan(&jobExecutionPath); err != nil {
+			return fmt.Errorf("load Job execution path for existing snapshot: %w", err)
+		}
+		if jobExecutionPath != existing.ExecutionPath ||
+			existing.ExecutionPath != snapshot.ExecutionPath ||
 			existing.SourceRoot != snapshot.SourceRoot ||
 			existing.SourceCommit != snapshot.SourceCommit ||
 			existing.ManifestVersion != snapshot.ManifestVersion ||
 			existing.ManifestDigest != snapshot.ManifestDigest ||
 			existingEntries != string(entriesJSON) {
-			return fmt.Errorf("Job %s already has a different workspace snapshot assignment", snapshot.JobID)
+			return fmt.Errorf("Job %s already has a different or inconsistent workspace snapshot assignment", snapshot.JobID)
 		}
 		if err := tx.Commit(); err != nil {
 			return fmt.Errorf("commit idempotent Job workspace snapshot lookup: %w", err)
