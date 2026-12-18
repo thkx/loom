@@ -37,14 +37,26 @@ Consequently, distinct Job locks, Sessions, and EventLogs do not isolate filesys
 
 ## Snapshot and integration decision still required
 
-Git Worktree is a candidate implementation, not yet a settled contract. Before creating one automatically, Loom must define the source snapshot:
+The initial implementation will not use Git Worktree as-is.
 
-- A worktree created from `HEAD` does not include uncommitted parent workspace changes.
-- A copy of the live directory includes uncommitted files but is not automatically a Git branch/revision.
-- A shared writable parent directory defeats isolation.
-- Automatically merging child branches can create conflicts or overwrite parent work and is not acceptable as an implicit side effect.
+Source inspection found a concrete incompatibility with the current executor security boundary:
 
-The initial implementation must choose and persist an explicit base snapshot, and must not silently discard or auto-merge changes. Until this is defined, creating worktrees would give a misleading sense of isolation.
+- A linked Git Worktree uses a small `.git` file that points into the source repository's shared Git metadata directory. The worktree therefore does not own independent refs/index/object metadata.
+- Docker and Bubblewrap deliberately expose the workspace's `.git` entry read-only. Seatbelt explicitly denies writes below `.git`.
+- For a linked worktree, the referenced common Git metadata also lives outside the child worktree root. The current executor mounts/policies are designed around one workspace root and do not grant a child a separate writable Git metadata directory.
+- Making shared Git metadata writable would let concurrent children mutate common repository state and would weaken an existing security boundary. We will not do that.
+
+Therefore, a plain `git worktree add` is not an acceptable isolation implementation. Before choosing a Git-backed child workspace, Loom needs either an independently owned Git metadata directory per child (with a reviewed object-sharing/copy policy) or a non-Git child snapshot with an explicit Artifact/diff handoff. The first option has more lifecycle and security complexity; the second is currently the safer candidate.
+
+The snapshot contract is still not finalized. In particular:
+
+- A snapshot from `HEAD` omits parent uncommitted and untracked files.
+- Copying the live directory can copy ignored caches, credentials, local configuration, symlinks, and other data that should not cross the boundary.
+- Git archives do not automatically materialize submodule contents and need an explicit LFS policy.
+- Any snapshot must record its source identity and be reproducible after process restart.
+- Parent integration must remain an explicit review/apply step; no implicit stash, commit, merge, or overwrite is allowed.
+
+Until those rules and the result-handoff format are tested, automatic Child workspace allocation remains blocked. Do not claim filesystem isolation merely because a distinct directory path has been persisted.
 
 ## Additional implementation constraints confirmed from source
 
