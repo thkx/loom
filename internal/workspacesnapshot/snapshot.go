@@ -183,6 +183,21 @@ func Materialize(ctx context.Context, snapshot Snapshot, destination string, lim
 	if root != snapshot.Manifest.SourceRoot {
 		return errors.New("snapshot source root identity changed")
 	}
+	top, err := gitOutput(ctx, root, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return fmt.Errorf("resolve snapshot Git root: %w", err)
+	}
+	topPath, err := filepath.EvalSymlinks(strings.TrimSpace(string(top)))
+	if err != nil {
+		return fmt.Errorf("resolve snapshot Git root symlinks: %w", err)
+	}
+	topPath, err = filepath.Abs(topPath)
+	if err != nil {
+		return err
+	}
+	if filepath.Clean(topPath) != root {
+		return errors.New("snapshot source root is not the exact Git repository root")
+	}
 	if err := ValidateManifest(snapshot.Manifest.SourceCommit, snapshot.Entries, snapshot.Manifest.Digest); err != nil {
 		return fmt.Errorf("validate snapshot manifest before materialization: %w", err)
 	}
