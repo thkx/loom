@@ -37,6 +37,24 @@ Consequently, distinct Job locks, Sessions, and EventLogs do not isolate filesys
 - **Concurrency:** Parallel children may write identical relative paths without observing or overwriting one another’s uncommitted files.
 - **Result handoff:** A child report must identify the produced revision/artifacts sufficiently for the parent to inspect and deliberately integrate the result.
 
+## Result handoff: reuse the existing Artifact store
+
+Source inspection found that the result contract and durable storage primitives already exist, but are not yet connected to Child execution:
+
+- `delegation.Report` already supports `Artifacts []Artifact`, where each entry contains a `kind` and durable `ref`. The parent report can therefore carry Artifact references without embedding file bytes in the delegation record.
+- SQLite already stores workspace-scoped, content-addressed Artifact blobs and immutable refs. `CaptureArtifactFromWorkspace` opens a normalized relative path through `os.Root`, bounds the payload size, and verifies its digest. `ReadArtifact` verifies the stored size and SHA-256 before returning bytes to a caller that supplies the logical Workspace ID.
+- This is a better fit than introducing a second child-result blob store: keep the logical `workspace_id` as the ownership boundary, store child outputs as Artifact refs in that Workspace, and let the Parent inspect those refs before any explicit integration.
+
+There is one concrete integration blocker. When an Artifact capture includes a Job ID, the current capture transaction requires the supplied physical root to be the same directory as that Job row's `workspace_path`. A future isolated Child root will intentionally differ from `workspace_path`, so the existing capture method will reject it. The narrow extension should be:
+
+1. Keep `workspace_id` unchanged and verify that the Child Job belongs to that Workspace.
+2. If the Job has a non-empty `execution_path`, compare the opened capture root to that persisted path using filesystem identity (not only string equality); otherwise preserve the current `workspace_path` behavior for existing/top-level Jobs.
+3. Expose a bounded Child-only Artifact capture capability using the Child's trusted Job ID and execution root. Do not let the model choose Workspace IDs, arbitrary roots, or provenance IDs.
+4. Put only the resulting Artifact `ref` in `delegation.Report.Artifacts`. The Parent reads the ref under its logical Workspace ID and explicitly reviews/applies the payload; no automatic overwrite, merge, or parent-workspace write is implied.
+5. Test cross-workspace denial, wrong-Job denial, execution-root mismatch, symlink/path traversal denial, size limits, digest verification, restart durability, and Parent read access after Child completion.
+
+This reuses the existing Artifact storage and report shape, but the capture authorization, Child tool exposure, and end-to-end report wiring are not implemented yet. Artifact refs are durable handoff objects, not a complete source-tree patch protocol: the initial supported output should be explicit files, with a later diff/patch format only if real tasks require it.
+
 ## Snapshot and integration decision still required
 
 The initial implementation will not use Git Worktree as-is.
@@ -75,7 +93,7 @@ These constraints mean the first implementation should introduce and test a sing
 2. [~] Add and test the CLI-local Code/Files/Executor construction helper. Remaining: inject a narrow factory into the orchestration App and use it only for Child Jobs; top-level Jobs must keep the existing global tools.
 3. [ ] Allocate/recover the Child Job execution root before exposing the Job to execution. The operation must be idempotent and protected by the Child Job lock.
 4. [ ] Add tests for same-path concurrent writes, process restart, repeated allocation, missing/corrupt assignment, and cleanup ownership.
-5. [ ] Add an explicit result handoff contract (revision or Artifact references). Parent integration remains an explicit action.
+5. [~] Reuse the existing Report.Artifacts and workspace-scoped Artifact store as the handoff shape. Remaining: authorize capture against Child execution_path, expose a bounded Child capture tool, and test Parent read/review flow.
 6. [ ] Only after these pass, consider raising the default Child concurrency above one for isolated workspaces.
 
 
