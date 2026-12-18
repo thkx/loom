@@ -292,7 +292,7 @@ func validateTreePath(name string) error {
 			return fmt.Errorf("non-portable Git tree path %q: trailing dot or space", name)
 		}
 		for _, r := range part {
-			if r < 0x20 || strings.ContainsRune("<>:\"|?*", r) || unicode.Is(unicode.Mn, r) {
+			if unicode.IsControl(r) || strings.ContainsRune("<>:\"|?*", r) || unicode.IsMark(r) {
 				return fmt.Errorf("non-portable Git tree path %q: unsupported character", name)
 			}
 		}
