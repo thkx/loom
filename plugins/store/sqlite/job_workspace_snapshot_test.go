@@ -1,0 +1,175 @@
+package sqlite
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func snapshotFixture(jobID, executionPath string) JobWorkspaceSnapshot {
+	return JobWorkspaceSnapshot{
+		JobID:           jobID,
+		ExecutionPath:   executionPath,
+		SourceRoot:      "/workspace/parent",
+		SourceCommit:    strings.Repeat("a", 40),
+		ManifestVersion: 1,
+		ManifestDigest:  strings.Repeat("b", 64),
+		Entries: []JobWorkspaceSnapshotEntry{
+			{Path: "README.md", Mode: "100644", Blob: strings.Repeat("c", 40), Size: 12},
+			{Path: "bin/tool", Mode: "100755", Blob: strings.Repeat("d", 40), Size: 128},
+		},
+		CreatedAt: time.Unix(100, 0),
+	}
+}
+
+func TestAssignJobWorkspaceSnapshotIsAtomicImmutableAndIdempotent(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+	if err := store.JobStart("child-job", "child task", "workspace", "/workspace/parent"); err != nil {
+		t.Fatalf("start child Job: %v", err)
+	}
+
+	snapshot := snapshotFixture("child-job", filepath.Join(t.TempDir(), "child-job"))
+	if err := store.AssignJobWorkspaceSnapshot(snapshot); err != nil {
+		t.Fatalf("assign snapshot: %v", err)
+	}
+	if err := store.AssignJobWorkspaceSnapshot(snapshot); err != nil {
+		t.Fatalf("repeat identical assignment: %v", err)
+	}
+
+	got, err := store.JobWorkspaceSnapshot("child-job")
+	if err != nil {
+		t.Fatalf("load snapshot: %v", err)
+	}
+	if got.ExecutionPath != snapshot.ExecutionPath ||
+		got.SourceRoot != snapshot.SourceRoot ||
+		got.SourceCommit != snapshot.SourceCommit ||
+		got.ManifestVersion != snapshot.ManifestVersion ||
+		got.ManifestDigest != snapshot.ManifestDigest ||
+		len(got.Entries) != len(snapshot.Entries) ||
+		got.Entries[1] != snapshot.Entries[1] {
+		t.Fatalf("loaded snapshot differs from assignment: %#v", got)
+	}
+	if !got.CreatedAt.Equal(snapshot.CreatedAt) {
+		t.Fatalf("created_at = %v, want %v", got.CreatedAt, snapshot.CreatedAt)
+	}
+	path, err := store.JobExecutionPath("child-job")
+	if err != nil || path != snapshot.ExecutionPath {
+		t.Fatalf("Job execution path = %q, err=%v; want %q", path, err, snapshot.ExecutionPath)
+	}
+
+	conflict := snapshot
+	conflict.ManifestDigest = strings.Repeat("e", 64)
+	if err := store.AssignJobWorkspaceSnapshot(conflict); err == nil {
+		t.Fatal("different manifest assignment unexpectedly succeeded")
+	}
+	conflict = snapshot
+	conflict.ExecutionPath = filepath.Join(t.TempDir(), "other-child")
+	if err := store.AssignJobWorkspaceSnapshot(conflict); err == nil {
+		t.Fatal("different execution path assignment unexpectedly succeeded")
+	}
+}
+
+func TestAssignJobWorkspaceSnapshotRollsBackPartialAssignment(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+	if err := store.JobStart("child-job", "child task", "workspace", "/workspace/parent"); err != nil {
+		t.Fatalf("start child Job: %v", err)
+	}
+	assignedPath := filepath.Join(t.TempDir(), "already-assigned")
+	if err := store.SetJobExecutionPath("child-job", assignedPath); err != nil {
+		t.Fatalf("set conflicting execution path: %v", err)
+	}
+
+	snapshot := snapshotFixture("child-job", filepath.Join(t.TempDir(), "requested-child"))
+	if err := store.AssignJobWorkspaceSnapshot(snapshot); err == nil {
+		t.Fatal("assignment with conflicting execution path unexpectedly succeeded")
+	}
+	if _, err := store.JobWorkspaceSnapshot("child-job"); err == nil {
+		t.Fatal("partial snapshot record survived failed assignment")
+	}
+	path, err := store.JobExecutionPath("child-job")
+	if err != nil || path != assignedPath {
+		t.Fatalf("execution path after failed assignment = %q, err=%v; want original %q", path, err, assignedPath)
+	}
+}
+
+func TestJobWorkspaceSnapshotSurvivesStoreReopen(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "loom.db")
+	store, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("open initial store: %v", err)
+	}
+	if err := store.JobStart("child-reopen", "child task", "workspace", "/workspace/parent"); err != nil {
+		store.Close()
+		t.Fatalf("start child Job: %v", err)
+	}
+	snapshot := snapshotFixture("child-reopen", filepath.Join(t.TempDir(), "persisted-child"))
+	if err := store.AssignJobWorkspaceSnapshot(snapshot); err != nil {
+		store.Close()
+		t.Fatalf("assign snapshot: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close initial store: %v", err)
+	}
+
+	reopened, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("reopen store: %v", err)
+	}
+	defer reopened.Close()
+	got, err := reopened.JobWorkspaceSnapshot("child-reopen")
+	if err != nil {
+		t.Fatalf("load snapshot after reopen: %v", err)
+	}
+	if got.ManifestDigest != snapshot.ManifestDigest || got.ExecutionPath != snapshot.ExecutionPath ||
+		len(got.Entries) != len(snapshot.Entries) {
+		t.Fatalf("reopened snapshot differs from original: %#v", got)
+	}
+}
+
+func TestAssignJobWorkspaceSnapshotRejectsInvalidIdentity(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+	if err := store.JobStart("child-invalid", "child task", "workspace", "/workspace/parent"); err != nil {
+		t.Fatalf("start child Job: %v", err)
+	}
+
+	tests := map[string]func(*JobWorkspaceSnapshot){
+		"relative execution path": func(s *JobWorkspaceSnapshot) { s.ExecutionPath = "child" },
+		"relative source root": func(s *JobWorkspaceSnapshot) { s.SourceRoot = "parent" },
+		"invalid commit": func(s *JobWorkspaceSnapshot) { s.SourceCommit = "not-a-commit" },
+		"invalid digest": func(s *JobWorkspaceSnapshot) { s.ManifestDigest = "not-a-digest" },
+		"unsupported manifest version": func(s *JobWorkspaceSnapshot) { s.ManifestVersion = 2 },
+		"empty entries": func(s *JobWorkspaceSnapshot) { s.Entries = nil },
+		"invalid file mode": func(s *JobWorkspaceSnapshot) { s.Entries[0].Mode = "120000" },
+		"invalid blob": func(s *JobWorkspaceSnapshot) { s.Entries[0].Blob = "invalid" },
+		"negative size": func(s *JobWorkspaceSnapshot) { s.Entries[0].Size = -1 },
+	}
+	for name, mutate := range tests {
+		t.Run(name, func(t *testing.T) {
+			snapshot := snapshotFixture("child-invalid", filepath.Join(t.TempDir(), "child"))
+			mutate(&snapshot)
+			if err := store.AssignJobWorkspaceSnapshot(snapshot); err == nil {
+				t.Fatal("invalid snapshot assignment unexpectedly succeeded")
+			}
+		})
+	}
+	if _, err := store.JobWorkspaceSnapshot("child-invalid"); err == nil {
+		t.Fatal("invalid assignments persisted a snapshot")
+	}
+	path, err := store.JobExecutionPath("child-invalid")
+	if err != nil || path != "" {
+		t.Fatalf("invalid assignment changed execution path to %q, err=%v", path, err)
+	}
+}
