@@ -323,3 +323,47 @@ func TestValidateManifestSharesSnapshotPathAndDigestRules(t *testing.T) {
 		t.Fatal("ValidateManifest accepted a mismatched digest")
 	}
 }
+
+func TestValidateManifestEnforcesAggregateSizeLimit(t *testing.T) {
+	entries := make([]Entry, 9)
+	for i := range entries {
+		entries[i] = Entry{
+			Path: fmt.Sprintf("file-%02d.bin", i),
+			Mode: "100644",
+			Blob: strings.Repeat(string(rune('a'+i)), 40),
+			Size: maxSnapshotFileBytes,
+		}
+	}
+	digest := ManifestDigest(strings.Repeat("f", 40), entries)
+	if err := ValidateManifest(strings.Repeat("f", 40), entries, digest); err == nil || !strings.Contains(err.Error(), "total bytes") {
+		t.Fatalf("ValidateManifest error = %v, want aggregate-size rejection", err)
+	}
+}
+
+func TestValidateTreePathEnforcesPortableLengthLimits(t *testing.T) {
+	for name, path := range map[string]string{
+		"component": strings.Repeat("a", maxSnapshotComponentSize+1),
+		"whole path": strings.Repeat("a", maxSnapshotPathBytes+1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := validateTreePath(path); err == nil {
+				t.Fatalf("validateTreePath accepted overlong %s", name)
+			}
+		})
+	}
+}
+
+func TestLimitsCannotRaiseHardSnapshotCeilings(t *testing.T) {
+	limits := (Limits{
+		MaxFiles:         maxSnapshotFiles + 1,
+		MaxFileBytes:     maxSnapshotFileBytes + 1,
+		MaxTotalBytes:    maxSnapshotTotalBytes + 1,
+		MaxTreeListBytes: maxSnapshotTreeListBytes + 1,
+	}).withDefaults()
+	if limits.MaxFiles != maxSnapshotFiles ||
+		limits.MaxFileBytes != maxSnapshotFileBytes ||
+		limits.MaxTotalBytes != maxSnapshotTotalBytes ||
+		limits.MaxTreeListBytes != maxSnapshotTreeListBytes {
+		t.Fatalf("limits exceeded hard ceilings: %#v", limits)
+	}
+}
