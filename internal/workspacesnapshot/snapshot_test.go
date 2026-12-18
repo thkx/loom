@@ -343,7 +343,7 @@ func TestValidateManifestEnforcesAggregateSizeLimit(t *testing.T) {
 
 func TestValidateTreePathEnforcesPortableLengthLimits(t *testing.T) {
 	for name, path := range map[string]string{
-		"component": strings.Repeat("a", maxSnapshotComponentSize+1),
+		"component":  strings.Repeat("a", maxSnapshotComponentSize+1),
 		"whole path": strings.Repeat("a", maxSnapshotPathBytes+1),
 	} {
 		t.Run(name, func(t *testing.T) {
