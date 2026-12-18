@@ -21,17 +21,25 @@ import (
 const lfsPointerPrefix = "version https://git-lfs.github.com/spec/v1"
 
 type Limits struct {
-	MaxFiles       int
-	MaxFileBytes   int64
-	MaxTotalBytes  int64
+	MaxFiles         int
+	MaxFileBytes     int64
+	MaxTotalBytes    int64
 	MaxTreeListBytes int64
 }
 
 func (l Limits) withDefaults() Limits {
-	if l.MaxFiles <= 0 { l.MaxFiles = 10000 }
-	if l.MaxFileBytes <= 0 { l.MaxFileBytes = 32 << 20 }
-	if l.MaxTotalBytes <= 0 { l.MaxTotalBytes = 256 << 20 }
-	if l.MaxTreeListBytes <= 0 { l.MaxTreeListBytes = 8 << 20 }
+	if l.MaxFiles <= 0 {
+		l.MaxFiles = 10000
+	}
+	if l.MaxFileBytes <= 0 {
+		l.MaxFileBytes = 32 << 20
+	}
+	if l.MaxTotalBytes <= 0 {
+		l.MaxTotalBytes = 256 << 20
+	}
+	if l.MaxTreeListBytes <= 0 {
+		l.MaxTreeListBytes = 8 << 20
+	}
 	return l
 }
 
@@ -62,38 +70,58 @@ func Build(ctx context.Context, workspaceRoot, destination string, limits Limits
 	limits = limits.withDefaults()
 
 	root, err := canonicalDirectory(workspaceRoot)
-	if err != nil { return result, fmt.Errorf("resolve workspace root: %w", err) }
+	if err != nil {
+		return result, fmt.Errorf("resolve workspace root: %w", err)
+	}
 	top, err := gitOutput(ctx, root, "rev-parse", "--show-toplevel")
-	if err != nil { return result, fmt.Errorf("resolve Git root: %w", err) }
+	if err != nil {
+		return result, fmt.Errorf("resolve Git root: %w", err)
+	}
 	top = strings.TrimSpace(string(top))
 	top, err = filepath.EvalSymlinks(top)
-	if err != nil { return result, fmt.Errorf("resolve Git root symlinks: %w", err) }
+	if err != nil {
+		return result, fmt.Errorf("resolve Git root symlinks: %w", err)
+	}
 	top, err = filepath.Abs(top)
-	if err != nil { return result, err }
+	if err != nil {
+		return result, err
+	}
 	if filepath.Clean(top) != root {
 		return result, fmt.Errorf("Git top-level %q does not exactly match workspace root %q", top, root)
 	}
 
 	status, err := gitOutput(ctx, root, "status", "--porcelain=v1", "--untracked-files=all")
-	if err != nil { return result, fmt.Errorf("inspect Git worktree: %w", err) }
+	if err != nil {
+		return result, fmt.Errorf("inspect Git worktree: %w", err)
+	}
 	if len(status) != 0 {
 		return result, errors.New("workspace is dirty; checkpoint tracked and untracked changes before snapshotting")
 	}
 	commitBytes, err := gitOutput(ctx, root, "rev-parse", "--verify", "HEAD^{commit}")
-	if err != nil { return result, fmt.Errorf("resolve source commit: %w", err) }
+	if err != nil {
+		return result, fmt.Errorf("resolve source commit: %w", err)
+	}
 	commit := strings.TrimSpace(string(commitBytes))
-	if commit == "" { return result, errors.New("source repository has no HEAD commit") }
+	if commit == "" {
+		return result, errors.New("source repository has no HEAD commit")
+	}
 
 	treeBytes, err := gitOutputLimited(ctx, root, limits.MaxTreeListBytes, "ls-tree", "-rz", "--full-tree", commit)
-	if err != nil { return result, fmt.Errorf("list committed tree: %w", err) }
+	if err != nil {
+		return result, fmt.Errorf("list committed tree: %w", err)
+	}
 	if int64(len(treeBytes)) > limits.MaxTreeListBytes {
 		return result, fmt.Errorf("Git tree listing exceeds %d bytes", limits.MaxTreeListBytes)
 	}
 	entries, err := parseTree(treeBytes, limits)
-	if err != nil { return result, err }
+	if err != nil {
+		return result, err
+	}
 
 	dest, err := canonicalDestination(destination)
-	if err != nil { return result, err }
+	if err != nil {
+		return result, err
+	}
 	if dest == root || within(root, dest) || within(dest, root) {
 		return result, errors.New("snapshot destination must be outside and separate from the source workspace")
 	}
@@ -102,44 +130,80 @@ func Build(ctx context.Context, workspaceRoot, destination string, limits Limits
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return result, fmt.Errorf("inspect snapshot destination: %w", err)
 	}
-	if err := os.Mkdir(dest, 0700); err != nil { return result, fmt.Errorf("create snapshot root: %w", err) }
+	if err := os.Mkdir(dest, 0700); err != nil {
+		return result, fmt.Errorf("create snapshot root: %w", err)
+	}
 	cleanup := true
-	defer func() { if cleanup { _ = os.RemoveAll(dest) } }()
+	defer func() {
+		if cleanup {
+			_ = os.RemoveAll(dest)
+		}
+	}()
 
 	var total int64
 	for i := range entries {
 		sizeBytes, err := gitOutput(ctx, root, "cat-file", "-s", entries[i].Blob)
-		if err != nil { return result, fmt.Errorf("inspect Git blob %s: %w", entries[i].Blob, err) }
+		if err != nil {
+			return result, fmt.Errorf("inspect Git blob %s: %w", entries[i].Blob, err)
+		}
 		entries[i].Size, err = ParseBlobSize(strings.TrimSpace(string(sizeBytes)))
-		if err != nil { return result, fmt.Errorf("inspect Git blob size for %q: %w", entries[i].Path, err) }
+		if err != nil {
+			return result, fmt.Errorf("inspect Git blob size for %q: %w", entries[i].Path, err)
+		}
 		entry := entries[i]
-		if entry.Size > limits.MaxFileBytes { return result, fmt.Errorf("file %q exceeds per-file limit", entry.Path) }
-		if entry.Size > limits.MaxTotalBytes-total { return result, errors.New("snapshot exceeds total expanded-byte limit") }
+		if entry.Size > limits.MaxFileBytes {
+			return result, fmt.Errorf("file %q exceeds per-file limit", entry.Path)
+		}
+		if entry.Size > limits.MaxTotalBytes-total {
+			return result, errors.New("snapshot exceeds total expanded-byte limit")
+		}
 		blob, err := gitOutput(ctx, root, "cat-file", "blob", entry.Blob)
-		if err != nil { return result, fmt.Errorf("read Git blob %s: %w", entry.Blob, err) }
-		if int64(len(blob)) != entry.Size { return result, fmt.Errorf("Git blob size changed for %q", entry.Path) }
+		if err != nil {
+			return result, fmt.Errorf("read Git blob %s: %w", entry.Blob, err)
+		}
+		if int64(len(blob)) != entry.Size {
+			return result, fmt.Errorf("Git blob size changed for %q", entry.Path)
+		}
 		if bytes.HasPrefix(blob, []byte(lfsPointerPrefix)) {
 			return result, fmt.Errorf("Git LFS pointer detected at %q; LFS materialization is not supported", entry.Path)
 		}
 		target := filepath.Join(dest, filepath.FromSlash(entry.Path))
 		parent := filepath.Dir(target)
-		if err := os.MkdirAll(parent, 0700); err != nil { return result, fmt.Errorf("create directory for %q: %w", entry.Path, err) }
+		if err := os.MkdirAll(parent, 0700); err != nil {
+			return result, fmt.Errorf("create directory for %q: %w", entry.Path, err)
+		}
 		mode := os.FileMode(0600)
-		if entry.Mode == "100755" { mode = 0700 }
+		if entry.Mode == "100755" {
+			mode = 0700
+		}
 		f, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
-		if err != nil { return result, fmt.Errorf("create snapshot file %q: %w", entry.Path, err) }
+		if err != nil {
+			return result, fmt.Errorf("create snapshot file %q: %w", entry.Path, err)
+		}
 		_, writeErr := f.Write(blob)
 		closeErr := f.Close()
-		if writeErr != nil { return result, fmt.Errorf("write snapshot file %q: %w", entry.Path, writeErr) }
-		if closeErr != nil { return result, fmt.Errorf("close snapshot file %q: %w", entry.Path, closeErr) }
+		if writeErr != nil {
+			return result, fmt.Errorf("write snapshot file %q: %w", entry.Path, writeErr)
+		}
+		if closeErr != nil {
+			return result, fmt.Errorf("close snapshot file %q: %w", entry.Path, closeErr)
+		}
 		total += entry.Size
 	}
 	finalStatus, err := gitOutput(ctx, root, "status", "--porcelain=v1", "--untracked-files=all")
-	if err != nil { return result, fmt.Errorf("recheck source worktree: %w", err) }
-	if len(finalStatus) != 0 { return result, errors.New("workspace changed while snapshot was being built") }
+	if err != nil {
+		return result, fmt.Errorf("recheck source worktree: %w", err)
+	}
+	if len(finalStatus) != 0 {
+		return result, errors.New("workspace changed while snapshot was being built")
+	}
 	finalHead, err := gitOutput(ctx, root, "rev-parse", "--verify", "HEAD^{commit}")
-	if err != nil { return result, fmt.Errorf("recheck source commit: %w", err) }
-	if strings.TrimSpace(string(finalHead)) != commit { return result, errors.New("source HEAD changed while snapshot was being built") }
+	if err != nil {
+		return result, fmt.Errorf("recheck source commit: %w", err)
+	}
+	if strings.TrimSpace(string(finalHead)) != commit {
+		return result, errors.New("source HEAD changed while snapshot was being built")
+	}
 	digest := manifestDigest(commit, entries)
 	result = Snapshot{Manifest: Manifest{SourceRoot: root, SourceCommit: commit, Digest: digest, FileCount: len(entries), TotalBytes: total}, Entries: entries}
 	cleanup = false
@@ -147,20 +211,32 @@ func Build(ctx context.Context, workspaceRoot, destination string, limits Limits
 }
 
 func parseTree(raw []byte, limits Limits) ([]Entry, error) {
-	if len(raw) == 0 { return []Entry{}, nil }
+	if len(raw) == 0 {
+		return []Entry{}, nil
+	}
 	records := bytes.Split(raw, []byte{0})
 	entries := make([]Entry, 0, len(records)-1)
 	seen := make(map[string]struct{}, len(records)-1)
 	for _, record := range records {
-		if len(record) == 0 { continue }
+		if len(record) == 0 {
+			continue
+		}
 		tab := bytes.IndexByte(record, '\t')
-		if tab < 0 { return nil, errors.New("malformed Git tree entry") }
+		if tab < 0 {
+			return nil, errors.New("malformed Git tree entry")
+		}
 		fields := strings.Fields(string(record[:tab]))
-		if len(fields) != 3 { return nil, errors.New("malformed Git tree metadata") }
+		if len(fields) != 3 {
+			return nil, errors.New("malformed Git tree metadata")
+		}
 		mode, typ, oid := fields[0], fields[1], fields[2]
 		name := string(record[tab+1:])
-		if err := validateTreePath(name); err != nil { return nil, err }
-		if _, ok := seen[name]; ok { return nil, fmt.Errorf("duplicate Git tree path %q", name) }
+		if err := validateTreePath(name); err != nil {
+			return nil, err
+		}
+		if _, ok := seen[name]; ok {
+			return nil, fmt.Errorf("duplicate Git tree path %q", name)
+		}
 		seen[name] = struct{}{}
 		switch {
 		case mode == "160000" || typ == "commit":
@@ -172,8 +248,10 @@ func parseTree(raw []byte, limits Limits) ([]Entry, error) {
 		case typ != "blob":
 			return nil, fmt.Errorf("unsupported Git object type %q at %q", typ, name)
 		}
-		if len(entries) >= limits.MaxFiles { return nil, fmt.Errorf("snapshot exceeds %d files", limits.MaxFiles) }
-		entries = append(entries, Entry{Path:name, Mode:mode, Blob:oid})
+		if len(entries) >= limits.MaxFiles {
+			return nil, fmt.Errorf("snapshot exceeds %d files", limits.MaxFiles)
+		}
+		entries = append(entries, Entry{Path: name, Mode: mode, Blob: oid})
 	}
 	return entries, nil
 }
@@ -183,7 +261,9 @@ func validateTreePath(name string) error {
 		return fmt.Errorf("unsafe Git tree path %q", name)
 	}
 	for _, part := range strings.Split(name, "/") {
-		if part == "" || part == "." || part == ".." || part == ".git" { return fmt.Errorf("unsafe Git tree path %q", name) }
+		if part == "" || part == "." || part == ".." || part == ".git" {
+			return fmt.Errorf("unsafe Git tree path %q", name)
+		}
 	}
 	return nil
 }
@@ -240,16 +320,33 @@ func runGitOutput(ctx context.Context, root string, maxBytes int64, args ...stri
 }
 
 func canonicalDirectory(value string) (string, error) {
-	abs, err := filepath.Abs(value); if err != nil { return "", err }
-	real, err := filepath.EvalSymlinks(abs); if err != nil { return "", err }
-	info, err := os.Stat(real); if err != nil { return "", err }
-	if !info.IsDir() { return "", fmt.Errorf("not a directory: %s", real) }
+	abs, err := filepath.Abs(value)
+	if err != nil {
+		return "", err
+	}
+	real, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(real)
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("not a directory: %s", real)
+	}
 	return filepath.Clean(real), nil
 }
 
 func canonicalDestination(value string) (string, error) {
-	abs, err := filepath.Abs(value); if err != nil { return "", err }
-	parent, err := filepath.EvalSymlinks(filepath.Dir(abs)); if err != nil { return "", fmt.Errorf("resolve destination parent: %w", err) }
+	abs, err := filepath.Abs(value)
+	if err != nil {
+		return "", err
+	}
+	parent, err := filepath.EvalSymlinks(filepath.Dir(abs))
+	if err != nil {
+		return "", fmt.Errorf("resolve destination parent: %w", err)
+	}
 	return filepath.Join(parent, filepath.Base(abs)), nil
 }
 
@@ -261,6 +358,8 @@ func within(parent, child string) bool {
 // ParseBlobSize is kept small and explicit for tests and callers inspecting tree metadata.
 func ParseBlobSize(value string) (int64, error) {
 	n, err := strconv.ParseInt(value, 10, 64)
-	if err != nil || n < 0 { return 0, fmt.Errorf("invalid Git blob size %q", value) }
+	if err != nil || n < 0 {
+		return 0, fmt.Errorf("invalid Git blob size %q", value)
+	}
 	return n, nil
 }
