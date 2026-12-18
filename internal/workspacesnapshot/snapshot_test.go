@@ -203,7 +203,7 @@ func TestValidObjectID(t *testing.T) {
 }
 
 func TestValidateTreePathRejectsUnsafeNames(t *testing.T) {
-	for _, name := range []string{"", "/absolute", "../escape", "a/../escape", "a//b", ".git/config", "a\\b", "CON", "nul.txt", "COM1.log", "name:", "trailing.", "trailing "} {
+	for _, name := range []string{"", "/absolute", "../escape", "a/../escape", "a//b", ".git/config", "a\\b", "CON", "nul.txt", "COM1.log", "CONIN$", "conout$.txt", "CLOCK$", "COM¹.log", "LPT³", "name:", "trailing.", "trailing "} {
 		t.Run(strings.ReplaceAll(name, "/", "_"), func(t *testing.T) {
 			if err := validateTreePath(name); err == nil {
 				t.Fatalf("validateTreePath(%q) unexpectedly succeeded", name)
