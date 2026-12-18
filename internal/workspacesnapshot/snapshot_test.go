@@ -93,6 +93,26 @@ func TestMaterializeUsesPersistedCommitAfterSourceHEADMoves(t *testing.T) {
 	}
 }
 
+func TestMaterializeRequiresExactGitRepositoryRoot(t *testing.T) {
+	root := initRepo(t)
+	snapshot, err := Inspect(context.Background(), root, Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subdir := filepath.Join(root, "nested")
+	if err := os.Mkdir(subdir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	snapshot.Manifest.SourceRoot = subdir
+	dest := filepath.Join(filepath.Dir(root), "child-wrong-source-root")
+	if err := Materialize(context.Background(), snapshot, dest, Limits{}); err == nil || !strings.Contains(err.Error(), "exact Git repository root") {
+		t.Fatalf("Materialize error = %v, want exact Git repository root rejection", err)
+	}
+	if _, err := os.Stat(dest); !os.IsNotExist(err) {
+		t.Fatalf("invalid source root created destination: %v", err)
+	}
+}
+
 func TestMaterializeRejectsManifestNotMatchingSourceCommit(t *testing.T) {
 	root := initRepo(t)
 	snapshot, err := Inspect(context.Background(), root, Limits{})
