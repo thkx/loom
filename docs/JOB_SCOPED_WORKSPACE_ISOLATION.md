@@ -45,15 +45,15 @@ Source inspection found that the result contract and durable storage primitives 
 - SQLite already stores workspace-scoped, content-addressed Artifact blobs and immutable refs. `CaptureArtifactFromWorkspace` opens a normalized relative path through `os.Root`, bounds the payload size, and verifies its digest. `ReadArtifact` verifies the stored size and SHA-256 before returning bytes to a caller that supplies the logical Workspace ID.
 - This is a better fit than introducing a second child-result blob store: keep the logical `workspace_id` as the ownership boundary, store child outputs as Artifact refs in that Workspace, and let the Parent inspect those refs before any explicit integration.
 
-There is one concrete integration blocker. When an Artifact capture includes a Job ID, the current capture transaction requires the supplied physical root to be the same directory as that Job row's `workspace_path`. A future isolated Child root will intentionally differ from `workspace_path`, so the existing capture method will reject it. The narrow extension should be:
+One concrete integration blocker has now been addressed in the store layer. When an Artifact capture includes a Job ID, the capture transaction now selects the authorized physical root from the Job row: a non-empty `execution_path` takes precedence; otherwise legacy/top-level Jobs continue to use `workspace_path`. The opened capture root is compared to that persisted directory by filesystem identity (`os.SameFile`), while the Artifact remains owned by the same logical `workspace_id`. A regression test verifies that a Child can capture from its assigned execution root, cannot capture from the Parent root after assignment, and the Parent can read the result by logical Workspace ID.
 
-1. Keep `workspace_id` unchanged and verify that the Child Job belongs to that Workspace.
-2. If the Job has a non-empty `execution_path`, compare the opened capture root to that persisted path using filesystem identity (not only string equality); otherwise preserve the current `workspace_path` behavior for existing/top-level Jobs.
-3. Expose a bounded Child-only Artifact capture capability using the Child's trusted Job ID and execution root. Do not let the model choose Workspace IDs, arbitrary roots, or provenance IDs.
-4. Put only the resulting Artifact `ref` in `delegation.Report.Artifacts`. The Parent reads the ref under its logical Workspace ID and explicitly reviews/applies the payload; no automatic overwrite, merge, or parent-workspace write is implied.
-5. Test cross-workspace denial, wrong-Job denial, execution-root mismatch, symlink/path traversal denial, size limits, digest verification, restart durability, and Parent read access after Child completion.
+The remaining integration is:
 
-This reuses the existing Artifact storage and report shape, but the capture authorization, Child tool exposure, and end-to-end report wiring are not implemented yet. Artifact refs are durable handoff objects, not a complete source-tree patch protocol: the initial supported output should be explicit files, with a later diff/patch format only if real tasks require it.
+1. Expose a bounded Child-only Artifact capture capability using the Child's trusted Job ID and execution root. Do not let the model choose Workspace IDs, arbitrary roots, or provenance IDs.
+2. Put only the resulting Artifact `ref` in `delegation.Report.Artifacts`. The Parent reads the ref under its logical Workspace ID and explicitly reviews/applies the payload; no automatic overwrite, merge, or parent-workspace write is implied.
+3. Retain/add tests for cross-workspace denial, wrong-Job denial, execution-root mismatch, symlink/path traversal denial, size limits, digest verification, restart durability, and Parent read access after Child completion.
+
+This reuses the existing Artifact storage and report shape, but Child tool exposure and end-to-end report wiring are not implemented yet. Artifact refs are durable handoff objects, not a complete source-tree patch protocol: the initial supported output should be explicit files, with a later diff/patch format only if real tasks require it.
 
 ## Snapshot and integration decision still required
 
