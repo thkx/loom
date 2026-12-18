@@ -278,7 +278,7 @@ func (e delegatedChildExecutor) RunChild(ctx context.Context, execution delegati
 		if err != nil {
 			return delegation.Report{}, fmt.Errorf("load Child parent workspace identity: %w", err)
 		}
-		extraTools, err := a.BuildChildTools(childCtx, execution.ChildJobID, parentWorkspaceRoot)
+		extraTools, err := a.BuildChildTools(childCtx, execution.ChildJobID, execution.Task.Agent, parentWorkspaceRoot)
 		if err != nil {
 			return delegation.Report{}, fmt.Errorf("allocate Child execution tools: %w", err)
 		}
