@@ -640,56 +640,11 @@ func TestExecutorForRootPreservesSandboxConfiguration(t *testing.T) {
 	tests := []struct {
 		name string
 		exec code.Exec
-		check func(t *testing.T, got code.Exec)
 	}{
-		{
-			name: "local",
-			exec: &local.Executor{Root: t.TempDir(), Timeout: 17 * time.Second, MaxOut: 1234},
-			check: func(t *testing.T, got code.Exec) {
-				t.Helper()
-				want := *testsLocal(t)
-				want.Root = root
-				if !reflect.DeepEqual(got, &want) {
-					t.Fatalf("local executor config changed: got %#v want %#v", got, &want)
-				}
-			},
-		},
-		{
-			name: "docker",
-			exec: &docker.Executor{Root: t.TempDir(), Bin: "podman", Image: "test-image", Memory: "2g", CPUs: "1.5", Pids: 64, Network: "bridge", Runtime: "runsc", Env: []string{"A=B"}, Timeout: 19 * time.Second, MaxOut: 2345},
-			check: func(t *testing.T, got code.Exec) {
-				t.Helper()
-				want := *testsDocker(t)
-				want.Root = root
-				if !reflect.DeepEqual(got, &want) {
-					t.Fatalf("docker executor config changed: got %#v want %#v", got, &want)
-				}
-			},
-		},
-		{
-			name: "bubblewrap",
-			exec: &bwrap.Executor{Root: t.TempDir(), Bin: "bwrap-custom", Memory: "1g", CPUs: "2", Pids: 32, Network: true, Env: []string{"B=C"}, Timeout: 23 * time.Second, MaxOut: 3456},
-			check: func(t *testing.T, got code.Exec) {
-				t.Helper()
-				want := *testsBwrap(t)
-				want.Root = root
-				if !reflect.DeepEqual(got, &want) {
-					t.Fatalf("bubblewrap executor config changed: got %#v want %#v", got, &want)
-				}
-			},
-		},
-		{
-			name: "seatbelt",
-			exec: &seatbelt.Executor{Root: t.TempDir(), DataRoot: "/private/loom-data", Network: true, Env: []string{"C=D"}, Timeout: 29 * time.Second, MaxOut: 4567},
-			check: func(t *testing.T, got code.Exec) {
-				t.Helper()
-				want := *testsSeatbelt(t)
-				want.Root = root
-				if !reflect.DeepEqual(got, &want) {
-					t.Fatalf("seatbelt executor config changed: got %#v want %#v", got, &want)
-				}
-			},
-		},
+		{name: "local", exec: &local.Executor{Root: t.TempDir(), Timeout: 17 * time.Second, MaxOut: 1234}},
+		{name: "docker", exec: &docker.Executor{Root: t.TempDir(), Bin: "podman", Image: "test-image", Memory: "2g", CPUs: "1.5", Pids: 64, Network: "bridge", Runtime: "runsc", Env: []string{"A=B"}, Timeout: 19 * time.Second, MaxOut: 2345}},
+		{name: "bubblewrap", exec: &bwrap.Executor{Root: t.TempDir(), Bin: "bwrap-custom", Memory: "1g", CPUs: "2", Pids: 32, Network: true, Env: []string{"B=C"}, Timeout: 23 * time.Second, MaxOut: 3456}},
+		{name: "seatbelt", exec: &seatbelt.Executor{Root: t.TempDir(), DataRoot: "/private/loom-data", Network: true, Env: []string{"C=D"}, Timeout: 29 * time.Second, MaxOut: 4567}},
 	}
 
 	for _, tt := range tests {
@@ -701,35 +656,58 @@ func TestExecutorForRootPreservesSandboxConfiguration(t *testing.T) {
 			if got == tt.exec {
 				t.Fatal("Job executor reused the shared executor instance")
 			}
-			tt.check(t, got)
 			if gotRoot := executorRootForTest(got); gotRoot != root {
 				t.Fatalf("Job executor root = %q, want %q", gotRoot, root)
 			}
 			if originalRoot := executorRootForTest(tt.exec); originalRoot == root {
 				t.Fatal("cloning mutated the shared executor root")
 			}
+
+			switch original := tt.exec.(type) {
+			case *local.Executor:
+				want := *original
+				want.Root = root
+				if !reflect.DeepEqual(got, &want) {
+					t.Fatalf("local executor config changed: got %#v want %#v", got, &want)
+				}
+			case *docker.Executor:
+				want := *original
+				want.Root = root
+				want.Env = append([]string(nil), original.Env...)
+				if !reflect.DeepEqual(got, &want) {
+					t.Fatalf("docker executor config changed: got %#v want %#v", got, &want)
+				}
+				original.Env[0] = "MUTATED"
+				if got.(*docker.Executor).Env[0] != "A=B" {
+					t.Fatal("docker Job executor shares mutable Env with the global executor")
+				}
+			case *bwrap.Executor:
+				want := *original
+				want.Root = root
+				want.Env = append([]string(nil), original.Env...)
+				if !reflect.DeepEqual(got, &want) {
+					t.Fatalf("bubblewrap executor config changed: got %#v want %#v", got, &want)
+				}
+				original.Env[0] = "MUTATED"
+				if got.(*bwrap.Executor).Env[0] != "B=C" {
+					t.Fatal("bubblewrap Job executor shares mutable Env with the global executor")
+				}
+			case *seatbelt.Executor:
+				want := *original
+				want.Root = root
+				want.Env = append([]string(nil), original.Env...)
+				if !reflect.DeepEqual(got, &want) {
+					t.Fatalf("seatbelt executor config changed: got %#v want %#v", got, &want)
+				}
+				original.Env[0] = "MUTATED"
+				if got.(*seatbelt.Executor).Env[0] != "C=D" {
+					t.Fatal("seatbelt Job executor shares mutable Env with the global executor")
+				}
+			default:
+				t.Fatalf("unexpected executor type %T", tt.exec)
+			}
 		})
 	}
-}
-
-func testsLocal(t *testing.T) *local.Executor {
-	t.Helper()
-	return &local.Executor{Root: t.TempDir(), Timeout: 17 * time.Second, MaxOut: 1234}
-}
-
-func testsDocker(t *testing.T) *docker.Executor {
-	t.Helper()
-	return &docker.Executor{Root: t.TempDir(), Bin: "podman", Image: "test-image", Memory: "2g", CPUs: "1.5", Pids: 64, Network: "bridge", Runtime: "runsc", Env: []string{"A=B"}, Timeout: 19 * time.Second, MaxOut: 2345}
-}
-
-func testsBwrap(t *testing.T) *bwrap.Executor {
-	t.Helper()
-	return &bwrap.Executor{Root: t.TempDir(), Bin: "bwrap-custom", Memory: "1g", CPUs: "2", Pids: 32, Network: true, Env: []string{"B=C"}, Timeout: 23 * time.Second, MaxOut: 3456}
-}
-
-func testsSeatbelt(t *testing.T) *seatbelt.Executor {
-	t.Helper()
-	return &seatbelt.Executor{Root: t.TempDir(), DataRoot: "/private/loom-data", Network: true, Env: []string{"C=D"}, Timeout: 29 * time.Second, MaxOut: 4567}
 }
 
 func executorRootForTest(exec code.Exec) string {
