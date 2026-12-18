@@ -27,6 +27,13 @@ const (
 	lfsPointerPrefix     = "version https://git-lfs.github.com/spec/v1"
 	maxGitMetadataOutput = 1 << 20
 	maxGitStderrOutput   = 64 << 10
+
+	maxSnapshotFiles         = 10000
+	maxSnapshotFileBytes     = int64(32 << 20)
+	maxSnapshotTotalBytes    = int64(256 << 20)
+	maxSnapshotTreeListBytes = int64(8 << 20)
+	maxSnapshotPathBytes     = 4096
+	maxSnapshotComponentSize = 255
 )
 
 type Limits struct {
@@ -37,17 +44,17 @@ type Limits struct {
 }
 
 func (l Limits) withDefaults() Limits {
-	if l.MaxFiles <= 0 {
-		l.MaxFiles = 10000
+	if l.MaxFiles <= 0 || l.MaxFiles > maxSnapshotFiles {
+		l.MaxFiles = maxSnapshotFiles
 	}
-	if l.MaxFileBytes <= 0 {
-		l.MaxFileBytes = 32 << 20
+	if l.MaxFileBytes <= 0 || l.MaxFileBytes > maxSnapshotFileBytes {
+		l.MaxFileBytes = maxSnapshotFileBytes
 	}
-	if l.MaxTotalBytes <= 0 {
-		l.MaxTotalBytes = 256 << 20
+	if l.MaxTotalBytes <= 0 || l.MaxTotalBytes > maxSnapshotTotalBytes {
+		l.MaxTotalBytes = maxSnapshotTotalBytes
 	}
-	if l.MaxTreeListBytes <= 0 {
-		l.MaxTreeListBytes = 8 << 20
+	if l.MaxTreeListBytes <= 0 || l.MaxTreeListBytes > maxSnapshotTreeListBytes {
+		l.MaxTreeListBytes = maxSnapshotTreeListBytes
 	}
 	return l
 }
@@ -288,6 +295,9 @@ func validObjectID(value string) bool {
 }
 
 func validateTreePath(name string) error {
+	if len(name) > maxSnapshotPathBytes {
+		return fmt.Errorf("non-portable Git tree path %q: path exceeds %d bytes", name, maxSnapshotPathBytes)
+	}
 	if !utf8.ValidString(name) {
 		return fmt.Errorf("non-portable Git tree path %q: invalid UTF-8", name)
 	}
@@ -295,6 +305,9 @@ func validateTreePath(name string) error {
 		return fmt.Errorf("unsafe Git tree path %q", name)
 	}
 	for _, part := range strings.Split(name, "/") {
+		if len(part) > maxSnapshotComponentSize {
+			return fmt.Errorf("non-portable Git tree path %q: component exceeds %d bytes", name, maxSnapshotComponentSize)
+		}
 		if part == "" || part == "." || part == ".." || part == ".git" {
 			return fmt.Errorf("unsafe Git tree path %q", name)
 		}
@@ -379,11 +392,12 @@ func ValidateManifest(commit string, entries []Entry, digest string) error {
 	if _, err := hex.DecodeString(digest); err != nil {
 		return errors.New("manifest digest must be a SHA-256 hex digest")
 	}
-	if len(entries) > 10000 {
-		return errors.New("snapshot manifest exceeds 10000 entries")
+	if len(entries) > maxSnapshotFiles {
+		return fmt.Errorf("snapshot manifest exceeds %d entries", maxSnapshotFiles)
 	}
 	seen := make(map[string]struct{}, len(entries))
 	aliases := make(map[string]portablePath, len(entries))
+	var totalBytes int64
 	for _, entry := range entries {
 		if err := validateTreePath(entry.Path); err != nil {
 			return err
@@ -401,9 +415,13 @@ func ValidateManifest(commit string, entries []Entry, digest string) error {
 		if !validObjectID(entry.Blob) {
 			return fmt.Errorf("invalid Git blob object ID %q at %q", entry.Blob, entry.Path)
 		}
-		if entry.Size < 0 || entry.Size > 32<<20 {
+		if entry.Size < 0 || entry.Size > maxSnapshotFileBytes {
 			return fmt.Errorf("invalid snapshot file size at %q", entry.Path)
 		}
+		if entry.Size > maxSnapshotTotalBytes-totalBytes {
+			return fmt.Errorf("snapshot manifest exceeds %d total bytes", maxSnapshotTotalBytes)
+		}
+		totalBytes += entry.Size
 	}
 	if got := manifestDigest(commit, entries); got != digest {
 		return errors.New("snapshot manifest digest mismatch")
