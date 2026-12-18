@@ -3,8 +3,8 @@ package jobworkspace
 
 import (
 	"context"
-	"database/sql"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -26,8 +26,8 @@ type SnapshotStore interface {
 // Allocator materializes one immutable committed-tree snapshot into a private
 // directory per Child Job. The caller must hold the Child Job execution lock.
 type Allocator struct {
-	Store SnapshotStore
-	Root  string
+	Store  SnapshotStore
+	Root   string
 	Limits workspacesnapshot.Limits
 }
 
