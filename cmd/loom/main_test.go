@@ -13,6 +13,11 @@ import (
 	"github.com/thkx/loom/kernel/eventlog"
 	"github.com/thkx/loom/kernel/trace"
 	"github.com/thkx/loom/plugins/approval"
+	"github.com/thkx/loom/plugins/exec/bwrap"
+	"github.com/thkx/loom/plugins/exec/docker"
+	"github.com/thkx/loom/plugins/exec/local"
+	"github.com/thkx/loom/plugins/exec/seatbelt"
+	"github.com/thkx/loom/plugins/pack/code"
 	"github.com/thkx/loom/plugins/orchestrate/loop"
 	"github.com/thkx/loom/plugins/store/sqlite"
 )
@@ -627,4 +632,143 @@ func TestSQLiteBackupRestorePreservesWorkspaceIdentityAndFiles(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatalf("iterate restored foreign-key check: %v", err)
 	}
+}
+
+
+func TestExecutorForRootPreservesSandboxConfiguration(t *testing.T) {
+	root := t.TempDir()
+	tests := []struct {
+		name string
+		exec code.Exec
+		check func(t *testing.T, got code.Exec)
+	}{
+		{
+			name: "local",
+			exec: &local.Executor{Root: t.TempDir(), Timeout: 17 * time.Second, MaxOut: 1234},
+			check: func(t *testing.T, got code.Exec) {
+				t.Helper()
+				want := *testsLocal(t)
+				want.Root = root
+				if !reflect.DeepEqual(got, &want) {
+					t.Fatalf("local executor config changed: got %#v want %#v", got, &want)
+				}
+			},
+		},
+		{
+			name: "docker",
+			exec: &docker.Executor{Root: t.TempDir(), Bin: "podman", Image: "test-image", Memory: "2g", CPUs: "1.5", Pids: 64, Network: "bridge", Runtime: "runsc", Env: []string{"A=B"}, Timeout: 19 * time.Second, MaxOut: 2345},
+			check: func(t *testing.T, got code.Exec) {
+				t.Helper()
+				want := *testsDocker(t)
+				want.Root = root
+				if !reflect.DeepEqual(got, &want) {
+					t.Fatalf("docker executor config changed: got %#v want %#v", got, &want)
+				}
+			},
+		},
+		{
+			name: "bubblewrap",
+			exec: &bwrap.Executor{Root: t.TempDir(), Bin: "bwrap-custom", Memory: "1g", CPUs: "2", Pids: 32, Network: true, Env: []string{"B=C"}, Timeout: 23 * time.Second, MaxOut: 3456},
+			check: func(t *testing.T, got code.Exec) {
+				t.Helper()
+				want := *testsBwrap(t)
+				want.Root = root
+				if !reflect.DeepEqual(got, &want) {
+					t.Fatalf("bubblewrap executor config changed: got %#v want %#v", got, &want)
+				}
+			},
+		},
+		{
+			name: "seatbelt",
+			exec: &seatbelt.Executor{Root: t.TempDir(), DataRoot: "/private/loom-data", Network: true, Env: []string{"C=D"}, Timeout: 29 * time.Second, MaxOut: 4567},
+			check: func(t *testing.T, got code.Exec) {
+				t.Helper()
+				want := *testsSeatbelt(t)
+				want.Root = root
+				if !reflect.DeepEqual(got, &want) {
+					t.Fatalf("seatbelt executor config changed: got %#v want %#v", got, &want)
+				}
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := executorForRoot(tt.exec, root)
+			if err != nil {
+				t.Fatalf("clone executor for Job root: %v", err)
+			}
+			if got == tt.exec {
+				t.Fatal("Job executor reused the shared executor instance")
+			}
+			tt.check(t, got)
+			if gotRoot := executorRootForTest(got); gotRoot != root {
+				t.Fatalf("Job executor root = %q, want %q", gotRoot, root)
+			}
+			if originalRoot := executorRootForTest(tt.exec); originalRoot == root {
+				t.Fatal("cloning mutated the shared executor root")
+			}
+		})
+	}
+}
+
+func testsLocal(t *testing.T) *local.Executor {
+	t.Helper()
+	return &local.Executor{Root: t.TempDir(), Timeout: 17 * time.Second, MaxOut: 1234}
+}
+
+func testsDocker(t *testing.T) *docker.Executor {
+	t.Helper()
+	return &docker.Executor{Root: t.TempDir(), Bin: "podman", Image: "test-image", Memory: "2g", CPUs: "1.5", Pids: 64, Network: "bridge", Runtime: "runsc", Env: []string{"A=B"}, Timeout: 19 * time.Second, MaxOut: 2345}
+}
+
+func testsBwrap(t *testing.T) *bwrap.Executor {
+	t.Helper()
+	return &bwrap.Executor{Root: t.TempDir(), Bin: "bwrap-custom", Memory: "1g", CPUs: "2", Pids: 32, Network: true, Env: []string{"B=C"}, Timeout: 23 * time.Second, MaxOut: 3456}
+}
+
+func testsSeatbelt(t *testing.T) *seatbelt.Executor {
+	t.Helper()
+	return &seatbelt.Executor{Root: t.TempDir(), DataRoot: "/private/loom-data", Network: true, Env: []string{"C=D"}, Timeout: 29 * time.Second, MaxOut: 4567}
+}
+
+func executorRootForTest(exec code.Exec) string {
+	switch current := exec.(type) {
+	case *local.Executor:
+		return current.Root
+	case *docker.Executor:
+		return current.Root
+	case *bwrap.Executor:
+		return current.Root
+	case *seatbelt.Executor:
+		return current.Root
+	default:
+		return ""
+	}
+}
+
+func TestExecutorForRootRejectsInvalidRootsAndUnknownExecutors(t *testing.T) {
+	validRoot := t.TempDir()
+	exec := &local.Executor{Root: validRoot}
+	for _, root := range []string{"", "relative/path", filepath.Join(validRoot, "..", "other")} {
+		if _, err := executorForRoot(exec, root); err == nil {
+			t.Errorf("executorForRoot accepted invalid root %q", root)
+		}
+	}
+	file := filepath.Join(t.TempDir(), "not-a-directory")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := executorForRoot(exec, file); err == nil {
+		t.Fatal("executorForRoot accepted a file as a workspace root")
+	}
+	if _, err := executorForRoot(unsupportedExecForTest{}, validRoot); err == nil {
+		t.Fatal("executorForRoot accepted an unsupported executor")
+	}
+}
+
+type unsupportedExecForTest struct{}
+
+func (unsupportedExecForTest) Run(context.Context, string, string, []string) (string, string, error) {
+	return "", "", nil
 }
