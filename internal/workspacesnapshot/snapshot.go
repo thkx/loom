@@ -18,7 +18,11 @@ import (
 	"strings"
 )
 
-const lfsPointerPrefix = "version https://git-lfs.github.com/spec/v1"
+const (
+	lfsPointerPrefix = "version https://git-lfs.github.com/spec/v1"
+	maxGitMetadataOutput = 1 << 20
+	maxGitStderrOutput = 64 << 10
+)
 
 type Limits struct {
 	MaxFiles         int
@@ -77,17 +81,17 @@ func Build(ctx context.Context, workspaceRoot, destination string, limits Limits
 	if err != nil {
 		return result, fmt.Errorf("resolve Git root: %w", err)
 	}
-	top = strings.TrimSpace(string(top))
-	top, err = filepath.EvalSymlinks(top)
+	topPath := strings.TrimSpace(string(top))
+	topPath, err = filepath.EvalSymlinks(topPath)
 	if err != nil {
 		return result, fmt.Errorf("resolve Git root symlinks: %w", err)
 	}
-	top, err = filepath.Abs(top)
+	topPath, err = filepath.Abs(topPath)
 	if err != nil {
 		return result, err
 	}
-	if filepath.Clean(top) != root {
-		return result, fmt.Errorf("Git top-level %q does not exactly match workspace root %q", top, root)
+	if filepath.Clean(topPath) != root {
+		return result, fmt.Errorf("Git top-level %q does not exactly match workspace root %q", topPath, root)
 	}
 
 	status, err := gitOutput(ctx, root, "status", "--porcelain=v1", "--untracked-files=all")
@@ -157,7 +161,7 @@ func Build(ctx context.Context, workspaceRoot, destination string, limits Limits
 		if entry.Size > limits.MaxTotalBytes-total {
 			return result, errors.New("snapshot exceeds total expanded-byte limit")
 		}
-		blob, err := gitOutput(ctx, root, "cat-file", "blob", entry.Blob)
+		blob, err := gitOutputLimited(ctx, root, entry.Size, "cat-file", "blob", entry.Blob)
 		if err != nil {
 			return result, fmt.Errorf("read Git blob %s: %w", entry.Blob, err)
 		}
@@ -278,7 +282,7 @@ func manifestDigest(commit string, entries []Entry) string {
 }
 
 func gitOutput(ctx context.Context, root string, args ...string) ([]byte, error) {
-	return runGitOutput(ctx, root, 0, args...)
+	return runGitOutput(ctx, root, maxGitMetadataOutput, args...)
 }
 
 func gitOutputLimited(ctx context.Context, root string, maxBytes int64, args ...string) ([]byte, error) {
@@ -305,13 +309,9 @@ func (b *cappedBuffer) Write(p []byte) (int, error) {
 func runGitOutput(ctx context.Context, root string, maxBytes int64, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", root}, args...)...)
 	stdout := &bytes.Buffer{}
-	if maxBytes > 0 {
-		cmd.Stdout = &cappedBuffer{dst: stdout, limit: maxBytes}
-	} else {
-		cmd.Stdout = stdout
-	}
+	cmd.Stdout = &cappedBuffer{dst: stdout, limit: maxBytes}
 	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
+	cmd.Stderr = &cappedBuffer{dst: &stderr, limit: maxGitStderrOutput}
 	err := cmd.Run()
 	if err != nil {
 		return nil, fmt.Errorf("git %s: %s: %w", strings.Join(args, " "), strings.TrimSpace(stderr.String()), err)
