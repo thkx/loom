@@ -1184,3 +1184,52 @@ func TestEmptyArtifactArchiveImportExportRoundTrip(t *testing.T) {
 		t.Fatalf("empty artifact second import summary = %+v, want zero records", reimported)
 	}
 }
+
+
+func TestCaptureArtifactFromChildExecutionRootRetainsWorkspaceOwnership(t *testing.T) {
+	s := openArtifactTestStore(t)
+	workspaceRoot := t.TempDir()
+	executionRoot := t.TempDir()
+	for _, root := range []string{workspaceRoot, executionRoot} {
+		if err := os.WriteFile(filepath.Join(root, "result.txt"), []byte("child result"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.JobStart("child-artifact-job", "child task", "ws-child-artifact", workspaceRoot); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetJobExecutionPath("child-artifact-job", executionRoot); err != nil {
+		t.Fatalf("assign child execution root: %v", err)
+	}
+
+	// The logical Workspace root is no longer an authorized capture root once
+	// this Job has a distinct physical execution_path.
+	_, err := s.CaptureArtifactFromWorkspace(context.Background(), workspaceRoot, ArtifactCapture{
+		WorkspaceID: "ws-child-artifact", RefID: "wrong-child-root-ref", JobID: "child-artifact-job",
+		SourcePath: "result.txt", FileName: "result.txt", MaxBytes: 1024,
+	})
+	if err == nil {
+		t.Fatal("expected capture from the parent Workspace root to be rejected")
+	}
+
+	ref, err := s.CaptureArtifactFromWorkspace(context.Background(), executionRoot, ArtifactCapture{
+		WorkspaceID: "ws-child-artifact", RefID: "child-result-ref", JobID: "child-artifact-job",
+		SourcePath: "result.txt", FileName: "result.txt", MaxBytes: 1024,
+	})
+	if err != nil {
+		t.Fatalf("capture from persisted Child execution root: %v", err)
+	}
+	if ref.WorkspaceID != "ws-child-artifact" || ref.JobID != "child-artifact-job" {
+		t.Fatalf("child Artifact lost logical Workspace/Job provenance: %+v", ref)
+	}
+
+	// Parent-side reads use the logical Workspace ID, not the Child's physical
+	// execution path, so the result can be inspected without sharing directories.
+	readRef, payload, err := s.ReadArtifact(context.Background(), "ws-child-artifact", ref.ID, 1024)
+	if err != nil {
+		t.Fatalf("read Child Artifact from logical Workspace: %v", err)
+	}
+	if readRef.SHA256 != ref.SHA256 || string(payload) != "child result" {
+		t.Fatalf("unexpected Child Artifact payload: ref=%+v payload=%q", readRef, payload)
+	}
+}
