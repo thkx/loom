@@ -1185,7 +1185,6 @@ func TestEmptyArtifactArchiveImportExportRoundTrip(t *testing.T) {
 	}
 }
 
-
 func TestCaptureArtifactFromChildExecutionRootRetainsWorkspaceOwnership(t *testing.T) {
 	s := openArtifactTestStore(t)
 	workspaceRoot := t.TempDir()
