@@ -422,6 +422,29 @@ func executorForRoot(original code.Exec, root string) (code.Exec, error) {
 	}
 }
 
+
+// buildJobScopedTools binds every filesystem/code tool to one fresh executor
+// and one physical root. The caller must provide an already allocated Job root.
+func buildJobScopedTools(original code.Exec, root string) (map[string]*api.Tool, error) {
+	jobExec, err := executorForRoot(original, root)
+	if err != nil {
+		return nil, err
+	}
+	codeTools := (&code.Pack{Root: root, Exec: jobExec}).Tools()
+	fileTools := (&files.Pack{Root: root}).Tools()
+	tools := make(map[string]*api.Tool, len(codeTools)+len(fileTools))
+	for _, tool := range append(codeTools, fileTools...) {
+		if tool == nil || strings.TrimSpace(tool.Name) == "" {
+			return nil, fmt.Errorf("Job-scoped tool has no name or implementation")
+		}
+		if _, exists := tools[tool.Name]; exists {
+			return nil, fmt.Errorf("duplicate Job-scoped tool %q", tool.Name)
+		}
+		tools[tool.Name] = tool
+	}
+	return tools, nil
+}
+
 // buildApp 组装内核 + 插件（run/resume 共用的装配逻辑）。workDir 是 code 包
 // 读写文件、跑命令的根目录——不传就用当前目录，Executor/code 包会把所有路径限制在它之下。
 // 返回的 *approval.Approver 给调用方用来开 ctl 服务器，接收 loom approve 发来的批复。
