@@ -78,7 +78,7 @@ The snapshot contract is still not finalized. In particular:
 
 Until those rules and the result-handoff format are tested, automatic Child workspace allocation remains blocked. Do not claim filesystem isolation merely because a distinct directory path has been persisted.
 
-### Narrow V1 snapshot candidate (not yet implemented)
+### Narrow V1 snapshot prototype (implemented, not yet integrated)
 
 The lowest-risk first slice to prototype is a **committed-tree snapshot with no Git metadata inside the Child root**:
 
@@ -92,7 +92,9 @@ The lowest-risk first slice to prototype is a **committed-tree snapshot with no 
 
 This is intentionally a constrained coding-Child mode, not a universal workspace snapshot solution. It avoids shared writable Git metadata and avoids copying ignored secrets/caches, at the cost of requiring a clean committed Parent tree and not supporting Git commands in Child V1. If that trade-off proves too restrictive in real tasks, revisit an independently owned Git directory with a separately reviewed writable-metadata policy rather than weakening the current read-only `.git` mount.
 
-Before implementation, prototype the snapshot builder against clean/dirty repositories, staged and untracked files, ignored secret/cache files, symlinks, submodules, LFS pointers, malformed/oversized archives, and restart verification. The prototype must prove that no file outside the newly allocated Child root is created or modified.
+A standalone prototype now exists in `internal/workspacesnapshot`. It reads committed Git blobs directly (rather than extracting a tar archive), creates a fresh destination without `.git`, records the source commit and deterministic manifest digest, and applies limits to tree-list bytes, file count, per-file bytes, and total materialized bytes. It rejects dirty worktrees, symlinks, submodules, LFS pointer files, unsupported Git modes, unsafe paths, and destinations inside/overlapping the source workspace. It rechecks source status and HEAD after materialization and removes a partial destination on failure. Tests cover clean/dirty trees, ignored files, symlinks, submodules, LFS pointers, size limits, destination boundaries, and malformed/unsafe tree entries.
+
+This prototype has **not yet been run locally in this environment** and is not wired into Child allocation or recovery. CI on the prototype commits is the next verification gate. Restart verification, persistence of the manifest identity, adversarial same-user filesystem races, and platform-specific path aliasing remain unimplemented. Because this implementation reads Git objects directly, archive-format corruption and archive hardlink/device entries are not applicable to this design; Git tree modes are instead allowlisted to regular files only. The prototype must pass CI and receive a focused security review before it can be used by any Child Job.
 
 ## Additional implementation constraints confirmed from source
 
