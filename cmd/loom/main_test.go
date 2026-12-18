@@ -750,7 +750,6 @@ func (unsupportedExecForTest) Run(context.Context, string, string, []string) (st
 	return "", "", nil
 }
 
-
 func TestBuildJobScopedToolsBindAllFileOperationsToOneRoot(t *testing.T) {
 	sharedRoot := t.TempDir()
 	jobRoot := t.TempDir()
