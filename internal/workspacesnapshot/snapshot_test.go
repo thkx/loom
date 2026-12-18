@@ -196,9 +196,16 @@ func TestBuildRejectsGitLFSPointer(t *testing.T) {
 	writeFile(t, filepath.Join(root, "large.bin"), pointer)
 	runGit(t, root, "add", "large.bin")
 	runGit(t, root, "commit", "-m", "add LFS pointer")
-	_, err := Build(context.Background(), root, filepath.Join(filepath.Dir(root), "child"), Limits{})
+	if _, err := Inspect(context.Background(), root, Limits{}); err == nil || !strings.Contains(err.Error(), "Git LFS pointer") {
+		t.Fatalf("Inspect error = %v, want early LFS rejection", err)
+	}
+	dest := filepath.Join(filepath.Dir(root), "child")
+	_, err := Build(context.Background(), root, dest, Limits{})
 	if err == nil || !strings.Contains(err.Error(), "Git LFS pointer") {
 		t.Fatalf("Build error = %v, want LFS rejection", err)
+	}
+	if _, err := os.Stat(dest); !os.IsNotExist(err) {
+		t.Fatalf("LFS rejection created destination: %v", err)
 	}
 }
 
