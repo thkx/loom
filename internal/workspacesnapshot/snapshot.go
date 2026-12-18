@@ -357,6 +357,52 @@ func manifestDigest(commit string, entries []Entry) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+// ValidateManifest checks the portable file-path, Git object, mode, size, and
+// digest invariants for a persisted snapshot manifest. It is shared by snapshot
+// construction and durable-store boundaries so those rules cannot drift.
+func ValidateManifest(commit string, entries []Entry, digest string) error {
+	if !validObjectID(commit) {
+		return fmt.Errorf("invalid source Git object ID %q", commit)
+	}
+	if len(digest) != 64 {
+		return errors.New("manifest digest must be a SHA-256 hex digest")
+	}
+	if _, err := hex.DecodeString(digest); err != nil {
+		return errors.New("manifest digest must be a SHA-256 hex digest")
+	}
+	if len(entries) > 10000 {
+		return errors.New("snapshot manifest exceeds 10000 entries")
+	}
+	seen := make(map[string]struct{}, len(entries))
+	aliases := make(map[string]portablePath, len(entries))
+	for _, entry := range entries {
+		if err := validateTreePath(entry.Path); err != nil {
+			return err
+		}
+		if _, ok := seen[entry.Path]; ok {
+			return fmt.Errorf("duplicate snapshot manifest path %q", entry.Path)
+		}
+		seen[entry.Path] = struct{}{}
+		if err := validatePortablePathAliases(entry.Path, aliases); err != nil {
+			return err
+		}
+		if entry.Mode != "100644" && entry.Mode != "100755" {
+			return fmt.Errorf("unsupported snapshot mode %q at %q", entry.Mode, entry.Path)
+		}
+		if !validObjectID(entry.Blob) {
+			return fmt.Errorf("invalid Git blob object ID %q at %q", entry.Blob, entry.Path)
+		}
+		if entry.Size < 0 || entry.Size > 32<<20 {
+			return fmt.Errorf("invalid snapshot file size at %q", entry.Path)
+		}
+	}
+	if got := manifestDigest(commit, entries); got != digest {
+		return errors.New("snapshot manifest digest mismatch")
+	}
+	return nil
+}
+
+
 func gitOutput(ctx context.Context, root string, args ...string) ([]byte, error) {
 	return runGitOutput(ctx, root, maxGitMetadataOutput, args...)
 }
