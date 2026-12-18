@@ -9,7 +9,7 @@ import (
 )
 
 func snapshotFixture(jobID, executionPath string) JobWorkspaceSnapshot {
-	return JobWorkspaceSnapshot{
+	snapshot := JobWorkspaceSnapshot{
 		JobID:           jobID,
 		ExecutionPath:   executionPath,
 		SourceRoot:      "/workspace/parent",
