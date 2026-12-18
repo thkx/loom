@@ -2955,6 +2955,7 @@ A follow-up source review at PR #126 head `1b213b6e014967dd8ad3b7e17cfbb5fdc6850
 - Ref deletion cascades policy and projection. Blob collection is workspace-scoped and waits for the final Ref.
 - `ApplyWorkspacePurge` takes a fresh Job ownership snapshot under an immediate transaction, deletes that Workspace's Artifact refs/blobs before dependent Job rows, and relies on FK/FTS triggers to clear derived index state. Existing tests cover rollback, idempotency, cross-workspace preservation, and FTS cleanup.
 - No production-code change was justified by this audit. The extra duplicate assertion considered during the review was removed; the existing end-to-end import test remains the canonical coverage.
+- Operational follow-up: Workspace Purge is an offline destructive operation. `docs/OPERATIONS.md` now requires stopping every Loom process/Worker sharing the database before `-apply`; the CLI prints the same warning because the SQLite transaction cannot cancel in-flight Agent/tool side effects or prevent a later writer from repopulating the Workspace.
 
 This is source/test coverage review, not a claim of physical secure erasure. SQLite/FTS deletion guarantees logical transactional state only; backups, WAL history, filesystem snapshots, and previously exported archives remain separate copies.
 - PR #112 documentation head before this entry: `0a935f7451c9760fee8a6259609f864c6d024ee3`; its CI was in progress.
