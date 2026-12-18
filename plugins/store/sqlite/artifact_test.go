@@ -999,6 +999,74 @@ func TestExportArtifactArchiveRejectsConflictingPrunedEventProvenance(t *testing
 	}
 }
 
+func TestArtifactArchiveImportPreservesSharedBlobReferenceLifecycle(t *testing.T) {
+	ctx := context.Background()
+	source := openArtifactTestStore(t)
+	if err := source.JobStart("job-shared-archive", "shared artifact", "ws-shared-source", "/workspace/source"); err != nil {
+		t.Fatal(err)
+	}
+	capture := func(refID, sourcePath, fileName string) {
+		t.Helper()
+		if _, err := source.CaptureArtifact(ctx, ArtifactCapture{
+			WorkspaceID: "ws-shared-source", RefID: refID, JobID: "job-shared-archive",
+			SourcePath: sourcePath, FileName: fileName,
+			Reader: strings.NewReader("same shared payload"), MaxBytes: 1024,
+		}); err != nil {
+			t.Fatalf("capture %s: %v", refID, err)
+		}
+	}
+	capture("ref-shared-a", "out/a.bin", "a.bin")
+	capture("ref-shared-b", "out/b.bin", "b.bin")
+
+	var archive bytes.Buffer
+	if _, err := source.ExportArtifactArchive(ctx, "ws-shared-source", "/workspace/source", &archive); err != nil {
+		t.Fatalf("export archive: %v", err)
+	}
+	destination := openArtifactTestStore(t)
+	if _, err := destination.ImportArtifactArchive(ctx, bytes.NewReader(archive.Bytes()),
+		"ws-shared-destination", "/workspace/destination", ArtifactImportLimits{
+			MaxArchiveBytes: 1 << 20, MaxMetadataBytes: 1 << 16, MaxRecords: 100,
+			MaxEventBytes: 1 << 16, MaxAggregateEventBytes: 1 << 18,
+			MaxBlobBytes: 1 << 16, MaxAggregateBlobBytes: 1 << 18,
+		}); err != nil {
+		t.Fatalf("import archive: %v", err)
+	}
+
+	var blobs, refs int
+	if err := destination.DB.QueryRow("SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id=?",
+		"ws-shared-destination").Scan(&blobs); err != nil {
+		t.Fatal(err)
+	}
+	if err := destination.DB.QueryRow("SELECT COUNT(*) FROM artifact_refs WHERE workspace_id=?",
+		"ws-shared-destination").Scan(&refs); err != nil {
+		t.Fatal(err)
+	}
+	if blobs != 1 || refs != 2 {
+		t.Fatalf("import must preserve one shared blob and two refs; got blobs=%d refs=%d", blobs, refs)
+	}
+
+	if deleted, err := destination.DeleteArtifactRef(ctx, "ws-shared-destination", "ref-shared-a"); err != nil || !deleted {
+		t.Fatalf("delete first imported ref: deleted=%v err=%v", deleted, err)
+	}
+	if err := destination.DB.QueryRow("SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id=?",
+		"ws-shared-destination").Scan(&blobs); err != nil {
+		t.Fatal(err)
+	}
+	if blobs != 1 {
+		t.Fatalf("deleting one ref must retain shared blob; got %d blobs", blobs)
+	}
+	if deleted, err := destination.DeleteArtifactRef(ctx, "ws-shared-destination", "ref-shared-b"); err != nil || !deleted {
+		t.Fatalf("delete final imported ref: deleted=%v err=%v", deleted, err)
+	}
+	if err := destination.DB.QueryRow("SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id=?",
+		"ws-shared-destination").Scan(&blobs); err != nil {
+		t.Fatal(err)
+	}
+	if blobs != 0 {
+		t.Fatalf("deleting final ref must collect blob; got %d blobs", blobs)
+	}
+}
+
 func TestImportArtifactArchiveRollsBackAllRowsWhenReferenceInsertFails(t *testing.T) {
 	ctx := context.Background()
 	source := openArtifactTestStore(t)
