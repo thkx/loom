@@ -2924,6 +2924,26 @@ Keep the current fail-closed atomic publication design. Before adding fault-inje
 Validation context: PR #126 code head `251a0dd1168a6d825af5d128e10aad4561aac035` Standard CI passed 9/9; Linux Bubblewrap passed; macOS Seatbelt remained queued at the time of this audit. No local execution is claimed.
 
 
+
+
+## 6.116 Artifact V4 import transaction rollback boundary (2026-12-18)
+
+PR #126 adds `TestImportArtifactArchiveRollsBackAllRowsWhenReferenceInsertFails` in commit `25818acf6851055f75172f1c7e167edd2d4e9ff2`.
+
+- Builds a non-empty V4 archive containing a Job, raw SessionEvent, Artifact blob, and Artifact ref.
+- Installs a test-only SQLite trigger in the destination database that deterministically aborts the Artifact-ref insert after earlier archive records have been replayed.
+- Verifies that the import returns the injected failure and leaves no destination Job, SessionEvent, search projection, Artifact blob, or Artifact ref behind.
+- Source review confirms import preflight occurs before mutation, replay is performed inside one SQLite transaction, the replayed content hash and record summary are compared with preflight, persisted row counts and event projections are checked, and the private spool is removed before transaction commit.
+- This test exercises rollback after multiple classes of rows have already been written. It is test-only and adds no production behavior.
+
+### Validation state
+
+- PR #126 exact code head: `25818acf6851055f75172f1c7e167edd2d4e9ff2`.
+- Standard CI passed all 9 jobs, including Go checks, race/build gates, Chromium browser E2E, merge-tree audit, and six cross-builds.
+- Host Runtime passed both real Linux Bubblewrap and macOS Seatbelt checks.
+- PR #112 exact code head before this documentation update: `4414a825cf9d9bd28377e6cdaa1a215582b69548`; its Standard CI passed.
+- No local execution is claimed. PR #126 and PR #112 remain Draft/Open/unmerged on their existing bases; `main` is unchanged.
+
 ## 6.115 Empty Artifact V4 archive round-trip boundary (2026-12-18)
 
 PR #126 adds `TestEmptyArtifactArchiveImportExportRoundTrip` in commit `61c25967815356ca3892914135bf0004430bf20b`.
