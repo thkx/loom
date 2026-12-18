@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 const (
@@ -221,6 +222,7 @@ func parseTree(raw []byte, limits Limits) ([]Entry, error) {
 	records := bytes.Split(raw, []byte{0})
 	entries := make([]Entry, 0, len(records)-1)
 	seen := make(map[string]struct{}, len(records)-1)
+	portablePaths := make(map[string]bool, len(records)-1)
 	for _, record := range records {
 		if len(record) == 0 {
 			continue
@@ -245,6 +247,9 @@ func parseTree(raw []byte, limits Limits) ([]Entry, error) {
 			return nil, fmt.Errorf("duplicate Git tree path %q", name)
 		}
 		seen[name] = struct{}{}
+		if err := validatePortablePathAliases(name, portablePaths); err != nil {
+			return nil, err
+		}
 		switch {
 		case mode == "160000" || typ == "commit":
 			return nil, fmt.Errorf("Git submodule at %q is not supported", name)
@@ -282,6 +287,45 @@ func validateTreePath(name string) error {
 	for _, part := range strings.Split(name, "/") {
 		if part == "" || part == "." || part == ".." || part == ".git" {
 			return fmt.Errorf("unsafe Git tree path %q", name)
+		}
+		if strings.HasSuffix(part, ".") || strings.HasSuffix(part, " ") {
+			return fmt.Errorf("non-portable Git tree path %q: trailing dot or space", name)
+		}
+		for _, r := range part {
+			if r < 0x20 || strings.ContainsRune("<>:\"|?*", r) || unicode.Is(unicode.Mn, r) {
+				return fmt.Errorf("non-portable Git tree path %q: unsupported character", name)
+			}
+		}
+		base := strings.ToUpper(strings.SplitN(part, ".", 2)[0])
+		switch base {
+		case "CON", "PRN", "AUX", "NUL":
+			return fmt.Errorf("non-portable Git tree path %q: reserved device name", name)
+		}
+		if len(base) == 4 && (strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT")) && base[3] >= '1' && base[3] <= '9' {
+			return fmt.Errorf("non-portable Git tree path %q: reserved device name", name)
+		}
+	}
+	return nil
+}
+
+// validatePortablePathAliases rejects case-insensitive file/directory aliases
+// that would collide on common Windows and macOS filesystems.
+func validatePortablePathAliases(name string, paths map[string]bool) error {
+	parts := strings.Split(name, "/")
+	var current strings.Builder
+	for i, part := range parts {
+		if i > 0 {
+			current.WriteByte('/')
+		}
+		current.WriteString(strings.ToLower(part))
+		key := current.String()
+		isDir := i < len(parts)-1
+		if existingDir, exists := paths[key]; exists {
+			if !existingDir || !isDir {
+				return fmt.Errorf("case-insensitive Git tree path collision at %q", name)
+			}
+		} else {
+			paths[key] = isDir
 		}
 	}
 	return nil
