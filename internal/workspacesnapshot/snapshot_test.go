@@ -185,6 +185,22 @@ func runGit(t *testing.T, root string, args ...string) string {
 	return string(out)
 }
 
+func TestValidObjectID(t *testing.T) {
+	for _, value := range []string{
+		strings.Repeat("a", 40),
+		strings.Repeat("B", 64),
+	} {
+		if !validObjectID(value) {
+			t.Errorf("validObjectID(%q) = false", value)
+		}
+	}
+	for _, value := range []string{"", "abc", strings.Repeat("g", 40), strings.Repeat("a", 41), "--help"} {
+		if validObjectID(value) {
+			t.Errorf("validObjectID(%q) = true", value)
+		}
+	}
+}
+
 func TestValidateTreePathRejectsUnsafeNames(t *testing.T) {
 	for _, name := range []string{"", "/absolute", "../escape", "a/../escape", "a//b", ".git/config", "a\\b"} {
 		t.Run(strings.ReplaceAll(name, "/", "_"), func(t *testing.T) {
