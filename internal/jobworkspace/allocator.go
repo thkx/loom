@@ -165,6 +165,9 @@ func ensurePrivateRoot(root string) (string, error) {
 	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return "", errors.New("Job workspace allocation root must be a real directory")
 	}
+	if info.Mode().Perm()&0077 != 0 {
+		return "", errors.New("Job workspace allocation root permissions must exclude group and other access")
+	}
 	abs, err := filepath.Abs(root)
 	if err != nil {
 		return "", fmt.Errorf("resolve Job workspace allocation root: %w", err)
@@ -182,6 +185,9 @@ func ensurePrivateChildDir(path string) error {
 	}
 	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return errors.New("Child workspace allocation directory must be a real directory")
+	}
+	if info.Mode().Perm()&0077 != 0 {
+		return errors.New("Child workspace allocation directory permissions must exclude group and other access")
 	}
 	return nil
 }
