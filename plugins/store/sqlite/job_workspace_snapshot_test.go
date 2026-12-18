@@ -3,6 +3,7 @@ package sqlite
 import (
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -14,13 +15,14 @@ func snapshotFixture(jobID, executionPath string) JobWorkspaceSnapshot {
 		SourceRoot:      "/workspace/parent",
 		SourceCommit:    strings.Repeat("a", 40),
 		ManifestVersion: 1,
-		ManifestDigest:  strings.Repeat("b", 64),
 		Entries: []JobWorkspaceSnapshotEntry{
 			{Path: "README.md", Mode: "100644", Blob: strings.Repeat("c", 40), Size: 12},
 			{Path: "bin/tool", Mode: "100755", Blob: strings.Repeat("d", 40), Size: 128},
 		},
 		CreatedAt: time.Unix(100, 0),
 	}
+	snapshot.ManifestDigest = snapshotEntriesDigest(snapshot.SourceCommit, snapshot.Entries)
+	return snapshot
 }
 
 func TestAssignJobWorkspaceSnapshotIsAtomicImmutableAndIdempotent(t *testing.T) {
@@ -98,6 +100,40 @@ func TestAssignJobWorkspaceSnapshotRollsBackPartialAssignment(t *testing.T) {
 	path, err := store.JobExecutionPath("child-job")
 	if err != nil || path != assignedPath {
 		t.Fatalf("execution path after failed assignment = %q, err=%v; want original %q", path, err, assignedPath)
+	}
+}
+
+func TestAssignJobWorkspaceSnapshotConcurrentSameAssignment(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+	if err := store.JobStart("child-concurrent", "child task", "workspace", "/workspace/parent"); err != nil {
+		t.Fatalf("start child Job: %v", err)
+	}
+	snapshot := snapshotFixture("child-concurrent", filepath.Join(t.TempDir(), "child"))
+	start := make(chan struct{})
+	errs := make(chan error, 8)
+	var wg sync.WaitGroup
+	for i := 0; i < cap(errs); i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			errs <- store.AssignJobWorkspaceSnapshot(snapshot)
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Errorf("concurrent identical assignment: %v", err)
+		}
+	}
+	if _, err := store.JobWorkspaceSnapshot("child-concurrent"); err != nil {
+		t.Fatalf("load assigned snapshot after concurrent calls: %v", err)
 	}
 }
 
