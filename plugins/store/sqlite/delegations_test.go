@@ -602,7 +602,6 @@ func TestOpenEnforcesDelegationTaskForeignKey(t *testing.T) {
 	}
 }
 
-
 func TestJobExecutionPathAssignmentIsImmutableAndIdempotent(t *testing.T) {
 	store := openDelegationStore(t)
 	startDelegationParent(t, store, "parent-execution-path")
