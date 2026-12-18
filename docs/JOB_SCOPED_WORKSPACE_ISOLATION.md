@@ -39,6 +39,15 @@ Git Worktree is a candidate implementation, not yet a settled contract. Before c
 
 The initial implementation must choose and persist an explicit base snapshot, and must not silently discard or auto-merge changes. Until this is defined, creating worktrees would give a misleading sense of isolation.
 
+## Additional implementation constraints confirmed from source
+
+- `code.Pack` has a narrow command-execution interface (`Run`) and captures its `Root` in file-tool closures. `files.Pack` independently captures its `Root`. Both packs need fresh per-Job instances; changing only the command executor is incomplete.
+- The application currently creates one executor from the top-level `workDir` and registers one code/files pack pair. A per-Job executor factory must preserve the configured executor mode and its security settings rather than silently substituting the local executor.
+- Docker and Bubblewrap mount the executor's entire `Root` read-write as the command workspace while mounting that root's `.git` metadata read-only. Seatbelt policies also derive their writable workspace and protected data paths from the executor root. A Job root therefore has to be supplied consistently to both direct file I/O and the selected executor.
+- `pathguard.Resolve` checks lexical traversal and existing symlinks, but explicitly documents a time-of-check/time-of-use race if an untrusted concurrent process can replace path components. Separate Job roots prevent sibling Jobs from sharing writable paths; they do not by themselves establish a hostile-process security boundary.
+
+These constraints mean the first implementation should introduce and test a single per-Job workspace/tool construction seam before wiring automatic allocation into delegation. It must not weaken the configured sandbox or claim stronger isolation than the selected executor actually provides.
+
 ## Incremental implementation and acceptance
 
 1. Add durable Job execution-workspace assignment metadata, with schema migration and consistency checks. Preserve logical `workspace_id` / `workspace_path`.
