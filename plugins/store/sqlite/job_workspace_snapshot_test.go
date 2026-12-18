@@ -191,6 +191,9 @@ func TestJobWorkspaceSnapshotRejectsPersistedIdentityDrift(t *testing.T) {
 	if _, err := store.JobWorkspaceSnapshot("child-corrupt"); err == nil {
 		t.Fatal("snapshot read accepted a mismatched Job execution path")
 	}
+	if err := store.AssignJobWorkspaceSnapshot(snapshot); err == nil {
+		t.Fatal("idempotent assignment accepted a mismatched Job execution path")
+	}
 	if _, err := store.DB.Exec("UPDATE jobs SET execution_path=? WHERE id=?",
 		snapshot.ExecutionPath, "child-corrupt"); err != nil {
 		t.Fatalf("restore Job execution path: %v", err)
