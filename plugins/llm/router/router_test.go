@@ -264,3 +264,32 @@ func (m *memDecisionSink) WriteDecision(d *bandit.DecisionLog) error {
 	return nil
 }
 
+
+
+// TestDoReleasesBudgetReservationWhenProviderPanics verifies that a panic from
+// a provider cannot strand an in-memory reservation and distort later budget
+// decisions. The panic itself remains visible to the caller.
+func TestDoReleasesBudgetReservationWhenProviderPanics(t *testing.T) {
+	r := newTestRouter(t, func(ctx context.Context, key, model string, req api.Request) (*api.Response, error) {
+		panic("provider panic")
+	})
+	r.Budget = budget.New("process", 10000, nil)
+
+	func() {
+		defer func() {
+			if got := recover(); got != "provider panic" {
+				t.Fatalf("expected provider panic to propagate, got %v", got)
+			}
+		}()
+		_, _ = r.Do(context.Background(), api.Request{Route: "default", Messages: []api.Message{
+			{Role: "user", Content: "exercise reservation cleanup"},
+		}})
+	}()
+
+	if got := r.Budget.Ratio(); got != 0 {
+		t.Fatalf("expected reservation to be released after panic, budget ratio = %v", got)
+	}
+	if got := r.Budget.Spent(); got != 0 {
+		t.Fatalf("expected panic not to be charged as a completed model call, spent = %v", got)
+	}
+}
