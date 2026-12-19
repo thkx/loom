@@ -410,4 +410,3 @@ func TestAllocateRejectsJobExecutionPathIdentityDrift(t *testing.T) {
 		t.Fatalf("Allocate() error = %v, want immutable execution-path drift rejection", err)
 	}
 }
-
