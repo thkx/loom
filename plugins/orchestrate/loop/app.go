@@ -813,6 +813,19 @@ func terminalJobStatus(err error) string {
 // finishJob persists a terminal job state and never hides a persistence failure.
 // When execution and persistence both fail, errors.Join preserves both causes for callers.
 func (a *App) finishJob(jobID, status string, spent float64, result any, executionErr error) error {
+	// Prefer the durable per-Job usage projection when the backing store supports it.
+	// The Router budget is process-wide and must never be copied into each Job row.
+	if usageStore, ok := a.Store.(interface{ JobUsageCost(string) (float64, error) }); ok {
+		persistedSpent, err := usageStore.JobUsageCost(jobID)
+		if err != nil {
+			usageErr := fmt.Errorf("sum persisted usage for Job %s: %w", jobID, err)
+			if executionErr != nil {
+				return errors.Join(executionErr, usageErr)
+			}
+			return usageErr
+		}
+		spent = persistedSpent
+	}
 	errMsg := ""
 	if executionErr != nil {
 		errMsg = executionErr.Error()
