@@ -3040,3 +3040,6 @@ Added `TestAllocateConcurrentChildrenGetIndependentWorkspaces` (`bd0f8a8`) to ex
 Boundary: this is allocator-level concurrency coverage only. It does not yet prove Orchestrator-level Child execution or tool/process isolation from Parent and peer roots. The latest exact-head CI result is not available for the new test commit; run `50423602844` passed only the preceding `66df8ca` head. Do not report the new test as validated.
 
 Still open: concurrent orchestration isolation E2E; full Child Artifact handoff E2E; parent-directory durability; pathguard/TOCTOU; source-root relocation/retention.
+## PR #128 allocator test formatting correction (2026-12-19)
+
+Run `50424063449` on merge head `074eca5` / PR head `9babb97` failed only the Go formatting gate on `internal/jobworkspace/allocator_test.go`; the log isolated import ordering and one extra blank line. Commit `ea4d62e` applies the exact correction. No check run is currently attached to that commit, so the new concurrent allocator test is not yet validated. Feature documentation records this state in `347d396`.
