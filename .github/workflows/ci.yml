@@ -269,6 +269,10 @@ jobs:
             sed -n '1,200p' merge-tree-output.txt
           } >> "${GITHUB_STEP_SUMMARY}"
 
+          echo "----- merge-tree output begin -----"
+          cat merge-tree-output.txt
+          echo "----- merge-tree output end -----"
+
           if [ "${merge_status}" -gt 1 ]; then
             exit "${merge_status}"
           fi
