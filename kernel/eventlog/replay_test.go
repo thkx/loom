@@ -576,12 +576,12 @@ func TestReplayRejectsDelegationRuntimeReconciliationForOtherTool(t *testing.T) 
 }
 
 func TestReplayDelegationRuntimeReconciliationPreservesExactToolResult(t *testing.T) {
-	call := toolCall("runtime-completed-call", "delegate", `{"job":"child"}`)
+	call := toolCall("runtime-completed-call", "delegate_tasks", `{"job":"child"}`)
 	const detail = `{"status":"completed","child_job":"child-123","summary":"published"}`
 	events := []api.SessionEvent{
 		modelCallEvent(t, 0, "", []api.ToolCall{call}),
 		{Seq: 1, Kind: api.EventToolAttemptStarted, Payload: mustJSON(t, map[string]any{
-			"id": call.ID, "name": "delegate", "args": call.Function.Arguments,
+			"id": call.ID, "name": "delegate_tasks", "args": call.Function.Arguments,
 			"idempotent": false, "irreversible": true,
 		})},
 		{Seq: 2, Kind: api.EventToolAttemptReconciled, Payload: mustJSON(t, map[string]any{
