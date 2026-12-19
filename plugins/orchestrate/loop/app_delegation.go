@@ -395,7 +395,11 @@ func (e delegatedChildExecutor) finishChild(ctx context.Context, execution deleg
 	if executionErr != nil {
 		summary = executionErr.Error()
 	}
-	artifacts, err := e.childArtifacts(ctx, execution.ChildJobID)
+	// A cancelled Child context must not suppress collection of artifacts it
+	// already captured. Detach cancellation but keep collection strictly bounded.
+	artifactCtx, cancelArtifacts := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancelArtifacts()
+	artifacts, err := e.childArtifacts(artifactCtx, execution.ChildJobID)
 	if err != nil {
 		return delegation.Report{}, err
 	}
