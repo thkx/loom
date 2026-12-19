@@ -806,6 +806,13 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 			if parentWorkspaceID != workspaceID {
 				return "", fmt.Errorf("Parent Job %s does not belong to the active workspace", parentJobID)
 			}
+			parentExecutionPath, err := st.JobExecutionPath(parentJobID)
+			if err != nil {
+				return "", fmt.Errorf("load Parent execution path for artifact acceptance: %w", err)
+			}
+			if parentExecutionPath != "" {
+				parentRoot = parentExecutionPath
+			}
 			root, err := os.OpenRoot(parentRoot)
 			if err != nil {
 				return "", fmt.Errorf("open Parent workspace: %w", err)
