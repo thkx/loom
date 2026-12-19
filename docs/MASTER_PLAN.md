@@ -3577,3 +3577,18 @@ A focused source review was performed against PR #128's current feature branch, 
 No new source-level blocker was identified in these reviewed paths. This is a static review, not a combined-tree acceptance result. The existing trust-boundary limitations remain: same-user hostile filesystem mutation and mount/bind-mount topology are outside the claimed sandbox boundary; workspace relocation is unsupported; physical purge does not erase Child workspace directories; and a ready Child workspace is intentionally mutable, so its original snapshot manifest is provenance, not a content-integrity assertion over subsequent work.
 
 Integration disposition is unchanged: do not wholesale merge PR #128. Port the workspace, tool-scoping, artifact, and lifecycle slices onto the current PR #126 head, then require fresh tests and real Linux/macOS Host Runtime checks on the combined exact SHA. The current branch comparison remains 293 commits ahead / 25 behind with common ancestor `52ee9c5ed5bf923f7eb8d25e09f7da2643ff277e`.
+
+### §6.146 DAG Planner usage attribution correction — 2026-12-19
+
+A follow-up lifecycle audit found a concrete gap in the usage-persistence slice: `runDAG` created a durable Job and propagated its Job ID into Planner/executor contexts, but did not persist the Job's Agent identity before the first Planner model call. The CLI Router usage observer correctly refuses to invent an Agent identity; consequently DAG Planner usage could fail attribution and be omitted from the per-Job usage projection.
+
+PR #126 integration branch fix:
+- Commit: `89a5d437b4721886df206997604578d601edf8bd`
+- File: `plugins/orchestrate/loop/app.go`
+- `runDAG` now persists the stable Agent identity `planner` immediately after `JobStart`, before trace setup and the first Planner call. If the store supports `SetJobAgent` and persistence fails, the Job is terminated with an explicit error rather than proceeding with silently un-attributable usage.
+- This mirrors the existing direct/parent Agent identity setup and keeps the Router independent of SQLite.
+
+Verification status at documentation time:
+- The branch comparison confirms PR #126's integration head is the fix commit above; PR #128 is now 293 commits ahead / 26 behind the integration line, with the same merge base `52ee9c5ed5bf923f7eb8d25e09f7da2643ff277e`.
+- No workflow run was yet returned for this new exact SHA. The fix is therefore implemented but not accepted; fresh exact-head Standard CI and Host Runtime checks remain required.
+- A focused regression test for DAG Planner identity/usage attribution remains to be added or confirmed in the package test suite before acceptance.
