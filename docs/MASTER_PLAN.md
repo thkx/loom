@@ -3298,3 +3298,16 @@ PR #128 advanced from `9fcb20a33eb2c98acce9c98f641f77249d50e8ee` to `f994af785ec
 The exact new #128 head `f994af785ec9e63ab64aa346607a58b60c7a9e17` passed Standard CI run `50470486772` (**SUCCESS**) and Executor Host Runtime run `50470486748` (**SUCCESS**). The push-triggered checks for the same SHA also passed: CI `50470481951` and Host Runtime `50470481952`. Documentation PR #112 head `a9807a9297f1a99b53adf53e3e335100aafb2f58` passed CI run `50470445409` (**SUCCESS**).
 
 The earlier exact-head evidence for #126 `52ee9c5ed5bf923f7eb8d25e09f7da2643ff277e` remains valid. PR #126, #128, and #112 remain Open/Draft/unmerged; no merge or `main` modification occurred. These checks establish code/build/runtime regression status for the stated commits; they do not replace real workload quality evaluation or close the separately documented operational boundaries (workspace relocation, physical Child-directory purge, mount topology, Local shell isolation, and artifact crash-recovery semantics).
+
+
+## 6.133 Delegation scheduler / recovery review (2026-12-19)
+
+Reviewed the current PR #128 head `f994af785ec9e63ab64aa346607a58b60c7a9e17`. The scheduler persists a complete immutable plan and stable Child IDs before execution, schedules dependency-ready tasks within per-invocation task/concurrency budgets, persists terminal reports, and resumes partial waves without rerunning authoritative terminal Children. App integration requires a shared JobLock. Cancellation stops later waves and waits for in-flight Children.
+
+Cross-process tests cover recovery after Child report persistence but failed Parent EventLog reconciliation, repeated fresh-process recovery, and an external side effect with an unresolved tool outcome. The latter fails closed without replay until explicitly reconciled; the same Child Job identity is retained.
+
+**Capability boundary:** `Runtime.Execute` runs one immutable plan per `delegate_tasks` invocation. A Parent may review its reports and issue a later invocation, but the scheduler does not append/revise tasks within an executing plan. There is no unified durable Parent-objective budget/task lineage across multiple invocations. Per-invocation budgets are not global budgets.
+
+Next design gate: if native incremental replanning is introduced, preserve immutable invocation history and Child identities, persist each new plan revision before launch, enforce cumulative Parent-level budget and permission checks, and expose prior reports/artifacts as evidence. Unknown external side effects remain blocked pending explicit reconciliation. No production code was changed in this review.
+
+Documentation update commit: `392ea8064f204bdd6c63457628c67563529d7509` on `docs/loom-master-plan`. Exact-head CI for the resulting docs branch commit is required before calling this documentation update validated. PR #112/#126/#128 remain Draft/Open/unmerged; `main` is untouched.
