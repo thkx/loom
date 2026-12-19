@@ -339,3 +339,15 @@ There is also no single durable, cross-invocation task lineage/budget object tha
 Do not mutate an executing plan in place. Any future native replanning design must preserve immutable invocation history and Child identities, persist a new plan revision before execution, enforce a cumulative Parent-level budget and permission validation, and make prior reports/artifacts available as evidence to the next planning decision. Unknown external side effects must remain blocked until reconciled. Implement only after a concrete end-to-end contract and restart tests exist.
 
 This is a source/test review of the stated PR head; no new code or workflow run was created in this review. PR #126/#128/#112 remain Draft/Open/unmerged, and `main` is untouched.
+
+
+## Delegation depth and cumulative-budget follow-up (2026-12-19)
+
+Source inspection at PR #128 code head `f994af785ec9e63ab64aa346607a58b60c7a9e17` confirms:
+
+- `buildParentAgent` is the only construction path that adds `delegate_tasks`; delegated Children are built without that tool. The current runtime is therefore structurally one level deep. Recursive Child→Grandchild delegation is not implemented.
+- `MaxTasks` (default 16) and `MaxConcurrent` (default 4) are enforced per `delegate_tasks` invocation, not cumulatively across repeated invocations by one Parent Job.
+- Persistence records the immediate `ParentJobID` + `ToolCallID` invocation and stable Child Job IDs. It does not provide one objective-level ledger aggregating multiple invocations.
+- `Task.BudgetUSD` is present in the contract but positive values are rejected; per-task budget enforcement is not supported. No cumulative token/cost ceiling was found in the reviewed delegation runtime contract.
+
+Decision: preserve the existing one-level capability and describe budgets as per-invocation only. Do not enable recursion or claim global budget enforcement until a durable Parent-objective scope, ancestry/depth rules, cumulative resource accounting, and cross-process recovery tests are designed together. This review changed documentation only; no production code changed.
