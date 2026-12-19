@@ -1079,10 +1079,13 @@ func TestBuildAgentAllowsJobScopedReplacementOnlyWithoutChangingToolPolicy(t *te
 		t.Fatal("build Agent accepted a replacement that changed ReadOnly policy")
 	}
 
-	unallowlisted := &api.Tool{Name: "list_dir", Schema: `{"type":"object"}`}
+	unallowlisted := &api.Tool{Name: "private_tool", Schema: `{"type":"object"}`}
+	if err := host.Slots.Provide(api.SlotTool, "private_tool", unallowlisted); err != nil {
+		t.Fatalf("register non-allowlisted global tool: %v", err)
+	}
 	if _, err := app.buildAgentWithExtraTools("coder", "job-scoped-tools-unallowlisted", map[string]*api.Tool{
-		"list_dir": unallowlisted,
+		"private_tool": unallowlisted,
 	}); err == nil {
-		t.Fatal("build Agent accepted replacement of a global tool not allowlisted by coder")
+		t.Fatal("build Agent accepted a global tool not allowlisted by coder")
 	}
 }
