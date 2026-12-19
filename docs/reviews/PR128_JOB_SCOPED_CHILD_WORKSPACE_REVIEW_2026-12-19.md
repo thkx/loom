@@ -262,3 +262,12 @@ PR #128 remains Draft/Open/unmerged. No merge or `main` modification occurred.
 Added `docs/WORKSPACE_LIFECYCLE.md` on the documentation branch as a design-only proposal. It records the current DB-only purge semantics and defines the prerequisites for any future filesystem cleanup: a transactional Workspace lifecycle gate to stop new Jobs, deterministic acquisition/revalidation of all affected Job locks, durable per-Job cleanup journal, stable platform-specific directory identity, same-filesystem quarantine before irreversible deletion, explicit confirmation, and crash recovery for every state transition. It also records why the current per-Job `coord.Locker` alone is insufficient for Workspace-wide purge (no Workspace creation gate and no fencing generation), and why path strings / deterministic directory names are not identity proof.
 
 No physical cleanup implementation was added. Current behavior remains DB-only purge with Child directories retained. The proposal is intentionally a gate/checklist, not a claim that the workflow exists.
+
+
+## Integration conflict diagnosis and branch synchronization (2026-12-19)
+
+A read-only `git merge-tree --write-tree` audit was added to the PR #128 CI workflow. Against integration head `a1772dd727ab2c5dfad9eac64f5edb54313761fb`, the audit identified exactly two content-conflict paths: `.github/workflows/ci.yml` and `.github/workflows/executor-host-runtime.yml`. No Go source path was reported as a merge conflict. The integration-only commits since PR #128's original base changed only these workflow files.
+
+Resolved the workflow behavior in both branches: retain integration push/PR triggers, add the feature branch push trigger, preserve the PR-head checkout semantics, and explicitly check out source in the macOS Seatbelt job. PR #126 head `a1772dd727ab2c5dfad9eac64f5edb54313761fb` now reports `mergeable=true`; its exact-head Host Runtime run `50467272955` passed and Standard CI `50467272923` was still completing Go checks at last check.
+
+For PR #128, created a two-parent branch-sync commit `9c6bfcf77b883a43e11f14baa143ca8b50fb8596` with parents (feature head `2201dfe...`, integration head `a1772dd...`) and the already-reviewed combined feature tree. This is a merge commit from the integration base into the feature branch only; it does not merge the PR or touch `main`. GitHub now reports PR #128 `mergeable=true`, and compare reports `behind_by=0`. Exact-head Standard CI `50467536697` and Host Runtime `50467536724` are pending/running; no prior SHA's green checks are reused.
