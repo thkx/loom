@@ -8,7 +8,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"sort"
 
 	"github.com/thkx/loom/kernel/api"
@@ -56,9 +55,9 @@ func (p *Pack) listDirTool() *api.Tool {
 			if err != nil {
 				return "", err
 			}
-			root, err := os.OpenRoot(p.Root)
+			root, err := pathguard.OpenVerifiedRoot(p.Root)
 			if err != nil {
-				return "", fmt.Errorf("open workspace root: %w", err)
+				return "", fmt.Errorf("open verified workspace root: %w", err)
 			}
 			defer root.Close()
 			dir, err := root.Open(rel)
@@ -103,9 +102,9 @@ func (p *Pack) statTool() *api.Tool {
 			if err != nil {
 				return "", err
 			}
-			root, err := os.OpenRoot(p.Root)
+			root, err := pathguard.OpenVerifiedRoot(p.Root)
 			if err != nil {
-				return "", fmt.Errorf("open workspace root: %w", err)
+				return "", fmt.Errorf("open verified workspace root: %w", err)
 			}
 			defer root.Close()
 			info, err := root.Stat(rel)
