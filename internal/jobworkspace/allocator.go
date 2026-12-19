@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/thkx/loom/internal/workspacesnapshot"
@@ -118,6 +119,9 @@ func (a *Allocator) recoverPending(ctx context.Context, jobID string, snapshot w
 		if err := removeOwnedStaging(staging); err != nil {
 			return "", err
 		}
+		if err := syncJobWorkspaceDirectory(jobDir); err != nil {
+			return "", fmt.Errorf("sync recovered Child workspace directory: %w", err)
+		}
 		if err := a.Store.MarkJobWorkspaceSnapshotReady(jobID); err != nil {
 			return "", fmt.Errorf("mark recovered Child workspace ready: %w", err)
 		}
@@ -147,6 +151,11 @@ func (a *Allocator) recoverPending(ctx context.Context, jobID string, snapshot w
 	}
 	if err := workspacesnapshot.VerifyMaterialized(snapshot, final); err != nil {
 		return "", fmt.Errorf("verify published Child workspace: %w", err)
+	}
+	// The final directory entry must be durable before SQLite records ready.
+	// A crash before this sync leaves the record pending and safely recoverable.
+	if err := syncJobWorkspaceDirectory(jobDir); err != nil {
+		return "", fmt.Errorf("sync published Child workspace directory: %w", err)
 	}
 	if err := a.Store.MarkJobWorkspaceSnapshotReady(jobID); err != nil {
 		return "", fmt.Errorf("mark Child workspace ready: %w", err)
@@ -188,6 +197,10 @@ func ensurePrivateChildDir(path string) error {
 	}
 	if info.Mode().Perm()&0077 != 0 {
 		return errors.New("Child workspace allocation directory permissions must exclude group and other access")
+	}
+	// Persist the per-Job directory entry before any later ready-state commit.
+	if err := syncJobWorkspaceDirectory(filepath.Dir(path)); err != nil {
+		return fmt.Errorf("sync Job workspace allocation parent directory: %w", err)
 	}
 	return nil
 }
@@ -251,4 +264,24 @@ func snapshotFromRecord(record sqlite.JobWorkspaceSnapshot) workspacesnapshot.Sn
 		},
 		Entries: entries,
 	}
+}
+
+
+// syncJobWorkspaceDirectory persists directory-entry changes before the
+// allocator commits the corresponding durable ready state. Windows does not
+// expose a portable directory fsync through os; there, file writes are still
+// verified but equivalent directory-entry crash durability is not claimed.
+func syncJobWorkspaceDirectory(path string) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	dir, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("open directory %q for sync: %w", path, err)
+	}
+	defer dir.Close()
+	if err := dir.Sync(); err != nil {
+		return fmt.Errorf("sync directory %q: %w", path, err)
+	}
+	return nil
 }
