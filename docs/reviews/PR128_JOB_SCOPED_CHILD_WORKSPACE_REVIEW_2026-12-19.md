@@ -242,3 +242,16 @@ A focused review of the allocator and SQLite workspace purge path found two oper
 Decision: do not add opportunistic `RemoveAll` cleanup to the SQLite transaction or allocator. Filesystem deletion cannot be made atomic with the DB transaction, and an unsafe cleanup could remove a live Job workspace or data needed for recovery. V1 must state that relocation is unsupported and that workspace purge currently covers database-owned records, not physical Child workspace contents. A future explicit lifecycle operation needs Job-lock coordination, a durable cleanup/quarantine journal, path identity verification, crash recovery, and a clear dry-run/confirmation boundary before deleting directories. Until then, retain the files rather than guessing.
 
 These are operational/data-retention limitations, not failures of the passing exact-head CI. PR #128 remains Draft/Open/unmerged.
+
+
+## Exact-head validation refresh — 2026-12-19 16:43 +0800
+
+PR #128 current head `0088cfce924c11a9c2c18af96e2c353d0f995f77` has completed both exact-head workflows:
+
+- Standard CI run `50456533437`: SUCCESS. Go checks (including formatting, Vet, and race-enabled tests), command builds, Chromium browser E2E, and all six Windows/Linux/macOS amd64/arm64 cross-builds passed. Merge-tree audit was skipped.
+- Executor Host Runtime run `50456533451`: SUCCESS. Real Linux Bubblewrap and macOS Seatbelt runtime isolation/cancellation jobs both passed.
+- The current head includes the feature-branch documentation/workflow changes after the previously validated source head `c0d0b0d`; the exact-head runs above supersede prior-head evidence for this current candidate.
+
+The Orchestrator-runtime Artifact handoff E2E and deterministic publication crash-window tests are now implemented and covered by the exact-head race-enabled suite. Remaining review is operational/security-boundary work: ancestor path and mount/bind-mount assumptions, absolute-root relocation, workspace retention/physical cleanup, Local shell's non-sandbox boundary, and Windows directory-entry durability limitations. Workspace Purge still removes DB-owned records but not Child workspace directories. Do not add blind filesystem deletion; any future cleanup requires coordinated locking, durable quarantine/journal, path identity checks, crash recovery, and explicit dry-run/confirmation.
+
+PR #128 remains Draft/Open/unmerged. No merge or `main` modification occurred.
