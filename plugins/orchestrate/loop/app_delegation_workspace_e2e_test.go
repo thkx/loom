@@ -201,7 +201,7 @@ func TestDelegatedChildrenExecuteConcurrentlyInDisjointWorkspaces(t *testing.T) 
 						denialsMu.Lock()
 						denials[agentName]++
 						denialsMu.Unlock()
-						return "", fmt.Errorf("path is outside this Child workspace")
+						return "denied: path is outside this Child workspace", nil
 					}
 					data, err := os.ReadFile(filepath.Join(root, clean))
 					if err != nil {
