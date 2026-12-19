@@ -1,10 +1,10 @@
-// Package code 迁移 agentflow internal/packs/code 的核心能力：读文件、写文件、跑命令。
-// 对应文档第 11 节的教训（"分析项目却被跑起来"）：read_file 和 write_file/run_command
-// 分开声明权限等级，不能因为同属一个包就一起放行——owner policy 对不同工具给不同判定。
+// Package code provides workspace-bound file and command tools.
+// read_file and write_file/run_command declare separate permission levels so
+// owner policy can make independent decisions for reads, writes, and execution.
 //
-// 骨架版本的简化：没有按"工作区"（workspace）动态绑定执行器，而是在 Setup 时就固定一个
-// Executor.Root；多任务并发时都共享同一个根目录。
-// 后续要支持"每个任务独立 git 分支/工作目录"时，再把 Executor 换成按 job 动态创建的实例。
+// Tools builds fresh instances for a Job. The caller supplies that Job's
+// execution root and executor; delegated Child Jobs therefore receive their
+// own scoped Code tools instead of sharing the process-wide setup root.
 package code
 
 import (
