@@ -144,3 +144,5 @@ The implementation has two deliberate fail-closed crash outcomes: (1) before har
 - Job workspace allocation syncs its parent directory before allocation proceeds, syncs the Job directory after publication and before SQLite marks the snapshot ready, and applies the same ordering when recovering a pending published workspace.
 - Reuse of an existing ready execution path now rejects relaxed group/other permissions, with a regression test on platforms where POSIX permission bits are meaningful.
 - This narrows the filesystem/SQLite durability ordering gap on Unix-like systems; it is not a claim of identical Windows crash durability or an OS sandbox for Local shell execution.
+
+Allocation-root follow-up: `ensurePrivateRoot` now syncs the allocation root's parent directory after creation, before Child Job directories depend on it. This persists the configured root directory entry on Unix-like systems; equivalent Windows directory-entry durability is not claimed. The follow-up code head is awaiting exact-head CI.
