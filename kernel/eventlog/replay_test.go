@@ -524,3 +524,35 @@ func TestReplayRejectsEmptyToolCallIDInModelResponse(t *testing.T) {
 		t.Fatalf("expected empty tool-call ID to fail closed, got %v", err)
 	}
 }
+
+func TestReplayCompletedReconciliationLabelsVerificationDetail(t *testing.T) {
+	call := toolCall("completed-call", "publish", `{"item":"release"}`)
+	const detail = "provider dashboard confirms release ID rel-123"
+	events := []api.SessionEvent{
+		modelCallEvent(t, 0, "", []api.ToolCall{call}),
+		{Seq: 1, Kind: api.EventToolAttemptStarted, Payload: mustJSON(t, map[string]any{
+			"id": call.ID, "name": "publish", "args": call.Function.Arguments,
+			"idempotent": false, "irreversible": true,
+		})},
+		{Seq: 2, Kind: api.EventToolAttemptReconciled, Payload: mustJSON(t, map[string]any{
+			"id": call.ID, "resolution": "completed", "detail": detail,
+		})},
+	}
+
+	got, err := Replay(events)
+	if err != nil {
+		t.Fatalf("Replay failed: %v", err)
+	}
+	if len(got.UnknownToolAttempts) != 0 {
+		t.Fatalf("completed reconciliation left unknown attempts: %+v", got.UnknownToolAttempts)
+	}
+	if len(got.Messages) != 2 || got.Messages[1].Role != "tool" || got.Messages[1].ToolCallID != call.ID {
+		t.Fatalf("expected assistant and reconciled tool messages, got %+v", got.Messages)
+	}
+	content := got.Messages[1].Content
+	if !strings.Contains(content, "external side effect completed") ||
+		!strings.Contains(content, "original tool output is unavailable") ||
+		!strings.Contains(content, detail) {
+		t.Fatalf("reconciliation must distinguish verification detail from original tool output, got %q", content)
+	}
+}
