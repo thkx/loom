@@ -9,10 +9,10 @@ import (
 	"strings"
 )
 
-// Resolve returns the cleaned absolute path under root. It checks both the
-// lexical path and the nearest existing ancestor after symlink resolution.
-// Callers must still avoid exposing a workspace to untrusted concurrent
-// processes that can replace path components between this check and file I/O.
+// Resolve is a legacy check-then-use helper retained for compatibility only.
+// It is not a race-resistant security boundary: callers must not use its returned
+// pathname for security-sensitive I/O. Prefer CleanRelative followed by an actual
+// operation through an opened os.Root, which anchors path resolution to the root.
 func Resolve(root, relPath string) (string, error) {
 	if filepath.IsAbs(relPath) {
 		return "", fmt.Errorf("path 不能是绝对路径: %s", relPath)
@@ -65,4 +65,55 @@ func within(root, path string) bool {
 		return false
 	}
 	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)))
+}
+
+// CleanRelative validates only the lexical form of a workspace-relative name.
+// It is not filesystem confinement by itself: callers must perform the actual
+// operation through an opened os.Root. Root-relative operations anchor resolution
+// and prevent symlink traversal outside that root even if path components race.
+// os.Root does not prevent escape through mount points or bind mounts; deployment
+// mount topology remains part of the workspace trust boundary.
+// The empty string and dot refer to the workspace root (for directory listing).
+func CleanRelative(relPath string) (string, error) {
+	if relPath == "" || relPath == "." {
+		return ".", nil
+	}
+	if filepath.IsAbs(relPath) || filepath.VolumeName(relPath) != "" {
+		return "", fmt.Errorf("path 不能是绝对路径: %s", relPath)
+	}
+	clean := filepath.Clean(relPath)
+	if !filepath.IsLocal(clean) {
+		return "", fmt.Errorf("path 跳出了工作目录范围: %s", relPath)
+	}
+	return clean, nil
+}
+
+// OpenVerifiedRoot opens a real directory and verifies that the opened root is
+// the same directory observed at the final path component before the open.
+// This rejects a symlinked or replaced workspace-root entry. It does not make
+// ancestor components immutable and does not prevent mount/bind-mount traversal.
+func OpenVerifiedRoot(path string) (*os.Root, error) {
+	// Clean first: a trailing separator can make Lstat follow a final symlink.
+	path = filepath.Clean(path)
+	pathInfo, err := os.Lstat(path)
+	if err != nil {
+		return nil, fmt.Errorf("inspect workspace root: %w", err)
+	}
+	if !pathInfo.IsDir() || pathInfo.Mode()&os.ModeSymlink != 0 {
+		return nil, fmt.Errorf("workspace root must be a real directory, not a symlink")
+	}
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		return nil, fmt.Errorf("open workspace root: %w", err)
+	}
+	openedInfo, err := root.Stat(".")
+	if err != nil {
+		_ = root.Close()
+		return nil, fmt.Errorf("stat opened workspace root: %w", err)
+	}
+	if !os.SameFile(pathInfo, openedInfo) {
+		_ = root.Close()
+		return nil, fmt.Errorf("workspace root changed while it was being opened")
+	}
+	return root, nil
 }
