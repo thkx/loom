@@ -75,3 +75,12 @@ Historical exact-head CI run `50418792715` for `5283c01` (superseded):
 ## Formatting follow-up (2026-12-19)
 
 The first two formatting-only follow-ups did not pass the CI formatting gate; this is explicitly recorded rather than treated as fixed. The latest correction rewrote the complete `capture_artifact` tool closure to match gofmt's indentation and is committed as `9287ecd0a1c1d5ce7bd5689765f90d3669e953b6`. The prior run on `0786a144` was cancelled after the formatting failure. Exact-head CI run `50420799422` for `9287ecd` is queued; no result is claimed yet. Vet, race tests, and command builds remain unverified until the formatting gate passes.
+
+
+## Exact-head validation follow-up (2026-12-19)
+
+- Commit `0232b8a` corrected the malformed `capture_artifact` tool closure. Its exact-head CI run `50422406797` passed Chromium browser E2E and all six cross-builds, but the changed-Go-file formatting gate failed on `plugins/orchestrate/loop/app_delegation.go`; Vet, race tests, and command builds were not reached.
+- Commit `5f9d0b3` applied the exact `gofmt -d` field-alignment changes. On exact-head run `50422868187`, the formatting gate passed, then Vet found an outdated test call in `plugins/orchestrate/loop/app_delegation_cancellation_test.go` missing the new context argument. Vet failed, so race tests and command builds were skipped. Several cross-builds and browser E2E were still running when this note was written.
+- Commit `5089742` fixes that test call by passing `t.Context()`. New exact-head run `50422978537` was pending when this note was written. No result is claimed for that head; re-check all jobs before acceptance.
+- The lock review confirms `delegation.Runtime.executeOne` acquires the stable Child Job lock before `EnsureDelegatedJob` and holds it across `RecoverChild` / `RunChild`; the CLI allocator is invoked inside `RunChild`. This supports the allocator's documented caller-lock precondition for the current production delegation path. It does not replace restart/failure-window tests.
+- Outstanding: orchestration-level concurrent Parent/two-Child isolation; complete capture -> report -> Parent direct-child read -> explicit accept/reject E2E; directory durability/pathguard review; absolute source-root relocation and cleanup policy. Keep #128 Draft/Open/unmerged.
