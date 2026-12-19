@@ -1,6 +1,6 @@
 # Job-Scoped Child Workspace Isolation
 
-Status: implementation is present in PR #128. Exact code head `e94d4373d75e2d23a7694a6077786200fab0f856` passed Standard CI run `50431464771`: Go formatting, Vet, race tests, command builds, Chromium browser E2E, and all six OS/architecture cross-builds. The merge-tree audit was skipped. Orchestration-level concurrent two-Child isolation now has an integration test; full Artifact-handoff acceptance and remaining durability/security reviews are still open.
+Status: implementation is present in PR #128. Exact code head `36eeef54dab5f3a87b62375b2b213a247898302c` passed Standard CI run `50435068534`: Go formatting, Vet, race-enabled tests, command builds, Chromium browser E2E, and all six OS/architecture cross-builds. Merge-tree audit was skipped. This run validates compilation and test suites, but does not constitute dedicated Executor Host Runtime acceptance.
 
 ## Purpose and identity model
 
@@ -130,3 +130,15 @@ The first two formatting-only follow-ups did not pass the CI formatting gate; th
 - Test boundary: this exercises real orchestration and concurrent Child lifecycle, but uses test-injected scoped tools. Production CLI Code/Files root binding is covered separately by `TestConcurrentJobScopedToolsKeepChildFilesAndListingsDisjoint`; the two tests complement rather than duplicate each other.
 - This closes the previously missing Orchestrator-level concurrent workspace-isolation test layer. It does not prove arbitrary Local shell processes are confined to the Job root; Local remains explicitly not an OS sandbox.
 - Still open: complete capture -> durable report ref -> Parent direct-child authorization/read -> explicit accept/reject E2E; no-overwrite/restart/failure coverage for that flow; accepted-file parent-directory durability; pathguard/TOCTOU; source-root relocation and retention policy. No Executor Host Runtime workflow ran for this exact head, so no new Bubblewrap/Seatbelt result is claimed.
+
+
+## Artifact handoff implementation update (2026-12-19, head 36eeef5)
+
+- Production Artifact callbacks were extracted into `cmd/loom/child_artifacts.go` so authorization and publication behavior can be tested independently of CLI startup.
+- Parent inspection requires the current Parent Job identity and verifies that the referenced Artifact belongs to a direct delegated Child in the active Workspace. It rejects unassociated artifacts and non-UTF-8 payloads for text inspection.
+- Parent acceptance applies the same direct-Child authorization, validates a plain filename, resolves the Parent Job's execution root, and publishes through an `os.Root`-relative temporary file. The payload is fully written and file-synced before an atomic hard-link publication; the link fails rather than overwriting an existing target. Temporary files are removed on handled failures.
+- On Unix-like systems, the containing directory is synced before success is reported. The current Windows implementation syncs file contents but does not claim equivalent directory-entry crash durability.
+- `TestChildArtifactHandoffSurvivesRestartAndRequiresExplicitAcceptance` exercises persisted report refs across a SQLite reopen, collection, Parent direct-Child read, explicit publication, no-overwrite/repeat rejection, and rejection of an unrelated same-Workspace Job.
+- This is callback/storage integration coverage, not yet a single Orchestrator-runtime end-to-end test of the entire capture -> report -> Parent read -> accept/reject flow. Crash interruption between publication and receipt, durable idempotent retry, and stale temporary-file recovery remain open.
+- Exact-head Standard CI run `50435068534` completed successfully: Go formatting, Vet, race tests, command builds, Chromium browser E2E, and six cross-builds passed. Merge-tree audit was skipped. No dedicated Executor Host Runtime workflow ran.
+- PR #128 remains Draft/Open/unmerged. Local executor remains a working-directory/tool boundary, not an OS sandbox.
