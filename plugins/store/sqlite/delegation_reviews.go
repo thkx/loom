@@ -19,7 +19,7 @@ type DelegationReview struct {
 	TaskID        string    `json:"task_id"`
 	ChildJobID    string    `json:"child_job_id"`
 	ArtifactRef   string    `json:"artifact_ref"`
-	ArtifactSHA256 string   `json:"artifact_sha256"`
+	ArtifactSHA256 string    `json:"artifact_sha256"`
 	Criterion     string    `json:"criterion"`
 	Outcome       string    `json:"outcome"`
 	Evidence      string    `json:"evidence"`
@@ -39,7 +39,10 @@ func (s *Store) RecordDelegationReview(
 	if err := ctx.Err(); err != nil {
 		return review, err
 	}
-	values := []struct{name, value string; max int}{
+	values := []struct {
+		name, value string
+		max         int
+	}{
 		{"review ID", id, 128}, {"parent Job ID", parentJobID, 256},
 		{"task ID", taskID, 128},
 		{"artifact ref", artifactRef, 256}, {"criterion", criterion, 4096},
