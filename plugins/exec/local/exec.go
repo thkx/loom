@@ -90,10 +90,26 @@ func (e *Executor) resolveDir(dir string) (string, error) {
 		return "", fmt.Errorf("dir 不能是绝对路径: %s", dir)
 	}
 	clean := filepath.Clean(filepath.Join(e.Root, dir))
-	rootClean := filepath.Clean(e.Root)
-	if clean != rootClean && !strings.HasPrefix(clean, rootClean+string(filepath.Separator)) {
-		return "", fmt.Errorf("dir 跳出了 Root 范围: %s", dir)
+	rootClean, err := filepath.EvalSymlinks(e.Root)
+	if err != nil {
+		return "", fmt.Errorf("解析 Root 失败: %w", err)
 	}
+	resolved, err := filepath.EvalSymlinks(clean)
+	if err != nil {
+		return "", fmt.Errorf("解析工作目录失败: %s: %w", clean, err)
+	}
+	rootClean, err = filepath.Abs(rootClean)
+	if err != nil {
+		return "", fmt.Errorf("解析 Root 绝对路径失败: %w", err)
+	}
+	resolved, err = filepath.Abs(resolved)
+	if err != nil {
+		return "", fmt.Errorf("解析工作目录绝对路径失败: %w", err)
+	}
+	if resolved != rootClean && !strings.HasPrefix(resolved, rootClean+string(filepath.Separator)) {
+		return "", fmt.Errorf("dir 通过符号链接跳出了 Root 范围: %s", dir)
+	}
+	clean = resolved
 	info, err := os.Stat(clean)
 	if err != nil {
 		return "", fmt.Errorf("目录不存在: %s: %w", clean, err)
