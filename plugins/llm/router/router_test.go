@@ -342,7 +342,6 @@ func TestDoEstimatesUsageWhenProviderCountersAreUnavailable(t *testing.T) {
 	}
 }
 
-
 func TestDoEmitsContextAwareNormalizedUsage(t *testing.T) {
 	r := newTestRouter(t, func(ctx context.Context, key, model string, req api.Request) (*api.Response, error) {
 		return &api.Response{Content: "ok", Usage: api.Usage{Prompt: 12, Completion: 7, TokenUsageAvailable: true}}, nil
