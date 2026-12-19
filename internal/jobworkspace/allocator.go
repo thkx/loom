@@ -41,6 +41,9 @@ func (a *Allocator) Allocate(ctx context.Context, jobID, sourceRoot string) (str
 	if strings.TrimSpace(jobID) == "" {
 		return "", errors.New("Child Job ID is required")
 	}
+	if strings.TrimSpace(sourceRoot) == "" {
+		return "", errors.New("Child source workspace root is required")
+	}
 	if strings.TrimSpace(a.Root) == "" || !filepath.IsAbs(a.Root) || filepath.Clean(a.Root) != a.Root {
 		return "", errors.New("Job workspace allocation root must be absolute and clean")
 	}
