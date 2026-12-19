@@ -46,11 +46,30 @@ type Config struct {
 	Routes    map[string][]string // route name -> alias 候选链（按优先级）
 }
 
+// UsageRecord is the normalized outcome of one successful provider call.
+// It deliberately carries no inferred Job or Agent identity: callers obtain the
+// Job ID from the original context and resolve the persisted Agent identity.
+type UsageRecord struct {
+	Route        string
+	Model        string
+	InputTokens  int
+	OutputTokens int
+	CostUSD      float64
+	Estimated    bool
+}
+
 type Router struct {
 	tbl     atomic.Pointer[routeTable]
 	mu      sync.Mutex
 	Budget  *budget.Budget // 顶层预算（可为 nil：不限额）
-	OnUsage func(route, model string, in, out int, cost float64)
+	// OnUsage is retained for existing integrations. New accounting integrations
+	// should use OnUsageRecord, which preserves the original call context and the
+	// provider-usage estimation status.
+	OnUsage       func(route, model string, in, out int, cost float64)
+	OnUsageRecord func(context.Context, UsageRecord) error
+	// OnUsageError reports persistence/observer failures without changing the
+	// successful provider response into a failed model call (and causing retries).
+	OnUsageError func(context.Context, error)
 
 	// Policy 决定候选模型的尝试顺序并从反馈里学习（如 bandit.LinUCB）；为 nil 时保持
 	// Config.Routes 里声明的固定顺序。Lambda/CostRef 控制 bandit.Reward 怎么权衡质量和成本。
@@ -320,7 +339,8 @@ func (r *Router) Do(ctx context.Context, req api.Request) (resp *api.Response, e
 			in, out := resp.Usage.Prompt, resp.Usage.Completion
 			// Zero is a valid provider-reported usage value. Estimate only when the
 			// provider did not supply trustworthy token counters.
-			if !resp.Usage.TokenUsageAvailable {
+			estimated := !resp.Usage.TokenUsageAvailable
+			if estimated {
 				in, out = estIn, estimateTokens([]api.Message{{Content: resp.Content}})
 			}
 			cost := price.Cost(in, out)
@@ -328,6 +348,12 @@ func (r *Router) Do(ctx context.Context, req api.Request) (resp *api.Response, e
 			resp.Model = alias
 			if r.OnUsage != nil {
 				r.OnUsage(route, alias, in, out, cost)
+			}
+			if r.OnUsageRecord != nil {
+				record := UsageRecord{Route: route, Model: alias, InputTokens: in, OutputTokens: out, CostUSD: cost, Estimated: estimated}
+				if usageErr := r.OnUsageRecord(ctx, record); usageErr != nil && r.OnUsageError != nil {
+					r.OnUsageError(ctx, usageErr)
+				}
 			}
 			// 记下这次用的特征（和待回填的决策日志，如果写了的话），供之后（可能在另一个
 			// ctx 里）调用的 Feedback 使用——见 Router.fc 的说明。记的是"实际成功调用的
