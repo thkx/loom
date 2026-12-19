@@ -3345,3 +3345,16 @@ A follow-up traced the concrete usage write path at code head `f994af785ec9e63ab
 - `Store.RecordUsage` currently discards the `DB.Exec` error and returns no error. Even after wiring, a failed usage insert would be silent unless this contract is corrected and the caller handles/report failures.
 
 This closes an important uncertainty from §6.135: the existing usage table is not presently a verified per-Job accounting substrate. The minimum safe next step is to propagate the call context (or an explicit immutable accounting identity) through the usage callback, wire the callback at the application composition boundary, and make persistence failure observable. Then add tests proving Parent/Child attribution, concurrent Child isolation, non-Job calls, and write-failure behavior. Only after those pass should durable per-Job aggregation or Parent-objective budget reservations be designed on top. No production code changed in this review.
+
+
+## 6.137 Usage attribution implementation prerequisites (2026-12-19)
+
+The follow-up implementation review confirmed one useful existing primitive and one additional accounting distinction:
+
+- SQLite already exposes `JobAgent(id)`, backed by the persisted `jobs.agent` field. Once the Router usage callback receives its original call context, the application composition layer can resolve both `api.JobIDFrom(ctx)` and the persisted Agent identity without adding Agent identity to the Router API.
+- The Router currently replaces a provider response with estimated input/output token counts when both provider usage counters are zero. A usage callback must preserve whether the recorded token counts are estimated; otherwise the existing `usage.estimated` column cannot be populated truthfully.
+- Context propagation is preserved through the CLI's classifier adapter: it adds the no-classify marker to the incoming context and calls the same Router. Thus classifier fallback model calls can retain the originating Job ID when classification happens inside a Job. Calls made outside a Job should remain explicitly unattributed rather than being assigned to a guessed Job.
+
+The implementation should therefore carry the original context and an explicit estimated-usage flag to the accounting boundary, resolve Agent identity there, and make persistence failures observable without silently retrying a provider call that may already have incurred cost. That last requirement needs a deliberate result/error contract: a database write failure after a successful provider response must not be mistaken for a provider failure and trigger an automatic duplicate model request. This is a design constraint, not permission to discard the successful response or suppress the accounting error.
+
+CI for the preceding documentation head `e2264f914c8f5e09e148b85866d8d5be83ab9f98` completed successfully: all 8 jobs passed (Go checks, Chromium browser E2E, and six cross-build targets). No production code changed in this follow-up review.
