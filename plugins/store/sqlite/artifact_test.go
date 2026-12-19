@@ -1009,7 +1009,7 @@ func TestArtifactArchiveImportPreservesSharedBlobReferenceLifecycle(t *testing.T
 		t.Helper()
 		if _, err := source.CaptureArtifact(ctx, ArtifactCapture{
 			WorkspaceID: "ws-shared-source", RefID: refID, JobID: "job-shared-archive",
-			SourcePath: sourcePath, FileName: fileName,
+				SourcePath: sourcePath, FileName: fileName,
 			Reader: strings.NewReader("same shared payload"), MaxBytes: 1024,
 		}); err != nil {
 			t.Fatalf("capture %s: %v", refID, err)
