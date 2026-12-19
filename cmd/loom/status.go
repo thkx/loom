@@ -124,6 +124,15 @@ func renderExecutionView(w io.Writer, view executionview.View, jsonOutput bool) 
 					return err
 				}
 			}
+			for _, review := range child.Reviews {
+				if _, err := fmt.Fprintf(w, "      review: %s criterion=%q outcome=%s artifact=%s sha256=%s\n",
+					review.ID, review.Criterion, review.Outcome, review.ArtifactRef, review.ArtifactSHA256); err != nil {
+					return err
+				}
+				if _, err := fmt.Fprintf(w, "        evidence: %s\n", review.Evidence); err != nil {
+					return err
+				}
+			}
 			for _, attempt := range child.UnresolvedAttempts {
 				if _, err := fmt.Fprintf(w, "      unresolved tool attempt: %s (%s)\n", attempt.ToolCallID, attempt.ToolName); err != nil {
 					return err
