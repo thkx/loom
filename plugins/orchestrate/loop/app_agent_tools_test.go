@@ -144,6 +144,9 @@ func TestResumeDoesNotGiveDelegatedChildParentOnlyTool(t *testing.T) {
 		RecordChildReview: func(context.Context, string, string, string, string, string) (string, error) {
 			return "recorded", nil
 		},
+		ReadChildArtifact: func(context.Context, string) (string, error) {
+			return "artifact", nil
+		},
 	}
 	parent, err := app.buildParentAgentFromJob(context.Background(), "parent-job")
 	if err != nil {
