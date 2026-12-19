@@ -99,3 +99,22 @@ func TestFileToolsRejectSymlinkEscapeThroughRootOperations(t *testing.T) {
 		t.Fatalf("write escaped workspace root: %v", err)
 	}
 }
+
+func TestCodeToolsRejectSymlinkedWorkspaceRoot(t *testing.T) {
+	parent := t.TempDir()
+	target := filepath.Join(parent, "target")
+	if err := os.Mkdir(target, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(target, "secret.txt"), []byte("outside-root"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(parent, "workspace-link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	read := findTool(t, (&Pack{Root: link}).Tools(), "read_file")
+	if _, err := read.Fn(context.Background(), json.RawMessage(`{"path":"secret.txt"}`)); err == nil {
+		t.Fatal("read_file unexpectedly accepted a symlinked workspace root")
+	}
+}
