@@ -63,3 +63,23 @@ func TestToolsAreFreshAndBoundToPackRoot(t *testing.T) {
 		t.Fatalf("pack B stat crossed roots: %q, %v", statB, err)
 	}
 }
+
+
+func TestFileToolsRejectSymlinkEscapeThroughRootOperations(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("outside-secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "escape")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	tools := (&Pack{Root: root}).Tools()
+	list := findTool(t, tools, "list_dir")
+	if _, err := list.Fn(context.Background(), json.RawMessage(`{"path":"escape"}`)); err == nil {
+		t.Fatal("list_dir unexpectedly followed symlink outside workspace root")
+	}
+	stat := findTool(t, tools, "stat_path")
+	if got, err := stat.Fn(context.Background(), json.RawMessage(`{"path":"escape/secret.txt"}`)); err != nil || !strings.Contains(got, "不存在:") {
+		t.Fatalf("stat_path escaped workspace root: got %q, err %v", got, err)
+	}
+}
