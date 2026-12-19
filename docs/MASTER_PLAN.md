@@ -3051,3 +3051,8 @@ PR #128 head `347d396a51d60360d7dd5cb0b79d1e0827f095a7` passed Standard CI run `
 PR #112 documentation CI run `50424162788` also passed all eight jobs (Go checks, Chromium browser E2E, and six cross-builds). PR #126 remains independently green on its exact head, including the dedicated Host Runtime run `50210341796` (Linux Bubblewrap and macOS Seatbelt both passed) and Standard CI `50210341857`.
 
 Remaining #128 gates: concurrent orchestrator-level isolation E2E; full Artifact capture -> durable report ref -> Parent direct-child authorization/read -> explicit accept/reject E2E; accepted-file directory-entry durability; pathguard/TOCTOU; source-root relocation and retention. All three PRs remain Draft/Open/unmerged; `main` is unchanged.
+
+
+## PR #128 concurrent scoped-tool isolation slice (2026-12-19)
+
+Added `TestConcurrentJobScopedToolsKeepChildFilesAndListingsDisjoint` (`db62cee`) in `cmd/loom/main_test.go`. It concurrently runs two independently scoped Child tool sets, verifies Parent/peer files are not listed or read through relative traversal, and checks each write stays inside its own Child root. This closes a missing concurrent tool-binding test layer, but does not exercise the Orchestrator scheduler or real `RunChild`; full concurrent delegation E2E remains open. The new code head's exact CI has not yet been confirmed. The prior run `50425891700` was for the earlier documentation head and had macOS arm64 cancelled, so it must not be reused as proof.
