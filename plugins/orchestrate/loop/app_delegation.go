@@ -84,7 +84,9 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 			Schema: `{"type":"object","properties":{"ref":{"type":"string"}},"required":["ref"],"additionalProperties":false}`,
 			Idempotent: true, DefaultAction: api.Allow, Declared: true, ReadOnly: true,
 			Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
-				var input struct { Ref string `json:"ref"` }
+				var input struct {
+					Ref string `json:"ref"`
+				}
 				if err := json.Unmarshal(args, &input); err != nil {
 					return "", err
 				}
@@ -103,7 +105,7 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 			Idempotent: false, Irreversible: true, DefaultAction: api.Confirm, Declared: true,
 			Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
 				var input struct {
-					Ref string `json:"ref"`
+					Ref        string `json:"ref"`
 					TargetName string `json:"target_name"`
 				}
 				if err := json.Unmarshal(args, &input); err != nil {
