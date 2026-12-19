@@ -175,6 +175,9 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			if _, ok := started[p.ID]; !ok {
 				return ReplayResult{}, fmt.Errorf("tool call %q has no unresolved attempt to reconcile", p.ID)
 			}
+			if p.ResolvedBy == "delegation_runtime" && started[p.ID].Name != "delegate_tasks" {
+				return ReplayResult{}, fmt.Errorf("delegation runtime cannot reconcile non-delegation tool call %q", p.ID)
+			}
 			if strings.TrimSpace(p.Detail) == "" {
 				return ReplayResult{}, fmt.Errorf("tool call %q reconciliation detail is required", p.ID)
 			}
