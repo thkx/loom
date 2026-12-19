@@ -24,7 +24,7 @@ func TestBuildParentAgentFromJobRestoresDelegatedChildWorkspaceTools(t *testing.
 	}
 	plan := delegation.Plan{
 		Version: delegation.ContractVersion,
-		Tasks: []delegation.Task{{ID: "work", Agent: "worker", Objective: "work in isolation"}},
+		Tasks:   []delegation.Task{{ID: "work", Agent: "worker", Objective: "work in isolation"}},
 	}
 	if _, err := store.CreateDelegationPlan("parent-job", "delegate-call", plan, map[string]string{"work": "child-job"}); err != nil {
 		t.Fatalf("persist delegation plan: %v", err)
@@ -42,7 +42,7 @@ func TestBuildParentAgentFromJobRestoresDelegatedChildWorkspaceTools(t *testing.
 	host := plugin.NewHost()
 	globalTool := &api.Tool{
 		Name: "read_file", Description: "Read a file in the assigned workspace.",
-		Schema: `{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}`,
+		Schema:   `{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}`,
 		ReadOnly: true, Idempotent: true, DefaultAction: api.Allow, Declared: true,
 		Fn: func(context.Context, json.RawMessage) (string, error) { return "global", nil },
 	}
