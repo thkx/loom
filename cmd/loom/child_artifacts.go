@@ -7,12 +7,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/plugins/orchestrate/delegation"
 	"github.com/thkx/loom/plugins/store/sqlite"
+	"github.com/thkx/loom/kernel/session"
 )
 
 // childArtifactIO keeps the host-owned artifact authorization and publication
@@ -124,9 +126,10 @@ func newChildArtifactIO(st *sqlite.Store, workspaceID string) childArtifactIO {
 			if err := ctx.Err(); err != nil {
 				return "", err
 			}
-			file, err := root.OpenFile(targetName, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+			tempName := ".loom-artifact-accept-" + session.NewID() + ".tmp"
+			file, err := root.OpenFile(tempName, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 			if err != nil {
-				return "", fmt.Errorf("create accepted artifact %q without overwriting: %w", targetName, err)
+				return "", fmt.Errorf("create temporary artifact publication file: %w", err)
 			}
 			written, writeErr := file.Write(payload)
 			if writeErr == nil && written != len(payload) {
@@ -137,15 +140,32 @@ func newChildArtifactIO(st *sqlite.Store, workspaceID string) childArtifactIO {
 			}
 			closeErr := file.Close()
 			if writeErr != nil || closeErr != nil {
-				_ = root.Remove(targetName)
+				_ = root.Remove(tempName)
 				if writeErr != nil {
-					return "", fmt.Errorf("write accepted artifact: %w", writeErr)
+					return "", fmt.Errorf("write temporary accepted artifact: %w", writeErr)
 				}
-				return "", fmt.Errorf("close accepted artifact: %w", closeErr)
+				return "", fmt.Errorf("close temporary accepted artifact: %w", closeErr)
 			}
 			if err := ctx.Err(); err != nil {
-				_ = root.Remove(targetName)
+				_ = root.Remove(tempName)
 				return "", err
+			}
+			// Link publishes only the fully-written inode and fails if targetName
+			// already exists. Unlike writing the final path directly, a process
+			// crash during the payload write cannot leave a partial target file.
+			if err := root.Link(tempName, targetName); err != nil {
+				_ = root.Remove(tempName)
+				return "", fmt.Errorf("publish accepted artifact %q without overwriting: %w", targetName, err)
+			}
+			if err := root.Remove(tempName); err != nil {
+				_ = root.Remove(targetName)
+				_ = syncArtifactDirectory(root)
+				return "", fmt.Errorf("remove temporary artifact publication file: %w", err)
+			}
+			if err := syncArtifactDirectory(root); err != nil {
+				_ = root.Remove(targetName)
+				_ = syncArtifactDirectory(root)
+				return "", fmt.Errorf("sync Parent workspace directory after artifact publication: %w", err)
 			}
 			result, err := json.Marshal(struct {
 				RefID      string `json:"ref_id"`
@@ -160,4 +180,24 @@ func newChildArtifactIO(st *sqlite.Store, workspaceID string) childArtifactIO {
 			return string(result), nil
 		},
 	}
+}
+
+
+// syncArtifactDirectory persists directory-entry changes after a publication.
+// Windows does not expose a portable directory fsync through os.Root; file data
+// is still synced before publication there, while Unix-like systems require the
+// directory sync to succeed before acceptance is reported.
+func syncArtifactDirectory(root *os.Root) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	dir, err := root.Open(".")
+	if err != nil {
+		return fmt.Errorf("open Parent workspace directory: %w", err)
+	}
+	defer dir.Close()
+	if err := dir.Sync(); err != nil {
+		return fmt.Errorf("sync Parent workspace directory: %w", err)
+	}
+	return nil
 }
