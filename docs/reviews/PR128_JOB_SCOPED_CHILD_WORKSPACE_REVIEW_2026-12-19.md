@@ -179,3 +179,21 @@ The feature PR remains Draft/Open/unmerged. The exact-head CI pass does not clos
 - Local Executor now canonicalizes the configured Root and requested workdir and rejects static symlink-resolved workdirs outside Root. A regression test covers this. This remains check-then-use before `exec.Cmd` changes directory and does not defend against an actively hostile concurrent process swapping components. Local shell execution is not a hostile-process sandbox.
 - Exact current PR #128 head: `f305a085f9c87bd8bd168455903af9477fac6b86`. Standard CI run `50449974242` is queued and Host Runtime run `50449974250` is pending. The Local Executor containment check uses `filepath.Rel` rather than string-prefix comparison so filesystem-root configurations are handled correctly. The `os.Root` guarantee does not prevent traversal through mount points or bind mounts; deployment mount topology remains part of the workspace trust boundary. Do not claim these runs passed until their conclusions are available.
 - PR #128 remains Draft/Open/unmerged. Security review remains open pending exact-head CI, review of all root-relative operations and platform behavior, and separate Artifact Orchestrator E2E/source-root lifecycle acceptance.
+
+## Exact-head validation completion — 2026-12-19
+
+The current PR #128 source/test head is `f305a085f9c87bd8bd168455903af9477fac6b86`. Both exact-head workflows have now completed successfully:
+
+- Standard CI run `50449974242`: **SUCCESS**. Go checks passed (changed-file formatting, Vet, race-enabled tests, command builds); Chromium browser E2E passed; all six Windows/Linux/macOS amd64/arm64 cross-builds passed. The PR54/PR106 merge-tree audit job was skipped.
+- Executor Host Runtime run `50449974250`: **SUCCESS**. Real Linux Bubblewrap and macOS Seatbelt isolation/cancellation jobs both passed.
+
+This closes the automation gate for the current head, including the root-relative Code/Files operations and Local workdir symlink preflight. It does not close the security review or remaining product acceptance.
+
+### Remaining acceptance, kept separate from CI
+
+1. Complete one Orchestrator-runtime flow that invokes Child `capture_artifact`, persists the report ref, authorizes Parent direct-Child read, and performs explicit accept/reject.
+2. Review ancestor path components and remaining pathguard callers. `os.Root` protects root-relative operations against symlink traversal outside the opened root, but does not prevent mount/bind-mount traversal.
+3. Keep Local shell explicitly outside the hostile-process boundary; its workdir canonicalization is a pre-exec check, not a sandbox.
+4. Define source-root relocation, workspace retention, and cleanup policy.
+
+PR #128 remains Draft/Open/unmerged. PR #126 and `main` were not changed by this validation refresh.
