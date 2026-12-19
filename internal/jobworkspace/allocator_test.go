@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -110,6 +111,23 @@ func TestAllocateFailsClosedWhenReadyWorkspaceIsMissing(t *testing.T) {
 	}
 	if _, err := allocator.Allocate(context.Background(), "child-job", source); err == nil || !strings.Contains(err.Error(), "ready Child workspace is unavailable") {
 		t.Fatalf("Allocate() error = %v, want missing ready workspace rejection", err)
+	}
+}
+
+func TestAllocateRejectsReadyWorkspaceWithRelaxedPermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("directory permission bits are not portable on Windows")
+	}
+	allocator, _, source, _ := newAllocatorFixture(t)
+	path, err := allocator.Allocate(context.Background(), "child-job", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := allocator.Allocate(context.Background(), "child-job", source); err == nil || !strings.Contains(err.Error(), "permissions must exclude group and other access") {
+		t.Fatalf("Allocate() error = %v, want relaxed permission rejection", err)
 	}
 }
 
