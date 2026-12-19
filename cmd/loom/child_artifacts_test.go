@@ -204,7 +204,7 @@ func TestChildArtifactAcceptRejectsSymlinkedParentRoot(t *testing.T) {
 	if err := store.JobStart("parent-job", "parent task", workspaceID, parentRoot); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SetJobExecutionPath("parent-job", parentLink); err != nil {
+	if err := store.SetJobExecutionPath("parent-job", parentLink+string(os.PathSeparator)); err != nil {
 		t.Fatal(err)
 	}
 	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{{
