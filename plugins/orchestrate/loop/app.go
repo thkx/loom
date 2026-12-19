@@ -392,7 +392,32 @@ func (a *App) runSingleAgentWithTraceAndIDMode(parent context.Context, jobID, ag
 }
 
 func (a *App) logClassificationTrace(ctx context.Context, jobID string, trace *intent.ClassificationTrace) error {
-	if trace == nil || a.EventLog == nil {
+	if trace == nil {
+		return nil
+	}
+
+	// Intent classification runs before the execution path binds Job identity.
+	// Its successful exchange is retained in ClassificationTrace and accounted
+	// here, only after the Job's Agent identity is durably available.
+	usageStore, recordsUsage := a.Store.(interface {
+		RecordUsage(string, string, string, string, int, int, float64, bool) error
+	})
+	agentStore, resolvesAgent := a.Store.(interface {
+		JobAgent(string) (string, error)
+	})
+	if recordsUsage && resolvesAgent {
+		agent, err := agentStore.JobAgent(jobID)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "warning: cannot attribute intent-classifier usage (job=%q): %v\\n", jobID, err)
+		} else {
+			usage := router.NormalizeUsage(trace.Request.Route, trace.Request, trace.Response, a.Router.Price(trace.Response.Model))
+			if err := usageStore.RecordUsage(jobID, agent, usage.Route, usage.Model, usage.InputTokens, usage.OutputTokens, usage.CostUSD, usage.Estimated); err != nil {
+				fmt.Fprintf(os.Stderr, "warning: intent-classifier usage persistence failed (job=%q): %v\\n", jobID, err)
+			}
+		}
+	}
+
+	if a.EventLog == nil {
 		return nil
 	}
 	logger := eventlog.New(eventlog.StoreAdapter{Backend: a.EventLog}, jobID)
