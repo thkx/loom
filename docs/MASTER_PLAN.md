@@ -3592,3 +3592,20 @@ Verification status at documentation time:
 - The branch comparison confirms PR #126's integration head is the fix commit above; PR #128 is now 293 commits ahead / 26 behind the integration line, with the same merge base `52ee9c5ed5bf923f7eb8d25e09f7da2643ff277e`.
 - No workflow run was yet returned for this new exact SHA. The fix is therefore implemented but not accepted; fresh exact-head Standard CI and Host Runtime checks remain required.
 - A focused regression test for DAG Planner identity/usage attribution remains to be added or confirmed in the package test suite before acceptance.
+
+### §6.147 DAG usage attribution regression test and Child recovery audit — 2026-12-19
+
+The focused regression assertion has now been added to the existing end-to-end DAG acceptance test on PR #126:
+- Commit: `106e2e56abf2b77c22b4860a3ed41d0f6e0b3134`
+- File: `plugins/orchestrate/loop/app_acceptance_test.go`
+- The fake Planner callback reads the Job ID from its call context and queries SQLite during the very first Planner call. It asserts that the Job already has Agent identity `planner`; after execution, the test also verifies that the persisted Job identity remains `planner`.
+- This tests ordering, not merely the final row: the identity must exist before Planner model work can trigger usage observation.
+
+Additional static lifecycle review on the current PR #126 integration head:
+- `resumeSingleAgent` reconstructs the parent Agent from the persisted Job Agent identity. It refuses to select an arbitrary Agent when identity is absent; for a delegated child it checks the durable child marker and builds a normal child Agent without parent-only delegation tools.
+- Child execution persists the child Agent identity before model calls. Child completion calculates cost from rows scoped to the child Job ID when the usage projection is available, then writes the terminal Job result.
+- Parent delegation recovery only retries a call when a durable delegation plan exists. If no plan exists, it records `not_executed` rather than launching children during recovery. A repeated execution uses the stable persisted plan and child Job IDs.
+- SQLite terminal delegation reports are immutable; an exact repeat of the same terminal status/report is idempotent. Conflicting terminal replacements are rejected.
+- `ValidateTerminalChild` cross-checks a report against a surviving child Job row; when that row is absent, the durable terminal delegation report remains authoritative. `RecoverChild` still requires the child Job row for a non-terminal/in-progress recovery; missing rows fail closed rather than recreating an ambiguous child.
+
+No new source-level blocker was identified in these reviewed paths. This is static source review plus a newly authored regression test; the test has not yet been executed on the updated code SHA. The combined PR #126 + PR #128 tree is still not accepted, and the existing 293-ahead / 26-behind divergence remains.
