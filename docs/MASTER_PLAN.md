@@ -4,7 +4,7 @@
 > Plan version: 1.0  
 > Last updated: 2026-12-19  
 > Repository: `thkx/loom`  
-> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `7714d075e0ebd7b827cd1f6171ed7944ea99d6d7` (PR #126; Router panic-reservation cleanup passed exact-head Standard CI and Host Runtime; provider-usage availability fix is awaiting exact-head CI).
+> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `6914716080d8a2fa38a9b74f198b03db14ac25c1` (PR #126; Router panic-reservation cleanup passed exact-head Standard CI and Host Runtime; provider-usage availability fix has corrected a formatting-only CI failure and is awaiting rerun).
 
 This document is the durable engineering roadmap for Loom. It is updated as work is verified. A checked item means its stated evidence and acceptance conditions have been met; implementation, passing CI, review, and product acceptance are tracked separately.
 
@@ -3483,3 +3483,8 @@ Code changes on `integration/runtime-artifact-v1-stack`:
 Verification status at documentation time: the PR #126 head is `7714d075e0ebd7b827cd1f6171ed7944ea99d6d7`; exact-head CI runs have not yet appeared. This implementation and its tests are therefore pending CI and are not marked accepted.
 
 This change intentionally does not yet introduce the context-aware usage callback, persistence error channel, SQLite error propagation, or per-Job accounting. Those remain a separate, coupled implementation boundary. In particular, the existing positional callback still lacks context and the CLI does not wire it to SQLite; `jobs.spent` remains a shared process-budget aggregate and must not be interpreted as per-Job cost.
+
+
+### §6.143 verification update — formatting correction (2026-12-19)
+
+The first push CI run for `7714d075e0ebd7b827cd1f6171ed7944ea99d6d7` failed only at the changed-Go-files gofmt check. The job log identified one extra blank line before the newly appended regression test; Vet, race tests, and command builds were skipped by the workflow after that formatting gate. The test file was corrected and committed as `6914716080d8a2fa38a9b74f198b03db14ac25c1` (`style(router): format usage regression tests`). A new push CI run `50486199733` was created for the corrected head and was pending at documentation time. Do not treat the usage-availability fix as accepted until the corrected exact-head CI and required Host Runtime checks finish successfully.
