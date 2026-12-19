@@ -75,6 +75,7 @@ import (
 	"github.com/thkx/loom/plugins/modelconfig"
 	"github.com/thkx/loom/plugins/orchestrate/intent"
 	"github.com/thkx/loom/plugins/orchestrate/loop"
+	"github.com/thkx/loom/plugins/orchestrate/delegation"
 	"github.com/thkx/loom/plugins/orchestrate/planner"
 	"github.com/thkx/loom/plugins/orchestrate/worker"
 	"github.com/thkx/loom/plugins/pack/code"
@@ -682,7 +683,56 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 					allowedTools[name] = tool
 				}
 			}
+			// Artifact capture is available only to Agents already authorized to
+			// modify or execute within their isolated Child workspace.
+			if slices.Contains(def.Tools, "write_file") || slices.Contains(def.Tools, "run_command") {
+				allowedTools["capture_artifact"] = &api.Tool{
+					Name: "capture_artifact",
+					Description: "Capture one regular file from this Child's isolated workspace as a bounded, durable artifact for Parent review. Use a workspace-relative path.",
+					Schema: `{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}`,
+					Idempotent: false, DefaultAction: api.Allow, Declared: true,
+					Fn: func(toolCtx context.Context, args json.RawMessage) (string, error) {
+						var input struct { Path string `json:"path"` }
+						if err := json.Unmarshal(args, &input); err != nil {
+							return "", err
+						}
+					if strings.TrimSpace(input.Path) == "" {
+						return "", fmt.Errorf("artifact path is required")
+						}
+					base := input.Path
+					if slash := strings.LastIndex(base, "/"); slash >= 0 {
+						base = base[slash+1:]
+					}
+					ref, err := st.CaptureArtifactFromWorkspace(toolCtx, childRoot, sqlite.ArtifactCapture{
+						WorkspaceID: workspaceID, RefID: session.NewID(), JobID: childJobID,
+						SourcePath: input.Path, FileName: base, MaxBytes: 8 << 20,
+					})
+					if err != nil {
+						return "", err
+					}
+					encoded, err := json.Marshal(ref)
+					if err != nil {
+						return "", err
+					}
+					return string(encoded), nil
+				},
+				}
+			}
 			return allowedTools, nil
+		},
+		CollectChildArtifacts: func(ctx context.Context, childJobID string) ([]delegation.Artifact, error) {
+			hits, err := st.SearchArtifacts(ctx, workspaceID, childJobID, 100)
+			if err != nil {
+				return nil, err
+			}
+			artifacts := make([]delegation.Artifact, 0, len(hits))
+			for _, hit := range hits {
+				if hit.Ref.JobID != childJobID {
+					continue
+				}
+				artifacts = append(artifacts, delegation.Artifact{Kind: "file", Ref: hit.Ref.ID})
+			}
+			return artifacts, nil
 		},
 		// EventLog 默认开启（docs/SESSION_LOG.md 第4节第6步的建议：会话日志承担 resume
 		// 恢复步骤内部历史这个核心功能，不该默认关闭）。st 是 *sqlite.Store，隐式满足
