@@ -126,7 +126,7 @@ func newChildArtifactIO(st *sqlite.Store, workspaceID string) childArtifactIO {
 			if err := ctx.Err(); err != nil {
 				return "", err
 			}
-			if err := publishAcceptedArtifact(root, targetName, payload); err != nil {
+			if err := publishAcceptedArtifact(ctx, root, targetName, payload); err != nil {
 				return "", err
 			}
 			result, err := json.Marshal(struct {
@@ -151,11 +151,11 @@ type artifactPublishHooks struct {
 	afterLinked func(tempName string)
 }
 
-func publishAcceptedArtifact(root *os.Root, targetName string, payload []byte) error {
-	return publishAcceptedArtifactWithHooks(root, targetName, payload, artifactPublishHooks{})
+func publishAcceptedArtifact(ctx context.Context, root *os.Root, targetName string, payload []byte) error {
+	return publishAcceptedArtifactWithHooks(ctx, root, targetName, payload, artifactPublishHooks{})
 }
 
-func publishAcceptedArtifactWithHooks(root *os.Root, targetName string, payload []byte, hooks artifactPublishHooks) error {
+func publishAcceptedArtifactWithHooks(ctx context.Context, root *os.Root, targetName string, payload []byte, hooks artifactPublishHooks) error {
 	tempName := ".loom-artifact-accept-" + session.NewID() + ".tmp"
 	file, err := root.OpenFile(tempName, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
@@ -178,6 +178,10 @@ func publishAcceptedArtifactWithHooks(root *os.Root, targetName string, payload 
 	}
 	if hooks.afterStaged != nil {
 		hooks.afterStaged(tempName)
+	}
+	if err := ctx.Err(); err != nil {
+		_ = root.Remove(tempName)
+		return err
 	}
 	// Link publishes only the fully-written inode and fails if targetName
 	// already exists. A crash during the payload write cannot leave a partial
