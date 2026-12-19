@@ -178,3 +178,63 @@ func TestChildArtifactHandoffSurvivesRestartAndRequiresExplicitAcceptance(t *tes
 		t.Fatalf("unauthorized artifact was published: %v", err)
 	}
 }
+
+func TestChildArtifactAcceptRejectsSymlinkedParentRoot(t *testing.T) {
+	base := t.TempDir()
+	dbPath := filepath.Join(base, "loom.db")
+	parentRoot := filepath.Join(base, "parent")
+	parentLink := filepath.Join(base, "parent-link")
+	childRoot := filepath.Join(base, "child")
+	for _, root := range []string{parentRoot, childRoot} {
+		if err := os.MkdirAll(root, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(parentRoot, parentLink); err != nil {
+		t.Skipf("symlink creation unavailable: %v", err)
+	}
+	const workspaceID = "workspace-artifact-symlink-parent"
+
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.JobStart("parent-job", "parent task", workspaceID, parentRoot); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetJobExecutionPath("parent-job", parentLink); err != nil {
+		t.Fatal(err)
+	}
+	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{{
+		ID: "deliver", Agent: "worker", Objective: "produce the deliverable",
+	}}}
+	if _, err := store.CreateDelegationPlan("parent-job", "delegate-call", plan, map[string]string{"deliver": "child-job"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, created, err := store.EnsureDelegatedJob("parent-job", "delegate-call", "deliver"); err != nil || !created {
+		t.Fatalf("create delegated child: created=%v err=%v", created, err)
+	}
+	if err := store.SetJobExecutionPath("child-job", childRoot); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(childRoot, "deliverable.txt"), []byte("verified child output"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ref, err := store.CaptureArtifactFromWorkspace(context.Background(), childRoot, sqlite.ArtifactCapture{
+		WorkspaceID: workspaceID, RefID: "artifact-child-symlink-parent", JobID: "child-job",
+		SourcePath: "deliverable.txt", FileName: "deliverable.txt", MaxBytes: 1024,
+	})
+	if err != nil {
+		t.Fatalf("capture Child artifact: %v", err)
+	}
+
+	io := newChildArtifactIO(store, workspaceID)
+	parentCtx := api.WithJobID(context.Background(), "parent-job")
+	if _, err := io.Accept(parentCtx, ref.ID, "accepted.txt"); err == nil || !strings.Contains(err.Error(), "real directory") {
+		t.Fatalf("expected symlinked Parent root rejection, got %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(parentRoot, "accepted.txt")); !os.IsNotExist(err) {
+		t.Fatalf("artifact was published through symlinked Parent root: %v", err)
+	}
+}
