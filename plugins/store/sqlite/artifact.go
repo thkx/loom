@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -46,6 +47,8 @@ func (s *Store) CaptureArtifactFromWorkspace(ctx context.Context, workspaceRoot 
 	if err != nil {
 		return zero, err
 	}
+	// Clean before Lstat: a trailing separator can make Lstat follow a final symlink.
+	workspaceRoot = filepath.Clean(workspaceRoot)
 	// Lstat before opening so a replaced root symlink is not silently followed.
 	// Comparing the opened directory identity closes the check/open race: if the
 	// path changes between Lstat and OpenRoot, the two identities will differ.
