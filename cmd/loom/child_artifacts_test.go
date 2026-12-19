@@ -204,7 +204,7 @@ func TestChildArtifactAcceptRejectsSymlinkedParentRoot(t *testing.T) {
 	if err := store.JobStart("parent-job", "parent task", workspaceID, parentRoot); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SetJobExecutionPath("parent-job", parentLink+string(os.PathSeparator)); err != nil {
+	if err := store.SetJobExecutionPath("parent-job", parentLink); err != nil {
 		t.Fatal(err)
 	}
 	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{{
@@ -237,6 +237,27 @@ func TestChildArtifactAcceptRejectsSymlinkedParentRoot(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(parentRoot, "accepted.txt")); !os.IsNotExist(err) {
 		t.Fatalf("artifact was published through symlinked Parent root: %v", err)
+	}
+}
+
+
+func TestOpenVerifiedDirectoryRootRejectsSymlinkWithTrailingSeparator(t *testing.T) {
+	base := t.TempDir()
+	target := filepath.Join(base, "target")
+	link := filepath.Join(base, "link")
+	if err := os.MkdirAll(target, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlink creation unavailable: %v", err)
+	}
+	root, err := openVerifiedDirectoryRoot(link + string(os.PathSeparator))
+	if err == nil {
+		_ = root.Close()
+		t.Fatal("expected trailing-separator symlink root rejection")
+	}
+	if !strings.Contains(err.Error(), "real directory") {
+		t.Fatalf("unexpected error for trailing-separator symlink root: %v", err)
 	}
 }
 
