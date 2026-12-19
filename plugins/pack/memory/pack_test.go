@@ -132,3 +132,105 @@ func TestMemorySearchToolRejectsMissingWorkspace(t *testing.T) {
 		t.Fatalf("expected workspace scope to be required, got %v", err)
 	}
 }
+
+func TestMemorySearchDoesNotExpandArtifactEvidenceAsSessionEvents(t *testing.T) {
+	searcher := &fakeSearcher{hits: []api.MemoryHit{{
+		EvidenceKind: api.MemoryEvidenceArtifact,
+		SourceID:     "artifact-ref-1",
+		Artifact: &api.ArtifactMemoryEvidence{
+			WorkspaceID: "workspace-artifact",
+			RefID:       "artifact-ref-1",
+			SHA256:      strings.Repeat("a", 64),
+			SourcePath:  "docs/design.md",
+			FileName:    "design.md",
+		},
+		// Even malformed/legacy session fields must not cause Artifact evidence
+		// to be expanded through SessionLog.
+		EventID: "", SessionID: "job-artifact:step", Seq: 4,
+		Payload: "bounded redacted artifact excerpt",
+	}}}
+	log := &fakeSessionLog{events: map[string][]api.SessionEvent{
+		"job-artifact:step": {{ID: "event-neighbor", SessionID: "job-artifact:step", Seq: 3, Kind: api.EventToolCall}},
+	}}
+	pack := &Pack{Searcher: searcher, Log: log, WorkspaceID: "workspace-artifact"}
+	got, err := pack.searchTool().Fn(context.Background(), json.RawMessage(`{"query":"design excerpt"}`))
+	if err != nil {
+		t.Fatalf("memory_search: %v", err)
+	}
+	start := strings.IndexByte(got, '{')
+	var response memoryResponse
+	if err := json.Unmarshal([]byte(got[start:]), &response); err != nil {
+		t.Fatalf("decode memory response: %v", err)
+	}
+	if len(response.Results) != 1 || response.Results[0].EvidenceKind != api.MemoryEvidenceArtifact ||
+		response.Results[0].SourceID != "artifact-ref-1" || response.Results[0].Artifact == nil {
+		t.Fatalf("artifact source identity was not preserved: %+v", response.Results)
+	}
+	if len(response.Results[0].Context) != 0 || log.loads != 0 || response.Trace.ContextEvents != 0 {
+		t.Fatalf("artifact evidence must not load adjacent SessionEvents: results=%+v loads=%d trace=%+v", response.Results, log.loads, response.Trace)
+	}
+}
+
+func TestMemorySearchKeepsEqualArtifactAndEventIDsAsDistinctEvidence(t *testing.T) {
+	const sharedID = "shared-source-id"
+	sessionID := "job-4:step"
+	searcher := &fakeSearcher{hits: []api.MemoryHit{
+		{
+			EvidenceKind: api.MemoryEvidenceArtifact,
+			SourceID:     sharedID,
+			Artifact: &api.ArtifactMemoryEvidence{
+				WorkspaceID: "workspace-4",
+				RefID:       sharedID,
+				SHA256:      strings.Repeat("b", 64),
+				SourcePath:  "docs/shared.md",
+				FileName:    "shared.md",
+			},
+			Payload: "artifact evidence",
+		},
+		{
+			EvidenceKind: api.MemoryEvidenceSessionEvent,
+			SourceID:     sharedID,
+			EventID:      sharedID,
+			JobID:        "job-4",
+			SessionID:    sessionID,
+			Seq:          2,
+			Kind:         "tool_call",
+			Payload:      "session event evidence",
+		},
+	}}
+	log := &fakeSessionLog{events: map[string][]api.SessionEvent{
+		sessionID: {
+			{ID: "event-before", SessionID: sessionID, Seq: 1, Kind: api.EventModelCall, Payload: []byte("before")},
+			{ID: sharedID, SessionID: sessionID, Seq: 2, Kind: api.EventToolCall, Payload: []byte("matched")},
+			{ID: "event-after", SessionID: sessionID, Seq: 3, Kind: api.EventModelCall, Payload: []byte("after")},
+		},
+	}}
+	pack := &Pack{Searcher: searcher, Log: log, WorkspaceID: "workspace-4"}
+	got, err := pack.searchTool().Fn(context.Background(), json.RawMessage(`{"query":"evidence"}`))
+	if err != nil {
+		t.Fatalf("memory_search: %v", err)
+	}
+	start := strings.IndexByte(got, '{')
+	var response memoryResponse
+	if err := json.Unmarshal([]byte(got[start:]), &response); err != nil {
+		t.Fatalf("decode memory response: %v", err)
+	}
+	if len(response.Results) != 2 {
+		t.Fatalf("equal IDs from different evidence kinds must remain distinct, got %+v", response.Results)
+	}
+	if response.Results[0].EvidenceKind != api.MemoryEvidenceArtifact ||
+		response.Results[1].EvidenceKind != api.MemoryEvidenceSessionEvent {
+		t.Fatalf("unexpected typed evidence order: %+v", response.Results)
+	}
+	if len(response.Results[0].Context) != 0 {
+		t.Fatalf("Artifact evidence must not expand SessionEvent context: %+v", response.Results[0])
+	}
+	if len(response.Results[1].Context) != 2 ||
+		response.Results[1].Context[0].EventID != "event-before" ||
+		response.Results[1].Context[1].EventID != "event-after" {
+		t.Fatalf("SessionEvent evidence lost its adjacent context: %+v", response.Results[1].Context)
+	}
+	if log.loads != 1 {
+		t.Fatalf("expected exactly one SessionEvent load, got %d", log.loads)
+	}
+}

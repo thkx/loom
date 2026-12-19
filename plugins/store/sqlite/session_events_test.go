@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -407,5 +408,301 @@ func TestAppendEventRollsBackRawEventWhenProjectionWriteFails(t *testing.T) {
 	}
 	if projectionCount != 1 {
 		t.Fatalf("successful retry produced %d projections, want 1", projectionCount)
+	}
+}
+
+func TestOpenRejectsLegacyDuplicateSessionSequencesWithoutDeletingRows(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy-duplicates.db")
+	st, err := Open(path)
+	if err != nil {
+		t.Fatalf("open initial store: %v", err)
+	}
+	if _, err := st.DB.Exec("DROP INDEX idx_session_events_session_seq"); err != nil {
+		st.Close()
+		t.Fatalf("drop unique index to simulate legacy database: %v", err)
+	}
+	for _, row := range []eventlog.Row{
+		{ID: "legacy-a", SessionID: "legacy-job", Seq: 2, Kind: "user_input", Payload: "{}"},
+		{ID: "legacy-b", SessionID: "legacy-job", Seq: 2, Kind: "model_call", Payload: "{}"},
+	} {
+		if _, err := st.DB.Exec("INSERT INTO session_events(id,session_id,seq,kind,ts,payload,trace_id,span_id) VALUES(?,?,?,?,?,? ,'','')",
+			row.ID, row.SessionID, row.Seq, row.Kind, 1, row.Payload); err != nil {
+			st.Close()
+			t.Fatalf("insert legacy duplicate: %v", err)
+		}
+	}
+	if err := st.Close(); err != nil {
+		t.Fatalf("close legacy store: %v", err)
+	}
+	reopened, err := Open(path)
+	if err == nil {
+		reopened.Close()
+		t.Fatal("expected legacy duplicate sequence to block startup")
+	}
+	if !strings.Contains(err.Error(), "cannot enforce unique session event sequence") {
+		t.Fatalf("expected actionable integrity error, got %v", err)
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatalf("open legacy DB for preservation check: %v", err)
+	}
+	defer db.Close()
+	var count int
+	if err := db.QueryRow("SELECT COUNT(*) FROM session_events WHERE session_id=? AND seq=?",
+		"legacy-job", 2).Scan(&count); err != nil {
+		t.Fatalf("count preserved legacy events: %v", err)
+	}
+	if count != 2 {
+		t.Fatalf("legacy rows were changed or removed: got %d, want 2", count)
+	}
+}
+
+func TestAppendEventPreparedHonorsContextCancellation(t *testing.T) {
+	st := newTestStore(t)
+	tx, err := st.DB.Begin()
+	if err != nil {
+		t.Fatalf("begin transaction: %v", err)
+	}
+	defer tx.Rollback()
+
+	raw, err := tx.Prepare(`INSERT INTO session_events(id,session_id,seq,kind,ts,payload,trace_id,span_id)
+		VALUES(?,?,?,?,?,?,?,?)`)
+	if err != nil {
+		t.Fatalf("prepare raw event insert: %v", err)
+	}
+	defer raw.Close()
+	projection, err := tx.Prepare(`INSERT INTO session_event_search_projection(rowid,event_id,session_id,kind,payload)
+		VALUES(?,?,?,?,?)`)
+	if err != nil {
+		t.Fatalf("prepare projection insert: %v", err)
+	}
+	defer projection.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err = appendEventTxPrepared(ctx, raw, projection, eventlog.Row{
+		ID: "cancelled-event", SessionID: "job-cancelled", Seq: 0,
+		Kind: "user_input", Payload: `{"text":"must not persist"}`,
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+	var count int
+	if err := tx.QueryRow("SELECT COUNT(*) FROM session_events WHERE id=?", "cancelled-event").Scan(&count); err != nil {
+		t.Fatalf("count raw event: %v", err)
+	}
+	if count != 0 {
+		t.Fatalf("cancelled event was inserted: count=%d", count)
+	}
+}
+
+func TestAppendEventRollsBackRawWhenProjectionInsertFails(t *testing.T) {
+	st := newTestStore(t)
+	if _, err := st.DB.Exec(`CREATE TRIGGER reject_search_projection
+		BEFORE INSERT ON session_event_search_projection
+		BEGIN
+			SELECT RAISE(ABORT, 'projection rejected');
+		END`); err != nil {
+		t.Fatalf("create projection failure trigger: %v", err)
+	}
+
+	ev := eventlog.Row{
+		ID: "projection-failure-event", SessionID: "job-projection-failure",
+		Seq: 0, Kind: "user_input", Payload: `{"text":"atomicity"}`,
+	}
+	if err := st.AppendEvent(ev); err == nil {
+		t.Fatal("expected projection insert failure")
+	}
+	var rawCount, projectionCount int
+	if err := st.DB.QueryRow("SELECT COUNT(*) FROM session_events WHERE id=?", ev.ID).Scan(&rawCount); err != nil {
+		t.Fatalf("count raw events: %v", err)
+	}
+	if err := st.DB.QueryRow("SELECT COUNT(*) FROM session_event_search_projection WHERE event_id=?", ev.ID).Scan(&projectionCount); err != nil {
+		t.Fatalf("count projections: %v", err)
+	}
+	if rawCount != 0 || projectionCount != 0 {
+		t.Fatalf("partial event persisted after projection failure: raw=%d projection=%d", rawCount, projectionCount)
+	}
+}
+
+func TestAppendEventPreparedRollsBackRawWhenProjectionInsertFails(t *testing.T) {
+	st := newTestStore(t)
+	if _, err := st.DB.Exec(`CREATE TRIGGER reject_prepared_search_projection
+		BEFORE INSERT ON session_event_search_projection
+		BEGIN
+			SELECT RAISE(ABORT, 'prepared projection rejected');
+		END`); err != nil {
+		t.Fatalf("create projection failure trigger: %v", err)
+	}
+
+	tx, err := st.DB.BeginTx(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("begin transaction: %v", err)
+	}
+	defer tx.Rollback()
+	raw, err := tx.PrepareContext(context.Background(), `INSERT INTO session_events(id,session_id,seq,kind,ts,payload,trace_id,span_id) VALUES(?,?,?,?,?,?,?,?)`)
+	if err != nil {
+		tx.Rollback()
+		t.Fatalf("prepare raw insert: %v", err)
+	}
+	projection, err := tx.PrepareContext(context.Background(), `INSERT INTO session_event_search_projection(rowid,event_id,session_id,kind,payload) VALUES(?,?,?,?,?)`)
+	if err != nil {
+		raw.Close()
+		tx.Rollback()
+		t.Fatalf("prepare projection insert: %v", err)
+	}
+	ev := eventlog.Row{
+		ID: "prepared-projection-failure-event", SessionID: "job-prepared-projection-failure",
+		Seq: 0, Kind: "user_input", Payload: `{"text":"prepared atomicity"}`,
+	}
+	writeErr := appendEventTxPrepared(context.Background(), raw, projection, ev)
+	if err := raw.Close(); err != nil {
+		t.Fatalf("close raw statement: %v", err)
+	}
+	if err := projection.Close(); err != nil {
+		t.Fatalf("close projection statement: %v", err)
+	}
+	if writeErr == nil {
+		t.Fatal("expected prepared projection insert failure")
+	}
+	if err := tx.Rollback(); err != nil {
+		t.Fatalf("rollback failed transaction: %v", err)
+	}
+
+	var rawCount, projectionCount int
+	if err := st.DB.QueryRow("SELECT COUNT(*) FROM session_events WHERE id=?", ev.ID).Scan(&rawCount); err != nil {
+		t.Fatalf("count raw events: %v", err)
+	}
+	if err := st.DB.QueryRow("SELECT COUNT(*) FROM session_event_search_projection WHERE event_id=?", ev.ID).Scan(&projectionCount); err != nil {
+		t.Fatalf("count projections: %v", err)
+	}
+	if rawCount != 0 || projectionCount != 0 {
+		t.Fatalf("partial prepared event persisted after projection failure: raw=%d projection=%d", rawCount, projectionCount)
+	}
+}
+
+func TestOpenIsIdempotentForMigratedLegacySessionEvents(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "legacy-reopen.db")
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open legacy database: %v", err)
+	}
+	_, err = db.Exec(`CREATE TABLE session_events (
+		id TEXT PRIMARY KEY, session_id TEXT NOT NULL, seq INTEGER NOT NULL,
+		kind TEXT NOT NULL, ts INTEGER NOT NULL, payload TEXT NOT NULL
+	)`)
+	if err != nil {
+		db.Close()
+		t.Fatalf("create legacy session_events table: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO session_events(id,session_id,seq,kind,ts,payload)
+		VALUES('legacy-reopen-event','legacy-reopen-job',0,'user_input',1,'{}')`); err != nil {
+		db.Close()
+		t.Fatalf("insert legacy event: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close legacy database: %v", err)
+	}
+
+	for attempt := 1; attempt <= 2; attempt++ {
+		st, err := Open(dbPath)
+		if err != nil {
+			t.Fatalf("Open attempt %d should succeed: %v", attempt, err)
+		}
+		events, err := st.LoadEvents("legacy-reopen-job")
+		if err != nil {
+			st.Close()
+			t.Fatalf("load legacy events on attempt %d: %v", attempt, err)
+		}
+		if len(events) != 1 || events[0].ID != "legacy-reopen-event" ||
+			events[0].TraceID != "" || events[0].SpanID != "" {
+			st.Close()
+			t.Fatalf("unexpected legacy events on attempt %d: %+v", attempt, events)
+		}
+		if attempt == 2 {
+			if err := st.AppendEvent(eventlog.Row{
+				ID: "post-reopen-event", SessionID: "legacy-reopen-job", Seq: 1,
+				Kind: "step_boundary", Payload: "{}", TraceID: "trace-after-reopen",
+				SpanID: "span-after-reopen",
+			}); err != nil {
+				st.Close()
+				t.Fatalf("append after repeated migration: %v", err)
+			}
+		}
+		if err := st.Close(); err != nil {
+			t.Fatalf("close store after attempt %d: %v", attempt, err)
+		}
+	}
+}
+
+func TestOpenCanRetryLegacyMigrationAfterExplicitSequenceRepair(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "legacy-repair-retry.db")
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open legacy database: %v", err)
+	}
+	_, err = db.Exec(`CREATE TABLE session_events (
+		id TEXT PRIMARY KEY, session_id TEXT NOT NULL, seq INTEGER NOT NULL,
+		kind TEXT NOT NULL, ts INTEGER NOT NULL, payload TEXT NOT NULL
+	)`)
+	if err != nil {
+		db.Close()
+		t.Fatalf("create legacy session_events table: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO session_events(id,session_id,seq,kind,ts,payload) VALUES
+		('repair-a','repair-job',3,'user_input',1,'{"text":"keep"}'),
+		('repair-b','repair-job',3,'model_call',2,'{"text":"ambiguous"}'),
+		('repair-c','other-job',3,'user_input',3,'{"text":"other session"}')`); err != nil {
+		db.Close()
+		t.Fatalf("insert legacy events: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close legacy database: %v", err)
+	}
+
+	if st, err := Open(dbPath); err == nil {
+		st.Close()
+		t.Fatal("Open should reject duplicate sequence numbers before explicit repair")
+	}
+
+	// Simulate an explicit operator decision: retain repair-a and remove only the
+	// ambiguous duplicate repair-b. The migration itself must never choose a row.
+	repair, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open database for explicit repair: %v", err)
+	}
+	if _, err := repair.Exec("DELETE FROM session_events WHERE id='repair-b'"); err != nil {
+		repair.Close()
+		t.Fatalf("apply explicit sequence repair: %v", err)
+	}
+	if err := repair.Close(); err != nil {
+		t.Fatalf("close database after explicit repair: %v", err)
+	}
+
+	st, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("Open should succeed after explicit sequence repair: %v", err)
+	}
+	defer st.Close()
+
+	kept, err := st.LoadEvents("repair-job")
+	if err != nil {
+		t.Fatalf("load repaired session history: %v", err)
+	}
+	if len(kept) != 1 || kept[0].ID != "repair-a" {
+		t.Fatalf("explicit repair did not preserve the selected event: %+v", kept)
+	}
+	other, err := st.LoadEvents("other-job")
+	if err != nil {
+		t.Fatalf("load independent session history: %v", err)
+	}
+	if len(other) != 1 || other[0].ID != "repair-c" {
+		t.Fatalf("repair unexpectedly changed another session: %+v", other)
+	}
+	if err := st.AppendEvent(eventlog.Row{
+		ID: "repair-next", SessionID: "repair-job", Seq: 4,
+		Kind: "step_boundary", Payload: "{}",
+	}); err != nil {
+		t.Fatalf("unique sequence index was not installed after repair: %v", err)
 	}
 }

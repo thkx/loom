@@ -46,11 +46,46 @@ type Config struct {
 	Routes    map[string][]string // route name -> alias 候选链（按优先级）
 }
 
+// UsageRecord is the normalized outcome of one successful provider call.
+// It deliberately carries no inferred Job or Agent identity: callers obtain the
+// Job ID from the original context and resolve the persisted Agent identity.
+type UsageRecord struct {
+	Route        string
+	Model        string
+	InputTokens  int
+	OutputTokens int
+	CostUSD      float64
+	Estimated    bool
+}
+
+// NormalizeUsage applies the same provider-availability rule used by Router.Do.
+// It is also used when a successful pre-Job classifier exchange is persisted
+// later, after the owning Job identity has been established.
+func NormalizeUsage(route string, req api.Request, resp api.Response, price Price) UsageRecord {
+	in, out := resp.Usage.Prompt, resp.Usage.Completion
+	estimated := !resp.Usage.TokenUsageAvailable
+	if estimated {
+		in = estimateTokens(req.Messages)
+		out = estimateTokens([]api.Message{{Content: resp.Content}})
+	}
+	return UsageRecord{
+		Route: route, Model: resp.Model, InputTokens: in, OutputTokens: out,
+		CostUSD: price.Cost(in, out), Estimated: estimated,
+	}
+}
+
 type Router struct {
-	tbl     atomic.Pointer[routeTable]
-	mu      sync.Mutex
-	Budget  *budget.Budget // 顶层预算（可为 nil：不限额）
-	OnUsage func(route, model string, in, out int, cost float64)
+	tbl    atomic.Pointer[routeTable]
+	mu     sync.Mutex
+	Budget *budget.Budget // 顶层预算（可为 nil：不限额）
+	// OnUsage is retained for existing integrations. New accounting integrations
+	// should use OnUsageRecord, which preserves the original call context and the
+	// provider-usage estimation status.
+	OnUsage       func(route, model string, in, out int, cost float64)
+	OnUsageRecord func(context.Context, UsageRecord) error
+	// OnUsageError reports persistence/observer failures without changing the
+	// successful provider response into a failed model call (and causing retries).
+	OnUsageError func(context.Context, error)
 
 	// Policy 决定候选模型的尝试顺序并从反馈里学习（如 bandit.LinUCB）；为 nil 时保持
 	// Config.Routes 里声明的固定顺序。Lambda/CostRef 控制 bandit.Reward 怎么权衡质量和成本。
@@ -311,17 +346,25 @@ func (r *Router) Do(ctx context.Context, req api.Request) (resp *api.Response, e
 			}
 			commit = c
 		}
+		// Release the reservation on every non-success exit, including a provider
+		// panic. The once-only settlement below makes this a no-op after success
+		// or an ordinary provider error.
+		defer commit(0)
 		resp, err := r.callModel(ctx, alias, spec.Name, chat, pool, req)
 		if err == nil {
-			in, out := resp.Usage.Prompt, resp.Usage.Completion
-			if in == 0 && out == 0 {
-				in, out = estIn, estimateTokens([]api.Message{{Content: resp.Content}})
-			}
-			cost := price.Cost(in, out)
-			commit(cost)
 			resp.Model = alias
+			record := NormalizeUsage(route, req, *resp, price)
+			commit(record.CostUSD)
 			if r.OnUsage != nil {
-				r.OnUsage(route, alias, in, out, cost)
+				r.OnUsage(route, alias, record.InputTokens, record.OutputTokens, record.CostUSD)
+			}
+			if r.OnUsageRecord != nil {
+				if usageErr := r.OnUsageRecord(ctx, record); usageErr != nil {
+					span.SetAttr("usage.observer_error", usageErr.Error())
+					if r.OnUsageError != nil {
+						r.OnUsageError(ctx, usageErr)
+					}
+				}
 			}
 			// 记下这次用的特征（和待回填的决策日志，如果写了的话），供之后（可能在另一个
 			// ctx 里）调用的 Feedback 使用——见 Router.fc 的说明。记的是"实际成功调用的

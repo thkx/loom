@@ -92,7 +92,8 @@ func (a *Agent) RunHistory(ctx context.Context, sess *Session, msgs []api.Messag
 	// 只记最后一条 user 消息（通常是 Run 拼的那条任务描述；refine 这类直接传完整历史
 	// 进来的调用方，msgs 的最后一条也应该是 user 角色的任务/修改意见），不是把整个
 	// msgs 都当成"初始输入"记一遍——系统消息和之前轮次的消息不是"这次调用的输入"。
-	if len(msgs) > 0 && msgs[len(msgs)-1].Role == "user" {
+	_, resumedHistory := eventlog.ResumeHistoryFrom(ctx)
+	if !resumedHistory && len(msgs) > 0 && msgs[len(msgs)-1].Role == "user" {
 		if err := a.Log.LogUserInput(ctx, msgs[len(msgs)-1].Content, "queue"); err != nil {
 			return "", fmt.Errorf("log user input: %w", err)
 		}
@@ -214,10 +215,11 @@ func (a *Agent) execAllWithValidator(ctx context.Context, sess *Session, calls [
 		if act, _ := a.Gate.Decide(tc.Function.Name, json.RawMessage(tc.Function.Arguments)); act == api.Confirm {
 			serial = true
 		}
-		// Irreversible tools are serialized with the rest of the model tool round.
-		// This prevents a delegation launch from racing unrelated side effects in
-		// the same assistant response.
-		if tool := a.Tools[tc.Function.Name]; tool != nil && tool.Irreversible {
+		tool := a.Tools[tc.Function.Name]
+		// Only explicitly read-only tools may share a concurrent model tool round.
+		// Allow is an approval policy, not a guarantee that a tool has no side effects.
+		// Unknown and non-read-only tools therefore serialize conservatively.
+		if tool == nil || !tool.ReadOnly || tool.Irreversible {
 			serial = true
 		}
 	}
@@ -432,6 +434,7 @@ func (a *Agent) execToolWithValidator(ctx context.Context, sess *Session, tc api
 	if api.JobIDFrom(ctx) == "" {
 		toolCtx = api.WithJobID(ctx, sessID(sess))
 	}
+	toolCtx = api.WithSessionID(toolCtx, sessID(sess))
 	toolCtx = api.WithToolCallID(toolCtx, tc.ID)
 	// Hooks and approval may block after the initial checkpoint. Re-check immediately
 	// before recording the attempt so cancellation during those steps cannot launch

@@ -425,14 +425,14 @@ func TestExecAllStopsQueuedCallsAfterUnknownOutcomeAndWaitsForSiblings(t *testin
 		Def: api.AgentDef{Name: "worker"},
 		Tools: map[string]*api.Tool{
 			"panic": {
-				Name: "panic", Declared: true, DefaultAction: api.Allow,
+				Name: "panic", Declared: true, ReadOnly: true, DefaultAction: api.Allow,
 				Fn: func(context.Context, json.RawMessage) (string, error) {
 					close(panicStarted)
 					panic("unknown external outcome")
 				},
 			},
 			"sibling": {
-				Name: "sibling", Declared: true, DefaultAction: api.Allow,
+				Name: "sibling", Declared: true, ReadOnly: true, DefaultAction: api.Allow,
 				Fn: func(context.Context, json.RawMessage) (string, error) {
 					close(siblingStarted)
 					<-releaseSibling
@@ -440,7 +440,7 @@ func TestExecAllStopsQueuedCallsAfterUnknownOutcomeAndWaitsForSiblings(t *testin
 				},
 			},
 			"queued": {
-				Name: "queued", Declared: true, DefaultAction: api.Allow,
+				Name: "queued", Declared: true, ReadOnly: true, DefaultAction: api.Allow,
 				Fn: func(context.Context, json.RawMessage) (string, error) {
 					close(queuedStarted)
 					return "must not run", nil

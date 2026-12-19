@@ -418,3 +418,39 @@ Postgres 实现和 `IdentityProvider` 的 team 实现需要真实 Postgres + Go 
 - [x] Worker loopback UI 首页（/、/ui）：描述目标、查看当前 workspace 最近任务。
 - [x] 浏览器表单提交复用 durable POST /jobs 队列入口，校验与 JSON API 一致，提交后跳转执行详情。
 - [x] 首次启动 Provider/Model/API Key 本地配置体验：已实现设置页、连接测试、密钥脱敏、环境变量只读覆盖和 Router 热更新。\n- [ ] 首页、设置页和目标提交的真实浏览器端到端验证；CI 当前覆盖 HTTP/SQLite 集成，不等同于 Playwright 等真实浏览器引擎验收。
+
+
+## 2026-12-16 Runtime Resume consistency follow-up
+
+- [x] 修复恢复历史重复记账：当进程在 `user_input` 已持久化、首个 `model_call` 尚未写入时中断，Resume 会重建只含用户消息的历史；此前 `RunHistory` 会再次把末尾 user 消息写成新输入。现在通过 `eventlog.ResumeHistoryFrom(ctx)` 判断恢复路径，恢复历史不再重复追加 `user_input`。
+- [x] 新增 `TestRunHistoryDoesNotDuplicatePersistedResumeInput`，断言恢复后只追加 `model_call`，原始用户输入事件仍只有一条。
+- [x] 失败日志写入的运行约束已有回归覆盖：关键输入事件无法持久化时，不得继续调用模型。
+- [ ] 最新代码头的完整 Standard CI 与 Host Runtime 验收；格式修复已提交，等待该 SHA 的新流水线结果。
+
+
+## 2026-12-16 Runtime recovery audit — P1 follow-up
+
+- [x] 核对 Logger 的单实例并发序号保护、已有历史续号，以及多个 Logger 争用同一 Session 时的冲突刷新；对应 `TestLoggerConcurrentWritesHaveUniqueSequentialIDs`、`TestLoggerResumesSequenceFromExistingEvents`、`TestLoggerRefreshesSequenceAfterConcurrentAppendConflict`。
+- [x] 核对 EventLog Replay 对不完整序列、未知工具执行结果、并行工具部分完成、人工 reconcile 的 fail-closed 行为；已有测试覆盖已完成结果保留和未知结果不自动重放。
+- [x] 核对 Resume 的跨进程 JobLock、workspace 授权、queued/claimed/running/terminal 状态约束，以及 SQLite `RecoverJob` 的 Job/Step 原子恢复。
+- [x] 核对 Parent/Child 跨进程恢复：Child 使用稳定 Job ID；已完成 Child Job 可从持久化 JobResult 重建报告；未知工具副作用保持阻塞，不能自动重试。
+- [ ] P1 尚未最终关闭：仍需在真实 Provider 场景验证端到端 Resume；并补足真实进程强杀时序下的外部工具副作用验收。现有跨进程测试和模拟工具测试不能替代该项。
+
+
+## 2026-12-16 Memory / Artifact lifecycle audit — partial P2
+
+- [x] 核对 Artifact Memory 默认关闭、显式 opt-in、policy version 变更使旧 projection 失效、revoke 删除 projection。
+- [x] 核对检索同时约束 workspace、enabled policy/version、Artifact SHA、source path 与 file name；返回内容仍是 redacted projection。
+- [x] 核对 Artifact ref 删除时 policy/projection 通过外键级联删除，FTS delete trigger 同步清理索引；Blob 仅在 workspace 内无其他 ref 时回收。
+- [x] 核对 Workspace purge 在同一 immediate transaction 内先删 Artifact refs/blobs，再删 Steps/Jobs；跨 workspace 相同 digest 不共享 Blob。
+- [x] 核对 Session Event retention 仅删除可确认归属 workspace 且符合生命周期条件的事件；活动/可恢复 live Job 和未完成 DAG Step 受到保护，删除触发器同步清理脱敏 projection/FTS。
+- [ ] P2 尚未关闭：仍需完成 Artifact import/export 生命周期、provenance 在 retention/purge 后的边界，以及 workspace purge 预览/执行一致性与故障注入审查。
+
+## 2026-12-16 Artifact V4 provenance ownership follow-up
+
+- [x] 在 Artifact V4 导出前检查已被 retention 清理的 EventID 是否被同一 workspace 的多个 Job 声明；存在冲突时拒绝导出，避免生成无法通过自身 preflight 的归档。
+- [x] 新增 `TestExportArtifactArchiveRejectsConflictingPrunedEventProvenance`，覆盖两个 Job 引用同一已清理 EventID 的回归场景。
+- [ ] 等待 `32107cde` 精确 HEAD 的 Standard CI 与 Host Runtime 结果；上一版测试夹具曾被 CaptureArtifact 的既有所有权校验正确拒绝，现已改为直接模拟历史数据库归属损坏。
+- [x] 审查 purge Preview 使用只读事务维持一次预览内部的一致快照；Apply 使用 BEGIN IMMEDIATE 重新固定 Job ID 集合，Preview 与 Apply 之间允许因新写入而出现数量差异，且 Preview 不作为删除授权。
+- [x] 核对 Apply 的故障注入测试覆盖事务中途失败时所有删除回滚；已有测试覆盖跨 workspace 与 orphan 行不误删。
+- [ ] P2 继续：补齐更深的跨 workspace 关联异常审查，并完成本次精确 HEAD 自动化验收。

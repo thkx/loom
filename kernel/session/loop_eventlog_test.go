@@ -3,9 +3,9 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
- "fmt"
- "strings"
 
 	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/kernel/eventlog"
@@ -102,7 +102,7 @@ func TestExecToolLogsAllowedToolCallWithResult(t *testing.T) {
 		Tools: map[string]*api.Tool{"echo": tool},
 		Gate:  gate,
 		Log:   eventlog.New(log, "job-2"),
-		Call: scriptedToolCallThenAnswer("echo", `{}`, "done"),
+		Call:  scriptedToolCallThenAnswer("echo", `{}`, "done"),
 	}
 
 	out, err := agent.Run(context.Background(), nil, "please echo")
@@ -185,7 +185,9 @@ func TestExecToolLogsDeniedToolCallWithNoResult(t *testing.T) {
 	if err := json.Unmarshal(toolCallEvents[0].Payload, &raw); err != nil {
 		t.Fatalf("payload did not decode: %v", err)
 	}
-	if raw["executed"] != false { t.Errorf("expected executed=false, got %#v",raw["executed"]) }
+	if raw["executed"] != false {
+		t.Errorf("expected executed=false, got %#v", raw["executed"])
+	}
 	if raw["action"] != "deny" || raw["approved"] != false {
 		t.Errorf("unexpected action/approved: %+v", raw)
 	}
@@ -215,7 +217,59 @@ func scriptedToolCallThenAnswer(toolName, argsJSON, finalAnswer string) ModelCal
 	}
 }
 
-type failingSessionLog struct { err error }
-func (f failingSessionLog) Append(context.Context,api.SessionEvent) error { return f.err }
-func (f failingSessionLog) Load(context.Context,string) ([]api.SessionEvent,error) { return nil,nil }
-func TestRunStopsWhenCriticalEventLogWriteFails(t *testing.T) { want:=fmt.Errorf("disk unavailable"); agent:=&Agent{Def:api.AgentDef{System:"sys",MaxSteps:2},Log:eventlog.New(failingSessionLog{want},"job-fail"),Call:func(context.Context,api.Request)(*api.Response,error){ t.Fatal("model must not run after input log failure"); return nil,nil }}; _,err:=agent.Run(context.Background(),nil,"hello"); if err==nil || !strings.Contains(err.Error(),"log user input") { t.Fatalf("expected input log failure, got %v",err) } }
+type failingSessionLog struct{ err error }
+
+func (f failingSessionLog) Append(context.Context, api.SessionEvent) error { return f.err }
+func (f failingSessionLog) Load(context.Context, string) ([]api.SessionEvent, error) {
+	return nil, nil
+}
+
+func TestRunStopsWhenCriticalEventLogWriteFails(t *testing.T) {
+	want := fmt.Errorf("disk unavailable")
+	agent := &Agent{
+		Def: api.AgentDef{System: "sys", MaxSteps: 2},
+		Log: eventlog.New(failingSessionLog{want}, "job-fail"),
+		Call: func(context.Context, api.Request) (*api.Response, error) {
+			t.Fatal("model must not run after input log failure")
+			return nil, nil
+		},
+	}
+	_, err := agent.Run(context.Background(), nil, "hello")
+	if err == nil || !strings.Contains(err.Error(), "log user input") {
+		t.Fatalf("expected input log failure, got %v", err)
+	}
+}
+
+func TestRunHistoryDoesNotDuplicatePersistedResumeInput(t *testing.T) {
+	log := &memLog{}
+	logger := eventlog.New(log, "job-resume-input")
+	if err := logger.LogUserInput(context.Background(), "continue this task", "queue"); err != nil {
+		t.Fatalf("seed persisted user input: %v", err)
+	}
+
+	ctx := eventlog.WithResumeHistory(context.Background(), []api.Message{
+		{Role: "user", Content: "continue this task"},
+	})
+	agent := &Agent{
+		Def: api.AgentDef{System: "you are a helper", MaxSteps: 2},
+		Call: func(context.Context, api.Request) (*api.Response, error) {
+			return &api.Response{Content: "continued", Model: "test-model"}, nil
+		},
+		Log: logger,
+	}
+	out, err := agent.RunHistory(ctx, nil, []api.Message{
+		{Role: "user", Content: "continue this task"},
+	})
+	if err != nil {
+		t.Fatalf("RunHistory failed: %v", err)
+	}
+	if out != "continued" {
+		t.Fatalf("unexpected output %q", out)
+	}
+	if len(log.events) != 2 {
+		t.Fatalf("resume must append only the model call, not duplicate user input: %+v", log.events)
+	}
+	if log.events[0].Kind != api.EventUserInput || log.events[1].Kind != api.EventModelCall {
+		t.Fatalf("unexpected resumed event sequence: %+v", log.events)
+	}
+}

@@ -22,13 +22,15 @@ type fakeJobStore struct {
 	workspaceIDs   map[string]string
 	workspacePaths map[string]string
 	statuses       map[string]string
+	executionModes map[string]string
+	loadStepsCalls int
 	steps          map[string]map[string]dag.StepRow
 	planCounts     map[string]int
 	ended          []string // records "<id>:<status>" for JobEnd calls, for assertions
 }
 
 func newFakeJobStore() *fakeJobStore {
-	return &fakeJobStore{tasks: map[string]string{}, workspaceIDs: map[string]string{}, workspacePaths: map[string]string{}, statuses: map[string]string{}, steps: map[string]map[string]dag.StepRow{}, planCounts: map[string]int{}}
+	return &fakeJobStore{tasks: map[string]string{}, workspaceIDs: map[string]string{}, workspacePaths: map[string]string{}, statuses: map[string]string{}, executionModes: map[string]string{}, steps: map[string]map[string]dag.StepRow{}, planCounts: map[string]int{}}
 }
 
 func (f *fakeJobStore) JobStart(id, task, workspaceID, workspacePath string) error {
@@ -52,6 +54,14 @@ func (f *fakeJobStore) JobTask(id string) (string, error) {
 	return task, nil
 }
 
+func (f *fakeJobStore) JobExecutionMode(id string) (string, error) {
+	mode := f.executionModes[id]
+	if mode == "" {
+		mode = "live"
+	}
+	return mode, nil
+}
+
 func (f *fakeJobStore) JobStatus(id string) (string, error) {
 	if _, ok := f.tasks[id]; !ok {
 		return "", errNotFound{id}
@@ -67,6 +77,7 @@ func (f *fakeJobStore) JobWorkspace(id string) (string, string, error) {
 }
 
 func (f *fakeJobStore) LoadSteps(job string) (map[string]dag.StepRow, error) {
+	f.loadStepsCalls++
 	return f.steps[job], nil
 }
 
@@ -187,10 +198,14 @@ type countingLock struct {
 	allow        bool
 	acquireCalls int
 	releaseCalls int
+	onAcquire    func()
 }
 
 func (l *countingLock) Acquire(_ context.Context, _, _ string) (bool, error) {
 	l.acquireCalls++
+	if l.onAcquire != nil {
+		l.onAcquire()
+	}
 	return l.allow, nil
 }
 func (l *countingLock) Release(_ context.Context, _, _ string) error {
@@ -356,5 +371,55 @@ func TestFinishResumedSingleAgentDoesNotCompleteAfterCancellation(t *testing.T) 
 	}
 	if len(store.ended) != 1 || store.ended[0] != "cancelled-resume:cancelled" {
 		t.Fatalf("cancelled resume terminal writes = %v, want one cancelled transition", store.ended)
+	}
+}
+
+func TestResumeRejectsArchiveBeforeLoadingSteps(t *testing.T) {
+	store := newFakeJobStore()
+	store.tasks["archived"] = "historical task"
+	store.executionModes["archived"] = "archive"
+	store.steps["archived"] = map[string]dag.StepRow{
+		"step": {Agent: "coder", Status: string(dag.Running)},
+	}
+	app := &App{Store: store}
+	if _, err := app.Resume(context.Background(), "archived"); err == nil || !strings.Contains(err.Error(), "只读历史归档") {
+		t.Fatalf("expected archived job to be rejected, got %v", err)
+	}
+	if len(store.ended) != 0 || store.loadStepsCalls != 0 {
+		t.Fatalf("archive rejection mutated or loaded history: ended=%v loadSteps=%d", store.ended, store.loadStepsCalls)
+	}
+}
+
+func TestResumeFailsClosedOnUnknownExecutionMode(t *testing.T) {
+	store := newFakeJobStore()
+	store.tasks["unknown-mode"] = "historical task"
+	store.executionModes["unknown-mode"] = "unexpected"
+	app := &App{Store: store}
+	if _, err := app.Resume(context.Background(), "unknown-mode"); err == nil || !strings.Contains(err.Error(), "不受支持") {
+		t.Fatalf("expected unknown execution mode to be rejected, got %v", err)
+	}
+	if store.loadStepsCalls != 0 {
+		t.Fatalf("unknown mode must be rejected before loading steps; calls=%d", store.loadStepsCalls)
+	}
+}
+
+func TestResumeReadsExecutionModeAfterAcquiringJobLock(t *testing.T) {
+	store := newFakeJobStore()
+	store.tasks["transitioning"] = "historical task"
+	lock := &countingLock{
+		allow: true,
+		onAcquire: func() {
+			store.executionModes["transitioning"] = "archive"
+		},
+	}
+	app := &App{Store: store, JobLock: lock}
+	if _, err := app.Resume(context.Background(), "transitioning"); err == nil || !strings.Contains(err.Error(), "只读历史归档") {
+		t.Fatalf("expected archive transition under lock to be rejected, got %v", err)
+	}
+	if lock.acquireCalls != 1 || lock.releaseCalls != 1 {
+		t.Fatalf("lock acquire/release = %d/%d, want 1/1", lock.acquireCalls, lock.releaseCalls)
+	}
+	if store.loadStepsCalls != 0 {
+		t.Fatalf("resume loaded steps before observing archive mode: %d", store.loadStepsCalls)
 	}
 }

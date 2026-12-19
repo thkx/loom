@@ -46,8 +46,10 @@ type memoryTrace struct {
 	Truncated     bool `json:"truncated"`
 }
 
-// buildResponse expands each raw hit with at most one event on either side.
-// The raw source remains unchanged; truncation applies only to this tool response.
+// buildResponse expands each redacted retrieval hit with at most one adjacent event
+// on either side. Hit payloads are search projections; adjacent SessionEvents are loaded
+// from the authoritative log and redacted before inclusion. Truncation affects only this
+// tool response and never mutates either source.
 func (p *Pack) buildResponse(ctx context.Context, query string, hits []api.MemoryHit) (memoryResponse, error) {
 	response := memoryResponse{
 		Query: query, WorkspaceID: p.WorkspaceID, Scope: "workspace",
@@ -56,16 +58,32 @@ func (p *Pack) buildResponse(ctx context.Context, query string, hits []api.Memor
 		Trace:    memoryTrace{MatchedHits: len(hits)},
 	}
 	unique := make([]api.MemoryHit, 0, len(hits))
-	hitIDs := make(map[string]struct{}, len(hits))
+	hitKeys := make(map[string]struct{}, len(hits))
+	sessionEventHitIDs := make(map[string]struct{}, len(hits))
 	for _, hit := range hits {
-		if hit.EventID == "" {
+		kind := hit.EvidenceKind
+		if kind == "" {
+			kind = api.MemoryEvidenceSessionEvent
+		}
+		sourceID := hit.SourceID
+		if sourceID == "" {
+			sourceID = hit.EventID
+		}
+		if sourceID == "" {
 			unique = append(unique, hit)
 			continue
 		}
-		if _, exists := hitIDs[hit.EventID]; exists {
+		// Event IDs and Artifact ref IDs belong to separate identity spaces.
+		// Keep the evidence kind in the deduplication key so equal strings from
+		// different sources cannot silently suppress one another.
+		key := string(kind) + ":" + sourceID
+		if _, exists := hitKeys[key]; exists {
 			continue
 		}
-		hitIDs[hit.EventID] = struct{}{}
+		hitKeys[key] = struct{}{}
+		if kind == api.MemoryEvidenceSessionEvent {
+			sessionEventHitIDs[sourceID] = struct{}{}
+		}
 		unique = append(unique, hit)
 	}
 
@@ -83,7 +101,10 @@ func (p *Pack) buildResponse(ctx context.Context, query string, hits []api.Memor
 			response.Trace.Truncated = true
 		}
 
-		if p.Log != nil && budget > 0 && hit.SessionID != "" {
+		// Only SessionEvent evidence has adjacent session context. Artifact evidence
+		// remains a distinct source and must never be expanded as a synthetic event.
+		isSessionEvent := hit.EvidenceKind == "" || hit.EvidenceKind == api.MemoryEvidenceSessionEvent
+		if isSessionEvent && p.Log != nil && budget > 0 && hit.SessionID != "" {
 			events, ok := sessionEvents[hit.SessionID]
 			if !ok {
 				var err error
@@ -97,7 +118,7 @@ func (p *Pack) buildResponse(ctx context.Context, query string, hits []api.Memor
 				if event.Seq < hit.Seq-1 || event.Seq > hit.Seq+1 || event.Seq == hit.Seq {
 					continue
 				}
-				if _, isHit := hitIDs[event.ID]; isHit {
+				if _, isHit := sessionEventHitIDs[event.ID]; isHit {
 					continue
 				}
 				if _, seen := contextSeen[event.ID]; seen {

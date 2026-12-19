@@ -62,7 +62,8 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 	tool := &api.Tool{
 		Name: "delegate_tasks",
 		Description: "Delegate a dynamically sized set of dependent or independent tasks to registered child Agents. " +
-			"Use only when delegation improves reliability or throughput; simple work should be done directly. " +
+			"Use list_agents first to inspect registered Agent names and their allowlisted tools; never guess an Agent name. " +
+			"Delegate only when it improves reliability or throughput; simple work should be done directly. " +
 			"Wait for structured child reports and remain responsible for validating the overall goal.",
 		Schema:        delegateTasksSchema,
 		Irreversible:  true,
@@ -74,6 +75,7 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 	}
 	return a.buildAgentWithExtraTools(agentName, sessionID, map[string]*api.Tool{
 		"delegate_tasks": tool,
+		"list_agents":    newListAgentsTool(a.Host, agentName),
 	})
 }
 
@@ -338,7 +340,17 @@ func (e delegatedChildExecutor) finishChild(execution delegation.Execution, outp
 	if status == delegation.ReportCancelled {
 		jobStatus = "cancelled"
 	}
-	if err := e.app.Store.JobEnd(execution.ChildJobID, jobStatus, e.app.sessionSpent(), output, errMsg); err != nil {
+	spent := e.app.sessionSpent()
+	// A shared Router budget is not a Child Job cost. Use only usage rows carrying
+	// this Child's durable Job ID when the store exposes the accounting projection.
+	if usageStore, ok := e.app.Store.(interface{ JobUsageCost(string) (float64, error) }); ok {
+		var err error
+		spent, err = usageStore.JobUsageCost(execution.ChildJobID)
+		if err != nil {
+			return delegation.Report{}, fmt.Errorf("sum persisted usage for child Job %s: %w", execution.ChildJobID, err)
+		}
+	}
+	if err := e.app.Store.JobEnd(execution.ChildJobID, jobStatus, spent, output, errMsg); err != nil {
 		return delegation.Report{}, fmt.Errorf("persist child JobEnd %s: %w", execution.ChildJobID, err)
 	}
 	summary := output

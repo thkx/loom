@@ -184,3 +184,447 @@ func assertTraceFilePrivate(t *testing.T, path string) {
 		t.Fatalf("trace file permissions = %04o, want 0600", got)
 	}
 }
+
+func TestMemoryImportCommandCreatesArchiveInExplicitWorkspace(t *testing.T) {
+	root := t.TempDir()
+	sourceDir := filepath.Join(root, "source")
+	destinationDir := filepath.Join(root, "destination")
+	if err := os.Mkdir(sourceDir, 0o700); err != nil {
+		t.Fatalf("create source workspace: %v", err)
+	}
+	if err := os.Mkdir(destinationDir, 0o700); err != nil {
+		t.Fatalf("create destination workspace: %v", err)
+	}
+	sourcePath, sourceID, err := resolveWorkspace(sourceDir)
+	if err != nil {
+		t.Fatalf("resolve source workspace: %v", err)
+	}
+	sourceStore, err := sqlite.Open(filepath.Join(root, "source.db"))
+	if err != nil {
+		t.Fatalf("open source store: %v", err)
+	}
+	if err := sourceStore.JobStart("cli-import-job", "historical task", sourceID, sourcePath); err != nil {
+		t.Fatalf("create source job: %v", err)
+	}
+	if err := sourceStore.SaveStep("cli-import-job", "inspect", "coder", "inspect", "pending", "", "", nil); err != nil {
+		t.Fatalf("create source step: %v", err)
+	}
+	if err := sourceStore.AppendEvent(eventlog.Row{
+		ID: "cli-import-event", SessionID: "cli-import-job:inspect", Seq: 0,
+		Kind: "tool_call", Time: time.Unix(123, 0), Payload: `{"result":"cli-import-evidence"}`,
+	}); err != nil {
+		t.Fatalf("append source event: %v", err)
+	}
+	var archive bytes.Buffer
+	if _, err := sourceStore.ExportWorkspace(context.Background(), sourceID, sourcePath, &archive); err != nil {
+		t.Fatalf("export source workspace: %v", err)
+	}
+	if err := sourceStore.Close(); err != nil {
+		t.Fatalf("close source store: %v", err)
+	}
+	archivePath := filepath.Join(root, "memory.jsonl")
+	if err := os.WriteFile(archivePath, archive.Bytes(), 0o600); err != nil {
+		t.Fatalf("write archive: %v", err)
+	}
+	destinationDB := filepath.Join(root, "destination.db")
+	if err := cmdMemoryImport([]string{"-db", destinationDB, "-workdir", destinationDir, "-in", archivePath}); err != nil {
+		t.Fatalf("run memory import command: %v", err)
+	}
+	if err := cmdMemoryImport([]string{"-db", destinationDB, "-workdir", destinationDir, "-in", archivePath}); err == nil {
+		t.Fatal("expected duplicate import into a non-empty destination to be rejected")
+	}
+	destinationPath, destinationID, err := resolveWorkspace(destinationDir)
+	if err != nil {
+		t.Fatalf("resolve destination workspace: %v", err)
+	}
+	store, err := sqlite.Open(destinationDB)
+	if err != nil {
+		t.Fatalf("open imported store: %v", err)
+	}
+	defer store.Close()
+	mode, err := store.JobExecutionMode("cli-import-job")
+	if err != nil || mode != "archive" {
+		t.Fatalf("imported job mode=%q err=%v", mode, err)
+	}
+	var workspaceID, workspacePath string
+	if err := store.DB.QueryRow("SELECT workspace_id,workspace_path FROM jobs WHERE id='cli-import-job'").
+		Scan(&workspaceID, &workspacePath); err != nil {
+		t.Fatalf("read imported workspace metadata: %v", err)
+	}
+	if workspaceID != destinationID || workspacePath != destinationPath {
+		t.Fatalf("import destination mismatch: id=%q path=%q", workspaceID, workspacePath)
+	}
+	steps, err := store.LoadSteps("cli-import-job")
+	if err != nil {
+		t.Fatalf("load imported historical steps: %v", err)
+	}
+	if steps["inspect"].Status != "pending" {
+		t.Fatalf("import changed historical step status: %+v", steps["inspect"])
+	}
+	events, err := store.LoadEvents("cli-import-job:inspect")
+	if err != nil || len(events) != 1 || !strings.Contains(events[0].Payload, "cli-import-evidence") {
+		t.Fatalf("imported raw event is unavailable: events=%+v err=%v", events, err)
+	}
+	hits, err := store.SearchEvents(context.Background(), destinationID, "cli-import-evidence", 10)
+	if err != nil || len(hits) != 1 {
+		t.Fatalf("imported redacted event projection is not searchable: hits=%+v err=%v", hits, err)
+	}
+	var jobs, rawEvents int
+	if err := store.DB.QueryRow("SELECT COUNT(*) FROM jobs WHERE id=?", "cli-import-job").Scan(&jobs); err != nil {
+		t.Fatalf("count imported job after duplicate attempt: %v", err)
+	}
+	if err := store.DB.QueryRow("SELECT COUNT(*) FROM session_events WHERE id=?", "cli-import-event").Scan(&rawEvents); err != nil {
+		t.Fatalf("count imported raw event after duplicate attempt: %v", err)
+	}
+	if jobs != 1 || rawEvents != 1 {
+		t.Fatalf("duplicate import changed destination state: jobs=%d raw_events=%d", jobs, rawEvents)
+	}
+}
+
+func TestMemoryImportCommandRequiresExplicitDestinationAndArchive(t *testing.T) {
+	if err := cmdMemoryImport([]string{"-in", "archive.jsonl"}); err == nil {
+		t.Fatal("expected explicit destination workspace to be required")
+	}
+	if err := cmdMemoryImport([]string{"-workdir", t.TempDir()}); err == nil {
+		t.Fatal("expected archive path to be required")
+	}
+}
+
+func TestMemoryImportCommandRejectsNonexistentDestinationBeforeOpeningDatabase(t *testing.T) {
+	root := t.TempDir()
+	destination := filepath.Join(root, "missing-workspace")
+	archivePath := filepath.Join(root, "memory.jsonl")
+	dbPath := filepath.Join(root, "must-not-be-created.db")
+	if err := os.WriteFile(archivePath, []byte("not a valid archive"), 0o600); err != nil {
+		t.Fatalf("write archive fixture: %v", err)
+	}
+	err := cmdMemoryImport([]string{
+		"-db", dbPath,
+		"-workdir", destination,
+		"-in", archivePath,
+	})
+	if err == nil {
+		t.Fatal("expected nonexistent destination workspace to be rejected")
+	}
+	if _, statErr := os.Stat(dbPath); !os.IsNotExist(statErr) {
+		t.Fatalf("destination database must not be created before workspace validation, stat err=%v", statErr)
+	}
+}
+
+func TestWriteFileAtomicallyNoReplaceKeepsExistingOutputAndCleansTemp(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "memory.jsonl")
+	if err := os.WriteFile(path, []byte("original"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := writeFileAtomicallyNoReplace(path, func(out *os.File) error {
+		_, err := out.WriteString("replacement")
+		return err
+	})
+	if err == nil {
+		t.Fatal("expected no-replace publication to fail")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != "original" {
+		t.Fatalf("existing output changed: %q err=%v", data, err)
+	}
+	matches, err := filepath.Glob(filepath.Join(root, ".memory.jsonl.tmp-*"))
+	if err != nil || len(matches) != 0 {
+		t.Fatalf("temporary files remain: %v err=%v", matches, err)
+	}
+}
+
+func TestMemoryPurgeWorkspaceDefaultsToDryRunAndRequiresApply(t *testing.T) {
+	root := t.TempDir()
+	dbPath := filepath.Join(root, "loom.db")
+	workspacePath, workspaceID, err := resolveWorkspace(root)
+	if err != nil {
+		t.Fatalf("resolve workspace: %v", err)
+	}
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	if err := store.JobStart("job-purge-current", "current workspace task", workspaceID, workspacePath); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.JobStart("job-purge-other", "other workspace task", "workspace-other", "/work/other"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AppendEvent(eventlog.Row{
+		ID: "event-purge-current", SessionID: "job-purge-current:step", Seq: 0,
+		Kind: "tool_call", Time: time.Unix(123, 0), Payload: `{"text":"workspace purge evidence"}`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CaptureArtifact(context.Background(), sqlite.ArtifactCapture{
+		WorkspaceID: workspaceID, RefID: "ref-purge-current", SourcePath: "notes.txt",
+		FileName: "notes.txt", Reader: strings.NewReader("workspace artifact"), MaxBytes: 1024,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	args := []string{"-db", dbPath, "-workdir", root}
+	if err := cmdMemoryPurgeWorkspace(args); err != nil {
+		t.Fatalf("dry-run: %v", err)
+	}
+	store, err = sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	for _, query := range []string{
+		"SELECT COUNT(*) FROM jobs WHERE id='job-purge-current'",
+		"SELECT COUNT(*) FROM session_events WHERE id='event-purge-current'",
+		"SELECT COUNT(*) FROM artifact_refs WHERE id='ref-purge-current'",
+	} {
+		if err := store.DB.QueryRow(query).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if count != 1 {
+			t.Fatalf("dry-run mutated data for %q: count=%d", query, count)
+		}
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := cmdMemoryPurgeWorkspace(append(args, "-apply")); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	store, err = sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	for query, want := range map[string]int{
+		"SELECT COUNT(*) FROM jobs WHERE id='job-purge-current'":             0,
+		"SELECT COUNT(*) FROM jobs WHERE id='job-purge-other'":               1,
+		"SELECT COUNT(*) FROM session_events WHERE id='event-purge-current'": 0,
+		"SELECT COUNT(*) FROM artifact_refs WHERE id='ref-purge-current'":    0,
+	} {
+		if err := store.DB.QueryRow(query).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if count != want {
+			t.Fatalf("query %q count=%d want=%d", query, count, want)
+		}
+	}
+}
+
+func TestMemoryPruneEventsDefaultsToDryRunAndRequiresApply(t *testing.T) {
+	root := t.TempDir()
+	dbPath := filepath.Join(root, "loom.db")
+	workspacePath, workspaceID, err := resolveWorkspace(root)
+	if err != nil {
+		t.Fatalf("resolve workspace: %v", err)
+	}
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	if err := store.JobStart("job-prune-current", "current task", workspaceID, workspacePath); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.JobStart("job-prune-other", "other task", "workspace-other", "/work/other"); err != nil {
+		t.Fatal(err)
+	}
+	cutoff := time.Unix(200, 0)
+	for _, event := range []eventlog.Row{
+		{ID: "event-prune-old", SessionID: "job-prune-current:step", Seq: 0, Kind: "tool_call", Time: cutoff.Add(-time.Hour), Payload: `{"text":"old"}`},
+		{ID: "event-prune-other", SessionID: "job-prune-other:step", Seq: 0, Kind: "tool_call", Time: cutoff.Add(-time.Hour), Payload: `{"text":"other"}`},
+	} {
+		if err := store.AppendEvent(event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.JobEnd("job-prune-current", "done", 0, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.JobEnd("job-prune-other", "done", 0, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	args := []string{"-db", dbPath, "-workdir", root, "-before", cutoff.Format(time.RFC3339)}
+	if err := cmdMemoryPruneEvents(args); err != nil {
+		t.Fatalf("dry-run: %v", err)
+	}
+	store, err = sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := store.DB.QueryRow("SELECT COUNT(*) FROM session_events WHERE id=?", "event-prune-old").Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("dry-run deleted data: count=%d", count)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := cmdMemoryPruneEvents(append(args, "-apply")); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	store, err = sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	for id, want := range map[string]int{"event-prune-old": 0, "event-prune-other": 1} {
+		if err := store.DB.QueryRow("SELECT COUNT(*) FROM session_events WHERE id=?", id).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if count != want {
+			t.Fatalf("event %s count=%d want=%d", id, count, want)
+		}
+	}
+	if err := store.DB.QueryRow("SELECT COUNT(*) FROM session_event_search_projection WHERE event_id=?", "event-prune-old").Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("pruned projection remains: %d", count)
+	}
+}
+
+func TestResolveWorkspaceCanonicalizesSymlinkAndTreatsMoveAsNewIdentity(t *testing.T) {
+	parent := t.TempDir()
+	original := filepath.Join(parent, "workspace")
+	if err := os.Mkdir(original, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(parent, "workspace-alias")
+	if err := os.Symlink(original, alias); err != nil {
+		t.Fatalf("create workspace symlink: %v", err)
+	}
+
+	canonicalPath, canonicalID, err := resolveWorkspace(original)
+	if err != nil {
+		t.Fatalf("resolve canonical workspace: %v", err)
+	}
+	aliasPath, aliasID, err := resolveWorkspace(alias)
+	if err != nil {
+		t.Fatalf("resolve symlink alias: %v", err)
+	}
+	if aliasPath != canonicalPath || aliasID != canonicalID {
+		t.Fatalf("symlink alias changed workspace identity: canonical=(%q,%q) alias=(%q,%q)",
+			canonicalPath, canonicalID, aliasPath, aliasID)
+	}
+
+	moved := filepath.Join(parent, "workspace-moved")
+	if err := os.Rename(original, moved); err != nil {
+		t.Fatalf("move workspace directory: %v", err)
+	}
+	movedPath, movedID, err := resolveWorkspace(moved)
+	if err != nil {
+		t.Fatalf("resolve moved workspace: %v", err)
+	}
+	if movedPath == canonicalPath {
+		t.Fatalf("moved workspace unexpectedly retained old canonical path %q", movedPath)
+	}
+	if movedID == canonicalID {
+		t.Fatalf("moved workspace unexpectedly retained path-derived identity %q", movedID)
+	}
+}
+
+func TestSQLiteBackupRestorePreservesWorkspaceIdentityAndFiles(t *testing.T) {
+	root := t.TempDir()
+	workspace := filepath.Join(root, "workspace")
+	if err := os.Mkdir(workspace, 0o700); err != nil {
+		t.Fatalf("create workspace: %v", err)
+	}
+	markerPath := filepath.Join(workspace, "deliverable.txt")
+	if err := os.WriteFile(markerPath, []byte("workspace snapshot marker"), 0o600); err != nil {
+		t.Fatalf("write workspace marker: %v", err)
+	}
+
+	workspacePath, workspaceID, err := resolveWorkspace(workspace)
+	if err != nil {
+		t.Fatalf("resolve workspace identity: %v", err)
+	}
+	dbPath := filepath.Join(root, "loom.db")
+	backupPath := filepath.Join(root, "restore-point", "loom.db")
+	if err := os.Mkdir(filepath.Dir(backupPath), 0o700); err != nil {
+		t.Fatalf("create backup directory: %v", err)
+	}
+
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open source database: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+	if err := store.JobStart("restore-drill-job", "verify restored workspace lineage", workspaceID, workspacePath); err != nil {
+		t.Fatalf("create source Job: %v", err)
+	}
+	if err := store.BackupTo(context.Background(), backupPath); err != nil {
+		t.Fatalf("create online backup: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close source database before restore: %v", err)
+	}
+
+	// Simulate an operator restoring the database snapshot to its original
+	// configured path while keeping the matching workspace files in place.
+	oldDBPath := filepath.Join(root, "loom.before-restore.db")
+	if err := os.Rename(dbPath, oldDBPath); err != nil {
+		t.Fatalf("move old database aside: %v", err)
+	}
+	if err := os.Rename(backupPath, dbPath); err != nil {
+		t.Fatalf("publish restored database at original path: %v", err)
+	}
+
+	restored, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open restored database: %v", err)
+	}
+	defer restored.Close()
+
+	restoredWorkspaceID, restoredWorkspacePath, err := restored.JobWorkspace("restore-drill-job")
+	if err != nil {
+		t.Fatalf("read restored Job workspace identity: %v", err)
+	}
+	if restoredWorkspaceID != workspaceID || restoredWorkspacePath != workspacePath {
+		t.Fatalf("restored Job workspace identity = (%q, %q), want (%q, %q)",
+			restoredWorkspaceID, restoredWorkspacePath, workspaceID, workspacePath)
+	}
+	task, err := restored.JobTask("restore-drill-job")
+	if err != nil {
+		t.Fatalf("read restored Job task: %v", err)
+	}
+	if task != "verify restored workspace lineage" {
+		t.Fatalf("restored Job task = %q", task)
+	}
+	marker, err := os.ReadFile(markerPath)
+	if err != nil {
+		t.Fatalf("read restored workspace file: %v", err)
+	}
+	if string(marker) != "workspace snapshot marker" {
+		t.Fatalf("workspace marker = %q", marker)
+	}
+
+	var integrity string
+	if err := restored.DB.QueryRow("PRAGMA integrity_check").Scan(&integrity); err != nil {
+		t.Fatalf("check restored database integrity: %v", err)
+	}
+	if integrity != "ok" {
+		t.Fatalf("restored database integrity_check = %q", integrity)
+	}
+	rows, err := restored.DB.Query("PRAGMA foreign_key_check")
+	if err != nil {
+		t.Fatalf("check restored database foreign keys: %v", err)
+	}
+	defer rows.Close()
+	if rows.Next() {
+		t.Fatal("restored database contains a foreign-key violation")
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("iterate restored foreign-key check: %v", err)
+	}
+}

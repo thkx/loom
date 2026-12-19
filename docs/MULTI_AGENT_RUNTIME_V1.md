@@ -62,3 +62,266 @@ Before calling the runtime complete, tests must cover:
 - Exact-head CI plus a real-model end-to-end acceptance run.
 
 CI success alone is not real-model acceptance.
+
+
+## Integration status (2026-12-16)
+
+The integration branch now has a passing scripted OpenAI-compatible HTTP adapter acceptance test:
+
+- `TestRunTaskUsesOpenAICompatibleProviderForMultiAgentDelegation` exercises the real OpenAI-compatible HTTP adapter, router, parent Agent, invocation-scoped `delegate_tasks` tool, SQLite-backed delegation runtime, and two child Agents.
+- The test verifies the parent-only capability is present on the parent request and absent from child requests; both child reports return through the parent tool transcript; and the parent Job, child Jobs, and completed reports are durable.
+- The test server is a local scripted HTTP server. It validates request/response wire behavior and runtime integration, **not** a live external model/provider.
+- Exact-head validation for integration commit `d72bf1584456b1ccf6880593bf26e088d435684d` passed:
+  - Standard CI: https://github.com/thkx/loom/actions/runs/49806860629
+  - Executor Host Runtime (Linux Bubblewrap and macOS Seatbelt): https://github.com/thkx/loom/actions/runs/49806860696
+
+Existing delegation runtime tests additionally cover bounded parallel waves, partial-wave resume without rerunning completed children, stable child identity, dependency blocking, and cancellation boundaries. These deterministic tests are not a substitute for process-kill acceptance against an external side-effecting tool.
+
+### Remaining acceptance work
+
+- [ ] Live external-provider parent -> child -> parent acceptance using an explicitly configured provider/model.
+- [ ] Process-kill/restart acceptance at the child JobEnd-before-report-persistence and all-reports-before-parent-tool-result windows.
+- [ ] Real side-effecting child tool interruption: prove unknown outcomes remain unresolved until operator reconciliation, then resume the same stable child Job.
+- [ ] Parent Resume end-to-end after an interrupted delegation, including reconstruction of the parent-facing report transcript.
+- [ ] Final P0 source-branch semantic coverage audit and P1 real side-effect recovery acceptance.
+
+Do not describe Multi-Agent Runtime V1 as fully accepted until these remaining gates are closed. The current result is a passing scripted HTTP/runtime integration gate plus deterministic recovery-unit coverage.
+
+
+## Recovery acceptance review (2026-12-16, exact branch refresh)
+
+The current PR head is `fad30e61e0605bc85f7a03d5a5f6bc57d0212d85`. This is a documentation-only commit whose parent code head is `d72bf1584456b1ccf6880593bf26e088d435684d`; no production or test source changed in the documentation commit.
+
+Exact-current-head workflows completed successfully:
+- Standard CI run `49807589543`: SUCCESS.
+- Executor Host Runtime run `49807589561`: SUCCESS (Linux Bubblewrap and macOS Seatbelt).
+
+A source-level review of `resumeSingleAgent`, `reconcileDelegationAttempts`, `Runtime.Execute`, and the scripted HTTP acceptance test confirms the recovery implementation has a narrow evidence boundary: only an unresolved `delegate_tasks` call is reconciled from its durable plan/executions; other unknown tool outcomes still fail closed. Terminal child JobResults can reconstruct a missing delegation report, and a child with an unresolved tool attempt remains non-terminal until its own event log is reconciled.
+
+The current scripted HTTP test covers the uninterrupted parent -> two children -> parent path. It does **not** simulate process termination or invoke Parent Resume after a partially persisted delegation. The existing scheduler unit tests cover partial-wave resume, but do not prove the App/SQLite/EventLog crash windows end to end. This remains a concrete acceptance gap, not a known production defect.
+
+Next recovery tests should use a real temporary SQLite store and durable EventLog rows, with stable parent/child Job IDs, and independently construct these states:
+1. Child JobResult is terminal while its delegation execution has no report; Parent Resume must reconstruct and persist the report without another child model call.
+2. All child reports are durable while the parent `delegate_tasks` attempt has no tool-result/reconciliation event; Parent Resume must append the structured parent-facing result and continue without rerunning terminal children.
+3. A child has an unresolved side-effecting tool attempt; Parent Resume must remain blocked, operator reconciliation must resolve that child event, and a subsequent Resume must reuse the same child Job ID.
+
+These tests should be added at the App/SQLite acceptance boundary. Do not change production recovery code unless a test demonstrates a reproducible invariant violation. Live external-provider and real side-effecting-tool acceptance remain separate gates.
+
+
+## Exact-head refresh after recovery review (2026-12-16)
+
+The current PR #126 head is `ef09f6be127496dd61a64aa3c2e4dd8cb03fe967`. This is a documentation-only commit; its parent code head is `d72bf1584456b1ccf6880593bf26e088d435684d`. The earlier subsection above naming `fad30e61` as current is historical and superseded by this refresh.
+
+- Standard CI run `49808886980`: SUCCESS on exact head `ef09f6b`.
+- Executor Host Runtime run `49808886812`: Linux Bubblewrap SUCCESS; macOS Seatbelt was CANCELLED by the runner, so the aggregate run initially reported failure. The cancelled Seatbelt job was explicitly re-run; its result is pending. This is not evidence of a Seatbelt code failure.
+- Source review confirms the current App-level recovery path is present, but the checked-in OpenAI-compatible acceptance test exercises only uninterrupted execution. No App + SQLite + EventLog process-kill acceptance test has yet been added. The three crash-window tests listed above remain open.
+- No production change was made during this refresh. The next implementation step remains the first App/SQLite recovery test, beginning with terminal Child JobResult present but delegation report absent, then the parent tool-result gap and unresolved child side-effect case.
+
+## Recovery test inventory refresh (2026-12-16, exact PR head)
+
+The current PR #126 head is `44ab358ab076c81a7a0056ad17ec4715852b67c2` (Draft/Open/unmerged; 290 commits, 101 changed files; base `test/executor-host-runtime-acceptance`). Exact-head workflows are green:
+- Standard CI run `49812139691`: SUCCESS.
+- Executor Host Runtime run `49812139733`: SUCCESS (Linux Bubblewrap and macOS Seatbelt).
+
+A targeted source/test inventory found that the first App/SQLite recovery seam already exists in `plugins/orchestrate/loop/app_delegation_completed_child_recovery_test.go` as `TestRecoverCompletedChildJobBeforeDelegationReportPersistence`. It seeds a real temporary SQLite parent/child state with a terminal child JobResult and a missing delegation report, injects failure when the parent reconciliation event is appended, constructs a replacement App, and verifies report reconstruction, stable child-job reuse, no duplicate reconciliation on a second pass, and successful event replay. This closes the narrow App/reconcile + SQLite recovery test for the terminal-child/report gap; it is not a process-kill test and does not call the public Parent `Resume` entry point.
+
+The test also exercises the adjacent all-reports-durable / parent-reconciliation-event-missing window by rejecting the parent reconciliation append and recovering it from a fresh App. It does not run the full provider-backed Parent ReAct loop after Resume, nor prove that a child model/tool invocation is not repeated through a real process restart.
+
+Updated acceptance status:
+- [x] App/SQLite recovery seam: terminal Child JobResult -> missing delegation report -> replacement App reconstructs report without creating another child Job.
+- [x] App/SQLite recovery seam: durable child report(s) -> failed parent reconciliation append -> replacement App persists the parent-facing structured tool result.
+- [ ] Public Parent `Resume` end-to-end after interrupted delegation, including reconstructed parent transcript and continued Parent model call.
+- [ ] Child unresolved side-effect attempt across process restart, operator reconciliation, and resume of the same stable Child Job ID.
+- [ ] Live external-provider Parent -> Child -> Parent acceptance and final P0/P1 audits.
+
+No production code change was justified by this review. The next code acceptance target is the public Parent `Resume` path over the same durable fixture, followed by the unresolved-child-side-effect path. Do not equate the passing scripted HTTP test or these deterministic SQLite recovery tests with live-provider/process-kill acceptance.
+
+## Public Parent Resume acceptance test added (2026-12-16)
+
+Added `plugins/orchestrate/loop/app_delegation_parent_resume_acceptance_test.go` with `TestParentResumeReconcilesDelegationAndContinuesParent`. Unlike the lower-level reconciliation tests, this fixture calls the public `App.Resume` entry point against a real temporary SQLite store and a local scripted OpenAI-compatible HTTP server. It seeds a running parent, a durable delegation plan, a stable terminal child JobResult, and an unresolved parent `delegate_tasks` attempt with no child report.
+
+The acceptance assertions require Resume to reconstruct the child report before parent replay, send the structured report back to the parent model, continue the parent turn to a final answer, mark the parent Job done, preserve the original child Job ID, and make zero child model calls / create no replacement child Job. The test is deterministic and exercises the public Resume + SQLite + EventLog + OpenAI-compatible adapter path; it is not live external-provider acceptance or an OS-level process-kill test. CI for the new test commit is pending at the time of this note.
+
+
+## Cross-process child side-effect recovery acceptance (2026-12-17)
+
+Added `TestDelegationUnknownToolOutcomeReconcilesAndResumesSameChildAcrossProcesses` in `plugins/orchestrate/loop/app_delegation_cross_process_test.go`. The test uses four independent subprocess phases over a durable temporary SQLite fixture:
+
+1. Seed the parent/child delegation, start a child model/tool attempt, write a local marker representing an irreversible side effect, then exit without recording a tool result or JobEnd.
+2. Attempt public Parent `App.Resume`; require it to fail closed with `session.ErrToolOutcomeUnknown`, and verify the child attempt remains unresolved and the marker is unchanged.
+3. Reconcile that exact child tool attempt through the public App API, then resume the same child Job ID through a local scripted OpenAI-compatible HTTP server. Verify the child continues once and does not repeat the marker effect.
+4. Resume the parent through the public App API and verify it receives the reconstructed child report and completes.
+
+The final assertions require both Jobs to be done, exactly two Jobs total, one completed delegation execution retaining the original child Job ID, and the side-effect marker to remain exactly one write. This is process-boundary recovery acceptance with a local marker and scripted HTTP provider; it is **not** a live external-provider test or proof against a real remote side-effecting service.
+
+Exact-head standard CI for `4c169aedc2d6dcdb6d1be4b251ceb5460ca73dfd` passed: Go formatting, Vet, race tests, command builds, Chromium browser E2E, all six cross-build targets, and the read-only PR54/PR106 merge-tree audit. Linux Bubblewrap runtime acceptance also passed. The macOS Seatbelt job in the corresponding Host Runtime run was cancelled by the runner. Two targeted attempts were also cancelled before producing test logs; these were inconclusive (neither pass nor code failure). A third targeted retry, job `153878741693`, completed successfully, including `Verify real Seatbelt isolation and cancellation`. The Linux Bubblewrap job `153878743309` also completed successfully. Both host-runtime isolation jobs are now green for this code head.
+
+Updated acceptance status:
+- [x] Public Parent Resume reconstructs a missing report from a terminal child JobResult and continues the parent turn.
+- [x] Cross-process unknown child tool outcome remains blocked until operator reconciliation; the same child Job resumes without repeating the local marker effect; Parent Resume then completes.
+- [ ] Live external-provider Parent -> Child -> Parent acceptance.
+- [ ] Real remote side-effecting-tool interruption/reconciliation acceptance; local marker coverage is not a substitute.
+- [ ] Final P0 historical source-branch semantic coverage audit and P1 real side-effect recovery audit.
+
+The Multi-Agent Runtime remains an integration candidate, not fully accepted. No production runtime code was changed by this test-only acceptance increment.
+
+
+## Host Runtime retry resolved (2026-12-17)
+
+For Standard CI code head `4c169aedc2d6dcdb6d1be4b251ceb5460ca73dfd`, the previously inconclusive macOS Seatbelt check was retried a third time. Host Runtime run `49843896057` now has both jobs completed successfully: macOS Seatbelt job `153878741693` and Linux Bubblewrap job `153878743309`. The Seatbelt isolation/cancellation step itself completed successfully. This resolves the runner-cancellation uncertainty for this code head; it does not establish live external-provider or real remote side-effecting-service acceptance. The later branch commits `a53b151` and `ddac543` are documentation-only.
+
+## Historical source-branch semantic coverage audit (2026-12-17)
+
+The PR #126 integration candidate was compared against the two historical source branches used by its read-only merge-tree audit:
+
+- PR #106 head `74d05b71c234452317ae533423a0d18894caba72` is an ancestor of the integration candidate; the candidate is 331 commits ahead and 0 commits behind. No source-only commit gap was found for this branch.
+- PR #54 head `158c74cd2254358f90f14c7b26f0dd72aef8ec6b` is not an ancestor of the candidate: the branch has 21 source-only commits. A commit-graph gap alone does not prove code loss, so the 21 commits and their affected files were reviewed semantically rather than cherry-picked.
+
+The 21 PR #54-only commits fall into three behavior groups:
+
+1. **Resume ownership and terminal-state safety** — verify workspace ownership before any recovery mutation; preserve completed/cancelled Job terminal states. Current equivalents are in `App.Resume`, with regression tests `TestResumeRejectsForeignWorkspaceBeforeRecoveryMutation`, `TestResumeCompletedDAGReturnsDurableResultWithoutReexecution`, and `TestResumeCancelledJobDoesNotRestartIt`.
+2. **Steer/reset concurrency and durability** — reject resets that affect running steps; persist reset state atomically; prevent stale Ready snapshots from claiming invalid work; serialize Steer against completion/replan; preserve reset state if persistence fails. The current implementation uses the stronger `ResetPersistently` / `StartStep` / `TransitionAtGeneration` / `FinishIfDone` path. Regression coverage includes `TestSteerDAGRejectsResetWhenAffectedStepIsRunning`, `TestSteerDAGPersistsResetAtomically`, `TestSteerDAGPersistenceFailureRollsBackMemoryAndDatabase`, `TestSteerRejectsWhileAgentCallIsInFlight`, `TestBeginDAGReplanDetectsSteerThatWonFirst`, and the DAG completion/reset barrier tests.
+3. **Generation isolation across replan and recovery** — prevent old session history or late execution results from contaminating a reset/reintroduced Step; preserve generation high-water marks; reconcile unknown attempts against the generation that actually produced them. Current equivalents include SQLite's generation ledger, generation-scoped `SessionIDForStep`, and `recoveryEventGeneration`. Regression coverage includes `TestSavePlanPreservesGenerationWhenStepIDIsRemovedAndReintroduced`, `TestStepSessionIDIsGenerationScopedAndLegacyCompatible`, `TestResolveToolAttemptUsesPriorGenerationAfterSteer`, `TestLateUnknownExecutionBlocksSteeredGeneration`, `TestLateSuccessfulExecutionCannotOverwriteSteeredGeneration`, `TestLateGenericErrorBlocksSteeredGeneration`, and `TestPersistPlanReloadsDurableGenerationAfterReplan`.
+
+Review of the current implementations in `plugins/orchestrate/dag/dag.go`, `plugins/orchestrate/loop/app.go`, `plugins/orchestrate/loop/app_reconcile.go`, and `plugins/store/sqlite/store.go` found the source-branch invariants represented by the current, stricter implementation and regression suite. No missing behavior was identified that justifies cherry-picking the 21 historical commits. This is semantic supersession, not commit ancestry.
+
+P0 source-branch semantic coverage for PR #54 and PR #106 is closed. The original PRs remain untouched; this audit does not merge, close, retarget, or delete either source PR/branch.
+
+Updated acceptance status:
+- [x] P0 historical source-branch semantic coverage audit for PR #54 and PR #106.
+- [ ] P1 live external-provider Parent -> Child -> Parent acceptance and real remote side-effect interruption/reconciliation audit.
+
+
+## P1 external side-effect boundary audit (2026-12-17)
+
+The current tool boundary provides useful local evidence but does not yet provide a universal remote idempotency/reconciliation protocol:
+
+- Before calling a tool function, `kernel/session.Agent.execToolWithValidator` persists `tool_attempt_started` with the model ToolCallID, tool name/arguments, and the tool's declared `Idempotent` / `Irreversible` metadata. Failure to persist the start event prevents invocation.
+- The tool function receives trusted JobID and ToolCallID context (`api.JobIDFrom` / `api.ToolCallIDFrom`). This lets a concrete integration derive a provider-specific idempotency key when the remote API supports one.
+- If the function returns an error, panics, or its outcome cannot be durably recorded, replay remains fail-closed and requires explicit operator reconciliation. The `Idempotent` declaration is metadata, not proof that a remote service deduplicated the request; Loom deliberately does not infer a safe retry from that flag.
+- The current public reconciliation path records an operator's verified `completed` or `not_executed` decision in the local EventLog. It does not query a remote provider to discover the authoritative outcome.
+
+Therefore the local marker/subprocess acceptance proves that Loom does not repeat the tested local side effect after reconciliation; it does not prove at-most-once behavior against a real remote service. No provider credentials or concrete remote side-effecting integration are configured in this acceptance environment, so no live-provider claim is made.
+
+A further identity-scope check is required before implementing the first provider adapter:
+
+- The ToolCallID is supplied by the model response and is not globally unique across all sessions/generations of a Job. The durable event stream is scoped by a session ID, which can differ across DAG steps/generations.
+- The tool context now exposes all three values: `api.JobIDFrom`, `api.SessionIDFrom`, and `api.ToolCallIDFrom`. `kernel/session.Agent.execToolWithValidator` propagates the current durable session ID from the Session used by the event log.
+- Regression `TestExecToolPropagatesJobAndToolCallIdentity` now runs two generation-scoped sessions under the same Job while deliberately reusing the same model ToolCallID; it asserts the tool receives distinct session IDs and the unchanged ToolCallID. This establishes the local identity inputs needed for a provider key, not provider-side idempotency itself.
+- A concrete provider adapter should derive its stable key from the complete invocation scope (at minimum JobID + SessionID + ToolCallID, with workspace/provider operation context where required). The tuple must remain unchanged on Resume for the same invocation and differ for distinct session generations. Provider acceptance must still prove duplicate requests map to one remote operation.
+
+P1 remains open for two concrete gates:
+1. A real tool integration with a provider-supported idempotency key derived from a stable Loom invocation identity, plus tests proving duplicate requests map to one remote operation.
+2. A provider-specific outcome lookup/reconciliation test covering interruption after the remote operation succeeds but before Loom durably records the result.
+
+Do not add a generic automatic retry based only on `Tool.Idempotent`. Keep the current fail-closed/manual-reconciliation behavior until a concrete provider contract and acceptance test prove a safe alternative.
+
+
+## P2 Memory / Artifact lifecycle audit pointer (2026-12-17)
+
+The first pass of the P2 lifecycle audit is recorded in `docs/MEMORY_RAW_RAG.md`, section 6.3. Artifact V4 capture/export/import, provenance closure, opt-in Artifact Memory indexing, revocation, workspace-scoped search, and session-event prune invariants were reviewed against their implementation and regression tests. No confirmed defect justified a production-code change. P2 remains open for raw database/WAL/backup/export encryption and key lifecycle, broader retention and workspace-erasure orchestration, external-copy deletion responsibility, and workspace identity rebind after moving a directory. Artifact V4 support is not equivalent to complete data governance.
+
+
+## Exact-head integration verification refresh (2026-12-17)
+
+The current PR #126 integration candidate head is `c55ddd52e698f14873be341db0a035c69d36eeef` (Draft/Open/unmerged; 320 commits, 104 changed files; base remains `test/executor-host-runtime-acceptance`).
+
+Both workflows completed successfully on this exact head:
+
+- Standard CI run `49950822650`: SUCCESS — PR54/PR106 merge-tree audit, Go checks (including race), Chromium browser E2E, and Windows AMD64/ARM64, Linux AMD64/ARM64, Darwin AMD64/ARM64 cross-builds.
+- Executor Host Runtime run `49950822630`: SUCCESS — real Linux Bubblewrap and macOS Seatbelt runtime acceptance.
+
+The SQLite permission acceptance added in this increment verifies the enforced Unix-like main database file mode (0600) and confirms WAL/SHM sidecars are created. It deliberately does not assert owner-only sidecar permissions: under the default CI umask, WAL/SHM were observed as 0644. `plugins/store/sqlite/store.go` chmods the main database file after schema initialization but does not currently secure runtime-created sidecars. Sensitive deployments must keep the database and its sidecars in a private parent directory; this is an operational mitigation, not a code-level sidecar permission guarantee or at-rest encryption.
+
+The task-derived Memory retrieval tests in `plugins/store/sqlite/memory_retrieval_eval_test.go` and `memory_mixed_retrieval_eval_test.go` are deterministic lexical smoke tests with synthetic fixtures. They verify known relevant evidence appears in the top-k and workspace isolation holds, but do not measure retrieval quality against labelled real engineering histories. P2 therefore remains open for a real-task precision/recall/ranking evaluation before considering embeddings or hybrid retrieval.
+
+Updated acceptance status:
+- [x] Exact-head Standard CI and Host Runtime workflows pass on `c55ddd52`.
+- [x] P0 PR #54 / PR #106 semantic coverage audit.
+- [x] Local SQLite main-file permission check and explicit WAL/SHM boundary documented.
+- [ ] P1 concrete provider idempotency + remote outcome lookup/reconciliation acceptance.
+- [ ] P2 at-rest encryption/key lifecycle, broader retention/erasure orchestration, external-copy responsibility, and workspace identity rebind.
+- [ ] P2 real-task labelled retrieval evaluation.
+- [ ] P3 live external-provider Parent -> Child -> Parent acceptance.
+
+PR #126 remains a draft integration candidate. No merge, base change, source-PR mutation, or `main` modification was performed.
+
+## Latest exact-head verification and scope refresh (2026-12-17)
+
+The current PR #126 candidate code head is `8b83375e74fa7748add4262ea68bad84b68b8db8`. The PR remains Draft/Open/unmerged, with base `test/executor-host-runtime-acceptance`; no source PR or `main` branch was changed.
+
+Exact-head workflows for this SHA are green:
+
+- Standard CI run `49955057185`: Go formatting, Vet, full race suite, command builds, Chromium browser E2E, PR #54/#106 read-only merge-tree audit, and all six Darwin/Linux/Windows AMD64/ARM64 cross-builds passed.
+- Executor Host Runtime run `49955057113`: real macOS Seatbelt and Linux Bubblewrap isolation/cancellation checks passed.
+
+The P3 process-boundary recovery path is now covered by `TestDelegationRecoveryUsesDurableChildResultAcrossProcesses` and `TestDelegationUnknownToolOutcomeReconcilesAndResumesSameChildAcrossProcesses`. The latter uses independent OS processes, durable SQLite state, a local side-effect marker, operator reconciliation, same-child Resume, and final Parent Resume. This closes the local process-restart acceptance path; it does not prove a remote service's idempotency or outcome lookup.
+
+The Artifact-to-Memory mixed retrieval path is also present: `Store.Search` combines workspace-scoped SessionEvent and explicitly opted-in Artifact projections using reciprocal-rank fusion. Typed source IDs/provenance are retained, Artifact evidence is not expanded as a synthetic SessionEvent, and revocation/workspace isolation are tested. `memory_mixed_retrieval_eval_test.go` is a deterministic synthetic smoke test, not a labelled evaluation over real user-approved histories.
+
+Current remaining acceptance boundaries:
+
+- [ ] P1: concrete remote provider adapter with provider-supported idempotency key and provider-side duplicate-operation proof.
+- [ ] P1: provider-specific remote outcome lookup/reconciliation after remote success but before Loom records the result.
+- [ ] P2: real-task labelled retrieval evaluation; encryption/key lifecycle; broader retention/erasure orchestration; external-copy deletion responsibility; workspace identity rebind after directory move.
+- [ ] P3: live external-provider Parent -> Child -> Parent quality/behavior acceptance.
+
+Do not infer any of these remaining gates from green CI, local marker tests, or scripted OpenAI-compatible HTTP tests. Keep the current fail-closed recovery semantics until a concrete external provider contract is available.
+
+
+## Exact-head verification and next acceptance boundary (2026-12-17)
+
+The current PR #126 code head at this checkpoint is `3d4a3885df996e656129c565121efe3cc99f05af` (332 commits, 105 changed files). The PR remains Draft/Open/unmerged on base `test/executor-host-runtime-acceptance`.
+
+Exact-head workflows for `3d4a3885` both completed successfully:
+
+- Standard CI run `49956663180`: changed-Go formatting, Vet, full race suite, command builds, Chromium browser E2E, read-only PR #54/#106 merge-tree audit, and all six Darwin/Linux/Windows AMD64/ARM64 cross-builds passed.
+- Executor Host Runtime run `49956663213`: real Linux Bubblewrap and macOS Seatbelt isolation/cancellation checks passed.
+
+The latest Memory regression, `TestMemorySearchKeepsEqualArtifactAndEventIDsAsDistinctEvidence`, verifies that equal raw IDs from different evidence kinds remain distinct, Artifact evidence does not expand adjacent SessionEvents, and the SessionEvent result retains its adjacent context. This closes a specific cross-source identity collision regression; it does not change the broader retrieval-quality boundary.
+
+A targeted integration inventory found the MCP package is a generic protocol client/bridge: `Client.CallTool` forwards a remote tool name and arguments and formats its result. That protocol bridge alone does not supply a provider-specific idempotency key, remote operation lookup, or authoritative reconciliation contract. No concrete remote side-effecting provider acceptance was identified in this inspected path. Therefore do not treat generic MCP connectivity as closing P1, and do not infer remote at-most-once behavior from Loom's local ToolCallID/session identity.
+
+Current acceptance status:
+
+- [x] Exact-head Standard CI and Host Runtime workflows pass on `3d4a3885`.
+- [x] P0 PR #54/#106 semantic coverage audit.
+- [x] P3 local cross-process Child recovery, operator reconciliation, same Child Job reuse, and Parent Resume.
+- [x] Artifact/SessionEvent mixed retrieval implementation and typed-source collision regression.
+- [ ] P1 provider-specific idempotency key and duplicate remote-operation proof.
+- [ ] P1 provider-side outcome lookup/reconciliation after remote success but before local durable result.
+- [ ] P2 labelled real-task retrieval evaluation; encryption/key lifecycle; broader retention/erasure; external-copy responsibility; workspace identity rebind.
+- [ ] P3 live external-provider Parent -> Child -> Parent quality/behavior acceptance.
+
+Next work remains evidence-led: inspect candidate real provider integrations only when a provider contract and safe test environment exist; otherwise preserve fail-closed recovery. For P2, use a user-approved local sample for labelled retrieval evaluation rather than committing private history. Do not add embeddings, a vector database, generic retry, or broad retention infrastructure without evidence and a defined acceptance target.
+
+No production runtime code was changed by this checkpoint. No PR merge, base change, source-PR mutation, branch deletion, or `main` modification was performed.
+
+
+## Exact-head verification and provider-integration inventory (2026-12-17)
+
+The current integration candidate head before this documentation-only checkpoint is `b11ed01e00b189df824a7818bf5fede3584a809a` on `integration/runtime-artifact-v1-stack` (PR #126, Draft/Open/unmerged; base remains `test/executor-host-runtime-acceptance`).
+
+Exact-head verification is complete:
+- Standard CI run `49975281908`: SUCCESS — changed-Go formatting, Vet, full `go test -race ./...`, command builds, Chromium onboarding E2E, read-only PR #54/#106 merge-tree audit, and six Darwin/Linux/Windows AMD64/ARM64 cross-builds.
+- Executor Host Runtime run `49975281780`: SUCCESS — real Linux Bubblewrap and macOS Seatbelt acceptance.
+- The Artifact CLI vertical slice is included in this exact-head validation. Its tests cover bounded reads, cross-workspace read denial, purge dry-run behavior, explicit apply, and preservation of another workspace's artifacts.
+
+A fresh inventory of the exact candidate tree confirms the integration boundary for P1:
+- The repository's available external-tool pack is `plugins/pack/mcptools`; the underlying `plugins/mcp` client exposes generic `ListTools` / `CallTool` protocol forwarding.
+- The inspected MCP adapter forwards remote tool names and arguments. It does not define a provider idempotency-key contract, remote operation lookup, or authoritative reconciliation API.
+- The other inspected packs are Loom-native code, files, general, memory, and research capabilities; no concrete remote side-effecting provider adapter with those guarantees was identified in this candidate tree.
+- The model provider package (`plugins/model/openai`) is an LLM transport, not a remote business-side-effect integration.
+
+Therefore P1 remains blocked on selecting a real provider integration and a safe provider-backed test environment. Do not infer remote at-most-once behavior from MCP transport, local ToolCallID/session identity, scripted HTTP tests, or green CI. Keep unknown outcomes fail-closed and require operator reconciliation; do not add generic retries based only on `Tool.Idempotent`.
+
+Updated acceptance status:
+- [x] P0 #54/#106 semantic coverage and isolated merge-tree audit.
+- [x] P2 Artifact CLI capture/search/read and explicit Memory opt-in/revoke vertical slice; exact-head CI green.
+- [x] P3 local cross-process Child recovery, operator reconciliation, same Child Job reuse, and Parent Resume.
+- [ ] P1 provider-supported idempotency key and duplicate remote-operation proof.
+- [ ] P1 provider-side outcome lookup/reconciliation after remote success but before Loom durably records the result.
+- [ ] P2 labelled real-task retrieval evaluation, at-rest encryption/key lifecycle, broader retention/erasure, external-copy responsibility, and workspace identity rebind.
+- [ ] P3 live external-provider Parent -> Child -> Parent quality/behavior acceptance.
+
+No production runtime code was changed by this checkpoint. PR #126 remains Draft/Open/unmerged on its existing base; no source PR was modified, no branch was deleted, and `main` was not changed.

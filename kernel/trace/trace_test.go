@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -68,8 +69,8 @@ func TestEndRecordsSuccess(t *testing.T) {
 func TestEndRecordsError(t *testing.T) {
 	_, s := Start(context.Background(), "op")
 	s.End(errors.New("boom"))
-	if s.Status != "error" || s.Err != "boom" {
-		t.Errorf("expected status=error err=boom, got status=%q err=%q", s.Status, s.Err)
+	if s.Status != "error" || !strings.HasPrefix(s.Err, "error:") || strings.Contains(s.Err, "boom") {
+		t.Errorf("expected safe error class, got status=%q err=%q", s.Status, s.Err)
 	}
 }
 
@@ -78,8 +79,8 @@ func TestEndIsIdempotent(t *testing.T) {
 	s.End(errors.New("first"))
 	firstEnd := s.EndTime
 	s.End(errors.New("second")) // should be a no-op
-	if s.Err != "first" {
-		t.Errorf("expected the first End() call to win, got err=%q", s.Err)
+	if s.Err != "error:*errors.errorString" {
+		t.Errorf("expected the first End() call's safe error class to win, got err=%q", s.Err)
 	}
 	if !s.EndTime.Equal(firstEnd) {
 		t.Error("expected EndTime to not change on a second End() call")
@@ -134,8 +135,8 @@ func TestJSONLExporterRecordsErrorAndDuration(t *testing.T) {
 	if err := json.Unmarshal(buf.Bytes(), &parsed); err != nil {
 		t.Fatalf("expected valid JSON, got error: %v", err)
 	}
-	if parsed["status"] != "error" || parsed["error"] != "something broke" {
-		t.Errorf("unexpected parsed span: %+v", parsed)
+	if parsed["status"] != "error" || parsed["error"] == "something broke" || !strings.HasPrefix(parsed["error"].(string), "error:") {
+		t.Errorf("expected safe error class, got %+v", parsed)
 	}
 	if _, ok := parsed["duration_ms"].(float64); !ok {
 		t.Errorf("expected duration_ms to be a number, got %+v", parsed["duration_ms"])
@@ -152,7 +153,13 @@ func TestSetDefaultExporterNilFallsBackToNoop(t *testing.T) {
 func TestJSONLExporterBoundsLargeSpanAttributes(t *testing.T) {
 	var buf bytes.Buffer
 	exporter := NewJSONLExporter(&buf)
-	_, span := Start(context.Background(), "large-span", Attr("payload", strings.Repeat("x", 128<<10)))
+	_, span := Start(context.Background(), "large-span")
+	// Exercise the exporter's record-size guard with many individually safe,
+	// bounded scalar attributes. A single payload attribute is intentionally
+	// rejected by the privacy filter before it can reach the exporter.
+	for i := 0; i < 300; i++ {
+		span.Attributes[fmt.Sprintf("safe_%03d", i)] = strings.Repeat("x", maxTraceAttributeStringBytes)
+	}
 	span.End(nil)
 	exporter.Export(span)
 
@@ -193,6 +200,19 @@ func TestStartWithTraceIDCreatesNewRootSegment(t *testing.T) {
 	}
 	if child.ParentSpanID != resumed.SpanID {
 		t.Fatalf("child parent = %q, want resumed span %q", child.ParentSpanID, resumed.SpanID)
+	}
+}
+
+func TestSpanIDReturnsActiveIdentity(t *testing.T) {
+	ctx, span := Start(context.Background(), "span-id")
+	if got := SpanID(ctx); got != span.SpanID {
+		t.Fatalf("SpanID(ctx) = %q, want %q", got, span.SpanID)
+	}
+	if got := SpanID(context.Background()); got != "" {
+		t.Fatalf("SpanID on untraced context = %q, want empty", got)
+	}
+	if got := SpanID(nil); got != "" {
+		t.Fatalf("SpanID on nil context = %q, want empty", got)
 	}
 }
 
@@ -290,5 +310,106 @@ func TestTraceAndSpanIDsUseStandardWidths(t *testing.T) {
 	}
 	if got := len(NewTraceID()); got != 32 {
 		t.Fatalf("NewTraceID width = %d hex chars, want 32", got)
+	}
+}
+
+func TestTraceFiltersSensitiveAttributesAndRedactsSecretValues(t *testing.T) {
+	_, span := Start(context.Background(), "safe-attrs",
+		Attr("prompt", "private user prompt"),
+		Attr("tool_arguments", "{\"password\":\"hidden\"}"),
+		Attr("api_key", "provider-key-must-not-export"),
+		Attr("access-key", "access-key-must-not-export"),
+		Attr("cookie", "session-cookie-must-not-export"),
+		Attr("route", "Bearer abcdefghijklmnopqrstuvwxyz"),
+		Attr("model", "model-safe"),
+	)
+	if _, ok := span.Attributes["prompt"]; ok {
+		t.Fatal("prompt attribute must be dropped")
+	}
+	if _, ok := span.Attributes["tool_arguments"]; ok {
+		t.Fatal("tool arguments attribute must be dropped")
+	}
+	for _, key := range []string{"api_key", "access-key", "cookie"} {
+		if _, ok := span.Attributes[key]; ok {
+			t.Fatalf("%s attribute must be dropped", key)
+		}
+	}
+	if got := span.Attributes["route"]; got != "[REDACTED]" {
+		t.Fatalf("route = %#v, want redacted", got)
+	}
+	if got := span.Attributes["model"]; got != "model-safe" {
+		t.Fatalf("safe model = %#v", got)
+	}
+	span.SetAttr("completion", "private model output")
+	if _, ok := span.Attributes["completion"]; ok {
+		t.Fatal("completion attribute must be dropped")
+	}
+}
+
+func TestStartWithTraceIDAlsoFiltersSensitiveAttributes(t *testing.T) {
+	_, span := StartWithTraceID(context.Background(), "stable-trace", "resume",
+		Attr("request", "private request"), Attr("resumed", true))
+	if _, ok := span.Attributes["request"]; ok {
+		t.Fatal("request must be dropped on resumed spans")
+	}
+	if span.Attributes["resumed"] != true {
+		t.Fatalf("safe resumed attribute missing: %+v", span.Attributes)
+	}
+}
+
+func TestTraceErrorStoresClassificationNotRawMessage(t *testing.T) {
+	_, span := Start(context.Background(), "sensitive-error")
+	span.End(errors.New("request failed with Bearer abcdefghijklmnopqrstuvwxyz and private user data"))
+	if strings.Contains(span.Err, "Bearer") || strings.Contains(span.Err, "private user data") {
+		t.Fatalf("raw error leaked: %q", span.Err)
+	}
+	if !strings.HasPrefix(span.Err, "error:") {
+		t.Fatalf("expected error class, got %q", span.Err)
+	}
+}
+
+func TestTraceClassifiesContextErrors(t *testing.T) {
+	_, canceled := Start(context.Background(), "canceled")
+	canceled.End(context.Canceled)
+	if canceled.Err != "context_canceled" {
+		t.Fatalf("canceled class = %q", canceled.Err)
+	}
+	_, deadline := Start(context.Background(), "deadline")
+	deadline.End(context.DeadlineExceeded)
+	if deadline.Err != "deadline_exceeded" {
+		t.Fatalf("deadline class = %q", deadline.Err)
+	}
+}
+
+func TestTraceAttributeValuesAreBoundedAndScalarOnly(t *testing.T) {
+	_, span := Start(context.Background(), "bounded-attrs",
+		Attr("route", strings.Repeat("r", maxTraceAttributeStringBytes+40)),
+		Attr("details", map[string]string{"private": "value"}))
+	if got := span.Attributes["route"]; got != strings.Repeat("r", maxTraceAttributeStringBytes) {
+		t.Fatalf("route not bounded: %#v", got)
+	}
+	if _, ok := span.Attributes["details"]; ok {
+		t.Fatal("structured values must not enter trace attributes")
+	}
+}
+
+func TestEndSanitizesDirectAttributeMapMutations(t *testing.T) {
+	_, span := Start(context.Background(), "direct-mutation")
+	span.Attributes["prompt"] = "private prompt"
+	span.Attributes["credential"] = "secret"
+	span.Attributes["route"] = "Bearer abcdefghijklmnopqrstuvwxyz"
+	span.Attributes["safe_flag"] = true
+	span.End(nil)
+	if _, ok := span.Attributes["prompt"]; ok {
+		t.Fatal("direct prompt mutation must be removed")
+	}
+	if _, ok := span.Attributes["credential"]; ok {
+		t.Fatal("direct credential mutation must be removed")
+	}
+	if got := span.Attributes["route"]; got != "[REDACTED]" {
+		t.Fatalf("direct secret = %#v, want redacted", got)
+	}
+	if span.Attributes["safe_flag"] != true {
+		t.Fatalf("safe scalar lost: %+v", span.Attributes)
 	}
 }

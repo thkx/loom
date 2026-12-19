@@ -61,6 +61,7 @@ type JobStore interface {
 	JobStart(id, task, workspaceID, workspacePath string) error
 	JobEnd(id, status string, spent float64, result any, errMsg string) error
 	JobTask(id string) (string, error)
+	JobExecutionMode(id string) (string, error)
 	JobWorkspace(id string) (workspaceID, workspacePath string, err error)
 	LoadSteps(job string) (map[string]dag.StepRow, error)
 	SaveStep(job, id, agent, input, status, output, errMsg string, dependsOn []string) error
@@ -391,7 +392,32 @@ func (a *App) runSingleAgentWithTraceAndIDMode(parent context.Context, jobID, ag
 }
 
 func (a *App) logClassificationTrace(ctx context.Context, jobID string, trace *intent.ClassificationTrace) error {
-	if trace == nil || a.EventLog == nil {
+	if trace == nil {
+		return nil
+	}
+
+	// Intent classification runs before the execution path binds Job identity.
+	// Its successful exchange is retained in ClassificationTrace and accounted
+	// here, only after the Job's Agent identity is durably available.
+	usageStore, recordsUsage := a.Store.(interface {
+		RecordUsage(string, string, string, string, int, int, float64, bool) error
+	})
+	agentStore, resolvesAgent := a.Store.(interface {
+		JobAgent(string) (string, error)
+	})
+	if recordsUsage && resolvesAgent && a.Router != nil {
+		agent, err := agentStore.JobAgent(jobID)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "warning: cannot attribute intent-classifier usage (job=%q): %v\n", jobID, err)
+		} else {
+			usage := router.NormalizeUsage(trace.Request.Route, trace.Request, trace.Response, a.Router.Price(trace.Response.Model))
+			if err := usageStore.RecordUsage(jobID, agent, usage.Route, usage.Model, usage.InputTokens, usage.OutputTokens, usage.CostUSD, usage.Estimated); err != nil {
+				fmt.Fprintf(os.Stderr, "warning: intent-classifier usage persistence failed (job=%q): %v\n", jobID, err)
+			}
+		}
+	}
+
+	if a.EventLog == nil {
 		return nil
 	}
 	logger := eventlog.New(eventlog.StoreAdapter{Backend: a.EventLog}, jobID)
@@ -415,6 +441,14 @@ func (a *App) runDAG(parent context.Context, task string) (result string, retErr
 	}()
 	if err := a.Store.JobStart(jobID, task, a.WorkspaceID, a.WorkspacePath); err != nil {
 		return "", err
+	}
+	// Planner model calls run with this Job's context, so persist an Agent
+	// identity before the first call. The Router usage observer resolves the
+	// Agent from the durable Job row and must not silently lose DAG usage.
+	if setter, ok := a.Store.(interface{ SetJobAgent(string, string) error }); ok {
+		if err := setter.SetJobAgent(jobID, "planner"); err != nil {
+			return "", a.finishJob(jobID, "failed", 0, nil, fmt.Errorf("persist DAG Planner identity: %w", err))
+		}
 	}
 	traceCtx, span, err := a.startJobTrace(parent, jobID, "orchestrate.job.dag", false)
 	if err != nil {
@@ -607,6 +641,22 @@ func (a *App) ResumeWithLease(parent context.Context, jobID string, lease *coord
 }
 
 func (a *App) resumeLocked(parent context.Context, jobID string) (result string, retErr error) {
+	// The caller already holds the Job lock (directly or through a valid lease).
+	// Read execution mode under that lock so imported history cannot race into
+	// the live resume path. Unknown modes fail closed.
+	mode, err := a.Store.JobExecutionMode(jobID)
+	if err != nil {
+		return "", fmt.Errorf("读取任务 %s 的执行模式失败: %w", jobID, err)
+	}
+	switch mode {
+	case "live":
+		// Continue with normal workspace authorization and recovery.
+	case "archive":
+		return "", fmt.Errorf("任务 %s 是只读历史归档，不能 resume", jobID)
+	default:
+		return "", fmt.Errorf("任务 %s 的执行模式 %q 不受支持，拒绝 resume", jobID, mode)
+	}
+
 	// Resolve the Job and authorize its Workspace before any recovery write.
 	// Even an unscoped App may only resume legacy Jobs with no Workspace identity.
 	task, err := a.Store.JobTask(jobID)
@@ -796,6 +846,19 @@ func terminalJobStatus(err error) string {
 // finishJob persists a terminal job state and never hides a persistence failure.
 // When execution and persistence both fail, errors.Join preserves both causes for callers.
 func (a *App) finishJob(jobID, status string, spent float64, result any, executionErr error) error {
+	// Prefer the durable per-Job usage projection when the backing store supports it.
+	// The Router budget is process-wide and must never be copied into each Job row.
+	if usageStore, ok := a.Store.(interface{ JobUsageCost(string) (float64, error) }); ok {
+		persistedSpent, err := usageStore.JobUsageCost(jobID)
+		if err != nil {
+			usageErr := fmt.Errorf("sum persisted usage for Job %s: %w", jobID, err)
+			if executionErr != nil {
+				return errors.Join(executionErr, usageErr)
+			}
+			return usageErr
+		}
+		spent = persistedSpent
+	}
 	errMsg := ""
 	if executionErr != nil {
 		errMsg = executionErr.Error()
@@ -830,6 +893,9 @@ func (a *App) buildAgentWithExtraTools(agentName, sessionID string, extraTools m
 		return nil, fmt.Errorf("unknown agent %q", agentName)
 	}
 	def := defRaw.(api.AgentDef)
+	// AgentDef is stored in the shared plugin registry. Clone its allowlist before
+	// adding invocation-only tools so append cannot mutate the registry's backing array.
+	def.Tools = append([]string(nil), def.Tools...)
 	if (len(def.Tools) > 0 || len(extraTools) > 0) && a.EventLog == nil {
 		return nil, fmt.Errorf("agent %q declares tools but the durable event log is unavailable; refusing tool execution", agentName)
 	}
@@ -850,11 +916,27 @@ func (a *App) buildAgentWithExtraTools(agentName, sessionID string, extraTools m
 		if tool.Name != name {
 			return nil, fmt.Errorf("invocation-scoped tool key %q does not match implementation name %q", name, tool.Name)
 		}
-		if _, exists := tools[name]; exists {
-			return nil, fmt.Errorf("invocation-scoped tool %q conflicts with an AgentDef tool", name)
+		if globalRaw, exists := a.Host.Slots.Get(api.SlotTool, name); exists {
+			global := globalRaw.(*api.Tool)
+			if _, assigned := tools[name]; !assigned {
+				return nil, fmt.Errorf("invocation-scoped tool %q conflicts with a globally registered tool not allowlisted for Agent %q", name, agentName)
+			}
+			if !sameToolSecurityContract(global, tool) {
+				return nil, fmt.Errorf("invocation-scoped tool %q changes the security contract of its globally registered implementation", name)
+			}
+			// Only replace an explicitly allowlisted implementation while keeping
+			// its schema and execution policy unchanged. Job-scoped packs can then
+			// bind a different workspace without changing the Agent's authority.
+			tools[name] = tool
+		} else {
+			if _, exists := tools[name]; exists {
+				return nil, fmt.Errorf("invocation-scoped tool %q conflicts with an AgentDef tool", name)
+			}
+			tools[name] = tool
+			if !containsToolName(def.Tools, name) {
+				def.Tools = append(def.Tools, name)
+			}
 		}
-		tools[name] = tool
-		def.Tools = append(def.Tools, name)
 		a.registerToolOwner(tool)
 	}
 	var approver api.Approver
@@ -867,6 +949,29 @@ func (a *App) buildAgentWithExtraTools(agentName, sessionID string, extraTools m
 	}
 	return &session.Agent{Def: def, Call: a.Router.Do, Tools: tools, Gate: a.Gate, Hooks: a.Host.Hooks,
 		Approver: approver, Log: log, MaxConcurrentTools: a.MaxConcurrentTools}, nil
+}
+
+func containsToolName(names []string, target string) bool {
+	for _, name := range names {
+		if name == target {
+			return true
+		}
+	}
+	return false
+}
+
+// sameToolSecurityContract prevents a Job-scoped implementation from changing
+// the authority or replay semantics of a globally registered, allowlisted tool.
+func sameToolSecurityContract(a, b *api.Tool) bool {
+	return a != nil && b != nil &&
+		a.Name == b.Name &&
+		a.Description == b.Description &&
+		a.Schema == b.Schema &&
+		a.Irreversible == b.Irreversible &&
+		a.Idempotent == b.Idempotent &&
+		a.DefaultAction == b.DefaultAction &&
+		a.Declared == b.Declared &&
+		a.ReadOnly == b.ReadOnly
 }
 
 // registerToolOwner 把工具自己声明的默认策略注册进权限网关（文档第 3.4 节"工具所属的包先判定"）。

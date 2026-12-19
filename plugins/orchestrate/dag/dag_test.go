@@ -851,6 +851,54 @@ func TestLateSuccessfulExecutionCannotOverwriteSteeredGeneration(t *testing.T) {
 	}
 }
 
+type sideEffectThenGenericErrorRunner struct {
+	calls       *int
+	sideEffects *int
+}
+
+func (r sideEffectThenGenericErrorRunner) Run(context.Context, *session.Session, string) (string, error) {
+	*r.calls++
+	*r.sideEffects++
+	return "", errors.New("provider unavailable after a completed external action")
+}
+
+func TestLateGenericErrorBlocksSteeredGeneration(t *testing.T) {
+	d, err := New("late-generic-error", []*Step{{ID: "a", Agent: "side-effect"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	started, ok := d.StartStep("a")
+	if !ok {
+		t.Fatal("expected initial Step execution to start")
+	}
+	if applied, err := d.TransitionAtGeneration("a", started.Generation, Failed, "", "execution stopped", nil); err != nil || !applied {
+		t.Fatalf("finish old generation before Steer: applied=%t err=%v", applied, err)
+	}
+	if err := d.ResetPersistently("a", generationResetterStub{generation: 1}); err != nil {
+		t.Fatal(err)
+	}
+
+	calls, sideEffects := 0, 0
+	runner := sideEffectThenGenericErrorRunner{calls: &calls, sideEffects: &sideEffects}
+	exec := &Executor{Agents: map[string]AgentRunner{"side-effect": runner}}
+	exec.runOne(context.Background(), d, d.Steps[0], started.Generation)
+
+	state, _ := d.State("a")
+	if calls != 1 || sideEffects != 1 {
+		t.Fatalf("initial stale execution calls=%d sideEffects=%d, want 1/1", calls, sideEffects)
+	}
+	if state.Generation != 1 || state.Status != Failed || !IsRecoveryBlockedError(state.Error) {
+		t.Fatalf("late generic error left steered generation replayable: %+v", state)
+	}
+
+	if _, err := exec.Run(context.Background(), d); err == nil {
+		t.Fatal("executor unexpectedly resumed a generation blocked for stale side-effect reconciliation")
+	}
+	if calls != 1 || sideEffects != 1 {
+		t.Fatalf("blocked generation was re-executed: calls=%d sideEffects=%d", calls, sideEffects)
+	}
+}
+
 type generationPlanSaverStub struct {
 	rows map[string]StepRow
 }
@@ -936,5 +984,31 @@ func TestFailedPrioritizesBlockedStepsOverOrdinaryFailures(t *testing.T) {
 		if failed == nil || failed.ID != "blocked" {
 			t.Fatalf("Failed() = %+v, want blocked Step for error %q", failed, blockedError)
 		}
+	}
+}
+
+func TestNewRejectsInvalidJobID(t *testing.T) {
+	for _, jobID := range []string{"", " \t\n", "job:child", "job\x00id"} {
+		t.Run(fmt.Sprintf("%q", jobID), func(t *testing.T) {
+			if _, err := New(jobID, []*Step{{ID: "step"}}); err == nil {
+				t.Fatalf("expected invalid job ID %q to be rejected", jobID)
+			}
+		})
+	}
+}
+
+func TestNewRejectsInvalidStepID(t *testing.T) {
+	for _, stepID := range []string{"", " \t\n", "step\x00id"} {
+		t.Run(fmt.Sprintf("%q", stepID), func(t *testing.T) {
+			if _, err := New("job", []*Step{{ID: stepID}}); err == nil {
+				t.Fatalf("expected invalid step ID %q to be rejected", stepID)
+			}
+		})
+	}
+}
+
+func TestNewAllowsColonInStepID(t *testing.T) {
+	if _, err := New("job", []*Step{{ID: "step:child"}}); err != nil {
+		t.Fatalf("step IDs may contain colons: %v", err)
 	}
 }

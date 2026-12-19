@@ -145,7 +145,7 @@ func TestDoBudgetDowngradeSkipsPolicyOrdering(t *testing.T) {
 		}},
 		Keys: map[string][]keypool.KeyEntry{"p": {{ID: "k1", Value: "key-1"}}},
 		Models: map[string]ModelSpec{
-			"cheap":    {Provider: "p", Name: "cheap-model"},
+			"cheap":     {Provider: "p", Name: "cheap-model"},
 			"expensive": {Provider: "p", Name: "expensive-model"},
 		},
 		Prices: map[string]Price{"cheap": {Out: 0.1}, "expensive": {Out: 10}},
@@ -251,7 +251,8 @@ func (p *recordingPolicy) Order(ctx context.Context, route string, cands []strin
 	return cands
 }
 
-func (p *recordingPolicy) Feedback(ctx context.Context, route, model string, reward, cost, weight float64) {}
+func (p *recordingPolicy) Feedback(ctx context.Context, route, model string, reward, cost, weight float64) {
+}
 
 // memDecisionSink is an in-memory bandit.DecisionSink that records every write (including
 // the same ID written twice, as Router does for the pending-then-backfilled pattern).
@@ -264,3 +265,122 @@ func (m *memDecisionSink) WriteDecision(d *bandit.DecisionLog) error {
 	return nil
 }
 
+// TestDoReleasesBudgetReservationWhenProviderPanics verifies that a panic from
+// a provider cannot strand an in-memory reservation and distort later budget
+// decisions. The panic itself remains visible to the caller.
+func TestDoReleasesBudgetReservationWhenProviderPanics(t *testing.T) {
+	r := newTestRouter(t, func(ctx context.Context, key, model string, req api.Request) (*api.Response, error) {
+		panic("provider panic")
+	})
+	r.Budget = budget.New("process", 10000, nil)
+
+	func() {
+		defer func() {
+			if got := recover(); got != "provider panic" {
+				t.Fatalf("expected provider panic to propagate, got %v", got)
+			}
+		}()
+		_, _ = r.Do(context.Background(), api.Request{Route: "default", Messages: []api.Message{
+			{Role: "user", Content: "exercise reservation cleanup"},
+		}})
+	}()
+
+	if got := r.Budget.Ratio(); got != 0 {
+		t.Fatalf("expected reservation to be released after panic, budget ratio = %v", got)
+	}
+	if got := r.Budget.Spent(); got != 0 {
+		t.Fatalf("expected panic not to be charged as a completed model call, spent = %v", got)
+	}
+}
+
+func TestDoPreservesProviderReportedZeroUsage(t *testing.T) {
+	var gotIn, gotOut int
+	var gotCost float64
+	r := newTestRouter(t, func(ctx context.Context, key, model string, req api.Request) (*api.Response, error) {
+		return &api.Response{
+			Content: "a response whose length would produce estimated tokens",
+			Usage:   api.Usage{TokenUsageAvailable: true},
+		}, nil
+	})
+	r.OnUsage = func(route, model string, in, out int, cost float64) {
+		gotIn, gotOut, gotCost = in, out, cost
+	}
+
+	if _, err := r.Do(context.Background(), api.Request{Route: "default", Messages: []api.Message{
+		{Role: "user", Content: "a sufficiently long request to make token estimation nonzero"},
+	}}); err != nil {
+		t.Fatalf("Do failed: %v", err)
+	}
+	if gotIn != 0 || gotOut != 0 || gotCost != 0 {
+		t.Fatalf("expected provider-reported zero usage to be preserved, got input=%d output=%d cost=%f", gotIn, gotOut, gotCost)
+	}
+}
+
+func TestDoEstimatesUsageWhenProviderCountersAreUnavailable(t *testing.T) {
+	var gotIn, gotOut int
+	var gotEstimated bool
+	r := newTestRouter(t, func(ctx context.Context, key, model string, req api.Request) (*api.Response, error) {
+		return &api.Response{
+			Content: "a response with enough content to produce a nonzero estimated output token count",
+		}, nil
+	})
+	r.OnUsage = func(route, model string, in, out int, cost float64) {
+		gotIn, gotOut = in, out
+	}
+	r.OnUsageRecord = func(_ context.Context, record UsageRecord) error {
+		gotEstimated = record.Estimated
+		return nil
+	}
+
+	if _, err := r.Do(context.Background(), api.Request{Route: "default", Messages: []api.Message{
+		{Role: "user", Content: "a sufficiently long request to make estimated input tokens nonzero"},
+	}}); err != nil {
+		t.Fatalf("Do failed: %v", err)
+	}
+	if gotIn <= 0 || gotOut <= 0 || !gotEstimated {
+		t.Fatalf("expected positive estimated usage and Estimated=true, got input=%d output=%d estimated=%t", gotIn, gotOut, gotEstimated)
+	}
+}
+
+func TestDoEmitsContextAwareNormalizedUsage(t *testing.T) {
+	r := newTestRouter(t, func(ctx context.Context, key, model string, req api.Request) (*api.Response, error) {
+		return &api.Response{Content: "ok", Usage: api.Usage{Prompt: 12, Completion: 7, TokenUsageAvailable: true}}, nil
+	})
+	ctx := api.WithJobID(context.Background(), "job-usage-1")
+	var got UsageRecord
+	var gotJob string
+	r.OnUsageRecord = func(callCtx context.Context, record UsageRecord) error {
+		got, gotJob = record, api.JobIDFrom(callCtx)
+		return nil
+	}
+	if _, err := r.Do(ctx, api.Request{Route: "default"}); err != nil {
+		t.Fatalf("Do failed: %v", err)
+	}
+	if gotJob != "job-usage-1" {
+		t.Fatalf("expected original Job ID in usage callback context, got %q", gotJob)
+	}
+	if got.Route != "default" || got.Model != "m1" || got.InputTokens != 12 || got.OutputTokens != 7 || got.CostUSD <= 0 || got.Estimated {
+		t.Fatalf("unexpected normalized usage record: %+v", got)
+	}
+}
+
+func TestDoReportsUsageObserverErrorWithoutFailingSuccessfulCall(t *testing.T) {
+	observerErr := errors.New("usage persistence unavailable")
+	r := newTestRouter(t, func(ctx context.Context, key, model string, req api.Request) (*api.Response, error) {
+		return &api.Response{Content: "provider succeeded", Usage: api.Usage{TokenUsageAvailable: true}}, nil
+	})
+	var reported error
+	r.OnUsageRecord = func(context.Context, UsageRecord) error { return observerErr }
+	r.OnUsageError = func(_ context.Context, err error) { reported = err }
+
+	resp, err := r.Do(api.WithJobID(context.Background(), "job-usage-2"), api.Request{Route: "default"})
+	if err != nil {
+		t.Fatalf("usage observer failure must not fail a successful provider call: %v", err)
+	}
+	if resp == nil || resp.Content != "provider succeeded" {
+		t.Fatalf("expected successful provider response to be preserved, got %+v", resp)
+	}
+	if !errors.Is(reported, observerErr) {
+		t.Fatalf("expected observer error to be reported, got %v", reported)
+	}
+}

@@ -6,6 +6,7 @@ require (
 	github.com/gofrs/flock v0.12.1
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	modernc.org/sqlite v1.33.1
+	pgregory.net/rapid v1.3.0
 )
 
 require (
