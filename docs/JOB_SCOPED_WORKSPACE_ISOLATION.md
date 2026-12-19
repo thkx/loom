@@ -1,16 +1,20 @@
-# Current status — 2026-12-19 (feature code head 2ee53b9)
+# Current status — 2026-12-19 (PR #128 head 2193153)
 
 This section supersedes older status and acceptance statements in the historical notes below.
 
-- Current PR #128 branch head before this documentation refresh: `2ee53b9a26cefaf025b1f2d538beb0fd184eb52e`. The three commits since source/test head `43132974620498f96a9ec503ce0ecd84e4ccfee1` change only the Host Runtime workflow and this status document; no Go source or test code changed.
-- Source/test head `4313297` passed exact-head Standard CI run `50439601063`: formatting, Vet, race-enabled tests, command builds, Chromium browser E2E, and all six OS/architecture cross-builds. Merge-tree audit was skipped.
-- Exact feature-head Host Runtime run `50444205178` on `2ee53b9`: **Linux Bubblewrap SUCCESS and macOS Seatbelt SUCCESS**. Both jobs explicitly checked out the PR head, installed Go, and executed the real descendant-process cancellation/isolation tests.
-- The first Host Runtime attempt exposed a workflow checkout defect: macOS setup-go could not find `go.mod`; this was an infrastructure failure before Seatbelt execution. The workflow now explicitly checks out `github.event.pull_request.head.sha` (or `github.sha` for push/manual runs), and the subsequent exact feature-head run passed both platforms.
-- CI trigger coverage is now explicit: #126's integration branch listens for `integration/**` PRs; #128's feature branch also listens for `design/**` pushes so its own exact source head can receive Host Runtime checks even if a base-branch PR event is stale. The #126 target test branch also received the explicit PR-head checkout correction in commit `d430dfb69f17d9468dbe6b5841d2e9ca55262a86`.
+- Current PR #128 head: `2193153c158a26137ec5d7da78e1f5f787085312`.
+- Exact-head Standard CI run `50444553287`: **SUCCESS**. Go formatting, Vet, race-enabled tests, command builds, Chromium browser E2E, and all six Windows/Linux/macOS amd64/arm64 cross-builds passed. Merge-tree audit was skipped.
+- Exact-head Host Runtime run `50444553279`: **SUCCESS**. Real Linux Bubblewrap and macOS Seatbelt descendant-process cancellation/isolation tests both passed.
+- The exact-head workflow runs were triggered after the workspace-root symlink hardening and its regression tests landed. No Go-source changes occurred after the tested head.
+- Artifact capture now Lstats the requested root, rejects a final-component symlink, opens it with `os.OpenRoot`, and compares the opened directory identity with the pre-open identity. Job-root ownership validation also Lstats the persisted workspace/execution root and rejects a final-component symlink before comparing file identity.
+- Parent artifact acceptance uses the same verified-root open helper, rejecting a final-component symlink and checking the opened directory identity before staging or publishing.
+- Regression tests cover a symlinked capture root and a symlinked Parent acceptance root. These checks protect the final root component; they do not claim that every ancestor component in an absolute path is free of symlinks.
+- The Child workspace Host Runtime automation gap is closed for this feature head. PR #126 integration workflow includes `integration/**` PR filters and PR-head checkout; PR #128 feature workflow includes `design/**` pushes and PR-head checkout.
 - Production Child Artifact callbacks are wired in `cmd/loom/main.go` and extracted into `cmd/loom/child_artifacts.go`. Callback/storage coverage verifies durable report refs across SQLite reopen, direct-Child authorization/read, explicit create-only acceptance, repeat/existing-target rejection, and unrelated-Job rejection.
 - That test remains callback/storage integration coverage, not one Orchestrator-runtime E2E that invokes the actual Child capture tool, persists its report, then performs Parent read and accept/reject in one runtime flow.
 - Workspace durability ordering is implemented: snapshot files are synced before directories (deepest-first); the Job directory is synced before SQLite marks allocation ready; Unix-like accepted-artifact publication syncs the Parent directory. Windows directory-entry crash durability is explicitly not claimed.
-- Remaining review/acceptance: one runtime-level Artifact capture-to-accept/reject E2E; injected crash-window tests around publication/receipt; pathguard/TOCTOU review; absolute source-root relocation and workspace retention/cleanup policy. Local executor remains a working-directory/tool boundary, not an OS sandbox.
+- Remaining acceptance: one Orchestrator-runtime Artifact capture-to-accept/reject E2E; deterministic injected crash-window tests around publication/receipt; ancestor-path and broader pathguard/TOCTOU review; absolute source-root relocation and workspace retention/cleanup policy.
+- Local executor remains a working-directory/tool boundary, not an OS sandbox. Stronger process isolation requires Docker/Bubblewrap/Seatbelt.
 - PR #128 remains Draft/Open/unmerged. No merge to `main` is implied.
 
 Historical implementation and validation notes follow; their statements describe the branch state at the time each note was written and should not override this current-status section.
