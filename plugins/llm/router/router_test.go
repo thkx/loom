@@ -318,6 +318,7 @@ func TestDoPreservesProviderReportedZeroUsage(t *testing.T) {
 
 func TestDoEstimatesUsageWhenProviderCountersAreUnavailable(t *testing.T) {
 	var gotIn, gotOut int
+	var gotEstimated bool
 	r := newTestRouter(t, func(ctx context.Context, key, model string, req api.Request) (*api.Response, error) {
 		return &api.Response{
 			Content: "a response with enough content to produce a nonzero estimated output token count",
@@ -326,14 +327,18 @@ func TestDoEstimatesUsageWhenProviderCountersAreUnavailable(t *testing.T) {
 	r.OnUsage = func(route, model string, in, out int, cost float64) {
 		gotIn, gotOut = in, out
 	}
+	r.OnUsageRecord = func(_ context.Context, record UsageRecord) error {
+		gotEstimated = record.Estimated
+		return nil
+	}
 
 	if _, err := r.Do(context.Background(), api.Request{Route: "default", Messages: []api.Message{
 		{Role: "user", Content: "a sufficiently long request to make estimated input tokens nonzero"},
 	}}); err != nil {
 		t.Fatalf("Do failed: %v", err)
 	}
-	if gotIn <= 0 || gotOut <= 0 {
-		t.Fatalf("expected estimated input and output usage to be positive, got input=%d output=%d", gotIn, gotOut)
+	if gotIn <= 0 || gotOut <= 0 || !gotEstimated {
+		t.Fatalf("expected positive estimated usage and Estimated=true, got input=%d output=%d estimated=%t", gotIn, gotOut, gotEstimated)
 	}
 }
 
