@@ -16,6 +16,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode"
@@ -253,6 +254,7 @@ func Materialize(ctx context.Context, snapshot Snapshot, destination string, lim
 			_ = os.RemoveAll(dest)
 		}
 	}()
+	directories := map[string]struct{}{dest: {}}
 
 	for _, entry := range snapshot.Entries {
 		blob, err := gitOutputLimited(ctx, root, entry.Size, "cat-file", "blob", entry.Blob)
@@ -266,8 +268,18 @@ func Materialize(ctx context.Context, snapshot Snapshot, destination string, lim
 			return fmt.Errorf("Git LFS pointer detected at %q; LFS materialization is not supported", entry.Path)
 		}
 		target := filepath.Join(dest, filepath.FromSlash(entry.Path))
-		if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
+		parentDir := filepath.Dir(target)
+		if err := os.MkdirAll(parentDir, 0700); err != nil {
 			return fmt.Errorf("create directory for %q: %w", entry.Path, err)
+		}
+		for current := parentDir; ; current = filepath.Dir(current) {
+			if !within(dest, current) {
+				return fmt.Errorf("materialized directory for %q escaped destination root", entry.Path)
+			}
+			directories[current] = struct{}{}
+			if current == dest {
+				break
+			}
 		}
 		mode := os.FileMode(0600)
 		if entry.Mode == "100755" {
@@ -278,18 +290,52 @@ func Materialize(ctx context.Context, snapshot Snapshot, destination string, lim
 			return fmt.Errorf("create snapshot file %q: %w", entry.Path, err)
 		}
 		n, writeErr := file.Write(blob)
+		if writeErr == nil && n != len(blob) {
+			writeErr = io.ErrShortWrite
+		}
+		if writeErr == nil {
+			writeErr = file.Sync()
+		}
 		closeErr := file.Close()
 		if writeErr != nil {
-			return fmt.Errorf("write snapshot file %q: %w", entry.Path, writeErr)
-		}
-		if n != len(blob) {
-			return fmt.Errorf("short write while materializing %q", entry.Path)
+			return fmt.Errorf("write and sync snapshot file %q: %w", entry.Path, writeErr)
 		}
 		if closeErr != nil {
 			return fmt.Errorf("close snapshot file %q: %w", entry.Path, closeErr)
 		}
 	}
+
+	// Persist file data before directory entries, then sync directories from
+	// deepest to shallowest so a durable ready-state never references unwritten
+	// snapshot contents. Windows has no portable directory fsync via os.
+	directoryPaths := make([]string, 0, len(directories))
+	for directory := range directories {
+		directoryPaths = append(directoryPaths, directory)
+	}
+	sort.Slice(directoryPaths, func(i, j int) bool {
+		return len(directoryPaths[i]) > len(directoryPaths[j])
+	})
+	for _, directory := range directoryPaths {
+		if err := syncSnapshotDirectory(directory); err != nil {
+			return err
+		}
+	}
 	cleanup = false
+	return nil
+}
+
+func syncSnapshotDirectory(path string) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	dir, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("open snapshot directory %q for sync: %w", path, err)
+	}
+	defer dir.Close()
+	if err := dir.Sync(); err != nil {
+		return fmt.Errorf("sync snapshot directory %q: %w", path, err)
+	}
 	return nil
 }
 
