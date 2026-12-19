@@ -120,3 +120,13 @@ Exact-head Standard CI run `50431464771` for `e94d4373d75e2d23a7694a6077786200fa
 Test boundary: scoped tools in this orchestration E2E are injected by the test factory. Production CLI Code/Files root binding has separate concurrent coverage in `TestConcurrentJobScopedToolsKeepChildFilesAndListingsDisjoint`. Together they cover orchestration scheduling and production tool-root binding, but neither makes Local shell execution an OS sandbox.
 
 Remaining acceptance: full Child capture -> durable delegation report ref -> Parent direct-child authorization/read -> explicit accept/reject E2E, including no-overwrite and restart/failure; parent-directory sync durability; pathguard/TOCTOU; source-root relocation and retention. No dedicated Executor Host Runtime workflow ran for this exact head; no new Bubblewrap/Seatbelt pass is claimed. PR #128 remains Draft/Open/unmerged.
+
+
+## PR #128 Artifact handoff and exact-head CI refresh (2026-12-19)
+
+- Code commit `36eeef54dab5f3a87b62375b2b213a247898302c` removes the unused CLI delegation import and fixes gofmt alignment in Child Artifact IO wiring.
+- Exact-head Standard CI run `50435068534` completed successfully: Go formatting, Vet, race-enabled tests, command builds, Chromium browser E2E, and all six Windows/Linux/macOS amd64/arm64 cross-builds passed. The merge-tree audit was skipped.
+- Production artifact callbacks were extracted to `cmd/loom/child_artifacts.go`. The restart/explicit-acceptance test persists the Child report ref across SQLite reopen, checks Parent direct-Child authorization/read, explicit no-overwrite publication, repeated-accept rejection, and unrelated-Job rejection.
+- Publication now stages and syncs a temporary file before atomic hard-link publication, then removes the staging name and syncs the containing directory on Unix-like systems. Windows file-content sync is retained, but equivalent directory-entry crash durability is not claimed.
+- This test is callback/storage integration coverage, not a single Orchestrator-runtime end-to-end test spanning capture tool execution through Parent acceptance. Crash interruption between publication and receipt, retry/idempotency semantics, and stale staging-file recovery remain open.
+- PR #128 remains Draft/Open/unmerged. No dedicated Executor Host Runtime workflow ran for this exact head; no new Bubblewrap/Seatbelt acceptance is claimed. Local executor remains outside the OS sandbox boundary.
