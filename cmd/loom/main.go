@@ -496,6 +496,24 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 		fatal(err)
 	}
 
+	// Persist successful model-call usage against the durable Job identity carried
+	// by the original Router context. Calls without a Job ID (including the
+	// pre-Job intent classifier) are deliberately not assigned to a guessed Job.
+	r.OnUsageRecord = func(ctx context.Context, usage router.UsageRecord) error {
+		jobID := api.JobIDFrom(ctx)
+		if jobID == "" {
+			return nil
+		}
+		agent, err := st.JobAgent(jobID)
+		if err != nil {
+			return fmt.Errorf("resolve Agent for usage Job %s: %w", jobID, err)
+		}
+		return st.RecordUsage(jobID, agent, usage.Route, usage.Model, usage.InputTokens, usage.OutputTokens, usage.CostUSD, usage.Estimated)
+	}
+	r.OnUsageError = func(ctx context.Context, err error) {
+		fmt.Fprintf(os.Stderr, "warning: model usage persistence failed (job=%q): %v\\n", api.JobIDFrom(ctx), err)
+	}
+
 	// LinUCB：按反馈学习给每条路由排模型顺序。默认开启——没喂过反馈之前退化成正常的
 	// 固定顺序（冷启动奖励会先让每个模型都试几次），只有接了 coder_reviewed 之类会调用
 	// Router.Feedback 的调用方，它才真正开始学到东西。-no-linucb 可以关掉，退回纯固定链。
