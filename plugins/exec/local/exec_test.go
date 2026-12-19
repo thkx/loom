@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -158,5 +159,16 @@ func TestLocalExecutorHelperProcess(t *testing.T) {
 		os.Exit(0)
 	default:
 		os.Exit(2)
+	}
+}
+
+
+func TestExecutorRejectsSymlinkWorkdirEscape(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(root, "outside-link")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	if _, _, err := New(root).Run(context.Background(), "outside-link", "true", nil); err == nil {
+		t.Fatal("executor unexpectedly accepted a workdir symlink escaping Root")
 	}
 }
