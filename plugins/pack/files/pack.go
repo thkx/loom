@@ -61,7 +61,12 @@ func (p *Pack) listDirTool() *api.Tool {
 				return "", fmt.Errorf("open workspace root: %w", err)
 			}
 			defer root.Close()
-			entries, err := root.ReadDir(rel)
+			dir, err := root.Open(rel)
+			if err != nil {
+				return "", err
+			}
+			defer dir.Close()
+			entries, err := dir.ReadDir(-1)
 			if err != nil {
 				return "", err
 			}
