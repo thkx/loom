@@ -79,10 +79,10 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 	}
 	if a.ReadChildArtifact != nil {
 		extraTools["read_child_artifact"] = &api.Tool{
-			Name: "read_child_artifact",
+			Name:        "read_child_artifact",
 			Description: "Read a bounded text artifact by its reference ID from this workspace so you can inspect a Child's deliverable before accepting it. This does not modify or merge workspace files.",
-			Schema: `{"type":"object","properties":{"ref":{"type":"string"}},"required":["ref"],"additionalProperties":false}`,
-			Idempotent: true, DefaultAction: api.Allow, Declared: true, ReadOnly: true,
+			Schema:      `{"type":"object","properties":{"ref":{"type":"string"}},"required":["ref"],"additionalProperties":false}`,
+			Idempotent:  true, DefaultAction: api.Allow, Declared: true, ReadOnly: true,
 			Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
 				var input struct {
 					Ref string `json:"ref"`
@@ -99,10 +99,10 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 	}
 	if a.AcceptChildArtifact != nil {
 		extraTools["accept_child_artifact"] = &api.Tool{
-			Name: "accept_child_artifact",
+			Name:        "accept_child_artifact",
 			Description: "Explicitly accept one direct Child artifact by copying its original bytes into the Parent workspace under a new filename. Existing files are never overwritten; choose a new target name if it already exists.",
-			Schema: `{"type":"object","properties":{"ref":{"type":"string"},"target_name":{"type":"string"}},"required":["ref","target_name"],"additionalProperties":false}`,
-			Idempotent: false, Irreversible: true, DefaultAction: api.Confirm, Declared: true,
+			Schema:      `{"type":"object","properties":{"ref":{"type":"string"},"target_name":{"type":"string"}},"required":["ref","target_name"],"additionalProperties":false}`,
+			Idempotent:  false, Irreversible: true, DefaultAction: api.Confirm, Declared: true,
 			Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
 				var input struct {
 					Ref        string `json:"ref"`
