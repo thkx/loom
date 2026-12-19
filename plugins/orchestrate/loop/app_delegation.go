@@ -340,7 +340,17 @@ func (e delegatedChildExecutor) finishChild(execution delegation.Execution, outp
 	if status == delegation.ReportCancelled {
 		jobStatus = "cancelled"
 	}
-	if err := e.app.Store.JobEnd(execution.ChildJobID, jobStatus, e.app.sessionSpent(), output, errMsg); err != nil {
+	spent := e.app.sessionSpent()
+	// A shared Router budget is not a Child Job cost. Use only usage rows carrying
+	// this Child's durable Job ID when the store exposes the accounting projection.
+	if usageStore, ok := e.app.Store.(interface{ JobUsageCost(string) (float64, error) }); ok {
+		var err error
+		spent, err = usageStore.JobUsageCost(execution.ChildJobID)
+		if err != nil {
+			return delegation.Report{}, fmt.Errorf("sum persisted usage for child Job %s: %w", execution.ChildJobID, err)
+		}
+	}
+	if err := e.app.Store.JobEnd(execution.ChildJobID, jobStatus, spent, output, errMsg); err != nil {
 		return delegation.Report{}, fmt.Errorf("persist child JobEnd %s: %w", execution.ChildJobID, err)
 	}
 	summary := output
