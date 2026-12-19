@@ -1,9 +1,9 @@
-# Current status — 2026-12-19 (PR #128 head 0f939bd)
+# Current status — 2026-12-19 (PR #128 head a64f4e5)
 
 This section supersedes older status and acceptance statements in the historical notes below.
 
-- Exact current PR head: `0f939bd91357f8e43a61b284a437f78aacaa3657`.
-- Exact-head Standard CI run `50436372856`: SUCCESS. Go checks (including the repository test/race gate), Chromium browser E2E, and all six Windows/Linux/macOS amd64/arm64 cross-build jobs passed. The merge-tree audit was skipped by this workflow.
+- Exact current PR head: `a64f4e5d8c127247ad1d444ae5450842f1533435` (documentation-only refresh; implementation head remains `0f939bd91357f8e43a61b284a437f78aacaa3657`).
+- Exact-head Standard CI run `50437074216` on `a64f4e5`: SUCCESS (documentation-only refresh). The immediately preceding implementation head `0f939bd` passed Standard CI run `50436372856`. Go checks (including the repository test/race gate), Chromium browser E2E, and all six Windows/Linux/macOS amd64/arm64 cross-build jobs passed. The merge-tree audit was skipped by this workflow.
 - The current source includes three complementary concurrency layers: four-way concurrent allocator isolation; concurrent production Code/Files tool-root binding; and `TestDelegatedChildrenExecuteConcurrentlyInDisjointWorkspaces`, which drives the real App/delegation runtime with two concurrent Children and verifies Parent/peer path probes are denied.
 - Artifact handoff callback/storage coverage is present in `TestChildArtifactHandoffSurvivesRestartAndRequiresExplicitAcceptance`: durable report refs survive SQLite reopen; Parent direct-Child authorization/read works; explicit acceptance publishes create-only; repeated/existing-target writes and unrelated-Job artifacts are rejected. This remains callback/storage integration coverage, not one Orchestrator-runtime E2E that invokes capture, persists the report, reads, and accepts/rejects in one flow.
 - Workspace durability ordering is implemented: snapshot files are synced before directories (deepest-first); the Job directory is synced before SQLite marks allocation ready; Unix-like accepted-artifact publication syncs the Parent directory. Windows directory-entry crash durability is explicitly not claimed.
