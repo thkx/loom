@@ -3220,3 +3220,10 @@ Current PR #128 source/test head: `c0d0b0de3e60e2a3be56b8fa96d4640142910c91`.
 - The intermediate head `079edcb` failed only the changed-Go formatting gate due to an extra blank line in `cmd/loom/child_artifacts_test.go`; commit `c0d0b0d` corrected it. Exact-head validation above is green.
 
 Acceptance remains distinct from automation: review ancestor path components and mount/bind-mount assumptions; inspect remaining `pathguard.Resolve` callers; define source-root relocation and workspace retention/cleanup policy. Local shell remains outside the hostile-process boundary. Artifact acceptance remains fail-closed without a durable idempotent receipt journal or automatic stale-temp cleanup; ambiguous post-publication recovery is manual digest reconciliation. PR #128 remains Draft/Open/unmerged. PR #126 and `main` remain untouched.
+
+## 6.125 Child workspace relocation and physical-retention boundary (2026-12-19)
+
+PR #128 allocator persists absolute source/execution paths; allocation root is derived from the SQLite database directory. Ready workspaces can resume without the source repository, but pending allocation recovery depends on the recorded source root. Moving the database/allocation tree to a different absolute path is not supported transparently and fails closed.
+
+SQLite `ApplyWorkspacePurge` deletes DB-owned workspace records, Jobs, snapshots, Artifact refs/blobs, and delegation rows, but does not delete Child workspace directories under `job-workspaces`. Therefore workspace purge is not physical erasure of Child execution files. Do not add blind `RemoveAll` cleanup: DB and filesystem changes are not atomic, and live/recoverable Job data could be lost. A future explicit cleanup workflow requires Job-lock coordination, durable quarantine/journal state, path identity verification, crash recovery, and dry-run/confirmation. V1 retains orphaned files rather than guessing.
+
