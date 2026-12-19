@@ -197,3 +197,22 @@ This closes the automation gate for the current head, including the root-relativ
 4. Define source-root relocation, workspace retention, and cleanup policy.
 
 PR #128 remains Draft/Open/unmerged. PR #126 and `main` were not changed by this validation refresh.
+
+## Follow-up root-path normalization and runtime artifact E2E — 2026-12-19
+
+Current PR #128 source/test head: `511d0ea47c95bb6563c2ceac16235c094013898e`.
+
+A further path review found that a trailing path separator can cause `Lstat` to follow a final symlink on supported filesystems. Root checks now apply `filepath.Clean` before `Lstat` and `OpenRoot` in:
+- Code/Files workspace root opening (`pathguard.OpenVerifiedRoot`);
+- SQLite Artifact source capture (`CaptureArtifactFromWorkspace`);
+- Parent Artifact acceptance (`openVerifiedDirectoryRoot`).
+
+Regression coverage exercises trailing-separator symlink roots for pathguard, Code/Files, Artifact capture, and Parent acceptance. This closes the final-component trailing-separator bypass; it does not establish that all ancestor path components are symlink-free, and it does not change the mount/bind-mount limitation of `os.Root`.
+
+A new Orchestrator-runtime E2E test, `TestDelegatedChildArtifactCaptureReportReadAndAcceptRuntimeE2E`, drives a Parent through delegation, a Child's actual write/capture tool calls, artifact collection into the persisted Child report, Parent direct-Child read, and explicit Parent acceptance. The production host callbacks remain covered by the separate CLI callback/storage restart and authorization tests.
+
+Exact-head workflows for `511d0ea...`:
+- Standard CI run `50452882119`: **in progress** at last check. Changed-file gofmt and Vet passed; race-enabled tests were still running. All six cross-builds and Chromium browser E2E had completed successfully. Merge-tree audit skipped.
+- Executor Host Runtime run `50452882118`: Linux Bubblewrap and macOS Seatbelt runtime acceptance both completed successfully.
+
+Do not treat the current head as fully green until Standard CI completes. PR #128 remains Draft/Open/unmerged.
