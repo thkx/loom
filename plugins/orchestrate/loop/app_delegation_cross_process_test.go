@@ -292,6 +292,9 @@ func TestDelegationUnknownToolOutcomeProcessHelper(t *testing.T) {
 		app := &App{
 			Host: host, Store: store, EventLog: store, JobLock: lock,
 			Sess: session.NewRegistry(), Router: &router.Router{}, Gate: &perm.Gate{},
+			BuildChildTools: func(context.Context, string, string, string) (map[string]*api.Tool, error) {
+				return map[string]*api.Tool{}, nil
+			},
 		}
 		runtime, err := app.delegationRuntime()
 		if err != nil {
