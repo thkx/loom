@@ -40,6 +40,9 @@ func TestChildArtifactReviewPersistsTrustedParentDecision(t *testing.T) {
 	if err := store.SetJobExecutionPath("child-review", childRoot); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(childRoot, "output.txt"), []byte("expected result"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	ref, err := store.CaptureArtifactFromWorkspace(context.Background(), childRoot, sqlite.ArtifactCapture{
 		WorkspaceID: workspaceID, RefID: "review-artifact", JobID: "child-review",
 		SourcePath: "output.txt", FileName: "output.txt", MaxBytes: 1024,
