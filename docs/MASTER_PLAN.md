@@ -3443,3 +3443,20 @@ Consequences for usage accounting:
 4. Add separate acceptance coverage for both the intent classifier and Router's nested bandit classifier, including direct, reserved Worker, and ordinary non-Job entry paths.
 
 This finding is a prerequisite to the §6.139 callback implementation. No production code changed in this review.
+
+
+## 6.142 Router budget reservation panic cleanup (2026-12-19)
+
+Implemented a narrowly scoped lifecycle fix on the code integration branch `integration/runtime-artifact-v1-stack`:
+
+- After a successful `Budget.Reserve`, Router now defers the once-only settlement closure with zero as a safety release.
+- The normal success path still settles the actual normalized cost before returning the provider response; the deferred call becomes a no-op because settlement is guarded by `sync.Once`.
+- Ordinary provider failures still settle zero immediately; the deferred call is likewise a no-op.
+- If the configured provider function panics, stack unwinding invokes the deferred zero settlement. The panic continues to propagate; it is not converted into a provider response or a successful call.
+- Added `TestDoReleasesBudgetReservationWhenProviderPanics`, asserting that the panic remains observable and both the budget ratio and spent amount return to zero.
+
+Code commits:
+- `21725ccd1c111136494f1c141597929d13d33849` — `fix(router): release budget reservation on panic`
+- `9b2f28f4e07f4fec5b10b91104d8aa950bdb043c` — `test(router): cover budget reservation cleanup on panic`
+
+Exact-head CI is running for the test commit: Standard CI run `50485540291` and Executor Host Runtime run `50485540286`. At documentation time, jobs were still queued/in progress; do not treat this change as accepted until both exact-head runs finish successfully. This fix addresses only in-memory reservation cleanup on panic. It does not solve durable per-Job attribution, usage persistence, crash reconciliation, or Job-scoped budget enforcement.
