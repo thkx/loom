@@ -226,7 +226,7 @@ func TestDelegatedChildArtifactCaptureReportReadAndAcceptRuntimeE2E(t *testing.T
 			if !owned {
 				return "", fmt.Errorf("artifact is not owned by a direct Child of Parent %q", parentJobID)
 			}
-			parentRead = true
+			parentRead = string(payload) == "verified child output"
 			return string(payload), nil
 		},
 		AcceptChildArtifact: func(ctx context.Context, refID, targetName string) (string, error) {
