@@ -41,7 +41,7 @@ func (s *Store) RecordDelegationReview(
 	}
 	values := []struct{name, value string; max int}{
 		{"review ID", id, 128}, {"parent Job ID", parentJobID, 256},
-		{"tool call ID", toolCallID, 256}, {"task ID", taskID, 128},
+		{"task ID", taskID, 128},
 		{"artifact ref", artifactRef, 256}, {"criterion", criterion, 4096},
 		{"outcome", outcome, 32}, {"evidence", evidence, 8192},
 	}
@@ -76,6 +76,9 @@ func (s *Store) RecordDelegationReview(
 			return review, errors.New("artifact does not belong to the requested direct Child task")
 		}
 		return review, fmt.Errorf("load Parent delegation task for artifact: %w", err)
+	}
+	if strings.TrimSpace(toolCallID) == "" {
+		return review, errors.New("persisted delegation invocation identity is missing")
 	}
 	var task struct {
 		AcceptanceCriteria []string `json:"acceptance_criteria"`
