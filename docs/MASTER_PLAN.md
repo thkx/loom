@@ -3424,3 +3424,22 @@ Implementation boundary:
 5. Treat durable per-Job budget limits, restart reconciliation, and cross-Child reservations as a separate design. They require durable reservation/attempt identities and explicit unknown-outcome semantics; the usage callback alone cannot provide them.
 
 No production code changed in this review. Until the callback, lifecycle attribution, and reservation-release tests pass, neither `jobs.spent` nor the current `usage` table may be used to claim accurate per-Job accounting or durable budget enforcement.
+
+
+## 6.141 Intent-classifier model calls precede Job identity binding (2026-12-19)
+
+A further context-flow review found that not every model call in a Job starts with the Job ID attached:
+
+- `App.runTask` invokes `intent.Classifier.ClassifyWithTrace(parent, task)` before either `runDirectWithIDMode` or `runSingleAgentWithTraceAndIDMode` adds `api.WithJobID` to the context.
+- For `RunTaskWithID`, the durable Job row is also created later, inside the selected execution path. For a reserved Worker Job the row already exists, but `runReservedTaskLocked` does not itself attach the Job ID before classification.
+- The successful intent-classifier exchange is retained as `ClassificationTrace` and later written to the Job EventLog by `logClassificationTrace`, after the Job path has created/identified the Job. That EventLog write is not a usage-table write.
+- Separately, Router's optional bandit feature classifier runs inside `Router.Do` and receives the calling context; its nested model call can inherit an already-bound Job ID. These two classifier paths must not be conflated.
+
+Consequences for usage accounting:
+
+1. A context-aware Router callback alone will still leave the intent-classifier fallback call unattributed (or incorrectly treat it as a non-Job call).
+2. Attaching Job ID before classification is necessary but not sufficient for `RunTaskWithID`: the Job row and persisted Agent identity may not exist yet, so a synchronous adapter that requires `JobAgent(jobID)` cannot resolve attribution at that point.
+3. The implementation must choose an explicit lifecycle contract: either create/identify the durable Job and its intended Agent before billable classification, or suppress immediate accounting for this one classifier call and persist its normalized usage from the retained `ClassificationTrace` after Job identity is established. Do not silently write an unattributed row and later guess its owner.
+4. Add separate acceptance coverage for both the intent classifier and Router's nested bandit classifier, including direct, reserved Worker, and ordinary non-Job entry paths.
+
+This finding is a prerequisite to the §6.139 callback implementation. No production code changed in this review.
