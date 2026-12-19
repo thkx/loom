@@ -3460,3 +3460,10 @@ Code commits:
 - `9b2f28f4e07f4fec5b10b91104d8aa950bdb043c` — `test(router): cover budget reservation cleanup on panic`
 
 Exact-head CI is running for the test commit: Standard CI run `50485540291` and Executor Host Runtime run `50485540286`. At documentation time, jobs were still queued/in progress; do not treat this change as accepted until both exact-head runs finish successfully. This fix addresses only in-memory reservation cleanup on panic. It does not solve durable per-Job attribution, usage persistence, crash reconciliation, or Job-scoped budget enforcement.
+
+
+### §6.142 verification update — formatting correction (2026-12-19)
+
+The first Standard CI attempt for the panic regression test exposed a formatting-only failure in the changed test file. The Go checks log identified gofmt differences (including alignment already present in the file and the newly appended empty method body); this was not a compile or test failure. The test file was formatted and committed as `eba18903944679104b0fc808e90bdedd4de54d68` (`style(router): format budget panic regression test`).
+
+The earlier exact-head Host Runtime run `50485540286` completed SUCCESS on the behavior-changing test commit `9b2f28f4e07f4fec5b10b91104d8aa950bdb043c`. The earlier Standard CI run `50485540291` is not green because its Go checks failed on formatting; other jobs were still running at last inspection. A push CI run `50485593764` was created for the formatting-corrected commit and had not yet exposed job results. Therefore the panic fix remains **not fully accepted** until the corrected commit's Go checks and complete CI pass; do not infer success from the Host Runtime run or from the formatting-only correction.
