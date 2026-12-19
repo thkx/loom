@@ -1,20 +1,17 @@
-# Current status — 2026-12-19 (PR #128 head 2193153)
+# Current status — 2026-12-19 (PR #128 head f305a085)
 
 This section supersedes older status and acceptance statements in the historical notes below.
 
-- Current PR #128 head: `2193153c158a26137ec5d7da78e1f5f787085312`.
-- Exact-head Standard CI run `50444553287`: **SUCCESS**. Go formatting, Vet, race-enabled tests, command builds, Chromium browser E2E, and all six Windows/Linux/macOS amd64/arm64 cross-builds passed. Merge-tree audit was skipped.
-- Exact-head Host Runtime run `50444553279`: **SUCCESS**. Real Linux Bubblewrap and macOS Seatbelt descendant-process cancellation/isolation tests both passed.
-- The exact-head workflow runs were triggered after the workspace-root symlink hardening and its regression tests landed. No Go-source changes occurred after the tested head.
-- Artifact capture now Lstats the requested root, rejects a final-component symlink, opens it with `os.OpenRoot`, and compares the opened directory identity with the pre-open identity. Job-root ownership validation also Lstats the persisted workspace/execution root and rejects a final-component symlink before comparing file identity.
-- Parent artifact acceptance uses the same verified-root open helper, rejecting a final-component symlink and checking the opened directory identity before staging or publishing.
-- Regression tests cover a symlinked capture root and a symlinked Parent acceptance root. These checks protect the final root component; they do not claim that every ancestor component in an absolute path is free of symlinks.
-- The Child workspace Host Runtime automation gap is closed for this feature head. PR #126 integration workflow includes `integration/**` PR filters and PR-head checkout; PR #128 feature workflow includes `design/**` pushes and PR-head checkout.
-- Production Child Artifact callbacks are wired in `cmd/loom/main.go` and extracted into `cmd/loom/child_artifacts.go`. Callback/storage coverage verifies durable report refs across SQLite reopen, direct-Child authorization/read, explicit create-only acceptance, repeat/existing-target rejection, and unrelated-Job rejection.
-- That test remains callback/storage integration coverage, not one Orchestrator-runtime E2E that invokes the actual Child capture tool, persists its report, then performs Parent read and accept/reject in one runtime flow.
-- Workspace durability ordering is implemented: snapshot files are synced before directories (deepest-first); the Job directory is synced before SQLite marks allocation ready; Unix-like accepted-artifact publication syncs the Parent directory. Windows directory-entry crash durability is explicitly not claimed.
-- Remaining acceptance: one Orchestrator-runtime Artifact capture-to-accept/reject E2E; deterministic injected crash-window tests around publication/receipt; ancestor-path and broader pathguard/TOCTOU review; absolute source-root relocation and workspace retention/cleanup policy.
-- Local executor remains a working-directory/tool boundary, not an OS sandbox. Stronger process isolation requires Docker/Bubblewrap/Seatbelt.
+- Current PR #128 source/test head: `f305a085f9c87bd8bd168455903af9477fac6b86`.
+- Exact-head Standard CI run `50449974242`: **SUCCESS**. Go formatting, Vet, race-enabled tests, command builds, Chromium browser E2E, and all six Windows/Linux/macOS amd64/arm64 cross-builds passed. The PR54/PR106 merge-tree audit job was skipped.
+- Exact-head Executor Host Runtime run `50449974250`: **SUCCESS**. Real Linux Bubblewrap and macOS Seatbelt isolation/cancellation jobs both passed.
+- The root-relative Code/Files operations and Local Executor workdir symlink preflight are included in this exact-head validation.
+- Code/Files read, write, list, and stat use `os.OpenRoot`-anchored operations after lexical relative-path validation. Static symlink-escape regression tests pass. The `os.Root` API does not prevent traversal through mount points or bind mounts; deployment mount topology remains part of the workspace trust boundary.
+- Local Executor canonicalizes configured Root and requested workdir and rejects statically symlink-resolved workdirs outside Root. This is still a pre-exec check-then-use, not hostile-process confinement. Arbitrary Local shell commands are not sandboxed by this check.
+- Artifact capture/acceptance root checks reject final-component symlinks and compare the opened directory identity; they do not establish that every ancestor component is symlink-free.
+- Existing Artifact callback/storage tests cover durable report refs across SQLite reopen, direct-Child authorization/read, explicit create-only acceptance, repeat/existing-target rejection, and unrelated-Job rejection. They are not yet one Orchestrator-runtime E2E invoking the actual Child capture tool through report persistence and Parent accept/reject.
+- Workspace durability ordering is implemented for Unix-like systems. Windows directory-entry crash durability is not claimed. Artifact acceptance remains create-only/fail-closed without durable idempotent receipt journaling or automatic stale-temp cleanup.
+- Remaining acceptance: one Orchestrator-runtime Artifact capture-to-accept/reject E2E; broader ancestor-path/pathguard review; source-root relocation and workspace retention/cleanup policy.
 - PR #128 remains Draft/Open/unmerged. No merge to `main` is implied.
 
 Historical implementation and validation notes follow; their statements describe the branch state at the time each note was written and should not override this current-status section.
