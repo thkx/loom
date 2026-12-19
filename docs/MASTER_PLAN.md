@@ -3546,3 +3546,21 @@ For corrected exact head `2736ad4d326d2a7c249c967ec33cd36208e38db5`:
 - The documentation PR's own CI run `50487237364` is also in progress.
 
 These are partial checks, not a complete acceptance result. The usage-accounting slice remains pending until exact-head race tests, command builds, Chromium E2E, and both Host Runtime targets complete successfully.
+
+### §6.144 exact-head acceptance and integration-lineage refresh — 2026-12-19
+
+The exact-head verification for PR #126 cumulative candidate `2736ad4d326d2a7c249c967ec33cd36208e38db5` is now complete:
+
+- Push CI run `50487212166`: SUCCESS. Changed-Go formatting, Vet, race-enabled Go tests, command builds, Chromium browser E2E, and all six Linux/macOS/Windows × amd64/arm64 cross-builds passed.
+- PR CI run `50487216619`: SUCCESS. The same Go/browser/cross-build checks passed, together with the read-only PR54/PR106 three-way merge-tree audit.
+- Executor Host Runtime run `50487216681`: SUCCESS on both real Linux Bubblewrap and macOS Seatbelt runtime jobs.
+- This accepts the tested usage-accounting code slice at this exact SHA. It does not establish durable budget reservations, crash-safe provider-call accounting, or restart reconciliation; the limitations in §6.144 remain.
+
+The current branch comparison also clarifies the relationship between the two code candidates:
+
+- PR #126 integration branch head is `2736ad4d326d2a7c249c967ec33cd36208e38db5`.
+- PR #128's workspace branch shares merge base `52ee9c5ed5bf923f7eb8d25e09f7da2643ff277e` with #126, but is not synchronized with the newer #126 head: comparison reports #128 as 293 commits ahead and 25 commits behind. The 25 commits unique to #126 since that merge base touch seven paths: `cmd/loom/main.go`, Router implementation/tests, orchestration lifecycle files, SQLite store, and usage tests.
+- The #128-vs-#126 file comparison identifies the workspace/artifact implementation surface across 36 paths. This is a scope/provenance inventory only; it is not a clean merge-tree result and does not prove that wholesale branch integration is safe.
+- Integration policy remains: retain #126 as the cumulative code line and port/reconcile #128's workspace slices against the current #126 head, with fresh exact-head Standard CI and real Host Runtime validation. Do not treat #128's earlier green checks on its older base as validation of a combined tree.
+
+Documentation PR #112 CI run `50487393629` also completed SUCCESS (Go checks including race tests and command builds, Chromium browser E2E, and six cross-builds). No PR was merged and `main` was not modified.
