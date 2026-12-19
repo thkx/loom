@@ -12,9 +12,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/thkx/loom/kernel/api"
+	"github.com/thkx/loom/kernel/session"
 	"github.com/thkx/loom/plugins/orchestrate/delegation"
 	"github.com/thkx/loom/plugins/store/sqlite"
-	"github.com/thkx/loom/kernel/session"
 )
 
 // childArtifactIO keeps the host-owned artifact authorization and publication
@@ -181,7 +181,6 @@ func newChildArtifactIO(st *sqlite.Store, workspaceID string) childArtifactIO {
 		},
 	}
 }
-
 
 // syncArtifactDirectory persists directory-entry changes after a publication.
 // Windows does not expose a portable directory fsync through os.Root; file data
