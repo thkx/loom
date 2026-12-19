@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -46,6 +47,14 @@ func (s *Store) CaptureArtifactFromWorkspace(ctx context.Context, workspaceRoot 
 	if err != nil {
 		return zero, err
 	}
+	workspaceRoot = filepath.Clean(workspaceRoot)
+	rootPathInfo, err := os.Lstat(workspaceRoot)
+	if err != nil {
+		return zero, fmt.Errorf("inspect artifact workspace root: %w", err)
+	}
+	if !rootPathInfo.IsDir() || rootPathInfo.Mode()&os.ModeSymlink != 0 {
+		return zero, errors.New("artifact workspace root must be a real directory, not a symlink")
+	}
 	root, err := os.OpenRoot(workspaceRoot)
 	if err != nil {
 		return zero, fmt.Errorf("open artifact workspace root: %w", err)
@@ -55,6 +64,9 @@ func (s *Store) CaptureArtifactFromWorkspace(ctx context.Context, workspaceRoot 
 	openedRootInfo, err := root.Stat(".")
 	if err != nil {
 		return zero, fmt.Errorf("stat opened artifact workspace root: %w", err)
+	}
+	if !os.SameFile(rootPathInfo, openedRootInfo) {
+		return zero, errors.New("artifact workspace root changed while it was being opened")
 	}
 
 	file, err := root.Open(sourcePath)
@@ -262,10 +274,10 @@ func (s *Store) captureArtifact(ctx context.Context, in ArtifactCapture, workspa
 	defer tx.Rollback()
 
 	if in.JobID != "" {
-		var jobWorkspace, jobRoot string
+		var jobWorkspace, workspacePath, executionPath string
 		if err := tx.QueryRowContext(ctx,
-			"SELECT workspace_id, workspace_path FROM jobs WHERE id=?", in.JobID,
-		).Scan(&jobWorkspace, &jobRoot); err != nil {
+			"SELECT workspace_id, workspace_path, execution_path FROM jobs WHERE id=?", in.JobID,
+		).Scan(&jobWorkspace, &workspacePath, &executionPath); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return out, fmt.Errorf("artifact job %q does not belong to workspace %q", in.JobID, in.WorkspaceID)
 			}
@@ -275,12 +287,21 @@ func (s *Store) captureArtifact(ctx context.Context, in ArtifactCapture, workspa
 			return out, fmt.Errorf("artifact job %q does not belong to workspace %q", in.JobID, in.WorkspaceID)
 		}
 		if workspaceRootInfo != nil {
-			storedRootInfo, err := os.Stat(jobRoot)
+			jobRoot := workspacePath
+			rootDescription := "workspace path"
+			if executionPath != "" {
+				jobRoot = executionPath
+				rootDescription = "execution path"
+			}
+			storedRootInfo, err := os.Lstat(jobRoot)
 			if err != nil {
-				return out, fmt.Errorf("stat job workspace root: %w", err)
+				return out, fmt.Errorf("inspect job artifact root: %w", err)
+			}
+			if !storedRootInfo.IsDir() || storedRootInfo.Mode()&os.ModeSymlink != 0 {
+				return out, fmt.Errorf("job artifact %s must be a real directory, not a symlink", rootDescription)
 			}
 			if !os.SameFile(workspaceRootInfo, storedRootInfo) {
-				return out, errors.New("artifact root does not match the job workspace path")
+				return out, fmt.Errorf("artifact root does not match the job %s", rootDescription)
 			}
 		}
 		var exists int
