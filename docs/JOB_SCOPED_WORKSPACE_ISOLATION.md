@@ -1,6 +1,6 @@
 # Job-Scoped Child Workspace Isolation
 
-Status: implemented in PR #128 at `5283c01ca9cbc8fbe82b6d7cfec1f3725cb6e564`; targeted unit/integration coverage exists. Full acceptance remains open.
+Status: implemented in PR #128 at current head `9287ecd0a1c1d5ce7bd5689765f90d3669e953b6`; targeted unit/integration coverage exists. Full acceptance remains open.
 
 ## Purpose and identity model
 
@@ -47,7 +47,7 @@ Coverage added in PR #128 includes:
 - Browser dynamic-delegation E2E now initializes a clean committed Git workspace to satisfy the snapshot contract.
 - Cross-process delegation recovery tests cover durable Child identity, unresolved tool outcomes, operator reconciliation, and resuming the same Child without repeating an external side effect. These are delegation recovery tests, not a full workspace-isolation/Artifact-acceptance E2E.
 
-Exact-head CI run `50418792715` for `5283c01`:
+Historical exact-head CI run `50418792715` for `5283c01` (superseded):
 - Chromium browser E2E: passed.
 - Six cross-builds (Windows amd64/arm64, Linux amd64/arm64, macOS amd64/arm64): passed.
 - Go checks: failed only at the changed-Go-file gofmt gate. Reported files: `cmd/loom/main.go`, `plugins/orchestrate/loop/app_delegation.go`, and `plugins/store/sqlite/delegations.go`. Vet/race/command-build steps did not run after this gate failed.
@@ -70,3 +70,8 @@ Exact-head CI run `50418792715` for `5283c01`:
 - Child V1 has no Git metadata, Git operations, automatic merge, or automatic copy-back.
 - Parent must explicitly inspect and accept selected Artifacts; acceptance writes a new file and refuses to overwrite an existing name.
 - A successful allocator unit test, browser scenario, or cross-build is not a substitute for outstanding cross-Child and Artifact-handoff acceptance tests.
+
+
+## Formatting follow-up (2026-12-19)
+
+The first two formatting-only follow-ups did not pass the CI formatting gate; this is explicitly recorded rather than treated as fixed. The latest correction rewrote the complete `capture_artifact` tool closure to match gofmt's indentation and is committed as `9287ecd0a1c1d5ce7bd5689765f90d3669e953b6`. The prior run on `0786a144` was cancelled after the formatting failure. Exact-head CI run `50420799422` for `9287ecd` is queued; no result is claimed yet. Vet, race tests, and command builds remain unverified until the formatting gate passes.
