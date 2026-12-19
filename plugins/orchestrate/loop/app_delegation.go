@@ -118,7 +118,7 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 			},
 		}
 	}
-	if a.RecordChildReview != nil {
+	if a.RecordChildReview != nil && a.ReadChildArtifact != nil {
 		extraTools["review_child_artifact"] = &api.Tool{
 			Name: "review_child_artifact",
 			Description: "Persist the Parent's explicit review of one direct Child artifact against an exact acceptance criterion from that Child task. Read the artifact first. The record binds the decision to the artifact SHA-256; it does not automatically complete the task or copy files.",
