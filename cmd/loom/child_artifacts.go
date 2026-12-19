@@ -118,7 +118,7 @@ func newChildArtifactIO(st *sqlite.Store, workspaceID string) childArtifactIO {
 			if parentExecutionPath != "" {
 				parentRoot = parentExecutionPath
 			}
-			root, err := os.OpenRoot(parentRoot)
+			root, err := openVerifiedDirectoryRoot(parentRoot)
 			if err != nil {
 				return "", fmt.Errorf("open Parent workspace: %w", err)
 			}
@@ -199,4 +199,33 @@ func syncArtifactDirectory(root *os.Root) error {
 		return fmt.Errorf("sync Parent workspace directory: %w", err)
 	}
 	return nil
+}
+
+ 
+// openVerifiedDirectoryRoot rejects a symlinked/replaced root path. Lstat
+// captures the path's directory identity before opening; os.SameFile then
+// ensures OpenRoot actually pinned that same directory rather than following
+// a replacement that raced with the check.
+func openVerifiedDirectoryRoot(path string) (*os.Root, error) {
+	pathInfo, err := os.Lstat(path)
+	if err != nil {
+		return nil, fmt.Errorf("inspect directory root: %w", err)
+	}
+	if !pathInfo.IsDir() || pathInfo.Mode()&os.ModeSymlink != 0 {
+		return nil, fmt.Errorf("directory root must be a real directory, not a symlink")
+	}
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		return nil, fmt.Errorf("open directory root: %w", err)
+	}
+	openedInfo, err := root.Stat(".")
+	if err != nil {
+		_ = root.Close()
+		return nil, fmt.Errorf("stat opened directory root: %w", err)
+	}
+	if !os.SameFile(pathInfo, openedInfo) {
+		_ = root.Close()
+		return nil, fmt.Errorf("directory root changed while it was being opened")
+	}
+	return root, nil
 }
