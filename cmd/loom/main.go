@@ -739,12 +739,23 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 			return artifacts, nil
 		},
 		ReadChildArtifact: func(ctx context.Context, refID string) (string, error) {
+			parentJobID := api.JobIDFrom(ctx)
+			if strings.TrimSpace(parentJobID) == "" {
+				return "", fmt.Errorf("parent Job identity is unavailable; refusing artifact read")
+			}
 			ref, payload, err := st.ReadArtifact(ctx, workspaceID, refID, 128<<10)
 			if err != nil {
 				return "", err
 			}
 			if ref.JobID == "" {
 				return "", fmt.Errorf("artifact %s is not associated with a Job", refID)
+			}
+			owned, err := st.IsDelegatedChildOf(parentJobID, ref.JobID)
+			if err != nil {
+				return "", fmt.Errorf("verify artifact %s child ownership: %w", refID, err)
+			}
+			if !owned {
+				return "", fmt.Errorf("artifact %s does not belong to a direct Child Job of parent %s", refID, parentJobID)
 			}
 			if !utf8.Valid(payload) {
 				return "", fmt.Errorf("artifact %s is not UTF-8 text and cannot be inspected with the text reader", refID)
