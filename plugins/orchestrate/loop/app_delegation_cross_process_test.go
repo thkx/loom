@@ -474,6 +474,9 @@ func newRecoveryTestApp(t *testing.T, store *sqlite.Store, lock coord.Locker, mo
 	return &recoveryTestHarness{App: &App{
 		Host: recoveryTestHost(t), Router: llm, Store: store, EventLog: store, JobLock: lock,
 		Gate: perm.NewGate(perm.PersonalIdentity()), Sess: session.NewRegistry(),
+		BuildChildTools: func(context.Context, string, string, string) (map[string]*api.Tool, error) {
+			return map[string]*api.Tool{}, nil
+		},
 	}, modelCalls: &modelCalls}, server
 }
 
@@ -500,6 +503,9 @@ func seedUnknownToolOutcomeForProcessRecovery(t *testing.T, store *sqlite.Store,
 		t.Fatal(err)
 	}
 	if err := store.SetJobAgent("child-job", "worker"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetJobExecutionPath("child-job", filepath.Join(os.TempDir(), "loom-test-child-workspace")); err != nil {
 		t.Fatal(err)
 	}
 
