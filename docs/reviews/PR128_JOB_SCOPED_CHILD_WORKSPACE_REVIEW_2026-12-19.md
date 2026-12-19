@@ -135,3 +135,12 @@ Remaining acceptance: full Child capture -> durable delegation report ref -> Par
 ### Acceptance crash-window decision (2026-12-19)
 
 The implementation has two deliberate fail-closed crash outcomes: (1) before hard-link publication, a hidden temporary staging file may remain; no automatic age-based cleanup is performed because it cannot establish that an operation is inactive; (2) after publication but before the caller receives its receipt, the complete target may exist while the caller sees an interrupted operation, and retry rejects the existing name. V1 recovery is manual target inspection plus digest comparison with the Artifact ref. This avoids accidental overwrite but is not idempotent retry or automated crash reconciliation. A durable acceptance journal can be reconsidered if real usage demonstrates that this recovery burden is unacceptable.
+
+
+## Child workspace durability ordering and exact-head CI (2026-12-19)
+
+- The latest PR #128 head `4198ba8393db2506d1791a34b5e809cc95278eae` passed exact-head Standard CI run `50435811566`: formatting, Vet, race-enabled tests, command builds, Chromium browser E2E, and all six Windows/Linux/macOS amd64/arm64 cross-builds. Merge-tree audit was skipped.
+- Snapshot files are synced after writes, followed by deepest-first directory sync (including the snapshot root) before materialization completes. Windows directory-entry durability remains explicitly unclaimed.
+- Job workspace allocation syncs its parent directory before allocation proceeds, syncs the Job directory after publication and before SQLite marks the snapshot ready, and applies the same ordering when recovering a pending published workspace.
+- Reuse of an existing ready execution path now rejects relaxed group/other permissions, with a regression test on platforms where POSIX permission bits are meaningful.
+- This narrows the filesystem/SQLite durability ordering gap on Unix-like systems; it is not a claim of identical Windows crash durability or an OS sandbox for Local shell execution.
