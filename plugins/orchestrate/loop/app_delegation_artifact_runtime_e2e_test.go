@@ -162,7 +162,7 @@ func TestDelegatedChildArtifactCaptureReportReadAndAcceptRuntimeE2E(t *testing.T
 				Idempotent: true, Declared: true, DefaultAction: api.Allow,
 				Fn: func(_ context.Context, raw json.RawMessage) (string, error) {
 					var input struct {
-						Path string `json:"path"`
+						Path    string `json:"path"`
 						Content string `json:"content"`
 					}
 					if err := json.Unmarshal(raw, &input); err != nil {
