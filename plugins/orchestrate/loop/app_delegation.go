@@ -239,14 +239,24 @@ func (e delegatedChildExecutor) RecoverChild(ctx context.Context, execution dele
 			// the same stable child Job instead of freezing the old failure.
 			return delegation.Report{}, false, nil
 		}
+		artifacts, err := e.childArtifacts(ctx, execution.ChildJobID)
+		if err != nil {
+			return delegation.Report{}, false, err
+		}
 		return delegation.Report{
 			Version: delegation.ContractVersion, TaskID: execution.Task.ID, Agent: execution.Task.Agent,
 			Status: delegation.ReportFailed, Summary: nonEmptySummary(errMsg, "child Job failed"),
+			Artifacts: artifacts,
 		}, true, nil
 	case "cancelled":
+		artifacts, err := e.childArtifacts(ctx, execution.ChildJobID)
+		if err != nil {
+			return delegation.Report{}, false, err
+		}
 		return delegation.Report{
 			Version: delegation.ContractVersion, TaskID: execution.Task.ID, Agent: execution.Task.Agent,
 			Status: delegation.ReportCancelled, Summary: nonEmptySummary(errMsg, "child Job was cancelled"),
+			Artifacts: artifacts,
 		}, true, nil
 	case "running":
 		return delegation.Report{}, false, nil
