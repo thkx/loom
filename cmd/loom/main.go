@@ -695,30 +695,30 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 					Idempotent:  false, DefaultAction: api.Allow, Declared: true,
 					Fn: func(toolCtx context.Context, args json.RawMessage) (string, error) {
 						var input struct {
-						Path string `json:"path"`
+							Path string `json:"path"`
 					}
 						if err := json.Unmarshal(args, &input); err != nil {
 							return "", err
 						}
-					if strings.TrimSpace(input.Path) == "" {
-						return "", fmt.Errorf("artifact path is required")
+						if strings.TrimSpace(input.Path) == "" {
+							return "", fmt.Errorf("artifact path is required")
 						}
-					base := input.Path
-					if slash := strings.LastIndex(base, "/"); slash >= 0 {
-						base = base[slash+1:]
+						base := input.Path
+						if slash := strings.LastIndex(base, "/"); slash >= 0 {
+							base = base[slash+1:]
 					}
-					ref, err := st.CaptureArtifactFromWorkspace(toolCtx, childRoot, sqlite.ArtifactCapture{
-						WorkspaceID: workspaceID, RefID: session.NewID(), JobID: childJobID,
-						SourcePath: input.Path, FileName: base, MaxBytes: 8 << 20,
-					})
+						ref, err := st.CaptureArtifactFromWorkspace(toolCtx, childRoot, sqlite.ArtifactCapture{
+							WorkspaceID: workspaceID, RefID: session.NewID(), JobID: childJobID,
+							SourcePath: input.Path, FileName: base, MaxBytes: 8 << 20,
+						})
+						if err != nil {
+							return "", err
+					}
+						encoded, err := json.Marshal(ref)
 					if err != nil {
 						return "", err
 					}
-					encoded, err := json.Marshal(ref)
-					if err != nil {
-						return "", err
-					}
-					return string(encoded), nil
+						return string(encoded), nil
 				},
 				}
 			}
@@ -847,10 +847,10 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 				return "", err
 			}
 			result, err := json.Marshal(struct {
-				RefID string `json:"ref_id"`
-				JobID string `json:"job_id"`
+				RefID      string `json:"ref_id"`
+				JobID      string `json:"job_id"`
 				TargetName string `json:"target_name"`
-				SHA256 string `json:"sha256"`
+				SHA256     string `json:"sha256"`
 				Size       int    `json:"size"`
 			}{ref.ID, ref.JobID, targetName, ref.SHA256, len(payload)})
 			if err != nil {
