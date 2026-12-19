@@ -442,6 +442,14 @@ func (a *App) runDAG(parent context.Context, task string) (result string, retErr
 	if err := a.Store.JobStart(jobID, task, a.WorkspaceID, a.WorkspacePath); err != nil {
 		return "", err
 	}
+	// Planner model calls run with this Job's context, so persist an Agent
+	// identity before the first call. The Router usage observer resolves the
+	// Agent from the durable Job row and must not silently lose DAG usage.
+	if setter, ok := a.Store.(interface{ SetJobAgent(string, string) error }); ok {
+		if err := setter.SetJobAgent(jobID, "planner"); err != nil {
+			return "", a.finishJob(jobID, "failed", 0, nil, fmt.Errorf("persist DAG Planner identity: %w", err))
+		}
+	}
 	traceCtx, span, err := a.startJobTrace(parent, jobID, "orchestrate.job.dag", false)
 	if err != nil {
 		return "", a.finishJob(jobID, "failed", 0, nil, err)
