@@ -371,7 +371,7 @@ func (s *Store) IsDelegatedChildJob(jobID string) (bool, error) {
 }
 
 // IsDelegatedChildOf reports whether childJobID is a direct child of parentJobID.
- // It is used to enforce parent-scoped access to delegated artifacts.
+// It is used to enforce parent-scoped access to delegated artifacts.
 func (s *Store) IsDelegatedChildOf(parentJobID, childJobID string) (bool, error) {
 	if strings.TrimSpace(parentJobID) == "" || strings.TrimSpace(childJobID) == "" {
 		return false, fmt.Errorf("parent and child job IDs are required")
