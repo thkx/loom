@@ -62,7 +62,6 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
         with:
-          # Test the PR's source tree rather than relying on the default merge ref.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Verify sandbox-exec is available
