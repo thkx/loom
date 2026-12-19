@@ -82,9 +82,9 @@ func (p *Pack) readFileTool() *api.Tool {
 			if err != nil {
 				return "", err
 			}
-			root, err := os.OpenRoot(p.Root)
+			root, err := pathguard.OpenVerifiedRoot(p.Root)
 			if err != nil {
-				return "", fmt.Errorf("open workspace root: %w", err)
+				return "", fmt.Errorf("open verified workspace root: %w", err)
 			}
 			defer root.Close()
 			file, err := root.Open(rel)
@@ -125,9 +125,9 @@ func (p *Pack) writeFileTool() *api.Tool {
 			if rel == "." {
 				return "", fmt.Errorf("不能将工作目录根路径作为文件写入目标")
 			}
-			root, err := os.OpenRoot(p.Root)
+			root, err := pathguard.OpenVerifiedRoot(p.Root)
 			if err != nil {
-				return "", fmt.Errorf("open workspace root: %w", err)
+				return "", fmt.Errorf("open verified workspace root: %w", err)
 			}
 			defer root.Close()
 			parent := filepath.Dir(rel)
