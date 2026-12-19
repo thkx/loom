@@ -706,19 +706,20 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 						base := input.Path
 						if slash := strings.LastIndex(base, "/"); slash >= 0 {
 							base = base[slash+1:]
-					}
+						}
 						ref, err := st.CaptureArtifactFromWorkspace(toolCtx, childRoot, sqlite.ArtifactCapture{
 							WorkspaceID: workspaceID, RefID: session.NewID(), JobID: childJobID,
 							SourcePath: input.Path, FileName: base, MaxBytes: 8 << 20,
 						})
 						if err != nil {
 							return "", err
-					}
+						}
 						encoded, err := json.Marshal(ref)
-					if err != nil {
-						return "", err
-					}
+						if err != nil {
+							return "", err
+						}
 						return string(encoded), nil
+					}
 				},
 				}
 			}
