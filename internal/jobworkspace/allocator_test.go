@@ -352,3 +352,37 @@ func TestAllocateConcurrentChildrenGetIndependentWorkspaces(t *testing.T) {
 		}
 	}
 }
+
+func TestAllocateRejectsReadyWorkspaceSymlinkReplacement(t *testing.T) {
+	allocator, _, source, parent := newAllocatorFixture(t)
+	path, err := allocator.Allocate(context.Background(), "child-job", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	displaced := filepath.Join(parent, "displaced-workspace")
+	if err := os.Rename(path, displaced); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(displaced, path); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	if _, err := allocator.Allocate(context.Background(), "child-job", source); err == nil ||
+		!strings.Contains(err.Error(), "ready Child workspace is unavailable") {
+		t.Fatalf("Allocate() error = %v, want ready workspace symlink rejection", err)
+	}
+}
+
+func TestAllocateRejectsJobExecutionPathIdentityDrift(t *testing.T) {
+	allocator, store, source, _ := newAllocatorFixture(t)
+	path, err := allocator.Allocate(context.Background(), "child-job", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.Exec("UPDATE jobs SET execution_path=? WHERE id=?", path+"-tampered", "child-job"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := allocator.Allocate(context.Background(), "child-job", source); err == nil ||
+		!strings.Contains(err.Error(), "does not match its immutable snapshot assignment") {
+		t.Fatalf("Allocate() error = %v, want immutable execution-path drift rejection", err)
+	}
+}
