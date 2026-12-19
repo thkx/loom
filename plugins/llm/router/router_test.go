@@ -293,7 +293,6 @@ func TestDoReleasesBudgetReservationWhenProviderPanics(t *testing.T) {
 	}
 }
 
-
 func TestDoPreservesProviderReportedZeroUsage(t *testing.T) {
 	var gotIn, gotOut int
 	var gotCost float64
