@@ -76,3 +76,20 @@ The CI run `50420706428` on `0786a144` again failed gofmt in `cmd/loom/main.go`;
 ## PR #128 exact-head validation update (2026-12-19)
 
 The syntax correction `0232b8a` restored the Child artifact closure: its run `50422406797` passed browser E2E and all six cross-builds, but failed the formatting gate on `app_delegation.go`. Commit `5f9d0b3` corrected the exact gofmt diff; run `50422868187` then passed formatting and exposed a stale `finishChild` test call missing its context argument during Vet. Commit `5089742` fixes that call. Exact-head run `50422978537` was pending at note time; no result is claimed. Runtime lock inspection confirms the Child lock is held before Job creation and across Child recovery/execution, including the CLI workspace allocator call. Remaining acceptance gaps are still the orchestration-level concurrent Parent/peer isolation test, full Artifact handoff E2E, durability/pathguard review, and source-root lifecycle policy. PR #128 remains Draft/Open/unmerged; #126 and main are unchanged.
+
+## Exact-head validation and code review refresh (2026-12-19)
+
+PR #128 current code head `386c322dd1dc6c772e7b09cfa3f445317c5ddbc0` passed Standard CI run `50423013399`: Go formatting, Vet, race-enabled tests, command builds, Chromium browser E2E, and all six cross-builds succeeded. The PR54/PR106 merge-tree job was skipped. The preceding run on `5089742` was cancelled after the docs commit advanced the head.
+
+No Executor Host Runtime workflow is associated with `386c322`; Standard CI success must not be represented as real Bubblewrap/Seatbelt host-runtime acceptance.
+
+### Fresh source review findings
+
+- `cmd/loom/main.go` uses `os.OpenRoot`, `O_EXCL`, file `Sync`, and best-effort removal on write/close/cancellation errors for accepted artifacts. It does not sync the parent directory after creating or removing the entry, so directory-entry crash durability is not yet established.
+- `app_delegation_artifact_test.go` tests collector wiring, collection errors, and absent collectors; it does not exercise capture -> report -> authorized Parent read -> explicit accept/reject.
+- `TestAllocateCreatesIndependentWorkspacesForTwoChildren` verifies distinct roots and non-overlapping files sequentially. It is not a concurrent orchestrator-level Parent/peer isolation test.
+- Direct-child authorization and workspace identity checks exist in the production read/accept closures. The remaining pathguard/TOCTOU and source-root relocation/retention review is still open.
+
+### Decision
+
+Keep PR #128 Draft/Open/unmerged. The current implementation is Standard-CI validated, not fully acceptance validated or security signed off. Next engineering slice should prioritize the missing concurrent orchestration isolation and complete Artifact handoff tests, then resolve directory durability and pathguard findings. Local executor remains explicitly outside the hostile-process security boundary.
