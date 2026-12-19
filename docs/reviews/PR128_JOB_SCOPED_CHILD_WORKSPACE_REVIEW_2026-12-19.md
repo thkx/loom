@@ -93,3 +93,10 @@ No Executor Host Runtime workflow is associated with `386c322`; Standard CI succ
 ### Decision
 
 Keep PR #128 Draft/Open/unmerged. The current implementation is Standard-CI validated, not fully acceptance validated or security signed off. Next engineering slice should prioritize the missing concurrent orchestration isolation and complete Artifact handoff tests, then resolve directory durability and pathguard findings. Local executor remains explicitly outside the hostile-process security boundary.
+## Concurrent allocator test added (2026-12-19)
+
+PR #128 adds `TestAllocateConcurrentChildrenGetIndependentWorkspaces` in commit `bd0f8a8851d1c12f8bba33ee912f2aff4559fcbb`. It concurrently allocates four Child Jobs through one allocator/SQLite store, asserts unique roots, and checks marker files are not present in peer roots. The follow-up feature-doc commit is `9babb9797d6155ed797b3da2b3de6c387d84245a`.
+
+This is allocator-level concurrency coverage, not the required Orchestrator-level concurrent execution/tool-boundary acceptance. No CI run was found for the new code commit at review time; the preceding run `50423602844` passed on `66df8ca`, before the test was added. Treat the new test as unvalidated until exact-head CI executes.
+
+Remaining: real concurrent Parent/two-Child tool/process isolation E2E; full Artifact capture/report/Parent-read/explicit-accept/reject E2E; directory-entry durability; pathguard/TOCTOU; source-root relocation and retention policy.
