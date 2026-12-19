@@ -557,6 +557,24 @@ func TestReplayCompletedReconciliationLabelsVerificationDetail(t *testing.T) {
 	}
 }
 
+func TestReplayRejectsDelegationRuntimeReconciliationForOtherTool(t *testing.T) {
+	call := toolCall("runtime-wrong-tool-call", "publish", `{"item":"release"}`)
+	events := []api.SessionEvent{
+		modelCallEvent(t, 0, "", []api.ToolCall{call}),
+		{Seq: 1, Kind: api.EventToolAttemptStarted, Payload: mustJSON(t, map[string]any{
+			"id": call.ID, "name": "publish", "args": call.Function.Arguments,
+			"idempotent": false, "irreversible": true,
+		})},
+		{Seq: 2, Kind: api.EventToolAttemptReconciled, Payload: mustJSON(t, map[string]any{
+			"id": call.ID, "resolution": "completed", "detail": `{"status":"completed"}`,
+			"resolved_by": "delegation_runtime",
+		})},
+	}
+	if _, err := Replay(events); err == nil || !strings.Contains(err.Error(), "cannot reconcile non-delegation tool call") {
+		t.Fatalf("delegation runtime marker must not authorize a non-delegation tool result, got %v", err)
+	}
+}
+
 func TestReplayDelegationRuntimeReconciliationPreservesExactToolResult(t *testing.T) {
 	call := toolCall("runtime-completed-call", "delegate", `{"job":"child"}`)
 	const detail = `{"status":"completed","child_job":"child-123","summary":"published"}`
