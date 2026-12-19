@@ -163,7 +163,7 @@ func TestDelegatedChildrenExecuteConcurrentlyInDisjointWorkspaces(t *testing.T) 
 		WorkspaceID: "workspace-e2e", WorkspacePath: parentRoot,
 		Host: host, Router: llm, Store: store, EventLog: store,
 		Gate: perm.NewGate(perm.PersonalIdentity()), Sess: session.NewRegistry(),
-		JobLock: mustTestJobLock(t, dbPath),
+		JobLock:               mustTestJobLock(t, dbPath),
 		MaxConcurrentChildren: 2,
 		BuildChildTools: func(ctx context.Context, childJobID, agentName, _ string) (map[string]*api.Tool, error) {
 			root := filepath.Join(childBase, childJobID)
@@ -192,7 +192,9 @@ func TestDelegatedChildrenExecuteConcurrentlyInDisjointWorkspaces(t *testing.T) 
 				Name: "read_file", Schema: `{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}`,
 				Idempotent: true, Declared: true, DefaultAction: api.Allow, ReadOnly: true,
 				Fn: func(_ context.Context, raw json.RawMessage) (string, error) {
-					var input struct{ Path string `json:"path"` }
+					var input struct {
+						Path string `json:"path"`
+					}
 					if err := json.Unmarshal(raw, &input); err != nil {
 						return "", err
 					}
@@ -215,7 +217,7 @@ func TestDelegatedChildrenExecuteConcurrentlyInDisjointWorkspaces(t *testing.T) 
 				Idempotent: true, Declared: true, DefaultAction: api.Allow,
 				Fn: func(toolCtx context.Context, raw json.RawMessage) (string, error) {
 					var input struct {
-						Path string `json:"path"`
+						Path    string `json:"path"`
 						Content string `json:"content"`
 					}
 					if err := json.Unmarshal(raw, &input); err != nil {
