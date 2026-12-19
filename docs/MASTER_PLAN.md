@@ -3013,3 +3013,8 @@ This is a source/test/CI reconciliation, not a security sign-off or feature-comp
 ## PR #128 formatting correction and exact-head rerun (2026-12-19)
 
 The follow-up CI run `50419935473` on `367ad0b` again identified three changed Go files at the gofmt gate. Formatting-only corrections were committed on the PR #128 branch: `23373e2` (`cmd/loom/main.go`), `2167ce5` (`plugins/orchestrate/loop/app_delegation.go`), and `00db517` (`plugins/store/sqlite/delegations.go`). New exact head is `00db517f225bd5a866413ce1b053e3e2fcdad7b1`; its Standard CI checks are queued. No validation result is inferred from prior heads. PR #126 remains the base/mainline at `b39ff2a5fe654c367a01ce8d3c1f4b158c6c297c`; no merge or main change.
+
+
+## PR #128 formatting correction attempt 3 (2026-12-19)
+
+Run `50420706428` on `0786a144` again failed the Go formatting gate, with the emitted diff isolating remaining closure-brace and JSON error-branch indentation in `cmd/loom/main.go`. Rewrote the entire Child artifact capture closure in commit `9287ecd0a1c1d5ce7bd5689765f90d3669e953b6`. Exact-head run `50420799422` is queued; no pass is claimed. Full Child isolation and Artifact-handoff acceptance gaps remain unchanged.
