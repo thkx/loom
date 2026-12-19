@@ -99,7 +99,7 @@ func TestDelegateTasksToolSchemaIsValidJSON(t *testing.T) {
 	}
 }
 
-func TestResumeDoesNotGiveDelegatedChildParentOnlyTool(t *testing.T) {
+func TestResumeRequiresJobScopedWorkspaceForChild(t *testing.T) {
 	host := plugin.NewHost()
 	for _, name := range []string{"parent", "child"} {
 		if err := host.Slots.Provide(api.SlotAgentDef, name, api.AgentDef{
@@ -135,8 +135,11 @@ func TestResumeDoesNotGiveDelegatedChildParentOnlyTool(t *testing.T) {
 		Host: host, Router: router.New(), Store: store, EventLog: store,
 		Gate:    perm.NewGate(perm.PersonalIdentity()),
 		JobLock: mustTestJobLock(t, dbPath),
+		BuildChildTools: func(context.Context, string, string, string) (map[string]*api.Tool, error) {
+			return map[string]*api.Tool{}, nil
+		},
 	}
-	parent, err := app.buildParentAgentFromJob("parent-job")
+	parent, err := app.buildParentAgentFromJob(context.Background(), "parent-job")
 	if err != nil {
 		t.Fatalf("restore parent Agent: %v", err)
 	}
@@ -146,15 +149,9 @@ func TestResumeDoesNotGiveDelegatedChildParentOnlyTool(t *testing.T) {
 	if _, ok := parent.Tools["list_agents"]; !ok {
 		t.Fatal("restored parent Agent lost its capability-discovery tool")
 	}
-	child, err := app.buildParentAgentFromJob("child-job")
-	if err != nil {
-		t.Fatalf("restore child Agent: %v", err)
-	}
-	if _, ok := child.Tools["delegate_tasks"]; ok {
-		t.Fatal("restored child Agent inherited the parent-only delegation tool")
-	}
-	if _, ok := child.Tools["list_agents"]; ok {
-		t.Fatal("restored child Agent inherited the parent-only capability-discovery tool")
+	_, err = app.buildParentAgentFromJob(context.Background(), "child-job")
+	if err == nil || !strings.Contains(err.Error(), "no persisted Job-scoped workspace") {
+		t.Fatalf("expected legacy Child resume to fail closed, got %v", err)
 	}
 }
 
@@ -320,5 +317,81 @@ func TestBuildAgentWithExtraToolsRejectsGlobalRegistryCollision(t *testing.T) {
 	}
 	if got := err.Error(); !strings.Contains(got, "globally registered tool") {
 		t.Fatalf("unexpected collision error: %v", err)
+	}
+}
+
+func TestBuildAgentWithExtraToolsCanReplaceAllowlistedToolWithoutChangingContract(t *testing.T) {
+	host := plugin.NewHost()
+	global := &api.Tool{
+		Name:        "read_file",
+		Description: "Read from the shared workspace.",
+		Schema:      `{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}`,
+		Fn:          func(context.Context, json.RawMessage) (string, error) { return "global", nil },
+		Idempotent:  true, Declared: true, DefaultAction: api.Allow, ReadOnly: true,
+	}
+	if err := host.Slots.Provide(api.SlotTool, global.Name, global); err != nil {
+		t.Fatalf("register global tool: %v", err)
+	}
+	if err := host.Slots.Provide(api.SlotAgentDef, "child", api.AgentDef{
+		Name: "child", System: "test", MaxSteps: 1, Tools: []string{"read_file"},
+	}); err != nil {
+		t.Fatalf("register AgentDef: %v", err)
+	}
+	store, err := sqlite.Open(filepath.Join(t.TempDir(), "job-tool-override.db"))
+	if err != nil {
+		t.Fatalf("open event store: %v", err)
+	}
+	defer store.Close()
+	app := &App{Host: host, Router: router.New(), Gate: perm.NewGate(perm.PersonalIdentity()), EventLog: store}
+	local := *global
+	local.Description = "Read from this Job's isolated workspace."
+	local.Fn = func(context.Context, json.RawMessage) (string, error) { return "job-local", nil }
+
+	agent, err := app.buildAgentWithExtraTools("child", "child-session", map[string]*api.Tool{"read_file": &local})
+	if err != nil {
+		t.Fatalf("build Job-scoped Agent: %v", err)
+	}
+	if agent.Tools["read_file"] != &local {
+		t.Fatal("Agent did not receive the Job-scoped tool implementation")
+	}
+	if len(agent.Def.Tools) != 1 || agent.Def.Tools[0] != "read_file" {
+		t.Fatalf("tool allowlist changed unexpectedly: %v", agent.Def.Tools)
+	}
+	if got := global.Fn; got == nil {
+		t.Fatal("global implementation was unexpectedly modified")
+	}
+	got, err := global.Fn(context.Background(), json.RawMessage(`{"path":"x"}`))
+	if err != nil || got != "global" {
+		t.Fatalf("global registry implementation changed: %q, %v", got, err)
+	}
+}
+
+func TestBuildAgentWithExtraToolsRejectsSecurityContractChangeOnOverride(t *testing.T) {
+	host := plugin.NewHost()
+	global := &api.Tool{
+		Name:       "read_file",
+		Schema:     `{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}`,
+		Fn:         func(context.Context, json.RawMessage) (string, error) { return "global", nil },
+		Idempotent: true, Declared: true, DefaultAction: api.Allow, ReadOnly: true,
+	}
+	if err := host.Slots.Provide(api.SlotTool, global.Name, global); err != nil {
+		t.Fatalf("register global tool: %v", err)
+	}
+	if err := host.Slots.Provide(api.SlotAgentDef, "child", api.AgentDef{
+		Name: "child", System: "test", MaxSteps: 1, Tools: []string{"read_file"},
+	}); err != nil {
+		t.Fatalf("register AgentDef: %v", err)
+	}
+	store, err := sqlite.Open(filepath.Join(t.TempDir(), "job-tool-override-contract.db"))
+	if err != nil {
+		t.Fatalf("open event store: %v", err)
+	}
+	defer store.Close()
+	app := &App{Host: host, Router: router.New(), Gate: perm.NewGate(perm.PersonalIdentity()), EventLog: store}
+	local := *global
+	local.ReadOnly = false
+	_, err = app.buildAgentWithExtraTools("child", "child-session", map[string]*api.Tool{"read_file": &local})
+	if err == nil || !strings.Contains(err.Error(), "security contract") {
+		t.Fatalf("expected security-contract rejection, got %v", err)
 	}
 }

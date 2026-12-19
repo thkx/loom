@@ -3,17 +3,26 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/kernel/eventlog"
 	"github.com/thkx/loom/kernel/trace"
 	"github.com/thkx/loom/plugins/approval"
+	"github.com/thkx/loom/plugins/exec/bwrap"
+	"github.com/thkx/loom/plugins/exec/docker"
+	"github.com/thkx/loom/plugins/exec/local"
+	"github.com/thkx/loom/plugins/exec/seatbelt"
 	"github.com/thkx/loom/plugins/orchestrate/loop"
+	"github.com/thkx/loom/plugins/pack/code"
 	"github.com/thkx/loom/plugins/store/sqlite"
 )
 
@@ -626,5 +635,238 @@ func TestSQLiteBackupRestorePreservesWorkspaceIdentityAndFiles(t *testing.T) {
 	}
 	if err := rows.Err(); err != nil {
 		t.Fatalf("iterate restored foreign-key check: %v", err)
+	}
+}
+
+func TestExecutorForRootPreservesSandboxConfiguration(t *testing.T) {
+	root := t.TempDir()
+	tests := []struct {
+		name string
+		exec code.Exec
+	}{
+		{name: "local", exec: &local.Executor{Root: t.TempDir(), Timeout: 17 * time.Second, MaxOut: 1234}},
+		{name: "docker", exec: &docker.Executor{Root: t.TempDir(), Bin: "podman", Image: "test-image", Memory: "2g", CPUs: "1.5", Pids: 64, Network: "bridge", Runtime: "runsc", Env: []string{"A=B"}, Timeout: 19 * time.Second, MaxOut: 2345}},
+		{name: "bubblewrap", exec: &bwrap.Executor{Root: t.TempDir(), Bin: "bwrap-custom", Memory: "1g", CPUs: "2", Pids: 32, Network: true, Env: []string{"B=C"}, Timeout: 23 * time.Second, MaxOut: 3456}},
+		{name: "seatbelt", exec: &seatbelt.Executor{Root: t.TempDir(), DataRoot: "/private/loom-data", Network: true, Env: []string{"C=D"}, Timeout: 29 * time.Second, MaxOut: 4567}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := executorForRoot(tt.exec, root)
+			if err != nil {
+				t.Fatalf("clone executor for Job root: %v", err)
+			}
+			if got == tt.exec {
+				t.Fatal("Job executor reused the shared executor instance")
+			}
+			if gotRoot := executorRootForTest(got); gotRoot != root {
+				t.Fatalf("Job executor root = %q, want %q", gotRoot, root)
+			}
+			if originalRoot := executorRootForTest(tt.exec); originalRoot == root {
+				t.Fatal("cloning mutated the shared executor root")
+			}
+
+			switch original := tt.exec.(type) {
+			case *local.Executor:
+				want := *original
+				want.Root = root
+				if !reflect.DeepEqual(got, &want) {
+					t.Fatalf("local executor config changed: got %#v want %#v", got, &want)
+				}
+			case *docker.Executor:
+				want := *original
+				want.Root = root
+				want.Env = append([]string(nil), original.Env...)
+				if !reflect.DeepEqual(got, &want) {
+					t.Fatalf("docker executor config changed: got %#v want %#v", got, &want)
+				}
+				original.Env[0] = "MUTATED"
+				if got.(*docker.Executor).Env[0] != "A=B" {
+					t.Fatal("docker Job executor shares mutable Env with the global executor")
+				}
+			case *bwrap.Executor:
+				want := *original
+				want.Root = root
+				want.Env = append([]string(nil), original.Env...)
+				if !reflect.DeepEqual(got, &want) {
+					t.Fatalf("bubblewrap executor config changed: got %#v want %#v", got, &want)
+				}
+				original.Env[0] = "MUTATED"
+				if got.(*bwrap.Executor).Env[0] != "B=C" {
+					t.Fatal("bubblewrap Job executor shares mutable Env with the global executor")
+				}
+			case *seatbelt.Executor:
+				want := *original
+				want.Root = root
+				want.Env = append([]string(nil), original.Env...)
+				if !reflect.DeepEqual(got, &want) {
+					t.Fatalf("seatbelt executor config changed: got %#v want %#v", got, &want)
+				}
+				original.Env[0] = "MUTATED"
+				if got.(*seatbelt.Executor).Env[0] != "C=D" {
+					t.Fatal("seatbelt Job executor shares mutable Env with the global executor")
+				}
+			default:
+				t.Fatalf("unexpected executor type %T", tt.exec)
+			}
+		})
+	}
+}
+
+func executorRootForTest(exec code.Exec) string {
+	switch current := exec.(type) {
+	case *local.Executor:
+		return current.Root
+	case *docker.Executor:
+		return current.Root
+	case *bwrap.Executor:
+		return current.Root
+	case *seatbelt.Executor:
+		return current.Root
+	default:
+		return ""
+	}
+}
+
+func TestExecutorForRootRejectsInvalidRootsAndUnknownExecutors(t *testing.T) {
+	validRoot := t.TempDir()
+	exec := &local.Executor{Root: validRoot}
+	for _, root := range []string{"", "relative/path", filepath.Join(validRoot, "..", "other")} {
+		if _, err := executorForRoot(exec, root); err == nil {
+			t.Errorf("executorForRoot accepted invalid root %q", root)
+		}
+	}
+	file := filepath.Join(t.TempDir(), "not-a-directory")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := executorForRoot(exec, file); err == nil {
+		t.Fatal("executorForRoot accepted a file as a workspace root")
+	}
+	if _, err := executorForRoot(unsupportedExecForTest{}, validRoot); err == nil {
+		t.Fatal("executorForRoot accepted an unsupported executor")
+	}
+}
+
+type unsupportedExecForTest struct{}
+
+func (unsupportedExecForTest) Run(context.Context, string, string, []string) (string, string, error) {
+	return "", "", nil
+}
+
+func TestBuildJobScopedToolsBindAllFileOperationsToOneRoot(t *testing.T) {
+	sharedRoot := t.TempDir()
+	jobRoot := t.TempDir()
+	if err := os.WriteFile(filepath.Join(sharedRoot, "parent-only.txt"), []byte("parent"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	tools, err := buildJobScopedTools(&local.Executor{Root: sharedRoot, Timeout: time.Second, MaxOut: 1024}, jobRoot)
+	if err != nil {
+		t.Fatalf("build Job-scoped tools: %v", err)
+	}
+	for _, name := range []string{"read_file", "write_file", "run_command", "list_dir", "stat_path"} {
+		if tools[name] == nil {
+			t.Fatalf("Job-scoped tool %q is missing", name)
+		}
+	}
+
+	if _, err := tools["write_file"].Fn(context.Background(), []byte(`{"path":"child.txt","content":"child"}`)); err != nil {
+		t.Fatalf("write in Job root: %v", err)
+	}
+	got, err := tools["read_file"].Fn(context.Background(), []byte(`{"path":"child.txt"}`))
+	if err != nil || got != "child" {
+		t.Fatalf("read in Job root = %q, %v", got, err)
+	}
+	listing, err := tools["list_dir"].Fn(context.Background(), []byte(`{"path":""}`))
+	if err != nil || !strings.Contains(listing, "child.txt") || strings.Contains(listing, "parent-only.txt") {
+		t.Fatalf("Job root listing crossed workspace roots: %q, %v", listing, err)
+	}
+	stat, err := tools["stat_path"].Fn(context.Background(), []byte(`{"path":"child.txt"}`))
+	if err != nil || !strings.Contains(stat, `"exists":true`) {
+		t.Fatalf("stat in Job root = %q, %v", stat, err)
+	}
+	if _, err := os.Stat(filepath.Join(sharedRoot, "child.txt")); !os.IsNotExist(err) {
+		t.Fatalf("Job write leaked into shared parent root: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(jobRoot, "child.txt")); err != nil || string(got) != "child" {
+		t.Fatalf("Job root file = %q, %v", got, err)
+	}
+}
+
+// TestConcurrentJobScopedToolsKeepChildFilesAndListingsDisjoint exercises two
+// independently constructed Child tool sets concurrently. This is a tool-root
+// isolation test; the Orchestrator-level concurrent delegation E2E remains separate.
+func TestConcurrentJobScopedToolsKeepChildFilesAndListingsDisjoint(t *testing.T) {
+	parentRoot := t.TempDir()
+	childRoots := []string{t.TempDir(), t.TempDir()}
+	if err := os.WriteFile(filepath.Join(parentRoot, "parent-only.txt"), []byte("parent"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(childRoots[1], "peer-secret.txt"), []byte("peer-b"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	sharedExecutor := &local.Executor{Root: parentRoot, Timeout: time.Second, MaxOut: 1024}
+	toolSets := make([]map[string]*api.Tool, len(childRoots))
+	for i, root := range childRoots {
+		tools, err := buildJobScopedTools(sharedExecutor, root)
+		if err != nil {
+			t.Fatalf("build Child %d tools: %v", i, err)
+		}
+		toolSets[i] = tools
+	}
+
+	start := make(chan struct{})
+	errs := make(chan error, len(toolSets))
+	var wg sync.WaitGroup
+	for i, tools := range toolSets {
+		i, tools := i, tools
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			name := fmt.Sprintf("child-%d.txt", i)
+			args, _ := json.Marshal(map[string]string{"path": name, "content": name})
+			if _, err := tools["write_file"].Fn(context.Background(), args); err != nil {
+				errs <- fmt.Errorf("Child %d write: %w", i, err)
+				return
+			}
+			listing, err := tools["list_dir"].Fn(context.Background(), []byte(`{"path":""}`))
+			if err != nil {
+				errs <- fmt.Errorf("Child %d list: %w", i, err)
+				return
+			}
+			peerName := fmt.Sprintf("child-%d.txt", 1-i)
+			if strings.Contains(listing, peerName) || strings.Contains(listing, "parent-only.txt") {
+				errs <- fmt.Errorf("Child %d listing exposed another root: %s", i, listing)
+				return
+			}
+			if i == 0 && strings.Contains(listing, "peer-secret.txt") {
+				errs <- fmt.Errorf("Child 0 listing exposed Child 1 secret: %s", listing)
+			}
+			if _, err := tools["read_file"].Fn(context.Background(), []byte(`{"path":"../peer-secret.txt"}`)); err == nil {
+				errs <- fmt.Errorf("Child %d read_file accepted a path outside its root", i)
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Error(err)
+	}
+	for i, root := range childRoots {
+		name := fmt.Sprintf("child-%d.txt", i)
+		data, err := os.ReadFile(filepath.Join(root, name))
+		if err != nil || string(data) != name {
+			t.Errorf("Child %d output = %q, %v", i, data, err)
+		}
+		if _, err := os.Stat(filepath.Join(parentRoot, name)); !os.IsNotExist(err) {
+			t.Errorf("Child %d output leaked into Parent root: %v", i, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(parentRoot, "parent-only.txt")); err != nil {
+		t.Errorf("Parent marker changed or disappeared: %v", err)
 	}
 }

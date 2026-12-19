@@ -3,11 +3,11 @@
 // 真正的进程隔离（那是后续阶段，文档第 7 节环境层和这里都留了接口，只是还没接实现）。
 //
 // 安全边界：
-//   - 命令只能在 Root 之下的目录运行（Run 的 dir 参数会被拼到 Root 下，并校验不能用 ".." 跳出去）；
+//   - 命令工作目录会做词法与符号链接解析检查，拒绝静态的 Root 外路径；
 //   - 有超时控制，超时直接杀掉整个进程组；
 //   - 输出做了长度截断，避免把超大输出整段塞进模型上下文。
 //
-// 这些边界都不是"沙箱"级别的隔离（能跑的二进制、能访问的网络都没有限制），
+// 工作目录检查发生在 exec 前，仍是 check-then-use；不能抵御同一工作区内恶意并发进程替换目录组件。\n// 这些边界都不是"沙箱"级别的隔离（能跑的二进制、能访问的网络都没有限制），
 // Isolated() 诚实地返回 false，权限网关和 selfheal 不能把它当作强隔离环境来信任。
 package local
 
@@ -90,10 +90,27 @@ func (e *Executor) resolveDir(dir string) (string, error) {
 		return "", fmt.Errorf("dir 不能是绝对路径: %s", dir)
 	}
 	clean := filepath.Clean(filepath.Join(e.Root, dir))
-	rootClean := filepath.Clean(e.Root)
-	if clean != rootClean && !strings.HasPrefix(clean, rootClean+string(filepath.Separator)) {
-		return "", fmt.Errorf("dir 跳出了 Root 范围: %s", dir)
+	rootClean, err := filepath.EvalSymlinks(e.Root)
+	if err != nil {
+		return "", fmt.Errorf("解析 Root 失败: %w", err)
 	}
+	resolved, err := filepath.EvalSymlinks(clean)
+	if err != nil {
+		return "", fmt.Errorf("解析工作目录失败: %s: %w", clean, err)
+	}
+	rootClean, err = filepath.Abs(rootClean)
+	if err != nil {
+		return "", fmt.Errorf("解析 Root 绝对路径失败: %w", err)
+	}
+	resolved, err = filepath.Abs(resolved)
+	if err != nil {
+		return "", fmt.Errorf("解析工作目录绝对路径失败: %w", err)
+	}
+	rel, err := filepath.Rel(rootClean, resolved)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("dir 通过符号链接跳出了 Root 范围: %s", dir)
+	}
+	clean = resolved
 	info, err := os.Stat(clean)
 	if err != nil {
 		return "", fmt.Errorf("目录不存在: %s: %w", clean, err)

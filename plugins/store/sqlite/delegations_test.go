@@ -1,6 +1,7 @@
 package sqlite
 
 import (
+	"database/sql"
 	"path/filepath"
 	"testing"
 
@@ -599,5 +600,184 @@ func TestOpenEnforcesDelegationTaskForeignKey(t *testing.T) {
 	) VALUES('missing-parent', 'call-1', 'task-1', 0, 'child-1', '{}', 'planned', 1, 1)`)
 	if err == nil {
 		t.Fatal("delegation task without its parent plan was accepted")
+	}
+}
+
+func TestJobExecutionPathAssignmentIsImmutableAndIdempotent(t *testing.T) {
+	store := openDelegationStore(t)
+	startDelegationParent(t, store, "parent-execution-path")
+
+	assigned := filepath.Join(t.TempDir(), "child-execution")
+	if err := store.SetJobExecutionPath("parent-execution-path", assigned); err != nil {
+		t.Fatalf("assign execution path: %v", err)
+	}
+	if err := store.SetJobExecutionPath("parent-execution-path", assigned); err != nil {
+		t.Fatalf("repeat identical execution path assignment: %v", err)
+	}
+	got, err := store.JobExecutionPath("parent-execution-path")
+	if err != nil {
+		t.Fatalf("read execution path: %v", err)
+	}
+	if got != assigned {
+		t.Fatalf("execution path = %q, want %q", got, assigned)
+	}
+
+	other := filepath.Join(t.TempDir(), "replacement-execution")
+	if err := store.SetJobExecutionPath("parent-execution-path", other); err == nil {
+		t.Fatal("expected reassignment to a different execution path to fail")
+	}
+	got, err = store.JobExecutionPath("parent-execution-path")
+	if err != nil {
+		t.Fatalf("read execution path after rejected reassignment: %v", err)
+	}
+	if got != assigned {
+		t.Fatalf("rejected reassignment changed execution path to %q, want %q", got, assigned)
+	}
+}
+
+func TestJobExecutionPathRejectsInvalidAssignments(t *testing.T) {
+	store := openDelegationStore(t)
+	startDelegationParent(t, store, "parent-invalid-execution-path")
+
+	for _, path := range []string{"", "relative/child", filepath.Join(".", "relative")} {
+		if err := store.SetJobExecutionPath("parent-invalid-execution-path", path); err == nil {
+			t.Errorf("SetJobExecutionPath accepted invalid path %q", path)
+		}
+	}
+	if err := store.SetJobExecutionPath("missing-job", filepath.Join(t.TempDir(), "child")); err == nil {
+		t.Fatal("expected assignment for a missing Job to fail")
+	}
+	got, err := store.JobExecutionPath("parent-invalid-execution-path")
+	if err != nil {
+		t.Fatalf("read unassigned execution path: %v", err)
+	}
+	if got != "" {
+		t.Fatalf("invalid assignment changed execution path to %q", got)
+	}
+}
+
+func TestJobExecutionPathSurvivesStoreReopen(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "loom.db")
+	store, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("open initial store: %v", err)
+	}
+	if err := store.JobStart("job-reopen", "child task", "workspace", "/workspace"); err != nil {
+		store.Close()
+		t.Fatalf("start Job: %v", err)
+	}
+	assigned := filepath.Join(t.TempDir(), "persisted-child")
+	if err := store.SetJobExecutionPath("job-reopen", assigned); err != nil {
+		store.Close()
+		t.Fatalf("assign execution path: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close initial store: %v", err)
+	}
+
+	reopened, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("reopen store: %v", err)
+	}
+	defer reopened.Close()
+	got, err := reopened.JobExecutionPath("job-reopen")
+	if err != nil {
+		t.Fatalf("read execution path after reopen: %v", err)
+	}
+	if got != assigned {
+		t.Fatalf("reopened execution path = %q, want %q", got, assigned)
+	}
+}
+
+func TestJobExecutionPathLegacyDatabaseMigration(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "legacy.db")
+	legacy, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open legacy SQLite database: %v", err)
+	}
+	if _, err := legacy.Exec(`CREATE TABLE jobs (
+		id TEXT PRIMARY KEY,
+		task TEXT NOT NULL,
+		status TEXT NOT NULL,
+		workspace_id TEXT NOT NULL DEFAULT '',
+		workspace_path TEXT NOT NULL DEFAULT '',
+		spent REAL DEFAULT 0,
+		error TEXT,
+		result TEXT,
+		created_at INTEGER NOT NULL,
+		ended_at INTEGER
+	)`); err != nil {
+		legacy.Close()
+		t.Fatalf("create legacy jobs table: %v", err)
+	}
+	if _, err := legacy.Exec(`INSERT INTO jobs(id, task, status, workspace_id, workspace_path, created_at)
+		VALUES('legacy-job', 'existing task', 'completed', 'legacy-workspace', '/legacy/workspace', 1)`); err != nil {
+		legacy.Close()
+		t.Fatalf("insert legacy Job: %v", err)
+	}
+	if err := legacy.Close(); err != nil {
+		t.Fatalf("close legacy database: %v", err)
+	}
+
+	store, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("open and migrate legacy database: %v", err)
+	}
+	defer store.Close()
+
+	got, err := store.JobExecutionPath("legacy-job")
+	if err != nil {
+		t.Fatalf("read migrated execution path: %v", err)
+	}
+	if got != "" {
+		t.Fatalf("legacy Job execution path = %q, want empty until explicitly allocated", got)
+	}
+
+	assigned := filepath.Join(t.TempDir(), "legacy-child-execution")
+	if err := store.SetJobExecutionPath("legacy-job", assigned); err != nil {
+		t.Fatalf("assign execution path after migration: %v", err)
+	}
+	got, err = store.JobExecutionPath("legacy-job")
+	if err != nil {
+		t.Fatalf("read assigned execution path after migration: %v", err)
+	}
+	if got != assigned {
+		t.Fatalf("migrated Job execution path = %q, want %q", got, assigned)
+	}
+}
+
+func TestIsDelegatedChildOfScopesChildToDirectParent(t *testing.T) {
+	store := openDelegationStore(t)
+	startDelegationParent(t, store, "parent-a")
+	startDelegationParent(t, store, "parent-b")
+	plan := delegationPlanForStore()
+	if _, err := store.CreateDelegationPlan("parent-a", "call-a", plan, map[string]string{
+		"research": "child-a",
+		"review":   "child-b",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		parent, child string
+		want          bool
+	}{
+		{"parent-a", "child-a", true},
+		{"parent-a", "child-b", true},
+		{"parent-b", "child-a", false},
+		{"parent-a", "parent-a", false},
+		{"parent-a", "unknown-child", false},
+	}
+	for _, tc := range cases {
+		got, err := store.IsDelegatedChildOf(tc.parent, tc.child)
+		if err != nil {
+			t.Fatalf("IsDelegatedChildOf(%q,%q): %v", tc.parent, tc.child, err)
+		}
+		if got != tc.want {
+			t.Errorf("IsDelegatedChildOf(%q,%q) = %v, want %v", tc.parent, tc.child, got, tc.want)
+		}
+	}
+	if _, err := store.IsDelegatedChildOf("", "child-a"); err == nil {
+		t.Fatal("expected empty parent ID to be rejected")
 	}
 }

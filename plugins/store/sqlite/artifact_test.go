@@ -265,6 +265,33 @@ func TestCaptureArtifactFromWorkspaceRejectsSymlinkEscape(t *testing.T) {
 	}
 }
 
+func TestCaptureArtifactFromWorkspaceRejectsSymlinkRoot(t *testing.T) {
+	s := openArtifactTestStore(t)
+	target := t.TempDir()
+	if err := os.WriteFile(filepath.Join(target, "secret.txt"), []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "workspace-link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlink creation unavailable: %v", err)
+	}
+
+	_, err := s.CaptureArtifactFromWorkspace(context.Background(), link+string(os.PathSeparator), ArtifactCapture{
+		WorkspaceID: "ws-rooted", RefID: "symlink-root-ref",
+		SourcePath: "secret.txt", FileName: "secret.txt", MaxBytes: 1024,
+	})
+	if err == nil || !strings.Contains(err.Error(), "must be a real directory") {
+		t.Fatalf("expected symlinked workspace root rejection, got %v", err)
+	}
+	var count int
+	if err := s.DB.QueryRow("SELECT COUNT(*) FROM artifact_refs").Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("rejected symlink root must not create refs, got %d", count)
+	}
+}
+
 func TestCaptureArtifactFromWorkspaceRejectsNonRegularFile(t *testing.T) {
 	s := openArtifactTestStore(t)
 	root := t.TempDir()
@@ -1182,5 +1209,53 @@ func TestEmptyArtifactArchiveImportExportRoundTrip(t *testing.T) {
 	}
 	if reimported != (ArtifactExportSummary{}) {
 		t.Fatalf("empty artifact second import summary = %+v, want zero records", reimported)
+	}
+}
+
+func TestCaptureArtifactFromChildExecutionRootRetainsWorkspaceOwnership(t *testing.T) {
+	s := openArtifactTestStore(t)
+	workspaceRoot := t.TempDir()
+	executionRoot := t.TempDir()
+	for _, root := range []string{workspaceRoot, executionRoot} {
+		if err := os.WriteFile(filepath.Join(root, "result.txt"), []byte("child result"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.JobStart("child-artifact-job", "child task", "ws-child-artifact", workspaceRoot); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetJobExecutionPath("child-artifact-job", executionRoot); err != nil {
+		t.Fatalf("assign child execution root: %v", err)
+	}
+
+	// The logical Workspace root is no longer an authorized capture root once
+	// this Job has a distinct physical execution_path.
+	_, err := s.CaptureArtifactFromWorkspace(context.Background(), workspaceRoot, ArtifactCapture{
+		WorkspaceID: "ws-child-artifact", RefID: "wrong-child-root-ref", JobID: "child-artifact-job",
+		SourcePath: "result.txt", FileName: "result.txt", MaxBytes: 1024,
+	})
+	if err == nil {
+		t.Fatal("expected capture from the parent Workspace root to be rejected")
+	}
+
+	ref, err := s.CaptureArtifactFromWorkspace(context.Background(), executionRoot, ArtifactCapture{
+		WorkspaceID: "ws-child-artifact", RefID: "child-result-ref", JobID: "child-artifact-job",
+		SourcePath: "result.txt", FileName: "result.txt", MaxBytes: 1024,
+	})
+	if err != nil {
+		t.Fatalf("capture from persisted Child execution root: %v", err)
+	}
+	if ref.WorkspaceID != "ws-child-artifact" || ref.JobID != "child-artifact-job" {
+		t.Fatalf("child Artifact lost logical Workspace/Job provenance: %+v", ref)
+	}
+
+	// Parent-side reads use the logical Workspace ID, not the Child's physical
+	// execution path, so the result can be inspected without sharing directories.
+	readRef, payload, err := s.ReadArtifact(context.Background(), "ws-child-artifact", ref.ID, 1024)
+	if err != nil {
+		t.Fatalf("read Child Artifact from logical Workspace: %v", err)
+	}
+	if readRef.SHA256 != ref.SHA256 || string(payload) != "child result" {
+		t.Fatalf("unexpected Child Artifact payload: ref=%+v payload=%q", readRef, payload)
 	}
 }
