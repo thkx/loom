@@ -131,10 +131,16 @@ func TestResumeDoesNotGiveDelegatedChildParentOnlyTool(t *testing.T) {
 	if _, err := store.CreateDelegationPlan("parent-job", "delegate-call", plan, map[string]string{"child-task": "child-job"}); err != nil {
 		t.Fatalf("persist delegation plan: %v", err)
 	}
+	if err := store.SetJobExecutionPath("child-job", filepath.Join(t.TempDir(), "child-workspace")); err != nil {
+		t.Fatalf("persist Child execution path: %v", err)
+	}
 	app := &App{
 		Host: host, Router: router.New(), Store: store, EventLog: store,
 		Gate:    perm.NewGate(perm.PersonalIdentity()),
 		JobLock: mustTestJobLock(t, dbPath),
+		BuildChildTools: func(context.Context, string, string, string) (map[string]*api.Tool, error) {
+			return map[string]*api.Tool{}, nil
+		},
 	}
 	parent, err := app.buildParentAgentFromJob(context.Background(), "parent-job")
 	if err != nil {
