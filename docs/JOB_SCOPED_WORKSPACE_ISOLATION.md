@@ -96,3 +96,9 @@ The first two formatting-only follow-ups did not pass the CI formatting gate; th
 - No full concurrent isolation E2E or full Artifact handoff E2E is present at this head. Keep both acceptance items open.
 - The production acceptance code validates direct-child ownership and active workspace, but pathguard/TOCTOU review and absolute source-root relocation/retention behavior remain open.
 - PR #128 remains Draft/Open/unmerged; no `main` changes were made.
+
+## Concurrent allocator coverage (2026-12-19)
+
+- Added `TestAllocateConcurrentChildrenGetIndependentWorkspaces`: four Child Job allocations are released concurrently against the same allocator and SQLite store; the test checks unique execution roots and verifies each Child's marker file is absent from every peer root.
+- This raises allocator-level concurrency coverage only. It does not execute the Orchestrator's concurrent delegation path or prove that Child tool/process access is confined from Parent/peer paths. The orchestration-level isolation acceptance remains open until a test drives real Child execution with scoped tools and checks attempted cross-root access.
+- Exact-head CI for this test commit is pending; no test result is claimed yet.
