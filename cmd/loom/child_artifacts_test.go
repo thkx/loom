@@ -240,7 +240,6 @@ func TestChildArtifactAcceptRejectsSymlinkedParentRoot(t *testing.T) {
 	}
 }
 
-
 func TestPublishAcceptedArtifactCrashBeforeLinkLeavesOnlyStagedTemp(t *testing.T) {
 	rootPath := t.TempDir()
 	root, err := openVerifiedDirectoryRoot(rootPath)
@@ -316,7 +315,6 @@ func TestPublishAcceptedArtifactCrashAfterLinkDoesNotOverwriteOnRetry(t *testing
 		t.Fatalf("retry changed previously published target = %q, %v", got, err)
 	}
 }
-
 
 func TestPublishAcceptedArtifactCancellationAfterStagingDoesNotPublish(t *testing.T) {
 	rootPath := t.TempDir()
