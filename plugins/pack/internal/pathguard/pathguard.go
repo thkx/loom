@@ -71,6 +71,8 @@ func within(root, path string) bool {
 // It is not filesystem confinement by itself: callers must perform the actual
 // operation through an opened os.Root. Root-relative operations anchor resolution
 // and prevent symlink traversal outside that root even if path components race.
+// os.Root does not prevent escape through mount points or bind mounts; deployment
+// mount topology remains part of the workspace trust boundary.
 // The empty string and dot refer to the workspace root (for directory listing).
 func CleanRelative(relPath string) (string, error) {
 	if relPath == "" || relPath == "." {
