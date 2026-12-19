@@ -95,6 +95,27 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 			},
 		}
 	}
+	if a.AcceptChildArtifact != nil {
+		extraTools["accept_child_artifact"] = &api.Tool{
+			Name: "accept_child_artifact",
+			Description: "Explicitly accept one direct Child artifact by copying its original bytes into the Parent workspace under a new filename. Existing files are never overwritten; choose a new target name if it already exists.",
+			Schema: `{"type":"object","properties":{"ref":{"type":"string"},"target_name":{"type":"string"}},"required":["ref","target_name"],"additionalProperties":false}`,
+			Idempotent: false, Irreversible: true, DefaultAction: api.Confirm, Declared: true,
+			Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
+				var input struct {
+					Ref string `json:"ref"`
+					TargetName string `json:"target_name"`
+				}
+				if err := json.Unmarshal(args, &input); err != nil {
+					return "", err
+				}
+				if strings.TrimSpace(input.Ref) == "" || strings.TrimSpace(input.TargetName) == "" {
+					return "", fmt.Errorf("artifact reference and target name are required")
+				}
+				return a.AcceptChildArtifact(ctx, input.Ref, input.TargetName)
+			},
+		}
+	}
 	return a.buildAgentWithExtraTools(agentName, sessionID, extraTools)
 }
 
