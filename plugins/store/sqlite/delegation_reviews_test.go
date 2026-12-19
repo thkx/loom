@@ -83,12 +83,12 @@ func TestRecordDelegationReviewRejectsUndeclaredCriterionAndSiblingArtifact(t *t
 		t.Fatal(err)
 	}
 	if _, err := store.RecordDelegationReview(context.Background(), "bad-criterion",
-		"parent-review", "call-review", "build", otherRef.ID,
+		"parent-review", "build", otherRef.ID,
 		"not declared", "accepted", "Evidence"); err == nil {
 		t.Fatal("expected undeclared criterion to be rejected")
 	}
 	if _, err := store.RecordDelegationReview(context.Background(), "sibling-ref",
-		"parent-review", "call-review", "build", otherRef.ID,
+		"parent-review", "build", otherRef.ID,
 		"binary exists", "accepted", "Evidence"); err == nil {
 		t.Fatal("expected sibling Child artifact to be rejected")
 	}
@@ -101,7 +101,7 @@ func TestRecordDelegationReviewRejectsUndeclaredCriterionAndSiblingArtifact(t *t
 		t.Fatal(err)
 	}
 	if _, err := store.RecordDelegationReview(context.Background(), "bad-outcome",
-		"parent-review", "call-review", "build", buildRef.ID,
+		"parent-review", "build", buildRef.ID,
 		"binary exists", "maybe", "Evidence"); err == nil {
 		t.Fatal("expected unsupported outcome to be rejected")
 	}
