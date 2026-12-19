@@ -3104,3 +3104,40 @@ Allocation-root follow-up: `ensurePrivateRoot` now syncs the allocation root's p
 - Remaining: runtime-level Artifact handoff E2E and crash-window injection; pathguard/TOCTOU review; absolute source-root relocation and retention/cleanup policy. Local executor remains non-sandboxed for arbitrary shell processes.
 - Feature documentation was refreshed on `design/job-scoped-worktree-boundary` in commit `a64f4e5d8c127247ad1d444ae5450842f1533435`. PR #128 remains Draft/Open/unmerged; no `main` merge.
 
+
+
+## 6.120 Child workspace Host Runtime workflow eligibility and exact-head acceptance (2026-12-19)
+
+PR #128 (`design/job-scoped-worktree-boundary`) now has exact-feature-head real Host Runtime evidence. This closes the missing Bubblewrap/Seatbelt automation gate for the current feature source tree, not the remaining Artifact handoff/product acceptance gates.
+
+### Workflow defect and correction
+
+The initial review found that `.github/workflows/executor-host-runtime.yml` listened only to PR base branches `main`, `fix/**`, `test/**`, and `feat/**`. PR #128 targets `integration/runtime-artifact-v1-stack`, so its target branch did not match. Standard CI could pass while the dedicated host-runtime workflow never ran for the feature.
+
+The workflow was corrected in three places:
+
+- PR #126 integration branch commit `1934c03689b125b50a74e46ed0669a0810e3d820` adds `integration/**` to PR branch filters.
+- PR #126 integration branch commit `02c15ab903ee81b9fae27e3a2c5d40b20855bbc4` explicitly checks out `github.event.pull_request.head.sha || github.sha`, avoiding reliance on a default merge/base ref.
+- PR #128 feature branch commit `2ee53b9a26cefaf025b1f2d538beb0fd184eb52e` adds `push` triggers for `design/**` and `integration/**`, includes the explicit head checkout, and ensures feature-branch pushes can run Host Runtime even if the base-branch PR event is stale.
+- PR #126's dedicated target branch `test/executor-host-runtime-acceptance` received the same explicit PR-head checkout correction in commit `d430dfb69f17d9468dbe6b5841d2e9ca55262a86`.
+
+The first #126 attempt exposed the checkout issue: macOS setup-go failed before Seatbelt execution because the checked-out tree had no `go.mod`. This was an infrastructure/setup failure, not a runtime test failure. The corrected #128 feature-push workflow then checked out the intended feature tree and ran both platform tests.
+
+### Exact evidence
+
+- PR #128 source/test head `43132974620498f96a9ec503ce0ecd84e4ccfee1`: Standard CI run `50439601063` SUCCESS. Formatting, Vet, race-enabled tests, command builds, Chromium browser E2E, and six Windows/Linux/macOS amd64/arm64 cross-builds passed; merge-tree audit skipped.
+- PR #128 feature code/workflow head `2ee53b9a26cefaf025b1f2d538beb0fd184eb52e`: Host Runtime run `50444205178` SUCCESS. Real Linux Bubblewrap and macOS Seatbelt descendant-process cancellation/isolation tests both passed. The three commits after `4313297` modify only workflow configuration and documentation, not Go source or tests.
+- PR #128 feature documentation records the same evidence in `docs/JOB_SCOPED_WORKSPACE_ISOLATION.md`.
+
+### Remaining #128 acceptance
+
+The host-runtime automation gap is closed for the current source tree. Still outstanding:
+
+1. One Orchestrator-runtime E2E covering actual Child `capture_artifact` tool execution -> durable report ref -> Parent direct-Child authorization/read -> explicit accept/reject.
+2. Deterministic injected crash-window tests around temporary-file staging, atomic publication, and the gap before returning the receipt. V1 remains create-only/fail-closed and does not claim idempotent retry or automatic stale-temp cleanup.
+3. Complete pathguard/TOCTOU review and operational policy for persisted absolute source roots, relocation, workspace retention, and cleanup.
+4. Final external Provider and multi-Agent product acceptance remains separate from deterministic test-provider coverage.
+
+Local executor remains a working-directory/tool boundary, not an OS sandbox. Unix-like directory sync ordering is implemented; equivalent Windows directory-entry crash durability is not claimed.
+
+PR #126, #128, and #112 remain Draft/Open/unmerged. No merge to `main` and no `main` modification occurred.
