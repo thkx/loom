@@ -194,3 +194,10 @@ The allocator now also syncs the allocation root's parent directory after ensuri
 - The publication helper retains the context-cancellation check immediately before publication. A dedicated regression test verifies cancellation prevents the final target from appearing and cleans the staged temporary file.
 - These checks validate the publication helper's crash windows and cancellation behavior; they do not establish a durable acceptance journal, idempotent retry, or automatic stale-temp cleanup. V1 remains fail-closed and requires manual digest reconciliation for an ambiguous post-publication interruption.
 - Earlier #128 head results are superseded; the two run IDs above are tied to the current exact source head. PR #128 remains Draft/Open/unmerged.
+
+
+## Pathguard security review boundary (2026-12-19)
+
+A follow-up review confirms that `plugins/pack/internal/pathguard.Resolve` validates a pathname using `EvalSymlinks` and then returns the string for a later filesystem operation. Because validation and use are separate, a concurrent process with permission to mutate workspace path components can create a symlink/component-swap TOCTOU window. Existing tests cover static lexical and symlink escapes, not a deterministic race. Treat this helper as best-effort path validation, not race-resistant confinement.
+
+The next security slice is to convert in-process file read/write/list/stat operations to descriptor/root-relative `os.Root` operations, add race-oriented regression coverage where deterministic testing is possible, and re-review the remaining command-execution path separately. Local shell execution remains outside the hostile-process security boundary; Bubblewrap/Seatbelt isolation is a distinct boundary. This finding is not resolved by the current green CI and the #128 security review remains open.
