@@ -284,8 +284,9 @@ func (e delegatedChildExecutor) RunChild(ctx context.Context, execution delegati
 		}
 		agent, err = a.buildAgentWithExtraTools(execution.Task.Agent, execution.ChildJobID, extraTools)
 	} else {
-		// Embedders may omit the host factory, but production CLI wires it before delegation is exposed.
-		agent, err = a.buildAgent(execution.Task.Agent, execution.ChildJobID)
+		// A delegated Child must never fall back to the Parent's globally rooted
+		// tools. Without a Job-scoped factory, fail closed before model execution.
+		return delegation.Report{}, fmt.Errorf("Child Job-scoped tool factory is required")
 	}
 	if err != nil {
 		return delegation.Report{}, err
