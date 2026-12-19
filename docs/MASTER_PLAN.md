@@ -4,7 +4,7 @@
 > Plan version: 1.0  
 > Last updated: 2026-12-19  
 > Repository: `thkx/loom`  
-> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `4dd3f3ffa247c093e99d85e178e8f2d306ec93a5` (PR #126; panic cleanup and provider-usage availability correction passed exact-head CI; context-aware usage persistence and per-Job cost projection are implemented with a formatting-only CI correction awaiting rerun).
+> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `2736ad4d326d2a7c249c967ec33cd36208e38db5` (PR #126; panic cleanup and provider-usage availability correction passed exact-head CI; context-aware usage persistence and per-Job cost projection have had formatting corrections and await exact-head CI).
 
 This document is the durable engineering roadmap for Loom. It is updated as work is verified. A checked item means its stated evidence and acceptance conditions have been met; implementation, passing CI, review, and product acceptance are tracked separately.
 
@@ -3529,3 +3529,8 @@ Verification status: the cumulative PR #126 head is `c0d11d7c0d3d3e9849ff548eefc
 ### §6.144 verification update — formatting correction (2026-12-19)
 
 The first CI attempt for cumulative head `c0d11d7c0d3d3e9849ff548eefc5bdf7347e21c6` stopped at the changed-Go-files gofmt gate. The job log identified one extra blank line before `TestDoEmitsContextAwareNormalizedUsage` in `plugins/llm/router/router_test.go`; the failure occurred before Vet, race tests, and command builds, and is not evidence of a compile or behavioral failure. The test file was corrected in `4dd3f3ffa247c093e99d85e178e8f2d306ec93a5` (`style(router): format context usage tests`). The corrected head's exact-head CI and Host Runtime results are pending; §6.144 remains unaccepted until they complete successfully.
+
+
+### §6.144 PR-diff formatting correction (2026-12-19)
+
+The push-event formatting check for `4dd3f3ffa247c093e99d85e178e8f2d306ec93a5` passed, but the PR-diff formatting check compared the full branch delta and found two additional gofmt differences: the initial Router struct field alignment and an extra blank line in `plugins/store/sqlite/usage_test.go`. Both were corrected in `92ebc1c0b60309672b3e0a4adf0a54b0855303fb` and `2736ad4d326d2a7c249c967ec33cd36208e38db5`. The new cumulative head is `2736ad4d326d2a7c249c967ec33cd36208e38db5`; its exact-head push/PR CI and Host Runtime results are pending. Do not treat the previous push-only gofmt pass as acceptance.
