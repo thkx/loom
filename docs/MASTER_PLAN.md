@@ -4,7 +4,7 @@
 > Plan version: 1.0  
 > Last updated: 2026-12-19  
 > Repository: `thkx/loom`  
-> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `6914716080d8a2fa38a9b74f198b03db14ac25c1` (PR #126; Router panic-reservation cleanup passed exact-head Standard CI and Host Runtime; provider-usage availability fix has corrected a formatting-only CI failure and is awaiting rerun).
+> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `c0d11d7c0d3d3e9849ff548eefc5bdf7347e21c6` (PR #126; panic cleanup and provider-usage availability correction passed exact-head CI; context-aware usage persistence and per-Job cost projection are implemented but awaiting exact-head CI).
 
 This document is the durable engineering roadmap for Loom. It is updated as work is verified. A checked item means its stated evidence and acceptance conditions have been met; implementation, passing CI, review, and product acceptance are tracked separately.
 
@@ -3488,3 +3488,39 @@ This change intentionally does not yet introduce the context-aware usage callbac
 ### §6.143 verification update — formatting correction (2026-12-19)
 
 The first push CI run for `7714d075e0ebd7b827cd1f6171ed7944ea99d6d7` failed only at the changed-Go-files gofmt check. The job log identified one extra blank line before the newly appended regression test; Vet, race tests, and command builds were skipped by the workflow after that formatting gate. The test file was corrected and committed as `6914716080d8a2fa38a9b74f198b03db14ac25c1` (`style(router): format usage regression tests`). A new push CI run `50486199733` was created for the corrected head and was pending at documentation time. Do not treat the usage-availability fix as accepted until the corrected exact-head CI and required Host Runtime checks finish successfully.
+
+
+### §6.142 acceptance update (2026-12-19)
+
+The panic-reservation cleanup was subsequently verified on the corrected exact head `eba18903944679104b0fc808e90bdedd4de54d68`: Standard CI and Executor Host Runtime acceptance completed successfully. This closes the formatting follow-up described above; the panic cleanup itself is accepted.
+
+### §6.143 acceptance update (2026-12-19)
+
+The formatting-corrected provider-usage availability change was verified on exact head `6914716080d8a2fa38a9b74f198b03db14ac25c1`: Push CI, PR CI, and Executor Host Runtime acceptance all completed successfully. The fix preserving valid provider-reported zero token counts is accepted.
+
+## 6.144 Context-aware usage persistence and Job-scoped cost projection (2026-12-19)
+
+A first implementation slice now connects successful Router calls to durable usage rows without treating process-wide budget counters as per-Job costs.
+
+Code changes on `integration/runtime-artifact-v1-stack`:
+
+- `88f07d2856825b3202dcfbb6f8ab1dab0dd93b22` — add `router.UsageRecord` and `OnUsageRecord(context.Context, UsageRecord)`; retain the legacy positional `OnUsage` callback for compatibility.
+- `84a1529b6201606079ce18b2dd48bfa7e901ede2` — expose usage observer failures as a trace attribute and through optional `OnUsageError`.
+- `aba31d318445d34596042883713889b0693125b6` — centralize usage normalization so live Router calls and deferred classifier accounting use the same provider-availability rule.
+- `5f8face0c4dad2b0f195302071c5620e2bd7d481` / `1498ce59fe2cc3f44ca766bb68585b9403788a01` — wire CLI usage persistence to the original call context's Job ID and persisted Job Agent identity; calls without a Job ID are deliberately not assigned to a guessed Job.
+- `ea70b8a9972d088401341f8f347cf1c0ab66161c` — make SQLite `RecordUsage` return insertion errors and derive `ts` and `day` from one timestamp.
+- `29974a481350075ac408bd2ddc2f741c05d1b06c` — add `JobUsageCost`, a sum over persisted usage rows for exactly one Job.
+- `db68b0624439f805e9e6e83047edb0aaf43a5eda` / `9835d32d7acb3f5a5956f08e764fe01397c64ff7` — have Parent and Child terminal lifecycle paths write their own persisted per-Job usage sum to `jobs.spent`, rather than copying the shared Router budget aggregate.
+- `3dd474293b14fcb38cf151e7f60a0a25fb37c1ea` / `1b4548b4054e77f84eafe971e5c44c5dc98e62b3` — defer successful intent-classifier fallback usage until the durable Job and Agent identity exist, then persist its normalized usage against that Job.
+- Regression tests cover context propagation, normalized values, estimated-usage metadata, non-fatal observer failures, SQLite insert errors, consistent timestamps, and per-Job sum isolation.
+
+Important semantics and remaining limits:
+
+1. Router observer persistence errors do not convert a successful provider response into a failed model call. The CLI reports them to stderr; Router also records a trace attribute. This avoids triggering an upper-layer retry that could make a second billable provider request.
+2. Calls with no Job ID are not written into a fabricated Job. The intent classifier's successful pre-Job exchange is instead accounted from its retained `ClassificationTrace` after `JobAgent(jobID)` can be resolved.
+3. Parent and Child `jobs.spent` now derive from their own persisted usage rows in the SQLite implementation. This is a persisted-usage projection, not a durable budget reservation or a guarantee against process crash between provider success and usage insertion.
+4. If usage insertion fails, the diagnostic is visible but the corresponding row is absent; therefore the persisted total may undercount. Durable pre-call attempt records and unknown-outcome reconciliation remain future work.
+5. The shared in-memory Router budget remains a process-wide admission guard. This change does not implement Parent objective budget enforcement, cross-Child reservation accounting, or restart recovery for budget reservations.
+6. The intent classifier fallback path and Router's nested bandit classifier are distinct. The former is now deferred and accounted from ClassificationTrace; the latter inherits the original Job context through Router.Do when invoked during a Job. Additional lifecycle acceptance tests are still required for ordinary RunTask, caller-assigned Job IDs, reserved Worker Jobs, direct responses, and non-Job calls.
+
+Verification status: the cumulative PR #126 head is `c0d11d7c0d3d3e9849ff548eefc5bdf7347e21c6`. Exact-head CI runs had not yet appeared when this entry was written. The implementation and tests are therefore **pending CI**, not accepted. Do not infer correctness from the earlier green head `6914716...`.
