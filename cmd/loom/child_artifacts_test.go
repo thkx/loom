@@ -240,7 +240,6 @@ func TestChildArtifactAcceptRejectsSymlinkedParentRoot(t *testing.T) {
 	}
 }
 
-
 func TestOpenVerifiedDirectoryRootRejectsSymlinkWithTrailingSeparator(t *testing.T) {
 	base := t.TempDir()
 	target := filepath.Join(base, "target")
