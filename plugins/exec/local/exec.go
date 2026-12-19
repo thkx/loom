@@ -106,7 +106,8 @@ func (e *Executor) resolveDir(dir string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("解析工作目录绝对路径失败: %w", err)
 	}
-	if resolved != rootClean && !strings.HasPrefix(resolved, rootClean+string(filepath.Separator)) {
+	rel, err := filepath.Rel(rootClean, resolved)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return "", fmt.Errorf("dir 通过符号链接跳出了 Root 范围: %s", dir)
 	}
 	clean = resolved
