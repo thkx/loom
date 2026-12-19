@@ -276,7 +276,7 @@ func TestCaptureArtifactFromWorkspaceRejectsSymlinkRoot(t *testing.T) {
 		t.Skipf("symlink creation unavailable: %v", err)
 	}
 
-	_, err := s.CaptureArtifactFromWorkspace(context.Background(), link, ArtifactCapture{
+	_, err := s.CaptureArtifactFromWorkspace(context.Background(), link+string(os.PathSeparator), ArtifactCapture{
 		WorkspaceID: "ws-rooted", RefID: "symlink-root-ref",
 		SourcePath: "secret.txt", FileName: "secret.txt", MaxBytes: 1024,
 	})
