@@ -336,3 +336,47 @@ func TestDoEstimatesUsageWhenProviderCountersAreUnavailable(t *testing.T) {
 		t.Fatalf("expected estimated input and output usage to be positive, got input=%d output=%d", gotIn, gotOut)
 	}
 }
+
+
+func TestDoEmitsContextAwareNormalizedUsage(t *testing.T) {
+	r := newTestRouter(t, func(ctx context.Context, key, model string, req api.Request) (*api.Response, error) {
+		return &api.Response{Content: "ok", Usage: api.Usage{Prompt: 12, Completion: 7, TokenUsageAvailable: true}}, nil
+	})
+	ctx := api.WithJobID(context.Background(), "job-usage-1")
+	var got UsageRecord
+	var gotJob string
+	r.OnUsageRecord = func(callCtx context.Context, record UsageRecord) error {
+		got, gotJob = record, api.JobIDFrom(callCtx)
+		return nil
+	}
+	if _, err := r.Do(ctx, api.Request{Route: "default"}); err != nil {
+		t.Fatalf("Do failed: %v", err)
+	}
+	if gotJob != "job-usage-1" {
+		t.Fatalf("expected original Job ID in usage callback context, got %q", gotJob)
+	}
+	if got.Route != "default" || got.Model != "m1" || got.InputTokens != 12 || got.OutputTokens != 7 || got.CostUSD <= 0 || got.Estimated {
+		t.Fatalf("unexpected normalized usage record: %+v", got)
+	}
+}
+
+func TestDoReportsUsageObserverErrorWithoutFailingSuccessfulCall(t *testing.T) {
+	observerErr := errors.New("usage persistence unavailable")
+	r := newTestRouter(t, func(ctx context.Context, key, model string, req api.Request) (*api.Response, error) {
+		return &api.Response{Content: "provider succeeded", Usage: api.Usage{TokenUsageAvailable: true}}, nil
+	})
+	var reported error
+	r.OnUsageRecord = func(context.Context, UsageRecord) error { return observerErr }
+	r.OnUsageError = func(_ context.Context, err error) { reported = err }
+
+	resp, err := r.Do(api.WithJobID(context.Background(), "job-usage-2"), api.Request{Route: "default"})
+	if err != nil {
+		t.Fatalf("usage observer failure must not fail a successful provider call: %v", err)
+	}
+	if resp == nil || resp.Content != "provider succeeded" {
+		t.Fatalf("expected successful provider response to be preserved, got %+v", resp)
+	}
+	if !errors.Is(reported, observerErr) {
+		t.Fatalf("expected observer error to be reported, got %v", reported)
+	}
+}
