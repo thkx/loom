@@ -3141,3 +3141,18 @@ The host-runtime automation gap is closed for the current source tree. Still out
 Local executor remains a working-directory/tool boundary, not an OS sandbox. Unix-like directory sync ordering is implemented; equivalent Windows directory-entry crash durability is not claimed.
 
 PR #126, #128, and #112 remain Draft/Open/unmerged. No merge to `main` and no `main` modification occurred.
+
+
+## 6.121 Artifact workspace-root hardening and exact-head CI completion (2026-12-19)
+
+This entry supersedes the older #128 head and validation status recorded above.
+
+- PR #128 current source/test head `2193153c158a26137ec5d7da78e1f5f787085312`.
+- Exact-head Standard CI run `50444553287`: **SUCCESS**. Formatting, Vet, race-enabled tests, command builds, Chromium browser E2E, and all six Windows/Linux/macOS amd64/arm64 cross-builds passed. Merge-tree audit skipped.
+- Exact-head Host Runtime run `50444553279`: **SUCCESS**. Linux Bubblewrap and macOS Seatbelt real descendant-process isolation/cancellation tests both passed.
+- Artifact capture now rejects a final-component symlink root and compares Lstat identity with the opened `os.Root`. Persisted Job root ownership uses Lstat and rejects a final-component symlink before identity comparison.
+- Parent acceptance uses `openVerifiedDirectoryRoot` to reject a final-component symlink and verify the opened directory identity before publishing. Regression tests cover capture-root and Parent-acceptance-root symlinks.
+- Scope clarification: this hardening checks the final root path component; it does not claim every ancestor component of an absolute path is symlink-free. Ancestor-path assumptions remain in the pathguard review.
+- Remaining #128 work is unchanged in substance: one real Orchestrator-runtime capture -> durable report -> Parent read -> accept/reject E2E; deterministic publication crash-window injection; broader pathguard/TOCTOU review; source-root relocation and retention/cleanup policy.
+- Local executor remains a working-directory/tool boundary, not an OS sandbox. Unix-like directory-entry sync is implemented; equivalent Windows crash durability is not claimed.
+- PR #128 remains Draft/Open/unmerged. No merge to `main` and no `main` modification occurred.
