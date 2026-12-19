@@ -101,6 +101,18 @@ CREATE TABLE IF NOT EXISTS delegation_tasks (
 );
 CREATE INDEX IF NOT EXISTS idx_delegation_tasks_parent
   ON delegation_tasks(parent_job, created_at, ordinal);
+CREATE TABLE IF NOT EXISTS delegation_reviews (
+  id TEXT PRIMARY KEY,
+  parent_job TEXT NOT NULL, tool_call_id TEXT NOT NULL, task_id TEXT NOT NULL,
+  child_job TEXT NOT NULL, artifact_ref TEXT NOT NULL, artifact_sha256 TEXT NOT NULL,
+  criterion TEXT NOT NULL, outcome TEXT NOT NULL
+    CHECK (outcome IN ('accepted', 'rejected', 'needs_work')),
+  evidence TEXT NOT NULL, created_at INTEGER NOT NULL,
+  FOREIGN KEY (parent_job, tool_call_id, task_id)
+    REFERENCES delegation_tasks(parent_job, tool_call_id, task_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_delegation_reviews_task
+  ON delegation_reviews(parent_job, tool_call_id, task_id, created_at);
 
 -- policy_state：任意插件要跨进程重启保留的学习状态（比如 LinUCB 的岭回归参数），
 -- 按名字存一份 JSON。version 变了说明状态的含义或维度变了，旧状态要当作不兼容丢弃
