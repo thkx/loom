@@ -77,7 +77,6 @@ func TestToolsAreFreshAndBoundToPackRootAndExec(t *testing.T) {
 	}
 }
 
-
 func TestFileToolsRejectSymlinkEscapeThroughRootOperations(t *testing.T) {
 	root, outside := t.TempDir(), t.TempDir()
 	secret := filepath.Join(outside, "secret.txt")
