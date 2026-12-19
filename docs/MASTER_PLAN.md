@@ -3056,3 +3056,12 @@ Remaining #128 gates: concurrent orchestrator-level isolation E2E; full Artifact
 ## PR #128 concurrent scoped-tool isolation slice (2026-12-19)
 
 Added `TestConcurrentJobScopedToolsKeepChildFilesAndListingsDisjoint` (`db62cee`) in `cmd/loom/main_test.go`. It concurrently runs two independently scoped Child tool sets, verifies Parent/peer files are not listed or read through relative traversal, and checks each write stays inside its own Child root. This closes a missing concurrent tool-binding test layer, but does not exercise the Orchestrator scheduler or real `RunChild`; full concurrent delegation E2E remains open. The new code head's exact CI has not yet been confirmed. The prior run `50425891700` was for the earlier documentation head and had macOS arm64 cancelled, so it must not be reused as proof.
+
+
+## PR #128 Orchestrator-level concurrent Child isolation acceptance (2026-12-19)
+
+PR #128 added `TestDelegatedChildrenExecuteConcurrentlyInDisjointWorkspaces` in `plugins/orchestrate/loop/app_delegation_workspace_e2e_test.go`. The test drives the real App/delegation runtime with two Child AgentDefs and concurrently executing Child Jobs, each assigned a distinct persisted execution path and injected scoped read/write tools. A barrier forces overlapping writes; assertions verify per-Child write isolation and denial of Parent/peer secret-path probes without marker mutation.
+
+Exact-head Standard CI run `50431464771` on code SHA `e94d4373d75e2d23a7694a6077786200fab0f856` passed all eight executed jobs: Go formatting, Vet, race-enabled tests, command builds, Chromium browser E2E, and six OS/architecture cross-builds. Merge-tree audit was skipped. This closes the previously missing Orchestrator-level concurrent Child isolation test layer. The test uses injected scoped tools; production CLI Code/Files root binding is separately covered by the concurrent scoped-tool test. Local executor remains outside the OS sandbox boundary.
+
+Remaining #128 acceptance: complete Child capture -> durable report ref -> Parent direct-child authorization/read -> explicit accept/reject E2E, including no-overwrite and restart/failure; accepted-file parent-directory durability; pathguard/TOCTOU; source-root relocation and retention. No dedicated Executor Host Runtime workflow ran for this exact code head, so no new Bubblewrap/Seatbelt result is claimed. PR #128 remains Draft/Open/unmerged; PR #126 and `main` remain untouched.
