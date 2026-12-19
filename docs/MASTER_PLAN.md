@@ -3311,3 +3311,15 @@ Cross-process tests cover recovery after Child report persistence but failed Par
 Next design gate: if native incremental replanning is introduced, preserve immutable invocation history and Child identities, persist each new plan revision before launch, enforce cumulative Parent-level budget and permission checks, and expose prior reports/artifacts as evidence. Unknown external side effects remain blocked pending explicit reconciliation. No production code was changed in this review.
 
 Documentation update commit: `392ea8064f204bdd6c63457628c67563529d7509` on `docs/loom-master-plan`. Exact-head CI for the resulting docs branch commit is required before calling this documentation update validated. PR #112/#126/#128 remain Draft/Open/unmerged; `main` is untouched.
+
+
+## 6.134 Delegation depth and cumulative-budget boundary review (2026-12-19)
+
+A focused follow-up inspected the delegation contract, runtime policy, App tool construction, and SQLite persistence at code head `f994af785ec9e63ab64aa346607a58b60c7a9e17`:
+
+- Delegation is structurally **one level deep** today. `buildParentAgent` adds `delegate_tasks` to the top-level Parent; delegated Children are constructed through `buildAgentWithExtraTools` / `buildAgent`, not `buildParentAgent`, so they do not inherit the delegation capability. Do not describe recursive Child→Grandchild delegation as implemented.
+- `RuntimePolicy.MaxTasks` and `MaxConcurrent` constrain one tool-call invocation. The App defaults are 16 tasks and 4 concurrent Children. They do not cap the sum of tasks across repeated `delegate_tasks` calls made by the same Parent Job.
+- The durable execution record carries `ParentJobID` and `ToolCallID`; SQLite stores each invocation under that pair and preserves stable Child Job IDs. This is sufficient to recover an individual invocation, but it is not a durable objective-level budget/lineage ledger across multiple invocations.
+- The contract contains `Task.BudgetUSD`, but validation rejects positive per-task budgets because enforcement is not implemented. There is no cumulative token/cost ceiling in the delegation runtime contract reviewed here.
+
+This is an explicit product capability boundary, not a CI failure. Keep the current one-level behavior and per-invocation limits honest. Before enabling recursive delegation or claiming objective-wide resource control, design and test a durable Parent-objective execution scope with ancestry/depth, cumulative task/token/cost accounting, and restart-safe enforcement. Do not add a guessed limit without a coherent persisted accounting boundary. No production code changed in this review.
