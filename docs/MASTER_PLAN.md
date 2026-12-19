@@ -3033,3 +3033,10 @@ Fresh review confirms two important acceptance gaps remain: (1) no concurrent or
 Accepted-file publication uses `os.OpenRoot`, `O_EXCL`, and file `Sync`, but does not sync the containing directory; crash durability of the directory entry remains unproven. Pathguard/TOCTOU and absolute source-root relocation/retention also remain open.
 
 Feature document `docs/JOB_SCOPED_WORKSPACE_ISOLATION.md` now records the exact-head CI evidence and current limitations. Keep #128 Draft/Open/unmerged. Standard CI success is not feature acceptance or security sign-off; Local executor is not an OS sandbox. No code PR was merged and `main` remains unchanged.
+## PR #128 concurrent allocator test follow-up (2026-12-19)
+
+Added `TestAllocateConcurrentChildrenGetIndependentWorkspaces` (`bd0f8a8`) to exercise four concurrent Child workspace allocations through a shared allocator and SQLite store, checking unique roots and peer marker-file absence. Feature documentation was updated in `9babb97`.
+
+Boundary: this is allocator-level concurrency coverage only. It does not yet prove Orchestrator-level Child execution or tool/process isolation from Parent and peer roots. The latest exact-head CI result is not available for the new test commit; run `50423602844` passed only the preceding `66df8ca` head. Do not report the new test as validated.
+
+Still open: concurrent orchestration isolation E2E; full Child Artifact handoff E2E; parent-directory durability; pathguard/TOCTOU; source-root relocation/retention.
