@@ -910,17 +910,30 @@ func (a *App) buildAgentWithExtraTools(agentName, sessionID string, extraTools m
 		if strings.TrimSpace(name) == "" || tool == nil {
 			return nil, fmt.Errorf("invocation-scoped tool name and implementation are required")
 		}
-		if _, exists := a.Host.Slots.Get(api.SlotTool, name); exists {
-			return nil, fmt.Errorf("invocation-scoped tool %q conflicts with a globally registered tool", name)
-		}
 		if tool.Name != name {
 			return nil, fmt.Errorf("invocation-scoped tool key %q does not match implementation name %q", name, tool.Name)
 		}
-		if _, exists := tools[name]; exists {
-			return nil, fmt.Errorf("invocation-scoped tool %q conflicts with an AgentDef tool", name)
+		if globalRaw, exists := a.Host.Slots.Get(api.SlotTool, name); exists {
+			global := globalRaw.(*api.Tool)
+			if _, assigned := tools[name]; !assigned {
+				return nil, fmt.Errorf("invocation-scoped tool %q conflicts with a globally registered tool not allowlisted for Agent %q", name, agentName)
+			}
+			if !sameToolSecurityContract(global, tool) {
+				return nil, fmt.Errorf("invocation-scoped tool %q changes the security contract of its globally registered implementation", name)
+			}
+			// Only replace an explicitly allowlisted implementation while keeping
+			// its schema and execution policy unchanged. Job-scoped packs can then
+			// bind a different workspace without changing the Agent's authority.
+			tools[name] = tool
+		} else {
+			if _, exists := tools[name]; exists {
+				return nil, fmt.Errorf("invocation-scoped tool %q conflicts with an AgentDef tool", name)
+			}
+			tools[name] = tool
+			if !containsToolName(def.Tools, name) {
+				def.Tools = append(def.Tools, name)
+			}
 		}
-		tools[name] = tool
-		def.Tools = append(def.Tools, name)
 		a.registerToolOwner(tool)
 	}
 	var approver api.Approver
@@ -933,6 +946,28 @@ func (a *App) buildAgentWithExtraTools(agentName, sessionID string, extraTools m
 	}
 	return &session.Agent{Def: def, Call: a.Router.Do, Tools: tools, Gate: a.Gate, Hooks: a.Host.Hooks,
 		Approver: approver, Log: log, MaxConcurrentTools: a.MaxConcurrentTools}, nil
+}
+
+func containsToolName(names []string, target string) bool {
+	for _, name := range names {
+		if name == target {
+			return true
+		}
+	}
+	return false
+}
+
+// sameToolSecurityContract prevents a Job-scoped implementation from changing
+// the authority or replay semantics of a globally registered, allowlisted tool.
+func sameToolSecurityContract(a, b *api.Tool) bool {
+	return a != nil && b != nil &&
+		a.Name == b.Name &&
+		a.Schema == b.Schema &&
+		a.Irreversible == b.Irreversible &&
+		a.Idempotent == b.Idempotent &&
+		a.DefaultAction == b.DefaultAction &&
+		a.Declared == b.Declared &&
+		a.ReadOnly == b.ReadOnly
 }
 
 // registerToolOwner 把工具自己声明的默认策略注册进权限网关（文档第 3.4 节"工具所属的包先判定"）。
