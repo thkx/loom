@@ -696,7 +696,7 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 					Fn: func(toolCtx context.Context, args json.RawMessage) (string, error) {
 						var input struct {
 							Path string `json:"path"`
-					}
+						}
 						if err := json.Unmarshal(args, &input); err != nil {
 							return "", err
 						}
