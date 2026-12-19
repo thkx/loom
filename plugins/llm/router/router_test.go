@@ -292,3 +292,48 @@ func TestDoReleasesBudgetReservationWhenProviderPanics(t *testing.T) {
 		t.Fatalf("expected panic not to be charged as a completed model call, spent = %v", got)
 	}
 }
+
+
+func TestDoPreservesProviderReportedZeroUsage(t *testing.T) {
+	var gotIn, gotOut int
+	var gotCost float64
+	r := newTestRouter(t, func(ctx context.Context, key, model string, req api.Request) (*api.Response, error) {
+		return &api.Response{
+			Content: "a response whose length would produce estimated tokens",
+			Usage:   api.Usage{TokenUsageAvailable: true},
+		}, nil
+	})
+	r.OnUsage = func(route, model string, in, out int, cost float64) {
+		gotIn, gotOut, gotCost = in, out, cost
+	}
+
+	if _, err := r.Do(context.Background(), api.Request{Route: "default", Messages: []api.Message{
+		{Role: "user", Content: "a sufficiently long request to make token estimation nonzero"},
+	}}); err != nil {
+		t.Fatalf("Do failed: %v", err)
+	}
+	if gotIn != 0 || gotOut != 0 || gotCost != 0 {
+		t.Fatalf("expected provider-reported zero usage to be preserved, got input=%d output=%d cost=%f", gotIn, gotOut, gotCost)
+	}
+}
+
+func TestDoEstimatesUsageWhenProviderCountersAreUnavailable(t *testing.T) {
+	var gotIn, gotOut int
+	r := newTestRouter(t, func(ctx context.Context, key, model string, req api.Request) (*api.Response, error) {
+		return &api.Response{
+			Content: "a response with enough content to produce a nonzero estimated output token count",
+		}, nil
+	})
+	r.OnUsage = func(route, model string, in, out int, cost float64) {
+		gotIn, gotOut = in, out
+	}
+
+	if _, err := r.Do(context.Background(), api.Request{Route: "default", Messages: []api.Message{
+		{Role: "user", Content: "a sufficiently long request to make estimated input tokens nonzero"},
+	}}); err != nil {
+		t.Fatalf("Do failed: %v", err)
+	}
+	if gotIn <= 0 || gotOut <= 0 {
+		t.Fatalf("expected estimated input and output usage to be positive, got input=%d output=%d", gotIn, gotOut)
+	}
+}
