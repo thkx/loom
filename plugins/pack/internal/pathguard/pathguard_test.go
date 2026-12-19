@@ -115,3 +115,19 @@ func TestOpenVerifiedRootRejectsSymlinkRoot(t *testing.T) {
 		t.Fatal("expected symlinked workspace root to be rejected")
 	}
 }
+
+func TestOpenVerifiedRootRejectsSymlinkRootWithTrailingSeparator(t *testing.T) {
+	parent := t.TempDir()
+	target := filepath.Join(parent, "target")
+	if err := os.Mkdir(target, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(parent, "workspace-link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	withSeparator := link + string(os.PathSeparator)
+	if _, err := OpenVerifiedRoot(withSeparator); err == nil {
+		t.Fatal("expected symlinked workspace root with trailing separator to be rejected")
+	}
+}
