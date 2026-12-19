@@ -100,6 +100,30 @@ func TestAllocateReadyWorkspacePreservesChildChanges(t *testing.T) {
 	}
 }
 
+func TestAllocateRejectsDifferentSourceRootForExistingAssignment(t *testing.T) {
+	allocator, _, source, parent := newAllocatorFixture(t)
+	if _, err := allocator.Allocate(context.Background(), "child-job", source); err != nil {
+		t.Fatal(err)
+	}
+
+	other := filepath.Join(parent, "other-source")
+	if err := os.Mkdir(other, 0700); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, other, "init")
+	runGit(t, other, "config", "user.email", "loom-test@example.invalid")
+	runGit(t, other, "config", "user.name", "Loom Test")
+	if err := os.WriteFile(filepath.Join(other, "README.md"), []byte("different source\\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, other, "add", "README.md")
+	runGit(t, other, "commit", "-m", "different baseline")
+
+	if _, err := allocator.Allocate(context.Background(), "child-job", other); err == nil || !strings.Contains(err.Error(), "source root does not match") {
+		t.Fatalf("Allocate() error = %v, want persisted source-root mismatch", err)
+	}
+}
+
 func TestAllocateFailsClosedWhenReadyWorkspaceIsMissing(t *testing.T) {
 	allocator, _, source, _ := newAllocatorFixture(t)
 	path, err := allocator.Allocate(context.Background(), "child-job", source)
