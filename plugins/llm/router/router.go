@@ -311,6 +311,10 @@ func (r *Router) Do(ctx context.Context, req api.Request) (resp *api.Response, e
 			}
 			commit = c
 		}
+		// Release the reservation on every non-success exit, including a provider
+		// panic. The once-only settlement below makes this a no-op after success
+		// or an ordinary provider error.
+		defer commit(0)
 		resp, err := r.callModel(ctx, alias, spec.Name, chat, pool, req)
 		if err == nil {
 			in, out := resp.Usage.Prompt, resp.Usage.Completion
