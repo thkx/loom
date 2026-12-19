@@ -287,3 +287,16 @@ PR #128 was synchronized with #126 head `fb146a0...` in two-parent commit `6af91
 Added `TestReplayDelegationRuntimeReconciliationPreservesExactToolResult` to cover the second provenance branch: a `resolved_by=delegation_runtime` reconciliation must replay the exact structured result reconstructed from durable Child Job outcomes. Integration commit: `74d0812a84c26de8b590fa9269969583afaa6d87`. PR #126 exact-head Standard CI `50467921743` and Host Runtime `50467921765` are queued; the previous head's checks are not reused.
 
 PR #128 has been synchronized with this integration head in two-parent commit `661ad8f7baab2f13abf4859c1841f687861bb6c5`; the new replay regression test is carried into the Child-workspace branch. Compare reports `behind_by=0` and GitHub reports `mergeable=true`. Current exact-head Standard CI `50467939507` is pending and Host Runtime `50467939509` is running. No prior-head result is claimed for this SHA.
+
+
+## Exact-head validation superseding earlier pending notes — 2026-12-19
+
+The current PR #128 head is `9fcb20a33eb2c98acce9c98f641f77249d50e8ee`. Its exact-head Standard CI run `50468679142` completed **SUCCESS**, and Executor Host Runtime run `50468679134` completed **SUCCESS**. The Standard CI run includes formatting, Vet, race-enabled Go tests, command builds, Chromium browser E2E, six configured cross-builds, and the applicable PR #128 integration merge-tree audit. Host Runtime passed the configured Linux Bubblewrap and macOS Seatbelt acceptance jobs.
+
+The current integration base candidate, PR #126 head `52ee9c5ed5bf923f7eb8d25e09f7da2643ff277e`, independently passed Standard CI run `50468648320` and Host Runtime run `50468648335`. PR #128 is synchronized with that integration head; the exact feature-head workflows above validate the combined tree rather than relying on the base branch's checks.
+
+The current EventLog replay guard additionally requires a durable started tool identity of `delegate_tasks` before accepting `resolved_by=delegation_runtime`. Cross-tool misuse is covered by a regression test and included in the green exact-head race suite.
+
+This closes the pending exact-head automation gate recorded in earlier sections. It does **not** close the separate operational/security review items: Local shell is not an OS sandbox; ancestor path and mount/bind-mount topology remain trust assumptions; absolute-root relocation is unsupported; Workspace Purge does not physically remove Child directories; Artifact publication recovery is fail-closed rather than automatically idempotent; and Windows directory-entry crash durability is not claimed. No physical cleanup or relocation implementation is implied by this validation update.
+
+PR #128 remains Draft/Open/unmerged. PR #126 and documentation PR #112 remain Draft/Open/unmerged. No merge or `main` modification occurred.
