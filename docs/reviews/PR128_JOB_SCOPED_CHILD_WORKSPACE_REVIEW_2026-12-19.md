@@ -1,0 +1,58 @@
+# PR #128 Job-Scoped Child Workspace — implementation review
+
+Date: 2026-12-19  
+PR: [#128](https://github.com/thkx/loom/pull/128)  
+Branch: `design/job-scoped-worktree-boundary`  
+Reviewed head: `5283c01ca9cbc8fbe82b6d7cfec1f3725cb6e564`  
+Base: `integration/runtime-artifact-v1-stack` at `b39ff2a5fe654c367a01ce8d3c1f4b158c6c297c`
+
+## Status
+
+The implementation is materially beyond the earlier design note. Job-scoped allocation is wired into the production CLI's Child tool factory; the old statement that Child execution still uses globally registered tools is obsolete. The design note on the feature branch has been rewritten to reflect the current implementation and its remaining acceptance gaps.
+
+This review is a source/test/CI evidence reconciliation, not a merge approval or full security sign-off. PR #128 remains Draft/Open/unmerged.
+
+## Implemented slices
+
+- Durable `jobs.execution_path` and `job_workspace_snapshots` schema, additive migration, immutable/idempotent assignment, and pending/ready allocation state.
+- Committed Git tree snapshot without `.git`, with source identity, bounded manifest, unsafe-entry rejection, and materialized snapshot verification.
+- Child workspace allocator with staged publication, pending recovery, preservation of post-allocation edits, and fail-closed behavior for missing ready roots.
+- Production CLI `BuildChildTools` integration: allocate first, construct fresh executor + Code/Files tool closures at the Child root, and retain the configured executor/sandbox mode.
+- Child resume requires the persisted isolated workspace instead of falling back to the Parent root.
+- Child Artifact capture from the persisted execution root, Child Artifact collection into the delegation report, direct-Child authorization for Parent reads/acceptance, and explicit no-overwrite acceptance into the Parent execution root.
+- Browser dynamic-delegation setup now creates a clean committed Git source tree.
+
+## Test inventory
+
+- Snapshot: creation, source HEAD pinning, clean-tree requirement, exact Git root, symlink/submodule/LFS rejection, resource limits, path safety/alias handling, manifest checks, and materialized-tree verification.
+- Allocator: ready publication, pending recovery, interrupted staging, Child edit preservation, missing-ready fail-closed, dirty-source rejection, symlink root rejection, and distinct roots for two allocated Children.
+- Store: execution-path immutability/idempotency, restart persistence, legacy migration, snapshot identity/manifest checks, concurrent same-assignment, and direct Parent/Child relationship checks.
+- Tool wiring: executor configuration preservation, unknown executor rejection, Code/Files root binding, fresh tool instances, and Child Resume workspace requirement.
+- Artifact: Child-root capture ownership and Child Artifact collector success/failure/no-collector behavior.
+- Cross-process delegation tests cover durable Job identity and unknown-tool-outcome reconciliation/resume; they do not constitute end-to-end proof of workspace isolation or Artifact acceptance.
+
+## Exact-head CI
+
+Workflow run `50418792715`, head `5283c01`:
+- Browser E2E: success.
+- Six configured cross-builds: success.
+- Go checks: failed at gofmt gate for `cmd/loom/main.go`, `plugins/orchestrate/loop/app_delegation.go`, and `plugins/store/sqlite/delegations.go`.
+- Vet/race/command-build gates were not reached after formatting failed.
+- Merge-tree audit was skipped.
+- No exact-head Host Runtime success is recorded in this review.
+
+The failure is a formatting gate, not evidence of a behavioral test failure. It still makes the exact head non-green.
+
+## Acceptance gaps / risks
+
+1. Add orchestration-level concurrent two-Child isolation tests covering Parent and peer read/write boundaries; current allocator test only proves independent allocated directories.
+2. Add full Child Artifact handoff tests: capture, report ref, Parent direct-child authorization, read, explicit accept/reject, no-overwrite, and restart/failure behavior.
+3. Re-run exact-head Standard CI and Host Runtime after formatting correction; never carry over prior-head evidence.
+4. Verify allocator/recovery lock ownership in the real execution path and test process interruption at every persistence/filesystem boundary.
+5. Review parent-directory durability for accepted Artifact publication and the remaining `pathguard` TOCTOU exposure.
+6. Treat Local executor as a working-directory convention, not an OS sandbox; shell access can escape the Child root. Stronger confinement depends on the selected OS/container sandbox.
+7. Review persisted absolute source-root path behavior on relocation and define safe cleanup/retention separately.
+
+## Decision
+
+Keep PR #128 open and unmerged. Fix formatting first, then require exact-head CI/Host Runtime, concurrent Child isolation, and complete Artifact handoff acceptance before calling this feature complete. Do not broaden scope into Git Worktrees, recursive delegation, or unrelated memory/vector infrastructure.
