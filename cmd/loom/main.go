@@ -49,6 +49,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"github.com/thkx/loom/internal/jobworkspace"
 	"github.com/thkx/loom/kernel/api"
@@ -736,6 +737,30 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 				artifacts = append(artifacts, delegation.Artifact{Kind: "file", Ref: hit.Ref.ID})
 			}
 			return artifacts, nil
+		},
+		ReadChildArtifact: func(ctx context.Context, refID string) (string, error) {
+			ref, payload, err := st.ReadArtifact(ctx, workspaceID, refID, 128<<10)
+			if err != nil {
+				return "", err
+			}
+			if ref.JobID == "" {
+				return "", fmt.Errorf("artifact %s is not associated with a Job", refID)
+			}
+			if !utf8.Valid(payload) {
+				return "", fmt.Errorf("artifact %s is not UTF-8 text and cannot be inspected with the text reader", refID)
+			}
+			result, err := json.Marshal(struct {
+				RefID string `json:"ref_id"`
+				JobID string `json:"job_id"`
+				FileName string `json:"file_name"`
+				SourcePath string `json:"source_path"`
+				SHA256 string `json:"sha256"`
+				Content string `json:"content"`
+			}{ref.ID, ref.JobID, ref.FileName, ref.SourcePath, ref.SHA256, string(payload)})
+			if err != nil {
+				return "", err
+			}
+			return string(result), nil
 		},
 		// EventLog 默认开启（docs/SESSION_LOG.md 第4节第6步的建议：会话日志承担 resume
 		// 恢复步骤内部历史这个核心功能，不该默认关闭）。st 是 *sqlite.Store，隐式满足
