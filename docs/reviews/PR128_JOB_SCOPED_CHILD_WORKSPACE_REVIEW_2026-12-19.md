@@ -100,3 +100,6 @@ PR #128 adds `TestAllocateConcurrentChildrenGetIndependentWorkspaces` in commit 
 This is allocator-level concurrency coverage, not the required Orchestrator-level concurrent execution/tool-boundary acceptance. No CI run was found for the new code commit at review time; the preceding run `50423602844` passed on `66df8ca`, before the test was added. Treat the new test as unvalidated until exact-head CI executes.
 
 Remaining: real concurrent Parent/two-Child tool/process isolation E2E; full Artifact capture/report/Parent-read/explicit-accept/reject E2E; directory-entry durability; pathguard/TOCTOU; source-root relocation and retention policy.
+## Allocator test formatting correction
+
+CI run `50424063449` for PR #128 head `9babb97` failed the changed-Go-file gofmt gate on `internal/jobworkspace/allocator_test.go`; the emitted diff identified only import ordering and an extra blank line. Commit `ea4d62e63eda8a3f646e6b8e64116e90698658e1` applies that exact correction. No check run is currently attached to `ea4d62e`, so Vet/race/build and test behavior remain unverified for the new test. Feature docs were updated in `347d396`.
