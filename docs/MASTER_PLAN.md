@@ -3156,3 +3156,15 @@ This entry supersedes the older #128 head and validation status recorded above.
 - Remaining #128 work is unchanged in substance: one real Orchestrator-runtime capture -> durable report -> Parent read -> accept/reject E2E; deterministic publication crash-window injection; broader pathguard/TOCTOU review; source-root relocation and retention/cleanup policy.
 - Local executor remains a working-directory/tool boundary, not an OS sandbox. Unix-like directory-entry sync is implemented; equivalent Windows crash durability is not claimed.
 - PR #128 remains Draft/Open/unmerged. No merge to `main` and no `main` modification occurred.
+
+
+## PR #128 exact-head publication crash-window validation (2026-12-19)
+
+PR #128 source head `fecead84304fe2ef87038bb30eb29df393ccdfba` completed both exact-head validation workflows:
+
+- Standard CI run `50445679070`: SUCCESS — Go formatting, Vet, race-enabled tests, command builds, Chromium browser E2E, and six Windows/Linux/macOS amd64/arm64 cross-builds. Merge-tree audit was skipped.
+- Executor Host Runtime run `50445679061`: SUCCESS — real Linux Bubblewrap and macOS Seatbelt jobs both passed.
+
+The feature adds deterministic publication interruption coverage for (1) staged payload before atomic link, (2) link published before receipt completion, and (3) cancellation after staging. The post-link retry refuses to overwrite the existing target; cancellation prevents publication and removes the staged file. The context check immediately before publication is retained.
+
+This closes the exact-head automation gate for the current PR #128 source SHA and validates these publication-helper crash windows. It does not provide a durable acceptance journal, idempotent retry, or automatic stale-temp cleanup; ambiguous post-publication recovery remains manual digest reconciliation. The full Orchestrator-runtime capture -> report -> Parent read -> accept/reject E2E and the remaining pathguard/source-root lifecycle review are still distinct acceptance items. PR #128 remains Draft/Open/unmerged; no merge to `main` is implied.
