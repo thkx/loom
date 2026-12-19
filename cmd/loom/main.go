@@ -725,6 +725,9 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 			if err != nil {
 				return nil, err
 			}
+			if len(hits) == 100 {
+				return nil, fmt.Errorf("child Job %s reached the artifact report limit; refusing to return a potentially truncated list", childJobID)
+			}
 			artifacts := make([]delegation.Artifact, 0, len(hits))
 			for _, hit := range hits {
 				if hit.Ref.JobID != childJobID {
