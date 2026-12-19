@@ -112,3 +112,10 @@ The first two formatting-only follow-ups did not pass the CI formatting gate; th
 - This workflow did not run the dedicated Executor Host Runtime workflow. It provides no new Bubblewrap/Seatbelt evidence for #128.
 - Outstanding acceptance remains unchanged: real concurrent Parent/two-Child orchestration isolation; complete Child capture/report/direct-child authorization/read/explicit accept-or-reject E2E; directory-entry durability; pathguard/TOCTOU; source-root relocation and retention.
 - Keep PR #128 Draft/Open/unmerged. Local executor remains a working-directory boundary, not an OS sandbox.
+
+
+## Concurrent scoped-tool test follow-up (2026-12-19)
+
+- Added `TestConcurrentJobScopedToolsKeepChildFilesAndListingsDisjoint` in `cmd/loom/main_test.go`. It builds two independent Child tool sets from the same configured Local executor, concurrently writes into each Child root, checks each listing excludes Parent/peer files, rejects a parent-relative read, and verifies the Parent root remains unchanged.
+- This validates concurrent filesystem-tool root binding, a layer between allocator tests and full Orchestrator execution. It does not drive `delegation.Runtime.Execute` or `delegatedChildExecutor.RunChild`; therefore the orchestration-level concurrent isolation acceptance remains open.
+- The exact-head CI result for this new test is pending and must be checked against the current PR head before claiming validation.
