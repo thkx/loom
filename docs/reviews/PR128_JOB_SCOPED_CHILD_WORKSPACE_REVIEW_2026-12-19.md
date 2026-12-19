@@ -169,3 +169,13 @@ This is a concrete residual TOCTOU exposure for in-process filesystem tools when
 - Until the file-tool path is converted and reviewed, describe pathguard as best-effort path validation rather than race-resistant confinement. Do not mark the #128 security review complete.
 
 The feature PR remains Draft/Open/unmerged. The exact-head CI pass does not close this code-review finding or the separate full Orchestrator Artifact handoff E2E and source-root lifecycle items.
+
+
+## Root-relative file tools and Local workdir symlink preflight (2026-12-19)
+
+- Code and Files in-process operations now use `os.OpenRoot` and root-relative operations: Code `read_file` opens and reads through the opened root; `write_file` creates parent directories and opens the target through that root; Files `list_dir` opens the directory through the root before reading entries; `stat_path` uses `Root.Stat`. The previous path-string check-then-use pattern is removed from these four operations.
+- `pathguard.CleanRelative` performs lexical relative-path validation only. The actual `os.Root` operation is the confinement boundary; `Resolve` remains only for compatibility and is explicitly documented as legacy best-effort validation.
+- Regression tests cover lexical escape rejection and static symlink escapes for Code read/write and Files list/stat. These are static symlink tests, not a deterministic component-swap stress test; the race resistance relies on the documented `os.Root` contract.
+- Local Executor now canonicalizes the configured Root and requested workdir and rejects static symlink-resolved workdirs outside Root. A regression test covers this. This remains check-then-use before `exec.Cmd` changes directory and does not defend against an actively hostile concurrent process swapping components. Local shell execution is not a hostile-process sandbox.
+- Exact current PR #128 head: `54a58f8e68ca65653719f0206d4eadaa2d95c5a1`. Standard CI run `50449801614` and Host Runtime run `50449801558` have been triggered; at documentation time, Standard CI is pending and Host Runtime is in progress. Do not claim these runs passed until their conclusions are available.
+- PR #128 remains Draft/Open/unmerged. Security review remains open pending exact-head CI, review of all root-relative operations and platform behavior, and separate Artifact Orchestrator E2E/source-root lifecycle acceptance.
