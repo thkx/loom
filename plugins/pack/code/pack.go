@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -77,17 +78,27 @@ func (p *Pack) readFileTool() *api.Tool {
 			if err := json.Unmarshal(args, &a); err != nil {
 				return "", err
 			}
-			full, err := p.resolve(a.Path)
+			rel, err := pathguard.CleanRelative(a.Path)
 			if err != nil {
 				return "", err
 			}
-			b, err := os.ReadFile(full)
+			root, err := os.OpenRoot(p.Root)
+			if err != nil {
+				return "", fmt.Errorf("open workspace root: %w", err)
+			}
+			defer root.Close()
+			file, err := root.Open(rel)
+			if err != nil {
+				return "", err
+			}
+			defer file.Close()
+			b, err := io.ReadAll(io.LimitReader(file, maxRead+1))
 			if err != nil {
 				return "", err
 			}
 			const maxRead = 100 * 1024
 			if len(b) > maxRead {
-				return string(b[:maxRead]) + fmt.Sprintf("\n…（文件被截断，完整长度 %d 字节）", len(b)), nil
+				return string(b[:maxRead]) + "\n…（文件内容超过 100 KiB，已截断）", nil
 			}
 			return string(b), nil
 		},
@@ -107,14 +118,33 @@ func (p *Pack) writeFileTool() *api.Tool {
 			if err := json.Unmarshal(args, &a); err != nil {
 				return "", err
 			}
-			full, err := p.resolve(a.Path)
+			rel, err := pathguard.CleanRelative(a.Path)
 			if err != nil {
 				return "", err
 			}
-			if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			if rel == "." {
+				return "", fmt.Errorf("不能将工作目录根路径作为文件写入目标")
+			}
+			root, err := os.OpenRoot(p.Root)
+			if err != nil {
+				return "", fmt.Errorf("open workspace root: %w", err)
+			}
+			defer root.Close()
+			parent := filepath.Dir(rel)
+			if parent != "." {
+				if err := root.MkdirAll(parent, 0o755); err != nil {
+					return "", err
+				}
+			}
+			file, err := root.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+			if err != nil {
 				return "", err
 			}
-			if err := os.WriteFile(full, []byte(a.Content), 0o644); err != nil {
+			if _, err := io.WriteString(file, a.Content); err != nil {
+				file.Close()
+				return "", err
+			}
+			if err := file.Close(); err != nil {
 				return "", err
 			}
 			return fmt.Sprintf("已写入 %s（%d 字节）", a.Path, len(a.Content)), nil
@@ -154,6 +184,4 @@ func (p *Pack) runCommandTool() *api.Tool {
 	}
 }
 
-func (p *Pack) resolve(relPath string) (string, error) {
-	return pathguard.Resolve(p.Root, relPath)
-}
+
