@@ -108,7 +108,9 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 					Ref        string `json:"ref"`
 					TargetName string `json:"target_name"`
 				}
-				if err := json.Unmarshal(args, &input); err != nil { return "", err }
+				if err := json.Unmarshal(args, &input); err != nil {
+					return "", err
+				}
 				if strings.TrimSpace(input.Ref) == "" || strings.TrimSpace(input.TargetName) == "" {
 					return "", fmt.Errorf("artifact reference and target name are required")
 				}
@@ -280,14 +282,18 @@ func (e delegatedChildExecutor) RecoverChild(ctx context.Context, execution dele
 			return delegation.Report{}, false, nil
 		}
 		artifacts, err := e.childArtifacts(ctx, execution.ChildJobID)
-		if err != nil { return delegation.Report{}, false, err }
+		if err != nil {
+			return delegation.Report{}, false, err
+		}
 		return delegation.Report{
 			Version: delegation.ContractVersion, TaskID: execution.Task.ID, Agent: execution.Task.Agent,
 			Status: delegation.ReportFailed, Summary: nonEmptySummary(errMsg, "child Job failed"), Artifacts: artifacts,
 		}, true, nil
 	case "cancelled":
 		artifacts, err := e.childArtifacts(ctx, execution.ChildJobID)
-		if err != nil { return delegation.Report{}, false, err }
+		if err != nil {
+			return delegation.Report{}, false, err
+		}
 		return delegation.Report{
 			Version: delegation.ContractVersion, TaskID: execution.Task.ID, Agent: execution.Task.Agent,
 			Status: delegation.ReportCancelled, Summary: nonEmptySummary(errMsg, "child Job was cancelled"), Artifacts: artifacts,
@@ -423,7 +429,9 @@ func (e delegatedChildExecutor) finishChild(ctx context.Context, execution deleg
 	artifactCtx, cancelArtifacts := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancelArtifacts()
 	artifacts, err := e.childArtifacts(artifactCtx, execution.ChildJobID)
-	if err != nil { return delegation.Report{}, err }
+	if err != nil {
+		return delegation.Report{}, err
+	}
 	return delegation.Report{
 		Version: delegation.ContractVersion, TaskID: execution.Task.ID, Agent: execution.Task.Agent,
 		Status: status, Summary: nonEmptySummary(summary, "child task finished without a summary"), Artifacts: artifacts,
