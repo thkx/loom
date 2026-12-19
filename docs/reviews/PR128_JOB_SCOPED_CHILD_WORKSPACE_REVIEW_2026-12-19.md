@@ -103,3 +103,9 @@ Remaining: real concurrent Parent/two-Child tool/process isolation E2E; full Art
 ## Allocator test formatting correction
 
 CI run `50424063449` for PR #128 head `9babb97` failed the changed-Go-file gofmt gate on `internal/jobworkspace/allocator_test.go`; the emitted diff identified only import ordering and an extra blank line. Commit `ea4d62e63eda8a3f646e6b8e64116e90698658e1` applies that exact correction. No check run is currently attached to `ea4d62e`, so Vet/race/build and test behavior remain unverified for the new test. Feature docs were updated in `347d396`.
+
+## Concurrent scoped-tool isolation test added (2026-12-19)
+
+Commit `db62cee` adds `TestConcurrentJobScopedToolsKeepChildFilesAndListingsDisjoint` in `cmd/loom/main_test.go`. The test concurrently exercises two independently constructed Child Code/Files tool sets against distinct roots, checks listings do not expose Parent/peer files, rejects a parent-relative read, and verifies writes remain in the owning Child root. It is an intermediate tool-binding test, not an Orchestrator `Runtime.Execute` / `RunChild` E2E. Exact-head CI for the latest PR head is pending; do not claim it passed yet.
+
+The preceding documentation-only update had Standard CI run `50425891700`: Go checks, Chromium E2E, Linux/Windows cross-builds, and macOS amd64 passed; macOS arm64 was cancelled after the branch advanced. This run is superseded by the newer code head and is not evidence for `db62cee`.
