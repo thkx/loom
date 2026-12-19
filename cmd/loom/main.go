@@ -73,7 +73,6 @@ import (
 	"github.com/thkx/loom/plugins/mcp"
 	"github.com/thkx/loom/plugins/model/openai"
 	"github.com/thkx/loom/plugins/modelconfig"
-	"github.com/thkx/loom/plugins/orchestrate/delegation"
 	"github.com/thkx/loom/plugins/orchestrate/intent"
 	"github.com/thkx/loom/plugins/orchestrate/loop"
 	"github.com/thkx/loom/plugins/orchestrate/planner"
@@ -725,8 +724,8 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 			return allowedTools, nil
 		},
 		CollectChildArtifacts: artifactIO.Collect,
-		ReadChildArtifact:    artifactIO.Read,
-		AcceptChildArtifact:  artifactIO.Accept,
+		ReadChildArtifact:     artifactIO.Read,
+		AcceptChildArtifact:   artifactIO.Accept,
 		// EventLog 默认开启（docs/SESSION_LOG.md 第4节第6步的建议：会话日志承担 resume
 		// 恢复步骤内部历史这个核心功能，不该默认关闭）。st 是 *sqlite.Store，隐式满足
 		// eventlog.Backend（AppendEvent/LoadEvents 操作的就是 eventlog.Row）。
