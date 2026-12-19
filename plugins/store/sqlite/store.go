@@ -577,6 +577,16 @@ func (s *Store) RecordUsage(job, agent, route, model string, in, out int, cost f
 	return nil
 }
 
+// JobUsageCost returns the sum of successfully persisted model-call costs for one
+// Job. It is an accounting projection, not a durable budget reservation balance.
+func (s *Store) JobUsageCost(job string) (float64, error) {
+	var cost float64
+	if err := s.DB.QueryRow("SELECT COALESCE(SUM(cost), 0) FROM usage WHERE job=?", job).Scan(&cost); err != nil {
+		return 0, fmt.Errorf("sum model usage for Job %s: %w", job, err)
+	}
+	return cost, nil
+}
+
 // ---------------- Steps（dag.StepSaver 实现，用于 resume） ----------------
 
 // SaveStepAtGeneration updates an existing Step only when its generation still matches.
