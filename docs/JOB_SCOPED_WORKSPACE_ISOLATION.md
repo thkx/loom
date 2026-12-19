@@ -183,3 +183,14 @@ Artifact acceptance deliberately remains create-only and fail-closed. If the pro
 ### Allocation-root durability follow-up
 
 The allocator now also syncs the allocation root's parent directory after ensuring the root exists, so creation of the configured allocation root is persisted before child Job directories rely on it. This uses the same Unix-like directory-sync helper; Windows directory-entry durability remains unclaimed.
+
+
+## Exact-head crash-window validation refresh (2026-12-19)
+
+- Current PR #128 source head: `fecead84304fe2ef87038bb30eb29df393ccdfba`.
+- Exact-head Standard CI run `50445679070`: SUCCESS. Go formatting, Vet, race-enabled tests, command builds, Chromium browser E2E, and all six Windows/Linux/macOS amd64/arm64 cross-builds passed. Merge-tree audit was skipped.
+- Exact-head Executor Host Runtime run `50445679061`: SUCCESS. Real Linux Bubblewrap and macOS Seatbelt jobs both passed.
+- Added deterministic publication interruption tests for a crash after staging but before link publication, a crash after atomic link publication but before receipt completion, and cancellation after staging. The post-link retry test confirms that an existing target is not overwritten; the pre-link test records the possible stale staging-file outcome.
+- The publication helper retains the context-cancellation check immediately before publication. A dedicated regression test verifies cancellation prevents the final target from appearing and cleans the staged temporary file.
+- These checks validate the publication helper's crash windows and cancellation behavior; they do not establish a durable acceptance journal, idempotent retry, or automatic stale-temp cleanup. V1 remains fail-closed and requires manual digest reconciliation for an ambiguous post-publication interruption.
+- Earlier #128 head results are superseded; the two run IDs above are tied to the current exact source head. PR #128 remains Draft/Open/unmerged.
