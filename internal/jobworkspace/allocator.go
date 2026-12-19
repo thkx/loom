@@ -47,6 +47,10 @@ func (a *Allocator) Allocate(ctx context.Context, jobID, sourceRoot string) (str
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
+	sourceRoot, err := canonicalSourceRoot(sourceRoot)
+	if err != nil {
+		return "", fmt.Errorf("resolve Child source workspace root: %w", err)
+	}
 
 	base, err := ensurePrivateRoot(a.Root)
 	if err != nil {
@@ -61,6 +65,9 @@ func (a *Allocator) Allocate(ctx context.Context, jobID, sourceRoot string) (str
 		return "", fmt.Errorf("load Child Job workspace allocation: %w", err)
 	}
 	if err == nil {
+		if persisted.SourceRoot != sourceRoot {
+			return "", errors.New("persisted Child workspace source root does not match the requested parent workspace")
+		}
 		if persisted.ExecutionPath != final {
 			return "", errors.New("persisted Child execution path does not match deterministic allocation path")
 		}
@@ -161,6 +168,25 @@ func (a *Allocator) recoverPending(ctx context.Context, jobID string, snapshot w
 		return "", fmt.Errorf("mark Child workspace ready: %w", err)
 	}
 	return final, nil
+}
+
+func canonicalSourceRoot(root string) (string, error) {
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return "", err
+	}
+	real, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(real)
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("not a directory: %s", real)
+	}
+	return filepath.Clean(real), nil
 }
 
 func ensurePrivateRoot(root string) (string, error) {
