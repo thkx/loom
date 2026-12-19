@@ -3178,3 +3178,20 @@ A fresh source review confirms that `pathguard.Resolve` performs symlink/path va
 ### 2026-12-19 — root-relative file operations
 
 PR #128 now moves in-process Code/Files read, write, list, and stat operations to `os.Root`-anchored operations after lexical relative-path validation. Static symlink-escape regressions cover these paths. Local Executor additionally rejects workdirs that resolve outside its configured Root, but this remains a pre-exec check-then-use and Local shell execution is not a hostile-process sandbox. Exact PR #128 head `f305a085f9c87bd8bd168455903af9477fac6b86` has Standard CI run `50449974242` queued and Host Runtime run `50449974250` pending; no pass is claimed. `os.Root` does not prevent traversal through mount points or bind mounts, so deployment mount topology remains in the workspace trust boundary. See `docs/reviews/PR128_JOB_SCOPED_CHILD_WORKSPACE_REVIEW_2026-12-19.md` for the detailed boundary and remaining acceptance items.
+
+## 6.122 PR #128 root-relative filesystem boundary and exact-head validation (2026-12-19)
+
+PR #128 source/test head `f305a085f9c87bd8bd168455903af9477fac6b86` now has both exact-head workflows completed:
+
+- Standard CI run `50449974242`: **SUCCESS** — Go formatting, Vet, race-enabled tests, command builds, Chromium browser E2E, and six Windows/Linux/macOS amd64/arm64 cross-builds passed. The PR54/PR106 merge-tree audit was skipped.
+- Executor Host Runtime run `50449974250`: **SUCCESS** — real Linux Bubblewrap and macOS Seatbelt isolation/cancellation tests passed.
+
+The implementation moves in-process Code/Files read/write/list/stat to root-relative `os.Root` operations after lexical validation, and Local Executor rejects statically symlink-resolved workdirs outside its configured root. The latter remains a pre-exec check-then-use and does not confine arbitrary Local shell commands. `os.Root` does not prevent mount/bind-mount traversal; deployment mount topology remains a trust boundary.
+
+The green exact-head automation closes the CI gate only. It does not close the security review or acceptance work. Remaining #128 items:
+
+1. One Orchestrator-runtime E2E spanning actual Child Artifact capture, durable report ref, Parent direct-Child authorization/read, and explicit accept/reject.
+2. Broader ancestor-path/pathguard review, including mount topology assumptions.
+3. Absolute source-root relocation and workspace retention/cleanup policy.
+
+PR #128 remains Draft/Open/unmerged. PR #126 and `main` remain untouched.
