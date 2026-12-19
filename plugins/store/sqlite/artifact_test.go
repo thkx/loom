@@ -265,6 +265,33 @@ func TestCaptureArtifactFromWorkspaceRejectsSymlinkEscape(t *testing.T) {
 	}
 }
 
+func TestCaptureArtifactFromWorkspaceRejectsSymlinkRoot(t *testing.T) {
+	s := openArtifactTestStore(t)
+	target := t.TempDir()
+	if err := os.WriteFile(filepath.Join(target, "secret.txt"), []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "workspace-link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlink creation unavailable: %v", err)
+	}
+
+	_, err := s.CaptureArtifactFromWorkspace(context.Background(), link, ArtifactCapture{
+		WorkspaceID: "ws-rooted", RefID: "symlink-root-ref",
+		SourcePath: "secret.txt", FileName: "secret.txt", MaxBytes: 1024,
+	})
+	if err == nil || !strings.Contains(err.Error(), "must be a real directory") {
+		t.Fatalf("expected symlinked workspace root rejection, got %v", err)
+	}
+	var count int
+	if err := s.DB.QueryRow("SELECT COUNT(*) FROM artifact_refs").Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("rejected symlink root must not create refs, got %d", count)
+	}
+}
+
 func TestCaptureArtifactFromWorkspaceRejectsNonRegularFile(t *testing.T) {
 	s := openArtifactTestStore(t)
 	root := t.TempDir()
