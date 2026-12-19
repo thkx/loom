@@ -67,10 +67,10 @@ func within(root, path string) bool {
 	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)))
 }
 
-// CleanRelative validates a workspace-relative name for use with os.Root.
-// It intentionally does not resolve symlinks: callers must perform the actual
-// filesystem operation through an opened os.Root, which anchors resolution and
-// prevents symlink traversal outside that root even if path components race.
+// CleanRelative validates only the lexical form of a workspace-relative name.
+// It is not filesystem confinement by itself: callers must perform the actual
+// operation through an opened os.Root. Root-relative operations anchor resolution
+// and prevent symlink traversal outside that root even if path components race.
 // The empty string and dot refer to the workspace root (for directory listing).
 func CleanRelative(relPath string) (string, error) {
 	if relPath == "" || relPath == "." {
