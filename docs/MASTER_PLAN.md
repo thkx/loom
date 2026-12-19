@@ -3018,3 +3018,8 @@ The follow-up CI run `50419935473` on `367ad0b` again identified three changed G
 ## PR #128 formatting correction attempt 3 (2026-12-19)
 
 Run `50420706428` on `0786a144` again failed the Go formatting gate, with the emitted diff isolating remaining closure-brace and JSON error-branch indentation in `cmd/loom/main.go`. Rewrote the entire Child artifact capture closure in commit `9287ecd0a1c1d5ce7bd5689765f90d3669e953b6`. Exact-head run `50420799422` is queued; no pass is claimed. Full Child isolation and Artifact-handoff acceptance gaps remain unchanged.
+
+
+## PR #128 validation follow-up (2026-12-19)
+
+The Child artifact closure syntax correction `0232b8a` passed browser E2E and all six cross-builds but exposed a gofmt issue in `app_delegation.go`. Commit `5f9d0b3` fixed the exact formatter diff; its run `50422868187` passed formatting but Vet found a stale test call missing the new context argument. Commit `5089742` fixes the test call; exact-head run `50422978537` was pending at note time, so no result is claimed. Runtime lock inspection confirms Child lock acquisition precedes delegated Job creation and remains held across recovery/execution, including workspace allocation. Outstanding acceptance gaps: orchestrator-level concurrent Parent/two-Child isolation, full Child Artifact handoff E2E, directory durability/pathguard review, and source-root relocation/retention policy. #128 remains Draft/Open/unmerged; #126 and main are unchanged.
