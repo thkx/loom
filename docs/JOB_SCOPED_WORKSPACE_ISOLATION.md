@@ -1,15 +1,17 @@
-# Current status — 2026-12-19 (PR #128 head c0d0b0de)
+# Current status — 2026-12-19 (PR #128 head 0088cfce)
 
 This section supersedes older status and acceptance statements in the historical notes below.
 
-- Current PR #128 source/test head: `c0d0b0de3e60e2a3be56b8fa96d4640142910c91`.
-- Exact-head Standard CI run `50456011153`: **SUCCESS**. Changed-Go formatting, Vet, race-enabled full test suite, command builds, Chromium browser E2E, and all six Windows/Linux/macOS amd64/arm64 cross-builds passed. The PR54/PR106 merge-tree audit was skipped.
-- Exact-head Executor Host Runtime run `50456011183`: **SUCCESS**. Real Linux Bubblewrap and macOS Seatbelt isolation/cancellation jobs passed.
-- The exact-head test suite includes the Orchestrator-runtime Child Artifact flow `TestDelegatedChildArtifactCaptureReportReadAndAcceptRuntimeE2E`, plus callback/storage restart, authorization, no-overwrite, crash-window, cancellation, and path-root regression coverage.
-- Code/Files read, write, list, and stat are anchored to `os.Root` after lexical validation. Static symlink-escape tests pass. `os.Root` does not prevent mount-point or bind-mount traversal; deployment mount topology remains part of the trust boundary.
-- Local Executor workdir canonicalization rejects statically symlink-resolved workdirs outside Root, but remains a pre-exec check-then-use. Arbitrary Local shell commands are not confined by it and Local is not a hostile-process sandbox.
+- Current PR #128 code head: `0088cfce924c11a9c2c18af96e2c353d0f995f77`.
+- Exact-head Standard CI run `50456533437`: **SUCCESS**. Formatting, Vet, race-enabled full Go tests, command builds, Chromium browser E2E, and all six Windows/Linux/macOS amd64/arm64 cross-builds passed. Merge-tree audit was skipped.
+- Exact-head Executor Host Runtime run `50456533451`: **SUCCESS**. Real Linux Bubblewrap and macOS Seatbelt isolation/cancellation jobs passed.
+- The exact-head suite includes `TestDelegatedChildArtifactCaptureReportReadAndAcceptRuntimeE2E`: Parent delegation → Child write/capture → persisted report Artifact ref → authorized Parent direct-Child read → explicit acceptance. Callback/storage coverage includes SQLite reopen, no-overwrite, unrelated-Job rejection, cancellation, and publication crash windows.
+- Code/Files read, write, list, and stat use root-relative `os.Root` operations after lexical validation. Static symlink-escape regressions pass. `os.Root` does not prevent mount-point or bind-mount traversal; deployment mount topology remains a trust-boundary assumption.
+- Local Executor workdir canonicalization rejects statically symlink-resolved workdirs outside Root, but remains a pre-exec check-then-use. Arbitrary Local shell commands are not confined by it; Local is not a hostile-process sandbox.
 - Artifact acceptance is create-only and fail-closed. Unix-like directory-entry sync is implemented; equivalent Windows directory-entry crash durability is not claimed. No durable idempotent receipt journal or automatic stale-temp cleanup exists; ambiguous post-publication recovery requires manual digest reconciliation.
-- Remaining review: inspect ancestor-path assumptions and all remaining `pathguard.Resolve` callers; define source-root relocation and workspace retention/cleanup policy. These are not closed by green CI.
+- Allocation metadata persists absolute source/execution paths. Transparent DB/allocation-root relocation is unsupported and fails closed.
+- Workspace Purge deletes attributable DB-owned rows, including Job/snapshot and Artifact records, but does not physically delete Child directories under `job-workspaces`. V1 intentionally retains those files. Do not add blind `RemoveAll`; safe cleanup needs coordinated Job locking, durable quarantine/journal state, path identity checks, crash recovery, and dry-run/explicit confirmation.
+- Remaining review is operational/security-boundary work: ancestor path and mount assumptions, safe workspace retention/cleanup lifecycle, absolute-root relocation, Local shell boundary, and platform-specific durability limitations. These are not closed merely by green CI.
 - PR #128 remains Draft/Open/unmerged. No merge to `main` is implied.
 
 Historical implementation and validation notes follow; their statements describe the branch state at the time each note was written and should not override this current-status section.
