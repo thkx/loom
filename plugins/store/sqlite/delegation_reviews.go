@@ -30,7 +30,7 @@ type DelegationReview struct {
 // direct Child artifact, and content digest. It fails closed on cross-task refs.
 func (s *Store) RecordDelegationReview(
 	ctx context.Context,
-	id, parentJobID, toolCallID, taskID, artifactRef, criterion, outcome, evidence string,
+	id, parentJobID, taskID, artifactRef, criterion, outcome, evidence string,
 ) (DelegationReview, error) {
 	var review DelegationReview
 	if ctx == nil {
@@ -57,16 +57,25 @@ func (s *Store) RecordDelegationReview(
 		return review, fmt.Errorf("unsupported review outcome %q", outcome)
 	}
 
-	var workspaceID, childJobID, taskJSON string
-	if err := s.DB.QueryRowContext(ctx, `SELECT jobs.workspace_id,delegation_tasks.child_job,delegation_tasks.task_json
-		FROM jobs
-		JOIN delegation_tasks ON delegation_tasks.parent_job=jobs.id
-		WHERE jobs.id=? AND delegation_tasks.parent_job=? AND delegation_tasks.tool_call_id=? AND delegation_tasks.task_id=?`,
-		parentJobID, parentJobID, toolCallID, taskID).Scan(&workspaceID, &childJobID, &taskJSON); err != nil {
+	var workspaceID string
+	if err := s.DB.QueryRowContext(ctx, "SELECT workspace_id FROM jobs WHERE id=?", parentJobID).Scan(&workspaceID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return review, errors.New("delegation task or Parent Job was not found")
+			return review, errors.New("Parent Job was not found")
 		}
-		return review, fmt.Errorf("load Parent delegation task: %w", err)
+		return review, fmt.Errorf("load Parent workspace identity: %w", err)
+	}
+	artifact, _, err := s.ReadArtifact(ctx, workspaceID, artifactRef, 8<<20)
+	if err != nil {
+		return review, fmt.Errorf("read reviewed Child artifact metadata and verify digest: %w", err)
+	}
+	var childJobID, toolCallID, taskJSON string
+	if err := s.DB.QueryRowContext(ctx, `SELECT child_job,tool_call_id,task_json FROM delegation_tasks
+		WHERE parent_job=? AND task_id=? AND child_job=?`, parentJobID, taskID, artifact.JobID).
+		Scan(&childJobID, &toolCallID, &taskJSON); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return review, errors.New("artifact does not belong to the requested direct Child task")
+		}
+		return review, fmt.Errorf("load Parent delegation task for artifact: %w", err)
 	}
 	var task struct {
 		AcceptanceCriteria []string `json:"acceptance_criteria"`
@@ -85,10 +94,6 @@ func (s *Store) RecordDelegationReview(
 		return review, errors.New("review criterion must exactly match a criterion declared in the persisted delegation task")
 	}
 
-	artifact, _, err := s.ReadArtifact(ctx, workspaceID, artifactRef, 8<<20)
-	if err != nil {
-		return review, fmt.Errorf("read reviewed Child artifact metadata and verify digest: %w", err)
-	}
 	if artifact.JobID != childJobID {
 		return review, errors.New("artifact does not belong to the Child Job assigned to this task")
 	}
