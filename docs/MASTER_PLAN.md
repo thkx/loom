@@ -3091,3 +3091,16 @@ V1 acceptance is create-only and fail-closed, not transparently idempotent. If p
 - This narrows the filesystem/SQLite durability ordering gap on Unix-like systems; it is not a claim of identical Windows crash durability or an OS sandbox for Local shell execution.
 
 Allocation-root follow-up: `ensurePrivateRoot` now syncs the allocation root's parent directory after creation, before Child Job directories depend on it. This persists the configured root directory entry on Unix-like systems; equivalent Windows directory-entry durability is not claimed. The follow-up code head is awaiting exact-head CI.
+
+
+## PR #128 exact-head acceptance refresh (2026-12-19)
+
+- Current feature head reviewed: `0f939bd91357f8e43a61b284a437f78aacaa3657`.
+- Exact-head Standard CI run `50436372856` completed successfully: Go checks, Chromium browser E2E, and six Windows/Linux/macOS amd64/arm64 cross-builds passed; merge-tree audit was skipped.
+- The current feature includes allocator-level concurrent Child allocation, production scoped Code/Files tool concurrency, and a real App/delegation-runtime two-Child concurrency test that rejects Parent/peer path probes.
+- Artifact handoff has durable callback/storage coverage across SQLite reopen, Parent direct-Child authorization/read, explicit create-only acceptance, repeat/no-overwrite rejection, and unrelated-Job rejection. It is not yet a single Orchestrator-runtime capture -> report -> read -> accept/reject E2E.
+- Unix-like filesystem durability ordering is now explicit: file data sync precedes deepest-first directory sync; Job directory sync precedes SQLite ready state; accepted-file publication syncs the Parent directory. Windows directory-entry crash durability is not claimed.
+- No dedicated Executor Host Runtime workflow ran for this exact #128 head. PR #126's Bubblewrap/Seatbelt success is separate evidence and must not be attributed to #128.
+- Remaining: runtime-level Artifact handoff E2E and crash-window injection; pathguard/TOCTOU review; absolute source-root relocation and retention/cleanup policy. Local executor remains non-sandboxed for arbitrary shell processes.
+- Feature documentation was refreshed on `design/job-scoped-worktree-boundary` in commit `a64f4e5d8c127247ad1d444ae5450842f1533435`. PR #128 remains Draft/Open/unmerged; no `main` merge.
+
