@@ -3632,3 +3632,17 @@ Exact-head verification for `3441599b89c036808e45157738c6223fff6d6f10` is pendin
 - No acceptance claim is made until PR CI and both real Linux Bubblewrap/macOS Seatbelt Host Runtime jobs complete successfully.
 
 At this head, PR #128 remains Draft/Open/unmerged. Its branch is 293 commits ahead and 33 commits behind the #126 integration line, with common ancestor `52ee9c5ed5bf923f7eb8d25e09f7da2643ff277e`. This port changes six paths only; the workspace snapshot/allocator, Child lifecycle wiring, and Artifact handoff remain separate future slices. No PR was merged and `main` was not modified.
+
+
+### §6.149 Job-scoped tool rebinding must preserve the Agent's global security contract — 2026-12-19
+
+The first workspace path-confinement slice is green on exact code head `3441599b89c036808e45157738c6223fff6d6f10` (Push CI `50499946285`, PR CI `50499951226`, Host Runtime `50499951263`; Go checks, Chromium E2E, all six cross-builds, Linux Bubblewrap, and macOS Seatbelt succeeded). The PR54/PR106 three-way merge audit also succeeded on the PR run.
+
+A follow-up review found the next required integration seam: Code/Files packs now expose per-Job `Tools()` factories, but the current `buildAgentWithExtraTools` rejected any replacement whose name was already globally registered. That made it impossible to bind a Child Agent's explicitly allowlisted `read_file` / `write_file` / `run_command` tools to its own workspace without publishing them globally or weakening the allowlist.
+
+The integration line now contains:
+- `e9a0903a2b1bf0de0b5336de1d6ded13f9454bee` — permit invocation-scoped replacement only when the tool is already explicitly allowlisted by the Agent and the replacement preserves the complete security/replay contract: name, schema, irreversible, idempotent, default action, declared status, and read-only status. A global tool not allowlisted by that Agent remains rejected. A new tool name can still be added invocation-scoped under the existing rules.
+- `1396737bccbe5ed417024a683a73aabd599f5373` — add acceptance coverage for successful per-Job rebinding, rejection when ReadOnly changes, and rejection of a globally registered tool not in the Agent's allowlist.
+- `c73320d918ac9c42ff99be9764a4afe91970769e` — correct the non-allowlisted regression fixture to register a real global tool before asserting rejection.
+
+This change is an integration prerequisite, not yet the workspace allocator wiring. Child execution still uses the existing global pack tools until a trusted allocator callback can provide the Child Job's persisted execution root and executor. No claim is made that Child Jobs are isolated at runtime yet. Exact-head CI and Host Runtime verification for the new head are pending.
