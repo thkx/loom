@@ -208,9 +208,13 @@ func (e delegatedChildExecutor) RecoverChild(ctx context.Context, execution dele
 		if err := json.Unmarshal(result, &output); err != nil {
 			return delegation.Report{}, false, fmt.Errorf("decode child JobResult %s: %w", execution.ChildJobID, err)
 		}
+		artifacts, err := e.childArtifacts(ctx, execution.ChildJobID)
+		if err != nil {
+			return delegation.Report{}, false, err
+		}
 		return delegation.Report{
 			Version: delegation.ContractVersion, TaskID: execution.Task.ID, Agent: execution.Task.Agent,
-			Status: delegation.ReportCompleted, Summary: output,
+			Status: delegation.ReportCompleted, Summary: output, Artifacts: artifacts,
 		}, true, nil
 	case "failed":
 		if errMsg == "process restarted" {
@@ -329,9 +333,9 @@ func (e delegatedChildExecutor) RunChild(ctx context.Context, execution delegati
 			// unresolved until explicit reconciliation rather than recording cancellation.
 			return delegation.Report{}, err
 		}
-		return e.finishChild(execution, "", err, childFailureStatus(err))
+		return e.finishChild(childCtx, execution, "", err, childFailureStatus(err))
 	}
-	return e.finishChild(execution, output, nil, delegation.ReportCompleted)
+	return e.finishChild(childCtx, execution, output, nil, delegation.ReportCompleted)
 }
 
 // childFailureStatus keeps confirmed cancellation distinct from ordinary failures.
@@ -345,7 +349,7 @@ func childFailureStatus(err error) delegation.ReportStatus {
 	return delegation.ReportFailed
 }
 
-func (e delegatedChildExecutor) finishChild(execution delegation.Execution, output string, executionErr error, status delegation.ReportStatus) (delegation.Report, error) {
+func (e delegatedChildExecutor) finishChild(ctx context.Context, execution delegation.Execution, output string, executionErr error, status delegation.ReportStatus) (delegation.Report, error) {
 	errMsg := ""
 	jobStatus := "done"
 	if executionErr != nil {
@@ -362,10 +366,26 @@ func (e delegatedChildExecutor) finishChild(execution delegation.Execution, outp
 	if executionErr != nil {
 		summary = executionErr.Error()
 	}
+	artifacts, err := e.childArtifacts(ctx, execution.ChildJobID)
+	if err != nil {
+		return delegation.Report{}, err
+	}
 	return delegation.Report{
 		Version: delegation.ContractVersion, TaskID: execution.Task.ID, Agent: execution.Task.Agent,
 		Status: status, Summary: nonEmptySummary(summary, "child task finished without a summary"),
+		Artifacts: artifacts,
 	}, nil
+}
+
+func (e delegatedChildExecutor) childArtifacts(ctx context.Context, childJobID string) ([]delegation.Artifact, error) {
+	if e.app.CollectChildArtifacts == nil {
+		return nil, nil
+	}
+	artifacts, err := e.app.CollectChildArtifacts(ctx, childJobID)
+	if err != nil {
+		return nil, fmt.Errorf("collect artifacts for child Job %s: %w", childJobID, err)
+	}
+	return artifacts, nil
 }
 
 func delegatedTaskInput(task delegation.Task, dependencies map[string]delegation.Report) string {
