@@ -113,7 +113,7 @@ func TestCodeToolsRejectSymlinkedWorkspaceRoot(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Skipf("symlink unavailable: %v", err)
 	}
-	read := findTool(t, (&Pack{Root: link}).Tools(), "read_file")
+	read := findTool(t, (&Pack{Root: link + string(os.PathSeparator)}).Tools(), "read_file")
 	if _, err := read.Fn(context.Background(), json.RawMessage(`{"path":"secret.txt"}`)); err == nil {
 		t.Fatal("read_file unexpectedly accepted a symlinked workspace root")
 	}
