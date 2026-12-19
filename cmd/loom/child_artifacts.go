@@ -23,6 +23,7 @@ type childArtifactIO struct {
 	Collect func(context.Context, string) ([]delegation.Artifact, error)
 	Read    func(context.Context, string) (string, error)
 	Accept  func(context.Context, string, string) (string, error)
+	Review  func(context.Context, string, string, string, string, string) (string, error)
 }
 
 func newChildArtifactIO(st *sqlite.Store, workspaceID string) childArtifactIO {
@@ -140,6 +141,23 @@ func newChildArtifactIO(st *sqlite.Store, workspaceID string) childArtifactIO {
 				return "", err
 			}
 			return string(result), nil
+		},
+		Review: func(ctx context.Context, taskID, refID, criterion, outcome, evidence string) (string, error) {
+			parentJobID := api.JobIDFrom(ctx)
+			toolCallID := api.ToolCallIDFrom(ctx)
+			if strings.TrimSpace(parentJobID) == "" || strings.TrimSpace(toolCallID) == "" {
+				return "", fmt.Errorf("trusted Parent Job and tool-call identities are required to record a review")
+			}
+			review, err := st.RecordDelegationReview(ctx, session.NewID(), parentJobID, toolCallID,
+				taskID, refID, criterion, outcome, evidence)
+			if err != nil {
+				return "", err
+			}
+			encoded, err := json.Marshal(review)
+			if err != nil {
+				return "", err
+			}
+			return string(encoded), nil
 		},
 	}
 }
