@@ -230,6 +230,8 @@ func syncArtifactDirectory(root *os.Root) error {
 // ensures OpenRoot actually pinned that same directory rather than following
 // a replacement that raced with the check.
 func openVerifiedDirectoryRoot(path string) (*os.Root, error) {
+	// Clean first: a trailing separator can make Lstat follow a final symlink.
+	path = filepath.Clean(path)
 	pathInfo, err := os.Lstat(path)
 	if err != nil {
 		return nil, fmt.Errorf("inspect directory root: %w", err)
