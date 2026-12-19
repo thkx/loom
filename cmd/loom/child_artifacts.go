@@ -144,11 +144,10 @@ func newChildArtifactIO(st *sqlite.Store, workspaceID string) childArtifactIO {
 		},
 		Review: func(ctx context.Context, taskID, refID, criterion, outcome, evidence string) (string, error) {
 			parentJobID := api.JobIDFrom(ctx)
-			toolCallID := api.ToolCallIDFrom(ctx)
-			if strings.TrimSpace(parentJobID) == "" || strings.TrimSpace(toolCallID) == "" {
-				return "", fmt.Errorf("trusted Parent Job and tool-call identities are required to record a review")
+			if strings.TrimSpace(parentJobID) == "" {
+				return "", fmt.Errorf("trusted Parent Job identity is required to record a review")
 			}
-			review, err := st.RecordDelegationReview(ctx, session.NewID(), parentJobID, toolCallID,
+			review, err := st.RecordDelegationReview(ctx, session.NewID(), parentJobID,
 				taskID, refID, criterion, outcome, evidence)
 			if err != nil {
 				return "", err
