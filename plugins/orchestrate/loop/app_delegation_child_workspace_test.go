@@ -2,6 +2,7 @@ package loop
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/thkx/loom/kernel/api"
