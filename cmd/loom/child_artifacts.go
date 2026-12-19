@@ -126,46 +126,8 @@ func newChildArtifactIO(st *sqlite.Store, workspaceID string) childArtifactIO {
 			if err := ctx.Err(); err != nil {
 				return "", err
 			}
-			tempName := ".loom-artifact-accept-" + session.NewID() + ".tmp"
-			file, err := root.OpenFile(tempName, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-			if err != nil {
-				return "", fmt.Errorf("create temporary artifact publication file: %w", err)
-			}
-			written, writeErr := file.Write(payload)
-			if writeErr == nil && written != len(payload) {
-				writeErr = io.ErrShortWrite
-			}
-			if writeErr == nil {
-				writeErr = file.Sync()
-			}
-			closeErr := file.Close()
-			if writeErr != nil || closeErr != nil {
-				_ = root.Remove(tempName)
-				if writeErr != nil {
-					return "", fmt.Errorf("write temporary accepted artifact: %w", writeErr)
-				}
-				return "", fmt.Errorf("close temporary accepted artifact: %w", closeErr)
-			}
-			if err := ctx.Err(); err != nil {
-				_ = root.Remove(tempName)
+			if err := publishAcceptedArtifact(root, targetName, payload); err != nil {
 				return "", err
-			}
-			// Link publishes only the fully-written inode and fails if targetName
-			// already exists. Unlike writing the final path directly, a process
-			// crash during the payload write cannot leave a partial target file.
-			if err := root.Link(tempName, targetName); err != nil {
-				_ = root.Remove(tempName)
-				return "", fmt.Errorf("publish accepted artifact %q without overwriting: %w", targetName, err)
-			}
-			if err := root.Remove(tempName); err != nil {
-				_ = root.Remove(targetName)
-				_ = syncArtifactDirectory(root)
-				return "", fmt.Errorf("remove temporary artifact publication file: %w", err)
-			}
-			if err := syncArtifactDirectory(root); err != nil {
-				_ = root.Remove(targetName)
-				_ = syncArtifactDirectory(root)
-				return "", fmt.Errorf("sync Parent workspace directory after artifact publication: %w", err)
 			}
 			result, err := json.Marshal(struct {
 				RefID      string `json:"ref_id"`
@@ -180,6 +142,65 @@ func newChildArtifactIO(st *sqlite.Store, workspaceID string) childArtifactIO {
 			return string(result), nil
 		},
 	}
+}
+
+
+type artifactPublishHooks struct {
+	// Hooks are nil in production. Tests panic from these points to model a
+	// process crash without relying on timing-sensitive process termination.
+	afterStaged func(tempName string)
+	afterLinked func(tempName string)
+}
+
+func publishAcceptedArtifact(root *os.Root, targetName string, payload []byte) error {
+	return publishAcceptedArtifactWithHooks(root, targetName, payload, artifactPublishHooks{})
+}
+
+func publishAcceptedArtifactWithHooks(root *os.Root, targetName string, payload []byte, hooks artifactPublishHooks) error {
+	tempName := ".loom-artifact-accept-" + session.NewID() + ".tmp"
+	file, err := root.OpenFile(tempName, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return fmt.Errorf("create temporary artifact publication file: %w", err)
+	}
+	written, writeErr := file.Write(payload)
+	if writeErr == nil && written != len(payload) {
+		writeErr = io.ErrShortWrite
+	}
+	if writeErr == nil {
+		writeErr = file.Sync()
+	}
+	closeErr := file.Close()
+	if writeErr != nil || closeErr != nil {
+		_ = root.Remove(tempName)
+		if writeErr != nil {
+			return fmt.Errorf("write temporary accepted artifact: %w", writeErr)
+		}
+		return fmt.Errorf("close temporary accepted artifact: %w", closeErr)
+	}
+	if hooks.afterStaged != nil {
+		hooks.afterStaged(tempName)
+	}
+	// Link publishes only the fully-written inode and fails if targetName
+	// already exists. A crash during the payload write cannot leave a partial
+	// target file.
+	if err := root.Link(tempName, targetName); err != nil {
+		_ = root.Remove(tempName)
+		return fmt.Errorf("publish accepted artifact %q without overwriting: %w", targetName, err)
+	}
+	if hooks.afterLinked != nil {
+		hooks.afterLinked(tempName)
+	}
+	if err := root.Remove(tempName); err != nil {
+		_ = root.Remove(targetName)
+		_ = syncArtifactDirectory(root)
+		return fmt.Errorf("remove temporary artifact publication file: %w", err)
+	}
+	if err := syncArtifactDirectory(root); err != nil {
+		_ = root.Remove(targetName)
+		_ = syncArtifactDirectory(root)
+		return fmt.Errorf("sync Parent workspace directory after artifact publication: %w", err)
+	}
+	return nil
 }
 
 // syncArtifactDirectory persists directory-entry changes after a publication.
