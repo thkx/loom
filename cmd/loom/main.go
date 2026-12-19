@@ -40,6 +40,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/signal"
@@ -768,6 +769,78 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 				SHA256 string `json:"sha256"`
 				Content string `json:"content"`
 			}{ref.ID, ref.JobID, ref.FileName, ref.SourcePath, ref.SHA256, string(payload)})
+			if err != nil {
+				return "", err
+			}
+			return string(result), nil
+		},
+		AcceptChildArtifact: func(ctx context.Context, refID, targetName string) (string, error) {
+			parentJobID := api.JobIDFrom(ctx)
+			if strings.TrimSpace(parentJobID) == "" {
+				return "", fmt.Errorf("parent Job identity is unavailable; refusing artifact acceptance")
+			}
+			if targetName != strings.TrimSpace(targetName) || targetName == "" ||
+				strings.ContainsAny(targetName, "/\\") || targetName == "." || targetName == ".." ||
+				strings.ContainsRune(targetName, 0) || strings.Contains(targetName, ":") ||
+				filepath.Base(targetName) != targetName {
+				return "", fmt.Errorf("target_name must be a plain filename without path components")
+			}
+			ref, payload, err := st.ReadArtifact(ctx, workspaceID, refID, 8<<20)
+			if err != nil {
+				return "", err
+			}
+			if ref.JobID == "" {
+				return "", fmt.Errorf("artifact %s is not associated with a Job", refID)
+			}
+			owned, err := st.IsDelegatedChildOf(parentJobID, ref.JobID)
+			if err != nil {
+				return "", fmt.Errorf("verify artifact %s child ownership: %w", refID, err)
+			}
+			if !owned {
+				return "", fmt.Errorf("artifact %s does not belong to a direct Child Job of parent %s", refID, parentJobID)
+			}
+			parentWorkspaceID, parentRoot, err := st.JobWorkspace(parentJobID)
+			if err != nil {
+				return "", fmt.Errorf("load Parent workspace for artifact acceptance: %w", err)
+			}
+			if parentWorkspaceID != workspaceID {
+				return "", fmt.Errorf("Parent Job %s does not belong to the active workspace", parentJobID)
+			}
+			root, err := os.OpenRoot(parentRoot)
+			if err != nil {
+				return "", fmt.Errorf("open Parent workspace: %w", err)
+			}
+			defer root.Close()
+			if err := ctx.Err(); err != nil {
+				return "", err
+			}
+			file, err := root.OpenFile(targetName, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+			if err != nil {
+				return "", fmt.Errorf("create accepted artifact %q without overwriting: %w", targetName, err)
+			}
+			written, writeErr := file.Write(payload)
+			if writeErr == nil && written != len(payload) {
+				writeErr = io.ErrShortWrite
+			}
+			closeErr := file.Close()
+			if writeErr != nil || closeErr != nil {
+				_ = root.Remove(targetName)
+				if writeErr != nil {
+					return "", fmt.Errorf("write accepted artifact: %w", writeErr)
+				}
+				return "", fmt.Errorf("close accepted artifact: %w", closeErr)
+			}
+			if err := ctx.Err(); err != nil {
+				_ = root.Remove(targetName)
+				return "", err
+			}
+			result, err := json.Marshal(struct {
+				RefID string `json:"ref_id"`
+				JobID string `json:"job_id"`
+				TargetName string `json:"target_name"`
+				SHA256 string `json:"sha256"`
+				Size int `json:"size"`
+			}{ref.ID, ref.JobID, targetName, ref.SHA256, len(payload)})
 			if err != nil {
 				return "", err
 			}
