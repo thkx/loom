@@ -58,6 +58,22 @@ type UsageRecord struct {
 	Estimated    bool
 }
 
+// NormalizeUsage applies the same provider-availability rule used by Router.Do.
+// It is also used when a successful pre-Job classifier exchange is persisted
+// later, after the owning Job identity has been established.
+func NormalizeUsage(route string, req api.Request, resp api.Response, price Price) UsageRecord {
+	in, out := resp.Usage.Prompt, resp.Usage.Completion
+	estimated := !resp.Usage.TokenUsageAvailable
+	if estimated {
+		in = estimateTokens(req.Messages)
+		out = estimateTokens([]api.Message{{Content: resp.Content}})
+	}
+	return UsageRecord{
+		Route: route, Model: resp.Model, InputTokens: in, OutputTokens: out,
+		CostUSD: price.Cost(in, out), Estimated: estimated,
+	}
+}
+
 type Router struct {
 	tbl     atomic.Pointer[routeTable]
 	mu      sync.Mutex
@@ -336,21 +352,13 @@ func (r *Router) Do(ctx context.Context, req api.Request) (resp *api.Response, e
 		defer commit(0)
 		resp, err := r.callModel(ctx, alias, spec.Name, chat, pool, req)
 		if err == nil {
-			in, out := resp.Usage.Prompt, resp.Usage.Completion
-			// Zero is a valid provider-reported usage value. Estimate only when the
-			// provider did not supply trustworthy token counters.
-			estimated := !resp.Usage.TokenUsageAvailable
-			if estimated {
-				in, out = estIn, estimateTokens([]api.Message{{Content: resp.Content}})
-			}
-			cost := price.Cost(in, out)
-			commit(cost)
 			resp.Model = alias
+			record := NormalizeUsage(route, req, *resp, price)
+			commit(record.CostUSD)
 			if r.OnUsage != nil {
-				r.OnUsage(route, alias, in, out, cost)
+				r.OnUsage(route, alias, record.InputTokens, record.OutputTokens, record.CostUSD)
 			}
 			if r.OnUsageRecord != nil {
-				record := UsageRecord{Route: route, Model: alias, InputTokens: in, OutputTokens: out, CostUSD: cost, Estimated: estimated}
 				if usageErr := r.OnUsageRecord(ctx, record); usageErr != nil {
 					span.SetAttr("usage.observer_error", usageErr.Error())
 					if r.OnUsageError != nil {
