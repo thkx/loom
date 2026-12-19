@@ -37,7 +37,7 @@ func TestRecordDelegationReviewBindsCriterionToDirectChildArtifactDigest(t *test
 	}
 
 	review, err := store.RecordDelegationReview(context.Background(), "review-1",
-		"parent-review", "call-review", "build", ref.ID,
+		"parent-review", "build", ref.ID,
 		"go test ./... passes", "accepted", "Inspected the test report and checked its exit status.")
 	if err != nil {
 		t.Fatalf("record Parent review: %v", err)
