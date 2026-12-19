@@ -309,3 +309,33 @@ The package comment in `plugins/pack/code/pack.go` was stale and still described
 The resulting exact PR #128 head is `f994af785ec9e63ab64aa346607a58b60c7a9e17`. Standard CI run `50470486772` and Executor Host Runtime run `50470486748` both completed **SUCCESS**. The equivalent push-triggered runs `50470481951` and `50470481952` also completed **SUCCESS**. The docs branch commit `a9807a9297f1a99b53adf53e3e335100aafb2f58` passed CI run `50470445409` (**SUCCESS**).
 
 This closes validation for the comment correction only; it does not alter the security review conclusions or imply that Local execution is sandboxed, that ancestor/mount topology is hostile-process safe, or that physical workspace cleanup and relocation are implemented. PR #128 remains Draft/Open/unmerged.
+
+
+## Delegation scheduler and crash-recovery boundary review (2026-12-19)
+
+Reviewed the current PR #128 source head `f994af785ec9e63ab64aa346607a58b60c7a9e17`, including `plugins/orchestrate/delegation/runtime.go`, `plugins/orchestrate/loop/app_delegation.go`, the scheduler tests, and cross-process recovery tests.
+
+### Verified behavior
+
+- `Runtime.Execute` validates the complete submitted graph and Agent allowlist, enforces positive per-invocation task/concurrency budgets, persists the complete plan and stable Child Job IDs before launching work, and schedules dependency-ready tasks in bounded parallel waves.
+- Terminal reports are persisted and immutable; recovery reuses the persisted Child Job identity and does not rerun a Child whose terminal report is already authoritative.
+- Child Job locks close the race between exposing a delegated Job and a direct Resume claiming it. App-level durable delegation fails closed without a shared JobLock.
+- Cancellation prevents later scheduling waves; in-flight children are awaited and their outcomes are persisted.
+- Cross-process tests exercise recovery after Child report persistence but failed Parent EventLog reconciliation, including repeated recovery from fresh processes.
+- Cross-process unknown-outcome tests exercise an external side effect that happened after the durable attempt-start event. Recovery preserves the unresolved attempt and blocks automatic replay until it is reconciled; the same Child Job identity is retained.
+
+Relevant tests include:
+- `plugins/orchestrate/delegation/runtime_test.go`: `TestRuntimeResumesPartiallyCompletedParallelWave`, `TestRuntimeReusesPersistedTerminalReportWithoutRerunningChild`, `TestRuntimeChildLockExcludesDirectResumeUntilReportIsPersisted`, `TestRuntimePersistsAllInFlightCancellationsAndDoesNotLaunchNextWave`, and related scheduler-state tests.
+- `plugins/orchestrate/loop/app_delegation_cross_process_test.go`: `TestDelegationRecoveryUsesDurableChildResultAcrossProcesses`, `TestDelegationUnknownToolOutcomeFailsClosedAcrossProcesses`, and `TestDelegationUnknownToolOutcomeReconcilesAndResumesSameChildAcrossProcesses`.
+
+### Explicit capability boundary
+
+The scheduler executes one immutable, fully persisted plan per `delegate_tasks` invocation. It supports dynamic task counts and dependency graphs within configured per-invocation budgets, but it does not append tasks to an in-flight plan or revise that plan after intermediate reports arrive. A Parent may inspect reports and issue a later delegation invocation; this is multi-invocation orchestration, not native incremental replanning.
+
+There is also no single durable, cross-invocation task lineage/budget object that accounts for the Parent's entire multi-stage objective. Per-invocation limits must not be described as a global objective budget. External tool attempts with unknown outcomes remain fail-closed and require explicit reconciliation; this is intentional rather than an automatic retry guarantee.
+
+### Decision / next gate
+
+Do not mutate an executing plan in place. Any future native replanning design must preserve immutable invocation history and Child identities, persist a new plan revision before execution, enforce a cumulative Parent-level budget and permission validation, and make prior reports/artifacts available as evidence to the next planning decision. Unknown external side effects must remain blocked until reconciled. Implement only after a concrete end-to-end contract and restart tests exist.
+
+This is a source/test review of the stated PR head; no new code or workflow run was created in this review. PR #126/#128/#112 remain Draft/Open/unmerged, and `main` is untouched.
