@@ -3609,3 +3609,26 @@ Additional static lifecycle review on the current PR #126 integration head:
 - `ValidateTerminalChild` cross-checks a report against a surviving child Job row; when that row is absent, the durable terminal delegation report remains authoritative. `RecoverChild` still requires the child Job row for a non-terminal/in-progress recovery; missing rows fail closed rather than recreating an ambiguous child.
 
 No new source-level blocker was identified in these reviewed paths. This is static source review plus a newly authored regression test; the test has not yet been executed on the updated code SHA. The combined PR #126 + PR #128 tree is still not accepted, and the existing 293-ahead / 26-behind divergence remains.
+
+
+### §6.148 Workspace tool path-confinement slice ported to the integration line — 2026-12-19
+
+A narrow, independently useful portion of PR #128's workspace implementation has been semantically ported onto the current PR #126 integration head. This is deliberately not a wholesale merge of the 293-commit feature branch.
+
+Code changes on `integration/runtime-artifact-v1-stack`:
+- `1881d66db88da53ca765b9a33849443c0cd612ee` — extend `plugins/pack/internal/pathguard` with lexical relative-path validation and a verified `os.Root` opener. The legacy `Resolve` helper is explicitly documented as check-then-use compatibility code, not a race-resistant I/O boundary.
+- `54fc78c0f7d40ca3bddf4d020917f5b94ed24143` — add tests for lexical traversal rejection, root identity verification, and symlinked workspace-root rejection.
+- `1f363c4cd38de60d947a3843749284bcd306d687` — port Code pack file reads/writes to root-relative `os.Root` operations, bound reads to 100 KiB + 1 byte, and expose a fresh `Tools()` factory so callers can bind tool instances to a Job's root/executor.
+- `a1c6bf8db8b82d34201a123b68800c06daff5337` — add Code pack isolation, root symlink, and symlink-escape regression tests.
+- `3d9cae3d41fe5c4e4d72885a7e0f51903753b1b6` — port Files pack directory listing/stat operations to verified root-relative operations and add the same per-root `Tools()` factory. Also make malformed `list_dir` JSON fail explicitly instead of silently treating it as an empty path.
+- `3441599b89c036808e45157738c6223fff6d6f10` — add Files pack root-isolation and symlink-escape tests, plus malformed-argument regression coverage.
+
+Security scope: this closes the check-then-use gap for the Code/Files pack filesystem operations by anchoring the actual operations to an opened `os.Root`. It does not make Local shell execution an OS sandbox, prevent mount/bind-mount traversal, or protect against a same-user hostile process changing deployment topology. Those limits remain explicit. The new `Tools()` factories are additive; the existing pack Setup path now registers its own factory-produced instances. This slice does not yet wire the factories into Child Job allocation—that requires the separate allocator/lifecycle port.
+
+Exact-head verification for `3441599b89c036808e45157738c6223fff6d6f10` is pending:
+- Push CI run `50499946285` is running; Go checks, Chromium E2E, and six cross-build jobs have started.
+- PR CI run `50499951226` is queued.
+- Executor Host Runtime run `50499951263` is pending.
+- No acceptance claim is made until PR CI and both real Linux Bubblewrap/macOS Seatbelt Host Runtime jobs complete successfully.
+
+At this head, PR #128 remains Draft/Open/unmerged. Its branch is 293 commits ahead and 33 commits behind the #126 integration line, with common ancestor `52ee9c5ed5bf923f7eb8d25e09f7da2643ff277e`. This port changes six paths only; the workspace snapshot/allocator, Child lifecycle wiring, and Artifact handoff remain separate future slices. No PR was merged and `main` was not modified.
