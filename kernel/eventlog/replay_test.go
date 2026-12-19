@@ -556,3 +556,32 @@ func TestReplayCompletedReconciliationLabelsVerificationDetail(t *testing.T) {
 		t.Fatalf("reconciliation must distinguish verification detail from original tool output, got %q", content)
 	}
 }
+
+
+func TestReplayDelegationRuntimeReconciliationPreservesExactToolResult(t *testing.T) {
+	call := toolCall("runtime-completed-call", "delegate", `{"job":"child"}`)
+	const detail = `{"status":"completed","child_job":"child-123","summary":"published"}`
+	events := []api.SessionEvent{
+		modelCallEvent(t, 0, "", []api.ToolCall{call}),
+		{Seq: 1, Kind: api.EventToolAttemptStarted, Payload: mustJSON(t, map[string]any{
+			"id": call.ID, "name": "delegate", "args": call.Function.Arguments,
+			"idempotent": false, "irreversible": true,
+		})},
+		{Seq: 2, Kind: api.EventToolAttemptReconciled, Payload: mustJSON(t, map[string]any{
+			"id": call.ID, "resolution": "completed", "detail": detail,
+			"resolved_by": "delegation_runtime",
+		})},
+	}
+
+	got, err := Replay(events)
+	if err != nil {
+		t.Fatalf("Replay failed: %v", err)
+	}
+	if len(got.UnknownToolAttempts) != 0 {
+		t.Fatalf("runtime-reconstructed completion left unknown attempts: %+v", got.UnknownToolAttempts)
+	}
+	if len(got.Messages) != 2 || got.Messages[1].Role != "tool" ||
+		got.Messages[1].ToolCallID != call.ID || got.Messages[1].Content != detail {
+		t.Fatalf("delegation runtime must replay the exact reconstructed result, got %+v", got.Messages)
+	}
+}
