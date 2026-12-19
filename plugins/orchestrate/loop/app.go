@@ -893,6 +893,9 @@ func (a *App) buildAgentWithExtraTools(agentName, sessionID string, extraTools m
 		return nil, fmt.Errorf("unknown agent %q", agentName)
 	}
 	def := defRaw.(api.AgentDef)
+	// AgentDef is stored in the shared plugin registry. Clone its allowlist before
+	// adding invocation-only tools so append cannot mutate the registry's backing array.
+	def.Tools = append([]string(nil), def.Tools...)
 	if (len(def.Tools) > 0 || len(extraTools) > 0) && a.EventLog == nil {
 		return nil, fmt.Errorf("agent %q declares tools but the durable event log is unavailable; refusing tool execution", agentName)
 	}
@@ -962,6 +965,7 @@ func containsToolName(names []string, target string) bool {
 func sameToolSecurityContract(a, b *api.Tool) bool {
 	return a != nil && b != nil &&
 		a.Name == b.Name &&
+		a.Description == b.Description &&
 		a.Schema == b.Schema &&
 		a.Irreversible == b.Irreversible &&
 		a.Idempotent == b.Idempotent &&
