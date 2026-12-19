@@ -109,3 +109,14 @@ CI run `50424063449` for PR #128 head `9babb97` failed the changed-Go-file gofmt
 Commit `db62cee` adds `TestConcurrentJobScopedToolsKeepChildFilesAndListingsDisjoint` in `cmd/loom/main_test.go`. The test concurrently exercises two independently constructed Child Code/Files tool sets against distinct roots, checks listings do not expose Parent/peer files, rejects a parent-relative read, and verifies writes remain in the owning Child root. It is an intermediate tool-binding test, not an Orchestrator `Runtime.Execute` / `RunChild` E2E. Exact-head CI for the latest PR head is pending; do not claim it passed yet.
 
 The preceding documentation-only update had Standard CI run `50425891700`: Go checks, Chromium E2E, Linux/Windows cross-builds, and macOS amd64 passed; macOS arm64 was cancelled after the branch advanced. This run is superseded by the newer code head and is not evidence for `db62cee`.
+
+
+## Orchestrator-level concurrent isolation test and exact-head CI (2026-12-19)
+
+Added `TestDelegatedChildrenExecuteConcurrentlyInDisjointWorkspaces` in `plugins/orchestrate/loop/app_delegation_workspace_e2e_test.go`. It drives the real `App` and delegation runtime with two Child AgentDefs, persisted per-Job execution paths, injected scoped read/write tools, and a barrier that forces overlapping writes. Assertions prove concurrent execution, per-Child write separation, and denial of Parent/peer secret-path probes without marker mutation.
+
+Exact-head Standard CI run `50431464771` for `e94d4373d75e2d23a7694a6077786200fab0f856` passed all eight executed jobs: Go formatting, Vet, race-enabled tests, command builds, Chromium browser E2E, and six OS/architecture cross-builds. Merge-tree audit was skipped. This closes the missing orchestration-level concurrent Child isolation test layer.
+
+Test boundary: scoped tools in this orchestration E2E are injected by the test factory. Production CLI Code/Files root binding has separate concurrent coverage in `TestConcurrentJobScopedToolsKeepChildFilesAndListingsDisjoint`. Together they cover orchestration scheduling and production tool-root binding, but neither makes Local shell execution an OS sandbox.
+
+Remaining acceptance: full Child capture -> durable delegation report ref -> Parent direct-child authorization/read -> explicit accept/reject E2E, including no-overwrite and restart/failure; parent-directory sync durability; pathguard/TOCTOU; source-root relocation and retention. No dedicated Executor Host Runtime workflow ran for this exact head; no new Bubblewrap/Seatbelt pass is claimed. PR #128 remains Draft/Open/unmerged.
