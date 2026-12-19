@@ -3037,9 +3037,17 @@ Feature document `docs/JOB_SCOPED_WORKSPACE_ISOLATION.md` now records the exact-
 
 Added `TestAllocateConcurrentChildrenGetIndependentWorkspaces` (`bd0f8a8`) to exercise four concurrent Child workspace allocations through a shared allocator and SQLite store, checking unique roots and peer marker-file absence. Feature documentation was updated in `9babb97`.
 
-Boundary: this is allocator-level concurrency coverage only. It does not yet prove Orchestrator-level Child execution or tool/process isolation from Parent and peer roots. The latest exact-head CI result is not available for the new test commit; run `50423602844` passed only the preceding `66df8ca` head. Do not report the new test as validated.
+Boundary: this is allocator-level concurrency coverage only. It does not yet prove Orchestrator-level Child execution or tool/process isolation from Parent and peer roots. The new allocator test was subsequently validated by exact-head Standard CI run `50424143653` on PR #128 head `347d396a51d60360d7dd5cb0b79d1e0827f095a7`: Go checks, Chromium E2E, and all six cross-builds passed. The merge-tree audit was skipped. No dedicated Executor Host Runtime workflow ran for this feature head.
 
 Still open: concurrent orchestration isolation E2E; full Child Artifact handoff E2E; parent-directory durability; pathguard/TOCTOU; source-root relocation/retention.
 ## PR #128 allocator test formatting correction (2026-12-19)
 
 Run `50424063449` on merge head `074eca5` / PR head `9babb97` failed only the Go formatting gate on `internal/jobworkspace/allocator_test.go`; the log isolated import ordering and one extra blank line. Commit `ea4d62e` applies the exact correction. No check run is currently attached to that commit, so the new concurrent allocator test is not yet validated. Feature documentation records this state in `347d396`.
+
+## PR #128 exact-head validation refresh (2026-12-19)
+
+PR #128 head `347d396a51d60360d7dd5cb0b79d1e0827f095a7` passed Standard CI run `50424143653`: Go formatting, Vet, race tests, command builds, Chromium browser E2E, and six OS/architecture cross-builds. The merge-tree audit was skipped. This validates the concurrent allocator-level test added for four Child Jobs, but does not close orchestration-level concurrent Parent/two-Child isolation. No dedicated Executor Host Runtime workflow ran for this head, so no new Bubblewrap/Seatbelt acceptance is claimed.
+
+PR #112 documentation CI run `50424162788` also passed all eight jobs (Go checks, Chromium browser E2E, and six cross-builds). PR #126 remains independently green on its exact head, including the dedicated Host Runtime run `50210341796` (Linux Bubblewrap and macOS Seatbelt both passed) and Standard CI `50210341857`.
+
+Remaining #128 gates: concurrent orchestrator-level isolation E2E; full Artifact capture -> durable report ref -> Parent direct-child authorization/read -> explicit accept/reject E2E; accepted-file directory-entry durability; pathguard/TOCTOU; source-root relocation and retention. All three PRs remain Draft/Open/unmerged; `main` is unchanged.
