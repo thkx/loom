@@ -238,3 +238,80 @@ func TestChildArtifactAcceptRejectsSymlinkedParentRoot(t *testing.T) {
 		t.Fatalf("artifact was published through symlinked Parent root: %v", err)
 	}
 }
+
+
+func TestPublishAcceptedArtifactCrashBeforeLinkLeavesOnlyStagedTemp(t *testing.T) {
+	rootPath := t.TempDir()
+	root, err := openVerifiedDirectoryRoot(rootPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+
+	var staged string
+	func() {
+		defer func() {
+			if recovered := recover(); recovered == nil {
+				t.Fatal("expected simulated crash after staging")
+			}
+		}()
+		_ = publishAcceptedArtifactWithHooks(root, "result.txt", []byte("complete payload"), artifactPublishHooks{
+			afterStaged: func(tempName string) {
+				staged = tempName
+				panic("simulated process crash after durable staging")
+			},
+		})
+	}()
+	if staged == "" || !strings.HasPrefix(staged, ".loom-artifact-accept-") {
+		t.Fatalf("staged temp name = %q", staged)
+	}
+	if _, err := os.Stat(filepath.Join(rootPath, "result.txt")); !os.IsNotExist(err) {
+		t.Fatalf("crash before Link must not publish target: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(rootPath, staged))
+	if err != nil || string(got) != "complete payload" {
+		t.Fatalf("durable staged temp = %q, %v", got, err)
+	}
+}
+
+func TestPublishAcceptedArtifactCrashAfterLinkDoesNotOverwriteOnRetry(t *testing.T) {
+	rootPath := t.TempDir()
+	root, err := openVerifiedDirectoryRoot(rootPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+
+	var staged string
+	func() {
+		defer func() {
+			if recovered := recover(); recovered == nil {
+				t.Fatal("expected simulated crash after Link")
+			}
+		}()
+		_ = publishAcceptedArtifactWithHooks(root, "result.txt", []byte("original complete payload"), artifactPublishHooks{
+			afterLinked: func(tempName string) {
+				staged = tempName
+				panic("simulated process crash after atomic publication, before receipt")
+			},
+		})
+	}()
+	if staged == "" {
+		t.Fatal("expected staged temp name at crash point")
+	}
+	got, err := os.ReadFile(filepath.Join(rootPath, "result.txt"))
+	if err != nil || string(got) != "original complete payload" {
+		t.Fatalf("published target after crash = %q, %v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(rootPath, staged)); err != nil {
+		t.Fatalf("crash after Link should leave original temp for manual recovery: %v", err)
+	}
+
+	if err := publishAcceptedArtifact(root, "result.txt", []byte("replacement payload")); err == nil {
+		t.Fatal("retry unexpectedly overwrote target after ambiguous prior publication")
+	}
+	got, err = os.ReadFile(filepath.Join(rootPath, "result.txt"))
+	if err != nil || string(got) != "original complete payload" {
+		t.Fatalf("retry changed previously published target = %q, %v", got, err)
+	}
+}
