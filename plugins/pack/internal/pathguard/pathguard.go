@@ -87,3 +87,31 @@ func CleanRelative(relPath string) (string, error) {
 	}
 	return clean, nil
 }
+
+// OpenVerifiedRoot opens a real directory and verifies that the opened root is
+// the same directory observed at the final path component before the open.
+// This rejects a symlinked or replaced workspace-root entry. It does not make
+// ancestor components immutable and does not prevent mount/bind-mount traversal.
+func OpenVerifiedRoot(path string) (*os.Root, error) {
+	pathInfo, err := os.Lstat(path)
+	if err != nil {
+		return nil, fmt.Errorf("inspect workspace root: %w", err)
+	}
+	if !pathInfo.IsDir() || pathInfo.Mode()&os.ModeSymlink != 0 {
+		return nil, fmt.Errorf("workspace root must be a real directory, not a symlink")
+	}
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		return nil, fmt.Errorf("open workspace root: %w", err)
+	}
+	openedInfo, err := root.Stat(".")
+	if err != nil {
+		_ = root.Close()
+		return nil, fmt.Errorf("stat opened workspace root: %w", err)
+	}
+	if !os.SameFile(pathInfo, openedInfo) {
+		_ = root.Close()
+		return nil, fmt.Errorf("workspace root changed while it was being opened")
+	}
+	return root, nil
+}
