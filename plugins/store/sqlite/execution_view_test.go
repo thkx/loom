@@ -33,7 +33,7 @@ func TestExecutionViewRebuildsFromSQLiteAfterReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	firstPlan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{
-		{ID: "research", Agent: "researcher", Objective: "research the feature"},
+		{ID: "research", Agent: "researcher", Objective: "research the feature", AcceptanceCriteria: []string{"research evidence is complete"}},
 	}}
 	secondPlan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{
 		{ID: "implement", Agent: "coder", Objective: "implement the feature"},
