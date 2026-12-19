@@ -164,6 +164,7 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 				ID         string `json:"id"`
 				Resolution string `json:"resolution"`
 				Detail     string `json:"detail"`
+				ResolvedBy string `json:"resolved_by"`
 			}
 			if err := json.Unmarshal(ev.Payload, &p); err != nil {
 				return ReplayResult{}, err
@@ -182,7 +183,14 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			switch p.Resolution {
 			case "completed":
 				delete(pending.notExecuted, p.ID)
-				pending.results[p.ID] = p.Detail
+				if p.ResolvedBy == "delegation_runtime" {
+					// The delegation runtime reconstructed this exact tool result from
+					// durable child Job outcomes; unlike operator detail, it is safe to
+					// replay as the original structured tool output.
+					pending.results[p.ID] = p.Detail
+				} else {
+					pending.results[p.ID] = "operator verified that the external side effect completed; the original tool output is unavailable. Verification detail (not the original tool output): " + p.Detail
+				}
 			case "not_executed":
 				delete(pending.results, p.ID)
 				pending.notExecuted[p.ID] = "operator verified that no external side effect occurred: " + p.Detail + "; it is safe to reconsider this tool call"
