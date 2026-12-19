@@ -300,3 +300,12 @@ The current EventLog replay guard additionally requires a durable started tool i
 This closes the pending exact-head automation gate recorded in earlier sections. It does **not** close the separate operational/security review items: Local shell is not an OS sandbox; ancestor path and mount/bind-mount topology remain trust assumptions; absolute-root relocation is unsupported; Workspace Purge does not physically remove Child directories; Artifact publication recovery is fail-closed rather than automatically idempotent; and Windows directory-entry crash durability is not claimed. No physical cleanup or relocation implementation is implied by this validation update.
 
 PR #128 remains Draft/Open/unmerged. PR #126 and documentation PR #112 remain Draft/Open/unmerged. No merge or `main` modification occurred.
+
+
+## Follow-up exact-head verification — 2026-12-19
+
+The package comment in `plugins/pack/code/pack.go` was stale and still described shared execution roots as the current behavior. It has been corrected to describe the actual per-Job tool construction and Child execution-root binding. No runtime behavior changed in this follow-up.
+
+The resulting exact PR #128 head is `f994af785ec9e63ab64aa346607a58b60c7a9e17`. Standard CI run `50470486772` and Executor Host Runtime run `50470486748` both completed **SUCCESS**. The equivalent push-triggered runs `50470481951` and `50470481952` also completed **SUCCESS**. The docs branch commit `a9807a9297f1a99b53adf53e3e335100aafb2f58` passed CI run `50470445409` (**SUCCESS**).
+
+This closes validation for the comment correction only; it does not alter the security review conclusions or imply that Local execution is sandboxed, that ancestor/mount topology is hostile-process safe, or that physical workspace cleanup and relocation are implemented. PR #128 remains Draft/Open/unmerged.
