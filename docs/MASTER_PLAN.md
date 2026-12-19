@@ -3534,3 +3534,15 @@ The first CI attempt for cumulative head `c0d11d7c0d3d3e9849ff548eefc5bdf7347e21
 ### §6.144 PR-diff formatting correction (2026-12-19)
 
 The push-event formatting check for `4dd3f3ffa247c093e99d85e178e8f2d306ec93a5` passed, but the PR-diff formatting check compared the full branch delta and found two additional gofmt differences: the initial Router struct field alignment and an extra blank line in `plugins/store/sqlite/usage_test.go`. Both were corrected in `92ebc1c0b60309672b3e0a4adf0a54b0855303fb` and `2736ad4d326d2a7c249c967ec33cd36208e38db5`. The new cumulative head is `2736ad4d326d2a7c249c967ec33cd36208e38db5`; its exact-head push/PR CI and Host Runtime results are pending. Do not treat the previous push-only gofmt pass as acceptance.
+
+
+### §6.144 verification progress (2026-12-19)
+
+For corrected exact head `2736ad4d326d2a7c249c967ec33cd36208e38db5`:
+
+- Push CI run `50487212166`: changed-Go formatting, Vet, all six cross-builds, and Chromium browser E2E have passed. Race-enabled Go tests are still running; command builds have not started yet.
+- PR CI run `50487216619`: changed-Go formatting, Vet, all six cross-builds, and the three-way merge-tree audit have passed. Race-enabled Go tests and Chromium browser E2E are still running.
+- Executor Host Runtime acceptance run `50487216681` is pending and had not yet exposed jobs.
+- The documentation PR's own CI run `50487237364` is also in progress.
+
+These are partial checks, not a complete acceptance result. The usage-accounting slice remains pending until exact-head race tests, command builds, Chromium E2E, and both Host Runtime targets complete successfully.
