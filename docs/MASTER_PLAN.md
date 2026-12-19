@@ -3080,3 +3080,12 @@ Remaining #128 acceptance: complete Child capture -> durable report ref -> Paren
 ### Artifact acceptance recovery decision (2026-12-19)
 
 V1 acceptance is create-only and fail-closed, not transparently idempotent. If publication succeeds but the process exits before returning its receipt, the target may already hold the complete synced payload; retry refuses to overwrite it. Recovery requires explicit inspection and digest comparison against the Artifact ref. A crash before publication can leave a hidden temporary staging file; automatic age-based cleanup is deferred because it cannot prove no active writer owns the file. Do not claim automatic crash recovery or idempotent acceptance.
+
+
+### PR #128 Child workspace durability ordering (2026-12-19)
+
+- The latest PR #128 head `4198ba8393db2506d1791a34b5e809cc95278eae` passed exact-head Standard CI run `50435811566`: formatting, Vet, race-enabled tests, command builds, Chromium browser E2E, and all six Windows/Linux/macOS amd64/arm64 cross-builds. Merge-tree audit was skipped.
+- Snapshot files are synced after writes, followed by deepest-first directory sync (including the snapshot root) before materialization completes. Windows directory-entry durability remains explicitly unclaimed.
+- Job workspace allocation syncs its parent directory before allocation proceeds, syncs the Job directory after publication and before SQLite marks the snapshot ready, and applies the same ordering when recovering a pending published workspace.
+- Reuse of an existing ready execution path now rejects relaxed group/other permissions, with a regression test on platforms where POSIX permission bits are meaningful.
+- This narrows the filesystem/SQLite durability ordering gap on Unix-like systems; it is not a claim of identical Windows crash durability or an OS sandbox for Local shell execution.
