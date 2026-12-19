@@ -3023,3 +3023,13 @@ Run `50420706428` on `0786a144` again failed the Go formatting gate, with the em
 ## PR #128 validation follow-up (2026-12-19)
 
 The Child artifact closure syntax correction `0232b8a` passed browser E2E and all six cross-builds but exposed a gofmt issue in `app_delegation.go`. Commit `5f9d0b3` fixed the exact formatter diff; its run `50422868187` passed formatting but Vet found a stale test call missing the new context argument. Commit `5089742` fixes the test call; exact-head run `50422978537` was pending at note time, so no result is claimed. Runtime lock inspection confirms Child lock acquisition precedes delegated Job creation and remains held across recovery/execution, including workspace allocation. Outstanding acceptance gaps: orchestrator-level concurrent Parent/two-Child isolation, full Child Artifact handoff E2E, directory durability/pathguard review, and source-root relocation/retention policy. #128 remains Draft/Open/unmerged; #126 and main are unchanged.
+
+## PR #128 exact-head CI and acceptance refresh (2026-12-19)
+
+PR #128 head `386c322dd1dc6c772e7b09cfa3f445317c5ddbc0` passed Standard CI run `50423013399`: formatting, Vet, race tests, command builds, Chromium browser E2E, and six cross-builds. The merge-tree audit was skipped. No Executor Host Runtime workflow was associated with this head; no Bubblewrap/Seatbelt pass is claimed.
+
+Fresh review confirms two important acceptance gaps remain: (1) no concurrent orchestration-level test proving two Child Jobs cannot read/write Parent or peer files; (2) no complete Child Artifact capture -> report -> Parent authorization/read -> explicit accept/reject E2E. The allocator's two-Child test is sequential and proves distinct directories only. The current Artifact collector tests do not prove the full handoff.
+
+Accepted-file publication uses `os.OpenRoot`, `O_EXCL`, and file `Sync`, but does not sync the containing directory; crash durability of the directory entry remains unproven. Pathguard/TOCTOU and absolute source-root relocation/retention also remain open.
+
+Feature document `docs/JOB_SCOPED_WORKSPACE_ISOLATION.md` now records the exact-head CI evidence and current limitations. Keep #128 Draft/Open/unmerged. Standard CI success is not feature acceptance or security sign-off; Local executor is not an OS sandbox. No code PR was merged and `main` remains unchanged.
