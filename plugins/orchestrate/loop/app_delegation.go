@@ -79,10 +79,10 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 	}
 	if a.ReadChildArtifact != nil {
 		extraTools["read_child_artifact"] = &api.Tool{
-			Name: "read_child_artifact",
+			Name:        "read_child_artifact",
 			Description: "Read a bounded text artifact from a direct Child Job for review. This does not modify the Parent workspace.",
-			Schema: `{"type":"object","properties":{"ref":{"type":"string"}},"required":["ref"],"additionalProperties":false}`,
-		Idempotent: true, DefaultAction: api.Allow, Declared: true, ReadOnly: true,
+			Schema:      `{"type":"object","properties":{"ref":{"type":"string"}},"required":["ref"],"additionalProperties":false}`,
+		Idempotent:  true, DefaultAction: api.Allow, Declared: true, ReadOnly: true,
 			Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
 				var input struct {
 					Ref string `json:"ref"`
@@ -99,10 +99,10 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 	}
 	if a.AcceptChildArtifact != nil {
 		extraTools["accept_child_artifact"] = &api.Tool{
-			Name: "accept_child_artifact",
+			Name:        "accept_child_artifact",
 			Description: "Explicitly accept one direct Child artifact into the Parent workspace under a new filename. Existing files are never overwritten.",
-			Schema: `{"type":"object","properties":{"ref":{"type":"string"},"target_name":{"type":"string"}},"required":["ref","target_name"],"additionalProperties":false}`,
-			Idempotent: false, Irreversible: true, DefaultAction: api.Confirm, Declared: true,
+			Schema:      `{"type":"object","properties":{"ref":{"type":"string"},"target_name":{"type":"string"}},"required":["ref","target_name"],"additionalProperties":false}`,
+			Idempotent:  false, Irreversible: true, DefaultAction: api.Confirm, Declared: true,
 			Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
 				var input struct {
 					Ref        string `json:"ref"`
