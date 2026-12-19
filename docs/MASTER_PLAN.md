@@ -3334,3 +3334,14 @@ The delegation budget review was extended to the existing LLM budget and usage p
 - However, `App.sessionSpent()` returns `Router.Budget.Spent()` without a Job ID, and delegated Child `finishChild` passes that value to `Store.JobEnd(childJobID, ...)`. Consequently, `jobs.spent` for a Child is populated from the shared Router counter, not a Child-scoped counter. Treat `jobs.spent` as unreliable for per-Job delegated cost attribution in this path.
 
 Design consequence: do not build Parent objective budget enforcement on `jobs.spent` or on a restarted in-memory `Budget` instance. A correct implementation needs durable usage aggregation keyed by Job/Parent objective, clear treatment of shared Parent+Child calls, and atomic/reservation semantics across concurrent Children and process restarts. The existing usage table may provide the accounting substrate, but its write completeness and attribution need their own verification before relying on it. No production code changed in this review.
+
+## 6.136 Usage callback and durable attribution gap (2026-12-19)
+
+A follow-up traced the concrete usage write path at code head `f994af785ec9e63ab64aa346607a58b60c7a9e17`:
+
+- `kernel/api.WithJobID` is applied to direct, Parent, DAG, and delegated Child execution contexts before model calls. The Job identity is therefore available in the `context.Context` received by `router.Router.Do`.
+- `router.Router.OnUsage` is currently declared as `func(route, model string, in, out int, cost float64)`. It does not receive the call context, so it cannot reliably attribute a successful model call to the Job that initiated it.
+- The CLI's `buildApp` constructs the Router and configures its budget/routes/policy, but does not wire `OnUsage` to SQLite `Store.RecordUsage`. The existing `usage` table and `RecordUsage` method therefore must not yet be treated as a complete, live accounting ledger for normal CLI execution.
+- `Store.RecordUsage` currently discards the `DB.Exec` error and returns no error. Even after wiring, a failed usage insert would be silent unless this contract is corrected and the caller handles/report failures.
+
+This closes an important uncertainty from §6.135: the existing usage table is not presently a verified per-Job accounting substrate. The minimum safe next step is to propagate the call context (or an explicit immutable accounting identity) through the usage callback, wire the callback at the application composition boundary, and make persistence failure observable. Then add tests proving Parent/Child attribution, concurrent Child isolation, non-Job calls, and write-failure behavior. Only after those pass should durable per-Job aggregation or Parent-objective budget reservations be designed on top. No production code changed in this review.
