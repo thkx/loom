@@ -794,7 +794,6 @@ func TestBuildJobScopedToolsBindAllFileOperationsToOneRoot(t *testing.T) {
 	}
 }
 
-
 // TestConcurrentJobScopedToolsKeepChildFilesAndListingsDisjoint exercises two
 // independently constructed Child tool sets concurrently. This is a tool-root
 // isolation test; the Orchestrator-level concurrent delegation E2E remains separate.
