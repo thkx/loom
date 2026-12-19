@@ -142,3 +142,8 @@ The first two formatting-only follow-ups did not pass the CI formatting gate; th
 - This is callback/storage integration coverage, not yet a single Orchestrator-runtime end-to-end test of the entire capture -> report -> Parent read -> accept/reject flow. Crash interruption between publication and receipt, durable idempotent retry, and stale temporary-file recovery remain open.
 - Exact-head Standard CI run `50435068534` completed successfully: Go formatting, Vet, race tests, command builds, Chromium browser E2E, and six cross-builds passed. Merge-tree audit was skipped. No dedicated Executor Host Runtime workflow ran.
 - PR #128 remains Draft/Open/unmerged. Local executor remains a working-directory/tool boundary, not an OS sandbox.
+
+
+### Acceptance crash-recovery policy
+
+Artifact acceptance deliberately remains create-only and fail-closed. If the process dies after the atomic hard-link publication but before the caller receives the JSON receipt, the final target may already contain the complete, synced payload; a retry will reject the existing target rather than overwrite it. Recovery is an explicit reconciliation: inspect the target and compare its content digest with the referenced Artifact before deciding whether to continue. No automatic idempotent receipt/journal is introduced in V1. A crash before publication may leave a hidden `.loom-artifact-accept-*.tmp` staging file; V1 does not delete such files automatically because age-only cleanup cannot prove that a staging operation is inactive. These limitations are operationally fail-closed, not transparent retry guarantees.
