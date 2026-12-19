@@ -730,7 +730,9 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 							return "", err
 						}
 						encoded, err := json.Marshal(ref)
-						if err != nil { return "", err }
+						if err != nil {
+							return "", err
+						}
 						return string(encoded), nil
 					},
 				}
