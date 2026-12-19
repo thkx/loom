@@ -351,8 +351,11 @@ func (r *Router) Do(ctx context.Context, req api.Request) (resp *api.Response, e
 			}
 			if r.OnUsageRecord != nil {
 				record := UsageRecord{Route: route, Model: alias, InputTokens: in, OutputTokens: out, CostUSD: cost, Estimated: estimated}
-				if usageErr := r.OnUsageRecord(ctx, record); usageErr != nil && r.OnUsageError != nil {
-					r.OnUsageError(ctx, usageErr)
+				if usageErr := r.OnUsageRecord(ctx, record); usageErr != nil {
+					span.SetAttr("usage.observer_error", usageErr.Error())
+					if r.OnUsageError != nil {
+						r.OnUsageError(ctx, usageErr)
+					}
 				}
 			}
 			// 记下这次用的特征（和待回填的决策日志，如果写了的话），供之后（可能在另一个
