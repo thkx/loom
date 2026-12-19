@@ -1,139 +1,72 @@
-# Job-Scoped Workspace Isolation
+# Job-Scoped Child Workspace Isolation
 
-Status: incremental implementation; isolated execution is not yet wired into Child Job execution.
+Status: implemented in PR #128 at `5283c01ca9cbc8fbe82b6d7cfec1f3725cb6e564`; targeted unit/integration coverage exists. Full acceptance remains open.
 
-## Current behavior
+## Purpose and identity model
 
-At the runtime integration baseline, delegated Child Jobs have durable, distinct Job IDs and Session/EventLog identities, but they do not have distinct filesystem execution roots.
+Each delegated Child Job receives a private physical execution directory. The logical Workspace identity remains the ownership and authorization boundary; the physical directory is separate Job-scoped execution metadata.
 
-The current path is:
+- `workspace_id` / `workspace_path`: logical Workspace ownership and legacy/top-level location.
+- `jobs.execution_path`: immutable physical execution directory for a Job.
+- `job_workspace_snapshots`: immutable origin identity and allocation state for a Child snapshot.
+- Child outputs remain workspace-owned Artifacts and are reported by durable refs. Parent integration is explicit; no automatic merge or overwrite occurs.
 
-1. Application setup constructs one `code.Pack` and one `files.Pack` against the configured `workDir`.
-2. `code.Pack` tool closures capture that pack’s `Root` and `Exec`; `files.Pack` tool closures capture its `Root`.
-3. `App.buildAgentWithExtraTools` resolves Agent tool names from the Host registry and places the registered `*api.Tool` pointers into each Agent’s tool map. This copies references, not implementations.
-4. `delegatedChildExecutor.RunChild` calls `buildAgent` for each Child Job, so each child receives the globally registered file/code tools.
-5. `Store.EnsureDelegatedJob` copies the parent’s `workspace_id` and `workspace_path` to the Child Job row.
-6. Delegation can run up to four children concurrently by default.
+## Implemented runtime path
 
-Consequently, distinct Job locks, Sessions, and EventLogs do not isolate filesystem reads or writes. Two children can concurrently write the same path. This is a known limitation, not a guarantee that every task will collide.
+1. The CLI creates a durable allocator rooted beside the SQLite database (the in-memory database path is test-only).
+2. `App.BuildChildTools` is injected by the production CLI. During Child execution it allocates or recovers the Child directory before constructing the Agent's tools.
+3. The allocator snapshots the Parent's clean committed Git tree into a fresh directory without Git metadata, then persists immutable snapshot identity and marks the allocation ready.
+4. The CLI creates a fresh executor and fresh Code/Files tool closures rooted at that Child directory. It preserves the configured executor kind and sandbox settings and fails closed for unsupported executor implementations.
+5. Child resume reconstructs the scoped tools from the persisted allocation. A legacy Child without a valid Job-scoped snapshot is rejected rather than silently using the Parent's shared directory.
+6. Child Artifact capture is exposed only to Agents already allowed to write files or run commands. Captures are bounded to 8 MiB and retain logical Workspace ownership while being authorized against the Child Job's persisted execution root.
+7. Completed/failed/cancelled Child reports include captured Artifact refs. Parent tools can inspect a direct Child's Artifact and explicitly accept it into the Parent execution root under a plain filename, using create-only semantics (no overwrite).
 
-## Implemented foundation
+Production CLI wiring: `cmd/loom/main.go`. Orchestration integration: `plugins/orchestrate/loop/app_delegation.go`. Durable metadata and Artifact authorization: `plugins/store/sqlite`.
 
-- The CLI now has `executorForRoot` and `buildJobScopedTools` helpers. They create fresh Local/Docker/Bubblewrap/Seatbelt executor instances and fresh Code/Files tool closures rooted at one supplied directory. Tests verify sandbox configuration preservation, independent mutable Env slices, fail-closed handling of unknown executor types, and that file operations stay under the supplied root.
-- This is a tested construction helper only. It is not injected into `App`, `RunChild` still calls the ordinary `buildAgent`, and no Child directory is allocated or consumed. It does not yet satisfy runtime integration.
-- `jobs.execution_path` stores the physical Job execution directory separately from logical `workspace_id` / `workspace_path`.
-- Existing SQLite databases gain the column through the existing additive schema-upgrade path.
-- `SetJobExecutionPath` accepts only absolute, clean paths, is idempotent for the same assignment, and rejects reassignment to a different path. `JobExecutionPath` reads the durable value.
-- This is persistence plumbing only: no allocator creates the directory yet, and Child Jobs do not yet use this field to construct Code/Files tools or an executor. Empty assignments must therefore fail closed at the eventual execution integration point.
+## Snapshot contract
 
-## Required invariants
+V1 deliberately uses a committed-tree snapshot rather than a linked Git Worktree:
 
-- **Identity:** Workspace identity (`workspace_id`) remains the logical ownership/security boundary. A physical execution directory is separate metadata and must never be substituted for the logical workspace identity.
-- **Determinism:** A Child Job always resolves to the same assigned execution directory after process restart. Recovery must not silently allocate a second directory.
-- **Tool coverage:** `read_file`, `write_file`, `list_dir`, `stat_path`, and `run_command` must all resolve against the same Job-scoped root. Scoping only the shell executor is insufficient.
-- **Instance isolation:** Child Agent tool closures must be constructed for that Child Job; copying the global `*api.Tool` pointers is not isolation.
-- **Fail closed:** If the persisted assignment is missing, inconsistent, or cannot be safely recovered, do not silently execute against the shared workspace.
-- **Lifecycle safety:** Cleanup must verify ownership and terminal state. It must not remove a workspace that another active Job uses.
-- **Concurrency:** Parallel children may write identical relative paths without observing or overwriting one another’s uncommitted files.
-- **Result handoff:** A child report must identify the produced revision/artifacts sufficiently for the parent to inspect and deliberately integrate the result.
+- Source must be the exact configured Git repository root and have a clean tracked/untracked working tree.
+- The snapshot is built from the persisted source commit, not a live directory copy.
+- Child root contains no `.git`; Git CLI operations in Child V1 are unsupported.
+- Ignored files are excluded. Dirty, untracked, symlink, submodule, LFS-pointer, unsupported-mode, unsafe-path, and resource-limit cases fail closed.
+- Hard ceilings: 10,000 files, 32 MiB per file, 256 MiB total materialized bytes, 8 MiB tree-list metadata, 4,096 bytes per path, 255 bytes per path component. Caller limits may tighten but not raise these ceilings.
+- Manifest records source commit, path/mode/blob/size entries, version, digest, and execution path.
+- The immutable manifest describes origin, not the Child's mutable post-start working tree. Recovery preserves legitimate Child edits and does not regenerate from a newer Parent HEAD.
+- Allocation uses pending/ready state and staging publication. A pending allocation can be recovered; a missing ready workspace fails closed.
 
-## Result handoff: reuse the existing Artifact store
+## Current tests and evidence
 
-Source inspection found that the result contract and durable storage primitives already exist, but are not yet connected to Child execution:
+Coverage added in PR #128 includes:
 
-- `delegation.Report` already supports `Artifacts []Artifact`, where each entry contains a `kind` and durable `ref`. The parent report can therefore carry Artifact references without embedding file bytes in the delegation record.
-- SQLite already stores workspace-scoped, content-addressed Artifact blobs and immutable refs. `CaptureArtifactFromWorkspace` opens a normalized relative path through `os.Root`, bounds the payload size, and verifies its digest. `ReadArtifact` verifies the stored size and SHA-256 before returning bytes to a caller that supplies the logical Workspace ID.
-- This is a better fit than introducing a second child-result blob store: keep the logical `workspace_id` as the ownership boundary, store child outputs as Artifact refs in that Workspace, and let the Parent inspect those refs before any explicit integration.
+- Snapshot creation, committed-HEAD pinning, exact-root enforcement, dirty-tree rejection, symlink/submodule/LFS rejection, path portability/alias checks, resource bounds, manifest validation, and materialized-tree verification.
+- Allocator publication, pending-state recovery, interrupted staging recovery, preservation of Child edits, missing-ready-directory fail-closed behavior, dirty-source rejection, symlink-root rejection, and independent directories for two allocated Child Jobs.
+- SQLite execution-path and snapshot immutability/idempotency, concurrent assignment, restart persistence, legacy migration, and direct-parent authorization.
+- Scoped executor/tool construction, Code/Files root binding, Child resume requiring scoped workspace, Child Artifact capture authorization, and collector error behavior.
+- Browser dynamic-delegation E2E now initializes a clean committed Git workspace to satisfy the snapshot contract.
+- Cross-process delegation recovery tests cover durable Child identity, unresolved tool outcomes, operator reconciliation, and resuming the same Child without repeating an external side effect. These are delegation recovery tests, not a full workspace-isolation/Artifact-acceptance E2E.
 
-One concrete integration blocker has now been addressed in the store layer. When an Artifact capture includes a Job ID, the capture transaction now selects the authorized physical root from the Job row: a non-empty `execution_path` takes precedence; otherwise legacy/top-level Jobs continue to use `workspace_path`. The opened capture root is compared to that persisted directory by filesystem identity (`os.SameFile`), while the Artifact remains owned by the same logical `workspace_id`. A regression test verifies that a Child can capture from its assigned execution root, cannot capture from the Parent root after assignment, and the Parent can read the result by logical Workspace ID.
+Exact-head CI run `50418792715` for `5283c01`:
+- Chromium browser E2E: passed.
+- Six cross-builds (Windows amd64/arm64, Linux amd64/arm64, macOS amd64/arm64): passed.
+- Go checks: failed only at the changed-Go-file gofmt gate. Reported files: `cmd/loom/main.go`, `plugins/orchestrate/loop/app_delegation.go`, and `plugins/store/sqlite/delegations.go`. Vet/race/command-build steps did not run after this gate failed.
+- Merge-tree audit: skipped.
+- This exact head is not CI-green and no full acceptance is claimed.
 
-The remaining integration is:
+## Remaining acceptance work
 
-1. Expose a bounded Child-only Artifact capture capability using the Child's trusted Job ID and execution root. Do not let the model choose Workspace IDs, arbitrary roots, or provenance IDs.
-2. Put only the resulting Artifact `ref` in `delegation.Report.Artifacts`. The Parent reads the ref under its logical Workspace ID and explicitly reviews/applies the payload; no automatic overwrite, merge, or parent-workspace write is implied.
-3. Retain/add tests for cross-workspace denial, wrong-Job denial, execution-root mismatch, symlink/path traversal denial, size limits, digest verification, restart durability, and Parent read access after Child completion.
+1. Run gofmt on the three reported files, commit the correction, then rerun all exact-head CI and Host Runtime workflows. Do not reuse prior-head results.
+2. Add a real orchestration-level two-Child test proving concurrent Children cannot read or mutate Parent/peer files, not merely that the allocator returns different directories.
+3. Add an end-to-end Child capture -> report Artifact ref -> Parent authorized read -> explicit accept/reject test, including no-overwrite and failure/restart boundaries. Current tests establish capture/collector pieces, but do not prove the entire handoff.
+4. Verify allocation and recovery under the actual Child Job lock across process restart, including pending/ready crash windows and source-root relocation/unavailability.
+5. Review durability details for accepted-file publication (including parent-directory sync semantics) and pathguard TOCTOU limits. Local executor is not an OS sandbox; a Local shell can access host paths outside the Child root. Stronger host isolation requires the configured Docker/Bubblewrap/Seatbelt executor.
+6. Review operational handling of absolute source-root paths persisted in SQLite and cleanup/retention policy. Child directories are intentionally not deleted merely because a report is terminal.
 
-This reuses the existing Artifact storage and report shape, but Child tool exposure and end-to-end report wiring are not implemented yet. Artifact refs are durable handoff objects, not a complete source-tree patch protocol: the initial supported output should be explicit files, with a later diff/patch format only if real tasks require it.
+## Explicit boundaries
 
-## Snapshot and integration decision still required
-
-The initial implementation will not use Git Worktree as-is.
-
-Source inspection found a concrete incompatibility with the current executor security boundary:
-
-- A linked Git Worktree uses a small `.git` file that points into the source repository's shared Git metadata directory. The worktree therefore does not own independent refs/index/object metadata.
-- Docker and Bubblewrap deliberately expose the workspace's `.git` entry read-only. Seatbelt explicitly denies writes below `.git`.
-- For a linked worktree, the referenced common Git metadata also lives outside the child worktree root. The current executor mounts/policies are designed around one workspace root and do not grant a child a separate writable Git metadata directory.
-- Making shared Git metadata writable would let concurrent children mutate common repository state and would weaken an existing security boundary. We will not do that.
-
-Therefore, a plain `git worktree add` is not an acceptable isolation implementation. Before choosing a Git-backed child workspace, Loom needs either an independently owned Git metadata directory per child (with a reviewed object-sharing/copy policy) or a non-Git child snapshot with an explicit Artifact/diff handoff. The first option has more lifecycle and security complexity; the second is currently the safer candidate.
-
-The snapshot contract is still not finalized. In particular:
-
-- A snapshot from `HEAD` omits parent uncommitted and untracked files.
-- Copying the live directory can copy ignored caches, credentials, local configuration, symlinks, and other data that should not cross the boundary.
-- Git archives do not automatically materialize submodule contents and need an explicit LFS policy.
-- Any snapshot must record its source identity and be reproducible after process restart.
-- Parent integration must remain an explicit review/apply step; no implicit stash, commit, merge, or overwrite is allowed.
-
-Until those rules and the result-handoff format are tested, automatic Child workspace allocation remains blocked. Do not claim filesystem isolation merely because a distinct directory path has been persisted.
-
-### Narrow V1 snapshot prototype (implemented, not yet integrated)
-
-The lowest-risk first slice to prototype is a **committed-tree snapshot with no Git metadata inside the Child root**:
-
-- Require a Git repository whose resolved top-level directory is exactly the configured logical Workspace root.
-- Require `git status --porcelain --untracked-files=all` to be empty. Do not silently omit staged, modified, or ordinary untracked files; the Parent must checkpoint them itself before delegation. Ignored files are not part of the snapshot.
-- Resolve and persist the exact source `HEAD` commit before creating the Child directory. Generate the snapshot from that commit, not by copying the live directory.
-- Exclude all Git metadata from the Child root. Child code tools can read/edit/build/test, but V1 does not promise Git CLI operations inside a Child. Result transfer remains through explicit Artifact refs and Parent review.
-- Fail closed for repositories containing submodules or Git LFS-managed files until their materialization policy is implemented. Reject symlinks in the first prototype rather than risk writing through an escaping link; later support can be added with explicit target-containment tests.
-- Persist both the source commit identity and a digest of the produced snapshot manifest. On recovery, verify the existing Child directory against the persisted identity; never silently regenerate from a newer Parent HEAD.
-- Bound Git tree-list bytes, total materialized bytes, file count, and per-file size. Reject absolute paths, parent traversal, duplicate or platform-alias paths, invalid UTF-8, symlinks, submodules, and unsupported Git tree modes before materialization.
-
-### Recovery identity: immutable origin, mutable execution tree
-
-The initial snapshot manifest is an **origin identity**, not a checksum that the live Child directory must continue to match after execution begins.
-
-- Persist the exact source commit, manifest digest, manifest version, entry list (path, Git mode, blob object ID, and materialized size), and the assigned execution path as one immutable Job snapshot assignment.
-- The assignment must be written atomically. A crash between persisting the path and persisting the manifest must not leave a Job that appears fully allocated.
-- Repeating the same assignment is idempotent. A different path, source commit, or manifest for the same Job is a conflict and must fail closed.
-- On first allocation, verify the materialized directory against the manifest before publishing the assignment as ready.
-- On process restart, do **not** compare the current Child tree byte-for-byte with the initial manifest: edits made by the Child are expected. Instead, verify the durable assignment, directory ownership/identity, and trusted allocation metadata, then apply the selected executor's filesystem policy. Never rebuild a missing Child directory from the Parent's current HEAD.
-- Keep trusted allocation metadata outside the Child's writable root. A marker stored inside the Child root is not authoritative because the Child's own shell can modify it. The marker must bind the Job ID, execution path, source commit, and manifest digest.
-- If the Child root or trusted metadata is missing, inconsistent, or cannot be safely verified, mark recovery as unavailable and require explicit operator intervention. Do not silently create a replacement.
-- Snapshot-origin verification and runtime workspace integrity are separate checks. The former proves what the Child started from; it does not prove that subsequent Child edits are correct or safe.
-
-This avoids the two incorrect recovery extremes: rejecting every legitimate Child edit because the initial digest changed, or accepting an arbitrary directory merely because its path is present in SQLite.
-
-This is intentionally a constrained coding-Child mode, not a universal workspace snapshot solution. It avoids shared writable Git metadata and avoids copying ignored secrets/caches, at the cost of requiring a clean committed Parent tree and not supporting Git commands in Child V1. If that trade-off proves too restrictive in real tasks, revisit an independently owned Git directory with a separately reviewed writable-metadata policy rather than weakening the current read-only `.git` mount.
-
-A standalone prototype now exists in `internal/workspacesnapshot`. It reads committed Git blobs directly (rather than extracting a tar archive), creates a fresh destination without `.git`, records the source commit and deterministic manifest digest, and applies hard ceilings of 10,000 files, 32 MiB per file, 256 MiB total materialized bytes, 8 MiB of Git tree-list metadata, 4,096 bytes per path, and 255 bytes per path component. Caller-supplied limits may tighten these ceilings but cannot raise them. The SQLite persistence boundary also bounds the encoded manifest to 16 MiB before storing or decoding it. It rejects dirty worktrees, symlinks, submodules, LFS pointer files, unsupported Git modes, unsafe paths, and destinations inside/overlapping the source workspace. It rechecks source status and HEAD after materialization and removes a partial destination on failure. Tests cover clean/dirty trees, ignored files, symlinks, submodules, LFS pointers, size limits, destination boundaries, malformed/unsafe tree entries, case-fold and canonical-Unicode path aliases, invalid UTF-8, and valid non-ASCII names.
-
-The latest prototype/path-validation commit `3ea3abb` passed GitHub CI run `50263046747`: Go checks, Chromium E2E, and all six configured cross-build jobs succeeded. This is CI evidence, not a local test run or a complete security approval. The prototype is still not wired into Child allocation or recovery. Durable manifest persistence, trusted allocation metadata, process-restart verification, and adversarial same-user filesystem races remain unimplemented. Because this implementation reads Git objects directly, archive-format corruption and archive hardlink/device entries are not applicable; Git tree modes are allowlisted to regular files only.
-
-## Additional implementation constraints confirmed from source
-
-- `code.Pack` has a narrow command-execution interface (`Run`) and captures its `Root` in file-tool closures. `files.Pack` independently captures its `Root`. Both packs need fresh per-Job instances; changing only the command executor is incomplete.
-- The application currently creates one executor from the top-level `workDir` and registers one code/files pack pair. A per-Job executor factory must preserve the configured executor mode and its security settings rather than silently substituting the local executor.
-- Docker and Bubblewrap mount the executor's entire `Root` read-write as the command workspace while mounting that root's `.git` metadata read-only. Seatbelt policies also derive their writable workspace and protected data paths from the executor root. A Job root therefore has to be supplied consistently to both direct file I/O and the selected executor.
-- `pathguard.Resolve` checks lexical traversal and existing symlinks, but explicitly documents a time-of-check/time-of-use race if an untrusted concurrent process can replace path components. Separate Job roots prevent sibling Jobs from sharing writable paths; they do not by themselves establish a hostile-process security boundary.
-
-These constraints mean the first implementation should introduce and test a single per-Job workspace/tool construction seam before wiring automatic allocation into delegation. It must not weaken the configured sandbox or claim stronger isolation than the selected executor actually provides.
-
-## Incremental implementation and acceptance
-
-1. [x] Add durable Job execution-workspace assignment metadata, with additive schema upgrade and immutable assignment checks. Preserve logical `workspace_id` / `workspace_path`.
-2. [~] Add and test the CLI-local Code/Files/Executor construction helper. Remaining: inject a narrow factory into the orchestration App and use it only for Child Jobs; top-level Jobs must keep the existing global tools.
-3. [ ] Allocate/recover the Child Job execution root before exposing the Job to execution. The operation must be idempotent and protected by the Child Job lock.
-4. [ ] Add tests for same-path concurrent writes, process restart, repeated allocation, missing/corrupt assignment, and cleanup ownership.
-5. [~] Reuse the existing Report.Artifacts and workspace-scoped Artifact store as the handoff shape. Remaining: authorize capture against Child execution_path, expose a bounded Child capture tool, and test Parent read/review flow.
-6. [ ] Only after these pass, consider raising the default Child concurrency above one for isolated workspaces.
-
-
-## Non-goals for the first increment
-
-- No automatic conflict resolution or branch merge.
-- No recursive delegation.
-- No vector database or unrelated memory redesign.
-- No claim that local process isolation provides network/filesystem security.
-- No deletion of a Child Job’s working directory merely because its report is terminal; retention/cleanup needs a separate safe policy.
+- This is per-Job filesystem working-directory isolation for the tools/executor wired to the Child root, not a hostile-process security boundary.
+- Local executor does not confine arbitrary shell access to the Child root.
+- Child V1 has no Git metadata, Git operations, automatic merge, or automatic copy-back.
+- Parent must explicitly inspect and accept selected Artifacts; acceptance writes a new file and refuses to overwrite an existing name.
+- A successful allocator unit test, browser scenario, or cross-build is not a substitute for outstanding cross-Child and Artifact-handoff acceptance tests.
