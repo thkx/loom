@@ -4,7 +4,7 @@
 > Plan version: 1.0  
 > Last updated: 2026-12-19  
 > Repository: `thkx/loom`  
-> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `66110be3e72e5fd8a53532325fa79b0bb29c420a` (based on verified PR #122 runtime stack).
+> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `52ee9c5ed5bf923f7eb8d25e09f7da2643ff277e` (PR #126; exact-head Standard CI and Host Runtime passed).
 
 This document is the durable engineering roadmap for Loom. It is updated as work is verified. A checked item means its stated evidence and acceptance conditions have been met; implementation, passing CI, review, and product acceptance are tracked separately.
 
@@ -3401,3 +3401,26 @@ Implementation sketch for the next code change:
 - Do not introduce an asynchronous queue or automatic insert retry in V1. The synchronous attempt makes failures visible but still does not provide crash-atomic accounting.
 
 Focused acceptance tests: (1) provider-reported zero usage remains non-estimated; (2) missing provider usage is estimated; (3) Job and Agent attribution is exact; (4) non-Job calls remain unattributed; (5) SQLite insert failure is surfaced through the accounting-error hook while the successful response is returned; (6) the intent classifier makes exactly one provider request when the accounting write fails; (7) concurrent Child calls do not cross-attribute; and (8) the callback is invoked exactly once for the selected successful provider response, never for failed fallback attempts. Until these pass, do not claim usage persistence is complete or use it for durable budget enforcement.
+
+
+## 6.140 Job lifecycle and shared Router budget accounting boundary (2026-12-19)
+
+A follow-up source review traced the Router budget through CLI composition, direct execution, Parent execution, delegated Child completion, and SQLite terminal persistence. The existing budget value is not a per-Job accounting source:
+
+- The production CLI creates one `budget.Budget` and assigns it to the shared Router. All model calls in that process—including concurrent Jobs and delegated Children—reserve and settle against the same in-memory counters.
+- `Budget.Reserve` returns a once-only settlement closure. A successful provider response settles actual estimated/normalized cost; a failed provider attempt settles zero. Reservations and spent totals are not restored from SQLite after process restart.
+- `App.sessionSpent()` reads the shared Router Budget's aggregate `Spent()`. The delegated Child finalizer passes that same aggregate into the Child `JobEnd`; Parent finalization also uses the aggregate. Therefore `jobs.spent` can duplicate process-wide spend across Parent/Child rows and cannot be interpreted as Job-scoped cost.
+- The direct Job path currently persists a zero spend value even though classification or the direct model call may have consumed the shared Router budget. This is another reason not to use `jobs.spent` as a complete billing ledger.
+- The Router's reservation settlement is not protected by a deferred release guard around provider invocation. A panic from a configured `ChatFunc` can bypass the normal success/failure settlement and leave an in-memory reservation outstanding until process exit or budget rollover. This is a bounded process-local accounting defect, not durable spend.
+- SQLite `JobEnd` persists the caller-supplied `spent` value; it does not derive or reconcile it from usage rows. `RecordUsage` still ignores `Exec` errors, obtains `ts` and `day` from separate clock reads, and is not wired to the CLI Router callback. The usage table is therefore neither complete nor a trustworthy source for budget enforcement.
+- The current callback signature has no original context, Job ID, Agent identity, or estimated flag. The already documented §6.136–§6.139 callback design remains necessary, including the non-fatal accounting-error channel after provider success and exact context-based attribution.
+
+Implementation boundary:
+
+1. Keep the existing shared process budget explicitly process-scoped; do not relabel its aggregate as per-Job spend.
+2. First implement the context-aware normalized usage callback and operator-visible, non-fatal persistence-error reporting from §6.139. Return SQLite insert errors and use one timestamp for both timestamp/day fields.
+3. Add regression coverage for direct, Parent, and concurrent Child attribution, including the shared-budget aggregate not leaking into per-Job spend fields.
+4. Protect reservation release on every non-success path, including panic, without converting a successful provider response into a retryable model-call failure.
+5. Treat durable per-Job budget limits, restart reconciliation, and cross-Child reservations as a separate design. They require durable reservation/attempt identities and explicit unknown-outcome semantics; the usage callback alone cannot provide them.
+
+No production code changed in this review. Until the callback, lifecycle attribution, and reservation-release tests pass, neither `jobs.spent` nor the current `usage` table may be used to claim accurate per-Job accounting or durable budget enforcement.
