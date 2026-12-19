@@ -9,10 +9,10 @@ import (
 	"strings"
 )
 
-// Resolve returns the cleaned absolute path under root. It checks both the
-// lexical path and the nearest existing ancestor after symlink resolution.
-// Callers must still avoid exposing a workspace to untrusted concurrent
-// processes that can replace path components between this check and file I/O.
+// Resolve is a legacy check-then-use helper retained for compatibility only.
+// It is not a race-resistant security boundary: callers must not use its returned
+// pathname for security-sensitive I/O. Prefer CleanRelative followed by an actual
+// operation through an opened os.Root, which anchors path resolution to the root.
 func Resolve(root, relPath string) (string, error) {
 	if filepath.IsAbs(relPath) {
 		return "", fmt.Errorf("path 不能是绝对路径: %s", relPath)
