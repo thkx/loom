@@ -405,7 +405,7 @@ func (a *App) logClassificationTrace(ctx context.Context, jobID string, trace *i
 	agentStore, resolvesAgent := a.Store.(interface {
 		JobAgent(string) (string, error)
 	})
-	if recordsUsage && resolvesAgent {
+	if recordsUsage && resolvesAgent && a.Router != nil {
 		agent, err := agentStore.JobAgent(jobID)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "warning: cannot attribute intent-classifier usage (job=%q): %v\\n", jobID, err)
