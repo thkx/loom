@@ -76,3 +76,27 @@ func TestToolsAreFreshAndBoundToPackRootAndExec(t *testing.T) {
 		t.Fatalf("pack B executor got cmd=%q dir=%q", execB.cmd, execB.dir)
 	}
 }
+
+
+func TestFileToolsRejectSymlinkEscapeThroughRootOperations(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	secret := filepath.Join(outside, "secret.txt")
+	if err := os.WriteFile(secret, []byte("outside-secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "escape")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	tools := (&Pack{Root: root}).Tools()
+	read := findTool(t, tools, "read_file")
+	if _, err := read.Fn(context.Background(), json.RawMessage(`{"path":"escape/secret.txt"}`)); err == nil {
+		t.Fatal("read_file unexpectedly followed symlink outside workspace root")
+	}
+	write := findTool(t, tools, "write_file")
+	if _, err := write.Fn(context.Background(), json.RawMessage(`{"path":"escape/created.txt","content":"outside-write"}`)); err == nil {
+		t.Fatal("write_file unexpectedly followed symlink outside workspace root")
+	}
+	if _, err := os.Stat(filepath.Join(outside, "created.txt")); !os.IsNotExist(err) {
+		t.Fatalf("write escaped workspace root: %v", err)
+	}
+}
