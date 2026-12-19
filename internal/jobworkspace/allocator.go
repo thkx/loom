@@ -213,6 +213,9 @@ func requireExistingDirectory(path string) error {
 	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return errors.New("execution path is not a real directory")
 	}
+	if info.Mode().Perm()&0077 != 0 {
+		return errors.New("execution path permissions must exclude group and other access")
+	}
 	return nil
 }
 
