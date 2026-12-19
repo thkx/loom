@@ -3358,3 +3358,24 @@ The follow-up implementation review confirmed one useful existing primitive and 
 The implementation should therefore carry the original context and an explicit estimated-usage flag to the accounting boundary, resolve Agent identity there, and make persistence failures observable without silently retrying a provider call that may already have incurred cost. That last requirement needs a deliberate result/error contract: a database write failure after a successful provider response must not be mistaken for a provider failure and trigger an automatic duplicate model request. This is a design constraint, not permission to discard the successful response or suppress the accounting error.
 
 CI for the preceding documentation head `e2264f914c8f5e09e148b85866d8d5be83ab9f98` completed successfully: all 8 jobs passed (Go checks, Chromium browser E2E, and six cross-build targets). No production code changed in this follow-up review.
+
+## 6.138 Model-call usage callback failure semantics (2026-12-19)
+
+A caller-path review confirms that returning a usage-persistence error as the primary error from `router.Router.Do` would be unsafe:
+
+- `kernel/session.Agent` treats any `a.Call` error as a failed model call and returns without accepting the response. Its normal loop and final-summary path both follow this contract.
+- `plugins/orchestrate/planner.Planner.ask` treats a call error as a planning failure.
+- `plugins/pack/mcptools.RouterSampler.Sample` converts a call error into a failed MCP sampling request.
+- Most importantly, `plugins/orchestrate/intent.Classifier.ClassifyWithTrace` retries its fallback call after any returned error (up to its configured retry bound). A persistence error returned after a successful provider response can therefore cause another billable provider request.
+- The Router's own provider/key retry loop is inside `callModel`; the current usage callback runs only after `callModel` has returned success. This does not protect callers that retry the higher-level `Router.Do` operation.
+
+The safe V1 callback contract must separate provider outcome from accounting outcome. A usage-write failure must not be returned as the primary `Router.Do` error after a successful provider response. The Router should preserve and return the successful response, while reporting the accounting failure through a distinct, explicit error/observability channel (for example, a dedicated `OnUsageError` callback and trace attribute). The CLI composition layer must make that channel visible to the operator; silently swallowing it is not acceptable. This preserves caller semantics and prevents accounting failures from being misclassified as provider failures.
+
+The accounting callback should receive the original call context and a normalized usage record only after provider success. The record must include the resolved model alias, route, input/output token counts, cost, and whether token counts were estimated. The application adapter should derive Job ID from the context, resolve Agent identity through the persisted Job record when a Job ID exists, and leave calls without a Job ID unattributed. SQLite `RecordUsage` must return its insert error so the adapter can report it.
+
+Two reliability limits must remain explicit:
+
+1. A synchronous callback can report an insert failure, but cannot make the provider call and SQLite commit atomic. A process crash after provider success and before the usage insert can still leave an unrecorded billable call. If the product later requires crash-complete accounting, it needs a durable pre-call attempt/intent record and an explicit unknown-outcome reconciliation state, not a claim that a post-response callback is lossless.
+2. The current usage table has no stable model-call idempotency key. Do not add automatic persistence retries until a unique call identity and duplicate-safe insert/update semantics exist. A single synchronous insert attempt plus an explicit surfaced failure is safer than a retry that can duplicate accounting rows after an ambiguous commit.
+
+No production code changed in this review. The immediate implementation boundary is now sufficiently constrained to add a context-aware usage record callback, a non-fatal but mandatory accounting-error reporting path, and focused tests for caller retry behavior, estimated usage, Job/Agent attribution, and SQLite write failure. Durable per-Job budget reservation/enforcement remains a separate later design.
