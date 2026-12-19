@@ -829,6 +829,9 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 			if writeErr == nil && written != len(payload) {
 				writeErr = io.ErrShortWrite
 			}
+			if writeErr == nil {
+				writeErr = file.Sync()
+			}
 			closeErr := file.Close()
 			if writeErr != nil || closeErr != nil {
 				_ = root.Remove(targetName)
