@@ -156,3 +156,7 @@ Artifact acceptance deliberately remains create-only and fail-closed. If the pro
 - Job workspace allocation now syncs the per-Job directory's parent before proceeding; after atomic publication it syncs the Job directory before SQLite transitions the snapshot to ready. Pending-state recovery also syncs the Job directory before marking ready.
 - Reusing an existing ready execution path now rejects group/other permission bits. A regression test covers a deliberately relaxed directory mode (skipped on Windows where POSIX permission semantics are not portable).
 - These changes close the identified ordering gap between filesystem durability and the SQLite ready marker on Unix-like systems. They do not establish equivalent Windows directory-entry crash durability or OS-level confinement for Local shell execution.
+
+### Allocation-root durability follow-up
+
+The allocator now also syncs the allocation root's parent directory after ensuring the root exists, so creation of the configured allocation root is persisted before child Job directories rely on it. This uses the same Unix-like directory-sync helper; Windows directory-entry durability remains unclaimed.
