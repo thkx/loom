@@ -3379,3 +3379,25 @@ Two reliability limits must remain explicit:
 2. The current usage table has no stable model-call idempotency key. Do not add automatic persistence retries until a unique call identity and duplicate-safe insert/update semantics exist. A single synchronous insert attempt plus an explicit surfaced failure is safer than a retry that can duplicate accounting rows after an ambiguous commit.
 
 No production code changed in this review. The immediate implementation boundary is now sufficiently constrained to add a context-aware usage record callback, a non-fatal but mandatory accounting-error reporting path, and focused tests for caller retry behavior, estimated usage, Job/Agent attribution, and SQLite write failure. Durable per-Job budget reservation/enforcement remains a separate later design.
+
+## 6.139 Provider usage availability is the estimation authority (2026-12-19)
+
+A provider-adapter review found that the Router should not infer whether token usage is estimated solely from numeric zero values:
+
+- `api.Usage` already carries `TokenUsageAvailable` specifically to distinguish a provider-reported zero from absent/unavailable metrics.
+- The OpenAI-compatible provider sets that flag only when both prompt and completion counters are present and valid.
+- `router.Router.Do` currently estimates both counters when `Prompt == 0 && Completion == 0`, ignoring `TokenUsageAvailable`. This conflates an explicit provider-reported zero with unavailable usage and makes the eventual `usage.estimated` value untrustworthy if it repeats the same numeric heuristic.
+
+The usage-normalization step should use `!resp.Usage.TokenUsageAvailable` as the authoritative estimation condition. When provider metrics are available, preserve the reported values even if a counter is zero. When unavailable, estimate input/output and set the accounting record's `Estimated` flag to true. Add a Router test for explicit zero-valued-but-available usage and a second test for unavailable usage that verifies both estimates and the flag.
+
+This is a narrowly scoped correctness fix that belongs with the usage callback implementation, not a reason to change provider pricing or token estimation algorithms. The existing callback should receive the normalized counts and the explicit `Estimated` flag, not reconstruct availability from the normalized integers.
+
+Implementation sketch for the next code change:
+
+- Replace the positional callback with a small value record (route, model alias, input/output tokens, cost, estimated) and pass the original call context separately.
+- Keep callback errors out of the primary `Do` return error after provider success. Report them through a separate error hook and an operator-visible CLI diagnostic; include a safe accounting-status attribute on the active Router span.
+- Resolve Job ID from the original context in the CLI composition adapter; resolve Agent only for a non-empty Job ID. A Job lookup failure is an accounting failure to report, not a reason to retry the provider call.
+- Change SQLite `RecordUsage` to return its insert error, capture one timestamp for both `ts` and `day`, and leave database transaction semantics unchanged.
+- Do not introduce an asynchronous queue or automatic insert retry in V1. The synchronous attempt makes failures visible but still does not provide crash-atomic accounting.
+
+Focused acceptance tests: (1) provider-reported zero usage remains non-estimated; (2) missing provider usage is estimated; (3) Job and Agent attribution is exact; (4) non-Job calls remain unattributed; (5) SQLite insert failure is surfaced through the accounting-error hook while the successful response is returned; (6) the intent classifier makes exactly one provider request when the accounting write fails; (7) concurrent Child calls do not cross-attribute; and (8) the callback is invoked exactly once for the selected successful provider response, never for failed fallback attempts. Until these pass, do not claim usage persistence is complete or use it for durable budget enforcement.
