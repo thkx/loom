@@ -2994,3 +2994,17 @@ PR #126 adds `TestEmptyArtifactArchiveImportExportRoundTrip` in commit `61c25967
 - PR #126 exact code head: `61c25967815356ca3892914135bf0004430bf20b`.
 - Exact-head Standard CI and Host Runtime checks are pending. Do not reuse the prior `251a0dd` Standard CI or Host Runtime results as acceptance for this new test.
 - PR #126 and PR #112 remain Draft/Open/unmerged on their existing bases; `main` is unchanged. No local execution is claimed.
+
+
+## 6.119 Job-scoped Child workspace isolation implementation reconciliation (2026-12-19)
+
+PR #128 (`design/job-scoped-worktree-boundary`) has advanced beyond its earlier design note. At reviewed code head `5283c01ca9cbc8fbe82b6d7cfec1f3725cb6e564`, the production CLI injects a Child tool factory that allocates or recovers a per-Job committed-tree snapshot before building fresh Code/Files tools and the configured executor rooted at that Child directory. Child resume requires the persisted isolated workspace. Child Artifact capture, report collection, direct-Child Parent read authorization, and explicit no-overwrite acceptance are wired in the implementation.
+
+- Detailed implementation and acceptance boundaries: `docs/reviews/PR128_JOB_SCOPED_CHILD_WORKSPACE_REVIEW_2026-12-19.md`.
+- Feature-branch design document: `docs/JOB_SCOPED_WORKSPACE_ISOLATION.md` (rewritten at PR #128 head to replace obsolete pre-integration status).
+- Coverage includes snapshot/path/resource validation, materialization verification, allocator pending/ready recovery, two allocated distinct roots, durable immutable store metadata, scoped Code/Files tools, Child resume guard, Child Artifact capture, and collector behavior.
+- Important distinction: distinct allocator roots are tested, but a full orchestration-level concurrent two-Child Parent/peer isolation acceptance test is still missing. The complete Child capture -> report -> Parent read -> explicit accept/reject workflow also lacks a single end-to-end acceptance test.
+- Exact code head `5283c01` CI run `50418792715`: Chromium browser E2E and six cross-builds passed; Go checks failed at gofmt for `cmd/loom/main.go`, `plugins/orchestrate/loop/app_delegation.go`, and `plugins/store/sqlite/delegations.go`. Vet/race/command builds were not reached; merge-tree audit was skipped. No exact-head Host Runtime pass is claimed.
+- Keep PR #128 Draft/Open/unmerged. Formatting correction, exact-head Standard CI + Host Runtime, orchestration-level two-Child isolation, and complete Artifact handoff tests remain acceptance gates. Local executor is not an OS sandbox; Child V1 has no Git metadata/CLI or automatic merge/copy-back.
+
+This is a source/test/CI reconciliation, not a security sign-off or feature-complete declaration. No code PR was merged and `main` remains unchanged.
