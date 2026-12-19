@@ -93,6 +93,8 @@ func CleanRelative(relPath string) (string, error) {
 // This rejects a symlinked or replaced workspace-root entry. It does not make
 // ancestor components immutable and does not prevent mount/bind-mount traversal.
 func OpenVerifiedRoot(path string) (*os.Root, error) {
+	// Clean first: a trailing separator can make Lstat follow a final symlink.
+	path = filepath.Clean(path)
 	pathInfo, err := os.Lstat(path)
 	if err != nil {
 		return nil, fmt.Errorf("inspect workspace root: %w", err)
