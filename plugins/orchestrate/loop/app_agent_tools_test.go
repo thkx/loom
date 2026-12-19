@@ -136,7 +136,7 @@ func TestResumeDoesNotGiveDelegatedChildParentOnlyTool(t *testing.T) {
 		Gate:    perm.NewGate(perm.PersonalIdentity()),
 		JobLock: mustTestJobLock(t, dbPath),
 	}
-	parent, err := app.buildParentAgentFromJob("parent-job")
+	parent, err := app.buildParentAgentFromJob(context.Background(), "parent-job")
 	if err != nil {
 		t.Fatalf("restore parent Agent: %v", err)
 	}
@@ -146,7 +146,7 @@ func TestResumeDoesNotGiveDelegatedChildParentOnlyTool(t *testing.T) {
 	if _, ok := parent.Tools["list_agents"]; !ok {
 		t.Fatal("restored parent Agent lost its capability-discovery tool")
 	}
-	child, err := app.buildParentAgentFromJob("child-job")
+	child, err := app.buildParentAgentFromJob(context.Background(), "child-job")
 	if err != nil {
 		t.Fatalf("restore child Agent: %v", err)
 	}
