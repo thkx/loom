@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -787,5 +788,83 @@ func TestBuildJobScopedToolsBindAllFileOperationsToOneRoot(t *testing.T) {
 	}
 	if got, err := os.ReadFile(filepath.Join(jobRoot, "child.txt")); err != nil || string(got) != "child" {
 		t.Fatalf("Job root file = %q, %v", got, err)
+	}
+}
+
+
+// TestConcurrentJobScopedToolsKeepChildFilesAndListingsDisjoint exercises two
+// independently constructed Child tool sets concurrently. This is a tool-root
+// isolation test; the Orchestrator-level concurrent delegation E2E remains separate.
+func TestConcurrentJobScopedToolsKeepChildFilesAndListingsDisjoint(t *testing.T) {
+	parentRoot := t.TempDir()
+	childRoots := []string{t.TempDir(), t.TempDir()}
+	if err := os.WriteFile(filepath.Join(parentRoot, "parent-only.txt"), []byte("parent"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(childRoots[1], "peer-secret.txt"), []byte("peer-b"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	sharedExecutor := &local.Executor{Root: parentRoot, Timeout: time.Second, MaxOut: 1024}
+	toolSets := make([]map[string]*api.Tool, len(childRoots))
+	for i, root := range childRoots {
+		tools, err := buildJobScopedTools(sharedExecutor, root)
+		if err != nil {
+			t.Fatalf("build Child %d tools: %v", i, err)
+		}
+		toolSets[i] = tools
+	}
+
+	start := make(chan struct{})
+	errs := make(chan error, len(toolSets))
+	var wg sync.WaitGroup
+	for i, tools := range toolSets {
+		i, tools := i, tools
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			name := fmt.Sprintf("child-%d.txt", i)
+			args, _ := json.Marshal(map[string]string{"path": name, "content": name})
+			if _, err := tools["write_file"].Fn(context.Background(), args); err != nil {
+				errs <- fmt.Errorf("Child %d write: %w", i, err)
+				return
+			}
+			listing, err := tools["list_dir"].Fn(context.Background(), []byte(`{"path":""}`))
+			if err != nil {
+				errs <- fmt.Errorf("Child %d list: %w", i, err)
+				return
+			}
+			peerName := fmt.Sprintf("child-%d.txt", 1-i)
+			if strings.Contains(listing, peerName) || strings.Contains(listing, "parent-only.txt") {
+				errs <- fmt.Errorf("Child %d listing exposed another root: %s", i, listing)
+				return
+			}
+			if i == 0 && strings.Contains(listing, "peer-secret.txt") {
+				errs <- fmt.Errorf("Child 0 listing exposed Child 1 secret: %s", listing)
+			}
+			if _, err := tools["read_file"].Fn(context.Background(), []byte(`{"path":"../peer-secret.txt"}`)); err == nil {
+				errs <- fmt.Errorf("Child %d read_file accepted a path outside its root", i)
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Error(err)
+	}
+	for i, root := range childRoots {
+		name := fmt.Sprintf("child-%d.txt", i)
+		data, err := os.ReadFile(filepath.Join(root, name))
+		if err != nil || string(data) != name {
+			t.Errorf("Child %d output = %q, %v", i, data, err)
+		}
+		if _, err := os.Stat(filepath.Join(parentRoot, name)); !os.IsNotExist(err) {
+			t.Errorf("Child %d output leaked into Parent root: %v", i, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(parentRoot, "parent-only.txt")); err != nil {
+		t.Errorf("Parent marker changed or disappeared: %v", err)
 	}
 }
