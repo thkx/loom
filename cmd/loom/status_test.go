@@ -65,6 +65,7 @@ func TestRenderExecutionViewJSONAndUnresolvedWarnings(t *testing.T) {
 		Delegations: []executionview.Delegation{{
 			ToolCallID: "delegate-1",
 			Children: []executionview.Child{{
+				Reviews: []executionview.Review{{ID: "review-1", ParentJobID: "parent", ToolCallID: "delegate-1", TaskID: "task-1", ChildJobID: "child-1", ArtifactRef: "artifact-1", ArtifactSHA256: strings.Repeat("a", 64), Criterion: "tests pass", Outcome: "accepted", Evidence: "CI evidence checked"}},
 				Execution: delegation.Execution{
 					ParentJobID: "parent", ToolCallID: "delegate-1", ChildJobID: "child-1",
 					Task:   delegation.Task{ID: "task-1", Agent: "researcher", Objective: "research"},
@@ -78,7 +79,7 @@ func TestRenderExecutionViewJSONAndUnresolvedWarnings(t *testing.T) {
 	if err := renderExecutionView(&textOutput, view, false); err != nil {
 		t.Fatal(err)
 	}
-	for _, expected := range []string{"Tool call delegate-1", "task-1", "research complete", "unresolved tool attempt call-1"} {
+	for _, expected := range []string{"Tool call delegate-1", "task-1", "research complete", "review: review-1", "outcome=accepted", "CI evidence checked", "unresolved tool attempt call-1"} {
 		if !strings.Contains(textOutput.String(), expected) {
 			t.Fatalf("text output missing %q:\n%s", expected, textOutput.String())
 		}
@@ -89,6 +90,9 @@ func TestRenderExecutionViewJSONAndUnresolvedWarnings(t *testing.T) {
 	}
 	if !json.Valid(jsonOutput.Bytes()) {
 		t.Fatalf("JSON output is invalid: %s", jsonOutput.String())
+	}
+	if !strings.Contains(jsonOutput.String(), "reviews") {
+		t.Fatalf("JSON output omitted durable review records: %s", jsonOutput.String())
 	}
 	if !strings.Contains(jsonOutput.String(), "unresolved_tool_attempts") {
 		t.Fatalf("JSON output omitted unresolved attempts: %s", jsonOutput.String())
