@@ -136,6 +136,9 @@ func TestParentCanReplanAfterFailedChildReport(t *testing.T) {
 		Host: host, Router: llm, Store: store, EventLog: store,
 		Gate: perm.NewGate(perm.PersonalIdentity()), Sess: session.NewRegistry(),
 		JobLock: mustTestJobLock(t, dbPath),
+		BuildChildTools: func(context.Context, string, string, string) (map[string]*api.Tool, error) {
+			return map[string]*api.Tool{}, nil
+		},
 		Classify: &intent.Classifier{Rules: []intent.Rule{{
 			Keywords: []string{"complex"}, Tier: intent.Tier3Dynamic,
 		}}},
