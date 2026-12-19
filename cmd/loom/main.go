@@ -44,6 +44,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -57,6 +58,7 @@ import (
 	"github.com/thkx/loom/kernel/plugin"
 	"github.com/thkx/loom/kernel/session"
 	"github.com/thkx/loom/kernel/trace"
+	"github.com/thkx/loom/internal/jobworkspace"
 	"github.com/thkx/loom/plugins/approval"
 	"github.com/thkx/loom/plugins/exec/bwrap"
 	"github.com/thkx/loom/plugins/exec/docker"
@@ -377,6 +379,68 @@ func buildExecutor(workDir string, sandbox sandboxOpts) (code.Exec, bool) {
 	}
 }
 
+// executorForRoot creates a fresh executor instance for a Job while preserving
+// the configured sandbox mode and resource settings. Unknown implementations fail closed.
+func executorForRoot(original code.Exec, root string) (code.Exec, error) {
+	if original == nil {
+		return nil, fmt.Errorf("job executor is required")
+	}
+	if !filepath.IsAbs(root) || filepath.Clean(root) != root {
+		return nil, fmt.Errorf("job execution root must be absolute and clean: %q", root)
+	}
+	info, err := os.Stat(root)
+	if err != nil {
+		return nil, fmt.Errorf("inspect job execution root %q: %w", root, err)
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("job execution root is not a directory: %q", root)
+	}
+	switch current := original.(type) {
+	case *local.Executor:
+		clone := *current
+		clone.Root = root
+		return &clone, nil
+	case *docker.Executor:
+		clone := *current
+		clone.Root = root
+		clone.Env = slices.Clone(current.Env)
+		return &clone, nil
+	case *bwrap.Executor:
+		clone := *current
+		clone.Root = root
+		clone.Env = slices.Clone(current.Env)
+		return &clone, nil
+	case *seatbelt.Executor:
+		clone := *current
+		clone.Root = root
+		clone.Env = slices.Clone(current.Env)
+		return &clone, nil
+	default:
+		return nil, fmt.Errorf("unsupported executor implementation %T; refusing unsafe Job scoping", original)
+	}
+}
+
+// buildJobScopedTools binds filesystem and command tools to one allocated Job root.
+func buildJobScopedTools(original code.Exec, root string) (map[string]*api.Tool, error) {
+	jobExec, err := executorForRoot(original, root)
+	if err != nil {
+		return nil, err
+	}
+	codeTools := (&code.Pack{Root: root, Exec: jobExec}).Tools()
+	fileTools := (&files.Pack{Root: root}).Tools()
+	tools := make(map[string]*api.Tool, len(codeTools)+len(fileTools))
+	for _, tool := range append(codeTools, fileTools...) {
+		if tool == nil || strings.TrimSpace(tool.Name) == "" {
+			return nil, fmt.Errorf("Job-scoped tool has no name or implementation")
+		}
+		if _, exists := tools[tool.Name]; exists {
+			return nil, fmt.Errorf("duplicate Job-scoped tool %q", tool.Name)
+		}
+		tools[tool.Name] = tool
+	}
+	return tools, nil
+}
+
 // buildApp 组装内核 + 插件（run/resume 共用的装配逻辑）。workDir 是 code 包
 // 读写文件、跑命令的根目录——不传就用当前目录，Executor/code 包会把所有路径限制在它之下。
 // 返回的 *approval.Approver 给调用方用来开 ctl 服务器，接收 loom approve 发来的批复。
@@ -407,6 +471,17 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 		st.Close()
 		fatal(fmt.Errorf("初始化跨进程任务锁失败: %w", err))
 	}
+	// Child workspaces are durable beside the database and recoverable after restart.
+	childWorkspaceBase := filepath.Join(filepath.Dir(dbPath), "job-workspaces")
+	if dbPath == ":memory:" {
+		childWorkspaceBase = filepath.Join(os.TempDir(), "loom-job-workspaces", workspaceID)
+	}
+	childWorkspaceBase, err = filepath.Abs(childWorkspaceBase)
+	if err != nil {
+		st.Close()
+		fatal(fmt.Errorf("resolve Child workspace allocation root: %w", err))
+	}
+	childWorkspaceAllocator := &jobworkspace.Allocator{Store: st, Root: childWorkspaceBase}
 	// Do not recover all running Jobs at startup. Another Loom process may still own them;
 	// interrupted Jobs are recovered lazily by Resume while holding their Job execution lock.
 	factStore := facts.Adapter{Backend: st}
@@ -600,6 +675,31 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 		Classify: classifier, Plan: pl, MaxReplan: 2, Approver: approver, ReviewedAgents: reviewed,
 		// Resume, child Jobs, and Reconcile share one canonical database-derived lock set.
 		JobLock: jobLock,
+		BuildChildTools: func(ctx context.Context, childJobID, agentName, parentWorkspaceRoot string) (map[string]*api.Tool, error) {
+			childRoot, err := childWorkspaceAllocator.Allocate(ctx, childJobID, parentWorkspaceRoot)
+			if err != nil {
+				return nil, err
+			}
+			allScopedTools, err := buildJobScopedTools(exec, childRoot)
+			if err != nil {
+				return nil, err
+			}
+			raw, ok := host.Slots.Get(api.SlotAgentDef, agentName)
+			if !ok {
+				return nil, fmt.Errorf("unknown child Agent %q", agentName)
+			}
+			def, ok := raw.(api.AgentDef)
+			if !ok {
+				return nil, fmt.Errorf("registered child Agent %q has an invalid definition", agentName)
+			}
+			allowedTools := make(map[string]*api.Tool)
+			for _, name := range def.Tools {
+				if tool, exists := allScopedTools[name]; exists {
+					allowedTools[name] = tool
+				}
+			}
+			return allowedTools, nil
+		},
 		// EventLog 默认开启（docs/SESSION_LOG.md 第4节第6步的建议：会话日志承担 resume
 		// 恢复步骤内部历史这个核心功能，不该默认关闭）。st 是 *sqlite.Store，隐式满足
 		// eventlog.Backend（AppendEvent/LoadEvents 操作的就是 eventlog.Row）。
