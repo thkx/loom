@@ -162,7 +162,6 @@ func TestLocalExecutorHelperProcess(t *testing.T) {
 	}
 }
 
-
 func TestExecutorRejectsSymlinkWorkdirEscape(t *testing.T) {
 	root, outside := t.TempDir(), t.TempDir()
 	if err := os.Symlink(outside, filepath.Join(root, "outside-link")); err != nil {
