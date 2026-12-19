@@ -4,7 +4,7 @@
 > Plan version: 1.0  
 > Last updated: 2026-12-19  
 > Repository: `thkx/loom`  
-> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `c0d11d7c0d3d3e9849ff548eefc5bdf7347e21c6` (PR #126; panic cleanup and provider-usage availability correction passed exact-head CI; context-aware usage persistence and per-Job cost projection are implemented but awaiting exact-head CI).
+> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `4dd3f3ffa247c093e99d85e178e8f2d306ec93a5` (PR #126; panic cleanup and provider-usage availability correction passed exact-head CI; context-aware usage persistence and per-Job cost projection are implemented with a formatting-only CI correction awaiting rerun).
 
 This document is the durable engineering roadmap for Loom. It is updated as work is verified. A checked item means its stated evidence and acceptance conditions have been met; implementation, passing CI, review, and product acceptance are tracked separately.
 
@@ -3524,3 +3524,8 @@ Important semantics and remaining limits:
 6. The intent classifier fallback path and Router's nested bandit classifier are distinct. The former is now deferred and accounted from ClassificationTrace; the latter inherits the original Job context through Router.Do when invoked during a Job. Additional lifecycle acceptance tests are still required for ordinary RunTask, caller-assigned Job IDs, reserved Worker Jobs, direct responses, and non-Job calls.
 
 Verification status: the cumulative PR #126 head is `c0d11d7c0d3d3e9849ff548eefc5bdf7347e21c6`. Exact-head CI runs had not yet appeared when this entry was written. The implementation and tests are therefore **pending CI**, not accepted. Do not infer correctness from the earlier green head `6914716...`.
+
+
+### §6.144 verification update — formatting correction (2026-12-19)
+
+The first CI attempt for cumulative head `c0d11d7c0d3d3e9849ff548eefc5bdf7347e21c6` stopped at the changed-Go-files gofmt gate. The job log identified one extra blank line before `TestDoEmitsContextAwareNormalizedUsage` in `plugins/llm/router/router_test.go`; the failure occurred before Vet, race tests, and command builds, and is not evidence of a compile or behavioral failure. The test file was corrected in `4dd3f3ffa247c093e99d85e178e8f2d306ec93a5` (`style(router): format context usage tests`). The corrected head's exact-head CI and Host Runtime results are pending; §6.144 remains unaccepted until they complete successfully.
