@@ -146,3 +146,26 @@ The implementation has two deliberate fail-closed crash outcomes: (1) before har
 - This narrows the filesystem/SQLite durability ordering gap on Unix-like systems; it is not a claim of identical Windows crash durability or an OS sandbox for Local shell execution.
 
 Allocation-root follow-up: `ensurePrivateRoot` now syncs the allocation root's parent directory after creation, before Child Job directories depend on it. This persists the configured root directory entry on Unix-like systems; equivalent Windows directory-entry durability is not claimed. The follow-up code head is awaiting exact-head CI.
+
+
+## Exact-head validation and pathguard review (2026-12-19)
+
+The #128 documentation follow-up is recorded at feature head `371e48c1d9999d65579cb7cb58f67263a80ae043`. Exact-head workflows both passed:
+
+- Standard CI `50446159977`: SUCCESS — Go checks, Chromium browser E2E, and six cross-builds passed; merge-tree audit skipped.
+- Executor Host Runtime `50446160006`: SUCCESS — Linux Bubblewrap and macOS Seatbelt passed.
+
+### Confirmed remaining pathguard limitation
+
+Review of `plugins/pack/internal/pathguard/pathguard.go` confirms that `Resolve` performs a check-then-use sequence: it resolves the nearest existing path component with `EvalSymlinks`, returns a pathname string, and callers subsequently perform `os.ReadFile`, `os.WriteFile`, `os.ReadDir`, or `os.Stat`. A concurrent process able to mutate path components inside the workspace can replace a checked component between validation and the later filesystem operation. The source comment already documents this limitation; current tests cover lexical traversal and static symlink escapes, not a deterministic component-swap race.
+
+This is a concrete residual TOCTOU exposure for in-process filesystem tools when an untrusted concurrent process can mutate the same workspace. It is not proof of escape in the current isolated Child-vs-Child allocation tests, and it must not be generalized into a claim that OS-sandboxed Bubblewrap/Seatbelt jobs are affected identically. However, it means the pathguard is not a race-resistant security boundary.
+
+### Required remediation / acceptance boundary
+
+- Prefer descriptor/root-relative operations (`os.Root` APIs) for read, write, list, and stat so each operation is anchored to an opened root and cannot follow a symlink outside it.
+- Keep arbitrary Local shell execution explicitly outside the hostile-process boundary; a working-directory path check cannot confine a shell process.
+- Add deterministic regression coverage for symlink/component replacement where the API permits it, and retain static traversal/symlink tests.
+- Until the file-tool path is converted and reviewed, describe pathguard as best-effort path validation rather than race-resistant confinement. Do not mark the #128 security review complete.
+
+The feature PR remains Draft/Open/unmerged. The exact-head CI pass does not close this code-review finding or the separate full Orchestrator Artifact handoff E2E and source-root lifecycle items.
