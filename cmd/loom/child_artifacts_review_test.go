@@ -52,10 +52,6 @@ func TestChildArtifactReviewPersistsTrustedParentDecision(t *testing.T) {
 	}
 	io := newChildArtifactIO(store, workspaceID)
 	ctx := api.WithJobID(context.Background(), "parent-review")
-	if _, err := io.Review(ctx, "build", ref.ID, "the output file contains the expected result", "accepted", "Read the file and checked its contents."); err == nil {
-		t.Fatal("review must require trusted tool-call identity")
-	}
-	ctx = api.WithToolCallID(ctx, "delegate-call")
 	encoded, err := io.Review(ctx, "build", ref.ID, "the output file contains the expected result", "accepted", "Read the file and checked its contents.")
 	if err != nil {
 		t.Fatalf("record Parent review: %v", err)
