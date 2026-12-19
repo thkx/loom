@@ -73,10 +73,39 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 			return a.executeDelegationTool(ctx, args)
 		},
 	}
-	return a.buildAgentWithExtraTools(agentName, sessionID, map[string]*api.Tool{
+	extraTools := map[string]*api.Tool{
 		"delegate_tasks": tool,
 		"list_agents":    newListAgentsTool(a.Host, agentName),
-	})
+	}
+	if a.ReadChildArtifact != nil {
+		extraTools["read_child_artifact"] = &api.Tool{
+			Name: "read_child_artifact",
+			Description: "Read a bounded text artifact from a direct Child Job for review. This does not modify the Parent workspace.",
+			Schema: `{"type":"object","properties":{"ref":{"type":"string"}},"required":["ref"],"additionalProperties":false}`,
+		Idempotent: true, DefaultAction: api.Allow, Declared: true, ReadOnly: true,
+			Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
+				var input struct { Ref string `json:"ref"` }
+				if err := json.Unmarshal(args, &input); err != nil { return "", err }
+				if strings.TrimSpace(input.Ref) == "" { return "", fmt.Errorf("artifact reference is required") }
+				return a.ReadChildArtifact(ctx, input.Ref)
+			},
+		}
+	}
+	if a.AcceptChildArtifact != nil {
+		extraTools["accept_child_artifact"] = &api.Tool{
+			Name: "accept_child_artifact",
+			Description: "Explicitly accept one direct Child artifact into the Parent workspace under a new filename. Existing files are never overwritten.",
+			Schema: `{"type":"object","properties":{"ref":{"type":"string"},"target_name":{"type":"string"}},"required":["ref","target_name"],"additionalProperties":false}`,
+			Idempotent: false, Irreversible: true, DefaultAction: api.Confirm, Declared: true,
+			Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
+				var input struct { Ref string `json:"ref"`; TargetName string `json:"target_name"` }
+				if err := json.Unmarshal(args, &input); err != nil { return "", err }
+				if strings.TrimSpace(input.Ref) == "" || strings.TrimSpace(input.TargetName) == "" { return "", fmt.Errorf("artifact reference and target name are required") }
+				return a.AcceptChildArtifact(ctx, input.Ref, input.TargetName)
+			},
+		}
+	}
+	return a.buildAgentWithExtraTools(agentName, sessionID, extraTools)
 }
 
 func (a *App) delegationRuntime() (*delegation.Runtime, error) {
@@ -208,9 +237,11 @@ func (e delegatedChildExecutor) RecoverChild(ctx context.Context, execution dele
 		if err := json.Unmarshal(result, &output); err != nil {
 			return delegation.Report{}, false, fmt.Errorf("decode child JobResult %s: %w", execution.ChildJobID, err)
 		}
+		artifacts, err := e.childArtifacts(ctx, execution.ChildJobID)
+		if err != nil { return delegation.Report{}, false, err }
 		return delegation.Report{
 			Version: delegation.ContractVersion, TaskID: execution.Task.ID, Agent: execution.Task.Agent,
-			Status: delegation.ReportCompleted, Summary: output,
+			Status: delegation.ReportCompleted, Summary: output, Artifacts: artifacts,
 		}, true, nil
 	case "failed":
 		if errMsg == "process restarted" {
@@ -235,14 +266,18 @@ func (e delegatedChildExecutor) RecoverChild(ctx context.Context, execution dele
 			// the same stable child Job instead of freezing the old failure.
 			return delegation.Report{}, false, nil
 		}
+		artifacts, err := e.childArtifacts(ctx, execution.ChildJobID)
+		if err != nil { return delegation.Report{}, false, err }
 		return delegation.Report{
 			Version: delegation.ContractVersion, TaskID: execution.Task.ID, Agent: execution.Task.Agent,
-			Status: delegation.ReportFailed, Summary: nonEmptySummary(errMsg, "child Job failed"),
+			Status: delegation.ReportFailed, Summary: nonEmptySummary(errMsg, "child Job failed"), Artifacts: artifacts,
 		}, true, nil
 	case "cancelled":
+		artifacts, err := e.childArtifacts(ctx, execution.ChildJobID)
+		if err != nil { return delegation.Report{}, false, err }
 		return delegation.Report{
 			Version: delegation.ContractVersion, TaskID: execution.Task.ID, Agent: execution.Task.Agent,
-			Status: delegation.ReportCancelled, Summary: nonEmptySummary(errMsg, "child Job was cancelled"),
+			Status: delegation.ReportCancelled, Summary: nonEmptySummary(errMsg, "child Job was cancelled"), Artifacts: artifacts,
 		}, true, nil
 	case "running":
 		return delegation.Report{}, false, nil
@@ -329,9 +364,9 @@ func (e delegatedChildExecutor) RunChild(ctx context.Context, execution delegati
 			// unresolved until explicit reconciliation rather than recording cancellation.
 			return delegation.Report{}, err
 		}
-		return e.finishChild(execution, "", err, childFailureStatus(err))
+		return e.finishChild(childCtx, execution, "", err, childFailureStatus(err))
 	}
-	return e.finishChild(execution, output, nil, delegation.ReportCompleted)
+	return e.finishChild(childCtx, execution, output, nil, delegation.ReportCompleted)
 }
 
 // childFailureStatus keeps confirmed cancellation distinct from ordinary failures.
@@ -345,7 +380,7 @@ func childFailureStatus(err error) delegation.ReportStatus {
 	return delegation.ReportFailed
 }
 
-func (e delegatedChildExecutor) finishChild(execution delegation.Execution, output string, executionErr error, status delegation.ReportStatus) (delegation.Report, error) {
+func (e delegatedChildExecutor) finishChild(ctx context.Context, execution delegation.Execution, output string, executionErr error, status delegation.ReportStatus) (delegation.Report, error) {
 	errMsg := ""
 	jobStatus := "done"
 	if executionErr != nil {
@@ -372,10 +407,21 @@ func (e delegatedChildExecutor) finishChild(execution delegation.Execution, outp
 	if executionErr != nil {
 		summary = executionErr.Error()
 	}
+	artifactCtx, cancelArtifacts := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancelArtifacts()
+	artifacts, err := e.childArtifacts(artifactCtx, execution.ChildJobID)
+	if err != nil { return delegation.Report{}, err }
 	return delegation.Report{
 		Version: delegation.ContractVersion, TaskID: execution.Task.ID, Agent: execution.Task.Agent,
-		Status: status, Summary: nonEmptySummary(summary, "child task finished without a summary"),
+		Status: status, Summary: nonEmptySummary(summary, "child task finished without a summary"), Artifacts: artifacts,
 	}, nil
+}
+
+func (e delegatedChildExecutor) childArtifacts(ctx context.Context, childJobID string) ([]delegation.Artifact, error) {
+	if e.app.CollectChildArtifacts == nil { return nil, nil }
+	artifacts, err := e.app.CollectChildArtifacts(ctx, childJobID)
+	if err != nil { return nil, fmt.Errorf("collect artifacts for child Job %s: %w", childJobID, err) }
+	return artifacts, nil
 }
 
 func delegatedTaskInput(task delegation.Task, dependencies map[string]delegation.Report) string {
