@@ -3323,3 +3323,14 @@ A focused follow-up inspected the delegation contract, runtime policy, App tool 
 - The contract contains `Task.BudgetUSD`, but validation rejects positive per-task budgets because enforcement is not implemented. There is no cumulative token/cost ceiling in the delegation runtime contract reviewed here.
 
 This is an explicit product capability boundary, not a CI failure. Keep the current one-level behavior and per-invocation limits honest. Before enabling recursive delegation or claiming objective-wide resource control, design and test a durable Parent-objective execution scope with ancestry/depth, cumulative task/token/cost accounting, and restart-safe enforcement. Do not add a guessed limit without a coherent persisted accounting boundary. No production code changed in this review.
+
+## 6.135 Router budget and per-Job accounting boundary (2026-12-19)
+
+The delegation budget review was extended to the existing LLM budget and usage paths at code head `f994af785ec9e63ab64aa346607a58b60c7a9e17`:
+
+- `plugins/llm/budget.Budget` supports in-memory parent/child budget reservations, but its `spent` and `reserved` counters are process memory; no durable restore/reconciliation interface is provided.
+- The CLI constructs one `router.Router.Budget` (`budget.New("job", budgetUSD, nil)`) and shares that Router with model calls. This is a Router/process-wide budget object, not a persisted budget object keyed by Parent Job or delegation objective.
+- SQLite has per-Job `usage` rows (`RecordUsage(job, ...)`), which are a better durable source for per-Job accounting than the in-memory Router counter.
+- However, `App.sessionSpent()` returns `Router.Budget.Spent()` without a Job ID, and delegated Child `finishChild` passes that value to `Store.JobEnd(childJobID, ...)`. Consequently, `jobs.spent` for a Child is populated from the shared Router counter, not a Child-scoped counter. Treat `jobs.spent` as unreliable for per-Job delegated cost attribution in this path.
+
+Design consequence: do not build Parent objective budget enforcement on `jobs.spent` or on a restarted in-memory `Budget` instance. A correct implementation needs durable usage aggregation keyed by Job/Parent objective, clear treatment of shared Parent+Child calls, and atomic/reservation semantics across concurrent Children and process restarts. The existing usage table may provide the accounting substrate, but its write completeness and attribution need their own verification before relying on it. No production code changed in this review.
