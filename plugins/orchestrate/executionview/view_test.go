@@ -57,7 +57,7 @@ func TestBuildReconstructsMultipleDelegationsInParentEventOrder(t *testing.T) {
 	childA := Job{ID: "child-a", Task: "research", Status: "done"}
 	childB := Job{ID: "child-b", Task: "implement", Status: "running"}
 	plan := func(id, agent, objective string) delegation.Task {
-		return delegation.Task{ID: id, Agent: agent, Objective: objective}
+		return delegation.Task{ID: id, Agent: agent, Objective: objective, AcceptanceCriteria: []string{"tests pass"}}
 	}
 	invocations := []Invocation{
 		{ParentJobID: "parent", ToolCallID: "call-later", PlanVersion: delegation.ContractVersion, TaskCount: 1, CreatedAt: time.Unix(10, 0),
