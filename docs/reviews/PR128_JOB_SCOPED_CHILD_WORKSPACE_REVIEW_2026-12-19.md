@@ -255,3 +255,10 @@ PR #128 current head `0088cfce924c11a9c2c18af96e2c353d0f995f77` has completed bo
 The Orchestrator-runtime Artifact handoff E2E and deterministic publication crash-window tests are now implemented and covered by the exact-head race-enabled suite. Remaining review is operational/security-boundary work: ancestor path and mount/bind-mount assumptions, absolute-root relocation, workspace retention/physical cleanup, Local shell's non-sandbox boundary, and Windows directory-entry durability limitations. Workspace Purge still removes DB-owned records but not Child workspace directories. Do not add blind filesystem deletion; any future cleanup requires coordinated locking, durable quarantine/journal, path identity checks, crash recovery, and explicit dry-run/confirmation.
 
 PR #128 remains Draft/Open/unmerged. No merge or `main` modification occurred.
+
+
+## Workspace lifecycle / physical cleanup design proposal (2026-12-19)
+
+Added `docs/WORKSPACE_LIFECYCLE.md` on the documentation branch as a design-only proposal. It records the current DB-only purge semantics and defines the prerequisites for any future filesystem cleanup: a transactional Workspace lifecycle gate to stop new Jobs, deterministic acquisition/revalidation of all affected Job locks, durable per-Job cleanup journal, stable platform-specific directory identity, same-filesystem quarantine before irreversible deletion, explicit confirmation, and crash recovery for every state transition. It also records why the current per-Job `coord.Locker` alone is insufficient for Workspace-wide purge (no Workspace creation gate and no fencing generation), and why path strings / deterministic directory names are not identity proof.
+
+No physical cleanup implementation was added. Current behavior remains DB-only purge with Child directories retained. The proposal is intentionally a gate/checklist, not a claim that the workflow exists.
