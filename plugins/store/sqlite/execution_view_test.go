@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -59,6 +60,33 @@ func TestExecutionViewRebuildsFromSQLiteAfterReopen(t *testing.T) {
 	if err := store.UpdateDelegationExecution("parent", "call-research", "research", delegation.ExecutionCompleted, &report); err != nil {
 		t.Fatal(err)
 	}
+	childRoot := filepath.Join(t.TempDir(), "child-research")
+	if err := os.MkdirAll(childRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(childRoot, "result.txt"), []byte("reviewed result"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetJobExecutionPath("child-research", childRoot); err != nil {
+		t.Fatal(err)
+	}
+	artifact, err := store.CaptureArtifactFromWorkspace(ctx, "workspace", "child-research", "result.txt", "result.txt", 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	review, err := store.RecordDelegationReview(ctx, "review-research", "parent", "research", artifact.ID,
+		"research the feature", "accepted", "Parent checked the captured result.")
+	if err == nil {
+		t.Fatal("expected undeclared criterion to be rejected")
+	}
+	review, err = store.RecordDelegationReview(ctx, "review-research", "parent", "research", artifact.ID,
+		"research evidence is complete", "accepted", "Parent checked the captured result.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if review.ArtifactSHA256 != artifact.SHA256 {
+		t.Fatalf("review digest = %q, artifact digest = %q", review.ArtifactSHA256, artifact.SHA256)
+	}
 
 	log := eventlog.StoreAdapter{Backend: store}
 	for i, id := range []string{"call-research", "call-implement"} {
@@ -107,6 +135,10 @@ func TestExecutionViewRebuildsFromSQLiteAfterReopen(t *testing.T) {
 	}
 	if len(completed.Events) != 1 {
 		t.Fatalf("child event history missing: %#v", completed.Events)
+	}
+	if len(completed.Reviews) != 1 || completed.Reviews[0].ID != "review-research" ||
+		completed.Reviews[0].ArtifactSHA256 == "" || completed.Reviews[0].Outcome != "accepted" {
+		t.Fatalf("persisted review was not reconstructed after database reopen: %#v", completed.Reviews)
 	}
 	if len(secondView.IntegrityIssues) != 0 {
 		t.Fatalf("unexpected integrity issues: %v", secondView.IntegrityIssues)
