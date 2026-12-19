@@ -73,6 +73,11 @@ func TestDelegatedChildrenExecuteConcurrentlyInDisjointWorkspaces(t *testing.T) 
 					return false
 				}
 				if hasTool("delegate_tasks") {
+					for _, message := range req.Messages {
+						if message.Role == "tool" && message.ToolCallID == "delegate-call" {
+							return &api.Response{Model: model, Content: "parent completed"}, nil
+						}
+					}
 					args, _ := json.Marshal(struct {
 						Plan delegation.Plan `json:"plan"`
 					}{Plan: delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{
