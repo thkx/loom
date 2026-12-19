@@ -216,3 +216,18 @@ Exact-head workflows for `511d0ea...`:
 - Executor Host Runtime run `50452882118`: Linux Bubblewrap and macOS Seatbelt runtime acceptance both completed successfully.
 
 Do not treat the current head as fully green until Standard CI completes. PR #128 remains Draft/Open/unmerged.
+
+## Exact-head validation completion and acceptance reconciliation (2026-12-19)
+
+Current PR #128 head: `c0d0b0de3e60e2a3be56b8fa96d4640142910c91`.
+
+- Standard CI run `50456011153`: **SUCCESS**. Changed-Go formatting, Vet, `go test -race ./...`, command builds, Chromium browser E2E, and all six OS/architecture cross-builds passed. Merge-tree audit skipped.
+- Executor Host Runtime run `50456011183`: **SUCCESS**. Real Linux Bubblewrap and macOS Seatbelt isolation/cancellation passed.
+- The full Orchestrator-runtime Artifact flow test `TestDelegatedChildArtifactCaptureReportReadAndAcceptRuntimeE2E` is included in the race-enabled package tests. It drives Parent delegation, Child write/capture, persisted report ref, Parent authorized read, and explicit acceptance. Separate callback/storage tests cover restart durability, direct-child authorization, no-overwrite, unrelated-Job rejection, crash windows, and cancellation.
+- A follow-up exact-head CI failure on `079edcb` was only a changed-Go-file formatting gate: one extra blank line in `cmd/loom/child_artifacts_test.go`; Vet/race/build did not run on that SHA. Commit `c0d0b0d` removes that blank line, and both exact-head workflows above pass.
+
+### Remaining review boundary
+
+The green workflows close the current automation gate, not the entire security or operational review. `os.Root` anchors Code/Files operations and blocks symlink traversal outside the opened root, but mount/bind-mount traversal remains a deployment trust-boundary concern. Local shell remains outside hostile-process confinement. Final-component symlink roots with trailing separators are covered after path normalization; ancestor-component and mount-topology assumptions still need review. Source-root relocation and safe workspace retention/cleanup policy remain undefined. Artifact acceptance has no durable idempotent receipt journal or automatic stale-temp cleanup; V1 deliberately fails closed and requires manual digest reconciliation after ambiguous post-publication interruption.
+
+PR #128 remains Draft/Open/unmerged. PR #126 and `main` were not modified by this validation refresh.
