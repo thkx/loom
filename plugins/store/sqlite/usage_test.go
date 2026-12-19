@@ -51,7 +51,6 @@ func TestRecordUsageReturnsDatabaseErrors(t *testing.T) {
 	}
 }
 
-
 func TestJobUsageCostSumsOnlyTheRequestedJob(t *testing.T) {
 	store, err := Open(filepath.Join(t.TempDir(), "usage-totals.db"))
 	if err != nil {
