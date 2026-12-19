@@ -4,7 +4,7 @@
 > Plan version: 1.0  
 > Last updated: 2026-12-19  
 > Repository: `thkx/loom`  
-> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `2736ad4d326d2a7c249c967ec33cd36208e38db5` (PR #126; panic cleanup and provider-usage availability correction passed exact-head CI; context-aware usage persistence and per-Job cost projection have had formatting corrections and await exact-head CI).
+> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `40d1773e6b4e2abbd368ff155d5ebc35daca63ac` (PR #126; the scoped-tool contract hardening and AgentDef slice-isolation regression tests are awaiting exact-head Standard CI; both Host Runtime jobs have passed).
 
 This document is the durable engineering roadmap for Loom. It is updated as work is verified. A checked item means its stated evidence and acceptance conditions have been met; implementation, passing CI, review, and product acceptance are tracked separately.
 
@@ -3625,11 +3625,11 @@ Code changes on `integration/runtime-artifact-v1-stack`:
 
 Security scope: this closes the check-then-use gap for the Code/Files pack filesystem operations by anchoring the actual operations to an opened `os.Root`. It does not make Local shell execution an OS sandbox, prevent mount/bind-mount traversal, or protect against a same-user hostile process changing deployment topology. Those limits remain explicit. The new `Tools()` factories are additive; the existing pack Setup path now registers its own factory-produced instances. This slice does not yet wire the factories into Child Job allocation—that requires the separate allocator/lifecycle port.
 
-Exact-head verification for `3441599b89c036808e45157738c6223fff6d6f10` is pending:
-- Push CI run `50499946285` is running; Go checks, Chromium E2E, and six cross-build jobs have started.
-- PR CI run `50499951226` is queued.
-- Executor Host Runtime run `50499951263` is pending.
-- No acceptance claim is made until PR CI and both real Linux Bubblewrap/macOS Seatbelt Host Runtime jobs complete successfully.
+Exact-head verification for `3441599b89c036808e45157738c6223fff6d6f10` completed successfully:
+- Push CI run `50499946285`: SUCCESS.
+- PR CI run `50499951226`: SUCCESS, including the PR54/PR106 three-way merge-tree audit.
+- Executor Host Runtime run `50499951263`: SUCCESS on both real Linux Bubblewrap and macOS Seatbelt jobs.
+- Formatting, Vet, race-enabled Go tests, command builds, Chromium browser E2E, and all six cross-builds passed.
 
 At this head, PR #128 remains Draft/Open/unmerged. Its branch is 293 commits ahead and 33 commits behind the #126 integration line, with common ancestor `52ee9c5ed5bf923f7eb8d25e09f7da2643ff277e`. This port changes six paths only; the workspace snapshot/allocator, Child lifecycle wiring, and Artifact handoff remain separate future slices. No PR was merged and `main` was not modified.
 
@@ -3645,4 +3645,25 @@ The integration line now contains:
 - `1396737bccbe5ed417024a683a73aabd599f5373` — add acceptance coverage for successful per-Job rebinding, rejection when ReadOnly changes, and rejection of a globally registered tool not in the Agent's allowlist.
 - `c73320d918ac9c42ff99be9764a4afe91970769e` — correct the non-allowlisted regression fixture to register a real global tool before asserting rejection.
 
-This change is an integration prerequisite, not yet the workspace allocator wiring. Child execution still uses the existing global pack tools until a trusted allocator callback can provide the Child Job's persisted execution root and executor. No claim is made that Child Jobs are isolated at runtime yet. Exact-head CI and Host Runtime verification for the new head are pending.
+This change is an integration prerequisite, not yet the workspace allocator wiring. Child execution still uses the existing global pack tools until a trusted allocator callback can provide the Child Job's persisted execution root and executor. No claim is made that Child Jobs are isolated at runtime yet. Exact-head verification for `c73320d918ac9c42ff99be9764a4afe91970769e` completed successfully: Push CI `50500396051`, PR CI `50500400951`, and Host Runtime `50500400691` all passed; the latter verified real Linux Bubblewrap and macOS Seatbelt.
+
+
+### §6.150 Invocation-scoped tool contract review and AgentDef immutability — 2026-12-19
+
+A follow-up review of the new Job-scoped tool rebinding seam found two correctness issues worth fixing before wiring in the Child allocator:
+
+- The replacement contract compared execution/replay metadata and schema but not the model-facing `Description`. A Job-scoped replacement could therefore preserve execution authority while silently changing the instruction text the model sees. `sameToolSecurityContract` now also requires exact Description equality.
+- `buildAgentWithExtraTools` copied `api.AgentDef` by value but retained the shared `Tools` slice backing array. Appending an invocation-only tool could therefore mutate the plugin registry's backing storage. The method now clones the allowlist slice before any append.
+
+Regression coverage in `plugins/orchestrate/loop/app_acceptance_test.go` now rejects a Description-only change and proves an invocation-only addition does not mutate a registry slice with spare capacity.
+
+Code commits on `integration/runtime-artifact-v1-stack`:
+- `d5f57ffcefc8163e5ad0f0785cc8d69d7af4a426` — include Description in the scoped replacement contract and clone AgentDef.Tools.
+- `40d1773e6b4e2abbd368ff155d5ebc35daca63ac` — add regression tests for both cases.
+
+Exact-head verification for `40d1773e6b4e2abbd368ff155d5ebc35daca63ac` at the time of this update:
+- Push CI `50500923924`: formatting, Vet, and all six cross-builds passed; race-enabled Go tests and Chromium E2E were still running.
+- PR CI `50500928536`: formatting, Vet, all six cross-builds, and PR54/PR106 merge-tree audit passed; race-enabled Go tests and Chromium E2E were still running.
+- Host Runtime `50500928605`: SUCCESS on both real Linux Bubblewrap and macOS Seatbelt jobs.
+
+This is still a narrow tool-construction correctness fix. It does not yet allocate a Child workspace or establish runtime isolation. The next integration slice remains the durable SQLite snapshot assignment + allocator + Child execution/resume wiring. PR #126/#128/#112 remain Draft/Open/unmerged; `main` is unchanged.
