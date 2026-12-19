@@ -3227,3 +3227,16 @@ PR #128 allocator persists absolute source/execution paths; allocation root is d
 
 SQLite `ApplyWorkspacePurge` deletes DB-owned workspace records, Jobs, snapshots, Artifact refs/blobs, and delegation rows, but does not delete Child workspace directories under `job-workspaces`. Therefore workspace purge is not physical erasure of Child execution files. Do not add blind `RemoveAll` cleanup: DB and filesystem changes are not atomic, and live/recoverable Job data could be lost. A future explicit cleanup workflow requires Job-lock coordination, durable quarantine/journal state, path identity verification, crash recovery, and dry-run/confirmation. V1 retains orphaned files rather than guessing.
 
+
+
+## 6.126 PR #128 exact-head validation refresh (2026-12-19)
+
+PR #128 current head `0088cfce924c11a9c2c18af96e2c353d0f995f77` has completed both exact-head workflows:
+
+- Standard CI run `50456533437`: **SUCCESS** — Go checks (formatting, Vet, race-enabled full tests), command builds, Chromium browser E2E, and all six Windows/Linux/macOS amd64/arm64 cross-builds passed. Merge-tree audit was skipped.
+- Executor Host Runtime run `50456533451`: **SUCCESS** — real Linux Bubblewrap and macOS Seatbelt runtime isolation/cancellation jobs both passed.
+- This exact-head validation includes the Orchestrator-runtime Child Artifact capture → persisted report ref → Parent direct-Child authorization/read → explicit acceptance E2E, plus callback/storage restart, authorization, no-overwrite, and publication crash-window coverage.
+
+The remaining #128 work is no longer the missing Artifact handoff E2E or pending CI. It is review of ancestor path/mount assumptions, persisted absolute-root relocation, workspace retention and physical cleanup, and explicit platform/security limitations. Local shell remains outside the hostile-process sandbox boundary; Windows directory-entry crash durability is not claimed. Workspace Purge deletes DB-owned records but does not physically delete Child workspace directories. V1 intentionally retains those files; a future cleanup design must use coordinated Job locking, durable quarantine/journal state, path identity verification, crash recovery, and dry-run/explicit confirmation rather than blind `RemoveAll`.
+
+PR #128 remains Draft/Open/unmerged. PR #126 Standard CI at head `0619281e75c36447be63842baebaf54f5b9a7754` is also **SUCCESS** (run `50444550699`); its Host Runtime status was not re-established in this refresh. PR #126, #128, and #112 remain unmerged; `main` was not modified.
