@@ -215,3 +215,49 @@ func TestAllocateRejectsSymlinkAtAllocationRoot(t *testing.T) {
 		t.Fatal("Allocate() unexpectedly accepted a symlink allocation root")
 	}
 }
+
+func TestAllocateCreatesIndependentWorkspacesForTwoChildren(t *testing.T) {
+	allocator, store, source, _ := newAllocatorFixture(t)
+	if err := store.JobStart("child-job-b", "second child objective", "workspace", source); err != nil {
+		t.Fatal(err)
+	}
+
+	rootA, err := allocator.Allocate(context.Background(), "child-job", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootB, err := allocator.Allocate(context.Background(), "child-job-b", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rootA == rootB {
+		t.Fatalf("two Child Jobs share execution root %q", rootA)
+	}
+
+	if err := os.WriteFile(filepath.Join(rootA, "child-a.txt"), []byte("A only"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(rootB, "child-b.txt"), []byte("B only"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, check := range []struct {
+		root, name string
+		present    bool
+	}{
+		{rootA, "child-a.txt", true},
+		{rootA, "child-b.txt", false},
+		{rootB, "child-a.txt", false},
+		{rootB, "child-b.txt", true},
+		{source, "child-a.txt", false},
+		{source, "child-b.txt", false},
+	} {
+		_, err := os.Stat(filepath.Join(check.root, check.name))
+		if check.present && err != nil {
+			t.Errorf("%s missing from %s: %v", check.name, check.root, err)
+		}
+		if !check.present && !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s unexpectedly visible from %s: err=%v", check.name, check.root, err)
+		}
+	}
+}
