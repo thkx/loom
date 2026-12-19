@@ -266,7 +266,6 @@ func snapshotFromRecord(record sqlite.JobWorkspaceSnapshot) workspacesnapshot.Sn
 	}
 }
 
-
 // syncJobWorkspaceDirectory persists directory-entry changes before the
 // allocator commits the corresponding durable ready state. Windows does not
 // expose a portable directory fsync through os; there, file writes are still
