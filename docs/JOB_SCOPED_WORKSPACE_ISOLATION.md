@@ -1,6 +1,6 @@
 # Job-Scoped Child Workspace Isolation
 
-Status: implemented in PR #128 at current head `9287ecd0a1c1d5ce7bd5689765f90d3669e953b6`; targeted unit/integration coverage exists. Full acceptance remains open.
+Status: implementation is present in PR #128 at head `386c322dd1dc6c772e7b09cfa3f445317c5ddbc0`. Exact-head Standard CI run `50423013399` passed all 8 executed jobs (Go format/Vet/race/command build, Chromium browser E2E, and six cross-builds). The PR54/PR106 merge-tree job was skipped because this feature branch does not modify the audited integration history. Full workspace-isolation and Artifact-handoff acceptance remains open.
 
 ## Purpose and identity model
 
@@ -84,3 +84,15 @@ The first two formatting-only follow-ups did not pass the CI formatting gate; th
 - Commit `5089742` fixes that test call by passing `t.Context()`. New exact-head run `50422978537` was pending when this note was written. No result is claimed for that head; re-check all jobs before acceptance.
 - The lock review confirms `delegation.Runtime.executeOne` acquires the stable Child Job lock before `EnsureDelegatedJob` and holds it across `RecoverChild` / `RunChild`; the CLI allocator is invoked inside `RunChild`. This supports the allocator's documented caller-lock precondition for the current production delegation path. It does not replace restart/failure-window tests.
 - Outstanding: orchestration-level concurrent Parent/two-Child isolation; complete capture -> report -> Parent direct-child read -> explicit accept/reject E2E; directory durability/pathguard review; absolute source-root relocation and cleanup policy. Keep #128 Draft/Open/unmerged.
+
+## Exact-head CI and follow-up review (2026-12-19, head 386c322)
+
+- Exact-head Standard CI run `50423013399` completed successfully. Go formatting, Vet, race-enabled tests, command builds, Chromium browser E2E, and all six OS/architecture cross-builds passed.
+- The previous exact-head run on `5089742` was cancelled when the documentation follow-up commit advanced the branch. It is superseded by the successful run above.
+- The current run contains no Executor Host Runtime workflow. Do not infer that this Standard CI result proves real Bubblewrap/Seatbelt host-runtime acceptance for this feature head.
+- Source review confirms the Parent artifact acceptance path uses `os.OpenRoot`, create-only `O_EXCL`, file `Sync`, and cleanup on write/close/cancellation errors. It does not currently sync the containing directory after file creation/removal; crash-durability of the directory entry remains unproven and should be addressed or explicitly bounded.
+- Current artifact tests verify the collector callback and error propagation only. They do not exercise the full capture -> durable report ref -> Parent direct-child authorization -> read -> explicit accept/reject path.
+- Current two-Child allocator test proves distinct roots and non-overlapping files in a sequential allocator scenario. It does not prove concurrent orchestrator execution cannot access or mutate Parent/peer paths.
+- No full concurrent isolation E2E or full Artifact handoff E2E is present at this head. Keep both acceptance items open.
+- The production acceptance code validates direct-child ownership and active workspace, but pathguard/TOCTOU review and absolute source-root relocation/retention behavior remain open.
+- PR #128 remains Draft/Open/unmerged; no `main` changes were made.
