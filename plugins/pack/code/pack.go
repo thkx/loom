@@ -92,11 +92,11 @@ func (p *Pack) readFileTool() *api.Tool {
 				return "", err
 			}
 			defer file.Close()
+			const maxRead = 100 * 1024
 			b, err := io.ReadAll(io.LimitReader(file, maxRead+1))
 			if err != nil {
 				return "", err
 			}
-			const maxRead = 100 * 1024
 			if len(b) > maxRead {
 				return string(b[:maxRead]) + "\n…（文件内容超过 100 KiB，已截断）", nil
 			}
