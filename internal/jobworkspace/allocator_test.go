@@ -4,11 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"fmt"
 	"sync"
 	"testing"
 
@@ -263,7 +263,6 @@ func TestAllocateCreatesIndependentWorkspacesForTwoChildren(t *testing.T) {
 		}
 	}
 }
-
 
 func TestAllocateConcurrentChildrenGetIndependentWorkspaces(t *testing.T) {
 	allocator, store, source, _ := newAllocatorFixture(t)
