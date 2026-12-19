@@ -72,7 +72,6 @@ func TestResolveRejectsDanglingSymlinkEscape(t *testing.T) {
 	}
 }
 
-
 func TestCleanRelativeAllowsWorkspaceRelativeNames(t *testing.T) {
 	for input, want := range map[string]string{"": ".", ".": ".", "src/main.go": filepath.Join("src", "main.go"), "src/../main.go": "main.go"} {
 		got, err := CleanRelative(input)
