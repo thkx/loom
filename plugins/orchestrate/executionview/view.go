@@ -29,6 +29,21 @@ type Job struct {
 }
 
 // Invocation is one persisted delegate_tasks tool invocation.
+type Review struct {
+	ID             string    `json:"id"`
+	ParentJobID    string    `json:"parent_job_id"`
+	ToolCallID     string    `json:"tool_call_id"`
+	TaskID         string    `json:"task_id"`
+	ChildJobID     string    `json:"child_job_id"`
+	ArtifactRef    string    `json:"artifact_ref"`
+	ArtifactSHA256 string    `json:"artifact_sha256"`
+	Criterion      string    `json:"criterion"`
+	Outcome        string    `json:"outcome"`
+	Evidence       string    `json:"evidence"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
+// Invocation is one persisted delegate_tasks tool invocation.
 type Invocation struct {
 	ParentJobID string                 `json:"parent_job_id"`
 	ToolCallID  string                 `json:"tool_call_id"`
@@ -36,6 +51,7 @@ type Invocation struct {
 	TaskCount   int                    `json:"task_count"`
 	CreatedAt   time.Time              `json:"created_at"`
 	Executions  []delegation.Execution `json:"executions"`
+	Reviews     []Review               `json:"reviews,omitempty"`
 }
 
 // Store is the narrow read-only persistence boundary for this projection.
@@ -74,6 +90,7 @@ type Child struct {
 	Execution          delegation.Execution    `json:"execution"`
 	Job                *Job                    `json:"job,omitempty"`
 	Events             []Event                 `json:"events"`
+	Reviews            []Review                `json:"reviews,omitempty"`
 	UnresolvedAttempts []UnresolvedToolAttempt `json:"unresolved_tool_attempts,omitempty"`
 }
 
@@ -171,6 +188,17 @@ func (b Builder) Build(ctx context.Context, parentJobID string) (View, error) {
 				return View{}, err
 			}
 			child := Child{Execution: execution, Events: []Event{}}
+			for _, review := range invocation.Reviews {
+				if review.ParentJobID != parentJobID || review.ToolCallID != invocation.ToolCallID {
+					return View{}, fmt.Errorf("delegation %s contains a review with mismatched invocation identity", invocation.ToolCallID)
+				}
+				if review.TaskID == execution.Task.ID {
+					if review.ChildJobID != execution.ChildJobID {
+						return View{}, fmt.Errorf("delegation %s task %s contains a review for a different Child Job", invocation.ToolCallID, execution.Task.ID)
+					}
+					child.Reviews = append(child.Reviews, review)
+				}
+			}
 			job, exists, err := b.Store.ExecutionJob(ctx, execution.ChildJobID)
 			if err != nil {
 				return View{}, fmt.Errorf("load child job %s: %w", execution.ChildJobID, err)
