@@ -3008,3 +3008,8 @@ PR #128 (`design/job-scoped-worktree-boundary`) has advanced beyond its earlier 
 - Keep PR #128 Draft/Open/unmerged. Formatting correction, exact-head Standard CI + Host Runtime, orchestration-level two-Child isolation, and complete Artifact handoff tests remain acceptance gates. Local executor is not an OS sandbox; Child V1 has no Git metadata/CLI or automatic merge/copy-back.
 
 This is a source/test/CI reconciliation, not a security sign-off or feature-complete declaration. No code PR was merged and `main` remains unchanged.
+
+
+## PR #128 formatting correction and exact-head rerun (2026-12-19)
+
+The follow-up CI run `50419935473` on `367ad0b` again identified three changed Go files at the gofmt gate. Formatting-only corrections were committed on the PR #128 branch: `23373e2` (`cmd/loom/main.go`), `2167ce5` (`plugins/orchestrate/loop/app_delegation.go`), and `00db517` (`plugins/store/sqlite/delegations.go`). New exact head is `00db517f225bd5a866413ce1b053e3e2fcdad7b1`; its Standard CI checks are queued. No validation result is inferred from prior heads. PR #126 remains the base/mainline at `b39ff2a5fe654c367a01ce8d3c1f4b158c6c297c`; no merge or main change.
