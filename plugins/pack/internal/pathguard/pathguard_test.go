@@ -88,3 +88,30 @@ func TestCleanRelativeRejectsEscapes(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenVerifiedRootOpensRealDirectory(t *testing.T) {
+	rootPath := t.TempDir()
+	root, err := OpenVerifiedRoot(rootPath)
+	if err != nil {
+		t.Fatalf("open verified root: %v", err)
+	}
+	defer root.Close()
+	if _, err := root.Stat("."); err != nil {
+		t.Fatalf("stat opened root: %v", err)
+	}
+}
+
+func TestOpenVerifiedRootRejectsSymlinkRoot(t *testing.T) {
+	parent := t.TempDir()
+	target := filepath.Join(parent, "target")
+	if err := os.Mkdir(target, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(parent, "workspace-link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	if _, err := OpenVerifiedRoot(link); err == nil {
+		t.Fatal("expected symlinked workspace root to be rejected")
+	}
+}
