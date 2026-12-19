@@ -106,6 +106,9 @@ type App struct {
 	// The host owns workspace-scoped storage and keeps the query bounded.
 	CollectChildArtifacts func(context.Context, string) ([]delegation.Artifact, error)
 
+	// ReadChildArtifact resolves one workspace-owned artifact through a bounded host reader.
+	ReadChildArtifact func(context.Context, string) (string, error)
+
 	// EventLog 是会话事件日志的存储后端（docs/SESSION_LOG.md）。只要 Agent
 	// 声明了工具，buildAgent 就要求此后端非 nil：工具调用前必须先持久化 attempt-start，
 	// 否则崩溃恢复无法区分“未执行”和“副作用已发生但结果丢失”。无工具 Agent 不依赖它。
