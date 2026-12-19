@@ -273,7 +273,7 @@ func Materialize(ctx context.Context, snapshot Snapshot, destination string, lim
 			return fmt.Errorf("create directory for %q: %w", entry.Path, err)
 		}
 		for current := parentDir; ; current = filepath.Dir(current) {
-			if !within(dest, current) {
+			if current != dest && !within(dest, current) {
 				return fmt.Errorf("materialized directory for %q escaped destination root", entry.Path)
 			}
 			directories[current] = struct{}{}
