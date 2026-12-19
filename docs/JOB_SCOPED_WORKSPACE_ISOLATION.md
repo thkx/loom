@@ -147,3 +147,12 @@ The first two formatting-only follow-ups did not pass the CI formatting gate; th
 ### Acceptance crash-recovery policy
 
 Artifact acceptance deliberately remains create-only and fail-closed. If the process dies after the atomic hard-link publication but before the caller receives the JSON receipt, the final target may already contain the complete, synced payload; a retry will reject the existing target rather than overwrite it. Recovery is an explicit reconciliation: inspect the target and compare its content digest with the referenced Artifact before deciding whether to continue. No automatic idempotent receipt/journal is introduced in V1. A crash before publication may leave a hidden `.loom-artifact-accept-*.tmp` staging file; V1 does not delete such files automatically because age-only cleanup cannot prove that a staging operation is inactive. These limitations are operationally fail-closed, not transparent retry guarantees.
+
+
+## Workspace durability ordering and exact-head CI (2026-12-19)
+
+- Exact-head Standard CI run `50435811566` for `4198ba8393db2506d1791a34b5e809cc95278eae` passed all eight executed jobs: Go formatting, Vet, race-enabled tests, command builds, Chromium browser E2E, and six Windows/Linux/macOS amd64/arm64 cross-builds. Merge-tree audit was skipped.
+- Snapshot materialization now syncs every created file after writing, then syncs created directories deepest-first (including the snapshot root) before returning. On Windows, portable directory-entry fsync is not claimed.
+- Job workspace allocation now syncs the per-Job directory's parent before proceeding; after atomic publication it syncs the Job directory before SQLite transitions the snapshot to ready. Pending-state recovery also syncs the Job directory before marking ready.
+- Reusing an existing ready execution path now rejects group/other permission bits. A regression test covers a deliberately relaxed directory mode (skipped on Windows where POSIX permission semantics are not portable).
+- These changes close the identified ordering gap between filesystem durability and the SQLite ready marker on Unix-like systems. They do not establish equivalent Windows directory-entry crash durability or OS-level confinement for Local shell execution.
