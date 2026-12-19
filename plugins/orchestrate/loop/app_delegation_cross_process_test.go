@@ -356,7 +356,13 @@ func TestDelegationUnknownToolOutcomeProcessHelper(t *testing.T) {
 			t.Fatal(err)
 		}
 		host := recoveryTestHost(t)
-		app := &App{Host: host, Store: store, EventLog: store, JobLock: lock, Sess: session.NewRegistry(), Gate: perm.NewGate(perm.PersonalIdentity())}
+		app := &App{
+			Host: host, Store: store, EventLog: store, JobLock: lock,
+			Sess: session.NewRegistry(), Gate: perm.NewGate(perm.PersonalIdentity()),
+			BuildChildTools: func(context.Context, string, string, string) (map[string]*api.Tool, error) {
+				return map[string]*api.Tool{}, nil
+			},
+		}
 		if _, err := app.Resume(context.Background(), "parent-job"); !errors.Is(err, session.ErrToolOutcomeUnknown) {
 			t.Fatalf("Parent Resume error = %v; want ErrToolOutcomeUnknown", err)
 		}
