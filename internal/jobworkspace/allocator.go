@@ -181,7 +181,12 @@ func ensurePrivateRoot(root string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("resolve Job workspace allocation root: %w", err)
 	}
-	return filepath.Clean(abs), nil
+	abs = filepath.Clean(abs)
+	// Persist creation of the allocation root itself before relying on it.
+	if err := syncJobWorkspaceDirectory(filepath.Dir(abs)); err != nil {
+		return "", fmt.Errorf("sync Job workspace allocation root parent: %w", err)
+	}
+	return abs, nil
 }
 
 func ensurePrivateChildDir(path string) error {
