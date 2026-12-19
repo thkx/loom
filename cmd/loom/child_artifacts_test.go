@@ -1,0 +1,170 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/thkx/loom/kernel/api"
+	"github.com/thkx/loom/plugins/orchestrate/delegation"
+	"github.com/thkx/loom/plugins/store/sqlite"
+)
+
+func TestChildArtifactHandoffSurvivesRestartAndRequiresExplicitAcceptance(t *testing.T) {
+	base := t.TempDir()
+	dbPath := filepath.Join(base, "loom.db")
+	parentRoot := filepath.Join(base, "parent")
+	childRoot := filepath.Join(base, "child")
+	unrelatedRoot := filepath.Join(base, "unrelated")
+	for _, root := range []string{parentRoot, childRoot, unrelatedRoot} {
+		if err := os.MkdirAll(root, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const workspaceID = "workspace-artifact-handoff"
+
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	if err := store.JobStart("parent-job", "parent task", workspaceID, parentRoot); err != nil {
+		t.Fatalf("create parent job: %v", err)
+	}
+	if err := store.SetJobExecutionPath("parent-job", parentRoot); err != nil {
+		t.Fatalf("assign parent execution path: %v", err)
+	}
+	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{{
+		ID: "deliver", Agent: "worker", Objective: "produce the deliverable",
+	}}}
+	if _, err := store.CreateDelegationPlan("parent-job", "delegate-call", plan, map[string]string{"deliver": "child-job"}); err != nil {
+		t.Fatalf("persist delegation plan: %v", err)
+	}
+	if _, _, created, err := store.EnsureDelegatedJob("parent-job", "delegate-call", "deliver"); err != nil || !created {
+		t.Fatalf("create delegated child: created=%v err=%v", created, err)
+	}
+	if err := store.SetJobExecutionPath("child-job", childRoot); err != nil {
+		t.Fatalf("assign child execution path: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(childRoot, "deliverable.txt"), []byte("verified child output"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ref, err := store.CaptureArtifactFromWorkspace(context.Background(), childRoot, sqlite.ArtifactCapture{
+		WorkspaceID: workspaceID, RefID: "artifact-child-1", JobID: "child-job",
+		SourcePath: "deliverable.txt", FileName: "deliverable.txt", MaxBytes: 1024,
+	})
+	if err != nil {
+		t.Fatalf("capture Child artifact: %v", err)
+	}
+	report := &delegation.Report{
+		Version: delegation.ContractVersion, TaskID: "deliver", Agent: "worker",
+		Status: delegation.ReportCompleted, Summary: "deliverable captured",
+		Artifacts: []delegation.Artifact{{Kind: "file", Ref: ref.ID}},
+	}
+	if err := store.UpdateDelegationExecution("parent-job", "delegate-call", "deliver", delegation.ExecutionCompleted, report); err != nil {
+		t.Fatalf("persist Child report: %v", err)
+	}
+
+	// Reopen the database before the Parent consumes the report and artifact. This
+	// exercises durable report/ref recovery rather than an in-memory handoff.
+	if err := store.Close(); err != nil {
+		t.Fatalf("close store before simulated restart: %v", err)
+	}
+	store, err = sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("reopen store: %v", err)
+	}
+	defer store.Close()
+
+	executions, err := store.ListDelegationExecutions("parent-job", "delegate-call")
+	if err != nil || len(executions) != 1 || executions[0].Report == nil {
+		t.Fatalf("load persisted delegation report: executions=%+v err=%v", executions, err)
+	}
+	if len(executions[0].Report.Artifacts) != 1 || executions[0].Report.Artifacts[0].Ref != ref.ID {
+		t.Fatalf("persisted report lost artifact reference: %+v", executions[0].Report)
+	}
+
+	io := newChildArtifactIO(store, workspaceID)
+	collected, err := io.Collect(context.Background(), "child-job")
+	if err != nil || len(collected) != 1 || collected[0].Ref != ref.ID {
+		t.Fatalf("collect Child artifact refs: %+v, %v", collected, err)
+	}
+	parentCtx := api.WithJobID(context.Background(), "parent-job")
+	encoded, err := io.Read(parentCtx, ref.ID)
+	if err != nil {
+		t.Fatalf("Parent read direct Child artifact: %v", err)
+	}
+	var inspected struct {
+		RefID   string `json:"ref_id"`
+		JobID   string `json:"job_id"`
+		Content string `json:"content"`
+	}
+	if err := json.Unmarshal([]byte(encoded), &inspected); err != nil {
+		t.Fatalf("decode inspected artifact: %v", err)
+	}
+	if inspected.RefID != ref.ID || inspected.JobID != "child-job" || inspected.Content != "verified child output" {
+		t.Fatalf("unexpected inspected artifact: %+v", inspected)
+	}
+
+	// Reading and reporting do not publish into the Parent workspace. Only the
+	// explicit Accept operation may create a new Parent file.
+	if _, err := os.Stat(filepath.Join(parentRoot, "deliverable.txt")); !os.IsNotExist(err) {
+		t.Fatalf("artifact appeared in Parent before explicit acceptance: %v", err)
+	}
+	accepted, err := io.Accept(parentCtx, ref.ID, "deliverable.txt")
+	if err != nil {
+		t.Fatalf("explicitly accept Child artifact: %v", err)
+	}
+	if !strings.Contains(accepted, ref.ID) || !strings.Contains(accepted, "deliverable.txt") {
+		t.Fatalf("acceptance receipt missing provenance: %s", accepted)
+	}
+	got, err := os.ReadFile(filepath.Join(parentRoot, "deliverable.txt"))
+	if err != nil || string(got) != "verified child output" {
+		t.Fatalf("accepted Parent file = %q, %v", got, err)
+	}
+
+	// O_EXCL must preserve an existing Parent file, including on a repeated accept.
+	if err := os.WriteFile(filepath.Join(parentRoot, "existing.txt"), []byte("keep me"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.Accept(parentCtx, ref.ID, "existing.txt"); err == nil {
+		t.Fatal("acceptance overwrote an existing Parent file")
+	}
+	existing, err := os.ReadFile(filepath.Join(parentRoot, "existing.txt"))
+	if err != nil || string(existing) != "keep me" {
+		t.Fatalf("existing Parent file changed: %q, %v", existing, err)
+	}
+	if _, err := io.Accept(parentCtx, ref.ID, "deliverable.txt"); err == nil {
+		t.Fatal("repeated acceptance overwrote the previously accepted file")
+	}
+
+	// A same-workspace artifact from an unrelated Job is not a direct Child and
+	// must be rejected by both the inspection and publication boundaries.
+	if err := store.JobStart("unrelated-job", "unrelated task", workspaceID, unrelatedRoot); err != nil {
+		t.Fatalf("create unrelated job: %v", err)
+	}
+	if err := store.SetJobExecutionPath("unrelated-job", unrelatedRoot); err != nil {
+		t.Fatalf("assign unrelated execution path: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(unrelatedRoot, "private.txt"), []byte("not delegated"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	unrelated, err := store.CaptureArtifactFromWorkspace(context.Background(), unrelatedRoot, sqlite.ArtifactCapture{
+		WorkspaceID: workspaceID, RefID: "artifact-unrelated-1", JobID: "unrelated-job",
+		SourcePath: "private.txt", FileName: "private.txt", MaxBytes: 1024,
+	})
+	if err != nil {
+		t.Fatalf("capture unrelated artifact: %v", err)
+	}
+	if _, err := io.Read(parentCtx, unrelated.ID); err == nil {
+		t.Fatal("Parent read an artifact from an unrelated Job")
+	}
+	if _, err := io.Accept(parentCtx, unrelated.ID, "unrelated.txt"); err == nil {
+		t.Fatal("Parent accepted an artifact from an unrelated Job")
+	}
+	if _, err := os.Stat(filepath.Join(parentRoot, "unrelated.txt")); !os.IsNotExist(err) {
+		t.Fatalf("unauthorized artifact was published: %v", err)
+	}
+}
