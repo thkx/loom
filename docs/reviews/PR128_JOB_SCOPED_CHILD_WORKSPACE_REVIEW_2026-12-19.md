@@ -351,3 +351,13 @@ Source inspection at PR #128 code head `f994af785ec9e63ab64aa346607a58b60c7a9e17
 - `Task.BudgetUSD` is present in the contract but positive values are rejected; per-task budget enforcement is not supported. No cumulative token/cost ceiling was found in the reviewed delegation runtime contract.
 
 Decision: preserve the existing one-level capability and describe budgets as per-invocation only. Do not enable recursion or claim global budget enforcement until a durable Parent-objective scope, ancestry/depth rules, cumulative resource accounting, and cross-process recovery tests are designed together. This review changed documentation only; no production code changed.
+
+## Router budget and per-Job accounting follow-up (2026-12-19)
+
+The existing LLM budget implementation was checked before proposing a Parent-level budget:
+
+- `plugins/llm/budget.Budget` supports hierarchical reservations in memory, but does not persist spent/reserved state or recover it after process restart.
+- CLI wiring creates a single `router.Router.Budget` with `budget.New("job", budgetUSD, nil)` and shares the Router; it is not scoped by Parent Job or delegation objective.
+- SQLite usage rows include a Job key, but `App.sessionSpent()` reads the shared Router Budget total without a Job ID. `delegatedChildExecutor.finishChild` passes this shared total to `JobEnd` for each Child. Therefore `jobs.spent` is not a reliable per-Child cost measure in delegated execution.
+
+Do not use the in-memory Router total or `jobs.spent` as the durable objective-budget ledger. Before enforcement, verify per-Job usage write coverage and attribution, then define durable reservation/settlement semantics that remain correct for concurrent Children and restart recovery. This is an accounting correctness issue, not a failing CI check. No production code changed.
