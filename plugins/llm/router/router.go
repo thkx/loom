@@ -318,7 +318,9 @@ func (r *Router) Do(ctx context.Context, req api.Request) (resp *api.Response, e
 		resp, err := r.callModel(ctx, alias, spec.Name, chat, pool, req)
 		if err == nil {
 			in, out := resp.Usage.Prompt, resp.Usage.Completion
-			if in == 0 && out == 0 {
+			// Zero is a valid provider-reported usage value. Estimate only when the
+			// provider did not supply trustworthy token counters.
+			if !resp.Usage.TokenUsageAvailable {
 				in, out = estIn, estimateTokens([]api.Message{{Content: resp.Content}})
 			}
 			cost := price.Cost(in, out)
