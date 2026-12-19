@@ -8,6 +8,10 @@ on:
       - 'test/**'
       - 'feat/**'
       - 'integration/**'
+  push:
+    branches:
+      - 'design/**'
+      - 'integration/**'
   workflow_dispatch:
 
 permissions:
