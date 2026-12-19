@@ -141,6 +141,9 @@ func TestResumeDoesNotGiveDelegatedChildParentOnlyTool(t *testing.T) {
 		BuildChildTools: func(context.Context, string, string, string) (map[string]*api.Tool, error) {
 			return map[string]*api.Tool{}, nil
 		},
+		RecordChildReview: func(context.Context, string, string, string, string, string) (string, error) {
+			return "recorded", nil
+		},
 	}
 	parent, err := app.buildParentAgentFromJob(context.Background(), "parent-job")
 	if err != nil {
@@ -152,6 +155,9 @@ func TestResumeDoesNotGiveDelegatedChildParentOnlyTool(t *testing.T) {
 	if _, ok := parent.Tools["list_agents"]; !ok {
 		t.Fatal("restored parent Agent lost its capability-discovery tool")
 	}
+	if _, ok := parent.Tools["review_child_artifact"]; !ok {
+		t.Fatal("restored parent Agent lost its artifact review capability")
+	}
 	child, err := app.buildParentAgentFromJob(context.Background(), "child-job")
 	if err != nil {
 		t.Fatalf("restore child Agent: %v", err)
@@ -161,6 +167,9 @@ func TestResumeDoesNotGiveDelegatedChildParentOnlyTool(t *testing.T) {
 	}
 	if _, ok := child.Tools["list_agents"]; ok {
 		t.Fatal("restored child Agent inherited the parent-only capability-discovery tool")
+	}
+	if _, ok := child.Tools["review_child_artifact"]; ok {
+		t.Fatal("restored child Agent inherited the Parent-only artifact review tool")
 	}
 }
 
