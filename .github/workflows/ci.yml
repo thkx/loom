@@ -220,7 +220,7 @@ jobs:
 
   job-scoped-workspace-merge-audit:
     name: PR128 integration three-way merge audit
-    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 128 }}
+    if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.number == 128) || (github.event_name == 'push' && github.ref == 'refs/heads/design/job-scoped-worktree-boundary') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
@@ -228,15 +228,15 @@ jobs:
       - name: Check out PR head with full history
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
 
       - name: Run read-only integration merge-tree
         shell: bash
         env:
-          BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_BRANCH: ${{ github.event.pull_request.base.ref || 'integration/runtime-artifact-v1-stack' }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
           git fetch origin "+refs/heads/${BASE_BRANCH}:refs/remotes/origin/${BASE_BRANCH}"
