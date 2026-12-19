@@ -75,9 +75,9 @@ func NormalizeUsage(route string, req api.Request, resp api.Response, price Pric
 }
 
 type Router struct {
-	tbl     atomic.Pointer[routeTable]
-	mu      sync.Mutex
-	Budget  *budget.Budget // 顶层预算（可为 nil：不限额）
+	tbl    atomic.Pointer[routeTable]
+	mu     sync.Mutex
+	Budget *budget.Budget // 顶层预算（可为 nil：不限额）
 	// OnUsage is retained for existing integrations. New accounting integrations
 	// should use OnUsageRecord, which preserves the original call context and the
 	// provider-usage estimation status.
