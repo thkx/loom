@@ -567,10 +567,14 @@ func (s *Store) JobResult(id string) (status string, result json.RawMessage, err
 	return status, result, errMsg, nil
 }
 
-func (s *Store) RecordUsage(job, agent, route, model string, in, out int, cost float64, estimated bool) {
-	day := time.Now().Format("2006-01-02")
-	s.DB.Exec(`INSERT INTO usage(ts,day,job,agent,route,model,tok_in,tok_out,cost,estimated)
-		VALUES(?,?,?,?,?,?,?,?,?,?)`, time.Now().Unix(), day, job, agent, route, model, in, out, cost, estimated)
+func (s *Store) RecordUsage(job, agent, route, model string, in, out int, cost float64, estimated bool) error {
+	now := time.Now()
+	_, err := s.DB.Exec(`INSERT INTO usage(ts,day,job,agent,route,model,tok_in,tok_out,cost,estimated)
+		VALUES(?,?,?,?,?,?,?,?,?,?)`, now.Unix(), now.Format("2006-01-02"), job, agent, route, model, in, out, cost, estimated)
+	if err != nil {
+		return fmt.Errorf("record model usage: %w", err)
+	}
+	return nil
 }
 
 // ---------------- Steps（dag.StepSaver 实现，用于 resume） ----------------
