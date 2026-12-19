@@ -1,5 +1,5 @@
 const { test, expect } = require("@playwright/test");
-const { spawn } = require("node:child_process");
+const { execFileSync, spawn } = require("node:child_process");
 const { createServer } = require("node:http");
 const { mkdtemp, mkdir, rm } = require("node:fs/promises");
 const { tmpdir } = require("node:os");
@@ -51,6 +51,12 @@ test.beforeAll(async () => {
   const configHome = path.join(root, "config");
   await mkdir(workspace, { recursive: true });
   await mkdir(configHome, { recursive: true });
+
+  // Child workspace snapshots require a clean, committed Git source tree.
+  execFileSync("git", ["init"], { cwd: workspace, stdio: "ignore" });
+  execFileSync("git", ["config", "user.name", "Loom Browser E2E"], { cwd: workspace });
+  execFileSync("git", ["config", "user.email", "loom-browser-e2e@example.invalid"], { cwd: workspace });
+  execFileSync("git", ["commit", "--allow-empty", "-m", "Initialize browser E2E workspace"], { cwd: workspace, stdio: "ignore" });
 
   provider = createServer(async (req, res) => {
     providerRequests++;
