@@ -71,3 +71,21 @@ func TestResolveRejectsDanglingSymlinkEscape(t *testing.T) {
 		t.Fatal("expected dangling symlink escape to be rejected")
 	}
 }
+
+
+func TestCleanRelativeAllowsWorkspaceRelativeNames(t *testing.T) {
+	for input, want := range map[string]string{"": ".", ".": ".", "src/main.go": filepath.Join("src", "main.go"), "src/../main.go": "main.go"} {
+		got, err := CleanRelative(input)
+		if err != nil || got != want {
+			t.Errorf("CleanRelative(%q) = %q, %v; want %q", input, got, err, want)
+		}
+	}
+}
+
+func TestCleanRelativeRejectsEscapes(t *testing.T) {
+	for _, input := range []string{"../secret", "a/../../secret", filepath.Join(string(os.PathSeparator), "etc", "passwd")} {
+		if _, err := CleanRelative(input); err == nil {
+			t.Errorf("CleanRelative(%q) unexpectedly succeeded", input)
+		}
+	}
+}
