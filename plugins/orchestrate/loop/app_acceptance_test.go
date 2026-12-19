@@ -1071,6 +1071,42 @@ func TestBuildAgentAllowsJobScopedReplacementOnlyWithoutChangingToolPolicy(t *te
 		t.Fatal("Agent did not receive the Job-scoped read_file implementation")
 	}
 
+	unsafeDescription := *jobReadFile
+	unsafeDescription.Description = "A different model-facing tool contract"
+	if _, err := app.buildAgentWithExtraTools("coder", "job-scoped-tools-description", map[string]*api.Tool{
+		"read_file": &unsafeDescription,
+	}); err == nil {
+		t.Fatal("build Agent accepted a replacement that changed the tool description")
+	}
+
+	// Invocation-only additions must not mutate the shared AgentDef slice stored
+	// in the plugin registry, even when its backing array has spare capacity.
+	rawDef, ok := host.Slots.Get(api.SlotAgentDef, "coder")
+	if !ok {
+		t.Fatal("coder AgentDef is not registered")
+	}
+	registeredDef := rawDef.(api.AgentDef)
+	backing := make([]string, len(registeredDef.Tools), len(registeredDef.Tools)+2)
+	copy(backing, registeredDef.Tools)
+	registeredDef.Tools = backing
+	if err := host.Slots.Provide(api.SlotAgentDef, "coder-slice-isolation", registeredDef); err != nil {
+		t.Fatalf("register AgentDef slice-isolation fixture: %v", err)
+	}
+	invocationTool := &api.Tool{Name: "invocation_only", Schema: `{"type":"object"}`}
+	if _, err := app.buildAgentWithExtraTools("coder-slice-isolation", "job-scoped-tools-extra", map[string]*api.Tool{
+		"invocation_only": invocationTool,
+	}); err != nil {
+		t.Fatalf("build Agent with invocation-only tool: %v", err)
+	}
+	storedRaw, ok := host.Slots.Get(api.SlotAgentDef, "coder-slice-isolation")
+	if !ok {
+		t.Fatal("slice-isolation AgentDef disappeared")
+	}
+	storedTools := storedRaw.(api.AgentDef).Tools
+	if len(storedTools) != len(backing) || storedTools[:cap(storedTools)][len(storedTools)] != "" {
+		t.Fatalf("invocation-only tool mutated shared AgentDef backing array: len=%d cap=%d values=%q", len(storedTools), cap(storedTools), storedTools[:cap(storedTools)])
+	}
+
 	unsafeReplacement := *jobReadFile
 	unsafeReplacement.ReadOnly = false
 	if _, err := app.buildAgentWithExtraTools("coder", "job-scoped-tools-unsafe", map[string]*api.Tool{
