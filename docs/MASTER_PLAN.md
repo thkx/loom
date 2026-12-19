@@ -3564,3 +3564,16 @@ The current branch comparison also clarifies the relationship between the two co
 - Integration policy remains: retain #126 as the cumulative code line and port/reconcile #128's workspace slices against the current #126 head, with fresh exact-head Standard CI and real Host Runtime validation. Do not treat #128's earlier green checks on its older base as validation of a combined tree.
 
 Documentation PR #112 CI run `50487393629` also completed SUCCESS (Go checks including race tests and command builds, Chromium browser E2E, and six cross-builds). No PR was merged and `main` was not modified.
+
+### §6.145 Child workspace and artifact boundary source review — 2026-12-19
+
+A focused source review was performed against PR #128's current feature branch, without changing its code:
+
+- Snapshot inspection is based on a clean committed Git tree, records an immutable commit/manifest identity, enforces bounded file/count/byte/tree-list limits, and rejects unsupported symlinks, submodules, LFS pointers, non-portable path aliases, and unsupported object modes before materialization.
+- Materialization re-reads and compares the source commit tree against the persisted manifest, writes into a private staging directory, verifies the resulting tree, and publishes by rename before persisting the ready transition. Pending recovery verifies a previously published final directory or discards/rebuilds staging from the recorded source commit.
+- Child artifact read/accept paths require a trusted Parent Job identity and verify direct-child ownership. Text inspection is bounded; acceptance is bounded, writes a fully synced temporary file, publishes with no-overwrite link semantics, and syncs the containing directory.
+- Code/Files pack operations use root-relative `os.Root` operations after opening a verified workspace root; this is stronger than the retained legacy check-then-use resolver.
+
+No new source-level blocker was identified in these reviewed paths. This is a static review, not a combined-tree acceptance result. The existing trust-boundary limitations remain: same-user hostile filesystem mutation and mount/bind-mount topology are outside the claimed sandbox boundary; workspace relocation is unsupported; physical purge does not erase Child workspace directories; and a ready Child workspace is intentionally mutable, so its original snapshot manifest is provenance, not a content-integrity assertion over subsequent work.
+
+Integration disposition is unchanged: do not wholesale merge PR #128. Port the workspace, tool-scoping, artifact, and lifecycle slices onto the current PR #126 head, then require fresh tests and real Linux/macOS Host Runtime checks on the combined exact SHA. The current branch comparison remains 293 commits ahead / 25 behind with common ancestor `52ee9c5ed5bf923f7eb8d25e09f7da2643ff277e`.
