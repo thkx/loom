@@ -25,6 +25,10 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+        with:
+          # PR merge refs may not contain the intended feature tree when the
+          # base branch is a workflow-only acceptance branch. Test the PR head.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Install bubblewrap
         run: |
