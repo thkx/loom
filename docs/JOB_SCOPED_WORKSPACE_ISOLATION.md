@@ -1,6 +1,6 @@
 # Job-Scoped Child Workspace Isolation
 
-Status: implementation is present in PR #128 at head `386c322dd1dc6c772e7b09cfa3f445317c5ddbc0`. Exact-head Standard CI run `50423013399` passed all 8 executed jobs (Go format/Vet/race/command build, Chromium browser E2E, and six cross-builds). The PR54/PR106 merge-tree job was skipped because this feature branch does not modify the audited integration history. Full workspace-isolation and Artifact-handoff acceptance remains open.
+Status: implementation is present in PR #128 at exact head `347d396a51d60360d7dd5cb0b79d1e0827f095a7`. Exact-head Standard CI run `50424143653` passed Go formatting, Vet, race tests, command builds, Chromium browser E2E, and all six OS/architecture cross-builds. The merge-tree audit was skipped. Full orchestration-level workspace-isolation and Artifact-handoff acceptance remains open.
 
 ## Purpose and identity model
 
@@ -104,3 +104,11 @@ The first two formatting-only follow-ups did not pass the CI formatting gate; th
 - Exact-head CI for this test commit is pending; no test result is claimed yet.
 - The first CI attempt for the new allocator test (`50424063449`, merge head `074eca5`, PR head `9babb97`) failed only the Go formatting gate. The exact diff showed import grouping and one extra blank line in `allocator_test.go`; no Vet/race/build result was produced.
 - Commit `ea4d62e63eda8a3f646e6b8e64116e90698658e1` applies that exact formatting correction. No check run is currently attached to this commit, so the new test remains unvalidated; do not infer success from the preceding CI run.
+
+## Exact-head CI refresh (2026-12-19, head 347d396)
+
+- Standard CI `50424143653`: all eight executed jobs passed (Go checks, Chromium browser E2E, six cross-builds); merge-tree audit skipped.
+- The concurrent allocator test is included and validated by this run.
+- This workflow did not run the dedicated Executor Host Runtime workflow. It provides no new Bubblewrap/Seatbelt evidence for #128.
+- Outstanding acceptance remains unchanged: real concurrent Parent/two-Child orchestration isolation; complete Child capture/report/direct-child authorization/read/explicit accept-or-reject E2E; directory-entry durability; pathguard/TOCTOU; source-root relocation and retention.
+- Keep PR #128 Draft/Open/unmerged. Local executor remains a working-directory boundary, not an OS sandbox.
