@@ -84,9 +84,15 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 			Schema: `{"type":"object","properties":{"ref":{"type":"string"}},"required":["ref"],"additionalProperties":false}`,
 		Idempotent: true, DefaultAction: api.Allow, Declared: true, ReadOnly: true,
 			Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
-				var input struct { Ref string `json:"ref"` }
-				if err := json.Unmarshal(args, &input); err != nil { return "", err }
-				if strings.TrimSpace(input.Ref) == "" { return "", fmt.Errorf("artifact reference is required") }
+				var input struct {
+					Ref string `json:"ref"`
+				}
+				if err := json.Unmarshal(args, &input); err != nil {
+					return "", err
+				}
+				if strings.TrimSpace(input.Ref) == "" {
+					return "", fmt.Errorf("artifact reference is required")
+				}
 				return a.ReadChildArtifact(ctx, input.Ref)
 			},
 		}
@@ -98,9 +104,14 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 			Schema: `{"type":"object","properties":{"ref":{"type":"string"},"target_name":{"type":"string"}},"required":["ref","target_name"],"additionalProperties":false}`,
 			Idempotent: false, Irreversible: true, DefaultAction: api.Confirm, Declared: true,
 			Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
-				var input struct { Ref string `json:"ref"`; TargetName string `json:"target_name"` }
+				var input struct {
+					Ref        string `json:"ref"`
+					TargetName string `json:"target_name"`
+				}
 				if err := json.Unmarshal(args, &input); err != nil { return "", err }
-				if strings.TrimSpace(input.Ref) == "" || strings.TrimSpace(input.TargetName) == "" { return "", fmt.Errorf("artifact reference and target name are required") }
+				if strings.TrimSpace(input.Ref) == "" || strings.TrimSpace(input.TargetName) == "" {
+					return "", fmt.Errorf("artifact reference and target name are required")
+				}
 				return a.AcceptChildArtifact(ctx, input.Ref, input.TargetName)
 			},
 		}
@@ -238,7 +249,9 @@ func (e delegatedChildExecutor) RecoverChild(ctx context.Context, execution dele
 			return delegation.Report{}, false, fmt.Errorf("decode child JobResult %s: %w", execution.ChildJobID, err)
 		}
 		artifacts, err := e.childArtifacts(ctx, execution.ChildJobID)
-		if err != nil { return delegation.Report{}, false, err }
+		if err != nil {
+			return delegation.Report{}, false, err
+		}
 		return delegation.Report{
 			Version: delegation.ContractVersion, TaskID: execution.Task.ID, Agent: execution.Task.Agent,
 			Status: delegation.ReportCompleted, Summary: output, Artifacts: artifacts,
@@ -418,9 +431,13 @@ func (e delegatedChildExecutor) finishChild(ctx context.Context, execution deleg
 }
 
 func (e delegatedChildExecutor) childArtifacts(ctx context.Context, childJobID string) ([]delegation.Artifact, error) {
-	if e.app.CollectChildArtifacts == nil { return nil, nil }
+	if e.app.CollectChildArtifacts == nil {
+		return nil, nil
+	}
 	artifacts, err := e.app.CollectChildArtifacts(ctx, childJobID)
-	if err != nil { return nil, fmt.Errorf("collect artifacts for child Job %s: %w", childJobID, err) }
+	if err != nil {
+		return nil, fmt.Errorf("collect artifacts for child Job %s: %w", childJobID, err)
+	}
 	return artifacts, nil
 }
 
