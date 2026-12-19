@@ -511,7 +511,7 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 		return st.RecordUsage(jobID, agent, usage.Route, usage.Model, usage.InputTokens, usage.OutputTokens, usage.CostUSD, usage.Estimated)
 	}
 	r.OnUsageError = func(ctx context.Context, err error) {
-		fmt.Fprintf(os.Stderr, "warning: model usage persistence failed (job=%q): %v\\n", api.JobIDFrom(ctx), err)
+		fmt.Fprintf(os.Stderr, "warning: model usage persistence failed (job=%q): %v\n", api.JobIDFrom(ctx), err)
 	}
 
 	// LinUCB：按反馈学习给每条路由排模型顺序。默认开启——没喂过反馈之前退化成正常的
