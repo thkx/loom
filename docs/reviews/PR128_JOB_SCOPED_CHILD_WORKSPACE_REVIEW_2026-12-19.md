@@ -130,3 +130,8 @@ Remaining acceptance: full Child capture -> durable delegation report ref -> Par
 - Publication now stages and syncs a temporary file before atomic hard-link publication, then removes the staging name and syncs the containing directory on Unix-like systems. Windows file-content sync is retained, but equivalent directory-entry crash durability is not claimed.
 - This test is callback/storage integration coverage, not a single Orchestrator-runtime end-to-end test spanning capture tool execution through Parent acceptance. Crash interruption between publication and receipt, retry/idempotency semantics, and stale staging-file recovery remain open.
 - PR #128 remains Draft/Open/unmerged. No dedicated Executor Host Runtime workflow ran for this exact head; no new Bubblewrap/Seatbelt acceptance is claimed. Local executor remains outside the OS sandbox boundary.
+
+
+### Acceptance crash-window decision (2026-12-19)
+
+The implementation has two deliberate fail-closed crash outcomes: (1) before hard-link publication, a hidden temporary staging file may remain; no automatic age-based cleanup is performed because it cannot establish that an operation is inactive; (2) after publication but before the caller receives its receipt, the complete target may exist while the caller sees an interrupted operation, and retry rejects the existing name. V1 recovery is manual target inspection plus digest comparison with the Artifact ref. This avoids accidental overwrite but is not idempotent retry or automated crash reconciliation. A durable acceptance journal can be reconsidered if real usage demonstrates that this recovery burden is unacceptable.
