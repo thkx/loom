@@ -557,7 +557,6 @@ func TestReplayCompletedReconciliationLabelsVerificationDetail(t *testing.T) {
 	}
 }
 
-
 func TestReplayDelegationRuntimeReconciliationPreservesExactToolResult(t *testing.T) {
 	call := toolCall("runtime-completed-call", "delegate", `{"job":"child"}`)
 	const detail = `{"status":"completed","child_job":"child-123","summary":"published"}`
