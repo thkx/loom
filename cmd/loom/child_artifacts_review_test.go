@@ -37,6 +37,9 @@ func TestChildArtifactReviewPersistsTrustedParentDecision(t *testing.T) {
 	if _, _, created, err := store.EnsureDelegatedJob("parent-review", "delegate-call", "build"); err != nil || !created {
 		t.Fatalf("create Child Job: created=%v err=%v", created, err)
 	}
+	if err := store.SetJobExecutionPath("child-review", childRoot); err != nil {
+		t.Fatal(err)
+	}
 	ref, err := store.CaptureArtifactFromWorkspace(context.Background(), childRoot, sqlite.ArtifactCapture{
 		WorkspaceID: workspaceID, RefID: "review-artifact", JobID: "child-review",
 		SourcePath: "output.txt", FileName: "output.txt", MaxBytes: 1024,
