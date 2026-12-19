@@ -1,0 +1,71 @@
+name: Executor host runtime acceptance
+
+on:
+  pull_request:
+    branches:
+      - main
+      - 'fix/**'
+      - 'test/**'
+      - 'feat/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: executor-host-runtime-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bubblewrap-linux:
+    name: Real bubblewrap runtime (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          # Test the PR's source tree rather than relying on the default merge ref.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Install bubblewrap
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          command -v bwrap
+          bwrap --version
+          # Ubuntu 24.04's AppArmor policy can restrict unprivileged user
+          # namespaces. This is an ephemeral CI runner; enable the namespace
+          # mechanism that bubblewrap requires, then prove it works before
+          # testing Loom's executor.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Verify real bubblewrap isolation and cancellation
+        run: go test -race ./plugins/exec/bwrap -run '^TestHostRuntimeCancellationKillsDescendantProcesses$' -count=1
+
+  seatbelt-macos:
+    name: Real Seatbelt runtime (macOS)
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Verify sandbox-exec is available
+        run: |
+          command -v sandbox-exec
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Verify real Seatbelt isolation and cancellation
+        run: go test -race ./plugins/exec/seatbelt -run '^TestHostRuntimeCancellationKillsDescendantProcesses$' -count=1
