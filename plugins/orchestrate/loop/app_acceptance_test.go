@@ -566,6 +566,9 @@ func TestRunTaskCompletesParentDelegationChildAndIntegrationLoop(t *testing.T) {
 		Host: host, Router: llm, Store: store, EventLog: store, JobLock: jobLock,
 		Gate: perm.NewGate(perm.PersonalIdentity()), Sess: session.NewRegistry(),
 		MaxConcurrentChildren: 2,
+		BuildChildTools: func(context.Context, string, string, string) (map[string]*api.Tool, error) {
+			return map[string]*api.Tool{}, nil
+		},
 		Classify: &intent.Classifier{Rules: []intent.Rule{{
 			Keywords: []string{"complex"}, Tier: intent.Tier3Dynamic,
 		}}},
@@ -965,6 +968,9 @@ func TestRunTaskUsesOpenAICompatibleProviderForMultiAgentDelegation(t *testing.T
 		Host:          host, Router: llm, Store: store, EventLog: store, JobLock: jobLock,
 		Gate: perm.NewGate(perm.PersonalIdentity()), Sess: session.NewRegistry(),
 		MaxConcurrentChildren: 2,
+		BuildChildTools: func(context.Context, string, string, string) (map[string]*api.Tool, error) {
+			return map[string]*api.Tool{}, nil
+		},
 		Classify: &intent.Classifier{Rules: []intent.Rule{{
 			Keywords: []string{"complex"}, Tier: intent.Tier3Dynamic,
 		}}},
