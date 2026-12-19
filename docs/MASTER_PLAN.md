@@ -3195,3 +3195,17 @@ The green exact-head automation closes the CI gate only. It does not close the s
 3. Absolute source-root relocation and workspace retention/cleanup policy.
 
 PR #128 remains Draft/Open/unmerged. PR #126 and `main` remain untouched.
+
+## 6.123 PR #128 trailing-separator root hardening and Artifact runtime E2E (2026-12-19)
+
+Current source/test head: `511d0ea47c95bb6563c2ceac16235c094013898e`.
+
+A follow-up review found a final-component symlink bypass when a configured directory path ends in a separator. The root-opening paths now normalize with `filepath.Clean` before `Lstat` and `OpenRoot` in Code/Files, Artifact capture, and Parent Artifact acceptance. Regression tests cover trailing-separator symlink roots across these paths. Ancestor path components and mount/bind mounts remain explicit trust-boundary limitations.
+
+Added `TestDelegatedChildArtifactCaptureReportReadAndAcceptRuntimeE2E`, exercising the real Orchestrator Parent/Child tool-call flow: Child writes and captures a file, its Artifact ref is included in the persisted report, Parent reads the direct Child Artifact, and Parent explicitly accepts it. Production callback/storage restart and authorization tests remain separate complementary coverage.
+
+Exact-head workflow state:
+- Standard CI run `50452882119`: **in progress** at last check. gofmt and Vet passed; race-enabled tests were running. Six cross-builds and Chromium browser E2E completed successfully. Merge-tree audit skipped.
+- Executor Host Runtime run `50452882118`: **SUCCESS**, both Linux Bubblewrap and macOS Seatbelt jobs passed.
+
+The Standard CI result must be checked before declaring this head fully validated. PR #128 remains Draft/Open/unmerged; PR #126 and `main` remain untouched.
