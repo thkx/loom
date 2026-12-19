@@ -28,7 +28,7 @@ type Job struct {
 	EndedAt   *time.Time `json:"ended_at,omitempty"`
 }
 
-// Invocation is one persisted delegate_tasks tool invocation.
+// Review is one immutable Parent decision bound to a Child artifact digest.
 type Review struct {
 	ID             string    `json:"id"`
 	ParentJobID    string    `json:"parent_job_id"`
@@ -43,6 +43,7 @@ type Review struct {
 	CreatedAt      time.Time `json:"created_at"`
 }
 
+// Invocation is one persisted delegate_tasks tool invocation.
 // Invocation is one persisted delegate_tasks tool invocation.
 type Invocation struct {
 	ParentJobID string                 `json:"parent_job_id"`
@@ -180,6 +181,31 @@ func (b Builder) Build(ctx context.Context, parentJobID string) (View, error) {
 			view.IntegrityIssues = append(view.IntegrityIssues,
 				fmt.Sprintf("delegation %s has no matching parent session event", invocation.ToolCallID))
 		}
+		reviewIDs := make(map[string]struct{}, len(invocation.Reviews))
+		reviewTasks := make(map[string]string, len(invocation.Executions))
+		for _, execution := range invocation.Executions {
+			reviewTasks[execution.Task.ID] = execution.ChildJobID
+		}
+		for _, review := range invocation.Reviews {
+			if review.ParentJobID != parentJobID || review.ToolCallID != invocation.ToolCallID {
+				return View{}, fmt.Errorf("delegation %s contains a review with mismatched invocation identity", invocation.ToolCallID)
+			}
+			if strings.TrimSpace(review.ID) == "" {
+				return View{}, fmt.Errorf("delegation %s contains a review without identity", invocation.ToolCallID)
+			}
+			if _, exists := reviewIDs[review.ID]; exists {
+				return View{}, fmt.Errorf("delegation %s contains duplicate review %q", invocation.ToolCallID, review.ID)
+			}
+			reviewIDs[review.ID] = struct{}{}
+			childJobID, exists := reviewTasks[review.TaskID]
+			if !exists || childJobID != review.ChildJobID {
+				return View{}, fmt.Errorf("delegation %s contains a review with mismatched task/Child identity", invocation.ToolCallID)
+			}
+			if review.ArtifactRef == "" || len(review.ArtifactSHA256) != 64 ||
+				(review.Outcome != "accepted" && review.Outcome != "rejected" && review.Outcome != "needs_work") {
+				return View{}, fmt.Errorf("delegation %s contains an invalid review record %q", invocation.ToolCallID, review.ID)
+			}
+		}
 		for _, execution := range invocation.Executions {
 			if execution.ParentJobID != parentJobID || execution.ToolCallID != invocation.ToolCallID {
 				return View{}, fmt.Errorf("delegation %s contains a child with mismatched identity", invocation.ToolCallID)
@@ -189,9 +215,6 @@ func (b Builder) Build(ctx context.Context, parentJobID string) (View, error) {
 			}
 			child := Child{Execution: execution, Events: []Event{}}
 			for _, review := range invocation.Reviews {
-				if review.ParentJobID != parentJobID || review.ToolCallID != invocation.ToolCallID {
-					return View{}, fmt.Errorf("delegation %s contains a review with mismatched invocation identity", invocation.ToolCallID)
-				}
 				if review.TaskID == execution.Task.ID {
 					if review.ChildJobID != execution.ChildJobID {
 						return View{}, fmt.Errorf("delegation %s task %s contains a review for a different Child Job", invocation.ToolCallID, execution.Task.ID)
