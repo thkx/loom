@@ -53,7 +53,6 @@ func TestDelegatedChildrenExecuteConcurrentlyInDisjointWorkspaces(t *testing.T) 
 	var rootsMu sync.Mutex
 	roots := make(map[string]string)
 	rootsReady := make(chan struct{})
-	var arrivalsMu sync.Mutex
 	arrivals := make(chan string, 2)
 	releaseWrites := make(chan struct{})
 	denials := make(map[string]int)
@@ -204,7 +203,11 @@ func TestDelegatedChildrenExecuteConcurrentlyInDisjointWorkspaces(t *testing.T) 
 						denialsMu.Unlock()
 						return "", fmt.Errorf("path is outside this Child workspace")
 					}
-					return string(os.ReadFile(filepath.Join(root, clean)))
+					data, err := os.ReadFile(filepath.Join(root, clean))
+					if err != nil {
+						return "", err
+					}
+					return string(data), nil
 				},
 			}
 			writeTool := &api.Tool{
