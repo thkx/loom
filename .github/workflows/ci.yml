@@ -216,3 +216,71 @@ jobs:
           path: merge-tree-output.txt
           if-no-files-found: error
           retention-days: 14
+
+
+  job-scoped-workspace-merge-audit:
+    name: PR128 integration three-way merge audit
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 128 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Check out PR head with full history
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+
+      - name: Run read-only integration merge-tree
+        shell: bash
+        env:
+          BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          git fetch origin "+refs/heads/${BASE_BRANCH}:refs/remotes/origin/${BASE_BRANCH}"
+          current_base="$(git rev-parse "refs/remotes/origin/${BASE_BRANCH}")"
+          echo "PR base event SHA: ${BASE_SHA}"
+          echo "Current base branch SHA: ${current_base}"
+          echo "PR head SHA: ${HEAD_SHA}"
+
+          set +e
+          git merge-tree --write-tree "${current_base}" "${HEAD_SHA}" > merge-tree-output.txt 2>&1
+          merge_status=$?
+          set -e
+
+          {
+            echo "## PR #128 integration three-way merge-tree"
+            echo
+            echo "- Base branch: ${BASE_BRANCH}"
+            echo "- Current base SHA: ${current_base}"
+            echo "- PR head SHA: ${HEAD_SHA}"
+            echo "- Command exit status: ${merge_status}"
+            echo
+            if [ "${merge_status}" -eq 0 ]; then
+              echo "Result: clean automatic three-way merge."
+            elif [ "${merge_status}" -eq 1 ]; then
+              echo "Result: content conflicts reported; inspect the attached full output."
+            else
+              echo "Result: merge-tree execution failed."
+            fi
+            echo
+            sed -n '1,200p' merge-tree-output.txt
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+          if [ "${merge_status}" -gt 1 ]; then
+            exit "${merge_status}"
+          fi
+          if [ "${merge_status}" -eq 1 ]; then
+            exit 1
+          fi
+
+      - name: Preserve full merge-tree output
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr128-integration-merge-tree-audit
+          path: merge-tree-output.txt
+          if-no-files-found: warn
+          retention-days: 14
