@@ -1,6 +1,6 @@
 # Dynamic Orchestration：动态编排设计基线
 
-状态：设计基线已完成；D1 只读执行视图已实现（PR #63）；D2 已增加受控 HTTP JSON 查询端点（本 PR），尚无专门的可视化前端。
+状态（2026-12-16）：设计基线已完成；只读 ExecutionView、受控 HTTP 查询和浏览器 Jobs/Execution 页面已在 PR #126 累积候选中实现。父 Agent 的 invocation-scoped `list_agents` 与 `delegate_tasks` 已集成；候选仍是单父级、单层级委派，不代表递归或分布式执行。PR #126 Draft/未合并；真实外部 Provider 与用户级 Multi-Agent 验收未完成。
 
 ## 1. 目标
 
@@ -22,7 +22,7 @@ Workflow 是一次目标执行过程中的动态执行结构，不是产品的�
 - 顶层 Agent 在具备持久化委派条件时获得 invocation-scoped `delegate_tasks` 工具。它可以在一次 ReAct 循环中决定是否委派、委派多少任务以及任务依赖。
 - 每次 `delegate_tasks` 调用以 parent Job ID + ToolCall ID 作为稳定身份；完整计划先持久化，再启动子任务。任务依赖由 DAG 校验，执行由有界 wave scheduler 负责。
 - 顶层 Agent 可以在收到一轮报告后再次调用 `delegate_tasks`，因此能够分批追加后续工作，而不是只能在开始时提交一次完整计划。不同委派调用目前是独立的持久化 DAG，不伪装成一张已经存在的全局 DAG。
-- 子 Agent 使用自己的 `AgentDef.Tools` allowlist；委派工具只授予顶层 Agent，子 Agent 不继承该能力。Agent 能力发现由 PR #55 提供的 `list_agents` 补充，尚需随 PR 集成。
+- 子 Agent 使用自己的 `AgentDef.Tools` allowlist；委派工具只授予顶层 Agent，子 Agent 不继承该能力。父 Agent 通过 invocation-scoped `list_agents` 发现已注册 Agent 与其 allowlisted tool metadata；该工具仅暴露能力描述，不替代权限校验。此实现已在 PR #126 候选中，尚未合并。
 - 单个 Agent 的并行工具调用预算与委派任务数、子 Agent 并发预算分开控制。工具调用输入在执行前按 JSON Schema 验证。
 - 工具调用意图和结果写入 Session Event Log。结果未知时 fail closed，不能因为超时或重启就自动重跑可能有副作用的操作；需要证据或操作员核对。
 
@@ -36,13 +36,15 @@ Workflow 是一次目标执行过程中的动态执行结构，不是产品的�
 - delegation plan/execution：每次委派调用的任务 DAG、稳定 child Job ID、依赖关系和结构化报告。
 - child Job / Session Event Log：子 Agent 的执行状态、工具调用历史和最终结果。
 
-这些记录足以支持现有恢复路径，但还没有一个**只读的顶层执行视图**把它们按一次 parent Job 关联起来。由此产生的缺口是：
+这些记录已由只读 `ExecutionView` 按 parent Job 聚合，并在当前候选中提供 HTTP 查询、Jobs/Execution 页面和离线 `loom status` 消费入口。原始记录仍是事实源，ExecutionView 是可重建投影。
 
-1. 恢复后可以重建对话和委派执行，但没有一个统一查询结果展示“顶层 Agent 做过哪些决定、调用过哪些工具、创建过哪些子任务、各自处于什么状态”。
-2. 多次 `delegate_tasks` 调用各自有 DAG；调用之间的先后和因果存在于 parent event log / 模型上下文中，但没有被表达为跨调用 DAG 依赖边。
-3. 用户和运维人员难以从一个稳定视图理解当前任务进度、阻塞位置和下一步动作。
+当前真正的边界是：
 
-这首先是**可观测性与执行状态投影**缺口，不是现有动态委派不能工作的证明。不能为了解决展示问题，立即再引入一套重复写入的 Workflow 状态库。
+1. 多次 `delegate_tasks` 调用各自有 DAG；调用之间的先后和因果仍由 parent event log 表达，没有跨调用 DAG 依赖边。
+2. 当前委派仍是 single-parent、single-level；不支持递归委派、跨用户协作或分布式 Runner。
+3. 当前 CI/浏览器测试使用确定性 fake/mock Provider；真实外部 Provider 的多轮动态委派质量和最终用户验收仍未完成。
+
+这首先是**执行语义范围与真实 Provider 验收**问题，不是缺少只读视图。不能为了解决展示问题，再引入一套重复写入的 Workflow 状态库。
 
 ## 4. 建议的最小架构
 
@@ -56,7 +58,7 @@ Workflow 是一次目标执行过程中的动态执行结构，不是产品的�
 
 ### 4.2 执行记录仍是事实源，统一视图是可重建投影
 
-第一版只增加只读查询/投影能力，不增加新的执行状态写入路径：
+D1 已按只读查询/投影实现，不增加新的执行状态写入路径：
 
 - 从 parent Event Log 按 Seq 重建顶层时间线。
 - 从持久化 delegation executions 读取每次委派计划、任务依赖、child Job ID 和 report。
@@ -79,9 +81,9 @@ Workflow 是一次目标执行过程中的动态执行结构，不是产品的�
 
 ## 5. 分阶段实施
 
-### D1：只读执行视图
+### D1：只读执行视图（已实现于当前候选）
 
-先实现一个小型查询边界（具体放置位置以代码依赖审查为准），输入 parent Job ID，返回：
+输入 parent Job ID，返回：
 
 - Job 基本状态；
 - 按顺序排列的顶层模型/工具事件摘要；
@@ -91,9 +93,9 @@ Workflow 是一次目标执行过程中的动态执行结构，不是产品的�
 
 测试使用 SQLite 和确定性 fake Agent/Provider，不需要真实模型 API。重点验证多次委派调用、部分完成、重启后读取、child report 已落库但 parent 结果未落库，以及未知工具结果等路径。
 
-### D2：进度消费
+### D2：进度消费（已实现于当前候选）
 
-**已实现第一种消费入口：** 控制 API 增加 `GET /execution?job=<parent_job_id>`，直接调用 `loop.App.ExecutionView` 并返回 JSON。它复用控制服务现有的身份认证钩子和 loopback 监听边界，响应设置 `Cache-Control: no-store`。该端点只接受 GET，不要求启动模型或 Agent，也不创建第二份状态；缺少 job 参数返回 400，认证失败返回 401，投影读取/完整性错误返回 500。它为后续 CLI/网页 UI 提供稳定的只读消费入口，但本阶段不增加独立前端、轮询推送或任务控制功能。
+控制 API 的 `GET /execution?job=<parent_job_id>` 调用 `loop.App.ExecutionView` 并返回 JSON；Jobs/Execution 浏览器页面和离线 `loom status` 消费同一只读投影。它们复用现有 Job/EventLog/Delegation 事实，不创建第二份状态。当前没有跨 invocation DAG 边，也不提供独立任务控制面。
 
 ### D3：动态控制增强（按真实需求）
 

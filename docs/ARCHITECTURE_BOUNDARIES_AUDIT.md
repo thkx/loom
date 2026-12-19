@@ -1,0 +1,148 @@
+# Architecture Boundary Audit: Runtime, Memory, Artifact, and Multi-Agent
+
+Date: 2026-12-16
+Reviewed candidate baseline: fa816660ea05bbb81fa151ce637f0eb0e1f2d96f
+Ownership-matrix follow-up validated against cumulative candidate code head: 65d3268e917de139aa6ff8205a7b64065a33b25d (retention test-only correction; no production behavior changed)
+
+## Executive conclusion
+
+The implementation is not four unrelated systems, and the number of packages is not itself an architectural defect. The code has meaningful domain boundaries and shares durable identity and execution foundations. The actual condition is:
+
+- **Domain boundaries are mostly present.** Job lifecycle, session event logging/replay, DAG execution, delegation, worker dispatch, artifact storage, memory retrieval, and read-only execution projection each have identifiable responsibilities.
+- **Cross-cutting integration is incomplete.** In particular, Artifact is not yet a first-class content source in the Agent memory retrieval path; the runtime has several related but distinct execution structures; and some orchestration responsibilities remain concentrated in a large App.
+- **Documentation is materially fragmented and stale.** Several documents describe different snapshots or use overlapping terms without a single current architecture map and status ledger.
+
+This calls for boundary clarification and targeted integration, not a wholesale rewrite or a new generic framework.
+
+## 1. What is actually shared
+
+The candidate has a common durable foundation:
+
+- Job identity and workspace ownership are represented in the Job store.
+- Session Event Log is the durable record for Agent conversations, model calls, tool attempts, and tool outcomes.
+- The same SQLite Store implements several narrow consumer-facing interfaces rather than requiring every consumer to depend on one large API.
+- Parent and child Agents use the same Job/session lifecycle; delegated children have durable Job IDs and their own event histories.
+- DAG, delegation, and Worker paths use the existing Job lock and lifecycle safeguards.
+- ExecutionView reconstructs a read-only projection from Jobs, parent events, delegation records, and child Jobs.
+
+This is a coherent shared runtime substrate. The existence of separate packages for these concerns is generally healthy.
+
+## 2. Where implementation is spread across boundaries
+
+### 2.1 Runtime and orchestration
+
+Responsibilities are distributed across:
+
+- kernel/session: Agent ReAct loop, tool execution, permissions, and event logging.
+- kernel/eventlog: append-only event contract, replay, and recovery evidence.
+- plugins/orchestrate/loop: top-level task entry, Agent construction, Resume, reconciliation, steering, and delegation integration.
+- plugins/orchestrate/dag: explicit DAG planning/execution and step-level recovery.
+- plugins/orchestrate/delegation: versioned parent-to-child plan and dependency graph.
+- plugins/orchestrate/worker: durable queue claiming, bounded dispatch, and process lifecycle.
+- plugins/orchestrate/executionview: read-only aggregation of parent/child execution evidence.
+
+These are not duplicates: they represent different layers and execution modes. The important distinction is that a Job is the durable goal/execution root; a DAG is an optional step structure; a delegation invocation is one parent tool-call-scoped child-task graph; and a Worker is a dispatcher, not another orchestration authority.
+
+The risk is that this distinction is currently spread across implementation comments and multiple design documents. The top-level loop App is also large and carries many integration responsibilities. That is a maintainability/concentration concern, but it does not by itself justify splitting packages mechanically. Any extraction should follow stable responsibility seams and preserve one lifecycle owner.
+
+### 2.2 Memory and Artifact
+
+The code deliberately separates:
+
+- raw session_events as replay/provenance source;
+- redacted session_event_search_projection plus FTS as rebuildable search derivatives;
+- Jobs and DAG steps as mutable execution state/checkpoints;
+- Facts as a job-scoped scratch blackboard, not long-term memory;
+- Artifact blobs and refs as immutable, content-hash-addressed retained bytes with workspace and Job/Step/Event provenance.
+
+That separation is sound and avoids copying every source into a second generic memory table.
+
+However, the current integration is incomplete:
+
+- Agent memory_search uses the MemorySearcher path backed by SearchEvents over redacted session-event projections.
+- Artifact Search searches provenance metadata (file name, source path, IDs, hash), not artifact body content.
+- Artifact reads require an explicit bounded ReadArtifact call.
+- The current memory_search response is therefore not a unified retrieval surface over both event evidence and retained artifact contents.
+
+This is a genuine capability seam to address. It does not mean Artifact should be merged into session_events or that every artifact should automatically be indexed. The right next step is to define which artifact types are eligible for content extraction/indexing, how redaction and provenance work, and how retention/deletion stays consistent. Until those policies are defined, metadata-only artifact search is a defensible safety boundary.
+
+### 2.3 Multi-Agent
+
+The implementation is a single-parent, single-level durable delegation MVP:
+
+- the parent remains the goal owner and acceptance authority;
+- each delegation invocation is keyed by parent Job + model ToolCallID;
+- child Jobs have stable identities, independent event histories, and durable reports;
+- child dependencies are represented within each invocation;
+- parent execution view aggregates the available records read-only.
+
+It is not recursive delegation, a global cross-invocation DAG, multi-user collaboration, or a distributed runner. Those are explicit scope boundaries, not missing pieces to silently infer.
+
+The design intentionally keeps parent session lifecycle separate from synthetic DAG steps. This is a good simplification. The remaining product gap is to validate real-provider multi-Agent behavior and user-facing progress/acceptance, not to introduce another global workflow database preemptively.
+
+### 2.4 Plugin and capability boundaries
+
+The kernel API, Plugin Host, Slot registry, and pack implementations form an in-process extension seam. Tool and AgentDef registration is relatively clean. Other dependencies (Store, Router, Executor, approval, memory search, and web search) are still assembled through constructor injection or concrete startup wiring. The plugin architecture is therefore mixed: some capabilities are Slot-registered, others are explicit injected dependencies.
+
+The existence of a process transport or an MCP child process should not be described as proof that arbitrary Loom plugins themselves are process-isolated. These are different boundaries. The current plugin isolation document needs a current implementation status at its top, because historical design prose and later implementation notes coexist.
+
+This is not a reason to force every dependency through Slots. Constructor injection is often clearer for core infrastructure. The important requirement is to document which seams are dynamically extensible and which are intentionally fixed at composition time.
+
+## 3. Concrete documentation drift
+
+The reviewed candidate contains examples where documents do not describe the same current state:
+
+- MEMORY_RAW_RAG still describes the workspace file tools as having no independent immutable artifact archive, although the candidate has artifact blobs, refs, capture, bounded read, metadata search, and archive support.
+- DYNAMIC_ORCHESTRATION says list_agents still needs integration, while the current parent Agent construction already injects list_agents and delegate_tasks as invocation-scoped tools.
+- PLUGIN_ISOLATION begins with historical design assumptions and labels the document as design-only, while later sections record implemented process-related code. It needs an explicit current status and scope distinction.
+- MULTI_AGENT_RUNTIME_V1 correctly says its scope is a single-parent, single-level MVP, but that limitation is not consistently surfaced in the broader architecture narrative.
+
+These discrepancies can mislead future contributors into reimplementing existing behavior or assuming a capability is complete when only one layer exists.
+
+## 4. Recommended architecture model
+
+Keep the current package boundaries, but establish one canonical model:
+
+1. **Runtime core:** Job lifecycle, Session/EventLog, tool execution, permission checks, trace, and recovery invariants.
+2. **Orchestration:** top-level Agent loop, optional DAG execution, durable delegation, and Worker dispatch. Job remains the root identity; DAG and delegation are subordinate structures with distinct semantics.
+3. **Evidence and memory:** raw event source, retained Artifact source, rebuildable redacted/search projections, retrieval policy, and provenance-preserving context assembly.
+4. **Extension surface:** Plugin Host/Slots plus explicitly injected infrastructure dependencies. Do not pretend these are all the same extension mechanism.
+5. **Product surfaces:** CLI, HTTP, browser UI, and read-only execution projection. They consume runtime state; they do not become independent state authorities.
+
+## 5. Decision and next steps
+
+No wholesale refactor, package consolidation, new Workflow DSL, new memory microservice, vector database, or universal plugin Slot layer is recommended.
+
+The next work should be sequenced as follows:
+
+1. Make this architecture map the canonical reference and reconcile stale status text in the existing design documents.
+2. Add an explicit boundary/ownership matrix: source of truth, derived projection, writer, reader, recovery owner, and deletion/retention owner for Job, SessionEvent, DAG step, Delegation, Artifact, and Memory projection.
+3. Close the Artifact-to-Memory retrieval design gap with a small policy-first proposal. Do not index arbitrary workspace files or artifact bytes by default.
+4. Keep Runtime execution authority singular. Refactor the large loop App only where a stable interface can be extracted without duplicating Job lifecycle or recovery logic.
+5. Finish exact-head CI/host-runtime validation, then perform real external Provider and multi-Agent acceptance separately.
+6. Defer recursive delegation, multi-user coordination, and distributed execution until a concrete acceptance requirement exists.
+
+This audit is an architecture assessment, not a claim that all runtime, memory, artifact, or multi-Agent product gates have passed.
+
+
+## 6. Boundary and ownership matrix
+
+The matrix below distinguishes durable authority from rebuildable views. “Writer” identifies the normal mutation path; it does not grant every reader permission to mutate the record.
+
+| Record / concept | Source of truth | Derived projection | Primary writer | Readers | Recovery owner | Retention / deletion owner |
+|---|---|---|---|---|---|---|
+| Job | `jobs` row (identity, workspace, lifecycle, result, execution mode, trace identity) | ExecutionView summaries; queue/history views | App task-entry/finalization and Worker lifecycle through Store APIs | App, Worker, Resume, CLI status, HTTP/UI projections | App Resume and Worker recovery under the canonical JobLock; SQLite conditional transitions enforce terminal/claim state | Explicit Job/archive lifecycle policy; session-event pruning must not silently delete Jobs |
+| SessionEvent | `session_events` append-only rows, scoped by Session/Job | Redacted `session_event_search_projection` and FTS5 postings; execution timeline projection | Session/EventLog append path | Replay/Resume, MemorySearcher, ExecutionView | EventLog replay/reconciliation; ambiguous tool attempts fail closed rather than inferred success | Workspace-scoped explicit retention operation; protect resumable live Jobs; raw-row delete trigger removes projection/FTS transactionally |
+| DAG Step | `steps` rows plus `dag_plans` and `dag_step_generations` | DAG execution state and ExecutionView step summaries | DAG planner/executor via Store atomic plan/state methods | DAG runner, Resume/replay, ExecutionView | DAG Resume/reconciliation under parent Job ownership and JobLock | No independent step pruning while the owning Job remains resumable; Job/archive retention policy governs |
+| Delegation | `delegation_plans` and `delegation_tasks` keyed by parent Job + ToolCallID | Parent/child report and dependency summaries in ExecutionView | Parent Agent's invocation-scoped `delegate_tasks` flow | Parent orchestration, child task startup, ExecutionView | Parent orchestration validates durable plan/report state; child Job lifecycle remains owned by Worker/App | Parent Job retention/archive policy; no independent deletion that breaks provenance |
+| Artifact | Content-addressed artifact blob plus workspace-scoped `artifact_refs` provenance | Metadata search results and bounded read response | Explicit artifact capture/import paths | Artifact metadata search and bounded read; future retrieval adapter only by policy | Artifact store integrity checks and archive import validation; no automatic re-execution | Explicit workspace artifact retention/export policy; shared blobs may be reclaimed only when no refs remain and policy permits |
+| Memory projection | Not an authority; derived from redacted SessionEvent source (and future explicitly eligible Artifact sources) | Search projection + FTS5 index | Projection builder/triggers and explicit rebuild | Memory search / context assembly | Rebuild from authoritative sources; projection may be discarded and reconstructed | Follows source retention and redaction policy; never retain deleted source content in FTS |
+
+### Ownership invariants
+
+1. A Job is the durable execution root. DAG steps and delegation records are subordinate structures, not alternate Job authorities.
+2. SessionEvent is durable evidence; search projections and ExecutionView are disposable/rebuildable derivatives and must never become replay authority.
+3. Artifact bytes and provenance are separate from event history. Artifact-to-memory indexing must be opt-in by eligible type and preserve source reference, workspace boundary, redaction, and deletion lineage.
+4. Recovery is performed by the owner of the corresponding execution boundary under the canonical JobLock. A projection rebuild cannot mutate Job lifecycle or fabricate successful tool outcomes.
+5. Deletion follows provenance downward: deleting a source event removes its redacted projection and FTS posting atomically; deleting an Artifact reference must not remove shared blob bytes while another valid reference remains.
+6. No consumer should independently invent a second durable lifecycle or retention ledger for facts already owned by Job, EventLog, DAG, delegation, or Artifact storage.

@@ -418,3 +418,20 @@ Postgres 实现和 `IdentityProvider` 的 team 实现需要真实 Postgres + Go 
 - [x] Worker loopback UI 首页（/、/ui）：描述目标、查看当前 workspace 最近任务。
 - [x] 浏览器表单提交复用 durable POST /jobs 队列入口，校验与 JSON API 一致，提交后跳转执行详情。
 - [x] 首次启动 Provider/Model/API Key 本地配置体验：已实现设置页、连接测试、密钥脱敏、环境变量只读覆盖和 Router 热更新。\n- [ ] 首页、设置页和目标提交的真实浏览器端到端验证；CI 当前覆盖 HTTP/SQLite 集成，不等同于 Playwright 等真实浏览器引擎验收。
+
+
+## 六、本轮集成审查待办（2026-12-15）
+
+- [x] 已将 PR #31 的 Artifact Read/Search 四个文件移植到 PR #29 精确 head 上，形成 Draft PR #123；Read/Search 最初只增加四个文件；随后扩展为九个提交、八个文件路径，加入 Job/Step 删除保护与 purge 顺序调整，保留 immediate transaction。exact-head CI run 49476359472 已通过 8/8（Go race tests、native macOS、六平台交叉构建）；候选仍为 Draft，尚未合并。
+- [x] Artifact Ref 的 Job/Step 删除保护已实现：SQLite BEFORE DELETE triggers 在仍有 Ref 时拒绝删除 Job/Step；workspace purge 改为先删 Refs/Blobs，再删 Step/Job。PR #123 增加了直接删除保护与 purge 顺序回归测试；首次 CI run 49477220009 仅因 artifact_test.go 多一空行在 gofmt gate 失败，已修正；修正后的 exact-head CI run 49477470505 已通过 8/8（Go race tests、native macOS、六平台交叉构建）。
+- [ ] 将 PR #123 的 8-file 候选与 #106 DAG SavePlan 语义合并验证：当重规划试图删除仍被 Artifact Ref 引用的 pending/failed Step 时，必须事务失败且不留下悬空 Ref。
+- [ ] P0 主线收敛：PR #29/#123 与 #106 共祖为 e3239da，但分别领先 450/1,056 commits，且有 14 个重叠改动路径。禁止整分支合并/整文件覆盖；逐项语义整合 store.go、memory_index.go、DAG、App、CLI、CI 后再形成 runtime-based candidate。
+- [ ] 对合并后的 Artifact Capture/Read/Search/Export/Import/Purge 树运行完整 race tests、8-job CI，并核对 workspace 隔离与 Blob GC。
+- [ ] 在可控真实 Provider 环境可用时，执行 Queue/Worker/App 与 Multi-Agent 的真实模型验收；确定性 Provider CI 不替代该验收。
+- [x] Artifact Step provenance 语义已明确：当前 V4 的 StepID 代表逻辑 DAG 步骤槽位，不代表某次执行 generation；EventID（如有）是更细粒度的不透明事件指针。不得把 StepID 当作执行尝试身份或回放授权依据。
+- [ ] 若未来真实 CaptureArtifact 调用方要求精确 generation 归属，再端到端增加 StepGeneration（Capture API/SQLite/Read-Search/Archive 校验与导入导出），并明确升级归档版本；当前不做推测性 schema 变更。
+- [ ] V4 导出要求关联的逻辑 Step 行仍存在；#106 的 SavePlan 会删除被新计划淘汰的 pending/failed Step，新增触发器应让存在 Artifact Ref 的删除失败。需在 #29 + #106 合并候选上验证事务回滚和错误路径。Workspace purge 已按 Refs → Blobs → Steps → Jobs 的顺序清理。
+
+
+- [x] Memory index 双分支修复已语义合并到 Runtime-based Draft PR #124：保留 #106 writer reservation，移植 #29 256-row bounded rebuild，并将 projection/FTS/meta/trigger 恢复放入同一事务。新增并保留跨 Store 并发测试、FTS 丢失恢复、失败回滚、600-event 分批重建测试；exact-head CI run 49480323792 通过 8/8。
+- [ ] 在 Runtime-based 候选中移植 Artifact V1 schema/capture/read/search/archive/purge；验证 #106 SavePlan 删除仍有 Artifact Ref 的 Step 时触发器拒绝删除且整个事务回滚。
