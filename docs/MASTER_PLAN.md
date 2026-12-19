@@ -3273,3 +3273,19 @@ Port commit on #126: `fb146a049e764ce35886f09a414db17905d0ffaf` (three EventLog 
 Added `TestReplayDelegationRuntimeReconciliationPreservesExactToolResult` to ensure the `resolved_by=delegation_runtime` path preserves the exact structured result, complementing the operator-verification labeling regression. Integration head: `74d0812a84c26de8b590fa9269969583afaa6d87`; exact-head Standard CI `50467921743` and Host Runtime `50467921765` are queued.
 
 PR #128 was synchronized to this base in two-parent commit `661ad8f7baab2f13abf4859c1841f687861bb6c5`. The feature branch includes the new EventLog test; compare is `behind_by=0`, GitHub reports `mergeable=true`. Exact-head Standard CI `50467939507` is pending and Host Runtime `50467939509` is running. Previous-head checks are not reused.
+
+
+## 6.131 Exact-head validation completed — EventLog replay provenance and Child workspace (2026-12-19)
+
+The latest cumulative code candidate is fully validated on the exact PR heads:
+
+- PR #126, `integration/runtime-artifact-v1-stack`, head `52ee9c5ed5bf923f7eb8d25e09f7da2643ff277e`: Standard CI run `50468648320` **SUCCESS**; Executor Host Runtime run `50468648335` **SUCCESS**.
+- PR #128, `design/job-scoped-worktree-boundary`, head `9fcb20a33eb2c98acce9c98f641f77249d50e8ee`: Standard CI run `50468679142` **SUCCESS**; Executor Host Runtime run `50468679134` **SUCCESS**.
+
+Standard CI includes changed-Go formatting, Vet, race-enabled Go tests, command builds, Chromium browser E2E, configured cross-builds, and the applicable merge-tree audit. Host Runtime validates the configured real Linux Bubblewrap and macOS Seatbelt paths. These results supersede the earlier pending notes in §§6.129–6.130 for the current exact heads; no predecessor SHA is used as evidence.
+
+The replay hardening now enforces that `resolved_by=delegation_runtime` can reconcile only a started `delegate_tasks` attempt. A regression rejects applying the delegation-runtime marker to another tool identity; the exact structured Child result remains preserved for the legitimate delegation path. PR #128 is synchronized with #126 (integration head is an ancestor; compare previously verified `behind_by=0`).
+
+Current operational/security limitations remain unchanged: Local shell is not an OS sandbox; `os.Root` does not prevent mount/bind-mount traversal; ancestor path and deployment mount topology remain trust assumptions; persisted absolute paths do not support transparent relocation; Workspace Purge removes DB-owned records but retains Child workspace directories; Artifact acceptance does not claim automatic idempotent recovery after ambiguous publication; Windows directory-entry crash durability is not claimed. These are explicit V1 boundaries, not failures of the passing CI.
+
+PR #126, #128, and documentation PR #112 remain Draft/Open/unmerged. No merge was performed and `main` was not modified. Live external-provider behavior, representative real-world multi-Agent quality, and final product acceptance remain separate gates.
