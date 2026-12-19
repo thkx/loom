@@ -265,7 +265,15 @@ func TestRunDAGPersistsCompletedStepAndSessionLog(t *testing.T) {
 		Sess: session.NewRegistry(), EventLog: store,
 		Plan: &planner.Planner{
 			Route: "plan", Agents: []string{"coder"},
-			Call: func(context.Context, api.Request) (*api.Response, error) {
+			Call: func(ctx context.Context, _ api.Request) (*api.Response, error) {
+				jobID := api.JobIDFrom(ctx)
+				if jobID == "" {
+					t.Error("Planner call did not receive its durable Job ID")
+				} else if agent, err := store.JobAgent(jobID); err != nil {
+					t.Errorf("read Planner Job Agent before first model call: %v", err)
+				} else if agent != "planner" {
+					t.Errorf("Planner Job Agent before first model call = %q, want planner", agent)
+				}
 				return &api.Response{Content: "[{\"id\":\"inspect\",\"agent\":\"coder\",\"input\":\"Inspect the acceptance workspace.\",\"depends_on\":[]}]"}, nil
 			},
 		},
@@ -285,6 +293,11 @@ func TestRunDAGPersistsCompletedStepAndSessionLog(t *testing.T) {
 	}
 	if status != "done" {
 		t.Fatalf("expected persisted DAG job status done, got %q", status)
+	}
+	if agent, err := store.JobAgent(jobID); err != nil {
+		t.Fatalf("read persisted DAG Planner identity: %v", err)
+	} else if agent != "planner" {
+		t.Fatalf("persisted DAG Job Agent = %q, want planner", agent)
 	}
 
 	steps, err := store.LoadSteps(jobID)
