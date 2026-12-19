@@ -52,11 +52,16 @@ func (p *Pack) listDirTool() *api.Tool {
 		Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
 			var a struct{ Path string }
 			json.Unmarshal(args, &a)
-			full, err := p.resolve(a.Path)
+			rel, err := pathguard.CleanRelative(a.Path)
 			if err != nil {
 				return "", err
 			}
-			entries, err := os.ReadDir(full)
+			root, err := os.OpenRoot(p.Root)
+			if err != nil {
+				return "", fmt.Errorf("open workspace root: %w", err)
+			}
+			defer root.Close()
+			entries, err := root.ReadDir(rel)
 			if err != nil {
 				return "", err
 			}
@@ -89,11 +94,16 @@ func (p *Pack) statTool() *api.Tool {
 			if err := json.Unmarshal(args, &a); err != nil {
 				return "", err
 			}
-			full, err := p.resolve(a.Path)
+			rel, err := pathguard.CleanRelative(a.Path)
 			if err != nil {
 				return "", err
 			}
-			info, err := os.Stat(full)
+			root, err := os.OpenRoot(p.Root)
+			if err != nil {
+				return "", fmt.Errorf("open workspace root: %w", err)
+			}
+			defer root.Close()
+			info, err := root.Stat(rel)
 			if err != nil {
 				return fmt.Sprintf("不存在: %v", err), nil
 			}
@@ -102,6 +112,4 @@ func (p *Pack) statTool() *api.Tool {
 	}
 }
 
-func (p *Pack) resolve(relPath string) (string, error) {
-	return pathguard.Resolve(p.Root, relPath)
-}
+
