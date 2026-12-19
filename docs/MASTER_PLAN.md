@@ -3289,3 +3289,12 @@ The replay hardening now enforces that `resolved_by=delegation_runtime` can reco
 Current operational/security limitations remain unchanged: Local shell is not an OS sandbox; `os.Root` does not prevent mount/bind-mount traversal; ancestor path and deployment mount topology remain trust assumptions; persisted absolute paths do not support transparent relocation; Workspace Purge removes DB-owned records but retains Child workspace directories; Artifact acceptance does not claim automatic idempotent recovery after ambiguous publication; Windows directory-entry crash durability is not claimed. These are explicit V1 boundaries, not failures of the passing CI.
 
 PR #126, #128, and documentation PR #112 remain Draft/Open/unmerged. No merge was performed and `main` was not modified. Live external-provider behavior, representative real-world multi-Agent quality, and final product acceptance remain separate gates.
+
+
+## 6.132 Follow-up exact-head validation — Child workspace documentation cleanup (2026-12-19)
+
+PR #128 advanced from `9fcb20a33eb2c98acce9c98f641f77249d50e8ee` to `f994af785ec9e63ab64aa346607a58b60c7a9e17` with a documentation-only correction to the stale package-level comment in `plugins/pack/code/pack.go`. The comment now accurately states that fresh Code tool instances are bound to each Job's execution root and executor, including delegated Child Jobs; it no longer describes the obsolete shared-root design.
+
+The exact new #128 head `f994af785ec9e63ab64aa346607a58b60c7a9e17` passed Standard CI run `50470486772` (**SUCCESS**) and Executor Host Runtime run `50470486748` (**SUCCESS**). The push-triggered checks for the same SHA also passed: CI `50470481951` and Host Runtime `50470481952`. Documentation PR #112 head `a9807a9297f1a99b53adf53e3e335100aafb2f58` passed CI run `50470445409` (**SUCCESS**).
+
+The earlier exact-head evidence for #126 `52ee9c5ed5bf923f7eb8d25e09f7da2643ff277e` remains valid. PR #126, #128, and #112 remain Open/Draft/unmerged; no merge or `main` modification occurred. These checks establish code/build/runtime regression status for the stated commits; they do not replace real workload quality evaluation or close the separately documented operational boundaries (workspace relocation, physical Child-directory purge, mount topology, Local shell isolation, and artifact crash-recovery semantics).
