@@ -704,21 +704,31 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 			// modify or execute within their isolated Child workspace.
 			if slices.Contains(def.Tools, "write_file") || slices.Contains(def.Tools, "run_command") {
 				allowedTools["capture_artifact"] = &api.Tool{
-					Name: "capture_artifact",
+					Name:        "capture_artifact",
 					Description: "Capture one regular file from this Child's isolated workspace as a bounded durable artifact for Parent review. Use a workspace-relative path.",
-					Schema: `{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}`,
-					Idempotent: false, DefaultAction: api.Allow, Declared: true,
+					Schema:      `{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}`,
+					Idempotent:  false, DefaultAction: api.Allow, Declared: true,
 					Fn: func(toolCtx context.Context, args json.RawMessage) (string, error) {
-						var input struct { Path string `json:"path"` }
-						if err := json.Unmarshal(args, &input); err != nil { return "", err }
-						if strings.TrimSpace(input.Path) == "" { return "", fmt.Errorf("artifact path is required") }
+						var input struct {
+							Path string `json:"path"`
+						}
+						if err := json.Unmarshal(args, &input); err != nil {
+							return "", err
+						}
+						if strings.TrimSpace(input.Path) == "" {
+							return "", fmt.Errorf("artifact path is required")
+						}
 						base := input.Path
-						if slash := strings.LastIndex(base, "/"); slash >= 0 { base = base[slash+1:] }
+						if slash := strings.LastIndex(base, "/"); slash >= 0 {
+							base = base[slash+1:]
+						}
 						ref, err := st.CaptureArtifactFromWorkspace(toolCtx, childRoot, sqlite.ArtifactCapture{
 							WorkspaceID: workspaceID, RefID: session.NewID(), JobID: childJobID,
 							SourcePath: input.Path, FileName: base, MaxBytes: 8 << 20,
 						})
-						if err != nil { return "", err }
+						if err != nil {
+							return "", err
+						}
 						encoded, err := json.Marshal(ref)
 						if err != nil { return "", err }
 						return string(encoded), nil
@@ -728,8 +738,8 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 			return allowedTools, nil
 		},
 		CollectChildArtifacts: artifactIO.Collect,
-		ReadChildArtifact: artifactIO.Read,
-		AcceptChildArtifact: artifactIO.Accept,
+		ReadChildArtifact:     artifactIO.Read,
+		AcceptChildArtifact:   artifactIO.Accept,
 		// EventLog 默认开启（docs/SESSION_LOG.md 第4节第6步的建议：会话日志承担 resume
 		// 恢复步骤内部历史这个核心功能，不该默认关闭）。st 是 *sqlite.Store，隐式满足
 		// eventlog.Backend（AppendEvent/LoadEvents 操作的就是 eventlog.Row）。
