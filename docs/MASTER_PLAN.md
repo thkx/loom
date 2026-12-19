@@ -4,7 +4,7 @@
 > Plan version: 1.0  
 > Last updated: 2026-12-19  
 > Repository: `thkx/loom`  
-> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `52ee9c5ed5bf923f7eb8d25e09f7da2643ff277e` (PR #126; exact-head Standard CI and Host Runtime passed).
+> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `7714d075e0ebd7b827cd1f6171ed7944ea99d6d7` (PR #126; Router panic-reservation cleanup passed exact-head Standard CI and Host Runtime; provider-usage availability fix is awaiting exact-head CI).
 
 This document is the durable engineering roadmap for Loom. It is updated as work is verified. A checked item means its stated evidence and acceptance conditions have been met; implementation, passing CI, review, and product acceptance are tracked separately.
 
@@ -3467,3 +3467,19 @@ Exact-head CI is running for the test commit: Standard CI run `50485540291` and 
 The first Standard CI attempt for the panic regression test exposed a formatting-only failure in the changed test file. The Go checks log identified gofmt differences (including alignment already present in the file and the newly appended empty method body); this was not a compile or test failure. The test file was formatted and committed as `eba18903944679104b0fc808e90bdedd4de54d68` (`style(router): format budget panic regression test`).
 
 The earlier exact-head Host Runtime run `50485540286` completed SUCCESS on the behavior-changing test commit `9b2f28f4e07f4fec5b10b91104d8aa950bdb043c`. The earlier Standard CI run `50485540291` is not green because its Go checks failed on formatting; other jobs were still running at last inspection. A push CI run `50485593764` was created for the formatting-corrected commit and had not yet exposed job results. Therefore the panic fix remains **not fully accepted** until the corrected commit's Go checks and complete CI pass; do not infer success from the Host Runtime run or from the formatting-only correction.
+
+
+## 6.143 Provider-reported zero usage must not be estimated (2026-12-19)
+
+A focused implementation followed the existing §6.139 rule that `api.Usage.TokenUsageAvailable`, not the numeric token values, determines whether Router usage must be estimated.
+
+Code changes on `integration/runtime-artifact-v1-stack`:
+
+- `e807ffcac6b1268d46cce6ed68a259d680c426cd` — `fix(router): trust provider usage availability flag`.
+- `7714d075e0ebd7b827cd1f6171ed7944ea99d6d7` — `test(router): cover provider-reported zero token usage`.
+- `Router.Do` now preserves provider-reported input/output counters when `TokenUsageAvailable` is true, including the valid `0, 0` case. It estimates only when the provider marks token counters unavailable.
+- Added regression coverage for both available zero-valued counters (must remain zero and cost zero) and unavailable counters (must estimate positive input/output values).
+
+Verification status at documentation time: the PR #126 head is `7714d075e0ebd7b827cd1f6171ed7944ea99d6d7`; exact-head CI runs have not yet appeared. This implementation and its tests are therefore pending CI and are not marked accepted.
+
+This change intentionally does not yet introduce the context-aware usage callback, persistence error channel, SQLite error propagation, or per-Job accounting. Those remain a separate, coupled implementation boundary. In particular, the existing positional callback still lacks context and the CLI does not wire it to SQLite; `jobs.spent` remains a shared process-budget aggregate and must not be interpreted as per-Job cost.
