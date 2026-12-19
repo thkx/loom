@@ -2,7 +2,7 @@
 
 > Status: Active baseline  
 > Plan version: 1.0  
-> Last updated: 2026-12-17  
+> Last updated: 2026-12-19  
 > Repository: `thkx/loom`  
 > Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `66110be3e72e5fd8a53532325fa79b0bb29c420a` (based on verified PR #122 runtime stack).
 
@@ -3209,3 +3209,14 @@ Exact-head workflow state:
 - Executor Host Runtime run `50452882118`: **SUCCESS**, both Linux Bubblewrap and macOS Seatbelt jobs passed.
 
 The Standard CI result must be checked before declaring this head fully validated. PR #128 remains Draft/Open/unmerged; PR #126 and `main` remain untouched.
+
+## 6.124 PR #128 exact-head validation and Artifact runtime acceptance (2026-12-19)
+
+Current PR #128 source/test head: `c0d0b0de3e60e2a3be56b8fa96d4640142910c91`.
+
+- Standard CI run `50456011153`: **SUCCESS** — changed-Go formatting, Vet, race-enabled full Go tests, command builds, Chromium browser E2E, and all six Windows/Linux/macOS amd64/arm64 cross-builds passed. Merge-tree audit skipped.
+- Executor Host Runtime run `50456011183`: **SUCCESS** — real Linux Bubblewrap and macOS Seatbelt isolation/cancellation passed.
+- Added Orchestrator-runtime test `TestDelegatedChildArtifactCaptureReportReadAndAcceptRuntimeE2E`: Parent delegates; Child writes and captures; Artifact ref is persisted in the report; Parent performs authorized direct-Child read and explicit acceptance. Callback/storage tests separately cover SQLite reopen, no-overwrite, unrelated-Job rejection, crash windows, and cancellation.
+- The intermediate head `079edcb` failed only the changed-Go formatting gate due to an extra blank line in `cmd/loom/child_artifacts_test.go`; commit `c0d0b0d` corrected it. Exact-head validation above is green.
+
+Acceptance remains distinct from automation: review ancestor path components and mount/bind-mount assumptions; inspect remaining `pathguard.Resolve` callers; define source-root relocation and workspace retention/cleanup policy. Local shell remains outside the hostile-process boundary. Artifact acceptance remains fail-closed without a durable idempotent receipt journal or automatic stale-temp cleanup; ambiguous post-publication recovery is manual digest reconciliation. PR #128 remains Draft/Open/unmerged. PR #126 and `main` remain untouched.
