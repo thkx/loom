@@ -71,3 +71,8 @@ New exact-head code SHA: `00db517f225bd5a866413ce1b053e3e2fcdad7b1`. Its Standar
 ## Formatting correction attempt 3 (2026-12-19)
 
 The CI run `50420706428` on `0786a144` again failed gofmt in `cmd/loom/main.go`; its diff pinpointed mis-indented closing braces and the final JSON-marshal error branch in the Child artifact capture closure. Rewrote that complete closure in commit `9287ecd0a1c1d5ce7bd5689765f90d3669e953b6`. New exact-head run `50420799422` is queued. The earlier run was cancelled; do not infer a pass. `plugins/orchestrate/loop/app_delegation.go` was also reported by the gate, but the log did not emit a separate diff for it; if the new gate still flags it, obtain a direct gofmt diff before editing.
+
+
+## PR #128 exact-head validation update (2026-12-19)
+
+The syntax correction `0232b8a` restored the Child artifact closure: its run `50422406797` passed browser E2E and all six cross-builds, but failed the formatting gate on `app_delegation.go`. Commit `5f9d0b3` corrected the exact gofmt diff; run `50422868187` then passed formatting and exposed a stale `finishChild` test call missing its context argument during Vet. Commit `5089742` fixes that call. Exact-head run `50422978537` was pending at note time; no result is claimed. Runtime lock inspection confirms the Child lock is held before Job creation and across Child recovery/execution, including the CLI workspace allocator call. Remaining acceptance gaps are still the orchestration-level concurrent Parent/peer isolation test, full Artifact handoff E2E, durability/pathguard review, and source-root lifecycle policy. PR #128 remains Draft/Open/unmerged; #126 and main are unchanged.
