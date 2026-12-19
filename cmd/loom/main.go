@@ -719,8 +719,7 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 							return "", err
 						}
 						return string(encoded), nil
-					}
-				},
+					},
 				}
 			}
 			return allowedTools, nil
