@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -255,7 +256,7 @@ func TestPublishAcceptedArtifactCrashBeforeLinkLeavesOnlyStagedTemp(t *testing.T
 				t.Fatal("expected simulated crash after staging")
 			}
 		}()
-		_ = publishAcceptedArtifactWithHooks(root, "result.txt", []byte("complete payload"), artifactPublishHooks{
+		_ = publishAcceptedArtifactWithHooks(context.Background(), root, "result.txt", []byte("complete payload"), artifactPublishHooks{
 			afterStaged: func(tempName string) {
 				staged = tempName
 				panic("simulated process crash after durable staging")
@@ -289,7 +290,7 @@ func TestPublishAcceptedArtifactCrashAfterLinkDoesNotOverwriteOnRetry(t *testing
 				t.Fatal("expected simulated crash after Link")
 			}
 		}()
-		_ = publishAcceptedArtifactWithHooks(root, "result.txt", []byte("original complete payload"), artifactPublishHooks{
+		_ = publishAcceptedArtifactWithHooks(context.Background(), root, "result.txt", []byte("original complete payload"), artifactPublishHooks{
 			afterLinked: func(tempName string) {
 				staged = tempName
 				panic("simulated process crash after atomic publication, before receipt")
@@ -307,11 +308,40 @@ func TestPublishAcceptedArtifactCrashAfterLinkDoesNotOverwriteOnRetry(t *testing
 		t.Fatalf("crash after Link should leave original temp for manual recovery: %v", err)
 	}
 
-	if err := publishAcceptedArtifact(root, "result.txt", []byte("replacement payload")); err == nil {
+	if err := publishAcceptedArtifact(context.Background(), root, "result.txt", []byte("replacement payload")); err == nil {
 		t.Fatal("retry unexpectedly overwrote target after ambiguous prior publication")
 	}
 	got, err = os.ReadFile(filepath.Join(rootPath, "result.txt"))
 	if err != nil || string(got) != "original complete payload" {
 		t.Fatalf("retry changed previously published target = %q, %v", got, err)
+	}
+}
+
+
+func TestPublishAcceptedArtifactCancellationAfterStagingDoesNotPublish(t *testing.T) {
+	rootPath := t.TempDir()
+	root, err := openVerifiedDirectoryRoot(rootPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	err = publishAcceptedArtifactWithHooks(ctx, root, "result.txt", []byte("cancelled payload"), artifactPublishHooks{
+		afterStaged: func(string) { cancel() },
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("publish error = %v, want context cancellation", err)
+	}
+	if _, err := os.Stat(filepath.Join(rootPath, "result.txt")); !os.IsNotExist(err) {
+		t.Fatalf("cancelled publication created target: %v", err)
+	}
+	entries, err := os.ReadDir(rootPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("cancelled publication left staging files: %+v", entries)
 	}
 }
