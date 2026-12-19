@@ -476,6 +476,7 @@ func newRecoveryTestApp(t *testing.T, store *sqlite.Store, lock coord.Locker, mo
 		t.Fatalf("configure recovery router: %v", err)
 	}
 	return &recoveryTestHarness{App: &App{
+		WorkspaceID: "recovery-workspace", WorkspacePath: os.TempDir(),
 		Host: recoveryTestHost(t), Router: llm, Store: store, EventLog: store, JobLock: lock,
 		BuildChildTools: func(context.Context, string, string, string) (map[string]*api.Tool, error) {
 			return map[string]*api.Tool{}, nil
