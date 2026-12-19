@@ -369,3 +369,16 @@ func (s *Store) IsDelegatedChildJob(jobID string) (bool, error) {
 	err := s.DB.QueryRow("SELECT EXISTS(SELECT 1 FROM delegation_tasks WHERE child_job=?)", jobID).Scan(&exists)
 	return exists == 1, err
 }
+
+// IsDelegatedChildOf reports whether childJobID is a direct child of parentJobID.
+func (s *Store) IsDelegatedChildOf(parentJobID, childJobID string) (bool, error) {
+	if strings.TrimSpace(parentJobID) == "" || strings.TrimSpace(childJobID) == "" {
+		return false, fmt.Errorf("parent and child job IDs are required")
+	}
+	var exists int
+	err := s.DB.QueryRow(`SELECT EXISTS(
+		SELECT 1 FROM delegation_tasks
+		WHERE parent_job=? AND child_job=?
+	)`, parentJobID, childJobID).Scan(&exists)
+	return exists == 1, err
+}
