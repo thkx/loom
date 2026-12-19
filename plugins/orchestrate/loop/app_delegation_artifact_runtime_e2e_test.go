@@ -47,7 +47,6 @@ func TestDelegatedChildArtifactCaptureReportReadAndAcceptRuntimeE2E(t *testing.T
 	}
 
 	const artifactRef = "artifact-child-runtime-e2e"
-	var childStep int
 	var parentRead, parentAccept bool
 	llm := router.New()
 	if err := llm.Apply(router.Config{
@@ -221,8 +220,11 @@ func TestDelegatedChildArtifactCaptureReportReadAndAcceptRuntimeE2E(t *testing.T
 				return "", err
 			}
 			owned, err := store.IsDelegatedChildOf(parentJobID, ref.JobID)
-			if err != nil || !owned {
-				return "", fmt.Errorf("artifact is not owned by a direct Child of Parent %q: %w", parentJobID, err)
+			if err != nil {
+				return "", err
+			}
+			if !owned {
+				return "", fmt.Errorf("artifact is not owned by a direct Child of Parent %q", parentJobID)
 			}
 			parentRead = true
 			return string(payload), nil
