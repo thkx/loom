@@ -50,3 +50,34 @@ func TestRecordUsageReturnsDatabaseErrors(t *testing.T) {
 		t.Fatal("expected RecordUsage to report the closed database error")
 	}
 }
+
+
+func TestJobUsageCostSumsOnlyTheRequestedJob(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "usage-totals.db"))
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer store.DB.Close()
+
+	for _, row := range []struct {
+		job  string
+		cost float64
+	}{
+		{job: "parent", cost: 0.10},
+		{job: "child-a", cost: 0.25},
+		{job: "child-a", cost: 0.15},
+		{job: "child-b", cost: 0.40},
+	} {
+		if err := store.RecordUsage(row.job, "agent", "default", "model", 1, 1, row.cost, false); err != nil {
+			t.Fatalf("RecordUsage(%s) failed: %v", row.job, err)
+		}
+	}
+
+	got, err := store.JobUsageCost("child-a")
+	if err != nil {
+		t.Fatalf("JobUsageCost failed: %v", err)
+	}
+	if got < 0.399999 || got > 0.400001 {
+		t.Fatalf("expected child-a usage total 0.40, got %.8f", got)
+	}
+}
