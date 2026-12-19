@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"fmt"
+	"sync"
 	"testing"
 
 	"github.com/thkx/loom/internal/workspacesnapshot"
@@ -258,6 +260,78 @@ func TestAllocateCreatesIndependentWorkspacesForTwoChildren(t *testing.T) {
 		}
 		if !check.present && !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("%s unexpectedly visible from %s: err=%v", check.name, check.root, err)
+		}
+	}
+}
+
+
+func TestAllocateConcurrentChildrenGetIndependentWorkspaces(t *testing.T) {
+	allocator, store, source, _ := newAllocatorFixture(t)
+	const childCount = 4
+	for i := 1; i < childCount; i++ {
+		jobID := fmt.Sprintf("child-job-%d", i)
+		if err := store.JobStart(jobID, "concurrent child objective", "workspace", source); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	start := make(chan struct{})
+	type result struct {
+		jobID string
+		path  string
+		err   error
+	}
+	results := make(chan result, childCount)
+	var wg sync.WaitGroup
+	for i := 0; i < childCount; i++ {
+		jobID := "child-job"
+		if i > 0 {
+			jobID = fmt.Sprintf("child-job-%d", i)
+		}
+		wg.Add(1)
+		go func(jobID string) {
+			defer wg.Done()
+			<-start
+			path, err := allocator.Allocate(context.Background(), jobID, source)
+			results <- result{jobID: jobID, path: path, err: err}
+		}(jobID)
+	}
+	close(start)
+	wg.Wait()
+	close(results)
+
+	paths := make(map[string]string, childCount)
+	for got := range results {
+		if got.err != nil {
+			t.Errorf("Allocate(%s): %v", got.jobID, got.err)
+			continue
+		}
+		paths[got.jobID] = got.path
+	}
+	if len(paths) != childCount {
+		t.Fatalf("successful allocations = %d, want %d", len(paths), childCount)
+	}
+	seen := make(map[string]string, childCount)
+	for jobID, path := range paths {
+		if other, exists := seen[path]; exists {
+			t.Errorf("Child Jobs %s and %s share execution path %q", jobID, other, path)
+		}
+		seen[path] = jobID
+		if err := os.WriteFile(filepath.Join(path, jobID+".txt"), []byte(jobID), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for jobID, path := range paths {
+		for otherID, otherPath := range paths {
+			if jobID == otherID {
+				continue
+			}
+			if _, err := os.Stat(filepath.Join(path, otherID+".txt")); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("Child %s unexpectedly sees Child %s file: err=%v", jobID, otherID, err)
+			}
+			if _, err := os.Stat(filepath.Join(otherPath, jobID+".txt")); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("Child %s file unexpectedly exists in Child %s root: err=%v", jobID, otherID, err)
+			}
 		}
 	}
 }
