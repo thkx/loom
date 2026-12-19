@@ -201,7 +201,7 @@ func syncArtifactDirectory(root *os.Root) error {
 	return nil
 }
 
- 
+
 // openVerifiedDirectoryRoot rejects a symlinked/replaced root path. Lstat
 // captures the path's directory identity before opening; os.SameFile then
 // ensures OpenRoot actually pinned that same directory rather than following
