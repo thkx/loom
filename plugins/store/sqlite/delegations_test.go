@@ -745,3 +745,39 @@ func TestJobExecutionPathLegacyDatabaseMigration(t *testing.T) {
 		t.Fatalf("migrated Job execution path = %q, want %q", got, assigned)
 	}
 }
+
+func TestIsDelegatedChildOfScopesChildToDirectParent(t *testing.T) {
+	store := openDelegationStore(t)
+	startDelegationParent(t, store, "parent-a")
+	startDelegationParent(t, store, "parent-b")
+	plan := delegationPlanForStore()
+	if _, err := store.CreateDelegationPlan("parent-a", "call-a", plan, map[string]string{
+		"research": "child-a",
+		"review":   "child-b",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		parent, child string
+		want          bool
+	}{
+		{"parent-a", "child-a", true},
+		{"parent-a", "child-b", true},
+		{"parent-b", "child-a", false},
+		{"parent-a", "parent-a", false},
+		{"parent-a", "unknown-child", false},
+	}
+	for _, tc := range cases {
+		got, err := store.IsDelegatedChildOf(tc.parent, tc.child)
+		if err != nil {
+			t.Fatalf("IsDelegatedChildOf(%q,%q): %v", tc.parent, tc.child, err)
+		}
+		if got != tc.want {
+			t.Errorf("IsDelegatedChildOf(%q,%q) = %v, want %v", tc.parent, tc.child, got, tc.want)
+		}
+	}
+	if _, err := store.IsDelegatedChildOf("", "child-a"); err == nil {
+		t.Fatal("expected empty parent ID to be rejected")
+	}
+}
