@@ -66,3 +66,8 @@ The first exact-head CI run after the review, `50419935473` on `367ad0b`, again 
 - `00db517f225bd5a866413ce1b053e3e2fcdad7b1` — `plugins/store/sqlite/delegations.go`
 
 New exact-head code SHA: `00db517f225bd5a866413ce1b053e3e2fcdad7b1`. Its Standard CI checks have been created and are queued (Go checks, Chromium browser E2E, six cross-builds); no result is claimed yet. The previous gofmt failure is superseded but not considered fixed until the new Go formatting gate passes. PR #126 base remains unchanged at `b39ff2a5fe654c367a01ce8d3c1f4b158c6c297c`.
+
+
+## Formatting correction attempt 3 (2026-12-19)
+
+The CI run `50420706428` on `0786a144` again failed gofmt in `cmd/loom/main.go`; its diff pinpointed mis-indented closing braces and the final JSON-marshal error branch in the Child artifact capture closure. Rewrote that complete closure in commit `9287ecd0a1c1d5ce7bd5689765f90d3669e953b6`. New exact-head run `50420799422` is queued. The earlier run was cancelled; do not infer a pass. `plugins/orchestrate/loop/app_delegation.go` was also reported by the gate, but the log did not emit a separate diff for it; if the new gate still flags it, obtain a direct gofmt diff before editing.
