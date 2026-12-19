@@ -34,6 +34,7 @@ import (
 	"github.com/thkx/loom/plugins/approval"
 	"github.com/thkx/loom/plugins/llm/router"
 	"github.com/thkx/loom/plugins/orchestrate/dag"
+	"github.com/thkx/loom/plugins/orchestrate/delegation"
 	"github.com/thkx/loom/plugins/orchestrate/intent"
 	"github.com/thkx/loom/plugins/orchestrate/planner"
 	"github.com/thkx/loom/plugins/refine"
@@ -100,6 +101,12 @@ type App struct {
 	// BuildChildTools allocates a durable Child execution root and returns fresh tools bound to it.
 	// The host owns filesystem policy; the loop only binds the returned capabilities to the Child Agent.
 	BuildChildTools func(context.Context, string, string, string) (map[string]*api.Tool, error)
+
+	// Host-owned artifact handoff. References are collected per Child Job;
+	// reads and acceptance are authorized against the current Parent Job.
+	CollectChildArtifacts func(context.Context, string) ([]delegation.Artifact, error)
+	ReadChildArtifact func(context.Context, string) (string, error)
+	AcceptChildArtifact func(context.Context, string, string) (string, error)
 
 	// EventLog 是会话事件日志的存储后端（docs/SESSION_LOG.md）。只要 Agent
 	// 声明了工具，buildAgent 就要求此后端非 nil：工具调用前必须先持久化 attempt-start，
