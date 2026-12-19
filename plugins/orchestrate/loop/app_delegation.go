@@ -73,10 +73,29 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 			return a.executeDelegationTool(ctx, args)
 		},
 	}
-	return a.buildAgentWithExtraTools(agentName, sessionID, map[string]*api.Tool{
+	extraTools := map[string]*api.Tool{
 		"delegate_tasks": tool,
 		"list_agents":    newListAgentsTool(a.Host, agentName),
-	})
+	}
+	if a.ReadChildArtifact != nil {
+		extraTools["read_child_artifact"] = &api.Tool{
+			Name: "read_child_artifact",
+			Description: "Read a bounded text artifact by its reference ID from this workspace so you can inspect a Child's deliverable before accepting it. This does not modify or merge workspace files.",
+			Schema: `{"type":"object","properties":{"ref":{"type":"string"}},"required":["ref"],"additionalProperties":false}`,
+			Idempotent: true, DefaultAction: api.Allow, Declared: true, ReadOnly: true,
+			Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
+				var input struct { Ref string `json:"ref"` }
+				if err := json.Unmarshal(args, &input); err != nil {
+					return "", err
+				}
+				if strings.TrimSpace(input.Ref) == "" {
+					return "", fmt.Errorf("artifact reference is required")
+				}
+				return a.ReadChildArtifact(ctx, input.Ref)
+			},
+		}
+	}
+	return a.buildAgentWithExtraTools(agentName, sessionID, extraTools)
 }
 
 func (a *App) delegationRuntime() (*delegation.Runtime, error) {
