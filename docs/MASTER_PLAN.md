@@ -3065,3 +3065,13 @@ PR #128 added `TestDelegatedChildrenExecuteConcurrentlyInDisjointWorkspaces` in 
 Exact-head Standard CI run `50431464771` on code SHA `e94d4373d75e2d23a7694a6077786200fab0f856` passed all eight executed jobs: Go formatting, Vet, race-enabled tests, command builds, Chromium browser E2E, and six OS/architecture cross-builds. Merge-tree audit was skipped. This closes the previously missing Orchestrator-level concurrent Child isolation test layer. The test uses injected scoped tools; production CLI Code/Files root binding is separately covered by the concurrent scoped-tool test. Local executor remains outside the OS sandbox boundary.
 
 Remaining #128 acceptance: complete Child capture -> durable report ref -> Parent direct-child authorization/read -> explicit accept/reject E2E, including no-overwrite and restart/failure; accepted-file parent-directory durability; pathguard/TOCTOU; source-root relocation and retention. No dedicated Executor Host Runtime workflow ran for this exact code head, so no new Bubblewrap/Seatbelt result is claimed. PR #128 remains Draft/Open/unmerged; PR #126 and `main` remain untouched.
+
+
+## PR #128 Artifact handoff and exact-head CI refresh (2026-12-19)
+
+- Code commit `36eeef54dab5f3a87b62375b2b213a247898302c` removes the unused CLI delegation import and fixes gofmt alignment in Child Artifact IO wiring.
+- Exact-head Standard CI run `50435068534` completed successfully: Go formatting, Vet, race-enabled tests, command builds, Chromium browser E2E, and all six Windows/Linux/macOS amd64/arm64 cross-builds passed. The merge-tree audit was skipped.
+- Production artifact callbacks were extracted to `cmd/loom/child_artifacts.go`. The restart/explicit-acceptance test persists the Child report ref across SQLite reopen, checks Parent direct-Child authorization/read, explicit no-overwrite publication, repeated-accept rejection, and unrelated-Job rejection.
+- Publication now stages and syncs a temporary file before atomic hard-link publication, then removes the staging name and syncs the containing directory on Unix-like systems. Windows file-content sync is retained, but equivalent directory-entry crash durability is not claimed.
+- This test is callback/storage integration coverage, not a single Orchestrator-runtime end-to-end test spanning capture tool execution through Parent acceptance. Crash interruption between publication and receipt, retry/idempotency semantics, and stale staging-file recovery remain open.
+- PR #128 remains Draft/Open/unmerged. No dedicated Executor Host Runtime workflow ran for this exact head; no new Bubblewrap/Seatbelt acceptance is claimed. Local executor remains outside the OS sandbox boundary.
