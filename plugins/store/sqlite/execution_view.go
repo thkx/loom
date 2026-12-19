@@ -116,14 +116,29 @@ func (s *Store) ExecutionDelegations(_ context.Context, parentJobID string) ([]e
 				return nil, fmt.Errorf("validate persisted delegation execution %s: %w", key.id, err)
 			}
 		}
-		invocations = append(invocations, executionview.Invocation{
+		invocation := executionview.Invocation{
 			ParentJobID: parentJobID,
 			ToolCallID:  key.id,
 			PlanVersion: key.version,
 			TaskCount:   len(key.plan.Tasks),
 			CreatedAt:   time.Unix(key.createdAt, 0),
 			Executions:  executions,
-		})
+		}
+		for _, execution := range executions {
+			reviews, err := s.ListDelegationReviews(parentJobID, key.id, execution.Task.ID)
+			if err != nil {
+				return nil, fmt.Errorf("load reviews for delegation %s task %s: %w", key.id, execution.Task.ID, err)
+			}
+			for _, review := range reviews {
+				invocation.Reviews = append(invocation.Reviews, executionview.Review{
+					ID: review.ID, ParentJobID: review.ParentJobID, ToolCallID: review.ToolCallID,
+					TaskID: review.TaskID, ChildJobID: review.ChildJobID, ArtifactRef: review.ArtifactRef,
+					ArtifactSHA256: review.ArtifactSHA256, Criterion: review.Criterion,
+					Outcome: review.Outcome, Evidence: review.Evidence, CreatedAt: review.CreatedAt,
+				})
+			}
+		}
+		invocations = append(invocations, invocation)
 	}
 	return invocations, nil
 }
