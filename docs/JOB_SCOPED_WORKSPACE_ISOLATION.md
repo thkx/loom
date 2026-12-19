@@ -1,6 +1,6 @@
 # Job-Scoped Child Workspace Isolation
 
-Status: implementation is present in PR #128 at exact head `347d396a51d60360d7dd5cb0b79d1e0827f095a7`. Exact-head Standard CI run `50424143653` passed Go formatting, Vet, race tests, command builds, Chromium browser E2E, and all six OS/architecture cross-builds. The merge-tree audit was skipped. Full orchestration-level workspace-isolation and Artifact-handoff acceptance remains open.
+Status: implementation is present in PR #128. Exact code head `e94d4373d75e2d23a7694a6077786200fab0f856` passed Standard CI run `50431464771`: Go formatting, Vet, race tests, command builds, Chromium browser E2E, and all six OS/architecture cross-builds. The merge-tree audit was skipped. Orchestration-level concurrent two-Child isolation now has an integration test; full Artifact-handoff acceptance and remaining durability/security reviews are still open.
 
 ## Purpose and identity model
 
@@ -119,3 +119,14 @@ The first two formatting-only follow-ups did not pass the CI formatting gate; th
 - Added `TestConcurrentJobScopedToolsKeepChildFilesAndListingsDisjoint` in `cmd/loom/main_test.go`. It builds two independent Child tool sets from the same configured Local executor, concurrently writes into each Child root, checks each listing excludes Parent/peer files, rejects a parent-relative read, and verifies the Parent root remains unchanged.
 - This validates concurrent filesystem-tool root binding, a layer between allocator tests and full Orchestrator execution. It does not drive `delegation.Runtime.Execute` or `delegatedChildExecutor.RunChild`; therefore the orchestration-level concurrent isolation acceptance remains open.
 - The exact-head CI result for this new test is pending and must be checked against the current PR head before claiming validation.
+
+
+## Orchestrator-level concurrent Child isolation (2026-12-19)
+
+- Added `TestDelegatedChildrenExecuteConcurrentlyInDisjointWorkspaces` in `plugins/orchestrate/loop/app_delegation_workspace_e2e_test.go`.
+- The test drives a real `App` and delegation runtime with two Child AgentDefs and a two-Child concurrency limit. Its injected Child tool factory allocates separate persisted Job execution paths and gives each Child scoped read/write tools.
+- A barrier forces overlapping writes. Assertions verify both Children execute concurrently, each writes only to its own root, and Parent/peer secret-path probes are denied without changing Parent or peer markers.
+- Exact-head Standard CI run `50431464771` for `e94d4373d75e2d23a7694a6077786200fab0f856` passed all eight executed jobs: Go formatting/Vet/race/command builds, Chromium browser E2E, and six cross-builds. Merge-tree audit was skipped.
+- Test boundary: this exercises real orchestration and concurrent Child lifecycle, but uses test-injected scoped tools. Production CLI Code/Files root binding is covered separately by `TestConcurrentJobScopedToolsKeepChildFilesAndListingsDisjoint`; the two tests complement rather than duplicate each other.
+- This closes the previously missing Orchestrator-level concurrent workspace-isolation test layer. It does not prove arbitrary Local shell processes are confined to the Job root; Local remains explicitly not an OS sandbox.
+- Still open: complete capture -> durable report ref -> Parent direct-child authorization/read -> explicit accept/reject E2E; no-overwrite/restart/failure coverage for that flow; accepted-file parent-directory durability; pathguard/TOCTOU; source-root relocation and retention policy. No Executor Host Runtime workflow ran for this exact head, so no new Bubblewrap/Seatbelt result is claimed.
