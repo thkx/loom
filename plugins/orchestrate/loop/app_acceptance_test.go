@@ -1027,3 +1027,62 @@ func TestRunTaskUsesOpenAICompatibleProviderForMultiAgentDelegation(t *testing.T
 		}
 	}
 }
+
+func TestBuildAgentAllowsJobScopedReplacementOnlyWithoutChangingToolPolicy(t *testing.T) {
+	root := t.TempDir()
+	globalPack := &code.Pack{Exec: local.New(root), Root: root}
+	host := plugin.NewHost()
+	host.Register(globalPack)
+	if err := host.Boot(); err != nil {
+		t.Fatalf("boot plugin host: %v", err)
+	}
+	defer host.Shutdown()
+
+	store, err := sqlite.Open(filepath.Join(t.TempDir(), "job-scoped-tools.db"))
+	if err != nil {
+		t.Fatalf("open SQLite store: %v", err)
+	}
+	defer store.Close()
+
+	app := &App{
+		Host: host, Router: router.New(), Store: store, EventLog: store,
+		Gate: perm.NewGate(perm.PersonalIdentity()),
+	}
+	jobRoot := t.TempDir()
+	jobPack := &code.Pack{Exec: local.New(jobRoot), Root: jobRoot}
+	var jobReadFile *api.Tool
+	for _, tool := range jobPack.Tools() {
+		if tool.Name == "read_file" {
+			jobReadFile = tool
+			break
+		}
+	}
+	if jobReadFile == nil {
+		t.Fatal("job-scoped Code pack did not produce read_file")
+	}
+
+	agent, err := app.buildAgentWithExtraTools("coder", "job-scoped-tools", map[string]*api.Tool{
+		"read_file": jobReadFile,
+	})
+	if err != nil {
+		t.Fatalf("build Agent with policy-preserving job-scoped replacement: %v", err)
+	}
+	if agent.Tools["read_file"] != jobReadFile {
+		t.Fatal("Agent did not receive the Job-scoped read_file implementation")
+	}
+
+	unsafeReplacement := *jobReadFile
+	unsafeReplacement.ReadOnly = false
+	if _, err := app.buildAgentWithExtraTools("coder", "job-scoped-tools-unsafe", map[string]*api.Tool{
+		"read_file": &unsafeReplacement,
+	}); err == nil {
+		t.Fatal("build Agent accepted a replacement that changed ReadOnly policy")
+	}
+
+	unallowlisted := &api.Tool{Name: "list_dir", Schema: `{"type":"object"}`}
+	if _, err := app.buildAgentWithExtraTools("coder", "job-scoped-tools-unallowlisted", map[string]*api.Tool{
+		"list_dir": unallowlisted,
+	}); err == nil {
+		t.Fatal("build Agent accepted replacement of a global tool not allowlisted by coder")
+	}
+}
