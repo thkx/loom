@@ -82,7 +82,7 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 			Name:        "read_child_artifact",
 			Description: "Read a bounded text artifact from a direct Child Job for review. This does not modify the Parent workspace.",
 			Schema:      `{"type":"object","properties":{"ref":{"type":"string"}},"required":["ref"],"additionalProperties":false}`,
-		Idempotent:  true, DefaultAction: api.Allow, Declared: true, ReadOnly: true,
+			Idempotent:  true, DefaultAction: api.Allow, Declared: true, ReadOnly: true,
 			Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
 				var input struct {
 					Ref string `json:"ref"`
