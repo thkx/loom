@@ -125,6 +125,16 @@ func TestChildArtifactHandoffSurvivesRestartAndRequiresExplicitAcceptance(t *tes
 		t.Fatalf("accepted Parent file = %q, %v", got, err)
 	}
 
+	entries, err := os.ReadDir(parentRoot)
+	if err != nil {
+		t.Fatalf("list Parent workspace after acceptance: %v", err)
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), ".loom-artifact-accept-") {
+			t.Fatalf("temporary artifact publication file leaked: %s", entry.Name())
+		}
+	}
+
 	// O_EXCL must preserve an existing Parent file, including on a repeated accept.
 	if err := os.WriteFile(filepath.Join(parentRoot, "existing.txt"), []byte("keep me"), 0o600); err != nil {
 		t.Fatal(err)
