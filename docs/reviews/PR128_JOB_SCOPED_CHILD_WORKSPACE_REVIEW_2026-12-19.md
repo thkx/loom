@@ -56,3 +56,13 @@ The failure is a formatting gate, not evidence of a behavioral test failure. It 
 ## Decision
 
 Keep PR #128 open and unmerged. Fix formatting first, then require exact-head CI/Host Runtime, concurrent Child isolation, and complete Artifact handoff acceptance before calling this feature complete. Do not broaden scope into Git Worktrees, recursive delegation, or unrelated memory/vector infrastructure.
+
+
+## Formatting correction follow-up
+
+The first exact-head CI run after the review, `50419935473` on `367ad0b`, again failed only the changed-Go-file gofmt gate. The gate identified `cmd/loom/main.go`, `plugins/orchestrate/loop/app_delegation.go`, and `plugins/store/sqlite/delegations.go`. Applied formatting-only corrections in three commits:
+- `23373e248963409f5dd0fe34db7ac07c8b21ecd5` — `cmd/loom/main.go`
+- `2167ce55da48a424548589e5c28937b43205c520` — `plugins/orchestrate/loop/app_delegation.go`
+- `00db517f225bd5a866413ce1b053e3e2fcdad7b1` — `plugins/store/sqlite/delegations.go`
+
+New exact-head code SHA: `00db517f225bd5a866413ce1b053e3e2fcdad7b1`. Its Standard CI checks have been created and are queued (Go checks, Chromium browser E2E, six cross-builds); no result is claimed yet. The previous gofmt failure is superseded but not considered fixed until the new Go formatting gate passes. PR #126 base remains unchanged at `b39ff2a5fe654c367a01ce8d3c1f4b158c6c297c`.
