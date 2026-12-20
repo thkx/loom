@@ -13,18 +13,18 @@ import (
 type executionTimelineEntry struct {
 	Agent     string
 	SessionID string
-	Seq     int
-	Time    time.Time
+	Seq  int
+	Time time.Time
 	Summary string
 }
 
 type executionUsage struct {
-	Calls           int
-	Prompt          int
-	Completion      int
-	CacheHit        int
-	CacheMiss       int
-	Reasoning       int
+	Calls      int
+	Prompt     int
+	Completion int
+	CacheHit   int
+	CacheMiss  int
+	Reasoning  int
 	TokensAvailable bool
 	CacheAvailable  bool
 	ReasoningAvailable bool
