@@ -205,8 +205,15 @@ ul{padding-left:20px}.issue{color:var(--red)}a{color:var(--accent)}.report{white
 {{if eq .Status "unknown"}}<p class="issue">The parent Job was recovered after a process restart. The command outcome is unknown; reconcile external side effects before any retry.</p>{{end}}
 <p class="muted">Executor: {{.Executor}} · isolated: {{.Isolated}} · {{.StartedAt.Format "2006-01-02 15:04:05"}}</p>
 <p class="muted">Artifact SHA-256: {{.ArtifactSHA256}}</p>
+{{if .ArtifactSetSHA256}}<p class="muted">Artifact set: {{.ArtifactCount}} item(s) · SHA-256 {{.ArtifactSetSHA256}}</p>{{end}}
 <p class="muted">stdout SHA-256: {{.StdoutSHA256}} · stderr SHA-256: {{.StderrSHA256}}</p>
 {{if .StdoutTruncated}}<p class="muted">stdout was truncated before persistence</p>{{end}}{{if .StderrTruncated}}<p class="muted">stderr was truncated before persistence</p>{{end}}
+{{end}}</div>{{end}}
+{{if .Reviews}}<div class="task"><h4>Parent review ledger</h4>{{range .Reviews}}
+<p><strong>{{.Outcome}}</strong> · {{.Criterion}}</p>
+{{if .VerificationID}}<p class="muted">Bound verification: {{.VerificationID}} · artifact-set SHA-256: {{.ArtifactSetSHA256}}</p>{{else}}<p class="muted">Artifact-only review · not bound to an executor verification</p>{{end}}
+<p class="muted">Reviewed artifact SHA-256: {{.ArtifactSHA256}} · {{.CreatedAt.Format "2006-01-02 15:04:05"}}</p>
+<p>{{.Evidence}}</p>
 {{end}}</div>{{end}}
 </div>{{end}}</div>{{end}}{{else}}<p class="muted">No delegated tasks recorded for this execution.</p>{{end}}
 </section>
