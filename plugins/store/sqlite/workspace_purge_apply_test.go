@@ -392,3 +392,67 @@ func TestApplyWorkspacePurgeDeletesDelegationPlansAndTasks(t *testing.T) {
 		}
 	}
 }
+
+
+func TestApplyWorkspacePurgeBlocksImmutableVerificationReconciliation(t *testing.T) {
+	s := openArtifactTestStore(t)
+	ctx := context.Background()
+	if err := s.JobStart("parent-audit", "coordinate", "ws-audit", "/workspace/audit"); err != nil {
+		t.Fatal(err)
+	}
+	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{
+		{ID: "child-audit", Agent: "worker", Objective: "verify audit retention"},
+	}}
+	if _, err := s.CreateDelegationPlan("parent-audit", "call-audit", plan, map[string]string{
+		"child-audit": "child-audit-job",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := s.EnsureDelegatedJob("parent-audit", "call-audit", "child-audit"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.DB.Exec(`INSERT INTO delegation_verifications (
+		id,parent_job,tool_call_id,task_id,child_job,artifact_ref,artifact_sha256,
+		criterion,command,args_json,executor,isolated,status,exit_code,stdout,stderr,
+		stdout_sha256,stderr_sha256,stdout_truncated,stderr_truncated,error,started_at,finished_at,
+		artifact_set_sha256,artifact_count
+	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		"verify-audit", "parent-audit", "call-audit", "child-audit", "child-audit-job",
+		"artifact-audit", strings.Repeat("a", 64), "test", "go test", "[]", "local", 0,
+		"unknown", -1, "", "", strings.Repeat("0", 64), strings.Repeat("0", 64),
+		0, 0, "interrupted", time.Now().UnixMilli(), 0, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RecordDelegationVerificationReconciliation(ctx,
+		"reconcile-audit", "verify-audit", "parent-audit", "call-audit", "child-audit",
+		"inconclusive", "operator", "provider outcome remains unknown"); err != nil {
+		t.Fatal(err)
+	}
+
+	preview, err := s.PreviewWorkspacePurge(ctx, "ws-audit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preview.Counts.VerificationReconciliations != 1 {
+		t.Fatalf("preview reconciliation count = %d, want 1", preview.Counts.VerificationReconciliations)
+	}
+	if _, err := s.ApplyWorkspacePurge(ctx, "ws-audit"); err == nil ||
+		!strings.Contains(err.Error(), "immutable verification reconciliation") {
+		t.Fatalf("ApplyWorkspacePurge() error = %v, want immutable audit blocker", err)
+	}
+	for table, query := range map[string]string{
+		"parent job": "SELECT COUNT(*) FROM jobs WHERE id='parent-audit'",
+		"delegation task": "SELECT COUNT(*) FROM delegation_tasks WHERE task_id='child-audit'",
+		"verification": "SELECT COUNT(*) FROM delegation_verifications WHERE id='verify-audit'",
+		"reconciliation": "SELECT COUNT(*) FROM delegation_verification_reconciliations WHERE id='reconcile-audit'",
+	} {
+		var count int
+		if err := s.DB.QueryRow(query).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if count != 1 {
+			t.Errorf("%s after blocked purge = %d, want 1", table, count)
+		}
+	}
+}
