@@ -34,6 +34,22 @@ type executionDelegationResponse struct {
 	Children   []executionChildResponse `json:"children"`
 }
 
+type executionVerificationResponse struct {
+	ID              string    `json:"id"`
+	ArtifactSHA256  string    `json:"artifact_sha256"`
+	Command         string    `json:"command"`
+	Executor        string    `json:"executor"`
+	Isolated        bool      `json:"isolated"`
+	Status          string    `json:"status"`
+	ExitCode        int       `json:"exit_code"`
+	StdoutSHA256    string    `json:"stdout_sha256"`
+	StderrSHA256    string    `json:"stderr_sha256"`
+	StdoutTruncated bool      `json:"stdout_truncated"`
+	StderrTruncated bool      `json:"stderr_truncated"`
+	StartedAt       time.Time `json:"started_at"`
+	FinishedAt      time.Time `json:"finished_at"`
+}
+
 type executionChildResponse struct {
 	TaskID             string                                `json:"task_id"`
 	Agent              string                                `json:"agent"`
@@ -46,7 +62,7 @@ type executionChildResponse struct {
 	Job                *executionJobResponse                 `json:"job,omitempty"`
 	Events             []executionview.Event                 `json:"events"`
 	UnresolvedAttempts []executionview.UnresolvedToolAttempt `json:"unresolved_tool_attempts,omitempty"`
-	Verifications      []executionview.Verification          `json:"verifications,omitempty"`
+	Verifications      []executionVerificationResponse       `json:"verifications,omitempty"`
 }
 
 func publicExecutionJob(job executionview.Job) executionJobResponse {
@@ -82,7 +98,17 @@ func toExecutionViewResponse(view executionview.View) executionViewResponse {
 				UpdatedAt:          child.Execution.UpdatedAt,
 				Events:             child.Events,
 				UnresolvedAttempts: child.UnresolvedAttempts,
-				Verifications:      child.Verifications,
+				Verifications:      make([]executionVerificationResponse, 0, len(child.Verifications)),
+			}
+			for _, verification := range child.Verifications {
+				publicChild.Verifications = append(publicChild.Verifications, executionVerificationResponse{
+					ID: verification.ID, ArtifactSHA256: verification.ArtifactSHA256,
+					Command: verification.Command, Executor: verification.Executor, Isolated: verification.Isolated,
+					Status: verification.Status, ExitCode: verification.ExitCode,
+					StdoutSHA256: verification.StdoutSHA256, StderrSHA256: verification.StderrSHA256,
+					StdoutTruncated: verification.StdoutTruncated, StderrTruncated: verification.StderrTruncated,
+					StartedAt: verification.StartedAt, FinishedAt: verification.FinishedAt,
+				})
 			}
 			if child.Execution.Report != nil {
 				publicChild.ReportStatus = child.Execution.Report.Status
