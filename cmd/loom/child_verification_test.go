@@ -306,7 +306,6 @@ func TestExecuteChildArtifactVerificationRunsAgainstExactSnapshotOverlay(t *test
 	}
 }
 
-
 // verificationErrorExecutor simulates an executor that stopped after a
 // potentially side-effecting command, returning a context cancellation error.
 type verificationErrorExecutor struct {
