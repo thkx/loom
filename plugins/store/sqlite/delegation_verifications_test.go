@@ -342,3 +342,76 @@ func TestJobEndRollsBackWhenVerificationFinalizationFails(t *testing.T) {
 		t.Fatalf("verification attempt changed despite failed atomic finalization: %+v", rows)
 	}
 }
+
+func TestDelegationReviewBindsCompletedVerificationArtifactSet(t *testing.T) {
+	store := openDelegationStore(t)
+	startDelegationParent(t, store, "parent-review-verification")
+	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{{
+		ID: "build", Agent: "coder", Objective: "Build.",
+		AcceptanceCriteria: []string{"go test ./... passes"},
+	}}}
+	if _, err := store.CreateDelegationPlan("parent-review-verification", "call-review-verification", plan,
+		map[string]string{"build": "child-review-verification"}); err != nil {
+		t.Fatal(err)
+	}
+	childID, _, _, err := store.EnsureDelegatedJob("parent-review-verification", "call-review-verification", "build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetJobExecutionPath(childID, filepath.Join(t.TempDir(), "child")); err != nil {
+		t.Fatal(err)
+	}
+	artifact, err := store.CaptureArtifact(context.Background(), ArtifactCapture{
+		WorkspaceID: "workspace", RefID: "reviewed-build-artifact", JobID: childID,
+		SourcePath: "dist/result.txt", FileName: "result.txt",
+		Reader: strings.NewReader("built output"), MaxBytes: 1024,
+	})
+	if err != nil { t.Fatal(err) }
+	report, err := store.CaptureArtifact(context.Background(), ArtifactCapture{
+		WorkspaceID: "workspace", RefID: "reviewed-build-report", JobID: childID,
+		SourcePath: "reports/result.json", FileName: "result.json",
+		Reader: strings.NewReader("{\"ok\":true}"), MaxBytes: 1024,
+	})
+	if err != nil { t.Fatal(err) }
+
+	started := time.Now().UTC()
+	attempt := DelegationVerification{
+		ID: "reviewed-verification", ParentJobID: "parent-review-verification",
+		ToolCallID: "call-review-verification", TaskID: "build", ChildJobID: childID,
+		ArtifactRef: artifact.ID, ArtifactSHA256: artifact.SHA256,
+		Artifacts: []DelegationVerificationArtifact{
+			{Ref: artifact.ID, SourcePath: artifact.SourcePath, SHA256: artifact.SHA256},
+			{Ref: report.ID, SourcePath: report.SourcePath, SHA256: report.SHA256},
+		},
+		Criterion: "go test ./... passes", Command: "go", Args: []string{"test", "./..."},
+		Executor: "*test.Executor", Status: "passed", ExitCode: 0,
+		StartedAt: started, FinishedAt: started.Add(time.Second),
+	}
+	if _, err := store.StartDelegationVerification(context.Background(), attempt); err != nil { t.Fatal(err) }
+	if _, err := store.RecordDelegationVerification(context.Background(), attempt); err != nil { t.Fatal(err) }
+
+	review, err := store.RecordDelegationVerificationReview(context.Background(),
+		"review-linked-to-verification", "parent-review-verification", "build", artifact.ID,
+		attempt.ID, "go test ./... passes", "accepted", "Reviewed the artifact and the recorded test result.")
+	if err != nil { t.Fatalf("record verification-linked review: %v", err) }
+	if review.VerificationID != attempt.ID || review.ArtifactSetSHA256 == "" ||
+		review.ArtifactSHA256 != artifact.SHA256 || review.Outcome != "accepted" {
+		t.Fatalf("review did not retain verification provenance: %+v", review)
+	}
+	loaded, err := store.ListDelegationReviews("parent-review-verification", "call-review-verification", "build")
+	if err != nil { t.Fatal(err) }
+	if len(loaded) != 1 || loaded[0].VerificationID != attempt.ID ||
+		loaded[0].ArtifactSetSHA256 != review.ArtifactSetSHA256 {
+		t.Fatalf("persisted verification-linked review differs: %+v", loaded)
+	}
+	if _, err := store.RecordDelegationVerificationReview(context.Background(),
+		"review-wrong-criterion", "parent-review-verification", "build", artifact.ID,
+		attempt.ID, "different criterion", "accepted", "Should fail."); err == nil {
+		t.Fatal("review accepted a verification for a different criterion")
+	}
+	if _, err := store.RecordDelegationVerificationReview(context.Background(),
+		"review-unverified-artifact", "parent-review-verification", "build", "not-in-manifest",
+		attempt.ID, "go test ./... passes", "accepted", "Should fail."); err == nil {
+		t.Fatal("review accepted an artifact outside the verification manifest")
+	}
+}
