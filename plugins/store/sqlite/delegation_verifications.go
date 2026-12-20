@@ -131,6 +131,77 @@ func (s *Store) ResolveDelegationVerificationTarget(
 	}, nil
 }
 
+// StartDelegationVerification durably records intent before a command can produce side effects.
+// A row left in "running" means execution may have started but no terminal result was committed;
+// callers must reconcile it rather than automatically retrying the command.
+func (s *Store) StartDelegationVerification(ctx context.Context, run DelegationVerification) (DelegationVerification, error) {
+	if ctx == nil {
+		return DelegationVerification{}, errors.New("verification context is required")
+	}
+	if err := ctx.Err(); err != nil {
+		return DelegationVerification{}, err
+	}
+	if strings.TrimSpace(run.ID) == "" || len(run.ID) > 128 ||
+		strings.TrimSpace(run.Command) == "" || len(run.Command) > 1024 ||
+		strings.TrimSpace(run.Executor) == "" || run.StartedAt.IsZero() {
+		return DelegationVerification{}, errors.New("verification identity, command, executor, and start time are required")
+	}
+	if len(run.Args) > 64 {
+		return DelegationVerification{}, errors.New("verification accepts at most 64 command arguments")
+	}
+	for _, arg := range run.Args {
+		if len(arg) > 4096 {
+			return DelegationVerification{}, errors.New("verification command argument exceeds 4096 bytes")
+		}
+	}
+	target, err := s.ResolveDelegationVerificationTarget(ctx, run.ParentJobID, run.TaskID, run.ArtifactRef, run.Criterion)
+	if err != nil {
+		return DelegationVerification{}, err
+	}
+	if target.ChildJobID != run.ChildJobID || target.ArtifactSHA256 != run.ArtifactSHA256 || target.ToolCallID != run.ToolCallID {
+		return DelegationVerification{}, errors.New("verification target identity changed before execution")
+	}
+	argsJSON, err := json.Marshal(run.Args)
+	if err != nil {
+		return DelegationVerification{}, fmt.Errorf("encode verification arguments: %w", err)
+	}
+	emptyHash := sha256.Sum256(nil)
+	emptyDigest := hex.EncodeToString(emptyHash[:])
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return DelegationVerification{}, fmt.Errorf("begin verification attempt transaction: %w", err)
+	}
+	defer tx.Rollback()
+	var currentSHA, currentJob string
+	if err := tx.QueryRowContext(ctx, `SELECT sha256,COALESCE(job_id,'') FROM artifact_refs
+		WHERE workspace_id=(SELECT workspace_id FROM jobs WHERE id=?) AND id=?`, run.ParentJobID, run.ArtifactRef).Scan(&currentSHA, &currentJob); err != nil {
+		return DelegationVerification{}, fmt.Errorf("recheck verification artifact before execution: %w", err)
+	}
+	if currentSHA != run.ArtifactSHA256 || currentJob != run.ChildJobID {
+		return DelegationVerification{}, errors.New("verification artifact identity changed before execution")
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO delegation_verifications (
+		id,parent_job,tool_call_id,task_id,child_job,artifact_ref,artifact_sha256,criterion,
+		command,args_json,executor,isolated,status,exit_code,stdout,stderr,stdout_sha256,stderr_sha256,
+		stdout_truncated,stderr_truncated,error,started_at,finished_at
+	) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		run.ID, run.ParentJobID, run.ToolCallID, run.TaskID, run.ChildJobID, run.ArtifactRef,
+		run.ArtifactSHA256, strings.TrimSpace(run.Criterion), run.Command, string(argsJSON),
+		run.Executor, verificationBoolInt(run.Isolated), "running", -1, "", "",
+		emptyDigest, emptyDigest, 0, 0, "", run.StartedAt.UTC().UnixMilli(), 0)
+	if err != nil {
+		return DelegationVerification{}, fmt.Errorf("persist verification attempt before execution: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return DelegationVerification{}, fmt.Errorf("commit verification attempt before execution: %w", err)
+	}
+	run.Status, run.ExitCode = "running", -1
+	run.Stdout, run.Stderr, run.Error = "", "", ""
+	run.StdoutSHA256, run.StderrSHA256 = emptyDigest, emptyDigest
+	run.FinishedAt = time.Time{}
+	return run, nil
+}
+
 // RecordDelegationVerification persists the actual executor result. Authorization
 // is rechecked after execution so artifact replacement or task reassignment fails closed.
 func (s *Store) RecordDelegationVerification(ctx context.Context, run DelegationVerification) (DelegationVerification, error) {
@@ -212,18 +283,41 @@ func (s *Store) RecordDelegationVerification(ctx context.Context, run Delegation
 	if currentSHA != run.ArtifactSHA256 || currentJob != run.ChildJobID {
 		return DelegationVerification{}, errors.New("verification artifact identity changed before persistence")
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO delegation_verifications (
+	result, err := tx.ExecContext(ctx, `INSERT INTO delegation_verifications (
 		id,parent_job,tool_call_id,task_id,child_job,artifact_ref,artifact_sha256,criterion,
 		command,args_json,executor,isolated,status,exit_code,stdout,stderr,stdout_sha256,stderr_sha256,
 		stdout_truncated,stderr_truncated,error,started_at,finished_at
-	) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+	ON CONFLICT(id) DO UPDATE SET
+		status=excluded.status,exit_code=excluded.exit_code,stdout=excluded.stdout,stderr=excluded.stderr,
+		stdout_sha256=excluded.stdout_sha256,stderr_sha256=excluded.stderr_sha256,
+		stdout_truncated=excluded.stdout_truncated,stderr_truncated=excluded.stderr_truncated,
+		error=excluded.error,finished_at=excluded.finished_at
+	WHERE delegation_verifications.status='running'
+		AND delegation_verifications.parent_job=excluded.parent_job
+		AND delegation_verifications.tool_call_id=excluded.tool_call_id
+		AND delegation_verifications.task_id=excluded.task_id
+		AND delegation_verifications.child_job=excluded.child_job
+		AND delegation_verifications.artifact_ref=excluded.artifact_ref
+		AND delegation_verifications.artifact_sha256=excluded.artifact_sha256
+		AND delegation_verifications.criterion=excluded.criterion
+		AND delegation_verifications.command=excluded.command
+		AND delegation_verifications.args_json=excluded.args_json
+		AND delegation_verifications.executor=excluded.executor
+		AND delegation_verifications.started_at=excluded.started_at`,
 		run.ID, run.ParentJobID, run.ToolCallID, run.TaskID, run.ChildJobID, run.ArtifactRef,
 		run.ArtifactSHA256, strings.TrimSpace(run.Criterion), run.Command, string(argsJSON),
 		run.Executor, verificationBoolInt(run.Isolated), run.Status, run.ExitCode, run.Stdout, run.Stderr,
 		run.StdoutSHA256, run.StderrSHA256, verificationBoolInt(run.StdoutTruncated), verificationBoolInt(run.StderrTruncated),
 		run.Error, run.StartedAt.UTC().UnixMilli(), run.FinishedAt.UTC().UnixMilli())
 	if err != nil {
-		return DelegationVerification{}, fmt.Errorf("persist independent verification: %w", err)
+		return DelegationVerification{}, fmt.Errorf("persist independent verification result: %w", err)
+	}
+	if changed, err := result.RowsAffected(); err != nil || changed != 1 {
+		if err != nil {
+			return DelegationVerification{}, fmt.Errorf("check verification result update: %w", err)
+		}
+		return DelegationVerification{}, errors.New("verification attempt is missing, already finalized, or its immutable identity changed")
 	}
 	if err := tx.Commit(); err != nil {
 		return DelegationVerification{}, fmt.Errorf("commit independent verification: %w", err)
@@ -265,7 +359,9 @@ func (s *Store) ListDelegationVerifications(parentJobID, toolCallID, taskID stri
 		run.StdoutTruncated = stdoutTruncated != 0
 		run.StderrTruncated = stderrTruncated != 0
 		run.StartedAt = time.UnixMilli(started).UTC()
-		run.FinishedAt = time.UnixMilli(finished).UTC()
+		if finished > 0 {
+			run.FinishedAt = time.UnixMilli(finished).UTC()
+		}
 		out = append(out, run)
 	}
 	if err := rows.Err(); err != nil {
