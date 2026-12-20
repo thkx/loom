@@ -57,7 +57,6 @@ type executionReviewResponse struct {
 	ArtifactSHA256 string    `json:"artifact_sha256"`
 	VerificationID string    `json:"verification_id,omitempty"`
 	ArtifactSetSHA256 string    `json:"artifact_set_sha256,omitempty"`
-	Criterion string    `json:"criterion"`
 	Outcome   string    `json:"outcome"`
 	CreatedAt time.Time `json:"created_at"`
 }
@@ -129,7 +128,7 @@ func toExecutionViewResponse(view executionview.View) executionViewResponse {
 				publicChild.Reviews = append(publicChild.Reviews, executionReviewResponse{
 					ID:             review.ID, ArtifactSHA256: review.ArtifactSHA256,
 					VerificationID: review.VerificationID, ArtifactSetSHA256: review.ArtifactSetSHA256,
-					Criterion:      review.Criterion, Outcome: review.Outcome, CreatedAt: review.CreatedAt,
+Outcome: review.Outcome, CreatedAt: review.CreatedAt,
 				})
 			}
 			if child.Execution.Report != nil {
