@@ -355,9 +355,9 @@ func (s *Server) handleReconciliation(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "not authorized to record verification reconciliation", http.StatusForbidden)
 			return
 		}
-		actor = strings.TrimSpace(user.Name)
+		actor = strings.TrimSpace(user.ID)
 		if actor == "" {
-			actor = strings.TrimSpace(user.ID)
+			actor = strings.TrimSpace(user.Name)
 		}
 		if actor == "" {
 			http.Error(w, "authenticated identity has no stable actor ID", http.StatusForbidden)
