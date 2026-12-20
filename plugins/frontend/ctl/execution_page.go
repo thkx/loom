@@ -200,8 +200,9 @@ ul{padding-left:20px}.issue{color:var(--red)}a{color:var(--accent)}.report{white
 {{if .Execution.Task.DependsOn}}<p class="muted">Depends on: {{join .Execution.Task.DependsOn ", "}}</p>{{end}}
 {{if .Execution.Report}}<p class="muted">Report: {{.Execution.Report.Status}}</p>{{end}}
 {{if .Verifications}}<div class="task"><h4>Executor verification</h4>{{range .Verifications}}
-<p><strong>{{.Status}}</strong> · {{.Command}}{{if ne .Status "running"}} · exit {{.ExitCode}}{{end}}</p>
-{{if eq .Status "running"}}<p class="issue">Execution started, but no terminal result was committed. It may have been interrupted; reconcile before retrying.</p>{{end}}
+<p><strong>{{.Status}}</strong> · {{.Command}}{{if and (ne .Status "running") (ne .Status "unknown")}} · exit {{.ExitCode}}{{end}}</p>
+{{if eq .Status "running"}}<p class="issue">Execution started, but no terminal result was committed. It may still be running; do not retry automatically.</p>{{end}}
+{{if eq .Status "unknown"}}<p class="issue">The parent Job was recovered after a process restart. The command outcome is unknown; reconcile external side effects before any retry.</p>{{end}}
 <p class="muted">Executor: {{.Executor}} · isolated: {{.Isolated}} · {{.StartedAt.Format "2006-01-02 15:04:05"}}</p>
 <p class="muted">Artifact SHA-256: {{.ArtifactSHA256}}</p>
 <p class="muted">stdout SHA-256: {{.StdoutSHA256}} · stderr SHA-256: {{.StderrSHA256}}</p>
