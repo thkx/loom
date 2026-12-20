@@ -111,9 +111,9 @@ func TestChildArtifactVerificationReviewBindsCompletedAttempt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx := context.Background()
+	verificationCtx := context.Background()
 	allocator := &jobworkspace.Allocator{Store: store, Root: filepath.Join(base, "verification-workspaces")}
-	snapshotRoot, _, cleanup, err := allocator.MaterializeArtifactsVerification(ctx,
+	snapshotRoot, _, cleanup, err := allocator.MaterializeArtifactsVerification(verificationCtx,
 		"child-verification-review", childRoot, "verification-review-attempt",
 		[]jobworkspace.VerificationArtifact{{Path: ref.SourcePath, Bytes: []byte("expected result"), SHA256: ref.SHA256}},
 	)
@@ -131,7 +131,7 @@ func TestChildArtifactVerificationReviewBindsCompletedAttempt(t *testing.T) {
 		Command: "test", Args: []string{"-f", "output.txt"}, Executor: "*local.Executor",
 		Isolated: false, StartedAt: time.Now().UTC(),
 	}
-	completed, err := executeChildArtifactVerification(ctx, store, local.New(snapshotRoot), attempt, cleanup)
+	completed, err := executeChildArtifactVerification(verificationCtx, store, local.New(snapshotRoot), attempt, cleanup)
 	if err != nil {
 		t.Fatalf("execute and persist artifact verification: %v", err)
 	}
