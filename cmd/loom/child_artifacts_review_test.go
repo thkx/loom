@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -74,10 +75,26 @@ func TestChildArtifactReviewPersistsTrustedParentDecision(t *testing.T) {
 func TestChildArtifactVerificationReviewBindsCompletedAttempt(t *testing.T) {
 	base := t.TempDir()
 	dbPath := filepath.Join(base, "loom.db")
-	childRoot := filepath.Join(base, "child")
-	if err := os.MkdirAll(childRoot, 0o700); err != nil {
+	sourceRoot := filepath.Join(base, "source")
+	if err := os.MkdirAll(sourceRoot, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command(args[0], args[1:]...)
+		cmd.Dir = sourceRoot
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %v\\n%s", args, err, output)
+		}
+	}
+	runGit("git", "init")
+	runGit("git", "config", "user.email", "loom-test@example.invalid")
+	runGit("git", "config", "user.name", "Loom Test")
+	if err := os.WriteFile(filepath.Join(sourceRoot, "README.md"), []byte("baseline\\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runGit("git", "add", ".")
+	runGit("git", "commit", "-m", "baseline")
 	const workspaceID = "workspace-verification-review"
 	store, err := sqlite.Open(dbPath)
 	if err != nil {
@@ -98,6 +115,11 @@ func TestChildArtifactVerificationReviewBindsCompletedAttempt(t *testing.T) {
 	if _, _, created, err := store.EnsureDelegatedJob("parent-verification-review", "delegate-call", "build"); err != nil || !created {
 		t.Fatalf("create Child Job: created=%v err=%v", created, err)
 	}
+	allocator := &jobworkspace.Allocator{Store: store, Root: filepath.Join(base, "verification-workspaces")}
+	childRoot, err := allocator.Allocate(context.Background(), "child-verification-review", sourceRoot)
+	if err != nil {
+		t.Fatalf("allocate Child workspace snapshot: %v", err)
+	}
 	if err := store.SetJobExecutionPath("child-verification-review", childRoot); err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +134,6 @@ func TestChildArtifactVerificationReviewBindsCompletedAttempt(t *testing.T) {
 		t.Fatal(err)
 	}
 	verificationCtx := context.Background()
-	allocator := &jobworkspace.Allocator{Store: store, Root: filepath.Join(base, "verification-workspaces")}
 	snapshotRoot, _, cleanup, err := allocator.MaterializeArtifactsVerification(verificationCtx,
 		"child-verification-review", childRoot, "verification-review-attempt",
 		[]jobworkspace.VerificationArtifact{{Path: ref.SourcePath, Bytes: []byte("expected result"), SHA256: ref.SHA256}},
