@@ -346,6 +346,15 @@ func (s *Server) handleReconciliation(w http.ResponseWriter, r *http.Request) {
 	}
 	actor := "local-user"
 	if s.Identity != nil {
+		allowed, err := s.Identity.CanApprove(r.Context(), user, "record_verification_reconciliation")
+		if err != nil {
+			http.Error(w, "reconciliation permission check failed", http.StatusInternalServerError)
+			return
+		}
+		if !allowed {
+			http.Error(w, "not authorized to record verification reconciliation", http.StatusForbidden)
+			return
+		}
 		actor = strings.TrimSpace(user.Name)
 		if actor == "" {
 			actor = strings.TrimSpace(user.ID)
