@@ -432,7 +432,7 @@ func TestExecutionPageRendersIndependentVerificationSummary(t *testing.T) {
 	if err := executionPageTemplate.Execute(&body, data); err != nil {
 		t.Fatal(err)
 	}
-	for _, expected := range []string{"Independent verification", "passed", "*local.Executor", "Artifact SHA-256", verification.ArtifactSHA256, verification.StdoutSHA256} {
+	for _, expected := range []string{"Executor verification", "passed", "*local.Executor", "Artifact SHA-256", verification.ArtifactSHA256, verification.StdoutSHA256} {
 		if !strings.Contains(body.String(), expected) {
 			t.Fatalf("verification detail %q missing from execution page: %s", expected, body.String())
 		}
