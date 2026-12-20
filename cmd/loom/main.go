@@ -853,7 +853,7 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 			retainVerificationWorkspace = false
 			encoded, err := json.Marshal(struct {
 				sqlite.DelegationVerification
-				SnapshotSHA256 string `json:"snapshot_sha256"`
+				SnapshotSHA256   string `json:"snapshot_sha256"`
 				OverlaySetSHA256 string `json:"overlay_set_sha256"`
 			}{DelegationVerification: persisted, SnapshotSHA256: snapshotDigest, OverlaySetSHA256: artifactSetDigest})
 			if err != nil {
