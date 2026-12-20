@@ -170,7 +170,7 @@ func (s *Store) recordDelegationReview(
 		}
 		var manifestHasArtifact int
 		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM delegation_verification_artifacts
-			WHERE verification_id=? AND artifact_ref=? AND sha256=?`, verificationID, artifactRef, artifact.SHA256).Scan(&manifestHasArtifact); err != nil {
+			WHERE verification_id=? AND artifact_ref=? AND artifact_sha256=?`, verificationID, artifactRef, artifact.SHA256).Scan(&manifestHasArtifact); err != nil {
 			return review, fmt.Errorf("check reviewed artifact membership in verification manifest: %w", err)
 		}
 		if manifestHasArtifact != 1 {
