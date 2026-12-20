@@ -376,3 +376,30 @@ func verificationBoolInt(value bool) int {
 	}
 	return 0
 }
+
+
+// MarkRunningDelegationVerificationsUnknown closes attempts that were still
+// unresolved when their Parent Job reached a terminal state. This is distinct
+// from restart recovery: the Parent may have handled a tool error and continued
+// to completion without ever committing the command result.
+func (s *Store) MarkRunningDelegationVerificationsUnknown(parentJobID, reason string) (int64, error) {
+	if strings.TrimSpace(parentJobID) == "" || len(parentJobID) > 128 {
+		return 0, errors.New("Parent Job ID is required and must be at most 128 bytes")
+	}
+	if strings.TrimSpace(reason) == "" || len(reason) > 8192 {
+		return 0, errors.New("verification reconciliation reason is required and must be at most 8192 bytes")
+	}
+	result, err := s.DB.Exec(`UPDATE delegation_verifications
+		SET status='unknown', error=?, finished_at=?
+		WHERE parent_job=? AND status='running'
+		AND EXISTS (SELECT 1 FROM jobs WHERE id=? AND status IN ('done','failed','cancelled'))`,
+		reason, time.Now().UTC().UnixMilli(), parentJobID, parentJobID)
+	if err != nil {
+		return 0, fmt.Errorf("mark unfinished verification attempts for Parent Job %s unknown: %w", parentJobID, err)
+	}
+	updated, err := result.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("count unfinished verification attempts for Parent Job %s: %w", parentJobID, err)
+	}
+	return updated, nil
+}
