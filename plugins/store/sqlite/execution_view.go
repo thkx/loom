@@ -38,7 +38,7 @@ func (s *Store) ExecutionJob(_ context.Context, jobID string) (executionview.Job
 	}
 	if storedResult.Valid {
 		var report string
-		if err := json.Unmarshal([]byte(storedResult.String), &report); err == nil {
+		if  err := json.Unmarshal([]byte(storedResult.String), &report); err == nil {
 			job.Report = boundedExecutionReport(report)
 		}
 	}
@@ -66,16 +66,16 @@ func (s *Store) ExecutionDelegations(_ context.Context, parentJobID string) ([]e
 		return nil, fmt.Errorf("query delegation invocations: %w", err)
 	}
 	type invocationKey struct {
-		id      string
-		version int
-		plan    delegation.Plan
+		id        string
+		version   int
+		plan      delegation.Plan
 		createdAt int64
 	}
 	var keys []invocationKey
 	for rows.Next() {
 		var key invocationKey
 		var planJSON string
-		if err := rows.Scan(&key.id, &key.version, &planJSON, &key.createdAt); err != nil {
+		if  err := rows.Scan(&key.id, &key.version, &planJSON, &key.createdAt); err != nil {
 			rows.Close()
 			return nil, fmt.Errorf("scan delegation invocation: %w", err)
 		}
