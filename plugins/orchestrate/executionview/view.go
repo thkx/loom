@@ -46,6 +46,13 @@ type Review struct {
 	CreatedAt      time.Time `json:"created_at"`
 }
 
+// VerificationArtifactRef is the minimal identity needed to validate a review's
+// membership in the immutable verification manifest. Paths are deliberately omitted.
+type VerificationArtifactRef struct {
+	Ref    string
+	SHA256 string
+}
+
 // Verification is an immutable result produced by a Loom executor, not a
 // Child Agent claim or Parent-authored review. Raw command output is not exposed
 // through the read-only execution view; its digests remain auditable.
