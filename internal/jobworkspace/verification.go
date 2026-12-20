@@ -22,11 +22,34 @@ import (
 // The returned cleanup function should be called only after the verification
 // result is durably recorded. If the process crashes or result persistence
 // fails, the directory is intentionally retained for reconciliation.
+// VerificationArtifact is one immutable Child artifact overlaid at its captured
+// workspace-relative path when constructing a snapshot verification workspace.
+type VerificationArtifact struct {
+	Path   string
+	Bytes  []byte
+	SHA256 string
+}
+
+// MaterializeArtifactVerification preserves the single-artifact API while
+// routing through the bounded multi-artifact materializer.
 func (a *Allocator) MaterializeArtifactVerification(
 	ctx context.Context,
 	jobID, expectedExecutionPath, attemptID, artifactPath string,
 	artifact []byte,
 	expectedArtifactSHA256 string,
+) (string, string, func(), error) {
+	return a.MaterializeArtifactsVerification(ctx, jobID, expectedExecutionPath, attemptID, []VerificationArtifact{{
+		Path: artifactPath, Bytes: artifact, SHA256: expectedArtifactSHA256,
+	}})
+}
+
+// MaterializeArtifactsVerification reconstructs the immutable Child source
+// snapshot and overlays an exact, bounded set of captured artifacts. It never
+// reads the mutable Child workspace to discover additional output files.
+func (a *Allocator) MaterializeArtifactsVerification(
+	ctx context.Context,
+	jobID, expectedExecutionPath, attemptID string,
+	artifacts []VerificationArtifact,
 ) (string, string, func(), error) {
 	if a == nil || a.Store == nil {
 		return "", "", nil, errors.New("verification workspace requires a snapshot store")
@@ -43,15 +66,27 @@ func (a *Allocator) MaterializeArtifactVerification(
 	if err := ctx.Err(); err != nil {
 		return "", "", nil, err
 	}
-	if !validVerificationArtifactPath(artifactPath) {
-		return "", "", nil, errors.New("verification artifact path must be a normalized relative workspace path")
+	if len(artifacts) == 0 || len(artifacts) > 64 {
+		return "", "", nil, errors.New("verification requires between 1 and 64 captured artifacts")
 	}
-	if len(artifact) > 8<<20 {
-		return "", "", nil, errors.New("verification artifact exceeds the 8 MiB capture limit")
-	}
-	digest := sha256.Sum256(artifact)
-	if hex.EncodeToString(digest[:]) != expectedArtifactSHA256 {
-		return "", "", nil, errors.New("verification artifact bytes do not match the persisted artifact digest")
+	paths := make([]string, 0, len(artifacts))
+	var totalArtifactBytes int64
+	for _, artifact := range artifacts {
+		if !validVerificationArtifactPath(artifact.Path) {
+			return "", "", nil, fmt.Errorf("verification artifact path %q must be a normalized relative workspace path", artifact.Path)
+		}
+		if len(artifact.Bytes) > 8<<20 {
+			return "", "", nil, fmt.Errorf("verification artifact %q exceeds the 8 MiB capture limit", artifact.Path)
+		}
+		totalArtifactBytes += int64(len(artifact.Bytes))
+		if totalArtifactBytes > 32<<20 {
+			return "", "", nil, errors.New("verification artifact set exceeds the 32 MiB aggregate limit")
+		}
+		digest := sha256.Sum256(artifact.Bytes)
+		if hex.EncodeToString(digest[:]) != artifact.SHA256 {
+			return "", "", nil, fmt.Errorf("verification artifact %q bytes do not match the persisted digest", artifact.Path)
+		}
+		paths = append(paths, artifact.Path)
 	}
 
 	persisted, err := a.Store.JobWorkspaceSnapshot(jobID)
@@ -84,7 +119,7 @@ func (a *Allocator) MaterializeArtifactVerification(
 	if err := workspacesnapshot.ValidateManifest(snapshot.Manifest.SourceCommit, snapshot.Entries, snapshot.Manifest.Digest); err != nil {
 		return "", "", nil, fmt.Errorf("validate immutable Child workspace snapshot: %w", err)
 	}
-	if err := workspacesnapshot.ValidateOverlayPath(snapshot.Entries, artifactPath); err != nil {
+	if err := workspacesnapshot.ValidateOverlayPaths(snapshot.Entries, paths); err != nil {
 		return "", "", nil, err
 	}
 
@@ -127,7 +162,7 @@ func (a *Allocator) MaterializeArtifactVerification(
 		_ = os.RemoveAll(attemptDir)
 		return "", "", nil, fmt.Errorf("verify materialized Child source snapshot: %w", err)
 	}
-	if err := overlayVerificationArtifact(workspace, artifactPath, artifact); err != nil {
+	if err := overlayVerificationArtifacts(workspace, artifacts); err != nil {
 		_ = os.RemoveAll(attemptDir)
 		return "", "", nil, fmt.Errorf("overlay captured Child artifact: %w", err)
 	}
@@ -157,36 +192,38 @@ func validVerificationArtifactPath(value string) bool {
 	return !strings.Contains(first, ":")
 }
 
-func overlayVerificationArtifact(workspace, artifactPath string, payload []byte) error {
+func overlayVerificationArtifacts(workspace string, artifacts []VerificationArtifact) error {
 	root, err := os.OpenRoot(workspace)
 	if err != nil {
 		return fmt.Errorf("open verification workspace root: %w", err)
 	}
 	defer root.Close()
 
-	parent := path.Dir(artifactPath)
-	if parent != "." {
-		if err := root.MkdirAll(filepath.FromSlash(parent), 0700); err != nil {
-			return fmt.Errorf("create artifact parent directory: %w", err)
+	for _, artifact := range artifacts {
+		parent := path.Dir(artifact.Path)
+		if parent != "." {
+			if err := root.MkdirAll(filepath.FromSlash(parent), 0700); err != nil {
+				return fmt.Errorf("create artifact parent directory for %q: %w", artifact.Path, err)
+			}
 		}
-	}
-	file, err := root.OpenFile(filepath.FromSlash(artifactPath), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0600)
-	if err != nil {
-		return fmt.Errorf("open artifact destination: %w", err)
-	}
-	n, writeErr := file.Write(payload)
-	if writeErr == nil && n != len(payload) {
-		writeErr = io.ErrShortWrite
-	}
-	if writeErr == nil {
-		writeErr = file.Sync()
-	}
-	closeErr := file.Close()
-	if writeErr != nil {
-		return writeErr
-	}
-	if closeErr != nil {
-		return closeErr
+		file, err := root.OpenFile(filepath.FromSlash(artifact.Path), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0600)
+		if err != nil {
+			return fmt.Errorf("open artifact destination %q: %w", artifact.Path, err)
+		}
+		n, writeErr := file.Write(artifact.Bytes)
+		if writeErr == nil && n != len(artifact.Bytes) {
+			writeErr = io.ErrShortWrite
+		}
+		if writeErr == nil {
+			writeErr = file.Sync()
+		}
+		closeErr := file.Close()
+		if writeErr != nil {
+			return fmt.Errorf("write artifact %q: %w", artifact.Path, writeErr)
+		}
+		if closeErr != nil {
+			return fmt.Errorf("close artifact %q: %w", artifact.Path, closeErr)
+		}
 	}
 	return nil
 }
