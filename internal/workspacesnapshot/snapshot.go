@@ -672,20 +672,39 @@ func ManifestDigest(commit string, entries []Entry) string {
 // An exact existing file path is allowed because verification replaces that file
 // with the captured artifact bytes.
 func ValidateOverlayPath(entries []Entry, candidate string) error {
-	if err := validateTreePath(candidate); err != nil {
-		return fmt.Errorf("invalid artifact overlay path: %w", err)
+	return ValidateOverlayPaths(entries, []string{candidate})
+}
+
+// ValidateOverlayPaths validates a complete set of artifact overlay paths against
+// the source snapshot and one another. It rejects duplicate paths and portable
+// aliases (for example case-folding or Unicode-normalization collisions) before
+// a caller writes any artifact into the verification workspace.
+func ValidateOverlayPaths(entries []Entry, candidates []string) error {
+	overlays := make(map[string]struct{}, len(candidates))
+	for _, candidate := range candidates {
+		if err := validateTreePath(candidate); err != nil {
+			return fmt.Errorf("invalid artifact overlay path %q: %w", candidate, err)
+		}
+		if _, exists := overlays[candidate]; exists {
+			return fmt.Errorf("duplicate artifact overlay path %q", candidate)
+		}
+		overlays[candidate] = struct{}{}
 	}
-	aliases := make(map[string]portablePath, len(entries)+1)
+
+	aliases := make(map[string]portablePath, len(entries)+len(candidates))
 	for _, entry := range entries {
-		if entry.Path == candidate {
+		// Exact paths are intentionally replaceable by captured artifact bytes.
+		if _, replaced := overlays[entry.Path]; replaced {
 			continue
 		}
 		if err := validatePortablePathAliases(entry.Path, aliases); err != nil {
 			return fmt.Errorf("validate source snapshot path %q: %w", entry.Path, err)
 		}
 	}
-	if err := validatePortablePathAliases(candidate, aliases); err != nil {
-		return fmt.Errorf("artifact overlay path aliases a different source path: %w", err)
+	for _, candidate := range candidates {
+		if err := validatePortablePathAliases(candidate, aliases); err != nil {
+			return fmt.Errorf("artifact overlay path %q aliases another path: %w", candidate, err)
+		}
 	}
 	return nil
 }
