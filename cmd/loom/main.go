@@ -1011,7 +1011,8 @@ func cmdMemoryPurgeWorkspace(args []string) error {
 			preview.Counts.Jobs, preview.Counts.Steps, preview.Counts.Facts, preview.Counts.Usage,
 			preview.Counts.Decisions, preview.Counts.Events, preview.Counts.SessionEvents,
 			preview.Counts.ArtifactRefs, preview.Counts.ArtifactBlobs,
-			preview.Counts.DelegationPlans, preview.Counts.DelegationTasks)
+			preview.Counts.DelegationPlans, preview.Counts.DelegationTasks,
+			preview.Counts.WorkspaceSnapshots, preview.Counts.VerificationReconciliations)
 		fmt.Fprintf(os.Stderr, "无法安全归属、不会删除：orphan_steps=%d orphan_facts=%d null_usage=%d orphan_usage=%d null_decisions=%d orphan_decisions=%d null_events=%d orphan_events=%d empty_prefix_session_events=%d orphan_session_events=%d\n",
 			preview.Unattributable.OrphanSteps, preview.Unattributable.OrphanFacts,
 			preview.Unattributable.NullUsage, preview.Unattributable.OrphanUsage,
@@ -1027,10 +1028,11 @@ func cmdMemoryPurgeWorkspace(args []string) error {
 	if err != nil {
 		return fmt.Errorf("执行 workspace 清理失败: %w", err)
 	}
-	fmt.Fprintf(os.Stderr, "已永久清理 workspace=%s path=%s：jobs=%d steps=%d facts=%d usage=%d decisions=%d legacy_events=%d session_events=%d artifact_refs=%d artifact_blobs=%d delegation_plans=%d delegation_tasks=%d。\n",
+	fmt.Fprintf(os.Stderr, "已永久清理 workspace=%s path=%s：jobs=%d steps=%d facts=%d usage=%d decisions=%d legacy_events=%d session_events=%d artifact_refs=%d artifact_blobs=%d delegation_plans=%d delegation_tasks=%d child_workspace_snapshots=%d immutable_reconciliations=%d。\n",
 		workspaceID, workspacePath, deleted.Jobs, deleted.Steps, deleted.Facts, deleted.Usage,
 		deleted.Decisions, deleted.Events, deleted.SessionEvents, deleted.ArtifactRefs,
-		deleted.ArtifactBlobs, deleted.DelegationPlans, deleted.DelegationTasks)
+		deleted.ArtifactBlobs, deleted.DelegationPlans, deleted.DelegationTasks,
+		deleted.WorkspaceSnapshots, deleted.VerificationReconciliations)
 	fmt.Fprintln(os.Stderr, "注意：这是 SQLite 数据清理，不是完整磁盘擦除；Child job-workspaces 执行目录、当前工作区文件、无法归属的数据及用户自行复制的数据库、exports 和外部 backups 未被删除。")
 	return nil
 }
