@@ -777,9 +777,9 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 			}
 			// Retain the verification tree if the result cannot be committed. A
 			// process restart or DB failure must leave evidence for reconciliation.
-			verificationRecorded := false
+			retainVerificationWorkspace := false
 			defer func() {
-				if verificationRecorded {
+				if !retainVerificationWorkspace {
 					cleanupVerificationWorkspace()
 				}
 			}()
@@ -807,6 +807,7 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 			if _, err := st.StartDelegationVerification(ctx, record); err != nil {
 				return "", fmt.Errorf("persist verification attempt before execution: %w", err)
 			}
+			retainVerificationWorkspace = true
 			verificationCtx, cancelVerification := context.WithTimeout(ctx, 10*time.Minute)
 			stdout, stderr, runErr := jobExec.Run(verificationCtx, "", command, args)
 			finished := time.Now().UTC()
@@ -828,7 +829,7 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 			if err != nil {
 				return "", fmt.Errorf("persist verification result; attempt remains unresolved (snapshot %s): %w", snapshotDigest, err)
 			}
-			verificationRecorded = true
+			retainVerificationWorkspace = false
 			encoded, err := json.Marshal(struct {
 				Result         sqlite.DelegationVerification `json:"result"`
 				SnapshotSHA256 string                         `json:"snapshot_sha256"`
