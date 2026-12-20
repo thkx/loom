@@ -408,8 +408,8 @@ func TestExecutionPageRendersIndependentVerificationSummary(t *testing.T) {
 	verification := executionview.Verification{
 		ID: "verification-1", ParentJobID: "parent", ToolCallID: "call-1",
 		TaskID: "task-1", ChildJobID: "child-1", ArtifactRef: "artifact-1",
-		ArtifactSHA256: strings.Repeat("a", 64), Criterion: "tests pass",
-		Command: "go", Executor: "*local.Executor", Isolated: false,
+		ArtifactSHA256: strings.Repeat("a", 64), ArtifactSetSHA256: strings.Repeat("e", 64), ArtifactCount: 2,
+		Criterion: "tests pass", Command: "go", Executor: "*local.Executor", Isolated: false,
 		Status: "passed", ExitCode: 0,
 		StdoutSHA256: strings.Repeat("b", 64), StderrSHA256: strings.Repeat("c", 64),
 		StartedAt: time.Unix(10, 0), FinishedAt: time.Unix(11, 0),
@@ -434,6 +434,12 @@ func TestExecutionPageRendersIndependentVerificationSummary(t *testing.T) {
 						StartedAt: time.Unix(20, 0), FinishedAt: time.Unix(21, 0),
 					},
 				},
+				Reviews: []executionview.Review{{
+					ID: "review-1", ArtifactSHA256: strings.Repeat("a", 64),
+					VerificationID: "verification-1", ArtifactSetSHA256: strings.Repeat("e", 64),
+					Criterion: "tests pass", Outcome: "accepted", Evidence: "Parent confirmed the test evidence.",
+					CreatedAt: time.Unix(12, 0),
+				}},
 			}},
 		}},
 	}}
@@ -441,7 +447,9 @@ func TestExecutionPageRendersIndependentVerificationSummary(t *testing.T) {
 	if err := executionPageTemplate.Execute(&body, data); err != nil {
 		t.Fatal(err)
 	}
-	for _, expected := range []string{"Snapshot-based executor verification", "selected artifact overlaid", "passed", "unknown", "reconcile external side effects", "*local.Executor", "Artifact SHA-256", verification.ArtifactSHA256, verification.StdoutSHA256} {
+	for _, expected := range []string{"Snapshot-based executor verification", "selected artifact overlaid", "passed", "unknown", "reconcile external side effects", "*local.Executor", "Artifact SHA-256", verification.ArtifactSHA256, verification.StdoutSHA256,
+		"Artifact set:", strings.Repeat("e", 64), "Parent review ledger", "accepted",
+		"verification-1", "Parent confirmed the test evidence."} {
 		if !strings.Contains(body.String(), expected) {
 			t.Fatalf("verification detail %q missing from execution page: %s", expected, body.String())
 		}
@@ -468,7 +476,13 @@ func TestPublicExecutionViewLimitsVerificationDetails(t *testing.T) {
 					ArtifactSHA256: strings.Repeat("a", 64), Criterion: "private acceptance criterion",
 					Command: "go", Executor: "*local.Executor", Status: "passed", ExitCode: 0,
 					StdoutSHA256: strings.Repeat("b", 64), StderrSHA256: strings.Repeat("c", 64),
+					ArtifactSetSHA256: strings.Repeat("e", 64), ArtifactCount: 2,
 					StartedAt: time.Unix(10, 0), FinishedAt: time.Unix(11, 0),
+				}},
+				Reviews: []executionview.Review{{
+					ID: "review-public", ArtifactSHA256: strings.Repeat("a", 64),
+					VerificationID: "verification-1", ArtifactSetSHA256: strings.Repeat("e", 64),
+					Criterion: "private criterion", Outcome: "accepted", Evidence: "private review evidence",
 				}},
 			}},
 		}},
@@ -478,12 +492,12 @@ func TestPublicExecutionViewLimitsVerificationDetails(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := string(encoded)
-	for _, secret := range []string{"private objective", "private-artifact-ref", "private acceptance criterion"} {
+	for _, secret := range []string{"private objective", "private-artifact-ref", "private acceptance criterion", "private review evidence", "private criterion"} {
 		if strings.Contains(body, secret) {
 			t.Fatalf("public verification projection leaked %q: %s", secret, body)
 		}
 	}
-	for _, safe := range []string{"verification-1", "*local.Executor", "artifact_sha256", "stdout_sha256"} {
+	for _, safe := range []string{"verification-1", "*local.Executor", "artifact_sha256", "artifact_set_sha256", "artifact_count", "stdout_sha256", "review-public", "verification_id", "accepted"} {
 		if !strings.Contains(body, safe) {
 			t.Fatalf("safe verification metadata %q missing: %s", safe, body)
 		}
