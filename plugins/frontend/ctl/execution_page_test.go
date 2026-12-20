@@ -30,8 +30,8 @@ func TestHandleExecutionPageRendersSQLiteExecutionView(t *testing.T) {
 		t.Fatal(err)
 	}
 	usage := api.Usage{
-		Prompt:    120, Completion: 30, TokenUsageAvailable: true,
-		CacheHit:  80, CacheMiss: 40, CacheUsageAvailable: true,
+		Prompt: 120, Completion: 30, TokenUsageAvailable: true,
+		CacheHit: 80, CacheMiss: 40, CacheUsageAvailable: true,
 		Reasoning: 12, ReasoningUsageAvailable: true,
 	}
 	payload, err := json.Marshal(map[string]any{
@@ -42,7 +42,7 @@ func TestHandleExecutionPageRendersSQLiteExecutionView(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := store.AppendEvent(eventlog.Row{
-		ID:   "page-model-call", SessionID: "page-job", Seq: 0,
+		ID: "page-model-call", SessionID: "page-job", Seq: 0,
 		Kind: string(api.EventModelCall), Time: time.Now(), Payload: string(payload),
 	}); err != nil {
 		t.Fatal(err)
@@ -204,8 +204,8 @@ func TestBuildExecutionTimelineCombinesAndSortsAgents(t *testing.T) {
 	parentTime := time.Date(2026, 12, 10, 10, 0, 2, 0, time.UTC)
 	childTime := parentTime.Add(-time.Second)
 	view := executionview.View{
-		Parent:      executionview.Job{ID: "parent-job", Agent: "planner"},
-		Events:      []executionview.Event{{SessionID: "parent-job", Seq: 2, Time: parentTime, Summary: "parent event"}},
+		Parent: executionview.Job{ID: "parent-job", Agent: "planner"},
+		Events: []executionview.Event{{SessionID: "parent-job", Seq: 2, Time: parentTime, Summary: "parent event"}},
 		Delegations: []executionview.Delegation{{
 			Children: []executionview.Child{{
 				Execution: delegation.Execution{
@@ -281,15 +281,15 @@ func TestPublicExecutionViewOmitsTaskAndReportContent(t *testing.T) {
 	secretError := "private execution error"
 	secretParentReport := "private parent final report"
 	report := &delegation.Report{
-		Version:      delegation.ContractVersion,
-		TaskID:       "task-1",
-		Agent:        "researcher",
-		Status:       delegation.ReportCompleted,
-		Summary:      secretSummary,
+		Version: delegation.ContractVersion,
+		TaskID: "task-1",
+		Agent: "researcher",
+		Status: delegation.ReportCompleted,
+		Summary: secretSummary,
 		Verification: []delegation.Evidence{{Check: "private check", Result: "private evidence result"}},
 	}
 	view := executionview.View{
-		Parent:      executionview.Job{ID: "parent-1", Task: secretTask, Error: secretError, Report: secretParentReport, Status: "done"},
+		Parent: executionview.Job{ID: "parent-1", Task: secretTask, Error: secretError, Report: secretParentReport, Status: "done"},
 		Delegations: []executionview.Delegation{{
 			ToolCallID: "call-1",
 			Children:   []executionview.Child{{
@@ -297,9 +297,9 @@ func TestPublicExecutionViewOmitsTaskAndReportContent(t *testing.T) {
 					ParentJobID: "parent-1",
 					ToolCallID:  "call-1",
 					Task:        delegation.Task{
-						ID:                 "task-1", Agent: "researcher", Objective: secretChild,
+						ID: "task-1", Agent: "researcher", Objective: secretChild,
 						AcceptanceCriteria: []string{"private acceptance criteria"},
-						DependsOn:          []string{"task-0"},
+						DependsOn: []string{"task-0"},
 					},
 					ChildJobID: "child-1",
 					Status:     delegation.ExecutionCompleted,
@@ -334,21 +334,21 @@ func TestExecutionPageDoesNotRenderPrivateChildContent(t *testing.T) {
 		"private acceptance criteria",
 	}
 	view := executionview.View{
-		Parent:      executionview.Job{ID: "parent-1", Status: "running"},
+		Parent: executionview.Job{ID: "parent-1", Status: "running"},
 		Delegations: []executionview.Delegation{{
 			ToolCallID: "call-1",
 			Children:   []executionview.Child{{
 				Execution: delegation.Execution{
 					Task: delegation.Task{
-						ID:                 "task-1", Agent: "researcher", Objective: secrets[0],
+						ID: "task-1", Agent: "researcher", Objective: secrets[0],
 						AcceptanceCriteria: []string{secrets[3]},
-						DependsOn:          []string{"prerequisite-task"},
+						DependsOn: []string{"prerequisite-task"},
 					},
 					ChildJobID: "child-1",
 					Status:     delegation.ExecutionCompleted,
 					Report:     &delegation.Report{
 						Version: delegation.ContractVersion, TaskID: "task-1",
-						Agent:   "researcher", Status: delegation.ReportCompleted, Summary: secrets[1],
+						Agent: "researcher", Status: delegation.ReportCompleted, Summary: secrets[1],
 					},
 				},
 				Job: &executionview.Job{ID: "child-1", Task: secrets[0], Error: secrets[2], Status: "done"},
@@ -406,39 +406,39 @@ func TestExecutionHandlersDoNotExposeInternalReadErrors(t *testing.T) {
 
 func TestExecutionPageRendersIndependentVerificationSummary(t *testing.T) {
 	verification := executionview.Verification{
-		ID:             "verification-1", ParentJobID: "parent", ToolCallID: "call-1",
-		TaskID:         "task-1", ChildJobID: "child-1", ArtifactRef: "artifact-1",
+		ID: "verification-1", ParentJobID: "parent", ToolCallID: "call-1",
+		TaskID: "task-1", ChildJobID: "child-1", ArtifactRef: "artifact-1",
 		ArtifactSHA256: strings.Repeat("a", 64), ArtifactSetSHA256: strings.Repeat("e", 64), ArtifactCount: 2,
-		Criterion:      "tests pass", Command: "go", Executor: "*local.Executor", Isolated: false,
-		Status:         "passed", ExitCode: 0,
-		StdoutSHA256:   strings.Repeat("b", 64), StderrSHA256: strings.Repeat("c", 64),
-		StartedAt:      time.Unix(10, 0), FinishedAt: time.Unix(11, 0),
+		Criterion: "tests pass", Command: "go", Executor: "*local.Executor", Isolated: false,
+		Status: "passed", ExitCode: 0,
+		StdoutSHA256: strings.Repeat("b", 64), StderrSHA256: strings.Repeat("c", 64),
+		StartedAt: time.Unix(10, 0), FinishedAt: time.Unix(11, 0),
 	}
 	data := executionPageData{View: executionview.View{
-		Parent:      executionview.Job{ID: "parent", Status: "done"},
+		Parent: executionview.Job{ID: "parent", Status: "done"},
 		Delegations: []executionview.Delegation{{
 			ToolCallID: "call-1",
 			Children:   []executionview.Child{{
 				Execution: delegation.Execution{
 					ParentJobID: "parent", ToolCallID: "call-1",
-					Task:        delegation.Task{ID: "task-1", Agent: "coder", Objective: "private objective"},
-					ChildJobID:  "child-1", Status: delegation.ExecutionCompleted,
+					Task: delegation.Task{ID: "task-1", Agent: "coder", Objective: "private objective"},
+					ChildJobID: "child-1", Status: delegation.ExecutionCompleted,
 				},
 				Verifications: []executionview.Verification{
 					verification,
 					{
-						ID:             "verification-interrupted", ParentJobID: "parent", ToolCallID: "call-1",
-						TaskID:         "task-1", ChildJobID: "child-1", ArtifactRef: "artifact-2",
+						ID: "verification-interrupted", ParentJobID: "parent", ToolCallID: "call-1",
+						TaskID: "task-1", ChildJobID: "child-1", ArtifactRef: "artifact-2",
 						ArtifactSHA256: strings.Repeat("d", 64), Criterion: "tests pass",
-						Command:        "go test", Executor: "*local.Executor", Status: "unknown", ExitCode: -1,
-						StartedAt:      time.Unix(20, 0), FinishedAt: time.Unix(21, 0),
+						Command: "go test", Executor: "*local.Executor", Status: "unknown", ExitCode: -1,
+						StartedAt: time.Unix(20, 0), FinishedAt: time.Unix(21, 0),
 					},
 				},
 				Reviews: []executionview.Review{{
-					ID:             "review-1", ArtifactSHA256: strings.Repeat("a", 64),
+					ID: "review-1", ArtifactSHA256: strings.Repeat("a", 64),
 					VerificationID: "verification-1", ArtifactSetSHA256: strings.Repeat("e", 64),
-					Criterion:      "tests pass", Outcome: "accepted", Evidence: "Parent confirmed the test evidence.",
-					CreatedAt:      time.Unix(12, 0),
+					Criterion: "tests pass", Outcome: "accepted", Evidence: "Parent confirmed the test evidence.",
+					CreatedAt: time.Unix(12, 0),
 				}},
 			}},
 		}},
@@ -461,28 +461,28 @@ func TestExecutionPageRendersIndependentVerificationSummary(t *testing.T) {
 
 func TestPublicExecutionViewLimitsVerificationDetails(t *testing.T) {
 	view := executionview.View{
-		Parent:      executionview.Job{ID: "parent", Status: "done"},
+		Parent: executionview.Job{ID: "parent", Status: "done"},
 		Delegations: []executionview.Delegation{{
 			ToolCallID: "call-1",
 			Children:   []executionview.Child{{
 				Execution: delegation.Execution{
 					ParentJobID: "parent", ToolCallID: "call-1",
-					Task:        delegation.Task{ID: "task-1", Agent: "coder", Objective: "private objective"},
-					ChildJobID:  "child-1", Status: delegation.ExecutionCompleted,
+					Task: delegation.Task{ID: "task-1", Agent: "coder", Objective: "private objective"},
+					ChildJobID: "child-1", Status: delegation.ExecutionCompleted,
 				},
 				Verifications: []executionview.Verification{{
-					ID:                "verification-1", ParentJobID: "parent", ToolCallID: "call-1",
-					TaskID:            "task-1", ChildJobID: "child-1", ArtifactRef: "private-artifact-ref",
-					ArtifactSHA256:    strings.Repeat("a", 64), Criterion: "private acceptance criterion",
-					Command:           "go", Executor: "*local.Executor", Status: "passed", ExitCode: 0,
-					StdoutSHA256:      strings.Repeat("b", 64), StderrSHA256: strings.Repeat("c", 64),
+					ID: "verification-1", ParentJobID: "parent", ToolCallID: "call-1",
+					TaskID: "task-1", ChildJobID: "child-1", ArtifactRef: "private-artifact-ref",
+					ArtifactSHA256: strings.Repeat("a", 64), Criterion: "private acceptance criterion",
+					Command: "go", Executor: "*local.Executor", Status: "passed", ExitCode: 0,
+					StdoutSHA256: strings.Repeat("b", 64), StderrSHA256: strings.Repeat("c", 64),
 					ArtifactSetSHA256: strings.Repeat("e", 64), ArtifactCount: 2,
-					StartedAt:         time.Unix(10, 0), FinishedAt: time.Unix(11, 0),
+					StartedAt: time.Unix(10, 0), FinishedAt: time.Unix(11, 0),
 				}},
 				Reviews: []executionview.Review{{
-					ID:             "review-public", ArtifactSHA256: strings.Repeat("a", 64),
+					ID: "review-public", ArtifactSHA256: strings.Repeat("a", 64),
 					VerificationID: "verification-1", ArtifactSetSHA256: strings.Repeat("e", 64),
-					Criterion:      "private criterion", Outcome: "accepted", Evidence: "private review evidence",
+					Criterion: "private criterion", Outcome: "accepted", Evidence: "private review evidence",
 				}},
 			}},
 		}},
