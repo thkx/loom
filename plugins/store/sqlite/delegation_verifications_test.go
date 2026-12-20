@@ -265,3 +265,66 @@ func TestJobEndMarksUnfinishedVerificationUnknownAtomically(t *testing.T) {
 		t.Fatalf("JobEnd did not atomically preserve the unresolved outcome: %+v", rows)
 	}
 }
+
+// TestJobEndRollsBackWhenVerificationFinalizationFails proves the Parent Job
+// terminal transition and verification reconciliation share one transaction.
+func TestJobEndRollsBackWhenVerificationFinalizationFails(t *testing.T) {
+	store := openDelegationStore(t)
+	startDelegationParent(t, store, "parent-rollback-verification")
+	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{{
+		ID: "build", Agent: "coder", Objective: "Build the requested change.",
+		AcceptanceCriteria: []string{"go test ./... passes"},
+	}}}
+	if _, err := store.CreateDelegationPlan("parent-rollback-verification", "call-rollback", plan,
+		map[string]string{"build": "child-rollback"}); err != nil {
+		t.Fatal(err)
+	}
+	childID, _, _, err := store.EnsureDelegatedJob("parent-rollback-verification", "call-rollback", "build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetJobExecutionPath(childID, filepath.Join(t.TempDir(), "child")); err != nil {
+		t.Fatal(err)
+	}
+	artifact, err := store.CaptureArtifact(context.Background(), ArtifactCapture{
+		WorkspaceID: "workspace", RefID: "rollback-parent-artifact", JobID: childID,
+		SourcePath: "dist/result.txt", FileName: "result.txt",
+		Reader: strings.NewReader("built output"), MaxBytes: 1024,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	attempt := DelegationVerification{
+		ID: "verification-rollback-parent", ParentJobID: "parent-rollback-verification",
+		ToolCallID: "call-rollback", TaskID: "build", ChildJobID: childID,
+		ArtifactRef: artifact.ID, ArtifactSHA256: artifact.SHA256,
+		Criterion: "go test ./... passes", Command: "go", Args: []string{"test", "./..."},
+		Executor: "*local.Executor", StartedAt: time.Now().UTC(),
+	}
+	if _, err := store.StartDelegationVerification(context.Background(), attempt); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.Exec(`CREATE TRIGGER reject_verification_finalization
+		BEFORE UPDATE ON delegation_verifications
+		WHEN NEW.status='unknown'
+		BEGIN SELECT RAISE(ABORT, 'injected verification finalization failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.JobEnd("parent-rollback-verification", "failed", 0, nil, "verification result persistence failed"); err == nil {
+		t.Fatal("JobEnd unexpectedly succeeded despite verification finalization failure")
+	}
+	var jobStatus string
+	if err := store.DB.QueryRow("SELECT status FROM jobs WHERE id=?", "parent-rollback-verification").Scan(&jobStatus); err != nil {
+		t.Fatal(err)
+	}
+	if jobStatus != "running" {
+		t.Fatalf("Parent Job terminal transition was not rolled back: status=%q", jobStatus)
+	}
+	rows, err := store.ListDelegationVerifications("parent-rollback-verification", "call-rollback", "build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].Status != "running" || !rows[0].FinishedAt.IsZero() {
+		t.Fatalf("verification attempt changed despite failed atomic finalization: %+v", rows)
+	}
+}
