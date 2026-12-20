@@ -69,7 +69,6 @@ func TestChildArtifactReviewPersistsTrustedParentDecision(t *testing.T) {
 	}
 }
 
-
 func TestChildArtifactVerificationReviewBindsCompletedAttempt(t *testing.T) {
 	base := t.TempDir()
 	dbPath := filepath.Join(base, "loom.db")
@@ -119,7 +118,7 @@ func TestChildArtifactVerificationReviewBindsCompletedAttempt(t *testing.T) {
 			Ref: ref.ID, SourcePath: ref.SourcePath, SHA256: ref.SHA256,
 		}},
 		Criterion: "the output file contains the expected result",
-		Command: "test", Args: []string{"-f", "output.txt"}, Executor: "test.executor",
+		Command:   "test", Args: []string{"-f", "output.txt"}, Executor: "test.executor",
 		Status: "passed", ExitCode: 0, StartedAt: started, FinishedAt: started.Add(time.Second),
 	}
 	if _, err := store.StartDelegationVerification(context.Background(), attempt); err != nil {
