@@ -48,7 +48,7 @@ func buildExecutionTimeline(view executionview.View) []executionTimelineEntry {
 		for _, event := range events {
 			entries = append(entries, executionTimelineEntry{
 				Agent: agent, SessionID: sessionID, Seq: event.Seq,
-				Time:  event.Time, Summary: event.Summary,
+				Time: event.Time, Summary: event.Summary,
 			})
 		}
 	}
