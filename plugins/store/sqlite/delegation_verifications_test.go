@@ -164,7 +164,6 @@ func TestRecoverJobMarksUnfinishedVerificationUnknown(t *testing.T) {
 	}
 }
 
-
 func TestRecoverJobLeavesCompletedParentVerificationUntouched(t *testing.T) {
 	store := openDelegationStore(t)
 	startDelegationParent(t, store, "parent-completed-verification")
