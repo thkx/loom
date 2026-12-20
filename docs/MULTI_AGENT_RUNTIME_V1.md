@@ -405,3 +405,28 @@ The documentation checkpoint commit `0c3831540459625e0fe0f820e855f666c2c45a0a` h
 The current integration PR spans 173 files and approximately 28.7k changed lines across runtime, memory/archive, workspace, UI, tests, and CI. This breadth is recorded as review scope, not as a claim that every subsystem has received a fresh line-by-line audit in this checkpoint. The focused P3 verification/reconciliation review found no deterministic defect in the inspected identity, manifest, terminal-write, and reconciliation boundaries. Parent review linkage remains application-validated; SQLite does not independently enforce immutability for the review table.
 
 Acceptance boundary is unchanged: local Child lifecycle, exact snapshot verification, durable unknown outcomes, operator reconciliation, and verification-linked Parent review are covered by tests and CI. Live external-provider Parent -> Child -> Parent behavior/quality acceptance is still required before P3 can be called complete. Provider-side idempotency and authoritative outcome lookup remain open under P1. Do not merge PR #126 or mark P3/P1 complete based only on these local checks.
+
+
+## P3 Provider HTTP boundary and exact-head verification (2026-12-20)
+
+The current PR #126 integration candidate head is `d0e3d5c0abc2d4fccadd3aabd698cfd6052dbdef` on `integration/runtime-artifact-v1-stack`. PR #126 remains Draft/Open/unmerged, based on `test/executor-host-runtime-acceptance`. No merge, base change, source-PR mutation, or `main` modification was performed.
+
+The Parent -> Child -> Parent artifact acceptance fixture now traverses the actual `openai.Provider.Chat` adapter over a local OpenAI-compatible HTTP server instead of injecting a fake router chat function. The scripted endpoint drives the Parent delegation call, Child artifact capture, Parent artifact read/accept calls, and final Parent response. This exercises the HTTP request/response adapter boundary together with the router, Agent tool loop, SQLite-backed delegation/artifact runtime, and Parent review flow.
+
+Exact-head automation for `d0e3d5c` completed successfully:
+
+- Standard PR CI run `50630909821`: SUCCESS — Go checks, race-enabled tests, command builds, Chromium browser E2E, PR #54/#106 read-only merge-tree audit, and all six Darwin/Linux/Windows AMD64/ARM64 cross-builds.
+- Executor Host Runtime run `50630909804`: SUCCESS — real Linux Bubblewrap and macOS Seatbelt runtime acceptance.
+- Push-triggered CI run `50630905780`: all applicable jobs passed; its merge-tree audit was skipped as expected for the push event.
+
+This is a local scripted HTTP compatibility fixture, not a live external-provider run. It does not establish provider-specific idempotency keys, duplicate remote-operation prevention, remote outcome lookup, or real-model task quality. Those P1/P3 acceptance gates remain open.
+
+Updated acceptance status:
+
+- [x] Parent -> Child -> Parent artifact acceptance traverses the OpenAI-compatible HTTP adapter.
+- [x] Exact-head Standard CI and Host Runtime workflows pass on `d0e3d5c`.
+- [ ] P3 live external-provider Parent -> Child -> Parent behavior and quality acceptance.
+- [ ] P1 provider-supported idempotency and authoritative remote outcome lookup/reconciliation.
+- [ ] P2 labelled real-task retrieval evaluation and remaining encryption/retention governance.
+
+Keep PR #126 Draft and unmerged. Do not mark P1/P3 complete based on this local fixture or green CI.
