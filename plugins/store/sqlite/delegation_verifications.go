@@ -353,33 +353,18 @@ func (s *Store) RecordDelegationVerification(ctx context.Context, run Delegation
 	if currentSHA != run.ArtifactSHA256 || currentJob != run.ChildJobID {
 		return DelegationVerification{}, errors.New("verification artifact identity changed before persistence")
 	}
-	result, err := tx.ExecContext(ctx, `INSERT INTO delegation_verifications (
-		id,parent_job,tool_call_id,task_id,child_job,artifact_ref,artifact_sha256,criterion,
-		command,args_json,executor,isolated,status,exit_code,stdout,stderr,stdout_sha256,stderr_sha256,
-		stdout_truncated,stderr_truncated,error,started_at,finished_at
-	) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-	ON CONFLICT(id) DO UPDATE SET
-		status=excluded.status,exit_code=excluded.exit_code,stdout=excluded.stdout,stderr=excluded.stderr,
-		stdout_sha256=excluded.stdout_sha256,stderr_sha256=excluded.stderr_sha256,
-		stdout_truncated=excluded.stdout_truncated,stderr_truncated=excluded.stderr_truncated,
-		error=excluded.error,finished_at=excluded.finished_at
-	WHERE delegation_verifications.status='running'
-		AND delegation_verifications.parent_job=excluded.parent_job
-		AND delegation_verifications.tool_call_id=excluded.tool_call_id
-		AND delegation_verifications.task_id=excluded.task_id
-		AND delegation_verifications.child_job=excluded.child_job
-		AND delegation_verifications.artifact_ref=excluded.artifact_ref
-		AND delegation_verifications.artifact_sha256=excluded.artifact_sha256
-		AND delegation_verifications.criterion=excluded.criterion
-		AND delegation_verifications.command=excluded.command
-		AND delegation_verifications.args_json=excluded.args_json
-		AND delegation_verifications.executor=excluded.executor
-		AND delegation_verifications.started_at=excluded.started_at`,
-		run.ID, run.ParentJobID, run.ToolCallID, run.TaskID, run.ChildJobID, run.ArtifactRef,
-		run.ArtifactSHA256, strings.TrimSpace(run.Criterion), run.Command, string(argsJSON),
-		run.Executor, verificationBoolInt(run.Isolated), run.Status, run.ExitCode, run.Stdout, run.Stderr,
-		run.StdoutSHA256, run.StderrSHA256, verificationBoolInt(run.StdoutTruncated), verificationBoolInt(run.StderrTruncated),
-		run.Error, run.StartedAt.UTC().UnixMilli(), run.FinishedAt.UTC().UnixMilli())
+	result, err := tx.ExecContext(ctx, `UPDATE delegation_verifications SET
+		status=?,exit_code=?,stdout=?,stderr=?,stdout_sha256=?,stderr_sha256=?,
+		stdout_truncated=?,stderr_truncated=?,error=?,finished_at=?
+	WHERE id=? AND status='running'
+		AND parent_job=? AND tool_call_id=? AND task_id=? AND child_job=?
+		AND artifact_ref=? AND artifact_sha256=? AND criterion=?
+		AND command=? AND args_json=? AND executor=? AND isolated=? AND started_at=?`,
+		run.Status, run.ExitCode, run.Stdout, run.Stderr, run.StdoutSHA256, run.StderrSHA256,
+		verificationBoolInt(run.StdoutTruncated), verificationBoolInt(run.StderrTruncated),
+		run.Error, run.FinishedAt.UTC().UnixMilli(), run.ID, run.ParentJobID, run.ToolCallID,
+		run.TaskID, run.ChildJobID, run.ArtifactRef, run.ArtifactSHA256, strings.TrimSpace(run.Criterion),
+		run.Command, string(argsJSON), run.Executor, verificationBoolInt(run.Isolated), run.StartedAt.UTC().UnixMilli())
 	if err != nil {
 		return DelegationVerification{}, fmt.Errorf("persist independent verification result: %w", err)
 	}
