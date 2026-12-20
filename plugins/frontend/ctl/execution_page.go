@@ -208,6 +208,12 @@ ul{padding-left:20px}.issue{color:var(--red)}a{color:var(--accent)}.report{white
 {{if .ArtifactSetSHA256}}<p class="muted">Artifact set: {{.ArtifactCount}} item(s) · SHA-256 {{.ArtifactSetSHA256}}</p>{{end}}
 <p class="muted">stdout SHA-256: {{.StdoutSHA256}} · stderr SHA-256: {{.StderrSHA256}}</p>
 {{if .StdoutTruncated}}<p class="muted">stdout was truncated before persistence</p>{{end}}{{if .StderrTruncated}}<p class="muted">stderr was truncated before persistence</p>{{end}}
+{{if eq .Status "unknown"}}<div class="task"><h4>Manual side-effect reconciliation · separate audit record</h4>
+{{if .Reconciliations}}{{range .Reconciliations}}
+<p><strong>{{.Outcome}}</strong> · {{.CreatedAt.Format "2006-01-02 15:04:05"}}</p>
+<p class="muted">Operator: {{.Actor}}</p><p>{{.Evidence}}</p>
+{{end}}{{else}}<p class="issue">No manual reconciliation recorded. The execution result remains unknown.</p>{{end}}
+<p class="muted">These assessments do not change the executor status and do not authorize an automatic retry.</p></div>{{end}}
 {{end}}</div>{{end}}
 {{if .Reviews}}<div class="task"><h4>Parent review ledger</h4>{{range .Reviews}}
 <p><strong>{{.Outcome}}</strong> · {{.Criterion}}</p>
