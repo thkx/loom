@@ -773,11 +773,22 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 				return "", fmt.Errorf("verification executor %T does not report its isolation level", jobExec)
 			}
 			isolated := isolationReporter.Isolated()
-			// Verification commands are user-approved but still bounded: an
-			// accidental long-running command must not occupy a Parent tool call
-			// indefinitely. Persist the timeout outcome using the Parent context.
-			verificationCtx, cancelVerification := context.WithTimeout(ctx, 10*time.Minute)
 			started := time.Now().UTC()
+			record := sqlite.DelegationVerification{
+				ID: session.NewID(), ParentJobID: parentJobID, ToolCallID: target.ToolCallID,
+				TaskID: taskID, ChildJobID: target.ChildJobID, ArtifactRef: artifactRef,
+				ArtifactSHA256: target.ArtifactSHA256, Criterion: criterion,
+				Command: command, Args: args, Executor: fmt.Sprintf("%T", jobExec),
+				Isolated: isolated, StartedAt: started,
+			}
+			// Commit the attempt before starting a command that may have side effects.
+			// If the process exits before the result is saved, this durable "running"
+			// row remains visible and must be reconciled rather than retried blindly.
+			if _, err := st.StartDelegationVerification(ctx, record); err != nil {
+				return "", fmt.Errorf("persist verification attempt before execution: %w", err)
+			}
+			// Verification commands are user-approved but bounded to ten minutes.
+			verificationCtx, cancelVerification := context.WithTimeout(ctx, 10*time.Minute)
 			stdout, stderr, runErr := jobExec.Run(verificationCtx, "", command, args)
 			finished := time.Now().UTC()
 			cancelVerification()
@@ -791,18 +802,12 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 					status, exitCode = "error", -1
 				}
 			}
-			record := sqlite.DelegationVerification{
-				ID: session.NewID(), ParentJobID: parentJobID, ToolCallID: target.ToolCallID,
-				TaskID: taskID, ChildJobID: target.ChildJobID, ArtifactRef: artifactRef,
-				ArtifactSHA256: target.ArtifactSHA256, Criterion: criterion,
-				Command: command, Args: args, Executor: fmt.Sprintf("%T", jobExec),
-				Isolated: isolated, Status: status, ExitCode: exitCode,
-				Stdout: stdout, Stderr: stderr, Error: errorText,
-				StartedAt: started, FinishedAt: finished,
-			}
+			record.Status, record.ExitCode = status, exitCode
+			record.Stdout, record.Stderr, record.Error = stdout, stderr, errorText
+			record.FinishedAt = finished
 			persisted, err := st.RecordDelegationVerification(ctx, record)
 			if err != nil {
-				return "", fmt.Errorf("persist independent verification result: %w", err)
+				return "", fmt.Errorf("persist verification result; attempt remains unresolved: %w", err)
 			}
 			encoded, err := json.Marshal(persisted)
 			if err != nil {
