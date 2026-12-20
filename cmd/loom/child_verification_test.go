@@ -132,4 +132,101 @@ func TestExecuteChildArtifactVerificationRunsAgainstExactSnapshotOverlay(t *test
 	if _, err := os.Stat(verificationRoot); !os.IsNotExist(err) {
 		t.Fatalf("verification workspace should be cleaned after durable result: %v", err)
 	}
+
+	// A non-zero executor exit is a durable failed result and is safe to clean up.
+	failedRecord := record
+	failedRecord.ID = "executor-verification-failed"
+	failedRecord.StartedAt = time.Now().UTC()
+	failedRecord.Command = "sh"
+	failedRecord.Args = []string{"-c", "exit 7"}
+	failedRoot, _, failedCleanup, err := allocator.MaterializeArtifactsVerification(
+		ctx, childJobID, childRoot, failedRecord.ID, verificationArtifacts,
+	)
+	if err != nil {
+		t.Fatalf("materialize failed-command verification workspace: %v", err)
+	}
+	failedResult, err := executeChildArtifactVerification(ctx, store, local.New(failedRoot), failedRecord, failedCleanup)
+	if err != nil {
+		t.Fatalf("persist non-zero executor result: %v", err)
+	}
+	if failedResult.Status != "failed" || failedResult.ExitCode != 7 {
+		t.Fatalf("non-zero executor exit was not recorded as failed: %+v", failedResult)
+	}
+	if _, err := os.Stat(failedRoot); !os.IsNotExist(err) {
+		t.Fatalf("failed verification workspace should be cleaned after durable result: %v", err)
+	}
+
+	// If the terminal write fails after the command ran, keep both the running
+	// intent and its exact snapshot so an operator can reconcile the outcome.
+	indeterminateRecord := record
+	indeterminateRecord.ID = "executor-verification-indeterminate"
+	indeterminateRecord.StartedAt = time.Now().UTC()
+	indeterminateRecord.Command = "sh"
+	indeterminateRecord.Args = []string{"-c", "printf side-effect-completed"}
+	indeterminateRoot, _, indeterminateCleanup, err := allocator.MaterializeArtifactsVerification(
+		ctx, childJobID, childRoot, indeterminateRecord.ID, verificationArtifacts,
+	)
+	if err != nil {
+		t.Fatalf("materialize indeterminate verification workspace: %v", err)
+	}
+	if _, err := store.DB.Exec(`CREATE TRIGGER fail_verification_finalize
+		BEFORE UPDATE ON delegation_verifications
+		WHEN OLD.id = 'executor-verification-indeterminate'
+		BEGIN SELECT RAISE(ABORT, 'forced terminal persistence failure'); END`); err != nil {
+		t.Fatalf("install terminal persistence failure trigger: %v", err)
+	}
+	_, err = executeChildArtifactVerification(ctx, store, local.New(indeterminateRoot), indeterminateRecord, indeterminateCleanup)
+	if err == nil {
+		t.Fatal("expected terminal persistence failure")
+	}
+	if _, err := os.Stat(indeterminateRoot); err != nil {
+		t.Fatalf("indeterminate verification workspace must be retained: %v", err)
+	}
+	indeterminateRows, err := store.ListDelegationVerifications(parentJobID, "delegate-call", "build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundRunning := false
+	for _, row := range indeterminateRows {
+		if row.ID == indeterminateRecord.ID {
+			foundRunning = row.Status == "running" && row.FinishedAt.IsZero()
+		}
+	}
+	if !foundRunning {
+		t.Fatalf("failed terminal write must leave durable running intent: %+v", indeterminateRows)
+	}
+	if _, err := store.DB.Exec("DROP TRIGGER fail_verification_finalize"); err != nil {
+		t.Fatalf("drop terminal persistence failure trigger: %v", err)
+	}
+	indeterminateCleanup()
+	if _, err := os.Stat(indeterminateRoot); !os.IsNotExist(err) {
+		t.Fatalf("test cleanup of retained workspace failed: %v", err)
+	}
+
+	// A rejected Start must not run a command and must release the snapshot.
+	startFailureRecord := record
+	startFailureRecord.ID = "executor-verification-start-failure"
+	startFailureRecord.StartedAt = time.Now().UTC()
+	startFailureRecord.Command = ""
+	startFailureRoot, _, startFailureCleanup, err := allocator.MaterializeArtifactsVerification(
+		ctx, childJobID, childRoot, startFailureRecord.ID, verificationArtifacts,
+	)
+	if err != nil {
+		t.Fatalf("materialize start-failure verification workspace: %v", err)
+	}
+	if _, err := executeChildArtifactVerification(ctx, store, local.New(startFailureRoot), startFailureRecord, startFailureCleanup); err == nil {
+		t.Fatal("expected verification start persistence to reject an empty command")
+	}
+	if _, err := os.Stat(startFailureRoot); !os.IsNotExist(err) {
+		t.Fatalf("workspace must be cleaned when durable start fails: %v", err)
+	}
+	startFailureRows, err := store.ListDelegationVerifications(parentJobID, "delegate-call", "build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range startFailureRows {
+		if row.ID == startFailureRecord.ID {
+			t.Fatal("failed Start must not leave a verification attempt row")
+		}
+	}
 }
