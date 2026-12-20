@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/plugins/approval"
 	"github.com/thkx/loom/plugins/orchestrate/dag"
+	"github.com/thkx/loom/plugins/orchestrate/delegation"
 	"github.com/thkx/loom/plugins/orchestrate/loop"
 	"github.com/thkx/loom/plugins/store/sqlite"
 )
@@ -436,5 +438,114 @@ func TestHandleReconciliationRejectsOversizedEvidence(t *testing.T) {
 	s.handleReconciliation(w, reconciliationRequest(body))
 	if w.Code != http.StatusBadRequest || store.recorded != nil {
 		t.Fatalf("expected oversized evidence rejection, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+
+// TestHandleReconciliationPersistsThroughHTTPAndStoreReopen exercises the real
+// HTTP handler and SQLite store together. The operator ledger must survive a
+// process-style store reopen without rewriting the unresolved executor result.
+func TestHandleReconciliationPersistsThroughHTTPAndStoreReopen(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "loom.db")
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open SQLite store: %v", err)
+	}
+	if err := store.JobStart("parent-http-reconcile", "parent task", "workspace", "/workspace"); err != nil {
+		store.Close()
+		t.Fatalf("start Parent Job: %v", err)
+	}
+	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{{
+		ID: "build", Agent: "coder", Objective: "Build the requested change.",
+		AcceptanceCriteria: []string{"go test ./... passes"},
+	}}}
+	if _, err := store.CreateDelegationPlan("parent-http-reconcile", "call-http-reconcile", plan,
+		map[string]string{"build": "child-http-reconcile"}); err != nil {
+		store.Close()
+		t.Fatalf("create delegation plan: %v", err)
+	}
+	childID, _, _, err := store.EnsureDelegatedJob("parent-http-reconcile", "call-http-reconcile", "build")
+	if err != nil {
+		store.Close()
+		t.Fatalf("create delegated Child Job: %v", err)
+	}
+	if err := store.SetJobExecutionPath(childID, filepath.Join(t.TempDir(), "child")); err != nil {
+		store.Close()
+		t.Fatalf("set Child workspace: %v", err)
+	}
+	artifact, err := store.CaptureArtifact(context.Background(), sqlite.ArtifactCapture{
+		WorkspaceID: "workspace", RefID: "http-reconcile-artifact", JobID: childID,
+		SourcePath: "dist/result.txt", FileName: "result.txt",
+		Reader: strings.NewReader("built output"), MaxBytes: 1024,
+	})
+	if err != nil {
+		store.Close()
+		t.Fatalf("capture verification artifact: %v", err)
+	}
+	attempt := sqlite.DelegationVerification{
+		ID: "verification-http-reconcile", ParentJobID: "parent-http-reconcile",
+		ToolCallID: "call-http-reconcile", TaskID: "build", ChildJobID: childID,
+		ArtifactRef: artifact.ID, ArtifactSHA256: artifact.SHA256,
+		Criterion: "go test ./... passes", Command: "go", Args: []string{"test", "./..."},
+		Executor: "*local.Executor", StartedAt: time.Now().UTC(),
+	}
+	if _, err := store.StartDelegationVerification(context.Background(), attempt); err != nil {
+		store.Close()
+		t.Fatalf("start verification attempt: %v", err)
+	}
+	if recovered, err := store.RecoverJob("parent-http-reconcile"); err != nil || recovered != 1 {
+		store.Close()
+		t.Fatalf("recover interrupted Parent Job: recovered=%d err=%v", recovered, err)
+	}
+	before, err := store.ListDelegationVerifications("parent-http-reconcile", "call-http-reconcile", "build")
+	if err != nil || len(before) != 1 || before[0].Status != "unknown" {
+		store.Close()
+		t.Fatalf("verification must be unknown before operator reconciliation: rows=%+v err=%v", before, err)
+	}
+
+	s := &Server{App: &loop.App{Store: store}}
+	body := url.Values{
+		"parent_job_id":   {"parent-http-reconcile"},
+		"verification_id": {"verification-http-reconcile"},
+		"tool_call_id":    {"call-http-reconcile"},
+		"task_id":         {"build"},
+		"outcome":         {"side_effects_absent"},
+		"evidence":        {"Checked the external system; no side effects were found."},
+	}
+	w := httptest.NewRecorder()
+	s.handleReconciliation(w, reconciliationRequest(body))
+	if w.Code != http.StatusSeeOther {
+		store.Close()
+		t.Fatalf("HTTP reconciliation returned %d: %s", w.Code, w.Body.String())
+	}
+	records, err := store.ListDelegationVerificationReconciliations(
+		"parent-http-reconcile", "call-http-reconcile", "build")
+	if err != nil || len(records) != 1 {
+		store.Close()
+		t.Fatalf("HTTP handler did not persist one reconciliation: records=%+v err=%v", records, err)
+	}
+	if records[0].VerificationID != attempt.ID || records[0].Outcome != "side_effects_absent" ||
+		records[0].Actor != "local-user" || records[0].Evidence != body.Get("evidence") {
+		store.Close()
+		t.Fatalf("persisted HTTP reconciliation lost its scope or evidence: %+v", records[0])
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close SQLite store before reopen: %v", err)
+	}
+
+	reopened, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("reopen SQLite store: %v", err)
+	}
+	defer reopened.Close()
+	persisted, err := reopened.ListDelegationVerificationReconciliations(
+		"parent-http-reconcile", "call-http-reconcile", "build")
+	if err != nil || len(persisted) != 1 || persisted[0].ID != records[0].ID ||
+		persisted[0].Evidence != body.Get("evidence") {
+		t.Fatalf("HTTP reconciliation did not survive store reopen: records=%+v err=%v", persisted, err)
+	}
+	after, err := reopened.ListDelegationVerifications("parent-http-reconcile", "call-http-reconcile", "build")
+	if err != nil || len(after) != 1 || after[0].ID != attempt.ID || after[0].Status != "unknown" {
+		t.Fatalf("operator reconciliation rewrote executor attempt after reopen: rows=%+v err=%v", after, err)
 	}
 }
