@@ -250,3 +250,36 @@ func TestSummarizeModelCallProjectsUsageWithoutModelContent(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildRejectsNonHexReviewArtifactDigest(t *testing.T) {
+	invocation := Invocation{
+		ParentJobID: "parent", ToolCallID: "call-1",
+		PlanVersion: delegation.ContractVersion, TaskCount: 1,
+		Executions: []delegation.Execution{{
+			ParentJobID: "parent", ToolCallID: "call-1",
+			Task: delegation.Task{ID: "task-1", Agent: "researcher", Objective: "research",
+				AcceptanceCriteria: []string{"source checked"}},
+			ChildJobID: "child", Status: delegation.ExecutionRunning,
+		}},
+		Reviews: []Review{{
+			ID: "review-1", ParentJobID: "parent", ToolCallID: "call-1",
+			TaskID: "task-1", ChildJobID: "child", ArtifactRef: "artifact-1",
+			ArtifactSHA256: strings.Repeat("z", 64), Criterion: "source checked",
+			Outcome: "accepted", Evidence: "reviewed",
+		}},
+	}
+	store := memoryStore{
+		jobs: map[string]Job{
+			"parent": {ID: "parent", Status: "running"},
+			"child":  {ID: "child", Status: "running"},
+		},
+		invocations: []Invocation{invocation},
+	}
+	log := memoryLog{"parent": {
+		event(t, "parent", 0, api.EventToolAttemptStarted, map[string]any{"id": "call-1", "name": "delegate_tasks"}),
+	}}
+	if _, err := (Builder{Store: store, Log: log}).Build(context.Background(), "parent"); err == nil ||
+		!strings.Contains(err.Error(), "malformed artifact SHA-256") {
+		t.Fatalf("expected malformed review digest rejection, got %v", err)
+	}
+}
