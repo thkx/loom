@@ -67,7 +67,7 @@ func TestBuildReconstructsMultipleDelegationsInParentEventOrder(t *testing.T) {
 				Report: &delegation.Report{Version: delegation.ContractVersion, TaskID: "a", Agent: "researcher", Status: delegation.ReportCompleted, Summary: "research complete"}}},
 			Reviews: []Review{{ID: "review-1", ParentJobID: "parent", ToolCallID: "call-first", TaskID: "a", ChildJobID: "child-a", ArtifactRef: "artifact-1", ArtifactSHA256: strings.Repeat("a", 64), Criterion: "tests pass", Outcome: "accepted", Evidence: "verified by parent"}},
 			Verifications: []Verification{{ID: "verification-1", ParentJobID: "parent", ToolCallID: "call-first", TaskID: "a", ChildJobID: "child-a",
-				ArtifactRef: "artifact-1", ArtifactSHA256: strings.Repeat("b", 64), Criterion: "tests pass", Command: "go", Args: []string{"test", "./..."},
+				ArtifactRef: "artifact-1", ArtifactSHA256: strings.Repeat("b", 64), Criterion: "tests pass", Command: "go",
 				Executor: "*local.Executor", Isolated: false, Status: "passed", ExitCode: 0,
 				StdoutSHA256: strings.Repeat("c", 64), StderrSHA256: strings.Repeat("d", 64),
 				StartedAt: time.Unix(12, 0), FinishedAt: time.Unix(13, 0)}}},
