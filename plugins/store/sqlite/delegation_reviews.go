@@ -13,19 +13,19 @@ import (
 // DelegationReview is a durable Parent-side review of one immutable Child artifact.
 // It records an explicit decision but does not itself transition the Child task.
 type DelegationReview struct {
-	ID             string    `json:"id"`
-	ParentJobID    string    `json:"parent_job_id"`
-	ToolCallID     string    `json:"tool_call_id"`
-	TaskID         string    `json:"task_id"`
-	ChildJobID     string    `json:"child_job_id"`
-	ArtifactRef    string    `json:"artifact_ref"`
+	ID                string    `json:"id"`
+	ParentJobID       string    `json:"parent_job_id"`
+	ToolCallID        string    `json:"tool_call_id"`
+	TaskID            string    `json:"task_id"`
+	ChildJobID        string    `json:"child_job_id"`
+	ArtifactRef       string    `json:"artifact_ref"`
 	ArtifactSHA256    string    `json:"artifact_sha256"`
 	VerificationID    string    `json:"verification_id,omitempty"`
 	ArtifactSetSHA256 string    `json:"artifact_set_sha256,omitempty"`
-	Criterion      string    `json:"criterion"`
-	Outcome        string    `json:"outcome"`
-	Evidence       string    `json:"evidence"`
-	CreatedAt      time.Time `json:"created_at"`
+	Criterion         string    `json:"criterion"`
+	Outcome           string    `json:"outcome"`
+	Evidence          string    `json:"evidence"`
+	CreatedAt         time.Time `json:"created_at"`
 }
 
 // RecordDelegationReview binds a Parent decision to an exact declared criterion,
