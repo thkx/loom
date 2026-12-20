@@ -47,6 +47,9 @@ func (a *Allocator) MaterializeArtifactVerification(
 	if !validVerificationArtifactPath(artifactPath) {
 		return "", "", nil, errors.New("verification artifact path must be a normalized relative workspace path")
 	}
+	if len(artifact) > 8<<20 {
+		return "", "", nil, errors.New("verification artifact exceeds the 8 MiB capture limit")
+	}
 	digest := sha256.Sum256(artifact)
 	if hex.EncodeToString(digest[:]) != expectedArtifactSHA256 {
 		return "", "", nil, errors.New("verification artifact bytes do not match the persisted artifact digest")
