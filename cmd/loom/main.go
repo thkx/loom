@@ -768,6 +768,11 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 			if err != nil {
 				return "", fmt.Errorf("scope verification executor to Child workspace: %w", err)
 			}
+			isolationReporter, ok := jobExec.(interface{ Isolated() bool })
+			if !ok {
+				return "", fmt.Errorf("verification executor %T does not report its isolation level", jobExec)
+			}
+			isolated := isolationReporter.Isolated()
 			started := time.Now().UTC()
 			stdout, stderr, runErr := jobExec.Run(ctx, "", command, args)
 			finished := time.Now().UTC()
@@ -786,7 +791,7 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 				TaskID: taskID, ChildJobID: target.ChildJobID, ArtifactRef: artifactRef,
 				ArtifactSHA256: target.ArtifactSHA256, Criterion: criterion,
 				Command: command, Args: args, Executor: fmt.Sprintf("%T", jobExec),
-				Isolated: jobExec.Isolated(), Status: status, ExitCode: exitCode,
+				Isolated: isolated, Status: status, ExitCode: exitCode,
 				Stdout: stdout, Stderr: stderr, Error: errorText,
 				StartedAt: started, FinishedAt: finished,
 			}
