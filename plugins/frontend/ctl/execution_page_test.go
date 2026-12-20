@@ -424,7 +424,16 @@ func TestExecutionPageRendersIndependentVerificationSummary(t *testing.T) {
 					Task:       delegation.Task{ID: "task-1", Agent: "coder", Objective: "private objective"},
 					ChildJobID: "child-1", Status: delegation.ExecutionCompleted,
 				},
-				Verifications: []executionview.Verification{verification},
+				Verifications: []executionview.Verification{
+					verification,
+					{
+						ID: "verification-interrupted", ParentJobID: "parent", ToolCallID: "call-1",
+						TaskID: "task-1", ChildJobID: "child-1", ArtifactRef: "artifact-2",
+						ArtifactSHA256: strings.Repeat("d", 64), Criterion: "tests pass",
+						Command: "go test", Executor: "*local.Executor", Status: "unknown", ExitCode: -1,
+						StartedAt: time.Unix(20, 0), FinishedAt: time.Unix(21, 0),
+					},
+				},
 			}},
 		}},
 	}}
@@ -432,7 +441,7 @@ func TestExecutionPageRendersIndependentVerificationSummary(t *testing.T) {
 	if err := executionPageTemplate.Execute(&body, data); err != nil {
 		t.Fatal(err)
 	}
-	for _, expected := range []string{"Executor verification", "passed", "*local.Executor", "Artifact SHA-256", verification.ArtifactSHA256, verification.StdoutSHA256} {
+	for _, expected := range []string{"Executor verification", "passed", "unknown", "reconcile external side effects", "*local.Executor", "Artifact SHA-256", verification.ArtifactSHA256, verification.StdoutSHA256} {
 		if !strings.Contains(body.String(), expected) {
 			t.Fatalf("verification detail %q missing from execution page: %s", expected, body.String())
 		}
