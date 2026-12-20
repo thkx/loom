@@ -236,13 +236,15 @@ func (b Builder) Build(ctx context.Context, parentJobID string) (View, error) {
 				return View{}, fmt.Errorf("delegation %s verification %q has a malformed artifact SHA-256", invocation.ToolCallID, verification.ID)
 			}
 			if strings.TrimSpace(verification.Command) == "" || strings.TrimSpace(verification.Executor) == "" ||
-				(verification.Status != "passed" && verification.Status != "failed" && verification.Status != "error") {
+				(verification.Status != "running" && verification.Status != "passed" && verification.Status != "failed" && verification.Status != "error") {
 				return View{}, fmt.Errorf("delegation %s contains an invalid verification record %q", invocation.ToolCallID, verification.ID)
 			}
-			if (verification.Status == "passed" && verification.ExitCode != 0) ||
-				(verification.Status == "failed" && verification.ExitCode == 0) ||
-				(verification.Status == "error" && verification.ExitCode != -1) ||
-				verification.FinishedAt.Before(verification.StartedAt) {
+			if verification.StartedAt.IsZero() ||
+				(verification.Status == "running" && (verification.ExitCode != -1 || !verification.FinishedAt.IsZero())) ||
+				(verification.Status == "passed" && (verification.ExitCode != 0 || verification.FinishedAt.IsZero())) ||
+				(verification.Status == "failed" && (verification.ExitCode == 0 || verification.FinishedAt.IsZero())) ||
+				(verification.Status == "error" && (verification.ExitCode != -1 || verification.FinishedAt.IsZero())) ||
+				(!verification.FinishedAt.IsZero() && verification.FinishedAt.Before(verification.StartedAt)) {
 				return View{}, fmt.Errorf("delegation %s contains an inconsistent verification result %q", invocation.ToolCallID, verification.ID)
 			}
 		}
