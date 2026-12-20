@@ -977,8 +977,8 @@ func cmdMemoryPruneEvents(args []string) error {
 	return nil
 }
 
-// cmdMemoryPurgeWorkspace previews a complete workspace erasure by default.
-// Permanent deletion requires the explicit -apply flag.
+// cmdMemoryPurgeWorkspace previews a database-scoped workspace purge by default.
+// It does not remove Child execution directories or user-managed external copies.
 func cmdMemoryPurgeWorkspace(args []string) error {
 	fs := flag.NewFlagSet("memory purge-workspace", flag.ExitOnError)
 	dbPath := fs.String("db", "loom.db", "SQLite 数据库文件路径")
@@ -1007,7 +1007,7 @@ func cmdMemoryPurgeWorkspace(args []string) error {
 		}
 		fmt.Fprintf(os.Stderr, "DRY RUN：workspace=%s path=%s；不会删除任何数据。\n", workspaceID, workspacePath)
 		fmt.Fprintln(os.Stderr, "执行 -apply 前必须停止所有使用该数据库的 Loom Worker/进程；purge 不会中止正在运行的 Agent/工具调用，也不会阻止其他进程在清理后重新写入。")
-		fmt.Fprintf(os.Stderr, "可归属数据：jobs=%d steps=%d facts=%d usage=%d decisions=%d legacy_events=%d session_events=%d artifact_refs=%d artifact_blobs=%d delegation_plans=%d delegation_tasks=%d\n",
+		fmt.Fprintf(os.Stderr, "可归属数据：jobs=%d steps=%d facts=%d usage=%d decisions=%d legacy_events=%d session_events=%d artifact_refs=%d artifact_blobs=%d delegation_plans=%d delegation_tasks=%d child_workspace_snapshots=%d immutable_reconciliations=%d\n",
 			preview.Counts.Jobs, preview.Counts.Steps, preview.Counts.Facts, preview.Counts.Usage,
 			preview.Counts.Decisions, preview.Counts.Events, preview.Counts.SessionEvents,
 			preview.Counts.ArtifactRefs, preview.Counts.ArtifactBlobs,
@@ -1018,7 +1018,7 @@ func cmdMemoryPurgeWorkspace(args []string) error {
 			preview.Unattributable.NullDecisions, preview.Unattributable.OrphanDecisions,
 			preview.Unattributable.NullEvents, preview.Unattributable.OrphanEvents,
 			preview.Unattributable.EmptyPrefixSessionEvents, preview.Unattributable.OrphanSessionEvents)
-		fmt.Fprintln(os.Stderr, "确认 workspace ID、路径和数量后，添加 -apply 才会永久删除上述可归属数据。用户自行复制的数据库、exports 和外部 backups 不受影响。")
+		fmt.Fprintln(os.Stderr, "该操作仅清理 SQLite 中可归属的数据；Child job-workspaces 执行目录、当前工作区文件、用户自行复制的数据库、exports 和外部 backups 不会删除。不可变 reconciliation 记录会阻止清理。确认范围后添加 -apply 才会执行数据库清理。")
 		return nil
 	}
 
@@ -1031,7 +1031,7 @@ func cmdMemoryPurgeWorkspace(args []string) error {
 		workspaceID, workspacePath, deleted.Jobs, deleted.Steps, deleted.Facts, deleted.Usage,
 		deleted.Decisions, deleted.Events, deleted.SessionEvents, deleted.ArtifactRefs,
 		deleted.ArtifactBlobs, deleted.DelegationPlans, deleted.DelegationTasks)
-	fmt.Fprintln(os.Stderr, "注意：无法归属的数据及用户自行复制的数据库、exports 和外部 backups 未被删除。")
+	fmt.Fprintln(os.Stderr, "注意：这是 SQLite 数据清理，不是完整磁盘擦除；Child job-workspaces 执行目录、当前工作区文件、无法归属的数据及用户自行复制的数据库、exports 和外部 backups 未被删除。")
 	return nil
 }
 
