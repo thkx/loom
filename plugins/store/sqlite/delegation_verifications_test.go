@@ -490,8 +490,10 @@ func TestRecordDelegationVerificationRejectsChangedSecondaryArtifact(t *testing.
 		t.Fatal(err)
 	}
 	// Simulate replacement of a non-primary artifact while the executor runs.
-	if _, err := store.DB.Exec("UPDATE artifact_refs SET sha256=? WHERE id=?",
-		strings.Repeat("a", 64), secondary.ID); err != nil {
+	// Simulate corruption of the stored secondary payload without violating
+	// the immutable artifact reference and blob foreign-key relationship.
+	if _, err := store.DB.Exec("UPDATE artifact_blobs SET payload=? WHERE workspace_id=? AND sha256=?",
+		[]byte("tampered report"), "workspace", secondary.SHA256); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.RecordDelegationVerification(context.Background(), attempt); err == nil {
