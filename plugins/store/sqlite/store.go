@@ -141,9 +141,9 @@ CREATE TABLE IF NOT EXISTS delegation_verification_reconciliations (
   child_job TEXT NOT NULL,
   outcome TEXT NOT NULL CHECK (outcome IN ('side_effects_absent', 'side_effects_present', 'inconclusive')),
   actor TEXT NOT NULL, evidence TEXT NOT NULL, created_at INTEGER NOT NULL,
-  FOREIGN KEY (verification_id) REFERENCES delegation_verifications(id) ON DELETE CASCADE,
+  FOREIGN KEY (verification_id) REFERENCES delegation_verifications(id) ON DELETE RESTRICT,
   FOREIGN KEY (parent_job, tool_call_id, task_id)
-    REFERENCES delegation_tasks(parent_job, tool_call_id, task_id) ON DELETE CASCADE
+    REFERENCES delegation_tasks(parent_job, tool_call_id, task_id) ON DELETE RESTRICT
 );
 CREATE INDEX IF NOT EXISTS idx_delegation_verification_reconciliations_attempt
   ON delegation_verification_reconciliations(verification_id, created_at, id);
