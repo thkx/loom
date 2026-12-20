@@ -50,6 +50,7 @@ type DelegationVerificationTarget struct {
 	ChildJobID     string
 	ExecutionPath  string
 	ArtifactSHA256 string
+	ArtifactPath   string
 	ToolCallID     string
 }
 
@@ -127,7 +128,7 @@ func (s *Store) ResolveDelegationVerificationTarget(
 	}
 	return DelegationVerificationTarget{
 		ChildJobID: artifact.JobID, ExecutionPath: executionPath,
-		ArtifactSHA256: artifact.SHA256, ToolCallID: toolCallID,
+		ArtifactSHA256: artifact.SHA256, ArtifactPath: artifact.SourcePath, ToolCallID: toolCallID,
 	}, nil
 }
 
