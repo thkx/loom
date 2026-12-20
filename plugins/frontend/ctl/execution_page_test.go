@@ -26,7 +26,7 @@ func TestHandleExecutionPageRendersSQLiteExecutionView(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	if err := store.JobStart("page-job", "<inspect & verify>", "workspace-1", t.TempDir()); err != nil {
+	if    err := store.JobStart("page-job", "<inspect & verify>", "workspace-1", t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
 	usage := api.Usage{
@@ -88,7 +88,7 @@ func TestHandleExecutionPageRendersEscapedDurableFinalReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	if err := store.JobStart("report-job", "write a summary", "workspace-1", t.TempDir()); err != nil {
+	if    err := store.JobStart("report-job", "write a summary", "workspace-1", t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
 	want := "Final answer: <script>alert('x')</script> & verified."
@@ -127,7 +127,7 @@ func TestExecutionPageRefreshesOnlyActiveJobs(t *testing.T) {
 				Parent: executionview.Job{ID: "job", Status: tc.status},
 			}}
 			var body strings.Builder
-			if err := executionPageTemplate.Execute(&body, data); err != nil {
+			if  err := executionPageTemplate.Execute(&body, data); err != nil {
 				t.Fatal(err)
 			}
 			gotRefresh := strings.Contains(body.String(), `<meta http-equiv="refresh" content="15">`)
@@ -177,7 +177,7 @@ func TestServeRegistersExecutionPageRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	if err := store.JobStart("page-http", "render through mux", "workspace-1", t.TempDir()); err != nil {
+	if    err := store.JobStart("page-http", "render through mux", "workspace-1", t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -192,7 +192,7 @@ func TestServeRegistersExecutionPageRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
+	if    resp.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200, got %d", resp.StatusCode)
 	}
 	if got := resp.Header.Get("Content-Type"); got != "text/html; charset=utf-8" {
@@ -356,7 +356,7 @@ func TestExecutionPageDoesNotRenderPrivateChildContent(t *testing.T) {
 		}},
 	}
 	var body strings.Builder
-	if err := executionPageTemplate.Execute(&body, executionPageData{View: view}); err != nil {
+	if  err := executionPageTemplate.Execute(&body, executionPageData{View: view}); err != nil {
 		t.Fatal(err)
 	}
 	for _, secret := range secrets {
@@ -444,7 +444,7 @@ func TestExecutionPageRendersIndependentVerificationSummary(t *testing.T) {
 		}},
 	}}
 	var body strings.Builder
-	if err := executionPageTemplate.Execute(&body, data); err != nil {
+	if  err := executionPageTemplate.Execute(&body, data); err != nil {
 		t.Fatal(err)
 	}
 	for _, expected := range []string{"Snapshot-based executor verification", "selected artifact overlaid", "passed", "unknown", "reconcile external side effects", "*local.Executor", "Artifact SHA-256", verification.ArtifactSHA256, verification.StdoutSHA256,
