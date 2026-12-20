@@ -120,10 +120,10 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 	}
 	if a.RunChildVerification != nil || a.RunChildVerificationSet != nil {
 		extraTools["verify_child_artifact"] = &api.Tool{
-			Name: "verify_child_artifact",
+			Name:        "verify_child_artifact",
 			Description: "Journal a verification attempt before executing a declared command in a fresh materialization of the Child Job's immutable source snapshot with the selected artifact set overlaid at their captured paths. Mutable Child workspace changes not included in those artifacts are excluded. The result is bound to the exact artifact manifest and snapshot digest. Interrupted attempts remain unresolved and are never retried automatically. Use refs (1-64 artifact references), a command and argument array (not a shell string). This command may have side effects, runs for at most 10 minutes, and the configured executor's isolation level is recorded honestly. A passing command is evidence, not automatic Parent acceptance.",
-			Schema: `{"type":"object","properties":{"task_id":{"type":"string"},"ref":{"type":"string"},"refs":{"type":"array","items":{"type":"string","maxLength":256},"minItems":1,"maxItems":64},"criterion":{"type":"string"},"command":{"type":"string","maxLength":1024},"args":{"type":"array","items":{"type":"string","maxLength":4096},"maxItems":64}},"required":["task_id","criterion","command"],"additionalProperties":false}`,
-			Idempotent: false, Irreversible: true, DefaultAction: api.Confirm, Declared: true,
+			Schema:      `{"type":"object","properties":{"task_id":{"type":"string"},"ref":{"type":"string"},"refs":{"type":"array","items":{"type":"string","maxLength":256},"minItems":1,"maxItems":64},"criterion":{"type":"string"},"command":{"type":"string","maxLength":1024},"args":{"type":"array","items":{"type":"string","maxLength":4096},"maxItems":64}},"required":["task_id","criterion","command"],"additionalProperties":false}`,
+			Idempotent:  false, Irreversible: true, DefaultAction: api.Confirm, Declared: true,
 			Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
 				var input struct {
 					TaskID    string   `json:"task_id"`
