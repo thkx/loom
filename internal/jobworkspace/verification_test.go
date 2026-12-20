@@ -152,4 +152,32 @@ func TestMaterializeArtifactVerificationRejectsUnsafePathAndDigestMismatch(t *te
 			}
 		})
 	}
+
+	for _, tc := range []struct {
+		name      string
+		artifacts []VerificationArtifact
+	}{
+		{
+			name: "duplicate paths",
+			artifacts: []VerificationArtifact{
+				{Path: "one.txt", Bytes: payload, SHA256: validDigest},
+				{Path: "one.txt", Bytes: payload, SHA256: validDigest},
+			},
+		},
+		{
+			name: "portable aliases",
+			artifacts: []VerificationArtifact{
+				{Path: "one.txt", Bytes: payload, SHA256: validDigest},
+				{Path: "ONE.txt", Bytes: payload, SHA256: validDigest},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, _, _, err := allocator.MaterializeArtifactsVerification(
+				context.Background(), "child-verification", childRoot, "set-"+tc.name, tc.artifacts,
+			); err == nil {
+				t.Fatal("ambiguous artifact set was accepted")
+			}
+		})
+	}
 }
