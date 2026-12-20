@@ -176,7 +176,7 @@ h1{font-size:clamp(25px,4vw,36px);line-height:1.2;margin:8px 0 14px}.muted,.meta
 h2{font-size:17px;margin:0 0 14px}.status{display:inline-block;border:1px solid var(--line);border-radius:99px;padding:3px 10px;font-size:12px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.task{border:1px solid var(--line);border-radius:10px;padding:14px;margin-top:10px}
 .task h3{font-size:15px;margin:0 0 6px}.task p{margin:5px 0}.event{display:grid;grid-template-columns:145px 1fr;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}.event:last-child{border:0}
-ul{padding-left:20px}.issue{color:var(--red)}a{color:var(--accent)}.report{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:0}footer{margin-top:24px;color:var(--muted);font-size:12px}
+ul{padding-left:20px}.issue{color:var(--red)}a{color:var(--accent)}form label{display:block;margin:8px 0 4px;color:var(--muted)}form select,form textarea,form button{font:inherit;color:var(--text);background:#101720;border:1px solid var(--line);border-radius:8px;padding:9px;max-width:100%}form textarea{width:100%;min-height:90px}form button{cursor:pointer;background:#263b58}form button:hover{border-color:var(--accent)}.report{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:0}footer{margin-top:24px;color:var(--muted);font-size:12px}
 @media(max-width:560px){main{padding:22px 14px 48px}.panel{padding:15px}.event{grid-template-columns:1fr;gap:2px}}
 </style>
 </head>
@@ -193,7 +193,7 @@ ul{padding-left:20px}.issue{color:var(--red)}a{color:var(--accent)}.report{white
 <div><div class="muted">Unresolved tool attempts</div><strong>{{len .UnresolvedAttempts}}</strong></div>
 </div></section>
 <section class="panel"><h2>Agents & tasks</h2>
-{{if .Delegations}}{{range .Delegations}}<div class="task"><h3>Delegation · {{.ToolCallID}}</h3><div class="muted">{{.CreatedAt.Format "2006-01-02 15:04:05"}} · {{len .Children}} task(s)</div>
+{{if .Delegations}}{{range .Delegations}}{{$delegation := .}}<div class="task"><h3>Delegation · {{.ToolCallID}}</h3><div class="muted">{{.CreatedAt.Format "2006-01-02 15:04:05"}} · {{len .Children}} task(s)</div>
 {{range .Children}}<div class="task"><h3>{{.Execution.Task.Agent}} · {{.Execution.Task.ID}} <span class="status">{{.Execution.Status}}</span></h3>
 <p class="muted">Job: {{.Execution.ChildJobID}}</p>
 {{if .Job}}<p class="muted">Job status: {{.Job.Status}}</p>{{end}}
@@ -213,7 +213,22 @@ ul{padding-left:20px}.issue{color:var(--red)}a{color:var(--accent)}.report{white
 <p><strong>{{.Outcome}}</strong> · {{.CreatedAt.Format "2006-01-02 15:04:05"}}</p>
 <p class="muted">Operator: {{.Actor}}</p><p>{{.Evidence}}</p>
 {{end}}{{else}}<p class="issue">No manual reconciliation recorded. The execution result remains unknown.</p>{{end}}
-<p class="muted">These assessments do not change the executor status and do not authorize an automatic retry.</p></div>{{end}}
+<p class="muted">These assessments do not change the executor status and do not authorize an automatic retry.</p>
+<form method="post" action="/reconcile" class="task">
+<input type="hidden" name="parent_job_id" value="{{$.Parent.ID}}">
+<input type="hidden" name="tool_call_id" value="{{$delegation.ToolCallID}}">
+<input type="hidden" name="task_id" value="{{.Execution.Task.ID}}">
+<input type="hidden" name="verification_id" value="{{.ID}}">
+<label for="reconcile-outcome-{{.ID}}">Manual assessment</label>
+<select id="reconcile-outcome-{{.ID}}" name="outcome" required>
+<option value="inconclusive">Inconclusive</option>
+<option value="side_effects_absent">No external side effects found</option>
+<option value="side_effects_present">External side effects found</option>
+</select>
+<label for="reconcile-evidence-{{.ID}}">Evidence / checks performed</label>
+<textarea id="reconcile-evidence-{{.ID}}" name="evidence" maxlength="8192" required></textarea>
+<button type="submit">Append reconciliation record</button>
+</form></div>{{end}}
 {{end}}</div>{{end}}
 {{if .Reviews}}<div class="task"><h4>Parent review ledger</h4>{{range .Reviews}}
 <p><strong>{{.Outcome}}</strong> · {{.Criterion}}</p>
