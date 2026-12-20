@@ -143,4 +143,3 @@ func TestMaterializeArtifactVerificationRejectsUnsafePathAndDigestMismatch(t *te
 		})
 	}
 }
-
