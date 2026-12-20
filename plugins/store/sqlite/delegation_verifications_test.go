@@ -163,3 +163,52 @@ func TestRecoverJobMarksUnfinishedVerificationUnknown(t *testing.T) {
 		t.Fatalf("second recovery should not mutate a terminal Parent Job: recovered=%d err=%v", recovered, err)
 	}
 }
+
+
+func TestRecoverJobLeavesCompletedParentVerificationUntouched(t *testing.T) {
+	store := openDelegationStore(t)
+	startDelegationParent(t, store, "parent-completed-verification")
+	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{{
+		ID: "build", Agent: "coder", Objective: "Build the requested change.",
+		AcceptanceCriteria: []string{"go test ./... passes"},
+	}}}
+	if _, err := store.CreateDelegationPlan("parent-completed-verification", "call-completed", plan,
+		map[string]string{"build": "child-completed"}); err != nil {
+		t.Fatal(err)
+	}
+	childID, _, _, err := store.EnsureDelegatedJob("parent-completed-verification", "call-completed", "build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	artifact, err := store.CaptureArtifact(context.Background(), ArtifactCapture{
+		WorkspaceID: "workspace", RefID: "completed-parent-artifact", JobID: childID,
+		SourcePath: "dist/result.txt", FileName: "result.txt",
+		Reader: strings.NewReader("built output"), MaxBytes: 1024,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	attempt := DelegationVerification{
+		ID: "verification-completed-parent", ParentJobID: "parent-completed-verification",
+		ToolCallID: "call-completed", TaskID: "build", ChildJobID: childID,
+		ArtifactRef: artifact.ID, ArtifactSHA256: artifact.SHA256,
+		Criterion: "go test ./... passes", Command: "go", Args: []string{"test", "./..."},
+		Executor: "*local.Executor", StartedAt: time.Now().UTC(),
+	}
+	if _, err := store.StartDelegationVerification(context.Background(), attempt); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.Exec("UPDATE jobs SET status='done' WHERE id=?", "parent-completed-verification"); err != nil {
+		t.Fatal(err)
+	}
+	if recovered, err := store.RecoverJob("parent-completed-verification"); err != nil || recovered != 0 {
+		t.Fatalf("completed Parent Job must not be recovered: recovered=%d err=%v", recovered, err)
+	}
+	rows, err := store.ListDelegationVerifications("parent-completed-verification", "call-completed", "build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].Status != "running" || !rows[0].FinishedAt.IsZero() {
+		t.Fatalf("completed Parent recovery unexpectedly mutated the attempt: %+v", rows)
+	}
+}
