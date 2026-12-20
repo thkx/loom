@@ -134,6 +134,7 @@ func (s *Store) ExecutionDelegations(_ context.Context, parentJobID string) ([]e
 					ID: verification.ID, ParentJobID: verification.ParentJobID, ToolCallID: verification.ToolCallID,
 					TaskID: verification.TaskID, ChildJobID: verification.ChildJobID,
 					ArtifactRef: verification.ArtifactRef, ArtifactSHA256: verification.ArtifactSHA256,
+					ArtifactSetSHA256: verification.ArtifactSetSHA256, ArtifactCount: verification.ArtifactCount,
 					Criterion: verification.Criterion, Command: verification.Command,
 					Executor: verification.Executor, Isolated: verification.Isolated,
 					Status: verification.Status, ExitCode: verification.ExitCode,
@@ -150,7 +151,8 @@ func (s *Store) ExecutionDelegations(_ context.Context, parentJobID string) ([]e
 				invocation.Reviews = append(invocation.Reviews, executionview.Review{
 					ID: review.ID, ParentJobID: review.ParentJobID, ToolCallID: review.ToolCallID,
 					TaskID: review.TaskID, ChildJobID: review.ChildJobID, ArtifactRef: review.ArtifactRef,
-					ArtifactSHA256: review.ArtifactSHA256, Criterion: review.Criterion,
+					ArtifactSHA256: review.ArtifactSHA256, VerificationID: review.VerificationID,
+					ArtifactSetSHA256: review.ArtifactSetSHA256, Criterion: review.Criterion,
 					Outcome: review.Outcome, Evidence: review.Evidence, CreatedAt: review.CreatedAt,
 				})
 			}
