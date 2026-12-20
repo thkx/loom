@@ -13,7 +13,6 @@ import (
 	"strings"
 
 	"github.com/thkx/loom/internal/workspacesnapshot"
-	"github.com/thkx/loom/plugins/store/sqlite"
 )
 
 // MaterializeArtifactVerification creates a fresh, private verification tree
