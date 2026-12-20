@@ -442,7 +442,6 @@ func TestExecutionPageRendersIndependentVerificationSummary(t *testing.T) {
 	}
 }
 
-
 func TestPublicExecutionViewLimitsVerificationDetails(t *testing.T) {
 	view := executionview.View{
 		Parent: executionview.Job{ID: "parent", Status: "done"},
