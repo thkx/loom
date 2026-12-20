@@ -18,12 +18,12 @@ import (
 
 // Job is the durable, non-secret execution metadata needed by the view.
 type Job struct {
-	ID     string     `json:"id"`
-	Task   string     `json:"task"`
-	Agent  string     `json:"agent,omitempty"`
+	ID    string     `json:"id"`
+	Task  string     `json:"task"`
+	Agent string     `json:"agent,omitempty"`
 	Status string     `json:"status"`
-	Spent  float64    `json:"spent"`
-	Error  string     `json:"error,omitempty"`
+	Spent float64    `json:"spent"`
+	Error string     `json:"error,omitempty"`
 	Report string     `json:"-"` // Final parent result; rendered only by the authenticated local UI.
 	StartedAt time.Time  `json:"started_at"`
 	EndedAt   *time.Time `json:"ended_at,omitempty"`
@@ -31,18 +31,18 @@ type Job struct {
 
 // Review is one immutable Parent decision bound to a Child artifact digest.
 type Review struct {
-	ID             string    `json:"id"`
-	ParentJobID    string    `json:"parent_job_id"`
-	ToolCallID     string    `json:"tool_call_id"`
-	TaskID         string    `json:"task_id"`
-	ChildJobID     string    `json:"child_job_id"`
-	ArtifactRef    string    `json:"artifact_ref"`
+	ID          string    `json:"id"`
+	ParentJobID string    `json:"parent_job_id"`
+	ToolCallID  string    `json:"tool_call_id"`
+	TaskID      string    `json:"task_id"`
+	ChildJobID  string    `json:"child_job_id"`
+	ArtifactRef string    `json:"artifact_ref"`
 	ArtifactSHA256 string    `json:"artifact_sha256"`
 	VerificationID string    `json:"verification_id,omitempty"`
 	ArtifactSetSHA256 string    `json:"artifact_set_sha256,omitempty"`
 	Criterion string    `json:"criterion"`
-	Outcome   string    `json:"outcome"`
-	Evidence  string    `json:"evidence"`
+	Outcome  string    `json:"outcome"`
+	Evidence string    `json:"evidence"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -57,24 +57,24 @@ type VerificationArtifactRef struct {
 // Child Agent claim or Parent-authored review. Raw command output is not exposed
 // through the read-only execution view; its digests remain auditable.
 type Verification struct {
-	ID             string    `json:"id"`
-	ParentJobID    string    `json:"parent_job_id"`
-	ToolCallID     string    `json:"tool_call_id"`
-	TaskID         string    `json:"task_id"`
-	ChildJobID     string    `json:"child_job_id"`
-	ArtifactRef    string    `json:"artifact_ref"`
+	ID          string    `json:"id"`
+	ParentJobID string    `json:"parent_job_id"`
+	ToolCallID  string    `json:"tool_call_id"`
+	TaskID      string    `json:"task_id"`
+	ChildJobID  string    `json:"child_job_id"`
+	ArtifactRef string    `json:"artifact_ref"`
 	ArtifactSHA256 string    `json:"artifact_sha256"`
 	ArtifactSetSHA256 string    `json:"artifact_set_sha256,omitempty"`
 	ArtifactCount int       `json:"artifact_count"`
-	ArtifactRefs  []VerificationArtifactRef `json:"-"`
-	Criterion     string    `json:"criterion"`
-	Command       string    `json:"command"`
-	Executor      string    `json:"executor"`
-	Isolated      bool      `json:"isolated"`
-	Status        string    `json:"status"`
-	ExitCode      int       `json:"exit_code"`
-	StdoutSHA256  string    `json:"stdout_sha256"`
-	StderrSHA256  string    `json:"stderr_sha256"`
+	ArtifactRefs []VerificationArtifactRef `json:"-"`
+	Criterion    string    `json:"criterion"`
+	Command      string    `json:"command"`
+	Executor     string    `json:"executor"`
+	Isolated     bool      `json:"isolated"`
+	Status       string    `json:"status"`
+	ExitCode     int       `json:"exit_code"`
+	StdoutSHA256 string    `json:"stdout_sha256"`
+	StderrSHA256 string    `json:"stderr_sha256"`
 	StdoutTruncated bool      `json:"stdout_truncated"`
 	StderrTruncated bool      `json:"stderr_truncated"`
 	StartedAt  time.Time `json:"started_at"`
@@ -86,10 +86,10 @@ type Invocation struct {
 	ParentJobID string                 `json:"parent_job_id"`
 	ToolCallID  string                 `json:"tool_call_id"`
 	PlanVersion int                    `json:"plan_version"`
-	TaskCount   int                    `json:"task_count"`
-	CreatedAt   time.Time              `json:"created_at"`
-	Executions  []delegation.Execution `json:"executions"`
-	Reviews     []Review               `json:"reviews,omitempty"`
+	TaskCount  int                    `json:"task_count"`
+	CreatedAt  time.Time              `json:"created_at"`
+	Executions []delegation.Execution `json:"executions"`
+	Reviews    []Review               `json:"reviews,omitempty"`
 	Verifications []Verification         `json:"verifications,omitempty"`
 }
 
@@ -103,17 +103,17 @@ type Store interface {
 // model content are intentionally not copied into the projection.
 type Event struct {
 	SessionID string               `json:"session_id"`
-	TraceID   string               `json:"trace_id,omitempty"`
-	SpanID    string               `json:"span_id,omitempty"`
-	Seq       int                  `json:"seq"`
-	Kind      api.SessionEventKind `json:"kind"`
-	Time      time.Time            `json:"time"`
+	TraceID string               `json:"trace_id,omitempty"`
+	SpanID  string               `json:"span_id,omitempty"`
+	Seq     int                  `json:"seq"`
+	Kind    api.SessionEventKind `json:"kind"`
+	Time    time.Time            `json:"time"`
 	ToolCallID string               `json:"tool_call_id,omitempty"`
-	ToolName  string               `json:"tool_name,omitempty"`
-	Executed  *bool                `json:"executed,omitempty"`
+	ToolName string               `json:"tool_name,omitempty"`
+	Executed *bool                `json:"executed,omitempty"`
 	Completed *bool                `json:"completed,omitempty"`
-	Summary   string               `json:"summary"`
-	Usage     api.Usage            `json:"usage,omitempty"`
+	Summary string               `json:"summary"`
+	Usage   api.Usage            `json:"usage,omitempty"`
 }
 
 // Child combines a delegated execution record with its durable Job and event history.
@@ -126,10 +126,10 @@ type UnresolvedToolAttempt struct {
 }
 
 type Child struct {
-	Execution     delegation.Execution    `json:"execution"`
-	Job           *Job                    `json:"job,omitempty"`
-	Events        []Event                 `json:"events"`
-	Reviews       []Review                `json:"reviews,omitempty"`
+	Execution delegation.Execution    `json:"execution"`
+	Job       *Job                    `json:"job,omitempty"`
+	Events    []Event                 `json:"events"`
+	Reviews   []Review                `json:"reviews,omitempty"`
 	Verifications []Verification          `json:"verifications,omitempty"`
 	UnresolvedAttempts []UnresolvedToolAttempt `json:"unresolved_tool_attempts,omitempty"`
 }
@@ -138,8 +138,8 @@ type Child struct {
 type Delegation struct {
 	ToolCallID string    `json:"tool_call_id"`
 	CreatedAt time.Time `json:"created_at"`
-	EventSeq  *int      `json:"event_seq,omitempty"`
-	Children  []Child   `json:"children"`
+	EventSeq *int      `json:"event_seq,omitempty"`
+	Children []Child   `json:"children"`
 }
 
 // View is rebuilt from existing durable records on every read.
@@ -465,8 +465,8 @@ func summarizeEvent(event api.SessionEvent) (Event, error) {
 		out.Summary = "tool execution attempt started"
 	case api.EventToolCall:
 		var payload struct {
-			ID       string `json:"id"`
-			Name     string `json:"name"`
+			ID   string `json:"id"`
+			Name string `json:"name"`
 			Executed bool   `json:"executed"`
 			Completed bool   `json:"completed"`
 			Action   string `json:"action"`
