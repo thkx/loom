@@ -177,6 +177,10 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	if err := ensureDelegationVerificationRunningStatus(db); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if err := ensureStepInputColumn(db); err != nil {
 		db.Close()
 		return nil, err
