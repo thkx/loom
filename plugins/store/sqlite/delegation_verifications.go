@@ -401,6 +401,23 @@ func (s *Store) RecordDelegationVerification(ctx context.Context, run Delegation
 		if currentArtifactSHA != artifact.SHA256 || currentArtifactJob != run.ChildJobID || currentArtifactPath != artifact.SourcePath {
 			return DelegationVerification{}, fmt.Errorf("verification artifact %s identity changed during execution", artifact.Ref)
 		}
+		// Artifact refs are immutable, but the blob payload can still be
+		// corrupted independently (for example by storage damage). Verify the
+		// bytes for every member, not only the primary artifact.
+		var blobSize int64
+		var payload []byte
+		if err := tx.QueryRowContext(ctx, `SELECT size,substr(payload,1,8388609) FROM artifact_blobs
+			WHERE workspace_id=(SELECT workspace_id FROM jobs WHERE id=?) AND sha256=?`,
+			run.ParentJobID, artifact.SHA256).Scan(&blobSize, &payload); err != nil {
+			return DelegationVerification{}, fmt.Errorf("read verification artifact %s blob: %w", artifact.Ref, err)
+		}
+		if blobSize < 0 || blobSize > 8<<20 || int64(len(payload)) != blobSize {
+			return DelegationVerification{}, fmt.Errorf("verification artifact %s blob exceeds the capture bound or has an invalid size", artifact.Ref)
+		}
+		blobHash := sha256.Sum256(payload)
+		if hex.EncodeToString(blobHash[:]) != artifact.SHA256 {
+			return DelegationVerification{}, fmt.Errorf("verification artifact %s blob digest does not match its immutable reference", artifact.Ref)
+		}
 	}
 	result, err := tx.ExecContext(ctx, `UPDATE delegation_verifications SET
 		status=?,exit_code=?,stdout=?,stderr=?,stdout_sha256=?,stderr_sha256=?,
