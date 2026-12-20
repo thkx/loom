@@ -35,8 +35,10 @@ type executionDelegationResponse struct {
 }
 
 type executionVerificationResponse struct {
-	ID              string    `json:"id"`
-	ArtifactSHA256  string    `json:"artifact_sha256"`
+	ID                string    `json:"id"`
+	ArtifactSHA256    string    `json:"artifact_sha256"`
+	ArtifactSetSHA256 string    `json:"artifact_set_sha256,omitempty"`
+	ArtifactCount     int       `json:"artifact_count"`
 	Command         string    `json:"command"`
 	Executor        string    `json:"executor"`
 	Isolated        bool      `json:"isolated"`
@@ -48,6 +50,16 @@ type executionVerificationResponse struct {
 	StderrTruncated bool      `json:"stderr_truncated"`
 	StartedAt       time.Time `json:"started_at"`
 	FinishedAt      time.Time `json:"finished_at"`
+}
+
+type executionReviewResponse struct {
+	ID                string    `json:"id"`
+	ArtifactSHA256    string    `json:"artifact_sha256"`
+	VerificationID    string    `json:"verification_id,omitempty"`
+	ArtifactSetSHA256 string    `json:"artifact_set_sha256,omitempty"`
+	Criterion         string    `json:"criterion"`
+	Outcome           string    `json:"outcome"`
+	CreatedAt         time.Time `json:"created_at"`
 }
 
 type executionChildResponse struct {
@@ -63,6 +75,7 @@ type executionChildResponse struct {
 	Events             []executionview.Event                 `json:"events"`
 	UnresolvedAttempts []executionview.UnresolvedToolAttempt `json:"unresolved_tool_attempts,omitempty"`
 	Verifications      []executionVerificationResponse       `json:"verifications,omitempty"`
+	Reviews            []executionReviewResponse              `json:"reviews,omitempty"`
 }
 
 func publicExecutionJob(job executionview.Job) executionJobResponse {
@@ -99,15 +112,24 @@ func toExecutionViewResponse(view executionview.View) executionViewResponse {
 				Events:             child.Events,
 				UnresolvedAttempts: child.UnresolvedAttempts,
 				Verifications:      make([]executionVerificationResponse, 0, len(child.Verifications)),
+				Reviews:            make([]executionReviewResponse, 0, len(child.Reviews)),
 			}
 			for _, verification := range child.Verifications {
 				publicChild.Verifications = append(publicChild.Verifications, executionVerificationResponse{
 					ID: verification.ID, ArtifactSHA256: verification.ArtifactSHA256,
+					ArtifactSetSHA256: verification.ArtifactSetSHA256, ArtifactCount: verification.ArtifactCount,
 					Command: verification.Command, Executor: verification.Executor, Isolated: verification.Isolated,
 					Status: verification.Status, ExitCode: verification.ExitCode,
 					StdoutSHA256: verification.StdoutSHA256, StderrSHA256: verification.StderrSHA256,
 					StdoutTruncated: verification.StdoutTruncated, StderrTruncated: verification.StderrTruncated,
 					StartedAt: verification.StartedAt, FinishedAt: verification.FinishedAt,
+				})
+			}
+			for _, review := range child.Reviews {
+				publicChild.Reviews = append(publicChild.Reviews, executionReviewResponse{
+					ID: review.ID, ArtifactSHA256: review.ArtifactSHA256,
+					VerificationID: review.VerificationID, ArtifactSetSHA256: review.ArtifactSetSHA256,
+					Criterion: review.Criterion, Outcome: review.Outcome, CreatedAt: review.CreatedAt,
 				})
 			}
 			if child.Execution.Report != nil {
