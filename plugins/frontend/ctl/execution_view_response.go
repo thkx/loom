@@ -19,8 +19,8 @@ type executionViewResponse struct {
 }
 
 type executionJobResponse struct {
-	ID     string     `json:"id"`
-	Agent  string     `json:"agent,omitempty"`
+	ID    string     `json:"id"`
+	Agent string     `json:"agent,omitempty"`
 	Status string     `json:"status"`
 	Spent  float64    `json:"spent"`
 	StartedAt time.Time  `json:"started_at"`
@@ -30,8 +30,8 @@ type executionJobResponse struct {
 type executionDelegationResponse struct {
 	ToolCallID string                   `json:"tool_call_id"`
 	CreatedAt time.Time                `json:"created_at"`
-	EventSeq  *int                     `json:"event_seq,omitempty"`
-	Children  []executionChildResponse `json:"children"`
+	EventSeq *int                     `json:"event_seq,omitempty"`
+	Children []executionChildResponse `json:"children"`
 }
 
 type executionVerificationResponse struct {
@@ -39,13 +39,13 @@ type executionVerificationResponse struct {
 	ArtifactSHA256 string    `json:"artifact_sha256"`
 	ArtifactSetSHA256 string    `json:"artifact_set_sha256,omitempty"`
 	ArtifactCount int       `json:"artifact_count"`
-	Command       string    `json:"command"`
-	Executor      string    `json:"executor"`
-	Isolated      bool      `json:"isolated"`
-	Status        string    `json:"status"`
-	ExitCode      int       `json:"exit_code"`
-	StdoutSHA256  string    `json:"stdout_sha256"`
-	StderrSHA256  string    `json:"stderr_sha256"`
+	Command      string    `json:"command"`
+	Executor     string    `json:"executor"`
+	Isolated     bool      `json:"isolated"`
+	Status       string    `json:"status"`
+	ExitCode     int       `json:"exit_code"`
+	StdoutSHA256 string    `json:"stdout_sha256"`
+	StderrSHA256 string    `json:"stderr_sha256"`
 	StdoutTruncated bool      `json:"stdout_truncated"`
 	StderrTruncated bool      `json:"stderr_truncated"`
 	StartedAt  time.Time `json:"started_at"`
@@ -63,16 +63,16 @@ type executionReviewResponse struct {
 }
 
 type executionChildResponse struct {
-	TaskID       string                                `json:"task_id"`
-	Agent        string                                `json:"agent"`
-	DependsOn    []string                              `json:"depends_on,omitempty"`
-	ChildJobID   string                                `json:"child_job_id"`
-	Status       delegation.ExecutionStatus            `json:"status"`
-	CreatedAt    time.Time                             `json:"created_at"`
-	UpdatedAt    time.Time                             `json:"updated_at"`
+	TaskID     string                                `json:"task_id"`
+	Agent      string                                `json:"agent"`
+	DependsOn  []string                              `json:"depends_on,omitempty"`
+	ChildJobID string                                `json:"child_job_id"`
+	Status     delegation.ExecutionStatus            `json:"status"`
+	CreatedAt  time.Time                             `json:"created_at"`
+	UpdatedAt  time.Time                             `json:"updated_at"`
 	ReportStatus delegation.ReportStatus               `json:"report_status,omitempty"`
-	Job          *executionJobResponse                 `json:"job,omitempty"`
-	Events       []executionview.Event                 `json:"events"`
+	Job    *executionJobResponse                 `json:"job,omitempty"`
+	Events []executionview.Event                 `json:"events"`
 	UnresolvedAttempts []executionview.UnresolvedToolAttempt `json:"unresolved_tool_attempts,omitempty"`
 	Verifications []executionVerificationResponse       `json:"verifications,omitempty"`
 	Reviews       []executionReviewResponse              `json:"reviews,omitempty"`
