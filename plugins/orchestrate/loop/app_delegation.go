@@ -126,32 +126,48 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 			Idempotent: false, Irreversible: true, DefaultAction: api.Confirm, Declared: true,
 			Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
 				var input struct {
-					TaskID string `json:"task_id"`
-					Ref string `json:"ref"`
-					Refs []string `json:"refs"`
-					Criterion string `json:"criterion"`
-					Command string `json:"command"`
-					Args []string `json:"args"`
+					TaskID    string   `json:"task_id"`
+					Ref       string   `json:"ref"`
+					Refs      []string `json:"refs"`
+					Criterion string   `json:"criterion"`
+					Command   string   `json:"command"`
+					Args      []string `json:"args"`
 				}
-				if err := json.Unmarshal(args, &input); err != nil { return "", err }
+				if err := json.Unmarshal(args, &input); err != nil {
+					return "", err
+				}
 				refs := append([]string(nil), input.Refs...)
-				if len(refs) == 0 && strings.TrimSpace(input.Ref) != "" { refs = []string{input.Ref} }
+				if len(refs) == 0 && strings.TrimSpace(input.Ref) != "" {
+					refs = []string{input.Ref}
+				}
 				if strings.TrimSpace(input.TaskID) == "" || len(refs) == 0 || len(refs) > 64 ||
 					strings.TrimSpace(input.Criterion) == "" || strings.TrimSpace(input.Command) == "" {
 					return "", fmt.Errorf("task_id, 1-64 artifact refs, criterion, and command are required")
 				}
 				seen := make(map[string]struct{}, len(refs))
 				for _, ref := range refs {
-					if strings.TrimSpace(ref) == "" || len(ref) > 256 { return "", fmt.Errorf("artifact references must be non-empty and at most 256 bytes") }
-					if _, ok := seen[ref]; ok { return "", fmt.Errorf("artifact reference set contains a duplicate ref") }
+					if strings.TrimSpace(ref) == "" || len(ref) > 256 {
+						return "", fmt.Errorf("artifact references must be non-empty and at most 256 bytes")
+					}
+					if _, ok := seen[ref]; ok {
+						return "", fmt.Errorf("artifact reference set contains a duplicate ref")
+					}
 					seen[ref] = struct{}{}
 				}
-				if len(input.Command) > 1024 || len(input.Args) > 64 { return "", fmt.Errorf("verification command or argument count exceeds the supported limit") }
-				for _, arg := range input.Args { if len(arg) > 4096 { return "", fmt.Errorf("verification command argument exceeds 4096 bytes") } }
+				if len(input.Command) > 1024 || len(input.Args) > 64 {
+					return "", fmt.Errorf("verification command or argument count exceeds the supported limit")
+				}
+				for _, arg := range input.Args {
+					if len(arg) > 4096 {
+						return "", fmt.Errorf("verification command argument exceeds 4096 bytes")
+					}
+				}
 				if a.RunChildVerificationSet != nil {
 					return a.RunChildVerificationSet(ctx, input.TaskID, refs, input.Criterion, strings.TrimSpace(input.Command), input.Args)
 				}
-				if len(refs) != 1 { return "", fmt.Errorf("this verifier supports one artifact; configure the artifact-set verifier for multiple refs") }
+				if len(refs) != 1 {
+					return "", fmt.Errorf("this verifier supports one artifact; configure the artifact-set verifier for multiple refs")
+				}
 				return a.RunChildVerification(ctx, input.TaskID, refs[0], input.Criterion, strings.TrimSpace(input.Command), input.Args)
 			},
 		}
