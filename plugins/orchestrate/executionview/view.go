@@ -89,7 +89,7 @@ type Verification struct {
 	StderrTruncated   bool                      `json:"stderr_truncated"`
 	StartedAt         time.Time                 `json:"started_at"`
 	FinishedAt        time.Time                 `json:"finished_at"`
-	Reconciliations    []Reconciliation          `json:"-"`
+	Reconciliations   []Reconciliation          `json:"-"`
 }
 
 // Invocation is one persisted delegate_tasks tool invocation.
