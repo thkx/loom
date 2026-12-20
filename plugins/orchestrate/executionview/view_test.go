@@ -65,7 +65,12 @@ func TestBuildReconstructsMultipleDelegationsInParentEventOrder(t *testing.T) {
 		{ParentJobID: "parent", ToolCallID: "call-first", PlanVersion: delegation.ContractVersion, TaskCount: 1, CreatedAt: time.Unix(11, 0),
 			Executions: []delegation.Execution{{ParentJobID: "parent", ToolCallID: "call-first", Task: plan("a", "researcher", "research"), ChildJobID: "child-a", Status: delegation.ExecutionCompleted,
 				Report: &delegation.Report{Version: delegation.ContractVersion, TaskID: "a", Agent: "researcher", Status: delegation.ReportCompleted, Summary: "research complete"}}},
-			Reviews: []Review{{ID: "review-1", ParentJobID: "parent", ToolCallID: "call-first", TaskID: "a", ChildJobID: "child-a", ArtifactRef: "artifact-1", ArtifactSHA256: strings.Repeat("a", 64), Criterion: "tests pass", Outcome: "accepted", Evidence: "verified by parent"}}},
+			Reviews: []Review{{ID: "review-1", ParentJobID: "parent", ToolCallID: "call-first", TaskID: "a", ChildJobID: "child-a", ArtifactRef: "artifact-1", ArtifactSHA256: strings.Repeat("a", 64), Criterion: "tests pass", Outcome: "accepted", Evidence: "verified by parent"}},
+			Verifications: []Verification{{ID: "verification-1", ParentJobID: "parent", ToolCallID: "call-first", TaskID: "a", ChildJobID: "child-a",
+				ArtifactRef: "artifact-1", ArtifactSHA256: strings.Repeat("b", 64), Criterion: "tests pass", Command: "go", Args: []string{"test", "./..."},
+				Executor: "*local.Executor", Isolated: false, Status: "passed", ExitCode: 0,
+				StdoutSHA256: strings.Repeat("c", 64), StderrSHA256: strings.Repeat("d", 64),
+				StartedAt: time.Unix(12, 0), FinishedAt: time.Unix(13, 0)}}},
 	}
 	log := memoryLog{
 		"parent": {
@@ -97,6 +102,10 @@ func TestBuildReconstructsMultipleDelegationsInParentEventOrder(t *testing.T) {
 	}
 	if got := view.Delegations[0].Children[0].Reviews; len(got) != 1 || got[0].ID != "review-1" || got[0].Outcome != "accepted" {
 		t.Fatalf("durable Child review missing from execution projection: %#v", got)
+	}
+	if got := view.Delegations[0].Children[0].Verifications; len(got) != 1 || got[0].ID != "verification-1" ||
+		got[0].Status != "passed" || got[0].Isolated || got[0].ArtifactSHA256 != strings.Repeat("b", 64) {
+		t.Fatalf("executor verification missing from execution projection: %#v", got)
 	}
 	if len(view.Events) != 5 || len(view.Delegations[1].Children[0].Events) != 0 {
 		t.Fatalf("event history was not reconstructed")
