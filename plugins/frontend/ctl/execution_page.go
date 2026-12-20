@@ -199,7 +199,7 @@ ul{padding-left:20px}.issue{color:var(--red)}a{color:var(--accent)}.report{white
 {{if .Job}}<p class="muted">Job status: {{.Job.Status}}</p>{{end}}
 {{if .Execution.Task.DependsOn}}<p class="muted">Depends on: {{join .Execution.Task.DependsOn ", "}}</p>{{end}}
 {{if .Execution.Report}}<p class="muted">Report: {{.Execution.Report.Status}}</p>{{end}}
-{{if .Verifications}}<div class="task"><h4>Executor verification</h4>{{range .Verifications}}
+{{if .Verifications}}<div class="task"><h4>Snapshot-based executor verification</h4><p class="muted">Runs against the Child's immutable source snapshot with the selected artifact overlaid at its captured path. Other mutable Child workspace changes are excluded.</p>{{range .Verifications}}
 <p><strong>{{.Status}}</strong> · {{.Command}}{{if and (ne .Status "running") (ne .Status "unknown")}} · exit {{.ExitCode}}{{end}}</p>
 {{if eq .Status "running"}}<p class="issue">Execution started, but no terminal result was committed. It may still be running; do not retry automatically.</p>{{end}}
 {{if eq .Status "unknown"}}<p class="issue">The parent Job was recovered after a process restart. The command outcome is unknown; reconcile external side effects before any retry.</p>{{end}}
