@@ -109,3 +109,57 @@ func TestResolveDelegationVerificationRejectsUndeclaredCriterion(t *testing.T) {
 		t.Fatal("verification unexpectedly accepted an undeclared criterion")
 	}
 }
+
+func TestRecoverJobMarksUnfinishedVerificationUnknown(t *testing.T) {
+	store := openDelegationStore(t)
+	startDelegationParent(t, store, "parent-interrupted-verification")
+	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{{
+		ID: "build", Agent: "coder", Objective: "Build the requested change.",
+		AcceptanceCriteria: []string{"go test ./... passes"},
+	}}}
+	if _, err := store.CreateDelegationPlan("parent-interrupted-verification", "call-interrupted", plan,
+		map[string]string{"build": "child-interrupted"}); err != nil {
+		t.Fatal(err)
+	}
+	childID, _, _, err := store.EnsureDelegatedJob("parent-interrupted-verification", "call-interrupted", "build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	childRoot := filepath.Join(t.TempDir(), "child")
+	if err := store.SetJobExecutionPath(childID, childRoot); err != nil {
+		t.Fatal(err)
+	}
+	artifact, err := store.CaptureArtifact(context.Background(), ArtifactCapture{
+		WorkspaceID: "workspace", RefID: "interrupted-artifact", JobID: childID,
+		SourcePath: "dist/result.txt", FileName: "result.txt",
+		Reader: strings.NewReader("built output"), MaxBytes: 1024,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now().UTC()
+	attempt := DelegationVerification{
+		ID: "verification-interrupted", ParentJobID: "parent-interrupted-verification",
+		ToolCallID: "call-interrupted", TaskID: "build", ChildJobID: childID,
+		ArtifactRef: artifact.ID, ArtifactSHA256: artifact.SHA256,
+		Criterion: "go test ./... passes", Command: "go", Args: []string{"test", "./..."},
+		Executor: "*local.Executor", StartedAt: started,
+	}
+	if _, err := store.StartDelegationVerification(context.Background(), attempt); err != nil {
+		t.Fatal(err)
+	}
+	if recovered, err := store.RecoverJob("parent-interrupted-verification"); err != nil || recovered != 1 {
+		t.Fatalf("recover Parent Job: recovered=%d err=%v", recovered, err)
+	}
+	rows, err := store.ListDelegationVerifications("parent-interrupted-verification", "call-interrupted", "build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].Status != "unknown" || rows[0].FinishedAt.IsZero() ||
+		!strings.Contains(rows[0].Error, "process restarted") {
+		t.Fatalf("interrupted verification was not reconciled to unknown: %+v", rows)
+	}
+	if recovered, err := store.RecoverJob("parent-interrupted-verification"); err != nil || recovered != 0 {
+		t.Fatalf("second recovery should not mutate a terminal Parent Job: recovered=%d err=%v", recovered, err)
+	}
+}
