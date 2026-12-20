@@ -2,6 +2,8 @@ package sqlite
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +25,14 @@ func TestApplyWorkspacePurgeDeletesOnlyProvenWorkspaceData(t *testing.T) {
 		if err := s.JobStart(job.id, "task", job.workspace, "/workspace/"+job.id); err != nil {
 			t.Fatal(err)
 		}
+	}
+	childExecutionPath := filepath.Join(t.TempDir(), "child-execution")
+	if err := os.Mkdir(childExecutionPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	childSnapshot := snapshotFixture("job-owned", childExecutionPath)
+	if err := s.AssignJobWorkspaceSnapshot(childSnapshot); err != nil {
+		t.Fatalf("assign Child workspace snapshot: %v", err)
 	}
 	if err := s.SaveStep("job-owned", "step-1", "agent", "", "done", "", "", nil); err != nil {
 		t.Fatal(err)
@@ -98,7 +108,7 @@ func TestApplyWorkspacePurgeDeletesOnlyProvenWorkspaceData(t *testing.T) {
 	}
 	want := WorkspacePurgeCounts{
 		Jobs: 1, Steps: 1, Facts: 1, Usage: 1, Decisions: 1,
-		Events: 1, SessionEvents: 1, DAGPlans: 1, DAGStepGenerations: 1, ArtifactRefs: 2, ArtifactBlobs: 1,
+		Events: 1, SessionEvents: 1, DAGPlans: 1, DAGStepGenerations: 1, ArtifactRefs: 2, ArtifactBlobs: 1, WorkspaceSnapshots: 1,
 	}
 	if got != want {
 		t.Fatalf("purge counts = %+v, want %+v", got, want)
@@ -116,6 +126,7 @@ func TestApplyWorkspacePurgeDeletesOnlyProvenWorkspaceData(t *testing.T) {
 		"session_events":  "SELECT COUNT(*) FROM session_events WHERE id='owned-event'",
 		"artifact_refs":   "SELECT COUNT(*) FROM artifact_refs WHERE workspace_id='ws-owned'",
 		"artifact_blobs":  "SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id='ws-owned'",
+		"workspace snapshots": "SELECT COUNT(*) FROM job_workspace_snapshots WHERE job_id='job-owned'",
 	} {
 		var count int
 		if err := s.DB.QueryRow(query).Scan(&count); err != nil {
@@ -155,6 +166,9 @@ func TestApplyWorkspacePurgeDeletesOnlyProvenWorkspaceData(t *testing.T) {
 		if count != 1 {
 			t.Errorf("%s was not preserved: count=%d", table, count)
 		}
+	}
+	if _, err := os.Stat(childExecutionPath); err != nil {
+		t.Fatalf("database purge unexpectedly removed Child execution directory: %v", err)
 	}
 	hits, err := s.SearchEvents(ctx, "ws-owned", "workspace-private-needle", 10)
 	if err != nil {
