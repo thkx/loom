@@ -13,20 +13,20 @@ import (
 type executionTimelineEntry struct {
 	Agent     string
 	SessionID string
-	Seq  int
-	Time time.Time
-	Summary string
+	Seq       int
+	Time      time.Time
+	Summary   string
 }
 
 type executionUsage struct {
-	Calls      int
-	Prompt     int
-	Completion int
-	CacheHit   int
-	CacheMiss  int
-	Reasoning  int
-	TokensAvailable bool
-	CacheAvailable  bool
+	Calls              int
+	Prompt             int
+	Completion         int
+	CacheHit           int
+	CacheMiss          int
+	Reasoning          int
+	TokensAvailable    bool
+	CacheAvailable     bool
 	ReasoningAvailable bool
 }
 
@@ -37,8 +37,8 @@ type executionAgentUsage struct {
 
 type executionPageData struct {
 	executionview.View
-	Timeline []executionTimelineEntry
-	Usage    executionUsage
+	Timeline   []executionTimelineEntry
+	Usage      executionUsage
 	AgentUsage []executionAgentUsage
 }
 
