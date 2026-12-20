@@ -502,7 +502,18 @@ func TestHandleReconciliationPersistsThroughHTTPAndStoreReopen(t *testing.T) {
 		t.Fatalf("verification must be unknown before operator reconciliation: rows=%+v err=%v", before, err)
 	}
 
-	s := &Server{App: &loop.App{Store: store}}
+	s := &Server{App: &loop.App{Store: store}, Addr: "127.0.0.1:0"}
+	listener, err := s.Listen()
+	if err != nil {
+		store.Close()
+		t.Fatalf("listen for reconciliation HTTP integration: %v", err)
+	}
+	serveDone := make(chan error, 1)
+	go func() { serveDone <- s.Serve(listener) }()
+	defer func() {
+		_ = listener.Close()
+		<-serveDone
+	}()
 	body := url.Values{
 		"parent_job_id":   {"parent-http-reconcile"},
 		"verification_id": {"verification-http-reconcile"},
@@ -511,11 +522,28 @@ func TestHandleReconciliationPersistsThroughHTTPAndStoreReopen(t *testing.T) {
 		"outcome":         {"side_effects_absent"},
 		"evidence":        {"Checked the external system; no side effects were found."},
 	}
-	w := httptest.NewRecorder()
-	s.handleReconciliation(w, reconciliationRequest(body))
-	if w.Code != http.StatusSeeOther {
+	request, err := http.NewRequest(http.MethodPost,
+		"http://"+listener.Addr().String()+"/reconcile", strings.NewReader(body.Encode()))
+	if err != nil {
 		store.Close()
-		t.Fatalf("HTTP reconciliation returned %d: %s", w.Code, w.Body.String())
+		t.Fatalf("create reconciliation HTTP request: %v", err)
+	}
+	request.Header.Set("Origin", "http://"+listener.Addr().String())
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	response, err := client.Do(request)
+	if err != nil {
+		store.Close()
+		t.Fatalf("send reconciliation HTTP request: %v", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusSeeOther {
+		store.Close()
+		t.Fatalf("HTTP reconciliation returned %d", response.StatusCode)
+	}
+	if got, want := response.Header.Get("Location"), "/ui/execution?job=parent-http-reconcile"; got != want {
+		store.Close()
+		t.Fatalf("unexpected reconciliation redirect %q, want %q", got, want)
 	}
 	records, err := store.ListDelegationVerificationReconciliations(
 		"parent-http-reconcile", "call-http-reconcile", "build")
