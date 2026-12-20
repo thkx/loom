@@ -374,3 +374,21 @@ Confirmed invariants:
 - Reconciliation is intentionally an append-only assessment history, not a mutable resolved flag. Multiple assessments do not rewrite the executor fact, authorize retries, or authorize snapshot cleanup.
 
 No deterministic defect was found in these inspected invariants, so this review adds no runtime code. It is not a claim that the whole P3 phase is complete. Remaining P3 acceptance is live external-provider Parent -> Child -> Parent behavior and quality validation. The current local tests and CI establish local durability, snapshot identity, process recovery, and isolation behavior only.
+
+
+## P3 Child verification -> Parent review integration checkpoint (2026-12-20)
+
+The current code head before this documentation checkpoint is `da621b43fbbfb38df423846f03c2f2ee2643f7e3` on `integration/runtime-artifact-v1-stack` (PR #126, Draft/Open/unmerged; base `test/executor-host-runtime-acceptance`).
+
+The exact-head PR-triggered automation completed successfully:
+- Standard CI run `50623524834`: SUCCESS — Go formatting, Vet, full race suite, command builds, Chromium browser E2E, PR #54/#106 read-only three-way merge-tree audit, and six platform cross-builds.
+- Executor Host Runtime run `50623524869`: SUCCESS — real Linux Bubblewrap and macOS Seatbelt checks.
+- The separate push-triggered run `50623520364` also passed its applicable jobs; its merge-tree job was correctly skipped by the workflow's PR-event condition. The PR-triggered run above did execute and pass that audit.
+
+Added/validated `TestChildArtifactVerificationReviewBindsCompletedAttempt`: the test creates a Git-backed source baseline, allocates the Child workspace through the production allocator, captures the Child artifact, materializes the exact verification snapshot, executes the local verifier, persists the completed attempt, and records a Parent review bound to that verification ID, criterion, artifact SHA, and artifact-set digest. This closes the previously missing test-fixture lifecycle precondition and exercises the verification-to-review handoff in one SQLite-backed integration path.
+
+A focused read-only review of the Parent review store confirmed that the verification-linked review is checked against the exact Parent invocation, direct Child task, declared criterion, terminal verification identity, and immutable artifact manifest membership. This is an application-level authorization check; it is not a claim that SQLite independently enforces an append-only review ledger.
+
+P3 remains not fully accepted: local execution, snapshot identity, recovery, manual reconciliation, and verification-to-review linkage have automation coverage, but live external-provider Parent -> Child -> Parent quality/behavior acceptance remains outstanding. P1 provider-side idempotency and authoritative outcome lookup also remain open. Do not infer remote at-most-once behavior from local executor tests.
+
+No production runtime code was changed by this checkpoint. PR #126 remains Draft/Open/unmerged on its existing base; no source PR was modified, no branch was deleted, and `main` was not changed.
