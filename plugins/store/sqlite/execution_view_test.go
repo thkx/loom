@@ -39,8 +39,8 @@ func TestExecutionViewRebuildsFromSQLiteAfterReopen(t *testing.T) {
 		{ID: "implement", Agent: "coder", Objective: "implement the feature"},
 	}}
 	for _, item := range []struct {
-		call  string
-		plan  delegation.Plan
+		call string
+		plan delegation.Plan
 		child string
 	}{
 		{call: "call-research", plan: firstPlan, child: "child-research"},
@@ -72,7 +72,7 @@ func TestExecutionViewRebuildsFromSQLiteAfterReopen(t *testing.T) {
 	}
 	artifact, err := store.CaptureArtifactFromWorkspace(ctx, childRoot, ArtifactCapture{
 		WorkspaceID: "workspace", RefID: "artifact-research", JobID: "child-research",
-		SourcePath: "result.txt", FileName: "result.txt", MaxBytes: 1024,
+		SourcePath:  "result.txt", FileName: "result.txt", MaxBytes: 1024,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -93,13 +93,13 @@ func TestExecutionViewRebuildsFromSQLiteAfterReopen(t *testing.T) {
 
 	verificationStarted := time.Now().UTC()
 	verification := DelegationVerification{
-		ID: "verification-research", ParentJobID: "parent", ToolCallID: "call-research",
-		TaskID: "research", ChildJobID: "child-research", ArtifactRef: artifact.ID,
+		ID:             "verification-research", ParentJobID: "parent", ToolCallID: "call-research",
+		TaskID:         "research", ChildJobID: "child-research", ArtifactRef: artifact.ID,
 		ArtifactSHA256: artifact.SHA256,
-		Artifacts: []DelegationVerificationArtifact{{Ref: artifact.ID, SourcePath: artifact.SourcePath, SHA256: artifact.SHA256}},
-		Criterion: "research evidence is complete", Command: "go", Args: []string{"test", "./..."},
-		Executor: "*local.Executor", Isolated: false, Status: "passed", ExitCode: 0,
-		Stdout: "ok example/research", StartedAt: verificationStarted, FinishedAt: verificationStarted.Add(time.Second),
+		Artifacts:      []DelegationVerificationArtifact{{Ref: artifact.ID, SourcePath: artifact.SourcePath, SHA256: artifact.SHA256}},
+		Criterion:      "research evidence is complete", Command: "go", Args: []string{"test", "./..."},
+		Executor:       "*local.Executor", Isolated: false, Status: "passed", ExitCode: 0,
+		Stdout:         "ok example/research", StartedAt: verificationStarted, FinishedAt: verificationStarted.Add(time.Second),
 	}
 	if _, err := store.StartDelegationVerification(ctx, verification); err != nil {
 		t.Fatal(err)
