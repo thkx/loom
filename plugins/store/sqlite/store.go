@@ -105,6 +105,7 @@ CREATE TABLE IF NOT EXISTS delegation_reviews (
   id TEXT PRIMARY KEY,
   parent_job TEXT NOT NULL, tool_call_id TEXT NOT NULL, task_id TEXT NOT NULL,
   child_job TEXT NOT NULL, artifact_ref TEXT NOT NULL, artifact_sha256 TEXT NOT NULL,
+  verification_id TEXT NOT NULL DEFAULT '', artifact_set_sha256 TEXT NOT NULL DEFAULT '',
   criterion TEXT NOT NULL, outcome TEXT NOT NULL
     CHECK (outcome IN ('accepted', 'rejected', 'needs_work')),
   evidence TEXT NOT NULL, created_at INTEGER NOT NULL,
@@ -230,6 +231,14 @@ func Open(path string) (*Store, error) {
 	if err := ensureDelegationVerificationArtifactSet(db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("upgrade delegation verification artifact sets: %w", err)
+	}
+	if err := ensureColumn(db, "delegation_reviews", "verification_id", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("upgrade delegation review verification identity: %w", err)
+	}
+	if err := ensureColumn(db, "delegation_reviews", "artifact_set_sha256", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("upgrade delegation review artifact set digest: %w", err)
 	}
 	if _, err := db.Exec("CREATE INDEX IF NOT EXISTS idx_jobs_workspace_created ON jobs(workspace_id, created_at DESC)"); err != nil {
 		db.Close()
