@@ -403,3 +403,42 @@ func TestExecutionHandlersDoNotExposeInternalReadErrors(t *testing.T) {
 		})
 	}
 }
+
+
+func TestExecutionPageRendersIndependentVerificationSummary(t *testing.T) {
+	verification := executionview.Verification{
+		ID: "verification-1", ParentJobID: "parent", ToolCallID: "call-1",
+		TaskID: "task-1", ChildJobID: "child-1", ArtifactRef: "artifact-1",
+		ArtifactSHA256: strings.Repeat("a", 64), Criterion: "tests pass",
+		Command: "go", Executor: "*local.Executor", Isolated: false,
+		Status: "passed", ExitCode: 0,
+		StdoutSHA256: strings.Repeat("b", 64), StderrSHA256: strings.Repeat("c", 64),
+		StartedAt: time.Unix(10, 0), FinishedAt: time.Unix(11, 0),
+	}
+	data := executionPageData{View: executionview.View{
+		Parent: executionview.Job{ID: "parent", Status: "done"},
+		Delegations: []executionview.Delegation{{
+			ToolCallID: "call-1",
+			Children: []executionview.Child{{
+				Execution: delegation.Execution{
+					ParentJobID: "parent", ToolCallID: "call-1",
+					Task: delegation.Task{ID: "task-1", Agent: "coder", Objective: "private objective"},
+					ChildJobID: "child-1", Status: delegation.ExecutionCompleted,
+				},
+				Verifications: []executionview.Verification{verification},
+			}},
+		}},
+	}}
+	var body strings.Builder
+	if err := executionPageTemplate.Execute(&body, data); err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{"Independent verification", "passed", "*local.Executor", "Artifact SHA-256", verification.ArtifactSHA256, verification.StdoutSHA256} {
+		if !strings.Contains(body.String(), expected) {
+			t.Fatalf("verification detail %q missing from execution page: %s", expected, body.String())
+		}
+	}
+	if strings.Contains(body.String(), "private objective") {
+		t.Fatal("execution page leaked private child objective")
+	}
+}
