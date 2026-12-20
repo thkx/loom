@@ -801,6 +801,12 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 			if err != nil {
 				return "", fmt.Errorf("prepare immutable artifact-set verification workspace: %w", err)
 			}
+			verificationWorkspaceHandedOff := false
+			defer func() {
+				if !verificationWorkspaceHandedOff {
+					cleanupVerificationWorkspace()
+				}
+			}()
 
 			jobExec, err := executorForRoot(exec, verificationRoot)
 			if err != nil {
@@ -818,6 +824,7 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 				Criterion: criterion, Command: command, Args: args,
 				Executor: fmt.Sprintf("%T", jobExec), Isolated: isolationReporter.Isolated(), StartedAt: started,
 			}
+			verificationWorkspaceHandedOff = true
 			persisted, err := executeChildArtifactVerification(ctx, st, jobExec, record, cleanupVerificationWorkspace)
 			if err != nil {
 				return "", fmt.Errorf("execute snapshot verification: %w", err)
