@@ -203,7 +203,7 @@ func (s *Store) ListDelegationReviews(parentJobID, toolCallID, taskID string) ([
 		return nil, errors.New("Parent Job ID, tool call ID, and task ID are required")
 	}
 	rows, err := s.DB.Query(`SELECT id,parent_job,tool_call_id,task_id,child_job,artifact_ref,artifact_sha256,
-		criterion,outcome,evidence,created_at FROM delegation_reviews
+		verification_id,artifact_set_sha256,criterion,outcome,evidence,created_at FROM delegation_reviews
 		WHERE parent_job=? AND tool_call_id=? AND task_id=? ORDER BY created_at,id`,
 		parentJobID, toolCallID, taskID)
 	if err != nil {
@@ -215,7 +215,8 @@ func (s *Store) ListDelegationReviews(parentJobID, toolCallID, taskID string) ([
 		var item DelegationReview
 		var createdAt int64
 		if err := rows.Scan(&item.ID, &item.ParentJobID, &item.ToolCallID, &item.TaskID, &item.ChildJobID,
-			&item.ArtifactRef, &item.ArtifactSHA256, &item.Criterion, &item.Outcome, &item.Evidence, &createdAt); err != nil {
+			&item.ArtifactRef, &item.ArtifactSHA256, &item.VerificationID, &item.ArtifactSetSHA256,
+			&item.Criterion, &item.Outcome, &item.Evidence, &createdAt); err != nil {
 			return nil, fmt.Errorf("scan Parent delegation review: %w", err)
 		}
 		item.CreatedAt = time.UnixMilli(createdAt).UTC()
