@@ -401,7 +401,9 @@ func TestDelegationReviewBindsCompletedVerificationArtifactSet(t *testing.T) {
 	review, err := store.RecordDelegationVerificationReview(context.Background(),
 		"review-linked-to-verification", "parent-review-verification", "build", artifact.ID,
 		attempt.ID, "go test ./... passes", "accepted", "Reviewed the artifact and the recorded test result.")
-	if err != nil { t.Fatalf("record verification-linked review: %v", err) }
+	if err != nil {
+		t.Fatalf("record verification-linked review: %v", err)
+	}
 	if review.VerificationID != attempt.ID || review.ArtifactSetSHA256 == "" ||
 		review.ArtifactSHA256 != artifact.SHA256 || review.Outcome != "accepted" {
 		t.Fatalf("review did not retain verification provenance: %+v", review)
@@ -413,6 +415,11 @@ func TestDelegationReviewBindsCompletedVerificationArtifactSet(t *testing.T) {
 	if len(loaded) != 1 || loaded[0].VerificationID != attempt.ID ||
 		loaded[0].ArtifactSetSHA256 != review.ArtifactSetSHA256 {
 		t.Fatalf("persisted verification-linked review differs: %+v", loaded)
+	}
+	if _, err := store.RecordDelegationVerificationReview(context.Background(),
+		"review-wrong-verification", "parent-review-verification", "build", artifact.ID,
+		"missing-verification", "go test ./... passes", "accepted", "Should fail."); err == nil {
+		t.Fatal("review accepted an unknown verification attempt")
 	}
 	if _, err := store.RecordDelegationVerificationReview(context.Background(),
 		"review-wrong-criterion", "parent-review-verification", "build", artifact.ID,
