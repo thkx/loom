@@ -57,7 +57,6 @@ type Verification struct {
 	ArtifactSHA256 string `json:"artifact_sha256"`
 	Criterion string `json:"criterion"`
 	Command string `json:"command"`
-	Args []string `json:"args,omitempty"`
 	Executor string `json:"executor"`
 	Isolated bool `json:"isolated"`
 	Status string `json:"status"`
@@ -66,7 +65,6 @@ type Verification struct {
 	StderrSHA256 string `json:"stderr_sha256"`
 	StdoutTruncated bool `json:"stdout_truncated"`
 	StderrTruncated bool `json:"stderr_truncated"`
-	Error string `json:"error,omitempty"`
 	StartedAt time.Time `json:"started_at"`
 	FinishedAt time.Time `json:"finished_at"`
 }
@@ -243,7 +241,7 @@ func (b Builder) Build(ctx context.Context, parentJobID string) (View, error) {
 			}
 			if (verification.Status == "passed" && verification.ExitCode != 0) ||
 				(verification.Status == "failed" && verification.ExitCode == 0) ||
-				(verification.Status == "error" && strings.TrimSpace(verification.Error) == "") ||
+				(verification.Status == "error" && verification.ExitCode != -1) ||
 				verification.FinishedAt.Before(verification.StartedAt) {
 				return View{}, fmt.Errorf("delegation %s contains an inconsistent verification result %q", invocation.ToolCallID, verification.ID)
 			}
