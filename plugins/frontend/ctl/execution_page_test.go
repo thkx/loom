@@ -503,3 +503,33 @@ func TestPublicExecutionViewLimitsVerificationDetails(t *testing.T) {
 		}
 	}
 }
+
+func TestExecutionPageRendersReconciliationSeparatelyFromUnknownResult(t *testing.T) {
+	const privateEvidence = "confirmed no side effects after inspecting external system"
+	data := executionPageData{View: executionview.View{
+		Parent: executionview.Job{ID: "parent", Status: "done"},
+		Delegations: []executionview.Delegation{{Children: []executionview.Child{{
+			Execution: delegation.Execution{Task: delegation.Task{ID: "task"}, ChildJobID: "child"},
+			Verifications: []executionview.Verification{{
+				ID: "verification-unknown", Status: "unknown", Command: "go test ./...",
+				Reconciliations: []executionview.Reconciliation{{
+					ID: "reconcile-1", Outcome: "side_effects_absent", Actor: "operator",
+					Evidence: privateEvidence, CreatedAt: time.Date(2026, 12, 20, 8, 0, 0, 0, time.UTC),
+				}},
+			}},
+		}}}},
+	}}
+	var body strings.Builder
+	if err := executionPageTemplate.Execute(&body, data); err != nil {
+		t.Fatal(err)
+	}
+	got := body.String()
+	for _, expected := range []string{"unknown", "Manual side-effect reconciliation", "side_effects_absent", "operator", privateEvidence, "do not authorize an automatic retry"} {
+		if !strings.Contains(got, expected) {
+			t.Fatalf("expected reconciliation detail %q missing: %s", expected, got)
+		}
+	}
+	if strings.Contains(got, "passed") {
+		t.Fatalf("manual reconciliation must not make executor result appear passed: %s", got)
+	}
+}
