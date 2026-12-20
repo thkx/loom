@@ -71,12 +71,12 @@ func TestBuildReconstructsMultipleDelegationsInParentEventOrder(t *testing.T) {
 				{ID: "verification-1", ParentJobID: "parent", ToolCallID: "call-first", TaskID: "a", ChildJobID: "child-a",
 					ArtifactRef: "artifact-1", ArtifactSHA256: strings.Repeat("b", 64), ArtifactSetSHA256: strings.Repeat("e", 64),
 					ArtifactCount: 1, ArtifactRefs: []VerificationArtifactRef{{Ref: "artifact-1", SHA256: strings.Repeat("b", 64)}},
-					Criterion: "tests pass", Command: "go",
+					Criterion:    "tests pass", Command: "go",
 					Executor: "*local.Executor", Isolated: false, Status: "passed", ExitCode: 0,
 					StdoutSHA256: strings.Repeat("c", 64), StderrSHA256: strings.Repeat("d", 64),
 					StartedAt: time.Unix(12, 0), FinishedAt: time.Unix(13, 0)},
 				{ID: "verification-2", ParentJobID: "parent", ToolCallID: "call-first", TaskID: "a", ChildJobID: "child-a",
-					ArtifactRef: "artifact-1", ArtifactSHA256: strings.Repeat("b", 64), Criterion: "tests pass", Command: "go test",
+					ArtifactRef: "artifact-1", ArtifactSHA256: strings.Repeat("b", 64), Criterion:    "tests pass", Command: "go test",
 					Executor: "*local.Executor", Isolated: false, Status: "running", ExitCode: -1,
 					StartedAt: time.Unix(14, 0)},
 			}},
@@ -149,14 +149,14 @@ func TestBuildRejectsReviewOutsideVerificationArtifactManifest(t *testing.T) {
 		ParentJobID: "parent", ToolCallID: "call", PlanVersion: delegation.ContractVersion, TaskCount: 1,
 		Executions: []delegation.Execution{{
 			ParentJobID: "parent", ToolCallID: "call",
-			Task: delegation.Task{ID: "task", Agent: "coder", Objective: "build"},
+			Task:       delegation.Task{ID: "task", Agent: "coder", Objective: "build"},
 			ChildJobID: "child", Status: delegation.ExecutionCompleted,
 		}},
 		Verifications: []Verification{{
 			ID: "verification", ParentJobID: "parent", ToolCallID: "call", TaskID: "task", ChildJobID: "child",
 			ArtifactRef: "member-artifact", ArtifactSHA256: digest, ArtifactSetSHA256: setDigest, ArtifactCount: 1,
 			ArtifactRefs: []VerificationArtifactRef{{Ref: "member-artifact", SHA256: digest}},
-			Criterion: "tests pass", Command: "go test", Executor: "local", Status: "passed", ExitCode: 0,
+			Criterion:    "tests pass", Command: "go test", Executor: "local", Status: "passed", ExitCode: 0,
 			StartedAt: time.Unix(1, 0), FinishedAt: time.Unix(2, 0),
 		}},
 		Reviews: []Review{{
@@ -171,7 +171,7 @@ func TestBuildRejectsReviewOutsideVerificationArtifactManifest(t *testing.T) {
 	}
 	_, err := (Builder{
 		Store: memoryStore{jobs: map[string]Job{"parent": parent, "child": child}, invocations: []Invocation{invocation}},
-		Log: log,
+		Log:   log,
 	}).Build(context.Background(), "parent")
 	if err == nil || !strings.Contains(err.Error(), "outside its verification manifest") {
 		t.Fatalf("review outside verification manifest was not rejected: %v", err)
@@ -186,7 +186,7 @@ func TestBuildPreservesParentChildTraceCorrelation(t *testing.T) {
 		PlanVersion: delegation.ContractVersion, TaskCount: 1,
 		Executions: []delegation.Execution{{
 			ParentJobID: "parent", ToolCallID: "delegate-call",
-			Task: delegation.Task{ID: "task-1", Agent: "coder", Objective: "implement"},
+			Task:       delegation.Task{ID: "task-1", Agent: "coder", Objective: "implement"},
 			ChildJobID: "child", Status: delegation.ExecutionCompleted,
 			Report: &delegation.Report{Version: delegation.ContractVersion, TaskID: "task-1",
 				Agent: "coder", Status: delegation.ReportCompleted, Summary: "done"},
@@ -199,7 +199,7 @@ func TestBuildPreservesParentChildTraceCorrelation(t *testing.T) {
 	log := memoryLog{"parent": {parentEvent}, "child": {childEvent}}
 	view, err := (Builder{
 		Store: memoryStore{jobs: map[string]Job{"parent": parent, "child": child}, invocations: []Invocation{invocation}},
-		Log: log,
+		Log:   log,
 	}).Build(context.Background(), "parent")
 	if err != nil {
 		t.Fatal(err)
@@ -222,7 +222,7 @@ func TestBuildPreservesParentChildTraceCorrelation(t *testing.T) {
 func TestBuildReportsMissingChildJobWithoutInventingSuccess(t *testing.T) {
 	invocation := Invocation{ParentJobID: "parent", ToolCallID: "call-1", PlanVersion: delegation.ContractVersion, TaskCount: 1, Executions: []delegation.Execution{{
 		ParentJobID: "parent", ToolCallID: "call-1",
-		Task: delegation.Task{ID: "task-1", Agent: "researcher", Objective: "research"},
+		Task:       delegation.Task{ID: "task-1", Agent: "researcher", Objective: "research"},
 		ChildJobID: "missing-child", Status: delegation.ExecutionRunning,
 	}}}
 	log := memoryLog{"parent": {event(t, "parent", 0, api.EventToolAttemptStarted, map[string]any{"id": "call-1", "name": "delegate_tasks"})}}
@@ -240,7 +240,7 @@ func TestBuildAllowsReservedChildBeforeSchedulerMaterializesJob(t *testing.T) {
 		PlanVersion: delegation.ContractVersion, TaskCount: 1,
 		Executions: []delegation.Execution{{
 			ParentJobID: "parent", ToolCallID: "call-planned",
-			Task: delegation.Task{ID: "task-1", Agent: "researcher", Objective: "research"},
+			Task:       delegation.Task{ID: "task-1", Agent: "researcher", Objective: "research"},
 			ChildJobID: "reserved-child", Status: delegation.ExecutionPlanned,
 		}},
 	}
@@ -317,7 +317,7 @@ func TestBuildRejectsNonHexReviewArtifactDigest(t *testing.T) {
 		PlanVersion: delegation.ContractVersion, TaskCount: 1,
 		Executions: []delegation.Execution{{
 			ParentJobID: "parent", ToolCallID: "call-1",
-			Task: delegation.Task{ID: "task-1", Agent: "researcher", Objective: "research",
+			Task:       delegation.Task{ID: "task-1", Agent: "researcher", Objective: "research",
 				AcceptanceCriteria: []string{"source checked"}},
 			ChildJobID: "child", Status: delegation.ExecutionRunning,
 		}},
