@@ -1,0 +1,103 @@
+package sqlite
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/thkx/loom/plugins/orchestrate/delegation"
+)
+
+func TestDelegationVerificationPersistsIndependentExecutorEvidence(t *testing.T) {
+	store := openDelegationStore(t)
+	startDelegationParent(t, store, "parent-verification")
+	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{{
+		ID: "build", Agent: "coder", Objective: "Build the requested change.",
+		AcceptanceCriteria: []string{"go test ./... passes"},
+	}}}
+	if _, err := store.CreateDelegationPlan("parent-verification", "call-verification", plan,
+		map[string]string{"build": "child-verification"}); err != nil {
+		t.Fatal(err)
+	}
+	childID, _, _, err := store.EnsureDelegatedJob("parent-verification", "call-verification", "build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	childRoot := filepath.Join(t.TempDir(), "child")
+	if err := store.SetJobExecutionPath(childID, childRoot); err != nil {
+		t.Fatal(err)
+	}
+	artifact, err := store.CaptureArtifact(context.Background(), ArtifactCapture{
+		WorkspaceID: "workspace", RefID: "verification-artifact", JobID: childID,
+		SourcePath: "dist/result.txt", FileName: "result.txt",
+		Reader: strings.NewReader("built output"), MaxBytes: 1024,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, err := store.ResolveDelegationVerificationTarget(context.Background(),
+		"parent-verification", "build", artifact.ID, "go test ./... passes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if target.ChildJobID != childID || target.ExecutionPath != childRoot || target.ArtifactSHA256 != artifact.SHA256 ||
+		target.ToolCallID != "call-verification" {
+		t.Fatalf("verification target = %+v", target)
+	}
+
+	started := time.Now().UTC()
+	run, err := store.RecordDelegationVerification(context.Background(), DelegationVerification{
+		ID: "verification-1", ParentJobID: "parent-verification", ToolCallID: "call-verification",
+		TaskID: "build", ChildJobID: childID, ArtifactRef: artifact.ID,
+		ArtifactSHA256: artifact.SHA256, Criterion: "go test ./... passes",
+		Command: "go", Args: []string{"test", "./..."}, Executor: "*local.Executor",
+		Isolated: false, Status: "passed", ExitCode: 0, Stdout: "ok example/package",
+		StartedAt: started, FinishedAt: started.Add(time.Second),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.StdoutSHA256 == "" || run.StderrSHA256 == "" {
+		t.Fatalf("output digests were not recorded: %+v", run)
+	}
+	loaded, err := store.ListDelegationVerifications("parent-verification", "call-verification", "build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(loaded) != 1 || loaded[0].ID != run.ID || loaded[0].ArtifactSHA256 != artifact.SHA256 ||
+		loaded[0].Executor != "*local.Executor" || loaded[0].Isolated || loaded[0].Status != "passed" ||
+		len(loaded[0].Args) != 2 || loaded[0].Args[1] != "./..." {
+		t.Fatalf("persisted verification differs: %+v", loaded)
+	}
+}
+
+func TestResolveDelegationVerificationRejectsUndeclaredCriterion(t *testing.T) {
+	store := openDelegationStore(t)
+	startDelegationParent(t, store, "parent-verification")
+	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{{
+		ID: "build", Agent: "coder", Objective: "Build.",
+		AcceptanceCriteria: []string{"binary exists"},
+	}}}
+	if _, err := store.CreateDelegationPlan("parent-verification", "call-verification", plan,
+		map[string]string{"build": "child-verification"}); err != nil {
+		t.Fatal(err)
+	}
+	childID, _, _, err := store.EnsureDelegatedJob("parent-verification", "call-verification", "build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, err := store.CaptureArtifact(context.Background(), ArtifactCapture{
+		WorkspaceID: "workspace", RefID: "verification-artifact", JobID: childID,
+		SourcePath: "dist/result.txt", FileName: "result.txt",
+		Reader: strings.NewReader("built output"), MaxBytes: 1024,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ResolveDelegationVerificationTarget(context.Background(),
+		"parent-verification", "build", ref.ID, "a criterion not in the persisted plan"); err == nil {
+		t.Fatal("verification unexpectedly accepted an undeclared criterion")
+	}
+}
