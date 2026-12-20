@@ -359,3 +359,18 @@ Updated acceptance status:
 - [ ] P2 labelled real-task retrieval evaluation, encryption/key lifecycle, and broader retention/erasure governance remain open.
 
 Do not infer remote at-most-once behavior from these local executor tests. The accepted boundary is durable local uncertainty and evidence preservation, not provider-side reconciliation. Keep unresolved snapshots until a separately designed and explicitly authorized cleanup lifecycle exists.
+
+
+## P3 verification and reconciliation invariant review (2026-12-20)
+
+After the exact-head CI/Host Runtime acceptance for `a62cba004772c3302123e7ec237c699dd093f410`, the verification persistence path was reviewed again against its durable identity boundaries. This was a read-only code review; no production runtime change was justified by the inspected paths.
+
+Confirmed invariants:
+
+- `StartDelegationVerification` resolves the direct Child task and exact declared criterion, then rechecks artifact ownership, digest, and captured source path inside the transaction that commits the `running` intent and complete artifact manifest.
+- `RecordDelegationVerification` accepts only supported terminal states. `unknown` requires an explicit error description and exit code `-1`. It revalidates the stored manifest digest/count, each artifact ref's Child ownership/path/digest, and every blob's bounded size and SHA-256 before finalization.
+- Finalization updates exactly one still-`running` row and matches the complete immutable attempt identity (Parent, ToolCall, Task, Child, primary artifact, artifact-set digest/count, criterion, command/args, executor/isolation, and start time). A recovery transition that already changed the row to `unknown` therefore cannot be overwritten by a late executor result.
+- Reconciliation insertion is scoped to the exact unknown verification and Parent/ToolCall/Task identity in one transaction. Foreign keys restrict deletion of referenced verification/task history; database triggers reject update/delete of reconciliation entries.
+- Reconciliation is intentionally an append-only assessment history, not a mutable resolved flag. Multiple assessments do not rewrite the executor fact, authorize retries, or authorize snapshot cleanup.
+
+No deterministic defect was found in these inspected invariants, so this review adds no runtime code. It is not a claim that the whole P3 phase is complete. Remaining P3 acceptance is live external-provider Parent -> Child -> Parent behavior and quality validation. The current local tests and CI establish local durability, snapshot identity, process recovery, and isolation behavior only.
