@@ -883,6 +883,21 @@ func (a *App) finishJob(jobID, status string, spent float64, result any, executi
 		}
 		return persistErr
 	}
+	// A tool can fail to persist its terminal verification result while the
+	// Parent Agent continues and eventually finishes the Job. Do not leave that
+	// attempt looking live forever: preserve it as unknown after JobEnd commits.
+	if finalizer, ok := a.Store.(interface {
+		MarkRunningDelegationVerificationsUnknown(string, string) (int64, error)
+	}); ok {
+		const reason = "parent Job reached terminal state before verification result was committed"
+		if _, finalizeErr := finalizer.MarkRunningDelegationVerificationsUnknown(jobID, reason); finalizeErr != nil {
+			finalizeErr = fmt.Errorf("finalize unresolved verification attempts for Job %s: %w", jobID, finalizeErr)
+			if executionErr != nil {
+				return errors.Join(executionErr, finalizeErr)
+			}
+			return finalizeErr
+		}
+	}
 	return executionErr
 }
 
