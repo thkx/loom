@@ -156,6 +156,54 @@ func TestExecuteChildArtifactVerificationRunsAgainstExactSnapshotOverlay(t *test
 		t.Fatalf("failed verification workspace should be cleaned after durable result: %v", err)
 	}
 
+	// Cancellation and timeout are durable unknown outcomes. The executor may
+	// have produced side effects before it stopped, so preserve the snapshot.
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{name: "cancelled", err: context.Canceled},
+		{name: "timed-out", err: context.DeadlineExceeded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			unknownRecord := record
+			unknownRecord.ID = "executor-verification-" + tc.name
+			unknownRecord.StartedAt = time.Now().UTC()
+			unknownRecord.Command = "sh"
+			unknownRecord.Args = []string{"-c", "printf may-have-side-effect"}
+			unknownRoot, _, unknownCleanup, err := allocator.MaterializeArtifactsVerification(
+				ctx, childJobID, childRoot, unknownRecord.ID, verificationArtifacts,
+			)
+			if err != nil {
+				t.Fatalf("materialize unknown verification workspace: %v", err)
+			}
+			result, err := executeChildArtifactVerification(ctx, store, verificationErrorExecutor{err: tc.err}, unknownRecord, unknownCleanup)
+			if err != nil {
+				t.Fatalf("persist unknown verification result: %v", err)
+			}
+			if result.Status != "unknown" || result.ExitCode != -1 {
+				t.Fatalf("cancellation must remain unresolved: %+v", result)
+			}
+			if _, err := os.Stat(unknownRoot); err != nil {
+				t.Fatalf("unknown verification workspace must be retained: %v", err)
+			}
+			rows, err := store.ListDelegationVerifications(parentJobID, "delegate-call", "build")
+			if err != nil {
+				t.Fatal(err)
+			}
+			found := false
+			for _, row := range rows {
+				if row.ID == unknownRecord.ID && row.Status == "unknown" {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatalf("unknown outcome was not durably recorded: %+v", rows)
+			}
+			unknownCleanup()
+		})
+	}
+
 	// If the terminal write fails after the command ran, keep both the running
 	// intent and its exact snapshot so an operator can reconcile the outcome.
 	indeterminateRecord := record
@@ -229,4 +277,17 @@ func TestExecuteChildArtifactVerificationRunsAgainstExactSnapshotOverlay(t *test
 			t.Fatal("failed Start must not leave a verification attempt row")
 		}
 	}
+}
+
+
+// verificationErrorExecutor simulates an executor that stopped after a
+// potentially side-effecting command, returning a context cancellation error.
+type verificationErrorExecutor struct {
+	err error
+}
+
+func (e verificationErrorExecutor) Isolated() bool { return false }
+
+func (e verificationErrorExecutor) Run(context.Context, string, string, []string) (string, string, error) {
+	return "partial output", "", e.err
 }
