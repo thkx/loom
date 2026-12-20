@@ -172,17 +172,18 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 			},
 		}
 	}
-	if a.RecordChildReview != nil && a.ReadChildArtifact != nil {
+	if (a.RecordChildReview != nil || a.RecordChildVerificationReview != nil) && a.ReadChildArtifact != nil {
 		extraTools["review_child_artifact"] = &api.Tool{
 			Name:        "review_child_artifact",
 			Description: "Persist the Parent's explicit review of one direct Child artifact against an exact acceptance criterion from that Child task. Read the artifact first. The record binds the decision to the artifact SHA-256; it does not automatically complete the task or copy files.",
-			Schema:      `{"type":"object","properties":{"task_id":{"type":"string"},"ref":{"type":"string"},"criterion":{"type":"string"},"outcome":{"type":"string","enum":["accepted","rejected","needs_work"]},"evidence":{"type":"string"}},"required":["task_id","ref","criterion","outcome","evidence"],"additionalProperties":false}`,
+			Schema:      `{"type":"object","properties":{"task_id":{"type":"string"},"ref":{"type":"string"},"verification_id":{"type":"string"},"criterion":{"type":"string"},"outcome":{"type":"string","enum":["accepted","rejected","needs_work"]},"evidence":{"type":"string"}},"required":["task_id","ref","criterion","outcome","evidence"],"additionalProperties":false}`,
 			Idempotent:  false, DefaultAction: api.Allow, Declared: true,
 			Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
 				var input struct {
 					TaskID    string `json:"task_id"`
-					Ref       string `json:"ref"`
-					Criterion string `json:"criterion"`
+					Ref            string `json:"ref"`
+					VerificationID string `json:"verification_id"`
+					Criterion      string `json:"criterion"`
 					Outcome   string `json:"outcome"`
 					Evidence  string `json:"evidence"`
 				}
@@ -192,6 +193,15 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 				if strings.TrimSpace(input.TaskID) == "" || strings.TrimSpace(input.Ref) == "" ||
 					strings.TrimSpace(input.Criterion) == "" || strings.TrimSpace(input.Evidence) == "" {
 					return "", fmt.Errorf("task_id, artifact ref, criterion, and evidence are required")
+				}
+				if strings.TrimSpace(input.VerificationID) != "" {
+					if a.RecordChildVerificationReview == nil {
+						return "", fmt.Errorf("verification-linked review is not configured")
+					}
+					return a.RecordChildVerificationReview(ctx, input.TaskID, input.Ref, input.VerificationID, input.Criterion, input.Outcome, input.Evidence)
+				}
+				if a.RecordChildReview == nil {
+					return "", fmt.Errorf("artifact-only review is not configured")
 				}
 				return a.RecordChildReview(ctx, input.TaskID, input.Ref, input.Criterion, input.Outcome, input.Evidence)
 			},
