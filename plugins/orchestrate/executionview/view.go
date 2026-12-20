@@ -53,6 +53,16 @@ type VerificationArtifactRef struct {
 	SHA256 string
 }
 
+// Reconciliation is an operator-authored assessment kept separate from the
+// immutable executor result. It is intentionally excluded from public JSON views.
+type Reconciliation struct {
+	ID        string    `json:"-"`
+	Outcome   string    `json:"-"`
+	Actor     string    `json:"-"`
+	Evidence  string    `json:"-"`
+	CreatedAt time.Time `json:"-"`
+}
+
 // Verification is an immutable result produced by a Loom executor, not a
 // Child Agent claim or Parent-authored review. Raw command output is not exposed
 // through the read-only execution view; its digests remain auditable.
@@ -79,6 +89,7 @@ type Verification struct {
 	StderrTruncated   bool                      `json:"stderr_truncated"`
 	StartedAt         time.Time                 `json:"started_at"`
 	FinishedAt        time.Time                 `json:"finished_at"`
+	Reconciliations    []Reconciliation          `json:"-"`
 }
 
 // Invocation is one persisted delegate_tasks tool invocation.
