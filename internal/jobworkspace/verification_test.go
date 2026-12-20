@@ -130,6 +130,7 @@ func TestMaterializeArtifactVerificationRejectsUnsafePathAndDigestMismatch(t *te
 	}{
 		{name: "path traversal", artifactPath: "../outside", digest: validDigest},
 		{name: "absolute path", artifactPath: filepath.Join(base, "outside"), digest: validDigest},
+		{name: "case-insensitive alias", artifactPath: "FILE.txt", digest: validDigest},
 		{name: "digest mismatch", artifactPath: "file.txt", digest: strings.Repeat("0", 64)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
