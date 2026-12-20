@@ -15,13 +15,6 @@ import (
 	"github.com/thkx/loom/internal/workspacesnapshot"
 )
 
-// MaterializeArtifactVerification creates a fresh, private verification tree
-// from the Child Job's immutable origin snapshot, then overlays only the exact
-// captured artifact bytes at their recorded workspace-relative path.
-//
-// The returned cleanup function should be called only after the verification
-// result is durably recorded. If the process crashes or result persistence
-// fails, the directory is intentionally retained for reconciliation.
 // VerificationArtifact is one immutable Child artifact overlaid at its captured
 // workspace-relative path when constructing a snapshot verification workspace.
 type VerificationArtifact struct {
