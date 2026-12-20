@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/internal/jobworkspace"
+	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/plugins/exec/local"
 	"github.com/thkx/loom/plugins/orchestrate/delegation"
 	"github.com/thkx/loom/plugins/store/sqlite"
@@ -128,7 +128,7 @@ func TestChildArtifactVerificationReviewBindsCompletedAttempt(t *testing.T) {
 			Ref: ref.ID, SourcePath: ref.SourcePath, SHA256: ref.SHA256,
 		}},
 		Criterion: "the output file contains the expected result",
-		Command: "test", Args: []string{"-f", "output.txt"}, Executor: "*local.Executor",
+		Command:   "test", Args: []string{"-f", "output.txt"}, Executor: "*local.Executor",
 		Isolated: false, StartedAt: time.Now().UTC(),
 	}
 	completed, err := executeChildArtifactVerification(verificationCtx, store, local.New(snapshotRoot), attempt, cleanup)
