@@ -508,7 +508,7 @@ func TestExecutionPageRendersReconciliationSeparatelyFromUnknownResult(t *testin
 	const privateEvidence = "confirmed no side effects after inspecting external system"
 	data := executionPageData{View: executionview.View{
 		Parent: executionview.Job{ID: "parent", Status: "done"},
-		Delegations: []executionview.Delegation{{Children: []executionview.Child{{
+		Delegations: []executionview.Delegation{{ToolCallID: "call-1", Children: []executionview.Child{{
 			Execution: delegation.Execution{Task: delegation.Task{ID: "task"}, ChildJobID: "child"},
 			Verifications: []executionview.Verification{{
 				ID: "verification-unknown", Status: "unknown", Command: "go test ./...",
@@ -524,7 +524,7 @@ func TestExecutionPageRendersReconciliationSeparatelyFromUnknownResult(t *testin
 		t.Fatal(err)
 	}
 	got := body.String()
-	for _, expected := range []string{"unknown", "Manual side-effect reconciliation", "side_effects_absent", "operator", privateEvidence, "do not authorize an automatic retry"} {
+	for _, expected := range []string{"unknown", "Manual side-effect reconciliation", "side_effects_absent", "operator", privateEvidence, "do not authorize an automatic retry", `action="/reconcile"`, `name="parent_job_id" value="parent"`, `name="tool_call_id" value="call-1"`, `name="task_id" value="task"`, `name="verification_id" value="verification-unknown"`, `name="evidence"`, `name="outcome"`} {
 		if !strings.Contains(got, expected) {
 			t.Fatalf("expected reconciliation detail %q missing: %s", expected, got)
 		}
