@@ -108,7 +108,7 @@ type App struct {
 	ReadChildArtifact     func(context.Context, string) (string, error)
 	AcceptChildArtifact   func(context.Context, string, string) (string, error)
 	RecordChildReview     func(context.Context, string, string, string, string, string) (string, error)
-	RunChildVerification func(context.Context, string, string, string, string, []string) (string, error)
+	RunChildVerification  func(context.Context, string, string, string, string, []string) (string, error)
 
 	// EventLog 是会话事件日志的存储后端（docs/SESSION_LOG.md）。只要 Agent
 	// 声明了工具，buildAgent 就要求此后端非 nil：工具调用前必须先持久化 attempt-start，
