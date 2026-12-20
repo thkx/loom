@@ -743,7 +743,7 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 		CollectChildArtifacts: artifactIO.Collect,
 		ReadChildArtifact:     artifactIO.Read,
 		AcceptChildArtifact:   artifactIO.Accept,
-		RecordChildReview:     artifactIO.Review,
+		RecordChildReview:             artifactIO.Review,
 		RecordChildVerificationReview: artifactIO.ReviewVerification,
 		RunChildVerificationSet: func(ctx context.Context, taskID string, artifactRefs []string, criterion, command string, args []string) (string, error) {
 			parentJobID := api.JobIDFrom(ctx)
