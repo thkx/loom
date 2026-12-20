@@ -9,8 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"strings"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -26,32 +26,32 @@ type DelegationVerificationArtifact struct {
 }
 
 type DelegationVerification struct {
-	ID                 string    `json:"id"`
-	ParentJobID        string    `json:"parent_job_id"`
-	ToolCallID         string    `json:"tool_call_id"`
-	TaskID             string    `json:"task_id"`
-	ChildJobID         string    `json:"child_job_id"`
-	ArtifactRef        string    `json:"artifact_ref"`
-	ArtifactSHA256     string    `json:"artifact_sha256"`
-	ArtifactSetSHA256  string    `json:"artifact_set_sha256,omitempty"`
-	ArtifactCount      int       `json:"artifact_count"`
-	Artifacts          []DelegationVerificationArtifact `json:"artifacts,omitempty"`
-	Criterion          string    `json:"criterion"`
-	Command         string    `json:"command"`
-	Args            []string  `json:"args"`
-	Executor        string    `json:"executor"`
-	Isolated        bool      `json:"isolated"`
-	Status          string    `json:"status"`
-	ExitCode        int       `json:"exit_code"`
-	Stdout          string    `json:"stdout"`
-	Stderr          string    `json:"stderr"`
-	StdoutSHA256    string    `json:"stdout_sha256"`
-	StderrSHA256    string    `json:"stderr_sha256"`
-	StdoutTruncated bool      `json:"stdout_truncated"`
-	StderrTruncated bool      `json:"stderr_truncated"`
-	Error           string    `json:"error,omitempty"`
-	StartedAt       time.Time `json:"started_at"`
-	FinishedAt      time.Time `json:"finished_at"`
+	ID                string                           `json:"id"`
+	ParentJobID       string                           `json:"parent_job_id"`
+	ToolCallID        string                           `json:"tool_call_id"`
+	TaskID            string                           `json:"task_id"`
+	ChildJobID        string                           `json:"child_job_id"`
+	ArtifactRef       string                           `json:"artifact_ref"`
+	ArtifactSHA256    string                           `json:"artifact_sha256"`
+	ArtifactSetSHA256 string                           `json:"artifact_set_sha256,omitempty"`
+	ArtifactCount     int                              `json:"artifact_count"`
+	Artifacts         []DelegationVerificationArtifact `json:"artifacts,omitempty"`
+	Criterion         string                           `json:"criterion"`
+	Command           string                           `json:"command"`
+	Args              []string                         `json:"args"`
+	Executor          string                           `json:"executor"`
+	Isolated          bool                             `json:"isolated"`
+	Status            string                           `json:"status"`
+	ExitCode          int                              `json:"exit_code"`
+	Stdout            string                           `json:"stdout"`
+	Stderr            string                           `json:"stderr"`
+	StdoutSHA256      string                           `json:"stdout_sha256"`
+	StderrSHA256      string                           `json:"stderr_sha256"`
+	StdoutTruncated   bool                             `json:"stdout_truncated"`
+	StderrTruncated   bool                             `json:"stderr_truncated"`
+	Error             string                           `json:"error,omitempty"`
+	StartedAt         time.Time                        `json:"started_at"`
+	FinishedAt        time.Time                        `json:"finished_at"`
 }
 
 // DelegationVerificationTarget is resolved before command execution. The
