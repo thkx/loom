@@ -22,7 +22,7 @@ type WorkspacePurgeCounts struct {
 	ArtifactRefs       int64
 	ArtifactBlobs      int64
 	DelegationPlans    int64
-	DelegationTasks             int64
+	DelegationTasks            int64
 	VerificationReconciliations int64
 }
 
