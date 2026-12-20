@@ -124,6 +124,18 @@ func renderExecutionView(w io.Writer, view executionview.View, jsonOutput bool) 
 					return err
 				}
 			}
+			for _, verification := range child.Verifications {
+				if _, err := fmt.Fprintf(w, "      executor verification: %s status=%s executor=%s isolated=%t artifacts=%d criterion=%q\n",
+					verification.ID, verification.Status, verification.Executor, verification.Isolated,
+					verification.ArtifactCount, verification.Criterion); err != nil {
+					return err
+				}
+				if verification.Status == "unknown" || verification.Status == "running" {
+					if _, err := fmt.Fprintln(w, "        WARNING: outcome is unresolved; inspect side effects before any retry."); err != nil {
+						return err
+					}
+				}
+			}
 			for _, review := range child.Reviews {
 				if _, err := fmt.Fprintf(w, "      review: %s criterion=%q outcome=%s artifact=%s sha256=%s\n",
 					review.ID, review.Criterion, review.Outcome, review.ArtifactRef, review.ArtifactSHA256); err != nil {
