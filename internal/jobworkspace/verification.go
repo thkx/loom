@@ -85,6 +85,9 @@ func (a *Allocator) MaterializeArtifactVerification(
 	if err := workspacesnapshot.ValidateManifest(snapshot.Manifest.SourceCommit, snapshot.Entries, snapshot.Manifest.Digest); err != nil {
 		return "", "", nil, fmt.Errorf("validate immutable Child workspace snapshot: %w", err)
 	}
+	if err := workspacesnapshot.ValidateOverlayPath(snapshot.Entries, artifactPath); err != nil {
+		return "", "", nil, err
+	}
 
 	base, err := ensurePrivateRoot(a.Root)
 	if err != nil {
