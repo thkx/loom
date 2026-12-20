@@ -1,11 +1,13 @@
 package executionview
 
 import (
-	"strings"\n\t"encoding/json"
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
-	"github.com/thkx/loom/kernel/api"\n\t"github.com/thkx/loom/plugins/orchestrate/delegation"
+	"github.com/thkx/loom/kernel/api"
+	"github.com/thkx/loom/plugins/orchestrate/delegation"
 )
 
 func TestSummarizeReconciliationDoesNotExposeOperatorNote(t *testing.T) {
