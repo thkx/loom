@@ -18,15 +18,24 @@ const maxVerificationOutputBytes = 64 << 10
 // DelegationVerification is an immutable record of a command executed by Loom
 // against a direct Child workspace. It is deliberately separate from the
 // Parent-authored DelegationReview ledger.
+type DelegationVerificationArtifact struct {
+	Ref        string `json:"ref"`
+	SourcePath string `json:"source_path"`
+	SHA256     string `json:"sha256"`
+}
+
 type DelegationVerification struct {
-	ID              string    `json:"id"`
-	ParentJobID     string    `json:"parent_job_id"`
-	ToolCallID      string    `json:"tool_call_id"`
-	TaskID          string    `json:"task_id"`
-	ChildJobID      string    `json:"child_job_id"`
-	ArtifactRef     string    `json:"artifact_ref"`
-	ArtifactSHA256  string    `json:"artifact_sha256"`
-	Criterion       string    `json:"criterion"`
+	ID                 string    `json:"id"`
+	ParentJobID        string    `json:"parent_job_id"`
+	ToolCallID         string    `json:"tool_call_id"`
+	TaskID             string    `json:"task_id"`
+	ChildJobID         string    `json:"child_job_id"`
+	ArtifactRef        string    `json:"artifact_ref"`
+	ArtifactSHA256     string    `json:"artifact_sha256"`
+	ArtifactSetSHA256  string    `json:"artifact_set_sha256,omitempty"`
+	ArtifactCount      int       `json:"artifact_count"`
+	Artifacts          []DelegationVerificationArtifact `json:"artifacts,omitempty"`
+	Criterion          string    `json:"criterion"`
 	Command         string    `json:"command"`
 	Args            []string  `json:"args"`
 	Executor        string    `json:"executor"`
