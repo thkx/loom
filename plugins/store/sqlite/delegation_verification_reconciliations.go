@@ -40,7 +40,7 @@ func (s *Store) RecordDelegationVerificationReconciliation(
 	}
 	values := []struct {
 		name, value string
-		max int
+		max         int
 	}{
 		{"reconciliation ID", id, 128},
 		{"verification ID", verificationID, 128},
@@ -122,7 +122,7 @@ func (s *Store) ListDelegationVerificationReconciliations(
 		out = append(out, item)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate verification reconciliations: %w", err)
+		return nil, fmt.Errorf("iterate verification reconciliation: %w", err)
 	}
 	return out, nil
 }
