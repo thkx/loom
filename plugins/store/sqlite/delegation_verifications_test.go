@@ -37,6 +37,14 @@ func TestDelegationVerificationPersistsIndependentExecutorEvidence(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
+	secondArtifact, err := store.CaptureArtifact(context.Background(), ArtifactCapture{
+		WorkspaceID: "workspace", RefID: "verification-report", JobID: childID,
+		SourcePath: "reports/result.json", FileName: "result.json",
+		Reader: strings.NewReader("{\"ok\":true}"), MaxBytes: 1024,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	target, err := store.ResolveDelegationVerificationTarget(context.Background(),
 		"parent-verification", "build", artifact.ID, "go test ./... passes")
 	if err != nil {
@@ -54,6 +62,10 @@ func TestDelegationVerificationPersistsIndependentExecutorEvidence(t *testing.T)
 		ArtifactSHA256: artifact.SHA256, Criterion: "go test ./... passes",
 		Command: "go", Args: []string{"test", "./..."}, Executor: "*local.Executor",
 		Isolated: false, Status: "passed", ExitCode: 0, Stdout: "ok example/package",
+		Artifacts: []DelegationVerificationArtifact{
+			{Ref: artifact.ID, SourcePath: artifact.SourcePath, SHA256: artifact.SHA256},
+			{Ref: secondArtifact.ID, SourcePath: secondArtifact.SourcePath, SHA256: secondArtifact.SHA256},
+		},
 		StartedAt: started, FinishedAt: started.Add(time.Second),
 	}
 	if _, err := store.StartDelegationVerification(context.Background(), record); err != nil {
@@ -76,7 +88,9 @@ func TestDelegationVerificationPersistsIndependentExecutorEvidence(t *testing.T)
 	}
 	if len(loaded) != 1 || loaded[0].ID != run.ID || loaded[0].ArtifactSHA256 != artifact.SHA256 ||
 		loaded[0].Executor != "*local.Executor" || loaded[0].Isolated || loaded[0].Status != "passed" ||
-		len(loaded[0].Args) != 2 || loaded[0].Args[1] != "./..." {
+		len(loaded[0].Args) != 2 || loaded[0].Args[1] != "./..." ||
+		loaded[0].ArtifactCount != 2 || len(loaded[0].Artifacts) != 2 || loaded[0].ArtifactSetSHA256 == "" ||
+		loaded[0].Artifacts[0].Ref != artifact.ID || loaded[0].Artifacts[1].Ref != secondArtifact.ID {
 		t.Fatalf("persisted verification differs: %+v", loaded)
 	}
 }
