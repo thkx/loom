@@ -212,7 +212,6 @@ func (s *Store) RecordDelegationVerification(ctx context.Context, run Delegation
 	if currentSHA != run.ArtifactSHA256 || currentJob != run.ChildJobID {
 		return DelegationVerification{}, errors.New("verification artifact identity changed before persistence")
 	}
-	now := time.Now().UTC()
 	_, err = tx.ExecContext(ctx, `INSERT INTO delegation_verifications (
 		id,parent_job,tool_call_id,task_id,child_job,artifact_ref,artifact_sha256,criterion,
 		command,args_json,executor,isolated,status,exit_code,stdout,stderr,stdout_sha256,stderr_sha256,
