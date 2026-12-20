@@ -42,7 +42,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	osExec "os/exec"
 	"os/signal"
 	"path/filepath"
 	"slices"
