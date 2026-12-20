@@ -301,17 +301,19 @@ func (s *Store) RecoverJob(jobID string) (int64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("count recovered job %s: %w", jobID, err)
 	}
-	// Only reopen running steps while the Job is resumable. A completed or
-	// cancelled Job must remain immutable even if stale step rows are present.
-	if _, err := tx.Exec(`UPDATE delegation_verifications
-		SET status='unknown', error='process restarted before verification result was committed', finished_at=?
-		WHERE parent_job=? AND status='running'`, time.Now().UTC().UnixMilli(), jobID); err != nil {
-		return 0, fmt.Errorf("mark interrupted verification attempts for Job %s: %w", jobID, err)
-	}
-	if _, err := tx.Exec(`UPDATE steps SET status='pending'
-		WHERE job=? AND status='running'
-		AND EXISTS (SELECT 1 FROM jobs WHERE id=? AND status IN ('running','failed') AND execution_mode='live')`, jobID, jobID); err != nil {
-		return 0, fmt.Errorf("reset running steps for job %s: %w", jobID, err)
+	// Only recover child state when this call actually recovered the Parent Job.
+	// A completed or concurrently active Job must retain its in-flight attempts.
+	if recovered > 0 {
+		if _, err := tx.Exec(`UPDATE delegation_verifications
+			SET status='unknown', error='process restarted before verification result was committed', finished_at=?
+			WHERE parent_job=? AND status='running'`, time.Now().UTC().UnixMilli(), jobID); err != nil {
+			return 0, fmt.Errorf("mark interrupted verification attempts for Job %s: %w", jobID, err)
+		}
+		if _, err := tx.Exec(`UPDATE steps SET status='pending'
+			WHERE job=? AND status='running'
+			AND EXISTS (SELECT 1 FROM jobs WHERE id=? AND status='failed' AND execution_mode='live')`, jobID, jobID); err != nil {
+			return 0, fmt.Errorf("reset running steps for job %s: %w", jobID, err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, fmt.Errorf("commit recovery for job %s: %w", jobID, err)
@@ -344,7 +346,9 @@ func (s *Store) Recover() (int64, error) {
 	}
 	if _, err := tx.Exec(`UPDATE delegation_verifications
 		SET status='unknown', error='process restarted before verification result was committed', finished_at=?
-		WHERE status='running'`, time.Now().UTC().UnixMilli()); err != nil {
+		WHERE status='running' AND parent_job IN (
+			SELECT id FROM jobs WHERE status='running' AND execution_mode='live'
+		)`, time.Now().UTC().UnixMilli()); err != nil {
 		return 0, err
 	}
 	r, err := tx.Exec(`UPDATE jobs SET status='failed', error='process restarted', ended_at=?
