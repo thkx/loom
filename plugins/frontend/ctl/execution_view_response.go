@@ -46,6 +46,7 @@ type executionChildResponse struct {
 	Job                *executionJobResponse                 `json:"job,omitempty"`
 	Events             []executionview.Event                 `json:"events"`
 	UnresolvedAttempts []executionview.UnresolvedToolAttempt `json:"unresolved_tool_attempts,omitempty"`
+	Verifications      []executionview.Verification          `json:"verifications,omitempty"`
 }
 
 func publicExecutionJob(job executionview.Job) executionJobResponse {
@@ -81,6 +82,7 @@ func toExecutionViewResponse(view executionview.View) executionViewResponse {
 				UpdatedAt:          child.Execution.UpdatedAt,
 				Events:             child.Events,
 				UnresolvedAttempts: child.UnresolvedAttempts,
+				Verifications:      child.Verifications,
 			}
 			if child.Execution.Report != nil {
 				publicChild.ReportStatus = child.Execution.Report.Status
