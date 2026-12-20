@@ -118,6 +118,31 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 			},
 		}
 	}
+	if a.RunChildVerification != nil {
+		extraTools["verify_child_artifact"] = &api.Tool{
+			Name: "verify_child_artifact",
+			Description: "Independently execute a declared verification command in the exact direct Child Job workspace and persist the executor result against the Child artifact digest. Use a command and argument array (not a shell string). This command may have side effects; the configured executor's isolation level is recorded honestly. A passing command is evidence, not automatic Parent acceptance.",
+			Schema: `{"type":"object","properties":{"task_id":{"type":"string"},"ref":{"type":"string"},"criterion":{"type":"string"},"command":{"type":"string"},"args":{"type":"array","items":{"type":"string"},"maxItems":64}},"required":["task_id","ref","criterion","command"],"additionalProperties":false}`,
+			Idempotent: false, Irreversible: true, DefaultAction: api.Confirm, Declared: true,
+			Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
+				var input struct {
+					TaskID string `json:"task_id"`
+					Ref string `json:"ref"`
+					Criterion string `json:"criterion"`
+					Command string `json:"command"`
+					Args []string `json:"args"`
+				}
+				if err := json.Unmarshal(args, &input); err != nil {
+					return "", err
+				}
+				if strings.TrimSpace(input.TaskID) == "" || strings.TrimSpace(input.Ref) == "" ||
+					strings.TrimSpace(input.Criterion) == "" || strings.TrimSpace(input.Command) == "" {
+					return "", fmt.Errorf("task_id, artifact ref, criterion, and command are required")
+				}
+				return a.RunChildVerification(ctx, input.TaskID, input.Ref, input.Criterion, input.Command, input.Args)
+			},
+		}
+	}
 	if a.RecordChildReview != nil && a.ReadChildArtifact != nil {
 		extraTools["review_child_artifact"] = &api.Tool{
 			Name:        "review_child_artifact",
