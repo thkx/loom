@@ -246,6 +246,14 @@ func (b Builder) Build(ctx context.Context, parentJobID string) (View, error) {
 			if _, err := hex.DecodeString(verification.ArtifactSHA256); err != nil {
 				return View{}, fmt.Errorf("delegation %s verification %q has a malformed artifact SHA-256", invocation.ToolCallID, verification.ID)
 			}
+			if verification.ArtifactSetSHA256 != "" {
+				if len(verification.ArtifactSetSHA256) != 64 || verification.ArtifactCount != len(verification.ArtifactRefs) {
+					return View{}, fmt.Errorf("delegation %s verification %q has an inconsistent artifact manifest", invocation.ToolCallID, verification.ID)
+				}
+				if _, err := hex.DecodeString(verification.ArtifactSetSHA256); err != nil {
+					return View{}, fmt.Errorf("delegation %s verification %q has a malformed artifact-set SHA-256", invocation.ToolCallID, verification.ID)
+				}
+			}
 			if strings.TrimSpace(verification.Command) == "" || strings.TrimSpace(verification.Executor) == "" ||
 				(verification.Status != "running" && verification.Status != "unknown" && verification.Status != "passed" && verification.Status != "failed" && verification.Status != "error") {
 				return View{}, fmt.Errorf("delegation %s contains an invalid verification record %q", invocation.ToolCallID, verification.ID)
@@ -286,6 +294,35 @@ func (b Builder) Build(ctx context.Context, parentJobID string) (View, error) {
 			}
 			if _, err := hex.DecodeString(review.ArtifactSHA256); err != nil {
 				return View{}, fmt.Errorf("delegation %s review %q has a malformed artifact SHA-256", invocation.ToolCallID, review.ID)
+			}
+			if review.VerificationID == "" {
+				if review.ArtifactSetSHA256 != "" {
+					return View{}, fmt.Errorf("delegation %s artifact-only review %q unexpectedly references an artifact set", invocation.ToolCallID, review.ID)
+				}
+			} else {
+				var linked *Verification
+				for i := range invocation.Verifications {
+					if invocation.Verifications[i].ID == review.VerificationID {
+						linked = &invocation.Verifications[i]
+						break
+					}
+				}
+				if linked == nil || linked.TaskID != review.TaskID || linked.ChildJobID != review.ChildJobID ||
+					linked.Criterion != review.Criterion || linked.ArtifactSetSHA256 == "" ||
+					linked.ArtifactSetSHA256 != review.ArtifactSetSHA256 ||
+					(linked.Status != "passed" && linked.Status != "failed" && linked.Status != "error") {
+					return View{}, fmt.Errorf("delegation %s review %q is not bound to a matching completed verification", invocation.ToolCallID, review.ID)
+				}
+				member := false
+				for _, artifact := range linked.ArtifactRefs {
+					if artifact.Ref == review.ArtifactRef && artifact.SHA256 == review.ArtifactSHA256 {
+						member = true
+						break
+					}
+				}
+				if !member {
+					return View{}, fmt.Errorf("delegation %s review %q references an artifact outside its verification manifest", invocation.ToolCallID, review.ID)
+				}
 			}
 		}
 		for _, execution := range invocation.Executions {
