@@ -134,12 +134,12 @@ func (s *Store) ExecutionDelegations(_ context.Context, parentJobID string) ([]e
 					ID: verification.ID, ParentJobID: verification.ParentJobID, ToolCallID: verification.ToolCallID,
 					TaskID: verification.TaskID, ChildJobID: verification.ChildJobID,
 					ArtifactRef: verification.ArtifactRef, ArtifactSHA256: verification.ArtifactSHA256,
-					Criterion: verification.Criterion, Command: verification.Command, Args: verification.Args,
+					Criterion: verification.Criterion, Command: verification.Command,
 					Executor: verification.Executor, Isolated: verification.Isolated,
 					Status: verification.Status, ExitCode: verification.ExitCode,
 					StdoutSHA256: verification.StdoutSHA256, StderrSHA256: verification.StderrSHA256,
 					StdoutTruncated: verification.StdoutTruncated, StderrTruncated: verification.StderrTruncated,
-					Error: verification.Error, StartedAt: verification.StartedAt, FinishedAt: verification.FinishedAt,
+					StartedAt: verification.StartedAt, FinishedAt: verification.FinishedAt,
 				})
 			}
 			reviews, err := s.ListDelegationReviews(parentJobID, key.id, execution.Task.ID)
