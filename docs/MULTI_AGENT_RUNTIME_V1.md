@@ -325,3 +325,37 @@ Updated acceptance status:
 - [ ] P3 live external-provider Parent -> Child -> Parent quality/behavior acceptance.
 
 No production runtime code was changed by this checkpoint. PR #126 remains Draft/Open/unmerged on its existing base; no source PR was modified, no branch was deleted, and `main` was not changed.
+
+
+## Verification interruption and snapshot-retention acceptance (2026-12-20)
+
+The current PR #126 integration candidate head is `29d052374ff8f040431584178a40dc86af76b33f` on `integration/runtime-artifact-v1-stack`. PR #126 remains Draft/Open/unmerged, based on `test/executor-host-runtime-acceptance`. No merge, base change, source-PR mutation, or `main` modification was performed.
+
+This increment closes the local verification interruption lifecycle across executor cancellation and Parent recovery:
+
+- A verification intent is committed as `running` before the executor is invoked.
+- Executor cancellation, timeout, or an error wrapping `context.Canceled` / `context.DeadlineExceeded` is recorded as `unknown` with exit code `-1`, because the command may already have produced side effects.
+- Terminal bookkeeping uses a cancellation-detached context with a 10-second bound. This allows the attempt to become durably `unknown` even when the Parent context itself is cancelled; it does not detach or extend the executor run.
+- If the terminal write fails, the durable running intent and exact snapshot are retained for recovery.
+- `JobEnd`, `RecoverJob`, and the legacy exclusive-database `Recover` path atomically mark unfinished verification attempts `unknown` when their Parent reaches a terminal/recovered state.
+- Unknown outcomes retain their exact materialized artifact snapshot. Reconciliation appends an immutable operator assessment; it does not rewrite the executor result, authorize retries, or trigger snapshot deletion. There is no automatic TTL or cleanup policy for unresolved snapshots.
+
+Regression coverage includes cancelled and timed-out executors, Parent-context cancellation while persisting the terminal outcome, and restart recovery proving that the exact on-disk snapshot remains present after `RecoverJob`. Existing tests continue to cover the append-only reconciliation ledger, scope checks, HTTP same-origin/authorization checks, and SQLite persistence across close/reopen.
+
+Exact-head validation for `29d0523` completed successfully:
+
+- Standard CI run `50614994796`: SUCCESS — Go formatting, Vet, race tests, command builds, Chromium browser E2E, PR #54/#106 merge-tree audit, and all six Darwin/Linux/Windows AMD64/ARM64 cross-builds.
+- Executor Host Runtime run `50614994768`: SUCCESS — real Linux Bubblewrap and macOS Seatbelt runtime acceptance.
+- Duplicate push CI run `50614990600`: SUCCESS.
+
+Updated acceptance status:
+- [x] Local executor cancellation/timeout becomes durable `unknown`; unresolved snapshot is retained.
+- [x] Parent-context cancellation does not prevent bounded terminal bookkeeping.
+- [x] Parent restart recovery marks unfinished attempts `unknown` and retains the exact disk snapshot.
+- [x] Manual reconciliation remains append-only, scope-bound, and separate from retry/cleanup authority.
+- [x] Exact-head Standard CI and Host Runtime workflows pass on `29d0523`.
+- [ ] P3 live external-provider Parent -> Child -> Parent quality/behavior acceptance remains open.
+- [ ] P1 provider-supported remote idempotency and authoritative outcome lookup remain open.
+- [ ] P2 labelled real-task retrieval evaluation, encryption/key lifecycle, and broader retention/erasure governance remain open.
+
+Do not infer remote at-most-once behavior from these local executor tests. The accepted boundary is durable local uncertainty and evidence preservation, not provider-side reconciliation. Keep unresolved snapshots until a separately designed and explicitly authorized cleanup lifecycle exists.
