@@ -43,6 +43,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	osExec "os/exec"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -743,6 +744,62 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 		ReadChildArtifact:     artifactIO.Read,
 		AcceptChildArtifact:   artifactIO.Accept,
 		RecordChildReview:     artifactIO.Review,
+		RunChildVerification: func(ctx context.Context, taskID, artifactRef, criterion, command string, args []string) (string, error) {
+			parentJobID := api.JobIDFrom(ctx)
+			if strings.TrimSpace(parentJobID) == "" {
+				return "", fmt.Errorf("trusted Parent Job identity is required for verification")
+			}
+			target, err := st.ResolveDelegationVerificationTarget(ctx, parentJobID, taskID, artifactRef, criterion)
+			if err != nil {
+				return "", err
+			}
+			_, parentRoot, err := st.JobWorkspace(parentJobID)
+			if err != nil {
+				return "", fmt.Errorf("load Parent workspace for verification: %w", err)
+			}
+			childRoot, err := childWorkspaceAllocator.Allocate(ctx, target.ChildJobID, parentRoot)
+			if err != nil {
+				return "", fmt.Errorf("resolve Child workspace for verification: %w", err)
+			}
+			if filepath.Clean(childRoot) != target.ExecutionPath {
+				return "", fmt.Errorf("Child workspace allocation identity changed; refusing verification")
+			}
+			jobExec, err := executorForRoot(exec, childRoot)
+			if err != nil {
+				return "", fmt.Errorf("scope verification executor to Child workspace: %w", err)
+			}
+			started := time.Now().UTC()
+			stdout, stderr, runErr := jobExec.Run(ctx, "", command, args)
+			finished := time.Now().UTC()
+			status, exitCode, errorText := "passed", 0, ""
+			if runErr != nil {
+				errorText = runErr.Error()
+				var exitErr *osExec.ExitError
+				if errors.As(runErr, &exitErr) {
+					status, exitCode = "failed", exitErr.ExitCode()
+				} else {
+					status, exitCode = "error", -1
+				}
+			}
+			record := sqlite.DelegationVerification{
+				ID: session.NewID(), ParentJobID: parentJobID, ToolCallID: target.ToolCallID,
+				TaskID: taskID, ChildJobID: target.ChildJobID, ArtifactRef: artifactRef,
+				ArtifactSHA256: target.ArtifactSHA256, Criterion: criterion,
+				Command: command, Args: args, Executor: fmt.Sprintf("%T", jobExec),
+				Isolated: jobExec.Isolated(), Status: status, ExitCode: exitCode,
+				Stdout: stdout, Stderr: stderr, Error: errorText,
+				StartedAt: started, FinishedAt: finished,
+			}
+			persisted, err := st.RecordDelegationVerification(ctx, record)
+			if err != nil {
+				return "", fmt.Errorf("persist independent verification result: %w", err)
+			}
+			encoded, err := json.Marshal(persisted)
+			if err != nil {
+				return "", fmt.Errorf("encode independent verification result: %w", err)
+			}
+			return string(encoded), nil
+		},
 		// EventLog 默认开启（docs/SESSION_LOG.md 第4节第6步的建议：会话日志承担 resume
 		// 恢复步骤内部历史这个核心功能，不该默认关闭）。st 是 *sqlite.Store，隐式满足
 		// eventlog.Backend（AppendEvent/LoadEvents 操作的就是 eventlog.Row）。
