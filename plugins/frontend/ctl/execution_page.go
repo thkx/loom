@@ -199,7 +199,7 @@ ul{padding-left:20px}.issue{color:var(--red)}a{color:var(--accent)}.report{white
 {{if .Job}}<p class="muted">Job status: {{.Job.Status}}</p>{{end}}
 {{if .Execution.Task.DependsOn}}<p class="muted">Depends on: {{join .Execution.Task.DependsOn ", "}}</p>{{end}}
 {{if .Execution.Report}}<p class="muted">Report: {{.Execution.Report.Status}}</p>{{end}}
-{{if .Verifications}}<div class="task"><h4>Independent verification</h4>{{range .Verifications}}
+{{if .Verifications}}<div class="task"><h4>Executor verification</h4>{{range .Verifications}}
 <p><strong>{{.Status}}</strong> · {{.Command}} · exit {{.ExitCode}}</p>
 <p class="muted">Executor: {{.Executor}} · isolated: {{.Isolated}} · {{.StartedAt.Format "2006-01-02 15:04:05"}}</p>
 <p class="muted">Artifact SHA-256: {{.ArtifactSHA256}}</p>
