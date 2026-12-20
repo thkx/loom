@@ -366,13 +366,17 @@ func TestDelegationReviewBindsCompletedVerificationArtifactSet(t *testing.T) {
 		SourcePath: "dist/result.txt", FileName: "result.txt",
 		Reader: strings.NewReader("built output"), MaxBytes: 1024,
 	})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	report, err := store.CaptureArtifact(context.Background(), ArtifactCapture{
 		WorkspaceID: "workspace", RefID: "reviewed-build-report", JobID: childID,
 		SourcePath: "reports/result.json", FileName: "result.json",
 		Reader: strings.NewReader("{\"ok\":true}"), MaxBytes: 1024,
 	})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	started := time.Now().UTC()
 	attempt := DelegationVerification{
@@ -387,8 +391,12 @@ func TestDelegationReviewBindsCompletedVerificationArtifactSet(t *testing.T) {
 		Executor: "*test.Executor", Status: "passed", ExitCode: 0,
 		StartedAt: started, FinishedAt: started.Add(time.Second),
 	}
-	if _, err := store.StartDelegationVerification(context.Background(), attempt); err != nil { t.Fatal(err) }
-	if _, err := store.RecordDelegationVerification(context.Background(), attempt); err != nil { t.Fatal(err) }
+	if _, err := store.StartDelegationVerification(context.Background(), attempt); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.RecordDelegationVerification(context.Background(), attempt); err != nil {
+		t.Fatal(err)
+	}
 
 	review, err := store.RecordDelegationVerificationReview(context.Background(),
 		"review-linked-to-verification", "parent-review-verification", "build", artifact.ID,
@@ -399,7 +407,9 @@ func TestDelegationReviewBindsCompletedVerificationArtifactSet(t *testing.T) {
 		t.Fatalf("review did not retain verification provenance: %+v", review)
 	}
 	loaded, err := store.ListDelegationReviews("parent-review-verification", "call-review-verification", "build")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(loaded) != 1 || loaded[0].VerificationID != attempt.ID ||
 		loaded[0].ArtifactSetSHA256 != review.ArtifactSetSHA256 {
 		t.Fatalf("persisted verification-linked review differs: %+v", loaded)
