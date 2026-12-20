@@ -24,6 +24,7 @@ type childArtifactIO struct {
 	Read    func(context.Context, string) (string, error)
 	Accept  func(context.Context, string, string) (string, error)
 	Review  func(context.Context, string, string, string, string, string) (string, error)
+	ReviewVerification func(context.Context, string, string, string, string, string, string) (string, error)
 }
 
 func newChildArtifactIO(st *sqlite.Store, workspaceID string) childArtifactIO {
@@ -149,6 +150,22 @@ func newChildArtifactIO(st *sqlite.Store, workspaceID string) childArtifactIO {
 			}
 			review, err := st.RecordDelegationReview(ctx, session.NewID(), parentJobID,
 				taskID, refID, criterion, outcome, evidence)
+			if err != nil {
+				return "", err
+			}
+			encoded, err := json.Marshal(review)
+			if err != nil {
+				return "", err
+			}
+			return string(encoded), nil
+		},
+		ReviewVerification: func(ctx context.Context, taskID, refID, verificationID, criterion, outcome, evidence string) (string, error) {
+			parentJobID := api.JobIDFrom(ctx)
+			if strings.TrimSpace(parentJobID) == "" {
+				return "", fmt.Errorf("trusted Parent Job identity is required to record a verification-linked review")
+			}
+			review, err := st.RecordDelegationVerificationReview(ctx, session.NewID(), parentJobID,
+				taskID, refID, verificationID, criterion, outcome, evidence)
 			if err != nil {
 				return "", err
 			}
