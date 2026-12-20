@@ -667,6 +667,29 @@ func ManifestDigest(commit string, entries []Entry) string {
 	return manifestDigest(commit, entries)
 }
 
+// ValidateOverlayPath checks that a workspace-relative artifact path is safe
+// to overlay onto a materialized snapshot without aliasing another portable path.
+// An exact existing file path is allowed because verification replaces that file
+// with the captured artifact bytes.
+func ValidateOverlayPath(entries []Entry, candidate string) error {
+	if err := validateTreePath(candidate); err != nil {
+		return fmt.Errorf("invalid artifact overlay path: %w", err)
+	}
+	aliases := make(map[string]portablePath, len(entries)+1)
+	for _, entry := range entries {
+		if entry.Path == candidate {
+			continue
+		}
+		if err := validatePortablePathAliases(entry.Path, aliases); err != nil {
+			return fmt.Errorf("validate source snapshot path %q: %w", entry.Path, err)
+		}
+	}
+	if err := validatePortablePathAliases(candidate, aliases); err != nil {
+		return fmt.Errorf("artifact overlay path aliases a different source path: %w", err)
+	}
+	return nil
+}
+
 // ValidateManifest checks the portable file-path, Git object, mode, size, and
 // digest invariants for a persisted snapshot manifest. It is shared by snapshot
 // construction and durable-store boundaries so those rules cannot drift.
