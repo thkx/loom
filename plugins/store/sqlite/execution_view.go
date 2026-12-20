@@ -130,12 +130,16 @@ func (s *Store) ExecutionDelegations(_ context.Context, parentJobID string) ([]e
 				return nil, fmt.Errorf("load verifications for delegation %s task %s: %w", key.id, execution.Task.ID, err)
 			}
 			for _, verification := range verifications {
+				artifactRefs := make([]executionview.VerificationArtifactRef, 0, len(verification.Artifacts))
+				for _, artifact := range verification.Artifacts {
+					artifactRefs = append(artifactRefs, executionview.VerificationArtifactRef{Ref: artifact.Ref, SHA256: artifact.SHA256})
+				}
 				invocation.Verifications = append(invocation.Verifications, executionview.Verification{
 					ID: verification.ID, ParentJobID: verification.ParentJobID, ToolCallID: verification.ToolCallID,
 					TaskID: verification.TaskID, ChildJobID: verification.ChildJobID,
 					ArtifactRef: verification.ArtifactRef, ArtifactSHA256: verification.ArtifactSHA256,
 					ArtifactSetSHA256: verification.ArtifactSetSHA256, ArtifactCount: verification.ArtifactCount,
-					Criterion: verification.Criterion, Command: verification.Command,
+					ArtifactRefs: artifactRefs, Criterion: verification.Criterion, Command: verification.Command,
 					Executor: verification.Executor, Isolated: verification.Isolated,
 					Status: verification.Status, ExitCode: verification.ExitCode,
 					StdoutSHA256: verification.StdoutSHA256, StderrSHA256: verification.StderrSHA256,
