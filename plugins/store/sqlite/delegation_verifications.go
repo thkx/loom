@@ -298,7 +298,7 @@ func (s *Store) RecordDelegationVerification(ctx context.Context, run Delegation
 	if strings.TrimSpace(run.Executor) == "" {
 		return DelegationVerification{}, errors.New("verification executor identity is required")
 	}
-	if run.Status != "passed" && run.Status != "failed" && run.Status != "error" {
+	if run.Status != "passed" && run.Status != "failed" && run.Status != "error" && run.Status != "unknown" {
 		return DelegationVerification{}, fmt.Errorf("unsupported verification status %q", run.Status)
 	}
 	if run.Status == "passed" && (run.ExitCode != 0 || run.Error != "") {
@@ -307,8 +307,11 @@ func (s *Store) RecordDelegationVerification(ctx context.Context, run Delegation
 	if run.Status == "failed" && run.ExitCode == 0 {
 		return DelegationVerification{}, errors.New("failed verification requires a non-zero exit code")
 	}
-	if run.Status == "error" && strings.TrimSpace(run.Error) == "" {
-		return DelegationVerification{}, errors.New("execution-error verification requires an error description")
+	if (run.Status == "error" || run.Status == "unknown") && strings.TrimSpace(run.Error) == "" {
+		return DelegationVerification{}, errors.New("error and unknown verification outcomes require an error description")
+	}
+	if run.Status == "unknown" && run.ExitCode != -1 {
+		return DelegationVerification{}, errors.New("unknown verification outcome requires exit code -1")
 	}
 	if run.StartedAt.IsZero() || run.FinishedAt.Before(run.StartedAt) {
 		return DelegationVerification{}, errors.New("verification timestamps are invalid")
