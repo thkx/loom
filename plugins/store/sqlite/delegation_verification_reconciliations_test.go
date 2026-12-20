@@ -56,7 +56,8 @@ func TestDelegationVerificationReconciliationIsAppendOnlyAndDoesNotRewriteAttemp
 		t.Fatal(err)
 	}
 	if _, err := store.RecordDelegationVerificationReconciliation(context.Background(),
-		"reconcile-too-early", attempt.ID, "side_effects_absent", "operator", "Checked process table"); err == nil {
+		"reconcile-too-early", attempt.ID, "parent-reconcile", "call-reconcile", "build",
+		"side_effects_absent", "operator", "Checked process table"); err == nil {
 		t.Fatal("running verification must not be reconciled")
 	}
 	if _, err := store.RecoverJob("parent-reconcile"); err != nil {
@@ -66,12 +67,29 @@ func TestDelegationVerificationReconciliationIsAppendOnlyAndDoesNotRewriteAttemp
 	if err != nil || len(before) != 1 || before[0].Status != "unknown" {
 		t.Fatalf("verification should be unknown after recovery: rows=%+v err=%v", before, err)
 	}
+	for _, scope := range []struct {
+		name, parentJobID, toolCallID, taskID string
+	}{
+		{name: "wrong parent", parentJobID: "another-parent", toolCallID: "call-reconcile", taskID: "build"},
+		{name: "wrong tool call", parentJobID: "parent-reconcile", toolCallID: "another-call", taskID: "build"},
+		{name: "wrong task", parentJobID: "parent-reconcile", toolCallID: "call-reconcile", taskID: "another-task"},
+	} {
+		t.Run(scope.name, func(t *testing.T) {
+			if _, err := store.RecordDelegationVerificationReconciliation(context.Background(),
+				"reconcile-wrong-scope", attempt.ID, scope.parentJobID, scope.toolCallID, scope.taskID,
+				"inconclusive", "operator", "Must not cross delegation scope"); err == nil {
+				t.Fatal("reconciliation unexpectedly accepted a mismatched Parent scope")
+			}
+		})
+	}
 	if _, err := store.RecordDelegationVerificationReconciliation(context.Background(),
-		"reconcile-1", attempt.ID, "side_effects_absent", "operator", "Confirmed no external side effects"); err != nil {
+		"reconcile-1", attempt.ID, "parent-reconcile", "call-reconcile", "build",
+		"side_effects_absent", "operator", "Confirmed no external side effects"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.RecordDelegationVerificationReconciliation(context.Background(),
-		"reconcile-2", attempt.ID, "inconclusive", "operator", "A second review could not confirm the outcome"); err != nil {
+		"reconcile-2", attempt.ID, "parent-reconcile", "call-reconcile", "build",
+		"inconclusive", "operator", "A second review could not confirm the outcome"); err != nil {
 		t.Fatal(err)
 	}
 	after, err := store.ListDelegationVerifications("parent-reconcile", "call-reconcile", "build")
@@ -89,7 +107,8 @@ func TestDelegationVerificationReconciliationIsAppendOnlyAndDoesNotRewriteAttemp
 		t.Fatal("reconciliation delete unexpectedly succeeded")
 	}
 	if _, err := store.RecordDelegationVerificationReconciliation(context.Background(),
-		"reconcile-3", "missing-verification", "inconclusive", "operator", "No record"); err == nil {
+		"reconcile-3", "missing-verification", "parent-reconcile", "call-reconcile", "build",
+		"inconclusive", "operator", "No record"); err == nil {
 		t.Fatal("missing verification must not be reconciled")
 	}
 	if err := store.Close(); err != nil {
