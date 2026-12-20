@@ -825,31 +825,12 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 				Criterion: criterion, Command: command, Args: args,
 				Executor: fmt.Sprintf("%T", jobExec), Isolated: isolationReporter.Isolated(), StartedAt: started,
 			}
-			// Persist the exact artifact manifest and running attempt before any command can produce side effects.
-			if _, err := st.StartDelegationVerification(ctx, record); err != nil {
-				return "", fmt.Errorf("persist verification attempt before execution: %w", err)
-			}
-			retainVerificationWorkspace = true
-			verificationCtx, cancelVerification := context.WithTimeout(ctx, 10*time.Minute)
-			stdout, stderr, runErr := jobExec.Run(verificationCtx, "", command, args)
-			finished := time.Now().UTC()
-			cancelVerification()
-			status, exitCode, errorText := "passed", 0, ""
-			if runErr != nil {
-				errorText = runErr.Error()
-				var exitErr *osExec.ExitError
-				if errors.As(runErr, &exitErr) {
-					status, exitCode = "failed", exitErr.ExitCode()
-				} else {
-					status, exitCode = "error", -1
-				}
-			}
-			record.Status, record.ExitCode = status, exitCode
-			record.Stdout, record.Stderr, record.Error = stdout, stderr, errorText
-			record.FinishedAt = finished
-			persisted, err := st.RecordDelegationVerification(ctx, record)
+			persisted, err := executeChildArtifactVerification(ctx, st, jobExec, record, cleanupVerificationWorkspace)
 			if err != nil {
-				return "", fmt.Errorf("persist verification result; attempt remains unresolved (snapshot %s, artifact set %s): %w", snapshotDigest, artifactSetDigest, err)
+				if persisted.ID != "" {
+					return "", fmt.Errorf("execute snapshot verification: %w", err)
+				}
+				return "", err
 			}
 			retainVerificationWorkspace = false
 			encoded, err := json.Marshal(struct {
