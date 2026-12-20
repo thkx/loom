@@ -120,7 +120,7 @@ CREATE TABLE IF NOT EXISTS delegation_verifications (
   child_job TEXT NOT NULL, artifact_ref TEXT NOT NULL, artifact_sha256 TEXT NOT NULL,
   criterion TEXT NOT NULL, command TEXT NOT NULL, args_json TEXT NOT NULL,
   executor TEXT NOT NULL, isolated INTEGER NOT NULL,
-  status TEXT NOT NULL CHECK (status IN ('running', 'passed', 'failed', 'error')),
+  status TEXT NOT NULL CHECK (status IN ('running', 'unknown', 'passed', 'failed', 'error')),
   exit_code INTEGER NOT NULL, stdout TEXT NOT NULL, stderr TEXT NOT NULL,
   stdout_sha256 TEXT NOT NULL, stderr_sha256 TEXT NOT NULL,
   stdout_truncated INTEGER NOT NULL, stderr_truncated INTEGER NOT NULL,
@@ -303,6 +303,11 @@ func (s *Store) RecoverJob(jobID string) (int64, error) {
 	}
 	// Only reopen running steps while the Job is resumable. A completed or
 	// cancelled Job must remain immutable even if stale step rows are present.
+	if _, err := tx.Exec(`UPDATE delegation_verifications
+		SET status='unknown', error='process restarted before verification result was committed', finished_at=?
+		WHERE parent_job=? AND status='running'`, time.Now().UTC().UnixMilli(), jobID); err != nil {
+		return 0, fmt.Errorf("mark interrupted verification attempts for Job %s: %w", jobID, err)
+	}
 	if _, err := tx.Exec(`UPDATE steps SET status='pending'
 		WHERE job=? AND status='running'
 		AND EXISTS (SELECT 1 FROM jobs WHERE id=? AND status IN ('running','failed') AND execution_mode='live')`, jobID, jobID); err != nil {
@@ -335,6 +340,11 @@ func (s *Store) Recover() (int64, error) {
 		WHERE status='running' AND job IN (
 			SELECT id FROM jobs WHERE status='running' AND execution_mode='live'
 		)`); err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(`UPDATE delegation_verifications
+		SET status='unknown', error='process restarted before verification result was committed', finished_at=?
+		WHERE status='running'`, time.Now().UTC().UnixMilli()); err != nil {
 		return 0, err
 	}
 	r, err := tx.Exec(`UPDATE jobs SET status='failed', error='process restarted', ended_at=?
