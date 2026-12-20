@@ -353,17 +353,66 @@ func (s *Store) RecordDelegationVerification(ctx context.Context, run Delegation
 	if currentSHA != run.ArtifactSHA256 || currentJob != run.ChildJobID {
 		return DelegationVerification{}, errors.New("verification artifact identity changed before persistence")
 	}
+
+	// Revalidate the complete durable manifest, not only the primary artifact.
+	// A secondary artifact can be replaced while the executor is running.
+	var storedSetSHA string
+	var storedCount int
+	if err := tx.QueryRowContext(ctx, `SELECT artifact_set_sha256,artifact_count FROM delegation_verifications
+		WHERE id=? AND status='running'`, run.ID).Scan(&storedSetSHA, &storedCount); err != nil {
+		return DelegationVerification{}, fmt.Errorf("load durable verification artifact-set identity: %w", err)
+	}
+	manifestRows, err := tx.QueryContext(ctx, `SELECT artifact_ref,source_path,artifact_sha256
+		FROM delegation_verification_artifacts WHERE verification_id=? ORDER BY ordinal`, run.ID)
+	if err != nil {
+		return DelegationVerification{}, fmt.Errorf("load durable verification artifact manifest: %w", err)
+	}
+	var manifest []DelegationVerificationArtifact
+	for manifestRows.Next() {
+		var artifact DelegationVerificationArtifact
+		if err := manifestRows.Scan(&artifact.Ref, &artifact.SourcePath, &artifact.SHA256); err != nil {
+			manifestRows.Close()
+			return DelegationVerification{}, fmt.Errorf("scan durable verification artifact manifest: %w", err)
+		}
+		manifest = append(manifest, artifact)
+	}
+	if err := manifestRows.Err(); err != nil {
+		manifestRows.Close()
+		return DelegationVerification{}, fmt.Errorf("iterate durable verification artifact manifest: %w", err)
+	}
+	if err := manifestRows.Close(); err != nil {
+		return DelegationVerification{}, fmt.Errorf("close durable verification artifact manifest: %w", err)
+	}
+	manifestJSON, err := json.Marshal(manifest)
+	if err != nil {
+		return DelegationVerification{}, fmt.Errorf("encode durable verification artifact manifest: %w", err)
+	}
+	manifestHash := sha256.Sum256(manifestJSON)
+	if len(manifest) != storedCount || hex.EncodeToString(manifestHash[:]) != storedSetSHA {
+		return DelegationVerification{}, errors.New("durable verification artifact manifest identity is inconsistent")
+	}
+	for _, artifact := range manifest {
+		var currentArtifactSHA, currentArtifactJob, currentArtifactPath string
+		if err := tx.QueryRowContext(ctx, `SELECT sha256,COALESCE(job_id,''),source_path FROM artifact_refs
+			WHERE workspace_id=(SELECT workspace_id FROM jobs WHERE id=?) AND id=?`,
+			run.ParentJobID, artifact.Ref).Scan(&currentArtifactSHA, &currentArtifactJob, &currentArtifactPath); err != nil {
+			return DelegationVerification{}, fmt.Errorf("recheck verification artifact %s: %w", artifact.Ref, err)
+		}
+		if currentArtifactSHA != artifact.SHA256 || currentArtifactJob != run.ChildJobID || currentArtifactPath != artifact.SourcePath {
+			return DelegationVerification{}, fmt.Errorf("verification artifact %s identity changed during execution", artifact.Ref)
+		}
+	}
 	result, err := tx.ExecContext(ctx, `UPDATE delegation_verifications SET
 		status=?,exit_code=?,stdout=?,stderr=?,stdout_sha256=?,stderr_sha256=?,
 		stdout_truncated=?,stderr_truncated=?,error=?,finished_at=?
 	WHERE id=? AND status='running'
 		AND parent_job=? AND tool_call_id=? AND task_id=? AND child_job=?
-		AND artifact_ref=? AND artifact_sha256=? AND criterion=?
+		AND artifact_ref=? AND artifact_sha256=? AND artifact_set_sha256=? AND artifact_count=? AND criterion=?
 		AND command=? AND args_json=? AND executor=? AND isolated=? AND started_at=?`,
 		run.Status, run.ExitCode, run.Stdout, run.Stderr, run.StdoutSHA256, run.StderrSHA256,
 		verificationBoolInt(run.StdoutTruncated), verificationBoolInt(run.StderrTruncated),
 		run.Error, run.FinishedAt.UTC().UnixMilli(), run.ID, run.ParentJobID, run.ToolCallID,
-		run.TaskID, run.ChildJobID, run.ArtifactRef, run.ArtifactSHA256, strings.TrimSpace(run.Criterion),
+		run.TaskID, run.ChildJobID, run.ArtifactRef, run.ArtifactSHA256, storedSetSHA, storedCount, strings.TrimSpace(run.Criterion),
 		run.Command, string(argsJSON), run.Executor, verificationBoolInt(run.Isolated), run.StartedAt.UTC().UnixMilli())
 	if err != nil {
 		return DelegationVerification{}, fmt.Errorf("persist independent verification result: %w", err)
