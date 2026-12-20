@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
+	"strconv"
 	"testing"
 )
 
@@ -101,5 +102,25 @@ func TestArtifactV4PreflightAcceptsAcyclicDependencies(t *testing.T) {
 	}
 	if _, err := preflight.finish(); err != nil {
 		t.Fatalf("valid acyclic dependencies rejected: %v", err)
+	}
+}
+
+
+func TestArtifactV4PreflightAcceptsLargeDependencyChain(t *testing.T) {
+	const stepCount = 100_000
+	preflight := newArtifactV4Preflight()
+	preflight.header = &artifactV4Header{WorkspaceID: "workspace"}
+	preflight.jobs["job"] = struct{}{}
+	preflight.steps = make(map[artifactV4StepKey][]string, stepCount)
+	for i := 0; i < stepCount; i++ {
+		key := artifactV4StepKey{jobID: "job", stepID: strconv.Itoa(i)}
+		if i == 0 {
+			preflight.steps[key] = nil
+			continue
+		}
+		preflight.steps[key] = []string{strconv.Itoa(i - 1)}
+	}
+	if _, err := preflight.finish(); err != nil {
+		t.Fatalf("large acyclic dependency chain rejected: %v", err)
 	}
 }
