@@ -292,27 +292,41 @@ func (p *artifactV4Preflight) finish() (ArtifactExportSummary, error) {
 	}
 	// Match runtime DAG validation: archive integrity includes rejecting
 	// self-dependencies and longer cycles, even though imported Jobs stay archived.
-	state := make(map[artifactV4StepKey]uint8, len(keys)) // 0=unvisited, 1=visiting, 2=done
-	var visit func(artifactV4StepKey) error
-	visit = func(key artifactV4StepKey) error {
-		switch state[key] {
-		case 1:
-			return fmt.Errorf("step dependency cycle detected at %q in job %q", key.stepID, key.jobID)
-		case 2:
-			return nil
-		}
-		state[key] = 1
-		for _, dependency := range p.steps[key] {
-			if err := visit(artifactV4StepKey{jobID: key.jobID, stepID: dependency}); err != nil {
-				return err
-			}
-		}
-		state[key] = 2
-		return nil
+	// Use an explicit DFS stack: archive records are untrusted and a valid
+	// dependency chain may be much deeper than the goroutine call stack should be.
+	type frame struct {
+		key      artifactV4StepKey
+		nextEdge int
 	}
-	for _, key := range keys {
-		if err := visit(key); err != nil {
-			return ArtifactExportSummary{}, err
+	state := make(map[artifactV4StepKey]uint8, len(keys)) // 0=unvisited, 1=visiting, 2=done
+	stack := make([]frame, 0, len(keys))
+	for _, root := range keys {
+		if state[root] != 0 {
+			continue
+		}
+		state[root] = 1
+		stack = append(stack, frame{key: root})
+		for len(stack) > 0 {
+			current := &stack[len(stack)-1]
+			dependencies := p.steps[current.key]
+			if current.nextEdge >= len(dependencies) {
+				state[current.key] = 2
+				stack = stack[:len(stack)-1]
+				continue
+			}
+			dependency := artifactV4StepKey{jobID: current.key.jobID, stepID: dependencies[current.nextEdge]}
+			current.nextEdge++
+			switch state[dependency] {
+			case 1:
+				return ArtifactExportSummary{}, fmt.Errorf(
+					"step dependency cycle detected at %q in job %q", dependency.stepID, dependency.jobID,
+				)
+			case 2:
+				continue
+			default:
+				state[dependency] = 1
+				stack = append(stack, frame{key: dependency})
+			}
 		}
 	}
 	if len(p.blobs) != len(p.referencedBlobs) {
