@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"sort"
 	"time"
 )
 
@@ -175,6 +176,47 @@ func (s *Store) StartDelegationVerification(ctx context.Context, run DelegationV
 	if err != nil {
 		return DelegationVerification{}, fmt.Errorf("encode verification arguments: %w", err)
 	}
+	artifacts := append([]DelegationVerificationArtifact(nil), run.Artifacts...)
+	if len(artifacts) == 0 {
+		artifacts = []DelegationVerificationArtifact{{Ref: run.ArtifactRef, SourcePath: target.ArtifactPath, SHA256: run.ArtifactSHA256}}
+	}
+	if len(artifacts) == 0 || len(artifacts) > 64 {
+		return DelegationVerification{}, errors.New("verification requires between 1 and 64 artifacts")
+	}
+	sort.Slice(artifacts, func(i, j int) bool { return artifacts[i].SourcePath < artifacts[j].SourcePath })
+	seenRefs, seenPaths := map[string]struct{}{}, map[string]struct{}{}
+	for _, artifact := range artifacts {
+		if strings.TrimSpace(artifact.Ref) == "" || strings.TrimSpace(artifact.SourcePath) == "" || len(artifact.SHA256) != 64 {
+			return DelegationVerification{}, errors.New("verification artifact identity, path, and SHA-256 are required")
+		}
+		if _, err := hex.DecodeString(artifact.SHA256); err != nil {
+			return DelegationVerification{}, errors.New("verification artifact SHA-256 is invalid")
+		}
+		if _, exists := seenRefs[artifact.Ref]; exists {
+			return DelegationVerification{}, errors.New("verification artifact set contains a duplicate reference")
+		}
+		if _, exists := seenPaths[artifact.SourcePath]; exists {
+			return DelegationVerification{}, errors.New("verification artifact set contains a duplicate source path")
+		}
+		seenRefs[artifact.Ref], seenPaths[artifact.SourcePath] = struct{}{}, struct{}{}
+	}
+	primaryFound := false
+	for _, artifact := range artifacts {
+		if artifact.Ref == run.ArtifactRef && artifact.SHA256 == run.ArtifactSHA256 {
+			primaryFound = true
+		}
+	}
+	if !primaryFound {
+		return DelegationVerification{}, errors.New("primary verification artifact must be a member of the artifact set")
+	}
+	manifestJSON, err := json.Marshal(artifacts)
+	if err != nil {
+		return DelegationVerification{}, fmt.Errorf("encode verification artifact manifest: %w", err)
+	}
+	manifestHash := sha256.Sum256(manifestJSON)
+	run.ArtifactSetSHA256 = hex.EncodeToString(manifestHash[:])
+	run.ArtifactCount = len(artifacts)
+	run.Artifacts = artifacts
 	emptyHash := sha256.Sum256(nil)
 	emptyDigest := hex.EncodeToString(emptyHash[:])
 	tx, err := s.DB.BeginTx(ctx, nil)
@@ -190,17 +232,35 @@ func (s *Store) StartDelegationVerification(ctx context.Context, run DelegationV
 	if currentSHA != run.ArtifactSHA256 || currentJob != run.ChildJobID {
 		return DelegationVerification{}, errors.New("verification artifact identity changed before execution")
 	}
+	for _, artifact := range artifacts {
+		var currentSHA, currentJob, currentPath string
+		if err := tx.QueryRowContext(ctx, `SELECT sha256,COALESCE(job_id,''),source_path FROM artifact_refs
+			WHERE workspace_id=(SELECT workspace_id FROM jobs WHERE id=?) AND id=?`,
+			run.ParentJobID, artifact.Ref).Scan(&currentSHA, &currentJob, &currentPath); err != nil {
+			return DelegationVerification{}, fmt.Errorf("recheck artifact %s before verification: %w", artifact.Ref, err)
+		}
+		if currentSHA != artifact.SHA256 || currentJob != run.ChildJobID || currentPath != artifact.SourcePath {
+			return DelegationVerification{}, fmt.Errorf("verification artifact %s identity changed or belongs to another Child", artifact.Ref)
+		}
+	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO delegation_verifications (
-		id,parent_job,tool_call_id,task_id,child_job,artifact_ref,artifact_sha256,criterion,
+		id,parent_job,tool_call_id,task_id,child_job,artifact_ref,artifact_sha256,artifact_set_sha256,artifact_count,criterion,
 		command,args_json,executor,isolated,status,exit_code,stdout,stderr,stdout_sha256,stderr_sha256,
 		stdout_truncated,stderr_truncated,error,started_at,finished_at
-	) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		run.ID, run.ParentJobID, run.ToolCallID, run.TaskID, run.ChildJobID, run.ArtifactRef,
-		run.ArtifactSHA256, strings.TrimSpace(run.Criterion), run.Command, string(argsJSON),
+		run.ArtifactSHA256, run.ArtifactSetSHA256, run.ArtifactCount, strings.TrimSpace(run.Criterion), run.Command, string(argsJSON),
 		run.Executor, verificationBoolInt(run.Isolated), "running", -1, "", "",
 		emptyDigest, emptyDigest, 0, 0, "", run.StartedAt.UTC().UnixMilli(), 0)
 	if err != nil {
 		return DelegationVerification{}, fmt.Errorf("persist verification attempt before execution: %w", err)
+	}
+	for ordinal, artifact := range artifacts {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO delegation_verification_artifacts
+			(verification_id,ordinal,artifact_ref,source_path,artifact_sha256) VALUES (?,?,?,?,?)`,
+			run.ID, ordinal, artifact.Ref, artifact.SourcePath, artifact.SHA256); err != nil {
+			return DelegationVerification{}, fmt.Errorf("persist verification artifact manifest: %w", err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return DelegationVerification{}, fmt.Errorf("commit verification attempt before execution: %w", err)
@@ -341,7 +401,7 @@ func (s *Store) ListDelegationVerifications(parentJobID, toolCallID, taskID stri
 		return nil, errors.New("Parent Job ID, tool call ID, and task ID are required")
 	}
 	rows, err := s.DB.Query(`SELECT id,parent_job,tool_call_id,task_id,child_job,artifact_ref,artifact_sha256,
-		criterion,command,args_json,executor,isolated,status,exit_code,stdout,stderr,stdout_sha256,stderr_sha256,
+		artifact_set_sha256,artifact_count,criterion,command,args_json,executor,isolated,status,exit_code,stdout,stderr,stdout_sha256,stderr_sha256,
 		stdout_truncated,stderr_truncated,error,started_at,finished_at
 		FROM delegation_verifications WHERE parent_job=? AND tool_call_id=? AND task_id=?
 		ORDER BY started_at,id`, parentJobID, toolCallID, taskID)
@@ -356,8 +416,8 @@ func (s *Store) ListDelegationVerifications(parentJobID, toolCallID, taskID stri
 		var isolated, stdoutTruncated, stderrTruncated int
 		var started, finished int64
 		if err := rows.Scan(&run.ID, &run.ParentJobID, &run.ToolCallID, &run.TaskID, &run.ChildJobID,
-			&run.ArtifactRef, &run.ArtifactSHA256, &run.Criterion, &run.Command, &argsJSON,
-			&run.Executor, &isolated, &run.Status, &run.ExitCode, &run.Stdout, &run.Stderr,
+			&run.ArtifactRef, &run.ArtifactSHA256, &run.ArtifactSetSHA256, &run.ArtifactCount,
+			&run.Criterion, &run.Command, &argsJSON, &run.Executor, &isolated, &run.Status, &run.ExitCode, &run.Stdout, &run.Stderr,
 			&run.StdoutSHA256, &run.StderrSHA256, &stdoutTruncated, &stderrTruncated,
 			&run.Error, &started, &finished); err != nil {
 			return nil, fmt.Errorf("scan independent verification: %w", err)
@@ -369,6 +429,25 @@ func (s *Store) ListDelegationVerifications(parentJobID, toolCallID, taskID stri
 		run.StdoutTruncated = stdoutTruncated != 0
 		run.StderrTruncated = stderrTruncated != 0
 		run.StartedAt = time.UnixMilli(started).UTC()
+		artifactRows, err := s.DB.Query(`SELECT artifact_ref,source_path,artifact_sha256
+			FROM delegation_verification_artifacts WHERE verification_id=? ORDER BY ordinal`, run.ID)
+		if err != nil {
+			return nil, fmt.Errorf("query verification artifact manifest: %w", err)
+		}
+		for artifactRows.Next() {
+			var artifact DelegationVerificationArtifact
+			if err := artifactRows.Scan(&artifact.Ref, &artifact.SourcePath, &artifact.SHA256); err != nil {
+				artifactRows.Close()
+				return nil, fmt.Errorf("scan verification artifact manifest: %w", err)
+			}
+			run.Artifacts = append(run.Artifacts, artifact)
+		}
+		if err := artifactRows.Close(); err != nil {
+			return nil, fmt.Errorf("close verification artifact manifest: %w", err)
+		}
+		if len(run.Artifacts) != run.ArtifactCount {
+			return nil, fmt.Errorf("verification %s artifact manifest count mismatch: stored %d, found %d", run.ID, run.ArtifactCount, len(run.Artifacts))
+		}
 		if finished > 0 {
 			run.FinishedAt = time.UnixMilli(finished).UTC()
 		}
