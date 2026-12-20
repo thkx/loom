@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"mime"
 	"net"
 	"net/http"
 	"net/url"
@@ -295,7 +296,11 @@ func sameOriginFormRequest(r *http.Request) bool {
 	if err != nil || parsed.User != nil || parsed.Host == "" {
 		return false
 	}
-	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+	requestScheme := "http"
+	if r.TLS != nil {
+		requestScheme = "https"
+	}
+	if parsed.Scheme != requestScheme {
 		return false
 	}
 	return strings.EqualFold(parsed.Host, r.Host)
@@ -318,7 +323,8 @@ func (s *Server) handleReconciliation(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "same-origin request required", http.StatusForbidden)
 		return
 	}
-	if !strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "application/x-www-form-urlencoded") {
+	mediaType, _, mediaErr := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if mediaErr != nil || mediaType != "application/x-www-form-urlencoded" {
 		http.Error(w, "form content type required", http.StatusUnsupportedMediaType)
 		return
 	}
@@ -357,7 +363,9 @@ func (s *Server) handleReconciliation(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Parent Job was not found", http.StatusNotFound)
 		return
 	}
-	store, ok := s.App.Store.(*sqlite.Store)
+	store, ok := s.App.Store.(interface {
+		RecordDelegationVerificationReconciliation(context.Context, string, string, string, string, string, string, string, string) (sqlite.DelegationVerificationReconciliation, error)
+	})
 	if !ok {
 		http.Error(w, "reconciliation storage is unavailable", http.StatusServiceUnavailable)
 		return
