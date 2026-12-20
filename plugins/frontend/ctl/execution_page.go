@@ -200,12 +200,11 @@ ul{padding-left:20px}.issue{color:var(--red)}a{color:var(--accent)}.report{white
 {{if .Execution.Task.DependsOn}}<p class="muted">Depends on: {{join .Execution.Task.DependsOn ", "}}</p>{{end}}
 {{if .Execution.Report}}<p class="muted">Report: {{.Execution.Report.Status}}</p>{{end}}
 {{if .Verifications}}<div class="task"><h4>Independent verification</h4>{{range .Verifications}}
-<p><strong>{{.Status}}</strong> · {{.Command}} {{range .Args}}{{.}} {{end}} · exit {{.ExitCode}}</p>
+<p><strong>{{.Status}}</strong> · {{.Command}} · exit {{.ExitCode}}</p>
 <p class="muted">Executor: {{.Executor}} · isolated: {{.Isolated}} · {{.StartedAt.Format "2006-01-02 15:04:05"}}</p>
 <p class="muted">Artifact SHA-256: {{.ArtifactSHA256}}</p>
 <p class="muted">stdout SHA-256: {{.StdoutSHA256}} · stderr SHA-256: {{.StderrSHA256}}</p>
 {{if .StdoutTruncated}}<p class="muted">stdout was truncated before persistence</p>{{end}}{{if .StderrTruncated}}<p class="muted">stderr was truncated before persistence</p>{{end}}
-{{if .Error}}<p class="issue">{{.Error}}</p>{{end}}
 {{end}}</div>{{end}}
 </div>{{end}}</div>{{end}}{{else}}<p class="muted">No delegated tasks recorded for this execution.</p>{{end}}
 </section>
