@@ -744,12 +744,15 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 		ReadChildArtifact:     artifactIO.Read,
 		AcceptChildArtifact:   artifactIO.Accept,
 		RecordChildReview:     artifactIO.Review,
-		RunChildVerification: func(ctx context.Context, taskID, artifactRef, criterion, command string, args []string) (string, error) {
+		RunChildVerificationSet: func(ctx context.Context, taskID string, artifactRefs []string, criterion, command string, args []string) (string, error) {
 			parentJobID := api.JobIDFrom(ctx)
 			if strings.TrimSpace(parentJobID) == "" {
 				return "", fmt.Errorf("trusted Parent Job identity is required for verification")
 			}
-			target, err := st.ResolveDelegationVerificationTarget(ctx, parentJobID, taskID, artifactRef, criterion)
+			if len(artifactRefs) == 0 || len(artifactRefs) > 64 {
+				return "", fmt.Errorf("verification requires between 1 and 64 artifact references")
+			}
+			target, err := st.ResolveDelegationVerificationTarget(ctx, parentJobID, taskID, artifactRefs[0], criterion)
 			if err != nil {
 				return "", err
 			}
@@ -757,26 +760,47 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 			if err != nil {
 				return "", fmt.Errorf("load Parent workspace for verification: %w", err)
 			}
-			artifact, payload, err := st.ReadArtifact(ctx, workspaceID, artifactRef, 8<<20)
-			if err != nil {
-				return "", fmt.Errorf("read exact Child artifact for verification: %w", err)
+			verificationArtifacts := make([]jobworkspace.VerificationArtifact, 0, len(artifactRefs))
+			manifest := make([]sqlite.DelegationVerificationArtifact, 0, len(artifactRefs))
+			seenRefs := make(map[string]struct{}, len(artifactRefs))
+			for _, ref := range artifactRefs {
+				if strings.TrimSpace(ref) == "" {
+					return "", fmt.Errorf("verification artifact reference cannot be empty")
+				}
+				if _, exists := seenRefs[ref]; exists {
+					return "", fmt.Errorf("verification artifact set contains duplicate reference %q", ref)
+				}
+				seenRefs[ref] = struct{}{}
+				artifact, payload, err := st.ReadArtifact(ctx, workspaceID, ref, 8<<20)
+				if err != nil {
+					return "", fmt.Errorf("read Child artifact %q for verification: %w", ref, err)
+				}
+				if artifact.JobID != target.ChildJobID {
+					return "", fmt.Errorf("all verification artifacts must belong to the same direct Child Job")
+				}
+				if ref == artifactRefs[0] && (artifact.SourcePath != target.ArtifactPath || artifact.SHA256 != target.ArtifactSHA256) {
+					return "", fmt.Errorf("primary Child artifact identity changed before snapshot verification")
+				}
+				verificationArtifacts = append(verificationArtifacts, jobworkspace.VerificationArtifact{
+					Path: artifact.SourcePath, Bytes: payload, SHA256: artifact.SHA256,
+				})
+				manifest = append(manifest, sqlite.DelegationVerificationArtifact{
+					Ref: ref, SourcePath: artifact.SourcePath, SHA256: artifact.SHA256,
+				})
 			}
-			if artifact.JobID != target.ChildJobID || artifact.SourcePath != target.ArtifactPath ||
-				artifact.SHA256 != target.ArtifactSHA256 {
-				return "", fmt.Errorf("Child artifact identity changed before snapshot verification")
+			artifactSetDigest, err := jobworkspace.VerificationArtifactSetDigest(verificationArtifacts)
+			if err != nil {
+				return "", fmt.Errorf("validate exact verification artifact set: %w", err)
 			}
 
 			attemptID := session.NewID()
 			verificationRoot, snapshotDigest, cleanupVerificationWorkspace, err :=
-				childWorkspaceAllocator.MaterializeArtifactVerification(
-					ctx, target.ChildJobID, target.ExecutionPath, attemptID,
-					target.ArtifactPath, payload, target.ArtifactSHA256,
+				childWorkspaceAllocator.MaterializeArtifactsVerification(
+					ctx, target.ChildJobID, target.ExecutionPath, attemptID, verificationArtifacts,
 				)
 			if err != nil {
-				return "", fmt.Errorf("prepare immutable artifact verification workspace: %w", err)
+				return "", fmt.Errorf("prepare immutable artifact-set verification workspace: %w", err)
 			}
-			// Retain the verification tree if the result cannot be committed. A
-			// process restart or DB failure must leave evidence for reconciliation.
 			retainVerificationWorkspace := false
 			defer func() {
 				if !retainVerificationWorkspace {
@@ -792,18 +816,15 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 			if !ok {
 				return "", fmt.Errorf("verification executor %T does not report its isolation level", jobExec)
 			}
-			isolated := isolationReporter.Isolated()
 			started := time.Now().UTC()
 			record := sqlite.DelegationVerification{
 				ID: attemptID, ParentJobID: parentJobID, ToolCallID: target.ToolCallID,
-				TaskID: taskID, ChildJobID: target.ChildJobID, ArtifactRef: artifactRef,
-				ArtifactSHA256: target.ArtifactSHA256, Criterion: criterion,
-				Command: command, Args: args, Executor: fmt.Sprintf("%T", jobExec),
-				Isolated: isolated, StartedAt: started,
+				TaskID: taskID, ChildJobID: target.ChildJobID, ArtifactRef: artifactRefs[0],
+				ArtifactSHA256: target.ArtifactSHA256, Artifacts: manifest,
+				Criterion: criterion, Command: command, Args: args,
+				Executor: fmt.Sprintf("%T", jobExec), Isolated: isolationReporter.Isolated(), StartedAt: started,
 			}
-			// Commit the attempt before starting a command that may have side effects.
-			// The verifier sees only the immutable source snapshot plus this exact
-			// artifact overlay; unrelated mutable Child workspace changes are absent.
+			// Persist the exact artifact manifest and running attempt before any command can produce side effects.
 			if _, err := st.StartDelegationVerification(ctx, record); err != nil {
 				return "", fmt.Errorf("persist verification attempt before execution: %w", err)
 			}
@@ -827,18 +848,20 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 			record.FinishedAt = finished
 			persisted, err := st.RecordDelegationVerification(ctx, record)
 			if err != nil {
-				return "", fmt.Errorf("persist verification result; attempt remains unresolved (snapshot %s): %w", snapshotDigest, err)
+				return "", fmt.Errorf("persist verification result; attempt remains unresolved (snapshot %s, artifact set %s): %w", snapshotDigest, artifactSetDigest, err)
 			}
 			retainVerificationWorkspace = false
 			encoded, err := json.Marshal(struct {
 				sqlite.DelegationVerification
 				SnapshotSHA256 string `json:"snapshot_sha256"`
-			}{DelegationVerification: persisted, SnapshotSHA256: snapshotDigest})
+				OverlaySetSHA256 string `json:"overlay_set_sha256"`
+			}{DelegationVerification: persisted, SnapshotSHA256: snapshotDigest, OverlaySetSHA256: artifactSetDigest})
 			if err != nil {
 				return "", fmt.Errorf("encode snapshot verification result: %w", err)
 			}
 			return string(encoded), nil
 		},
+
 		// EventLog 默认开启（docs/SESSION_LOG.md 第4节第6步的建议：会话日志承担 resume
 		// 恢复步骤内部历史这个核心功能，不该默认关闭）。st 是 *sqlite.Store，隐式满足
 		// eventlog.Backend（AppendEvent/LoadEvents 操作的就是 eventlog.Row）。
