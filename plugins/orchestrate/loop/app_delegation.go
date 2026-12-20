@@ -118,36 +118,41 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 			},
 		}
 	}
-	if a.RunChildVerification != nil {
+	if a.RunChildVerification != nil || a.RunChildVerificationSet != nil {
 		extraTools["verify_child_artifact"] = &api.Tool{
-			Name:        "verify_child_artifact",
-			Description: "Journal a verification attempt before executing a declared command in a fresh materialization of the Child Job's immutable source snapshot with only the selected artifact overlaid at its captured path. Mutable Child workspace changes not included in that artifact are excluded. The result is bound to the Child artifact digest; the snapshot digest is returned with the result. Interrupted attempts remain unresolved and are never retried automatically. Use a command and argument array (not a shell string). This command may have side effects, runs for at most 10 minutes, and the configured executor's isolation level is recorded honestly. A passing command is evidence, not automatic Parent acceptance.",
-			Schema:      `{"type":"object","properties":{"task_id":{"type":"string"},"ref":{"type":"string"},"criterion":{"type":"string"},"command":{"type":"string","maxLength":1024},"args":{"type":"array","items":{"type":"string","maxLength":4096},"maxItems":64}},"required":["task_id","ref","criterion","command"],"additionalProperties":false}`,
-			Idempotent:  false, Irreversible: true, DefaultAction: api.Confirm, Declared: true,
+			Name: "verify_child_artifact",
+			Description: "Journal a verification attempt before executing a declared command in a fresh materialization of the Child Job's immutable source snapshot with the selected artifact set overlaid at their captured paths. Mutable Child workspace changes not included in those artifacts are excluded. The result is bound to the exact artifact manifest and snapshot digest. Interrupted attempts remain unresolved and are never retried automatically. Use refs (1-64 artifact references), a command and argument array (not a shell string). This command may have side effects, runs for at most 10 minutes, and the configured executor's isolation level is recorded honestly. A passing command is evidence, not automatic Parent acceptance.",
+			Schema: `{"type":"object","properties":{"task_id":{"type":"string"},"ref":{"type":"string"},"refs":{"type":"array","items":{"type":"string","maxLength":256},"minItems":1,"maxItems":64},"criterion":{"type":"string"},"command":{"type":"string","maxLength":1024},"args":{"type":"array","items":{"type":"string","maxLength":4096},"maxItems":64}},"required":["task_id","criterion","command"],"additionalProperties":false}`,
+			Idempotent: false, Irreversible: true, DefaultAction: api.Confirm, Declared: true,
 			Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
 				var input struct {
-					TaskID    string   `json:"task_id"`
-					Ref       string   `json:"ref"`
-					Criterion string   `json:"criterion"`
-					Command   string   `json:"command"`
-					Args      []string `json:"args"`
+					TaskID string `json:"task_id"`
+					Ref string `json:"ref"`
+					Refs []string `json:"refs"`
+					Criterion string `json:"criterion"`
+					Command string `json:"command"`
+					Args []string `json:"args"`
 				}
-				if err := json.Unmarshal(args, &input); err != nil {
-					return "", err
-				}
-				if strings.TrimSpace(input.TaskID) == "" || strings.TrimSpace(input.Ref) == "" ||
+				if err := json.Unmarshal(args, &input); err != nil { return "", err }
+				refs := append([]string(nil), input.Refs...)
+				if len(refs) == 0 && strings.TrimSpace(input.Ref) != "" { refs = []string{input.Ref} }
+				if strings.TrimSpace(input.TaskID) == "" || len(refs) == 0 || len(refs) > 64 ||
 					strings.TrimSpace(input.Criterion) == "" || strings.TrimSpace(input.Command) == "" {
-					return "", fmt.Errorf("task_id, artifact ref, criterion, and command are required")
+					return "", fmt.Errorf("task_id, 1-64 artifact refs, criterion, and command are required")
 				}
-				if len(input.Command) > 1024 || len(input.Args) > 64 {
-					return "", fmt.Errorf("verification command or argument count exceeds the supported limit")
+				seen := make(map[string]struct{}, len(refs))
+				for _, ref := range refs {
+					if strings.TrimSpace(ref) == "" || len(ref) > 256 { return "", fmt.Errorf("artifact references must be non-empty and at most 256 bytes") }
+					if _, ok := seen[ref]; ok { return "", fmt.Errorf("artifact reference set contains a duplicate ref") }
+					seen[ref] = struct{}{}
 				}
-				for _, arg := range input.Args {
-					if len(arg) > 4096 {
-						return "", fmt.Errorf("verification command argument exceeds 4096 bytes")
-					}
+				if len(input.Command) > 1024 || len(input.Args) > 64 { return "", fmt.Errorf("verification command or argument count exceeds the supported limit") }
+				for _, arg := range input.Args { if len(arg) > 4096 { return "", fmt.Errorf("verification command argument exceeds 4096 bytes") } }
+				if a.RunChildVerificationSet != nil {
+					return a.RunChildVerificationSet(ctx, input.TaskID, refs, input.Criterion, strings.TrimSpace(input.Command), input.Args)
 				}
-				return a.RunChildVerification(ctx, input.TaskID, input.Ref, input.Criterion, strings.TrimSpace(input.Command), input.Args)
+				if len(refs) != 1 { return "", fmt.Errorf("this verifier supports one artifact; configure the artifact-set verifier for multiple refs") }
+				return a.RunChildVerification(ctx, input.TaskID, refs[0], input.Criterion, strings.TrimSpace(input.Command), input.Args)
 			},
 		}
 	}
