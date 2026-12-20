@@ -108,6 +108,7 @@ type App struct {
 	ReadChildArtifact       func(context.Context, string) (string, error)
 	AcceptChildArtifact     func(context.Context, string, string) (string, error)
 	RecordChildReview       func(context.Context, string, string, string, string, string) (string, error)
+	RecordChildVerificationReview func(context.Context, string, string, string, string, string, string) (string, error)
 	RunChildVerification    func(context.Context, string, string, string, string, []string) (string, error)
 	RunChildVerificationSet func(context.Context, string, []string, string, string, []string) (string, error)
 
