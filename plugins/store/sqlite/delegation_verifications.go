@@ -377,7 +377,6 @@ func verificationBoolInt(value bool) int {
 	return 0
 }
 
-
 // MarkRunningDelegationVerificationsUnknown closes attempts that were still
 // unresolved when their Parent Job reached a terminal state. This is distinct
 // from restart recovery: the Parent may have handled a tool error and continued
