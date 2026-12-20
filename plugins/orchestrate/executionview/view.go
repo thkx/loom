@@ -72,14 +72,14 @@ type Verification struct {
 // Invocation is one persisted delegate_tasks tool invocation.
 // Invocation is one persisted delegate_tasks tool invocation.
 type Invocation struct {
-	ParentJobID string                 `json:"parent_job_id"`
-	ToolCallID  string                 `json:"tool_call_id"`
-	PlanVersion int                    `json:"plan_version"`
-	TaskCount   int                    `json:"task_count"`
-	CreatedAt   time.Time              `json:"created_at"`
-	Executions  []delegation.Execution `json:"executions"`
-	Reviews       []Review       `json:"reviews,omitempty"`
-	Verifications []Verification `json:"verifications,omitempty"`
+	ParentJobID   string                 `json:"parent_job_id"`
+	ToolCallID    string                 `json:"tool_call_id"`
+	PlanVersion   int                    `json:"plan_version"`
+	TaskCount     int                    `json:"task_count"`
+	CreatedAt     time.Time              `json:"created_at"`
+	Executions    []delegation.Execution `json:"executions"`
+	Reviews       []Review               `json:"reviews,omitempty"`
+	Verifications []Verification         `json:"verifications,omitempty"`
 }
 
 // Store is the narrow read-only persistence boundary for this projection.
