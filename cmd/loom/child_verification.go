@@ -50,11 +50,18 @@ func executeChildArtifactVerification(
 	status, exitCode, errorText := "passed", 0, ""
 	if runErr != nil {
 		errorText = runErr.Error()
-		var exitErr *osExec.ExitError
-		if errors.As(runErr, &exitErr) {
-			status, exitCode = "failed", exitErr.ExitCode()
-		} else {
-			status, exitCode = "error", -1
+		switch {
+		case errors.Is(runErr, context.Canceled), errors.Is(runErr, context.DeadlineExceeded):
+			// A cancelled/timed-out command may already have produced external
+			// side effects. Keep the outcome unresolved for human reconciliation.
+			status, exitCode = "unknown", -1
+		default:
+			var exitErr *osExec.ExitError
+			if errors.As(runErr, &exitErr) {
+				status, exitCode = "failed", exitErr.ExitCode()
+			} else {
+				status, exitCode = "error", -1
+			}
 		}
 	}
 	record.Status, record.ExitCode = status, exitCode
@@ -64,7 +71,10 @@ func executeChildArtifactVerification(
 	if err != nil {
 		return sqlite.DelegationVerification{}, fmt.Errorf("persist verification result; attempt remains unresolved: %w", err)
 	}
-	// Durable terminal state exists; cleanup is now safe.
-	cleanupWorkspace()
+	// Unknown is durable but unresolved: retain its exact snapshot until
+	// an operator records a reconciliation decision.
+	if persisted.Status != "unknown" {
+		cleanupWorkspace()
+	}
 	return persisted, nil
 }
