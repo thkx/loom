@@ -68,6 +68,12 @@ func TestDelegationVerificationPersistsIndependentExecutorEvidence(t *testing.T)
 		},
 		StartedAt: started, FinishedAt: started.Add(time.Second),
 	}
+	if _, err := store.RecordDelegationVerification(context.Background(), record); err == nil {
+		t.Fatal("terminal verification unexpectedly inserted without a durable running intent")
+	}
+	if rows, err := store.ListDelegationVerifications("parent-verification", "call-verification", "build"); err != nil || len(rows) != 0 {
+		t.Fatalf("rejected terminal write left a verification record: rows=%+v err=%v", rows, err)
+	}
 	if _, err := store.StartDelegationVerification(context.Background(), record); err != nil {
 		t.Fatalf("persist attempt before execution: %v", err)
 	}
