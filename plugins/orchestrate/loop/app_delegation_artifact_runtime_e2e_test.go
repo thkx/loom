@@ -150,7 +150,7 @@ func TestDelegatedChildArtifactCaptureReportReadAndAcceptRuntimeE2E(t *testing.T
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"choices": []any{map[string]any{"message": message, "finish_reason": finishReason}},
-			"usage": map[string]int{"prompt_tokens": 8, "completion_tokens": 5},
+			"usage":   map[string]int{"prompt_tokens": 8, "completion_tokens": 5},
 		})
 	}))
 	defer server.Close()
