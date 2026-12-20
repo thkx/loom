@@ -49,6 +49,14 @@ Do not manually remove Child directories based only on a guessed path. A future 
 
 The operation is transactional. Immutable verification reconciliation history blocks it. It deletes SQLite Child snapshot metadata through the Job foreign-key cascade, but does not remove the associated filesystem directory.
 
+## Backups and portable exports are separate data copies
+
+The Store exposes `BackupTo`, which uses SQLite's online-backup API to create a consistent, standalone database snapshot. It validates the completed destination with SQLite integrity and foreign-key checks, syncs it, and publishes it without replacing an existing path. The temporary file is created beside the destination so publication can use a same-filesystem no-replace hard link. This is a copy of the database at backup time; deleting rows from the active database does not update or revoke an earlier backup.
+
+The workspace memory JSONL export is not the redacted search projection. It serializes raw Session Event payloads together with workspace Jobs and Steps. The artifact V4 archive similarly carries artifact blob contents. Treat both formats as potentially sensitive data exports, not as sanitized reports. The CLI memory export writes through a same-directory temporary file and no-replace publication; on POSIX the temporary export is owner-only (0600), while Windows access follows the parent directory's inherited ACL.
+
+SQLite WAL behavior matters for operations and retention: a long-running read transaction (including a slow export) can hold an older read snapshot and prevent a PASSIVE checkpoint from advancing through all WAL frames. Concurrent writes may therefore grow the WAL until the reader finishes. A checkpoint is not an erasure operation, and deleting rows from the live database does not erase already-created backups or exports. Operators should manage backup/export destinations, access controls, retention, and disposal independently.
+
 ## Security and governance limits
 
 - Memory redaction is heuristic and is not a complete DLP guarantee.
