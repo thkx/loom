@@ -5,7 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
-	"os/exec"
+	"strings"
 	"path/filepath"
 	"testing"
 
@@ -135,10 +135,3 @@ func TestMaterializeArtifactVerificationRejectsUnsafePathAndDigestMismatch(t *te
 	}
 }
 
-func runGit(t *testing.T, root string, args ...string) {
-	t.Helper()
-	cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
-	if output, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, output)
-	}
-}
