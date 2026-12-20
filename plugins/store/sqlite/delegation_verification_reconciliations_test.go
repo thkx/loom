@@ -11,7 +11,16 @@ import (
 )
 
 func TestDelegationVerificationReconciliationIsAppendOnlyAndDoesNotRewriteAttempt(t *testing.T) {
-	store := openDelegationStore(t)
+	path := filepath.Join(t.TempDir(), "reconciliation.db")
+	store, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Errorf("close reconciliation store: %v", err)
+		}
+	})
 	startDelegationParent(t, store, "parent-reconcile")
 	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{{
 		ID: "build", Agent: "coder", Objective: "Build the requested change.",
@@ -82,5 +91,23 @@ func TestDelegationVerificationReconciliationIsAppendOnlyAndDoesNotRewriteAttemp
 	if _, err := store.RecordDelegationVerificationReconciliation(context.Background(),
 		"reconcile-3", "missing-verification", "inconclusive", "operator", "No record"); err == nil {
 		t.Fatal("missing verification must not be reconciled")
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err = Open(path)
+	if err != nil {
+		t.Fatalf("reopen reconciliation store: %v", err)
+	}
+	persisted, err := store.ListDelegationVerificationReconciliations("parent-reconcile", "call-reconcile", "build")
+	if err != nil || len(persisted) != 2 ||
+		persisted[0].ID != "reconcile-1" || persisted[1].ID != "reconcile-2" ||
+		persisted[0].Evidence != "Confirmed no external side effects" ||
+		persisted[1].Outcome != "inconclusive" {
+		t.Fatalf("reconciliation history did not survive database reopen: %+v err=%v", persisted, err)
+	}
+	attempts, err := store.ListDelegationVerifications("parent-reconcile", "call-reconcile", "build")
+	if err != nil || len(attempts) != 1 || attempts[0].Status != "unknown" {
+		t.Fatalf("reopening after reconciliation changed executor result: %+v err=%v", attempts, err)
 	}
 }
