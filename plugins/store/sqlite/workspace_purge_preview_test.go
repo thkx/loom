@@ -20,6 +20,9 @@ func TestPreviewWorkspacePurgeReportsOwnedAndUnattributableRowsReadOnly(t *testi
 	if err := s.JobStart("job-legacy", "task", "", "/workspace/legacy"); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.AssignJobWorkspaceSnapshot(snapshotFixture("job-owned", "/workspace/owned")); err != nil {
+		t.Fatalf("assign Child workspace snapshot: %v", err)
+	}
 	if err := s.SaveStep("job-owned", "step-1", "agent", "", "done", "", "", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +86,7 @@ func TestPreviewWorkspacePurgeReportsOwnedAndUnattributableRowsReadOnly(t *testi
 	}
 
 	before := make(map[string]int)
-	for _, table := range []string{"jobs", "steps", "dag_plans", "dag_step_generations", "delegation_plans", "delegation_tasks", "facts", "usage", "decisions", "events", "session_events", "artifact_refs", "artifact_blobs"} {
+	for _, table := range []string{"jobs", "steps", "dag_plans", "dag_step_generations", "delegation_plans", "delegation_tasks", "facts", "usage", "decisions", "events", "session_events", "artifact_refs", "artifact_blobs", "job_workspace_snapshots"} {
 		var count int
 		if err := s.DB.QueryRow("SELECT COUNT(*) FROM " + table).Scan(&count); err != nil {
 			t.Fatal(err)
@@ -95,7 +98,7 @@ func TestPreviewWorkspacePurgeReportsOwnedAndUnattributableRowsReadOnly(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := WorkspacePurgeCounts{Jobs: 1, Steps: 1, Facts: 1, Usage: 1, Decisions: 1, Events: 1, SessionEvents: 1, DAGPlans: 1, DAGStepGenerations: 1, ArtifactRefs: 1, ArtifactBlobs: 1}
+	want := WorkspacePurgeCounts{Jobs: 1, Steps: 1, Facts: 1, Usage: 1, Decisions: 1, Events: 1, SessionEvents: 1, DAGPlans: 1, DAGStepGenerations: 1, ArtifactRefs: 1, ArtifactBlobs: 1, WorkspaceSnapshots: 1}
 	if got.Counts != want {
 		t.Fatalf("owned counts = %+v, want %+v", got.Counts, want)
 	}
