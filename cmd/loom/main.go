@@ -744,6 +744,7 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 		ReadChildArtifact:     artifactIO.Read,
 		AcceptChildArtifact:   artifactIO.Accept,
 		RecordChildReview:     artifactIO.Review,
+		RecordChildVerificationReview: artifactIO.ReviewVerification,
 		RunChildVerificationSet: func(ctx context.Context, taskID string, artifactRefs []string, criterion, command string, args []string) (string, error) {
 			parentJobID := api.JobIDFrom(ctx)
 			if strings.TrimSpace(parentJobID) == "" {
