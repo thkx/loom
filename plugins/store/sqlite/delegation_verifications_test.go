@@ -212,7 +212,8 @@ func TestRecoverJobLeavesCompletedParentVerificationUntouched(t *testing.T) {
 	}
 }
 
-func TestTerminalParentMarksUnfinishedVerificationUnknown(t *testing.T) {
+
+func TestJobEndMarksUnfinishedVerificationUnknownAtomically(t *testing.T) {
 	store := openDelegationStore(t)
 	startDelegationParent(t, store, "parent-terminal-verification")
 	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{{
@@ -245,21 +246,15 @@ func TestTerminalParentMarksUnfinishedVerificationUnknown(t *testing.T) {
 	if _, err := store.StartDelegationVerification(context.Background(), attempt); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB.Exec("UPDATE jobs SET status='done' WHERE id=?", "parent-terminal-verification"); err != nil {
+	if err := store.JobEnd("parent-terminal-verification", "failed", 0, nil, "verification result persistence failed"); err != nil {
 		t.Fatal(err)
-	}
-	reason := "parent Job reached terminal state before verification result was committed"
-	if updated, err := store.MarkRunningDelegationVerificationsUnknown("parent-terminal-verification", reason); err != nil || updated != 1 {
-		t.Fatalf("finalize unresolved attempt: updated=%d err=%v", updated, err)
 	}
 	rows, err := store.ListDelegationVerifications("parent-terminal-verification", "call-terminal", "build")
 	if err != nil {
 		t.Fatal(err)
 	}
+	const reason = "parent Job reached terminal state before verification result was committed"
 	if len(rows) != 1 || rows[0].Status != "unknown" || rows[0].FinishedAt.IsZero() || rows[0].Error != reason {
-		t.Fatalf("terminal Parent Job did not preserve the unresolved outcome: %+v", rows)
-	}
-	if updated, err := store.MarkRunningDelegationVerificationsUnknown("parent-terminal-verification", reason); err != nil || updated != 0 {
-		t.Fatalf("finalization should be idempotent: updated=%d err=%v", updated, err)
+		t.Fatalf("JobEnd did not atomically preserve the unresolved outcome: %+v", rows)
 	}
 }
