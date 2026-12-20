@@ -15,20 +15,20 @@ import (
 func TestApplyWorkspacePurgeDeletesOnlyProvenWorkspaceData(t *testing.T) {
 	s := openArtifactTestStore(t)
 	ctx := context.Background()
-	for _, job := range []struct {
-		id, workspace string
-	}{
-		{"job-owned", "ws-owned"},
-		{"job-other", "ws-other"},
-		{"job-legacy", ""},
-	} {
-		if err := s.JobStart(job.id, "task", job.workspace, "/workspace/"+job.id); err != nil {
-			t.Fatal(err)
-		}
-	}
 	childExecutionPath := filepath.Join(t.TempDir(), "child-execution")
 	if err := os.Mkdir(childExecutionPath, 0o700); err != nil {
 		t.Fatal(err)
+	}
+	for _, job := range []struct {
+		id, workspace, executionPath string
+	}{
+		{"job-owned", "ws-owned", childExecutionPath},
+		{"job-other", "ws-other", "/workspace/job-other"},
+		{"job-legacy", "", "/workspace/job-legacy"},
+	} {
+		if err := s.JobStart(job.id, "task", job.workspace, job.executionPath); err != nil {
+			t.Fatal(err)
+		}
 	}
 	childSnapshot := snapshotFixture("job-owned", childExecutionPath)
 	if err := s.AssignJobWorkspaceSnapshot(childSnapshot); err != nil {
