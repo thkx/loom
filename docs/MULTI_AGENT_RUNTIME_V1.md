@@ -468,3 +468,18 @@ Current status:
 - [ ] P3 live external-provider task-quality acceptance.
 
 PR #126 remains Draft/Open/unmerged. No production source was changed by this audit; `main` and source PRs remain untouched.
+
+## Exact-head checkpoint and next execution gate (2026-12-21)
+
+Documentation checkpoint `c3944044f636249360a2967f77fee020fcd5e7be` is now validated:
+- Push CI run `50647982115`: SUCCESS — Go checks, Chromium browser E2E, and six Darwin/Linux/Windows AMD64/ARM64 cross-builds.
+- PR #126 remains Draft/Open/unmerged on `test/executor-host-runtime-acceptance`.
+
+The P1 source audit is complete at the local-runtime boundary. The repository contains no configured concrete remote side-effecting provider adapter or provider sandbox credentials. The generic MCP bridge is not sufficient evidence for provider idempotency or authoritative outcome lookup. Therefore the next remote-provider acceptance cannot be responsibly implemented or claimed from this repository state alone. Keep unknown outcomes fail-closed; do not add a speculative generic provider abstraction.
+
+Execution routing:
+1. P1/C4 resumes when one concrete provider/tool and its safe test credentials/environment are available. The required provider contract and crash windows are listed in the preceding P1 acceptance section.
+2. Continue non-blocked Memory work without importing private history into Git: prepare the labelled retrieval evaluation from a user-approved local export as specified in `docs/MEMORY_RETRIEVAL_EVAL.md`. Existing synthetic task-derived metrics remain smoke/regression evidence only.
+3. Keep the outstanding encryption/key lifecycle, broader retention/erasure, external-copy responsibility, and workspace identity-rebind items explicit; do not represent session-event pruning or workspace purge as complete data governance.
+
+No production source changed in this checkpoint. No PR merge, base change, source-PR mutation, branch deletion, or `main` modification was performed.
