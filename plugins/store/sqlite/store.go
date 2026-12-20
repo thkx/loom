@@ -645,6 +645,15 @@ func (s *Store) JobEnd(id, status string, spent float64, result any, errMsg stri
 		WHERE job=? AND status='running'`, time.Now().Unix(), id); err != nil {
 		return fmt.Errorf("reset running steps while finishing job %s: %w", id, err)
 	}
+	// Close any verification attempt whose executor result was not committed
+	// before the Parent reached a terminal state. Keep this in the same
+	// transaction as JobEnd so a crash cannot leave a terminal Job with a
+	// misleadingly live verification attempt.
+	if _, err := tx.Exec(`UPDATE delegation_verifications
+		SET status='unknown', error='parent Job reached terminal state before verification result was committed', finished_at=?
+		WHERE parent_job=? AND status='running'`, time.Now().UTC().UnixMilli(), id); err != nil {
+		return fmt.Errorf("finalize unfinished verification attempts for Job %s: %w", id, err)
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit finish job %s: %w", id, err)
 	}
