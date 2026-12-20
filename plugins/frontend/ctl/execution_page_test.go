@@ -404,7 +404,6 @@ func TestExecutionHandlersDoNotExposeInternalReadErrors(t *testing.T) {
 	}
 }
 
-
 func TestExecutionPageRendersIndependentVerificationSummary(t *testing.T) {
 	verification := executionview.Verification{
 		ID: "verification-1", ParentJobID: "parent", ToolCallID: "call-1",
@@ -422,7 +421,7 @@ func TestExecutionPageRendersIndependentVerificationSummary(t *testing.T) {
 			Children: []executionview.Child{{
 				Execution: delegation.Execution{
 					ParentJobID: "parent", ToolCallID: "call-1",
-					Task: delegation.Task{ID: "task-1", Agent: "coder", Objective: "private objective"},
+					Task:       delegation.Task{ID: "task-1", Agent: "coder", Objective: "private objective"},
 					ChildJobID: "child-1", Status: delegation.ExecutionCompleted,
 				},
 				Verifications: []executionview.Verification{verification},
