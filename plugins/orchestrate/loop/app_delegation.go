@@ -79,11 +79,11 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 	}
 	if a.ReadChildArtifact != nil {
 		extraTools["read_child_artifact"] = &api.Tool{
-			Name:        "read_child_artifact",
+			Name: "read_child_artifact",
 			Description: "Read a bounded text artifact from a direct Child Job for review. This does not modify the Parent workspace.",
-			Schema:      `{"type":"object","properties":{"ref":{"type":"string"}},"required":["ref"],"additionalProperties":false}`,
-			Idempotent:  true, DefaultAction: api.Allow, Declared: true, ReadOnly: true,
-			Fn:          func(ctx context.Context, args json.RawMessage) (string, error) {
+			Schema: `{"type":"object","properties":{"ref":{"type":"string"}},"required":["ref"],"additionalProperties":false}`,
+			Idempotent: true, DefaultAction: api.Allow, Declared: true, ReadOnly: true,
+			Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
 				var input struct {
 					Ref string `json:"ref"`
 				}
@@ -99,11 +99,11 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 	}
 	if a.AcceptChildArtifact != nil {
 		extraTools["accept_child_artifact"] = &api.Tool{
-			Name:        "accept_child_artifact",
+			Name: "accept_child_artifact",
 			Description: "Explicitly accept one direct Child artifact into the Parent workspace under a new filename. Existing files are never overwritten.",
-			Schema:      `{"type":"object","properties":{"ref":{"type":"string"},"target_name":{"type":"string"}},"required":["ref","target_name"],"additionalProperties":false}`,
-			Idempotent:  false, Irreversible: true, DefaultAction: api.Confirm, Declared: true,
-			Fn:          func(ctx context.Context, args json.RawMessage) (string, error) {
+			Schema: `{"type":"object","properties":{"ref":{"type":"string"},"target_name":{"type":"string"}},"required":["ref","target_name"],"additionalProperties":false}`,
+			Idempotent: false, Irreversible: true, DefaultAction: api.Confirm, Declared: true,
+			Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
 				var input struct {
 					Ref        string `json:"ref"`
 					TargetName string `json:"target_name"`
@@ -120,11 +120,11 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 	}
 	if a.RunChildVerification != nil || a.RunChildVerificationSet != nil {
 		extraTools["verify_child_artifact"] = &api.Tool{
-			Name:        "verify_child_artifact",
+			Name: "verify_child_artifact",
 			Description: "Journal a verification attempt before executing a declared command in a fresh materialization of the Child Job's immutable source snapshot with the selected artifact set overlaid at their captured paths. Mutable Child workspace changes not included in those artifacts are excluded. The result is bound to the exact artifact manifest and snapshot digest. Interrupted attempts remain unresolved and are never retried automatically. Use refs (1-64 artifact references), a command and argument array (not a shell string). This command may have side effects, runs for at most 10 minutes, and the configured executor's isolation level is recorded honestly. A passing command is evidence, not automatic Parent acceptance.",
-			Schema:      `{"type":"object","properties":{"task_id":{"type":"string"},"ref":{"type":"string"},"refs":{"type":"array","items":{"type":"string","maxLength":256},"minItems":1,"maxItems":64},"criterion":{"type":"string"},"command":{"type":"string","maxLength":1024},"args":{"type":"array","items":{"type":"string","maxLength":4096},"maxItems":64}},"required":["task_id","criterion","command"],"additionalProperties":false}`,
-			Idempotent:  false, Irreversible: true, DefaultAction: api.Confirm, Declared: true,
-			Fn:          func(ctx context.Context, args json.RawMessage) (string, error) {
+			Schema: `{"type":"object","properties":{"task_id":{"type":"string"},"ref":{"type":"string"},"refs":{"type":"array","items":{"type":"string","maxLength":256},"minItems":1,"maxItems":64},"criterion":{"type":"string"},"command":{"type":"string","maxLength":1024},"args":{"type":"array","items":{"type":"string","maxLength":4096},"maxItems":64}},"required":["task_id","criterion","command"],"additionalProperties":false}`,
+			Idempotent: false, Irreversible: true, DefaultAction: api.Confirm, Declared: true,
+			Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
 				var input struct {
 					TaskID    string   `json:"task_id"`
 					Ref       string   `json:"ref"`
@@ -174,11 +174,11 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 	}
 	if (a.RecordChildReview != nil || a.RecordChildVerificationReview != nil) && a.ReadChildArtifact != nil {
 		extraTools["review_child_artifact"] = &api.Tool{
-			Name:        "review_child_artifact",
+			Name: "review_child_artifact",
 			Description: "Persist the Parent's explicit review of one direct Child artifact against an exact acceptance criterion. Read the artifact first. Optionally provide verification_id to bind the decision to a completed verification attempt and its exact artifact-set manifest. This does not automatically complete the task or copy files.",
-			Schema:      `{"type":"object","properties":{"task_id":{"type":"string"},"ref":{"type":"string"},"verification_id":{"type":"string"},"criterion":{"type":"string"},"outcome":{"type":"string","enum":["accepted","rejected","needs_work"]},"evidence":{"type":"string"}},"required":["task_id","ref","criterion","outcome","evidence"],"additionalProperties":false}`,
-			Idempotent:  false, DefaultAction: api.Allow, Declared: true,
-			Fn:          func(ctx context.Context, args json.RawMessage) (string, error) {
+			Schema: `{"type":"object","properties":{"task_id":{"type":"string"},"ref":{"type":"string"},"verification_id":{"type":"string"},"criterion":{"type":"string"},"outcome":{"type":"string","enum":["accepted","rejected","needs_work"]},"evidence":{"type":"string"}},"required":["task_id","ref","criterion","outcome","evidence"],"additionalProperties":false}`,
+			Idempotent: false, DefaultAction: api.Allow, Declared: true,
+			Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
 				var input struct {
 					TaskID         string `json:"task_id"`
 					Ref            string `json:"ref"`
@@ -239,11 +239,11 @@ func (a *App) delegationRuntime() (*delegation.Runtime, error) {
 		maxConcurrent = 4
 	}
 	return &delegation.Runtime{
-		Store:         store,
-		Children:      delegatedChildExecutor{app: a},
-		JobLock:       a.JobLock,
-		Policy:        delegation.RuntimePolicy{MaxTasks: maxTasks, MaxConcurrent: maxConcurrent},
-		NewJobID:      session.NewID,
+		Store: store,
+		Children: delegatedChildExecutor{app: a},
+		JobLock: a.JobLock,
+		Policy: delegation.RuntimePolicy{MaxTasks: maxTasks, MaxConcurrent: maxConcurrent},
+		NewJobID: session.NewID,
 		ValidateAgent: func(name string) error {
 			if a.Host == nil {
 				return fmt.Errorf("Agent registry is unavailable")
@@ -345,7 +345,7 @@ func (e delegatedChildExecutor) RecoverChild(ctx context.Context, execution dele
 		}
 		return delegation.Report{
 			Version: delegation.ContractVersion, TaskID: execution.Task.ID, Agent: execution.Task.Agent,
-			Status:  delegation.ReportCompleted, Summary: output, Artifacts: artifacts,
+			Status: delegation.ReportCompleted, Summary: output, Artifacts: artifacts,
 		}, true, nil
 	case "failed":
 		if errMsg == "process restarted" {
@@ -376,7 +376,7 @@ func (e delegatedChildExecutor) RecoverChild(ctx context.Context, execution dele
 		}
 		return delegation.Report{
 			Version: delegation.ContractVersion, TaskID: execution.Task.ID, Agent: execution.Task.Agent,
-			Status:  delegation.ReportFailed, Summary: nonEmptySummary(errMsg, "child Job failed"), Artifacts: artifacts,
+			Status: delegation.ReportFailed, Summary: nonEmptySummary(errMsg, "child Job failed"), Artifacts: artifacts,
 		}, true, nil
 	case "cancelled":
 		artifacts, err := e.childArtifacts(ctx, execution.ChildJobID)
@@ -385,7 +385,7 @@ func (e delegatedChildExecutor) RecoverChild(ctx context.Context, execution dele
 		}
 		return delegation.Report{
 			Version: delegation.ContractVersion, TaskID: execution.Task.ID, Agent: execution.Task.Agent,
-			Status:  delegation.ReportCancelled, Summary: nonEmptySummary(errMsg, "child Job was cancelled"), Artifacts: artifacts,
+			Status: delegation.ReportCancelled, Summary: nonEmptySummary(errMsg, "child Job was cancelled"), Artifacts: artifacts,
 		}, true, nil
 	case "running":
 		return delegation.Report{}, false, nil
@@ -523,7 +523,7 @@ func (e delegatedChildExecutor) finishChild(ctx context.Context, execution deleg
 	}
 	return delegation.Report{
 		Version: delegation.ContractVersion, TaskID: execution.Task.ID, Agent: execution.Task.Agent,
-		Status:  status, Summary: nonEmptySummary(summary, "child task finished without a summary"), Artifacts: artifacts,
+		Status: status, Summary: nonEmptySummary(summary, "child task finished without a summary"), Artifacts: artifacts,
 	}, nil
 }
 
@@ -775,9 +775,9 @@ func (a *App) reconcileDelegationAttempts(ctx context.Context, jobID string, eve
 			return nil, fmt.Errorf("encode delegation reconciliation event: %w", err)
 		}
 		if err := a.EventLog.AppendEvent(eventlog.Row{
-			ID:      session.NewID(), SessionID: jobID, Seq: maxSeq + 1,
+			ID: session.NewID(), SessionID: jobID, Seq: maxSeq + 1,
 			TraceID: trace.TraceID(ctx), SpanID: trace.SpanID(ctx),
-			Kind:    string(api.EventToolAttemptReconciled), Time: time.Now(), Payload: string(payload),
+			Kind: string(api.EventToolAttemptReconciled), Time: time.Now(), Payload: string(payload),
 		}); err != nil {
 			return nil, fmt.Errorf("persist delegation reconciliation event: %w", err)
 		}
