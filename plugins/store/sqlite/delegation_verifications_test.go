@@ -439,7 +439,6 @@ func TestDelegationReviewBindsCompletedVerificationArtifactSet(t *testing.T) {
 	}
 }
 
-
 func TestRecordDelegationVerificationRejectsChangedSecondaryArtifact(t *testing.T) {
 	store := openDelegationStore(t)
 	startDelegationParent(t, store, "parent-secondary-artifact")
