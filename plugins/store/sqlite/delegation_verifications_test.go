@@ -179,6 +179,10 @@ func TestRecoverJobLeavesCompletedParentVerificationUntouched(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	childRoot := filepath.Join(t.TempDir(), "child")
+	if err := store.SetJobExecutionPath(childID, childRoot); err != nil {
+		t.Fatal(err)
+	}
 	artifact, err := store.CaptureArtifact(context.Background(), ArtifactCapture{
 		WorkspaceID: "workspace", RefID: "completed-parent-artifact", JobID: childID,
 		SourcePath: "dist/result.txt", FileName: "result.txt",
@@ -225,6 +229,10 @@ func TestJobEndMarksUnfinishedVerificationUnknownAtomically(t *testing.T) {
 	}
 	childID, _, _, err := store.EnsureDelegatedJob("parent-terminal-verification", "call-terminal", "build")
 	if err != nil {
+		t.Fatal(err)
+	}
+	childRoot := filepath.Join(t.TempDir(), "child")
+	if err := store.SetJobExecutionPath(childID, childRoot); err != nil {
 		t.Fatal(err)
 	}
 	artifact, err := store.CaptureArtifact(context.Background(), ArtifactCapture{
