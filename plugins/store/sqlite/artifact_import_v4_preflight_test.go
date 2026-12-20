@@ -105,7 +105,6 @@ func TestArtifactV4PreflightAcceptsAcyclicDependencies(t *testing.T) {
 	}
 }
 
-
 func TestArtifactV4PreflightAcceptsLargeDependencyChain(t *testing.T) {
 	const stepCount = 100_000
 	preflight := newArtifactV4Preflight()
