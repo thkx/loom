@@ -115,17 +115,17 @@ func TestApplyWorkspacePurgeDeletesOnlyProvenWorkspaceData(t *testing.T) {
 	}
 
 	for table, query := range map[string]string{
-		"jobs":               "SELECT COUNT(*) FROM jobs WHERE workspace_id='ws-owned'",
-		"steps":              "SELECT COUNT(*) FROM steps WHERE job='job-owned'",
-		"DAG plans":          "SELECT COUNT(*) FROM dag_plans WHERE job='job-owned'",
-		"DAG generations":    "SELECT COUNT(*) FROM dag_step_generations WHERE job='job-owned'",
-		"facts":              "SELECT COUNT(*) FROM facts WHERE job='job-owned'",
-		"usage":              "SELECT COUNT(*) FROM usage WHERE job='job-owned'",
-		"decisions":          "SELECT COUNT(*) FROM decisions WHERE job='job-owned'",
-		"events":             "SELECT COUNT(*) FROM events WHERE job='job-owned'",
-		"session_events":     "SELECT COUNT(*) FROM session_events WHERE id='owned-event'",
-		"artifact_refs":      "SELECT COUNT(*) FROM artifact_refs WHERE workspace_id='ws-owned'",
-		"artifact_blobs":     "SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id='ws-owned'",
+		"jobs":                "SELECT COUNT(*) FROM jobs WHERE workspace_id='ws-owned'",
+		"steps":               "SELECT COUNT(*) FROM steps WHERE job='job-owned'",
+		"DAG plans":           "SELECT COUNT(*) FROM dag_plans WHERE job='job-owned'",
+		"DAG generations":     "SELECT COUNT(*) FROM dag_step_generations WHERE job='job-owned'",
+		"facts":               "SELECT COUNT(*) FROM facts WHERE job='job-owned'",
+		"usage":               "SELECT COUNT(*) FROM usage WHERE job='job-owned'",
+		"decisions":           "SELECT COUNT(*) FROM decisions WHERE job='job-owned'",
+		"events":              "SELECT COUNT(*) FROM events WHERE job='job-owned'",
+		"session_events":      "SELECT COUNT(*) FROM session_events WHERE id='owned-event'",
+		"artifact_refs":       "SELECT COUNT(*) FROM artifact_refs WHERE workspace_id='ws-owned'",
+		"artifact_blobs":      "SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id='ws-owned'",
 		"workspace snapshots": "SELECT COUNT(*) FROM job_workspace_snapshots WHERE job_id='job-owned'",
 	} {
 		var count int
