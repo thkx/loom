@@ -122,7 +122,7 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 		extraTools["verify_child_artifact"] = &api.Tool{
 			Name:        "verify_child_artifact",
 			Description: "Independently execute a declared verification command in the exact direct Child Job workspace and persist the executor result against the Child artifact digest. Use a command and argument array (not a shell string). This command may have side effects; the configured executor's isolation level is recorded honestly. A passing command is evidence, not automatic Parent acceptance.",
-			Schema:      `{"type":"object","properties":{"task_id":{"type":"string"},"ref":{"type":"string"},"criterion":{"type":"string"},"command":{"type":"string"},"args":{"type":"array","items":{"type":"string"},"maxItems":64}},"required":["task_id","ref","criterion","command"],"additionalProperties":false}`,
+			Schema:      `{"type":"object","properties":{"task_id":{"type":"string"},"ref":{"type":"string"},"criterion":{"type":"string"},"command":{"type":"string","maxLength":1024},"args":{"type":"array","items":{"type":"string","maxLength":4096},"maxItems":64}},"required":["task_id","ref","criterion","command"],"additionalProperties":false}`,
 			Idempotent:  false, Irreversible: true, DefaultAction: api.Confirm, Declared: true,
 			Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
 				var input struct {
@@ -139,7 +139,15 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 					strings.TrimSpace(input.Criterion) == "" || strings.TrimSpace(input.Command) == "" {
 					return "", fmt.Errorf("task_id, artifact ref, criterion, and command are required")
 				}
-				return a.RunChildVerification(ctx, input.TaskID, input.Ref, input.Criterion, input.Command, input.Args)
+				if len(input.Command) > 1024 || len(input.Args) > 64 {
+					return "", fmt.Errorf("verification command or argument count exceeds the supported limit")
+				}
+				for _, arg := range input.Args {
+					if len(arg) > 4096 {
+						return "", fmt.Errorf("verification command argument exceeds 4096 bytes")
+					}
+				}
+				return a.RunChildVerification(ctx, input.TaskID, input.Ref, input.Criterion, strings.TrimSpace(input.Command), input.Args)
 			},
 		}
 	}
