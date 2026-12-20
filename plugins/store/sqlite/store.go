@@ -181,10 +181,6 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	if err := ensureDelegationVerificationArtifactSet(db); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("upgrade delegation verification artifact sets: %w", err)
-	}
 	if err := ensureStepInputColumn(db); err != nil {
 		db.Close()
 		return nil, err
@@ -230,6 +226,10 @@ func Open(path string) (*Store, error) {
 	if err := ensureArtifactSchema(db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("upgrade artifact schema: %w", err)
+	}
+	if err := ensureDelegationVerificationArtifactSet(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("upgrade delegation verification artifact sets: %w", err)
 	}
 	if _, err := db.Exec("CREATE INDEX IF NOT EXISTS idx_jobs_workspace_created ON jobs(workspace_id, created_at DESC)"); err != nil {
 		db.Close()
