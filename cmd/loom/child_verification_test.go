@@ -204,6 +204,33 @@ func TestExecuteChildArtifactVerificationRunsAgainstExactSnapshotOverlay(t *test
 		})
 	}
 
+	// Parent cancellation must not cancel the short SQLite terminal write.
+	t.Run("parent-context-cancelled", func(t *testing.T) {
+		cancelCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		cancelRecord := record
+		cancelRecord.ID = "executor-verification-parent-cancelled"
+		cancelRecord.StartedAt = time.Now().UTC()
+		cancelRoot, _, cancelCleanup, err := allocator.MaterializeArtifactsVerification(
+			ctx, childJobID, childRoot, cancelRecord.ID, verificationArtifacts,
+		)
+		if err != nil {
+			t.Fatalf("materialize parent-cancelled verification workspace: %v", err)
+		}
+		result, err := executeChildArtifactVerification(cancelCtx, store,
+			verificationErrorExecutor{err: context.Canceled, cancel: cancel}, cancelRecord, cancelCleanup)
+		if err != nil {
+			t.Fatalf("persist unknown result after Parent context cancellation: %v", err)
+		}
+		if result.Status != "unknown" {
+			t.Fatalf("Parent context cancellation must persist unknown, got %q", result.Status)
+		}
+		if _, err := os.Stat(cancelRoot); err != nil {
+			t.Fatalf("parent-cancelled verification workspace must be retained: %v", err)
+		}
+		cancelCleanup()
+	})
+
 	// If the terminal write fails after the command ran, keep both the running
 	// intent and its exact snapshot so an operator can reconcile the outcome.
 	indeterminateRecord := record
@@ -283,11 +310,15 @@ func TestExecuteChildArtifactVerificationRunsAgainstExactSnapshotOverlay(t *test
 // verificationErrorExecutor simulates an executor that stopped after a
 // potentially side-effecting command, returning a context cancellation error.
 type verificationErrorExecutor struct {
-	err error
+	err    error
+	cancel context.CancelFunc
 }
 
 func (e verificationErrorExecutor) Isolated() bool { return false }
 
 func (e verificationErrorExecutor) Run(context.Context, string, string, []string) (string, string, error) {
+	if e.cancel != nil {
+		e.cancel()
+	}
 	return "partial output", "", e.err
 }
