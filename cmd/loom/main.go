@@ -827,12 +827,8 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 			}
 			persisted, err := executeChildArtifactVerification(ctx, st, jobExec, record, cleanupVerificationWorkspace)
 			if err != nil {
-				if persisted.ID != "" {
-					return "", fmt.Errorf("execute snapshot verification: %w", err)
-				}
-				return "", err
+				return "", fmt.Errorf("execute snapshot verification: %w", err)
 			}
-			retainVerificationWorkspace = false
 			encoded, err := json.Marshal(struct {
 				sqlite.DelegationVerification
 				SnapshotSHA256   string `json:"snapshot_sha256"`
