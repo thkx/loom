@@ -408,7 +408,6 @@ func (s *Store) ListDelegationVerifications(parentJobID, toolCallID, taskID stri
 	if err != nil {
 		return nil, fmt.Errorf("query independent verifications: %w", err)
 	}
-	defer rows.Close()
 	var out []DelegationVerification
 	for rows.Next() {
 		var run DelegationVerification
@@ -420,17 +419,35 @@ func (s *Store) ListDelegationVerifications(parentJobID, toolCallID, taskID stri
 			&run.Criterion, &run.Command, &argsJSON, &run.Executor, &isolated, &run.Status, &run.ExitCode, &run.Stdout, &run.Stderr,
 			&run.StdoutSHA256, &run.StderrSHA256, &stdoutTruncated, &stderrTruncated,
 			&run.Error, &started, &finished); err != nil {
+			rows.Close()
 			return nil, fmt.Errorf("scan independent verification: %w", err)
 		}
 		if err := json.Unmarshal([]byte(argsJSON), &run.Args); err != nil {
+			rows.Close()
 			return nil, fmt.Errorf("decode independent verification arguments: %w", err)
 		}
 		run.Isolated = isolated != 0
 		run.StdoutTruncated = stdoutTruncated != 0
 		run.StderrTruncated = stderrTruncated != 0
 		run.StartedAt = time.UnixMilli(started).UTC()
+		if finished > 0 {
+			run.FinishedAt = time.UnixMilli(finished).UTC()
+		}
+		out = append(out, run)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, fmt.Errorf("iterate independent verifications: %w", err)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, fmt.Errorf("close independent verifications: %w", err)
+	}
+	// Load child manifests only after releasing the parent query connection.
+	// Nested queries while rows remain open can exhaust a one-connection SQLite
+	// pool and deadlock under the race-enabled CI test configuration.
+	for i := range out {
 		artifactRows, err := s.DB.Query(`SELECT artifact_ref,source_path,artifact_sha256
-			FROM delegation_verification_artifacts WHERE verification_id=? ORDER BY ordinal`, run.ID)
+			FROM delegation_verification_artifacts WHERE verification_id=? ORDER BY ordinal`, out[i].ID)
 		if err != nil {
 			return nil, fmt.Errorf("query verification artifact manifest: %w", err)
 		}
@@ -440,21 +457,18 @@ func (s *Store) ListDelegationVerifications(parentJobID, toolCallID, taskID stri
 				artifactRows.Close()
 				return nil, fmt.Errorf("scan verification artifact manifest: %w", err)
 			}
-			run.Artifacts = append(run.Artifacts, artifact)
+			out[i].Artifacts = append(out[i].Artifacts, artifact)
+		}
+		if err := artifactRows.Err(); err != nil {
+			artifactRows.Close()
+			return nil, fmt.Errorf("iterate verification artifact manifest: %w", err)
 		}
 		if err := artifactRows.Close(); err != nil {
 			return nil, fmt.Errorf("close verification artifact manifest: %w", err)
 		}
-		if len(run.Artifacts) != run.ArtifactCount {
-			return nil, fmt.Errorf("verification %s artifact manifest count mismatch: stored %d, found %d", run.ID, run.ArtifactCount, len(run.Artifacts))
+		if len(out[i].Artifacts) != out[i].ArtifactCount {
+			return nil, fmt.Errorf("verification %s artifact manifest count mismatch: stored %d, found %d", out[i].ID, out[i].ArtifactCount, len(out[i].Artifacts))
 		}
-		if finished > 0 {
-			run.FinishedAt = time.UnixMilli(finished).UTC()
-		}
-		out = append(out, run)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate independent verifications: %w", err)
 	}
 	return out, nil
 }
