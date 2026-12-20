@@ -802,12 +802,6 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 			if err != nil {
 				return "", fmt.Errorf("prepare immutable artifact-set verification workspace: %w", err)
 			}
-			retainVerificationWorkspace := false
-			defer func() {
-				if !retainVerificationWorkspace {
-					cleanupVerificationWorkspace()
-				}
-			}()
 
 			jobExec, err := executorForRoot(exec, verificationRoot)
 			if err != nil {
