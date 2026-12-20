@@ -393,7 +393,6 @@ func TestApplyWorkspacePurgeDeletesDelegationPlansAndTasks(t *testing.T) {
 	}
 }
 
-
 func TestApplyWorkspacePurgeBlocksImmutableVerificationReconciliation(t *testing.T) {
 	s := openArtifactTestStore(t)
 	ctx := context.Background()
@@ -442,10 +441,10 @@ func TestApplyWorkspacePurgeBlocksImmutableVerificationReconciliation(t *testing
 		t.Fatalf("ApplyWorkspacePurge() error = %v, want immutable audit blocker", err)
 	}
 	for table, query := range map[string]string{
-		"parent job": "SELECT COUNT(*) FROM jobs WHERE id='parent-audit'",
+		"parent job":      "SELECT COUNT(*) FROM jobs WHERE id='parent-audit'",
 		"delegation task": "SELECT COUNT(*) FROM delegation_tasks WHERE task_id='child-audit'",
-		"verification": "SELECT COUNT(*) FROM delegation_verifications WHERE id='verify-audit'",
-		"reconciliation": "SELECT COUNT(*) FROM delegation_verification_reconciliations WHERE id='reconcile-audit'",
+		"verification":    "SELECT COUNT(*) FROM delegation_verifications WHERE id='verify-audit'",
+		"reconciliation":  "SELECT COUNT(*) FROM delegation_verification_reconciliations WHERE id='reconcile-audit'",
 	} {
 		var count int
 		if err := s.DB.QueryRow(query).Scan(&count); err != nil {
