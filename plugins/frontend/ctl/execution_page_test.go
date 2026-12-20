@@ -441,3 +441,43 @@ func TestExecutionPageRendersIndependentVerificationSummary(t *testing.T) {
 		t.Fatal("execution page leaked private child objective")
 	}
 }
+
+
+func TestPublicExecutionViewLimitsVerificationDetails(t *testing.T) {
+	view := executionview.View{
+		Parent: executionview.Job{ID: "parent", Status: "done"},
+		Delegations: []executionview.Delegation{{
+			ToolCallID: "call-1",
+			Children: []executionview.Child{{
+				Execution: delegation.Execution{
+					ParentJobID: "parent", ToolCallID: "call-1",
+					Task:       delegation.Task{ID: "task-1", Agent: "coder", Objective: "private objective"},
+					ChildJobID: "child-1", Status: delegation.ExecutionCompleted,
+				},
+				Verifications: []executionview.Verification{{
+					ID: "verification-1", ParentJobID: "parent", ToolCallID: "call-1",
+					TaskID: "task-1", ChildJobID: "child-1", ArtifactRef: "private-artifact-ref",
+					ArtifactSHA256: strings.Repeat("a", 64), Criterion: "private acceptance criterion",
+					Command: "go", Executor: "*local.Executor", Status: "passed", ExitCode: 0,
+					StdoutSHA256: strings.Repeat("b", 64), StderrSHA256: strings.Repeat("c", 64),
+					StartedAt: time.Unix(10, 0), FinishedAt: time.Unix(11, 0),
+				}},
+			}},
+		}},
+	}
+	encoded, err := json.Marshal(toExecutionViewResponse(view))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(encoded)
+	for _, secret := range []string{"private objective", "private-artifact-ref", "private acceptance criterion"} {
+		if strings.Contains(body, secret) {
+			t.Fatalf("public verification projection leaked %q: %s", secret, body)
+		}
+	}
+	for _, safe := range []string{"verification-1", "*local.Executor", "artifact_sha256", "stdout_sha256"} {
+		if !strings.Contains(body, safe) {
+			t.Fatalf("safe verification metadata %q missing: %s", safe, body)
+		}
+	}
+}
