@@ -14,7 +14,7 @@ func TestDelegationVerificationPersistsIndependentExecutorEvidence(t *testing.T)
 	store := openDelegationStore(t)
 	startDelegationParent(t, store, "parent-verification")
 	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{{
-		ID: "build", Agent: "coder", Objective: "Build the requested change.",
+		ID:                 "build", Agent: "coder", Objective: "Build the requested change.",
 		AcceptanceCriteria: []string{"go test ./... passes"},
 	}}}
 	if _, err := store.CreateDelegationPlan("parent-verification", "call-verification", plan,
@@ -31,16 +31,16 @@ func TestDelegationVerificationPersistsIndependentExecutorEvidence(t *testing.T)
 	}
 	artifact, err := store.CaptureArtifact(context.Background(), ArtifactCapture{
 		WorkspaceID: "workspace", RefID: "verification-artifact", JobID: childID,
-		SourcePath: "dist/result.txt", FileName: "result.txt",
-		Reader: strings.NewReader("built output"), MaxBytes: 1024,
+		SourcePath:  "dist/result.txt", FileName: "result.txt",
+		Reader:      strings.NewReader("built output"), MaxBytes: 1024,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	secondArtifact, err := store.CaptureArtifact(context.Background(), ArtifactCapture{
 		WorkspaceID: "workspace", RefID: "verification-report", JobID: childID,
-		SourcePath: "reports/result.json", FileName: "result.json",
-		Reader: strings.NewReader("{\"ok\":true}"), MaxBytes: 1024,
+		SourcePath:  "reports/result.json", FileName: "result.json",
+		Reader:      strings.NewReader("{\"ok\":true}"), MaxBytes: 1024,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -57,12 +57,12 @@ func TestDelegationVerificationPersistsIndependentExecutorEvidence(t *testing.T)
 
 	started := time.Now().UTC()
 	record := DelegationVerification{
-		ID: "verification-1", ParentJobID: "parent-verification", ToolCallID: "call-verification",
-		TaskID: "build", ChildJobID: childID, ArtifactRef: artifact.ID,
+		ID:             "verification-1", ParentJobID: "parent-verification", ToolCallID: "call-verification",
+		TaskID:         "build", ChildJobID: childID, ArtifactRef: artifact.ID,
 		ArtifactSHA256: artifact.SHA256, Criterion: "go test ./... passes",
-		Command: "go", Args: []string{"test", "./..."}, Executor: "*local.Executor",
-		Isolated: false, Status: "passed", ExitCode: 0, Stdout: "ok example/package",
-		Artifacts: []DelegationVerificationArtifact{
+		Command:        "go", Args: []string{"test", "./..."}, Executor: "*local.Executor",
+		Isolated:       false, Status: "passed", ExitCode: 0, Stdout: "ok example/package",
+		Artifacts:      []DelegationVerificationArtifact{
 			{Ref: artifact.ID, SourcePath: artifact.SourcePath, SHA256: artifact.SHA256},
 			{Ref: secondArtifact.ID, SourcePath: secondArtifact.SourcePath, SHA256: secondArtifact.SHA256},
 		},
@@ -99,7 +99,7 @@ func TestResolveDelegationVerificationRejectsUndeclaredCriterion(t *testing.T) {
 	store := openDelegationStore(t)
 	startDelegationParent(t, store, "parent-verification")
 	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{{
-		ID: "build", Agent: "coder", Objective: "Build.",
+		ID:                 "build", Agent: "coder", Objective: "Build.",
 		AcceptanceCriteria: []string{"binary exists"},
 	}}}
 	if _, err := store.CreateDelegationPlan("parent-verification", "call-verification", plan,
@@ -112,8 +112,8 @@ func TestResolveDelegationVerificationRejectsUndeclaredCriterion(t *testing.T) {
 	}
 	ref, err := store.CaptureArtifact(context.Background(), ArtifactCapture{
 		WorkspaceID: "workspace", RefID: "verification-artifact", JobID: childID,
-		SourcePath: "dist/result.txt", FileName: "result.txt",
-		Reader: strings.NewReader("built output"), MaxBytes: 1024,
+		SourcePath:  "dist/result.txt", FileName: "result.txt",
+		Reader:      strings.NewReader("built output"), MaxBytes: 1024,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -128,7 +128,7 @@ func TestRecoverJobMarksUnfinishedVerificationUnknown(t *testing.T) {
 	store := openDelegationStore(t)
 	startDelegationParent(t, store, "parent-interrupted-verification")
 	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{{
-		ID: "build", Agent: "coder", Objective: "Build the requested change.",
+		ID:                 "build", Agent: "coder", Objective: "Build the requested change.",
 		AcceptanceCriteria: []string{"go test ./... passes"},
 	}}}
 	if _, err := store.CreateDelegationPlan("parent-interrupted-verification", "call-interrupted", plan,
@@ -145,19 +145,19 @@ func TestRecoverJobMarksUnfinishedVerificationUnknown(t *testing.T) {
 	}
 	artifact, err := store.CaptureArtifact(context.Background(), ArtifactCapture{
 		WorkspaceID: "workspace", RefID: "interrupted-artifact", JobID: childID,
-		SourcePath: "dist/result.txt", FileName: "result.txt",
-		Reader: strings.NewReader("built output"), MaxBytes: 1024,
+		SourcePath:  "dist/result.txt", FileName: "result.txt",
+		Reader:      strings.NewReader("built output"), MaxBytes: 1024,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	started := time.Now().UTC()
 	attempt := DelegationVerification{
-		ID: "verification-interrupted", ParentJobID: "parent-interrupted-verification",
-		ToolCallID: "call-interrupted", TaskID: "build", ChildJobID: childID,
+		ID:          "verification-interrupted", ParentJobID: "parent-interrupted-verification",
+		ToolCallID:  "call-interrupted", TaskID: "build", ChildJobID: childID,
 		ArtifactRef: artifact.ID, ArtifactSHA256: artifact.SHA256,
-		Criterion: "go test ./... passes", Command: "go", Args: []string{"test", "./..."},
-		Executor: "*local.Executor", StartedAt: started,
+		Criterion:   "go test ./... passes", Command: "go", Args: []string{"test", "./..."},
+		Executor:    "*local.Executor", StartedAt: started,
 	}
 	if _, err := store.StartDelegationVerification(context.Background(), attempt); err != nil {
 		t.Fatal(err)
@@ -182,7 +182,7 @@ func TestRecoverJobLeavesCompletedParentVerificationUntouched(t *testing.T) {
 	store := openDelegationStore(t)
 	startDelegationParent(t, store, "parent-completed-verification")
 	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{{
-		ID: "build", Agent: "coder", Objective: "Build the requested change.",
+		ID:                 "build", Agent: "coder", Objective: "Build the requested change.",
 		AcceptanceCriteria: []string{"go test ./... passes"},
 	}}}
 	if _, err := store.CreateDelegationPlan("parent-completed-verification", "call-completed", plan,
@@ -199,18 +199,18 @@ func TestRecoverJobLeavesCompletedParentVerificationUntouched(t *testing.T) {
 	}
 	artifact, err := store.CaptureArtifact(context.Background(), ArtifactCapture{
 		WorkspaceID: "workspace", RefID: "completed-parent-artifact", JobID: childID,
-		SourcePath: "dist/result.txt", FileName: "result.txt",
-		Reader: strings.NewReader("built output"), MaxBytes: 1024,
+		SourcePath:  "dist/result.txt", FileName: "result.txt",
+		Reader:      strings.NewReader("built output"), MaxBytes: 1024,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	attempt := DelegationVerification{
-		ID: "verification-completed-parent", ParentJobID: "parent-completed-verification",
-		ToolCallID: "call-completed", TaskID: "build", ChildJobID: childID,
+		ID:          "verification-completed-parent", ParentJobID: "parent-completed-verification",
+		ToolCallID:  "call-completed", TaskID: "build", ChildJobID: childID,
 		ArtifactRef: artifact.ID, ArtifactSHA256: artifact.SHA256,
-		Criterion: "go test ./... passes", Command: "go", Args: []string{"test", "./..."},
-		Executor: "*local.Executor", StartedAt: time.Now().UTC(),
+		Criterion:   "go test ./... passes", Command: "go", Args: []string{"test", "./..."},
+		Executor:    "*local.Executor", StartedAt: time.Now().UTC(),
 	}
 	if _, err := store.StartDelegationVerification(context.Background(), attempt); err != nil {
 		t.Fatal(err)
@@ -234,7 +234,7 @@ func TestJobEndMarksUnfinishedVerificationUnknownAtomically(t *testing.T) {
 	store := openDelegationStore(t)
 	startDelegationParent(t, store, "parent-terminal-verification")
 	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{{
-		ID: "build", Agent: "coder", Objective: "Build the requested change.",
+		ID:                 "build", Agent: "coder", Objective: "Build the requested change.",
 		AcceptanceCriteria: []string{"go test ./... passes"},
 	}}}
 	if _, err := store.CreateDelegationPlan("parent-terminal-verification", "call-terminal", plan,
@@ -251,18 +251,18 @@ func TestJobEndMarksUnfinishedVerificationUnknownAtomically(t *testing.T) {
 	}
 	artifact, err := store.CaptureArtifact(context.Background(), ArtifactCapture{
 		WorkspaceID: "workspace", RefID: "terminal-parent-artifact", JobID: childID,
-		SourcePath: "dist/result.txt", FileName: "result.txt",
-		Reader: strings.NewReader("built output"), MaxBytes: 1024,
+		SourcePath:  "dist/result.txt", FileName: "result.txt",
+		Reader:      strings.NewReader("built output"), MaxBytes: 1024,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	attempt := DelegationVerification{
-		ID: "verification-terminal-parent", ParentJobID: "parent-terminal-verification",
-		ToolCallID: "call-terminal", TaskID: "build", ChildJobID: childID,
+		ID:          "verification-terminal-parent", ParentJobID: "parent-terminal-verification",
+		ToolCallID:  "call-terminal", TaskID: "build", ChildJobID: childID,
 		ArtifactRef: artifact.ID, ArtifactSHA256: artifact.SHA256,
-		Criterion: "go test ./... passes", Command: "go", Args: []string{"test", "./..."},
-		Executor: "*local.Executor", StartedAt: time.Now().UTC(),
+		Criterion:   "go test ./... passes", Command: "go", Args: []string{"test", "./..."},
+		Executor:    "*local.Executor", StartedAt: time.Now().UTC(),
 	}
 	if _, err := store.StartDelegationVerification(context.Background(), attempt); err != nil {
 		t.Fatal(err)
@@ -286,7 +286,7 @@ func TestJobEndRollsBackWhenVerificationFinalizationFails(t *testing.T) {
 	store := openDelegationStore(t)
 	startDelegationParent(t, store, "parent-rollback-verification")
 	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{{
-		ID: "build", Agent: "coder", Objective: "Build the requested change.",
+		ID:                 "build", Agent: "coder", Objective: "Build the requested change.",
 		AcceptanceCriteria: []string{"go test ./... passes"},
 	}}}
 	if _, err := store.CreateDelegationPlan("parent-rollback-verification", "call-rollback", plan,
@@ -302,18 +302,18 @@ func TestJobEndRollsBackWhenVerificationFinalizationFails(t *testing.T) {
 	}
 	artifact, err := store.CaptureArtifact(context.Background(), ArtifactCapture{
 		WorkspaceID: "workspace", RefID: "rollback-parent-artifact", JobID: childID,
-		SourcePath: "dist/result.txt", FileName: "result.txt",
-		Reader: strings.NewReader("built output"), MaxBytes: 1024,
+		SourcePath:  "dist/result.txt", FileName: "result.txt",
+		Reader:      strings.NewReader("built output"), MaxBytes: 1024,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	attempt := DelegationVerification{
-		ID: "verification-rollback-parent", ParentJobID: "parent-rollback-verification",
-		ToolCallID: "call-rollback", TaskID: "build", ChildJobID: childID,
+		ID:          "verification-rollback-parent", ParentJobID: "parent-rollback-verification",
+		ToolCallID:  "call-rollback", TaskID: "build", ChildJobID: childID,
 		ArtifactRef: artifact.ID, ArtifactSHA256: artifact.SHA256,
-		Criterion: "go test ./... passes", Command: "go", Args: []string{"test", "./..."},
-		Executor: "*local.Executor", StartedAt: time.Now().UTC(),
+		Criterion:   "go test ./... passes", Command: "go", Args: []string{"test", "./..."},
+		Executor:    "*local.Executor", StartedAt: time.Now().UTC(),
 	}
 	if _, err := store.StartDelegationVerification(context.Background(), attempt); err != nil {
 		t.Fatal(err)
@@ -347,7 +347,7 @@ func TestDelegationReviewBindsCompletedVerificationArtifactSet(t *testing.T) {
 	store := openDelegationStore(t)
 	startDelegationParent(t, store, "parent-review-verification")
 	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{{
-		ID: "build", Agent: "coder", Objective: "Build.",
+		ID:                 "build", Agent: "coder", Objective: "Build.",
 		AcceptanceCriteria: []string{"go test ./... passes"},
 	}}}
 	if _, err := store.CreateDelegationPlan("parent-review-verification", "call-review-verification", plan,
@@ -363,16 +363,16 @@ func TestDelegationReviewBindsCompletedVerificationArtifactSet(t *testing.T) {
 	}
 	artifact, err := store.CaptureArtifact(context.Background(), ArtifactCapture{
 		WorkspaceID: "workspace", RefID: "reviewed-build-artifact", JobID: childID,
-		SourcePath: "dist/result.txt", FileName: "result.txt",
-		Reader: strings.NewReader("built output"), MaxBytes: 1024,
+		SourcePath:  "dist/result.txt", FileName: "result.txt",
+		Reader:      strings.NewReader("built output"), MaxBytes: 1024,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	report, err := store.CaptureArtifact(context.Background(), ArtifactCapture{
 		WorkspaceID: "workspace", RefID: "reviewed-build-report", JobID: childID,
-		SourcePath: "reports/result.json", FileName: "result.json",
-		Reader: strings.NewReader("{\"ok\":true}"), MaxBytes: 1024,
+		SourcePath:  "reports/result.json", FileName: "result.json",
+		Reader:      strings.NewReader("{\"ok\":true}"), MaxBytes: 1024,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -380,15 +380,15 @@ func TestDelegationReviewBindsCompletedVerificationArtifactSet(t *testing.T) {
 
 	started := time.Now().UTC()
 	attempt := DelegationVerification{
-		ID: "reviewed-verification", ParentJobID: "parent-review-verification",
-		ToolCallID: "call-review-verification", TaskID: "build", ChildJobID: childID,
+		ID:          "reviewed-verification", ParentJobID: "parent-review-verification",
+		ToolCallID:  "call-review-verification", TaskID: "build", ChildJobID: childID,
 		ArtifactRef: artifact.ID, ArtifactSHA256: artifact.SHA256,
-		Artifacts: []DelegationVerificationArtifact{
+		Artifacts:   []DelegationVerificationArtifact{
 			{Ref: artifact.ID, SourcePath: artifact.SourcePath, SHA256: artifact.SHA256},
 			{Ref: report.ID, SourcePath: report.SourcePath, SHA256: report.SHA256},
 		},
 		Criterion: "go test ./... passes", Command: "go", Args: []string{"test", "./..."},
-		Executor: "*test.Executor", Status: "passed", ExitCode: 0,
+		Executor:  "*test.Executor", Status: "passed", ExitCode: 0,
 		StartedAt: started, FinishedAt: started.Add(time.Second),
 	}
 	if _, err := store.StartDelegationVerification(context.Background(), attempt); err != nil {
