@@ -74,7 +74,7 @@ type executionChildResponse struct {
 	Events             []executionview.Event                 `json:"events"`
 	UnresolvedAttempts []executionview.UnresolvedToolAttempt `json:"unresolved_tool_attempts,omitempty"`
 	Verifications      []executionVerificationResponse       `json:"verifications,omitempty"`
-	Reviews            []executionReviewResponse              `json:"reviews,omitempty"`
+	Reviews            []executionReviewResponse             `json:"reviews,omitempty"`
 }
 
 func publicExecutionJob(job executionview.Job) executionJobResponse {
@@ -128,7 +128,7 @@ func toExecutionViewResponse(view executionview.View) executionViewResponse {
 				publicChild.Reviews = append(publicChild.Reviews, executionReviewResponse{
 					ID: review.ID, ArtifactSHA256: review.ArtifactSHA256,
 					VerificationID: review.VerificationID, ArtifactSetSHA256: review.ArtifactSetSHA256,
-Outcome: review.Outcome, CreatedAt: review.CreatedAt,
+					Outcome: review.Outcome, CreatedAt: review.CreatedAt,
 				})
 			}
 			if child.Execution.Report != nil {
