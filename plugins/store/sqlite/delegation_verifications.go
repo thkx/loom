@@ -376,4 +376,3 @@ func verificationBoolInt(value bool) int {
 	}
 	return 0
 }
-
