@@ -32,6 +32,9 @@ func (a *Allocator) MaterializeArtifactVerification(
 	if a == nil || a.Store == nil {
 		return "", "", nil, errors.New("verification workspace requires a snapshot store")
 	}
+	if ctx == nil {
+		return "", "", nil, errors.New("verification workspace context is required")
+	}
 	if strings.TrimSpace(jobID) == "" || strings.TrimSpace(attemptID) == "" {
 		return "", "", nil, errors.New("Child Job ID and verification attempt ID are required")
 	}
