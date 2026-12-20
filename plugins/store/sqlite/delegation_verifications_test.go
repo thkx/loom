@@ -48,14 +48,22 @@ func TestDelegationVerificationPersistsIndependentExecutorEvidence(t *testing.T)
 	}
 
 	started := time.Now().UTC()
-	run, err := store.RecordDelegationVerification(context.Background(), DelegationVerification{
+	record := DelegationVerification{
 		ID: "verification-1", ParentJobID: "parent-verification", ToolCallID: "call-verification",
 		TaskID: "build", ChildJobID: childID, ArtifactRef: artifact.ID,
 		ArtifactSHA256: artifact.SHA256, Criterion: "go test ./... passes",
 		Command: "go", Args: []string{"test", "./..."}, Executor: "*local.Executor",
 		Isolated: false, Status: "passed", ExitCode: 0, Stdout: "ok example/package",
 		StartedAt: started, FinishedAt: started.Add(time.Second),
-	})
+	}
+	if _, err := store.StartDelegationVerification(context.Background(), record); err != nil {
+		t.Fatalf("persist attempt before execution: %v", err)
+	}
+	inFlight, err := store.ListDelegationVerifications("parent-verification", "call-verification", "build")
+	if err != nil || len(inFlight) != 1 || inFlight[0].Status != "running" || !inFlight[0].FinishedAt.IsZero() {
+		t.Fatalf("in-flight attempt was not durably visible: records=%+v err=%v", inFlight, err)
+	}
+	run, err := store.RecordDelegationVerification(context.Background(), record)
 	if err != nil {
 		t.Fatal(err)
 	}
