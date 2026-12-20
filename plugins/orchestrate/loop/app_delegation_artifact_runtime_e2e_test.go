@@ -267,8 +267,11 @@ func TestDelegatedChildArtifactCaptureReportReadAndAcceptRuntimeE2E(t *testing.T
 				return "", err
 			}
 			owned, err := store.IsDelegatedChildOf(parentJobID, ref.JobID)
-			if err != nil || !owned {
-				return "", fmt.Errorf("artifact is not owned by a direct Child of Parent %q: %w", parentJobID, err)
+			if err != nil {
+				return "", fmt.Errorf("check direct Child ownership for Parent %q: %w", parentJobID, err)
+			}
+			if !owned {
+				return "", fmt.Errorf("artifact is not owned by a direct Child of Parent %q", parentJobID)
 			}
 			if filepath.Base(targetName) != targetName || targetName == "." || targetName == ".." {
 				return "", fmt.Errorf("target must be a plain filename")
