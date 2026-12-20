@@ -26,7 +26,7 @@ func TestHandleExecutionPageRendersSQLiteExecutionView(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	if    err := store.JobStart("page-job", "<inspect & verify>", "workspace-1", t.TempDir()); err != nil {
+	if err := store.JobStart("page-job", "<inspect & verify>", "workspace-1", t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
 	usage := api.Usage{
@@ -88,7 +88,7 @@ func TestHandleExecutionPageRendersEscapedDurableFinalReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	if    err := store.JobStart("report-job", "write a summary", "workspace-1", t.TempDir()); err != nil {
+	if err := store.JobStart("report-job", "write a summary", "workspace-1", t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
 	want := "Final answer: <script>alert('x')</script> & verified."
@@ -127,7 +127,7 @@ func TestExecutionPageRefreshesOnlyActiveJobs(t *testing.T) {
 				Parent: executionview.Job{ID: "job", Status: tc.status},
 			}}
 			var body strings.Builder
-			if  err := executionPageTemplate.Execute(&body, data); err != nil {
+			if err := executionPageTemplate.Execute(&body, data); err != nil {
 				t.Fatal(err)
 			}
 			gotRefresh := strings.Contains(body.String(), `<meta http-equiv="refresh" content="15">`)
@@ -177,7 +177,7 @@ func TestServeRegistersExecutionPageRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	if    err := store.JobStart("page-http", "render through mux", "workspace-1", t.TempDir()); err != nil {
+	if err := store.JobStart("page-http", "render through mux", "workspace-1", t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -192,7 +192,7 @@ func TestServeRegistersExecutionPageRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
-	if    resp.StatusCode != http.StatusOK {
+	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200, got %d", resp.StatusCode)
 	}
 	if got := resp.Header.Get("Content-Type"); got != "text/html; charset=utf-8" {
@@ -210,7 +210,7 @@ func TestBuildExecutionTimelineCombinesAndSortsAgents(t *testing.T) {
 			Children: []executionview.Child{{
 				Execution: delegation.Execution{
 					ChildJobID: "child-job",
-					Task:       delegation.Task{Agent: "researcher"},
+					Task: delegation.Task{Agent: "researcher"},
 				},
 				Events: []executionview.Event{{SessionID: "child-job", Seq: 1, Time: childTime, Summary: "child event"}},
 			}},
@@ -238,7 +238,7 @@ func TestAggregateUsageCountsParentAndChildModelCallsOnce(t *testing.T) {
 			{Children: []executionview.Child{
 				{
 					Execution: delegation.Execution{Task: delegation.Task{Agent: "researcher"}},
-					Events:    []executionview.Event{
+					Events: []executionview.Event{
 						{Kind: api.EventModelCall, Usage: api.Usage{Prompt: 50, Completion: 10, TokenUsageAvailable: true, CacheHit: 20, CacheMiss: 30, CacheUsageAvailable: true}},
 					},
 				},
@@ -281,25 +281,25 @@ func TestPublicExecutionViewOmitsTaskAndReportContent(t *testing.T) {
 	secretError := "private execution error"
 	secretParentReport := "private parent final report"
 	report := &delegation.Report{
-		Version: delegation.ContractVersion,
-		TaskID: "task-1",
-		Agent: "researcher",
-		Status: delegation.ReportCompleted,
-		Summary: secretSummary,
+		Version:      delegation.ContractVersion,
+		TaskID:       "task-1",
+		Agent:        "researcher",
+		Status:       delegation.ReportCompleted,
+		Summary:      secretSummary,
 		Verification: []delegation.Evidence{{Check: "private check", Result: "private evidence result"}},
 	}
 	view := executionview.View{
 		Parent: executionview.Job{ID: "parent-1", Task: secretTask, Error: secretError, Report: secretParentReport, Status: "done"},
 		Delegations: []executionview.Delegation{{
 			ToolCallID: "call-1",
-			Children:   []executionview.Child{{
+			Children: []executionview.Child{{
 				Execution: delegation.Execution{
 					ParentJobID: "parent-1",
 					ToolCallID:  "call-1",
-					Task:        delegation.Task{
+					Task: delegation.Task{
 						ID: "task-1", Agent: "researcher", Objective: secretChild,
 						AcceptanceCriteria: []string{"private acceptance criteria"},
-						DependsOn: []string{"task-0"},
+						DependsOn:          []string{"task-0"},
 					},
 					ChildJobID: "child-1",
 					Status:     delegation.ExecutionCompleted,
@@ -337,12 +337,12 @@ func TestExecutionPageDoesNotRenderPrivateChildContent(t *testing.T) {
 		Parent: executionview.Job{ID: "parent-1", Status: "running"},
 		Delegations: []executionview.Delegation{{
 			ToolCallID: "call-1",
-			Children:   []executionview.Child{{
+			Children: []executionview.Child{{
 				Execution: delegation.Execution{
 					Task: delegation.Task{
 						ID: "task-1", Agent: "researcher", Objective: secrets[0],
 						AcceptanceCriteria: []string{secrets[3]},
-						DependsOn: []string{"prerequisite-task"},
+						DependsOn:          []string{"prerequisite-task"},
 					},
 					ChildJobID: "child-1",
 					Status:     delegation.ExecutionCompleted,
@@ -356,7 +356,7 @@ func TestExecutionPageDoesNotRenderPrivateChildContent(t *testing.T) {
 		}},
 	}
 	var body strings.Builder
-	if  err := executionPageTemplate.Execute(&body, executionPageData{View: view}); err != nil {
+	if err := executionPageTemplate.Execute(&body, executionPageData{View: view}); err != nil {
 		t.Fatal(err)
 	}
 	for _, secret := range secrets {
@@ -418,7 +418,7 @@ func TestExecutionPageRendersIndependentVerificationSummary(t *testing.T) {
 		Parent: executionview.Job{ID: "parent", Status: "done"},
 		Delegations: []executionview.Delegation{{
 			ToolCallID: "call-1",
-			Children:   []executionview.Child{{
+			Children: []executionview.Child{{
 				Execution: delegation.Execution{
 					ParentJobID: "parent", ToolCallID: "call-1",
 					Task: delegation.Task{ID: "task-1", Agent: "coder", Objective: "private objective"},
@@ -444,7 +444,7 @@ func TestExecutionPageRendersIndependentVerificationSummary(t *testing.T) {
 		}},
 	}}
 	var body strings.Builder
-	if  err := executionPageTemplate.Execute(&body, data); err != nil {
+	if err := executionPageTemplate.Execute(&body, data); err != nil {
 		t.Fatal(err)
 	}
 	for _, expected := range []string{"Snapshot-based executor verification", "selected artifact overlaid", "passed", "unknown", "reconcile external side effects", "*local.Executor", "Artifact SHA-256", verification.ArtifactSHA256, verification.StdoutSHA256,
@@ -464,7 +464,7 @@ func TestPublicExecutionViewLimitsVerificationDetails(t *testing.T) {
 		Parent: executionview.Job{ID: "parent", Status: "done"},
 		Delegations: []executionview.Delegation{{
 			ToolCallID: "call-1",
-			Children:   []executionview.Child{{
+			Children: []executionview.Child{{
 				Execution: delegation.Execution{
 					ParentJobID: "parent", ToolCallID: "call-1",
 					Task: delegation.Task{ID: "task-1", Agent: "coder", Objective: "private objective"},
