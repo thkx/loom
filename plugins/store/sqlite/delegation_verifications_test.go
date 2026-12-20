@@ -43,7 +43,7 @@ func TestDelegationVerificationPersistsIndependentExecutorEvidence(t *testing.T)
 		t.Fatal(err)
 	}
 	if target.ChildJobID != childID || target.ExecutionPath != childRoot || target.ArtifactSHA256 != artifact.SHA256 ||
-		target.ToolCallID != "call-verification" {
+		target.ArtifactPath != artifact.SourcePath || target.ToolCallID != "call-verification" {
 		t.Fatalf("verification target = %+v", target)
 	}
 
