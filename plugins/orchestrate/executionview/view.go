@@ -424,7 +424,7 @@ func (b Builder) loadEvents(ctx context.Context, sessionID string) ([]Event, []U
 		unknown = append(unknown, UnresolvedToolAttempt{
 			ToolCallID: attempt.ID, ToolName: attempt.Name,
 			Idempotent: attempt.Idempotent, Irreversible: attempt.Irreversible,
-			StartedAt:  attempt.StartedAt,
+			StartedAt: attempt.StartedAt,
 		})
 	}
 	return out, unknown, nil
@@ -433,7 +433,7 @@ func (b Builder) loadEvents(ctx context.Context, sessionID string) ([]Event, []U
 func summarizeEvent(event api.SessionEvent) (Event, error) {
 	out := Event{
 		SessionID: event.SessionID, TraceID: event.TraceID, SpanID: event.SpanID,
-		Seq:       event.Seq, Kind: event.Kind, Time: event.Time,
+		Seq: event.Seq, Kind: event.Kind, Time: event.Time,
 	}
 	switch event.Kind {
 	case   api.EventUserInput:
