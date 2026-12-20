@@ -214,7 +214,6 @@ func TestToolForPendingRequestFindsTheRightTool(t *testing.T) {
 	}
 }
 
-
 func TestListenLoopbackNormalizesWildcardHostToLocalhost(t *testing.T) {
 	listener, err := listenLoopback(":0")
 	if err != nil {
@@ -236,14 +235,13 @@ func TestListenLoopbackRejectsExplicitNonLoopbackAddress(t *testing.T) {
 	}
 }
 
-
 type reconciliationTestStore struct {
 	parentTask string
 	recorded   *sqlite.DelegationVerificationReconciliation
 	err        error
 }
 
-func (s *reconciliationTestStore) JobStart(string, string, string, string) error { return nil }
+func (s *reconciliationTestStore) JobStart(string, string, string, string) error     { return nil }
 func (s *reconciliationTestStore) JobEnd(string, string, float64, any, string) error { return nil }
 func (s *reconciliationTestStore) JobTask(id string) (string, error) {
 	if id != "parent-1" {
@@ -252,7 +250,9 @@ func (s *reconciliationTestStore) JobTask(id string) (string, error) {
 	return s.parentTask, nil
 }
 func (s *reconciliationTestStore) JobExecutionMode(string) (string, error) { return "normal", nil }
-func (s *reconciliationTestStore) JobWorkspace(string) (string, string, error) { return "workspace", "/tmp/workspace", nil }
+func (s *reconciliationTestStore) JobWorkspace(string) (string, string, error) {
+	return "workspace", "/tmp/workspace", nil
+}
 func (s *reconciliationTestStore) LoadSteps(string) (map[string]dag.StepRow, error) {
 	return map[string]dag.StepRow{}, nil
 }
@@ -290,7 +290,7 @@ func TestHandleReconciliationUsesAuthenticatedActorAndExactSubmittedScope(t *tes
 	}
 	s := &Server{App: &loop.App{Store: store}, Identity: identity}
 	body := url.Values{
-		"parent_job_id":  {"parent-1"},
+		"parent_job_id":   {"parent-1"},
 		"verification_id": {"verification-7"},
 		"tool_call_id":    {"call-3"},
 		"task_id":         {"task-2"},
