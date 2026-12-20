@@ -430,3 +430,41 @@ Updated acceptance status:
 - [ ] P2 labelled real-task retrieval evaluation and remaining encryption/retention governance.
 
 Keep PR #126 Draft and unmerged. Do not mark P1/P3 complete based on this local fixture or green CI.
+
+## P1 Provider idempotency and outcome-lookup audit (2026-12-21)
+
+The current PR #126 head is `d5db362e6b27403e2263c7f963afd1dbfcda9df7` on `integration/runtime-artifact-v1-stack`. PR #126 remains Draft/Open/unmerged, based on `test/executor-host-runtime-acceptance`.
+
+Exact-head automation is green:
+- Standard PR CI run `50647242369`: SUCCESS — Go checks, Chromium browser E2E, PR #54/#106 read-only merge-tree audit, and all six platform cross-builds.
+- Executor Host Runtime run `50647242417`: SUCCESS — real Linux Bubblewrap and macOS Seatbelt runtime checks.
+- Push CI run `50647238027`: all applicable jobs passed; its merge-tree audit was skipped as expected for a push event.
+
+A focused source audit of `kernel/session/loop.go`, `kernel/eventlog/replay.go`, `plugins/orchestrate/loop/app_reconcile.go`, `kernel/api/types.go`, `plugins/model/openai/provider.go`, and `plugins/pack/mcptools/pack.go` establishes the current safety boundary:
+
+1. The session loop persists `tool_attempt_started` before entering a tool function. If the function returns an error or panics after entry, the attempt remains outcome-unknown; failure to persist the final result is also treated as unknown.
+2. Generic replay blocks on unresolved attempts. The persisted `Idempotent` metadata does not currently authorize automatic replay; this is deliberately fail-closed.
+3. Operator reconciliation is explicit and scoped to a recovery-blocked attempt. It requires a non-empty evidence detail and records either `completed` or `not_executed`; only after every unknown call in that tool round is reconciled can the step be reopened. A completed assessment does not reconstruct the original tool output, and a not-executed assessment only makes reconsideration safe.
+4. The MCP tool adapter marks third-party tools irreversible and calls `Manager.Call`; it does not supply a stable provider idempotency key or expose authoritative remote-operation lookup.
+5. The OpenAI-compatible model adapter's retryable HTTP errors feed model-key cooling/rotation. That is model-request availability behavior, not an idempotency or outcome-lookup mechanism for side-effecting tools.
+
+No generic provider-side idempotency-key or authoritative outcome-lookup contract is present in the inspected runtime path. This is an acceptance gap, not proof of a production defect. Do not infer remote at-most-once behavior from the local event log, a local HTTP fixture, or the `Idempotent` metadata flag alone.
+
+### P1 acceptance gates
+
+- [ ] Select one real side-effecting provider/tool integration as the reference case; document its actual idempotency and operation-status semantics before designing a generic interface.
+- [ ] The adapter derives/reuses a stable idempotency key for the same durable Job + ToolCallID + operation across process restarts. Secrets and sensitive request payloads must not be copied into diagnostic events.
+- [ ] The provider can authoritatively report succeeded, definitely-not-executed, or still-unknown for that key/operation. HTTP timeout or connection loss alone must never be interpreted as not executed.
+- [ ] Recovery maps authoritative success to a reconstructed result, authoritative absence to a safe retry using the same key, and ambiguous status to the existing operator-reconciliation path.
+- [ ] Process-boundary tests cover interruption before request submission, after remote acceptance but before response, and after response but before durable tool-result append. Verify no duplicate remote operation and stable Job/ToolCall identity.
+- [ ] Run one live external-provider Parent -> Child -> Parent acceptance and record provider/model, task, observable result, intervention points, and any remaining limitations.
+
+The next implementation should be adapter-specific and evidence-driven. Keep generic replay fail-closed; do not weaken it or add a speculative provider abstraction before a concrete provider's contract is known.
+
+Current status:
+- [x] C1 exact-head CI and Host Runtime checks on `d5db362`.
+- [x] C3 source audit of tool-attempt persistence, replay blocking, explicit reconciliation, MCP wrapper, and model-provider retry boundary.
+- [ ] P1 provider-backed idempotency and authoritative outcome lookup.
+- [ ] P3 live external-provider task-quality acceptance.
+
+PR #126 remains Draft/Open/unmerged. No production source was changed by this audit; `main` and source PRs remain untouched.
