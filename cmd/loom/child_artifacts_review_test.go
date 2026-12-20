@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/thkx/loom/kernel/api"
+	"github.com/thkx/loom/internal/jobworkspace"
+	"github.com/thkx/loom/plugins/exec/local"
 	"github.com/thkx/loom/plugins/orchestrate/delegation"
 	"github.com/thkx/loom/plugins/store/sqlite"
 )
@@ -109,7 +111,15 @@ func TestChildArtifactVerificationReviewBindsCompletedAttempt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	started := time.Now().UTC()
+	ctx := context.Background()
+	allocator := &jobworkspace.Allocator{Store: store, Root: filepath.Join(base, "verification-workspaces")}
+	snapshotRoot, _, cleanup, err := allocator.MaterializeArtifactsVerification(ctx,
+		"child-verification-review", childRoot, "verification-review-attempt",
+		[]jobworkspace.VerificationArtifact{{Path: ref.SourcePath, Bytes: []byte("expected result"), SHA256: ref.SHA256}},
+	)
+	if err != nil {
+		t.Fatalf("materialize exact artifact snapshot: %v", err)
+	}
 	attempt := sqlite.DelegationVerification{
 		ID: "verification-review-attempt", ParentJobID: "parent-verification-review",
 		ToolCallID: "delegate-call", TaskID: "build", ChildJobID: "child-verification-review",
@@ -118,14 +128,15 @@ func TestChildArtifactVerificationReviewBindsCompletedAttempt(t *testing.T) {
 			Ref: ref.ID, SourcePath: ref.SourcePath, SHA256: ref.SHA256,
 		}},
 		Criterion: "the output file contains the expected result",
-		Command:   "test", Args: []string{"-f", "output.txt"}, Executor: "test.executor",
-		Status: "passed", ExitCode: 0, StartedAt: started, FinishedAt: started.Add(time.Second),
+		Command: "test", Args: []string{"-f", "output.txt"}, Executor: "*local.Executor",
+		Isolated: false, StartedAt: time.Now().UTC(),
 	}
-	if _, err := store.StartDelegationVerification(context.Background(), attempt); err != nil {
-		t.Fatalf("persist verification intent: %v", err)
+	completed, err := executeChildArtifactVerification(ctx, store, local.New(snapshotRoot), attempt, cleanup)
+	if err != nil {
+		t.Fatalf("execute and persist artifact verification: %v", err)
 	}
-	if _, err := store.RecordDelegationVerification(context.Background(), attempt); err != nil {
-		t.Fatalf("persist completed verification: %v", err)
+	if completed.Status != "passed" || completed.ExitCode != 0 || completed.Isolated {
+		t.Fatalf("unexpected completed verification: %+v", completed)
 	}
 
 	io := newChildArtifactIO(store, workspaceID)
