@@ -19,7 +19,9 @@ type DelegationReview struct {
 	TaskID         string    `json:"task_id"`
 	ChildJobID     string    `json:"child_job_id"`
 	ArtifactRef    string    `json:"artifact_ref"`
-	ArtifactSHA256 string    `json:"artifact_sha256"`
+	ArtifactSHA256    string    `json:"artifact_sha256"`
+	VerificationID    string    `json:"verification_id,omitempty"`
+	ArtifactSetSHA256 string    `json:"artifact_set_sha256,omitempty"`
 	Criterion      string    `json:"criterion"`
 	Outcome        string    `json:"outcome"`
 	Evidence       string    `json:"evidence"`
@@ -31,6 +33,25 @@ type DelegationReview struct {
 func (s *Store) RecordDelegationReview(
 	ctx context.Context,
 	id, parentJobID, taskID, artifactRef, criterion, outcome, evidence string,
+) (DelegationReview, error) {
+	return s.recordDelegationReview(ctx, id, parentJobID, taskID, artifactRef, criterion, outcome, evidence, "")
+}
+
+// RecordDelegationVerificationReview binds the Parent's decision to one completed
+// verification attempt and its exact persisted artifact manifest.
+func (s *Store) RecordDelegationVerificationReview(
+	ctx context.Context,
+	id, parentJobID, taskID, artifactRef, verificationID, criterion, outcome, evidence string,
+) (DelegationReview, error) {
+	if strings.TrimSpace(verificationID) == "" {
+		return DelegationReview{}, errors.New("verification ID is required")
+	}
+	return s.recordDelegationReview(ctx, id, parentJobID, taskID, artifactRef, criterion, outcome, evidence, verificationID)
+}
+
+func (s *Store) recordDelegationReview(
+	ctx context.Context,
+	id, parentJobID, taskID, artifactRef, criterion, outcome, evidence, verificationID string,
 ) (DelegationReview, error) {
 	var review DelegationReview
 	if ctx == nil {
@@ -128,11 +149,40 @@ func (s *Store) RecordDelegationReview(
 	if currentSHA != artifact.SHA256 || currentJob != childJobID {
 		return review, errors.New("reviewed artifact identity changed during review")
 	}
+	artifactSetSHA256 := ""
+	if verificationID != "" {
+		var verifyParent, verifyToolCall, verifyTask, verifyChild, verifyCriterion, verifyStatus string
+		var verifyArtifactSet string
+		if err := tx.QueryRowContext(ctx, `SELECT parent_job,tool_call_id,task_id,child_job,criterion,status,artifact_set_sha256
+			FROM delegation_verifications WHERE id=?`, verificationID).Scan(
+			&verifyParent, &verifyToolCall, &verifyTask, &verifyChild, &verifyCriterion, &verifyStatus, &verifyArtifactSet); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return review, errors.New("verification attempt was not found")
+			}
+			return review, fmt.Errorf("load reviewed verification attempt: %w", err)
+		}
+		if verifyParent != parentJobID || verifyToolCall != toolCallID || verifyTask != taskID || verifyChild != childJobID ||
+			strings.TrimSpace(verifyCriterion) != strings.TrimSpace(criterion) {
+			return review, errors.New("verification attempt does not match the Parent task, Child, and criterion")
+		}
+		if verifyStatus != "passed" && verifyStatus != "failed" && verifyStatus != "error" {
+			return review, fmt.Errorf("verification attempt is not reviewable in status %q", verifyStatus)
+		}
+		var manifestHasArtifact int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM delegation_verification_artifacts
+			WHERE verification_id=? AND artifact_ref=? AND sha256=?`, verificationID, artifactRef, artifact.SHA256).Scan(&manifestHasArtifact); err != nil {
+			return review, fmt.Errorf("check reviewed artifact membership in verification manifest: %w", err)
+		}
+		if manifestHasArtifact != 1 {
+			return review, errors.New("reviewed artifact is not part of the verification attempt's immutable artifact manifest")
+		}
+		artifactSetSHA256 = verifyArtifactSet
+	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO delegation_reviews
-		(id,parent_job,tool_call_id,task_id,child_job,artifact_ref,artifact_sha256,criterion,outcome,evidence,created_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+		(id,parent_job,tool_call_id,task_id,child_job,artifact_ref,artifact_sha256,verification_id,artifact_set_sha256,criterion,outcome,evidence,created_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		id, parentJobID, toolCallID, taskID, childJobID, artifactRef, artifact.SHA256,
-		strings.TrimSpace(criterion), outcome, evidence, now.UnixMilli())
+		verificationID, artifactSetSHA256, strings.TrimSpace(criterion), outcome, evidence, now.UnixMilli())
 	if err != nil {
 		return review, fmt.Errorf("persist Parent delegation review: %w", err)
 	}
@@ -142,6 +192,7 @@ func (s *Store) RecordDelegationReview(
 	return DelegationReview{
 		ID: id, ParentJobID: parentJobID, ToolCallID: toolCallID, TaskID: taskID,
 		ChildJobID: childJobID, ArtifactRef: artifactRef, ArtifactSHA256: artifact.SHA256,
+		VerificationID: verificationID, ArtifactSetSHA256: artifactSetSHA256,
 		Criterion: strings.TrimSpace(criterion), Outcome: outcome, Evidence: evidence, CreatedAt: now,
 	}, nil
 }
