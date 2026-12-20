@@ -319,7 +319,7 @@ func TestHandleReconciliationUsesAuthenticatedActorAndExactSubmittedScope(t *tes
 	got := store.recorded
 	if got.ParentJobID != "parent-1" || got.VerificationID != "verification-7" ||
 		got.ToolCallID != "call-3" || got.TaskID != "task-2" ||
-		got.Outcome != "side_effects_absent" || got.Actor != "Alice" ||
+		got.Outcome != "side_effects_absent" || got.Actor != "user-42" ||
 		got.Evidence != body.Get("evidence") {
 		t.Fatalf("recorded reconciliation did not preserve validated scope/server identity: %+v", got)
 	}
