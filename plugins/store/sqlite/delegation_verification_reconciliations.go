@@ -26,10 +26,11 @@ type DelegationVerificationReconciliation struct {
 }
 
 // RecordDelegationVerificationReconciliation appends an operator assessment
-// for an unknown attempt. It does not authorize execution retries or mark the
-// verification as passed/failed.
+// for an unknown attempt. The complete Parent delegation identity is required
+// and checked in the same transaction as the insert. It does not authorize
+// execution retries or mark the verification as passed/failed.
 func (s *Store) RecordDelegationVerificationReconciliation(
-	ctx context.Context, id, verificationID, outcome, actor, evidence string,
+	ctx context.Context, id, verificationID, parentJobID, toolCallID, taskID, outcome, actor, evidence string,
 ) (DelegationVerificationReconciliation, error) {
 	var item DelegationVerificationReconciliation
 	if ctx == nil {
@@ -44,6 +45,9 @@ func (s *Store) RecordDelegationVerificationReconciliation(
 	}{
 		{"reconciliation ID", id, 128},
 		{"verification ID", verificationID, 128},
+		{"Parent Job ID", parentJobID, 128},
+		{"tool call ID", toolCallID, 128},
+		{"task ID", taskID, 128},
 		{"outcome", outcome, 32},
 		{"actor", actor, 256},
 		{"evidence", evidence, 8192},
@@ -65,17 +69,15 @@ func (s *Store) RecordDelegationVerificationReconciliation(
 		return item, fmt.Errorf("begin verification reconciliation: %w", err)
 	}
 	defer tx.Rollback()
-	var status string
-	if err := tx.QueryRowContext(ctx, `SELECT parent_job,tool_call_id,task_id,child_job,status
-		FROM delegation_verifications WHERE id=?`, verificationID).Scan(
-		&item.ParentJobID, &item.ToolCallID, &item.TaskID, &item.ChildJobID, &status); err != nil {
+	item.ParentJobID, item.ToolCallID, item.TaskID = parentJobID, toolCallID, taskID
+	if err := tx.QueryRowContext(ctx, `SELECT child_job
+		FROM delegation_verifications
+		WHERE id=? AND parent_job=? AND tool_call_id=? AND task_id=? AND status='unknown'`,
+		verificationID, parentJobID, toolCallID, taskID).Scan(&item.ChildJobID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return item, errors.New("verification attempt was not found")
+			return item, errors.New("unknown verification attempt was not found for the supplied Parent scope")
 		}
-		return item, fmt.Errorf("load verification attempt for reconciliation: %w", err)
-	}
-	if status != "unknown" {
-		return item, fmt.Errorf("only unknown verification attempts can be reconciled, got %q", status)
+		return item, fmt.Errorf("load scoped unknown verification attempt: %w", err)
 	}
 	now := time.Now().UTC()
 	_, err = tx.ExecContext(ctx, `INSERT INTO delegation_verification_reconciliations
