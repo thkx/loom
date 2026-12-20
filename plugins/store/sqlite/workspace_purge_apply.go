@@ -57,11 +57,15 @@ func (s *Store) ApplyWorkspacePurge(ctx context.Context, workspaceID string) (Wo
 			{query: `SELECT COUNT(*) FROM delegation_tasks WHERE parent_job IN (SELECT id FROM loom_workspace_purge_job_ids)`, dest: &counts.DelegationTasks},
 			{query: `SELECT COUNT(*) FROM artifact_refs WHERE workspace_id=?`, args: []any{workspaceID}, dest: &counts.ArtifactRefs},
 			{query: `SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id=?`, args: []any{workspaceID}, dest: &counts.ArtifactBlobs},
+			{query: `SELECT COUNT(*) FROM delegation_verification_reconciliations WHERE parent_job IN (SELECT id FROM loom_workspace_purge_job_ids)`, dest: &counts.VerificationReconciliations},
 		}
 		for _, item := range countsByQuery {
 			if err := conn.QueryRowContext(ctx, item.query, item.args...).Scan(item.dest); err != nil {
 				return fmt.Errorf("count workspace purge targets: %w", err)
 			}
+		}
+		if counts.VerificationReconciliations > 0 {
+			return fmt.Errorf("workspace purge blocked: %d immutable verification reconciliation record(s) reference this workspace; append-only audit history must be preserved", counts.VerificationReconciliations)
 		}
 
 		// Artifact provenance guards prevent deleting referenced Steps or Jobs.
