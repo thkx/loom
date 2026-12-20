@@ -438,3 +438,71 @@ func TestDelegationReviewBindsCompletedVerificationArtifactSet(t *testing.T) {
 		t.Fatal("review accepted an artifact outside the verification manifest")
 	}
 }
+
+
+func TestRecordDelegationVerificationRejectsChangedSecondaryArtifact(t *testing.T) {
+	store := openDelegationStore(t)
+	startDelegationParent(t, store, "parent-secondary-artifact")
+	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{{
+		ID: "build", Agent: "coder", Objective: "Build.",
+		AcceptanceCriteria: []string{"go test ./... passes"},
+	}}}
+	if _, err := store.CreateDelegationPlan("parent-secondary-artifact", "call-secondary", plan,
+		map[string]string{"build": "child-secondary"}); err != nil {
+		t.Fatal(err)
+	}
+	childID, _, _, err := store.EnsureDelegatedJob("parent-secondary-artifact", "call-secondary", "build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetJobExecutionPath(childID, filepath.Join(t.TempDir(), "child")); err != nil {
+		t.Fatal(err)
+	}
+	primary, err := store.CaptureArtifact(context.Background(), ArtifactCapture{
+		WorkspaceID: "workspace", RefID: "secondary-primary", JobID: childID,
+		SourcePath: "dist/result.txt", FileName: "result.txt",
+		Reader: strings.NewReader("built output"), MaxBytes: 1024,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondary, err := store.CaptureArtifact(context.Background(), ArtifactCapture{
+		WorkspaceID: "workspace", RefID: "secondary-report", JobID: childID,
+		SourcePath: "reports/result.json", FileName: "result.json",
+		Reader: strings.NewReader("{\"ok\":true}"), MaxBytes: 1024,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now().UTC()
+	attempt := DelegationVerification{
+		ID: "verification-secondary-artifact", ParentJobID: "parent-secondary-artifact",
+		ToolCallID: "call-secondary", TaskID: "build", ChildJobID: childID,
+		ArtifactRef: primary.ID, ArtifactSHA256: primary.SHA256,
+		Artifacts: []DelegationVerificationArtifact{
+			{Ref: primary.ID, SourcePath: primary.SourcePath, SHA256: primary.SHA256},
+			{Ref: secondary.ID, SourcePath: secondary.SourcePath, SHA256: secondary.SHA256},
+		},
+		Criterion: "go test ./... passes", Command: "go", Args: []string{"test", "./..."},
+		Executor: "*test.Executor", Status: "passed", ExitCode: 0,
+		StartedAt: started, FinishedAt: started.Add(time.Second),
+	}
+	if _, err := store.StartDelegationVerification(context.Background(), attempt); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate replacement of a non-primary artifact while the executor runs.
+	if _, err := store.DB.Exec("UPDATE artifact_refs SET sha256=? WHERE id=?",
+		strings.Repeat("a", 64), secondary.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.RecordDelegationVerification(context.Background(), attempt); err == nil {
+		t.Fatal("verification finalized after a secondary artifact changed")
+	}
+	rows, err := store.ListDelegationVerifications("parent-secondary-artifact", "call-secondary", "build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].Status != "running" || !rows[0].FinishedAt.IsZero() {
+		t.Fatalf("rejected finalization did not preserve unresolved attempt: %+v", rows)
+	}
+}
