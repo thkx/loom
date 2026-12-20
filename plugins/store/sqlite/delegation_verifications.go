@@ -274,7 +274,6 @@ func (s *Store) ListDelegationVerifications(parentJobID, toolCallID, taskID stri
 	return out, nil
 }
 
-
 func verificationBoolInt(value bool) int {
 	if value {
 		return 1
