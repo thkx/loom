@@ -220,8 +220,8 @@ func (s *Store) RecordDelegationVerification(ctx context.Context, run Delegation
 	) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		run.ID, run.ParentJobID, run.ToolCallID, run.TaskID, run.ChildJobID, run.ArtifactRef,
 		run.ArtifactSHA256, strings.TrimSpace(run.Criterion), run.Command, string(argsJSON),
-		run.Executor, boolInt(run.Isolated), run.Status, run.ExitCode, run.Stdout, run.Stderr,
-		run.StdoutSHA256, run.StderrSHA256, boolInt(run.StdoutTruncated), boolInt(run.StderrTruncated),
+		run.Executor, verificationBoolInt(run.Isolated), run.Status, run.ExitCode, run.Stdout, run.Stderr,
+		run.StdoutSHA256, run.StderrSHA256, verificationBoolInt(run.StdoutTruncated), verificationBoolInt(run.StderrTruncated),
 		run.Error, run.StartedAt.UTC().UnixMilli(), run.FinishedAt.UTC().UnixMilli())
 	if err != nil {
 		return DelegationVerification{}, fmt.Errorf("persist independent verification: %w", err)
@@ -241,7 +241,7 @@ func (s *Store) ListDelegationVerifications(parentJobID, toolCallID, taskID stri
 		criterion,command,args_json,executor,isolated,status,exit_code,stdout,stderr,stdout_sha256,stderr_sha256,
 		stdout_truncated,stderr_truncated,error,started_at,finished_at
 		FROM delegation_verifications WHERE parent_job=? AND tool_call_id=? AND task_id=?
-		ORDER BY created_at`, parentJobID, toolCallID, taskID)
+		ORDER BY started_at,id`, parentJobID, toolCallID, taskID)
 	if err != nil {
 		return nil, fmt.Errorf("query independent verifications: %w", err)
 	}
@@ -273,4 +273,12 @@ func (s *Store) ListDelegationVerifications(parentJobID, toolCallID, taskID stri
 		return nil, fmt.Errorf("iterate independent verifications: %w", err)
 	}
 	return out, nil
+}
+
+
+func verificationBoolInt(value bool) int {
+	if value {
+		return 1
+	}
+	return 0
 }
