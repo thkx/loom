@@ -66,8 +66,12 @@ func TestMaterializeArtifactVerificationUsesImmutableSourcePlusExactArtifact(t *
 	if verificationRoot == childRoot {
 		t.Fatal("verification workspace reused mutable Child workspace")
 	}
-	if snapshotDigest == "" {
-		t.Fatal("verification workspace did not return its immutable snapshot digest")
+	snapshotRecord, err := store.JobWorkspaceSnapshot("child-verification")
+	if err != nil {
+		t.Fatalf("load persisted Child snapshot: %v", err)
+	}
+	if snapshotDigest == "" || snapshotDigest != snapshotRecord.ManifestDigest {
+		t.Fatalf("verification snapshot digest = %q, persisted digest = %q", snapshotDigest, snapshotRecord.ManifestDigest)
 	}
 	got, err := os.ReadFile(filepath.Join(verificationRoot, "README.md"))
 	if err != nil || string(got) != string(artifact) {
@@ -82,6 +86,10 @@ func TestMaterializeArtifactVerificationUsesImmutableSourcePlusExactArtifact(t *
 	}
 	if _, err := os.Stat(filepath.Join(verificationRoot, ".git")); !os.IsNotExist(err) {
 		t.Fatalf("verification workspace unexpectedly contains Git metadata: %v", err)
+	}
+	cleanup()
+	if _, err := os.Stat(verificationRoot); !os.IsNotExist(err) {
+		t.Fatalf("completed verification workspace was not cleaned up: %v", err)
 	}
 }
 
