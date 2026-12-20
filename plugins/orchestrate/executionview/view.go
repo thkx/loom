@@ -4,6 +4,7 @@ package executionview
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"sort"
@@ -204,6 +205,9 @@ func (b Builder) Build(ctx context.Context, parentJobID string) (View, error) {
 			if review.ArtifactRef == "" || len(review.ArtifactSHA256) != 64 ||
 				(review.Outcome != "accepted" && review.Outcome != "rejected" && review.Outcome != "needs_work") {
 				return View{}, fmt.Errorf("delegation %s contains an invalid review record %q", invocation.ToolCallID, review.ID)
+			}
+			if _, err := hex.DecodeString(review.ArtifactSHA256); err != nil {
+				return View{}, fmt.Errorf("delegation %s review %q has a malformed artifact SHA-256", invocation.ToolCallID, review.ID)
 			}
 		}
 		for _, execution := range invocation.Executions {
