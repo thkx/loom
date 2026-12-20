@@ -20,7 +20,7 @@ func ensureDelegationVerificationRunningStatus(db *sql.DB) error {
 		}
 		return fmt.Errorf("inspect delegation verification schema: %w", err)
 	}
-	if strings.Contains(definition, "'running'") {
+	if strings.Contains(definition, "'running'") && strings.Contains(definition, "'unknown'") {
 		return nil
 	}
 	tx, err := db.Begin()
@@ -37,7 +37,7 @@ func ensureDelegationVerificationRunningStatus(db *sql.DB) error {
 	  child_job TEXT NOT NULL, artifact_ref TEXT NOT NULL, artifact_sha256 TEXT NOT NULL,
 	  criterion TEXT NOT NULL, command TEXT NOT NULL, args_json TEXT NOT NULL,
 	  executor TEXT NOT NULL, isolated INTEGER NOT NULL,
-	  status TEXT NOT NULL CHECK (status IN ('running', 'passed', 'failed', 'error')),
+	  status TEXT NOT NULL CHECK (status IN ('running', 'unknown', 'passed', 'failed', 'error')),
 	  exit_code INTEGER NOT NULL, stdout TEXT NOT NULL, stderr TEXT NOT NULL,
 	  stdout_sha256 TEXT NOT NULL, stderr_sha256 TEXT NOT NULL,
 	  stdout_truncated INTEGER NOT NULL, stderr_truncated INTEGER NOT NULL,
