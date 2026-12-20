@@ -11,70 +11,70 @@ import (
 // internal ExecutionView contains task objectives and child reports needed by
 // orchestration, but those contents must not cross the read-only HTTP boundary.
 type executionViewResponse struct {
-	Parent executionJobResponse                  `json:"parent"`
-	Events []executionview.Event                 `json:"events"`
+	Parent             executionJobResponse                  `json:"parent"`
+	Events             []executionview.Event                 `json:"events"`
 	UnresolvedAttempts []executionview.UnresolvedToolAttempt `json:"unresolved_tool_attempts,omitempty"`
-	Delegations     []executionDelegationResponse         `json:"delegations"`
-	IntegrityIssues []string                              `json:"integrity_issues,omitempty"`
+	Delegations        []executionDelegationResponse         `json:"delegations"`
+	IntegrityIssues    []string                              `json:"integrity_issues,omitempty"`
 }
 
 type executionJobResponse struct {
-	ID    string     `json:"id"`
-	Agent string     `json:"agent,omitempty"`
-	Status string     `json:"status"`
-	Spent  float64    `json:"spent"`
+	ID        string     `json:"id"`
+	Agent     string     `json:"agent,omitempty"`
+	Status    string     `json:"status"`
+	Spent     float64    `json:"spent"`
 	StartedAt time.Time  `json:"started_at"`
 	EndedAt   *time.Time `json:"ended_at,omitempty"`
 }
 
 type executionDelegationResponse struct {
 	ToolCallID string                   `json:"tool_call_id"`
-	CreatedAt time.Time                `json:"created_at"`
-	EventSeq *int                     `json:"event_seq,omitempty"`
-	Children []executionChildResponse `json:"children"`
+	CreatedAt  time.Time                `json:"created_at"`
+	EventSeq   *int                     `json:"event_seq,omitempty"`
+	Children   []executionChildResponse `json:"children"`
 }
 
 type executionVerificationResponse struct {
-	ID             string    `json:"id"`
-	ArtifactSHA256 string    `json:"artifact_sha256"`
+	ID                string    `json:"id"`
+	ArtifactSHA256    string    `json:"artifact_sha256"`
 	ArtifactSetSHA256 string    `json:"artifact_set_sha256,omitempty"`
-	ArtifactCount int       `json:"artifact_count"`
-	Command      string    `json:"command"`
-	Executor     string    `json:"executor"`
-	Isolated     bool      `json:"isolated"`
-	Status       string    `json:"status"`
-	ExitCode     int       `json:"exit_code"`
-	StdoutSHA256 string    `json:"stdout_sha256"`
-	StderrSHA256 string    `json:"stderr_sha256"`
-	StdoutTruncated bool      `json:"stdout_truncated"`
-	StderrTruncated bool      `json:"stderr_truncated"`
-	StartedAt  time.Time `json:"started_at"`
-	FinishedAt time.Time `json:"finished_at"`
+	ArtifactCount     int       `json:"artifact_count"`
+	Command           string    `json:"command"`
+	Executor          string    `json:"executor"`
+	Isolated          bool      `json:"isolated"`
+	Status            string    `json:"status"`
+	ExitCode          int       `json:"exit_code"`
+	StdoutSHA256      string    `json:"stdout_sha256"`
+	StderrSHA256      string    `json:"stderr_sha256"`
+	StdoutTruncated   bool      `json:"stdout_truncated"`
+	StderrTruncated   bool      `json:"stderr_truncated"`
+	StartedAt         time.Time `json:"started_at"`
+	FinishedAt        time.Time `json:"finished_at"`
 }
 
 type executionReviewResponse struct {
-	ID             string    `json:"id"`
-	ArtifactSHA256 string    `json:"artifact_sha256"`
-	VerificationID string    `json:"verification_id,omitempty"`
+	ID                string    `json:"id"`
+	ArtifactSHA256    string    `json:"artifact_sha256"`
+	VerificationID    string    `json:"verification_id,omitempty"`
 	ArtifactSetSHA256 string    `json:"artifact_set_sha256,omitempty"`
-	Outcome   string    `json:"outcome"`
-	CreatedAt time.Time `json:"created_at"`
+	Outcome           string    `json:"outcome"`
+	CreatedAt         time.Time `json:"created_at"`
 }
 
 type executionChildResponse struct {
-	TaskID     string                                `json:"task_id"`
-	Agent      string                                `json:"agent"`
-	DependsOn  []string                              `json:"depends_on,omitempty"`
-	ChildJobID string                                `json:"child_job_id"`
-	Status     delegation.ExecutionStatus            `json:"status"`
-	CreatedAt  time.Time                             `json:"created_at"`
-	UpdatedAt  time.Time                             `json:"updated_at"`
-	ReportStatus delegation.ReportStatus               `json:"report_status,omitempty"`
-	Job    *executionJobResponse                 `json:"job,omitempty"`
-	Events []executionview.Event                 `json:"events"`
+	TaskID             string                                `json:"task_id"`
+	Agent              string                                `json:"agent"`
+	DependsOn          []string                              `json:"depends_on,omitempty"`
+	ChildJobID         string                                `json:"child_job_id"`
+	Status             delegation.ExecutionStatus            `json:"status"`
+	CreatedAt          time.Time                             `json:"created_at"`
+	UpdatedAt          time.Time                             `json:"updated_at"`
+	ReportStatus       delegation.ReportStatus               `json:"report_status,omitempty"`
+	Job                *executionJobResponse                 `json:"job,omitempty"`
+	Events             []executionview.Event                 `json:"events"`
 	UnresolvedAttempts []executionview.UnresolvedToolAttempt `json:"unresolved_tool_attempts,omitempty"`
-	Verifications []executionVerificationResponse       `json:"verifications,omitempty"`
-	Reviews       []executionReviewResponse              `json:"reviews,omitempty"`
+	Verifications      []executionVerificationResponse       `json:"verifications,omitempty"`
+	Reviews            []executionReviewResponse              `json:"reviews,omitempty"`
 }
 
 func publicExecutionJob(job executionview.Job) executionJobResponse {
