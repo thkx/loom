@@ -392,3 +392,16 @@ A focused read-only review of the Parent review store confirmed that the verific
 P3 remains not fully accepted: local execution, snapshot identity, recovery, manual reconciliation, and verification-to-review linkage have automation coverage, but live external-provider Parent -> Child -> Parent quality/behavior acceptance remains outstanding. P1 provider-side idempotency and authoritative outcome lookup also remain open. Do not infer remote at-most-once behavior from local executor tests.
 
 No production runtime code was changed by this checkpoint. PR #126 remains Draft/Open/unmerged on its existing base; no source PR was modified, no branch was deleted, and `main` was not changed.
+
+
+## P3 exact-head CI closure and integration review (2026-12-20)
+
+The documentation checkpoint commit `0c3831540459625e0fe0f820e855f666c2c45a0a` has now passed its own exact-head automation on `integration/runtime-artifact-v1-stack`:
+
+- Standard PR CI run `50627104152`: SUCCESS — Go checks, full race-enabled test suite, command builds, Chromium browser E2E, PR #54/#106 read-only three-way merge-tree audit, and six Darwin/Linux/Windows AMD64/ARM64 cross-builds.
+- Executor Host Runtime run `50627104164`: SUCCESS — real Linux Bubblewrap and macOS Seatbelt runtime checks.
+- PR #126 remains Draft/Open/unmerged, with base `test/executor-host-runtime-acceptance`; no changes were made to `main` or the source PRs.
+
+The current integration PR spans 173 files and approximately 28.7k changed lines across runtime, memory/archive, workspace, UI, tests, and CI. This breadth is recorded as review scope, not as a claim that every subsystem has received a fresh line-by-line audit in this checkpoint. The focused P3 verification/reconciliation review found no deterministic defect in the inspected identity, manifest, terminal-write, and reconciliation boundaries. Parent review linkage remains application-validated; SQLite does not independently enforce immutability for the review table.
+
+Acceptance boundary is unchanged: local Child lifecycle, exact snapshot verification, durable unknown outcomes, operator reconciliation, and verification-linked Parent review are covered by tests and CI. Live external-provider Parent -> Child -> Parent behavior/quality acceptance is still required before P3 can be called complete. Provider-side idempotency and authoritative outcome lookup remain open under P1. Do not merge PR #126 or mark P3/P1 complete based only on these local checks.
