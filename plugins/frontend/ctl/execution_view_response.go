@@ -79,7 +79,7 @@ type executionChildResponse struct {
 
 func publicExecutionJob(job executionview.Job) executionJobResponse {
 	return executionJobResponse{
-		ID:        job.ID, Agent: job.Agent, Status: job.Status, Spent: job.Spent,
+		ID: job.ID, Agent: job.Agent, Status: job.Status, Spent: job.Spent,
 		StartedAt: job.StartedAt, EndedAt: job.EndedAt,
 	}
 }
@@ -115,18 +115,18 @@ func toExecutionViewResponse(view executionview.View) executionViewResponse {
 			}
 			for _, verification := range child.Verifications {
 				publicChild.Verifications = append(publicChild.Verifications, executionVerificationResponse{
-					ID:                verification.ID, ArtifactSHA256: verification.ArtifactSHA256,
+					ID: verification.ID, ArtifactSHA256: verification.ArtifactSHA256,
 					ArtifactSetSHA256: verification.ArtifactSetSHA256, ArtifactCount: verification.ArtifactCount,
-					Command:           verification.Command, Executor: verification.Executor, Isolated: verification.Isolated,
-					Status:            verification.Status, ExitCode: verification.ExitCode,
-					StdoutSHA256:      verification.StdoutSHA256, StderrSHA256: verification.StderrSHA256,
-					StdoutTruncated:   verification.StdoutTruncated, StderrTruncated: verification.StderrTruncated,
-					StartedAt:         verification.StartedAt, FinishedAt: verification.FinishedAt,
+					Command: verification.Command, Executor: verification.Executor, Isolated: verification.Isolated,
+					Status: verification.Status, ExitCode: verification.ExitCode,
+					StdoutSHA256: verification.StdoutSHA256, StderrSHA256: verification.StderrSHA256,
+					StdoutTruncated: verification.StdoutTruncated, StderrTruncated: verification.StderrTruncated,
+					StartedAt: verification.StartedAt, FinishedAt: verification.FinishedAt,
 				})
 			}
 			for _, review := range child.Reviews {
 				publicChild.Reviews = append(publicChild.Reviews, executionReviewResponse{
-					ID:             review.ID, ArtifactSHA256: review.ArtifactSHA256,
+					ID: review.ID, ArtifactSHA256: review.ArtifactSHA256,
 					VerificationID: review.VerificationID, ArtifactSetSHA256: review.ArtifactSetSHA256,
 Outcome: review.Outcome, CreatedAt: review.CreatedAt,
 				})
