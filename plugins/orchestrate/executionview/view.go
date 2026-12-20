@@ -37,7 +37,9 @@ type Review struct {
 	TaskID         string    `json:"task_id"`
 	ChildJobID     string    `json:"child_job_id"`
 	ArtifactRef    string    `json:"artifact_ref"`
-	ArtifactSHA256 string    `json:"artifact_sha256"`
+	ArtifactSHA256    string    `json:"artifact_sha256"`
+	VerificationID    string    `json:"verification_id,omitempty"`
+	ArtifactSetSHA256 string    `json:"artifact_set_sha256,omitempty"`
 	Criterion      string    `json:"criterion"`
 	Outcome        string    `json:"outcome"`
 	Evidence       string    `json:"evidence"`
@@ -54,7 +56,10 @@ type Verification struct {
 	TaskID          string    `json:"task_id"`
 	ChildJobID      string    `json:"child_job_id"`
 	ArtifactRef     string    `json:"artifact_ref"`
-	ArtifactSHA256  string    `json:"artifact_sha256"`
+	ArtifactSHA256    string    `json:"artifact_sha256"`
+	ArtifactSetSHA256 string    `json:"artifact_set_sha256,omitempty"`
+	ArtifactCount     int       `json:"artifact_count"`
+	ArtifactRefs      []VerificationArtifactRef `json:"-"`
 	Criterion       string    `json:"criterion"`
 	Command         string    `json:"command"`
 	Executor        string    `json:"executor"`
@@ -69,7 +74,6 @@ type Verification struct {
 	FinishedAt      time.Time `json:"finished_at"`
 }
 
-// Invocation is one persisted delegate_tasks tool invocation.
 // Invocation is one persisted delegate_tasks tool invocation.
 type Invocation struct {
 	ParentJobID   string                 `json:"parent_job_id"`
