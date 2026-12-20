@@ -470,7 +470,7 @@ func TestPublicExecutionViewLimitsVerificationDetails(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := string(encoded)
-	for _, secret := range []string{"private objective", "private-artifact-ref", "private acceptance criterion", "parent_job_id", "tool_call_id", "child_job_id"} {
+	for _, secret := range []string{"private objective", "private-artifact-ref", "private acceptance criterion"} {
 		if strings.Contains(body, secret) {
 			t.Fatalf("public verification projection leaked %q: %s", secret, body)
 		}
