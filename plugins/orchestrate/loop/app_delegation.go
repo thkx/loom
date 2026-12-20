@@ -126,12 +126,12 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 			Idempotent:  false, Irreversible: true, DefaultAction: api.Confirm, Declared: true,
 			Fn:          func(ctx context.Context, args json.RawMessage) (string, error) {
 				var input struct {
-					TaskID string   `json:"task_id"`
-					Ref  string   `json:"ref"`
-					Refs []string `json:"refs"`
+					TaskID    string   `json:"task_id"`
+					Ref       string   `json:"ref"`
+					Refs      []string `json:"refs"`
 					Criterion string   `json:"criterion"`
-					Command string   `json:"command"`
-					Args    []string `json:"args"`
+					Command   string   `json:"command"`
+					Args      []string `json:"args"`
 				}
 				if err := json.Unmarshal(args, &input); err != nil {
 					return "", err
@@ -180,12 +180,12 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 			Idempotent:  false, DefaultAction: api.Allow, Declared: true,
 			Fn:          func(ctx context.Context, args json.RawMessage) (string, error) {
 				var input struct {
-					TaskID string `json:"task_id"`
-					Ref    string `json:"ref"`
+					TaskID         string `json:"task_id"`
+					Ref            string `json:"ref"`
 					VerificationID string `json:"verification_id"`
-					Criterion string `json:"criterion"`
-					Outcome   string `json:"outcome"`
-					Evidence  string `json:"evidence"`
+					Criterion      string `json:"criterion"`
+					Outcome        string `json:"outcome"`
+					Evidence       string `json:"evidence"`
 				}
 				if err := json.Unmarshal(args, &input); err != nil {
 					return "", err
@@ -336,7 +336,7 @@ func (e delegatedChildExecutor) RecoverChild(ctx context.Context, execution dele
 	switch status {
 	case "done":
 		var output string
-		if err := json.Unmarshal(result, &output); err != nil {
+		if  err := json.Unmarshal(result, &output); err != nil {
 			return delegation.Report{}, false, fmt.Errorf("decode child JobResult %s: %w", execution.ChildJobID, err)
 		}
 		artifacts, err := e.childArtifacts(ctx, execution.ChildJobID)
@@ -416,7 +416,7 @@ func (e delegatedChildExecutor) RunChild(ctx context.Context, execution delegati
 	}
 
 	var agent *session.Agent
-	if a.BuildChildTools != nil {
+	if  a.BuildChildTools != nil {
 		_, parentWorkspaceRoot, err := a.Store.JobWorkspace(execution.ChildJobID)
 		if err != nil {
 			return delegation.Report{}, fmt.Errorf("load Child parent workspace identity: %w", err)
@@ -437,7 +437,7 @@ func (e delegatedChildExecutor) RunChild(ctx context.Context, execution delegati
 	input := delegatedTaskInput(execution.Task, dependencies)
 
 	var output string
-	if a.EventLog != nil {
+	if  a.EventLog != nil {
 		events, loadErr := (eventlog.StoreAdapter{Backend: a.EventLog}).Load(childCtx, execution.ChildJobID)
 		if loadErr != nil {
 			return delegation.Report{}, fmt.Errorf("load child session history: %w", loadErr)
@@ -579,7 +579,7 @@ func (a *App) resumeSingleAgent(parent context.Context, jobID, task string) (str
 		}
 		if status == "done" {
 			var output string
-			if err := json.Unmarshal(result, &output); err != nil {
+			if  err := json.Unmarshal(result, &output); err != nil {
 				return "", fmt.Errorf("decode parent JobResult %s: %w", jobID, err)
 			}
 			return output, nil
@@ -595,7 +595,7 @@ func (a *App) resumeSingleAgent(parent context.Context, jobID, task string) (str
 		return "", err
 	}
 	var replayed eventlog.ReplayResult
-	if a.EventLog != nil {
+	if  a.EventLog != nil {
 		events, err := (eventlog.StoreAdapter{Backend: a.EventLog}).Load(ctx, jobID)
 		if err != nil {
 			return "", fmt.Errorf("load parent session history: %w", err)
@@ -743,7 +743,7 @@ func (a *App) reconcileDelegationAttempts(ctx context.Context, jobID string, eve
 		}
 		resolution := "completed"
 		var detail string
-		if len(executions) == 0 {
+		if  len(executions) == 0 {
 			resolution = "not_executed"
 			detail = "no durable delegation plan exists; the delegate_tasks function was not accepted by the runtime"
 		} else {
