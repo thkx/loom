@@ -91,6 +91,18 @@ func TestExecutionViewRebuildsFromSQLiteAfterReopen(t *testing.T) {
 		t.Fatalf("review digest = %q, artifact digest = %q", review.ArtifactSHA256, artifact.SHA256)
 	}
 
+	verificationStarted := time.Now().UTC()
+	if _, err := store.RecordDelegationVerification(ctx, DelegationVerification{
+		ID: "verification-research", ParentJobID: "parent", ToolCallID: "call-research",
+		TaskID: "research", ChildJobID: "child-research", ArtifactRef: artifact.ID,
+		ArtifactSHA256: artifact.SHA256, Criterion: "research evidence is complete",
+		Command: "go", Args: []string{"test", "./..."}, Executor: "*local.Executor",
+		Isolated: false, Status: "passed", ExitCode: 0, Stdout: "ok example/research",
+		StartedAt: verificationStarted, FinishedAt: verificationStarted.Add(time.Second),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
 	log := eventlog.StoreAdapter{Backend: store}
 	for i, id := range []string{"call-research", "call-implement"} {
 		payload, _ := json.Marshal(map[string]string{"id": id, "name": "delegate_tasks"})
@@ -142,6 +154,11 @@ func TestExecutionViewRebuildsFromSQLiteAfterReopen(t *testing.T) {
 	if len(completed.Reviews) != 1 || completed.Reviews[0].ID != "review-research" ||
 		completed.Reviews[0].ArtifactSHA256 == "" || completed.Reviews[0].Outcome != "accepted" {
 		t.Fatalf("persisted review was not reconstructed after database reopen: %#v", completed.Reviews)
+	}
+	if len(completed.Verifications) != 1 || completed.Verifications[0].ID != "verification-research" ||
+		completed.Verifications[0].ArtifactSHA256 != artifact.SHA256 || completed.Verifications[0].Status != "passed" ||
+		completed.Verifications[0].Executor != "*local.Executor" || completed.Verifications[0].Isolated {
+		t.Fatalf("independent verification was not reconstructed after database reopen: %#v", completed.Verifications)
 	}
 	if len(secondView.IntegrityIssues) != 0 {
 		t.Fatalf("unexpected integrity issues: %v", secondView.IntegrityIssues)
