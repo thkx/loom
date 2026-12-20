@@ -132,6 +132,28 @@ CREATE TABLE IF NOT EXISTS delegation_verifications (
 CREATE INDEX IF NOT EXISTS idx_delegation_verifications_task
   ON delegation_verifications(parent_job, tool_call_id, task_id, started_at);
 
+-- Manual reconciliation is a separate append-only record. It never changes
+-- the executor attempt's original unknown status or authorizes a retry.
+CREATE TABLE IF NOT EXISTS delegation_verification_reconciliations (
+  id TEXT PRIMARY KEY,
+  verification_id TEXT NOT NULL,
+  parent_job TEXT NOT NULL, tool_call_id TEXT NOT NULL, task_id TEXT NOT NULL,
+  child_job TEXT NOT NULL,
+  outcome TEXT NOT NULL CHECK (outcome IN ('side_effects_absent', 'side_effects_present', 'inconclusive')),
+  actor TEXT NOT NULL, evidence TEXT NOT NULL, created_at INTEGER NOT NULL,
+  FOREIGN KEY (verification_id) REFERENCES delegation_verifications(id) ON DELETE CASCADE,
+  FOREIGN KEY (parent_job, tool_call_id, task_id)
+    REFERENCES delegation_tasks(parent_job, tool_call_id, task_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_delegation_verification_reconciliations_attempt
+  ON delegation_verification_reconciliations(verification_id, created_at, id);
+CREATE TRIGGER IF NOT EXISTS delegation_verification_reconciliations_no_update
+BEFORE UPDATE ON delegation_verification_reconciliations
+BEGIN SELECT RAISE(ABORT, 'verification reconciliation records are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS delegation_verification_reconciliations_no_delete
+BEFORE DELETE ON delegation_verification_reconciliations
+BEGIN SELECT RAISE(ABORT, 'verification reconciliation records are append-only'); END;
+
 -- policy_state：任意插件要跨进程重启保留的学习状态（比如 LinUCB 的岭回归参数），
 -- 按名字存一份 JSON。version 变了说明状态的含义或维度变了，旧状态要当作不兼容丢弃
 -- （原样迁移 agentflow internal/store 的同名表和 StateStore 接口）。
