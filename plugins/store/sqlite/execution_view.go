@@ -118,11 +118,11 @@ func (s *Store) ExecutionDelegations(_ context.Context, parentJobID string) ([]e
 		}
 		invocation := executionview.Invocation{
 			ParentJobID: parentJobID,
-			ToolCallID:  key.id,
+			ToolCallID: key.id,
 			PlanVersion: key.version,
-			TaskCount:   len(key.plan.Tasks),
-			CreatedAt:   time.Unix(key.createdAt, 0),
-			Executions:  executions,
+			TaskCount: len(key.plan.Tasks),
+			CreatedAt: time.Unix(key.createdAt, 0),
+			Executions: executions,
 		}
 		for _, execution := range executions {
 			verifications, err := s.ListDelegationVerifications(parentJobID, key.id, execution.Task.ID)
@@ -135,16 +135,16 @@ func (s *Store) ExecutionDelegations(_ context.Context, parentJobID string) ([]e
 					artifactRefs = append(artifactRefs, executionview.VerificationArtifactRef{Ref: artifact.Ref, SHA256: artifact.SHA256})
 				}
 				invocation.Verifications = append(invocation.Verifications, executionview.Verification{
-					ID:                verification.ID, ParentJobID: verification.ParentJobID, ToolCallID: verification.ToolCallID,
-					TaskID:            verification.TaskID, ChildJobID: verification.ChildJobID,
-					ArtifactRef:       verification.ArtifactRef, ArtifactSHA256: verification.ArtifactSHA256,
+					ID: verification.ID, ParentJobID: verification.ParentJobID, ToolCallID: verification.ToolCallID,
+					TaskID: verification.TaskID, ChildJobID: verification.ChildJobID,
+					ArtifactRef: verification.ArtifactRef, ArtifactSHA256: verification.ArtifactSHA256,
 					ArtifactSetSHA256: verification.ArtifactSetSHA256, ArtifactCount: verification.ArtifactCount,
-					ArtifactRefs:      artifactRefs, Criterion: verification.Criterion, Command: verification.Command,
-					Executor:          verification.Executor, Isolated: verification.Isolated,
-					Status:            verification.Status, ExitCode: verification.ExitCode,
-					StdoutSHA256:      verification.StdoutSHA256, StderrSHA256: verification.StderrSHA256,
-					StdoutTruncated:   verification.StdoutTruncated, StderrTruncated: verification.StderrTruncated,
-					StartedAt:         verification.StartedAt, FinishedAt: verification.FinishedAt,
+					ArtifactRefs: artifactRefs, Criterion: verification.Criterion, Command: verification.Command,
+					Executor: verification.Executor, Isolated: verification.Isolated,
+					Status: verification.Status, ExitCode: verification.ExitCode,
+					StdoutSHA256: verification.StdoutSHA256, StderrSHA256: verification.StderrSHA256,
+					StdoutTruncated: verification.StdoutTruncated, StderrTruncated: verification.StderrTruncated,
+					StartedAt: verification.StartedAt, FinishedAt: verification.FinishedAt,
 				})
 			}
 			reviews, err := s.ListDelegationReviews(parentJobID, key.id, execution.Task.ID)
@@ -153,11 +153,11 @@ func (s *Store) ExecutionDelegations(_ context.Context, parentJobID string) ([]e
 			}
 			for _, review := range reviews {
 				invocation.Reviews = append(invocation.Reviews, executionview.Review{
-					ID:                review.ID, ParentJobID: review.ParentJobID, ToolCallID: review.ToolCallID,
-					TaskID:            review.TaskID, ChildJobID: review.ChildJobID, ArtifactRef: review.ArtifactRef,
-					ArtifactSHA256:    review.ArtifactSHA256, VerificationID: review.VerificationID,
+					ID: review.ID, ParentJobID: review.ParentJobID, ToolCallID: review.ToolCallID,
+					TaskID: review.TaskID, ChildJobID: review.ChildJobID, ArtifactRef: review.ArtifactRef,
+					ArtifactSHA256: review.ArtifactSHA256, VerificationID: review.VerificationID,
 					ArtifactSetSHA256: review.ArtifactSetSHA256, Criterion: review.Criterion,
-					Outcome:           review.Outcome, Evidence: review.Evidence, CreatedAt: review.CreatedAt,
+					Outcome: review.Outcome, Evidence: review.Evidence, CreatedAt: review.CreatedAt,
 				})
 			}
 		}
