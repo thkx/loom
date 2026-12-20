@@ -140,6 +140,44 @@ func TestBuildReconstructsMultipleDelegationsInParentEventOrder(t *testing.T) {
 	}
 }
 
+func TestBuildRejectsReviewOutsideVerificationArtifactManifest(t *testing.T) {
+	parent := Job{ID: "parent", Status: "done"}
+	child := Job{ID: "child", Status: "done"}
+	digest := strings.Repeat("a", 64)
+	setDigest := strings.Repeat("b", 64)
+	invocation := Invocation{
+		ParentJobID: "parent", ToolCallID: "call", PlanVersion: delegation.ContractVersion, TaskCount: 1,
+		Executions: []delegation.Execution{{
+			ParentJobID: "parent", ToolCallID: "call",
+			Task: delegation.Task{ID: "task", Agent: "coder", Objective: "build"},
+			ChildJobID: "child", Status: delegation.ExecutionCompleted,
+		}},
+		Verifications: []Verification{{
+			ID: "verification", ParentJobID: "parent", ToolCallID: "call", TaskID: "task", ChildJobID: "child",
+			ArtifactRef: "member-artifact", ArtifactSHA256: digest, ArtifactSetSHA256: setDigest, ArtifactCount: 1,
+			ArtifactRefs: []VerificationArtifactRef{{Ref: "member-artifact", SHA256: digest}},
+			Criterion: "tests pass", Command: "go test", Executor: "local", Status: "passed", ExitCode: 0,
+			StartedAt: time.Unix(1, 0), FinishedAt: time.Unix(2, 0),
+		}},
+		Reviews: []Review{{
+			ID: "review", ParentJobID: "parent", ToolCallID: "call", TaskID: "task", ChildJobID: "child",
+			ArtifactRef: "foreign-artifact", ArtifactSHA256: digest, VerificationID: "verification",
+			ArtifactSetSHA256: setDigest, Criterion: "tests pass", Outcome: "accepted",
+		}},
+	}
+	log := memoryLog{
+		"parent": {event(t, "parent", 0, api.EventToolAttemptStarted, map[string]any{"id": "call", "name": "delegate_tasks"})},
+		"child":  {},
+	}
+	_, err := (Builder{
+		Store: memoryStore{jobs: map[string]Job{"parent": parent, "child": child}, invocations: []Invocation{invocation}},
+		Log: log,
+	}).Build(context.Background(), "parent")
+	if err == nil || !strings.Contains(err.Error(), "outside its verification manifest") {
+		t.Fatalf("review outside verification manifest was not rejected: %v", err)
+	}
+}
+
 func TestBuildPreservesParentChildTraceCorrelation(t *testing.T) {
 	parent := Job{ID: "parent", Task: "coordinate", Status: "running"}
 	child := Job{ID: "child", Task: "implement", Status: "done"}
