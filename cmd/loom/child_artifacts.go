@@ -20,9 +20,9 @@ import (
 // childArtifactIO keeps the host-owned artifact authorization and publication
 // boundary independently testable from CLI startup and model configuration.
 type childArtifactIO struct {
-	Collect func(context.Context, string) ([]delegation.Artifact, error)
-	Read    func(context.Context, string) (string, error)
-	Accept  func(context.Context, string, string) (string, error)
+	Collect            func(context.Context, string) ([]delegation.Artifact, error)
+	Read               func(context.Context, string) (string, error)
+	Accept             func(context.Context, string, string) (string, error)
 	Review             func(context.Context, string, string, string, string, string) (string, error)
 	ReviewVerification func(context.Context, string, string, string, string, string, string) (string, error)
 }
