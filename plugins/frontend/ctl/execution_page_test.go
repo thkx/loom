@@ -210,7 +210,7 @@ func TestBuildExecutionTimelineCombinesAndSortsAgents(t *testing.T) {
 			Children: []executionview.Child{{
 				Execution: delegation.Execution{
 					ChildJobID: "child-job",
-					Task: delegation.Task{Agent: "researcher"},
+					Task:       delegation.Task{Agent: "researcher"},
 				},
 				Events: []executionview.Event{{SessionID: "child-job", Seq: 1, Time: childTime, Summary: "child event"}},
 			}},
@@ -346,7 +346,7 @@ func TestExecutionPageDoesNotRenderPrivateChildContent(t *testing.T) {
 					},
 					ChildJobID: "child-1",
 					Status:     delegation.ExecutionCompleted,
-					Report:     &delegation.Report{
+					Report: &delegation.Report{
 						Version: delegation.ContractVersion, TaskID: "task-1",
 						Agent: "researcher", Status: delegation.ReportCompleted, Summary: secrets[1],
 					},
@@ -421,7 +421,7 @@ func TestExecutionPageRendersIndependentVerificationSummary(t *testing.T) {
 			Children: []executionview.Child{{
 				Execution: delegation.Execution{
 					ParentJobID: "parent", ToolCallID: "call-1",
-					Task: delegation.Task{ID: "task-1", Agent: "coder", Objective: "private objective"},
+					Task:       delegation.Task{ID: "task-1", Agent: "coder", Objective: "private objective"},
 					ChildJobID: "child-1", Status: delegation.ExecutionCompleted,
 				},
 				Verifications: []executionview.Verification{
