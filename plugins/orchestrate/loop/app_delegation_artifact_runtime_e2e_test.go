@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,6 +19,7 @@ import (
 	"github.com/thkx/loom/plugins/approval"
 	"github.com/thkx/loom/plugins/llm/keypool"
 	"github.com/thkx/loom/plugins/llm/router"
+	"github.com/thkx/loom/plugins/model/openai"
 	"github.com/thkx/loom/plugins/orchestrate/delegation"
 	"github.com/thkx/loom/plugins/store/sqlite"
 )
@@ -48,93 +51,121 @@ func TestDelegatedChildArtifactCaptureReportReadAndAcceptRuntimeE2E(t *testing.T
 
 	const artifactRef = "artifact-child-runtime-e2e"
 	var parentRead, parentAccept bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/chat/completions" {
+			http.Error(w, "unexpected endpoint", http.StatusNotFound)
+			return
+		}
+		var req struct {
+			Model    string        `json:"model"`
+			Messages []api.Message `json:"messages"`
+			Tools    []api.ToolDef `json:"tools"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "invalid request JSON", http.StatusBadRequest)
+			return
+		}
+		hasTool := func(name string) bool {
+			for _, tool := range req.Tools {
+				if tool.Function.Name == name {
+					return true
+				}
+			}
+			return false
+		}
+		lastToolCallID := ""
+		for _, message := range req.Messages {
+			if message.Role == "tool" {
+				lastToolCallID = message.ToolCallID
+			}
+		}
+		makeCall := func(id, name string, args any) api.ToolCall {
+			raw, _ := json.Marshal(args)
+			return api.ToolCall{
+				ID: id, Type: "function",
+				Function: struct {
+					Name      string `json:"name"`
+					Arguments string `json:"arguments"`
+				}{Name: name, Arguments: string(raw)},
+			}
+		}
+		var message api.Message
+		finishReason := "stop"
+		if hasTool("delegate_tasks") {
+			switch lastToolCallID {
+			case "delegate-call":
+				message = api.Message{Role: "assistant", ToolCalls: []api.ToolCall{
+					makeCall("read-call", "read_child_artifact", map[string]string{"ref": artifactRef}),
+				}}
+				finishReason = "tool_calls"
+			case "read-call":
+				message = api.Message{Role: "assistant", ToolCalls: []api.ToolCall{
+					makeCall("accept-call", "accept_child_artifact", map[string]string{"ref": artifactRef, "target_name": "accepted.txt"}),
+				}}
+				finishReason = "tool_calls"
+			case "accept-call":
+				message = api.Message{Role: "assistant", Content: "child artifact reviewed and accepted"}
+			default:
+				args, _ := json.Marshal(struct {
+					Plan delegation.Plan `json:"plan"`
+				}{Plan: delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{{
+					ID: "deliver", Agent: "child_worker", Objective: "produce the child artifact deliverable",
+				}}}})
+				message = api.Message{Role: "assistant", ToolCalls: []api.ToolCall{{
+					ID: "delegate-call", Type: "function",
+					Function: struct {
+						Name      string `json:"name"`
+						Arguments string `json:"arguments"`
+					}{Name: "delegate_tasks", Arguments: string(args)},
+				}}}
+				finishReason = "tool_calls"
+			}
+		} else {
+			isChild := false
+			for _, item := range req.Messages {
+				if item.Role == "user" && strings.Contains(item.Content, "child artifact deliverable") {
+					isChild = true
+					break
+				}
+			}
+			if !isChild {
+				http.Error(w, "unexpected Agent tool set", http.StatusBadRequest)
+				return
+			}
+			switch lastToolCallID {
+			case "write-call":
+				message = api.Message{Role: "assistant", ToolCalls: []api.ToolCall{
+					makeCall("capture-call", "capture_artifact", map[string]string{"path": "deliverable.txt"}),
+				}}
+				finishReason = "tool_calls"
+			case "capture-call":
+				message = api.Message{Role: "assistant", Content: "deliverable written and captured"}
+			default:
+				message = api.Message{Role: "assistant", ToolCalls: []api.ToolCall{
+					makeCall("write-call", "write_file", map[string]string{"path": "deliverable.txt", "content": "verified child output"}),
+				}}
+				finishReason = "tool_calls"
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []any{map[string]any{"message": message, "finish_reason": finishReason}},
+			"usage": map[string]int{"prompt_tokens": 8, "completion_tokens": 5},
+		})
+	}))
+	defer server.Close()
+
+	provider := openai.New(server.URL)
+	provider.Client = server.Client()
 	llm := router.New()
 	if err := llm.Apply(router.Config{
-		Providers: map[string]router.ChatFunc{
-			"test": func(ctx context.Context, _, model string, req api.Request) (*api.Response, error) {
-				hasTool := func(name string) bool {
-					for _, tool := range req.Tools {
-						if tool.Function.Name == name {
-							return true
-						}
-					}
-					return false
-				}
-				lastToolCallID := ""
-				for _, message := range req.Messages {
-					if message.Role == "tool" {
-						lastToolCallID = message.ToolCallID
-					}
-				}
-				makeCall := func(id, name string, args any) api.ToolCall {
-					raw, _ := json.Marshal(args)
-					return api.ToolCall{
-						ID: id, Type: "function",
-						Function: struct {
-							Name      string `json:"name"`
-							Arguments string `json:"arguments"`
-						}{Name: name, Arguments: string(raw)},
-					}
-				}
-
-				if hasTool("delegate_tasks") {
-					switch lastToolCallID {
-					case "delegate-call":
-						return &api.Response{Model: model, ToolCalls: []api.ToolCall{
-							makeCall("read-call", "read_child_artifact", map[string]string{"ref": artifactRef}),
-						}}, nil
-					case "read-call":
-						return &api.Response{Model: model, ToolCalls: []api.ToolCall{
-							makeCall("accept-call", "accept_child_artifact", map[string]string{"ref": artifactRef, "target_name": "accepted.txt"}),
-						}}, nil
-					case "accept-call":
-						return &api.Response{Model: model, Content: "child artifact reviewed and accepted"}, nil
-					default:
-						args, _ := json.Marshal(struct {
-							Plan delegation.Plan `json:"plan"`
-						}{Plan: delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{{
-							ID: "deliver", Agent: "child_worker", Objective: "produce the child artifact deliverable",
-						}}}})
-						return &api.Response{Model: model, ToolCalls: []api.ToolCall{{
-							ID: "delegate-call", Type: "function",
-							Function: struct {
-								Name      string `json:"name"`
-								Arguments string `json:"arguments"`
-							}{Name: "delegate_tasks", Arguments: string(args)},
-						}}}, nil
-					}
-				}
-
-				isChild := false
-				for _, message := range req.Messages {
-					if message.Role == "user" && strings.Contains(message.Content, "child artifact deliverable") {
-						isChild = true
-						break
-					}
-				}
-				if isChild {
-					switch lastToolCallID {
-					case "write-call":
-						return &api.Response{Model: model, ToolCalls: []api.ToolCall{
-							makeCall("capture-call", "capture_artifact", map[string]string{"path": "deliverable.txt"}),
-						}}, nil
-					case "capture-call":
-						return &api.Response{Model: model, Content: "deliverable written and captured"}, nil
-					default:
-						return &api.Response{Model: model, ToolCalls: []api.ToolCall{
-							makeCall("write-call", "write_file", map[string]string{"path": "deliverable.txt", "content": "verified child output"}),
-						}}, nil
-					}
-				}
-				return &api.Response{Model: model, Content: "unexpected agent route"}, nil
-			},
-		},
-		Keys:   map[string][]keypool.KeyEntry{"test": {{ID: "test-key", Value: "test-key"}}},
-		Models: map[string]router.ModelSpec{"default": {Provider: "test", Name: "test-model"}},
-		Prices: map[string]router.Price{"default": {}},
-		Routes: map[string][]string{"default": {"default"}},
+		Providers: map[string]router.ChatFunc{"test": provider.Chat},
+		Keys:      map[string][]keypool.KeyEntry{"test": {{ID: "test-key", Value: "test-key"}}},
+		Models:    map[string]router.ModelSpec{"default": {Provider: "test", Name: "test-model"}},
+		Prices:    map[string]router.Price{"default": {}},
+		Routes:    map[string][]string{"default": {"default"}},
 	}); err != nil {
-		t.Fatalf("configure test router: %v", err)
+		t.Fatalf("configure OpenAI-compatible HTTP provider: %v", err)
 	}
 
 	approver := approval.New(time.Minute)
