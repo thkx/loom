@@ -304,6 +304,43 @@ func TestExecuteChildArtifactVerificationRunsAgainstExactSnapshotOverlay(t *test
 			t.Fatal("failed Start must not leave a verification attempt row")
 		}
 	}
+
+	// A process restart after the durable intent but before terminal persistence
+	// must expose the attempt as unknown without deleting its exact snapshot.
+	recoveryRecord := record
+	recoveryRecord.ID = "executor-verification-recovered-after-restart"
+	recoveryRecord.StartedAt = time.Now().UTC()
+	recoveryRecord.Command = "sh"
+	recoveryRecord.Args = []string{"-c", "printf possibly-started"}
+	recoveryRoot, _, _, err := allocator.MaterializeArtifactsVerification(
+		ctx, childJobID, childRoot, recoveryRecord.ID, verificationArtifacts,
+	)
+	if err != nil {
+		t.Fatalf("materialize restart-recovery verification workspace: %v", err)
+	}
+	if _, err := store.StartDelegationVerification(ctx, recoveryRecord); err != nil {
+		t.Fatalf("persist interrupted verification intent: %v", err)
+	}
+	if recovered, err := store.RecoverJob(parentJobID); err != nil || recovered != 1 {
+		t.Fatalf("recover interrupted Parent Job: recovered=%d err=%v", recovered, err)
+	}
+	recoveredRows, err := store.ListDelegationVerifications(parentJobID, "delegate-call", "build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundUnknown := false
+	for _, row := range recoveredRows {
+		if row.ID == recoveryRecord.ID {
+			foundUnknown = row.Status == "unknown" && row.ExitCode == -1 && !row.FinishedAt.IsZero()
+		}
+	}
+	if !foundUnknown {
+		t.Fatalf("restart recovery did not preserve an unknown verification result: %+v", recoveredRows)
+	}
+	if _, err := os.Stat(recoveryRoot); err != nil {
+		t.Fatalf("restart recovery must retain the exact verification snapshot: %v", err)
+	}
+
 }
 
 // verificationErrorExecutor simulates an executor that stopped after a
