@@ -58,6 +58,7 @@ func (s *Store) ApplyWorkspacePurge(ctx context.Context, workspaceID string) (Wo
 			{query: `SELECT COUNT(*) FROM artifact_refs WHERE workspace_id=?`, args: []any{workspaceID}, dest: &counts.ArtifactRefs},
 			{query: `SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id=?`, args: []any{workspaceID}, dest: &counts.ArtifactBlobs},
 			{query: `SELECT COUNT(*) FROM delegation_verification_reconciliations WHERE parent_job IN (SELECT id FROM loom_workspace_purge_job_ids)`, dest: &counts.VerificationReconciliations},
+			{query: `SELECT COUNT(*) FROM job_workspace_snapshots WHERE job_id IN (SELECT id FROM loom_workspace_purge_job_ids)`, dest: &counts.WorkspaceSnapshots},
 		}
 		for _, item := range countsByQuery {
 			if err := conn.QueryRowContext(ctx, item.query, item.args...).Scan(item.dest); err != nil {
