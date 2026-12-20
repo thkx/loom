@@ -146,6 +146,24 @@ func (s *Store) ExecutionDelegations(_ context.Context, parentJobID string) ([]e
 					StdoutTruncated: verification.StdoutTruncated, StderrTruncated: verification.StderrTruncated,
 					StartedAt: verification.StartedAt, FinishedAt: verification.FinishedAt,
 				})
+				reconciliations, err := s.ListDelegationVerificationReconciliations(parentJobID, key.id, execution.Task.ID)
+				if err != nil {
+					return nil, fmt.Errorf("load reconciliations for verification %s: %w", verification.ID, err)
+				}
+				for _, reconciliation := range reconciliations {
+					if reconciliation.VerificationID != verification.ID {
+						continue
+					}
+					last := len(invocation.Verifications) - 1
+					invocation.Verifications[last].Reconciliations = append(
+						invocation.Verifications[last].Reconciliations,
+						executionview.Reconciliation{
+							ID: reconciliation.ID, Outcome: reconciliation.Outcome,
+							Actor: reconciliation.Actor, Evidence: reconciliation.Evidence,
+							CreatedAt: reconciliation.CreatedAt,
+						},
+					)
+				}
 			}
 			reviews, err := s.ListDelegationReviews(parentJobID, key.id, execution.Task.ID)
 			if err != nil {
