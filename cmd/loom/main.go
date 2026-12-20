@@ -753,20 +753,40 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 			if err != nil {
 				return "", err
 			}
-			_, parentRoot, err := st.JobWorkspace(parentJobID)
+			workspaceID, _, err := st.JobWorkspace(parentJobID)
 			if err != nil {
 				return "", fmt.Errorf("load Parent workspace for verification: %w", err)
 			}
-			childRoot, err := childWorkspaceAllocator.Allocate(ctx, target.ChildJobID, parentRoot)
+			artifact, payload, err := st.ReadArtifact(ctx, workspaceID, artifactRef, 8<<20)
 			if err != nil {
-				return "", fmt.Errorf("resolve Child workspace for verification: %w", err)
+				return "", fmt.Errorf("read exact Child artifact for verification: %w", err)
 			}
-			if filepath.Clean(childRoot) != target.ExecutionPath {
-				return "", fmt.Errorf("Child workspace allocation identity changed; refusing verification")
+			if artifact.JobID != target.ChildJobID || artifact.SourcePath != target.ArtifactPath ||
+				artifact.SHA256 != target.ArtifactSHA256 {
+				return "", fmt.Errorf("Child artifact identity changed before snapshot verification")
 			}
-			jobExec, err := executorForRoot(exec, childRoot)
+
+			attemptID := session.NewID()
+			verificationRoot, snapshotDigest, cleanupVerificationWorkspace, err :=
+				childWorkspaceAllocator.MaterializeArtifactVerification(
+					ctx, target.ChildJobID, target.ExecutionPath, attemptID,
+					target.ArtifactPath, payload, target.ArtifactSHA256,
+				)
 			if err != nil {
-				return "", fmt.Errorf("scope verification executor to Child workspace: %w", err)
+				return "", fmt.Errorf("prepare immutable artifact verification workspace: %w", err)
+			}
+			// Retain the verification tree if the result cannot be committed. A
+			// process restart or DB failure must leave evidence for reconciliation.
+			verificationRecorded := false
+			defer func() {
+				if verificationRecorded {
+					cleanupVerificationWorkspace()
+				}
+			}()
+
+			jobExec, err := executorForRoot(exec, verificationRoot)
+			if err != nil {
+				return "", fmt.Errorf("scope verification executor to immutable snapshot: %w", err)
 			}
 			isolationReporter, ok := jobExec.(interface{ Isolated() bool })
 			if !ok {
@@ -775,19 +795,18 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 			isolated := isolationReporter.Isolated()
 			started := time.Now().UTC()
 			record := sqlite.DelegationVerification{
-				ID: session.NewID(), ParentJobID: parentJobID, ToolCallID: target.ToolCallID,
+				ID: attemptID, ParentJobID: parentJobID, ToolCallID: target.ToolCallID,
 				TaskID: taskID, ChildJobID: target.ChildJobID, ArtifactRef: artifactRef,
 				ArtifactSHA256: target.ArtifactSHA256, Criterion: criterion,
 				Command: command, Args: args, Executor: fmt.Sprintf("%T", jobExec),
 				Isolated: isolated, StartedAt: started,
 			}
 			// Commit the attempt before starting a command that may have side effects.
-			// If the process exits before the result is saved, this durable "running"
-			// row remains visible and must be reconciled rather than retried blindly.
+			// The verifier sees only the immutable source snapshot plus this exact
+			// artifact overlay; unrelated mutable Child workspace changes are absent.
 			if _, err := st.StartDelegationVerification(ctx, record); err != nil {
 				return "", fmt.Errorf("persist verification attempt before execution: %w", err)
 			}
-			// Verification commands are user-approved but bounded to ten minutes.
 			verificationCtx, cancelVerification := context.WithTimeout(ctx, 10*time.Minute)
 			stdout, stderr, runErr := jobExec.Run(verificationCtx, "", command, args)
 			finished := time.Now().UTC()
@@ -807,11 +826,15 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 			record.FinishedAt = finished
 			persisted, err := st.RecordDelegationVerification(ctx, record)
 			if err != nil {
-				return "", fmt.Errorf("persist verification result; attempt remains unresolved: %w", err)
+				return "", fmt.Errorf("persist verification result; attempt remains unresolved (snapshot %s): %w", snapshotDigest, err)
 			}
-			encoded, err := json.Marshal(persisted)
+			verificationRecorded = true
+			encoded, err := json.Marshal(struct {
+				Result         sqlite.DelegationVerification `json:"result"`
+				SnapshotSHA256 string                         `json:"snapshot_sha256"`
+			}{Result: persisted, SnapshotSHA256: snapshotDigest})
 			if err != nil {
-				return "", fmt.Errorf("encode independent verification result: %w", err)
+				return "", fmt.Errorf("encode snapshot verification result: %w", err)
 			}
 			return string(encoded), nil
 		},
