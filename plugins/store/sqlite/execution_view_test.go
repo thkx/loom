@@ -71,7 +71,8 @@ func TestExecutionViewRebuildsFromSQLiteAfterReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	artifact, err := store.CaptureArtifactFromWorkspace(ctx, childRoot, ArtifactCapture{
-		JobID: "child-research", SourcePath: "result.txt", FileName: "result.txt", MaxBytes: 1024,
+		WorkspaceID: "workspace", RefID: "artifact-research", JobID: "child-research",
+		SourcePath: "result.txt", FileName: "result.txt", MaxBytes: 1024,
 	})
 	if err != nil {
 		t.Fatal(err)
