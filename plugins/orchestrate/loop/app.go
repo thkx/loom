@@ -104,9 +104,9 @@ type App struct {
 
 	// Host-owned artifact handoff. References are collected per Child Job;
 	// reads and acceptance are authorized against the current Parent Job.
-	CollectChildArtifacts   func(context.Context, string) ([]delegation.Artifact, error)
-	ReadChildArtifact       func(context.Context, string) (string, error)
-	AcceptChildArtifact     func(context.Context, string, string) (string, error)
+	CollectChildArtifacts          func(context.Context, string) ([]delegation.Artifact, error)
+	ReadChildArtifact              func(context.Context, string) (string, error)
+	AcceptChildArtifact            func(context.Context, string, string) (string, error)
 	RecordChildReview              func(context.Context, string, string, string, string, string) (string, error)
 	RecordChildVerificationReview  func(context.Context, string, string, string, string, string, string) (string, error)
 	RunChildVerification           func(context.Context, string, string, string, string, []string) (string, error)
