@@ -441,7 +441,6 @@ func TestHandleReconciliationRejectsOversizedEvidence(t *testing.T) {
 	}
 }
 
-
 // TestHandleReconciliationPersistsThroughHTTPAndStoreReopen exercises the real
 // HTTP handler and SQLite store together. The operator ledger must survive a
 // process-style store reopen without rewriting the unresolved executor result.
