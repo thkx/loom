@@ -56,7 +56,7 @@ func TestReadExecutionViewFromSQLiteAndRenderText(t *testing.T) {
 	}
 }
 
-func TestRenderExecutionViewJSONAndUnresolvedWarnings(t *testing.T) {
+func TestRenderExecutionViewShowsVerificationLifecycleAndUnresolvedWarnings(t *testing.T) {
 	view := executionview.View{
 		Parent: executionview.Job{ID: "parent", Task: "ship feature", Status: "running"},
 		UnresolvedAttempts: []executionview.UnresolvedToolAttempt{{
@@ -65,6 +65,11 @@ func TestRenderExecutionViewJSONAndUnresolvedWarnings(t *testing.T) {
 		Delegations: []executionview.Delegation{{
 			ToolCallID: "delegate-1",
 			Children: []executionview.Child{{
+				Verifications: []executionview.Verification{
+					{ID: "verification-running", Status: "running", Executor: "bubblewrap", Isolated: true, ArtifactCount: 2, Criterion: "tests pass"},
+					{ID: "verification-unknown", Status: "unknown", Executor: "seatbelt", Isolated: true, ArtifactCount: 1, Criterion: "binary starts"},
+					{ID: "verification-passed", Status: "passed", Executor: "bubblewrap", Isolated: true, ArtifactCount: 2, Criterion: "integration passes"},
+				},
 				Reviews: []executionview.Review{{ID: "review-1", ParentJobID: "parent", ToolCallID: "delegate-1", TaskID: "task-1", ChildJobID: "child-1", ArtifactRef: "artifact-1", ArtifactSHA256: strings.Repeat("a", 64), Criterion: "tests pass", Outcome: "accepted", Evidence: "CI evidence checked"}},
 				Execution: delegation.Execution{
 					ParentJobID: "parent", ToolCallID: "delegate-1", ChildJobID: "child-1",
@@ -79,10 +84,21 @@ func TestRenderExecutionViewJSONAndUnresolvedWarnings(t *testing.T) {
 	if err := renderExecutionView(&textOutput, view, false); err != nil {
 		t.Fatal(err)
 	}
-	for _, expected := range []string{"Tool call delegate-1", "task-1", "research complete", "review: review-1", "outcome=accepted", "CI evidence checked", "unresolved tool attempt call-1"} {
+	for _, expected := range []string{
+		"Tool call delegate-1", "task-1", "research complete",
+		"executor verification: verification-running status=running executor=bubblewrap isolated=true artifacts=2",
+		"executor verification: verification-unknown status=unknown executor=seatbelt isolated=true artifacts=1",
+		"executor verification: verification-passed status=passed",
+		"outcome is unresolved; inspect side effects before any retry",
+		"review: review-1", "outcome=accepted", "CI evidence checked",
+		"unresolved tool attempt call-1",
+	} {
 		if !strings.Contains(textOutput.String(), expected) {
 			t.Fatalf("text output missing %q:\n%s", expected, textOutput.String())
 		}
+	}
+	if strings.Count(textOutput.String(), "outcome is unresolved") != 2 {
+		t.Fatalf("expected warning for each running/unknown verification:\n%s", textOutput.String())
 	}
 	var jsonOutput bytes.Buffer
 	if err := renderExecutionView(&jsonOutput, view, true); err != nil {
@@ -91,11 +107,10 @@ func TestRenderExecutionViewJSONAndUnresolvedWarnings(t *testing.T) {
 	if !json.Valid(jsonOutput.Bytes()) {
 		t.Fatalf("JSON output is invalid: %s", jsonOutput.String())
 	}
-	if !strings.Contains(jsonOutput.String(), "reviews") {
-		t.Fatalf("JSON output omitted durable review records: %s", jsonOutput.String())
-	}
-	if !strings.Contains(jsonOutput.String(), "unresolved_tool_attempts") {
-		t.Fatalf("JSON output omitted unresolved attempts: %s", jsonOutput.String())
+	for _, expected := range []string{"reviews", "unresolved_tool_attempts", "verification-unknown", "verification-running"} {
+		if !strings.Contains(jsonOutput.String(), expected) {
+			t.Fatalf("JSON output omitted %q: %s", expected, jsonOutput.String())
+		}
 	}
 }
 
