@@ -156,7 +156,7 @@ func TestBuildRejectsReviewOutsideVerificationArtifactManifest(t *testing.T) {
 			ID: "verification", ParentJobID: "parent", ToolCallID: "call", TaskID: "task", ChildJobID: "child",
 			ArtifactRef: "member-artifact", ArtifactSHA256: digest, ArtifactSetSHA256: setDigest, ArtifactCount: 1,
 			ArtifactRefs: []VerificationArtifactRef{{Ref: "member-artifact", SHA256: digest}},
-			Criterion: "tests pass", Command: "go test", Executor: "local", Status: "passed", ExitCode: 0,
+			Criterion:    "tests pass", Command: "go test", Executor: "local", Status: "passed", ExitCode: 0,
 			StartedAt: time.Unix(1, 0), FinishedAt: time.Unix(2, 0),
 		}},
 		Reviews: []Review{{
