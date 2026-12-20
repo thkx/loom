@@ -129,7 +129,7 @@ CREATE TABLE IF NOT EXISTS delegation_verifications (
     REFERENCES delegation_tasks(parent_job, tool_call_id, task_id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_delegation_verifications_task
-  ON delegation_verifications(parent_job, tool_call_id, task_id, created_at);
+  ON delegation_verifications(parent_job, tool_call_id, task_id, started_at);
 
 -- policy_state：任意插件要跨进程重启保留的学习状态（比如 LinUCB 的岭回归参数），
 -- 按名字存一份 JSON。version 变了说明状态的含义或维度变了，旧状态要当作不兼容丢弃
