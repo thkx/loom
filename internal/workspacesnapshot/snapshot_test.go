@@ -455,3 +455,20 @@ func TestLimitsCannotRaiseHardSnapshotCeilings(t *testing.T) {
 		t.Fatalf("limits exceeded hard ceilings: %#v", limits)
 	}
 }
+
+func TestValidateOverlayPathsRejectsCrossArtifactAliases(t *testing.T) {
+	entries := []Entry{{Path: "src/main.go"}, {Path: "README.md"}}
+
+	if err := ValidateOverlayPaths(entries, []string{"src/main.go", "README.md"}); err != nil {
+		t.Fatalf("exact source paths should be replaceable: %v", err)
+	}
+	if err := ValidateOverlayPaths(entries, []string{"src/main.go", "src/MAIN.go"}); err == nil {
+		t.Fatal("case-folding alias between artifacts was accepted")
+	}
+	if err := ValidateOverlayPaths(entries, []string{"src/main.go", "src/main.go"}); err == nil {
+		t.Fatal("duplicate artifact path was accepted")
+	}
+	if err := ValidateOverlayPaths(entries, []string{"new/file.txt", "NEW/FILE.txt"}); err == nil {
+		t.Fatal("portable alias between new artifact paths was accepted")
+	}
+}
