@@ -125,6 +125,23 @@ func (s *Store) ExecutionDelegations(_ context.Context, parentJobID string) ([]e
 			Executions:  executions,
 		}
 		for _, execution := range executions {
+			verifications, err := s.ListDelegationVerifications(parentJobID, key.id, execution.Task.ID)
+			if err != nil {
+				return nil, fmt.Errorf("load verifications for delegation %s task %s: %w", key.id, execution.Task.ID, err)
+			}
+			for _, verification := range verifications {
+				invocation.Verifications = append(invocation.Verifications, executionview.Verification{
+					ID: verification.ID, ParentJobID: verification.ParentJobID, ToolCallID: verification.ToolCallID,
+					TaskID: verification.TaskID, ChildJobID: verification.ChildJobID,
+					ArtifactRef: verification.ArtifactRef, ArtifactSHA256: verification.ArtifactSHA256,
+					Criterion: verification.Criterion, Command: verification.Command, Args: verification.Args,
+					Executor: verification.Executor, Isolated: verification.Isolated,
+					Status: verification.Status, ExitCode: verification.ExitCode,
+					StdoutSHA256: verification.StdoutSHA256, StderrSHA256: verification.StderrSHA256,
+					StdoutTruncated: verification.StdoutTruncated, StderrTruncated: verification.StderrTruncated,
+					Error: verification.Error, StartedAt: verification.StartedAt, FinishedAt: verification.FinishedAt,
+				})
+			}
 			reviews, err := s.ListDelegationReviews(parentJobID, key.id, execution.Task.ID)
 			if err != nil {
 				return nil, fmt.Errorf("load reviews for delegation %s task %s: %w", key.id, execution.Task.ID, err)
