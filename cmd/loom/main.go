@@ -773,9 +773,14 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 				return "", fmt.Errorf("verification executor %T does not report its isolation level", jobExec)
 			}
 			isolated := isolationReporter.Isolated()
+			// Verification commands are user-approved but still bounded: an
+			// accidental long-running command must not occupy a Parent tool call
+			// indefinitely. Persist the timeout outcome using the Parent context.
+			verificationCtx, cancelVerification := context.WithTimeout(ctx, 10*time.Minute)
 			started := time.Now().UTC()
-			stdout, stderr, runErr := jobExec.Run(ctx, "", command, args)
+			stdout, stderr, runErr := jobExec.Run(verificationCtx, "", command, args)
 			finished := time.Now().UTC()
+			cancelVerification()
 			status, exitCode, errorText := "passed", 0, ""
 			if runErr != nil {
 				errorText = runErr.Error()
