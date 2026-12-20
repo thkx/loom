@@ -109,7 +109,7 @@ func TestExecuteChildArtifactVerificationRunsAgainstExactSnapshotOverlay(t *test
 			Ref: ref.ID, SourcePath: ref.SourcePath, SHA256: ref.SHA256,
 		}},
 		Criterion: "the captured output is present and unsubmitted files are absent",
-		Command:  "sh", Args: []string{"-c", `test "$(cat output.txt)" = "captured output" && test ! -e unsubmitted.txt && printf verified`},
+		Command:   "sh", Args: []string{"-c", `test "$(cat output.txt)" = "captured output" && test ! -e unsubmitted.txt && printf verified`},
 		Executor:  "*local.Executor", Isolated: false, StartedAt: time.Now().UTC(),
 	}
 	persisted, err := executeChildArtifactVerification(ctx, store, local.New(verificationRoot), record, cleanup)
