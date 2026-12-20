@@ -211,3 +211,56 @@ func TestRecoverJobLeavesCompletedParentVerificationUntouched(t *testing.T) {
 		t.Fatalf("completed Parent recovery unexpectedly mutated the attempt: %+v", rows)
 	}
 }
+
+
+func TestTerminalParentMarksUnfinishedVerificationUnknown(t *testing.T) {
+	store := openDelegationStore(t)
+	startDelegationParent(t, store, "parent-terminal-verification")
+	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{{
+		ID: "build", Agent: "coder", Objective: "Build the requested change.",
+		AcceptanceCriteria: []string{"go test ./... passes"},
+	}}}
+	if _, err := store.CreateDelegationPlan("parent-terminal-verification", "call-terminal", plan,
+		map[string]string{"build": "child-terminal"}); err != nil {
+		t.Fatal(err)
+	}
+	childID, _, _, err := store.EnsureDelegatedJob("parent-terminal-verification", "call-terminal", "build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	artifact, err := store.CaptureArtifact(context.Background(), ArtifactCapture{
+		WorkspaceID: "workspace", RefID: "terminal-parent-artifact", JobID: childID,
+		SourcePath: "dist/result.txt", FileName: "result.txt",
+		Reader: strings.NewReader("built output"), MaxBytes: 1024,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	attempt := DelegationVerification{
+		ID: "verification-terminal-parent", ParentJobID: "parent-terminal-verification",
+		ToolCallID: "call-terminal", TaskID: "build", ChildJobID: childID,
+		ArtifactRef: artifact.ID, ArtifactSHA256: artifact.SHA256,
+		Criterion: "go test ./... passes", Command: "go", Args: []string{"test", "./..."},
+		Executor: "*local.Executor", StartedAt: time.Now().UTC(),
+	}
+	if _, err := store.StartDelegationVerification(context.Background(), attempt); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.Exec("UPDATE jobs SET status='done' WHERE id=?", "parent-terminal-verification"); err != nil {
+		t.Fatal(err)
+	}
+	reason := "parent Job reached terminal state before verification result was committed"
+	if updated, err := store.MarkRunningDelegationVerificationsUnknown("parent-terminal-verification", reason); err != nil || updated != 1 {
+		t.Fatalf("finalize unresolved attempt: updated=%d err=%v", updated, err)
+	}
+	rows, err := store.ListDelegationVerifications("parent-terminal-verification", "call-terminal", "build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].Status != "unknown" || rows[0].FinishedAt.IsZero() || rows[0].Error != reason {
+		t.Fatalf("terminal Parent Job did not preserve the unresolved outcome: %+v", rows)
+	}
+	if updated, err := store.MarkRunningDelegationVerificationsUnknown("parent-terminal-verification", reason); err != nil || updated != 0 {
+		t.Fatalf("finalization should be idempotent: updated=%d err=%v", updated, err)
+	}
+}
