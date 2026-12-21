@@ -92,7 +92,6 @@ func TestChatParsesProviderUsageDetails(t *testing.T) {
 	}
 }
 
-
 func TestChatPreservesToolCallingWireContract(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/chat/completions" {
@@ -109,7 +108,8 @@ func TestChatPreservesToolCallingWireContract(t *testing.T) {
 			MaxTokens   int             `json:"max_tokens"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-			t.Fatalf("decode request: %v", err)
+			t.Errorf("decode request: %v", err)
+			return
 		}
 		if request.Model != "integration-model" || request.MaxTokens != 321 || request.Temperature != 0.25 {
 			t.Errorf("request settings = model:%q max_tokens:%d temperature:%v", request.Model, request.MaxTokens, request.Temperature)
@@ -129,7 +129,7 @@ func TestChatPreservesToolCallingWireContract(t *testing.T) {
 			t.Errorf("tool definition was not preserved: %+v", request.Tools)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"","tool_calls":[{"id":"call-2","type":"function","function":{"name":"write_file","arguments":"{\\"path\\":\\"out.txt\\"}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":12,"completion_tokens":5}}`))
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"","tool_calls":[{"id":"call-2","type":"function","function":{"name":"write_file","arguments":"{\"path\":\"out.txt\"}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":12,"completion_tokens":5}}`))
 	}))
 	defer server.Close()
 
