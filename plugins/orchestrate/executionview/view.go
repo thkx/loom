@@ -153,13 +153,34 @@ type Delegation struct {
 	Children   []Child   `json:"children"`
 }
 
+// AcceptedArtifact is a durable publication record, not a claim that the
+// destination file still exists or retains these bytes at the time of viewing.
+type AcceptedArtifact struct {
+	ToolCallID string    `json:"tool_call_id"`
+	TaskID     string    `json:"task_id"`
+	ChildJobID string    `json:"child_job_id"`
+	ArtifactRef string   `json:"artifact_ref"`
+	SHA256     string    `json:"sha256"`
+	TargetName string    `json:"target_name"`
+	Size       int64     `json:"size"`
+	Status     string    `json:"status"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
+// AcceptedArtifactStore is an optional narrow read capability. It is kept
+// separate from Store so execution-view consumers need not implement it.
+type AcceptedArtifactStore interface {
+	ExecutionAcceptedArtifacts(ctx context.Context, parentJobID string) ([]AcceptedArtifact, error)
+}
+
 // View is rebuilt from existing durable records on every read.
 type View struct {
 	Parent             Job                     `json:"parent"`
 	Events             []Event                 `json:"events"`
 	UnresolvedAttempts []UnresolvedToolAttempt `json:"unresolved_tool_attempts,omitempty"`
 	Delegations        []Delegation            `json:"delegations"`
-	IntegrityIssues    []string                `json:"integrity_issues,omitempty"`
+	AcceptedArtifacts  []AcceptedArtifact      `json:"accepted_artifacts,omitempty"`
+	IntegrityIssues    []string                `json:"integrity_issues,omitempty`
 }
 
 // Builder has no write-capable dependencies.
@@ -387,6 +408,13 @@ func (b Builder) Build(ctx context.Context, parentJobID string) (View, error) {
 		}
 		view.Delegations = append(view.Delegations, delegationView)
 	}
+	if artifactStore, ok := b.Store.(AcceptedArtifactStore); ok {
+		view.AcceptedArtifacts, err = artifactStore.ExecutionAcceptedArtifacts(ctx, parentJobID)
+		if err != nil {
+			return View{}, fmt.Errorf("load accepted artifact publication records: %w", err)
+		}
+	}
+
 	sort.SliceStable(view.Delegations, func(i, j int) bool {
 		a, aOK := eventSeq[view.Delegations[i].ToolCallID]
 		c, cOK := eventSeq[view.Delegations[j].ToolCallID]
