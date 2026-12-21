@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/thkx/loom/kernel/api"
@@ -544,5 +545,138 @@ func TestPublishAcceptedArtifactCancellationAfterStagingDoesNotPublish(t *testin
 	}
 	if len(entries) != 0 {
 		t.Fatalf("cancelled publication left staging files: %+v", entries)
+	}
+}
+
+
+func TestChildArtifactAcceptCompetingChildrenRecordConflict(t *testing.T) {
+	base := t.TempDir()
+	dbPath := filepath.Join(base, "loom.db")
+	parentRoot := filepath.Join(base, "parent")
+	childRoots := []string{filepath.Join(base, "child-a"), filepath.Join(base, "child-b")}
+	for _, root := range append([]string{parentRoot}, childRoots...) {
+		if err := os.MkdirAll(root, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const workspaceID = "workspace-acceptance-competing-children"
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.JobStart("parent-job", "parent task", workspaceID, parentRoot); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetJobExecutionPath("parent-job", parentRoot); err != nil {
+		t.Fatal(err)
+	}
+	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{
+		{ID: "deliver-a", Agent: "worker", Objective: "produce artifact A"},
+		{ID: "deliver-b", Agent: "worker", Objective: "produce artifact B"},
+	}}
+	children := map[string]string{"deliver-a": "child-job-a", "deliver-b": "child-job-b"}
+	if _, err := store.CreateDelegationPlan("parent-job", "delegate-call", plan, children); err != nil {
+		t.Fatal(err)
+	}
+	refs := make([]string, 2)
+	payloads := []string{"artifact from child A", "different artifact from child B"}
+	for i, taskID := range []string{"deliver-a", "deliver-b"} {
+		childID := children[taskID]
+		if _, _, created, err := store.EnsureDelegatedJob("parent-job", "delegate-call", taskID); err != nil || !created {
+			t.Fatalf("create %s: created=%v err=%v", childID, created, err)
+		}
+		if err := store.SetJobExecutionPath(childID, childRoots[i]); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(childRoots[i], "deliverable.txt"), []byte(payloads[i]), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		ref, err := store.CaptureArtifactFromWorkspace(context.Background(), childRoots[i], sqlite.ArtifactCapture{
+			WorkspaceID: workspaceID, RefID: "artifact-" + childID, JobID: childID,
+			SourcePath: "deliverable.txt", FileName: "deliverable.txt", MaxBytes: 1024,
+		})
+		if err != nil {
+			t.Fatalf("capture %s: %v", childID, err)
+		}
+		refs[i] = ref.ID
+	}
+
+	staged := make(chan struct{}, 2)
+	release := make(chan struct{})
+	io := newChildArtifactIOWithHooks(store, workspaceID, artifactPublishHooks{
+		afterStaged: func(string) {
+			staged <- struct{}{}
+			<-release
+		},
+	})
+	ctx := api.WithJobID(context.Background(), "parent-job")
+	type result struct {
+		ref string
+		err error
+	}
+	results := make(chan result, 2)
+	var wg sync.WaitGroup
+	for _, refID := range refs {
+		wg.Add(1)
+		go func(id string) {
+			defer wg.Done()
+			_, err := io.Accept(ctx, id, "shared-target.txt")
+			results <- result{ref: id, err: err}
+		}(refID)
+	}
+	<-staged
+	<-staged
+	close(release)
+	wg.Wait()
+	close(results)
+
+	successes := 0
+	for result := range results {
+		if result.err == nil {
+			successes++
+		}
+	}
+	if successes != 1 {
+		t.Fatalf("successful concurrent accepts = %d, want exactly one", successes)
+	}
+
+	statuses := map[string]string{}
+	for _, refID := range refs {
+		var status string
+		if err := store.DB.QueryRow("SELECT status FROM child_artifact_acceptances WHERE artifact_ref=?", refID).Scan(&status); err != nil {
+			t.Fatalf("load acceptance status for %s: %v", refID, err)
+		}
+		statuses[refID] = status
+	}
+	accepted, conflicted := 0, 0
+	for _, status := range statuses {
+		switch status {
+		case "accepted":
+			accepted++
+		case "conflict":
+			conflicted++
+		default:
+			t.Fatalf("unexpected terminal acceptance statuses: %+v", statuses)
+		}
+	}
+	if accepted != 1 || conflicted != 1 {
+		t.Fatalf("concurrent acceptance ledger = %+v, want one accepted and one conflict", statuses)
+	}
+	got, err := os.ReadFile(filepath.Join(parentRoot, "shared-target.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != payloads[0] && string(got) != payloads[1] {
+		t.Fatalf("published target contains unexpected bytes %q", got)
+	}
+	entries, err := os.ReadDir(parentRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), ".loom-artifact-accept-") {
+			t.Fatalf("concurrent accept left temporary publication file %q", entry.Name())
+		}
 	}
 }
