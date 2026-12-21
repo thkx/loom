@@ -310,7 +310,6 @@ func TestArtifactV4ImportDoesNotTransferMemoryIndexOptIn(t *testing.T) {
 	}
 }
 
-
 func TestArtifactMemoryIndexRebuildFailurePreservesPreviousProjection(t *testing.T) {
 	s := openArtifactTestStore(t)
 	ref, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
