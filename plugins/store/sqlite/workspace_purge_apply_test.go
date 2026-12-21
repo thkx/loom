@@ -476,3 +476,58 @@ func TestApplyWorkspacePurgeBlocksImmutableVerificationReconciliation(t *testing
 		}
 	}
 }
+
+func TestApplyWorkspacePurgeBlocksPublishingChildArtifactAcceptance(t *testing.T) {
+	s := openArtifactTestStore(t)
+	ctx := context.Background()
+	if err := s.JobStart("parent-publishing", "coordinate", "ws-publishing", "/workspace/publishing"); err != nil {
+		t.Fatal(err)
+	}
+	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{
+		{ID: "child-publishing", Agent: "worker", Objective: "publish a deliverable"},
+	}}
+	if _, err := s.CreateDelegationPlan("parent-publishing", "call-publishing", plan, map[string]string{
+		"child-publishing": "child-publishing-job",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := s.EnsureDelegatedJob("parent-publishing", "call-publishing", "child-publishing"); err != nil {
+		t.Fatal(err)
+	}
+
+	acceptance, created, err := s.BeginChildArtifactAcceptance(ctx, "ws-publishing", "parent-publishing",
+		"child-publishing-job", "artifact-publishing", strings.Repeat("a", 64), "deliverable.txt", 12)
+	if err != nil || !created || acceptance.Status != "publishing" {
+		t.Fatalf("begin pending artifact acceptance: acceptance=%+v created=%v err=%v", acceptance, created, err)
+	}
+
+	preview, err := s.PreviewWorkspacePurge(ctx, "ws-publishing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preview.Counts.ChildArtifactAcceptances != 1 || preview.Counts.PublishingChildArtifactAcceptances != 1 {
+		t.Fatalf("pending acceptance purge preview = %+v", preview.Counts)
+	}
+	if _, err := s.ApplyWorkspacePurge(ctx, "ws-publishing"); err == nil ||
+		!strings.Contains(err.Error(), "publication(s) are still pending") {
+		t.Fatalf("ApplyWorkspacePurge() error = %v, want pending publication blocker", err)
+	}
+	var count int
+	if err := s.DB.QueryRow("SELECT COUNT(*) FROM child_artifact_acceptances WHERE artifact_ref='artifact-publishing' AND status='publishing'").Scan(&count); err != nil || count != 1 {
+		t.Fatalf("pending acceptance after blocked purge = %d, err=%v", count, err)
+	}
+	if err := s.DB.QueryRow("SELECT COUNT(*) FROM jobs WHERE id='parent-publishing'").Scan(&count); err != nil || count != 1 {
+		t.Fatalf("Parent Job after blocked purge = %d, err=%v", count, err)
+	}
+
+	if err := s.SetChildArtifactAcceptanceStatus(ctx, acceptance, "accepted"); err != nil {
+		t.Fatalf("complete publication: %v", err)
+	}
+	counts, err := s.ApplyWorkspacePurge(ctx, "ws-publishing")
+	if err != nil {
+		t.Fatalf("purge after publication completed: %v", err)
+	}
+	if counts.ChildArtifactAcceptances != 1 || counts.PublishingChildArtifactAcceptances != 0 || counts.Jobs != 2 {
+		t.Fatalf("completed-publication purge counts = %+v", counts)
+	}
+}
