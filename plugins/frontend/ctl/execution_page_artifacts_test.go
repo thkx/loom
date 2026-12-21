@@ -25,7 +25,7 @@ func TestExecutionPageRendersAcceptedArtifactLedgerAsHistoricalEvidence(t *testi
 	}
 	got := body.String()
 	for _, want := range []string{
-		"Accepted artifacts", "dist/&lt;app&gt;.tar.gz", "accepted", "child-1",
+		"Artifact publication records", "dist/&lt;app&gt;.tar.gz", "accepted", "child-1",
 		"task-1", "128 bytes", strings.Repeat("a", 64),
 		"do not guarantee the destination file is still present or unchanged",
 	} {
