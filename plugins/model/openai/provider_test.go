@@ -2,6 +2,7 @@ package openai
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -88,5 +89,82 @@ func TestChatParsesProviderUsageDetails(t *testing.T) {
 				t.Errorf("Usage = %+v, want %+v", got.Usage, tt.want)
 			}
 		})
+	}
+}
+
+
+func TestChatPreservesToolCallingWireContract(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/chat/completions" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+		if got := r.Header.Get("Authorization"); got != "Bearer test-key" {
+			t.Errorf("Authorization = %q, want bearer test key", got)
+		}
+		var request struct {
+			Model       string          `json:"model"`
+			Messages    []api.Message   `json:"messages"`
+			Tools       []api.ToolDef   `json:"tools"`
+			Temperature float32         `json:"temperature"`
+			MaxTokens   int             `json:"max_tokens"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		if request.Model != "integration-model" || request.MaxTokens != 321 || request.Temperature != 0.25 {
+			t.Errorf("request settings = model:%q max_tokens:%d temperature:%v", request.Model, request.MaxTokens, request.Temperature)
+		}
+		if len(request.Messages) != 2 ||
+			request.Messages[0].Role != "assistant" ||
+			len(request.Messages[0].ToolCalls) != 1 ||
+			request.Messages[0].ToolCalls[0].ID != "call-1" ||
+			request.Messages[0].ToolCalls[0].Function.Name != "write_file" ||
+			request.Messages[1].Role != "tool" ||
+			request.Messages[1].ToolCallID != "call-1" {
+			t.Errorf("tool transcript was not preserved: %+v", request.Messages)
+		}
+		if len(request.Tools) != 1 ||
+			request.Tools[0].Function.Name != "write_file" ||
+			string(request.Tools[0].Function.Parameters) != `{"type":"object","properties":{"path":{"type":"string"}}}` {
+			t.Errorf("tool definition was not preserved: %+v", request.Tools)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"","tool_calls":[{"id":"call-2","type":"function","function":{"name":"write_file","arguments":"{\\"path\\":\\"out.txt\\"}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":12,"completion_tokens":5}}`))
+	}))
+	defer server.Close()
+
+	provider := New(server.URL)
+	provider.Client = server.Client()
+	var call api.ToolCall
+	call.ID = "call-1"
+	call.Type = "function"
+	call.Function.Name = "write_file"
+	call.Function.Arguments = `{"path":"in.txt"}`
+	got, err := provider.Chat(context.Background(), "test-key", "integration-model", api.Request{
+		Messages: []api.Message{
+			{Role: "assistant", ToolCalls: []api.ToolCall{call}},
+			{Role: "tool", ToolCallID: "call-1", Content: "written"},
+		},
+		Tools: []api.ToolDef{{
+			Type: "function",
+			Function: api.FunctionDef{
+				Name: "write_file",
+				Parameters: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}}}`),
+			},
+		}},
+		Temperature: 0.25,
+		MaxTokens:   321,
+	})
+	if err != nil {
+		t.Fatalf("Chat() error = %v", err)
+	}
+	if got.FinishReason != "tool_calls" || len(got.ToolCalls) != 1 ||
+		got.ToolCalls[0].ID != "call-2" ||
+		got.ToolCalls[0].Function.Name != "write_file" ||
+		got.ToolCalls[0].Function.Arguments != `{"path":"out.txt"}` {
+		t.Fatalf("tool response = %+v", got)
+	}
+	if !got.Usage.TokenUsageAvailable || got.Usage.Prompt != 12 || got.Usage.Completion != 5 {
+		t.Fatalf("tool response usage = %+v", got.Usage)
 	}
 }
