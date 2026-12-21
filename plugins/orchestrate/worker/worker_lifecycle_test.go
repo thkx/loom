@@ -150,9 +150,10 @@ func TestWorkerJobTimeoutBoundsGracefulShutdown(t *testing.T) {
 
 func TestWorkerJobTimeoutFailsWhenRunnerReturnsNil(t *testing.T) {
 	q := newMemoryQueue("timeout-nil")
+	lock := coord.NewInProcessLock()
 	started := make(chan struct{})
 	w := &Worker{
-		Store: q, JobLock: coord.NewInProcessLock(), Concurrency: 1, PollInterval: time.Millisecond, JobTimeout: 25 * time.Millisecond,
+		Store: q, JobLock: lock, Concurrency: 1, PollInterval: time.Millisecond, JobTimeout: 25 * time.Millisecond,
 		RunJob: func(ctx context.Context, _ sqlite.QueuedJob, _ *coord.JobLease) error {
 			close(started)
 			<-ctx.Done()
@@ -172,6 +173,13 @@ func TestWorkerJobTimeoutFailsWhenRunnerReturnsNil(t *testing.T) {
 	cancel()
 	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Fatalf("Worker.Run error = %v, want context.Canceled", err)
+	}
+	acquired, err := lock.Acquire(context.Background(), "timeout-nil", "after-timeout")
+	if err != nil || !acquired {
+		t.Fatalf("timed-out Job lease was not released: acquired=%t err=%v", acquired, err)
+	}
+	if err := lock.Release(context.Background(), "timeout-nil", "after-timeout"); err != nil {
+		t.Fatal(err)
 	}
 }
 
