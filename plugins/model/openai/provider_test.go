@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -241,5 +242,42 @@ func TestChatReturnsContextCancellation(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("Chat() did not return after context cancellation")
+	}
+}
+
+func TestChatRejectsMalformedAndTrailingJSON(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+	}{
+		{name: "malformed JSON", body: `{"choices":[`},
+		{name: "trailing JSON", body: `{"choices":[{"message":{"role":"assistant","content":"ok"}}]} {}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(tt.body))
+			}))
+			defer server.Close()
+			provider := New(server.URL)
+			provider.Client = server.Client()
+			if _, err := provider.Chat(context.Background(), "test-key", "test-model", api.Request{}); err == nil {
+				t.Fatal("Chat() error = nil, want invalid JSON error")
+			}
+		})
+	}
+}
+
+func TestChatRejectsOversizedProviderResponse(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[],"padding":"` + strings.Repeat("x", maxProviderResponseBytes) + `"}`))
+	}))
+	defer server.Close()
+	provider := New(server.URL)
+	provider.Client = server.Client()
+	if _, err := provider.Chat(context.Background(), "test-key", "test-model", api.Request{}); err == nil {
+		t.Fatal("Chat() error = nil, want oversized response error")
 	}
 }
