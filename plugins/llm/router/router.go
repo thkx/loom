@@ -419,7 +419,13 @@ func (r *Router) callModel(ctx context.Context, alias, model string, chat ChatFu
 	for attempt := 0; attempt < 3; attempt++ {
 		key, acqErr := pool.Acquire()
 		if acqErr != nil {
-			if lastRetryable && lastKey != "" {
+			// Authentication and exhausted-quota failures cool a key for a long
+			// period. Reusing that same key inside this call would bypass the
+			// cooldown and repeat a failure that cannot recover immediately.
+			var retryErr *keypool.RetryableError
+			reuseLastKey := lastRetryable && lastKey != "" &&
+				(!errors.As(lastErr, &retryErr) || (retryErr.Status != 401 && retryErr.Status != 402 && retryErr.Status != 403))
+			if reuseLastKey {
 				key = lastKey
 			} else {
 				if lastErr == nil {
