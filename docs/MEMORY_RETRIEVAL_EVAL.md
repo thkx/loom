@@ -50,3 +50,37 @@ A practical first sample is 20–30 queries over 50–100 events, with at least 
 - Session-event retrieval cannot find relevant file artifacts that were never captured in the event log.
 
 These are hypotheses to test against labelled misses, not a mandate to add more ranking machinery now.
+
+## Local labelled dataset contract
+
+Keep the labelled evaluation set outside the repository and CI. Use UTF-8 JSON Lines (one query record per line) so it can be reviewed and processed without introducing a database or benchmark framework. A record has this shape:
+
+```json
+{
+  "query_id": "q-001",
+  "workspace_id": "ws-a",
+  "query": "Find the evidence explaining why an unknown tool outcome must not be retried automatically.",
+  "relevant_event_ids": ["evt-001"],
+  "partially_relevant_event_ids": ["evt-002"],
+  "hard_negative_event_ids": ["evt-009"],
+  "category": "paraphrase",
+  "split": "evaluation"
+}
+```
+
+Contract:
+
+- `query_id` is unique and stable within a dataset version.
+- `workspace_id` is a synthetic workspace alias, never a real customer/project name.
+- Event IDs are stable synthetic aliases. Keep the alias-to-source mapping in a separate local-only file; never commit it.
+- `relevant_event_ids` contains every event judged directly useful for answering the query. Do not label only the expected top result when multiple events are genuinely relevant.
+- `partially_relevant_event_ids` records useful context that does not independently answer the query. Report this separately; do not silently count it as fully relevant.
+- `hard_negative_event_ids` identifies plausible but non-answering events, especially same-vocabulary events from the same workspace. A hard negative must not also appear in either relevant set.
+- `category` describes the query style or known challenge (for example `literal`, `paraphrase`, `short`, `CJK`, `redaction-sensitive`, or `artifact-missing`).
+- `split` distinguishes any tuning/development queries from the held-out evaluation queries. Do not tune query rules against the held-out set and then report it as an untouched evaluation.
+
+For a multi-relevant query, calculate Precision@k as the number of fully relevant results in the first k slots divided by k; Recall@k as the number of fully relevant results in the first k divided by the total number of fully relevant labels; and reciprocal rank as the reciprocal of the first fully relevant result's rank (zero when absent). Average per-query scores (macro average) so large workspaces do not dominate. Keep the current one-relevant-event smoke test's simpler assertions distinct from this multi-label protocol.
+
+Every result page must be checked for workspace leakage, including results after the first relevant hit. Leakage is a hard failure even if relevance metrics are high. Record the evaluation commit SHA, query-set version, local corpus snapshot identifier, retrieval/index policy version, cutoffs, and runtime version alongside aggregate output. Keep raw payloads, source mappings, and per-event result excerpts local; share only sanitized queries/labels and aggregate or synthetic-ID diagnostics when needed.
+
+Before running, verify that all labels resolve inside their declared workspace and that relevant/partial/hard-negative sets are disjoint. Annotation should be based on the source task and surrounding event context, not on whether the current retriever happens to return an event.
