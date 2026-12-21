@@ -66,3 +66,22 @@ SQLite WAL behavior matters for operations and retention: a long-running read tr
 - A successful database purge must not be described as complete user-data erasure.
 
 These limits are explicit acceptance gaps, not claims that the current Store purge is broken. Any future erasure feature must inventory and verify each storage surface independently.
+
+## Child Artifact publication recovery and audit
+
+Child Artifact acceptance uses a durable SQLite `publishing` intent before it creates a no-replace hard link in the Parent execution directory. A retry can finish the ledger transition when the target file matches the intent's Artifact digest. A different target file is never overwritten.
+
+A process crash after the temporary file has been linked but before its temporary name is removed can leave a `.loom-artifact-accept-*.tmp` entry beside the published target. This is an expected recoverable filesystem remnant, not evidence that the target is incomplete. The current implementation deliberately does not sweep these names automatically: another publication may still be using a temporary file, and age or filename alone does not prove that a file is abandoned. Inspect the matching `publishing` ledger row and target before any manual cleanup; preserve the target and ledger provenance. A crash before the link can also leave a staged temporary file without a target, which requires operator inspection rather than blind deletion.
+
+The current SQLite target-name claim prevents new distinct Child artifacts from concurrently claiming the same Parent target. It does not rewrite historical rows created before that guard existed. To inspect possible historical duplicate active claims, run this read-only query against a copy or read-only connection to the Loom database:
+
+```sql
+SELECT workspace_id, parent_job, target_name, COUNT(*) AS active_claims
+FROM child_artifact_acceptances
+WHERE status IN ('publishing', 'accepted')
+GROUP BY workspace_id, parent_job, target_name
+HAVING COUNT(*) > 1
+ORDER BY workspace_id, parent_job, target_name;
+```
+
+For each reported group, inspect the individual rows (including `tool_call_id`, `task_id`, `child_job`, `artifact_ref`, `artifact_sha256`, `status`, and timestamps) and compare them with the actual target file. Do not automatically select a winner, change historical statuses, or overwrite the file: the ledger records intent and outcome, but a historical duplicate does not establish which process created the current filesystem entry. New claims are blocked against existing `publishing` or `accepted` rows; a conflict report is an audit finding requiring explicit reconciliation.
