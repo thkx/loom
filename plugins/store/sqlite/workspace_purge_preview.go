@@ -10,23 +10,23 @@ import (
 // WorkspacePurgeCounts contains rows whose ownership can be proven from the
 // requested workspace ID and the exact Job IDs stored for that workspace.
 type WorkspacePurgeCounts struct {
-	Jobs                        int64
-	Steps                       int64
-	Facts                       int64
-	Usage                       int64
-	Decisions                   int64
-	Events                      int64
-	SessionEvents               int64
-	DAGPlans                    int64
-	DAGStepGenerations          int64
-	ArtifactRefs                int64
-	ArtifactBlobs               int64
-	DelegationPlans             int64
-	DelegationTasks             int64
+	Jobs                               int64
+	Steps                              int64
+	Facts                              int64
+	Usage                              int64
+	Decisions                          int64
+	Events                             int64
+	SessionEvents                      int64
+	DAGPlans                           int64
+	DAGStepGenerations                 int64
+	ArtifactRefs                       int64
+	ArtifactBlobs                      int64
+	DelegationPlans                    int64
+	DelegationTasks                    int64
 	ChildArtifactAcceptances           int64
 	PublishingChildArtifactAcceptances int64
-	VerificationReconciliations int64
-	WorkspaceSnapshots          int64
+	VerificationReconciliations        int64
+	WorkspaceSnapshots                 int64
 }
 
 // WorkspacePurgeUnattributable reports rows that cannot safely be assigned to
