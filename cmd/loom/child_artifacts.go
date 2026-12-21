@@ -133,38 +133,60 @@ func newChildArtifactIO(st *sqlite.Store, workspaceID string) childArtifactIO {
 			}
 			acceptance, created, err := st.BeginChildArtifactAcceptance(ctx, workspaceID, parentJobID,
 				ref.JobID, ref.ID, ref.SHA256, targetName, int64(len(payload)))
-			if err != nil { return "", err }
+			if err != nil {
+				return "", err
+			}
 			receipt := func() (string, error) {
 				result, err := json.Marshal(struct {
-					RefID string `json:"ref_id"`
-					JobID string `json:"job_id"`
+					RefID      string `json:"ref_id"`
+					JobID      string `json:"job_id"`
 					TargetName string `json:"target_name"`
-					SHA256 string `json:"sha256"`
-					Size int `json:"size"`
-				}{ref.ID,ref.JobID,targetName,ref.SHA256,len(payload)})
-				return string(result),err
+					SHA256     string `json:"sha256"`
+					Size       int    `json:"size"`
+				}{ref.ID, ref.JobID, targetName, ref.SHA256, len(payload)})
+				return string(result), err
 			}
-			if acceptance.Status=="accepted" { return receipt() }
-			if acceptance.Status=="conflict" { return "",fmt.Errorf("artifact acceptance is in conflict for target %q",targetName) }
-			existing,openErr:=root.Open(targetName)
-			if openErr==nil {
-				info,statErr:=existing.Stat()
-				var existingBytes []byte
-				if statErr==nil && info.Mode().IsRegular() && info.Size()<=8<<20 { existingBytes,statErr=io.ReadAll(existing) }
-				closeErr:=existing.Close()
-				if statErr!=nil { return "",fmt.Errorf("inspect existing Parent target: %w",statErr) }
-				if closeErr!=nil { return "",fmt.Errorf("close existing Parent target: %w",closeErr) }
-				digest:=sha256.Sum256(existingBytes)
-				if created || hex.EncodeToString(digest[:])!=ref.SHA256 {
-					if err:=st.SetChildArtifactAcceptanceStatus(ctx,acceptance,"conflict"); err!=nil { return "",fmt.Errorf("target exists and acceptance conflict could not be recorded: %w",err) }
-					return "",fmt.Errorf("Parent target %q already exists and cannot be overwritten",targetName)
-				}
-				if err:=st.SetChildArtifactAcceptanceStatus(ctx,acceptance,"accepted"); err!=nil { return "",fmt.Errorf("artifact was already published but acceptance recovery is pending: %w",err) }
+			if acceptance.Status == "accepted" {
 				return receipt()
 			}
-			if !errors.Is(openErr,os.ErrNotExist) { return "",fmt.Errorf("inspect Parent target %q: %w",targetName,openErr) }
-			if err:=publishAcceptedArtifact(ctx,root,targetName,payload); err!=nil { return "",err }
-			if err:=st.SetChildArtifactAcceptanceStatus(ctx,acceptance,"accepted"); err!=nil { return "",fmt.Errorf("artifact was published but acceptance confirmation is pending; retry safely: %w",err) }
+			if acceptance.Status == "conflict" {
+				return "", fmt.Errorf("artifact acceptance is in conflict for target %q", targetName)
+			}
+			existing, openErr := root.Open(targetName)
+			if openErr == nil {
+				info, statErr := existing.Stat()
+				var existingBytes []byte
+				if statErr == nil && info.Mode().IsRegular() && info.Size() <= 8<<20 {
+					existingBytes, statErr = io.ReadAll(existing)
+				}
+				closeErr := existing.Close()
+				if statErr != nil {
+					return "", fmt.Errorf("inspect existing Parent target: %w", statErr)
+				}
+				if closeErr != nil {
+					return "", fmt.Errorf("close existing Parent target: %w", closeErr)
+				}
+				digest := sha256.Sum256(existingBytes)
+				if created || hex.EncodeToString(digest[:]) != ref.SHA256 {
+					if err := st.SetChildArtifactAcceptanceStatus(ctx, acceptance, "conflict"); err != nil {
+						return "", fmt.Errorf("target exists and acceptance conflict could not be recorded: %w", err)
+					}
+					return "", fmt.Errorf("Parent target %q already exists and cannot be overwritten", targetName)
+				}
+				if err := st.SetChildArtifactAcceptanceStatus(ctx, acceptance, "accepted"); err != nil {
+					return "", fmt.Errorf("artifact was already published but acceptance recovery is pending: %w", err)
+				}
+				return receipt()
+			}
+			if !errors.Is(openErr, os.ErrNotExist) {
+				return "", fmt.Errorf("inspect Parent target %q: %w", targetName, openErr)
+			}
+			if err := publishAcceptedArtifact(ctx, root, targetName, payload); err != nil {
+				return "", err
+			}
+			if err := st.SetChildArtifactAcceptanceStatus(ctx, acceptance, "accepted"); err != nil {
+				return "", fmt.Errorf("artifact was published but acceptance confirmation is pending; retry safely: %w", err)
+			}
 			return receipt()
 		},
 		Review: func(ctx context.Context, taskID, refID, criterion, outcome, evidence string) (string, error) {
