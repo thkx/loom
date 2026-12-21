@@ -106,11 +106,16 @@ func TestHandleAcceptedArtifactDownloadRejectsForgedChildAndNonAcceptedRecord(t 
 		}
 	})
 	t.Run("publishing status", func(t *testing.T) {
-		if _, err := store.DB.Exec("UPDATE child_artifact_acceptances SET status='publishing' WHERE artifact_ref=?", refID); err != nil {
+		if _, err := store.DB.Exec(`INSERT INTO child_artifact_acceptances(
+			workspace_id,parent_job,tool_call_id,task_id,child_job,artifact_ref,artifact_sha256,target_name,size,status,created_at,updated_at
+		) SELECT workspace_id,parent_job,tool_call_id,task_id,child_job,artifact_ref,artifact_sha256,'dist/pending.bin',size,'publishing',created_at,updated_at
+		FROM child_artifact_acceptances WHERE artifact_ref=?`, refID); err != nil {
 			t.Fatal(err)
 		}
+		query := validArtifactDownloadQuery(refID)
+		query.Set("target", "dist/pending.bin")
 		w := httptest.NewRecorder()
-		server.handleAcceptedArtifactDownload(w, artifactDownloadRequest(validArtifactDownloadQuery(refID)))
+		server.handleAcceptedArtifactDownload(w, artifactDownloadRequest(query))
 		if w.Code != http.StatusNotFound {
 			t.Fatalf("non-accepted record returned %d, want 404: %s", w.Code, w.Body.String())
 		}
@@ -119,7 +124,7 @@ func TestHandleAcceptedArtifactDownloadRejectsForgedChildAndNonAcceptedRecord(t 
 
 func TestHandleAcceptedArtifactDownloadRejectsBlobDigestMismatch(t *testing.T) {
 	server, store, refID, _ := acceptedArtifactDownloadFixture(t)
-	if _, err := store.DB.Exec("UPDATE artifact_blobs SET payload=? WHERE sha256=?", []byte("tampered"), func() string {
+	if _, err := store.DB.Exec("UPDATE artifact_blobs SET payload=? WHERE sha256=?", []byte(strings.Repeat("x", 22)), func() string {
 		var sha string
 		if err := store.DB.QueryRow("SELECT sha256 FROM artifact_refs WHERE id=?", refID).Scan(&sha); err != nil {
 			t.Fatal(err)
