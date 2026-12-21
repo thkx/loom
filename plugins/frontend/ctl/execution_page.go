@@ -190,7 +190,7 @@ ul{padding-left:20px}.issue{color:var(--red)}a{color:var(--accent)}form label{di
 {{if .AcceptedArtifacts}}{{range .AcceptedArtifacts}}<div class="task"><h3>{{.TargetName}} <span class="status">{{.Status}}</span></h3>
 <p class="muted">Child {{.ChildJobID}} · task {{.TaskID}} · {{.Size}} bytes · {{.CreatedAt.Format "2006-01-02 15:04:05"}}</p>
 <p class="muted">SHA-256: {{.SHA256}}</p>{{if eq .Status "accepted"}}<p><a href="/artifact/download?job={{urlquery $.Parent.ID}}&amp;tool_call={{urlquery .ToolCallID}}&amp;task={{urlquery .TaskID}}&amp;child={{urlquery .ChildJobID}}&amp;ref={{urlquery .ArtifactRef}}&amp;target={{urlquery .TargetName}}">Download captured artifact</a></p>{{end}}</div>{{end}}
-<p class="muted">Acceptance records show that publication succeeded at the recorded time; they do not guarantee the destination file is still present or unchanged.</p>
+<p class="muted">These records track publication attempts. An accepted record means publication succeeded at the recorded time; it does not guarantee the destination file is still present or unchanged.</p>
 {{else}}<p class="muted">No accepted artifacts have been recorded for this execution yet.</p>{{end}}
 </section>
 <section class="panel"><h2>Execution overview</h2><div class="grid">
