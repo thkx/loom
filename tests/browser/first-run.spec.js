@@ -107,6 +107,13 @@ function findCapturedArtifactRef(value) {
   return "";
 }
 
+function toolResultFor(messages, toolCallID) {
+  const result = [...messages].reverse().find(message =>
+    message.role === "tool" && message.tool_call_id === toolCallID
+  );
+  return result ? String(result.content) : "";
+}
+
 test.beforeAll(async () => {
   root = await mkdtemp(path.join(tmpdir(), "loom-browser-e2e-"));
   const workspace = path.join(root, "workspace");
@@ -181,7 +188,7 @@ test.beforeAll(async () => {
       if (lastToolCallID === "artifact-delegate-call") {
         let artifactRef = "";
         try {
-          artifactRef = findCapturedArtifactRef(JSON.parse(toolResultContent));
+          artifactRef = findCapturedArtifactRef(JSON.parse(toolResultFor(messages, "artifact-delegate-call")));
         } catch (error) {
           throw new Error("Browser E2E could not decode the Child artifact report: " + toolResultContent);
         }
@@ -196,7 +203,7 @@ test.beforeAll(async () => {
       } else if (lastToolCallID === "artifact-read-call") {
         let artifactRef = "";
         try {
-          artifactRef = JSON.parse(toolResultContent).ref_id || "";
+          artifactRef = JSON.parse(toolResultFor(messages, "artifact-read-call")).ref_id || "";
         } catch (error) {
           throw new Error("Browser E2E could not decode the artifact read result: " + toolResultContent);
         }
