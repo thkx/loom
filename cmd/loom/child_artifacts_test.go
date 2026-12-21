@@ -548,7 +548,6 @@ func TestPublishAcceptedArtifactCancellationAfterStagingDoesNotPublish(t *testin
 	}
 }
 
-
 func TestChildArtifactAcceptCompetingChildrenRecordConflict(t *testing.T) {
 	base := t.TempDir()
 	dbPath := filepath.Join(base, "loom.db")
@@ -680,7 +679,6 @@ func TestChildArtifactAcceptCompetingChildrenRecordConflict(t *testing.T) {
 		}
 	}
 }
-
 
 func TestChildArtifactAcceptConcurrentSameIdentityIsRecoverable(t *testing.T) {
 	base := t.TempDir()
