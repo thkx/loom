@@ -57,50 +57,60 @@ func TestMemoryRetrievalTaskDerivedEvaluation(t *testing.T) {
 		{"workspace isolation", "workspace scoped memory search", "event-workspace"},
 		{"raw RAG provenance", "RAW-RAG raw event provenance", "event-rawrag"},
 	}
-	const k = 3
-	var precisionSum, recallSum, reciprocalRankSum float64
+	const maxK = 5
+	var precisionAt3Sum, precisionAt5Sum float64
+	var recallAt1Sum, recallAt3Sum, recallAt5Sum, reciprocalRankSum float64
+	emptyResults := 0
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			hits, err := store.SearchEvents(context.Background(), "workspace-a", tc.query, k)
+			hits, err := store.SearchEvents(context.Background(), "workspace-a", tc.query, maxK)
 			if err != nil {
 				t.Fatalf("search %q: %v", tc.query, err)
 			}
-			found := false
-			reciprocalRank := 0.0
+			if len(hits) == 0 {
+				emptyResults++
+			}
+			rank := 0
 			for i, hit := range hits {
 				if hit.Event.ID == tc.relevant {
-					found = true
-					reciprocalRank = 1.0 / float64(i+1)
+					rank = i + 1
 					break
 				}
-			}
-			// Precision@k uses k as the denominator even when fewer than k
-			// results are returned; this keeps scores comparable across queries.
-			precision := 0.0
-			if found {
-				precision = 1.0 / float64(k)
-			}
-			recall := 0.0
-			if found {
-				recall = 1
-			}
-			precisionSum += precision
-			recallSum += recall
-			reciprocalRankSum += reciprocalRank
-			if !found {
-				t.Errorf("expected evidence %q in top %d; got %+v", tc.relevant, k, hits)
-			}
-			for _, hit := range hits {
 				if hit.JobID == "job-other" || hit.Event.ID == "event-other-workspace" {
 					t.Errorf("cross-workspace evidence leaked into results: %+v", hit)
 				}
 			}
+			for _, k := range []int{1, 3, 5} {
+				found := rank > 0 && rank <= k
+				if found {
+					switch k {
+					case 1:
+						recallAt1Sum++
+					case 3:
+						recallAt3Sum++
+					case 5:
+						recallAt5Sum++
+					}
+				}
+			}
+			if rank > 0 && rank <= 3 {
+				precisionAt3Sum += 1.0 / 3.0
+			}
+			if rank > 0 && rank <= 5 {
+				precisionAt5Sum += 1.0 / 5.0
+				reciprocalRankSum += 1.0 / float64(rank)
+			}
+			if rank == 0 || rank > 3 {
+				t.Errorf("expected evidence %q in top 3; rank=%d hits=%+v", tc.relevant, rank, hits)
+			}
 		})
 	}
 	n := float64(len(cases))
-	t.Logf("task-derived lexical smoke metrics: P@%d=%.3f Recall@%d=%.3f MRR@%d=%.3f",
-		k, precisionSum/n, k, recallSum/n, k, reciprocalRankSum/n)
-	if recallSum/n < 1 {
-		t.Fatalf("task-derived Recall@%d fell below 1.0", k)
+	emptyRate := float64(emptyResults) / n
+	t.Logf("task-derived lexical smoke metrics: P@3=%.3f P@5=%.3f Recall@1=%.3f Recall@3=%.3f Recall@5=%.3f MRR@5=%.3f empty-result-rate=%.3f",
+		precisionAt3Sum/n, precisionAt5Sum/n, recallAt1Sum/n, recallAt3Sum/n,
+		recallAt5Sum/n, reciprocalRankSum/n, emptyRate)
+	if recallAt3Sum/n < 1 {
+		t.Fatalf("task-derived Recall@3 fell below 1.0")
 	}
 }
