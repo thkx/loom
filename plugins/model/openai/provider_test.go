@@ -171,11 +171,10 @@ func TestChatPreservesToolCallingWireContract(t *testing.T) {
 	}
 }
 
-
 func TestChatClassifiesHTTPFailures(t *testing.T) {
 	tests := []struct {
-		status       int
-		retryable    bool
+		status    int
+		retryable bool
 	}{
 		{status: http.StatusBadRequest, retryable: false},
 		{status: http.StatusNotFound, retryable: false},
