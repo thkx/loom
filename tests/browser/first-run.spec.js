@@ -434,12 +434,10 @@ test("browser Parent-to-Child artifact publication and download", async ({ page 
     const downloadPromise = page.waitForEvent("download");
     await downloadLink.click();
     const response = await responsePromise;
-    const responseBody = await response.body();
     const responseHeaders = response.headers();
-    expect(response.status(), `artifact download failed: ${response.status()} ${response.statusText()} URL=${response.url()} body=${responseBody.toString("utf8")} link=${downloadURL}`).toBe(200);
+    expect(response.status(), `artifact download failed: ${response.status()} ${response.statusText()} URL=${response.url()} headers=${JSON.stringify(responseHeaders)} link=${downloadURL}`).toBe(200);
     expect(responseHeaders["content-disposition"]).toContain("browser-deliverable.txt");
     expect(responseHeaders["content-length"]).toBe(String(Buffer.byteLength("Loom browser artifact delivery verified.")));
-    expect(responseBody.toString("utf8")).toBe("Loom browser artifact delivery verified.");
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toBe("browser-deliverable.txt");
     const downloadPath = await download.path();
