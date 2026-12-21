@@ -19,7 +19,7 @@ import (
 // introducing another storage layer. Capture never enables Memory indexing.
 func cmdArtifact(args []string) error {
 	if len(args) == 0 {
-		return errors.New("artifact 需要 capture、search、read 或 memory 子命令")
+		return errors.New("artifact 需要 capture、search、read、audit-acceptances 或 memory 子命令")
 	}
 	switch args[0] {
 	case "capture":
@@ -30,6 +30,8 @@ func cmdArtifact(args []string) error {
 		return cmdArtifactRead(args[1:])
 	case "memory":
 		return cmdArtifactMemory(args[1:])
+	case "audit-acceptances":
+		return cmdArtifactAuditAcceptances(args[1:])
 	default:
 		return fmt.Errorf("未知 artifact 子命令 %q", args[0])
 	}
