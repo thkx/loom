@@ -306,3 +306,45 @@ func cmdArtifactMemory(args []string) error {
 		return fmt.Errorf("未知 artifact memory 子命令 %q", args[0])
 	}
 }
+
+// cmdArtifactAuditAcceptances reports historical duplicate active target claims.
+// It opens the database read-only and never changes ledger or workspace files.
+func cmdArtifactAuditAcceptances(args []string) error {
+	fs := flag.NewFlagSet("artifact audit-acceptances", flag.ContinueOnError)
+	dbPath := fs.String("db", "loom.db", "SQLite 数据库文件路径")
+	workDir := fs.String("workdir", "", "工作区根目录，默认当前目录")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return fmt.Errorf("artifact audit-acceptances 不接受额外参数: %v", fs.Args())
+	}
+	_, workspaceID, err := resolveArtifactWorkspace(*workDir)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(*dbPath); err != nil {
+		return fmt.Errorf("SQLite database %q is not accessible: %w", *dbPath, err)
+	}
+	store, err := sqlite.OpenReadOnly(*dbPath)
+	if err != nil {
+		return fmt.Errorf("以只读模式打开 Loom 数据库失败: %w", err)
+	}
+	conflicts, auditErr := store.FindChildArtifactAcceptanceConflicts(context.Background(), workspaceID)
+	closeErr := store.Close()
+	if auditErr != nil {
+		return fmt.Errorf("审计 Child Artifact acceptance 失败: %w", auditErr)
+	}
+	if closeErr != nil {
+		return fmt.Errorf("关闭只读 Loom 数据库失败: %w", closeErr)
+	}
+	out, err := json.MarshalIndent(conflicts, "", "  ")
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(os.Stdout, string(out))
+	if len(conflicts) > 0 {
+		fmt.Fprintf(os.Stderr, "发现 %d 组历史目标名冲突；此命令只报告，不会自动修改 Ledger 或文件。\\n", len(conflicts))
+	}
+	return nil
+}
