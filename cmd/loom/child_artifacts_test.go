@@ -289,6 +289,80 @@ func TestChildArtifactAcceptRecoversCrashAfterPublicationBeforeLedgerConfirmatio
 	}
 }
 
+func TestChildArtifactAcceptRecoveryRejectsMatchingSymlinkTarget(t *testing.T) {
+	base := t.TempDir()
+	dbPath := filepath.Join(base, "loom.db")
+	parentRoot := filepath.Join(base, "parent")
+	childRoot := filepath.Join(base, "child")
+	for _, root := range []string{parentRoot, childRoot} {
+		if err := os.MkdirAll(root, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const workspaceID = "workspace-acceptance-symlink-target"
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.JobStart("parent-job", "parent task", workspaceID, parentRoot); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetJobExecutionPath("parent-job", parentRoot); err != nil {
+		t.Fatal(err)
+	}
+	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{{
+		ID: "deliver", Agent: "worker", Objective: "produce the deliverable",
+	}}}
+	if _, err := store.CreateDelegationPlan("parent-job", "delegate-call", plan, map[string]string{"deliver": "child-job"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, created, err := store.EnsureDelegatedJob("parent-job", "delegate-call", "deliver"); err != nil || !created {
+		t.Fatalf("create delegated child: created=%v err=%v", created, err)
+	}
+	if err := store.SetJobExecutionPath("child-job", childRoot); err != nil {
+		t.Fatal(err)
+	}
+	const payload = "matching artifact bytes"
+	if err := os.WriteFile(filepath.Join(childRoot, "deliverable.txt"), []byte(payload), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ref, err := store.CaptureArtifactFromWorkspace(context.Background(), childRoot, sqlite.ArtifactCapture{
+		WorkspaceID: workspaceID, RefID: "artifact-symlink-recovery", JobID: "child-job",
+		SourcePath: "deliverable.txt", FileName: "deliverable.txt", MaxBytes: 1024,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := store.BeginChildArtifactAcceptance(context.Background(), workspaceID, "parent-job",
+		"child-job", ref.ID, ref.SHA256, "accepted.txt", int64(len(payload))); err != nil {
+		t.Fatalf("persist interrupted publication intent: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(parentRoot, "same-content.txt"), []byte(payload), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("same-content.txt", filepath.Join(parentRoot, "accepted.txt")); err != nil {
+		t.Skipf("symlink creation unavailable: %v", err)
+	}
+
+	io := newChildArtifactIO(store, workspaceID)
+	ctx := api.WithJobID(context.Background(), "parent-job")
+	if _, err := io.Accept(ctx, ref.ID, "accepted.txt"); err == nil {
+		t.Fatal("recovery accepted a symlink whose target happened to match the artifact digest")
+	}
+	var status string
+	if err := store.DB.QueryRow("SELECT status FROM child_artifact_acceptances WHERE artifact_ref=?", ref.ID).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "conflict" {
+		t.Fatalf("symlink target ledger status = %q, want conflict", status)
+	}
+	link, err := os.Readlink(filepath.Join(parentRoot, "accepted.txt"))
+	if err != nil || link != "same-content.txt" {
+		t.Fatalf("symlink target was changed: link=%q err=%v", link, err)
+	}
+}
+
 func TestChildArtifactAcceptRejectsSymlinkedParentRoot(t *testing.T) {
 	base := t.TempDir()
 	dbPath := filepath.Join(base, "loom.db")
