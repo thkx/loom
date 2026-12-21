@@ -309,3 +309,52 @@ func TestArtifactV4ImportDoesNotTransferMemoryIndexOptIn(t *testing.T) {
 		t.Fatalf("search result has incorrect destination provenance: %+v", hits[0].Artifact)
 	}
 }
+
+
+func TestArtifactMemoryIndexRebuildFailurePreservesPreviousProjection(t *testing.T) {
+	s := openArtifactTestStore(t)
+	ref, err := s.CaptureArtifact(context.Background(), ArtifactCapture{
+		WorkspaceID: "artifact-index-rollback-ws",
+		RefID:       "artifact-index-rollback-ref",
+		SourcePath:  "docs/rollback.md",
+		FileName:    "rollback.md",
+		Reader:      strings.NewReader("artifactprojectionrollbackmarker"),
+		MaxBytes:    1024,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetArtifactMemoryIndexing(context.Background(), ref.WorkspaceID, ref.ID, true, 1); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.RebuildArtifactMemoryIndex(context.Background(), ref.WorkspaceID); err != nil || n != 1 {
+		t.Fatalf("initial rebuild: count=%d err=%v", n, err)
+	}
+
+	if _, err := s.DB.Exec(`
+		CREATE TRIGGER reject_artifact_memory_projection_insert
+		BEFORE INSERT ON artifact_memory_search_projection
+		WHEN NEW.ref_id='artifact-index-rollback-ref'
+		BEGIN
+			SELECT RAISE(ABORT, 'injected projection write failure');
+		END
+	`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RebuildArtifactMemoryIndex(context.Background(), ref.WorkspaceID); err == nil {
+		t.Fatal("expected injected projection write failure")
+	}
+
+	var projections int
+	if err := s.DB.QueryRow(`SELECT count(*) FROM artifact_memory_search_projection
+		WHERE workspace_id=? AND ref_id=?`, ref.WorkspaceID, ref.ID).Scan(&projections); err != nil {
+		t.Fatal(err)
+	}
+	if projections != 1 {
+		t.Fatalf("failed rebuild must roll back projection deletion: count=%d", projections)
+	}
+	hits, err := s.SearchArtifactMemory(context.Background(), ref.WorkspaceID, "artifactprojectionrollbackmarker", 10)
+	if err != nil || len(hits) != 1 {
+		t.Fatalf("failed rebuild must preserve FTS searchability: hits=%d err=%v", len(hits), err)
+	}
+}
