@@ -398,11 +398,11 @@ func TestApplyWorkspacePurgeDeletesDelegationPlansAndTasks(t *testing.T) {
 		t.Fatalf("delegation purge counts = %+v", counts)
 	}
 	for table, query := range map[string]string{
-		"delegation_plans": "SELECT COUNT(*) FROM delegation_plans WHERE parent_job='parent-delegation'",
-		"delegation_tasks": "SELECT COUNT(*) FROM delegation_tasks WHERE parent_job='parent-delegation'",
+		"delegation_plans":                 "SELECT COUNT(*) FROM delegation_plans WHERE parent_job='parent-delegation'",
+		"delegation_tasks":                 "SELECT COUNT(*) FROM delegation_tasks WHERE parent_job='parent-delegation'",
 		"child artifact acceptance ledger": "SELECT COUNT(*) FROM child_artifact_acceptances WHERE parent_job='parent-delegation'",
-		"parent job":       "SELECT COUNT(*) FROM jobs WHERE id='parent-delegation'",
-		"child job":        "SELECT COUNT(*) FROM jobs WHERE id='child-delegation'",
+		"parent job":                       "SELECT COUNT(*) FROM jobs WHERE id='parent-delegation'",
+		"child job":                        "SELECT COUNT(*) FROM jobs WHERE id='child-delegation'",
 	} {
 		var got int
 		if err := s.DB.QueryRow(query).Scan(&got); err != nil {

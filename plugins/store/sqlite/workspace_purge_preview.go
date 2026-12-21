@@ -106,7 +106,9 @@ func (s *Store) PreviewWorkspacePurge(ctx context.Context, workspaceID string) (
 	}
 	for _, item := range counts {
 		args := []any{workspaceID}
-		if item.dest == &preview.Counts.ChildArtifactAcceptances { args = append(args, workspaceID) }
+		if item.dest == &preview.Counts.ChildArtifactAcceptances {
+			args = append(args, workspaceID)
+		}
 		if err := tx.QueryRowContext(ctx, item.query, args...).Scan(item.dest); err != nil {
 			return preview, err
 		}

@@ -227,7 +227,7 @@ func newChildArtifactIO(st *sqlite.Store, workspaceID string) childArtifactIO {
 type artifactPublishHooks struct {
 	// Hooks are nil in production. Tests panic from these points to model a
 	// process crash without relying on timing-sensitive process termination.
-	afterStaged func(tempName string)
+	afterStaged    func(tempName string)
 	afterLinked    func(tempName string)
 	afterPublished func()
 }
