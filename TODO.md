@@ -417,8 +417,14 @@ Postgres 实现和 `IdentityProvider` 的 team 实现需要真实 Postgres + Go 
 
 - [x] Worker loopback UI 首页（/、/ui）：描述目标、查看当前 workspace 最近任务。
 - [x] 浏览器表单提交复用 durable POST /jobs 队列入口，校验与 JSON API 一致，提交后跳转执行详情。
-- [x] 首次启动 Provider/Model/API Key 本地配置体验：已实现设置页、连接测试、密钥脱敏、环境变量只读覆盖和 Router 热更新。\n- [x] 首页、设置页和目标提交的真实浏览器端到端验证：Playwright/Chromium 覆盖首次配置、连接测试、密钥保存脱敏、目标提交、执行详情、最终结果、单 Agent 和动态委派；当前 HEAD `e84125d` 的 PR CI browser E2E 通过（run `50709526433`）。使用本地模拟 Provider，不代表真实外部 Provider 验收。
+- [x] 首次启动 Provider/Model/API Key 本地配置体验：已实现设置页、连接测试、密钥脱敏、环境变量只读覆盖和 Router 热更新。
+- [x] 首页、设置页和目标提交的真实浏览器端到端验证：Playwright/Chromium 覆盖首次配置、连接测试、密钥保存脱敏、目标提交、执行详情、最终结果、单 Agent 和动态委派；功能基线 `e84125d` 的 PR CI browser E2E 通过；后续文档提交 `c4ceb77` 的 Chromium browser E2E 也通过（run `50709526433`）。使用本地模拟 Provider，不代表真实外部 Provider 验收。
 
+
+## P5 Artifact delivery UX — remaining acceptance
+
+- [ ] 在现有 Artifact Ref / SQLite 存储与只读执行视图之上，提供 workspace/Job/Child 所有权受限的产物清单和可检查入口；不创建第二套 Artifact 状态存储，不将原始 Blob 暴露到公共 Execution API。
+- [ ] 增加一条整合验收路径：浏览器提交目标 → Parent 动态委派 Child → Child capture Artifact → Parent read/review/accept → 执行页可检查交付产物及 provenance。现有浏览器 E2E 与 Artifact Runtime E2E 分开通过，不等于该整合路径已通过。
 
 ## 2026-12-16 Runtime Resume consistency follow-up
 
