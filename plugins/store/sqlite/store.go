@@ -232,6 +232,10 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("upgrade artifact schema: %w", err)
 	}
+	if err := ensureChildArtifactAcceptanceSchema(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("upgrade Child artifact acceptance schema: %w", err)
+	}
 	if err := ensureDelegationVerificationArtifactSet(db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("upgrade delegation verification artifact sets: %w", err)
