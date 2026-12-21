@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	maxProviderResponseBytes = 32 << 20
+	maxProviderResponseBytes   = 32 << 20
 	maxProviderRequestDuration = 10 * time.Minute
 )
 
