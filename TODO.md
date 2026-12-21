@@ -417,7 +417,7 @@ Postgres 实现和 `IdentityProvider` 的 team 实现需要真实 Postgres + Go 
 
 - [x] Worker loopback UI 首页（/、/ui）：描述目标、查看当前 workspace 最近任务。
 - [x] 浏览器表单提交复用 durable POST /jobs 队列入口，校验与 JSON API 一致，提交后跳转执行详情。
-- [x] 首次启动 Provider/Model/API Key 本地配置体验：已实现设置页、连接测试、密钥脱敏、环境变量只读覆盖和 Router 热更新。\n- [ ] 首页、设置页和目标提交的真实浏览器端到端验证；CI 当前覆盖 HTTP/SQLite 集成，不等同于 Playwright 等真实浏览器引擎验收。
+- [x] 首次启动 Provider/Model/API Key 本地配置体验：已实现设置页、连接测试、密钥脱敏、环境变量只读覆盖和 Router 热更新。\n- [x] 首页、设置页和目标提交的真实浏览器端到端验证：Playwright/Chromium 覆盖首次配置、连接测试、密钥保存脱敏、目标提交、执行详情、最终结果、单 Agent 和动态委派；当前 HEAD `e84125d` 的 PR CI browser E2E 通过（run `50709526433`）。使用本地模拟 Provider，不代表真实外部 Provider 验收。
 
 
 ## 2026-12-16 Runtime Resume consistency follow-up
