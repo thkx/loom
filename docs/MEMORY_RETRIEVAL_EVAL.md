@@ -12,11 +12,14 @@ The automated test `plugins/store/sqlite/memory_retrieval_eval_test.go` is a sma
 
 ## Metrics
 
-For each query, the test records:
+For each query, the smoke test records:
 
-- **Recall@3:** whether the expected evidence appears in the first three results.
-- **Precision@3:** one expected relevant event divided by the fixed cutoff of three, even when fewer than three results are returned; this keeps the smoke score comparable across queries.
+- **Recall@1/3/5:** whether the single expected evidence event appears within each cutoff.
+- **Precision@3/5:** the single expected relevant event contributes 1/k when it appears within the first k results, using the fixed cutoff denominator even when fewer than k results are returned.
 - **MRR@5:** reciprocal rank of the expected event within the first five results; a miss contributes zero.
+- **Empty-result rate:** the fraction of queries that return no evidence.
+
+These are single-label smoke metrics. The separate local labelled-dataset protocol below supports multiple relevant events and uses macro-averaged per-query precision, recall, and reciprocal rank.
 
 Workspace leakage is a hard failure, not a metric trade-off. The current smoke test requires Recall@3 = 1.0. Its scores should be treated as a regression signal only; the corpus is small and queries intentionally share vocabulary with the target records.
 
