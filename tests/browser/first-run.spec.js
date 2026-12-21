@@ -90,6 +90,23 @@ async function approveBrowserTestTools(url, signal) {
   }
 }
 
+function findCapturedArtifactRef(value) {
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = findCapturedArtifactRef(item);
+      if (found) return found;
+    }
+    return "";
+  }
+  if (!value || typeof value !== "object") return "";
+  if (value.kind === "file" && typeof value.ref === "string" && value.ref.trim()) return value.ref;
+  for (const child of Object.values(value)) {
+    const found = findCapturedArtifactRef(child);
+    if (found) return found;
+  }
+  return "";
+}
+
 test.beforeAll(async () => {
   root = await mkdtemp(path.join(tmpdir(), "loom-browser-e2e-"));
   const workspace = path.join(root, "workspace");
@@ -162,20 +179,34 @@ test.beforeAll(async () => {
       }
     } else if (isArtifactGoal && hasDelegationTool && hasToolResult) {
       if (lastToolCallID === "artifact-delegate-call") {
+        let artifactRef = "";
+        try {
+          artifactRef = findCapturedArtifactRef(JSON.parse(toolResultContent));
+        } catch (error) {
+          throw new Error("Browser E2E could not decode the Child artifact report: " + toolResultContent);
+        }
+        if (!artifactRef) throw new Error("Child report did not include a captured artifact ref: " + toolResultContent);
         message = {
           role: "assistant", content: "",
           tool_calls: [{
             id: "artifact-read-call", type: "function",
-            function: { name: "read_child_artifact", arguments: JSON.stringify({ ref: "artifact-browser-e2e" }) }
+            function: { name: "read_child_artifact", arguments: JSON.stringify({ ref: artifactRef }) }
           }]
         };
       } else if (lastToolCallID === "artifact-read-call") {
+        let artifactRef = "";
+        try {
+          artifactRef = JSON.parse(toolResultContent).ref_id || "";
+        } catch (error) {
+          throw new Error("Browser E2E could not decode the artifact read result: " + toolResultContent);
+        }
+        if (!artifactRef) throw new Error("Artifact read result did not include ref_id: " + toolResultContent);
         message = {
           role: "assistant", content: "",
           tool_calls: [{
             id: "artifact-accept-call", type: "function",
             function: { name: "accept_child_artifact", arguments: JSON.stringify({
-              ref: "artifact-browser-e2e", target_name: "browser-deliverable.txt"
+              ref: artifactRef, target_name: "browser-deliverable.txt"
             }) }
           }]
         };
