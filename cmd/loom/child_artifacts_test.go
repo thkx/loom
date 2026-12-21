@@ -680,3 +680,112 @@ func TestChildArtifactAcceptCompetingChildrenRecordConflict(t *testing.T) {
 		}
 	}
 }
+
+
+func TestChildArtifactAcceptConcurrentSameIdentityIsRecoverable(t *testing.T) {
+	base := t.TempDir()
+	dbPath := filepath.Join(base, "loom.db")
+	parentRoot := filepath.Join(base, "parent")
+	childRoot := filepath.Join(base, "child")
+	for _, root := range []string{parentRoot, childRoot} {
+		if err := os.MkdirAll(root, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const workspaceID = "workspace-acceptance-same-identity"
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.JobStart("parent-job", "parent task", workspaceID, parentRoot); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetJobExecutionPath("parent-job", parentRoot); err != nil {
+		t.Fatal(err)
+	}
+	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{{
+		ID: "deliver", Agent: "worker", Objective: "produce one artifact",
+	}}}
+	if _, err := store.CreateDelegationPlan("parent-job", "delegate-call", plan, map[string]string{"deliver": "child-job"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, created, err := store.EnsureDelegatedJob("parent-job", "delegate-call", "deliver"); err != nil || !created {
+		t.Fatalf("create child: created=%v err=%v", created, err)
+	}
+	if err := store.SetJobExecutionPath("child-job", childRoot); err != nil {
+		t.Fatal(err)
+	}
+	const payload = "same artifact submitted concurrently"
+	if err := os.WriteFile(filepath.Join(childRoot, "deliverable.txt"), []byte(payload), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ref, err := store.CaptureArtifactFromWorkspace(context.Background(), childRoot, sqlite.ArtifactCapture{
+		WorkspaceID: workspaceID, RefID: "artifact-same-identity", JobID: "child-job",
+		SourcePath: "deliverable.txt", FileName: "deliverable.txt", MaxBytes: 1024,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	staged := make(chan struct{}, 2)
+	release := make(chan struct{})
+	io := newChildArtifactIOWithHooks(store, workspaceID, artifactPublishHooks{
+		afterStaged: func(string) {
+			staged <- struct{}{}
+			<-release
+		},
+	})
+	ctx := api.WithJobID(context.Background(), "parent-job")
+	type result struct{ err error }
+	results := make(chan result, 2)
+	var wg sync.WaitGroup
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := io.Accept(ctx, ref.ID, "same-target.txt")
+			results <- result{err: err}
+		}()
+	}
+	<-staged
+	<-staged
+	close(release)
+	wg.Wait()
+	close(results)
+
+	successes := 0
+	for result := range results {
+		if result.err == nil {
+			successes++
+		}
+	}
+	if successes < 1 {
+		t.Fatal("both concurrent requests failed; expected one publication winner")
+	}
+	var status string
+	if err := store.DB.QueryRow("SELECT status FROM child_artifact_acceptances WHERE artifact_ref=?", ref.ID).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "accepted" {
+		t.Fatalf("same-identity ledger status = %q, want accepted", status)
+	}
+	got, err := os.ReadFile(filepath.Join(parentRoot, "same-target.txt"))
+	if err != nil || string(got) != payload {
+		t.Fatalf("published target = %q, %v", got, err)
+	}
+	// A retry must be idempotent regardless of which concurrent request won.
+	retry, err := newChildArtifactIO(store, workspaceID).Accept(ctx, ref.ID, "same-target.txt")
+	if err != nil || !strings.Contains(retry, ref.ID) {
+		t.Fatalf("same-identity retry = %q, %v", retry, err)
+	}
+	entries, err := os.ReadDir(parentRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), ".loom-artifact-accept-") {
+			t.Fatalf("same-identity accept left temporary file %q", entry.Name())
+		}
+	}
+}
