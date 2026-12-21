@@ -85,3 +85,11 @@ ORDER BY workspace_id, parent_job, target_name;
 ```
 
 For each reported group, inspect the individual rows (including `tool_call_id`, `task_id`, `child_job`, `artifact_ref`, `artifact_sha256`, `status`, and timestamps) and compare them with the actual target file. Do not automatically select a winner, change historical statuses, or overwrite the file: the ledger records intent and outcome, but a historical duplicate does not establish which process created the current filesystem entry. New claims are blocked against existing `publishing` or `accepted` rows; a conflict report is an audit finding requiring explicit reconciliation.
+
+The same historical-claim check is available through the read-only CLI command:
+
+```sh
+loom artifact audit-acceptances [-db loom.db] [-workdir .]
+```
+
+It reports JSON groups scoped to the resolved workspace. An empty result is `[]`; reported groups are findings only. The command opens SQLite in read-only mode and never changes acceptance rows or workspace files.
