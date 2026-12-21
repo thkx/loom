@@ -224,6 +224,9 @@ func (s *Store) FindChildArtifactAcceptanceConflicts(ctx context.Context, worksp
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate artifact acceptance conflicts: %w", err)
 	}
+	if err := rows.Close(); err != nil {
+		return nil, fmt.Errorf("close artifact acceptance conflict rows: %w", err)
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
