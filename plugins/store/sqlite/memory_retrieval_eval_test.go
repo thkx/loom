@@ -72,12 +72,11 @@ func TestMemoryRetrievalTaskDerivedEvaluation(t *testing.T) {
 			}
 			rank := 0
 			for i, hit := range hits {
-				if hit.Event.ID == tc.relevant {
-					rank = i + 1
-					break
-				}
 				if hit.JobID == "job-other" || hit.Event.ID == "event-other-workspace" {
 					t.Errorf("cross-workspace evidence leaked into results: %+v", hit)
+				}
+				if hit.Event.ID == tc.relevant && rank == 0 {
+					rank = i + 1
 				}
 			}
 			for _, k := range []int{1, 3, 5} {
