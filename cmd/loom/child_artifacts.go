@@ -31,6 +31,10 @@ type childArtifactIO struct {
 }
 
 func newChildArtifactIO(st *sqlite.Store, workspaceID string) childArtifactIO {
+	return newChildArtifactIOWithHooks(st, workspaceID, artifactPublishHooks{})
+}
+
+func newChildArtifactIOWithHooks(st *sqlite.Store, workspaceID string, hooks artifactPublishHooks) childArtifactIO {
 	return childArtifactIO{
 		Collect: func(ctx context.Context, childJobID string) ([]delegation.Artifact, error) {
 			hits, err := st.SearchArtifacts(ctx, workspaceID, childJobID, 100)
@@ -181,7 +185,7 @@ func newChildArtifactIO(st *sqlite.Store, workspaceID string) childArtifactIO {
 			if !errors.Is(openErr, os.ErrNotExist) {
 				return "", fmt.Errorf("inspect Parent target %q: %w", targetName, openErr)
 			}
-			if err := publishAcceptedArtifact(ctx, root, targetName, payload); err != nil {
+			if err := publishAcceptedArtifactWithHooks(ctx, root, targetName, payload, hooks); err != nil {
 				return "", err
 			}
 			if err := st.SetChildArtifactAcceptanceStatus(ctx, acceptance, "accepted"); err != nil {
