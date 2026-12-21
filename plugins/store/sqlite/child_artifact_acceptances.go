@@ -202,7 +202,7 @@ func (s *Store) FindChildArtifactAcceptanceConflicts(ctx context.Context, worksp
 	}
 	defer rows.Close()
 
-	var conflicts []ChildArtifactAcceptanceConflict
+	conflicts := make([]ChildArtifactAcceptanceConflict, 0)
 	for rows.Next() {
 		var a ChildArtifactAcceptance
 		if err := rows.Scan(
