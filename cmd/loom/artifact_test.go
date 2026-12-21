@@ -287,3 +287,51 @@ func TestArtifactCLIPurgeDefaultsToDryRunAndDeletesOnlyTargetWorkspace(t *testin
 		t.Fatalf("workspace B artifact was affected by workspace A purge: %v", err)
 	}
 }
+
+func TestArtifactCLIAcceptanceAuditIsReadOnlyAndWorkspaceScoped(t *testing.T) {
+	root := t.TempDir()
+	dbPath := filepath.Join(root, "loom.db")
+	if err := os.MkdirAll(filepath.Join(root, ".loom"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	oldStdout := os.Stdout
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = writer
+	auditErr := cmdArtifact([]string{"audit-acceptances", "-db", dbPath, "-workdir", root})
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = oldStdout
+	output, readErr := io.ReadAll(reader)
+	if err := reader.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if auditErr != nil {
+		t.Fatalf("read-only acceptance audit: %v", auditErr)
+	}
+	if strings.TrimSpace(string(output)) != "[]" {
+		t.Fatalf("empty audit output = %q, want []", output)
+	}
+
+	missingDB := filepath.Join(root, "must-not-be-created.db")
+	if err := cmdArtifact([]string{"audit-acceptances", "-db", missingDB, "-workdir", root}); err == nil {
+		t.Fatal("audit should reject a missing database")
+	}
+	if _, err := os.Stat(missingDB); !os.IsNotExist(err) {
+		t.Fatalf("read-only audit created missing database: %v", err)
+	}
+}
