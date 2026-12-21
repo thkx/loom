@@ -101,11 +101,11 @@ func TestChatPreservesToolCallingWireContract(t *testing.T) {
 			t.Errorf("Authorization = %q, want bearer test key", got)
 		}
 		var request struct {
-			Model       string          `json:"model"`
-			Messages    []api.Message   `json:"messages"`
-			Tools       []api.ToolDef   `json:"tools"`
-			Temperature float32         `json:"temperature"`
-			MaxTokens   int             `json:"max_tokens"`
+			Model       string        `json:"model"`
+			Messages    []api.Message `json:"messages"`
+			Tools       []api.ToolDef `json:"tools"`
+			Temperature float32       `json:"temperature"`
+			MaxTokens   int           `json:"max_tokens"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 			t.Errorf("decode request: %v", err)
@@ -148,7 +148,7 @@ func TestChatPreservesToolCallingWireContract(t *testing.T) {
 		Tools: []api.ToolDef{{
 			Type: "function",
 			Function: api.FunctionDef{
-				Name: "write_file",
+				Name:       "write_file",
 				Parameters: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}}}`),
 			},
 		}},
