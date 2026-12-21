@@ -26,11 +26,11 @@ func TestExecutionAcceptedArtifactsListsOnlyParentPublicationRecords(t *testing.
 		t.Fatal(err)
 	}
 	if _, err := store.DB.Exec(`INSERT INTO delegation_plans(parent_job,tool_call_id,version,plan_json,created_at)
-		VALUES('parent-1','call-1',1,'{}',1)`); err != nil {
+		VALUES('parent-1','call-1',1,'{"version":1,"tasks":[{"id":"task-1","agent":"builder","objective":"build"}]}' ,1)`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.DB.Exec(`INSERT INTO delegation_tasks(parent_job,tool_call_id,task_id,ordinal,child_job,task_json,status,created_at,updated_at)
-		VALUES('parent-1','call-1','task-1',0,'child-1','{}','completed',1,1)`); err != nil {
+		VALUES('parent-1','call-1','task-1',0,'child-1','{"id":"task-1","agent":"builder","objective":"build"}','completed',1,1)`); err != nil {
 		t.Fatal(err)
 	}
 	for _, row := range []struct {
