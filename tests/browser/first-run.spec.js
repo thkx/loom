@@ -9,6 +9,7 @@ let root;
 let worker;
 let provider;
 let baseURL;
+let controlURL;
 let providerRequests = 0;
 let providerRequestPaths = [];
 let workerStderr = "";
@@ -43,6 +44,50 @@ async function waitForWorkspaceURL(child) {
       reject(error);
     });
   });
+}
+
+async function waitForControlURL() {
+  const pattern = /控制端口已开启：http:\/\/(127\.0\.0\.1:\d+)\/steer/;
+  const existing = workerStderr.match(pattern);
+  if (existing) return "http://" + existing[1];
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error("Loom Worker did not announce its control API. stderr: " + workerStderr)), 20000);
+    const onData = chunk => {
+      const match = workerStderr.match(pattern);
+      if (match) {
+        clearTimeout(timeout);
+        worker.stderr.off("data", onData);
+        resolve("http://" + match[1]);
+      }
+    };
+    worker.stderr.on("data", onData);
+  });
+}
+
+async function approveBrowserTestTools(url, signal) {
+  const allowedTools = new Set(["write_file", "accept_child_artifact"]);
+  while (!signal.aborted) {
+    try {
+      const response = await fetch(url + "/pending", { signal });
+      if (response.ok) {
+        const pending = await response.json();
+        for (const request of pending) {
+          const tool = request.tool || request.Tool;
+          const id = request.id || request.ID;
+          if (!allowedTools.has(tool) || !id) continue;
+          await fetch(url + "/approve", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ id, approve: true, note: "approved by deterministic browser E2E" }),
+            signal
+          });
+        }
+      }
+    } catch (error) {
+      if (signal.aborted) break;
+    }
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
 }
 
 test.beforeAll(async () => {
@@ -212,7 +257,8 @@ test.beforeAll(async () => {
     "-workdir", workspace,
     "-submit", "127.0.0.1:0",
     "-poll", "50ms",
-    "-sandbox", "local"
+    "-sandbox", "local",
+    "-ctl", "127.0.0.1:0"
   ], {
     cwd: process.cwd(),
     env: {
@@ -228,6 +274,7 @@ test.beforeAll(async () => {
   });
   worker.stderr.on("data", chunk => { workerStderr += chunk.toString(); });
   baseURL = await waitForWorkspaceURL(worker);
+  controlURL = await waitForControlURL();
   process.env.LOOM_TEST_PROVIDER_URL = "http://127.0.0.1:" + providerPort + "/v1";
 });
 
@@ -326,26 +373,33 @@ test("dynamic delegation persists child execution and parent validates its repor
 test("browser Parent-to-Child artifact publication and download", async ({ page }) => {
   await page.goto(baseURL);
   const goal = "请完成 Artifact 浏览器交付验收：动态委派 coder 子 Agent 写入并捕获交付文件，再由 Parent 接受发布。";
-  await page.locator("#task").fill(goal);
-  await page.getByRole("button", { name: "Submit goal" }).click();
-  await expect(page.getByRole("heading", { name: "Execution details" })).toBeVisible();
-
+  const approvalAbort = new AbortController();
+  const approvalLoop = approveBrowserTestTools(controlURL, approvalAbort.signal);
   try {
-    await expect(page.locator("body")).toContainText("done", { timeout: 45000 });
-    await expect(page.getByRole("heading", { name: "Artifact publication records" })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Download captured artifact" })).toBeVisible();
-  } catch (error) {
-    throw new Error(`${error.message}\\nWorker stderr:\\n${workerStderr}\\nProvider requests: ${providerRequests} ${JSON.stringify(providerRequestPaths)}`);
-  }
+    await page.locator("#task").fill(goal);
+    await page.getByRole("button", { name: "Submit goal" }).click();
+    await expect(page.getByRole("heading", { name: "Execution details" })).toBeVisible();
 
-  const downloadPromise = page.waitForEvent("download");
-  await page.getByRole("link", { name: "Download captured artifact" }).click();
-  const download = await downloadPromise;
-  expect(download.suggestedFilename()).toBe("browser-deliverable.txt");
-  const downloadPath = await download.path();
-  const { readFile } = require("node:fs/promises");
-  const bytes = await readFile(downloadPath);
-  expect(bytes.toString("utf8")).toBe("Loom browser artifact delivery verified.");
-  expect(bytes.length).toBe(Buffer.byteLength("Loom browser artifact delivery verified."));
-  await expect(page.locator("body")).toContainText("Parent accepted the Child artifact");
+    try {
+      await expect(page.locator("body")).toContainText("done", { timeout: 45000 });
+      await expect(page.getByRole("heading", { name: "Artifact publication records" })).toBeVisible();
+      await expect(page.getByRole("link", { name: "Download captured artifact" })).toBeVisible();
+    } catch (error) {
+      throw new Error(`${error.message}\\nWorker stderr:\\n${workerStderr}\\nProvider requests: ${providerRequests} ${JSON.stringify(providerRequestPaths)}`);
+    }
+
+    const downloadPromise = page.waitForEvent("download");
+    await page.getByRole("link", { name: "Download captured artifact" }).click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toBe("browser-deliverable.txt");
+    const downloadPath = await download.path();
+    const { readFile } = require("node:fs/promises");
+    const bytes = await readFile(downloadPath);
+    expect(bytes.toString("utf8")).toBe("Loom browser artifact delivery verified.");
+    expect(bytes.length).toBe(Buffer.byteLength("Loom browser artifact delivery verified."));
+    await expect(page.locator("body")).toContainText("Parent accepted the Child artifact");
+  } finally {
+    approvalAbort.abort();
+    await approvalLoop;
+  }
 });
