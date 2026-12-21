@@ -245,6 +245,31 @@ func TestChatReturnsContextCancellation(t *testing.T) {
 	}
 }
 
+func TestChatBoundsResponseBodyReadWithClientTimeout(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+
+	provider := New(server.URL)
+	if provider.Client.Timeout != maxProviderRequestDuration {
+		t.Fatalf("client timeout = %s, want %s", provider.Client.Timeout, maxProviderRequestDuration)
+	}
+	// Keep this regression test fast while exercising the same whole-request
+	// timeout that protects callers whose contexts have no deadline.
+	provider.Client.Timeout = 25 * time.Millisecond
+	started := time.Now()
+	if _, err := provider.Chat(context.Background(), "test-key", "test-model", api.Request{}); err == nil {
+		t.Fatal("Chat() error = nil, want timeout while reading response body")
+	}
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("Chat() took %s after the client timeout", elapsed)
+	}
+}
+
 func TestChatRejectsMalformedAndTrailingJSON(t *testing.T) {
 	tests := []struct {
 		name string
