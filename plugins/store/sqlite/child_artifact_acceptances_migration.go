@@ -32,5 +32,34 @@ func ensureChildArtifactAcceptanceSchema(db *sql.DB) error {
 	if err != nil {
 		return fmt.Errorf("create Child artifact acceptance ledger: %w", err)
 	}
+	if _, err := db.Exec(`CREATE TRIGGER IF NOT EXISTS child_artifact_acceptances_child_matches_task
+		BEFORE INSERT ON child_artifact_acceptances
+		WHEN NOT EXISTS (
+			SELECT 1 FROM delegation_tasks
+			WHERE parent_job=NEW.parent_job AND tool_call_id=NEW.tool_call_id
+				AND task_id=NEW.task_id AND child_job=NEW.child_job
+		)
+		BEGIN
+			SELECT RAISE(ABORT, 'Child Job does not match persisted delegation task');
+		END`); err != nil {
+		return fmt.Errorf("protect Child artifact acceptance delegation identity: %w", err)
+	}
+	if _, err := db.Exec(`CREATE TRIGGER IF NOT EXISTS child_artifact_acceptances_identity_immutable
+		BEFORE UPDATE OF workspace_id,parent_job,tool_call_id,task_id,child_job,artifact_ref,artifact_sha256,target_name,size,created_at
+		ON child_artifact_acceptances
+		BEGIN
+			SELECT RAISE(ABORT, 'Child artifact acceptance identity is immutable');
+		END`); err != nil {
+		return fmt.Errorf("protect Child artifact acceptance identity: %w", err)
+	}
+	if _, err := db.Exec(`CREATE TRIGGER IF NOT EXISTS child_artifact_acceptances_status_transition
+		BEFORE UPDATE OF status ON child_artifact_acceptances
+		WHEN OLD.status <> NEW.status
+			AND NOT (OLD.status='publishing' AND NEW.status IN ('accepted','conflict'))
+		BEGIN
+			SELECT RAISE(ABORT, 'invalid Child artifact acceptance status transition');
+		END`); err != nil {
+		return fmt.Errorf("protect Child artifact acceptance status transitions: %w", err)
+	}
 	return nil
 }
