@@ -147,8 +147,24 @@ func TestChildArtifactHandoffSurvivesRestartAndRequiresExplicitAcceptance(t *tes
 	if err != nil || string(existing) != "keep me" {
 		t.Fatalf("existing Parent file changed: %q, %v", existing, err)
 	}
-	if _, err := io.Accept(parentCtx, ref.ID, "deliverable.txt"); err == nil {
-		t.Fatal("repeated acceptance overwrote the previously accepted file")
+	repeatedReceipt, err := io.Accept(parentCtx, ref.ID, "deliverable.txt")
+	if err != nil {
+		t.Fatalf("repeated acceptance should recover the existing accepted record: %v", err)
+	}
+	if repeatedReceipt == "" {
+		t.Fatal("repeated acceptance returned an empty receipt")
+	}
+	got, err = os.ReadFile(filepath.Join(parentRoot, "deliverable.txt"))
+	if err != nil || string(got) != "verified child output" {
+		t.Fatalf("repeated acceptance changed the accepted file: %q, %v", got, err)
+	}
+
+	// A pre-existing target must conflict even when its bytes happen to match.
+	if err := os.WriteFile(filepath.Join(parentRoot, "same-content.txt"), []byte("verified child output"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.Accept(parentCtx, ref.ID, "same-content.txt"); err == nil {
+		t.Fatal("acceptance treated a pre-existing same-digest target as crash recovery")
 	}
 
 	// A same-workspace artifact from an unrelated Job is not a direct Child and
