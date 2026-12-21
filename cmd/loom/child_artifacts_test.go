@@ -579,7 +579,7 @@ func TestChildArtifactAcceptCompetingChildrenRecordConflict(t *testing.T) {
 		t.Fatal(err)
 	}
 	refs := make([]string, 2)
-	payloads := []string{"artifact from child A", "different artifact from child B"}
+	payloads := []string{"identical artifact payload", "identical artifact payload"}
 	for i, taskID := range []string{"deliver-a", "deliver-b"} {
 		childID := children[taskID]
 		if _, _, created, err := store.EnsureDelegatedJob("parent-job", "delegate-call", taskID); err != nil || !created {
