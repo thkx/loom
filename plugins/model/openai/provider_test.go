@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/plugins/llm/keypool"
