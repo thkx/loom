@@ -424,7 +424,7 @@ Postgres 实现和 `IdentityProvider` 的 team 实现需要真实 Postgres + Go 
 ## P5 Artifact delivery UX — remaining acceptance
 
 - [ ] 在现有 Artifact Ref / SQLite 存储与只读执行视图之上，提供 workspace/Job/Child 所有权受限的产物清单和可检查入口；不创建第二套 Artifact 状态存储，不将原始 Blob 暴露到公共 Execution API。
-- [ ] **Acceptance 发布账本与幂等恢复**：在文件发布前持久化 `publishing`，按 Parent + Child Task + Artifact Ref + target name 唯一定位；发布后持久化 `accepted`。重试时仅当目标文件 SHA-256 与源 Artifact 一致才恢复为成功；不一致则记录 `conflict`，绝不覆盖。需要覆盖并发、发布前/后崩溃、目标已存在、Workspace purge 清理及只读查询测试。账本只记录发布事实，不复制 Blob，也不替代 Parent Review / Child Verification。
+- [ ] **Acceptance 发布账本与幂等恢复**：在文件发布前持久化 `publishing`，发布后持久化 `accepted`；幂等身份使用 `(workspace_id, parent_job, tool_call_id, task_id, child_job, artifact_ref, target_name)`，其中 `tool_call_id/task_id/child_job` 必须从已持久化的直接 Child 委派关系解析，不接受模型另行提供的身份字段。账本保存 Artifact SHA-256、大小和目标文件名快照，不对 `artifact_refs` 建立级联外键；删除单个 Ref 或执行 `DeleteWorkspaceArtifacts` 后，接受事实仍保留。账本通过 `(parent_job, tool_call_id, task_id)` 关联 `delegation_tasks`，Task 被显式删除（包括 Workspace Purge）时随其生命周期清理；Purge 预览/执行需纳入计数，且现有 immutable Verification Reconciliation blocker 继续生效。重试时仅当目标文件 SHA-256 与快照一致才恢复为成功；不一致则记录 `conflict`，绝不覆盖。需要覆盖并发、发布前/后崩溃、目标已存在、清理语义及只读查询测试。账本只记录发布事实，不复制 Blob，也不替代 Parent Review / Child Verification。
 - [ ] 增加一条整合验收路径：浏览器提交目标 → Parent 动态委派 Child → Child capture Artifact → Parent read/review/accept → 执行页可检查交付产物及 provenance。现有浏览器 E2E 与 Artifact Runtime E2E 分开通过，不等于该整合路径已通过。
 
 ## 2026-12-16 Runtime Resume consistency follow-up
