@@ -80,6 +80,10 @@ func (q *memoryQueue) status(id string) string {
 	return q.jobs[id]
 }
 
+func (q *memoryQueue) JobStatus(id string) (string, error) {
+	return q.status(id), nil
+}
+
 func TestWorkerQueueCursorSkipsLockedFIFOHead(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "queue-cursor.db")
 	store, err := sqlite.Open(dbPath)
