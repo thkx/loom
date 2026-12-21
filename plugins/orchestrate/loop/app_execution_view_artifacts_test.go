@@ -31,18 +31,21 @@ func TestAppExecutionViewIncludesAcceptedArtifactLedger(t *testing.T) {
 	}
 	if _, err := store.DB.Exec(`INSERT INTO child_artifact_acceptances(
 		workspace_id,parent_job,tool_call_id,task_id,child_job,artifact_ref,artifact_sha256,target_name,size,status,created_at,updated_at
-	) VALUES('workspace','parent','call-1','task-1','child','artifact-1',?,'dist/app.tar.gz',128,'accepted',1000,1000)`, strings.Repeat("a",64)); err != nil {
+	) VALUES('workspace','parent','call-1','task-1','child','artifact-1',?,'dist/app.tar.gz',128,'accepted',1000,1000)`,
+		strings.Repeat("a", 64)); err != nil {
 		t.Fatal(err)
 	}
-	view, err := (&App{WorkspaceID:"workspace",Store:store,EventLog:store}).ExecutionView(context.Background(),"parent")
+
+	view, err := (&App{WorkspaceID: "workspace", Store: store, EventLog: store}).ExecutionView(context.Background(), "parent")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(view.AcceptedArtifacts)!=1 {
-		t.Fatalf("accepted artifact ledger missing from execution view: %#v",view.AcceptedArtifacts)
+	if len(view.AcceptedArtifacts) != 1 {
+		t.Fatalf("accepted artifact ledger missing from execution view: %#v", view.AcceptedArtifacts)
 	}
-	got:=view.AcceptedArtifacts[0]
-	if got.TargetName!="dist/app.tar.gz" || got.Status!="accepted" || got.ChildJobID!="child" || got.Size!=128 {
-		t.Fatalf("unexpected accepted artifact projection: %#v",got)
+	got := view.AcceptedArtifacts[0]
+	if got.TargetName != "dist/app.tar.gz" || got.Status != "accepted" ||
+		got.ChildJobID != "child" || got.Size != 128 {
+		t.Fatalf("unexpected accepted artifact projection: %#v", got)
 	}
 }
