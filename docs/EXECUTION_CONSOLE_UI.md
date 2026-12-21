@@ -102,9 +102,17 @@ D3 不虚构 Usage 数据，也不为 UI 临时估算 Token。先审查并补齐
 - 仅在认证后的 loopback 执行页展示，HTML 自动转义，长度限制 64 KiB。
 - 不扩展公共 JSON Execution API，不暴露任务目标、内部事件模型正文、子任务报告或错误详情。
 - 测试覆盖 SQLite 重启重建、HTML 转义、公共 API 脱敏和 Chromium 首次使用闭环。
-- 当前执行页已读取现有 Child Artifact Acceptance Ledger，展示 Parent Job 对应的发布目标、Child/task、大小、SHA-256 和发布状态；这只是历史发布记录，不保证目标文件当前仍存在或未被修改。该清单不暴露 Blob 内容，也不扩展公共 JSON Execution API。独立 Artifact 内容查看/下载入口仍未实现，必须另行审查路径授权、大小限制、SHA-256 校验和响应安全。
+- 当前执行页显示 Parent Job 的 Artifact publication ledger，并提供受限下载入口。下载只对 accepted 记录开放；请求需匹配 Parent、Tool Call、Task、Child、Artifact Ref 和目标路径的完整身份，重新验证 Workspace/Child 归属、Artifact SHA-256 与大小，限制单次下载 32 MiB，并使用 attachment、no-store 和 nosniff 响应。Ledger 是历史发布证据，不保证 Workspace 目标文件当前仍存在或未被修改。下载入口有路由和安全回归测试；浏览器目标提交到 Artifact 下载的完整单一 E2E 仍待实现与验收。
 
-### D4-B：首次使用与本地 Provider/Model 设置（已实现于 PR #94）\n\n- 首页检测 API Key 是否配置；未配置时引导到设置页并阻止浏览器提交目标。\n- 设置页只支持 OpenAI-compatible Provider，提供 Base URL、API Key、Model ID、密钥保留和连接测试。\n- 本地密钥存于 OS 用户配置目录，不进入工作区、Job/Event 或 HTML；环境变量覆盖时设置页只读。\n- 保存后通过 `Router.Apply` 原子替换运行时路由，后续调用无需重启 Worker。\n- 测试覆盖本地持久化、密钥脱敏、环境覆盖、连接测试和 same-origin 请求保护。\n\n### 验收原则
+### D4-B：首次使用与本地 Provider/Model 设置（已实现于 PR #94）
+
+- 首页检测 API Key 是否配置；未配置时引导到设置页并阻止浏览器提交目标。
+- 设置页只支持 OpenAI-compatible Provider，提供 Base URL、API Key、Model ID、密钥保留和连接测试。
+- 本地密钥存于 OS 用户配置目录，不进入工作区、Job/Event 或 HTML；环境变量覆盖时设置页只读。
+- 保存后通过 `Router.Apply` 原子替换运行时路由，后续调用无需重启 Worker。
+- 测试覆盖本地持久化、密钥脱敏、环境覆盖、连接测试和 same-origin 请求保护。
+
+### 验收原则
 
 1. 页面显示与只读 ExecutionView 一致，刷新和重启后不产生第二份状态。
 2. 多次委派、动态任务数、部分完成、失败、取消和完整性问题都能正确呈现。
