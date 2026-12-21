@@ -156,15 +156,15 @@ type Delegation struct {
 // AcceptedArtifact is a durable publication record, not a claim that the
 // destination file still exists or retains these bytes at the time of viewing.
 type AcceptedArtifact struct {
-	ToolCallID string    `json:"tool_call_id"`
-	TaskID     string    `json:"task_id"`
-	ChildJobID string    `json:"child_job_id"`
-	ArtifactRef string   `json:"artifact_ref"`
-	SHA256     string    `json:"sha256"`
-	TargetName string    `json:"target_name"`
-	Size       int64     `json:"size"`
-	Status     string    `json:"status"`
-	CreatedAt  time.Time `json:"created_at"`
+	ToolCallID  string    `json:"tool_call_id"`
+	TaskID      string    `json:"task_id"`
+	ChildJobID  string    `json:"child_job_id"`
+	ArtifactRef string    `json:"artifact_ref"`
+	SHA256      string    `json:"sha256"`
+	TargetName  string    `json:"target_name"`
+	Size        int64     `json:"size"`
+	Status      string    `json:"status"`
+	CreatedAt   time.Time `json:"created_at"`
 }
 
 // AcceptedArtifactStore is an optional narrow read capability. It is kept
