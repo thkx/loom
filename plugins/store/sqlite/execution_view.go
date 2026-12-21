@@ -204,21 +204,24 @@ func (s *Store) ExecutionAcceptedArtifacts(ctx context.Context, parentJobID stri
 		return nil, fmt.Errorf("query accepted artifact publication records: %w", err)
 	}
 	defer rows.Close()
+
 	var out []executionview.AcceptedArtifact
 	for rows.Next() {
 		var item executionview.AcceptedArtifact
 		var createdAt int64
-		if err := rows.Scan(&item.ToolCallID,&item.TaskID,&item.ChildJobID,&item.ArtifactRef,
-			&item.SHA256,&item.TargetName,&item.Size,&item.Status,&createdAt); err != nil {
+		if err := rows.Scan(
+			&item.ToolCallID, &item.TaskID, &item.ChildJobID, &item.ArtifactRef,
+			&item.SHA256, &item.TargetName, &item.Size, &item.Status, &createdAt,
+		); err != nil {
 			return nil, fmt.Errorf("scan accepted artifact publication record: %w", err)
 		}
 		item.CreatedAt = time.UnixMilli(createdAt).UTC()
-		out = append(out,item)
+		out = append(out, item)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate accepted artifact publication records: %w", err)
 	}
-	return out,nil
+	return out, nil
 }
 
 var _ executionview.Store = (*Store)(nil)
