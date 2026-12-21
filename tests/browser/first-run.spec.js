@@ -199,7 +199,7 @@ test.beforeAll(async () => {
       object: "chat.completion",
       created: 1,
       model: request.model || "browser-test-model",
-      choices: [{ index: 0, message, finish_reason: "stop" }],
+      choices: [{ index: 0, message, finish_reason: message.tool_calls && message.tool_calls.length > 0 ? "tool_calls" : "stop" }],
       usage: { prompt_tokens: 11, completion_tokens: 9, total_tokens: 20 }
     }));
   });
