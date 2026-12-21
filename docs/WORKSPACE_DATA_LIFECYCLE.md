@@ -47,7 +47,7 @@ Do not manually remove Child directories based only on a guessed path. A future 
 
 `loom memory purge-workspace` defaults to a read-only preview. Apply requires stopping all Loom processes using the database; the command does not stop active agents or prevent another process from writing concurrently. The Store takes a fresh Job ownership snapshot under SQLite's writer reservation and deletes only rows it can attribute to the requested workspace.
 
-The operation is transactional. Immutable verification reconciliation history blocks it. It deletes SQLite Child snapshot metadata through the Job foreign-key cascade, but does not remove the associated filesystem directory.
+The operation is transactional. Immutable verification reconciliation history blocks it. A Child Artifact acceptance still in `publishing` also blocks Apply; finish or recover that publication before retrying the purge. This check is repeated inside the writer transaction, so a committed publication intent cannot be deleted between intent creation and filesystem publication. It deletes SQLite Child snapshot metadata through the Job foreign-key cascade, but does not remove the associated filesystem directory.
 
 ## Backups and portable exports are separate data copies
 
