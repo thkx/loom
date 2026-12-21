@@ -16,6 +16,8 @@ import (
 	"github.com/thkx/loom/plugins/llm/keypool"
 )
 
+const maxProviderResponseBytes = 32 << 20
+
 type Provider struct {
 	BaseURL string
 	Client  *http.Client
@@ -86,7 +88,14 @@ func (p *Provider) Chat(ctx context.Context, key string, model string, req api.R
 			} `json:"completion_tokens_details"`
 		} `json:"usage"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxProviderResponseBytes+1))
+	if err != nil {
+		return nil, &keypool.RetryableError{Err: err}
+	}
+	if len(raw) > maxProviderResponseBytes {
+		return nil, fmt.Errorf("provider response exceeds %d bytes", maxProviderResponseBytes)
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
 		return nil, &keypool.RetryableError{Err: err}
 	}
 	if len(out.Choices) == 0 {
