@@ -228,7 +228,8 @@ type artifactPublishHooks struct {
 	// Hooks are nil in production. Tests panic from these points to model a
 	// process crash without relying on timing-sensitive process termination.
 	afterStaged func(tempName string)
-	afterLinked func(tempName string)
+	afterLinked    func(tempName string)
+	afterPublished func()
 }
 
 func publishAcceptedArtifact(ctx context.Context, root *os.Root, targetName string, payload []byte) error {
@@ -282,6 +283,9 @@ func publishAcceptedArtifactWithHooks(ctx context.Context, root *os.Root, target
 		_ = root.Remove(targetName)
 		_ = syncArtifactDirectory(root)
 		return fmt.Errorf("sync Parent workspace directory after artifact publication: %w", err)
+	}
+	if hooks.afterPublished != nil {
+		hooks.afterPublished()
 	}
 	return nil
 }

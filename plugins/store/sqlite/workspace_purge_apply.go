@@ -55,6 +55,7 @@ func (s *Store) ApplyWorkspacePurge(ctx context.Context, workspaceID string) (Wo
 			{query: `SELECT COUNT(*) FROM dag_step_generations WHERE job IN (SELECT id FROM loom_workspace_purge_job_ids)`, dest: &counts.DAGStepGenerations},
 			{query: `SELECT COUNT(*) FROM delegation_plans WHERE parent_job IN (SELECT id FROM loom_workspace_purge_job_ids)`, dest: &counts.DelegationPlans},
 			{query: `SELECT COUNT(*) FROM delegation_tasks WHERE parent_job IN (SELECT id FROM loom_workspace_purge_job_ids)`, dest: &counts.DelegationTasks},
+			{query: `SELECT COUNT(*) FROM child_artifact_acceptances WHERE workspace_id=? AND parent_job IN (SELECT id FROM loom_workspace_purge_job_ids)`, args: []any{workspaceID}, dest: &counts.ChildArtifactAcceptances},
 			{query: `SELECT COUNT(*) FROM artifact_refs WHERE workspace_id=?`, args: []any{workspaceID}, dest: &counts.ArtifactRefs},
 			{query: `SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id=?`, args: []any{workspaceID}, dest: &counts.ArtifactBlobs},
 			{query: `SELECT COUNT(*) FROM delegation_verification_reconciliations WHERE parent_job IN (SELECT id FROM loom_workspace_purge_job_ids)`, dest: &counts.VerificationReconciliations},

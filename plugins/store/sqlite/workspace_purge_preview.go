@@ -23,6 +23,7 @@ type WorkspacePurgeCounts struct {
 	ArtifactBlobs               int64
 	DelegationPlans             int64
 	DelegationTasks             int64
+	ChildArtifactAcceptances    int64
 	VerificationReconciliations int64
 	WorkspaceSnapshots          int64
 }
@@ -97,13 +98,16 @@ func (s *Store) PreviewWorkspacePurge(ctx context.Context, workspaceID string) (
 		{`SELECT COUNT(*) FROM dag_step_generations g JOIN jobs j ON j.id=g.job WHERE j.workspace_id=?`, &preview.Counts.DAGStepGenerations},
 		{`SELECT COUNT(*) FROM delegation_plans p JOIN jobs j ON j.id=p.parent_job WHERE j.workspace_id=?`, &preview.Counts.DelegationPlans},
 		{`SELECT COUNT(*) FROM delegation_tasks t JOIN jobs j ON j.id=t.parent_job WHERE j.workspace_id=?`, &preview.Counts.DelegationTasks},
+		{`SELECT COUNT(*) FROM child_artifact_acceptances a JOIN jobs j ON j.id=a.parent_job WHERE a.workspace_id=? AND j.workspace_id=?`, &preview.Counts.ChildArtifactAcceptances},
 		{`SELECT COUNT(*) FROM artifact_refs WHERE workspace_id=?`, &preview.Counts.ArtifactRefs},
 		{`SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id=?`, &preview.Counts.ArtifactBlobs},
 		{`SELECT COUNT(*) FROM delegation_verification_reconciliations r JOIN jobs j ON j.id=r.parent_job WHERE j.workspace_id=?`, &preview.Counts.VerificationReconciliations},
 		{`SELECT COUNT(*) FROM job_workspace_snapshots s JOIN jobs j ON j.id=s.job_id WHERE j.workspace_id=?`, &preview.Counts.WorkspaceSnapshots},
 	}
 	for _, item := range counts {
-		if err := tx.QueryRowContext(ctx, item.query, workspaceID).Scan(item.dest); err != nil {
+		args := []any{workspaceID}
+		if item.dest == &preview.Counts.ChildArtifactAcceptances { args = append(args, workspaceID) }
+		if err := tx.QueryRowContext(ctx, item.query, args...).Scan(item.dest); err != nil {
 			return preview, err
 		}
 	}

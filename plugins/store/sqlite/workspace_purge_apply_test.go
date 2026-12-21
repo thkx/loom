@@ -376,24 +376,31 @@ func TestApplyWorkspacePurgeDeletesDelegationPlansAndTasks(t *testing.T) {
 	if _, _, _, err := s.EnsureDelegatedJob("parent-delegation", "call-1", "child-task"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.DB.Exec(`INSERT INTO child_artifact_acceptances(
+		workspace_id,parent_job,tool_call_id,task_id,child_job,artifact_ref,artifact_sha256,target_name,size,status,created_at,updated_at
+	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, "ws-delegation", "parent-delegation", "call-1", "child-task",
+		"child-delegation", "artifact-snapshot", strings.Repeat("a", 64), "deliverable.txt", 10, "accepted", 1, 1); err != nil {
+		t.Fatal(err)
+	}
 
 	preview, err := s.PreviewWorkspacePurge(ctx, "ws-delegation")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if preview.Counts.Jobs != 2 || preview.Counts.DelegationPlans != 1 || preview.Counts.DelegationTasks != 1 {
+	if preview.Counts.Jobs != 2 || preview.Counts.DelegationPlans != 1 || preview.Counts.DelegationTasks != 1 || preview.Counts.ChildArtifactAcceptances != 1 {
 		t.Fatalf("delegation purge preview = %+v", preview.Counts)
 	}
 	counts, err := s.ApplyWorkspacePurge(ctx, "ws-delegation")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if counts.Jobs != 2 || counts.DelegationPlans != 1 || counts.DelegationTasks != 1 {
+	if counts.Jobs != 2 || counts.DelegationPlans != 1 || counts.DelegationTasks != 1 || counts.ChildArtifactAcceptances != 1 {
 		t.Fatalf("delegation purge counts = %+v", counts)
 	}
 	for table, query := range map[string]string{
 		"delegation_plans": "SELECT COUNT(*) FROM delegation_plans WHERE parent_job='parent-delegation'",
 		"delegation_tasks": "SELECT COUNT(*) FROM delegation_tasks WHERE parent_job='parent-delegation'",
+		"child artifact acceptance ledger": "SELECT COUNT(*) FROM child_artifact_acceptances WHERE parent_job='parent-delegation'",
 		"parent job":       "SELECT COUNT(*) FROM jobs WHERE id='parent-delegation'",
 		"child job":        "SELECT COUNT(*) FROM jobs WHERE id='child-delegation'",
 	} {

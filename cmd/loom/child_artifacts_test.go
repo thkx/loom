@@ -196,6 +196,99 @@ func TestChildArtifactHandoffSurvivesRestartAndRequiresExplicitAcceptance(t *tes
 	}
 }
 
+func TestChildArtifactAcceptRecoversCrashAfterPublicationBeforeLedgerConfirmation(t *testing.T) {
+	base := t.TempDir()
+	dbPath := filepath.Join(base, "loom.db")
+	parentRoot := filepath.Join(base, "parent")
+	childRoot := filepath.Join(base, "child")
+	for _, root := range []string{parentRoot, childRoot} {
+		if err := os.MkdirAll(root, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const workspaceID = "workspace-acceptance-crash-recovery"
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.JobStart("parent-job", "parent task", workspaceID, parentRoot); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetJobExecutionPath("parent-job", parentRoot); err != nil {
+		t.Fatal(err)
+	}
+	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{{
+		ID: "deliver", Agent: "worker", Objective: "produce the deliverable",
+	}}}
+	if _, err := store.CreateDelegationPlan("parent-job", "delegate-call", plan, map[string]string{"deliver": "child-job"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, created, err := store.EnsureDelegatedJob("parent-job", "delegate-call", "deliver"); err != nil || !created {
+		t.Fatalf("create delegated child: created=%v err=%v", created, err)
+	}
+	if err := store.SetJobExecutionPath("child-job", childRoot); err != nil {
+		t.Fatal(err)
+	}
+	const payload = "crash-safe child output"
+	if err := os.WriteFile(filepath.Join(childRoot, "deliverable.txt"), []byte(payload), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ref, err := store.CaptureArtifactFromWorkspace(context.Background(), childRoot, sqlite.ArtifactCapture{
+		WorkspaceID: workspaceID, RefID: "artifact-crash-recovery", JobID: "child-job",
+		SourcePath: "deliverable.txt", FileName: "deliverable.txt", MaxBytes: 1024,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	parentCtx := api.WithJobID(context.Background(), "parent-job")
+	crashingIO := newChildArtifactIOWithHooks(store, workspaceID, artifactPublishHooks{
+		afterPublished: func() { panic("simulated process crash before ledger confirmation") },
+	})
+	func() {
+		defer func() {
+			if recovered := recover(); recovered == nil {
+				t.Fatal("expected simulated crash after durable file publication")
+			}
+		}()
+		_, _ = crashingIO.Accept(parentCtx, ref.ID, "deliverable.txt")
+	}()
+	got, err := os.ReadFile(filepath.Join(parentRoot, "deliverable.txt"))
+	if err != nil || string(got) != payload {
+		t.Fatalf("published file after simulated crash = %q, %v", got, err)
+	}
+	var status string
+	if err := store.DB.QueryRow("SELECT status FROM child_artifact_acceptances WHERE artifact_ref=?", ref.ID).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "publishing" {
+		t.Fatalf("ledger status after crash = %q, want publishing", status)
+	}
+
+	// Simulate process restart: a fresh IO instance recovers only because the
+	// matching durable publishing row already exists and the target digest agrees.
+	restartedIO := newChildArtifactIO(store, workspaceID)
+	receipt, err := restartedIO.Accept(parentCtx, ref.ID, "deliverable.txt")
+	if err != nil || !strings.Contains(receipt, ref.ID) {
+		t.Fatalf("retry did not recover acceptance: receipt=%q err=%v", receipt, err)
+	}
+	if err := store.DB.QueryRow("SELECT status FROM child_artifact_acceptances WHERE artifact_ref=?", ref.ID).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "accepted" {
+		t.Fatalf("ledger status after recovery = %q, want accepted", status)
+	}
+	entries, err := os.ReadDir(parentRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), ".loom-artifact-accept-") {
+			t.Fatalf("recovery left temporary publication file: %s", entry.Name())
+		}
+	}
+}
+
 func TestChildArtifactAcceptRejectsSymlinkedParentRoot(t *testing.T) {
 	base := t.TempDir()
 	dbPath := filepath.Join(base, "loom.db")
