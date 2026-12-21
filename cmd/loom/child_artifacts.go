@@ -156,12 +156,27 @@ func newChildArtifactIOWithHooks(st *sqlite.Store, workspaceID string, hooks art
 			if acceptance.Status == "conflict" {
 				return "", fmt.Errorf("artifact acceptance is in conflict for target %q", targetName)
 			}
-			existing, openErr := root.Open(targetName)
-			if openErr == nil {
-				info, statErr := existing.Stat()
+			existingInfo, lstatErr := root.Lstat(targetName)
+			if lstatErr == nil {
+				// Recovery may recognize only the regular file that was published
+				// by the earlier attempt. Never follow a pre-existing symlink.
+				if !existingInfo.Mode().IsRegular() {
+					if err := st.SetChildArtifactAcceptanceStatus(ctx, acceptance, "conflict"); err != nil {
+						return "", fmt.Errorf("non-regular target exists and acceptance conflict could not be recorded: %w", err)
+					}
+					return "", fmt.Errorf("Parent target %q exists and is not a regular file", targetName)
+				}
+				existing, openErr := root.Open(targetName)
+				if openErr != nil {
+					return "", fmt.Errorf("open existing Parent target %q: %w", targetName, openErr)
+				}
+				openedInfo, statErr := existing.Stat()
 				var existingBytes []byte
-				if statErr == nil && info.Mode().IsRegular() && info.Size() <= 8<<20 {
+				if statErr == nil && openedInfo.Mode().IsRegular() && openedInfo.Size() <= 8<<20 &&
+					os.SameFile(existingInfo, openedInfo) {
 					existingBytes, statErr = io.ReadAll(existing)
+				} else if statErr == nil {
+					statErr = fmt.Errorf("Parent target changed while it was being inspected")
 				}
 				closeErr := existing.Close()
 				if statErr != nil {
@@ -182,8 +197,8 @@ func newChildArtifactIOWithHooks(st *sqlite.Store, workspaceID string, hooks art
 				}
 				return receipt()
 			}
-			if !errors.Is(openErr, os.ErrNotExist) {
-				return "", fmt.Errorf("inspect Parent target %q: %w", targetName, openErr)
+			if !errors.Is(lstatErr, os.ErrNotExist) {
+				return "", fmt.Errorf("inspect Parent target %q: %w", targetName, lstatErr)
 			}
 			if err := publishAcceptedArtifactWithHooks(ctx, root, targetName, payload, hooks); err != nil {
 				return "", err
