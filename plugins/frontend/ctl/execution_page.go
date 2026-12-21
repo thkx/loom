@@ -186,6 +186,13 @@ ul{padding-left:20px}.issue{color:var(--red)}a{color:var(--accent)}form label{di
 <nav><a href="/">Home</a> · <a href="/ui/jobs">All jobs</a></nav>
 <div class="meta"><span class="status">{{.Parent.Status}}</span><span>Job {{.Parent.ID}}</span><span>Started {{.Parent.StartedAt.Format "2006-01-02 15:04:05"}}</span></div>
 {{if .Parent.Report}}<section class="panel"><h2>Final result</h2><pre class="report">{{.Parent.Report}}</pre></section>{{end}}
+<section class="panel"><h2>Accepted artifacts</h2>
+{{if .AcceptedArtifacts}}{{range .AcceptedArtifacts}}<div class="task"><h3>{{.TargetName}} <span class="status">{{.Status}}</span></h3>
+<p class="muted">Child {{.ChildJobID}} · task {{.TaskID}} · {{.Size}} bytes · {{.CreatedAt.Format "2006-01-02 15:04:05"}}</p>
+<p class="muted">SHA-256: {{.SHA256}}</p></div>{{end}}
+<p class="muted">Acceptance records show that publication succeeded at the recorded time; they do not guarantee the destination file is still present or unchanged.</p>
+{{else}}<p class="muted">No accepted artifacts have been recorded for this execution yet.</p>{{end}}
+</section>
 <section class="panel"><h2>Execution overview</h2><div class="grid">
 <div><div class="muted">Parent Agent</div><strong>{{if .Parent.Agent}}{{.Parent.Agent}}{{else}}—{{end}}</strong></div>
 <div><div class="muted">Delegations</div><strong>{{len .Delegations}}</strong></div>
