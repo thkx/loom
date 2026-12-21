@@ -156,3 +156,82 @@ func TestBeginChildArtifactAcceptanceConcurrentCallsShareOneDurableIdentity(t *t
 		t.Fatalf("persisted acceptance rows = %d, want 1", rows)
 	}
 }
+
+func TestFindChildArtifactAcceptanceConflictsIsReadOnlyAndWorkspaceScoped(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "acceptance-audit.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	for _, item := range []struct{ id, workspace string }{
+		{"parent-a", "workspace-a"},
+		{"parent-b", "workspace-b"},
+	} {
+		if err := store.JobStart(item.id, "parent task", item.workspace, "/workspace/"+item.id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{
+		{ID: "task-a", Agent: "worker", Objective: "deliver A"},
+		{ID: "task-b", Agent: "worker", Objective: "deliver B"},
+	}}
+	if _, err := store.CreateDelegationPlan("parent-a", "call-a", plan, map[string]string{
+		"task-a": "child-a", "task-b": "child-b",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := store.EnsureDelegatedJob("parent-a", "call-a", "task-a"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := store.EnsureDelegatedJob("parent-a", "call-a", "task-b"); err != nil {
+		t.Fatal(err)
+	}
+
+	const digest = "0123456789012345678901234567890123456789012345678901234567890123"
+	for _, row := range []struct {
+		toolCall, task, child, ref, workspace string
+	}{
+		{"call-a", "task-a", "child-a", "artifact-a", "workspace-a"},
+		{"call-a", "task-b", "child-b", "artifact-b", "workspace-a"},
+	} {
+		_, err := store.DB.Exec(`INSERT INTO child_artifact_acceptances(
+			workspace_id,parent_job,tool_call_id,task_id,child_job,artifact_ref,
+			artifact_sha256,target_name,size,status,created_at,updated_at
+		) VALUES(?,?,?,?,?,?,?,?,?,'accepted',1,1)`,
+			row.workspace, "parent-a", row.toolCall, row.task, row.child, row.ref,
+			digest, "shared.txt", 10)
+		if err != nil {
+			t.Fatalf("insert historical duplicate acceptance %s: %v", row.ref, err)
+		}
+	}
+
+	conflicts, err := store.FindChildArtifactAcceptanceConflicts(context.Background(), "workspace-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(conflicts) != 1 || conflicts[0].ParentJobID != "parent-a" ||
+		conflicts[0].TargetName != "shared.txt" || len(conflicts[0].Acceptances) != 2 {
+		t.Fatalf("workspace A conflict report = %+v", conflicts)
+	}
+	if conflicts[0].Acceptances[0].ArtifactRefID != "artifact-a" ||
+		conflicts[0].Acceptances[1].ArtifactRefID != "artifact-b" {
+		t.Fatalf("conflict records are not deterministic: %+v", conflicts[0].Acceptances)
+	}
+	other, err := store.FindChildArtifactAcceptanceConflicts(context.Background(), "workspace-b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(other) != 0 {
+		t.Fatalf("workspace B received workspace A conflicts: %+v", other)
+	}
+	var rows int
+	if err := store.DB.QueryRow("SELECT COUNT(*) FROM child_artifact_acceptances WHERE workspace_id='workspace-a'").Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 2 {
+		t.Fatalf("audit mutated acceptance ledger: rows=%d, want 2", rows)
+	}
+	if _, err := store.FindChildArtifactAcceptanceConflicts(context.Background(), " "); err == nil {
+		t.Fatal("empty workspace ID should be rejected")
+	}
+}
