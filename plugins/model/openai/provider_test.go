@@ -211,11 +211,16 @@ func TestChatClassifiesHTTPFailures(t *testing.T) {
 
 func TestChatReturnsContextCancellation(t *testing.T) {
 	started := make(chan struct{})
+	release := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		close(started)
-		<-r.Context().Done()
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
 	}))
 	defer server.Close()
+	defer close(release)
 
 	provider := New(server.URL)
 	provider.Client = server.Client()
@@ -228,8 +233,12 @@ func TestChatReturnsContextCancellation(t *testing.T) {
 
 	<-started
 	cancel()
-	err := <-done
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("Chat() error = %v, want context.Canceled", err)
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Chat() error = %v, want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Chat() did not return after context cancellation")
 	}
 }
