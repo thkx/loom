@@ -16,7 +16,7 @@ For each query, the test records:
 
 - **Recall@3:** whether the expected evidence appears in the first three results.
 - **Precision@3:** one expected relevant event divided by the fixed cutoff of three, even when fewer than three results are returned; this keeps the smoke score comparable across queries.
-- **MRR@3:** reciprocal rank of the expected event.
+- **MRR@5:** reciprocal rank of the expected event within the first five results; a miss contributes zero.
 
 Workspace leakage is a hard failure, not a metric trade-off. The current smoke test requires Recall@3 = 1.0. Its scores should be treated as a regression signal only; the corpus is small and queries intentionally share vocabulary with the target records.
 
