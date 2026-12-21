@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/thkx/loom/kernel/api"
+	"github.com/thkx/loom/plugins/llm/keypool"
 )
 
 func TestChatParsesProviderUsageDetails(t *testing.T) {
