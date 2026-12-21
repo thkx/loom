@@ -103,7 +103,7 @@ func (s *Store) BeginChildArtifactAcceptance(ctx context.Context, workspaceID, p
 			if competingErr == nil {
 				if _, err := conn.ExecContext(ctx, `UPDATE child_artifact_acceptances SET status='conflict',updated_at=?
 					WHERE workspace_id=? AND parent_job=? AND tool_call_id=? AND task_id=? AND child_job=? AND artifact_ref=? AND target_name=? AND status='publishing'`,
-					 time.Now().UTC().UnixMilli(), workspaceID, parentJobID, toolCallID, taskID, childJobID, artifactRefID, targetName); err != nil {
+					time.Now().UTC().UnixMilli(), workspaceID, parentJobID, toolCallID, taskID, childJobID, artifactRefID, targetName); err != nil {
 					return fmt.Errorf("record competing target-name claim: %w", err)
 				}
 				acceptance.Status = "conflict"
