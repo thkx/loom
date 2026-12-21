@@ -201,6 +201,16 @@ func newChildArtifactIOWithHooks(st *sqlite.Store, workspaceID string, hooks art
 				return "", fmt.Errorf("inspect Parent target %q: %w", targetName, lstatErr)
 			}
 			if err := publishAcceptedArtifactWithHooks(ctx, root, targetName, payload, hooks); err != nil {
+				// A competing acceptance may have atomically claimed the target
+				// after our initial Lstat. If it contains different bytes, make
+				// this durable intent terminal instead of blocking Workspace purge.
+				if conflict, inspectErr := acceptedArtifactTargetConflicts(root, targetName, ref.SHA256); inspectErr != nil {
+					return "", fmt.Errorf("%v; inspect competing target: %w", err, inspectErr)
+				} else if conflict {
+					if statusErr := st.SetChildArtifactAcceptanceStatus(ctx, acceptance, "conflict"); statusErr != nil {
+						return "", fmt.Errorf("%v; record competing target conflict: %w", err, statusErr)
+					}
+				}
 				return "", err
 			}
 			if err := st.SetChildArtifactAcceptanceStatus(ctx, acceptance, "accepted"); err != nil {
@@ -308,6 +318,42 @@ func publishAcceptedArtifactWithHooks(ctx context.Context, root *os.Root, target
 	}
 	return nil
 }
+
+
+func acceptedArtifactTargetConflicts(root *os.Root, targetName, expectedSHA256 string) (bool, error) {
+	info, err := root.Lstat(targetName)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !info.Mode().IsRegular() {
+		return true, nil
+	}
+	file, err := root.Open(targetName)
+	if err != nil {
+		return false, err
+	}
+	openedInfo, statErr := file.Stat()
+	var payload []byte
+	if statErr == nil && openedInfo.Mode().IsRegular() && openedInfo.Size() <= 8<<20 &&
+		os.SameFile(info, openedInfo) {
+		payload, statErr = io.ReadAll(file)
+	} else if statErr == nil {
+		statErr = fmt.Errorf("Parent target changed while it was being inspected")
+	}
+	closeErr := file.Close()
+	if statErr != nil {
+		return false, statErr
+	}
+	if closeErr != nil {
+		return false, closeErr
+	}
+	digest := sha256.Sum256(payload)
+	return hex.EncodeToString(digest[:]) != expectedSHA256, nil
+}
+
 
 // syncArtifactDirectory persists directory-entry changes after a publication.
 // Windows does not expose a portable directory fsync through os.Root; file data
