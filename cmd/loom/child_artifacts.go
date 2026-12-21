@@ -319,7 +319,6 @@ func publishAcceptedArtifactWithHooks(ctx context.Context, root *os.Root, target
 	return nil
 }
 
-
 func acceptedArtifactTargetConflicts(root *os.Root, targetName, expectedSHA256 string) (bool, error) {
 	info, err := root.Lstat(targetName)
 	if errors.Is(err, os.ErrNotExist) {
@@ -353,7 +352,6 @@ func acceptedArtifactTargetConflicts(root *os.Root, targetName, expectedSHA256 s
 	digest := sha256.Sum256(payload)
 	return hex.EncodeToString(digest[:]) != expectedSHA256, nil
 }
-
 
 // syncArtifactDirectory persists directory-entry changes after a publication.
 // Windows does not expose a portable directory fsync through os.Root; file data
