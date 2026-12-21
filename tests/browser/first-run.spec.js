@@ -68,14 +68,18 @@ test.beforeAll(async () => {
     const isClassifier = messages.some(message =>
       message.role === "system" && String(message.content).includes("判断下面这句话属于哪一档")
     );
+    const isArtifactGoal = messages.some(message =>
+      message.role === "user" && String(message.content).includes("Artifact 浏览器交付验收")
+    );
     const isDynamicGoal = messages.some(message =>
       message.role === "user" &&
       (String(message.content).includes("动态委派验收") ||
-        String(message.content).includes("Completed prerequisite reports:"))
+        String(message.content).includes("Completed prerequisite reports:") || isArtifactGoal)
     );
-    const hasDelegationTool = (request.tools || []).some(tool =>
-      tool.function && tool.function.name === "delegate_tasks"
-    );
+    const toolNames = (request.tools || []).map(tool => tool.function && tool.function.name).filter(Boolean);
+    const hasDelegationTool = toolNames.includes("delegate_tasks");
+    const hasChildArtifactTools = toolNames.includes("write_file") && toolNames.includes("capture_artifact");
+    const lastToolCallID = messages.filter(message => message.role === "tool").at(-1)?.tool_call_id || "";
     const toolResultContent = messages
       .filter(message => message.role === "tool")
       .map(message => String(message.content))
@@ -89,6 +93,69 @@ test.beforeAll(async () => {
     let message;
     if (isClassifier) {
       message = { role: "assistant", content: isDynamicGoal ? "dynamic_plan" : "single_agent" };
+    } else if (isArtifactGoal && hasChildArtifactTools) {
+      if (lastToolCallID === "artifact-write-call") {
+        message = {
+          role: "assistant", content: "",
+          tool_calls: [{
+            id: "artifact-capture-call", type: "function",
+            function: { name: "capture_artifact", arguments: JSON.stringify({ path: "deliverable.txt" }) }
+          }]
+        };
+      } else if (lastToolCallID === "artifact-capture-call") {
+        message = { role: "assistant", content: "Child deliverable written and captured as an artifact." };
+      } else {
+        message = {
+          role: "assistant", content: "",
+          tool_calls: [{
+            id: "artifact-write-call", type: "function",
+            function: { name: "write_file", arguments: JSON.stringify({
+              path: "deliverable.txt", content: "Loom browser artifact delivery verified."
+            }) }
+          }]
+        };
+      }
+    } else if (isArtifactGoal && hasDelegationTool && hasToolResult) {
+      if (lastToolCallID === "artifact-delegate-call") {
+        message = {
+          role: "assistant", content: "",
+          tool_calls: [{
+            id: "artifact-read-call", type: "function",
+            function: { name: "read_child_artifact", arguments: JSON.stringify({ ref: "artifact-browser-e2e" }) }
+          }]
+        };
+      } else if (lastToolCallID === "artifact-read-call") {
+        message = {
+          role: "assistant", content: "",
+          tool_calls: [{
+            id: "artifact-accept-call", type: "function",
+            function: { name: "accept_child_artifact", arguments: JSON.stringify({
+              ref: "artifact-browser-e2e", target_name: "browser-deliverable.txt"
+            }) }
+          }]
+        };
+      } else if (lastToolCallID === "artifact-accept-call") {
+        message = { role: "assistant", content: "Parent accepted the Child artifact and published browser-deliverable.txt." };
+      } else {
+        message = { role: "assistant", content: "Parent received the Child artifact execution report." };
+      }
+    } else if (isArtifactGoal && hasDelegationTool && !hasToolResult) {
+      const plan = {
+        version: 1,
+        tasks: [{
+          id: "artifact-delivery",
+          agent: "coder",
+          objective: "Create deliverable.txt containing the exact requested browser artifact text, then capture it as an artifact.",
+          acceptance_criteria: ["Capture deliverable.txt as a Child artifact"]
+        }]
+      };
+      message = {
+        role: "assistant", content: "",
+        tool_calls: [{
+          id: "artifact-delegate-call", type: "function",
+          function: { name: "delegate_tasks", arguments: JSON.stringify({ plan }) }
+        }]
+      };
     } else if (isDynamicGoal && hasDelegationTool && !hasToolResult) {
       const plan = {
         version: 1,
@@ -253,4 +320,32 @@ test("dynamic delegation persists child execution and parent validates its repor
   await expect(page.getByText("Model calls")).toBeVisible();
   await expect(page.locator("body")).not.toContainText("browser-test-key-not-a-real-secret");
   expect(providerRequests).toBeGreaterThanOrEqual(9);
+});
+
+
+test("browser Parent-to-Child artifact publication and download", async ({ page }) => {
+  await page.goto(baseURL);
+  const goal = "请完成 Artifact 浏览器交付验收：动态委派 coder 子 Agent 写入并捕获交付文件，再由 Parent 接受发布。";
+  await page.locator("#task").fill(goal);
+  await page.getByRole("button", { name: "Submit goal" }).click();
+  await expect(page.getByRole("heading", { name: "Execution details" })).toBeVisible();
+
+  try {
+    await expect(page.locator("body")).toContainText("done", { timeout: 45000 });
+    await expect(page.getByRole("heading", { name: "Artifact publication records" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Download captured artifact" })).toBeVisible();
+  } catch (error) {
+    throw new Error(`${error.message}\\nWorker stderr:\\n${workerStderr}\\nProvider requests: ${providerRequests} ${JSON.stringify(providerRequestPaths)}`);
+  }
+
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("link", { name: "Download captured artifact" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("browser-deliverable.txt");
+  const downloadPath = await download.path();
+  const { readFile } = require("node:fs/promises");
+  const bytes = await readFile(downloadPath);
+  expect(bytes.toString("utf8")).toBe("Loom browser artifact delivery verified.");
+  expect(bytes.length).toBe(Buffer.byteLength("Loom browser artifact delivery verified."));
+  await expect(page.locator("body")).toContainText("Parent accepted the Child artifact");
 });
