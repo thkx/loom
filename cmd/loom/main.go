@@ -1125,6 +1125,7 @@ func cmdWorker(args []string) {
 	poll := fs.Duration("poll", 250*time.Millisecond, "队列轮询间隔")
 	jobTimeout := fs.Duration("job-timeout", 30*time.Minute, "单个 Job 的协作式取消期限；0 表示不限时")
 	submitAddr := fs.String("submit", "127.0.0.1:8788", "本机任务提交 API 地址；空字符串关闭")
+	ctlAddr := fs.String("ctl", "", "可选：开启本机控制 API，用于运行期 Steer 和人工审批")
 	noLinUCB := fs.Bool("no-linucb", false, "关闭 LinUCB 模型路由学习")
 	sandboxMode := fs.String("sandbox", "local", "工具执行隔离模式")
 	sandboxImage := fs.String("image", "", "Docker/Podman 沙箱镜像")
@@ -1149,8 +1150,13 @@ func cmdWorker(args []string) {
 	defer queueStore.Close()
 
 	sandbox := sandboxOpts{Mode: *sandboxMode, Image: *sandboxImage, Network: "none"}
-	app, _, _, closeApp := buildApp(*dbPath, root, 0, nil, nil, *noLinUCB, sandbox, false)
+	app, approver, asker, closeApp := buildApp(*dbPath, root, 0, nil, nil, *noLinUCB, sandbox, false)
 	defer closeApp()
+	if strings.TrimSpace(*ctlAddr) != "" {
+		if err := configureControlServer(app, approver, asker, *ctlAddr); err != nil {
+			fatal(fmt.Errorf("启动本机控制 API 失败: %w", err))
+		}
+	}
 	settingsPath, err := modelconfig.DefaultPath()
 	if err != nil {
 		fatal(fmt.Errorf("解析本地模型配置路径失败: %w", err))
