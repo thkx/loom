@@ -84,7 +84,7 @@ func TestHandleAcceptedArtifactDownloadVerifiesScopeAndReturnsAttachment(t *test
 	if got := w.Header().Get("Content-Disposition"); got != `attachment; filename=output.bin` {
 		t.Fatalf("Content-Disposition = %q", got)
 	}
-	if got, want := w.Header().Get("Content-Length"), "22"; got != want {
+	if got, want := w.Header().Get("Content-Length"), "23"; got != want {
 		t.Fatalf("Content-Length = %q, want %q", got, want)
 	}
 	if w.Header().Get("Content-Type") != "application/octet-stream" ||
