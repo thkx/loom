@@ -344,7 +344,7 @@ func cmdArtifactAuditAcceptances(args []string) error {
 	}
 	fmt.Fprintln(os.Stdout, string(out))
 	if len(conflicts) > 0 {
-		fmt.Fprintf(os.Stderr, "发现 %d 组历史目标名冲突；此命令只报告，不会自动修改 Ledger 或文件。\\n", len(conflicts))
+		fmt.Fprintf(os.Stderr, "发现 %d 组历史目标名冲突；此命令只报告，不会自动修改 Ledger 或文件。\n", len(conflicts))
 	}
 	return nil
 }
