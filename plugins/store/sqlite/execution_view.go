@@ -184,4 +184,42 @@ func (s *Store) ExecutionDelegations(_ context.Context, parentJobID string) ([]e
 	return invocations, nil
 }
 
+// ExecutionAcceptedArtifacts returns publication records for this Parent Job.
+// The record is historical: accepted means publication succeeded at that time,
+// not that the destination still exists or has not since changed.
+func (s *Store) ExecutionAcceptedArtifacts(ctx context.Context, parentJobID string) ([]executionview.AcceptedArtifact, error) {
+	if ctx == nil {
+		return nil, fmt.Errorf("accepted artifact query context is required")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT a.tool_call_id,a.task_id,a.child_job,a.artifact_ref,
+		a.artifact_sha256,a.target_name,a.size,a.status,a.created_at
+		FROM child_artifact_acceptances a
+		JOIN jobs p ON p.id=a.parent_job AND p.workspace_id=a.workspace_id
+		WHERE a.parent_job=?
+		ORDER BY a.created_at,a.tool_call_id,a.task_id,a.target_name`, parentJobID)
+	if err != nil {
+		return nil, fmt.Errorf("query accepted artifact publication records: %w", err)
+	}
+	defer rows.Close()
+	var out []executionview.AcceptedArtifact
+	for rows.Next() {
+		var item executionview.AcceptedArtifact
+		var createdAt int64
+		if err := rows.Scan(&item.ToolCallID,&item.TaskID,&item.ChildJobID,&item.ArtifactRef,
+			&item.SHA256,&item.TargetName,&item.Size,&item.Status,&createdAt); err != nil {
+			return nil, fmt.Errorf("scan accepted artifact publication record: %w", err)
+		}
+		item.CreatedAt = time.UnixMilli(createdAt).UTC()
+		out = append(out,item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate accepted artifact publication records: %w", err)
+	}
+	return out,nil
+}
+
 var _ executionview.Store = (*Store)(nil)
+var _ executionview.AcceptedArtifactStore = (*Store)(nil)
