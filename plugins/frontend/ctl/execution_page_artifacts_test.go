@@ -27,7 +27,7 @@ func TestExecutionPageRendersAcceptedArtifactLedgerAsHistoricalEvidence(t *testi
 	for _, want := range []string{
 		"Artifact publication records", "dist/&lt;app&gt;.tar.gz", "accepted", "child-1", "Download captured artifact",
 		"task-1", "128 bytes", strings.Repeat("a", 64),
-		"do not guarantee the destination file is still present or unchanged",
+		"These records track publication attempts", "An accepted record means publication succeeded at the recorded time", "do not guarantee the destination file is still present or unchanged",
 	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("accepted artifact detail %q missing: %s", want, got)
