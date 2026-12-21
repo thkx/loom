@@ -81,6 +81,7 @@ func (s *Server) Serve(listener net.Listener) error {
 	mux.HandleFunc("/answer", s.handleAnswer)
 	mux.HandleFunc("/execution", s.handleExecutionView)
 	mux.HandleFunc("/ui/execution", s.handleExecutionPage)
+	mux.HandleFunc("/artifact/download", s.handleAcceptedArtifactDownload)
 	mux.HandleFunc("/reconcile", s.handleReconciliation)
 	return http.Serve(listener, localRequestGuard(mux))
 }
