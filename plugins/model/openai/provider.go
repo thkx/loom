@@ -16,7 +16,10 @@ import (
 	"github.com/thkx/loom/plugins/llm/keypool"
 )
 
-const maxProviderResponseBytes = 32 << 20
+const (
+	maxProviderResponseBytes = 32 << 20
+	maxProviderRequestDuration = 10 * time.Minute
+)
 
 type Provider struct {
 	BaseURL string
@@ -26,7 +29,7 @@ type Provider struct {
 func New(baseURL string) *Provider {
 	return &Provider{
 		BaseURL: strings.TrimRight(baseURL, "/"),
-		Client: &http.Client{Transport: &http.Transport{
+		Client: &http.Client{Timeout: maxProviderRequestDuration, Transport: &http.Transport{
 			Proxy:                 http.ProxyFromEnvironment,
 			ResponseHeaderTimeout: 90 * time.Second,
 			IdleConnTimeout:       90 * time.Second,
