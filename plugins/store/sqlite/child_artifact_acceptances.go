@@ -157,3 +157,78 @@ func (s *Store) SetChildArtifactAcceptanceStatus(ctx context.Context, a ChildArt
 		return fmt.Errorf("artifact acceptance is already terminal with status %q", current)
 	})
 }
+
+// ChildArtifactAcceptanceConflict is a historical group of multiple active
+// claims for one Parent workspace target. It is diagnostic only; callers must
+// not infer which record owns the filesystem entry.
+type ChildArtifactAcceptanceConflict struct {
+	WorkspaceID string
+	ParentJobID string
+	TargetName  string
+	Acceptances []ChildArtifactAcceptance
+}
+
+// FindChildArtifactAcceptanceConflicts reports duplicate publishing/accepted
+// target claims for one workspace. It is read-only and does not reconcile rows.
+func (s *Store) FindChildArtifactAcceptanceConflicts(ctx context.Context, workspaceID string) ([]ChildArtifactAcceptanceConflict, error) {
+	if ctx == nil {
+		return nil, errors.New("artifact acceptance audit context is required")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(workspaceID) == "" {
+		return nil, errors.New("workspace ID is required for artifact acceptance audit")
+	}
+	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, fmt.Errorf("begin artifact acceptance audit: %w", err)
+	}
+	defer tx.Rollback()
+
+	rows, err := tx.QueryContext(ctx, `WITH active AS (
+		SELECT workspace_id,parent_job,tool_call_id,task_id,child_job,artifact_ref,
+			artifact_sha256,target_name,size,status,created_at,updated_at,
+			COUNT(*) OVER (PARTITION BY workspace_id,parent_job,target_name) AS claim_count
+		FROM child_artifact_acceptances
+		WHERE workspace_id=? AND status IN ('publishing','accepted')
+	)
+	SELECT workspace_id,parent_job,tool_call_id,task_id,child_job,artifact_ref,
+		artifact_sha256,target_name,size,status,created_at,updated_at
+	FROM active WHERE claim_count > 1
+	ORDER BY parent_job,target_name,created_at,artifact_ref`, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("query artifact acceptance conflicts: %w", err)
+	}
+	defer rows.Close()
+
+	var conflicts []ChildArtifactAcceptanceConflict
+	for rows.Next() {
+		var a ChildArtifactAcceptance
+		if err := rows.Scan(
+			&a.WorkspaceID, &a.ParentJobID, &a.ToolCallID, &a.TaskID, &a.ChildJobID,
+			&a.ArtifactRefID, &a.ArtifactSHA256, &a.TargetName, &a.Size, &a.Status,
+			&a.CreatedAt, &a.UpdatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("scan artifact acceptance conflict: %w", err)
+		}
+		last := len(conflicts) - 1
+		if last < 0 || conflicts[last].ParentJobID != a.ParentJobID || conflicts[last].TargetName != a.TargetName {
+			conflicts = append(conflicts, ChildArtifactAcceptanceConflict{
+				WorkspaceID: a.WorkspaceID, ParentJobID: a.ParentJobID, TargetName: a.TargetName,
+			})
+			last++
+		}
+		conflicts[last].Acceptances = append(conflicts[last].Acceptances, a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate artifact acceptance conflicts: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("finish artifact acceptance audit: %w", err)
+	}
+	return conflicts, nil
+}
