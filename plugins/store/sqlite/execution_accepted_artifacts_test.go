@@ -35,7 +35,7 @@ func TestExecutionAcceptedArtifactsListsOnlyParentPublicationRecords(t *testing.
 	}
 	for _, row := range []struct {
 		parent, workspace, status, target string
-		created int64
+		created                           int64
 	}{
 		{"parent-1", "workspace-1", "accepted", "dist/app.tar.gz", 10},
 		{"parent-1", "workspace-1", "conflict", "dist/other.tar.gz", 11},
@@ -43,10 +43,12 @@ func TestExecutionAcceptedArtifactsListsOnlyParentPublicationRecords(t *testing.
 		if _, err := store.DB.Exec(`INSERT INTO child_artifact_acceptances(
 			workspace_id,parent_job,tool_call_id,task_id,child_job,artifact_ref,artifact_sha256,target_name,size,status,created_at,updated_at
 		) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
-			row.workspace,row.parent,"call-1","task-1","child-1","ref-"+row.target,strings.Repeat("a",64),row.target,42,row.status,row.created,row.created); err != nil {
+			row.workspace, row.parent, "call-1", "task-1", "child-1", "ref-"+row.target,
+			strings.Repeat("a", 64), row.target, 42, row.status, row.created, row.created); err != nil {
 			t.Fatal(err)
 		}
 	}
+
 	items, err := store.ExecutionAcceptedArtifacts(context.Background(), "parent-1")
 	if err != nil {
 		t.Fatal(err)
@@ -55,7 +57,8 @@ func TestExecutionAcceptedArtifactsListsOnlyParentPublicationRecords(t *testing.
 		t.Fatalf("expected both accepted and conflict records, got %#v", items)
 	}
 	if items[0].Status != "accepted" || items[0].TargetName != "dist/app.tar.gz" ||
-		items[0].ChildJobID != "child-1" || items[0].Size != 42 || items[0].SHA256 != strings.Repeat("a",64) {
+		items[0].ChildJobID != "child-1" || items[0].Size != 42 ||
+		items[0].SHA256 != strings.Repeat("a", 64) {
 		t.Fatalf("unexpected first publication record: %#v", items[0])
 	}
 	if items[1].Status != "conflict" || items[1].TargetName != "dist/other.tar.gz" {
