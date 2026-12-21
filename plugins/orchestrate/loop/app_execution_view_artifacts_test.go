@@ -26,7 +26,7 @@ func TestAppExecutionViewIncludesAcceptedArtifactLedger(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := store.DB.Exec(`INSERT INTO delegation_tasks(parent_job,tool_call_id,task_id,ordinal,child_job,task_json,status,created_at,updated_at)
-		VALUES('parent','call-1','task-1',0,'child','{"id":"task-1","agent":"builder","objective":"build"}','completed',1,1)`); err != nil {
+		VALUES('parent','call-1','task-1',0,'child','{"id":"task-1","agent":"builder","objective":"build"}','planned',1,1)`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.DB.Exec(`INSERT INTO child_artifact_acceptances(
