@@ -174,6 +174,21 @@ func (w *Worker) Run(ctx context.Context) error {
 		}
 		defer cancel()
 		runErr := runner(runContext, job, lease)
+		if errors.Is(runContext.Err(), context.DeadlineExceeded) {
+			// A deadline is a failed execution even when a provider normalizes
+			// its cancellation error to context.Canceled or returns nil. Recovery
+			// attempts need the same guarantee as newly claimed Jobs.
+			_, failErr := w.Store.FailRunningJob(job.ID, "worker job timed out")
+			if failErr != nil {
+				signalFatal(fmt.Errorf("persist worker timeout for Job %s: %w", job.ID, failErr))
+				return
+			}
+			if runErr == nil {
+				runErr = context.DeadlineExceeded
+			}
+			deferredReport = fmt.Errorf("execute Job %s: %w", job.ID, runErr)
+			return
+		}
 		if !manageFailure {
 			if runErr != nil {
 				// A failed recovery attempt must not remain claimed/running and
