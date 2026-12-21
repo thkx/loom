@@ -89,6 +89,28 @@ func (s *Store) BeginChildArtifactAcceptance(ctx context.Context, workspaceID, p
 		if acceptance.ArtifactSHA256 != sha256 || acceptance.Size != size {
 			return errors.New("acceptance identity already exists with different content metadata")
 		}
+		// Claim a target name across distinct Child artifacts in the same
+		// Parent workspace. BEGIN IMMEDIATE serializes this check with every
+		// competing intent, so equal payload digests cannot hide ownership
+		// conflicts and no contender can remain publishing behind a winner.
+		if acceptance.Status == "publishing" {
+			var competingRef string
+			competingErr := conn.QueryRowContext(ctx, `SELECT artifact_ref FROM child_artifact_acceptances
+				WHERE workspace_id=? AND parent_job=? AND target_name=? AND status IN ('publishing','accepted')
+					AND NOT (tool_call_id=? AND task_id=? AND child_job=? AND artifact_ref=?)
+				ORDER BY created_at,artifact_ref LIMIT 1`,
+				workspaceID, parentJobID, targetName, toolCallID, taskID, childJobID, artifactRefID).Scan(&competingRef)
+			if competingErr == nil {
+				if _, err := conn.ExecContext(ctx, `UPDATE child_artifact_acceptances SET status='conflict',updated_at=?
+					WHERE workspace_id=? AND parent_job=? AND tool_call_id=? AND task_id=? AND child_job=? AND artifact_ref=? AND target_name=? AND status='publishing'`,
+					 time.Now().UTC().UnixMilli(), workspaceID, parentJobID, toolCallID, taskID, childJobID, artifactRefID, targetName); err != nil {
+					return fmt.Errorf("record competing target-name claim: %w", err)
+				}
+				acceptance.Status = "conflict"
+			} else if !errors.Is(competingErr, sql.ErrNoRows) {
+				return fmt.Errorf("check competing target-name claim: %w", competingErr)
+			}
+		}
 		return nil
 	})
 	if err != nil {
