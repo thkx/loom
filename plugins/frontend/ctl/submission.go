@@ -78,6 +78,7 @@ func (s *SubmissionServer) Serve(listener net.Listener) error {
 	ui := &Server{App: s.App}
 	mux.HandleFunc("/ui/jobs", ui.handleJobsPage)
 	mux.HandleFunc("/ui/execution", ui.handleExecutionPage)
+	mux.HandleFunc("/artifact/download", ui.handleAcceptedArtifactDownload)
 	return http.Serve(listener, localRequestGuard(mux))
 }
 
