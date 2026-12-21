@@ -152,14 +152,19 @@ X-Evil: yes`, ".", ".."} {
 
 func TestHandleAcceptedArtifactDownloadRejectsOversizedLedgerRecord(t *testing.T) {
 	server, store, refID, _ := acceptedArtifactDownloadFixture(t)
-	if _, err := store.DB.Exec(
-		"UPDATE child_artifact_acceptances SET size=? WHERE artifact_ref=?",
+	if _, err := store.DB.Exec(`INSERT INTO child_artifact_acceptances(
+		workspace_id,parent_job,tool_call_id,task_id,child_job,artifact_ref,artifact_sha256,target_name,size,status,created_at,updated_at
+	) SELECT workspace_id,parent_job,tool_call_id,task_id,child_job,artifact_ref,artifact_sha256,
+		'dist/oversized.bin',?,'accepted',created_at,updated_at
+	FROM child_artifact_acceptances WHERE artifact_ref=?`,
 		maxAcceptedArtifactDownloadBytes+1, refID,
 	); err != nil {
 		t.Fatal(err)
 	}
+	query := validArtifactDownloadQuery(refID)
+	query.Set("target", "dist/oversized.bin")
 	w := httptest.NewRecorder()
-	server.handleAcceptedArtifactDownload(w, artifactDownloadRequest(validArtifactDownloadQuery(refID)))
+	server.handleAcceptedArtifactDownload(w, artifactDownloadRequest(query))
 	if w.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("oversized accepted artifact returned %d, want 413: %s", w.Code, w.Body.String())
 	}
