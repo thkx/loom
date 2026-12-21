@@ -178,10 +178,26 @@ func (w *Worker) Run(ctx context.Context) error {
 			// A deadline is a failed execution even when a provider normalizes
 			// its cancellation error to context.Canceled or returns nil. Recovery
 			// attempts need the same guarantee as newly claimed Jobs.
-			_, failErr := w.Store.FailRunningJob(job.ID, "worker job timed out")
+			updated, failErr := w.Store.FailRunningJob(job.ID, "worker job timed out")
 			if failErr != nil {
 				signalFatal(fmt.Errorf("persist worker timeout for Job %s: %w", job.ID, failErr))
 				return
+			}
+			if !updated {
+				// The runner may have committed a successful terminal state at the
+				// deadline boundary. Do not report a timeout for work already done.
+				if reader, ok := w.Store.(interface {
+					JobStatus(string) (string, error)
+				}); ok {
+					status, statusErr := reader.JobStatus(job.ID)
+					if statusErr != nil {
+						signalFatal(fmt.Errorf("inspect Job %s after timeout finalization: %w", job.ID, statusErr))
+						return
+					}
+					if status == "done" {
+						return
+					}
+				}
 			}
 			if runErr == nil {
 				runErr = context.DeadlineExceeded
