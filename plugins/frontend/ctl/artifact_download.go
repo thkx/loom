@@ -5,6 +5,7 @@ import (
 	"mime"
 	"net/http"
 	"path"
+	"strconv"
 	"strings"
 
 	"github.com/thkx/loom/plugins/orchestrate/executionview"
@@ -121,7 +122,7 @@ func (s *Server) handleAcceptedArtifactDownload(w http.ResponseWriter, r *http.R
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", disposition)
-	w.Header().Set("Content-Length", strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(disposition), "never")))
+	w.Header().Set("Content-Length", strconv.FormatInt(int64(len(payload)), 10))
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(http.StatusOK)
