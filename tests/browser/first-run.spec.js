@@ -426,8 +426,20 @@ test("browser Parent-to-Child artifact publication and download", async ({ page 
       throw new Error(`${error.message}\\nWorker stderr:\\n${workerStderr}\\nProvider requests: ${providerRequests} ${JSON.stringify(providerRequestPaths)}`);
     }
 
+    const downloadLink = page.getByRole("link", { name: "Download captured artifact" });
+    const downloadURL = await downloadLink.getAttribute("href");
+    const responsePromise = page.waitForResponse(response =>
+      response.url().includes("/artifact/download") && response.request().method() === "GET"
+    );
     const downloadPromise = page.waitForEvent("download");
-    await page.getByRole("link", { name: "Download captured artifact" }).click();
+    await downloadLink.click();
+    const response = await responsePromise;
+    const responseBody = await response.body();
+    const responseHeaders = response.headers();
+    expect(response.status(), `artifact download failed: ${response.status()} ${response.statusText()} URL=${response.url()} body=${responseBody.toString("utf8")} link=${downloadURL}`).toBe(200);
+    expect(responseHeaders["content-disposition"]).toContain("browser-deliverable.txt");
+    expect(responseHeaders["content-length"]).toBe(String(Buffer.byteLength("Loom browser artifact delivery verified.")));
+    expect(responseBody.toString("utf8")).toBe("Loom browser artifact delivery verified.");
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toBe("browser-deliverable.txt");
     const downloadPath = await download.path();
