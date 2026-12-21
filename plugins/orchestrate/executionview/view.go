@@ -180,7 +180,7 @@ type View struct {
 	UnresolvedAttempts []UnresolvedToolAttempt `json:"unresolved_tool_attempts,omitempty"`
 	Delegations        []Delegation            `json:"delegations"`
 	AcceptedArtifacts  []AcceptedArtifact      `json:"accepted_artifacts,omitempty"`
-	IntegrityIssues    []string                `json:"integrity_issues,omitempty`
+	IntegrityIssues    []string                `json:"integrity_issues,omitempty"`
 }
 
 // Builder has no write-capable dependencies.
