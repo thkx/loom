@@ -149,3 +149,18 @@ X-Evil: yes`, ".", ".."} {
 		}
 	}
 }
+
+func TestHandleAcceptedArtifactDownloadRejectsOversizedLedgerRecord(t *testing.T) {
+	server, store, refID, _ := acceptedArtifactDownloadFixture(t)
+	if _, err := store.DB.Exec(
+		"UPDATE child_artifact_acceptances SET size=? WHERE artifact_ref=?",
+		maxAcceptedArtifactDownloadBytes+1, refID,
+	); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	server.handleAcceptedArtifactDownload(w, artifactDownloadRequest(validArtifactDownloadQuery(refID)))
+	if w.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized accepted artifact returned %d, want 413: %s", w.Code, w.Body.String())
+	}
+}
