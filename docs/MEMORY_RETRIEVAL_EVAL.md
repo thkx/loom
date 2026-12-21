@@ -8,7 +8,7 @@ The current SQLite FTS5/trigram implementation has deterministic regression cove
 2. **Lexical effectiveness:** does the current query formulation retrieve the expected source events and rank them near the top?
 3. **Semantic effectiveness:** can natural task descriptions retrieve evidence when they do not reuse the source's exact vocabulary?
 
-The automated test `plugins/store/sqlite/memory_retrieval_eval_test.go` is a small, deterministic task-derived smoke set. It exercises real Loom engineering topics (unknown tool outcomes, DAG resume, redacted projections, WAL recovery, terminal job persistence, index rebuild, workspace isolation, and RAW-RAG provenance), with an unrelated decoy and a duplicate relevant topic in another workspace. It is deliberately not described as a benchmark over private production history.
+The automated test `plugins/store/sqlite/memory_retrieval_eval_test.go` is a small, deterministic task-derived smoke set. It exercises real Loom engineering topics (unknown tool outcomes, DAG resume, redacted projections, WAL recovery, terminal job persistence, index rebuild, workspace isolation, and RAW-RAG provenance), with an unrelated decoy and a duplicate relevant topic in another workspace. It is deliberately not described as a benchmark over private production history. It logs aggregate Precision@3/5, Recall@1/3/5, MRR@5, and empty-result rate; only Recall@3 and workspace isolation are hard assertions.
 
 ## Metrics
 
