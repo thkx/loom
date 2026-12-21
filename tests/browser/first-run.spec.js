@@ -93,7 +93,7 @@ test.beforeAll(async () => {
     let message;
     if (isClassifier) {
       message = { role: "assistant", content: isDynamicGoal ? "dynamic_plan" : "single_agent" };
-    } else if (isArtifactGoal && hasChildArtifactTools) {
+    } else if (hasChildArtifactTools) {
       if (lastToolCallID === "artifact-write-call") {
         message = {
           role: "assistant", content: "",
