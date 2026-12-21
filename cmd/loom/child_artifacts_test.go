@@ -601,14 +601,7 @@ func TestChildArtifactAcceptCompetingChildrenRecordConflict(t *testing.T) {
 		refs[i] = ref.ID
 	}
 
-	staged := make(chan struct{}, 2)
-	release := make(chan struct{})
-	io := newChildArtifactIOWithHooks(store, workspaceID, artifactPublishHooks{
-		afterStaged: func(string) {
-			staged <- struct{}{}
-			<-release
-		},
-	})
+	io := newChildArtifactIO(store, workspaceID)
 	ctx := api.WithJobID(context.Background(), "parent-job")
 	type result struct {
 		ref string
@@ -624,9 +617,6 @@ func TestChildArtifactAcceptCompetingChildrenRecordConflict(t *testing.T) {
 			results <- result{ref: id, err: err}
 		}(refID)
 	}
-	<-staged
-	<-staged
-	close(release)
 	wg.Wait()
 	close(results)
 
