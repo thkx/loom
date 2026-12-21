@@ -3,6 +3,7 @@ package router
 import (
 	"context"
 	"errors"
+	"net/http"
 	"testing"
 
 	"github.com/thkx/loom/kernel/api"
@@ -89,6 +90,25 @@ func TestDoRetriesRetryableKeyErrorsUpToThreeAttempts(t *testing.T) {
 	}
 	if attempts != 3 {
 		t.Errorf("expected 3 attempts (one key, retried up to 3 times), got %d", attempts)
+	}
+}
+
+func TestDoDoesNotReuseUnauthorizedOrExhaustedQuotaKey(t *testing.T) {
+	for _, status := range []int{401, 402} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			attempts := 0
+			r := newTestRouter(t, func(ctx context.Context, key, model string, req api.Request) (*api.Response, error) {
+				attempts++
+				return nil, &keypool.RetryableError{Status: status, Err: errors.New("key unavailable")}
+			})
+			_, err := r.Do(context.Background(), api.Request{Route: "default"})
+			if err == nil {
+				t.Fatal("expected provider error")
+			}
+			if attempts != 1 {
+				t.Fatalf("provider attempts = %d, want 1 for status %d", attempts, status)
+			}
+		})
 	}
 }
 
