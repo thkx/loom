@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/thkx/loom/plugins/orchestrate/delegation"
@@ -82,5 +83,76 @@ func TestChildArtifactAcceptanceStatusCannotMoveBetweenTerminalStates(t *testing
 	}
 	if err := store.SetChildArtifactAcceptanceStatus(context.Background(), a, "accepted"); err == nil {
 		t.Fatal("conflict state was changed to accepted")
+	}
+}
+
+func TestBeginChildArtifactAcceptanceConcurrentCallsShareOneDurableIdentity(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "acceptance-concurrent.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.JobStart("parent", "parent task", "workspace", "/workspace/parent"); err != nil {
+		t.Fatal(err)
+	}
+	plan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{{
+		ID: "deliver", Agent: "worker", Objective: "deliver",
+	}}}
+	if _, err := store.CreateDelegationPlan("parent", "call", plan, map[string]string{"deliver": "child"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := store.EnsureDelegatedJob("parent", "call", "deliver"); err != nil {
+		t.Fatal(err)
+	}
+
+	type result struct {
+		acceptance ChildArtifactAcceptance
+		created    bool
+		err        error
+	}
+	const workers = 12
+	start := make(chan struct{})
+	results := make(chan result, workers)
+	var wg sync.WaitGroup
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			a, created, err := store.BeginChildArtifactAcceptance(
+				context.Background(), "workspace", "parent", "child", "ref",
+				"0123456789012345678901234567890123456789012345678901234567890123",
+				"result.txt", 12,
+			)
+			results <- result{acceptance: a, created: created, err: err}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(results)
+
+	createdCount := 0
+	for got := range results {
+		if got.err != nil {
+			t.Fatalf("concurrent BeginChildArtifactAcceptance: %v", got.err)
+		}
+		if got.created {
+			createdCount++
+		}
+		if got.acceptance.Status != "publishing" ||
+			got.acceptance.ToolCallID != "call" ||
+			got.acceptance.TaskID != "deliver" {
+			t.Fatalf("concurrent acceptance identity = %+v", got.acceptance)
+		}
+	}
+	if createdCount != 1 {
+		t.Fatalf("durable acceptance rows created = %d, want exactly one", createdCount)
+	}
+	var rows int
+	if err := store.DB.QueryRow("SELECT COUNT(*) FROM child_artifact_acceptances").Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 1 {
+		t.Fatalf("persisted acceptance rows = %d, want 1", rows)
 	}
 }
