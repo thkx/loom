@@ -3,6 +3,7 @@ package openai
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -166,5 +167,69 @@ func TestChatPreservesToolCallingWireContract(t *testing.T) {
 	}
 	if !got.Usage.TokenUsageAvailable || got.Usage.Prompt != 12 || got.Usage.Completion != 5 {
 		t.Fatalf("tool response usage = %+v", got.Usage)
+	}
+}
+
+
+func TestChatClassifiesHTTPFailures(t *testing.T) {
+	tests := []struct {
+		status       int
+		retryable    bool
+	}{
+		{status: http.StatusBadRequest, retryable: false},
+		{status: http.StatusNotFound, retryable: false},
+		{status: http.StatusUnauthorized, retryable: true},
+		{status: http.StatusPaymentRequired, retryable: true},
+		{status: http.StatusTooManyRequests, retryable: true},
+		{status: http.StatusInternalServerError, retryable: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(http.StatusText(tt.status), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				http.Error(w, "provider failure", tt.status)
+			}))
+			defer server.Close()
+
+			provider := New(server.URL)
+			provider.Client = server.Client()
+			_, err := provider.Chat(context.Background(), "test-key", "test-model", api.Request{})
+			if err == nil {
+				t.Fatal("Chat() error = nil, want HTTP error")
+			}
+			var retryable *keypool.RetryableError
+			gotRetryable := errors.As(err, &retryable)
+			if gotRetryable != tt.retryable {
+				t.Fatalf("RetryableError = %v, want %v (err: %v)", gotRetryable, tt.retryable, err)
+			}
+			if tt.retryable && retryable.Status != tt.status {
+				t.Errorf("retryable status = %d, want %d", retryable.Status, tt.status)
+			}
+		})
+	}
+}
+
+func TestChatReturnsContextCancellation(t *testing.T) {
+	started := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+
+	provider := New(server.URL)
+	provider.Client = server.Client()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, err := provider.Chat(ctx, "test-key", "test-model", api.Request{})
+		done <- err
+	}()
+
+	<-started
+	cancel()
+	err := <-done
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("Chat() error = %v, want context.Canceled", err)
 	}
 }
