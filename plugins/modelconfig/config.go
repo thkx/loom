@@ -27,6 +27,7 @@ type Config struct {
 	BaseURL  string `json:"base_url"`
 	APIKey   string `json:"api_key"`
 	Model    string  `json:"model"`
+	PriceSet bool `json:"price_set,omitempty"`
 	PriceConfigured bool    `json:"price_configured,omitempty"`
 	InputPricePerMillion  float64 `json:"input_price_per_million,omitempty"`
 	OutputPricePerMillion float64 `json:"output_price_per_million,omitempty"`
@@ -48,17 +49,17 @@ func Defaults() Config {
 }
 
 func (c Config) Public() PublicConfig {
+	input, output, known := c.UnitPrices()
 	return PublicConfig{
 		Provider: c.Provider, BaseURL: c.BaseURL, Model: c.Model,
 		Configured: strings.TrimSpace(c.APIKey) != "",
-		PriceConfigured: c.PriceConfigured || c.Model == DefaultModel,
-		InputPricePerMillion: func() float64 { if c.PriceConfigured { return c.InputPricePerMillion }; if c.Model == DefaultModel { return 0.15 }; return 0 }(),
-		OutputPricePerMillion: func() float64 { if c.PriceConfigured { return c.OutputPricePerMillion }; if c.Model == DefaultModel { return 0.6 }; return 0 }(),
+		PriceConfigured: known, InputPricePerMillion: input, OutputPricePerMillion: output,
 	}
 }
 
 func (c Config) UnitPrices() (input, output float64, known bool) {
 	if c.PriceConfigured { return c.InputPricePerMillion, c.OutputPricePerMillion, true }
+	if c.PriceSet { return 0, 0, false }
 	// Preserve the historical default rate only for the historical default model.
 	// Custom model IDs from older config files have unknown pricing, not a free rate.
 	if c.Model == DefaultModel { return 0.15, 0.6, true }
