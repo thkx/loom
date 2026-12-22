@@ -174,3 +174,14 @@ func (s *Store) TokenBudget(ctx context.Context, name string) (TokenBudgetSnapsh
 	err = s.DB.QueryRowContext(ctx, `SELECT COALESCE(SUM(reserved_tokens),0),COALESCE(SUM(CASE WHEN status='unknown' THEN reserved_tokens ELSE 0 END),0) FROM token_budget_reservations WHERE account=? AND status IN ('reserved','unknown')`, name).Scan(&out.Reserved, &out.Unknown)
 	return out, err
 }
+ 
+// RemainingTokenBudget returns capacity after committed usage and all active
+// reservations. The router reserves this entire amount for strict first-version
+// enforcement because prompt-token estimates are not a hard upper bound.
+func (s *Store) RemainingTokenBudget(ctx context.Context, name string) (int64, error) {
+	snapshot, err := s.TokenBudget(ctx, name)
+	if err != nil {
+		return 0, err
+	}
+	return snapshot.Remaining(), nil
+}
