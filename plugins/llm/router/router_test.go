@@ -464,9 +464,9 @@ func TestDoRecordsUnknownCostWithoutConfiguredPrice(t *testing.T) {
 
 type memoryTokenBudget struct {
 	remaining    int64
-	reserved    map[string]int64
-	settled     map[string]int64
-	unknown     map[string]bool
+	reserved     map[string]int64
+	settled      map[string]int64
+	unknown      map[string]bool
 	reserveCalls int
 }
 
