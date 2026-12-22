@@ -97,7 +97,6 @@ func TestLoadRejectsUnknownFieldsAndTrailingJSON(t *testing.T) {
 	}
 }
 
-
 func TestUnitPricesDistinguishesLegacyDefaultCustomAndExplicitFree(t *testing.T) {
 	legacyDefault := Defaults()
 	if in, out, known := legacyDefault.UnitPrices(); !known || in != 0.15 || out != 0.6 {
