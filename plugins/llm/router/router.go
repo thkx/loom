@@ -499,7 +499,7 @@ func (r *Router) callModel(ctx context.Context, alias, model string, chat ChatFu
 			}
 			prompt, completion := int64(resp.Usage.Prompt), int64(resp.Usage.Completion)
 			if prompt < 0 || completion < 0 || prompt > math.MaxInt64-completion {
-				if settleErr := r.TokenBudgetStore.SettleTokenBudget(ctx, reservationID, nil); settleErr != nil {
+				if settleErr := markTokenReservationUnknown(ctx, r.TokenBudgetStore, reservationID); settleErr != nil {
 					return nil, fmt.Errorf("provider returned invalid token usage; mark reservation unknown: %w", settleErr)
 				}
 				return nil, fmt.Errorf("provider returned invalid or overflowing token usage; reservation retained as unknown")
