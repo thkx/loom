@@ -13,7 +13,7 @@ func TestRecordUsagePersistsOneConsistentTimestampAndEstimateFlag(t *testing.T) 
 	}
 	defer store.DB.Close()
 
-	if err := store.RecordUsage("job-1", "coder", "default", "model-a", 12, 7, 0.25, true); err != nil {
+	if err := store.RecordUsage("job-1", "coder", "default", "model-a", 12, 7, 0.25, true, true); err != nil {
 		t.Fatalf("RecordUsage failed: %v", err)
 	}
 
@@ -46,7 +46,7 @@ func TestRecordUsageReturnsDatabaseErrors(t *testing.T) {
 	if err := store.DB.Close(); err != nil {
 		t.Fatalf("close database: %v", err)
 	}
-	if err := store.RecordUsage("job-1", "coder", "default", "model-a", 1, 1, 0.01, false); err == nil {
+	if err := store.RecordUsage("job-1", "coder", "default", "model-a", 1, 1, 0.01, false, false); err == nil {
 		t.Fatal("expected RecordUsage to report the closed database error")
 	}
 }
@@ -67,7 +67,7 @@ func TestJobUsageCostSumsOnlyTheRequestedJob(t *testing.T) {
 		{job: "child-a", cost: 0.15},
 		{job: "child-b", cost: 0.40},
 	} {
-		if err := store.RecordUsage(row.job, "agent", "default", "model", 1, 1, row.cost, false); err != nil {
+		if err := store.RecordUsage(row.job, "agent", "default", "model", 1, 1, row.cost, true, false); err != nil {
 			t.Fatalf("RecordUsage(%s) failed: %v", row.job, err)
 		}
 	}
