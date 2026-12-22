@@ -185,7 +185,7 @@ func (s *Store) RemainingTokenBudget(ctx context.Context, name string) (int64, e
 	}
 	return snapshot.Remaining(), nil
 }
- 
+
 // EnsureTokenBudget creates an account only when it does not exist. Startup
 // uses this to establish a default without overwriting an operator-adjusted limit.
 func (s *Store) EnsureTokenBudget(ctx context.Context, name string, limit int64) error {
