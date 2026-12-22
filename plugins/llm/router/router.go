@@ -55,6 +55,7 @@ type UsageRecord struct {
 	InputTokens  int
 	OutputTokens int
 	CostUSD      float64
+	CostKnown    bool
 	Estimated    bool
 }
 
@@ -70,7 +71,7 @@ func NormalizeUsage(route string, req api.Request, resp api.Response, price Pric
 	}
 	return UsageRecord{
 		Route: route, Model: resp.Model, InputTokens: in, OutputTokens: out,
-		CostUSD: price.Cost(in, out), Estimated: estimated,
+		CostUSD: price.Cost(in, out), CostKnown: true, Estimated: estimated,
 	}
 }
 
@@ -360,6 +361,7 @@ func (r *Router) Do(ctx context.Context, req api.Request) (resp *api.Response, e
 		if err == nil {
 			resp.Model = alias
 			record := NormalizeUsage(route, req, *resp, price)
+			record.CostKnown = priceConfigured
 			commit(record.CostUSD)
 			if r.OnUsage != nil {
 				r.OnUsage(route, alias, record.InputTokens, record.OutputTokens, record.CostUSD)
