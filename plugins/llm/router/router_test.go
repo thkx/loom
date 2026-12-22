@@ -406,7 +406,6 @@ func TestDoReportsUsageObserverErrorWithoutFailingSuccessfulCall(t *testing.T) {
 	}
 }
 
-
 func TestDoRejectsUnknownPriceWhenCostBudgetIsEnabled(t *testing.T) {
 	var calls int
 	r := New()
