@@ -115,3 +115,50 @@ func TestBudgetCLISetAndReconcileDoNotCreateMissingDatabase(t *testing.T) {
 		t.Fatalf("budget mutation unexpectedly created database: stat err=%v", err)
 	}
 }
+
+func TestBudgetCLIRecordsOperatorAudit(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "loom.db")
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open setup store: %v", err)
+	}
+	if err := store.EnsureTokenBudget(context.Background(), defaultTokenBudgetAccount, 100); err != nil {
+		t.Fatalf("ensure budget: %v", err)
+	}
+	if err := store.ReserveTokenBudget(context.Background(), defaultTokenBudgetAccount, "unknown-audit", 40); err != nil {
+		t.Fatalf("reserve budget: %v", err)
+	}
+	if err := store.SettleTokenBudget(context.Background(), "unknown-audit", nil); err != nil {
+		t.Fatalf("mark unknown: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close setup store: %v", err)
+	}
+	var output bytes.Buffer
+	if err := cmdBudgetWithOutput([]string{"set", "-db", dbPath, "-limit", "120"}, &output); err != nil {
+		t.Fatalf("set budget: %v", err)
+	}
+	if err := cmdBudgetWithOutput([]string{"reconcile", "-db", dbPath, "-reservation", "unknown-audit", "-actual-tokens", "35"}, &output); err != nil {
+		t.Fatalf("reconcile budget: %v", err)
+	}
+	store, err = sqlite.OpenReadOnly(dbPath)
+	if err != nil {
+		t.Fatalf("open read-only store: %v", err)
+	}
+	entries, err := store.RecentTokenBudgetAudit(context.Background(), defaultTokenBudgetAccount, 20)
+	if err != nil {
+		t.Fatalf("read audit: %v", err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("expected two operator audit entries, got %+v", entries)
+	}
+	if entries[0].Action != "budget.reconcile" || entries[0].Subject != "unknown-audit" || !strings.Contains(entries[0].Details, "35") {
+		t.Fatalf("unexpected reconciliation audit entry: %+v", entries[0])
+	}
+	if entries[1].Action != "budget.set" || !strings.Contains(entries[1].Details, "120") {
+		t.Fatalf("unexpected budget update audit entry: %+v", entries[1])
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close read-only store: %v", err)
+	}
+}
