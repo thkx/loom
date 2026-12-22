@@ -91,6 +91,8 @@ type Router struct {
 	// TokenBudgetStore enables fail-closed durable token accounting. The first
 	// implementation reserves the entire remaining account balance per attempt:
 	// this avoids treating an approximate prompt estimate as a hard upper bound.
+	// The provider can still report usage above the reservation; that overrun is
+	// recorded in full and exhausts future capacity, but is not a provider-side cap.
 	// Configure both fields together; leaving either unset disables this guard.
 	TokenBudgetStore   TokenBudgetStore
 	TokenBudgetAccount string
