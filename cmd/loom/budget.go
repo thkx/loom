@@ -74,6 +74,17 @@ func cmdBudgetShow(args []string, output io.Writer) error {
 	return encoder.Encode(tokenBudgetReport{Snapshot: snapshot, Reservations: reservations})
 }
 
+func openExistingBudgetStore(dbPath string) (*sqlite.Store, error) {
+	if _, err := os.Stat(dbPath); err != nil {
+		return nil, fmt.Errorf("SQLite database %q is not accessible: %w", dbPath, err)
+	}
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		return nil, fmt.Errorf("打开 Loom 数据库失败: %w", err)
+	}
+	return store, nil
+}
+
 func cmdBudgetSet(args []string, output io.Writer) error {
 	fs := flag.NewFlagSet("budget set", flag.ContinueOnError)
 	dbPath := fs.String("db", "loom.db", "SQLite 数据库文件路径")
@@ -87,9 +98,9 @@ func cmdBudgetSet(args []string, output io.Writer) error {
 	if *limit <= 0 {
 		return errors.New("-limit 必须为正数")
 	}
-	store, err := sqlite.Open(*dbPath)
+	store, err := openExistingBudgetStore(*dbPath)
 	if err != nil {
-		return fmt.Errorf("打开 Loom 数据库失败: %w", err)
+		return err
 	}
 	configureErr := store.ConfigureTokenBudget(context.Background(), defaultTokenBudgetAccount, *limit)
 	closeErr := store.Close()
@@ -118,9 +129,9 @@ func cmdBudgetReconcile(args []string, output io.Writer) error {
 	if id == "" || *actual < 0 {
 		return errors.New("必须提供 -reservation 和非负的 -actual-tokens")
 	}
-	store, err := sqlite.Open(*dbPath)
+	store, err := openExistingBudgetStore(*dbPath)
 	if err != nil {
-		return fmt.Errorf("打开 Loom 数据库失败: %w", err)
+		return err
 	}
 	ctx := context.Background()
 	active, readErr := store.ActiveTokenBudgetReservations(ctx, defaultTokenBudgetAccount)
