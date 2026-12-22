@@ -58,11 +58,17 @@ func (c Config) Public() PublicConfig {
 }
 
 func (c Config) UnitPrices() (input, output float64, known bool) {
-	if c.PriceConfigured { return c.InputPricePerMillion, c.OutputPricePerMillion, true }
-	if c.PriceSet { return 0, 0, false }
+	if c.PriceConfigured {
+		return c.InputPricePerMillion, c.OutputPricePerMillion, true
+	}
+	if c.PriceSet {
+		return 0, 0, false
+	}
 	// Preserve the historical default rate only for the historical default model.
 	// Custom model IDs from older config files have unknown pricing, not a free rate.
-	if c.Model == DefaultModel { return 0.15, 0.6, true }
+	if c.Model == DefaultModel {
+		return 0.15, 0.6, true
+	}
 	return 0, 0, false
 }
 
