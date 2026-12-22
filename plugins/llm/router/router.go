@@ -425,6 +425,11 @@ func lastUserContent(msgs []api.Message) string {
 	return all
 }
 
+
+func markTokenReservationUnknown(ctx context.Context, store TokenBudgetStore, reservationID string) error {
+	return store.SettleTokenBudget(context.WithoutCancel(ctx), reservationID, nil)
+}
+
 func (r *Router) callModel(ctx context.Context, alias, model string, chat ChatFunc, pool *keypool.Pool, req api.Request) (*api.Response, error) {
 	var lastErr error
 	var lastKey string
@@ -481,13 +486,13 @@ func (r *Router) callModel(ctx context.Context, alias, model string, chat ChatFu
 				// The caller context may already be cancelled (including when the
 				// provider returns ctx.Err after an in-flight request). Accounting
 				// must still persist the unknown outcome so it can be reconciled.
-				if settleErr := r.TokenBudgetStore.SettleTokenBudget(context.WithoutCancel(ctx), reservationID, nil); settleErr != nil {
+				if settleErr := markTokenReservationUnknown(ctx, r.TokenBudgetStore, reservationID); settleErr != nil {
 					return nil, fmt.Errorf("provider attempt failed (%v); mark token reservation unknown: %w", err, settleErr)
 				}
 				return nil, fmt.Errorf("provider attempt outcome is unknown; automatic retry stopped to protect token budget: %w", err)
 			}
 			if resp == nil || !resp.Usage.TokenUsageAvailable {
-				if settleErr := r.TokenBudgetStore.SettleTokenBudget(ctx, reservationID, nil); settleErr != nil {
+				if settleErr := markTokenReservationUnknown(ctx, r.TokenBudgetStore, reservationID); settleErr != nil {
 					return nil, fmt.Errorf("provider returned no trustworthy usage; mark token reservation unknown: %w", settleErr)
 				}
 				return nil, fmt.Errorf("provider returned no trustworthy token usage; reservation retained as unknown")
@@ -504,7 +509,7 @@ func (r *Router) callModel(ctx context.Context, alias, model string, chat ChatFu
 				// The provider succeeded, but durable accounting did not. Best-effort
 				// transition to unknown so the operator can reconcile the known usage;
 				// never release the reservation just because settlement persistence failed.
-				markErr := r.TokenBudgetStore.SettleTokenBudget(context.WithoutCancel(ctx), reservationID, nil)
+				markErr := markTokenReservationUnknown(ctx, r.TokenBudgetStore, reservationID)
 				if markErr != nil {
 					return nil, fmt.Errorf("settle durable token usage: %w (also failed to mark reservation unknown: %v)", err, markErr)
 				}
