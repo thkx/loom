@@ -101,7 +101,9 @@ func TestJobUsageCostRejectsUnknownPricing(t *testing.T) {
 func TestLegacyUsageRowsMigrateAsUnknownPricing(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "legacy-usage.db")
 	db, err := sql.Open("sqlite", path)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	_, err = db.Exec(`CREATE TABLE usage (
 		id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, day TEXT NOT NULL,
 		job TEXT, agent TEXT, route TEXT, model TEXT, tok_in INTEGER, tok_out INTEGER,
@@ -120,7 +122,9 @@ func TestLegacyUsageRowsMigrateAsUnknownPricing(t *testing.T) {
 	if err := store.DB.QueryRow("SELECT cost_known FROM usage WHERE job='legacy-job'").Scan(&known); err != nil {
 		t.Fatal(err)
 	}
-	if known != 0 { t.Fatalf("legacy cost_known = %d, want unknown (0)", known) }
+	if known != 0 {
+		t.Fatalf("legacy cost_known = %d, want unknown (0)", known)
+	}
 	if _, err := store.JobUsageCost("legacy-job"); err == nil {
 		t.Fatal("legacy usage with unknown historical pricing was treated as a known total")
 	}
