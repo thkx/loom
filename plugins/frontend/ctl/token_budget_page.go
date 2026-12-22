@@ -46,7 +46,7 @@ main{max-width:900px;margin:0 auto;padding:42px 22px 72px}a{color:var(--accent);
 <div class="metric"><span class="muted">Remaining</span><strong>{{.Snapshot.Remaining}}</strong><span class="muted">tokens</span></div>
 </div></section>
 <section class="panel"><h2>Active reservations</h2>
-<p class="muted">Unknown reservations continue holding capacity. They are intentionally not released automatically because the provider may already have processed the request.</p>
+<p class="muted">Unknown reservations continue holding capacity. They are intentionally not released automatically because the provider may already have processed the request. A reserved entry may still be in flight or may have been left by a process crash. Only after confirming all relevant Loom execution processes have stopped, reconcile it offline with <code>loom budget reconcile -reservation ID -actual-tokens N -confirm-stopped</code>.</p>
 {{if .Reservations}}<table><thead><tr><th>Reservation</th><th>Reserved</th><th>Status</th><th>Created</th><th>Updated</th></tr></thead><tbody>
 {{range .Reservations}}<tr><td><code>{{.ID}}</code></td><td>{{.Reserved}}</td><td>{{.Status}}</td><td>{{.CreatedAt}}</td><td>{{.UpdatedAt}}</td></tr>{{end}}
 </tbody></table>{{else}}<p class="empty">No active reservations.</p>{{end}}
