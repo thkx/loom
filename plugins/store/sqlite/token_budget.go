@@ -253,8 +253,6 @@ func (s *Store) EnsureTokenBudget(ctx context.Context, name string, limit int64)
 	return err
 }
 
-
-
 // ConfigureTokenBudgetWithAudit changes the account limit and records the
 // operator action in the same SQLite transaction.
 func (s *Store) ConfigureTokenBudgetWithAudit(ctx context.Context, name string, limit int64, actor string) error {

@@ -299,8 +299,6 @@ func TestTokenBudgetSnapshotRemainingDoesNotOverflow(t *testing.T) {
 	}
 }
 
-
-
 func TestConfigureTokenBudgetWithAuditRollsBackOnAuditFailure(t *testing.T) {
 	ctx := context.Background()
 	s := openTokenBudgetStore(t)

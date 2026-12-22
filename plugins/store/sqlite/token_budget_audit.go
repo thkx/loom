@@ -22,7 +22,9 @@ type TokenBudgetAuditEntry struct {
 }
 
 // insertTokenBudgetAuditTx appends an operator action inside the caller's transaction.
-func insertTokenBudgetAuditTx(ctx context.Context, exec interface { ExecContext(context.Context, string, ...any) (sql.Result, error) }, actor, action, account, subject string, details any) error {
+func insertTokenBudgetAuditTx(ctx context.Context, exec interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, actor, action, account, subject string, details any) error {
 	if actor == "" || action == "" || account == "" {
 		return errors.New("token budget audit actor, action and account are required")
 	}
