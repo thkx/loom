@@ -13,9 +13,9 @@ import (
 
 func TestLogClassificationTracePersistsUsagePricingAvailability(t *testing.T) {
 	for _, tc := range []struct {
-		name          string
+		name           string
 		configurePrice bool
-		wantCostKnown int
+		wantCostKnown  int
 	}{
 		{name: "unknown price", wantCostKnown: 0},
 		{name: "explicit zero price", configurePrice: true, wantCostKnown: 1},
