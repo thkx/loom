@@ -42,7 +42,9 @@ func TestManagerUpdateAppliesRuntimeAndKeepsSecretPrivate(t *testing.T) {
 	if err := m.TestConnection(context.Background(), Config{Provider: ProviderOpenAICompatible, BaseURL: server.URL, Model: "new-model"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := r.Price("default"); got.In != 2.5 || got.Out != 7.5 { t.Fatalf("applied model price = %#v", got) }
+	if got := r.Price("default"); got.In != 2.5 || got.Out != 7.5 {
+		t.Fatalf("applied model price = %#v", got)
+	}
 	if receivedModel != "new-model" || receivedKey != "new-secret" {
 		t.Fatalf("provider received model/key = %q/%q", receivedModel, receivedKey)
 	}
