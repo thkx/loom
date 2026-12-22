@@ -565,8 +565,7 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 			"plan":    {Provider: "default", Name: planModel},
 			"review":  {Provider: "default", Name: reviewModel},
 		},
-		Prices: map[string]router.Price{"default": {In: 0.15, Out: 0.6}, "plan": {In: 0.15, Out: 0.6},
-			"review": {In: 0.15, Out: 0.6}},
+		Prices: modelPrices(modelSettings, model, planModel, reviewModel),
 		Routes: map[string][]string{"default": {"default"}, "plan": {"plan"}, "review": {"review"}},
 	}); err != nil {
 		fatal(err)
@@ -1503,7 +1502,11 @@ func cmdAsk(args []string) {
 // router.Router.Price()，不会真的调模型。LOOM_API_KEY 没配、或者模型/路由配置本身就
 // 不完整时返回 nil，调用方（strongCheapByPrice）要能接受"没有价格表可查"的情况。
 func buildPriceOnlyRouter() *router.Router {
-	model := envOr("LOOM_MODEL", "gpt-4o-mini")
+	settingsPath, err := modelconfig.DefaultPath()
+	if err != nil { return nil }
+	settings, _, err := modelconfig.StartupConfig(settingsPath)
+	if err != nil { return nil }
+	model := settings.Model
 	planModel := envOr("LOOM_PLAN_MODEL", model)
 	reviewModel := envOr("LOOM_REVIEW_MODEL", model)
 	r := router.New()
@@ -1519,14 +1522,24 @@ func buildPriceOnlyRouter() *router.Router {
 		},
 		// 价格和 buildApp 里的默认值一致；如果以后 buildApp 的默认价格表变了，这里也要跟着改——
 		// 两处都是硬编码同一份默认值，没有共享常量，是目前这版的一个小的维护负担。
-		Prices: map[string]router.Price{"default": {In: 0.15, Out: 0.6}, "plan": {In: 0.15, Out: 0.6},
-			"review": {In: 0.15, Out: 0.6}},
+		Prices: modelPrices(settings, model, planModel, reviewModel),
 		Routes: map[string][]string{"default": {"default"}, "plan": {"plan"}, "review": {"review"}},
 	})
 	if err != nil {
 		return nil
 	}
 	return r
+}
+
+func modelPrices(settings modelconfig.Config, model, planModel, reviewModel string) map[string]router.Price {
+	input, output, known := settings.UnitPrices()
+	if !known { return map[string]router.Price{} }
+	price := router.Price{In: input, Out: output}
+	prices := map[string]router.Price{}
+	if model == settings.Model { prices["default"] = price }
+	if planModel == settings.Model { prices["plan"] = price }
+	if reviewModel == settings.Model { prices["review"] = price }
+	return prices
 }
 
 // strongCheapByPrice 按输出单价在候选里挑最贵和最便宜的模型（原样迁移 agentflow
