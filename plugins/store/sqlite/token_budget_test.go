@@ -300,38 +300,65 @@ func TestTokenBudgetSnapshotRemainingDoesNotOverflow(t *testing.T) {
 }
 
 
+
 func TestConfigureTokenBudgetWithAuditRollsBackOnAuditFailure(t *testing.T) {
 	ctx := context.Background()
 	s := openTokenBudgetStore(t)
-	if err := s.EnsureTokenBudget(ctx, "provider", 100); err != nil { t.Fatal(err) }
-	if _, err := s.DB.Exec(`CREATE TRIGGER reject_budget_audit BEFORE INSERT ON token_budget_audit BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END`); err != nil { t.Fatal(err) }
+	if err := s.EnsureTokenBudget(ctx, "provider", 100); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`CREATE TRIGGER reject_budget_audit BEFORE INSERT ON token_budget_audit BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END`); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.ConfigureTokenBudgetWithAudit(ctx, "provider", 200, TokenBudgetOperatorActor); err == nil {
 		t.Fatal("expected audit failure")
 	}
 	snapshot, err := s.TokenBudget(ctx, "provider")
-	if err != nil { t.Fatal(err) }
-	if snapshot.Limit != 100 { t.Fatalf("budget limit changed despite audit rollback: %+v", snapshot) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.Limit != 100 {
+		t.Fatalf("budget limit changed despite audit rollback: %+v", snapshot)
+	}
 	entries, err := s.RecentTokenBudgetAudit(ctx, "provider", 10)
-	if err != nil { t.Fatal(err) }
-	if len(entries) != 0 { t.Fatalf("audit unexpectedly committed: %+v", entries) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("audit unexpectedly committed: %+v", entries)
+	}
 }
 
 func TestReconcileUnknownTokenBudgetWithAuditRollsBackOnAuditFailure(t *testing.T) {
 	ctx := context.Background()
 	s := openTokenBudgetStore(t)
-	if err := s.EnsureTokenBudget(ctx, "provider", 100); err != nil { t.Fatal(err) }
-	if err := s.ReserveTokenBudget(ctx, "provider", "unknown-call", 80); err != nil { t.Fatal(err) }
-	if err := s.SettleTokenBudget(ctx, "unknown-call", nil); err != nil { t.Fatal(err) }
-	if _, err := s.DB.Exec(`CREATE TRIGGER reject_budget_audit BEFORE INSERT ON token_budget_audit BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END`); err != nil { t.Fatal(err) }
+	if err := s.EnsureTokenBudget(ctx, "provider", 100); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReserveTokenBudget(ctx, "provider", "unknown-call", 80); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SettleTokenBudget(ctx, "unknown-call", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`CREATE TRIGGER reject_budget_audit BEFORE INSERT ON token_budget_audit BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END`); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.ReconcileUnknownTokenBudgetWithAudit(ctx, "unknown-call", "provider", 30, TokenBudgetOperatorActor); err == nil {
 		t.Fatal("expected audit failure")
 	}
 	snapshot, err := s.TokenBudget(ctx, "provider")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if snapshot.Spent != 0 || snapshot.Unknown != 80 || snapshot.Reserved != 80 {
 		t.Fatalf("reservation/account changed despite audit rollback: %+v", snapshot)
 	}
 	entries, err := s.RecentTokenBudgetAudit(ctx, "provider", 10)
-	if err != nil { t.Fatal(err) }
-	if len(entries) != 0 { t.Fatalf("audit unexpectedly committed: %+v", entries) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("audit unexpectedly committed: %+v", entries)
+	}
 }
