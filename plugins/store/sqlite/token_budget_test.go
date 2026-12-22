@@ -137,6 +137,44 @@ func TestTokenBudgetUnknownOutcomeBlocksFurtherCallsUntilReconciled(t *testing.T
 	}
 }
 
+func TestActiveTokenBudgetReservationsExposesUnknownForReconciliation(t *testing.T) {
+	ctx := context.Background()
+	s := openTokenBudgetStore(t)
+	if err := s.ConfigureTokenBudget(ctx, "provider", 1000); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReserveTokenBudget(ctx, "provider", "ambiguous-call", 1000); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SettleTokenBudget(ctx, "ambiguous-call", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	reservations, err := s.ActiveTokenBudgetReservations(ctx, "provider")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reservations) != 1 {
+		t.Fatalf("active reservations = %d, want 1: %+v", len(reservations), reservations)
+	}
+	got := reservations[0]
+	if got.ID != "ambiguous-call" || got.Account != "provider" || got.Reserved != 1000 || got.Status != "unknown" || got.Actual != nil {
+		t.Fatalf("unexpected unknown reservation: %+v", got)
+	}
+
+	actual := int64(320)
+	if err := s.SettleTokenBudget(ctx, got.ID, &actual); err != nil {
+		t.Fatal(err)
+	}
+	reservations, err = s.ActiveTokenBudgetReservations(ctx, "provider")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reservations) != 0 {
+		t.Fatalf("settled reservation still holds capacity: %+v", reservations)
+	}
+}
+
 func TestTokenBudgetRejectsConflictingReservationAndSettlement(t *testing.T) {
 	ctx := context.Background()
 	s := openTokenBudgetStore(t)
