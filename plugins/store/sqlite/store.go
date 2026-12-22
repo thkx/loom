@@ -57,6 +57,19 @@ CREATE TABLE IF NOT EXISTS token_budget_reservations (
 CREATE INDEX IF NOT EXISTS idx_token_budget_reservations_account
   ON token_budget_reservations(account, status);
 
+-- Local operator audit trail for explicit Token Budget administration.
+CREATE TABLE IF NOT EXISTS token_budget_audit (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts INTEGER NOT NULL,
+  actor TEXT NOT NULL,
+  action TEXT NOT NULL,
+  account TEXT NOT NULL,
+  subject TEXT NOT NULL DEFAULT '',
+  details TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_token_budget_audit_account_ts
+  ON token_budget_audit(account, ts DESC, id DESC);
+
 CREATE TABLE IF NOT EXISTS facts (
   job TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, source TEXT, agent TEXT,
   version INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL,
