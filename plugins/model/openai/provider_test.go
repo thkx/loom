@@ -211,6 +211,33 @@ func TestChatClassifiesHTTPFailures(t *testing.T) {
 	}
 }
 
+func TestChatDoesNotFollowRedirects(t *testing.T) {
+	var redirected bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/chat/completions":
+			http.Redirect(w, r, "/redirect-target", http.StatusTemporaryRedirect)
+		case "/redirect-target":
+			redirected = true
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"unexpected"}}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	// Keep New's default client so this verifies the production redirect policy.
+	provider := New(server.URL)
+	_, err := provider.Chat(context.Background(), "test-key", "test-model", api.Request{})
+	if err == nil || !strings.Contains(err.Error(), "http 307") {
+		t.Fatalf("Chat() error = %v, want HTTP 307 response", err)
+	}
+	if redirected {
+		t.Fatal("provider followed a redirect for a non-idempotent chat request")
+	}
+}
+
 func TestChatReturnsContextCancellation(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})
