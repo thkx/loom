@@ -631,7 +631,6 @@ func TestDoRejectsIncompleteDurableTokenBudgetConfiguration(t *testing.T) {
 	}
 }
 
-
 func TestDoRetainsUnknownReservationForOverflowingProviderUsage(t *testing.T) {
 	if strconv.IntSize < 64 {
 		t.Skip("int64 overflow usage cannot be represented by int on 32-bit platforms")
