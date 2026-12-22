@@ -36,4 +36,3 @@ func TestReportUsesGenericClassWithoutHTTPStatus(t *testing.T) {
 		t.Fatalf("LastErr = %q, want retryable_error", got)
 	}
 }
-}
