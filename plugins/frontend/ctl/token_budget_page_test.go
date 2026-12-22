@@ -17,13 +17,16 @@ func TestTokenBudgetPageShowsDurableSnapshotAndUnknownReservations(t *testing.T)
 	}
 	defer store.DB.Close()
 
-	if err := store.ConfigureTokenBudget(t.Context(), tokenBudgetAccount, 1000); err != nil {
+	if err := store.ConfigureTokenBudget(t.Context(), tokenBudgetAccount, 2000); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.ReserveTokenBudget(t.Context(), tokenBudgetAccount, "unknown-attempt", 1000); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.SettleTokenBudget(t.Context(), "unknown-attempt", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ReserveTokenBudget(t.Context(), tokenBudgetAccount, "reserved-attempt", 1000); err != nil {
 		t.Fatal(err)
 	}
 
@@ -34,7 +37,7 @@ func TestTokenBudgetPageShowsDurableSnapshotAndUnknownReservations(t *testing.T)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", recorder.Code, recorder.Body.String())
 	}
-	for _, want := range []string{"Durable token budget", "1000", "Unknown", "unknown-attempt", "unknown"} {
+	for _, want := range []string{"Durable token budget", "2000", "Unknown", "unknown-attempt", "unknown", "reserved-attempt", "confirm-stopped"} {
 		if !strings.Contains(recorder.Body.String(), want) {
 			t.Errorf("budget page does not contain %q: %s", want, recorder.Body.String())
 		}
