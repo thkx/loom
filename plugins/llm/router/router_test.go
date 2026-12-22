@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/thkx/loom/kernel/api"
@@ -402,5 +403,37 @@ func TestDoReportsUsageObserverErrorWithoutFailingSuccessfulCall(t *testing.T) {
 	}
 	if !errors.Is(reported, observerErr) {
 		t.Fatalf("expected observer error to be reported, got %v", reported)
+	}
+}
+
+
+func TestDoRejectsUnknownPriceWhenCostBudgetIsEnabled(t *testing.T) {
+	var calls int
+	r := New()
+	if err := r.Apply(Config{
+		Providers: map[string]ChatFunc{"p": func(context.Context, string, string, api.Request) (*api.Response, error) {
+			calls++
+			return &api.Response{Content: "should not be called"}, nil
+		}},
+		Keys:   map[string][]keypool.KeyEntry{"p": {{ID: "k1", Value: "key-1"}}},
+		Models: map[string]ModelSpec{"unpriced": {Provider: "p", Name: "model-with-unknown-price"}},
+		Routes: map[string][]string{"default": {"unpriced"}},
+	}); err != nil {
+		t.Fatalf("Apply failed: %v", err)
+	}
+	r.Budget = budget.New("job", 1.0, nil)
+
+	_, err := r.Do(context.Background(), api.Request{Route: "default"})
+	if err == nil || !strings.Contains(err.Error(), "no configured price") {
+		t.Fatalf("expected unknown-price budget rejection, got %v", err)
+	}
+	if calls != 0 {
+		t.Fatalf("provider was called %d times despite unknown price and active budget", calls)
+	}
+	if got := r.Budget.Spent(); got != 0 {
+		t.Fatalf("unknown-price request changed budget spend: %f", got)
+	}
+	if got := r.Budget.Ratio(); got != 0 {
+		t.Fatalf("unknown-price request changed budget reservation ratio: %f", got)
 	}
 }
