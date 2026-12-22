@@ -185,3 +185,14 @@ func (s *Store) RemainingTokenBudget(ctx context.Context, name string) (int64, e
 	}
 	return snapshot.Remaining(), nil
 }
+ 
+// EnsureTokenBudget creates an account only when it does not exist. Startup
+// uses this to establish a default without overwriting an operator-adjusted limit.
+func (s *Store) EnsureTokenBudget(ctx context.Context, name string, limit int64) error {
+	if name == "" || limit <= 0 {
+		return fmt.Errorf("token budget name and positive limit are required")
+	}
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO token_budget_accounts(name,limit_tokens,spent_tokens,updated_at)
+		VALUES(?,?,0,?) ON CONFLICT(name) DO NOTHING`, name, limit, time.Now().Unix())
+	return err
+}
