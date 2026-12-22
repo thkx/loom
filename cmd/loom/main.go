@@ -1517,15 +1517,13 @@ func buildPriceOnlyRouter() *router.Router {
 	noop := func(ctx context.Context, key, model string, req api.Request) (*api.Response, error) {
 		return nil, fmt.Errorf("价格查询用的占位 Router 不能真的调用模型")
 	}
-	err := r.Apply(router.Config{
+	if err := r.Apply(router.Config{
 		Providers: map[string]router.ChatFunc{"default": noop},
 		Models: map[string]router.ModelSpec{
 			"default": {Provider: "default", Name: model},
 			"plan":    {Provider: "default", Name: planModel},
 			"review":  {Provider: "default", Name: reviewModel},
 		},
-		// 价格和 buildApp 里的默认值一致；如果以后 buildApp 的默认价格表变了，这里也要跟着改——
-		// 两处都是硬编码同一份默认值，没有共享常量，是目前这版的一个小的维护负担。
 		Prices: modelPrices(settings, model, planModel, reviewModel),
 		Routes: map[string][]string{"default": {"default"}, "plan": {"plan"}, "review": {"review"}},
 	})
