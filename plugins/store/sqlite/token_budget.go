@@ -54,11 +54,11 @@ func (s *Store) ReserveTokenBudget(ctx context.Context, name, id string, tokens 
 	if name == "" || id == "" || tokens <= 0 { return fmt.Errorf("account, reservation ID and positive token amount are required") }
 	now := time.Now().Unix()
 	return withImmediateConnTx(ctx, s.DB, func(conn *sql.Conn) error {
-		var account string
+		var account, status string
 		var reserved int64
-		err := conn.QueryRowContext(ctx, `SELECT account,reserved_tokens FROM token_budget_reservations WHERE id=?`, id).Scan(&account,&reserved)
+		err := conn.QueryRowContext(ctx, `SELECT account,reserved_tokens,status FROM token_budget_reservations WHERE id=?`, id).Scan(&account,&reserved,&status)
 		if err == nil {
-			if account == name && reserved == tokens { return nil }
+			if account == name && reserved == tokens && (status == "reserved" || status == "unknown") { return nil }
 			return ErrTokenReservationConflict
 		}
 		if err != sql.ErrNoRows { return err }
@@ -108,9 +108,14 @@ func (s *Store) SettleTokenBudget(ctx context.Context, id string, actual *int64)
 // known to have incurred no usage. Ambiguous transport failures must be settled unknown.
 func (s *Store) ReleaseTokenBudget(ctx context.Context, id string) error {
 	if id == "" { return fmt.Errorf("reservation ID is required") }
-	_, err := s.DB.ExecContext(ctx, `UPDATE token_budget_reservations SET status='released',updated_at=? WHERE id=? AND status='reserved'`,time.Now().Unix(),id)
-	if err != nil { return err }
-	return nil
+	return withImmediateConnTx(ctx, s.DB, func(conn *sql.Conn) error {
+		var status string
+		if err := conn.QueryRowContext(ctx, `SELECT status FROM token_budget_reservations WHERE id=?`,id).Scan(&status); err != nil { return err }
+		if status == "released" { return nil }
+		if status != "reserved" { return ErrTokenSettlementConflict }
+		_, err := conn.ExecContext(ctx, `UPDATE token_budget_reservations SET status='released',updated_at=? WHERE id=?`,time.Now().Unix(),id)
+		return err
+	})
 }
 
 func (s *Store) TokenBudget(ctx context.Context, name string) (TokenBudgetSnapshot,error) {
