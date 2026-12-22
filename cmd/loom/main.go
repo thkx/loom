@@ -553,7 +553,18 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 	// LOOM_REVIEW_MODEL 换一个模型（文档第 11.2 节 Level 1，"原 agent 重试，带着失败原因"）。
 	reviewModel := envOr("LOOM_REVIEW_MODEL", model)
 
+	// The initial hard token ceiling is a durable account-wide limit. The
+	// router reserves the full remaining balance for each provider attempt until
+	// trustworthy usage is returned; this is intentionally conservative while
+	// no exact tokenizer/request-token cap is configured.
+	const tokenBudgetAccount = "provider:default"
+	if err := st.ConfigureTokenBudget(context.Background(), tokenBudgetAccount, 10_000_000); err != nil {
+		fatal(fmt.Errorf("configure durable provider token budget: %w", err))
+	}
+
 	r := router.New()
+	r.TokenBudgetStore = st
+	r.TokenBudgetAccount = tokenBudgetAccount
 	if budgetUSD > 0 {
 		r.Budget = budget.New("job", budgetUSD, nil)
 	}
