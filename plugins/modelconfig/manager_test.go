@@ -167,7 +167,7 @@ func TestManagerTestConnectionDoesNotExposeProviderErrorDetails(t *testing.T) {
 	live.TokenBudgetStore = store
 	live.TokenBudgetAccount = account
 	manager := NewManager(filepath.Join(t.TempDir(), "model.json"), live, Config{}, false)
-	err := manager.TestConnection(context.Background(), Config{
+	err = manager.TestConnection(context.Background(), Config{
 		Provider: ProviderOpenAICompatible,
 		BaseURL:  server.URL,
 		APIKey:   secret,
