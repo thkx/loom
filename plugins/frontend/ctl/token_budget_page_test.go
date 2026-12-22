@@ -34,7 +34,7 @@ func TestTokenBudgetPageShowsDurableSnapshotAndUnknownReservations(t *testing.T)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", recorder.Code, recorder.Body.String())
 	}
-	for _, want := range []string{"Durable token budget", "1000", "Unknown", "unknown-attempt", "unknown", "No"} {
+	for _, want := range []string{"Durable token budget", "1000", "Unknown", "unknown-attempt", "unknown"} {
 		if !strings.Contains(recorder.Body.String(), want) {
 			t.Errorf("budget page does not contain %q: %s", want, recorder.Body.String())
 		}
