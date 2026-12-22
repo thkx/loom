@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
-	"strconv"
 	"html/template"
+	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -15,15 +15,15 @@ import (
 )
 
 type settingsPageData struct {
-	Settings    modelconfig.PublicConfig
-	FormBaseURL string
-	FormModel   string
-	FormInputPrice string
+	Settings        modelconfig.PublicConfig
+	FormBaseURL     string
+	FormModel       string
+	FormInputPrice  string
 	FormOutputPrice string
-	Saved       bool
-	Tested      bool
-	TestFailed  bool
-	Error       string
+	Saved           bool
+	Tested          bool
+	TestFailed      bool
+	Error           string
 }
 
 var settingsPageTemplate = template.Must(template.New("settings").Parse(`<!doctype html>
@@ -77,14 +77,14 @@ func (s *SubmissionServer) handleSettingsPage(w http.ResponseWriter, r *http.Req
 	}
 	query := r.URL.Query()
 	data := settingsPageData{
-		Settings:    s.Settings.Public(),
-		FormBaseURL: s.Settings.Public().BaseURL,
-		FormModel:   s.Settings.Public().Model,
-		FormInputPrice: priceFormValue(s.Settings.Public().PriceConfigured, s.Settings.Public().InputPricePerMillion),
+		Settings:        s.Settings.Public(),
+		FormBaseURL:     s.Settings.Public().BaseURL,
+		FormModel:       s.Settings.Public().Model,
+		FormInputPrice:  priceFormValue(s.Settings.Public().PriceConfigured, s.Settings.Public().InputPricePerMillion),
 		FormOutputPrice: priceFormValue(s.Settings.Public().PriceConfigured, s.Settings.Public().OutputPricePerMillion),
-		Saved:       query.Get("saved") == "1",
-		Tested:      query.Get("tested") == "1",
-		TestFailed:  query.Get("failed") == "1",
+		Saved:           query.Get("saved") == "1",
+		Tested:          query.Get("tested") == "1",
+		TestFailed:      query.Get("failed") == "1",
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
@@ -127,13 +127,13 @@ func (s *SubmissionServer) handleSettingsTest(w http.ResponseWriter, r *http.Req
 	defer cancel()
 	err = s.Settings.TestConnection(ctx, candidate)
 	data := settingsPageData{
-		Settings:    s.Settings.Public(),
-		FormBaseURL: candidate.BaseURL,
-		FormModel:   candidate.Model,
-		FormInputPrice: priceFormValue(candidate.PriceConfigured, candidate.InputPricePerMillion),
+		Settings:        s.Settings.Public(),
+		FormBaseURL:     candidate.BaseURL,
+		FormModel:       candidate.Model,
+		FormInputPrice:  priceFormValue(candidate.PriceConfigured, candidate.InputPricePerMillion),
 		FormOutputPrice: priceFormValue(candidate.PriceConfigured, candidate.OutputPricePerMillion),
-		Tested:      true,
-		TestFailed:  err != nil,
+		Tested:          true,
+		TestFailed:      err != nil,
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
