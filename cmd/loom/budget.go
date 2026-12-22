@@ -108,16 +108,12 @@ func cmdBudgetSet(args []string, output io.Writer) error {
 		return err
 	}
 	ctx := context.Background()
-	configureErr := store.ConfigureTokenBudget(ctx, defaultTokenBudgetAccount, *limit)
+	configureErr := store.ConfigureTokenBudgetWithAudit(ctx, defaultTokenBudgetAccount, *limit, sqlite.TokenBudgetOperatorActor)
 	if configureErr != nil {
 		_ = store.Close()
 		return fmt.Errorf("调整 Token Budget 失败: %w", configureErr)
 	}
-	auditErr := store.RecordTokenBudgetAudit(ctx, sqlite.TokenBudgetOperatorActor, "budget.set", defaultTokenBudgetAccount, "", map[string]int64{"limit_tokens": *limit})
 	closeErr := store.Close()
-	if auditErr != nil {
-		return fmt.Errorf("预算上限已更新，但审计记录写入失败: %w", auditErr)
-	}
 	if closeErr != nil {
 		return fmt.Errorf("关闭 Loom 数据库失败: %w", closeErr)
 	}
@@ -145,33 +141,13 @@ func cmdBudgetReconcile(args []string, output io.Writer) error {
 		return err
 	}
 	ctx := context.Background()
-	active, readErr := store.ActiveTokenBudgetReservations(ctx, defaultTokenBudgetAccount)
-	if readErr != nil {
-		_ = store.Close()
-		return fmt.Errorf("读取活动 Reservation 失败: %w", readErr)
-	}
-	foundUnknown := false
-	for _, item := range active {
-		if item.ID == id && item.Account == defaultTokenBudgetAccount && item.Status == "unknown" {
-			foundUnknown = true
-			break
-		}
-	}
-	if !foundUnknown {
-		_ = store.Close()
-		return fmt.Errorf("Reservation %q 不存在、非 unknown，或不属于 %s", id, defaultTokenBudgetAccount)
-	}
 	actualTokens := *actual
-	settleErr := store.SettleTokenBudget(ctx, id, &actualTokens)
-	if settleErr != nil {
+	reconcileErr := store.ReconcileUnknownTokenBudgetWithAudit(ctx, id, defaultTokenBudgetAccount, actualTokens, sqlite.TokenBudgetOperatorActor)
+	if reconcileErr != nil {
 		_ = store.Close()
-		return fmt.Errorf("人工对账失败: %w", settleErr)
+		return fmt.Errorf("人工对账失败: %w", reconcileErr)
 	}
-	auditErr := store.RecordTokenBudgetAudit(ctx, sqlite.TokenBudgetOperatorActor, "budget.reconcile", defaultTokenBudgetAccount, id, map[string]int64{"actual_tokens": actualTokens})
 	closeErr := store.Close()
-	if auditErr != nil {
-		return fmt.Errorf("Reservation 已完成对账，但审计记录写入失败: %w", auditErr)
-	}
 	if closeErr != nil {
 		return fmt.Errorf("关闭 Loom 数据库失败: %w", closeErr)
 	}
