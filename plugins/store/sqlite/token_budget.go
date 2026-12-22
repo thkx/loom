@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 )
 
@@ -23,11 +24,14 @@ type TokenBudgetSnapshot struct {
 }
 
 func (s TokenBudgetSnapshot) Remaining() int64 {
-	left := s.Limit - s.Spent - s.Reserved
-	if left < 0 {
+	if s.Spent >= s.Limit {
 		return 0
 	}
-	return left
+	available := s.Limit - s.Spent
+	if s.Reserved >= available {
+		return 0
+	}
+	return available - s.Reserved
 }
 
 // ConfigureTokenBudget creates or updates a durable account. Lowering the limit
@@ -50,8 +54,8 @@ func (s *Store) ConfigureTokenBudget(ctx context.Context, name string, limit int
 		if err := conn.QueryRowContext(ctx, `SELECT COALESCE(SUM(reserved_tokens),0) FROM token_budget_reservations WHERE account=? AND status IN ('reserved','unknown')`, name).Scan(&held); err != nil {
 			return err
 		}
-		if limit < spent+held {
-			return fmt.Errorf("new token budget limit %d is below committed and held usage %d", limit, spent+held)
+		if spent > limit || held > limit-spent {
+			return fmt.Errorf("new token budget limit %d is below committed and held usage", limit)
 		}
 		_, err = conn.ExecContext(ctx, `UPDATE token_budget_accounts SET limit_tokens=?,updated_at=? WHERE name=?`, limit, now, name)
 		return err
@@ -89,8 +93,12 @@ func (s *Store) ReserveTokenBudget(ctx context.Context, name, id string, tokens 
 		if err := conn.QueryRowContext(ctx, `SELECT COALESCE(SUM(reserved_tokens),0) FROM token_budget_reservations WHERE account=? AND status IN ('reserved','unknown')`, name).Scan(&held); err != nil {
 			return err
 		}
-		if tokens > limit-spent-held {
-			return fmt.Errorf("%w: account %s has %d tokens available, requested %d", ErrTokenBudgetExceeded, name, limit-spent-held, tokens)
+		if spent > limit || held > limit-spent {
+			return fmt.Errorf("%w: account %s has no available capacity", ErrTokenBudgetExceeded, name)
+		}
+		available := limit - spent - held
+		if tokens > available {
+			return fmt.Errorf("%w: account %s has %d tokens available, requested %d", ErrTokenBudgetExceeded, name, available, tokens)
 		}
 		_, err = conn.ExecContext(ctx, `INSERT INTO token_budget_reservations(id,account,reserved_tokens,status,created_at,updated_at) VALUES(?,?,?,'reserved',?,?)`, id, name, tokens, now, now)
 		return err
@@ -110,7 +118,7 @@ func (s *Store) SettleTokenBudget(ctx context.Context, id string, actual *int64)
 	now := time.Now().Unix()
 	return withImmediateConnTx(ctx, s.DB, func(conn *sql.Conn) error {
 		var account, status string
-		var reserved int64
+		var reserved, spent int64
 		var prior sql.NullInt64
 		if err := conn.QueryRowContext(ctx, `SELECT account,reserved_tokens,status,actual_tokens FROM token_budget_reservations WHERE id=?`, id).Scan(&account, &reserved, &status, &prior); err != nil {
 			return err
@@ -133,6 +141,12 @@ func (s *Store) SettleTokenBudget(ctx context.Context, id string, actual *int64)
 		}
 		if status != "reserved" && status != "unknown" {
 			return ErrTokenSettlementConflict
+		}
+		if err := conn.QueryRowContext(ctx, `SELECT spent_tokens FROM token_budget_accounts WHERE name=?`, account).Scan(&spent); err != nil {
+			return err
+		}
+		if *actual > math.MaxInt64-spent {
+			return fmt.Errorf("settled token usage would overflow account total")
 		}
 		if _, err := conn.ExecContext(ctx, `UPDATE token_budget_reservations SET status='settled',actual_tokens=?,updated_at=? WHERE id=?`, *actual, now, id); err != nil {
 			return err
