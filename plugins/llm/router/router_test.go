@@ -496,7 +496,10 @@ func (m *memoryTokenBudget) ReserveTokenBudget(_ context.Context, _, id string, 
 	return nil
 }
 
-func (m *memoryTokenBudget) SettleTokenBudget(_ context.Context, id string, actual *int64) error {
+func (m *memoryTokenBudget) SettleTokenBudget(ctx context.Context, id string, actual *int64) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if actual != nil && m.settleActualErr != nil {
 		return m.settleActualErr
 	}
@@ -678,5 +681,24 @@ func TestDoRetainsUnknownReservationForOverflowingProviderUsage(t *testing.T) {
 	}
 	if budget.reserveCalls != 1 || len(budget.unknown) != 1 || len(budget.settled) != 0 {
 		t.Fatalf("overflowing usage was not retained as unknown: %+v", budget)
+	}
+}
+
+
+func TestDoPersistsUnknownReservationAfterProviderContextCancellation(t *testing.T) {
+	budget := newMemoryTokenBudget(10_000)
+	ctx, cancel := context.WithCancel(context.Background())
+	r := newTestRouter(t, func(context.Context, string, string, api.Request) (*api.Response, error) {
+		cancel()
+		return nil, ctx.Err()
+	})
+	r.TokenBudgetStore = budget
+	r.TokenBudgetAccount = "provider"
+
+	if _, err := r.Do(ctx, api.Request{Route: "default"}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Do error = %v, want context.Canceled", err)
+	}
+	if budget.reserveCalls != 1 || len(budget.unknown) != 1 || len(budget.settled) != 0 {
+		t.Fatalf("cancelled provider attempt was not persisted as unknown: %+v", budget)
 	}
 }
