@@ -179,13 +179,13 @@ func (s *Store) TokenBudget(ctx context.Context, name string) (TokenBudgetSnapsh
 // reservations. The router reserves this entire amount for strict first-version
 // enforcement because prompt-token estimates are not a hard upper bound.
 type TokenBudgetReservation struct {
-	ID            string
-	Account       string
-	Reserved      int64
-	Actual        *int64
-	Status        string
-	CreatedAt     int64
-	UpdatedAt     int64
+	ID        string
+	Account   string
+	Reserved  int64
+	Actual    *int64
+	Status    string
+	CreatedAt int64
+	UpdatedAt int64
 }
 
 // ActiveTokenBudgetReservations returns reservations that still hold capacity.
