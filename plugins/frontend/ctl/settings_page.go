@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"html/template"
 	"net/http"
@@ -174,7 +175,7 @@ func parseOptionalPrice(value string) (float64, bool, error) {
 	value = strings.TrimSpace(value)
 	if value == "" { return 0, false, nil }
 	price, err := strconv.ParseFloat(value, 64)
-	if err != nil || price < 0 {
+	if err != nil || price < 0 || math.IsNaN(price) || math.IsInf(price, 0) {
 		return 0, false, errors.New("model price must be a non-negative number")
 	}
 	return price, true, nil
