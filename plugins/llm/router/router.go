@@ -466,6 +466,11 @@ func (r *Router) callModel(ctx context.Context, alias, model string, chat ChatFu
 		}
 
 		resp, err := chat(ctx, key, model, req)
+		if err != nil {
+			pool.Report(key, err)
+		} else {
+			pool.Report(key, nil)
+		}
 		if reservationID != "" {
 			if err != nil {
 				// ChatFunc does not expose whether bytes reached the provider.
@@ -481,7 +486,7 @@ func (r *Router) callModel(ctx context.Context, alias, model string, chat ChatFu
 				}
 				return nil, fmt.Errorf("provider returned no trustworthy token usage; reservation retained as unknown")
 			}
-			actual := int64(resp.Usage.Prompt + resp.Usage.Completion)
+			actual := int64(resp.Usage.Prompt) + int64(resp.Usage.Completion)
 			if err := r.TokenBudgetStore.SettleTokenBudget(ctx, reservationID, &actual); err != nil {
 				// A failed settlement must never release capacity. The durable row
 				// remains reserved unless the store committed the settlement.
@@ -490,13 +495,11 @@ func (r *Router) callModel(ctx context.Context, alias, model string, chat ChatFu
 		}
 
 		if err == nil {
-			pool.Report(key, nil)
 			return resp, nil
 		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		pool.Report(key, err)
 		lastErr, lastKey = err, key
 		var re *keypool.RetryableError
 		lastRetryable = errors.As(err, &re)
