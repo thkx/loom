@@ -437,7 +437,6 @@ func TestDoRejectsUnknownPriceWhenCostBudgetIsEnabled(t *testing.T) {
 	}
 }
 
-
 func TestDoRecordsUnknownCostWithoutConfiguredPrice(t *testing.T) {
 	r := New()
 	if err := r.Apply(Config{
