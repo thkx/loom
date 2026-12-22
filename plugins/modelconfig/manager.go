@@ -146,6 +146,13 @@ func apply(r *router.Router, c Config) error {
 		return errors.New("model router is unavailable")
 	}
 	provider := openai.New(c.BaseURL)
+	inputPrice, outputPrice, priceKnown := c.UnitPrices()
+	prices := map[string]router.Price{}
+	if priceKnown {
+		prices["default"] = router.Price{In: inputPrice, Out: outputPrice}
+		prices["plan"] = router.Price{In: inputPrice, Out: outputPrice}
+		prices["review"] = router.Price{In: inputPrice, Out: outputPrice}
+	}
 	key := keypool.KeyEntry{ID: "local", Value: c.APIKey}
 	return r.Apply(router.Config{
 		Providers: map[string]router.ChatFunc{"default": provider.Chat},
@@ -155,11 +162,7 @@ func apply(r *router.Router, c Config) error {
 			"plan":    {Provider: "default", Name: c.Model},
 			"review":  {Provider: "default", Name: c.Model},
 		},
-		Prices: map[string]router.Price{
-			"default": {In: 0.15, Out: 0.6},
-			"plan":    {In: 0.15, Out: 0.6},
-			"review":  {In: 0.15, Out: 0.6},
-		},
+		Prices: prices,
 		Routes: map[string][]string{
 			"default": {"default"},
 			"plan":    {"plan"},
