@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"database/sql"
 	"time"
 )
 
@@ -20,9 +21,8 @@ type TokenBudgetAuditEntry struct {
 	Details string
 }
 
-// RecordTokenBudgetAudit appends a local operator action. Call only after the
-// corresponding state change succeeds; audit failures are surfaced to the caller.
-func (s *Store) RecordTokenBudgetAudit(ctx context.Context, actor, action, account, subject string, details any) error {
+// insertTokenBudgetAuditTx appends an operator action inside the caller's transaction.
+func insertTokenBudgetAuditTx(ctx context.Context, exec interface { ExecContext(context.Context, string, ...any) (sql.Result, error) }, actor, action, account, subject string, details any) error {
 	if actor == "" || action == "" || account == "" {
 		return errors.New("token budget audit actor, action and account are required")
 	}
@@ -30,9 +30,14 @@ func (s *Store) RecordTokenBudgetAudit(ctx context.Context, actor, action, accou
 	if err != nil {
 		return fmt.Errorf("encode token budget audit details: %w", err)
 	}
-	_, err = s.DB.ExecContext(ctx, `INSERT INTO token_budget_audit(ts,actor,action,account,subject,details)
+	_, err = exec.ExecContext(ctx, `INSERT INTO token_budget_audit(ts,actor,action,account,subject,details)
 		VALUES(?,?,?,?,?,?)`, time.Now().Unix(), actor, action, account, subject, string(encoded))
 	return err
+}
+
+// RecordTokenBudgetAudit appends a standalone local operator action.
+func (s *Store) RecordTokenBudgetAudit(ctx context.Context, actor, action, account, subject string, details any) error {
+	return insertTokenBudgetAuditTx(ctx, s.DB, actor, action, account, subject, details)
 }
 
 func (s *Store) RecentTokenBudgetAudit(ctx context.Context, account string, limit int) ([]TokenBudgetAuditEntry, error) {
