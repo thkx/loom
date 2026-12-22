@@ -26,6 +26,14 @@ type ModelSpec struct{ Provider, Name string }
 // ChatFunc 是 model.provider Slot 的统一签名：OpenAI/Anthropic/Ollama 等 Provider 都实现它。
 type ChatFunc func(ctx context.Context, key, model string, req api.Request) (*api.Response, error)
 
+// TokenBudgetStore is the durable accounting boundary used before each provider
+// attempt. It is intentionally defined here so the router does not depend on SQLite.
+type TokenBudgetStore interface {
+	RemainingTokenBudget(ctx context.Context, account string) (int64, error)
+	ReserveTokenBudget(ctx context.Context, account, reservationID string, tokens int64) error
+	SettleTokenBudget(ctx context.Context, reservationID string, actual *int64) error
+}
+
 type Price struct{ In, Out float64 } // USD / 1M tokens
 
 func (p Price) Cost(in, out int) float64 { return (float64(in)*p.In + float64(out)*p.Out) / 1e6 }
@@ -78,7 +86,14 @@ func NormalizeUsage(route string, req api.Request, resp api.Response, price Pric
 type Router struct {
 	tbl    atomic.Pointer[routeTable]
 	mu     sync.Mutex
-	Budget *budget.Budget // 顶层预算（可为 nil：不限额）
+	Budget *budget.Budget // 顶层美元预算（可为 nil：不限额）
+
+	// TokenBudgetStore enables fail-closed durable token accounting. The first
+	// implementation reserves the entire remaining account balance per attempt:
+	// this avoids treating an approximate prompt estimate as a hard upper bound.
+	// Configure both fields together; leaving either unset disables this guard.
+	TokenBudgetStore   TokenBudgetStore
+	TokenBudgetAccount string
 	// OnUsage is retained for existing integrations. New accounting integrations
 	// should use OnUsageRecord, which preserves the original call context and the
 	// provider-usage estimation status.
@@ -408,28 +423,12 @@ func lastUserContent(msgs []api.Message) string {
 }
 
 func (r *Router) callModel(ctx context.Context, alias, model string, chat ChatFunc, pool *keypool.Pool, req api.Request) (*api.Response, error) {
-	// 真实的 go test 失败在这里：只有一个 key 时，重试第二次会卡在 pool.Acquire()
-	// 直接返回 ErrNoKey，根本碰不到 chat——根因是 pool.Report 给刚失败过的 key 设了
-	// 冷却期（哪怕第一次失败，backoff 也有 1<<1=2 秒），而这个循环的三次重试之间
-	// 完全没有真的等待，Acquire 当然找不到一个"冷却已过"的 key。backoff 的设计意图
-	// 是跨调用的节流（给这个 key 一段时间别再用），不是"这次调用内部的重试间隔"，
-	// 这两件事被同一个 Acquire/Report 机制纠缠在一起了。
-	//
-	// 修复思路：每次重试仍然先调 Acquire——如果池子里有别的 key 没在冷却，应该换
-	// 那个 key 试（这是多 key 池子本来就该有的行为，不能为了修单 key 场景把它改掉）。
-	// 只有 Acquire 真的找不到任何可用 key、且上一次失败是 RetryableError（意味着
-	// "不是这个 key 本身的问题，是暂时性的，值得再试"）时，才退回复用上一次用过的
-	// 那个 key 再试一次，而不是直接放弃——这正好覆盖"只有一个 key，它刚进冷却"
-	// 这种情况，同时多 key 场景的轮换行为完全不受影响。
 	var lastErr error
 	var lastKey string
 	var lastRetryable bool
 	for attempt := 0; attempt < 3; attempt++ {
 		key, acqErr := pool.Acquire()
 		if acqErr != nil {
-			// Authentication and exhausted-quota failures cool a key for a long
-			// period. Reusing that same key inside this call would bypass the
-			// cooldown and repeat a failure that cannot recover immediately.
 			var retryErr *keypool.RetryableError
 			reuseLastKey := lastRetryable && lastKey != "" &&
 				(!errors.As(lastErr, &retryErr) || (retryErr.Status != 401 && retryErr.Status != 402 && retryErr.Status != 403))
@@ -442,11 +441,55 @@ func (r *Router) callModel(ctx context.Context, alias, model string, chat ChatFu
 				break
 			}
 		}
+
+		// With durable token accounting, every actual provider attempt gets its
+		// own reservation. We reserve the full remaining balance because prompt
+		// token estimates are not a hard bound. An ambiguous error or missing
+		// usage becomes unknown and stops retries; otherwise a retry could spend
+		// against capacity whose previous outcome is not known.
+		reservationID := ""
+		if r.TokenBudgetStore != nil || r.TokenBudgetAccount != "" {
+			if r.TokenBudgetStore == nil || r.TokenBudgetAccount == "" {
+				return nil, fmt.Errorf("durable token budget requires both store and account")
+			}
+			remaining, err := r.TokenBudgetStore.RemainingTokenBudget(ctx, r.TokenBudgetAccount)
+			if err != nil {
+				return nil, fmt.Errorf("read durable token budget: %w", err)
+			}
+			if remaining <= 0 {
+				return nil, fmt.Errorf("durable token budget %q has no available capacity", r.TokenBudgetAccount)
+			}
+			reservationID = "provider-" + newDecisionID()
+			if err := r.TokenBudgetStore.ReserveTokenBudget(ctx, r.TokenBudgetAccount, reservationID, remaining); err != nil {
+				return nil, fmt.Errorf("reserve durable token budget: %w", err)
+			}
+		}
+
 		resp, err := chat(ctx, key, model, req)
+		if reservationID != "" {
+			if err != nil {
+				// ChatFunc does not expose whether bytes reached the provider.
+				// Conservatively retain the entire reservation on every error.
+				if settleErr := r.TokenBudgetStore.SettleTokenBudget(ctx, reservationID, nil); settleErr != nil {
+					return nil, fmt.Errorf("provider attempt failed (%v); mark token reservation unknown: %w", err, settleErr)
+				}
+				return nil, fmt.Errorf("provider attempt outcome is unknown; automatic retry stopped to protect token budget: %w", err)
+			}
+			if resp == nil || !resp.Usage.TokenUsageAvailable {
+				if settleErr := r.TokenBudgetStore.SettleTokenBudget(ctx, reservationID, nil); settleErr != nil {
+					return nil, fmt.Errorf("provider returned no trustworthy usage; mark token reservation unknown: %w", settleErr)
+				}
+				return nil, fmt.Errorf("provider returned no trustworthy token usage; reservation retained as unknown")
+			}
+			actual := int64(resp.Usage.Prompt + resp.Usage.Completion)
+			if err := r.TokenBudgetStore.SettleTokenBudget(ctx, reservationID, &actual); err != nil {
+				// A failed settlement must never release capacity. The durable row
+				// remains reserved unless the store committed the settlement.
+				return nil, fmt.Errorf("settle durable token usage: %w", err)
+			}
+		}
+
 		if err == nil {
-			// A provider may complete successfully at the same moment its caller
-			// cancels the context. Preserve that completed outcome for durable
-			// logging; the caller decides whether the result may be accepted.
 			pool.Report(key, nil)
 			return resp, nil
 		}
@@ -463,6 +506,7 @@ func (r *Router) callModel(ctx context.Context, alias, model string, chat ChatFu
 	}
 	return nil, lastErr
 }
+
 func estimateTokens(msgs []api.Message) int {
 	n := 0
 	for _, m := range msgs {
