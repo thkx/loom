@@ -173,8 +173,8 @@ func TestManagerTestConnectionUsesDurableBudgetAndKeepsLiveRouter(t *testing.T) 
 	var receivedModel string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
-			Model    string `json:"model"`
-			MaxTokens int   `json:"max_tokens"`
+			Model     string `json:"model"`
+			MaxTokens int    `json:"max_tokens"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 			t.Errorf("decode request: %v", err)
@@ -232,7 +232,6 @@ func TestManagerTestConnectionUsesDurableBudgetAndKeepsLiveRouter(t *testing.T) 
 		t.Fatalf("live router was replaced by probe config: response=%+v calls=%d", resp, liveCalls)
 	}
 }
-
 
 func TestManagerTestConnectionFailsClosedWithoutRouter(t *testing.T) {
 	var calls int
