@@ -541,7 +541,6 @@ func TestDoUsesDurableTokenBudgetForSuccessfulProviderAttempt(t *testing.T) {
 	}
 }
 
-
 func TestDoMarksReservationUnknownWhenSuccessfulUsageSettlementFails(t *testing.T) {
 	budget := newMemoryTokenBudget(10_000)
 	settleErr := errors.New("sqlite temporarily unavailable")
