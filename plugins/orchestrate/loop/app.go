@@ -876,7 +876,9 @@ func (a *App) finishJob(jobID, status string, spent float64, result any, executi
 	}
 	errMsg := ""
 	if executionErr != nil {
-		errMsg = executionErr.Error()
+		// Persist only a stable error category. Provider and tool error strings may
+		// contain response bodies, credentials, request data, or local paths.
+		errMsg = trace.SafeErrorClass(executionErr)
 	}
 	if persistErr := a.Store.JobEnd(jobID, status, spent, result, errMsg); persistErr != nil {
 		persistErr = fmt.Errorf("persist job %s terminal status %q: %w", jobID, status, persistErr)

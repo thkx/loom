@@ -283,6 +283,15 @@ func safeAttribute(key string, value any) (string, any, bool) {
 
 // safeErrorClass records a stable class, never the arbitrary error message.
 // Provider and tool errors can embed request bodies, credentials, or user data.
+// SafeErrorClass returns a stable error category without exposing arbitrary error text.
+// It is suitable for durable status summaries and diagnostic projections.
+func SafeErrorClass(err error) string {
+	if err == nil {
+		return "none"
+	}
+	return safeErrorClass(err)
+}
+
 func safeErrorClass(err error) string {
 	switch {
 	case errors.Is(err, context.Canceled):
