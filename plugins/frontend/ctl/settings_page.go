@@ -155,10 +155,14 @@ func parseSettingsForm(w http.ResponseWriter, r *http.Request) (modelconfig.Conf
 		}
 	}
 	inputPrice, inputSet, err := parseOptionalPrice(r.PostForm.Get("input_price_per_million"))
-	if err != nil { return modelconfig.Config{}, err }
+	if err != nil {
+		return modelconfig.Config{}, err
+	}
 	outputPrice, outputSet, err := parseOptionalPrice(r.PostForm.Get("output_price_per_million"))
 	if err != nil { return modelconfig.Config{}, err }
-	if inputSet != outputSet { return modelconfig.Config{}, errors.New("both model prices must be set or blank") }
+	if inputSet != outputSet {
+		return modelconfig.Config{}, errors.New("both model prices must be set or blank")
+	}
 	return modelconfig.Config{
 		Provider: strings.TrimSpace(r.PostForm.Get("provider")),
 		BaseURL: strings.TrimSpace(r.PostForm.Get("base_url")),
@@ -173,7 +177,9 @@ func parseSettingsForm(w http.ResponseWriter, r *http.Request) (modelconfig.Conf
 
 func parseOptionalPrice(value string) (float64, bool, error) {
 	value = strings.TrimSpace(value)
-	if value == "" { return 0, false, nil }
+	if value == "" {
+		return 0, false, nil
+	}
 	price, err := strconv.ParseFloat(value, 64)
 	if err != nil || price < 0 || math.IsNaN(price) || math.IsInf(price, 0) {
 		return 0, false, errors.New("model price must be a non-negative number")
@@ -182,6 +188,8 @@ func parseOptionalPrice(value string) (float64, bool, error) {
 }
 
 func priceFormValue(known bool, price float64) string {
-	if !known { return "" }
+	if !known {
+		return ""
+	}
 	return fmt.Sprintf("%g", price)
 }
