@@ -559,7 +559,7 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 	// calls; a provider-side per-request hard cap still requires an enforced
 	// context/input bound and is not claimed by this first implementation.
 	const tokenBudgetAccount = "provider:default"
-	if err := st.ConfigureTokenBudget(context.Background(), tokenBudgetAccount, 10_000_000); err != nil {
+	if err := st.EnsureTokenBudget(context.Background(), tokenBudgetAccount, 10_000_000); err != nil {
 		fatal(fmt.Errorf("configure durable provider token budget: %w", err))
 	}
 
