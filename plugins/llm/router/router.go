@@ -336,9 +336,15 @@ func (r *Router) Do(ctx context.Context, req api.Request) (resp *api.Response, e
 			lastErr = fmt.Errorf("provider %q not configured or has no keys", spec.Provider)
 			continue
 		}
-		price := t.prices[alias]
+		price, priceConfigured := t.prices[alias]
 		commit := func(float64) {}
 		if r.Budget != nil {
+			// A missing price is unknown, not free. A cost budget cannot safely
+			// authorize a call whose reservation amount cannot be estimated.
+			if !priceConfigured {
+				lastErr = fmt.Errorf("model %q has no configured price; cannot enforce cost budget", alias)
+				continue
+			}
 			c, err := r.Budget.Reserve(price.Cost(estIn, 2000))
 			if err != nil {
 				lastErr = err
