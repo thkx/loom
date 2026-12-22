@@ -36,6 +36,27 @@ CREATE TABLE IF NOT EXISTS usage (
 CREATE INDEX IF NOT EXISTS idx_usage_day ON usage(day);
 CREATE INDEX IF NOT EXISTS idx_usage_job ON usage(job);
 
+-- token_budget_accounts and token_budget_reservations are the durable accounting
+-- authority for hard token ceilings. Unknown outcomes retain their reservation.
+CREATE TABLE IF NOT EXISTS token_budget_accounts (
+  name TEXT PRIMARY KEY,
+  limit_tokens INTEGER NOT NULL CHECK (limit_tokens > 0),
+  spent_tokens INTEGER NOT NULL DEFAULT 0 CHECK (spent_tokens >= 0),
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS token_budget_reservations (
+  id TEXT PRIMARY KEY,
+  account TEXT NOT NULL,
+  reserved_tokens INTEGER NOT NULL CHECK (reserved_tokens > 0),
+  actual_tokens INTEGER,
+  status TEXT NOT NULL CHECK (status IN ('reserved', 'settled', 'unknown', 'released')),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  FOREIGN KEY (account) REFERENCES token_budget_accounts(name)
+);
+CREATE INDEX IF NOT EXISTS idx_token_budget_reservations_account
+  ON token_budget_reservations(account, status);
+
 CREATE TABLE IF NOT EXISTS facts (
   job TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, source TEXT, agent TEXT,
   version INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL,
