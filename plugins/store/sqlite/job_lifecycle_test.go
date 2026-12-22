@@ -446,4 +446,3 @@ func TestWorkerFinalizersHaveSingleTerminalWinner(t *testing.T) {
 		t.Fatalf("interrupted Step status = %q, want pending", stepStatus)
 	}
 }
-
