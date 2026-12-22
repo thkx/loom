@@ -125,3 +125,15 @@ func TestLoadLegacyCustomModelDoesNotInheritDefaultPrice(t *testing.T) {
 		t.Fatal("legacy custom model inherited default model pricing")
 	}
 }
+
+
+func TestExplicitUnknownPriceOverridesLegacyDefaultFallback(t *testing.T) {
+	c := Defaults()
+	c.PriceSet = true
+	if _, _, known := c.UnitPrices(); known {
+		t.Fatal("explicitly blank price fields fell back to the legacy default rate")
+	}
+	if c.Public().PriceConfigured {
+		t.Fatal("public config reported explicitly unknown pricing as configured")
+	}
+}
