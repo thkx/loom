@@ -112,6 +112,9 @@ func TestTokenBudgetUnknownOutcomeBlocksFurtherCallsUntilReconciled(t *testing.T
 	if err := s.SettleTokenBudget(ctx, "uncertain-call", nil); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.ReserveTokenBudget(ctx, "guarded", "uncertain-call", 400); !errors.Is(err, ErrTokenReservationConflict) {
+		t.Fatalf("unknown reservation ID was reused for another provider attempt: %v", err)
+	}
 	if err := s.ReserveTokenBudget(ctx, "guarded", "next-call", 101); !errors.Is(err, ErrTokenBudgetExceeded) {
 		t.Fatalf("unknown usage did not retain reservation: %v", err)
 	}
