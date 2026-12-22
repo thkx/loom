@@ -571,6 +571,48 @@ func TestDoStopsAutomaticRetryAfterAmbiguousProviderFailureWithTokenBudget(t *te
 	}
 }
 
+func TestDoDoesNotFallbackAfterAmbiguousProviderFailureWithTokenBudget(t *testing.T) {
+	budget := newMemoryTokenBudget(10_000)
+	var firstCalls, fallbackCalls int
+	r := New()
+	err := r.Apply(Config{
+		Providers: map[string]ChatFunc{
+			"first": func(context.Context, string, string, api.Request) (*api.Response, error) {
+				firstCalls++
+				return nil, &keypool.RetryableError{Status: 429, Err: errors.New("rate limited")}
+			},
+			"fallback": func(context.Context, string, string, api.Request) (*api.Response, error) {
+				fallbackCalls++
+				return &api.Response{Content: "must not be called"}, nil
+			},
+		},
+		Keys: map[string][]keypool.KeyEntry{
+			"first":    {{ID: "k1", Value: "key-1"}},
+			"fallback": {{ID: "k2", Value: "key-2"}},
+		},
+		Models: map[string]ModelSpec{
+			"primary":  {Provider: "first", Name: "primary-model"},
+			"fallback": {Provider: "fallback", Name: "fallback-model"},
+		},
+		Routes: map[string][]string{"default": {"primary", "fallback"}},
+	})
+	if err != nil {
+		t.Fatalf("Apply failed: %v", err)
+	}
+	r.TokenBudgetStore = budget
+	r.TokenBudgetAccount = "provider"
+
+	if _, err := r.Do(context.Background(), api.Request{Route: "default"}); err == nil {
+		t.Fatal("expected ambiguous provider failure")
+	}
+	if firstCalls != 1 || fallbackCalls != 0 {
+		t.Fatalf("provider fallback crossed an unknown reservation: primary=%d fallback=%d", firstCalls, fallbackCalls)
+	}
+	if budget.reserveCalls != 1 || len(budget.unknown) != 1 {
+		t.Fatalf("expected exactly one retained unknown reservation, got %+v", budget)
+	}
+}
+
 func TestDoRejectsIncompleteDurableTokenBudgetConfiguration(t *testing.T) {
 	var calls int
 	r := newTestRouter(t, func(context.Context, string, string, api.Request) (*api.Response, error) {
