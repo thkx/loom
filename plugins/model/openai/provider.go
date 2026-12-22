@@ -37,10 +37,10 @@ func New(baseURL string) *Provider {
 				return http.ErrUseLastResponse
 			},
 			Transport: &http.Transport{
-			Proxy:                 http.ProxyFromEnvironment,
-			ResponseHeaderTimeout: 90 * time.Second,
-			IdleConnTimeout:       90 * time.Second,
-		}},
+				Proxy:                 http.ProxyFromEnvironment,
+				ResponseHeaderTimeout: 90 * time.Second,
+				IdleConnTimeout:       90 * time.Second,
+			}},
 	}
 }
 
