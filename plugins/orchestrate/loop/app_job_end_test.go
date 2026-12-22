@@ -63,7 +63,7 @@ func TestFinishJobReturnsTerminalPersistenceError(t *testing.T) {
 }
 
 func TestFinishJobPreservesExecutionAndPersistenceErrors(t *testing.T) {
-	executionErr := errors.New("agent failed")
+	executionErr := errors.New("agent failed: provider-body-secret-marker")
 	persistErr := errors.New("database unavailable")
 	store := &jobEndErrorStore{fakeJobStore: newFakeJobStore(), endErr: persistErr}
 	app := &App{Store: store}
@@ -84,7 +84,7 @@ func TestFinishJobPreservesExecutionAndPersistenceErrors(t *testing.T) {
 }
 
 func TestFinishJobReturnsExecutionErrorWhenPersistenceSucceeds(t *testing.T) {
-	executionErr := errors.New("agent failed")
+	executionErr := errors.New("agent failed: provider-body-secret-marker")
 	store := &jobEndErrorStore{fakeJobStore: newFakeJobStore()}
 	app := &App{Store: store}
 
