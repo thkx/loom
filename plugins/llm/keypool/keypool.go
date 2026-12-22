@@ -5,6 +5,7 @@ package keypool
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -89,7 +90,7 @@ func (p *Pool) Report(key string, err error) {
 			return
 		}
 		ks.fails++
-		ks.lastErr = trunc(err.Error(), 200)
+		ks.lastErr = fmt.Sprintf("http_%d", re.Status)
 		backoff := time.Duration(1<<minInt(ks.fails, 6)) * time.Second
 		if re.Status == 401 || re.Status == 403 {
 			backoff = time.Hour // 失效/鉴权错误：长时间禁用
