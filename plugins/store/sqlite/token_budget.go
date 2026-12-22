@@ -285,9 +285,10 @@ func (s *Store) ConfigureTokenBudgetWithAudit(ctx context.Context, name string, 
 	})
 }
 
-// ReconcileUnknownTokenBudgetWithAudit settles only an unknown reservation
-// and records the reconciliation atomically.
-func (s *Store) ReconcileUnknownTokenBudgetWithAudit(ctx context.Context, id, account string, actual int64, actor string) error {
+// ReconcileTokenBudgetWithAudit settles an active reservation (reserved or unknown)
+// and records the operator reconciliation atomically. Callers must ensure a reserved
+// entry is no longer associated with an in-flight process before reconciling it.
+func (s *Store) ReconcileTokenBudgetWithAudit(ctx context.Context, id, account string, actual int64, actor string) error {
 	if id == "" || account == "" || actor == "" || actual < 0 {
 		return fmt.Errorf("reservation ID, account, audit actor and non-negative actual usage are required")
 	}
@@ -298,7 +299,7 @@ func (s *Store) ReconcileUnknownTokenBudgetWithAudit(ctx context.Context, id, ac
 		if err := conn.QueryRowContext(ctx, `SELECT account,status,actual_tokens FROM token_budget_reservations WHERE id=?`, id).Scan(&rowAccount, &status, &prior); err != nil {
 			return err
 		}
-		if rowAccount != account || status != "unknown" {
+		if rowAccount != account || (status != "unknown" && status != "reserved") {
 			return ErrTokenSettlementConflict
 		}
 		var spent int64
@@ -308,7 +309,7 @@ func (s *Store) ReconcileUnknownTokenBudgetWithAudit(ctx context.Context, id, ac
 		if actual > math.MaxInt64-spent {
 			return fmt.Errorf("settled token usage would overflow account total")
 		}
-		if _, err := conn.ExecContext(ctx, `UPDATE token_budget_reservations SET status='settled',actual_tokens=?,updated_at=? WHERE id=? AND status='unknown'`, actual, now, id); err != nil {
+		if _, err := conn.ExecContext(ctx, `UPDATE token_budget_reservations SET status='settled',actual_tokens=?,updated_at=? WHERE id=? AND status IN ('unknown','reserved')`, actual, now, id); err != nil {
 			return err
 		}
 		result, err := conn.ExecContext(ctx, `UPDATE token_budget_accounts SET spent_tokens=spent_tokens+?,updated_at=? WHERE name=?`, actual, now, account)
