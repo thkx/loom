@@ -423,8 +423,8 @@ Postgres 实现和 `IdentityProvider` 的 team 实现需要真实 Postgres + Go 
 
 ## P5 Artifact delivery UX — remaining acceptance
 
-- [ ] 在现有 Artifact Ref / SQLite 存储与只读执行视图之上，提供 workspace/Job/Child 所有权受限的产物清单和可检查入口；不创建第二套 Artifact 状态存储，不将原始 Blob 暴露到公共 Execution API。
-- [ ] **Acceptance 发布账本与幂等恢复**：在文件发布前持久化 `publishing`，发布后持久化 `accepted`；幂等身份使用 `(workspace_id, parent_job, tool_call_id, task_id, child_job, artifact_ref, target_name)`，其中 `tool_call_id/task_id/child_job` 必须从已持久化的直接 Child 委派关系解析，不接受模型另行提供的身份字段。账本保存 Artifact SHA-256、大小和目标文件名快照，不对 `artifact_refs` 建立级联外键；删除单个 Ref 或执行 `DeleteWorkspaceArtifacts` 后，接受事实仍保留。账本通过 `(parent_job, tool_call_id, task_id)` 关联 `delegation_tasks`，Task 被显式删除（包括 Workspace Purge）时随其生命周期清理；Purge 预览/执行需纳入计数，且现有 immutable Verification Reconciliation blocker 继续生效。重试时仅当目标文件 SHA-256 与快照一致才恢复为成功；不一致则记录 `conflict`，绝不覆盖。需要覆盖并发、发布前/后崩溃、目标已存在、清理语义及只读查询测试。账本只记录发布事实，不复制 Blob，也不替代 Parent Review / Child Verification。
+- [x] 在现有 Artifact Ref / SQLite 存储与只读执行视图之上，提供 workspace/Job/Child 所有权受限的产物清单和可检查入口；不创建第二套 Artifact 状态存储，不将原始 Blob 暴露到公共 Execution API。 已实现：受 workspace/Job/Child 归属约束的 Artifact ledger、只读执行页检查与受限下载。
+- [x] **Acceptance 发布账本与幂等恢复**：在文件发布前持久化 `publishing`，发布后持久化 `accepted`；幂等身份使用 `(workspace_id, parent_job, tool_call_id, task_id, child_job, artifact_ref, target_name)`，其中 `tool_call_id/task_id/child_job` 必须从已持久化的直接 Child 委派关系解析，不接受模型另行提供的身份字段。账本保存 Artifact SHA-256、大小和目标文件名快照，不对 `artifact_refs` 建立级联外键；删除单个 Ref 或执行 `DeleteWorkspaceArtifacts` 后，接受事实仍保留。账本通过 `(parent_job, tool_call_id, task_id)` 关联 `delegation_tasks`，Task 被显式删除（包括 Workspace Purge）时随其生命周期清理；Purge 预览/执行需纳入计数，且现有 immutable Verification Reconciliation blocker 继续生效。重试时仅当目标文件 SHA-256 与快照一致才恢复为成功；不一致则记录 `conflict`，绝不覆盖。需要覆盖并发、发布前/后崩溃、目标已存在、清理语义及只读查询测试。账本只记录发布事实，不复制 Blob，也不替代 Parent Review / Child Verification。 已实现并有并发、崩溃恢复、冲突及清理语义测试；发布记录保留独立于 Blob 生命周期。
 - [ ] 增加一条整合验收路径：浏览器提交目标 → Parent 动态委派 Child → Child capture Artifact → Parent read/review/accept → 执行页可检查交付产物及 provenance。现有浏览器 E2E 与 Artifact Runtime E2E 分开通过，不等于该整合路径已通过。
 
 ## 2026-12-16 Runtime Resume consistency follow-up
@@ -461,3 +461,12 @@ Postgres 实现和 `IdentityProvider` 的 team 实现需要真实 Postgres + Go 
 - [x] 审查 purge Preview 使用只读事务维持一次预览内部的一致快照；Apply 使用 BEGIN IMMEDIATE 重新固定 Job ID 集合，Preview 与 Apply 之间允许因新写入而出现数量差异，且 Preview 不作为删除授权。
 - [x] 核对 Apply 的故障注入测试覆盖事务中途失败时所有删除回滚；已有测试覆盖跨 workspace 与 orphan 行不误删。
 - [ ] P2 继续：补齐更深的跨 workspace 关联异常审查，并完成本次精确 HEAD 自动化验收。
+
+
+## 2026-12-23 Classifier usage accounting follow-up
+
+- [x] 将分类器成功调用纳入 Job Usage；在 Job Agent 身份持久化后记录 Token、模型与路由归属。
+- [x] 修复分类器补记路径漏传 `CostKnown` 的接口问题。
+- [x] 区分未配置价格与显式零价格：只有存在显式价格条目时才将成本标记为已知；未知价格仍保留 Token 记录，但不伪装成零成本。
+- [x] 增加回归测试，覆盖未知价格与显式零价格两种情况。
+- [ ] 等待该精确 HEAD 的 Standard CI、Linux Bubblewrap 与 macOS Seatbelt 验收。
