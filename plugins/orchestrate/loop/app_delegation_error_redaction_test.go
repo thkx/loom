@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/thkx/loom/plugins/llm/router"
 	"github.com/thkx/loom/plugins/orchestrate/delegation"
 	"github.com/thkx/loom/plugins/store/sqlite"
 )
@@ -24,7 +25,7 @@ func TestFinishChildRedactsRawExecutionErrorFromDurableJobAndReport(t *testing.T
 	}
 
 	const secretBody = "provider response contained PRIVATE-API-DETAIL-DO-NOT-PERSIST"
-	report, err := (delegatedChildExecutor{app: &App{Store: store}}).finishChild(
+	report, err := (delegatedChildExecutor{app: &App{Store: store, Router: &router.Router{}}}).finishChild(
 		context.Background(),
 		delegation.Execution{
 			Task:       delegation.Task{ID: "task-1", Agent: "worker"},
