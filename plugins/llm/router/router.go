@@ -386,7 +386,7 @@ func (r *Router) Do(ctx context.Context, req api.Request) (resp *api.Response, e
 			}
 			if r.OnUsageRecord != nil {
 				if usageErr := r.OnUsageRecord(ctx, record); usageErr != nil {
-					span.SetAttr("usage.observer_error", usageErr.Error())
+					span.SetAttr("usage.observer_error", trace.SafeErrorClass(usageErr))
 					if r.OnUsageError != nil {
 						r.OnUsageError(ctx, usageErr)
 					}
