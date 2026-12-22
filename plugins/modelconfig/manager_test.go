@@ -35,13 +35,14 @@ func TestManagerUpdateAppliesRuntimeAndKeepsSecretPrivate(t *testing.T) {
 	r := router.New()
 	initial := Config{Provider: ProviderOpenAICompatible, BaseURL: server.URL, APIKey: "old-secret", Model: "old-model"}
 	m := NewManager(filepath.Join(t.TempDir(), "model.json"), r, initial, false)
-	next := Config{Provider: ProviderOpenAICompatible, BaseURL: server.URL, APIKey: "new-secret", Model: "new-model"}
+	next := Config{Provider: ProviderOpenAICompatible, BaseURL: server.URL, APIKey: "new-secret", Model: "new-model", PriceConfigured: true, InputPricePerMillion: 2.5, OutputPricePerMillion: 7.5}
 	if err := m.Update(next); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.TestConnection(context.Background(), Config{Provider: ProviderOpenAICompatible, BaseURL: server.URL, Model: "new-model"}); err != nil {
 		t.Fatal(err)
 	}
+	if got := r.Price("default"); got.In != 2.5 || got.Out != 7.5 { t.Fatalf("applied model price = %#v", got) }
 	if receivedModel != "new-model" || receivedKey != "new-secret" {
 		t.Fatalf("provider received model/key = %q/%q", receivedModel, receivedKey)
 	}
