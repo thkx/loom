@@ -129,6 +129,10 @@ func main() {
 		if err := cmdArtifact(rest); err != nil {
 			fatal(err)
 		}
+	case "budget":
+		if err := cmdBudget(rest); err != nil {
+			fatal(err)
+		}
 	default:
 		usage()
 		os.Exit(1)
@@ -220,6 +224,9 @@ loom [-env loom.env] worker [-db loom.db] [-workdir .] [-submit 127.0.0.1:8788] 
   loom [-env loom.env] artifact audit-acceptances [-db loom.db] [-workdir .]  # 只读检查历史重复发布目标
   loom [-env loom.env] artifact memory enable|disable -ref <artifact-ref> [-db loom.db] [-workdir .]
   loom [-env loom.env] artifact memory search -query <text> [-db loom.db] [-workdir .] [-limit 10]
+  loom [-env loom.env] budget show [-db loom.db]  # 离线只读查看累计预算与活动 Reservation
+  loom [-env loom.env] budget set -limit <tokens> [-db loom.db]  # 调整累计预算上限
+  loom [-env loom.env] budget reconcile -reservation <id> -actual-tokens <n> [-db loom.db]  # 对账 unknown Reservation
        # capture 默认不启用 Memory；read 显式输出原始内容；memory enable/disable 控制脱敏索引授权。
        # 离线评估：用已经积累的决策日志回答"换一个选模型策略，奖励会怎么变"，见下方说明
 
