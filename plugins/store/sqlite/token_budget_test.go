@@ -1,0 +1,95 @@
+package sqlite
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"testing"
+)
+
+func openTokenBudgetStore(t *testing.T) *Store {
+	t.Helper()
+	s, err := Open(filepath.Join(t.TempDir(), "token-budget.db"))
+	if err != nil { t.Fatal(err) }
+	t.Cleanup(func(){ _ = s.DB.Close() })
+	return s
+}
+
+func TestTokenBudgetReservationIsDurableAndIdempotent(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "durable.db")
+	s, err := Open(path); if err != nil { t.Fatal(err) }
+	if err := s.ConfigureTokenBudget(ctx,"provider",1000); err != nil { t.Fatal(err) }
+	if err := s.ReserveTokenBudget(ctx,"provider","call-1",300); err != nil { t.Fatal(err) }
+	if err := s.ReserveTokenBudget(ctx,"provider","call-1",300); err != nil { t.Fatalf("same reservation retry: %v",err) }
+	if err := s.DB.Close(); err != nil { t.Fatal(err) }
+
+	s, err = Open(path); if err != nil { t.Fatal(err) }
+	defer s.DB.Close()
+	snap, err := s.TokenBudget(ctx,"provider"); if err != nil { t.Fatal(err) }
+	if snap.Limit != 1000 || snap.Spent != 0 || snap.Reserved != 300 || snap.Remaining() != 700 {
+		t.Fatalf("unexpected recovered budget: %+v",snap)
+	}
+	actual := int64(180)
+	if err := s.SettleTokenBudget(ctx,"call-1",&actual); err != nil { t.Fatal(err) }
+	if err := s.SettleTokenBudget(ctx,"call-1",&actual); err != nil { t.Fatalf("same settlement retry: %v",err) }
+	snap, err = s.TokenBudget(ctx,"provider"); if err != nil { t.Fatal(err) }
+	if snap.Spent != 180 || snap.Reserved != 0 || snap.Remaining() != 820 { t.Fatalf("unexpected settled budget: %+v",snap) }
+}
+
+func TestTokenBudgetConcurrentReservationsCannotExceedLimit(t *testing.T) {
+	ctx := context.Background()
+	s := openTokenBudgetStore(t)
+	if err := s.ConfigureTokenBudget(ctx,"shared",1000); err != nil { t.Fatal(err) }
+	var accepted atomic.Int64
+	var wg sync.WaitGroup
+	for i:=0;i<20;i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			err := s.ReserveTokenBudget(ctx,"shared",string(rune('a'+i)),100)
+			if err == nil { accepted.Add(1) } else if !errors.Is(err,ErrTokenBudgetExceeded) { t.Errorf("unexpected reserve error: %v",err) }
+		}(i)
+	}
+	wg.Wait()
+	if got:=accepted.Load(); got != 10 { t.Fatalf("accepted %d reservations, want exactly 10",got) }
+	snap, err := s.TokenBudget(ctx,"shared"); if err != nil { t.Fatal(err) }
+	if snap.Reserved != 1000 || snap.Remaining()!=0 { t.Fatalf("budget oversubscribed: %+v",snap) }
+}
+
+func TestTokenBudgetUnknownOutcomeBlocksFurtherCallsUntilReconciled(t *testing.T) {
+	ctx := context.Background()
+	s := openTokenBudgetStore(t)
+	if err := s.ConfigureTokenBudget(ctx,"guarded",500); err != nil { t.Fatal(err) }
+	if err := s.ReserveTokenBudget(ctx,"guarded","uncertain-call",400); err != nil { t.Fatal(err) }
+	if err := s.SettleTokenBudget(ctx,"uncertain-call",nil); err != nil { t.Fatal(err) }
+	if err := s.ReserveTokenBudget(ctx,"guarded","next-call",101); !errors.Is(err,ErrTokenBudgetExceeded) {
+		t.Fatalf("unknown usage did not retain reservation: %v",err)
+	}
+	snap, err := s.TokenBudget(ctx,"guarded"); if err != nil { t.Fatal(err) }
+	if snap.Unknown != 400 || snap.Reserved != 400 { t.Fatalf("unknown reservation not visible: %+v",snap) }
+	actual := int64(250)
+	if err := s.SettleTokenBudget(ctx,"uncertain-call",&actual); err != nil { t.Fatal(err) }
+	if err := s.ReserveTokenBudget(ctx,"guarded","next-call",251); !errors.Is(err,ErrTokenBudgetExceeded) {
+		t.Fatalf("expected 250 tokens spent and 250 remaining: %v",err)
+	}
+	if err := s.ReserveTokenBudget(ctx,"guarded","last-call",250); err != nil { t.Fatalf("remaining capacity should be reservable: %v",err) }
+}
+
+func TestTokenBudgetRejectsConflictingReservationAndSettlement(t *testing.T) {
+	ctx := context.Background()
+	s := openTokenBudgetStore(t)
+	if err := s.ConfigureTokenBudget(ctx,"strict",100); err != nil { t.Fatal(err) }
+	if err := s.ReserveTokenBudget(ctx,"strict","same-id",50); err != nil { t.Fatal(err) }
+	if err := s.ReserveTokenBudget(ctx,"strict","same-id",51); !errors.Is(err,ErrTokenReservationConflict) {
+		t.Fatalf("expected reservation identity conflict, got %v",err)
+	}
+	actual := int64(40)
+	if err := s.SettleTokenBudget(ctx,"same-id",&actual); err != nil { t.Fatal(err) }
+	other := int64(41)
+	if err := s.SettleTokenBudget(ctx,"same-id",&other); !errors.Is(err,ErrTokenSettlementConflict) {
+		t.Fatalf("expected settlement conflict, got %v",err)
+	}
+}
