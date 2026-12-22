@@ -281,6 +281,12 @@ func (r *Router) Price(alias string) Price {
 	return r.tbl.Load().prices[alias]
 }
 
+// HasPrice reports whether an alias has an explicit price entry. A configured zero price is known; an absent entry is unknown.
+func (r *Router) HasPrice(alias string) bool {
+	_, ok := r.tbl.Load().prices[alias]
+	return ok
+}
+
 // Do 实现 kernel/session.ModelCaller 签名。span 覆盖整个调用（排序 + 逐个模型尝试），
 // 结束时记录实际选用的模型（成功时）——调用方（kernel/session.Agent）不需要自己包一层
 // span，Router 这一层就是"一次模型调用"的自然边界。
