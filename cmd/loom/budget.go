@@ -16,7 +16,7 @@ import (
 const defaultTokenBudgetAccount = "provider:default"
 
 type tokenBudgetReport struct {
-	Snapshot     sqlite.TokenBudgetSnapshot       `json:"snapshot"`
+	Snapshot     sqlite.TokenBudgetSnapshot      `json:"snapshot"`
 	Reservations []sqlite.TokenBudgetReservation `json:"active_reservations"`
 }
 
