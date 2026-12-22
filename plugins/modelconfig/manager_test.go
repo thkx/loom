@@ -10,7 +10,9 @@ import (
 	"testing"
 
 	"github.com/thkx/loom/kernel/api"
+	"github.com/thkx/loom/plugins/llm/keypool"
 	"github.com/thkx/loom/plugins/llm/router"
+	"github.com/thkx/loom/plugins/store/sqlite"
 )
 
 func TestManagerUpdateAppliesRuntimeAndKeepsSecretPrivate(t *testing.T) {
@@ -154,5 +156,79 @@ func TestManagerTestConnectionDoesNotExposeProviderErrorDetails(t *testing.T) {
 	}
 	if err.Error() != "provider connection failed; check the Base URL, API key, model ID, and provider availability" {
 		t.Fatalf("unexpected safe error: %v", err)
+	}
+}
+
+func TestManagerTestConnectionUsesDurableBudgetAndKeepsLiveRouter(t *testing.T) {
+	store, err := sqlite.Open(filepath.Join(t.TempDir(), "loom.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	const account = "provider:default"
+	if err := store.EnsureTokenBudget(context.Background(), account, 1000); err != nil {
+		t.Fatal(err)
+	}
+
+	var receivedModel string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Model    string `json:"model"`
+			MaxTokens int   `json:"max_tokens"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
+		receivedModel = request.Model
+		if request.MaxTokens != 8 {
+			t.Errorf("test connection max_tokens = %d, want 8", request.MaxTokens)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"OK"},"finish_reason":"stop"}],"usage":{"prompt_tokens":11,"completion_tokens":4}}`))
+	}))
+	defer server.Close()
+
+	live := router.New()
+	live.TokenBudgetStore = store
+	live.TokenBudgetAccount = account
+	var liveCalls int
+	if err := live.Apply(router.Config{
+		Providers: map[string]router.ChatFunc{"live": func(context.Context, string, string, api.Request) (*api.Response, error) {
+			liveCalls++
+			return &api.Response{Content: "live route", Usage: api.Usage{Prompt: 1, Completion: 1, TokenUsageAvailable: true}}, nil
+		}},
+		Keys:   map[string][]keypool.KeyEntry{"live": {{ID: "live-key", Value: "live-key"}}},
+		Models: map[string]router.ModelSpec{"live": {Provider: "live", Name: "live-model"}},
+		Routes: map[string][]string{"default": {"live"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	manager := NewManager(filepath.Join(t.TempDir(), "model.json"), live, Config{}, false)
+	if err := manager.TestConnection(context.Background(), Config{
+		Provider: ProviderOpenAICompatible,
+		BaseURL:  server.URL,
+		APIKey:   "probe-key",
+		Model:    "candidate-model",
+	}); err != nil {
+		t.Fatalf("TestConnection() error = %v", err)
+	}
+	if receivedModel != "candidate-model" {
+		t.Fatalf("probe model = %q, want candidate-model", receivedModel)
+	}
+	snapshot, err := store.TokenBudget(context.Background(), account)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.Spent != 15 || snapshot.Unknown != 0 || snapshot.Remaining() != 985 {
+		t.Fatalf("connection test was not durably settled: %+v remaining=%d", snapshot, snapshot.Remaining())
+	}
+
+	resp, err := live.Do(context.Background(), api.Request{Route: "default"})
+	if err != nil {
+		t.Fatalf("live router changed or became unusable: %v", err)
+	}
+	if resp.Content != "live route" || liveCalls != 1 {
+		t.Fatalf("live router was replaced by probe config: response=%+v calls=%d", resp, liveCalls)
 	}
 }
