@@ -1507,7 +1507,9 @@ func buildPriceOnlyRouter() *router.Router {
 		return nil
 	}
 	settings, _, err := modelconfig.StartupConfig(settingsPath)
-	if err != nil { return nil }
+	if err != nil {
+		return nil
+	}
 	model := settings.Model
 	planModel := envOr("LOOM_PLAN_MODEL", model)
 	reviewModel := envOr("LOOM_REVIEW_MODEL", model)
