@@ -23,9 +23,9 @@ func TestRecordUsagePersistsOneConsistentTimestampAndEstimateFlag(t *testing.T) 
 	var day, job, agent, route, model string
 	var in, out int
 	var cost float64
-	var estimated int
-	err = store.DB.QueryRow(`SELECT ts, day, job, agent, route, model, tok_in, tok_out, cost, estimated
-		FROM usage ORDER BY id DESC LIMIT 1`).Scan(&ts, &day, &job, &agent, &route, &model, &in, &out, &cost, &estimated)
+	var costKnown, estimated int
+	err = store.DB.QueryRow(`SELECT ts, day, job, agent, route, model, tok_in, tok_out, cost, cost_known, estimated
+		FROM usage ORDER BY id DESC LIMIT 1`).Scan(&ts, &day, &job, &agent, &route, &model, &in, &out, &cost, &costKnown, &estimated)
 	if err != nil {
 		t.Fatalf("read usage row: %v", err)
 	}
@@ -35,8 +35,8 @@ func TestRecordUsagePersistsOneConsistentTimestampAndEstimateFlag(t *testing.T) 
 	if job != "job-1" || agent != "coder" || route != "default" || model != "model-a" {
 		t.Fatalf("unexpected usage attribution: job=%q agent=%q route=%q model=%q", job, agent, route, model)
 	}
-	if in != 12 || out != 7 || cost != 0.25 || estimated != 1 {
-		t.Fatalf("unexpected usage values: in=%d out=%d cost=%f estimated=%d", in, out, cost, estimated)
+	if in != 12 || out != 7 || cost != 0.25 || costKnown != 1 || estimated != 1 {
+		t.Fatalf("unexpected usage values: in=%d out=%d cost=%f cost_known=%d estimated=%d", in, out, cost, costKnown, estimated)
 	}
 }
 
