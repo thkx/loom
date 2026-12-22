@@ -327,7 +327,7 @@ func TestConfigureTokenBudgetWithAuditRollsBackOnAuditFailure(t *testing.T) {
 	}
 }
 
-func TestReconcileUnknownTokenBudgetWithAuditRollsBackOnAuditFailure(t *testing.T) {
+func TestReconcileTokenBudgetWithAuditRollsBackOnAuditFailure(t *testing.T) {
 	ctx := context.Background()
 	s := openTokenBudgetStore(t)
 	if err := s.EnsureTokenBudget(ctx, "provider", 100); err != nil {
@@ -342,7 +342,7 @@ func TestReconcileUnknownTokenBudgetWithAuditRollsBackOnAuditFailure(t *testing.
 	if _, err := s.DB.Exec(`CREATE TRIGGER reject_budget_audit BEFORE INSERT ON token_budget_audit BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ReconcileUnknownTokenBudgetWithAudit(ctx, "unknown-call", "provider", 30, TokenBudgetOperatorActor); err == nil {
+	if err := s.ReconcileTokenBudgetWithAudit(ctx, "unknown-call", "provider", 30, TokenBudgetOperatorActor); err == nil {
 		t.Fatal("expected audit failure")
 	}
 	snapshot, err := s.TokenBudget(ctx, "provider")
@@ -358,5 +358,34 @@ func TestReconcileUnknownTokenBudgetWithAuditRollsBackOnAuditFailure(t *testing.
 	}
 	if len(entries) != 0 {
 		t.Fatalf("audit unexpectedly committed: %+v", entries)
+	}
+}
+
+
+func TestReconcileReservedTokenBudgetWithAudit(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	if err := s.EnsureTokenBudget(ctx, "provider", 100); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReserveTokenBudget(ctx, "provider", "orphaned-reservation", 80); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReconcileTokenBudgetWithAudit(ctx, "orphaned-reservation", "provider", 0, TokenBudgetOperatorActor); err != nil {
+		t.Fatalf("reconcile confirmed-not-sent reservation: %v", err)
+	}
+	snapshot, err := s.TokenBudget(ctx, "provider")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.Spent != 0 || snapshot.Reserved != 0 || snapshot.Unknown != 0 || snapshot.Remaining() != 100 {
+		t.Fatalf("unexpected budget after zero-usage reconciliation: %+v", snapshot)
+	}
+	entries, err := s.RecentTokenBudgetAudit(ctx, "provider", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Action != "budget.reconcile" || entries[0].Subject != "orphaned-reservation" {
+		t.Fatalf("reconciliation was not audited: %+v", entries)
 	}
 }
