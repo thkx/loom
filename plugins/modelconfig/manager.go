@@ -125,12 +125,12 @@ func (m *Manager) TestConnection(ctx context.Context, candidate Config) error {
 		candidate.APIKey = m.current.APIKey
 	}
 	candidate.APIKey = strings.TrimSpace(candidate.APIKey)
-	var tokenBudgetStore router.TokenBudgetStore
-	var tokenBudgetAccount string
-	if m.router != nil {
-		tokenBudgetStore = m.router.TokenBudgetStore
-		tokenBudgetAccount = m.router.TokenBudgetAccount
+	if m.router == nil {
+		m.mu.RUnlock()
+		return errors.New("provider connection failed; check the Base URL, API key, model ID, and provider availability")
 	}
+	tokenBudgetStore := m.router.TokenBudgetStore
+	tokenBudgetAccount := m.router.TokenBudgetAccount
 	m.mu.RUnlock()
 	if err := candidate.Validate(); err != nil {
 		return err
