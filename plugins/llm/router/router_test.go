@@ -701,3 +701,22 @@ func TestDoPersistsUnknownReservationAfterProviderContextCancellation(t *testing
 		t.Fatalf("cancelled provider attempt was not persisted as unknown: %+v", budget)
 	}
 }
+
+
+func TestDoPersistsUnknownReservationWhenUsageIsMissingAfterCancellation(t *testing.T) {
+	budget := newMemoryTokenBudget(10_000)
+	ctx, cancel := context.WithCancel(context.Background())
+	r := newTestRouter(t, func(context.Context, string, string, api.Request) (*api.Response, error) {
+		cancel()
+		return &api.Response{Content: "provider completed without usage"}, nil
+	})
+	r.TokenBudgetStore = budget
+	r.TokenBudgetAccount = "provider"
+
+	if _, err := r.Do(ctx, api.Request{Route: "default"}); err == nil {
+		t.Fatal("expected missing usage to fail closed")
+	}
+	if budget.reserveCalls != 1 || len(budget.unknown) != 1 || len(budget.settled) != 0 {
+		t.Fatalf("missing usage after cancellation was not persisted as unknown: %+v", budget)
+	}
+}
