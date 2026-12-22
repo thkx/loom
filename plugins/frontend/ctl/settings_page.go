@@ -64,7 +64,7 @@ nav{margin-top:18px;display:flex;gap:16px;flex-wrap:wrap}.meta{font-size:13px;co
 <button class="secondary" type="submit" formaction="/settings/test">Test connection</button>
 </form>
 {{end}}
-</section><nav><a href="/">← Workspace Home</a></nav></main></body></html>`))
+</section><nav><a href="/">← Workspace Home</a> · <a href="/ui/budget">Token Budget</a></nav></main></body></html>`))
 
 func (s *SubmissionServer) handleSettingsPage(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/ui/settings" || r.Method != http.MethodGet {
