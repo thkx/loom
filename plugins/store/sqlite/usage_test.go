@@ -83,7 +83,6 @@ func TestJobUsageCostSumsOnlyTheRequestedJob(t *testing.T) {
 	}
 }
 
-
 func TestJobUsageCostRejectsUnknownPricing(t *testing.T) {
 	store, err := Open(filepath.Join(t.TempDir(), "usage-unknown.db"))
 	if err != nil {
