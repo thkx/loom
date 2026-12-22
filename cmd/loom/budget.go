@@ -18,6 +18,7 @@ const defaultTokenBudgetAccount = "provider:default"
 type tokenBudgetReport struct {
 	Snapshot     sqlite.TokenBudgetSnapshot      `json:"snapshot"`
 	Reservations []sqlite.TokenBudgetReservation `json:"active_reservations"`
+	Audit []sqlite.TokenBudgetAuditEntry `json:"recent_operator_actions"`
 }
 
 // cmdBudget keeps operator actions local and offline. It never contacts a Provider.
@@ -59,8 +60,12 @@ func cmdBudgetShow(args []string, output io.Writer) error {
 	}
 	snapshot, readErr := store.TokenBudget(context.Background(), defaultTokenBudgetAccount)
 	var reservations []sqlite.TokenBudgetReservation
+	var audit []sqlite.TokenBudgetAuditEntry
 	if readErr == nil {
 		reservations, readErr = store.ActiveTokenBudgetReservations(context.Background(), defaultTokenBudgetAccount)
+	}
+	if readErr == nil {
+		audit, readErr = store.RecentTokenBudgetAudit(context.Background(), defaultTokenBudgetAccount, 20)
 	}
 	closeErr := store.Close()
 	if readErr != nil {
@@ -71,7 +76,7 @@ func cmdBudgetShow(args []string, output io.Writer) error {
 	}
 	encoder := json.NewEncoder(output)
 	encoder.SetIndent("", "  ")
-	return encoder.Encode(tokenBudgetReport{Snapshot: snapshot, Reservations: reservations})
+	return encoder.Encode(tokenBudgetReport{Snapshot: snapshot, Reservations: reservations, Audit: audit})
 }
 
 func openExistingBudgetStore(dbPath string) (*sqlite.Store, error) {
@@ -102,10 +107,16 @@ func cmdBudgetSet(args []string, output io.Writer) error {
 	if err != nil {
 		return err
 	}
-	configureErr := store.ConfigureTokenBudget(context.Background(), defaultTokenBudgetAccount, *limit)
-	closeErr := store.Close()
+	ctx := context.Background()
+	configureErr := store.ConfigureTokenBudget(ctx, defaultTokenBudgetAccount, *limit)
 	if configureErr != nil {
+		_ = store.Close()
 		return fmt.Errorf("调整 Token Budget 失败: %w", configureErr)
+	}
+	auditErr := store.RecordTokenBudgetAudit(ctx, sqlite.TokenBudgetOperatorActor, "budget.set", defaultTokenBudgetAccount, "", map[string]int64{"limit_tokens": *limit})
+	closeErr := store.Close()
+	if auditErr != nil {
+		return fmt.Errorf("预算上限已更新，但审计记录写入失败: %w", auditErr)
 	}
 	if closeErr != nil {
 		return fmt.Errorf("关闭 Loom 数据库失败: %w", closeErr)
@@ -152,9 +163,14 @@ func cmdBudgetReconcile(args []string, output io.Writer) error {
 	}
 	actualTokens := *actual
 	settleErr := store.SettleTokenBudget(ctx, id, &actualTokens)
-	closeErr := store.Close()
 	if settleErr != nil {
+		_ = store.Close()
 		return fmt.Errorf("人工对账失败: %w", settleErr)
+	}
+	auditErr := store.RecordTokenBudgetAudit(ctx, sqlite.TokenBudgetOperatorActor, "budget.reconcile", defaultTokenBudgetAccount, id, map[string]int64{"actual_tokens": actualTokens})
+	closeErr := store.Close()
+	if auditErr != nil {
+		return fmt.Errorf("Reservation 已完成对账，但审计记录写入失败: %w", auditErr)
 	}
 	if closeErr != nil {
 		return fmt.Errorf("关闭 Loom 数据库失败: %w", closeErr)
