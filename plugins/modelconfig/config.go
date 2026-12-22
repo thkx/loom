@@ -23,12 +23,12 @@ const (
 )
 
 type Config struct {
-	Provider string `json:"provider"`
-	BaseURL  string `json:"base_url"`
-	APIKey   string `json:"api_key"`
-	Model    string  `json:"model"`
-	PriceSet bool `json:"price_set,omitempty"`
-	PriceConfigured bool    `json:"price_configured,omitempty"`
+	Provider              string  `json:"provider"`
+	BaseURL               string  `json:"base_url"`
+	APIKey                string  `json:"api_key"`
+	Model                 string  `json:"model"`
+	PriceSet              bool    `json:"price_set,omitempty"`
+	PriceConfigured       bool    `json:"price_configured,omitempty"`
 	InputPricePerMillion  float64 `json:"input_price_per_million,omitempty"`
 	OutputPricePerMillion float64 `json:"output_price_per_million,omitempty"`
 }
