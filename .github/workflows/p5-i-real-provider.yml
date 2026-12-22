@@ -1,11 +1,8 @@
 name: P5-I real provider acceptance
 
 on:
-  push:
-    branches:
-      - integration/runtime-artifact-v1-stack
-    paths:
-      - .github/workflows/p5-i-real-provider.yml
+  # Real provider calls are intentionally manual-only. A workflow edit or
+  # ordinary push must never spend a user's API quota.
   workflow_dispatch:
 
 permissions:
@@ -53,6 +50,28 @@ jobs:
           go mod download
           mkdir -m 700 -p .tmp
           umask 077
+          # The application creates the default 10M-token account when absent.
+          # Pre-create a dedicated low-limit account so this acceptance cannot
+          # inherit the developer default and consume a large real-provider quota.
+          cat > .tmp/init-budget.go <<'GO'
+          package main
+
+          import (
+            "context"
+            "os"
+
+            "github.com/thkx/loom/plugins/store/sqlite"
+          )
+
+          func main() {
+            store, err := sqlite.Open(os.Args[1])
+            if err != nil { panic(err) }
+            if err := store.EnsureTokenBudget(context.Background(), "provider:default", 20000); err != nil { panic(err) }
+            if err := store.Close(); err != nil { panic(err) }
+          }
+          GO
+          go run .tmp/init-budget.go .tmp/p5-i-acceptance.db
+          rm .tmp/init-budget.go
 
       - name: Verify CTAI model availability without exposing credentials
         env:
