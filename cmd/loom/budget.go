@@ -126,6 +126,7 @@ func cmdBudgetReconcile(args []string, output io.Writer) error {
 	dbPath := fs.String("db", "loom.db", "SQLite 数据库文件路径")
 	reservationID := fs.String("reservation", "", "需要人工对账的 Reservation ID")
 	actual := fs.Int64("actual-tokens", -1, "Provider 确认的实际 Token 用量")
+	confirmStopped := fs.Bool("confirm-stopped", false, "确认 Loom 执行进程已停止；仅对遗留 reserved 状态必需")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -141,8 +142,28 @@ func cmdBudgetReconcile(args []string, output io.Writer) error {
 		return err
 	}
 	ctx := context.Background()
+	active, listErr := store.ActiveTokenBudgetReservations(ctx, defaultTokenBudgetAccount)
+	if listErr != nil {
+		_ = store.Close()
+		return fmt.Errorf("读取活动 Reservation 失败: %w", listErr)
+	}
+	status := ""
+	for _, item := range active {
+		if item.ID == id {
+			status = item.Status
+			break
+		}
+	}
+	if status == "" {
+		_ = store.Close()
+		return fmt.Errorf("活动 Reservation %q 不存在", id)
+	}
+	if status == "reserved" && !*confirmStopped {
+		_ = store.Close()
+		return errors.New("Reservation 仍处于 reserved 状态；确认相关 Loom 执行进程已停止后，添加 -confirm-stopped 再对账")
+	}
 	actualTokens := *actual
-	reconcileErr := store.ReconcileUnknownTokenBudgetWithAudit(ctx, id, defaultTokenBudgetAccount, actualTokens, sqlite.TokenBudgetOperatorActor)
+	reconcileErr := store.ReconcileTokenBudgetWithAudit(ctx, id, defaultTokenBudgetAccount, actualTokens, sqlite.TokenBudgetOperatorActor)
 	if reconcileErr != nil {
 		_ = store.Close()
 		return fmt.Errorf("人工对账失败: %w", reconcileErr)
