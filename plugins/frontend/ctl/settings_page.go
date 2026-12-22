@@ -166,13 +166,13 @@ func parseSettingsForm(w http.ResponseWriter, r *http.Request) (modelconfig.Conf
 		return modelconfig.Config{}, errors.New("both model prices must be set or blank")
 	}
 	return modelconfig.Config{
-		Provider: strings.TrimSpace(r.PostForm.Get("provider")),
-		BaseURL: strings.TrimSpace(r.PostForm.Get("base_url")),
-		APIKey: r.PostForm.Get("api_key"),
-		Model: strings.TrimSpace(r.PostForm.Get("model")),
-		PriceSet: true,
-		PriceConfigured: inputSet,
-		InputPricePerMillion: inputPrice,
+		Provider:              strings.TrimSpace(r.PostForm.Get("provider")),
+		BaseURL:               strings.TrimSpace(r.PostForm.Get("base_url")),
+		APIKey:                r.PostForm.Get("api_key"),
+		Model:                 strings.TrimSpace(r.PostForm.Get("model")),
+		PriceSet:              true,
+		PriceConfigured:       inputSet,
+		InputPricePerMillion:  inputPrice,
 		OutputPricePerMillion: outputPrice,
 	}, nil
 }
