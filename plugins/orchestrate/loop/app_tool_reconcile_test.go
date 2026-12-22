@@ -381,6 +381,30 @@ func TestResolveToolAttemptRejectsTerminalSingleAgentJobs(t *testing.T) {
 	}
 }
 
+func TestResolveToolAttemptRejectsTerminalDAGJobsWithoutJobResult(t *testing.T) {
+	for _, terminalStatus := range []string{"done", "cancelled", "queued"} {
+		t.Run(terminalStatus, func(t *testing.T) {
+			store, backend, sessionID := reconciliationFixture(t, "publish-terminal")
+			// fakeJobStore intentionally exposes JobStatus but not JobResult.
+			// Reconciliation must still enforce the durable Job lifecycle.
+			store.statuses["job-reconcile"] = terminalStatus
+			app := &App{Store: store, EventLog: backend, JobLock: &countingLock{allow: true}}
+
+			err := app.ResolveToolAttempt(context.Background(), "job-reconcile", "publish", "publish-terminal",
+				"completed", "operator verified the external operation")
+			if err == nil || !strings.Contains(err.Error(), "not recoverable") {
+				t.Fatalf("expected terminal DAG Job to reject reconciliation, got %v", err)
+			}
+			if got := len(backend.rows[sessionID]); got != 2 {
+				t.Fatalf("terminal Job event history changed: got %d events, want 2", got)
+			}
+			if store.steps["job-reconcile"]["publish"].Status != string(dag.Failed) {
+				t.Fatal("terminal Job reconciliation must not reopen the Step")
+			}
+		})
+	}
+}
+
 func staleExecutionFixture(t *testing.T) (*fakeJobStore, *fakeEventBackend, string) {
 	t.Helper()
 	store, backend, _ := reconciliationFixture(t)
