@@ -254,6 +254,7 @@ func (s *Store) EnsureTokenBudget(ctx context.Context, name string, limit int64)
 }
 
 
+
 // ConfigureTokenBudgetWithAudit changes the account limit and records the
 // operator action in the same SQLite transaction.
 func (s *Store) ConfigureTokenBudgetWithAudit(ctx context.Context, name string, limit int64, actor string) error {
@@ -264,13 +265,23 @@ func (s *Store) ConfigureTokenBudgetWithAudit(ctx context.Context, name string, 
 	return withImmediateConnTx(ctx, s.DB, func(conn *sql.Conn) error {
 		var spent, held int64
 		err := conn.QueryRowContext(ctx, `SELECT spent_tokens FROM token_budget_accounts WHERE name=?`, name).Scan(&spent)
-		if err != nil && err != sql.ErrNoRows { return err }
+		if err != nil && err != sql.ErrNoRows {
+			return err
+		}
 		if err == sql.ErrNoRows {
-			if _, err := conn.ExecContext(ctx, `INSERT INTO token_budget_accounts(name,limit_tokens,spent_tokens,updated_at) VALUES(?,?,0,?)`, name, limit, now); err != nil { return err }
+			if _, err := conn.ExecContext(ctx, `INSERT INTO token_budget_accounts(name,limit_tokens,spent_tokens,updated_at) VALUES(?,?,0,?)`, name, limit, now); err != nil {
+				return err
+			}
 		} else {
-			if err := conn.QueryRowContext(ctx, `SELECT COALESCE(SUM(reserved_tokens),0) FROM token_budget_reservations WHERE account=? AND status IN ('reserved','unknown')`, name).Scan(&held); err != nil { return err }
-			if spent > limit || held > limit-spent { return fmt.Errorf("new token budget limit %d is below committed and held usage", limit) }
-			if _, err := conn.ExecContext(ctx, `UPDATE token_budget_accounts SET limit_tokens=?,updated_at=? WHERE name=?`, limit, now, name); err != nil { return err }
+			if err := conn.QueryRowContext(ctx, `SELECT COALESCE(SUM(reserved_tokens),0) FROM token_budget_reservations WHERE account=? AND status IN ('reserved','unknown')`, name).Scan(&held); err != nil {
+				return err
+			}
+			if spent > limit || held > limit-spent {
+				return fmt.Errorf("new token budget limit %d is below committed and held usage", limit)
+			}
+			if _, err := conn.ExecContext(ctx, `UPDATE token_budget_accounts SET limit_tokens=?,updated_at=? WHERE name=?`, limit, now, name); err != nil {
+				return err
+			}
 		}
 		return insertTokenBudgetAuditTx(ctx, conn, actor, "budget.set", name, "", map[string]int64{"limit_tokens": limit})
 	})
@@ -286,17 +297,33 @@ func (s *Store) ReconcileUnknownTokenBudgetWithAudit(ctx context.Context, id, ac
 	return withImmediateConnTx(ctx, s.DB, func(conn *sql.Conn) error {
 		var rowAccount, status string
 		var prior sql.NullInt64
-		if err := conn.QueryRowContext(ctx, `SELECT account,status,actual_tokens FROM token_budget_reservations WHERE id=?`, id).Scan(&rowAccount, &status, &prior); err != nil { return err }
-		if rowAccount != account || status != "unknown" { return ErrTokenSettlementConflict }
+		if err := conn.QueryRowContext(ctx, `SELECT account,status,actual_tokens FROM token_budget_reservations WHERE id=?`, id).Scan(&rowAccount, &status, &prior); err != nil {
+			return err
+		}
+		if rowAccount != account || status != "unknown" {
+			return ErrTokenSettlementConflict
+		}
 		var spent int64
-		if err := conn.QueryRowContext(ctx, `SELECT spent_tokens FROM token_budget_accounts WHERE name=?`, account).Scan(&spent); err != nil { return err }
-		if actual > math.MaxInt64-spent { return fmt.Errorf("settled token usage would overflow account total") }
-		if _, err := conn.ExecContext(ctx, `UPDATE token_budget_reservations SET status='settled',actual_tokens=?,updated_at=? WHERE id=? AND status='unknown'`, actual, now, id); err != nil { return err }
+		if err := conn.QueryRowContext(ctx, `SELECT spent_tokens FROM token_budget_accounts WHERE name=?`, account).Scan(&spent); err != nil {
+			return err
+		}
+		if actual > math.MaxInt64-spent {
+			return fmt.Errorf("settled token usage would overflow account total")
+		}
+		if _, err := conn.ExecContext(ctx, `UPDATE token_budget_reservations SET status='settled',actual_tokens=?,updated_at=? WHERE id=? AND status='unknown'`, actual, now, id); err != nil {
+			return err
+		}
 		result, err := conn.ExecContext(ctx, `UPDATE token_budget_accounts SET spent_tokens=spent_tokens+?,updated_at=? WHERE name=?`, actual, now, account)
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		changed, err := result.RowsAffected()
-		if err != nil { return err }
-		if changed != 1 { return fmt.Errorf("token budget account %q disappeared during reconciliation", account) }
+		if err != nil {
+			return err
+		}
+		if changed != 1 {
+			return fmt.Errorf("token budget account %q disappeared during reconciliation", account)
+		}
 		return insertTokenBudgetAuditTx(ctx, conn, actor, "budget.reconcile", account, id, map[string]int64{"actual_tokens": actual})
 	})
 }
