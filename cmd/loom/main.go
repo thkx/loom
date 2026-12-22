@@ -1526,8 +1526,7 @@ func buildPriceOnlyRouter() *router.Router {
 		},
 		Prices: modelPrices(settings, model, planModel, reviewModel),
 		Routes: map[string][]string{"default": {"default"}, "plan": {"plan"}, "review": {"review"}},
-	})
-	if err != nil {
+	}); err != nil {
 		return nil
 	}
 	return r
