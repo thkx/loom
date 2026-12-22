@@ -178,6 +178,48 @@ func (s *Store) TokenBudget(ctx context.Context, name string) (TokenBudgetSnapsh
 // RemainingTokenBudget returns capacity after committed usage and all active
 // reservations. The router reserves this entire amount for strict first-version
 // enforcement because prompt-token estimates are not a hard upper bound.
+type TokenBudgetReservation struct {
+	ID            string
+	Account       string
+	Reserved      int64
+	Actual        *int64
+	Status        string
+	CreatedAt     int64
+	UpdatedAt     int64
+}
+
+// ActiveTokenBudgetReservations returns reservations that still hold capacity.
+// It exposes IDs so an operator can reconcile unknown provider outcomes using
+// SettleTokenBudget, or release a reservation only after proving no request was sent.
+func (s *Store) ActiveTokenBudgetReservations(ctx context.Context, name string) ([]TokenBudgetReservation, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT id,account,reserved_tokens,actual_tokens,status,created_at,updated_at
+		FROM token_budget_reservations
+		WHERE account=? AND status IN ('reserved','unknown')
+		ORDER BY created_at,id`, name)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []TokenBudgetReservation
+	for rows.Next() {
+		var item TokenBudgetReservation
+		var actual sql.NullInt64
+		if err := rows.Scan(&item.ID, &item.Account, &item.Reserved, &actual, &item.Status, &item.CreatedAt, &item.UpdatedAt); err != nil {
+			return nil, err
+		}
+		if actual.Valid {
+			value := actual.Int64
+			item.Actual = &value
+		}
+		out = append(out, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (s *Store) RemainingTokenBudget(ctx context.Context, name string) (int64, error) {
 	snapshot, err := s.TokenBudget(ctx, name)
 	if err != nil {
