@@ -107,6 +107,11 @@ func TestUnitPricesDistinguishesLegacyDefaultCustomAndExplicitFree(t *testing.T)
 	if in, out, known := legacyCustom.UnitPrices(); known || in != 0 || out != 0 {
 		t.Fatalf("legacy custom prices = %v/%v known=%t, want unknown", in, out, known)
 	}
+	legacyCustomEndpoint := legacyDefault
+	legacyCustomEndpoint.BaseURL = "https://gateway.example.test/v1"
+	if in, out, known := legacyCustomEndpoint.UnitPrices(); known || in != 0 || out != 0 {
+		t.Fatalf("legacy custom endpoint prices = %v/%v known=%t, want unknown", in, out, known)
+	}
 	free := legacyCustom
 	free.PriceConfigured = true
 	if in, out, known := free.UnitPrices(); !known || in != 0 || out != 0 {
