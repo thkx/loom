@@ -90,7 +90,12 @@ func (p *Pool) Report(key string, err error) {
 			return
 		}
 		ks.fails++
-		ks.lastErr = fmt.Sprintf("http_%d", re.Status)
+		if re.Status > 0 {
+			ks.lastErr = fmt.Sprintf("http_%d", re.Status)
+		} else {
+			// Transport and response-decoding failures have no HTTP status.
+			ks.lastErr = "retryable_error"
+		}
 		backoff := time.Duration(1<<minInt(ks.fails, 6)) * time.Second
 		if re.Status == 401 || re.Status == 403 {
 			backoff = time.Hour // 失效/鉴权错误：长时间禁用
