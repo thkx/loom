@@ -2,6 +2,8 @@ package sqlite
 
 import (
 	"path/filepath"
+	"database/sql"
+	"strings"
 	"testing"
 	"time"
 )
@@ -78,5 +80,40 @@ func TestJobUsageCostSumsOnlyTheRequestedJob(t *testing.T) {
 	}
 	if got < 0.399999 || got > 0.400001 {
 		t.Fatalf("expected child-a usage total 0.40, got %.8f", got)
+	}
+}
+
+
+func TestJobUsageCostRejectsUnknownPricing(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "usage-unknown.db"))
+	if err != nil { t.Fatal(err) }
+	defer store.DB.Close()
+	if err := store.RecordUsage("job-unknown", "agent", "default", "custom-model", 10, 5, 0, false, false); err != nil { t.Fatal(err) }
+	if _, err := store.JobUsageCost("job-unknown"); err == nil || !strings.Contains(err.Error(), "unknown model pricing") {
+		t.Fatalf("JobUsageCost error = %v, want unknown pricing", err)
+	}
+}
+
+func TestLegacyUsageRowsMigrateAsUnknownPricing(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy-usage.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil { t.Fatal(err) }
+	_, err = db.Exec(`CREATE TABLE usage (
+		id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, day TEXT NOT NULL,
+		job TEXT, agent TEXT, route TEXT, model TEXT, tok_in INTEGER, tok_out INTEGER,
+		cost REAL, estimated INTEGER
+	)`)
+	if err != nil { t.Fatal(err) }
+	_, err = db.Exec(`INSERT INTO usage(ts,day,job,cost,estimated) VALUES(1,'1970-01-01','legacy-job',0.12,0)`)
+	if err != nil { t.Fatal(err) }
+	if err := db.Close(); err != nil { t.Fatal(err) }
+	store, err := Open(path)
+	if err != nil { t.Fatal(err) }
+	defer store.DB.Close()
+	var known int
+	if err := store.DB.QueryRow("SELECT cost_known FROM usage WHERE job='legacy-job'").Scan(&known); err != nil { t.Fatal(err) }
+	if known != 0 { t.Fatalf("legacy cost_known = %d, want unknown (0)", known) }
+	if _, err := store.JobUsageCost("legacy-job"); err == nil {
+		t.Fatal("legacy usage with unknown historical pricing was treated as a known total")
 	}
 }
