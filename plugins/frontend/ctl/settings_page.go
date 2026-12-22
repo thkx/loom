@@ -163,6 +163,7 @@ func parseSettingsForm(w http.ResponseWriter, r *http.Request) (modelconfig.Conf
 		BaseURL: strings.TrimSpace(r.PostForm.Get("base_url")),
 		APIKey: r.PostForm.Get("api_key"),
 		Model: strings.TrimSpace(r.PostForm.Get("model")),
+		PriceSet: true,
 		PriceConfigured: inputSet,
 		InputPricePerMillion: inputPrice,
 		OutputPricePerMillion: outputPrice,
