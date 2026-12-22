@@ -35,7 +35,7 @@ func TestBudgetCLIShowSetAndReconcileUnknown(t *testing.T) {
 	if err := cmdBudgetWithOutput([]string{"show", "-db", dbPath}, &output); err != nil {
 		t.Fatalf("show budget: %v", err)
 	}
-	if !strings.Contains(output.String(), `"unknown": 80`) || !strings.Contains(output.String(), "reservation-unknown") {
+	if !strings.Contains(output.String(), `"Unknown": 80`) || !strings.Contains(output.String(), "reservation-unknown") {
 		t.Fatalf("budget report omitted unknown reservation: %s", output.String())
 	}
 
