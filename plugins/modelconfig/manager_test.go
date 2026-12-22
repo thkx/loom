@@ -232,3 +232,28 @@ func TestManagerTestConnectionUsesDurableBudgetAndKeepsLiveRouter(t *testing.T) 
 		t.Fatalf("live router was replaced by probe config: response=%+v calls=%d", resp, liveCalls)
 	}
 }
+
+
+func TestManagerTestConnectionFailsClosedWithoutRouter(t *testing.T) {
+	var calls int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"OK"}}],"usage":{"prompt_tokens":1,"completion_tokens":1}}`))
+	}))
+	defer server.Close()
+
+	manager := NewManager(filepath.Join(t.TempDir(), "model.json"), nil, Config{}, false)
+	err := manager.TestConnection(context.Background(), Config{
+		Provider: ProviderOpenAICompatible,
+		BaseURL:  server.URL,
+		APIKey:   "probe-key",
+		Model:    "candidate-model",
+	})
+	if err == nil {
+		t.Fatal("TestConnection unexpectedly succeeded without a budget-capable router")
+	}
+	if calls != 0 {
+		t.Fatalf("provider was called %d times without access to the durable budget", calls)
+	}
+}
