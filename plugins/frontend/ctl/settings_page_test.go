@@ -58,6 +58,9 @@ func TestSettingsUpdatePersistsAndAppliesWithoutEchoingKey(t *testing.T) {
 	if stored.Model != "new-model" || stored.APIKey != "preserve-secret" {
 		t.Fatalf("stored settings = %#v", stored)
 	}
+	if _, _, known := stored.UnitPrices(); known {
+		t.Fatal("blank price fields should persist unknown pricing")
+	}
 	if strings.Contains(w.Body.String(), "preserve-secret") {
 		t.Fatal("save response leaked API key")
 	}
@@ -177,5 +180,32 @@ func TestSettingsRoutesRemainBehindLoopbackAndSameOriginGuard(t *testing.T) {
 	}
 	if stored.Model != "new-model" || stored.APIKey != "existing-key" {
 		t.Fatalf("saved settings = %#v", stored)
+	}
+}
+
+
+func TestSettingsFormDistinguishesBlankAndExplicitZeroPrices(t *testing.T) {
+	parse := func(input, output string) modelconfig.Config {
+		form := url.Values{
+			"provider": {"openai-compatible"}, "base_url": {modelconfig.DefaultBaseURL},
+			"api_key": {"key"}, "model": {"custom-model"},
+			"input_price_per_million": {input}, "output_price_per_million": {output},
+		}
+		req := httptest.NewRequest(http.MethodPost, "/settings", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		got, err := parseSettingsForm(httptest.NewRecorder(), req)
+		if err != nil { t.Fatal(err) }
+		return got
+	}
+	unknown := parse("", "")
+	if _, _, known := unknown.UnitPrices(); known {
+		t.Fatal("blank price fields should mean unknown")
+	}
+	free := parse("0", "0")
+	if in, out, known := free.UnitPrices(); !known || in != 0 || out != 0 {
+		t.Fatalf("explicit zero prices = %v/%v known=%t", in, out, known)
+	}
+	if _, _, err := parseOptionalPrice("NaN"); err == nil {
+		t.Fatal("NaN price should be rejected by the form parser")
 	}
 }
