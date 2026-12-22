@@ -70,7 +70,7 @@ func (s *Store) ReserveTokenBudget(ctx context.Context, name, id string, tokens 
 		var reserved int64
 		err := conn.QueryRowContext(ctx, `SELECT account,reserved_tokens,status FROM token_budget_reservations WHERE id=?`, id).Scan(&account, &reserved, &status)
 		if err == nil {
-			if account == name && reserved == tokens && (status == "reserved" || status == "unknown") {
+			if account == name && reserved == tokens && status == "reserved" {
 				return nil
 			}
 			return ErrTokenReservationConflict
