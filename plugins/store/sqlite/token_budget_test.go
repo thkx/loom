@@ -361,9 +361,8 @@ func TestReconcileTokenBudgetWithAuditRollsBackOnAuditFailure(t *testing.T) {
 	}
 }
 
-
 func TestReconcileReservedTokenBudgetWithAudit(t *testing.T) {
-	s := newTestStore(t)
+	s := openTokenBudgetStore(t)
 	ctx := context.Background()
 	if err := s.EnsureTokenBudget(ctx, "provider", 100); err != nil {
 		t.Fatal(err)
