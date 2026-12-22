@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"time"
@@ -32,5 +33,91 @@ func (s TokenBudgetSnapshot) Remaining() int64 {
 func (s *Store) ConfigureTokenBudget(ctx context.Context, name string, limit int64) error {
 	if name == "" || limit <= 0 { return fmt.Errorf("token budget name and positive limit are required") }
 	now := time.Now().Unix()
-	return withImmediateConnTx(ctx, s.DB, func(conn interface{ ExecContext(context.Context,string,...any)(interface{},error) }) error { return nil })
+	return withImmediateConnTx(ctx, s.DB, func(conn *sql.Conn) error {
+		var spent, held int64
+		err := conn.QueryRowContext(ctx, `SELECT spent_tokens FROM token_budget_accounts WHERE name=?`, name).Scan(&spent)
+		if err != nil && err != sql.ErrNoRows { return err }
+		if err == sql.ErrNoRows {
+			_, err = conn.ExecContext(ctx, `INSERT INTO token_budget_accounts(name,limit_tokens,spent_tokens,updated_at) VALUES(?,?,0,?)`, name, limit, now)
+			return err
+		}
+		if err := conn.QueryRowContext(ctx, `SELECT COALESCE(SUM(reserved_tokens),0) FROM token_budget_reservations WHERE account=? AND status IN ('reserved','unknown')`, name).Scan(&held); err != nil { return err }
+		if limit < spent+held { return fmt.Errorf("new token budget limit %d is below committed and held usage %d", limit, spent+held) }
+		_, err = conn.ExecContext(ctx, `UPDATE token_budget_accounts SET limit_tokens=?,updated_at=? WHERE name=?`, limit, now, name)
+		return err
+	})
+}
+
+// ReserveTokenBudget atomically reserves capacity before a provider request.
+// Reusing an ID is idempotent only when account and reservation size match.
+func (s *Store) ReserveTokenBudget(ctx context.Context, name, id string, tokens int64) error {
+	if name == "" || id == "" || tokens <= 0 { return fmt.Errorf("account, reservation ID and positive token amount are required") }
+	now := time.Now().Unix()
+	return withImmediateConnTx(ctx, s.DB, func(conn *sql.Conn) error {
+		var account string
+		var reserved int64
+		err := conn.QueryRowContext(ctx, `SELECT account,reserved_tokens FROM token_budget_reservations WHERE id=?`, id).Scan(&account,&reserved)
+		if err == nil {
+			if account == name && reserved == tokens { return nil }
+			return ErrTokenReservationConflict
+		}
+		if err != sql.ErrNoRows { return err }
+		var limit, spent int64
+		if err := conn.QueryRowContext(ctx, `SELECT limit_tokens,spent_tokens FROM token_budget_accounts WHERE name=?`, name).Scan(&limit,&spent); err != nil {
+			if err == sql.ErrNoRows { return fmt.Errorf("token budget account %q is not configured", name) }
+			return err
+		}
+		var held int64
+		if err := conn.QueryRowContext(ctx, `SELECT COALESCE(SUM(reserved_tokens),0) FROM token_budget_reservations WHERE account=? AND status IN ('reserved','unknown')`, name).Scan(&held); err != nil { return err }
+		if tokens > limit-spent-held { return fmt.Errorf("%w: account %s has %d tokens available, requested %d", ErrTokenBudgetExceeded, name, limit-spent-held, tokens) }
+		_, err = conn.ExecContext(ctx, `INSERT INTO token_budget_reservations(id,account,reserved_tokens,status,created_at,updated_at) VALUES(?,?,?,'reserved',?,?)`, id,name,tokens,now,now)
+		return err
+	})
+}
+
+// SettleTokenBudget settles a completed call using actual usage. A nil actual
+// value records an unknown outcome and deliberately keeps the reservation held.
+// An unknown outcome can later be reconciled by calling this with actual usage.
+func (s *Store) SettleTokenBudget(ctx context.Context, id string, actual *int64) error {
+	if id == "" { return fmt.Errorf("reservation ID is required") }
+	if actual != nil && *actual < 0 { return fmt.Errorf("actual token usage cannot be negative") }
+	now := time.Now().Unix()
+	return withImmediateConnTx(ctx, s.DB, func(conn *sql.Conn) error {
+		var account, status string
+		var reserved int64
+		var prior sql.NullInt64
+		if err := conn.QueryRowContext(ctx, `SELECT account,reserved_tokens,status,actual_tokens FROM token_budget_reservations WHERE id=?`,id).Scan(&account,&reserved,&status,&prior); err != nil { return err }
+		if actual == nil {
+			if status == "unknown" { return nil }
+			if status != "reserved" { return ErrTokenSettlementConflict }
+			_, err := conn.ExecContext(ctx, `UPDATE token_budget_reservations SET status='unknown',updated_at=? WHERE id=?`,now,id)
+			return err
+		}
+		if status == "settled" {
+			if prior.Valid && prior.Int64 == *actual { return nil }
+			return ErrTokenSettlementConflict
+		}
+		if status != "reserved" && status != "unknown" { return ErrTokenSettlementConflict }
+		if _, err := conn.ExecContext(ctx, `UPDATE token_budget_reservations SET status='settled',actual_tokens=?,updated_at=? WHERE id=?`,*actual,now,id); err != nil { return err }
+		_, err := conn.ExecContext(ctx, `UPDATE token_budget_accounts SET spent_tokens=spent_tokens+?,updated_at=? WHERE name=?`,*actual,now,account)
+		return err
+	})
+}
+
+// ReleaseTokenBudget is only for a provider call known not to have been sent or
+// known to have incurred no usage. Ambiguous transport failures must be settled unknown.
+func (s *Store) ReleaseTokenBudget(ctx context.Context, id string) error {
+	if id == "" { return fmt.Errorf("reservation ID is required") }
+	_, err := s.DB.ExecContext(ctx, `UPDATE token_budget_reservations SET status='released',updated_at=? WHERE id=? AND status='reserved'`,time.Now().Unix(),id)
+	if err != nil { return err }
+	return nil
+}
+
+func (s *Store) TokenBudget(ctx context.Context, name string) (TokenBudgetSnapshot,error) {
+	var out TokenBudgetSnapshot
+	out.Name = name
+	err := s.DB.QueryRowContext(ctx, `SELECT limit_tokens,spent_tokens FROM token_budget_accounts WHERE name=?`,name).Scan(&out.Limit,&out.Spent)
+	if err != nil { return out,err }
+	err = s.DB.QueryRowContext(ctx, `SELECT COALESCE(SUM(reserved_tokens),0),COALESCE(SUM(CASE WHEN status='unknown' THEN reserved_tokens ELSE 0 END),0) FROM token_budget_reservations WHERE account=? AND status IN ('reserved','unknown')`,name).Scan(&out.Reserved,&out.Unknown)
+	return out,err
 }
