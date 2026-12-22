@@ -100,3 +100,18 @@ func TestBudgetCLIShowDoesNotCreateMissingDatabase(t *testing.T) {
 		t.Fatalf("show unexpectedly created database: stat err=%v", err)
 	}
 }
+
+func TestBudgetCLISetAndReconcileDoNotCreateMissingDatabase(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "missing.db")
+	for _, args := range [][]string{
+		{"set", "-db", dbPath, "-limit", "100"},
+		{"reconcile", "-db", dbPath, "-reservation", "missing", "-actual-tokens", "1"},
+	} {
+		if err := cmdBudgetWithOutput(args, &bytes.Buffer{}); err == nil {
+			t.Fatalf("expected command %v to reject a missing database", args)
+		}
+	}
+	if _, err := os.Stat(dbPath); !os.IsNotExist(err) {
+		t.Fatalf("budget mutation unexpectedly created database: stat err=%v", err)
+	}
+}
