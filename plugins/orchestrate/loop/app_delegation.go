@@ -496,6 +496,18 @@ func (e delegatedChildExecutor) finishChild(ctx context.Context, execution deleg
 		// top-level Jobs. Provider/tool errors may contain response bodies,
 		// credentials, or user data; never persist or report their raw text.
 		errMsg = trace.SafeErrorClass(executionErr)
+		if status == delegation.ReportCancelled {
+			// Preserve the canonical cancellation reason without persisting arbitrary
+			// error text from the execution path.
+			switch {
+			case errors.Is(executionErr, session.ErrCanceledByUser):
+				errMsg = session.ErrCanceledByUser.Error()
+			case errors.Is(executionErr, session.ErrInterrupted):
+				errMsg = session.ErrInterrupted.Error()
+			case errors.Is(executionErr, context.Canceled):
+				errMsg = context.Canceled.Error()
+			}
+		}
 		jobStatus = "failed"
 	}
 	if status == delegation.ReportCancelled {
