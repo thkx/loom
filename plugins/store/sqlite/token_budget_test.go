@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"errors"
+	"math"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
@@ -252,5 +253,49 @@ func TestTokenBudgetRecordsUsageAboveReservationAndBlocksNextCall(t *testing.T) 
 	}
 	if err := s.ReserveTokenBudget(ctx, "provider", "next-call", 1); !errors.Is(err, ErrTokenBudgetExceeded) {
 		t.Fatalf("expected overrun to block subsequent call, got %v", err)
+	}
+}
+
+
+func TestTokenBudgetArithmeticRejectsOverflow(t *testing.T) {
+	ctx := context.Background()
+	s := openTokenBudgetStore(t)
+	if err := s.ConfigureTokenBudget(ctx, "max", math.MaxInt64); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReserveTokenBudget(ctx, "max", "large", math.MaxInt64-10); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReserveTokenBudget(ctx, "max", "tail", 10); err != nil {
+		t.Fatal(err)
+	}
+
+	largeActual := int64(math.MaxInt64 - 5)
+	if err := s.SettleTokenBudget(ctx, "large", &largeActual); err != nil {
+		t.Fatal(err)
+	}
+	tailActual := int64(10)
+	if err := s.SettleTokenBudget(ctx, "tail", &tailActual); err == nil {
+		t.Fatal("settlement overflow unexpectedly succeeded")
+	}
+	snapshot, err := s.TokenBudget(ctx, "max")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.Spent != math.MaxInt64-5 || snapshot.Reserved != 10 || snapshot.Remaining() != 0 {
+		t.Fatalf("overflow changed durable accounting: %+v", snapshot)
+	}
+	if err := s.ConfigureTokenBudget(ctx, "max", math.MaxInt64); err == nil {
+		t.Fatal("configuration accepted spent + held usage above MaxInt64 budget")
+	}
+	if err := s.ReserveTokenBudget(ctx, "max", "extra", 1); !errors.Is(err, ErrTokenBudgetExceeded) {
+		t.Fatalf("reservation with overflowing held total = %v, want budget exceeded", err)
+	}
+}
+
+func TestTokenBudgetSnapshotRemainingDoesNotOverflow(t *testing.T) {
+	snapshot := TokenBudgetSnapshot{Limit: math.MaxInt64, Spent: math.MaxInt64 - 2, Reserved: 10}
+	if got := snapshot.Remaining(); got != 0 {
+		t.Fatalf("Remaining() = %d, want 0", got)
 	}
 }
