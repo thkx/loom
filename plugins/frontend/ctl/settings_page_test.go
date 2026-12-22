@@ -1,6 +1,7 @@
 package ctl
 
 import (
+	"context"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/thkx/loom/plugins/llm/router"
 	"github.com/thkx/loom/plugins/modelconfig"
+	"github.com/thkx/loom/plugins/store/sqlite"
 )
 
 func TestSettingsPageNeverRendersAPIKey(t *testing.T) {
@@ -88,7 +90,19 @@ func TestSettingsConnectionTestUsesCandidateWithoutReturningProviderBody(t *test
 		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"OK"},"finish_reason":"stop"}]}`))
 	}))
 	defer server.Close()
-	manager := modelconfig.NewManager(filepath.Join(t.TempDir(), "model.json"), router.New(),
+	budgetStore, err := sqlite.Open(filepath.Join(t.TempDir(), "budget.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer budgetStore.Close()
+	const budgetAccount = "provider:default"
+	if err := budgetStore.EnsureTokenBudget(context.Background(), budgetAccount, 1000); err != nil {
+		t.Fatal(err)
+	}
+	probeRouter := router.New()
+	probeRouter.TokenBudgetStore = budgetStore
+	probeRouter.TokenBudgetAccount = budgetAccount
+	manager := modelconfig.NewManager(filepath.Join(t.TempDir(), "model.json"), probeRouter,
 		modelconfig.Config{Provider: modelconfig.ProviderOpenAICompatible, BaseURL: server.URL, APIKey: "current-secret", Model: "test-model"}, false)
 	s := &SubmissionServer{Settings: manager}
 	form := url.Values{"provider": {"openai-compatible"}, "base_url": {server.URL}, "api_key": {"candidate-secret"}, "model": {"candidate-model"}}
