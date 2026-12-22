@@ -478,7 +478,10 @@ func (r *Router) callModel(ctx context.Context, alias, model string, chat ChatFu
 			if err != nil {
 				// ChatFunc does not expose whether bytes reached the provider.
 				// Conservatively retain the entire reservation on every error.
-				if settleErr := r.TokenBudgetStore.SettleTokenBudget(ctx, reservationID, nil); settleErr != nil {
+				// The caller context may already be cancelled (including when the
+				// provider returns ctx.Err after an in-flight request). Accounting
+				// must still persist the unknown outcome so it can be reconciled.
+				if settleErr := r.TokenBudgetStore.SettleTokenBudget(context.WithoutCancel(ctx), reservationID, nil); settleErr != nil {
 					return nil, fmt.Errorf("provider attempt failed (%v); mark token reservation unknown: %w", err, settleErr)
 				}
 				return nil, fmt.Errorf("provider attempt outcome is unknown; automatic retry stopped to protect token budget: %w", err)
