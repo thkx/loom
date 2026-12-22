@@ -75,13 +75,16 @@ Worker 启动后会打印本机 Workspace UI 地址，默认是 http://127.0.0.1
 - Base URL：OpenAI 兼容接口地址。
 - API Key：密码输入框；保存后不再回显。留空表示保留现有密钥。
 - Model ID：Provider 实际使用的模型标识。
+- Input / Output price：USD / 1M tokens；两项都留空表示未知价格，明确填写 `0` 表示免费模型。单价会用于成本记录与预算估算。
 - Test connection：向配置的接口发送一条最小测试请求；成功/失败状态会显示在页面中。
 
 本地设置保存到操作系统用户配置目录下的 `loom/model.json`，不写入当前项目、SQLite Job、Session Event Log 或 HTML 响应。Unix-like 系统会将目录限制为 `0700`、文件限制为 `0600`；Windows 使用用户配置目录的继承 ACL。**API Key 当前以明文保存在该本地文件中，并未加密**，请保护该文件及其备份。
 
-环境变量优先于 UI 本地配置：只要 `LOOM_API_KEY`、`LOOM_API_BASE`、`LOOM_MODEL`、`LOOM_PLAN_MODEL` 或 `LOOM_REVIEW_MODEL` 中有任一项显式设置，Settings 页面会显示环境配置来源并保持只读；请修改环境配置后重启 Worker。没有环境覆盖时，UI 保存会通过 Router 的原子配置替换立即作用于后续模型调用，无需重启 Worker；已经开始的模型请求会按开始时的配置完成。当前 UI 只管理一个 OpenAI-compatible Provider/Model 配置，不提供多 Provider、多 Key 或价格编辑。
+环境变量优先于 UI 本地配置：只要 `LOOM_API_KEY`、`LOOM_API_BASE`、`LOOM_MODEL`、`LOOM_PLAN_MODEL` 或 `LOOM_REVIEW_MODEL` 中有任一项显式设置，Settings 页面会显示环境配置来源并保持只读；请修改环境配置后重启 Worker。没有环境覆盖时，UI 保存会通过 Router 的原子配置替换立即作用于后续模型调用，无需重启 Worker；已经开始的模型请求会按开始时的配置完成。当前 UI 只管理一个 OpenAI-compatible Provider/Model 配置，不提供多 Provider 或多 Key 管理。
 
-**用量成本的限制：** 当前 Router 的价格表仍固定为输入 `$0.15`、输出 `$0.60` / 每百万 Token（默认模型 `gpt-4o-mini` 的价格假设），并不会根据自定义 Model ID 或 Provider 自动查询/更新价格。Provider 返回的 Token 数量可以是真实值，但展示的 USD 成本及依赖该价格的预算估算，对自定义模型可能明显不准确；在按成本做决策前必须核对价格表。P5-I 的真实 Provider 验收应分别记录 Provider 返回的 Token usage 与当前成本估算，不能把后者当作账单金额。 `loom run -budget` 也不是精确的账单硬上限：Router 会先按估算输入 Token 数和固定的 2,000 个输出 Token 预留预算，再按 Provider 返回的 Token usage 结算；因此它同时受 Token 估算、输出预留和价格表准确性影响。对自定义模型，预算可能过早拒绝，也可能低估实际费用。Router 现在会在启用 `-budget` 时拒绝价格表中完全缺少单价的模型，不再把“未配置”当作免费模型；但显式配置为零的价格仍会被视为零成本，而且当前启动配置和 Settings Manager 仍会给自定义模型套用固定默认单价。这个保护只覆盖缺失价格条目，不代表自定义模型价格问题已经解决。当前零价格没有“免费模型”与“未知价格”的完整区分，不能通过把价格设为 `0` 来表达未知价；在价格配置与未知价语义完成前，不应把 `-budget` 当作费用保护措施。
+**价格与用量成本：** 单价按 USD / 1M tokens 配置。输入、输出价格必须同时填写或同时留空；空白表示未知，明确的 `0` 表示免费。旧配置兼容策略：未显式保存过价格的历史 `gpt-4o-mini` 配置继续使用历史默认价（输入 `$0.15`、输出 `$0.60`）；旧配置中的自定义模型不再继承默认价，视为未知。用户显式清空价格后会持久化“未知”选择，不会再回退到默认模型的历史价。启用 `-budget` 时，Router 对未知价格 fail closed；不启用预算时，调用仍可执行，但 Usage 记录会标记成本未知，不能将其当作 `$0`。旧数据库中的历史 Usage 行也会迁移为成本未知，因为旧单价来源无法可靠追溯。`JobUsageCost` 遇到未知价格记录会返回错误，而不是给出误导性的部分总额。
+
+`loom run -budget` 仍不是精确的账单硬上限：Router 会先按估算输入 Token 数和固定的 2,000 个输出 Token 预留预算，再按 Provider 返回的 Token usage 结算；结果仍取决于 Token 估算和已配置单价。Provider 返回的 Token 数量与本地价格估算是两件事，成本估算不能当作 Provider 账单。真实 Provider 验收仍需分别记录 Token usage、配置单价和实际账单核对结果。
 
 ### 控制端口与人工审批
 
