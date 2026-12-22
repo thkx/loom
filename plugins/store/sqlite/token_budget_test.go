@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -384,7 +385,8 @@ func TestReconcileReservedTokenBudgetWithAudit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 1 || entries[0].Action != "budget.reconcile" || entries[0].Subject != "orphaned-reservation" {
-		t.Fatalf("reconciliation was not audited: %+v", entries)
+	if len(entries) != 1 || entries[0].Action != "budget.reconcile" || entries[0].Subject != "orphaned-reservation" ||
+		!strings.Contains(entries[0].Details, `"previous_status":"reserved"`) {
+		t.Fatalf("reconciliation was not audited with its prior state: %+v", entries)
 	}
 }
