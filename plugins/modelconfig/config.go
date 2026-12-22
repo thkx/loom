@@ -34,13 +34,13 @@ type Config struct {
 }
 
 type PublicConfig struct {
-	Provider   string `json:"provider"`
-	BaseURL    string `json:"base_url"`
-	Model      string `json:"model"`
-	Configured bool   `json:"configured"`
-	Source     string `json:"source"`
-	PriceConfigured bool `json:"price_configured"`
-	InputPricePerMillion float64 `json:"input_price_per_million"`
+	Provider              string  `json:"provider"`
+	BaseURL               string  `json:"base_url"`
+	Model                 string  `json:"model"`
+	Configured            bool    `json:"configured"`
+	Source                string  `json:"source"`
+	PriceConfigured       bool    `json:"price_configured"`
+	InputPricePerMillion  float64 `json:"input_price_per_million"`
 	OutputPricePerMillion float64 `json:"output_price_per_million"`
 }
 
@@ -51,9 +51,13 @@ func Defaults() Config {
 func (c Config) Public() PublicConfig {
 	input, output, known := c.UnitPrices()
 	return PublicConfig{
-		Provider: c.Provider, BaseURL: c.BaseURL, Model: c.Model,
-		Configured: strings.TrimSpace(c.APIKey) != "",
-		PriceConfigured: known, InputPricePerMillion: input, OutputPricePerMillion: output,
+		Provider:              c.Provider,
+		BaseURL:               c.BaseURL,
+		Model:                 c.Model,
+		Configured:            strings.TrimSpace(c.APIKey) != "",
+		PriceConfigured:       known,
+		InputPricePerMillion:  input,
+		OutputPricePerMillion: output,
 	}
 }
 
