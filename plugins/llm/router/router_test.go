@@ -684,7 +684,6 @@ func TestDoRetainsUnknownReservationForOverflowingProviderUsage(t *testing.T) {
 	}
 }
 
-
 func TestDoPersistsUnknownReservationAfterProviderContextCancellation(t *testing.T) {
 	budget := newMemoryTokenBudget(10_000)
 	ctx, cancel := context.WithCancel(context.Background())
