@@ -425,7 +425,6 @@ func lastUserContent(msgs []api.Message) string {
 	return all
 }
 
-
 func markTokenReservationUnknown(ctx context.Context, store TokenBudgetStore, reservationID string) error {
 	return store.SettleTokenBudget(context.WithoutCancel(ctx), reservationID, nil)
 }
