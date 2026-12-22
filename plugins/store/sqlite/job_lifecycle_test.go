@@ -401,7 +401,7 @@ func TestWorkerFinalizersHaveSingleTerminalWinner(t *testing.T) {
 	}
 	outcomes := make(chan outcome, 2)
 	var wg sync.WaitGroup
-	finalizers := []func(string) (bool, error){
+	finalizers := []func(string, string) (bool, error){
 		store.FailRunningJob,
 		store.CancelRunningJob,
 	}
