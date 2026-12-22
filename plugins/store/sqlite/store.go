@@ -31,7 +31,7 @@ CREATE INDEX IF NOT EXISTS idx_jobs_created ON jobs(created_at DESC);
 CREATE TABLE IF NOT EXISTS usage (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, day TEXT NOT NULL,
   job TEXT, agent TEXT, route TEXT, model TEXT,
-  tok_in INTEGER, tok_out INTEGER, cost REAL, estimated INTEGER
+  tok_in INTEGER, tok_out INTEGER, cost REAL, cost_known INTEGER NOT NULL DEFAULT 0, estimated INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_usage_day ON usage(day);
 CREATE INDEX IF NOT EXISTS idx_usage_job ON usage(job);
@@ -205,6 +205,10 @@ func Open(path string) (*Store, error) {
 	if err := ensureJobWorkspaceColumns(db); err != nil {
 		db.Close()
 		return nil, err
+	}
+	if err := ensureColumn(db, "usage", "cost_known", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("upgrade usage cost-known status: %w", err)
 	}
 	if err := ensureColumn(db, "jobs", "agent", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		db.Close()
@@ -702,10 +706,10 @@ func (s *Store) JobResult(id string) (status string, result json.RawMessage, err
 	return status, result, errMsg, nil
 }
 
-func (s *Store) RecordUsage(job, agent, route, model string, in, out int, cost float64, estimated bool) error {
+func (s *Store) RecordUsage(job, agent, route, model string, in, out int, cost float64, costKnown, estimated bool) error {
 	now := time.Now()
-	_, err := s.DB.Exec(`INSERT INTO usage(ts,day,job,agent,route,model,tok_in,tok_out,cost,estimated)
-		VALUES(?,?,?,?,?,?,?,?,?,?)`, now.Unix(), now.Format("2006-01-02"), job, agent, route, model, in, out, cost, estimated)
+	_, err := s.DB.Exec(`INSERT INTO usage(ts,day,job,agent,route,model,tok_in,tok_out,cost,cost_known,estimated)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?)`, now.Unix(), now.Format("2006-01-02"), job, agent, route, model, in, out, cost, costKnown, estimated)
 	if err != nil {
 		return fmt.Errorf("record model usage: %w", err)
 	}
@@ -715,6 +719,13 @@ func (s *Store) RecordUsage(job, agent, route, model string, in, out int, cost f
 // JobUsageCost returns the sum of successfully persisted model-call costs for one
 // Job. It is an accounting projection, not a durable budget reservation balance.
 func (s *Store) JobUsageCost(job string) (float64, error) {
+	var unknown int
+	if err := s.DB.QueryRow("SELECT COUNT(*) FROM usage WHERE job=? AND cost_known=0", job).Scan(&unknown); err != nil {
+		return 0, fmt.Errorf("check model usage pricing for Job %s: %w", job, err)
+	}
+	if unknown > 0 {
+		return 0, fmt.Errorf("Job %s has %d usage record(s) with unknown model pricing", job, unknown)
+	}
 	var cost float64
 	if err := s.DB.QueryRow("SELECT COALESCE(SUM(cost), 0) FROM usage WHERE job=?", job).Scan(&cost); err != nil {
 		return 0, fmt.Errorf("sum model usage for Job %s: %w", job, err)
