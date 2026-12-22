@@ -125,12 +125,27 @@ func (m *Manager) TestConnection(ctx context.Context, candidate Config) error {
 		candidate.APIKey = m.current.APIKey
 	}
 	candidate.APIKey = strings.TrimSpace(candidate.APIKey)
+	var tokenBudgetStore router.TokenBudgetStore
+	var tokenBudgetAccount string
+	if m.router != nil {
+		tokenBudgetStore = m.router.TokenBudgetStore
+		tokenBudgetAccount = m.router.TokenBudgetAccount
+	}
 	m.mu.RUnlock()
 	if err := candidate.Validate(); err != nil {
 		return err
 	}
-	p := openai.New(candidate.BaseURL)
-	_, err := p.Chat(ctx, candidate.APIKey, candidate.Model, api.Request{
+
+	// A connection test is still a billable Provider request. Run it through
+	// an isolated Router so it uses the candidate settings without replacing
+	// the live routes, while sharing the durable account-wide token budget.
+	probe := router.New()
+	probe.TokenBudgetStore = tokenBudgetStore
+	probe.TokenBudgetAccount = tokenBudgetAccount
+	if err := apply(probe, candidate); err != nil {
+		return errors.New("provider connection failed; check the Base URL, API key, model ID, and provider availability")
+	}
+	_, err := probe.Do(ctx, api.Request{
 		Route:     "default",
 		Messages:  []api.Message{{Role: "user", Content: "Reply with OK."}},
 		MaxTokens: 8,
