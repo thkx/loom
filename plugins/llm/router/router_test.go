@@ -436,3 +436,22 @@ func TestDoRejectsUnknownPriceWhenCostBudgetIsEnabled(t *testing.T) {
 		t.Fatalf("unknown-price request changed budget reservation ratio: %f", got)
 	}
 }
+
+
+func TestDoRecordsUnknownCostWithoutConfiguredPrice(t *testing.T) {
+	r := New()
+	if err := r.Apply(Config{
+		Providers: map[string]ChatFunc{"p": func(context.Context, string, string, api.Request) (*api.Response, error) {
+			return &api.Response{Content: "ok", Usage: api.Usage{Prompt: 10, Completion: 5, TokenUsageAvailable: true}}, nil
+		}},
+		Keys: map[string][]keypool.KeyEntry{"p": {{ID: "k", Value: "key"}}},
+		Models: map[string]ModelSpec{"custom": {Provider: "p", Name: "custom-model"}},
+		Routes: map[string][]string{"default": {"custom"}},
+	}); err != nil { t.Fatal(err) }
+	var got UsageRecord
+	r.OnUsageRecord = func(_ context.Context, record UsageRecord) error { got = record; return nil }
+	if _, err := r.Do(context.Background(), api.Request{Route: "default"}); err != nil { t.Fatal(err) }
+	if got.CostKnown || got.CostUSD != 0 {
+		t.Fatalf("unknown price usage = cost %v known %t; want unknown, not free", got.CostUSD, got.CostKnown)
+	}
+}
