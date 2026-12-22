@@ -295,8 +295,7 @@ func (s *Store) ReconcileTokenBudgetWithAudit(ctx context.Context, id, account s
 	now := time.Now().Unix()
 	return withImmediateConnTx(ctx, s.DB, func(conn *sql.Conn) error {
 		var rowAccount, status string
-		var prior sql.NullInt64
-		if err := conn.QueryRowContext(ctx, `SELECT account,status,actual_tokens FROM token_budget_reservations WHERE id=?`, id).Scan(&rowAccount, &status, &prior); err != nil {
+		if err := conn.QueryRowContext(ctx, `SELECT account,status FROM token_budget_reservations WHERE id=?`, id).Scan(&rowAccount, &status); err != nil {
 			return err
 		}
 		if rowAccount != account || (status != "unknown" && status != "reserved") {
@@ -323,6 +322,6 @@ func (s *Store) ReconcileTokenBudgetWithAudit(ctx context.Context, id, account s
 		if changed != 1 {
 			return fmt.Errorf("token budget account %q disappeared during reconciliation", account)
 		}
-		return insertTokenBudgetAuditTx(ctx, conn, actor, "budget.reconcile", account, id, map[string]int64{"actual_tokens": actual})
+		return insertTokenBudgetAuditTx(ctx, conn, actor, "budget.reconcile", account, id, map[string]any{"actual_tokens": actual, "previous_status": status})
 	})
 }
