@@ -167,3 +167,49 @@ func TestTokenBudgetRejectsConflictingReservationAndSettlement(t *testing.T) {
 		t.Fatalf("released reservation ID was reused: %v", err)
 	}
 }
+
+func TestEnsureTokenBudgetDoesNotOverwriteExistingLimit(t *testing.T) {
+	ctx := context.Background()
+	s := openTokenBudgetStore(t)
+	if err := s.EnsureTokenBudget(ctx, "provider", 10_000_000); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ConfigureTokenBudget(ctx, "provider", 2_000_000); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.EnsureTokenBudget(ctx, "provider", 10_000_000); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := s.TokenBudget(ctx, "provider")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.Limit != 2_000_000 {
+		t.Fatalf("startup ensure overwrote configured limit: got %d", snapshot.Limit)
+	}
+}
+
+func TestTokenBudgetRecordsUsageAboveReservationAndBlocksNextCall(t *testing.T) {
+	ctx := context.Background()
+	s := openTokenBudgetStore(t)
+	if err := s.EnsureTokenBudget(ctx, "provider", 100); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReserveTokenBudget(ctx, "provider", "call-overrun", 100); err != nil {
+		t.Fatal(err)
+	}
+	actual := int64(125)
+	if err := s.SettleTokenBudget(ctx, "call-overrun", &actual); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := s.TokenBudget(ctx, "provider")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.Spent != 125 || snapshot.Remaining() != 0 {
+		t.Fatalf("provider overrun was not fully recorded: %+v", snapshot)
+	}
+	if err := s.ReserveTokenBudget(ctx, "provider", "next-call", 1); !errors.Is(err, ErrTokenBudgetExceeded) {
+		t.Fatalf("expected overrun to block subsequent call, got %v", err)
+	}
+}
