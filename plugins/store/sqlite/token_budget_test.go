@@ -256,7 +256,6 @@ func TestTokenBudgetRecordsUsageAboveReservationAndBlocksNextCall(t *testing.T) 
 	}
 }
 
-
 func TestTokenBudgetArithmeticRejectsOverflow(t *testing.T) {
 	ctx := context.Background()
 	s := openTokenBudgetStore(t)
