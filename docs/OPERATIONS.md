@@ -81,6 +81,8 @@ Worker 启动后会打印本机 Workspace UI 地址，默认是 http://127.0.0.1
 
 环境变量优先于 UI 本地配置：只要 `LOOM_API_KEY`、`LOOM_API_BASE`、`LOOM_MODEL`、`LOOM_PLAN_MODEL` 或 `LOOM_REVIEW_MODEL` 中有任一项显式设置，Settings 页面会显示环境配置来源并保持只读；请修改环境配置后重启 Worker。没有环境覆盖时，UI 保存会通过 Router 的原子配置替换立即作用于后续模型调用，无需重启 Worker；已经开始的模型请求会按开始时的配置完成。当前 UI 只管理一个 OpenAI-compatible Provider/Model 配置，不提供多 Provider、多 Key 或价格编辑。
 
+**用量成本的限制：** 当前 Router 的价格表仍固定为输入 `$0.15`、输出 `$0.60` / 每百万 Token（默认模型 `gpt-4o-mini` 的价格假设），并不会根据自定义 Model ID 或 Provider 自动查询/更新价格。Provider 返回的 Token 数量可以是真实值，但展示的 USD 成本及依赖该价格的预算估算，对自定义模型可能明显不准确；在按成本做决策前必须核对价格表。P5-I 的真实 Provider 验收应分别记录 Provider 返回的 Token usage 与当前成本估算，不能把后者当作账单金额。
+
 ### 控制端口与人工审批
 
 -ctl :8787 会把控制 API 绑定到本机 loopback（当前会规范化为 127.0.0.1:8787），不会监听公网或局域网接口。显式传入 0.0.0.0、局域网 IP 等非 loopback 地址会被拒绝。当前 personal profile 的控制 API 没有身份认证，不要通过反向代理或端口转发把它暴露到网络。
