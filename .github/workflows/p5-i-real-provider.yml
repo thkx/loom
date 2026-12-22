@@ -17,8 +17,6 @@ concurrency:
 
 jobs:
   real-provider:
-    # One-shot push gate: only the explicitly named workflow-update commit may use the secret.
-    if: (github.event_name == 'push' && github.event.head_commit.message == 'test(p5): enable one-shot cloud acceptance') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/integration/runtime-artifact-v1-stack')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
