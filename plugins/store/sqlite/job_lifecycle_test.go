@@ -369,3 +369,81 @@ func TestJobEndConcurrentCompletionHasSingleWinner(t *testing.T) {
 		t.Fatalf("unexpected winning result snapshot: %s", result)
 	}
 }
+
+// TestWorkerFinalizersHaveSingleTerminalWinner verifies that timeout/failure
+// and cancellation racing at the worker boundary cannot publish conflicting
+// terminal states or leave interrupted Steps marked as running.
+func TestWorkerFinalizersHaveSingleTerminalWinner(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("open in-memory store: %v", err)
+	}
+	defer store.Close()
+
+	if err := store.ReserveJob("job-worker-finalize-race", "task", "", ""); err != nil {
+		t.Fatalf("reserve Job: %v", err)
+	}
+	claimed, err := store.ClaimQueuedJob("job-worker-finalize-race")
+	if err != nil || !claimed {
+		t.Fatalf("claim Job: claimed=%t err=%v", claimed, err)
+	}
+	if err := store.StartClaimedJob("job-worker-finalize-race"); err != nil {
+		t.Fatalf("start Job: %v", err)
+	}
+	if err := store.SaveStep("job-worker-finalize-race", "interrupted", "coder", "work", "running", "", "", nil); err != nil {
+		t.Fatalf("save running Step: %v", err)
+	}
+
+	start := make(chan struct{})
+	type outcome struct {
+		updated bool
+		err     error
+	}
+	outcomes := make(chan outcome, 2)
+	var wg sync.WaitGroup
+	finalizers := []func(string) (bool, error){
+		store.FailRunningJob,
+		store.CancelRunningJob,
+	}
+	for _, finalize := range finalizers {
+		finalize := finalize
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			updated, err := finalize("job-worker-finalize-race", "worker boundary race")
+			outcomes <- outcome{updated: updated, err: err}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(outcomes)
+
+	winners := 0
+	for result := range outcomes {
+		if result.err != nil {
+			t.Fatalf("worker finalizer failed: %v", result.err)
+		}
+		if result.updated {
+			winners++
+		}
+	}
+	if winners != 1 {
+		t.Fatalf("worker finalizer winners = %d, want exactly one", winners)
+	}
+
+	var jobStatus, stepStatus string
+	if err := store.DB.QueryRow("SELECT status FROM jobs WHERE id=?", "job-worker-finalize-race").Scan(&jobStatus); err != nil {
+		t.Fatalf("read Job status: %v", err)
+	}
+	if err := store.DB.QueryRow("SELECT status FROM steps WHERE job=? AND id='interrupted'", "job-worker-finalize-race").Scan(&stepStatus); err != nil {
+		t.Fatalf("read Step status: %v", err)
+	}
+	if jobStatus != "failed" && jobStatus != "cancelled" {
+		t.Fatalf("Job status = %q, want failed or cancelled", jobStatus)
+	}
+	if stepStatus != "pending" {
+		t.Fatalf("interrupted Step status = %q, want pending", stepStatus)
+	}
+}
+
