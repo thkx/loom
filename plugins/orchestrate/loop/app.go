@@ -426,6 +426,7 @@ func (a *App) logClassificationTrace(ctx context.Context, jobID string, trace *i
 			fmt.Fprintf(os.Stderr, "warning: cannot attribute intent-classifier usage (job=%q): %v\n", jobID, err)
 		} else {
 			usage := router.NormalizeUsage(trace.Request.Route, trace.Request, trace.Response, a.Router.Price(trace.Response.Model))
+			usage.CostKnown = a.Router.HasPrice(trace.Response.Model)
 			if err := usageStore.RecordUsage(jobID, agent, usage.Route, usage.Model, usage.InputTokens, usage.OutputTokens, usage.CostUSD, usage.CostKnown, usage.Estimated); err != nil {
 				fmt.Fprintf(os.Stderr, "warning: intent-classifier usage persistence failed (job=%q): %v\n", jobID, err)
 			}
