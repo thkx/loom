@@ -702,7 +702,6 @@ func TestDoPersistsUnknownReservationAfterProviderContextCancellation(t *testing
 	}
 }
 
-
 func TestDoPersistsUnknownReservationWhenUsageIsMissingAfterCancellation(t *testing.T) {
 	budget := newMemoryTokenBudget(10_000)
 	ctx, cancel := context.WithCancel(context.Background())
