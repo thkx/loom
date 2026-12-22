@@ -183,7 +183,6 @@ func TestSettingsRoutesRemainBehindLoopbackAndSameOriginGuard(t *testing.T) {
 	}
 }
 
-
 func TestSettingsFormDistinguishesBlankAndExplicitZeroPrices(t *testing.T) {
 	parse := func(input, output string) modelconfig.Config {
 		form := url.Values{
