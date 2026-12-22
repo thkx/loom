@@ -3,7 +3,9 @@ package router
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -626,5 +628,30 @@ func TestDoRejectsIncompleteDurableTokenBudgetConfiguration(t *testing.T) {
 	}
 	if calls != 0 {
 		t.Fatalf("provider called %d times with incomplete token budget config", calls)
+	}
+}
+
+
+func TestDoRetainsUnknownReservationForOverflowingProviderUsage(t *testing.T) {
+	if strconv.IntSize < 64 {
+		t.Skip("int64 overflow usage cannot be represented by int on 32-bit platforms")
+	}
+	budget := newMemoryTokenBudget(math.MaxInt64)
+	r := newTestRouter(t, func(context.Context, string, string, api.Request) (*api.Response, error) {
+		return &api.Response{
+			Content: "ok",
+			Usage: api.Usage{
+				Prompt: int(math.MaxInt64), Completion: 1, TokenUsageAvailable: true,
+			},
+		}, nil
+	})
+	r.TokenBudgetStore = budget
+	r.TokenBudgetAccount = "provider"
+
+	if _, err := r.Do(context.Background(), api.Request{Route: "default"}); err == nil {
+		t.Fatal("expected overflowing provider usage to fail closed")
+	}
+	if budget.reserveCalls != 1 || len(budget.unknown) != 1 || len(budget.settled) != 0 {
+		t.Fatalf("overflowing usage was not retained as unknown: %+v", budget)
 	}
 }
