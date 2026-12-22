@@ -194,7 +194,9 @@ func TestSettingsFormDistinguishesBlankAndExplicitZeroPrices(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/settings", strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		got, err := parseSettingsForm(httptest.NewRecorder(), req)
-		if err != nil { t.Fatal(err) }
+		if err != nil {
+			t.Fatal(err)
+		}
 		return got
 	}
 	unknown := parse("", "")
