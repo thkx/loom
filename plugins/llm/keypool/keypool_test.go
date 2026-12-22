@@ -26,4 +26,13 @@ func TestReportStoresSafeErrorClass(t *testing.T) {
 	if got := p.Status()[0].LastErr; got != "" {
 		t.Fatalf("LastErr after success = %q, want empty", got)
 	}
+
+func TestReportUsesGenericClassWithoutHTTPStatus(t *testing.T) {
+	p := New([]KeyEntry{{ID: "primary", Value: "secret-key"}})
+	p.Report("secret-key", &RetryableError{Err: errors.New("transport failure")})
+
+	if got := p.Status()[0].LastErr; got != "retryable_error" {
+		t.Fatalf("LastErr = %q, want retryable_error", got)
+	}
+}
 }
