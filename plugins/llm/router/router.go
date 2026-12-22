@@ -498,9 +498,14 @@ func (r *Router) callModel(ctx context.Context, alias, model string, chat ChatFu
 			}
 			actual := prompt + completion
 			if err := r.TokenBudgetStore.SettleTokenBudget(ctx, reservationID, &actual); err != nil {
-				// A failed settlement must never release capacity. The durable row
-				// remains reserved unless the store committed the settlement.
-				return nil, fmt.Errorf("settle durable token usage: %w", err)
+				// The provider succeeded, but durable accounting did not. Best-effort
+				// transition to unknown so the operator can reconcile the known usage;
+				// never release the reservation just because settlement persistence failed.
+				markErr := r.TokenBudgetStore.SettleTokenBudget(context.WithoutCancel(ctx), reservationID, nil)
+				if markErr != nil {
+					return nil, fmt.Errorf("settle durable token usage: %w (also failed to mark reservation unknown: %v)", err, markErr)
+				}
+				return nil, fmt.Errorf("settle durable token usage failed; reservation retained as unknown for reconciliation: %w", err)
 			}
 		}
 

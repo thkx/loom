@@ -465,11 +465,12 @@ func TestDoRecordsUnknownCostWithoutConfiguredPrice(t *testing.T) {
 }
 
 type memoryTokenBudget struct {
-	remaining    int64
-	reserved     map[string]int64
-	settled      map[string]int64
-	unknown      map[string]bool
-	reserveCalls int
+	remaining       int64
+	reserved        map[string]int64
+	settled         map[string]int64
+	unknown         map[string]bool
+	reserveCalls    int
+	settleActualErr error
 }
 
 func newMemoryTokenBudget(limit int64) *memoryTokenBudget {
@@ -496,6 +497,9 @@ func (m *memoryTokenBudget) ReserveTokenBudget(_ context.Context, _, id string, 
 }
 
 func (m *memoryTokenBudget) SettleTokenBudget(_ context.Context, id string, actual *int64) error {
+	if actual != nil && m.settleActualErr != nil {
+		return m.settleActualErr
+	}
 	reserved, ok := m.reserved[id]
 	if !ok {
 		return errors.New("reservation not found")
@@ -534,6 +538,29 @@ func TestDoUsesDurableTokenBudgetForSuccessfulProviderAttempt(t *testing.T) {
 	}
 	if budget.remaining != 9_981 {
 		t.Fatalf("remaining token budget = %d, want 9981", budget.remaining)
+	}
+}
+
+
+func TestDoMarksReservationUnknownWhenSuccessfulUsageSettlementFails(t *testing.T) {
+	budget := newMemoryTokenBudget(10_000)
+	settleErr := errors.New("sqlite temporarily unavailable")
+	budget.settleActualErr = settleErr
+	r := newTestRouter(t, func(context.Context, string, string, api.Request) (*api.Response, error) {
+		return &api.Response{
+			Content: "provider succeeded",
+			Usage:   api.Usage{Prompt: 12, Completion: 7, TokenUsageAvailable: true},
+		}, nil
+	})
+	r.TokenBudgetStore = budget
+	r.TokenBudgetAccount = "provider"
+
+	resp, err := r.Do(context.Background(), api.Request{Route: "default"})
+	if err == nil || !strings.Contains(err.Error(), "retained as unknown") {
+		t.Fatalf("expected settlement failure with unknown reservation, got response=%+v err=%v", resp, err)
+	}
+	if resp != nil || len(budget.unknown) != 1 || len(budget.settled) != 0 || len(budget.reserved) != 1 {
+		t.Fatalf("failed settlement did not retain an unknown reservation: response=%+v budget=%+v", resp, budget)
 	}
 }
 
