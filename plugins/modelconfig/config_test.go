@@ -130,7 +130,6 @@ func TestLoadLegacyCustomModelDoesNotInheritDefaultPrice(t *testing.T) {
 	}
 }
 
-
 func TestExplicitUnknownPriceOverridesLegacyDefaultFallback(t *testing.T) {
 	c := Defaults()
 	c.PriceSet = true
