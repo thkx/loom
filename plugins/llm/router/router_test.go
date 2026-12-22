@@ -461,3 +461,128 @@ func TestDoRecordsUnknownCostWithoutConfiguredPrice(t *testing.T) {
 		t.Fatalf("unknown price usage = cost %v known %t; want unknown, not free", got.CostUSD, got.CostKnown)
 	}
 }
+
+type memoryTokenBudget struct {
+	remaining    int64
+	reserved    map[string]int64
+	settled     map[string]int64
+	unknown     map[string]bool
+	reserveCalls int
+}
+
+func newMemoryTokenBudget(limit int64) *memoryTokenBudget {
+	return &memoryTokenBudget{
+		remaining: limit,
+		reserved:  map[string]int64{},
+		settled:   map[string]int64{},
+		unknown:   map[string]bool{},
+	}
+}
+
+func (m *memoryTokenBudget) RemainingTokenBudget(context.Context, string) (int64, error) {
+	return m.remaining, nil
+}
+
+func (m *memoryTokenBudget) ReserveTokenBudget(_ context.Context, _, id string, tokens int64) error {
+	if tokens <= 0 || tokens > m.remaining {
+		return errors.New("token budget exceeded")
+	}
+	m.remaining -= tokens
+	m.reserved[id] = tokens
+	m.reserveCalls++
+	return nil
+}
+
+func (m *memoryTokenBudget) SettleTokenBudget(_ context.Context, id string, actual *int64) error {
+	reserved, ok := m.reserved[id]
+	if !ok {
+		return errors.New("reservation not found")
+	}
+	if actual == nil {
+		m.unknown[id] = true
+		return nil
+	}
+	m.settled[id] = *actual
+	m.remaining += reserved - *actual
+	delete(m.reserved, id)
+	return nil
+}
+
+func TestDoUsesDurableTokenBudgetForSuccessfulProviderAttempt(t *testing.T) {
+	budget := newMemoryTokenBudget(10_000)
+	r := newTestRouter(t, func(context.Context, string, string, api.Request) (*api.Response, error) {
+		return &api.Response{
+			Content: "ok",
+			Usage:   api.Usage{Prompt: 12, Completion: 7, TokenUsageAvailable: true},
+		}, nil
+	})
+	r.TokenBudgetStore = budget
+	r.TokenBudgetAccount = "provider"
+
+	if _, err := r.Do(context.Background(), api.Request{Route: "default"}); err != nil {
+		t.Fatalf("Do failed: %v", err)
+	}
+	if budget.reserveCalls != 1 || len(budget.settled) != 1 || len(budget.unknown) != 0 {
+		t.Fatalf("unexpected token accounting state: %+v", budget)
+	}
+	for id, actual := range budget.settled {
+		if actual != 19 || budget.reserved[id] != 0 {
+			t.Fatalf("reservation %q settled %d tokens, want 19", id, actual)
+		}
+	}
+	if budget.remaining != 9_981 {
+		t.Fatalf("remaining token budget = %d, want 9981", budget.remaining)
+	}
+}
+
+func TestDoRetainsUnknownReservationWhenProviderUsageIsMissing(t *testing.T) {
+	budget := newMemoryTokenBudget(10_000)
+	var attempts int
+	r := newTestRouter(t, func(context.Context, string, string, api.Request) (*api.Response, error) {
+		attempts++
+		return &api.Response{Content: "provider completed but omitted usage"}, nil
+	})
+	r.TokenBudgetStore = budget
+	r.TokenBudgetAccount = "provider"
+
+	if _, err := r.Do(context.Background(), api.Request{Route: "default"}); err == nil {
+		t.Fatal("expected missing usage to fail closed")
+	}
+	if attempts != 1 || budget.reserveCalls != 1 || len(budget.unknown) != 1 || budget.remaining != 0 {
+		t.Fatalf("unknown usage did not retain full reservation: attempts=%d budget=%+v", attempts, budget)
+	}
+}
+
+func TestDoStopsAutomaticRetryAfterAmbiguousProviderFailureWithTokenBudget(t *testing.T) {
+	budget := newMemoryTokenBudget(10_000)
+	var attempts int
+	r := newTestRouter(t, func(context.Context, string, string, api.Request) (*api.Response, error) {
+		attempts++
+		return nil, &keypool.RetryableError{Status: 429, Err: errors.New("rate limited")}
+	})
+	r.TokenBudgetStore = budget
+	r.TokenBudgetAccount = "provider"
+
+	if _, err := r.Do(context.Background(), api.Request{Route: "default"}); err == nil {
+		t.Fatal("expected provider failure")
+	}
+	if attempts != 1 || budget.reserveCalls != 1 || len(budget.unknown) != 1 {
+		t.Fatalf("ambiguous failure was retried or released: attempts=%d budget=%+v", attempts, budget)
+	}
+}
+
+func TestDoRejectsIncompleteDurableTokenBudgetConfiguration(t *testing.T) {
+	var calls int
+	r := newTestRouter(t, func(context.Context, string, string, api.Request) (*api.Response, error) {
+		calls++
+		return &api.Response{Content: "must not call"}, nil
+	})
+	r.TokenBudgetAccount = "provider"
+
+	if _, err := r.Do(context.Background(), api.Request{Route: "default"}); err == nil {
+		t.Fatal("expected incomplete token budget configuration to fail")
+	}
+	if calls != 0 {
+		t.Fatalf("provider called %d times with incomplete token budget config", calls)
+	}
+}
