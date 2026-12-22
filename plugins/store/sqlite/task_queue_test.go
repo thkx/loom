@@ -788,3 +788,52 @@ func TestArchivedJobsAreExcludedFromWorkerQueueAndRecovery(t *testing.T) {
 		t.Fatalf("archive job appeared in paged recovery scan: jobs=%+v err=%v", recoverablePage, err)
 	}
 }
+
+// TestWorkerFinalizerRollsBackJobWhenStepResetFails verifies that a failed
+// Step reset cannot leave a terminal Job with an interrupted Step still running.
+func TestWorkerFinalizerRollsBackJobWhenStepResetFails(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		finalize func(*Store, string, string) (bool, error)
+	}{
+		{name: "failure", finalize: (*Store).FailRunningJob},
+		{name: "cancellation", finalize: (*Store).CancelRunningJob},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, err := Open(":memory:")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer store.Close()
+
+			jobID := "worker-finalizer-rollback-" + tc.name
+			if err := store.JobStart(jobID, "task", "", ""); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.SaveStep(jobID, "interrupted", "coder", "work", "running", "", "", nil); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.DB.Exec(`CREATE TRIGGER reject_worker_finalizer_step_reset
+				BEFORE UPDATE OF status ON steps
+				WHEN NEW.status = 'pending'
+				BEGIN SELECT RAISE(ABORT, 'injected worker Step reset failure'); END`); err != nil {
+				t.Fatal(err)
+			}
+
+			updated, err := tc.finalize(store, jobID, "injected finalizer failure")
+			if err == nil || updated {
+				t.Fatalf("finalizer result = updated %t, err %v; want rollback error", updated, err)
+			}
+			var jobStatus, stepStatus string
+			if err := store.DB.QueryRow("SELECT status FROM jobs WHERE id=?", jobID).Scan(&jobStatus); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.DB.QueryRow("SELECT status FROM steps WHERE job=? AND id='interrupted'", jobID).Scan(&stepStatus); err != nil {
+				t.Fatal(err)
+			}
+			if jobStatus != "running" || stepStatus != "running" {
+				t.Fatalf("failed finalizer left partial state: Job=%q Step=%q; want running/running", jobStatus, stepStatus)
+			}
+		})
+	}
+}
