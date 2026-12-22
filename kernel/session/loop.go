@@ -456,10 +456,21 @@ func (a *Agent) execToolWithValidator(ctx context.Context, sess *Session, tc api
 	out, err := t.Fn(toolCtx, json.RawMessage(args))
 	if err != nil {
 		fnReturnedWithError = true
-		diagnosticOutput = out
 		toolErr = err
 		action, approved = "allow", false
 		a.emitHook(ctx, sess, api.HookToolAfter, map[string]any{"tool": name, "ok": false})
+		if t.ReadOnly {
+			// A declared read-only tool cannot have produced an external side effect.
+			// Its returned error is therefore a completed, replayable tool result,
+			// not an ambiguous execution outcome. Preserve the diagnostic for the model.
+			fnReturned = true
+			diagnosticOutput = "error: " + err.Error()
+			if strings.TrimSpace(out) != "" {
+				diagnosticOutput = out + "\n\n" + diagnosticOutput
+			}
+			return diagnosticOutput, nil
+		}
+		diagnosticOutput = out
 		logErr = fmt.Errorf("%w: tool %s returned an error after invocation: %v", ErrToolOutcomeUnknown, name, err)
 		if strings.TrimSpace(out) != "" {
 			return out + "\n\nerror: " + err.Error(), logErr
