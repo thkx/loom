@@ -447,10 +447,17 @@ func TestDoRecordsUnknownCostWithoutConfiguredPrice(t *testing.T) {
 		Keys: map[string][]keypool.KeyEntry{"p": {{ID: "k", Value: "key"}}},
 		Models: map[string]ModelSpec{"custom": {Provider: "p", Name: "custom-model"}},
 		Routes: map[string][]string{"default": {"custom"}},
-	}); err != nil { t.Fatal(err) }
+	}); err != nil {
+		t.Fatal(err)
+	}
 	var got UsageRecord
-	r.OnUsageRecord = func(_ context.Context, record UsageRecord) error { got = record; return nil }
-	if _, err := r.Do(context.Background(), api.Request{Route: "default"}); err != nil { t.Fatal(err) }
+	r.OnUsageRecord = func(_ context.Context, record UsageRecord) error {
+		got = record
+		return nil
+	}
+	if _, err := r.Do(context.Background(), api.Request{Route: "default"}); err != nil {
+		t.Fatal(err)
+	}
 	if got.CostKnown || got.CostUSD != 0 {
 		t.Fatalf("unknown price usage = cost %v known %t; want unknown, not free", got.CostUSD, got.CostKnown)
 	}
