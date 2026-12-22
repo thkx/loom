@@ -18,7 +18,7 @@ const defaultTokenBudgetAccount = "provider:default"
 type tokenBudgetReport struct {
 	Snapshot     sqlite.TokenBudgetSnapshot      `json:"snapshot"`
 	Reservations []sqlite.TokenBudgetReservation `json:"active_reservations"`
-	Audit []sqlite.TokenBudgetAuditEntry `json:"recent_operator_actions"`
+	Audit        []sqlite.TokenBudgetAuditEntry  `json:"recent_operator_actions"`
 }
 
 // cmdBudget keeps operator actions local and offline. It never contacts a Provider.
