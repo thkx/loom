@@ -81,7 +81,7 @@ Worker 启动后会打印本机 Workspace UI 地址，默认是 http://127.0.0.1
 
 环境变量优先于 UI 本地配置：只要 `LOOM_API_KEY`、`LOOM_API_BASE`、`LOOM_MODEL`、`LOOM_PLAN_MODEL` 或 `LOOM_REVIEW_MODEL` 中有任一项显式设置，Settings 页面会显示环境配置来源并保持只读；请修改环境配置后重启 Worker。没有环境覆盖时，UI 保存会通过 Router 的原子配置替换立即作用于后续模型调用，无需重启 Worker；已经开始的模型请求会按开始时的配置完成。当前 UI 只管理一个 OpenAI-compatible Provider/Model 配置，不提供多 Provider、多 Key 或价格编辑。
 
-**用量成本的限制：** 当前 Router 的价格表仍固定为输入 `$0.15`、输出 `$0.60` / 每百万 Token（默认模型 `gpt-4o-mini` 的价格假设），并不会根据自定义 Model ID 或 Provider 自动查询/更新价格。Provider 返回的 Token 数量可以是真实值，但展示的 USD 成本及依赖该价格的预算估算，对自定义模型可能明显不准确；在按成本做决策前必须核对价格表。P5-I 的真实 Provider 验收应分别记录 Provider 返回的 Token usage 与当前成本估算，不能把后者当作账单金额。 `loom run -budget` 也不是精确的账单硬上限：Router 会先按估算输入 Token 数和固定的 2,000 个输出 Token 预留预算，再按 Provider 返回的 Token usage 结算；因此它同时受 Token 估算、输出预留和价格表准确性影响。对自定义模型，预算可能过早拒绝，也可能低估实际费用。当前零价格没有“免费模型”与“未知价格”的区分，不能通过把价格设为 `0` 来表达未知价；在价格配置与未知价语义完成前，不应把 `-budget` 当作费用保护措施。
+**用量成本的限制：** 当前 Router 的价格表仍固定为输入 `$0.15`、输出 `$0.60` / 每百万 Token（默认模型 `gpt-4o-mini` 的价格假设），并不会根据自定义 Model ID 或 Provider 自动查询/更新价格。Provider 返回的 Token 数量可以是真实值，但展示的 USD 成本及依赖该价格的预算估算，对自定义模型可能明显不准确；在按成本做决策前必须核对价格表。P5-I 的真实 Provider 验收应分别记录 Provider 返回的 Token usage 与当前成本估算，不能把后者当作账单金额。 `loom run -budget` 也不是精确的账单硬上限：Router 会先按估算输入 Token 数和固定的 2,000 个输出 Token 预留预算，再按 Provider 返回的 Token usage 结算；因此它同时受 Token 估算、输出预留和价格表准确性影响。对自定义模型，预算可能过早拒绝，也可能低估实际费用。Router 现在会在启用 `-budget` 时拒绝价格表中完全缺少单价的模型，不再把“未配置”当作免费模型；但显式配置为零的价格仍会被视为零成本，而且当前启动配置和 Settings Manager 仍会给自定义模型套用固定默认单价。这个保护只覆盖缺失价格条目，不代表自定义模型价格问题已经解决。当前零价格没有“免费模型”与“未知价格”的完整区分，不能通过把价格设为 `0` 来表达未知价；在价格配置与未知价语义完成前，不应把 `-budget` 当作费用保护措施。
 
 ### 控制端口与人工审批
 
