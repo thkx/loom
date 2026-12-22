@@ -113,12 +113,16 @@ func TestLegacyUsageRowsMigrateAsUnknownPricing(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = db.Exec(`INSERT INTO usage(ts,day,job,cost,estimated) VALUES(1,'1970-01-01','legacy-job',0.12,0)`)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
 	store, err := Open(path)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer store.DB.Close()
 	var known int
 	if err := store.DB.QueryRow("SELECT cost_known FROM usage WHERE job='legacy-job'").Scan(&known); err != nil {
