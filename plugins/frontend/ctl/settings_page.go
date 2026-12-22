@@ -159,7 +159,9 @@ func parseSettingsForm(w http.ResponseWriter, r *http.Request) (modelconfig.Conf
 		return modelconfig.Config{}, err
 	}
 	outputPrice, outputSet, err := parseOptionalPrice(r.PostForm.Get("output_price_per_million"))
-	if err != nil { return modelconfig.Config{}, err }
+	if err != nil {
+		return modelconfig.Config{}, err
+	}
 	if inputSet != outputSet {
 		return modelconfig.Config{}, errors.New("both model prices must be set or blank")
 	}
