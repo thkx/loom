@@ -29,7 +29,7 @@ type Provider struct {
 func New(baseURL string) *Provider {
 	return &Provider{
 		BaseURL: strings.TrimRight(baseURL, "/"),
-		Client: &http.Client{Timeout: maxProviderRequestDuration, Transport: &http.Transport{
+		Client: &http.Client{Timeout: maxProviderRequestDuration, CheckRedirect: func(_ *http.Request, _ []*http.Request) error {\n\t\t\t// Provider calls are non-idempotent POSTs. Do not silently replay them\n\t\t\t// or rewrite their method when an endpoint responds with a redirect.\n\t\t\treturn http.ErrUseLastResponse\n\t\t}, Transport: &http.Transport{
 			Proxy:                 http.ProxyFromEnvironment,
 			ResponseHeaderTimeout: 90 * time.Second,
 			IdleConnTimeout:       90 * time.Second,
