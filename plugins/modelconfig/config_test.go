@@ -96,3 +96,32 @@ func TestLoadRejectsUnknownFieldsAndTrailingJSON(t *testing.T) {
 		})
 	}
 }
+
+
+func TestUnitPricesDistinguishesLegacyDefaultCustomAndExplicitFree(t *testing.T) {
+	legacyDefault := Defaults()
+	if in, out, known := legacyDefault.UnitPrices(); !known || in != 0.15 || out != 0.6 {
+		t.Fatalf("legacy default prices = %v/%v known=%t", in, out, known)
+	}
+	legacyCustom := legacyDefault
+	legacyCustom.Model = "vendor/custom-model"
+	if in, out, known := legacyCustom.UnitPrices(); known || in != 0 || out != 0 {
+		t.Fatalf("legacy custom prices = %v/%v known=%t, want unknown", in, out, known)
+	}
+	free := legacyCustom
+	free.PriceConfigured = true
+	if in, out, known := free.UnitPrices(); !known || in != 0 || out != 0 {
+		t.Fatalf("explicit free prices = %v/%v known=%t", in, out, known)
+	}
+}
+
+func TestLoadLegacyCustomModelDoesNotInheritDefaultPrice(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "model.json")
+	body := `{"provider":"openai-compatible","base_url":"https://api.openai.com/v1","api_key":"key","model":"vendor/custom-model"}`
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil { t.Fatal(err) }
+	got, err := Load(path)
+	if err != nil { t.Fatal(err) }
+	if _, _, known := got.UnitPrices(); known {
+		t.Fatal("legacy custom model inherited default model pricing")
+	}
+}
