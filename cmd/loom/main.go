@@ -1503,7 +1503,9 @@ func cmdAsk(args []string) {
 // 不完整时返回 nil，调用方（strongCheapByPrice）要能接受"没有价格表可查"的情况。
 func buildPriceOnlyRouter() *router.Router {
 	settingsPath, err := modelconfig.DefaultPath()
-	if err != nil { return nil }
+	if err != nil {
+		return nil
+	}
 	settings, _, err := modelconfig.StartupConfig(settingsPath)
 	if err != nil { return nil }
 	model := settings.Model
@@ -1533,12 +1535,20 @@ func buildPriceOnlyRouter() *router.Router {
 
 func modelPrices(settings modelconfig.Config, model, planModel, reviewModel string) map[string]router.Price {
 	input, output, known := settings.UnitPrices()
-	if !known { return map[string]router.Price{} }
+	if !known {
+		return map[string]router.Price{}
+	}
 	price := router.Price{In: input, Out: output}
 	prices := map[string]router.Price{}
-	if model == settings.Model { prices["default"] = price }
-	if planModel == settings.Model { prices["plan"] = price }
-	if reviewModel == settings.Model { prices["review"] = price }
+	if model == settings.Model {
+		prices["default"] = price
+	}
+	if planModel == settings.Model {
+		prices["plan"] = price
+	}
+	if reviewModel == settings.Model {
+		prices["review"] = price
+	}
 	return prices
 }
 
