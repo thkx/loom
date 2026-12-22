@@ -528,7 +528,7 @@ func (e delegatedChildExecutor) finishChild(ctx context.Context, execution deleg
 	}
 	summary := output
 	if executionErr != nil {
-		summary = trace.SafeErrorClass(executionErr)
+		summary = errMsg
 	}
 	artifactCtx, cancelArtifacts := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancelArtifacts()
