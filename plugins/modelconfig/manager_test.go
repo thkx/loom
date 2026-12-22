@@ -147,12 +147,26 @@ func TestStartupConfigLoadsLocalSettingsAndHonorsEnvironmentPrecedence(t *testin
 
 func TestManagerTestConnectionDoesNotExposeProviderErrorDetails(t *testing.T) {
 	const secret = "test-provider-secret"
+	var providerCalls int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		providerCalls++
 		http.Error(w, "authentication failed for "+secret, http.StatusUnauthorized)
 	}))
 	defer server.Close()
 
-	manager := NewManager(filepath.Join(t.TempDir(), "model.json"), router.New(), Config{}, false)
+	store, err := sqlite.Open(filepath.Join(t.TempDir(), "budget.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	const account = "provider:default"
+	if err := store.EnsureTokenBudget(context.Background(), account, 1000); err != nil {
+		t.Fatal(err)
+	}
+	live := router.New()
+	live.TokenBudgetStore = store
+	live.TokenBudgetAccount = account
+	manager := NewManager(filepath.Join(t.TempDir(), "model.json"), live, Config{}, false)
 	err := manager.TestConnection(context.Background(), Config{
 		Provider: ProviderOpenAICompatible,
 		BaseURL:  server.URL,
@@ -167,6 +181,9 @@ func TestManagerTestConnectionDoesNotExposeProviderErrorDetails(t *testing.T) {
 	}
 	if err.Error() != "provider connection failed; check the Base URL, API key, model ID, and provider availability" {
 		t.Fatalf("unexpected safe error: %v", err)
+	}
+	if providerCalls != 1 {
+		t.Fatalf("provider calls = %d, want 1 to exercise provider-error sanitization", providerCalls)
 	}
 }
 
