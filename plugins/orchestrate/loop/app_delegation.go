@@ -492,7 +492,10 @@ func (e delegatedChildExecutor) finishChild(ctx context.Context, execution deleg
 	errMsg := ""
 	jobStatus := "done"
 	if executionErr != nil {
-		errMsg = executionErr.Error()
+		// Child Jobs must use the same durable error privacy boundary as
+		// top-level Jobs. Provider/tool errors may contain response bodies,
+		// credentials, or user data; never persist or report their raw text.
+		errMsg = trace.SafeErrorClass(executionErr)
 		jobStatus = "failed"
 	}
 	if status == delegation.ReportCancelled {
@@ -513,7 +516,7 @@ func (e delegatedChildExecutor) finishChild(ctx context.Context, execution deleg
 	}
 	summary := output
 	if executionErr != nil {
-		summary = executionErr.Error()
+		summary = trace.SafeErrorClass(executionErr)
 	}
 	artifactCtx, cancelArtifacts := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancelArtifacts()
