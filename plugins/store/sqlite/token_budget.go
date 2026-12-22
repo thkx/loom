@@ -9,9 +9,9 @@ import (
 )
 
 var (
-	ErrTokenBudgetExceeded       = errors.New("token budget exceeded")
-	ErrTokenReservationConflict  = errors.New("token reservation identity conflict")
-	ErrTokenSettlementConflict   = errors.New("token reservation settlement conflict")
+	ErrTokenBudgetExceeded      = errors.New("token budget exceeded")
+	ErrTokenReservationConflict = errors.New("token reservation identity conflict")
+	ErrTokenSettlementConflict  = errors.New("token reservation settlement conflict")
 )
 
 type TokenBudgetSnapshot struct {
