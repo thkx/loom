@@ -6,10 +6,6 @@ on:
       - integration/runtime-artifact-v1-stack
     paths:
       - .github/workflows/p5-i-real-provider.yml
-  pull_request:
-    types: [opened, synchronize, reopened]
-    branches:
-      - test/executor-host-runtime-acceptance
   workflow_dispatch:
 
 permissions:
@@ -17,12 +13,12 @@ permissions:
 
 concurrency:
   group: p5-i-real-provider-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   real-provider:
-    # Secrets are exposed only to this same-repository, fixed integration PR.
-    if: github.event_name == 'pull_request' && github.event.pull_request.number == 126 && github.event.pull_request.head.ref == 'integration/runtime-artifact-v1-stack' && github.event.pull_request.head.repo.full_name == github.repository || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/integration/runtime-artifact-v1-stack'
+    # One-shot push gate: only the explicitly named workflow-update commit may use the secret.
+    if: (github.event_name == 'push' && github.event.head_commit.message == 'test(p5): enable one-shot cloud acceptance') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/integration/runtime-artifact-v1-stack')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
