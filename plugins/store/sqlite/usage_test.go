@@ -109,7 +109,9 @@ func TestLegacyUsageRowsMigrateAsUnknownPricing(t *testing.T) {
 		job TEXT, agent TEXT, route TEXT, model TEXT, tok_in INTEGER, tok_out INTEGER,
 		cost REAL, estimated INTEGER
 	)`)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	_, err = db.Exec(`INSERT INTO usage(ts,day,job,cost,estimated) VALUES(1,'1970-01-01','legacy-job',0.12,0)`)
 	if err != nil { t.Fatal(err) }
 	if err := db.Close(); err != nil {
