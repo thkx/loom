@@ -131,3 +131,28 @@ func TestStartupConfigLoadsLocalSettingsAndHonorsEnvironmentPrecedence(t *testin
 		t.Fatalf("environment credentials = %#v, overridden=%t", got, overridden)
 	}
 }
+
+func TestManagerTestConnectionDoesNotExposeProviderErrorDetails(t *testing.T) {
+	const secret = "test-provider-secret"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "authentication failed for "+secret, http.StatusUnauthorized)
+	}))
+	defer server.Close()
+
+	manager := NewManager(filepath.Join(t.TempDir(), "model.json"), router.New(), Config{}, false)
+	err := manager.TestConnection(context.Background(), Config{
+			Provider: ProviderOpenAICompatible,
+		BaseURL:   server.URL,
+		APIKey:    secret,
+		Model:     "test-model",
+	})
+	if err == nil {
+		t.Fatal("TestConnection unexpectedly succeeded")
+	}
+	if strings.Contains(err.Error(), secret) || strings.Contains(err.Error(), "authentication failed") {
+		t.Fatalf("provider error leaked sensitive response details: %v", err)
+	}
+	if err.Error() != "provider connection failed; check the Base URL, API key, model ID, and provider availability" {
+		t.Fatalf("unexpected safe error: %v", err)
+	}
+}
