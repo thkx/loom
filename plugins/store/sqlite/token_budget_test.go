@@ -92,4 +92,12 @@ func TestTokenBudgetRejectsConflictingReservationAndSettlement(t *testing.T) {
 	if err := s.SettleTokenBudget(ctx,"same-id",&other); !errors.Is(err,ErrTokenSettlementConflict) {
 		t.Fatalf("expected settlement conflict, got %v",err)
 	}
+	if err := s.ReserveTokenBudget(ctx,"strict","same-id",50); !errors.Is(err,ErrTokenReservationConflict) {
+		t.Fatalf("settled reservation ID was reused: %v",err)
+	}
+	if err := s.ReserveTokenBudget(ctx,"strict","release-id",20); err != nil { t.Fatal(err) }
+	if err := s.ReleaseTokenBudget(ctx,"release-id"); err != nil { t.Fatal(err) }
+	if err := s.ReserveTokenBudget(ctx,"strict","release-id",20); !errors.Is(err,ErrTokenReservationConflict) {
+		t.Fatalf("released reservation ID was reused: %v",err)
+	}
 }
