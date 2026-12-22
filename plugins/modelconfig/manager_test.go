@@ -30,11 +30,22 @@ func TestManagerUpdateAppliesRuntimeAndKeepsSecretPrivate(t *testing.T) {
 		}
 		receivedModel = request.Model
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"OK"},"finish_reason":"stop"}]}`))
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"OK"},"finish_reason":"stop"}],"usage":{"prompt_tokens":2,"completion_tokens":1}}`))
 	}))
 	defer server.Close()
 
+	store, err := sqlite.Open(filepath.Join(t.TempDir(), "budget.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	const budgetAccount = "provider:default"
+	if err := store.EnsureTokenBudget(context.Background(), budgetAccount, 1000); err != nil {
+		t.Fatal(err)
+	}
 	r := router.New()
+	r.TokenBudgetStore = store
+	r.TokenBudgetAccount = budgetAccount
 	initial := Config{Provider: ProviderOpenAICompatible, BaseURL: server.URL, APIKey: "old-secret", Model: "old-model"}
 	m := NewManager(filepath.Join(t.TempDir(), "model.json"), r, initial, false)
 	next := Config{Provider: ProviderOpenAICompatible, BaseURL: server.URL, APIKey: "new-secret", Model: "new-model", PriceConfigured: true, InputPricePerMillion: 2.5, OutputPricePerMillion: 7.5}
@@ -230,6 +241,30 @@ func TestManagerTestConnectionUsesDurableBudgetAndKeepsLiveRouter(t *testing.T) 
 	}
 	if resp.Content != "live route" || liveCalls != 1 {
 		t.Fatalf("live router was replaced by probe config: response=%+v calls=%d", resp, liveCalls)
+	}
+}
+
+func TestManagerTestConnectionFailsClosedWithoutDurableBudget(t *testing.T) {
+	var calls int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"OK"}}],"usage":{"prompt_tokens":1,"completion_tokens":1}}`))
+	}))
+	defer server.Close()
+
+	manager := NewManager(filepath.Join(t.TempDir(), "model.json"), router.New(), Config{}, false)
+	err := manager.TestConnection(context.Background(), Config{
+		Provider: ProviderOpenAICompatible,
+		BaseURL:  server.URL,
+		APIKey:   "probe-key",
+		Model:    "candidate-model",
+	})
+	if err == nil {
+		t.Fatal("TestConnection unexpectedly succeeded without durable budget configuration")
+	}
+	if calls != 0 {
+		t.Fatalf("provider was called %d times without durable budget configuration", calls)
 	}
 }
 
