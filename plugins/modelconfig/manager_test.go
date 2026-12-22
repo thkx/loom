@@ -141,10 +141,10 @@ func TestManagerTestConnectionDoesNotExposeProviderErrorDetails(t *testing.T) {
 
 	manager := NewManager(filepath.Join(t.TempDir(), "model.json"), router.New(), Config{}, false)
 	err := manager.TestConnection(context.Background(), Config{
-			Provider: ProviderOpenAICompatible,
-		BaseURL:   server.URL,
-		APIKey:    secret,
-		Model:     "test-model",
+		Provider: ProviderOpenAICompatible,
+		BaseURL:  server.URL,
+		APIKey:   secret,
+		Model:    "test-model",
 	})
 	if err == nil {
 		t.Fatal("TestConnection unexpectedly succeeded")
