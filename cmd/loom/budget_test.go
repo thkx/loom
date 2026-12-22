@@ -65,7 +65,7 @@ func TestBudgetCLIShowSetAndReconcileUnknown(t *testing.T) {
 	}
 }
 
-func TestBudgetCLIReconcileRejectsNonUnknownAndInvalidInputs(t *testing.T) {
+func TestBudgetCLIReconcileRequiresStoppedConfirmationForReservedAndRejectsInvalidInputs(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "loom.db")
 	store, err := sqlite.Open(dbPath)
 	if err != nil {
@@ -83,9 +83,13 @@ func TestBudgetCLIReconcileRejectsNonUnknownAndInvalidInputs(t *testing.T) {
 	}
 	args := []string{"reconcile", "-db", dbPath, "-reservation", "reservation-active", "-actual-tokens", "10"}
 	if err := cmdBudgetWithOutput(args, &bytes.Buffer{}); err == nil {
-		t.Fatal("expected active non-unknown reservation to be rejected")
+		t.Fatal("expected reserved reconciliation to require stopped-process confirmation")
 	}
-	args = []string{"reconcile", "-db", dbPath, "-reservation", "reservation-active", "-actual-tokens", "-1"}
+	args = append(args, "-confirm-stopped")
+	if err := cmdBudgetWithOutput(args, &bytes.Buffer{}); err != nil {
+		t.Fatalf("reconcile orphaned reservation after confirming process stopped: %v", err)
+	}
+	args = []string{"reconcile", "-db", dbPath, "-reservation", "reservation-active", "-actual-tokens", "-1", "-confirm-stopped"}
 	if err := cmdBudgetWithOutput(args, &bytes.Buffer{}); err == nil {
 		t.Fatal("expected negative actual usage to be rejected")
 	}
