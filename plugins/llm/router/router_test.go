@@ -444,7 +444,7 @@ func TestDoRecordsUnknownCostWithoutConfiguredPrice(t *testing.T) {
 		Providers: map[string]ChatFunc{"p": func(context.Context, string, string, api.Request) (*api.Response, error) {
 			return &api.Response{Content: "ok", Usage: api.Usage{Prompt: 10, Completion: 5, TokenUsageAvailable: true}}, nil
 		}},
-		Keys: map[string][]keypool.KeyEntry{"p": {{ID: "k", Value: "key"}}},
+		Keys:   map[string][]keypool.KeyEntry{"p": {{ID: "k", Value: "key"}}},
 		Models: map[string]ModelSpec{"custom": {Provider: "p", Name: "custom-model"}},
 		Routes: map[string][]string{"default": {"custom"}},
 	}); err != nil {
