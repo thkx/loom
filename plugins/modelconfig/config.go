@@ -68,9 +68,10 @@ func (c Config) UnitPrices() (input, output float64, known bool) {
 	if c.PriceSet {
 		return 0, 0, false
 	}
-	// Preserve the historical default rate only for the historical default model.
-	// Custom model IDs from older config files have unknown pricing, not a free rate.
-	if c.Model == DefaultModel {
+	// Preserve the historical default rate only for the historical default
+	// endpoint and model. A compatible third-party endpoint may use the same
+	// model ID with different pricing.
+	if c.BaseURL == DefaultBaseURL && c.Model == DefaultModel {
 		return 0.15, 0.6, true
 	}
 	return 0, 0, false
