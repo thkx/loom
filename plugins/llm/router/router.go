@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -488,7 +489,14 @@ func (r *Router) callModel(ctx context.Context, alias, model string, chat ChatFu
 				}
 				return nil, fmt.Errorf("provider returned no trustworthy token usage; reservation retained as unknown")
 			}
-			actual := int64(resp.Usage.Prompt) + int64(resp.Usage.Completion)
+			prompt, completion := int64(resp.Usage.Prompt), int64(resp.Usage.Completion)
+			if prompt < 0 || completion < 0 || prompt > math.MaxInt64-completion {
+				if settleErr := r.TokenBudgetStore.SettleTokenBudget(ctx, reservationID, nil); settleErr != nil {
+					return nil, fmt.Errorf("provider returned invalid token usage; mark reservation unknown: %w", settleErr)
+				}
+				return nil, fmt.Errorf("provider returned invalid or overflowing token usage; reservation retained as unknown")
+			}
+			actual := prompt + completion
 			if err := r.TokenBudgetStore.SettleTokenBudget(ctx, reservationID, &actual); err != nil {
 				// A failed settlement must never release capacity. The durable row
 				// remains reserved unless the store committed the settlement.
