@@ -96,7 +96,7 @@ func (m DerivedMemory) Validate() error {
 		}
 		key := memorySourceIdentity{kind: source.Kind, workspaceID: source.WorkspaceID, id: source.ID}
 		if _, exists := seenSources[key]; exists {
-			return fmt.Errorf("%w: duplicate source reference %q", errInvalidDerivedMemory, key)
+			return fmt.Errorf("%w: duplicate source reference %q", errInvalidDerivedMemory, memorySourceKey(source))
 		}
 		seenSources[key] = struct{}{}
 	}
