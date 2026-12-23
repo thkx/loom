@@ -226,14 +226,28 @@ This is a source/test inventory against PR #126 exact code head `c6553b98ead509a
 | Dependency chain | `plugins/orchestrate/delegation/graph_test.go`: `TestValidateGraphAcceptsDependencies`, `TestValidateGraphRejectsCyclesBeforeExecution`; runtime: `TestRuntimeBlocksDependentsAfterFailure` | Graph validation and failure blocking covered; add/confirm an end-to-end ordered dependency scenario in P6-A. |
 | Child workspace isolation and recovery | `internal/jobworkspace/allocator_test.go`: independent workspace, concurrent allocation, interrupted staging recovery and identity-drift tests; loop tests cover persisted child workspace restoration. | Strong lower-level evidence; reuse the P5 contract. |
 | Cancellation, recovery and cross-process durability | `app_delegation_cancellation_test.go`, `app_delegation_recovery_test.go`, `app_delegation_parent_resume_acceptance_test.go`, `app_delegation_cross_process_test.go` | Important lifecycle failure paths already have dedicated regression coverage. |
-| Adaptive second delegation round | Existing parent integration test `TestRunTaskCompletesParentDelegationChildAndIntegrationLoop` proves a delegation call followed by parent processing of child results. It does not, by itself, prove a second `delegate_tasks` invocation after inspecting the first round. | Explicit evidence gap: add a deterministic mock test in P6-A only if current code behavior supports it; otherwise demonstrate the missing behavior before proposing implementation. |
+| Adaptive second delegation round | `plugins/orchestrate/loop/app_replan_acceptance_test.go`: `TestParentCanReplanAfterFailedChildReport` explicitly performs two durable `delegate_tasks` invocations (`delegate-first`, then `delegate-second`), verifies that the parent receives the first failed Child report before issuing the fallback, checks the second Child result, and verifies both invocation reports are persisted with distinct Agent/status attribution. | Correction: the earlier claim that no true second-round test existed was too broad. A deterministic failure-driven adaptive follow-up is already covered. Remaining gap: a successful first-round review that identifies a quality/edge-case gap and triggers a targeted follow-up, plus explicit assertions for cross-round parent-event chronology and preservation of both rounds' artifacts. |
 | Parent-owned final acceptance and artifact review | `app_delegation_artifact_runtime_e2e_test.go`: `TestDelegatedChildArtifactCaptureReportReadAndAcceptRuntimeE2E` | Artifact handoff/read/accept path covered; root-goal acceptance remains a separate scenario assertion. |
 
 ### Consequence for P6-A
 
-Start with test mapping, not production changes. Preserve all passing coverage above. Add the smallest missing mock-based scenario tests for independent parallel work, explicit dependency ordering, and especially a true second delegation round. If the second-round test passes without production changes, record that capability as existing behavior; if it fails, isolate whether the gap is test setup, model-loop semantics, persistence, or actual missing functionality before selecting a bounded implementation slice.
+Start with test mapping, not production changes. Preserve all passing coverage above. Existing evidence already covers bounded parallel scheduling, dependency validation/failure blocking, and a failure-driven second delegation round. Do not add duplicate tests for those contracts. The next useful test-only candidates are: (1) a scenario-level independent two-deliverable parent/child acceptance assertion if existing integration coverage does not fully assert it; (2) a three-step dependency chain with observable start order and downstream suppression; and (3) a successful first-round review that identifies a concrete gap and causes a targeted second invocation, with parent event chronology and artifact provenance asserted. Run these against the selected exact integration SHA before proposing production changes.
 
 
 ## 10. Roadmap authority
 
 This proposal belongs to the canonical active P6 phase defined in Section 7 of `docs/MASTER_PLAN.md`: Dynamic Multi-Agent Collaboration. The older P0–P7 taxonomy retained in the historical sections of that document is superseded for current execution decisions. This proposal remains non-authorizing: P6 implementation requires P5 acceptance and separate explicit user approval.
+
+
+## 11. P6-A source review correction (2026-12-23)
+
+A deeper read of `app_replan_acceptance_test.go` found that `TestParentCanReplanAfterFailedChildReport` already exercises a genuine adaptive second delegation invocation. The parent receives a failed report from the first Child, then submits a second plan to a different registered Agent, receives the fallback report, and completes the root Job. Both invocation reports are queried from SQLite and checked for the expected Agent and terminal status. The earlier Section 9 wording that implied no second invocation was tested is corrected above.
+
+This is an important scope reduction: P6 must not implement basic multi-round delegation again. The remaining test candidates are narrower: successful-review-driven follow-up, explicit cross-round event chronology/artifact provenance, and end-to-end dependency ordering if existing integration tests do not already assert it. No production-code gap has been demonstrated by this review.
+
+Reviewed source baseline: PR #126 `c6553b98ead509a1b13a6c74666d0147915786f8`. Relevant test files and blob SHAs:
+- `plugins/orchestrate/loop/app_replan_acceptance_test.go` — `b3413b1fea2bc32ec46277bab9e2affebe215de6`.
+- `plugins/orchestrate/delegation/runtime_test.go` — `b9056e24c00c7635750f8ce2f878bb1358b649fe`.
+- `plugins/orchestrate/delegation/graph_test.go` — `66531174da462b825ff44eb1990fe2d3d7a68b26`.
+- `plugins/orchestrate/loop/app_capabilities_test.go` — `1a4fc2cdad03398fc69f41e57b5968b541d9891c`.
+- `internal/jobworkspace/allocator_test.go` — `1e24b5d45cce44d983df739b8eda844055d88867`.
