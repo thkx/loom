@@ -19,8 +19,10 @@ func (s *Store) ExecutionJob(_ context.Context, jobID string) (executionview.Job
 	var storedResult sql.NullString
 	var startedAt int64
 	var endedAt sql.NullInt64
-	err := s.DB.QueryRow("SELECT id,task,agent,status,spent,error,result,created_at,ended_at FROM jobs WHERE id=?", jobID).Scan(
-		&job.ID, &job.Task, &job.Agent, &job.Status, &job.Spent, &errMsg, &storedResult, &startedAt, &endedAt,
+	err := s.DB.QueryRow(`SELECT id,task,agent,status,spent,error,result,created_at,ended_at,
+		NOT EXISTS(SELECT 1 FROM usage WHERE usage.job=jobs.id AND usage.cost_known=0)
+		FROM jobs WHERE id=?`, jobID).Scan(
+		&job.ID, &job.Task, &job.Agent, &job.Status, &job.Spent, &errMsg, &storedResult, &startedAt, &endedAt, &job.CostKnown,
 	)
 	if err == sql.ErrNoRows {
 		return executionview.Job{}, false, nil
