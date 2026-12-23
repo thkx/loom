@@ -1247,6 +1247,12 @@ func TestCaptureArtifactFromChildExecutionRootRetainsWorkspaceOwnership(t *testi
 
 func TestExportArtifactArchiveRejectsInvalidExecutionMode(t *testing.T) {
 	store := openArtifactTestStore(t)
+	// SQLite enforces this CHECK constraint in normal operation. Disable it
+	// on the single pooled connection to simulate a damaged/legacy database row.
+	store.DB.SetMaxOpenConns(1)
+	if _, err := store.DB.Exec("PRAGMA ignore_check_constraints=ON"); err != nil {
+		t.Fatal(err)
+	}
 	if err := store.JobStart("job-execution-mode", "task", "ws-execution-mode", "/workspace"); err != nil {
 		t.Fatal(err)
 	}
