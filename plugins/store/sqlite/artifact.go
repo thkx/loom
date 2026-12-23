@@ -487,7 +487,9 @@ func (s *Store) DeleteWorkspaceArtifacts(ctx context.Context, workspaceID string
 			return err
 		}
 		blobResult, err := conn.ExecContext(ctx, "DELETE FROM artifact_blobs WHERE workspace_id=?", workspaceID)
-		if err != nil { return fmt.Errorf("delete workspace artifact blobs: %w", err) }
+		if err != nil {
+			return fmt.Errorf("delete workspace artifact blobs: %w", err)
+		}
 		blobCount, err = blobResult.RowsAffected()
 		if err != nil {
 			return err
