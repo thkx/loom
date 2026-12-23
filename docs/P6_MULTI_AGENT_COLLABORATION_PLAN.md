@@ -385,3 +385,28 @@ P6-B now adds an explicit Parent-only operating policy in `plugins/orchestrate/l
 Regression assertions verify that the actual Parent model request receives this policy and that Child prompts do not. The capability-assignment App test verifies the Parent calls `list_agents` before selecting the documentation Agent, while the Runtime test verifies unknown Agent rejection before plan persistence/launch. The App-level capability fixture is bounded by a 30-second context deadline so a future orchestration regression cannot hang the full race suite indefinitely.
 
 This is a deterministic prompt/protocol contract. It does not claim that a Mock proves the semantic quality of arbitrary model decomposition; live external-Provider quality acceptance remains separately gated. No real Provider was called.
+
+
+
+## 20. P6-C cross-round interruption and Parent Resume acceptance (2026-12-23)
+
+The uninterrupted two-round Artifact review scenario is now being extended to cover a process-style interruption between rounds. The new Mock-only test remains in `plugins/orchestrate/loop/app_delegation_cross_round_review_acceptance_test.go`.
+
+The scenario now requires:
+
+1. Round one completes and produces Artifact A.
+2. Parent reads A and durably records `needs_work`.
+3. Parent consumes the review receipt, then the Mock Provider simulates an interruption before the second delegation call.
+4. The test verifies the Parent Job is durably `failed`, closes SQLite, reopens it, and reconstructs the App/Session registry/Job lock as a new process would.
+5. Public `App.Resume` must replay the first-round review receipt, start a distinct second `delegate_tasks` invocation, and complete the targeted correction.
+6. The final durable audit verifies distinct ToolCallIDs, Child Job IDs, Artifact refs/digests, both review outcomes, and chronological Parent EventLog replay after another SQLite reopen.
+
+This tests the composition of review persistence, single-Agent Parent Resume, adaptive follow-up delegation, and Artifact provenance. It is intentionally Mock-only; no real Provider calls or production behavior changes are introduced.
+
+### Exact-head validation
+
+- Parent orchestration-policy code SHA `d9702169ad1108395b03532601419885be6de3b7` passed Standard CI run `51270896075` and Executor Host Runtime run `51270896064`, including full race tests, Browser E2E, six cross-builds, Linux Bubblewrap, and macOS Seatbelt.
+- Cross-round interruption/Resume test SHA `4876f1fd5044eedd14ac9eeccdf3ce994be2c955` supersedes intermediate test SHA `4cc4c8e740984b6ece6db2faccdc073cfc5e6a6a`, whose Go check stopped at formatting only (one switch-case indentation); the formatting correction is included in `4876f1f`.
+- Exact-head Standard CI run `51274440576` and Executor Host Runtime run `51274440596` are queued/running. The latest observed Standard CI Go checks passed formatting and were progressing through Vet; no full test or host-runtime pass is claimed yet.
+- P6-B capability assignment and Parent planning policy are implemented; P6-C remains active until this recovery composition passes exact-head validation.
+- PR #126 and PR #112 remain Draft/Open/unmerged; the default branch is unchanged.
