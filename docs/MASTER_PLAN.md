@@ -4092,7 +4092,7 @@ Exact code SHA `c89d9c1e8c4e947e2fa04ee5f877614745800dde` passed Standard CI pus
 
 ## P7-B durable-memory implementation update — 2026-12-23
 
-The first persistence vertical slice is implemented on PR #126 code head `914d2c99bfcc557d66f1aa2db3f7e50c90866d5d`:
+The first persistence vertical slice is implemented on PR #126 code head `0f6986c0b5036035fef7c9aea109cd9a36c75c60`:
 
 - SQLite stores immutable, workspace-scoped derived-memory records with complete typed provenance and supersession lineage.
 - Active memory writes validate that SessionEvent/Artifact sources exist in the same workspace; provenance-incomplete successors can preserve references to unavailable sources.
@@ -4101,4 +4101,4 @@ The first persistence vertical slice is implemented on PR #126 code head `914d2c
 - Workspace Purge preview/apply counts and deletes derived memories atomically with the rest of the workspace-owned database state.
 - New tests cover database reopen, workspace isolation, duplicate rejection, unavailable/erase lifecycle behavior, and purge isolation.
 
-This slice does not yet connect source invalidation to SessionEvent retention pruning or per-Artifact deletion in the same transaction. That is the remaining P7-B lifecycle integration gate. Exact-head Standard CI and Host Runtime validation for `914d2c99bfcc557d66f1aa2db3f7e50c90866d5d` are queued/in progress; no test pass is claimed until those exact-SHA runs finish. No paid Provider calls were made.
+This slice does not yet connect source invalidation to SessionEvent retention pruning or per-Artifact deletion in the same transaction. That is the remaining P7-B lifecycle integration gate. Exact-head Standard CI and Host Runtime validation for `0f6986c0b5036035fef7c9aea109cd9a36c75c60` are queued/in progress; no test pass is claimed until those exact-SHA runs finish. Two preceding attempts stopped at the Go formatting gate because of test-only formatting/alignment, corrected in this current head. No paid Provider calls were made.

@@ -179,7 +179,7 @@ This is not yet an end-to-end erasure guarantee. Before P7-B can close, SQLite p
 
 ## 10.1 Durable derived-memory representation — 2026-12-23
 
-The first SQLite persistence slice is now present on PR #126 at code head `914d2c99bfcc557d66f1aa2db3f7e50c90866d5d`.
+The first SQLite persistence slice is now present on PR #126 at code head `0f6986c0b5036035fef7c9aea109cd9a36c75c60`.
 
 - Table `derived_memories` is keyed by `(workspace_id, id)`; it stores indexed kind/status/revision/timestamps plus the complete typed record as JSON, including source references and supersession lineage.
 - An SQLite trigger rejects UPDATE, enforcing append-only revision writes. Erasure remains an explicit DELETE operation.

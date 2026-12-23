@@ -1,7 +1,7 @@
 # P7 — Long-term Memory Governance Plan
 
 > Status: ACTIVE. Current subphase: P7-B (deterministic derived-memory lifecycle core), opened 2026-12-23.
-> Code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `914d2c99bfcc557d66f1aa2db3f7e50c90866d5d`. This head adds SQLite persistence for workspace-scoped derived-memory records, append-only source-invalidation application, and Workspace Purge accounting/deletion. Exact-head Standard CI and Host Runtime workflows are queued/in progress; no result is claimed yet. The preceding source-invalidation-only head `a6bae4af1219a496c26f720667cf309c8c6685fd` passed Standard CI push/PR and Linux Bubblewrap; its PR Seatbelt job was cancelled before runner allocation and is unverified.
+> Code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `0f6986c0b5036035fef7c9aea109cd9a36c75c60`. This head adds SQLite persistence for workspace-scoped derived-memory records, append-only source-invalidation application, and Workspace Purge accounting/deletion. Exact-head validation for `0f6986c0b5036035fef7c9aea109cd9a36c75c60` is queued/in progress; no result is claimed yet. The first two persistence heads were stopped by the changed-Go-file gofmt gate (test fixture formatting only); those formatting corrections are included in the current head. The preceding source-invalidation-only head `a6bae4af1219a496c26f720667cf309c8c6685fd` passed Standard CI push/PR and Linux Bubblewrap; its PR Seatbelt job was cancelled before runner allocation and is unverified.
 > This plan governs the current single-user/workspace-scoped memory system. Multi-user tenancy remains P8.
 
 ## 1. Objective
