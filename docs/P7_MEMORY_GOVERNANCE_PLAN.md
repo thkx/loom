@@ -190,3 +190,16 @@ Exact-head validation:
 The fixture remains test-only. Its 30-day half-life is a test vector, not a production default. No production retrieval scoring, schema, or API behavior has changed.
 
 P7-A remains IN_PROGRESS. The remaining decision is whether temporal ranking, importance, and confidence metadata provide enough measurable value to justify a derived-data/API change. Existing source timestamps and provenance do not, by themselves, establish that such a change should be enabled. Preserve lexical BM25 + RRF as the baseline; do not begin P7-B until this decision and the neutral legacy semantics are documented.
+
+
+## P7-A mixed-source RRF baseline assertion — 2026-12-23
+
+A focused assertion was added to `plugins/store/sqlite/memory_mixed_search_test.go` on PR #126:
+- A SessionEvent rank-1 result and an Artifact rank-1 result each retain the exact current baseline RRF score `1/(60+1)`.
+- The assertion exercises the real SQLite-backed mixed search path, rather than duplicating the RRF formula in a test-only implementation.
+- This pins the current cross-source score contract while preserving independent per-source BM25 rankings and typed provenance.
+
+Code commit: `82407b8702b91f5dcb8441fa47d872640e520657`.
+Exact-head Standard CI push run `51301598373` and PR run `51301609032`, plus Executor Host Runtime push run `51301598342` and PR run `51301609031`, were queued/in progress at the time of this note. No result is claimed until those runs complete.
+
+This test does not select an importance/confidence scale, combine metadata signals, or approve a production decay half-life. Those semantics remain intentionally open pending a defensible evaluation contract. No production retrieval behavior, schema, or API changed.
