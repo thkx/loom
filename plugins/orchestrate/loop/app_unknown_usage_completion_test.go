@@ -59,7 +59,7 @@ func TestFinishChildCompletesWithUnknownUsagePricingAndExposesIncompleteCost(t *
 
 	execution := delegation.Execution{
 		ChildJobID: "child-1",
-		Task: delegation.Task{ID: "task-1", Agent: "worker", Objective: "complete work"},
+		Task:       delegation.Task{ID: "task-1", Agent: "worker", Objective: "complete work"},
 	}
 	executor := delegatedChildExecutor{app: &App{Store: store}}
 	report, err := executor.finishChild(context.Background(), execution, "child output", nil, delegation.ReportCompleted)
