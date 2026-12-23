@@ -119,7 +119,7 @@ func TestParentReviewsArtifactAndDelegatesTargetedSecondRound(t *testing.T) {
 					switch parentCalls {
 					case 1:
 						return &api.Response{Model: model, ToolCalls: []api.ToolCall{
-							toolCall("delegate-round-one", "delegate_tasks", map[string]any{"plan": json.RawMessage(planArgs("first-round: produce a baseline implementation"))}),
+							toolCall("delegate-round-one", "delegate_tasks", json.RawMessage(planArgs("first-round: produce a baseline implementation"))),
 						}}, nil
 					case 2:
 						var err error
@@ -147,7 +147,7 @@ func TestParentReviewsArtifactAndDelegatesTargetedSecondRound(t *testing.T) {
 							return nil, fmt.Errorf("Parent did not receive the needs_work review receipt: %+v", message)
 						}
 						return &api.Response{Model: model, ToolCalls: []api.ToolCall{
-							toolCall("delegate-round-two", "delegate_tasks", map[string]any{"plan": json.RawMessage(planArgs("second-round: add retry validation to the baseline"))}),
+							toolCall("delegate-round-two", "delegate_tasks", json.RawMessage(planArgs("second-round: add retry validation to the baseline"))),
 						}}, nil
 					case 5:
 						var err error
