@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/thkx/loom/kernel/eventlog"
+	"github.com/thkx/loom/plugins/pack/memory"
 )
 
 // ArtifactCapture describes one explicit capture. MaxBytes is mandatory so a
@@ -438,33 +439,33 @@ func (s *Store) DeleteWorkspaceArtifacts(ctx context.Context, workspaceID string
 	if strings.TrimSpace(workspaceID) == "" {
 		return 0, 0, errors.New("artifact workspace ID is required")
 	}
-	tx, err := s.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, 0, err
-	}
-	defer tx.Rollback()
-
-	refResult, err := tx.ExecContext(ctx, "DELETE FROM artifact_refs WHERE workspace_id=?", workspaceID)
-	if err != nil {
-		return 0, 0, err
-	}
-	refCount, err := refResult.RowsAffected()
-	if err != nil {
-		return 0, 0, err
-	}
-	blobResult, err := tx.ExecContext(ctx, "DELETE FROM artifact_blobs WHERE workspace_id=?", workspaceID)
-	if err != nil {
-		return 0, 0, fmt.Errorf("delete workspace artifact blobs: %w", err)
-	}
-	blobCount, err := blobResult.RowsAffected()
-	if err != nil {
-		return 0, 0, err
-	}
-	if err := ctx.Err(); err != nil {
-		return 0, 0, err
-	}
-	if err := tx.Commit(); err != nil {
-		return 0, 0, err
-	}
+	var refCount, blobCount int64
+	err := withImmediateConnTx(ctx, s.DB, func(conn *sql.Conn) error {
+		rows, err := conn.QueryContext(ctx, "SELECT id FROM artifact_refs WHERE workspace_id=? ORDER BY id", workspaceID)
+		if err != nil { return err }
+		var sources []memory.MemorySourceRef
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil { rows.Close(); return err }
+			sources = append(sources, memory.MemorySourceRef{WorkspaceID: workspaceID, Kind: memory.MemorySourceArtifact, ID: id})
+		}
+		if err := rows.Err(); err != nil { rows.Close(); return err }
+		if err := rows.Close(); err != nil { return err }
+		if len(sources) > 0 {
+			if _, err := applyDerivedMemorySourceInvalidationConn(ctx, conn, workspaceID, sources, memory.SourceInvalidationErase, time.Time{}); err != nil {
+				return fmt.Errorf("erase derived memories before workspace artifact deletion: %w", err)
+			}
+		}
+		refResult, err := conn.ExecContext(ctx, "DELETE FROM artifact_refs WHERE workspace_id=?", workspaceID)
+		if err != nil { return err }
+		refCount, err = refResult.RowsAffected()
+		if err != nil { return err }
+		blobResult, err := conn.ExecContext(ctx, "DELETE FROM artifact_blobs WHERE workspace_id=?", workspaceID)
+		if err != nil { return fmt.Errorf("delete workspace artifact blobs: %w", err) }
+		blobCount, err = blobResult.RowsAffected()
+		if err != nil { return err }
+		return ctx.Err()
+	})
+	if err != nil { return 0, 0, err }
 	return refCount, blobCount, nil
 }

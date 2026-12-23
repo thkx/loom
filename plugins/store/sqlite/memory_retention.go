@@ -3,8 +3,11 @@ package sqlite
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
+
+	"github.com/thkx/loom/plugins/pack/memory"
 )
 
 type SessionEventRetentionPreview struct {
@@ -87,7 +90,7 @@ func (s *Store) PruneSessionEventsBefore(ctx context.Context, workspaceID string
 		if err := rows.Err(); err != nil { rows.Close(); return err }
 		if err := rows.Close(); err != nil { return err }
 		if len(sources) > 0 {
-			if _, err := applyDerivedMemorySourceInvalidationConn(ctx, conn, workspaceID, sources, memory.SourceInvalidationUnavailable, before); err != nil {
+			if _, err := applyDerivedMemorySourceInvalidationConn(ctx, conn, workspaceID, sources, memory.SourceInvalidationUnavailable, time.Now().UTC()); err != nil {
 				return fmt.Errorf("invalidate derived memories before session-event retention: %w", err)
 			}
 		}
