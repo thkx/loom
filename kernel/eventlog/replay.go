@@ -106,6 +106,26 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			if p.Accepted != nil && !*p.Accepted {
 				continue
 			}
+			// Older logs may contain responses that the Provider previously exposed
+			// despite a non-final finish reason. Never promote truncated or filtered
+			// text to a completed answer, and never replay tool calls from such a turn.
+			switch p.Response.FinishReason {
+			case "", "stop": // Empty is retained for legacy events written before this field was persisted.
+				if p.Response.FinishReason == "stop" && len(p.Response.ToolCalls) != 0 {
+					return ReplayResult{}, fmt.Errorf("model_call at seq %d has tool calls with finish reason stop", ev.Seq)
+				}
+			case "tool_calls":
+				if len(p.Response.ToolCalls) == 0 {
+					return ReplayResult{}, fmt.Errorf("model_call at seq %d has finish reason tool_calls without tool calls", ev.Seq)
+				}
+			case "length", "content_filter":
+				if len(p.Response.ToolCalls) != 0 {
+					return ReplayResult{}, fmt.Errorf("model_call at seq %d has tool calls with incomplete finish reason %q", ev.Seq, p.Response.FinishReason)
+				}
+				continue
+			default:
+				return ReplayResult{}, fmt.Errorf("model_call at seq %d has unsupported finish reason %q", ev.Seq, p.Response.FinishReason)
+			}
 			// Explicit availability is authoritative for new events. Older logs do not
 			// carry this marker, so retain their historical tool-call replay semantics.
 			if len(p.Response.ToolCalls) == 0 || (p.ToolsAvailable != nil && !*p.ToolsAvailable) {
