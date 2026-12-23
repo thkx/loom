@@ -45,6 +45,11 @@ func TestParentSelectsRegisteredAgentFromCapabilityCatalog(t *testing.T) {
 			Route: "code_implementer", System: "Inspect source code.", MaxSteps: 4,
 			Tools: []string{"inspect_code"},
 		},
+		{
+			Name: "offline_researcher", Description: "Search an external archive that is not configured in this workspace.",
+			Route: "offline_researcher", System: "Search the external archive.", MaxSteps: 4,
+			Tools: []string{"remote_search"},
+		},
 	} {
 		if err := host.Slots.Provide(api.SlotAgentDef, def.Name, def); err != nil {
 			t.Fatalf("register AgentDef %q: %v", def.Name, err)
@@ -148,7 +153,7 @@ func TestParentSelectsRegisteredAgentFromCapabilityCatalog(t *testing.T) {
 						if err := json.Unmarshal([]byte(message.Content), &catalog); err != nil {
 							return nil, fmt.Errorf("decode capability catalog: %w; content=%s", err, message.Content)
 						}
-						var researcherFound, implementerFound bool
+						var researcherFound, implementerFound, unavailableFound bool
 						for _, item := range catalog {
 							switch item.Name {
 							case "docs_researcher":
@@ -163,7 +168,7 @@ func TestParentSelectsRegisteredAgentFromCapabilityCatalog(t *testing.T) {
 								return nil, fmt.Errorf("capability catalog must not expose the current Parent as a Child")
 							}
 						}
-						if !researcherFound || !implementerFound {
+						if !researcherFound || !implementerFound || !unavailableFound {
 							return nil, fmt.Errorf("capability catalog did not expose the expected registered capabilities: %+v", catalog)
 						}
 						return &api.Response{Model: model, ToolCalls: []api.ToolCall{
