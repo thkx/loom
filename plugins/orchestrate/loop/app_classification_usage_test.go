@@ -108,7 +108,7 @@ func TestLogClassificationTraceUsesAccountingReceiptVerbatim(t *testing.T) {
 		Models: map[string]router.ModelSpec{
 			"classifier-model": {Provider: "fake", Name: "classifier-model"},
 		},
-		Prices: map[string]router.Price{"classifier-model": {InputPer1M: 1, OutputPer1M: 2}},
+		Prices: map[string]router.Price{"classifier-model": {In: 1, Out: 2}},
 		Routes: map[string][]string{"default": {"classifier-model"}},
 	}); err != nil {
 		t.Fatal(err)
