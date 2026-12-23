@@ -146,3 +146,16 @@ Run the documented local-only labelled evaluation after explicit user approval o
 | 2026-12-23 | Keep FTS5 + SQLite and RRF as baseline | No labelled evidence currently proves lexical retrieval is insufficient; avoid infrastructure before measurement. |
 | 2026-12-23 | Treat correction as append-only supersession | Preserve raw provenance and auditability; do not rewrite historical source records. |
 | 2026-12-23 | No paid Provider calls | P7-A can be completed with source inspection and deterministic tests. |
+
+## P7-A source review checkpoint — 2026-12-23
+
+The source-level mapping is recorded in [P7_MEMORY_GOVERNANCE_BASELINE_REVIEW_2026-12-23.md](reviews/P7_MEMORY_GOVERNANCE_BASELINE_REVIEW_2026-12-23.md).
+
+Confirmed current behavior:
+- SessionEvent and Artifact use separate redacted, rebuildable FTS5/trigram projections and independent BM25 ranking.
+- Mixed retrieval uses RRF (constant 60); source timestamps are deterministic tie-breakers, not a temporal-decay score.
+- Neither explicit importance nor evidence confidence is currently a ranking input.
+- Typed source provenance and workspace-scoped search already exist; Artifact body indexing remains explicit opt-in/default-off.
+- SessionEvent pruning, workspace purge, Artifact deletion, exports and external backups have distinct ownership and erasure boundaries.
+
+P7-A source mapping is complete, but P7-A remains IN_PROGRESS until a fixed-clock synthetic scoring/evaluation fixture and the final metadata/API decision are recorded. No production schema change is justified yet. P7-B remains conditional.
