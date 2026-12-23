@@ -803,11 +803,6 @@ func (s *Store) ReconcileJobUsageFromEvents(job string) (int, error) {
 	type modelCallPayload struct {
 		Response api.Response `json:"response"`
 	}
-	jobAgent, err := s.JobAgent(job)
-	if err != nil {
-		rows.Close()
-		return 0, fmt.Errorf("resolve Agent for usage reconciliation Job %s: %w", job, err)
-	}
 	steps, err := s.LoadSteps(job)
 	if err != nil {
 		rows.Close()
@@ -818,14 +813,34 @@ func (s *Store) ReconcileJobUsageFromEvents(job string) (int, error) {
 		agent string
 	}
 	var recovered []recoveredCall
+	jobAgent := ""
+	jobAgentLoaded := false
 	for rows.Next() {
 		var sessionID, payload string
 		if err := rows.Scan(&sessionID, &payload); err != nil {
 			rows.Close()
 			return 0, err
 		}
-		agent := jobAgent
-		if sessionID != job {
+		var event modelCallPayload
+		if err := json.Unmarshal([]byte(payload), &event); err != nil {
+			rows.Close()
+			return 0, fmt.Errorf("decode model-call event for usage reconciliation: %w", err)
+		}
+		if event.Response.Accounting == nil || event.Response.Accounting.CallID == "" {
+			continue
+		}
+		agent := ""
+		if sessionID == job {
+			if !jobAgentLoaded {
+				jobAgent, err = s.JobAgent(job)
+				if err != nil {
+					rows.Close()
+					return 0, fmt.Errorf("resolve Agent for usage reconciliation Job %s: %w", job, err)
+				}
+				jobAgentLoaded = true
+			}
+			agent = jobAgent
+		} else {
 			stepSession := strings.TrimPrefix(sessionID, job+":")
 			bestMatch := ""
 			for stepID, step := range steps {
@@ -840,14 +855,6 @@ func (s *Store) ReconcileJobUsageFromEvents(job string) (int, error) {
 			if bestMatch == "" || strings.TrimSpace(agent) == "" {
 				agent = "unknown"
 			}
-		}
-		var event modelCallPayload
-		if err := json.Unmarshal([]byte(payload), &event); err != nil {
-			rows.Close()
-			return 0, fmt.Errorf("decode model-call event for usage reconciliation: %w", err)
-		}
-		if event.Response.Accounting == nil || event.Response.Accounting.CallID == "" {
-			continue
 		}
 		recovered = append(recovered, recoveredCall{usage: *event.Response.Accounting, agent: agent})
 	}
