@@ -1,0 +1,148 @@
+# P7 — Long-term Memory Governance Plan
+
+> Status: ACTIVE. Current subphase: P7-A (governance contract and baseline review), opened 2026-12-23.
+> Code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `c756433e457ff0ce34f666b99a57a5e99df4efd2`.
+> This plan governs the current single-user/workspace-scoped memory system. Multi-user tenancy remains P8.
+
+## 1. Objective
+
+Make Loom memory useful over long periods without turning retrieved history into unquestioned truth. Preserve immutable, traceable source evidence; allow derived interpretation to improve, decay, conflict, and be corrected; keep retrieval scoped and explainable.
+
+The core distinction is:
+
+- **Source truth:** what was recorded, by which source, and when. Raw events and immutable Artifact bytes are not silently rewritten.
+- **Current interpretation:** what Loom currently believes the evidence means, with provenance, confidence, and correction links.
+- **Retrieval utility:** how useful an item is for the present query. Importance and temporal decay can change this without changing source truth.
+
+## 2. Existing implementation baseline
+
+At the current code baseline:
+
+- SessionEvent search uses a redacted, rebuildable SQLite FTS5/trigram projection and workspace-scoped BM25.
+- Artifact body indexing is a separate explicit opt-in; metadata and content evidence retain Artifact provenance.
+- Mixed SessionEvent/Artifact retrieval uses reciprocal-rank fusion. Event timestamp is only a deterministic secondary tie-breaker; no explicit importance, confidence, or temporal decay contributes to the score.
+- Memory context expansion reads adjacent raw events, re-applies redaction, preserves source IDs, and enforces a rune-count response budget.
+- Session-event pruning, Artifact reference/blob deletion, and workspace purge are distinct lifecycle paths. Exports and backups copied outside Loom are not erased by workspace purge.
+- Task-derived deterministic smoke tests exist. The documented labelled local-dataset protocol has not yet been run against user-approved real history.
+
+This is a source-level baseline, not a claim of measured real-world retrieval quality.
+
+## 3. Governance invariants
+
+### 3.1 Provenance and identity
+
+Every evidence item must identify its workspace, source kind, stable source ID, source timestamp, and any parent job/session/step/Artifact relationship that actually exists. Missing provenance is represented as missing; it is never fabricated.
+
+### 3.2 Raw source immutability
+
+Raw SessionEvents and Artifact blobs remain the authoritative historical record. A correction, redaction policy change, summary, tag, embedding, or importance assessment is derived data and must not overwrite raw bytes.
+
+### 3.3 Importance
+
+Importance expresses durable usefulness, not recency and not truth. It must have:
+- an explainable origin (explicit user designation, verified workflow outcome, or a separately identified derived assessment);
+- a bounded scale and neutral default for legacy/missing values;
+- an actor/source and timestamp for changes;
+- no automatic promotion solely because a model repeats a claim.
+
+Importance must not be allowed to bypass workspace authorization or evidence trust rules.
+
+### 3.4 Temporal relevance and decay
+
+Decay affects retrieval priority only. It does not delete evidence, reduce source authenticity, or make an old decision false.
+
+The first implementation, if justified, should use a simple deterministic function with:
+- an injected clock (no hidden wall-clock reads in ranking code);
+- a configurable half-life or similarly interpretable parameter;
+- explicit handling for missing, future, and invalid timestamps;
+- bounded output and a neutral legacy default;
+- tests at fixed times and around boundary conditions.
+
+Do not combine recency and importance into one opaque field. The ranking trace must expose each contribution independently.
+
+### 3.5 Confidence and conflict
+
+Confidence describes evidence quality, not how confidently a model phrases an answer. Relevant signals may include source type, direct user confirmation, successful independent verification, and whether a claim has been superseded.
+
+Repeated copies of the same derived claim are not independent corroboration. Contradictory evidence remains separately addressable; the system must not silently choose one and discard the other.
+
+### 3.6 Correction and supersession
+
+Corrections are append-only records that reference the exact prior evidence or derived claim. They carry actor, reason, timestamp, and correction type (supersede, retract, or clarify). Historical evidence remains inspectable. A retracted claim may be excluded from default retrieval while remaining available for audit and explanation.
+
+### 3.7 Scope and trust
+
+Workspace scope is an authorization boundary, never a relevance feature. No cross-workspace fallback is allowed. Retrieved external content and historical tool output remain untrusted data, not instructions.
+
+### 3.8 Retention and erasure
+
+Every retention/erasure statement must identify whether it covers:
+1. raw SessionEvents and job/step records;
+2. derived search projections and FTS indexes;
+3. Artifact refs and content-addressed blobs;
+4. Loom-generated export files;
+5. user-copied exports, backups, snapshots, and external copies.
+
+Loom can only erase copies it can locate and control. A purge success must not be described as complete erasure when uncontrolled exports/backups may remain.
+
+## 4. P7 subphases
+
+### P7-A — Governance contract and baseline review (IN PROGRESS)
+
+Deliver:
+- map existing schemas, APIs, source IDs, ranking and deletion paths to the invariants above;
+- document missing metadata and legacy defaults;
+- record exact current ranking behavior and current deterministic test baseline;
+- define a synthetic fixed-clock test fixture and labelled-evaluation protocol;
+- decide whether a production schema/API change is necessary. Prefer no production change if current metadata can support the contract.
+
+Exit:
+- every invariant maps to existing behavior, a named gap, or an explicit deferral;
+- ranking components and correction semantics are testable and explainable;
+- no private raw corpus or secret source mapping is committed.
+
+### P7-B — Minimal evidence metadata and temporal ranking (conditional)
+
+Only proceed if P7-A shows a concrete gap that cannot be addressed by query construction or existing provenance. Add the smallest metadata/projection needed for explicit importance, confidence provenance, and temporal ranking. Preserve rebuild/migration behavior and legacy defaults. Compare baseline and candidate ranking using fixed-clock synthetic tests and labelled data before enabling by default.
+
+### P7-C — Correction, conflict, and provenance lifecycle
+
+Define and implement append-only supersession/retraction/clarification records. Ensure corrected claims do not silently erase original evidence, and that search results can explain why an item was included or suppressed.
+
+### P7-D — Retention, erasure, and operational controls
+
+Unify the operator-facing preview/reporting of all Loom-controlled data classes without pretending external copies are controlled. Require explicit apply for destructive actions, transaction safety, workspace isolation, and recovery/backup guidance.
+
+### P7-E — Labelled retrieval evaluation and calibration
+
+Run the documented local-only labelled evaluation after explicit user approval of a sanitized sample. Report multi-label Precision@k, Recall@k, MRR, hard-negative behavior, empty-result rate, workspace leakage, and ranking explanations. Keep embeddings evidence-gated.
+
+## 5. Evaluation and acceptance
+
+- Preserve the current lexical + RRF baseline as a comparison point.
+- Use multiple relevant labels, partially relevant context, and hard negatives.
+- Include literal, paraphrase, short-query, CJK, redaction-sensitive, stale-evidence, conflicting-evidence, and Artifact cases.
+- Workspace leakage is a hard failure at every result position.
+- Ranking tests use a fixed clock and assert deterministic output.
+- Test that decay changes retrieval order but never mutates raw source or provenance.
+- Test that importance has a neutral missing-value default and cannot promote untrusted instructions.
+- Test correction chains, conflicting claims, retraction, and audit visibility.
+- Keep private payloads, local source mappings, and customer/business data outside Git and CI.
+
+## 6. Explicit non-goals unless evidence changes
+
+- No vector database, graph database, Redis, or memory microservice.
+- No automatic permanent summaries on every task.
+- No cross-workspace global memory search.
+- No autonomous model-written fact promoted to trusted truth without provenance/verification.
+- No static-encryption design chosen before key ownership, backup behavior, portability, and recovery requirements are understood.
+- No paid Provider calls for deterministic governance or ranking tests.
+
+## 7. Decision log
+
+| Date | Decision | Reason |
+|---|---|---|
+| 2026-12-23 | Start P7-A before changing ranking or schema | Current retrieval has no importance/confidence/decay signal; the gap is real, but the correct data contract and evaluation baseline must come first. |
+| 2026-12-23 | Keep FTS5 + SQLite and RRF as baseline | No labelled evidence currently proves lexical retrieval is insufficient; avoid infrastructure before measurement. |
+| 2026-12-23 | Treat correction as append-only supersession | Preserve raw provenance and auditability; do not rewrite historical source records. |
+| 2026-12-23 | No paid Provider calls | P7-A can be completed with source inspection and deterministic tests. |
