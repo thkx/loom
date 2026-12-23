@@ -63,8 +63,12 @@ jobs:
 
   seatbelt-macos:
     name: Real Seatbelt runtime (macOS)
+    # Keep the expensive macOS host check on PRs and explicit manual runs.
+    # Pushes still get fast Linux isolation coverage without queueing a duplicate
+    # macOS job for the same commit.
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 15
     steps:
       - name: Check out source
         uses: actions/checkout@v4
