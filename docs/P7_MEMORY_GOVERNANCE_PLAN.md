@@ -1,7 +1,7 @@
 # P7 — Long-term Memory Governance Plan
 
 > Status: ACTIVE. Current subphase: P7-A (governance contract and baseline review), opened 2026-12-23.
-> Code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `546e1ea85c74eedaa14e2682d3e1b9bab3601468` (exact-head PR Standard CI and Executor Host Runtime acceptance passed; push-triggered Seatbelt job was cancelled, while the matching PR-triggered Seatbelt job passed).
+> Code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `82407b8702b91f5dcb8441fa47d872640e520657` (exact-head Standard CI push and PR runs passed; Linux Bubblewrap passed; macOS Seatbelt retry is queued after the initial jobs were cancelled).
 > This plan governs the current single-user/workspace-scoped memory system. Multi-user tenancy remains P8.
 
 ## 1. Objective
@@ -200,6 +200,13 @@ A focused assertion was added to `plugins/store/sqlite/memory_mixed_search_test.
 - This pins the current cross-source score contract while preserving independent per-source BM25 rankings and typed provenance.
 
 Code commit: `82407b8702b91f5dcb8441fa47d872640e520657`.
-Exact-head Standard CI push run `51301598373` and PR run `51301609032`, plus Executor Host Runtime push run `51301598342` and PR run `51301609031`, were queued/in progress at the time of this note. No result is claimed until those runs complete.
+Exact-head Standard CI push run `51301598373`: SUCCESS; Standard CI PR run `51301609032`: SUCCESS. Executor Host Runtime push run `51301598342` and PR run `51301609031`: initial macOS Seatbelt jobs were CANCELLED, while Linux Bubblewrap passed. Both cancelled Seatbelt jobs were individually re-run and are currently QUEUED (retry job IDs `158487941133` and `158487952891`).
 
 This test does not select an importance/confidence scale, combine metadata signals, or approve a production decay half-life. Those semantics remain intentionally open pending a defensible evaluation contract. No production retrieval behavior, schema, or API changed.
+
+
+## P7-A exact-head validation update — 2026-12-23
+
+At code SHA `82407b8702b91f5dcb8441fa47d872640e520657`, Standard CI push run `51301598373` and pull-request run `51301609032` both completed SUCCESS, including Go checks, Chromium browser E2E, and six cross-builds. Linux Bubblewrap passed in both Executor Host Runtime runs. The initial macOS Seatbelt jobs in host runs `51301598342` and `51301609031` were cancelled; both jobs have been individually re-run and are queued as job IDs `158487941133` and `158487952891`. Seatbelt acceptance remains pending until those retries complete.
+
+PR #112 documentation SHA `251e0a337e7575fa62b0d10f8082686b9c748d93` passed exact-head Standard CI run `51301755803`: SUCCESS. No merge or default-branch change was performed.
