@@ -3729,7 +3729,7 @@ The active engineering sequence is:
 | P3 | Workspace isolation, execution security and host sandbox contracts | Implemented baseline; exact-host acceptance evidence is recorded on the current candidate |
 | P4 | Reliable execution core, lifecycle, observability and recovery integration | Implemented baseline; final exit review remains part of the bounded phase review |
 | P5 | Autonomous Engineering Workspace: integrated Runtime, Provider routing/usage, budgets, isolated execution, artifacts, durable Jobs and operator visibility | DONE — formally accepted by the user on 2026-12-23 against `docs/P5_EXIT_REVIEW_2026-12-23.md` and code SHA `c6553b98ead509a1b13a6c74666d0147915786f8` |
-| P6 | Dynamic multi-Agent collaboration: capability-driven assignment, bounded DAG execution, adaptive follow-up and parent-owned verification | ACTIVE — P6-B capability-driven Parent assignment acceptance in progress; P6-C cross-round review/provenance scenario passed its first composed acceptance test |
+| P6 | Dynamic multi-Agent collaboration: capability-driven assignment, bounded DAG execution, adaptive follow-up and parent-owned verification | ACTIVE — P6-A/B/C DONE; P6-E end-to-end acceptance in progress; P6-D deferred unless evidence requires hierarchy |
 | P7 | Long-term Memory governance: source provenance, RAW-RAG, temporal relevance, confidence, correction, decay and project isolation | Not started |
 | P8 | Multi-user and productization: workspace/tenant isolation, permissions, resource coordination, operations and integrations | Not started |
 
@@ -3899,3 +3899,19 @@ PR #126 exact code head `c756433e457ff0ce34f666b99a57a5e99df4efd2` passed both e
 The latest mock-only P6-C regression, `TestParentReportsFollowUpChildFailureWithoutClaimingSuccess`, verifies that when an initial delegation succeeds but a follow-up verification Child fails, the Parent receives the failure report and does not claim the requested result is complete or verified. Both delegation invocations remain durably attributable. This supplements the successful review-driven multi-round Artifact scenario and the cross-round interruption/Parent Resume scenario.
 
 Canonical phase status: P6-A DONE; P6-B DONE; P6-C IN PROGRESS; P6-D remains deferred/not presumed; P6-E pending. P6 is not complete. No live external Provider quality, latency, or cost validation is claimed. PR #126 and PR #112 remain Draft/Open/unmerged; the default branch is unchanged. No paid Provider calls, PR merges, or default-branch changes were made.
+
+
+## P6-C exit / P6-E activation — 2026-12-23
+
+P6-C (multi-round adaptive collaboration) is DONE for its bounded objective. Evidence on PR #126 exact code head `c756433e457ff0ce34f666b99a57a5e99df4efd2` includes:
+
+- Successful review-driven second-round Artifact workflow with distinct invocation/Child identities, durable review provenance, and ordered Parent EventLog replay (`TestParentReviewsArtifactAndDelegatesTargetedSecondRound`).
+- Cross-round interruption, SQLite reopen, App reconstruction, public Parent Resume, second-round completion, and preservation of both rounds.
+- Successful first delegation followed by failed follow-up verification; Parent truthfully reports incomplete/unverified outcome and retains both durable reports (`TestParentReportsFollowUpChildFailureWithoutClaimingSuccess`).
+- Parent cancellation prevents subsequent scheduler waves; in-flight Child outcomes settle durably; untouched tasks remain planned; cancellation during recovery cannot start a Child. Dedicated Runtime tests cover these boundaries.
+
+Exact-head code validation: Standard CI `51286667997` SUCCESS and Executor Host Runtime `51286668039` SUCCESS, including full Go race tests, Chromium Browser E2E, six cross-builds, Linux Bubblewrap, and macOS Seatbelt.
+
+P6-E is ACTIVE for the final end-to-end acceptance matrix and exact-head evidence review. P6-D remains deferred because current scenarios do not demonstrate a need for recursive delegation. No live external Provider quality/latency/cost claim is made; acceptance remains Mock-first. PR #126 and PR #112 remain Draft/Open/unmerged; the default branch is unchanged.
+
+PR #112 documentation head `8294ef9d4b047a8857330584fe57f446e396f816` passed exact-head CI run `51290178287` (Go checks, Chromium Browser E2E, and six platform cross-builds).
