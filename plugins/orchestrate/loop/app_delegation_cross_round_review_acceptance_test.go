@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -237,10 +238,7 @@ func TestParentReviewsArtifactAndDelegatesTargetedSecondRound(t *testing.T) {
 				return nil, fmt.Errorf("unexpected child Agent %q", agentName)
 			}
 			childRoot := filepath.Join(base, "children", childJobID)
-			if err := filepath.WalkDir(filepath.Dir(childRoot), func(string, interface{ IsDir() bool; Type() interface{}; Info() (interface{}, error); Name() string }, error) error { return nil }); err != nil {
-				return nil, err
-			}
-			if err := osMkdirAll(childRoot); err != nil {
+			if err := os.MkdirAll(childRoot, 0o700); err != nil {
 				return nil, err
 			}
 			if err := store.SetJobExecutionPath(childJobID, childRoot); err != nil {
@@ -253,7 +251,7 @@ func TestParentReviewsArtifactAndDelegatesTargetedSecondRound(t *testing.T) {
 					var input struct { Path string `json:"path"`; Content string `json:"content"` }
 					if err := json.Unmarshal(raw, &input); err != nil { return "", err }
 					if filepath.Base(input.Path) != input.Path || input.Path == "." || input.Path == ".." { return "", fmt.Errorf("write path must be a plain filename") }
-					if err := osWriteFile(filepath.Join(childRoot, input.Path), []byte(input.Content)); err != nil { return "", err }
+					if err := os.WriteFile(filepath.Join(childRoot, input.Path), []byte(input.Content), 0o600); err != nil { return "", err }
 					return "written", nil
 				},
 			}
