@@ -23,6 +23,7 @@ type Job struct {
 	Agent     string     `json:"agent,omitempty"`
 	Status    string     `json:"status"`
 	Spent     float64    `json:"spent"`
+	CostKnown bool       `json:"cost_known"`
 	Error     string     `json:"error,omitempty"`
 	Report    string     `json:"-"` // Final parent result; rendered only by the authenticated local UI.
 	StartedAt time.Time  `json:"started_at"`
