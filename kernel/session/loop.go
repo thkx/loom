@@ -130,7 +130,17 @@ func (a *Agent) RunHistory(ctx context.Context, sess *Session, msgs []api.Messag
 		req := api.Request{Route: route, Messages: msgs, Tools: toolDefs, Temperature: a.Def.Temp}
 		resp, err := a.Call(ctx, req)
 		if err != nil {
-			if checkpointErr := Checkpoint(ctx); checkpointErr != nil {
+			checkpointErr := Checkpoint(ctx)
+			if resp != nil {
+				// A provider may return a billable response that Loom rejects
+				// (for example, an incomplete finish reason). Persist it as
+				// unaccepted so usage recovery can account for the provider call
+				// without ever replaying it as conversation state.
+				if logErr := a.Log.LogModelCallWithAcceptance(ctx, req, *resp, false); logErr != nil {
+					return "", errors.Join(err, fmt.Errorf("log rejected model call: %w", logErr))
+				}
+			}
+			if checkpointErr != nil {
 				return "", checkpointErr
 			}
 			return "", err
