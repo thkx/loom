@@ -603,7 +603,6 @@ func TestReplayDelegationRuntimeReconciliationPreservesExactToolResult(t *testin
 	}
 }
 
-
 func TestReplayDoesNotCompleteTruncatedModelResponse(t *testing.T) {
 	events := []api.SessionEvent{
 		userInputEvent(t, 0, "write a careful implementation"),
