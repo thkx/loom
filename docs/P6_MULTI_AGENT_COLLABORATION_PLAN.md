@@ -67,7 +67,7 @@ A completed child report is input to verification, not proof of the parent goal.
 
 These slices define the active P6 execution plan. The project lead may refine their order and scope when code evidence justifies it, while preserving the stated safety and acceptance boundaries.
 
-### P6-A — Baseline contract and scenario definition
+### P6-A — Baseline contract and scenario definition (DONE — 2026-12-23)
 
 - Inventory the exact current code paths and tests for capability discovery, delegation planning, scheduling, child isolation, cancellation, recovery, and reporting.
 - Define two or three representative scenarios with measurable success conditions: independent parallel work, dependent work, and a follow-up round after inspecting prior results.
@@ -76,7 +76,7 @@ These slices define the active P6 execution plan. The project lead may refine th
 
 **Exit:** the scenario can be expressed using current semantics, or a specific missing capability is demonstrated with a failing test.
 
-### P6-B — Capability-driven task assignment
+### P6-B — Capability-driven task assignment (ACTIVE)
 
 - Verify that Agent descriptions are sufficient for selecting an Agent for a task without hard-coded role names.
 - Verify that selection cannot grant tools or permissions beyond the registered AgentDef allowlist.
@@ -85,7 +85,7 @@ These slices define the active P6 execution plan. The project lead may refine th
 
 **Exit:** a parent can choose appropriate registered capabilities while permission enforcement remains independent and fail-closed.
 
-### P6-C — Multi-round adaptive collaboration
+### P6-C — Multi-round adaptive collaboration (IN PROGRESS — first review-driven cross-round acceptance scenario passed)
 
 - Validate that the parent can inspect child reports, identify gaps, and create a second delegation invocation.
 - Verify that prior child reports and artifacts remain attributable to their invocation and child Job.
@@ -335,7 +335,7 @@ No production behavior changed during the review. The next implementation slice 
 
 P6 is ACTIVE. The project lead has assumed responsibility for routine product and technical decisions, research, implementation, test strategy, code review, and phase progression. This activation supersedes the earlier proposal-only and separate-user-authorization wording in §§1, 7, 10, 11, and 16. The user retains explicit approval rights for paid external Provider calls, irreversible/destructive operations, PR merges, and changes to the default branch.
 
-### First implementation slice
+### P6-C first implementation slice
 
 Added `plugins/orchestrate/loop/app_delegation_cross_round_review_acceptance_test.go` on PR #126. The Mock Provider-only App-level acceptance scenario exercises:
 
@@ -350,9 +350,19 @@ This is test-first evidence work. It does not add production behavior, recursive
 
 ### Exact-head validation
 
-- PR #126 code SHA: `d1a2f403106fe35e5f79a1d3bb82328f01f4f2cc`.
-- Standard CI push run `51265501754`: pending at the last observation; exact-head validation is not yet complete.
-- Executor Host Runtime push run `51265501713`: in progress at the last observation; exact-head validation is not yet complete.
-- Two earlier exact-head formatting gates on superseded commits reported gofmt-only failures; those formatting differences have been corrected in the current source. No Vet or Go tests ran in those failed gates.
-- Earlier intermediate test commits are superseded and must not be used as validation evidence.
+- P6-C acceptance code SHA `d1a2f403106fe35e5f79a1d3bb82328f01f4f2cc` passed exact-head Standard CI run `51265501754` and Executor Host Runtime run `51265501713`: Go format, Vet, full `go test -race ./...`, command builds, Browser E2E, six cross-builds, Linux Bubblewrap and macOS Seatbelt all passed.
+- Current P6-B capability-assignment test head: `f8ea562f6f7ea4bf81271adc9b1a0eb2f16eece3`.
+- Current exact-head Standard CI run `51267388488` and Executor Host Runtime run `51267388587` were queued at the last observation; no result is claimed yet.
+- Earlier intermediate commits were superseded and must not be used as validation evidence.
 - PR #126 remains Draft/Open/unmerged. PR #112 remains Draft/Open/unmerged. The default branch is unchanged.
+
+
+## 18. P6-B capability-driven assignment acceptance (2026-12-23)
+
+Added two Mock-only regression contracts on PR #126:
+
+- `plugins/orchestrate/loop/app_capability_assignment_acceptance_test.go` — an App-level Parent first calls `list_agents`, inspects registered capability descriptions and tool metadata, then selects the documentation researcher for a documentation task. The catalog includes a second registered but unsuitable code Agent and an external-archive Agent whose declared tool is unavailable; the Parent chooses the matching available capability. The Child receives exactly its own `search_docs` allowlist, not the code Agent's tool. The test verifies the selected Agent and completed durable report.
+- `plugins/orchestrate/delegation/runtime_test.go` — an unknown Agent is rejected before the delegation plan is persisted or any Child is launched.
+- Existing `TestBuildAgentAllowsJobScopedReplacementOnlyWithoutChangingToolPolicy` remains the lower-level fail-closed contract for under-allowlisted tools and attempts to change a tool's security metadata.
+
+This is a protocol/authority test, not a claim that a Mock proves general natural-language reasoning quality. No production code changed. Exact-head CI is pending as recorded above.
