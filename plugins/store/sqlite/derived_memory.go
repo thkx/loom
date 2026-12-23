@@ -92,15 +92,15 @@ func (s *Store) SaveDerivedMemory(ctx context.Context, item memory.DerivedMemory
 			// Supersession is a single append-only lineage, not a mutable status
 			// flag. A new revision may only extend current heads; otherwise an
 			// older parent could acquire multiple competing successors.
-			rows, err := conn.QueryContext(ctx, "SELECT payload FROM derived_memories WHERE workspace_id=?", item.WorkspaceID)
+			rows, err := conn.QueryContext(ctx, "SELECT id, payload FROM derived_memories WHERE workspace_id=?", item.WorkspaceID)
 			if err != nil {
 				return err
 			}
 			existing := make(map[string]memory.DerivedMemory)
 			alreadySuperseded := make(map[string]struct{})
 			for rows.Next() {
-				var existingPayload string
-				if err := rows.Scan(&existingPayload); err != nil {
+				var storedID, existingPayload string
+				if err := rows.Scan(&storedID, &existingPayload); err != nil {
 					rows.Close()
 					return err
 				}
@@ -108,6 +108,14 @@ func (s *Store) SaveDerivedMemory(ctx context.Context, item memory.DerivedMemory
 				if err := json.Unmarshal([]byte(existingPayload), &record); err != nil {
 					rows.Close()
 					return fmt.Errorf("decode existing derived memory while validating lineage: %w", err)
+				}
+				if record.ID != storedID || record.WorkspaceID != item.WorkspaceID {
+					rows.Close()
+					return fmt.Errorf("existing derived memory %q has inconsistent identity or workspace", storedID)
+				}
+				if err := record.Validate(); err != nil {
+					rows.Close()
+					return fmt.Errorf("validate existing derived memory %q while checking lineage: %w", storedID, err)
 				}
 				existing[record.ID] = record
 				for _, parentID := range record.SupersedesIDs {
