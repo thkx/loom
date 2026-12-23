@@ -14,8 +14,8 @@ func saveArtifactDerivedMemory(t *testing.T, store *Store, workspaceID, refID, m
 	now := time.Now().UTC()
 	if err := store.SaveDerivedMemory(context.Background(), memory.DerivedMemory{
 		ID: memoryID, WorkspaceID: workspaceID, Kind: memory.MemoryKindFact,
-		Content: "artifact-derived private content",
-		Sources: []memory.MemorySourceRef{{WorkspaceID: workspaceID, Kind: memory.MemorySourceArtifact, ID: refID}},
+		Content:  "artifact-derived private content",
+		Sources:  []memory.MemorySourceRef{{WorkspaceID: workspaceID, Kind: memory.MemorySourceArtifact, ID: refID}},
 		Revision: 1, Status: memory.DerivedMemoryActive, CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		t.Fatalf("save artifact-derived memory: %v", err)
