@@ -45,7 +45,6 @@ type DerivedMemoryStatus string
 
 const (
 	DerivedMemoryActive              DerivedMemoryStatus = "active"
-	DerivedMemorySuperseded          DerivedMemoryStatus = "superseded"
 	DerivedMemoryRetracted           DerivedMemoryStatus = "retracted"
 	DerivedMemoryProvenanceIncomplete DerivedMemoryStatus = "provenance_incomplete"
 )
@@ -53,6 +52,8 @@ const (
 // DerivedMemory is a compact interpretation grounded in one or more source
 // records. It is not authoritative raw history. Updates create a new record and
 // name the previous records in SupersedesIDs; callers must never mutate old rows.
+// Supersession is determined by the append-only relationship, not by rewriting the
+// status of an older record.
 type DerivedMemory struct {
 	ID            string
 	WorkspaceID   string
@@ -78,8 +79,8 @@ func (m DerivedMemory) Validate() error {
 		strings.TrimSpace(m.Content) == "" || !validMemoryKind(m.Kind) || m.Revision < 1 {
 		return fmt.Errorf("%w: id, workspace, kind, content, and positive revision are required", errInvalidDerivedMemory)
 	}
-	if m.Status != DerivedMemoryActive && m.Status != DerivedMemorySuperseded &&
-		m.Status != DerivedMemoryRetracted && m.Status != DerivedMemoryProvenanceIncomplete {
+	if m.Status != DerivedMemoryActive && m.Status != DerivedMemoryRetracted &&
+		m.Status != DerivedMemoryProvenanceIncomplete {
 		return fmt.Errorf("%w: unsupported status %q", errInvalidDerivedMemory, m.Status)
 	}
 	if m.CreatedAt.IsZero() || m.UpdatedAt.IsZero() || m.UpdatedAt.Before(m.CreatedAt) {
@@ -88,12 +89,12 @@ func (m DerivedMemory) Validate() error {
 	if len(m.Sources) == 0 {
 		return fmt.Errorf("%w: at least one authoritative source is required", errInvalidDerivedMemory)
 	}
-	seenSources := make(map[string]struct{}, len(m.Sources))
+	seenSources := make(map[memorySourceIdentity]struct{}, len(m.Sources))
 	for _, source := range m.Sources {
 		if source.WorkspaceID != m.WorkspaceID || strings.TrimSpace(source.ID) == "" || !validMemorySourceKind(source.Kind) {
 			return fmt.Errorf("%w: source must have the same workspace and a supported kind/id", errInvalidDerivedMemory)
 		}
-		key := memorySourceKey(source)
+		key := memorySourceIdentity{kind: source.Kind, workspaceID: source.WorkspaceID, id: source.ID}
 		if _, exists := seenSources[key]; exists {
 			return fmt.Errorf("%w: duplicate source reference %q", errInvalidDerivedMemory, key)
 		}
@@ -151,12 +152,12 @@ func MergeExactDuplicates(left, right DerivedMemory, mergedID string, at time.Ti
 }
 
 func mergeMemorySources(left, right []MemorySourceRef) ([]MemorySourceRef, error) {
-	byKey := make(map[string]MemorySourceRef, len(left)+len(right))
+	byKey := make(map[memorySourceIdentity]MemorySourceRef, len(left)+len(right))
 	for _, source := range append(append([]MemorySourceRef(nil), left...), right...) {
-		key := memorySourceKey(source)
+		key := memorySourceIdentity{kind: source.Kind, workspaceID: source.WorkspaceID, id: source.ID}
 		if existing, ok := byKey[key]; ok {
 			if !existing.ObservedAt.IsZero() && !source.ObservedAt.IsZero() && !existing.ObservedAt.Equal(source.ObservedAt) {
-				return nil, fmt.Errorf("%w: source %q has conflicting immutable timestamps", errIncompatibleMemory, key)
+				return nil, fmt.Errorf("%w: source %q has conflicting immutable timestamps", errIncompatibleMemory, memorySourceKey(source))
 			}
 			if existing.ObservedAt.IsZero() && !source.ObservedAt.IsZero() {
 				existing.ObservedAt = source.ObservedAt
@@ -166,16 +167,22 @@ func mergeMemorySources(left, right []MemorySourceRef) ([]MemorySourceRef, error
 		}
 		byKey[key] = source
 	}
-	keys := make([]string, 0, len(byKey))
-	for key := range byKey {
-		keys = append(keys, key)
+	merged := make([]MemorySourceRef, 0, len(byKey))
+	for _, source := range byKey {
+		merged = append(merged, source)
 	}
-	sort.Strings(keys)
-	merged := make([]MemorySourceRef, 0, len(keys))
-	for _, key := range keys {
-		merged = append(merged, byKey[key])
-	}
+	sort.Slice(merged, func(i, j int) bool {
+		if merged[i].Kind != merged[j].Kind { return merged[i].Kind < merged[j].Kind }
+		if merged[i].WorkspaceID != merged[j].WorkspaceID { return merged[i].WorkspaceID < merged[j].WorkspaceID }
+		return merged[i].ID < merged[j].ID
+	})
 	return merged, nil
+}
+
+type memorySourceIdentity struct {
+	kind MemorySourceKind
+	workspaceID string
+	id string
 }
 
 func memorySourceKey(source MemorySourceRef) string {
