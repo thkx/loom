@@ -427,11 +427,16 @@ func (a *App) logClassificationTrace(ctx context.Context, jobID string, trace *i
 		} else {
 			usage := router.NormalizeUsage(trace.Request.Route, trace.Request, trace.Response, a.Router.Price(trace.Response.Model))
 			usage.CostKnown = a.Router.HasPrice(trace.Response.Model)
-			callID := ""
-			if trace.Response.Accounting != nil {
-				callID = trace.Response.Accounting.CallID
+			if accounting := trace.Response.Accounting; accounting != nil {
+				// The response receipt is the canonical accounting snapshot. Do not
+				// recompute against a potentially reloaded price table during logging.
+				usage = router.UsageRecord{
+					CallID: accounting.CallID, Route: accounting.Route, Model: accounting.Model,
+					InputTokens: accounting.InputTokens, OutputTokens: accounting.OutputTokens,
+					CostUSD: accounting.CostUSD, CostKnown: accounting.CostKnown, Estimated: accounting.Estimated,
+				}
 			}
-			if err := usageStore.RecordUsageWithCallID(callID, jobID, agent, usage.Route, usage.Model, usage.InputTokens, usage.OutputTokens, usage.CostUSD, usage.CostKnown, usage.Estimated); err != nil {
+			if err := usageStore.RecordUsageWithCallID(usage.CallID, jobID, agent, usage.Route, usage.Model, usage.InputTokens, usage.OutputTokens, usage.CostUSD, usage.CostKnown, usage.Estimated); err != nil {
 				fmt.Fprintf(os.Stderr, "warning: intent-classifier usage persistence failed (job=%q): %v\n", jobID, err)
 			}
 		}
