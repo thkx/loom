@@ -294,3 +294,18 @@ Scope qualification: this is a Runtime-level contract test, not a full Parent Ap
 Remove the three-step successful dependency chain from the remaining P6-A test candidates. The only high-value composed acceptance candidate currently identified is successful-review-driven second-round delegation with explicit parent EventLog chronology, per-invocation Child Job and Artifact provenance, and replay/resume preserving both rounds. Keep it mock-based and test-first.
 
 No production code changed. P6 remains proposal-only.
+## 15. Cross-round review-driven collaboration gap narrowed (2026-12-23)
+
+Further inspection confirms `App.buildAgentWithDelegation` conditionally exposes `read_child_artifact`, `verify_child_artifact`, and `review_child_artifact` when the corresponding host callbacks are configured (`plugins/orchestrate/loop/app_delegation.go`). The review tool records an explicit Parent decision (`accepted`, `rejected`, or `needs_work`) against a direct Child artifact and declared acceptance criterion; it does not automatically complete the task or trigger another delegation. The Parent model remains responsible for interpreting the review receipt and deciding whether to issue another `delegate_tasks` invocation.
+
+Existing coverage is split across boundaries:
+- `TestParentCanReplanAfterFailedChildReport` proves a second invocation after a failed Child report, but the first round fails at Provider execution and does not exercise artifact review.
+- `TestDelegatedChildArtifactCaptureReportReadAndAcceptRuntimeE2E` proves one App-level child artifact capture, Parent read, and acceptance, but does not issue a second invocation.
+- `TestChildArtifactReviewPersistsTrustedParentDecision` and `TestChildArtifactVerificationReviewBindsCompletedAttempt` prove durable review decisions and verification binding at the CLI/store layer, not as a Parent-model tool call followed by a second delegation.
+- `TestParentResumeReconcilesDelegationAndContinuesParent` proves public Parent Resume for one invocation; `TestDelegationRecoveryUsesDurableChildResultAcrossProcesses` proves idempotent cross-process report/EventLog reconciliation for one invocation.
+
+Therefore the remaining high-value candidate is now precisely scoped: a mock-only App-level scenario in which round one completes and produces a Child artifact, the Parent reads and records `needs_work` (or `rejected`) against that artifact, the Parent consumes the review receipt and starts a distinct second `delegate_tasks` invocation, round two produces a different artifact, and the Parent reviews/accepts it. Assert distinct ToolCallIDs, Child Job IDs and Artifact refs/digests; durable review-to-invocation attribution; Parent EventLog chronology and replay retaining both rounds after closing/reopening SQLite. This is a test-only candidate, not a demonstrated production defect.
+
+Do not automatically expand this test into a full process-crash Resume across both rounds unless the scenario demonstrates that requirement is not covered by composition of the existing single-invocation Resume and cross-process recovery contracts. First establish the simpler composed App path and use its evidence to decide whether multi-round crash recovery is a real gap.
+
+No production code changed. P6 remains proposal-only and requires P5 exit acceptance plus explicit implementation authorization.
