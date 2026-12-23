@@ -2,9 +2,9 @@
 
 > Status: Active baseline  
 > Plan version: 1.0  
-> Last updated: 2026-12-19  
+> Last updated: 2026-12-23  
 > Repository: `thkx/loom`  
-> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `40d1773e6b4e2abbd368ff155d5ebc35daca63ac` (PR #126; the scoped-tool contract hardening and AgentDef slice-isolation regression tests are awaiting exact-head Standard CI; both Host Runtime jobs have passed).
+> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `c6553b98ead509a1b13a6c74666d0147915786f8` (PR #126; exact-head Standard CI and Executor Host Runtime acceptance passed on both PR and push triggers; Draft/Open/unmerged).
 
 This document is the durable engineering roadmap for Loom. It is updated as work is verified. A checked item means its stated evidence and acceptance conditions have been met; implementation, passing CI, review, and product acceptance are tracked separately.
 
@@ -3667,3 +3667,47 @@ Exact-head verification for `40d1773e6b4e2abbd368ff155d5ebc35daca63ac` at the ti
 - Host Runtime `50500928605`: SUCCESS on both real Linux Bubblewrap and macOS Seatbelt jobs.
 
 This is still a narrow tool-construction correctness fix. It does not yet allocate a Child workspace or establish runtime isolation. The next integration slice remains the durable SQLite snapshot assignment + allocator + Child execution/resume wiring. PR #126/#128/#112 remain Draft/Open/unmerged; `main` is unchanged.
+
+
+## 6.151 Current integration checkpoint and roadmap reconciliation — 2026-12-23
+
+### PR #126 exact-head verification
+
+Current cumulative integration candidate:
+- PR: https://github.com/thkx/loom/pull/126
+- Branch: `integration/runtime-artifact-v1-stack`
+- Exact head: `c6553b98ead509a1b13a6c74666d0147915786f8`
+- Base: `test/executor-host-runtime-acceptance`
+- PR state: Draft/Open; not merged.
+- Exact-head PR-triggered Standard CI: run `51252323890`, SUCCESS.
+- Exact-head PR-triggered Executor Host Runtime: run `51252323903`, SUCCESS (Linux Bubblewrap and macOS Seatbelt).
+- Exact-head push-triggered Standard CI: run `51252319913`, SUCCESS.
+- Exact-head push-triggered Executor Host Runtime: run `51252319932`, SUCCESS (Linux Bubblewrap and macOS Seatbelt).
+
+No result from an earlier SHA is used as evidence for this checkpoint. No merge, retarget, source-PR mutation, or `main` change was performed.
+
+### P5-J exit-candidate review
+
+The current engineering-workspace integration has reached a P5-J exit candidate, pending explicit phase review rather than automatic advancement.
+
+Reviewed areas with no newly identified blocking defect:
+- Child Artifact publication and recovery: durable publish intent, no-overwrite publication, digest verification on recovery, and explicit Parent acceptance are covered by interruption/concurrency/symlink tests.
+- Usage ledger and reconciliation: call-ID idempotency, unknown-pricing preservation, DAG Step attribution, retired-Step attribution, and recovery ordering are covered by focused tests.
+- SQLite reconciliation no longer holds event Rows while performing nested DB queries; a single-connection regression test guards against pool deadlock.
+- Exact-head Standard CI, browser E2E, cross-builds, Linux Bubblewrap, and macOS Seatbelt all pass on the same current SHA.
+
+Non-blocking follow-up:
+- A crash in the narrow temporary-file publication window may leave an orphaned `.loom-artifact-accept-*.tmp` file. This does not permit target overwrite or corrupt accepted content. Stale-temp cleanup is deferred to a separately scoped maintenance slice and does not reopen P5-J.
+
+External Provider acceptance remains deliberately unexecuted. It requires explicit user approval and must not consume real Provider credentials during routine CI. Automated tests use deterministic mocks.
+
+### Roadmap consistency issue — do not silently advance
+
+The phase taxonomy in Sections 4–5 of this document is an older P0–P7 roadmap (P5 = user-centered assistant experience, P6 = end-to-end real-world validation, P7 = multi-user/scale-out). The currently agreed engineering execution plan in the active project context uses a different P0–P8 sequence (P5 = Autonomous Engineering Workspace, P6 = dynamic multi-Agent collaboration, P7 = long-term Memory governance, P8 = multi-user/productization).
+
+These are materially different phase definitions, not a wording variation. This document must not be treated as authority for entering the next phase until the roadmap is reconciled with the active project plan. In particular:
+- P5 is an exit candidate, not declared formally complete by this documentation update.
+- P6 implementation has not started.
+- Before P6 starts, review its goal, architecture, boundaries, acceptance criteria, and phase slices with the user.
+- Do not silently reinterpret the old P6 product-validation scenario as the agreed dynamic multi-Agent phase.
+- Keep PR #126 Draft/Open and unmerged unless the user explicitly authorizes a merge.
