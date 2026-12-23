@@ -116,7 +116,7 @@ func TestRunLogsRejectedFinalSummaryResponseAsUnaccepted(t *testing.T) {
 		t.Fatalf("model events = %d, want accepted tool call plus rejected summary: %+v", len(modelEvents), log.events)
 	}
 	var payload struct {
-		Accepted bool `json:"accepted"`
+		Accepted bool         `json:"accepted"`
 		Response api.Response `json:"response"`
 	}
 	if err := json.Unmarshal(modelEvents[1].Payload, &payload); err != nil {
