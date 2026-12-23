@@ -3990,3 +3990,5 @@ The exact PR #126 code baseline `c756433e457ff0ce34f666b99a57a5e99df4efd2` has b
 Key finding: current mixed retrieval is independent per-source BM25 followed by RRF (constant 60). Timestamps provide limited deterministic tie-breaking only; importance, evidence confidence, and temporal decay are not scoring components. Existing typed provenance, workspace filtering, redacted rebuildable projections, and default-off Artifact indexing should be reused.
 
 P7-A source mapping is complete but the phase remains IN_PROGRESS pending a fixed-clock synthetic ranking/evaluation fixture and final metadata/API decision. No production schema/API change, vector infrastructure, paid Provider call, PR merge, or default-branch change is implied.
+
+P7-A now has a test-only fixed-clock temporal-decay contract fixture in PR #126 (`plugins/store/sqlite/memory_ranking_contract_test.go`). It covers missing/future timestamps, exact half-life boundaries, invalid configuration, timestamp immutability and deterministic repeatability. Its 30-day test vector is not a production default; no retrieval behavior or schema has changed.
