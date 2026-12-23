@@ -793,17 +793,14 @@ func (s *Store) ReconcileJobUsageFromEvents(job string) (int, error) {
 	}
 	if err := rows.Err(); err != nil { rows.Close(); return 0, err }
 	if err := rows.Close(); err != nil { return 0, err }
-	inserted := 0
+	reconciled := 0
 	for _, usage := range recovered {
-		before, err := s.DB.Exec(`SELECT 1`)
-		_ = before
-		if err != nil { return inserted, err }
 		if err := s.RecordUsageWithCallID(usage.CallID, job, agent, usage.Route, usage.Model, usage.InputTokens, usage.OutputTokens, usage.CostUSD, usage.CostKnown, usage.Estimated); err != nil {
-			return inserted, err
+			return reconciled, err
 		}
-		inserted++
+		reconciled++
 	}
-	return inserted, nil
+	return reconciled, nil
 }
 
 // JobUsageCostForCompletion returns the known-cost subtotal and whether every
