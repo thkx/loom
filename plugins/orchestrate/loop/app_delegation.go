@@ -57,7 +57,6 @@ const parentOrchestrationPolicy = `Parent responsibilities:
 - Integrate results, verify the overall user goal yourself, and report uncertainty or blockers honestly.
 - Make ordinary planning, Agent selection, and technical decisions independently. Ask the user only for essential missing information or actions requiring explicit approval. Respond in the user's language.`
 
-
 // buildParentAgent gives only the top-level Agent an invocation-scoped delegation
 // capability. Child Agents are built through buildAgent and never inherit this tool.
 func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, error) {
