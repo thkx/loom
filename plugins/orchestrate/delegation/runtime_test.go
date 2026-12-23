@@ -201,6 +201,34 @@ func TestRuntimeSchedulesDynamicPlanWithinConcurrencyBudget(t *testing.T) {
 	}
 }
 
+func TestRuntimeRejectsUnknownAgentBeforePersistenceOrLaunch(t *testing.T) {
+	store := newMemoryRuntimeStore()
+	children := &fakeChildren{runs: map[string]int{}}
+	runtime := Runtime{
+		Store: store, Children: children,
+		Policy: RuntimePolicy{MaxTasks: 1, MaxConcurrent: 1},
+		ValidateAgent: func(name string) error {
+			if name != "registered-worker" {
+				return fmt.Errorf("no registered Agent definition")
+			}
+			return nil
+		},
+		NewJobID: func() string { return "must-not-be-created" },
+	}
+	plan := Plan{Version: ContractVersion, Tasks: []Task{
+		{ID: "task", Agent: "unregistered-worker", Objective: "must fail closed"},
+	}}
+	if _, err := runtime.Execute(context.Background(), "parent", "call", plan); err == nil {
+		t.Fatal("delegation accepted an unregistered Agent")
+	}
+	if len(store.plans) != 0 {
+		t.Fatal("unknown Agent plan was persisted")
+	}
+	if len(children.runs) != 0 {
+		t.Fatal("unknown Agent launched child work")
+	}
+}
+
 func TestRuntimeRejectsOverBudgetBeforePersistenceOrLaunch(t *testing.T) {
 	store := newMemoryRuntimeStore()
 	children := &fakeChildren{runs: map[string]int{}}
