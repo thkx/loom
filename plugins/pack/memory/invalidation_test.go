@@ -89,11 +89,11 @@ func TestPlanDerivedMemorySourceInvalidationRejectsInvalidInputs(t *testing.T) {
 	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
 	item := validDerivedMemory("memory-a", "A durable decision", "event-a", now)
 	tests := []struct {
-		name string
-		items []DerivedMemory
+		name    string
+		items   []DerivedMemory
 		sources []MemorySourceRef
-		mode SourceInvalidationMode
-		at time.Time
+		mode    SourceInvalidationMode
+		at      time.Time
 	}{
 		{name: "unknown mode", items: []DerivedMemory{item}, sources: []MemorySourceRef{{WorkspaceID: "workspace-a", Kind: MemorySourceSessionEvent, ID: "event-a"}}, mode: "guess", at: now},
 		{name: "no sources", items: []DerivedMemory{item}, mode: SourceInvalidationErase},
@@ -108,5 +108,42 @@ func TestPlanDerivedMemorySourceInvalidationRejectsInvalidInputs(t *testing.T) {
 				t.Fatal("invalid invalidation input unexpectedly succeeded")
 			}
 		})
+	}
+}
+
+func TestPlanDerivedMemorySourceInvalidationRejectsCrossWorkspaceSupersession(t *testing.T) {
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	parent := validDerivedMemory("memory-parent", "Parent", "event-parent", now)
+	parent.WorkspaceID = "workspace-b"
+	parent.Sources[0].WorkspaceID = "workspace-b"
+	child := validDerivedMemory("memory-child", "Child", "event-child", now.Add(time.Minute))
+	child.SupersedesIDs = []string{parent.ID}
+
+	_, err := PlanDerivedMemorySourceInvalidation(
+		[]DerivedMemory{parent, child},
+		[]MemorySourceRef{{WorkspaceID: "workspace-b", Kind: MemorySourceSessionEvent, ID: "event-parent"}},
+		SourceInvalidationErase,
+		time.Time{},
+	)
+	if err == nil {
+		t.Fatal("cross-workspace supersession unexpectedly succeeded")
+	}
+}
+
+func TestPlanDerivedMemorySourceInvalidationRejectsSupersessionCycle(t *testing.T) {
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	first := validDerivedMemory("memory-a", "First", "event-a", now)
+	second := validDerivedMemory("memory-b", "Second", "event-b", now.Add(time.Minute))
+	first.SupersedesIDs = []string{second.ID}
+	second.SupersedesIDs = []string{first.ID}
+
+	_, err := PlanDerivedMemorySourceInvalidation(
+		[]DerivedMemory{first, second},
+		[]MemorySourceRef{{WorkspaceID: "workspace-a", Kind: MemorySourceSessionEvent, ID: "event-a"}},
+		SourceInvalidationErase,
+		time.Time{},
+	)
+	if err == nil {
+		t.Fatal("cyclic supersession graph unexpectedly succeeded")
 	}
 }

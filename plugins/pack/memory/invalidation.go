@@ -16,7 +16,7 @@ type SourceInvalidationMode string
 
 const (
 	SourceInvalidationUnavailable SourceInvalidationMode = "unavailable"
-	SourceInvalidationErase      SourceInvalidationMode = "erase"
+	SourceInvalidationErase       SourceInvalidationMode = "erase"
 )
 
 // DerivedMemoryInvalidationPlan is a deterministic, side-effect-free plan.
@@ -50,7 +50,7 @@ func PlanDerivedMemorySourceInvalidation(
 	invalidated := make(map[memorySourceIdentity]struct{}, len(invalidatedSources))
 	for _, source := range invalidatedSources {
 		if strings.TrimSpace(source.WorkspaceID) == "" || strings.TrimSpace(source.ID) == "" || !validMemorySourceKind(source.Kind) {
-			return plan, fmt.Errorf("invalidated source must have workspace, supported kind, and ID")
+			return plan, errors.New("invalidated source must have workspace, supported kind, and ID")
 		}
 		key := memorySourceIdentity{kind: source.Kind, workspaceID: source.WorkspaceID, id: source.ID}
 		invalidated[key] = struct{}{}
@@ -66,9 +66,17 @@ func PlanDerivedMemorySourceInvalidation(
 			return plan, fmt.Errorf("duplicate derived memory ID %q", item.ID)
 		}
 		byID[item.ID] = item
+	}
+	for _, item := range memories {
 		for _, parentID := range item.SupersedesIDs {
+			if parent, exists := byID[parentID]; exists && parent.WorkspaceID != item.WorkspaceID {
+				return plan, fmt.Errorf("derived memory %q supersedes memory %q from another workspace", item.ID, parentID)
+			}
 			children[parentID] = append(children[parentID], item.ID)
 		}
+	}
+	if err := validateMemorySupersessionGraph(byID, children); err != nil {
+		return plan, err
 	}
 
 	affected := make(map[string]struct{})
@@ -84,8 +92,8 @@ func PlanDerivedMemorySourceInvalidation(
 		}
 	}
 	// Propagate through append-only supersession links. A later revision may
-	// have copied source-derived content even if a malformed/legacy record no
-	// longer repeats every source reference.
+	// have copied source-derived content even if a legacy record no longer
+	// repeats every source reference.
 	for len(queue) > 0 {
 		parentID := queue[0]
 		queue = queue[1:]
@@ -140,4 +148,46 @@ func PlanDerivedMemorySourceInvalidation(
 		return plan.Successors[i].SupersedesIDs[0] < plan.Successors[j].SupersedesIDs[0]
 	})
 	return plan, nil
+}
+
+func validateMemorySupersessionGraph(memories map[string]DerivedMemory, children map[string][]string) error {
+	indegree := make(map[string]int, len(memories))
+	for id := range memories {
+		indegree[id] = 0
+	}
+	for id, item := range memories {
+		for _, parentID := range item.SupersedesIDs {
+			if _, exists := memories[parentID]; exists {
+				indegree[id]++
+			}
+		}
+	}
+	queue := make([]string, 0, len(memories))
+	for id, degree := range indegree {
+		if degree == 0 {
+			queue = append(queue, id)
+		}
+	}
+	sort.Strings(queue)
+	visited := 0
+	for len(queue) > 0 {
+		id := queue[0]
+		queue = queue[1:]
+		visited++
+		for _, childID := range children[id] {
+			degree, exists := indegree[childID]
+			if !exists {
+				continue
+			}
+			degree--
+			indegree[childID] = degree
+			if degree == 0 {
+				queue = append(queue, childID)
+			}
+		}
+	}
+	if visited != len(memories) {
+		return errors.New("derived-memory supersession graph contains a cycle")
+	}
+	return nil
 }
