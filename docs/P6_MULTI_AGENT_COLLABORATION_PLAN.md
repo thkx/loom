@@ -76,7 +76,7 @@ These slices define the active P6 execution plan. The project lead may refine th
 
 **Exit:** the scenario can be expressed using current semantics, or a specific missing capability is demonstrated with a failing test.
 
-### P6-B — Capability-driven task assignment (ACTIVE)
+### P6-B — Capability-driven task assignment (DONE — 2026-12-23)
 
 - Verify that Agent descriptions are sufficient for selecting an Agent for a task without hard-coded role names.
 - Verify that selection cannot grant tools or permissions beyond the registered AgentDef allowlist.
@@ -85,7 +85,7 @@ These slices define the active P6 execution plan. The project lead may refine th
 
 **Exit:** a parent can choose appropriate registered capabilities while permission enforcement remains independent and fail-closed.
 
-### P6-C — Multi-round adaptive collaboration (IN PROGRESS — first review-driven cross-round acceptance scenario passed)
+### P6-C — Multi-round adaptive collaboration (IN PROGRESS — cross-round Parent Resume scenario implemented; Standard CI passed, macOS Seatbelt retry pending)
 
 - Validate that the parent can inspect child reports, identify gaps, and create a second delegation invocation.
 - Verify that prior child reports and artifacts remain attributable to their invocation and child Job.
