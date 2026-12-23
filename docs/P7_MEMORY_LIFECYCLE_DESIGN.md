@@ -163,3 +163,15 @@ P7 sequencing is amended:
 - **P7-E — Evaluation and calibration:** measure admission precision, critical retention, compression/fact preservation, provenance, conflict fidelity, retrieval/task utility, drift, erasure correctness, and cost. Calibrate retrieval signals only if held-out evidence supports them.
 
 P7-A is closed. P7-B remains provider-independent and does not authorize persistent storage, retrieval changes, arbitrary quotas, or model calls before its deterministic acceptance tests establish the minimum safe contract. P8 remains separate.
+
+
+## 10. Source invalidation and erasure boundary
+
+P7-B adds a provider-independent, side-effect-free source invalidation planner in `plugins/pack/memory/invalidation.go`. It deliberately distinguishes two operations:
+
+- **Unavailable / revoked for use:** preserve the derived content and immutable source references, but create a new append-only revision with status `provenance_incomplete`. The prior revision is not mutated. This is appropriate when a source is no longer eligible for retrieval/indexing but its bytes are not subject to erasure.
+- **Explicit erasure:** return the IDs of every derived record that directly references the source plus all descendants reachable through `SupersedesIDs`. Do not create a successor containing copied content. The persistence layer must delete this set transactionally and verify that no dependent current or historical record remains.
+
+The invalidation identity is the exact tuple `(workspace_id, source_kind, source_id)`; matching only a bare source ID is unsafe. The planner validates inputs, sorts outputs deterministically, preserves caller-owned values, and performs no writes.
+
+This is not yet an end-to-end erasure guarantee. Before P7-B can close, SQLite persistence must apply the plan atomically with the source deletion/revocation boundary, include derived records in workspace purge accounting, and test rollback, reopen/recovery, and absence of residual searchable content. External exports, filesystem copies, backups, and snapshots remain separate retention domains and must be disclosed rather than falsely claimed erased.

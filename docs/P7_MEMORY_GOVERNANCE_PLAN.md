@@ -1,7 +1,7 @@
 # P7 — Long-term Memory Governance Plan
 
 > Status: ACTIVE. Current subphase: P7-B (deterministic derived-memory lifecycle core), opened 2026-12-23.
-> Code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `f1a1393d93e18c4f0ac2f7c57e0be8c10fdc58ec`; the prior lifecycle-core SHA `c89d9c1e8c4e947e2fa04ee5f877614745800dde` passed exact-head Standard CI and PR Host Runtime (Linux Bubblewrap and macOS Seatbelt). The current budget-accounting SHA has fresh exact-head CI pending; no result is inferred from its predecessor.
+> Code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `292b3745df62227e20c5e540c9f5941a6dd35b01`. Prior lifecycle-core SHA `c89d9c1e8c4e947e2fa04ee5f877614745800dde` passed Standard CI and PR Host Runtime. Budget SHA `f1a1393d93e18c4f0ac2f7c57e0be8c10fdc58ec` passed Standard CI; its PR Seatbelt job was cancelled before runner steps began, so Seatbelt remains unverified for that SHA. Current source-invalidation SHA has exact-head checks pending.
 > This plan governs the current single-user/workspace-scoped memory system. Multi-user tenancy remains P8.
 
 ## 1. Objective
@@ -304,4 +304,4 @@ Exit evidence:
 
 P7-B is ACTIVE. The first implementation slice in PR #126 adds the typed lifecycle core (`plugins/pack/memory/lifecycle.go`) and deterministic source-lineage/exact-deduplication tests. Exact code SHA `c89d9c1e8c4e947e2fa04ee5f877614745800dde` passed Standard CI push/PR and Host Runtime PR (Linux Bubblewrap and macOS Seatbelt).
 
-The next slice adds `plugins/pack/memory/budget.go` and `budget_test.go`: exact JSON-serialized byte/count accounting, separately measured protected records, workspace and identity validation, and explicit limit-pressure reporting. It does not estimate prompt tokens, select a default quota, evict data, persist records, change retrieval, or call a model. Current exact code SHA is `f1a1393d93e18c4f0ac2f7c57e0be8c10fdc58ec`; its fresh Standard CI and Host Runtime runs are pending. P7-B remains active; source-deletion invalidation and persistent integration are not yet complete.
+The next slice adds `plugins/pack/memory/budget.go` and `budget_test.go`: exact JSON-serialized byte/count accounting, separately measured protected records, workspace and identity validation, and explicit limit-pressure reporting. It does not estimate prompt tokens, select a default quota, evict data, persist records, change retrieval, or call a model. SHA `f1a1393d93e18c4f0ac2f7c57e0be8c10fdc58ec` passed Standard CI; its PR Host Runtime workflow was marked failed because the macOS Seatbelt job was cancelled before any runner step started, while Linux Bubblewrap passed. The current SHA `292b3745df62227e20c5e540c9f5941a6dd35b01` adds deterministic source-unavailability and erasure planning. Its exact-head checks are pending. P7-B remains active; transactional persistence/integration and full acceptance are still open.
