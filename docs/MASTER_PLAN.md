@@ -43,16 +43,31 @@ A phase is not DONE merely because its PRs are green. Each item must have eviden
 
 | Phase | Objective | Current status |
 |---|---|---|
-| P0 | Repository, branch, PR and capability audit; establish integration baseline | IN_PROGRESS — immediate #54/#106 conflict audit reconciled; broader repository PR inventory remains open |
-| P1 | Reliable Agent Runtime and execution lifecycle | PARTIAL / REVIEW |
-| P2 | User context and durable memory | IN_PROGRESS — RAW-RAG/Artifact lifecycle implemented in candidate; retention, export scope, backup/erasure boundaries and real-task evaluation remain open |
-| P3 | Capability discovery and resource coordination | TODO (existing Plugin/MCP foundation) |
-| P4 | User-goal-driven autonomous planning | PARTIAL (existing Planner/DAG/Delegation) |
-| P5 | User-centered assistant experience | PARTIAL (existing Workspace UI) |
-| P6 | End-to-end real-world scenario validation | TODO |
-| P7 | Multi-user, ecosystem and scale-out evolution | DEFERRED |
+| P0 | Repository and integration foundation | IMPLEMENTED BASELINE — bounded historical review remains; no broad re-audit unless evidence requires it |
+| P1 | Core Agent Runtime and model-call reliability | IMPLEMENTED BASELINE — bounded historical review remains |
+| P2 | Tools, task execution, durable Job lifecycle and recovery | IMPLEMENTED BASELINE — bounded historical review remains |
+| P3 | Workspace isolation, execution safety and host sandbox contract | IMPLEMENTED BASELINE — host acceptance evidence recorded; bounded historical review remains |
+| P4 | Reliable execution core, lifecycle, observability and recovery integration | IMPLEMENTED BASELINE — bounded historical review remains |
+| P5 | Autonomous Engineering Workspace | DONE — user-accepted |
+| P6 | Dynamic Multi-Agent Collaboration | DONE — Mock-first engineering acceptance scope |
+| P7 | Long-term Memory Governance | ACTIVE — P7-A done; P7-B deterministic lifecycle core in implementation/review |
+| P8 | Multi-user and productization | NOT STARTED — scope must be driven by demonstrated product requirements |
 
-Dependencies: P0 establishes the trustworthy baseline. P1 should be closed to an agreed reliability bar before broad product expansion. P2 and P3 provide context and capabilities for P4. P5 exposes these capabilities coherently. P6 validates the product end to end. P7 is driven by actual usage and deployment requirements.
+The current delivery track above is authoritative for phase status. Older detailed P0–P6 capability notes below are retained as implementation history and evidence, not as a competing roadmap.
+
+### Phase feedback and review gate
+
+Each major phase follows a feedback loop rather than a one-time pass/fail ceremony:
+
+1. Complete the phase against its observable functional and engineering outcomes.
+2. Review the implementation against its original design and the actual system boundaries now visible in code.
+3. Fix correctness, security, data-integrity, and downstream-blocking issues immediately. Make bounded improvements when their benefit is clear; defer questions that need a later phase's real usage to judge.
+4. Feed review findings back into the next phase's scope, architecture, implementation order, and acceptance criteria.
+5. Record unresolved risks and the reason for deferral. Do not pursue perfection, speculative abstraction, or broad rewrites without evidence.
+
+The review covers cross-module coupling, duplicated behavior, unnecessary abstractions, concurrency and failure paths, data/provenance integrity, security boundaries, test effectiveness, operational behavior, and documentation drift. A later phase may justify revisiting an earlier local decision; any such change needs evidence and a migration path. Review must improve the next phase's starting point without becoming an indefinite development freeze.
+
+Dependencies: P0–P4 provide the implemented runtime and execution baseline. P5 and P6 establish the accepted Autonomous Engineering Workspace and Mock-first collaboration capabilities. P7 governs long-term memory. P8 follows only after P7 review and is driven by actual product and tenancy requirements.
 
 ---
 
