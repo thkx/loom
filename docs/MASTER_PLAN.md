@@ -4,7 +4,7 @@
 > Plan version: 1.0  
 > Last updated: 2026-12-23  
 > Repository: `thkx/loom`  
-> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `82407b8702b91f5dcb8441fa47d872640e520657` (PR #126; exact-head Standard CI push/PR SUCCESS; Linux Bubblewrap passed; macOS Seatbelt retries queued; Draft/Open/unmerged).
+> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `8dbd873027374bfca26443286ee78afeb610b3bc` (PR #126; Standard CI and Host Runtime exact-head verification pending; PR remains Draft/Open/unmerged).
 
 This document is the durable engineering roadmap for Loom. It is updated as work is verified. A checked item means its stated evidence and acceptance conditions have been met; implementation, passing CI, review, and product acceptance are tracked separately.
 
@@ -4041,3 +4041,12 @@ Exact-head verification:
 PR #126 code SHA `248aadb7026aaa9e1f7498cfc7a66565403a1368` adds a focused assertion to the real SQLite mixed SessionEvent/Artifact search test: equal rank-1 RRF scores are ordered by evidence timestamp, so the later-captured Artifact precedes the deliberately old SessionEvent. Repeated searches assert stable ordering. This is a test-only change; production ranking, schema and API are unchanged.
 
 Host Runtime for the preceding code SHA `82407b8702b91f5dcb8441fa47d872640e520657`: PR Seatbelt retry `158553325026` and Linux Bubblewrap passed; push Seatbelt retry `158553317287` was cancelled. The new code SHA requires fresh exact-head CI. The preceding docs SHA `728403fae46035c562c5697df6fe0bf3878de3be` completed Standard CI successfully (Go checks, Chromium E2E and six cross-builds). P7-A remains active; P7-B remains conditional.
+
+
+## P7-A / CI checkpoint — 2026-12-23 (latest)
+
+Current PR #126 code head: `8dbd873027374bfca26443286ee78afeb610b3bc`. PR #126 remains Draft/Open/unmerged. The preceding code SHA `248aadb7026aaa9e1f7498cfc7a66565403a1368` passed Standard CI on both push (`51327272441`) and pull_request (`51327284983`) events. Linux Bubblewrap passed in both corresponding Host Runtime runs. The macOS Seatbelt jobs were cancelled before any step ran: their GitHub job records have no runner assignment (`runner_id=0`) and no steps. This is inconclusive for Seatbelt and must not be described as a test failure or pass.
+
+The Seatbelt job's overall timeout was raised from 15 to 45 minutes at `8dbd873027374bfca26443286ee78afeb610b3bc` to tolerate macOS runner allocation delays. The Seatbelt verification step remains capped at 3 minutes and the Go test at 2 minutes. Exact-head workflows for this new SHA are pending: Standard CI push `51330510921`, Standard CI PR `51330517071`, Host Runtime push `51330511123`, Host Runtime PR `51330517074`.
+
+PR #112 documentation head `3c4188bc91c324946243ff0d41a15ae951fc8a74` passed Standard CI run `51327362349`. P7-A remains active; no production ranking/schema/API change, paid Provider call, PR merge, or default-branch change was made.
