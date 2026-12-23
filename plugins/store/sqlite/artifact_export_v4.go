@@ -227,6 +227,10 @@ func (s *Store) ExportArtifactArchive(ctx context.Context, workspaceID, workspac
 			jobs.Close()
 			return summary, err
 		}
+		if !validArtifactV4JobStatus(job.Status) {
+			jobs.Close()
+			return summary, fmt.Errorf("job %q has invalid lifecycle status %q", job.ID, job.Status)
+		}
 		if math.IsNaN(job.Spent) || math.IsInf(job.Spent, 0) {
 			jobs.Close()
 			return summary, fmt.Errorf("job %q has non-finite spent value", job.ID)
@@ -273,6 +277,10 @@ func (s *Store) ExportArtifactArchive(ctx context.Context, workspaceID, workspac
 			&output, &errMsg, &dependsOn, &dependsOnFormat, &step.UpdatedAtUnixS); err != nil {
 			steps.Close()
 			return summary, err
+		}
+		if !validArtifactV4StepStatus(step.Status) {
+			steps.Close()
+			return summary, fmt.Errorf("step %s/%s has invalid lifecycle status %q", step.JobID, step.StepID, step.Status)
 		}
 		if agent.Valid {
 			step.Agent = agent.String
