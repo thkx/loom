@@ -290,3 +290,16 @@ The complete design contract is now recorded in [P7_MEMORY_LIFECYCLE_DESIGN.md](
 Research synthesis includes the 2025 memory-operations survey, RecMem (Findings of ACL 2026), MemRefine (2026), A-MAC (ICLR 2026), and MemGPT. These works inform design hypotheses, not guaranteed Loom outcomes; all adoption remains subject to Loom-specific tests.
 
 P7-A remains IN PROGRESS until the contract is translated into deterministic acceptance fixtures and the minimum lifecycle/API decision is closed. P7-B production persistence has not started. No production code or schema change is implied by this design update.
+
+## P7-A exit decision — 2026-12-23
+
+P7-A is CLOSED. The governance and complete lifecycle contract is now explicit in P7_MEMORY_LIFECYCLE_DESIGN.md and reconciled with the current RAW-RAG source implementation.
+
+Exit evidence:
+- Evidence archive, derived memory, and working context are separated; current RAW-RAG is correctly described as evidence retrieval rather than a complete memory lifecycle.
+- Admission, deduplication, consolidation, compression, conflict, provenance, drift prevention, context eviction, expiry, retention, erasure, and three independent budgets have explicit invariants and deferred/implementation boundaries.
+- Existing fixed-clock temporal reference and real SQLite BM25/RRF baseline tests remain the comparison contract; no unmeasured ranking signal is enabled.
+- No production schema/API change, private corpus, or paid Provider call is needed to close the design phase.
+- The plan now has bounded implementation phases and a concrete acceptance matrix; further research is not a blocker.
+
+P7-B is now ACTIVE. Its first slice is a deterministic, provider-independent lifecycle core. It will not persist data or change retrieval behavior until source lineage, exact deduplication, and append-only versioning pass tests. Any persistence decision will be made from those test results.
