@@ -23,6 +23,7 @@ type executionJobResponse struct {
 	Agent     string     `json:"agent,omitempty"`
 	Status    string     `json:"status"`
 	Spent     float64    `json:"spent"`
+	CostKnown bool       `json:"cost_known"`
 	StartedAt time.Time  `json:"started_at"`
 	EndedAt   *time.Time `json:"ended_at,omitempty"`
 }
@@ -79,7 +80,7 @@ type executionChildResponse struct {
 
 func publicExecutionJob(job executionview.Job) executionJobResponse {
 	return executionJobResponse{
-		ID: job.ID, Agent: job.Agent, Status: job.Status, Spent: job.Spent,
+		ID: job.ID, Agent: job.Agent, Status: job.Status, Spent: job.Spent, CostKnown: job.CostKnown,
 		StartedAt: job.StartedAt, EndedAt: job.EndedAt,
 	}
 }
