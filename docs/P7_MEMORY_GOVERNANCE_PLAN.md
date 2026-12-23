@@ -159,3 +159,19 @@ Confirmed current behavior:
 - SessionEvent pruning, workspace purge, Artifact deletion, exports and external backups have distinct ownership and erasure boundaries.
 
 P7-A source mapping is complete, but P7-A remains IN_PROGRESS until a fixed-clock synthetic scoring/evaluation fixture and the final metadata/API decision are recorded. No production schema change is justified yet. P7-B remains conditional.
+
+## Fixed-clock temporal ranking contract fixture — 2026-12-23
+
+A test-only reference fixture has been added to PR #126:
+`plugins/store/sqlite/memory_ranking_contract_test.go`.
+
+It defines the minimum temporal-decay invariants before any production ranking change:
+- The clock is injected; the helper never reads wall-clock time.
+- Missing legacy timestamps are neutral (decay factor 1).
+- Evidence timestamped at the injected current time has factor 1.
+- Future timestamps are clamped to age zero and receive no freshness bonus.
+- One, two and three half-lives yield 0.5, 0.25 and 0.125.
+- Non-positive half-life configuration is rejected.
+- Evaluation does not mutate source timestamps and is deterministic for a fixed clock.
+
+The 30-day half-life in the fixture is a test vector only, not an approved production default. The helper is test-only and is not wired into retrieval. Production ranking, importance/confidence semantics, schema and API remain unchanged pending P7-A review.
