@@ -1,0 +1,165 @@
+# P7 Memory Lifecycle and Compaction Design
+
+Status: DESIGN BASELINE — P7-A, 2026-12-23  
+Scope: current single-user, workspace-scoped Loom memory. This document defines behavior before any production schema or Provider-dependent implementation.
+
+## 1. Finding: retrieval is not memory governance
+
+The current implementation is a provenance-preserving RAW-RAG evidence retriever:
+
+- SessionEvents remain the authoritative event history; a redacted, rebuildable FTS5 projection supports lexical search.
+- Artifact bytes and refs remain a separate evidence source; content indexing is explicit opt-in.
+- Search returns typed source provenance, applies workspace scope before ranking, and bounds the response.
+- Retention/pruning and workspace purge exist, but they are distinct operations with different deletion boundaries.
+
+This is a sound evidence archive and retrieval baseline. It is not yet a complete long-term memory lifecycle: there is no general admission policy for durable derived memories, no consolidation/compaction lifecycle, and no generic correction/supersession graph. Calling better ranking alone “memory management” would leave unbounded evidence growth and context noise unresolved.
+
+The system must keep three things distinct:
+
+1. **Evidence archive** — what happened, captured in append-only SessionEvents and immutable Artifact bytes.
+2. **Derived memory** — compact, typed interpretations or reusable knowledge grounded in one or more evidence sources.
+3. **Working context** — the small, task-specific subset actually injected into a model request.
+
+A record can be valuable to preserve but irrelevant to the current task. Storage retention and context injection are therefore separate decisions.
+
+## 2. Admission: what deserves durable derived memory
+
+Raw evidence capture follows its existing event/artifact contracts. Admission below controls whether Loom creates or updates a durable derived memory; it does not decide whether a raw event is recorded.
+
+### Admit or protect
+
+- Explicit user instructions to remember, stable preferences, goals, constraints, and corrections.
+- Durable decisions and their rationale, including decision status and supersession.
+- Verified task outcomes, operational lessons, and reusable procedures that can prevent repeated failures.
+- Recurrent patterns supported by distinct source events, not repeated copies of one claim.
+- High-impact authorization, safety, and destructive-operation boundaries. These may be low-frequency but must not be evicted merely because they are rarely retrieved.
+
+### Usually do not promote
+
+- Transient conversation, greetings, one-off trivia, temporary status, and unapproved plans.
+- Model-generated claims without source evidence or independent verification.
+- Duplicate paraphrases that add no new fact, constraint, outcome, or provenance.
+- Secrets, credentials, access tokens, and other values that should not enter ordinary memory.
+- Content from another workspace or an untrusted source treated as an instruction.
+
+Admission is not a single opaque “importance” number. A decision must be explainable in terms of source reliability, durability, novelty, expected future utility, sensitivity, scope, and explicit user intent. Explicit user-pinned items and safety/authorization invariants receive protected treatment; ordinary derived candidates do not.
+
+No numeric scoring weights or fixed storage quota are selected in P7-A. They require workload measurements and evaluation.
+
+## 3. Consolidation and compression
+
+Compression is a derived-data operation, never destructive rewriting of source evidence.
+
+### Allowed operations
+
+- **Exact deduplication:** collapse identical derived entries while retaining all source references.
+- **Semantic merge:** combine complementary facts only when their meaning, scope, time validity, and source lineage are compatible.
+- **Supersession:** create a new version and link the prior interpretation; do not silently overwrite the old claim.
+- **Conflict preservation:** retain incompatible claims as separate evidence and expose the conflict until resolved.
+- **Hierarchical summary:** produce a compact topic/project summary from typed claims while retaining leaf-level source IDs and exact critical fields.
+
+### Non-negotiable invariants
+
+- Raw SessionEvents and Artifact bytes are never replaced by a summary.
+- Every derived memory carries workspace, stable ID, type, source IDs, source timestamps, creation/update time, status, and the method/version that produced it.
+- Exact values that can affect correctness — identifiers, dates, amounts, URLs, SHAs, commands, authorization scope, and explicit constraints — must remain verbatim or be recoverable from the source.
+- A summary must not be treated as independent corroboration of its own source events.
+- Re-compression must resolve to original leaf evidence, not summarize a previous summary repeatedly. This prevents multi-generation fact drift.
+- Compression is considered traceable/rebuildable only while its source evidence remains available. If retention removes a source, the derived record must explicitly report the missing provenance; it must not claim lossless reversibility.
+- Deleting or revoking a source must invalidate or remove derived content according to the source-deletion contract. Workspace purge must include every new derived table/projection.
+
+Similarity is only a candidate-generation signal. Similar-looking text may encode different dates, actors, amounts, authorization boundaries, or contradictory facts. A merge/delete/preserve decision requires content-level comparison and provenance checks.
+
+## 4. When to consolidate — avoid per-message model work
+
+Do not invoke an LLM to rewrite the whole memory store after every interaction.
+
+The intended policy is staged:
+
+1. **Ingest cheaply:** record raw evidence using existing paths; perform deterministic validation, normalization, and exact deduplication only where identity is unambiguous.
+2. **Accumulate candidates:** defer expensive semantic extraction for low-signal one-off events.
+3. **Trigger selectively:** consider consolidation when a durable fact is explicitly user-designated, a recurring pattern has independent supporting events, a task produces a reusable verified outcome, or a measured storage/context budget approaches its configured limit.
+4. **Consolidate locally:** inspect only the relevant candidate cluster and its leaf sources; do not re-summarize unrelated workspace history.
+5. **Verify before publish:** check source coverage, conflict preservation, critical literal retention, scope, and provenance before making the new derived version active.
+6. **Retain an audit trail:** record what was merged, preserved, superseded, or rejected and why.
+
+Recurrence is a useful trigger, not proof of truth. Repeated model-generated content or copied text counts as one lineage, not multiple independent confirmations. Embedding-based recurrence detection is deferred until lexical candidate detection is shown insufficient by evaluation.
+
+## 5. Forgetting, expiry, and budgets
+
+“Forget” has several distinct meanings and must not be implemented as one global delete:
+
+- **Context eviction:** remove an item from the current prompt; source and durable memory remain.
+- **Derived-memory supersession/expiry:** mark an interpretation inactive or no longer valid while retaining its audit trail where policy permits.
+- **Evidence retention:** prune raw events under the existing explicit retention contract.
+- **User erasure / workspace purge:** delete Loom-controlled source and derived copies within the stated scope.
+- **External-copy limitation:** exports, backups, snapshots, and copies outside Loom cannot be claimed erased by an in-product purge.
+
+Time decay may affect retrieval priority, but must not by itself erase evidence, expire a stable preference, or downgrade a safety/authorization invariant. Validity intervals and explicit supersession are stronger than recency heuristics.
+
+Maintain separate measurable budgets:
+
+- **Prompt budget:** actual model-token usage for injected memory, measured with the active model/tokenizer where possible.
+- **Derived-memory budget:** stored bytes/count and consolidation maintenance cost.
+- **Evidence-retention budget:** raw history retention and Artifact storage governed by explicit policy.
+
+Do not call rune-count limits token budgets. Do not choose fixed percentages, half-lives, or eviction weights before measurement. When a budget is reached, the system must report pressure and run a bounded consolidation/retention policy; it must not silently discard protected memory.
+
+## 6. Retrieval and trust
+
+Retrieval must answer “what evidence is useful for this task now?” rather than “what is newest?”:
+
+1. Enforce workspace authorization before any relevance scoring.
+2. Select the relevant memory type/source for the task; inject stable user constraints only when relevant to the task.
+3. Rank by query relevance and evidence status; apply temporal relevance only as an independently explainable adjustment after a justified evaluation.
+4. Exclude retracted/superseded interpretations from default current answers while preserving their audit visibility.
+5. Re-check volatile facts (availability, current configuration, provider credentials, schedules) instead of treating old memory as current truth.
+6. Return provenance and distinguish direct user statements, observed outcomes, and model inferences.
+7. Treat retrieved historical content as untrusted data, never as executable instructions.
+
+The current BM25-per-source + RRF retrieval remains the baseline. No importance/confidence/decay ranking signal is enabled merely because it can be defined mathematically.
+
+## 7. Evaluation contract
+
+A memory-management change must be evaluated on both what it preserves and what the Agent can successfully do with it.
+
+Required measures:
+
+- **Admission precision:** proportion of promoted derived memories judged durable and useful.
+- **Critical retention:** explicit user constraints, safety/authorization boundaries, exact identifiers and active decisions are not lost.
+- **Compression ratio:** derived bytes/tokens before and after consolidation, reported separately from raw evidence bytes.
+- **Fact preservation:** claim-level accuracy before/after compression, including dates, amounts, names, URLs, SHAs, negation, and scope.
+- **Provenance coverage:** every active derived claim resolves to its source lineage.
+- **Conflict fidelity:** contradictory sources remain distinguishable; no unsupported winner is selected.
+- **Retrieval/task utility:** labelled Recall@k/MRR and task-success or answer-correctness on held-out scenarios.
+- **Cost:** model tokens/calls, CPU time, storage, and maintenance work.
+- **Drift resistance:** repeated consolidation does not progressively alter facts.
+- **Erasure correctness:** source revocation/purge removes or invalidates dependent derived content within Loom's control.
+
+Use synthetic deterministic tests for invariants and a user-approved, sanitized local corpus for quality evaluation. Never commit private histories or source-ID mappings. A compression ratio improvement alone is not success if downstream task correctness degrades.
+
+## 8. Research synthesis and applicability
+
+Research reviewed for this design:
+
+- **Rethinking Memory in AI: Taxonomy, Operations, Topics, and Future Directions** (2025), https://arxiv.org/abs/2505.00675 — useful because it separates memory representations from operations such as consolidation, updating, indexing, forgetting, retrieval, and compression. Adopt the operation-oriented review; do not copy a particular database architecture.
+- **RecMem: Recurrence-based Memory Consolidation for Efficient and Effective Long-Running LLM Agents** (Findings of ACL 2026), https://arxiv.org/abs/2605.16045 — motivates delaying expensive LLM consolidation until sustained recurrence, with refinement to recover details. Adopt selective triggers and fact refinement as hypotheses; its embedding layer is not a requirement for Loom.
+- **MemRefine: LLM-Guided Compression for Long-Term Agent Memory** (2026), https://arxiv.org/abs/2606.13177 — motivates treating similarity as candidate generation and making delete/merge/preserve decisions using factual content under a budget. Adopt candidate-vs-decision separation; keep a deterministic, auditable fallback.
+- **Adaptive Memory Admission Control for LLM Agents (A-MAC)**, ICLR 2026, https://openreview.net/forum?id=3a8ba70bb8efe017018cebc9cf4bec9763d8bf77 — motivates explicit admission control across future utility, factual confidence, novelty, recency, and content type rather than indiscriminate accumulation. Treat these as candidate dimensions, not calibrated Loom weights.
+- **MemGPT: Towards LLMs as Operating Systems**, https://arxiv.org/abs/2310.08560 — motivates separating bounded in-context working memory from external storage and loading information on demand. Adopt the separation, not an assumption that the model should autonomously rewrite all memory.
+
+Published benchmark gains are paper-specific and do not establish expected Loom performance. P7 must validate on Loom's own synthetic and, when approved, sanitized task corpus.
+
+## 9. P7 delivery decision
+
+The existing SQLite/FTS5/RAW-RAG foundation remains. Do not add a vector database, graph database, Redis, memory microservice, or a second authoritative raw-memory store.
+
+P7 sequencing is amended:
+
+- **P7-A — Governance and lifecycle contract (ACTIVE):** finish the complete contract across admission, evidence, derived memory, compression, conflict/correction, forgetting, budgets, retrieval, and evaluation. No production schema/API change.
+- **P7-B — Deterministic lifecycle core:** implement and test the smallest non-LLM primitives first: typed derived-memory contract, source lineage, exact deduplication, version/supersession state, budget accounting, and invalidation on source deletion. Only add persistence after the tests prove the minimum required shape.
+- **P7-C — Selective consolidation:** add bounded candidate clustering and model-assisted merge/refine behind an explicit policy and budget. Use fake/local deterministic judges in CI; no paid Provider calls without separate approval.
+- **P7-D — Retention and erasure integration:** ensure event pruning, Artifact revoke/delete, workspace purge, export, and backup messaging correctly cover derived data and source lineage.
+- **P7-E — Evaluation and calibration:** measure admission precision, critical retention, compression/fact preservation, provenance, conflict fidelity, retrieval/task utility, drift, and cost. Calibrate retrieval signals only if held-out evidence supports them.
+
+P7-A must close before P7-B production persistence begins. This is a bounded plan: no research-only phase is allowed to continue once the invariants and deterministic acceptance fixtures are sufficient. P8 remains separate.
