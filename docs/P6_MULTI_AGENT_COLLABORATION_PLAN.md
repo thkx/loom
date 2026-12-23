@@ -251,3 +251,17 @@ Reviewed source baseline: PR #126 `c6553b98ead509a1b13a6c74666d0147915786f8`. Re
 - `plugins/orchestrate/delegation/graph_test.go` — `66531174da462b825ff44eb1990fe2d3d7a68b26`.
 - `plugins/orchestrate/loop/app_capabilities_test.go` — `1a4fc2cdad03398fc69f41e57b5968b541d9891c`.
 - `internal/jobworkspace/allocator_test.go` — `1e24b5d45cce44d983df739b8eda844055d88867`.
+
+
+## 12. Cross-round persistence and provenance test-scope review (2026-12-23)
+
+A focused source review of the recovery and artifact acceptance fixtures narrows the remaining evidence gap:
+
+- `app_delegation_cross_process_test.go` proves durable child-result reconciliation across fresh OS processes, including an interrupted parent EventLog append, idempotent recovery, and stable Child Job identity. Its seeded history contains one delegation invocation; it does not prove recovery of a parent that has completed one round and then created a second round.
+- `app_delegation_parent_resume_acceptance_test.go` proves the public Parent `Resume` path reconstructs one completed child report and continues the parent without rerunning the child. It is a single-invocation recovery scenario.
+- `app_delegation_artifact_runtime_e2e_test.go` proves one child artifact can be captured, reported, read by the parent, and accepted into the parent workspace. It does not combine artifact handoff with a second delegation invocation or assert preservation/attribution of artifacts across rounds.
+- `app_replan_acceptance_test.go` proves two durable invocations and distinct report attribution after a failed first child, but does not assert the complete parent EventLog chronology or artifact provenance across both invocations.
+
+Therefore, the remaining P6-C evidence gap is specifically a composed scenario: first-round successful review identifies a concrete gap; the parent records that evidence and creates a targeted second invocation; the second-round artifact remains attributable to its Child Job and invocation; and the parent resumes/replays and accepts the final result without losing first-round history. This is a test candidate, not a demonstrated production defect.
+
+Do not expand the persistence model or add cross-invocation DAG edges to satisfy the test by assumption. First build the deterministic mock-based acceptance fixture against the current exact code SHA. Only a failing assertion that demonstrates missing behavior should justify a production change.
