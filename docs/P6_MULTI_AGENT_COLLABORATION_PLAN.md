@@ -132,7 +132,7 @@ If these requirements cannot be met without duplicating state or weakening safet
 
 P6 must not begin until all are true:
 
-- [ ] P5 exit review is explicitly accepted.
+- [x] P5 exit review is explicitly accepted (2026-12-23; exact code baseline recorded in the P5 exit review).
 - [ ] This proposal's objective and non-goals are reviewed.
 - [ ] The initial scenarios and success criteria are agreed.
 - [ ] Existing capabilities to reuse are confirmed against the chosen PR #126 SHA.
@@ -309,3 +309,24 @@ Therefore the remaining high-value candidate is now precisely scoped: a mock-onl
 Do not automatically expand this test into a full process-crash Resume across both rounds unless the scenario demonstrates that requirement is not covered by composition of the existing single-invocation Resume and cross-process recovery contracts. First establish the simpler composed App path and use its evidence to decide whether multi-round crash recovery is a real gap.
 
 No production code changed. P6 remains proposal-only and requires P5 exit acceptance plus explicit implementation authorization.
+
+## 16. P6 proposal review checkpoint — post-P5 acceptance (2026-12-23)
+
+P5 was formally accepted by the user on 2026-12-23. This closes the first P6 entry prerequisite only; it does not approve the P6 proposal or authorize implementation.
+
+A source review against PR #126 code SHA `c6553b98ead509a1b13a6c74666d0147915786f8` inspected the current capability catalog, parent delegation tool construction, and the relevant acceptance fixtures:
+
+- `list_agents` is a read-only, idempotent catalog view. It exposes registered Agent descriptions and each AgentDef's tool allowlist metadata, including whether a referenced tool is registered and its declared action properties. It excludes the current parent Agent.
+- The parent model makes the task-to-Agent choice. The runtime independently validates the selected Agent against registered Agent definitions before execution; the child receives only its own AgentDef tool allowlist. Capability descriptions are selection context, not authorization.
+- The existing test `TestListAgentsToolReturnsSortedAllowlistedCapabilities` proves catalog ordering, parent exclusion, allowlist scoping, and truthful reporting of missing/undeclared tools. It does not prove that a model will semantically choose the best Agent for arbitrary natural-language tasks.
+- `TestParentCanReplanAfterFailedChildReport` proves a failure-driven second delegation invocation, while `TestDelegatedChildArtifactCaptureReportReadAndAcceptRuntimeE2E` proves one-round artifact handoff and acceptance. Neither composes successful artifact review with a targeted second round and cross-round provenance/replay assertions.
+
+### Review decisions
+
+1. Do not introduce a deterministic role router or hard-coded Agent taxonomy merely to claim capability-driven assignment. The existing parent-model decision plus runtime AgentDef validation is the intended authority split unless a concrete scenario demonstrates a failure.
+2. Test capability selection as a bounded protocol contract: the parent receives an accurate capability catalog; the chosen Agent is registered; unavailable/missing tools remain visible as such; and execution cannot exceed the selected AgentDef allowlist. Mock-provider tests can prove these contracts, not general model reasoning quality.
+3. Keep the one remaining high-value composition candidate from §15: successful first-round Child artifact, Parent read and `needs_work` review, a distinct second invocation and artifact, final Parent acceptance, and durable cross-round event/provenance replay after SQLite reopen.
+4. Do not add production behavior, recursive delegation, cross-invocation DAG edges, a new selector subsystem, or full multi-round crash recovery without a failing test or concrete scenario that justifies it.
+5. P6 implementation remains unauthorized. Before entry, the user must review and agree the proposal's objective, non-goals, initial scenarios, success criteria, and bounded slices, then separately authorize implementation.
+
+No code or production behavior changed in this review. All proposed tests remain Mock Provider-only; real Provider calls remain separately gated by explicit user approval and a bounded budget.
