@@ -4088,3 +4088,17 @@ P7-A governance/lifecycle design is CLOSED. The completed contract is documented
 P7-B is ACTIVE. PR #126 now contains the typed, workspace-bound derived-memory contract, exact duplicate consolidation, immutable inputs, append-only supersession references, and deterministic derived-storage budget accounting. The budget slice measures serialized bytes and record counts, identifies protected records, and reports configured limit pressure without eviction or fabricated prompt-token estimates. It is not yet persisted or connected to retrieval.
 
 Exact code SHA `c89d9c1e8c4e947e2fa04ee5f877614745800dde` passed Standard CI push/PR and Host Runtime PR (Linux Bubblewrap and macOS Seatbelt). Budget SHA `f1a1393d93e18c4f0ac2f7c57e0be8c10fdc58ec` passed Standard CI push/PR and Linux Bubblewrap push; its macOS Seatbelt PR job was cancelled before any runner step started, so Seatbelt is unverified for that SHA. Current code SHA `a6bae4af1219a496c26f720667cf309c8c6685fd` adds deterministic source invalidation/erasure planning, rejects cyclic supersession graphs and cross-workspace lineage, and is under exact-head Standard CI and Host Runtime validation. Formatting, vet, and platform cross-build checks have passed; race tests, Chromium E2E, and PR Seatbelt remain in progress/queued. SQLite integration and full P7-B acceptance remain open. PR #126 and PR #112 remain Draft/Open/unmerged; `main` is unchanged.
+
+
+## P7-B durable-memory implementation update — 2026-12-23
+
+The first persistence vertical slice is implemented on PR #126 code head `914d2c99bfcc557d66f1aa2db3f7e50c90866d5d`:
+
+- SQLite stores immutable, workspace-scoped derived-memory records with complete typed provenance and supersession lineage.
+- Active memory writes validate that SessionEvent/Artifact sources exist in the same workspace; provenance-incomplete successors can preserve references to unavailable sources.
+- Load is hard-scoped by workspace and validates the decoded record.
+- Source invalidation plans are applied under `BEGIN IMMEDIATE`: unavailable creates append-only successors; explicit erase deletes the full supersession-descendant closure.
+- Workspace Purge preview/apply counts and deletes derived memories atomically with the rest of the workspace-owned database state.
+- New tests cover database reopen, workspace isolation, duplicate rejection, unavailable/erase lifecycle behavior, and purge isolation.
+
+This slice does not yet connect source invalidation to SessionEvent retention pruning or per-Artifact deletion in the same transaction. That is the remaining P7-B lifecycle integration gate. Exact-head Standard CI and Host Runtime validation for `914d2c99bfcc557d66f1aa2db3f7e50c90866d5d` are queued/in progress; no test pass is claimed until those exact-SHA runs finish. No paid Provider calls were made.

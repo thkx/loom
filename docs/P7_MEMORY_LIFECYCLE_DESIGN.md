@@ -175,3 +175,19 @@ P7-B adds a provider-independent, side-effect-free source invalidation planner i
 The invalidation identity is the exact tuple `(workspace_id, source_kind, source_id)`; matching only a bare source ID is unsafe. The planner validates inputs, sorts outputs deterministically, preserves caller-owned values, and performs no writes.
 
 This is not yet an end-to-end erasure guarantee. Before P7-B can close, SQLite persistence must apply the plan atomically with the source deletion/revocation boundary, include derived records in workspace purge accounting, and test rollback, reopen/recovery, and absence of residual searchable content. External exports, filesystem copies, backups, and snapshots remain separate retention domains and must be disclosed rather than falsely claimed erased.
+
+
+## 10.1 Durable derived-memory representation — 2026-12-23
+
+The first SQLite persistence slice is now present on PR #126 at code head `914d2c99bfcc557d66f1aa2db3f7e50c90866d5d`.
+
+- Table `derived_memories` is keyed by `(workspace_id, id)`; it stores indexed kind/status/revision/timestamps plus the complete typed record as JSON, including source references and supersession lineage.
+- An SQLite trigger rejects UPDATE, enforcing append-only revision writes. Erasure remains an explicit DELETE operation.
+- Saving an active record verifies that each SessionEvent or Artifact source currently exists and belongs to the same workspace. Provenance-incomplete revisions may retain unavailable source references.
+- Loading always hard-filters on the requested workspace and re-validates the decoded record.
+- Applying source invalidation uses `BEGIN IMMEDIATE`: unavailable creates a successor revision; erase deletes the direct-source records and all supersession descendants. A failed write rolls back the derived-memory plan.
+- Workspace Purge preview and apply now account for and delete derived-memory rows in the same workspace-scoped immediate transaction. Other workspaces are preserved.
+
+This is intentionally a small persistence layer, not yet automatic memory admission or retrieval. It does not introduce FTS indexing, ranking changes, token estimation, semantic merge, or model calls.
+
+The remaining P7-B closure gap is source-transaction integration: SessionEvent retention pruning and explicit Artifact-ref deletion must apply the derived-memory invalidation inside the same transaction as source deletion. Until those hooks and rollback/reopen/residual-content tests pass, the system must not claim end-to-end source erasure.

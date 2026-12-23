@@ -1,7 +1,7 @@
 # P7 — Long-term Memory Governance Plan
 
 > Status: ACTIVE. Current subphase: P7-B (deterministic derived-memory lifecycle core), opened 2026-12-23.
-> Code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `292b3745df62227e20c5e540c9f5941a6dd35b01`. Prior lifecycle-core SHA `c89d9c1e8c4e947e2fa04ee5f877614745800dde` passed Standard CI and PR Host Runtime. Budget SHA `f1a1393d93e18c4f0ac2f7c57e0be8c10fdc58ec` passed Standard CI; its PR Seatbelt job was cancelled before runner steps began, so Seatbelt remains unverified for that SHA. Current source-invalidation SHA has exact-head checks pending.
+> Code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `914d2c99bfcc557d66f1aa2db3f7e50c90866d5d`. This head adds SQLite persistence for workspace-scoped derived-memory records, append-only source-invalidation application, and Workspace Purge accounting/deletion. Exact-head Standard CI and Host Runtime workflows are queued/in progress; no result is claimed yet. The preceding source-invalidation-only head `a6bae4af1219a496c26f720667cf309c8c6685fd` passed Standard CI push/PR and Linux Bubblewrap; its PR Seatbelt job was cancelled before runner allocation and is unverified.
 > This plan governs the current single-user/workspace-scoped memory system. Multi-user tenancy remains P8.
 
 ## 1. Objective
@@ -95,6 +95,9 @@ The complete governance contract is recorded in `P7_MEMORY_LIFECYCLE_DESIGN.md`.
 
 Deliver:
 - typed derived-memory records with workspace-bound authoritative source lineage;
+- workspace-scoped SQLite persistence with append-only inserts and exact source validation for active records;
+- durable load/reopen behavior and atomic application of unavailable/erase invalidation plans;
+- Workspace Purge inventory and deletion for derived records;
 - exact duplicate consolidation that preserves source identity and immutable inputs;
 - append-only supersession relationships;
 - deterministic derived-storage budget measurement in serialized bytes/count, with protected-memory accounting and no implicit eviction;
@@ -102,7 +105,7 @@ Deliver:
 
 Exit:
 - deterministic tests cover identity, scope, lineage, exactness, immutability, versioning, budget pressure, and invalidation;
-- the smallest durable representation and deletion behavior are justified by tests;
+- the durable representation, reopen behavior, workspace isolation, invalidation, and purge behavior are covered by tests; event-retention and per-Artifact deletion must invalidate derived lineage in the same source transaction before P7-B closes;
 - no unapproved model calls, arbitrary quotas, or unmeasured ranking signals are introduced.
 
 ### P7-C — Selective consolidation and compression
@@ -307,3 +310,16 @@ P7-B is ACTIVE. The first implementation slice in PR #126 adds the typed lifecyc
 The next slice adds `plugins/pack/memory/budget.go` and `budget_test.go`: exact JSON-serialized byte/count accounting, separately measured protected records, workspace and identity validation, and explicit limit-pressure reporting. It does not estimate prompt tokens, select a default quota, evict data, persist records, change retrieval, or call a model. SHA `f1a1393d93e18c4f0ac2f7c57e0be8c10fdc58ec` passed Standard CI; its PR Host Runtime workflow was marked failed because the macOS Seatbelt job was cancelled before any runner step started, while Linux Bubblewrap passed. Code SHA `292b3745df62227e20c5e540c9f5941a6dd35b01` introduced the pure source-invalidation planner, then was superseded after exact-head Go formatting checks caught a formatting-only issue. Its Linux Bubblewrap push check passed; PR checks were cancelled by the subsequent fix.
 
 Current code SHA `a6bae4af1219a496c26f720667cf309c8c6685fd` fixes formatting and adds supersession-graph cycle detection plus cross-workspace parent rejection. Exact-head Standard CI (push and PR) and Host Runtime (push and PR) are running; formatting, vet, and platform cross-build checks have passed so far, while race tests, Chromium E2E, and PR Seatbelt remain in progress/queued. No final pass is claimed. P7-B remains active; transactional persistence/integration and full acceptance are still open.
+
+
+## P7-B SQLite persistence slice — 2026-12-23
+
+PR #126 code head `914d2c99bfcc557d66f1aa2db3f7e50c90866d5d` adds:
+
+- `plugins/store/sqlite/derived_memory.go`: workspace-keyed SQLite persistence of the complete typed JSON record, with indexed lifecycle metadata; append-only UPDATE guard; active-source existence/ownership validation; exact workspace load; transactional application of deterministic unavailable/erase plans.
+- `plugins/store/sqlite/derived_memory_test.go`: persistence across database reopen, workspace isolation, duplicate-ID rejection, active-vs-incomplete source handling, append-only unavailable revision, and erasure of supersession descendants.
+- Workspace Purge preview/apply now counts and deletes derived memories in the same immediate transaction as the workspace's other owned data. The purge regression fixture verifies that another workspace's derived memory remains.
+
+The durable row is a derived projection, not a new raw evidence authority. Full payload and lineage remain typed JSON; scope and lifecycle columns support filtering. The SQLite schema rejects updates; changes are appended as new revisions. No FTS projection, retrieval ranking change, automatic admission, semantic compression, vector database, or model call is introduced.
+
+Important remaining boundary: the invalidation persistence method currently commits the derived-memory side of the operation; it is not yet wired into SessionEvent pruning or per-Artifact deletion in the same transaction as raw source deletion. That integration is still required before P7-B closes. Workspace Purge is integrated. Exact-head CI is pending; no local test run is claimed.
