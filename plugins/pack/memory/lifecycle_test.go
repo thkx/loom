@@ -117,7 +117,7 @@ func TestMergeExactDuplicatesRejectsUnsafeMerges(t *testing.T) {
 		{name: "different content", left: base, right: validDerivedMemory("memory-b", "similar but not identical", "event-b", now), mergedID: "memory-c", mergedAt: now.Add(time.Minute)},
 		{name: "same id", left: base, right: base, mergedID: "memory-c", mergedAt: now.Add(time.Minute)},
 		{name: "reused output id", left: base, right: validDerivedMemory("memory-b", base.Content, "event-b", now), mergedID: "memory-a", mergedAt: now.Add(time.Minute)},
-		{name: "superseded input", left: func() DerivedMemory { m := base; m.Status = DerivedMemorySuperseded; return m }(), right: validDerivedMemory("memory-b", base.Content, "event-b", now), mergedID: "memory-c", mergedAt: now.Add(time.Minute)},
+		{name: "superseded input", left: func() DerivedMemory { m := base; m.Status = DerivedMemoryRetracted; return m }(), right: validDerivedMemory("memory-b", base.Content, "event-b", now), mergedID: "memory-c", mergedAt: now.Add(time.Minute)},
 		{name: "time moves backwards", left: base, right: validDerivedMemory("memory-b", base.Content, "event-b", now.Add(time.Minute)), mergedID: "memory-c", mergedAt: now.Add(30 * time.Second)},
 		{name: "missing consolidation time", left: base, right: validDerivedMemory("memory-b", base.Content, "event-b", now), mergedID: "memory-c"},
 	}
