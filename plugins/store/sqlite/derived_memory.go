@@ -88,13 +88,54 @@ func (s *Store) SaveDerivedMemory(ctx context.Context, item memory.DerivedMemory
 				}
 			}
 		}
-		for _, parentID := range item.SupersedesIDs {
-			var exists int
-			if err := conn.QueryRowContext(ctx, "SELECT COUNT(*) FROM derived_memories WHERE workspace_id=? AND id=?", item.WorkspaceID, parentID).Scan(&exists); err != nil {
+		if len(item.SupersedesIDs) > 0 {
+			// Supersession is a single append-only lineage, not a mutable status
+			// flag. A new revision may only extend current heads; otherwise an
+			// older parent could acquire multiple competing successors.
+			rows, err := conn.QueryContext(ctx, "SELECT payload FROM derived_memories WHERE workspace_id=?", item.WorkspaceID)
+			if err != nil {
 				return err
 			}
-			if exists != 1 {
-				return fmt.Errorf("superseded memory %q does not exist in workspace %q", parentID, item.WorkspaceID)
+			existing := make(map[string]memory.DerivedMemory)
+			alreadySuperseded := make(map[string]struct{})
+			for rows.Next() {
+				var existingPayload string
+				if err := rows.Scan(&existingPayload); err != nil {
+					rows.Close()
+					return err
+				}
+				var record memory.DerivedMemory
+				if err := json.Unmarshal([]byte(existingPayload), &record); err != nil {
+					rows.Close()
+					return fmt.Errorf("decode existing derived memory while validating lineage: %w", err)
+				}
+				existing[record.ID] = record
+				for _, parentID := range record.SupersedesIDs {
+					alreadySuperseded[parentID] = struct{}{}
+				}
+			}
+			if err := rows.Err(); err != nil {
+				rows.Close()
+				return err
+			}
+			if err := rows.Close(); err != nil {
+				return err
+			}
+			maxParentRevision := 0
+			for _, parentID := range item.SupersedesIDs {
+				parent, exists := existing[parentID]
+				if !exists {
+					return fmt.Errorf("superseded memory %q does not exist in workspace %q", parentID, item.WorkspaceID)
+				}
+				if _, superseded := alreadySuperseded[parentID]; superseded {
+					return fmt.Errorf("superseded memory %q is not a current lineage head", parentID)
+				}
+				if parent.Revision > maxParentRevision {
+					maxParentRevision = parent.Revision
+				}
+			}
+			if item.Revision != maxParentRevision+1 {
+				return fmt.Errorf("derived memory revision %d must follow parent revision %d", item.Revision, maxParentRevision)
 			}
 		}
 		_, err := conn.ExecContext(ctx, `INSERT INTO derived_memories(
