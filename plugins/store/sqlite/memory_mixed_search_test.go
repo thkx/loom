@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"math"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -56,8 +57,12 @@ func TestSearchFusesSessionEventsAndArtifactEvidence(t *testing.T) {
 	seen := map[api.MemoryEvidenceKind]api.MemoryHit{}
 	for _, hit := range hits {
 		seen[hit.EvidenceKind] = hit
-		if hit.Rank <= 0 {
-			t.Fatalf("fused relevance score must be positive: %+v", hit)
+		// Each source contributes its own rank-1 result. The baseline RRF
+		// score is therefore 1/(60+1); BM25 values are never compared across
+		// the independent source indexes.
+		const wantBaselineRRF = 1.0 / 61.0
+		if math.Abs(hit.Rank-wantBaselineRRF) > 1e-12 {
+			t.Fatalf("unexpected baseline RRF score for %s: got %.12f want %.12f", hit.EvidenceKind, hit.Rank, wantBaselineRRF)
 		}
 	}
 	eventHit, ok := seen[api.MemoryEvidenceSessionEvent]
