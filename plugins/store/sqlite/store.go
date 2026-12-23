@@ -777,8 +777,12 @@ func (s *Store) RecordUsageWithCallID(callID, job, agent, route, model string, i
 			return fmt.Errorf("verify model usage call %s: %w", callID, err)
 		}
 		wantKnown, wantEstimated := 0, 0
-		if costKnown { wantKnown = 1 }
-		if estimated { wantEstimated = 1 }
+		if costKnown {
+			wantKnown = 1
+		}
+		if estimated {
+			wantEstimated = 1
+		}
 		if storedJob != job || storedAgent != agent || storedRoute != route || storedModel != model || storedIn != in || storedOut != out || storedCost != cost || storedKnown != wantKnown || storedEstimated != wantEstimated {
 			return fmt.Errorf("conflicting usage payload for provider call %s", callID)
 		}
@@ -793,18 +797,33 @@ func (s *Store) ReconcileJobUsageFromEvents(job string) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("load model-call events for usage reconciliation: %w", err)
 	}
-	type modelCallPayload struct { Response api.Response `json:"response"` }
+	type modelCallPayload struct {
+		Response api.Response `json:"response"`
+	}
 	var recovered []api.UsageAccounting
 	for rows.Next() {
 		var payload string
-		if err := rows.Scan(&payload); err != nil { rows.Close(); return 0, err }
+		if err := rows.Scan(&payload); err != nil {
+			rows.Close()
+			return 0, err
+		}
 		var event modelCallPayload
-		if err := json.Unmarshal([]byte(payload), &event); err != nil { rows.Close(); return 0, fmt.Errorf("decode model-call event for usage reconciliation: %w", err) }
-		if event.Response.Accounting == nil || event.Response.Accounting.CallID == "" { continue }
+		if err := json.Unmarshal([]byte(payload), &event); err != nil {
+			rows.Close()
+			return 0, fmt.Errorf("decode model-call event for usage reconciliation: %w", err)
+		}
+		if event.Response.Accounting == nil || event.Response.Accounting.CallID == "" {
+			continue
+		}
 		recovered = append(recovered, *event.Response.Accounting)
 	}
-	if err := rows.Err(); err != nil { rows.Close(); return 0, err }
-	if err := rows.Close(); err != nil { return 0, err }
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return 0, err
+	}
+	if err := rows.Close(); err != nil {
+		return 0, err
+	}
 	if len(recovered) == 0 {
 		return 0, nil
 	}
