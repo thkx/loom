@@ -82,3 +82,60 @@ func TestLogClassificationTracePersistsUsagePricingAvailability(t *testing.T) {
 		})
 	}
 }
+
+func TestLogClassificationTraceUsesAccountingReceiptVerbatim(t *testing.T) {
+	store, err := sqlite.Open(filepath.Join(t.TempDir(), "classification-accounting.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	const jobID = "classification-accounting-job"
+	if err := store.JobStart(jobID, "classify task", "workspace", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetJobAgent(jobID, "direct"); err != nil {
+		t.Fatal(err)
+	}
+
+	r := router.New()
+	if err := r.Apply(router.Config{
+		Providers: map[string]router.ChatFunc{
+			"fake": func(context.Context, string, string, api.Request) (*api.Response, error) {
+				return nil, nil
+			},
+		},
+		Models: map[string]router.ModelSpec{
+			"classifier-model": {Provider: "fake", Name: "classifier-model"},
+		},
+		Prices: map[string]router.Price{"classifier-model": {InputPer1M: 1, OutputPer1M: 2}},
+		Routes: map[string][]string{"default": {"classifier-model"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	app := &App{Store: store, Router: r}
+	classification := &intent.ClassificationTrace{
+		Request: api.Request{Route: "default", Messages: []api.Message{{Role: "user", Content: "classify task"}}},
+		Response: api.Response{
+			Model: "classifier-model",
+			Usage: api.Usage{Prompt: 17, Completion: 5, TokenUsageAvailable: true},
+			Accounting: &api.UsageAccounting{
+				CallID: "classifier-call-1", Route: "default", Model: "classifier-model",
+				InputTokens: 17, OutputTokens: 5, CostUSD: 0.123456, CostKnown: true, Estimated: false,
+			},
+		},
+	}
+	if err := app.logClassificationTrace(context.Background(), jobID, classification); err != nil {
+		t.Fatalf("log classification trace: %v", err)
+	}
+
+	var callID string
+	var cost float64
+	if err := store.DB.QueryRow("SELECT call_id, cost FROM usage WHERE job=?", jobID).Scan(&callID, &cost); err != nil {
+		t.Fatalf("read classifier usage: %v", err)
+	}
+	if callID != "classifier-call-1" || cost != 0.123456 {
+		t.Fatalf("classifier usage did not preserve response accounting receipt: call_id=%q cost=%0.9f", callID, cost)
+	}
+}
