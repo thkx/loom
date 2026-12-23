@@ -123,3 +123,33 @@ func TestArtifactV4PreflightAcceptsLargeDependencyChain(t *testing.T) {
 		t.Fatalf("large acyclic dependency chain rejected: %v", err)
 	}
 }
+
+func TestArtifactV4PreflightValidatesJobLifecycleStatus(t *testing.T) {
+	for _, status := range []string{"queued", "claimed", "running", "done", "failed", "cancelled"} {
+		t.Run("accept_"+status, func(t *testing.T) {
+			preflight := newArtifactV4Preflight()
+			preflight.header = &artifactV4Header{WorkspaceID: "workspace"}
+			err := preflight.accept(artifactV4Envelope{
+				Type: "job",
+				Job: &artifactV4Job{ID: "job", Status: status, ExecutionMode: "live", WorkspaceID: "workspace"},
+			}, bytes.NewReader(nil), 0)
+			if err != nil {
+				t.Fatalf("valid Job status %q rejected: %v", status, err)
+			}
+		})
+	}
+
+	for _, status := range []string{"", "unknown", "completed", "RUNNING"} {
+		t.Run("reject_"+strconv.Quote(status), func(t *testing.T) {
+			preflight := newArtifactV4Preflight()
+			preflight.header = &artifactV4Header{WorkspaceID: "workspace"}
+			err := preflight.accept(artifactV4Envelope{
+				Type: "job",
+				Job: &artifactV4Job{ID: "job", Status: status, ExecutionMode: "live", WorkspaceID: "workspace"},
+			}, bytes.NewReader(nil), 0)
+			if err == nil {
+				t.Fatalf("invalid Job status %q accepted", status)
+			}
+		})
+	}
+}
