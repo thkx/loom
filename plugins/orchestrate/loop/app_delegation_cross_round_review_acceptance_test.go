@@ -170,7 +170,7 @@ func TestParentReviewsArtifactAndDelegatesTargetedSecondRound(t *testing.T) {
 						return &api.Response{Model: model, ToolCalls: []api.ToolCall{
 							toolCall("read-round-two", "read_child_artifact", map[string]string{"ref": secondRef}),
 						}}, nil
-					case 8:
+					case 7:
 						message, ok := lastTool(req)
 						if !ok || !strings.Contains(message.Content, "implementation with retry validation") {
 							return nil, fmt.Errorf("Parent did not inspect the second-round artifact: %+v", message)
@@ -181,7 +181,7 @@ func TestParentReviewsArtifactAndDelegatesTargetedSecondRound(t *testing.T) {
 								"outcome": "accepted", "evidence": "The required retry validation is present.",
 							}),
 						}}, nil
-					case 7:
+					case 8:
 						message, ok := lastTool(req)
 						if !ok || !strings.Contains(message.Content, `"outcome":"accepted"`) {
 							return nil, fmt.Errorf("Parent did not receive the accepted review receipt: %+v", message)
