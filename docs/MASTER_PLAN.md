@@ -3860,3 +3860,19 @@ P6-B now includes an explicit Parent-only planning/decomposition policy appended
 Regression tests cover policy delivery to the actual Parent request, non-inheritance by Child Agents, capability-driven selection, unavailable tool visibility, exact Child allowlists, and rejection of unknown Agents before persistence/launch. This proves deterministic prompt/protocol boundaries, not general live-model reasoning quality.
 
 Parent orchestration-policy code head `92c916511dca93d21069344c027c78716acbe438` passed Standard CI and Linux Bubblewrap; its macOS Seatbelt job was cancelled and remains inconclusive. Current bounded-test code head `2c5de63d500e94e1d0255b12643d2392da2a03df` is in exact-head Standard CI run `51269118931` and Executor Host Runtime run `51269118929`. PR #126 and PR #112 remain Draft/Open/unmerged; the default branch is unchanged.
+
+
+
+### 7.11 P6-C cross-round Parent Resume checkpoint — 2026-12-23
+
+This checkpoint supersedes the earlier proposal-only and pending-authorization language in historical P6 sections, including §7.7. P6 is ACTIVE under project-lead ownership; routine technical decisions, implementation, test strategy, and phase progression are owned by the project lead. Explicit user approval remains reserved for paid external Provider calls, irreversible/destructive operations, PR merges, and changes to the default branch.
+
+P6-B capability-driven assignment and Parent planning/decomposition policy are implemented. The deterministic Mock contracts cover Parent capability discovery, matching Agent selection, unavailable tool visibility, exact Child tool allowlists, unknown-Agent rejection before persistence/launch, Parent-only orchestration instructions, and non-inheritance of those instructions by Child Agents. These contracts do not claim general live-model reasoning quality.
+
+P6-C already has a passing uninterrupted two-round Artifact review scenario. The next composed recovery scenario is now implemented in PR #126: after round-one Artifact A receives a durable `needs_work` review, the Parent execution is interrupted before round two; SQLite is closed/reopened and the App is reconstructed; public `App.Resume` must replay the durable review receipt and start a distinct second delegation; the second Child produces Artifact B and the Parent accepts it. The test then checks durable reports, review attribution, distinct ToolCallIDs/Child Job IDs/Artifact refs/digests, and chronological EventLog replay.
+
+- Parent-policy baseline SHA `d9702169ad1108395b03532601419885be6de3b7`: Standard CI run `51270896075` SUCCESS; Executor Host Runtime run `51270896064` SUCCESS, including Linux Bubblewrap and macOS Seatbelt.
+- Current cross-round interruption/Resume test SHA `4876f1fd5044eedd14ac9eeccdf3ce994be2c955`: exact-head Standard CI run `51274440576` and Host Runtime run `51274440596` are queued/running. The Standard CI formatting step passed and Vet was in progress at the last observation; no full validation claim is made yet.
+- The prior intermediate test SHA `4cc4c8e740984b6ece6db2faccdc073cfc5e6a6a` failed only the changed-Go-file gofmt gate due one switch-case indentation. The correction is in `4876f1f`.
+- Current phase status: P6-B implemented and CI-validated; P6-C active pending cross-round interruption/Resume exact-head validation. P6 is not complete.
+- PR #126 and PR #112 remain Draft/Open/unmerged. No PR merge or default-branch modification is authorized or performed.
