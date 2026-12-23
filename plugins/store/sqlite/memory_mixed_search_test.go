@@ -54,6 +54,22 @@ func TestSearchFusesSessionEventsAndArtifactEvidence(t *testing.T) {
 	if len(hits) != 2 {
 		t.Fatalf("expected one hit from each source, got %d: %+v", len(hits), hits)
 	}
+	// Both sources contribute rank 1, so their RRF scores tie. The Artifact
+	// was captured after the deliberately old event timestamp and must sort
+	// first by evidence time, with the result order stable across repeated runs.
+	if hits[0].EvidenceKind != api.MemoryEvidenceArtifact {
+		t.Fatalf("equal-score mixed-source tie did not prefer newer evidence: first=%+v", hits[0])
+	}
+	for attempt := 0; attempt < 5; attempt++ {
+		repeated, err := store.Search(context.Background(), workspace, "sharedretrievalmarker", 10)
+		if err != nil {
+			t.Fatalf("repeated mixed search attempt %d: %v", attempt, err)
+		}
+		if len(repeated) != 2 || repeated[0].EvidenceKind != api.MemoryEvidenceArtifact ||
+			repeated[1].EvidenceKind != api.MemoryEvidenceSessionEvent {
+			t.Fatalf("attempt %d changed equal-score mixed-source order: %+v", attempt, repeated)
+		}
+	}
 	seen := map[api.MemoryEvidenceKind]api.MemoryHit{}
 	for _, hit := range hits {
 		seen[hit.EvidenceKind] = hit
