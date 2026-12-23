@@ -153,3 +153,35 @@ func TestArtifactV4PreflightValidatesJobLifecycleStatus(t *testing.T) {
 		})
 	}
 }
+
+func TestArtifactV4PreflightValidatesStepLifecycleStatus(t *testing.T) {
+	for _, status := range []string{"pending", "running", "done", "failed"} {
+		t.Run("accept_"+status, func(t *testing.T) {
+			preflight := newArtifactV4Preflight()
+			preflight.header = &artifactV4Header{WorkspaceID: "workspace"}
+			preflight.jobs["job"] = struct{}{}
+			err := preflight.accept(artifactV4Envelope{
+				Type: "step",
+				Step: &artifactV4Step{JobID: "job", StepID: "step", Status: status, DependsOn: []string{}},
+			}, bytes.NewReader(nil), 0)
+			if err != nil {
+				t.Fatalf("valid Step status %q rejected: %v", status, err)
+			}
+		})
+	}
+
+	for _, status := range []string{"", "unknown", "completed", "SKIPPED"} {
+		t.Run("reject_"+strconv.Quote(status), func(t *testing.T) {
+			preflight := newArtifactV4Preflight()
+			preflight.header = &artifactV4Header{WorkspaceID: "workspace"}
+			preflight.jobs["job"] = struct{}{}
+			err := preflight.accept(artifactV4Envelope{
+				Type: "step",
+				Step: &artifactV4Step{JobID: "job", StepID: "step", Status: status, DependsOn: []string{}},
+			}, bytes.NewReader(nil), 0)
+			if err == nil {
+				t.Fatalf("invalid Step status %q accepted", status)
+			}
+		})
+	}
+}
