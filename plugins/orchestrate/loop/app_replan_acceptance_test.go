@@ -179,7 +179,6 @@ func TestParentCanReplanAfterFailedChildReport(t *testing.T) {
 }
 
 
-
 func TestParentReportsFollowUpChildFailureWithoutClaimingSuccess(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "loom.db")
 	store, err := sqlite.Open(dbPath)
@@ -204,7 +203,7 @@ func TestParentReportsFollowUpChildFailureWithoutClaimingSuccess(t *testing.T) {
 			Plan delegation.Plan `json:"plan"`
 		}{Plan: delegation.Plan{
 			Version: delegation.ContractVersion,
-			Tasks: []delegation.Task{{ID: "follow-up", Agent: agent, Objective: objective}},
+			Tasks:   []delegation.Task{{ID: "follow-up", Agent: agent, Objective: objective}},
 		}})
 		if err != nil {
 			t.Fatalf("marshal plan for %s: %v", agent, err)
