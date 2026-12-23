@@ -4034,3 +4034,10 @@ Exact-head verification:
 - Code SHA `82407b8702b91f5dcb8441fa47d872640e520657`: Standard CI push `51301598373` and PR `51301609032` SUCCESS; Linux Bubblewrap passed. Fresh macOS Seatbelt retries are queued as jobs `158553317287` (push) and `158553325026` (PR), so Host Runtime is not yet fully green.
 - Documentation SHA `35a1bfb122118d113af043556b35fa87367a94b8`: Standard CI run `51304664785` SUCCESS across Go checks, Chromium browser E2E and six cross-builds.
 - PR #126 and PR #112 remain Draft/Open/unmerged; `main` is unchanged.
+
+
+## P7-A mixed-source deterministic tie ordering — 2026-12-23
+
+PR #126 code SHA `248aadb7026aaa9e1f7498cfc7a66565403a1368` adds a focused assertion to the real SQLite mixed SessionEvent/Artifact search test: equal rank-1 RRF scores are ordered by evidence timestamp, so the later-captured Artifact precedes the deliberately old SessionEvent. Repeated searches assert stable ordering. This is a test-only change; production ranking, schema and API are unchanged.
+
+Host Runtime for the preceding code SHA `82407b8702b91f5dcb8441fa47d872640e520657`: PR Seatbelt retry `158553325026` and Linux Bubblewrap passed; push Seatbelt retry `158553317287` was cancelled. The new code SHA requires fresh exact-head CI. The preceding docs SHA `728403fae46035c562c5697df6fe0bf3878de3be` completed Standard CI successfully (Go checks, Chromium E2E and six cross-builds). P7-A remains active; P7-B remains conditional.
