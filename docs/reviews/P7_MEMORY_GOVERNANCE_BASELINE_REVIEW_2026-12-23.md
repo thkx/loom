@@ -55,3 +55,23 @@ Date: 2026-12-23
 ## Exit status
 
 The source-level baseline mapping is complete. P7-A remains IN_PROGRESS until the fixed-clock synthetic ranking/evaluation fixture and a final schema/API decision are recorded. P7-B is not yet authorized by evidence.
+
+
+## Neutral legacy semantics and P7-A decision — 2026-12-23
+
+The P7-A test work now pins two separate contracts on PR #126 code SHA `82407b8702b91f5dcb8441fa47d872640e520657`: a pure fixed-clock temporal-decay reference function, and the actual SQLite mixed-source RRF score for rank-1 SessionEvent and Artifact evidence (`1/(60+1)`). These tests do not combine the signals or change production ranking.
+
+Final metadata/API decision for P7-A:
+
+1. No production schema or API change is justified now. Existing typed source provenance supports the current BM25 + RRF behavior; no labelled dataset demonstrates a ranking improvement from new metadata.
+2. Missing/legacy importance and confidence metadata means **no adjustment**, not an invented numeric value. Until importance/confidence have approved, provenance-bearing definitions, they are not ranking inputs.
+3. With no approved derived ranking metadata, the current per-source BM25 + RRF result and ordering remain unchanged. Missing source timestamps are neutral only in the test-only decay reference contract; no production half-life is approved.
+4. The 30-day half-life is a test vector, not a production default. The temporal-decay helper remains test-only and is not wired into retrieval.
+5. P7-B remains conditional. Any future metadata must be derived/rebuildable, carry its own provenance, and define migration/rebuild and neutral legacy behavior before implementation.
+
+P7-A remains IN_PROGRESS because the current test suite pins the temporal reference and RRF baseline separately, but does not define an approved composite score or establish measured retrieval benefit. Next review is limited to actual deterministic tie ordering and whether retrieval traces can explain the existing score without schema changes. No private corpus, paid Provider call, production ranking change, or API change is involved.
+
+## Exact-head CI refresh — 2026-12-23
+
+- Code SHA `82407b8702b91f5dcb8441fa47d872640e520657`: Standard CI push `51301598373` and PR `51301609032` SUCCESS; Linux Bubblewrap passed. Fresh Seatbelt retries are queued: push job `158553317287`, PR job `158553325026`.
+- Documentation SHA `35a1bfb122118d113af043556b35fa87367a94b8`: Standard CI `51304664785` SUCCESS (Go checks, Chromium E2E, six cross-builds).
