@@ -164,6 +164,8 @@ func TestParentSelectsRegisteredAgentFromCapabilityCatalog(t *testing.T) {
 								implementerFound = item.Description == "Inspect and modify source code, then run focused tests." &&
 									len(item.Tools) == 1 && item.Tools[0].Name == "inspect_code" &&
 									item.Tools[0].Registered && item.Tools[0].ReadOnly
+							case "offline_researcher":
+								unavailableFound = len(item.Tools) == 1 && item.Tools[0].Name == "remote_search" && !item.Tools[0].Registered
 							case "parent":
 								return nil, fmt.Errorf("capability catalog must not expose the current Parent as a Child")
 							}
