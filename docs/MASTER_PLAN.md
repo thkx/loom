@@ -3729,7 +3729,7 @@ The active engineering sequence is:
 | P3 | Workspace isolation, execution security and host sandbox contracts | Implemented baseline; exact-host acceptance evidence is recorded on the current candidate |
 | P4 | Reliable execution core, lifecycle, observability and recovery integration | Implemented baseline; final exit review remains part of the bounded phase review |
 | P5 | Autonomous Engineering Workspace: integrated Runtime, Provider routing/usage, budgets, isolated execution, artifacts, durable Jobs and operator visibility | DONE — formally accepted by the user on 2026-12-23 against `docs/P5_EXIT_REVIEW_2026-12-23.md` and code SHA `c6553b98ead509a1b13a6c74666d0147915786f8` |
-| P6 | Dynamic multi-Agent collaboration: capability-driven assignment, bounded DAG execution, adaptive follow-up and parent-owned verification | ACTIVE — P6-A Mock-only cross-round Artifact review acceptance test in progress |
+| P6 | Dynamic multi-Agent collaboration: capability-driven assignment, bounded DAG execution, adaptive follow-up and parent-owned verification | ACTIVE — P6-B capability-driven Parent assignment acceptance in progress; P6-C cross-round review/provenance scenario passed its first composed acceptance test |
 | P7 | Long-term Memory governance: source provenance, RAW-RAG, temporal relevance, confidence, correction, decay and project isolation | Not started |
 | P8 | Multi-user and productization: workspace/tenant isolation, permissions, resource coordination, operations and integrations | Not started |
 
@@ -3839,6 +3839,15 @@ P6 is ACTIVE under project-lead ownership. This checkpoint supersedes the propos
 
 The first P6 implementation slice is a Mock Provider-only, test-first App acceptance scenario in PR #126: successful first-round Child Artifact production; Parent read and durable `needs_work` review; a distinct second delegation invocation; second-round Artifact production and Parent acceptance; then SQLite reopen and Parent EventLog replay proving both rounds' ToolCallIDs, Child Job IDs, Artifact refs/digests, review attribution, and chronological tool-result history remain durable.
 
-Code head: `d1a2f403106fe35e5f79a1d3bb82328f01f4f2cc`. Exact-head Standard CI push run `51265501754` was pending at the last observation; exact-head Executor Host Runtime push run `51265501713` was in progress. Two earlier superseded code heads stopped at gofmt-only gates; the formatting differences were corrected in the current source, and no Go tests ran in those failed gates. No validation result is claimed until the current exact-head workflows complete.
+P6-C acceptance code head `d1a2f403106fe35e5f79a1d3bb82328f01f4f2cc` passed exact-head Standard CI run `51265501754` and Executor Host Runtime run `51265501713`: full Go race tests, Vet, formatting, command builds, Browser E2E, six cross-builds, Bubblewrap and Seatbelt all passed. Current P6-B code head `f8ea562f6f7ea4bf81271adc9b1a0eb2f16eece3` is awaiting exact-head Standard CI run `51267388488` and Executor Host Runtime run `51267388587`; no result is claimed yet.
 
 No production behavior, recursive delegation, fixed role router, or cross-invocation DAG edges are introduced by this slice. Real Provider calls remain separately gated. PR #126 and PR #112 remain Draft/Open/unmerged; the default branch is unchanged.
+
+
+### 7.9 P6-B capability assignment checkpoint — 2026-12-23
+
+P6-A baseline contract/scenario inventory is complete. The first P6-C successful review-driven cross-round Artifact/provenance/replay acceptance scenario passed exact-head CI at code SHA `d1a2f403106fe35e5f79a1d3bb82328f01f4f2cc`. Broader P6-C lifecycle recovery remains in progress.
+
+P6-B is now active. PR #126 adds Mock-only acceptance contracts that exercise the Parent's actual `list_agents` call before delegation, capability-description/tool-metadata inspection, selection of the registered Agent whose declared capability matches the task, visibility of an unavailable declared tool, and exact Child tool allowlist enforcement. A separate Runtime test verifies an unregistered Agent is rejected before plan persistence or Child launch. Existing Agent construction tests continue to cover under-allowlisted tools and security-contract mutation.
+
+Current code head `f8ea562f6f7ea4bf81271adc9b1a0eb2f16eece3`; exact-head Standard CI run `51267388488` and Executor Host Runtime run `51267388587` were queued at the last observation. No current-head validation result is claimed until they finish. PR #126 and PR #112 remain Draft/Open/unmerged; the default branch is unchanged.
