@@ -2,10 +2,14 @@ package sqlite
 
 import (
 	"database/sql"
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/thkx/loom/kernel/api"
+	"github.com/thkx/loom/kernel/eventlog"
 )
 
 func TestRecordUsagePersistsOneConsistentTimestampAndEstimateFlag(t *testing.T) {
@@ -172,4 +176,54 @@ func TestJobUsageCostForCompletionReturnsKnownSubtotalWithoutHidingUnknownRows(t
 	if rows != 2 || unknown != 1 {
 		t.Fatalf("usage ledger rows=%d unknown=%d, want 2 and 1", rows, unknown)
 	}
+}
+
+func TestReconcileJobUsageFromEventsIsIdempotentAndPreservesUnknownPricing(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "usage-reconcile.db"))
+	if err != nil { t.Fatal(err) }
+	defer store.Close()
+	if err := store.JobStart("job-reconcile", "task", "", ""); err != nil { t.Fatal(err) }
+	if err := store.SetJobAgent("job-reconcile", "coder"); err != nil { t.Fatal(err) }
+
+	response := api.Response{Model: "unpriced-model", Accounting: &api.UsageAccounting{
+		CallID: "provider-call-1", Route: "default", Model: "unpriced-model",
+		InputTokens: 17, OutputTokens: 9, CostUSD: 0, CostKnown: false, Estimated: true,
+	}}
+	payload, err := json.Marshal(struct {
+		Request api.Request `json:"request"`
+		Response api.Response `json:"response"`
+		Accepted bool `json:"accepted"`
+	}{Request: api.Request{Route: "default"}, Response: response, Accepted: false})
+	if err != nil { t.Fatal(err) }
+	if err := store.AppendEvent(eventlog.Row{ID: "event-1", SessionID: "job-reconcile", Seq: 0,
+		Kind: string(api.EventModelCall), Payload: payload}); err != nil { t.Fatal(err) }
+
+	for i := 0; i < 2; i++ {
+		if _, err := store.ReconcileJobUsageFromEvents("job-reconcile"); err != nil { t.Fatalf("reconcile pass %d: %v", i+1, err) }
+	}
+	var count int
+	var callID, model string
+	var input, output, costKnown, estimated int
+	if err := store.DB.QueryRow(`SELECT COUNT(*), MAX(call_id), MAX(model), MAX(tok_in), MAX(tok_out), MAX(cost_known), MAX(estimated)
+		FROM usage WHERE job='job-reconcile'`).Scan(&count, &callID, &model, &input, &output, &costKnown, &estimated); err != nil { t.Fatal(err) }
+	if count != 1 || callID != "provider-call-1" || model != "unpriced-model" || input != 17 || output != 9 || costKnown != 0 || estimated != 1 {
+		t.Fatalf("recovered usage mismatch: count=%d call_id=%q model=%q input=%d output=%d cost_known=%d estimated=%d", count, callID, model, input, output, costKnown, estimated)
+	}
+	if _, complete, err := store.JobUsageCostForCompletion("job-reconcile"); err != nil || complete {
+		t.Fatalf("unknown pricing was not preserved: complete=%v err=%v", complete, err)
+	}
+}
+
+func TestRecordUsageWithCallIDIsIdempotent(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "usage-call-id.db"))
+	if err != nil { t.Fatal(err) }
+	defer store.Close()
+	for i := 0; i < 2; i++ {
+		if err := store.RecordUsageWithCallID("same-call", "job-1", "coder", "default", "model-a", 5, 2, 0.01, true, false); err != nil {
+			t.Fatalf("record pass %d: %v", i+1, err)
+		}
+	}
+	var count int
+	if err := store.DB.QueryRow("SELECT COUNT(*) FROM usage WHERE call_id='same-call'").Scan(&count); err != nil { t.Fatal(err) }
+	if count != 1 { t.Fatalf("rows for one call ID = %d, want 1", count) }
 }
