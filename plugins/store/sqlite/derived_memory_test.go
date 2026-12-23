@@ -135,3 +135,100 @@ func TestDerivedMemoryInvalidationIsAtomicAndAppendOnly(t *testing.T) {
 		t.Fatalf("erased source content remains in derived memory: %+v", got)
 	}
 }
+
+func TestDerivedMemoryInvalidationSurvivesReopenAndErasure(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "derived-memory-reopen-invalidation.db")
+	now := time.Date(2026, 12, 24, 8, 0, 0, 0, time.UTC)
+
+	store, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.JobStart("job-reopen", "task", "workspace-reopen", "/workspace/reopen"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AppendEvent(eventlog.Row{
+		ID: "event-reopen", SessionID: "job-reopen:session", Seq: 0,
+		Kind: "user", Time: now, Payload: `{"text":"reopen invalidation source"}`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	item := memory.DerivedMemory{
+		ID: "memory-reopen", WorkspaceID: "workspace-reopen",
+		Kind: memory.MemoryKindDecision, Content: "reopen invalidation source",
+		Sources: []memory.MemorySourceRef{{
+			WorkspaceID: "workspace-reopen", Kind: memory.MemorySourceSessionEvent,
+			ID: "event-reopen", ObservedAt: now,
+		}},
+		Revision: 1, Status: memory.DerivedMemoryActive, CreatedAt: now, UpdatedAt: now,
+	}
+	if err := store.SaveDerivedMemory(ctx, item); err != nil {
+		t.Fatal(err)
+	}
+	source := []memory.MemorySourceRef{{
+		WorkspaceID: "workspace-reopen", Kind: memory.MemorySourceSessionEvent, ID: "event-reopen",
+	}}
+	plan, err := store.ApplyDerivedMemorySourceInvalidation(
+		ctx, "workspace-reopen", source, memory.SourceInvalidationUnavailable, now.Add(time.Minute),
+	)
+	if err != nil {
+		t.Fatalf("mark source unavailable: %v", err)
+	}
+	if len(plan.Successors) != 1 || plan.Successors[0].Status != memory.DerivedMemoryProvenanceIncomplete {
+		t.Fatalf("unexpected unavailable successor: %+v", plan)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	store, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.LoadDerivedMemories(ctx, "workspace-reopen")
+	if err != nil {
+		t.Fatalf("load after unavailable-state reopen: %v", err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("expected original and incomplete successor after reopen, got %+v", got)
+	}
+	var incomplete int
+	for _, record := range got {
+		if record.Status == memory.DerivedMemoryProvenanceIncomplete {
+			incomplete++
+			if len(record.SupersedesIDs) != 1 || record.SupersedesIDs[0] != "memory-reopen" {
+				t.Fatalf("incomplete successor lost lineage after reopen: %+v", record)
+			}
+		}
+	}
+	if incomplete != 1 {
+		t.Fatalf("expected one provenance-incomplete successor, got %d: %+v", incomplete, got)
+	}
+
+	erase, err := store.ApplyDerivedMemorySourceInvalidation(
+		ctx, "workspace-reopen", source, memory.SourceInvalidationErase, time.Time{},
+	)
+	if err != nil {
+		t.Fatalf("erase source lineage after reopen: %v", err)
+	}
+	if len(erase.EraseIDs) != 2 {
+		t.Fatalf("erasure closure after reopen should include both revisions: %+v", erase)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	store, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	got, err = store.LoadDerivedMemories(ctx, "workspace-reopen")
+	if err != nil {
+		t.Fatalf("load after erasure reopen: %v", err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("erased derived content reappeared after reopen: %+v", got)
+	}
+}
