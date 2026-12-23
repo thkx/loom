@@ -4,7 +4,7 @@
 > Plan version: 1.0  
 > Last updated: 2026-12-23  
 > Repository: `thkx/loom`  
-> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `8dbd873027374bfca26443286ee78afeb610b3bc` (PR #126; Standard CI and Host Runtime exact-head verification pending; PR remains Draft/Open/unmerged).
+> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `31cd01107687431ec9faf16b415bc1463fd31404` (PR #126; Standard CI and Host Runtime exact-head verification pending; PR remains Draft/Open/unmerged).
 
 This document is the durable engineering roadmap for Loom. It is updated as work is verified. A checked item means its stated evidence and acceptance conditions have been met; implementation, passing CI, review, and product acceptance are tracked separately.
 
@@ -4057,3 +4057,26 @@ PR #112 documentation head `3c4188bc91c324946243ff0d41a15ae951fc8a74` passed Sta
 The 45-minute Seatbelt timeout introduced at `8dbd873027374bfca26443286ee78afeb610b3bc` was judged too permissive: it increased worst-case feedback latency without fixing runner allocation. It is superseded by `31cd01107687431ec9faf16b415bc1463fd31404`: restore the 15-minute job timeout; run Seatbelt on pull_request and explicit workflow_dispatch only; retain Linux Bubblewrap on push and pull_request; keep the 3-minute Seatbelt step and 2-minute Go test bounds. PRs still receive real Seatbelt validation while duplicate push-triggered macOS queueing is removed.
 
 Project execution policy: prioritize end-to-end, user-visible vertical slices; timebox governance and infrastructure work; avoid waiting for low-risk exhaustive checks before continuing independent product work; never claim an unrun security check passed. Each active milestone must state the user capability it delivers and its executable acceptance criteria. P7 is not allowed to become indefinite memory-ranking research: close it on a minimal evidence-backed governance contract, then advance to product-facing delivery.
+
+## P7 lifecycle scope correction — 2026-12-23
+
+The original P7 kickoff over-weighted ranking metadata and did not fully specify memory admission, consolidation, compression, budget control, and selective forgetting. That was an incomplete decomposition of the user's long-term-memory goal. The new lifecycle contract in [P7_MEMORY_LIFECYCLE_DESIGN.md](P7_MEMORY_LIFECYCLE_DESIGN.md) supersedes the narrower P7 sequencing below wherever they conflict.
+
+Current implementation distinction:
+- Existing RAW-RAG is a provenance-preserving evidence archive and lexical retriever, not yet a complete derived-memory lifecycle.
+- Evidence archive, derived memory, and task working context are separate layers with separate retention and budget rules.
+- Raw SessionEvents and Artifact bytes remain authoritative; derived summaries must retain leaf provenance and exact critical values, and must never replace raw evidence.
+- Consolidation is selective, not per-message. Similarity proposes candidates; factual/provenance review decides merge, preserve, supersede, or reject.
+- Context eviction, derived-memory expiry, evidence pruning, user erasure, and external backup deletion are distinct operations.
+- Prompt-token, derived-storage, and raw-evidence budgets are tracked separately. No fixed weights, quotas, or decay half-life are selected without measurement.
+
+Amended P7 sequence:
+1. P7-A — complete governance/lifecycle contract and deterministic acceptance fixtures (ACTIVE).
+2. P7-B — deterministic lifecycle core: typed derived-memory contract, source lineage, exact deduplication, supersession state, budget accounting, and source-deletion invalidation. Production persistence only if tests prove it necessary.
+3. P7-C — selective consolidation/compression with bounded candidate clusters, critical-fact preservation, and drift prevention. Provider-assisted operations remain behind explicit budget/approval; deterministic fake judges cover CI.
+4. P7-D — correction/conflict, retention, and erasure integration across events, Artifacts, workspace purge, exports, and backups.
+5. P7-E — evaluate admission precision, critical retention, compression/fact preservation, provenance, conflict fidelity, retrieval/task utility, drift, erasure correctness, and cost. Ranking calibration is evidence-gated.
+
+Do not start P7-B production persistence until P7-A closes. Keep SQLite/FTS5/RAW-RAG; no vector database, graph store, Redis, memory microservice, or new authoritative raw-memory store is justified. No paid Provider calls are authorized by this documentation update.
+
+Current code baseline is PR #126 SHA `31cd01107687431ec9faf16b415bc1463fd31404`. Current PR #112 documentation updates are on `docs/loom-master-plan`. Both PRs remain Draft/Open/unmerged; `main` is unchanged. Exact-head CI for any new code commit must be checked independently; earlier SHA results are not transferable.
