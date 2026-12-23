@@ -355,6 +355,7 @@ func (r *Router) Do(ctx context.Context, req api.Request) (resp *api.Response, e
 
 	estIn := estimateTokens(req.Messages)
 	var lastErr error
+	var lastRejected *api.Response
 	for _, alias := range chain {
 		spec, ok := t.models[alias]
 		if !ok {
@@ -414,17 +415,19 @@ func (r *Router) Do(ctx context.Context, req api.Request) (resp *api.Response, e
 				r.rememberFeatures(route, alias, pending, x)
 				return resp, nil
 			}
-			// The response is billable but rejected. Never return it as a
-			// successful model result or allow its tool calls to be executed.
+			// The response is billable but rejected. Preserve it alongside the
+			// error so the session loop can durably log its accounting receipt;
+			// callers must still treat any non-nil error as a failed model call.
+			lastRejected = resp
 			resp = nil
 		}
 		commit(0)
 		lastErr = err
 		if ctx.Err() != nil {
-			return nil, context.Cause(ctx)
+			return lastRejected, context.Cause(ctx)
 		}
 	}
-	return nil, fmt.Errorf("all models failed for route %s: %w", route, lastErr)
+	return lastRejected, fmt.Errorf("all models failed for route %s: %w", route, lastErr)
 }
 
 // lastUserContent 取最后一条 user 消息的内容喂给分类器——分类器关心的是"这次要做什么"，
