@@ -864,10 +864,16 @@ func terminalJobStatus(err error) string {
 func (a *App) finishJob(jobID, status string, spent float64, result any, executionErr error) error {
 	// Prefer the durable per-Job usage projection when the backing store supports it.
 	// The Router budget is process-wide and must never be copied into each Job row.
-	if usageStore, ok := a.Store.(interface{ JobUsageCost(string) (float64, error) }); ok {
-		persistedSpent, err := usageStore.JobUsageCost(jobID)
+	if usageStore, ok := a.Store.(interface {
+		JobUsageCostForCompletion(string) (float64, bool, error)
+	}); ok {
+		// Persist the known-cost subtotal even when one or more model calls have
+		// unknown pricing. The usage ledger retains those rows and the execution
+		// view exposes cost_known=false; accounting uncertainty must not strand a
+		// completed Job in the running state.
+		persistedSpent, _, err := usageStore.JobUsageCostForCompletion(jobID)
 		if err != nil {
-			usageErr := fmt.Errorf("sum persisted usage for Job %s: %w", jobID, err)
+			usageErr := fmt.Errorf("summarize persisted usage for Job %s: %w", jobID, err)
 			if executionErr != nil {
 				return errors.Join(executionErr, usageErr)
 			}
