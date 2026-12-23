@@ -102,7 +102,7 @@ func (p *artifactV4Preflight) accept(record artifactV4Envelope, payload io.Reade
 			!validArtifactV4JobStatus(job.Status) ||
 			(job.ExecutionMode != "live" && job.ExecutionMode != "archive") ||
 			math.IsNaN(job.Spent) || math.IsInf(job.Spent, 0) {
-			return fmt.Errorf("job %q has invalid identity, workspace, mode, or spent value", job.ID)
+			return fmt.Errorf("job %q has invalid identity, workspace, status, mode, or spent value", job.ID)
 		}
 		if _, exists := p.jobs[job.ID]; exists {
 			return fmt.Errorf("duplicate job ID %q", job.ID)
