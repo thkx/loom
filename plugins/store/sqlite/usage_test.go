@@ -203,7 +203,7 @@ func TestReconcileJobUsageFromEventsIsIdempotentAndPreservesUnknownPricing(t *te
 		t.Fatal(err)
 	}
 	if err := store.AppendEvent(eventlog.Row{ID: "event-1", SessionID: "job-reconcile", Seq: 0,
-		Kind: string(api.EventModelCall), Payload: payload}); err != nil {
+		Kind: string(api.EventModelCall), Payload: string(payload)}); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 2; i++ {
