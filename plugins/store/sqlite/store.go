@@ -752,17 +752,26 @@ func (s *Store) RecordUsage(job, agent, route, model string, in, out int, cost f
 
 // JobUsageCost returns the sum of successfully persisted model-call costs for one
 // Job. It is an accounting projection, not a durable budget reservation balance.
+// JobUsageCostForCompletion returns the known-cost subtotal and whether every
+// usage row has known pricing. Unknown-priced calls remain visible in the usage
+// ledger; they must not prevent an otherwise completed Job from reaching a
+// terminal lifecycle state, nor be silently represented as part of the subtotal.
+func (s *Store) JobUsageCostForCompletion(job string) (knownCost float64, complete bool, err error) {
+	if err := s.DB.QueryRow(`SELECT COALESCE(SUM(CASE WHEN cost_known=1 THEN cost ELSE 0 END), 0),
+		NOT EXISTS(SELECT 1 FROM usage WHERE job=? AND cost_known=0)
+		FROM usage WHERE job=?`, job, job).Scan(&knownCost, &complete); err != nil {
+		return 0, false, fmt.Errorf("summarize model usage for Job %s: %w", job, err)
+	}
+	return knownCost, complete, nil
+}
+
 func (s *Store) JobUsageCost(job string) (float64, error) {
-	var unknown int
-	if err := s.DB.QueryRow("SELECT COUNT(*) FROM usage WHERE job=? AND cost_known=0", job).Scan(&unknown); err != nil {
-		return 0, fmt.Errorf("check model usage pricing for Job %s: %w", job, err)
+	cost, complete, err := s.JobUsageCostForCompletion(job)
+	if err != nil {
+		return 0, err
 	}
-	if unknown > 0 {
-		return 0, fmt.Errorf("Job %s has %d usage record(s) with unknown model pricing", job, unknown)
-	}
-	var cost float64
-	if err := s.DB.QueryRow("SELECT COALESCE(SUM(cost), 0) FROM usage WHERE job=?", job).Scan(&cost); err != nil {
-		return 0, fmt.Errorf("sum model usage for Job %s: %w", job, err)
+	if !complete {
+		return 0, fmt.Errorf("Job %s has usage record(s) with unknown model pricing", job)
 	}
 	return cost, nil
 }
