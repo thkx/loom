@@ -4,7 +4,7 @@
 > Plan version: 1.0  
 > Last updated: 2026-12-23  
 > Repository: `thkx/loom`  
-> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `c6553b98ead509a1b13a6c74666d0147915786f8` (PR #126; exact-head Standard CI and Executor Host Runtime acceptance passed on both PR and push triggers; Draft/Open/unmerged).
+> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `546e1ea85c74eedaa14e2682d3e1b9bab3601468` (PR #126; exact-head Standard CI and PR-triggered Executor Host Runtime acceptance passed; push-triggered Seatbelt job was cancelled; Draft/Open/unmerged).
 
 This document is the durable engineering roadmap for Loom. It is updated as work is verified. A checked item means its stated evidence and acceptance conditions have been met; implementation, passing CI, review, and product acceptance are tracked separately.
 
@@ -3992,3 +3992,16 @@ Key finding: current mixed retrieval is independent per-source BM25 followed by 
 P7-A source mapping is complete but the phase remains IN_PROGRESS pending a fixed-clock synthetic ranking/evaluation fixture and final metadata/API decision. No production schema/API change, vector infrastructure, paid Provider call, PR merge, or default-branch change is implied.
 
 P7-A now has a test-only fixed-clock temporal-decay contract fixture in PR #126 (`plugins/store/sqlite/memory_ranking_contract_test.go`). It covers missing/future timestamps, exact half-life boundaries, invalid configuration, timestamp immutability and deterministic repeatability. Its 30-day test vector is not a production default; no retrieval behavior or schema has changed.
+
+
+## P7-A exact-head validation checkpoint — 2026-12-23
+
+PR #126 code head `546e1ea85c74eedaa14e2682d3e1b9bab3601468` now has exact-head validation evidence:
+- Standard CI push run `51297731351`: SUCCESS.
+- Standard CI pull-request run `51297740164`: SUCCESS.
+- Executor Host Runtime pull-request run `51297740435`: SUCCESS, including Linux Bubblewrap and macOS Seatbelt.
+- Executor Host Runtime push run `51297731358`: workflow conclusion FAILURE because the Seatbelt job was cancelled; its Linux Bubblewrap job passed. The matching PR-triggered Seatbelt job passed. Do not conflate the cancelled push run with the successful PR-triggered host acceptance.
+
+PR #112 documentation head `de7541257994ea45c8ac7489507d1558160f9ef0` passed exact-head CI run `51297660718` (Go checks, Chromium browser E2E, and six platform cross-builds). This is the pre-checkpoint documentation SHA; the present documentation update will require its own exact-head CI.
+
+The P7 fixed-clock temporal-decay fixture is test-only. Its 30-day half-life is a test vector, not a production default. No production retrieval behavior, schema, or API has changed. P7-A remains IN_PROGRESS pending a final evidence-based decision on whether derived ranking metadata/API changes are justified. PR #126 and PR #112 remain Draft/Open/unmerged; the default branch is unchanged.
