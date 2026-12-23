@@ -37,9 +37,12 @@ func TestChatRejectsIncompleteOrInconsistentFinishReasons(t *testing.T) {
 
 			provider := New(server.URL)
 			provider.Client = server.Client()
-			_, err := provider.Chat(context.Background(), "test-key", "test-model", api.Request{})
+			got, err := provider.Chat(context.Background(), "test-key", "test-model", api.Request{})
 			if err == nil {
 				t.Fatal("Chat() error = nil, want incomplete response error")
+			}
+			if got == nil || !got.Usage.TokenUsageAvailable || got.Usage.Prompt != 10 || got.Usage.Completion != 3 {
+				t.Fatalf("rejected response must preserve billable usage, got %+v", got)
 			}
 			var retryable *keypool.RetryableError
 			if errors.As(err, &retryable) {
