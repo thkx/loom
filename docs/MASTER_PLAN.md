@@ -4080,3 +4080,11 @@ Amended P7 sequence:
 Do not start P7-B production persistence until P7-A closes. Keep SQLite/FTS5/RAW-RAG; no vector database, graph store, Redis, memory microservice, or new authoritative raw-memory store is justified. No paid Provider calls are authorized by this documentation update.
 
 Current code baseline is PR #126 SHA `31cd01107687431ec9faf16b415bc1463fd31404`. Current PR #112 documentation updates are on `docs/loom-master-plan`. Both PRs remain Draft/Open/unmerged; `main` is unchanged. Exact-head CI for any new code commit must be checked independently; earlier SHA results are not transferable.
+
+## P7-A closure and P7-B activation — 2026-12-23
+
+P7-A governance/lifecycle design is CLOSED. The completed contract is documented in [P7_MEMORY_LIFECYCLE_DESIGN.md](P7_MEMORY_LIFECYCLE_DESIGN.md), and the phase decision is recorded in [P7_MEMORY_GOVERNANCE_PLAN.md](P7_MEMORY_GOVERNANCE_PLAN.md). The current evidence/retrieval implementation and the missing derived-memory lifecycle are now explicitly distinguished.
+
+P7-B is ACTIVE. First implementation slice: provider-independent, deterministic lifecycle primitives only — typed derived-memory records, workspace-bound source lineage, exact duplicate consolidation, immutable inputs, and append-only supersession references. No DB persistence, retrieval integration, ranking changes, or model calls until this core and its tests establish the minimum contract.
+
+Exact current code baseline before P7-B implementation: PR #126 SHA `31cd01107687431ec9faf16b415bc1463fd31404`; its Standard CI and Host Runtime push/PR runs all completed SUCCESS. The docs-only PR #112 head is `87dc50315de48f9841b7b3de083e09f9b7cad72d`; its CI run `51337484424` was queued/in progress when checked. No docs CI pass is claimed yet. Both PRs remain Draft/Open/unmerged; `main` is unchanged.
