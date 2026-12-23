@@ -624,12 +624,12 @@ func TestDoMarksReservationUnknownWhenSuccessfulUsageSettlementFails(t *testing.
 }
 
 func TestDoAccountsEstimatedCostAndRetainsUnknownTokenReservationOnRejectedResponse(t *testing.T) {
-	budget := newMemoryTokenBudget(10_000)
+	tokenBudget := newMemoryTokenBudget(10_000)
 	r := newTestRouter(t, func(context.Context, string, string, api.Request) (*api.Response, error) {
 		return &api.Response{Content: "partial response without usage"},
 			errors.New("provider rejected incomplete response")
 	})
-	r.TokenBudgetStore = budget
+	r.TokenBudgetStore = tokenBudget
 	r.TokenBudgetAccount = "provider"
 	r.Budget = budget.New("job", 1, nil)
 	var recorded UsageRecord
@@ -651,7 +651,7 @@ func TestDoAccountsEstimatedCostAndRetainsUnknownTokenReservationOnRejectedRespo
 	if got := r.Budget.Spent(); math.Abs(got-recorded.CostUSD) > 1e-12 {
 		t.Fatalf("USD budget spent = %.12f, want estimated %.12f", got, recorded.CostUSD)
 	}
-	if len(budget.unknown) != 1 || len(budget.settled) != 0 || len(budget.reserved) != 1 {
+	if len(tokenBudget.unknown) != 1 || len(tokenBudget.settled) != 0 || len(tokenBudget.reserved) != 1 {
 		t.Fatalf("ambiguous provider token usage must remain unknown: %+v", budget)
 	}
 }
