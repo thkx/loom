@@ -117,8 +117,8 @@ type UsageAccounting struct {
 	InputTokens  int     `json:"input_tokens"`
 	OutputTokens int     `json:"output_tokens"`
 	CostUSD      float64 `json:"cost_usd"`
-	CostKnown    bool    `json:"cost_known"
-	Estimated    bool    `json:"estimated"
+	CostKnown    bool    `json:"cost_known"`
+	Estimated    bool    `json:"estimated"`
 }
 
 type Response struct {
