@@ -92,6 +92,7 @@ func TestMergeExactDuplicatesDoesNotCountCopiedSourceAsIndependentEvidence(t *te
 	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
 	left := validDerivedMemory("memory-a", "A durable decision", "same-event", now)
 	right := validDerivedMemory("memory-b", "A durable decision", "same-event", now.Add(time.Minute))
+	right.Sources[0].ObservedAt = left.Sources[0].ObservedAt
 	merged, err := MergeExactDuplicates(left, right, "memory-merged", now.Add(2*time.Minute))
 	if err != nil {
 		t.Fatalf("MergeExactDuplicates: %v", err)
