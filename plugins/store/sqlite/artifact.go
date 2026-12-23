@@ -497,7 +497,7 @@ func (s *Store) DeleteWorkspaceArtifacts(ctx context.Context, workspaceID string
 		return ctx.Err()
 	})
 	if err != nil {
-			return 0, 0, err
-		}
+		return 0, 0, err
+	}
 	return refCount, blobCount, nil
 }
