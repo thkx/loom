@@ -427,7 +427,11 @@ func (a *App) logClassificationTrace(ctx context.Context, jobID string, trace *i
 		} else {
 			usage := router.NormalizeUsage(trace.Request.Route, trace.Request, trace.Response, a.Router.Price(trace.Response.Model))
 			usage.CostKnown = a.Router.HasPrice(trace.Response.Model)
-			if err := usageStore.RecordUsageWithCallID(trace.Response.Accounting.CallID, jobID, agent, usage.Route, usage.Model, usage.InputTokens, usage.OutputTokens, usage.CostUSD, usage.CostKnown, usage.Estimated); err != nil {
+			callID := ""
+			if trace.Response.Accounting != nil {
+				callID = trace.Response.Accounting.CallID
+			}
+			if err := usageStore.RecordUsageWithCallID(callID, jobID, agent, usage.Route, usage.Model, usage.InputTokens, usage.OutputTokens, usage.CostUSD, usage.CostKnown, usage.Estimated); err != nil {
 				fmt.Fprintf(os.Stderr, "warning: intent-classifier usage persistence failed (job=%q): %v\n", jobID, err)
 			}
 		}
