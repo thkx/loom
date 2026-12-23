@@ -178,7 +178,6 @@ func TestParentCanReplanAfterFailedChildReport(t *testing.T) {
 	}
 }
 
-
 func TestParentReportsFollowUpChildFailureWithoutClaimingSuccess(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "loom.db")
 	store, err := sqlite.Open(dbPath)
