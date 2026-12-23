@@ -382,7 +382,7 @@ func (r *Router) Do(ctx context.Context, req api.Request) (resp *api.Response, e
 		// or an ordinary provider error.
 		defer commit(0)
 		resp, err := r.callModel(ctx, alias, spec.Name, chat, pool, req)
-		if resp != nil && (err == nil || resp.Usage.TokenUsageAvailable) {
+		if resp != nil {
 			resp.Model = alias
 			record := NormalizeUsage(route, req, *resp, price)
 			record.CostKnown = priceConfigured
