@@ -1,6 +1,6 @@
 # P7 Memory Lifecycle and Compaction Design
 
-Status: DESIGN BASELINE — P7-A, 2026-12-23  
+Status: GOVERNANCE CONTRACT CLOSED — P7-A; implementation active in P7-B, 2026-12-23  
 Scope: current single-user, workspace-scoped Loom memory. This document defines behavior before any production schema or Provider-dependent implementation.
 
 ## 1. Finding: retrieval is not memory governance
@@ -156,10 +156,10 @@ The existing SQLite/FTS5/RAW-RAG foundation remains. Do not add a vector databas
 
 P7 sequencing is amended:
 
-- **P7-A — Governance and lifecycle contract (ACTIVE):** finish the complete contract across admission, evidence, derived memory, compression, conflict/correction, forgetting, budgets, retrieval, and evaluation. No production schema/API change.
-- **P7-B — Deterministic lifecycle core:** implement and test the smallest non-LLM primitives first: typed derived-memory contract, source lineage, exact deduplication, version/supersession state, budget accounting, and invalidation on source deletion. Only add persistence after the tests prove the minimum required shape.
-- **P7-C — Selective consolidation:** add bounded candidate clustering and model-assisted merge/refine behind an explicit policy and budget. Use fake/local deterministic judges in CI; no paid Provider calls without separate approval.
-- **P7-D — Retention and erasure integration:** ensure event pruning, Artifact revoke/delete, workspace purge, export, and backup messaging correctly cover derived data and source lineage.
-- **P7-E — Evaluation and calibration:** measure admission precision, critical retention, compression/fact preservation, provenance, conflict fidelity, retrieval/task utility, drift, and cost. Calibrate retrieval signals only if held-out evidence supports them.
+- **P7-A — Governance and lifecycle contract (CLOSED):** the complete contract across admission, evidence, derived memory, compression, conflict/correction, forgetting, budgets, retrieval, and evaluation is defined and recorded above.
+- **P7-B — Deterministic lifecycle core (ACTIVE):** implement and test typed derived-memory records, source lineage, exact deduplication, append-only version/supersession, budget accounting, and source-deletion invalidation. Add persistence only after deterministic tests establish the minimum shape and deletion boundary.
+- **P7-C — Selective consolidation:** add bounded candidate clustering and model-assisted merge/refine behind explicit admission, provenance, critical-fact, drift, and budget checks. Use deterministic fake/local judges in CI; paid Provider calls require separate approval.
+- **P7-D — Correction, conflict, retention, and erasure integration:** ensure event pruning, Artifact revoke/delete, workspace purge, export, and backup messaging correctly cover derived data and source lineage.
+- **P7-E — Evaluation and calibration:** measure admission precision, critical retention, compression/fact preservation, provenance, conflict fidelity, retrieval/task utility, drift, erasure correctness, and cost. Calibrate retrieval signals only if held-out evidence supports them.
 
-P7-A must close before P7-B production persistence begins. This is a bounded plan: no research-only phase is allowed to continue once the invariants and deterministic acceptance fixtures are sufficient. P8 remains separate.
+P7-A is closed. P7-B remains provider-independent and does not authorize persistent storage, retrieval changes, arbitrary quotas, or model calls before its deterministic acceptance tests establish the minimum safe contract. P8 remains separate.

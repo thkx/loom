@@ -3730,7 +3730,7 @@ The active engineering sequence is:
 | P4 | Reliable execution core, lifecycle, observability and recovery integration | Implemented baseline; final exit review remains part of the bounded phase review |
 | P5 | Autonomous Engineering Workspace: integrated Runtime, Provider routing/usage, budgets, isolated execution, artifacts, durable Jobs and operator visibility | DONE — formally accepted by the user on 2026-12-23 against `docs/P5_EXIT_REVIEW_2026-12-23.md` and code SHA `c6553b98ead509a1b13a6c74666d0147915786f8` |
 | P6 | Dynamic multi-Agent collaboration: capability-driven assignment, bounded DAG execution, adaptive follow-up and parent-owned verification | DONE — bounded Mock-first acceptance completed 2026-12-23; P6-A/B/C/E DONE; P6-D correctly deferred (no demonstrated need for recursive delegation) |
-| P7 | Long-term Memory governance: source provenance, RAW-RAG, temporal relevance, confidence, correction, decay and project isolation | ACTIVE — P7-A governance contract and baseline review in progress |
+| P7 | Long-term Memory governance: source provenance, RAW-RAG, derived-memory lifecycle, compression, correction, erasure and evaluation | ACTIVE — P7-B deterministic derived-memory lifecycle core in progress |
 | P8 | Multi-user and productization: workspace/tenant isolation, permissions, resource coordination, operations and integrations | Not started |
 
 ### 7.1 Current integration baseline
@@ -4071,8 +4071,8 @@ Current implementation distinction:
 - Prompt-token, derived-storage, and raw-evidence budgets are tracked separately. No fixed weights, quotas, or decay half-life are selected without measurement.
 
 Amended P7 sequence:
-1. P7-A — complete governance/lifecycle contract and deterministic acceptance fixtures (ACTIVE).
-2. P7-B — deterministic lifecycle core: typed derived-memory contract, source lineage, exact deduplication, supersession state, budget accounting, and source-deletion invalidation. Production persistence only if tests prove it necessary.
+1. P7-A — governance/lifecycle contract and deterministic acceptance fixtures (DONE).
+2. P7-B — deterministic lifecycle core (ACTIVE): typed derived-memory contract, source lineage, exact deduplication, append-only supersession, storage-budget accounting, and source-deletion invalidation. Production persistence only if tests prove it necessary.
 3. P7-C — selective consolidation/compression with bounded candidate clusters, critical-fact preservation, and drift prevention. Provider-assisted operations remain behind explicit budget/approval; deterministic fake judges cover CI.
 4. P7-D — correction/conflict, retention, and erasure integration across events, Artifacts, workspace purge, exports, and backups.
 5. P7-E — evaluate admission precision, critical retention, compression/fact preservation, provenance, conflict fidelity, retrieval/task utility, drift, erasure correctness, and cost. Ranking calibration is evidence-gated.
@@ -4083,8 +4083,8 @@ Current code baseline is PR #126 SHA `31cd01107687431ec9faf16b415bc1463fd31404`.
 
 ## P7-A closure and P7-B activation — 2026-12-23
 
-P7-A governance/lifecycle design is CLOSED. The completed contract is documented in [P7_MEMORY_LIFECYCLE_DESIGN.md](P7_MEMORY_LIFECYCLE_DESIGN.md), and the phase decision is recorded in [P7_MEMORY_GOVERNANCE_PLAN.md](P7_MEMORY_GOVERNANCE_PLAN.md). The current evidence/retrieval implementation and the missing derived-memory lifecycle are now explicitly distinguished.
+P7-A governance/lifecycle design is CLOSED. The completed contract is documented in [P7_MEMORY_LIFECYCLE_DESIGN.md](P7_MEMORY_LIFECYCLE_DESIGN.md), and the phase decision is recorded in [P7_MEMORY_GOVERNANCE_PLAN.md](P7_MEMORY_GOVERNANCE_PLAN.md). The current evidence/retrieval implementation and the missing derived-memory lifecycle are explicitly distinguished.
 
-P7-B is ACTIVE. First implementation slice: provider-independent, deterministic lifecycle primitives only — typed derived-memory records, workspace-bound source lineage, exact duplicate consolidation, immutable inputs, and append-only supersession references. No DB persistence, retrieval integration, ranking changes, or model calls until this core and its tests establish the minimum contract.
+P7-B is ACTIVE. PR #126 now contains the typed, workspace-bound derived-memory contract, exact duplicate consolidation, immutable inputs, append-only supersession references, and deterministic derived-storage budget accounting. The budget slice measures serialized bytes and record counts, identifies protected records, and reports configured limit pressure without eviction or fabricated prompt-token estimates. It is not yet persisted or connected to retrieval.
 
-Exact current code baseline before P7-B implementation: PR #126 SHA `31cd01107687431ec9faf16b415bc1463fd31404`; its Standard CI and Host Runtime push/PR runs all completed SUCCESS. The docs-only PR #112 head is `87dc50315de48f9841b7b3de083e09f9b7cad72d`; its CI run `51337484424` was queued/in progress when checked. No docs CI pass is claimed yet. Both PRs remain Draft/Open/unmerged; `main` is unchanged.
+Exact code SHA `c89d9c1e8c4e947e2fa04ee5f877614745800dde` passed Standard CI push/PR and Host Runtime PR, including real Linux Bubblewrap and macOS Seatbelt. The latest budget-accounting SHA `f1a1393d93e18c4f0ac2f7c57e0be8c10fdc58ec` has fresh exact-head Standard CI and Host Runtime checks pending. Source-deletion invalidation, persistence, and full P7-B acceptance remain open. PR #126 and PR #112 remain Draft/Open/unmerged; `main` is unchanged.

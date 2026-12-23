@@ -1,7 +1,7 @@
 # P7 — Long-term Memory Governance Plan
 
-> Status: ACTIVE. Current subphase: P7-A (governance contract and baseline review), opened 2026-12-23.
-> Code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `31cd01107687431ec9faf16b415bc1463fd31404` (current branch head at this update; earlier CI results do not validate this SHA) (exact-head Standard CI push and PR runs passed; Linux Bubblewrap passed; macOS Seatbelt retry is queued after the initial jobs were cancelled).
+> Status: ACTIVE. Current subphase: P7-B (deterministic derived-memory lifecycle core), opened 2026-12-23.
+> Code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `f1a1393d93e18c4f0ac2f7c57e0be8c10fdc58ec`; the prior lifecycle-core SHA `c89d9c1e8c4e947e2fa04ee5f877614745800dde` passed exact-head Standard CI and PR Host Runtime (Linux Bubblewrap and macOS Seatbelt). The current budget-accounting SHA has fresh exact-head CI pending; no result is inferred from its predecessor.
 > This plan governs the current single-user/workspace-scoped memory system. Multi-user tenancy remains P8.
 
 ## 1. Objective
@@ -87,35 +87,35 @@ Loom can only erase copies it can locate and control. A purge success must not b
 
 ## 4. P7 subphases
 
-### P7-A — Governance contract and baseline review (IN PROGRESS)
+### P7-A — Governance contract and lifecycle design (DONE)
+
+The complete governance contract is recorded in `P7_MEMORY_LIFECYCLE_DESIGN.md`. Its exit criteria are closed: evidence archive, derived memory, and working context are distinct; admission, consolidation, compression, provenance, conflict, forgetting, budgets, and evaluation boundaries are explicit. No production ranking change or speculative storage engine was justified.
+
+### P7-B — Deterministic derived-memory lifecycle core (ACTIVE)
 
 Deliver:
-- map existing schemas, APIs, source IDs, ranking and deletion paths to the invariants above;
-- document missing metadata and legacy defaults;
-- record exact current ranking behavior and current deterministic test baseline;
-- define a synthetic fixed-clock test fixture and labelled-evaluation protocol;
-- decide whether a production schema/API change is necessary. Prefer no production change if current metadata can support the contract.
+- typed derived-memory records with workspace-bound authoritative source lineage;
+- exact duplicate consolidation that preserves source identity and immutable inputs;
+- append-only supersession relationships;
+- deterministic derived-storage budget measurement in serialized bytes/count, with protected-memory accounting and no implicit eviction;
+- explicit source-deletion invalidation semantics before any persistent integration.
 
 Exit:
-- every invariant maps to existing behavior, a named gap, or an explicit deferral;
-- ranking components and correction semantics are testable and explainable;
-- no private raw corpus or secret source mapping is committed.
+- deterministic tests cover identity, scope, lineage, exactness, immutability, versioning, budget pressure, and invalidation;
+- the smallest durable representation and deletion behavior are justified by tests;
+- no unapproved model calls, arbitrary quotas, or unmeasured ranking signals are introduced.
 
-### P7-B — Minimal evidence metadata and temporal ranking (conditional)
+### P7-C — Selective consolidation and compression
 
-Only proceed if P7-A shows a concrete gap that cannot be addressed by query construction or existing provenance. Add the smallest metadata/projection needed for explicit importance, confidence provenance, and temporal ranking. Preserve rebuild/migration behavior and legacy defaults. Compare baseline and candidate ranking using fixed-clock synthetic tests and labelled data before enabling by default.
+Add bounded candidate clustering and model-assisted merge/refine only behind explicit admission, source-lineage, critical-literal, drift, and budget checks. Recurrence and similarity may generate candidates but cannot authorize deletion or merge by themselves. Use deterministic fake/local judges in CI; paid Provider calls require separate approval.
 
-### P7-C — Correction, conflict, and provenance lifecycle
+### P7-D — Correction, conflict, retention, and erasure integration
 
-Define and implement append-only supersession/retraction/clarification records. Ensure corrected claims do not silently erase original evidence, and that search results can explain why an item was included or suppressed.
+Implement append-only correction/supersession/conflict handling and ensure event pruning, Artifact revoke/delete, workspace purge, export, and backup messaging correctly cover derived data. Distinguish audit retention from user erasure and uncontrolled external copies.
 
-### P7-D — Retention, erasure, and operational controls
+### P7-E — Evaluation and calibration
 
-Unify the operator-facing preview/reporting of all Loom-controlled data classes without pretending external copies are controlled. Require explicit apply for destructive actions, transaction safety, workspace isolation, and recovery/backup guidance.
-
-### P7-E — Labelled retrieval evaluation and calibration
-
-Run the documented local-only labelled evaluation after explicit user approval of a sanitized sample. Report multi-label Precision@k, Recall@k, MRR, hard-negative behavior, empty-result rate, workspace leakage, and ranking explanations. Keep embeddings evidence-gated.
+Measure admission precision, critical retention, compression/fact preservation, provenance coverage, conflict fidelity, retrieval/task utility, drift resistance, erasure correctness, and cost. Run a sanitized private-corpus evaluation only after explicit user approval. Calibrate ranking signals only if held-out evidence supports them.
 
 ## 5. Evaluation and acceptance
 
@@ -302,4 +302,6 @@ Exit evidence:
 - No production schema/API change, private corpus, or paid Provider call is needed to close the design phase.
 - The plan now has bounded implementation phases and a concrete acceptance matrix; further research is not a blocker.
 
-P7-B is now ACTIVE. Its first slice is a deterministic, provider-independent lifecycle core. It will not persist data or change retrieval behavior until source lineage, exact deduplication, and append-only versioning pass tests. Any persistence decision will be made from those test results.
+P7-B is ACTIVE. The first implementation slice in PR #126 adds the typed lifecycle core (`plugins/pack/memory/lifecycle.go`) and deterministic source-lineage/exact-deduplication tests. Exact code SHA `c89d9c1e8c4e947e2fa04ee5f877614745800dde` passed Standard CI push/PR and Host Runtime PR (Linux Bubblewrap and macOS Seatbelt).
+
+The next slice adds `plugins/pack/memory/budget.go` and `budget_test.go`: exact JSON-serialized byte/count accounting, separately measured protected records, workspace and identity validation, and explicit limit-pressure reporting. It does not estimate prompt tokens, select a default quota, evict data, persist records, change retrieval, or call a model. Current exact code SHA is `f1a1393d93e18c4f0ac2f7c57e0be8c10fdc58ec`; its fresh Standard CI and Host Runtime runs are pending. P7-B remains active; source-deletion invalidation and persistent integration are not yet complete.
