@@ -1,7 +1,7 @@
 # P7 — Long-term Memory Governance Plan
 
 > Status: ACTIVE. Current subphase: P7-B (deterministic derived-memory lifecycle core), opened 2026-12-23.
-> Code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `2e181b5559461430fdde23d1dac1c65ee5f6903b`. The preceding implementation head `f3b53fd945380027031d7e6b3254f136f7a72e76` passed push and PR Standard CI, including the full race suite, command builds, six cross-builds, and Chromium E2E; Linux Bubblewrap passed. Its PR macOS Seatbelt job was cancelled before executing steps, so Seatbelt remains unverified for that head. The current head adds a database-reopen lifecycle regression covering unavailable successor persistence, subsequent source erasure, and non-resurrection after a second reopen; exact-head CI is pending.
+> Code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `247de09e28dc5d6edf6f41f6af6ec7448dacf44f`. Preceding code head `2e181b5559461430fdde23d1dac1c65ee5f6903b` passed exact-head Standard CI (push and PR), Linux Bubblewrap, and PR macOS Seatbelt. The current head additionally validates optional `ObservedAt` values against authoritative SessionEvent `ts` and Artifact `captured_at` timestamps; mismatches are rejected and zero timestamps remain optional. New exact-head CI is pending.
 > This plan governs the current single-user/workspace-scoped memory system. Multi-user tenancy remains P8.
 
 ## 1. Objective
@@ -349,3 +349,26 @@ The preceding code head `f3b53fd945380027031d7e6b3254f136f7a72e76` passed Standa
 
 Export/import boundary audit: Memory Export currently excludes `derived_memories` as derived data, and Import has no derived-memory record type. This means derived records are not restored by a Memory Export archive; they also cannot be resurrected by importing an archive produced by the current implementation. This is a deliberate scope gap to resolve before describing export/import as a complete memory portability or erasure workflow. It remains tracked under P7-D, not silently treated as P7-B persistence coverage.
 
+
+
+## P7-B authoritative source timestamp validation — 2026-12-24
+
+PR #126 code commit: `247de09e28dc5d6edf6f41f6af6ec7448dacf44f`.
+
+A final provenance review found that `SaveDerivedMemory` verified that a SessionEvent or Artifact existed in the correct workspace, but did not verify a supplied non-zero `MemorySourceRef.ObservedAt` against the source's immutable timestamp. That allowed a caller to persist a plausible source ID with a fabricated or drifted observation time.
+
+The implementation now:
+- Reads SessionEvent `session_events.ts` together with `session_id`, preserving the existing Job/workspace ownership check.
+- Reads Artifact `artifact_refs.captured_at` within the exact workspace.
+- Compares non-zero `ObservedAt` values at the database's Unix-millisecond precision against the authoritative source timestamp.
+- Rejects mismatches with an explicit provenance error. A zero `ObservedAt` remains allowed because the field is optional and missing provenance must not be fabricated.
+
+The new SQLite regression test creates both source kinds, verifies that deliberately incorrect timestamps are rejected without persisting a derived row, then verifies that the authoritative timestamps are accepted for both source kinds. No ranking, schema, API, admission, or model behavior changes.
+
+The immediately preceding code head `2e181b5559461430fdde23d1dac1c65ee5f6903b` completed:
+- Standard CI push run `51461739414`: SUCCESS.
+- Standard CI PR run `51461744292`: SUCCESS, including Go race tests, browser E2E, cross-builds, and merge-tree audit.
+- Host Runtime push run `51461739409`: Linux Bubblewrap SUCCESS; Seatbelt skipped by push workflow design.
+- Host Runtime PR run `51461744344`: Linux Bubblewrap and macOS Seatbelt SUCCESS.
+
+The new timestamp-validation commit requires its own exact-head Standard CI and PR Host Runtime evidence. P7-B remains ACTIVE until that evidence and the bounded final lifecycle review are complete. Export/import of derived memories remains a P7-D scope gap.
