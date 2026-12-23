@@ -142,3 +142,74 @@ P6 must not begin until all are true:
 - [ ] The user explicitly authorizes P6 implementation to start.
 
 Until then, PR #126 remains Draft/Open/unmerged and the current mainline remains unchanged.
+
+
+## 8. Concrete mock-based scenario proposals
+
+The following are proposed acceptance scenarios for P6-A. They are deliberately expressed as testable behaviors, not claims that the current test suite already proves them. Before implementation, map each assertion to existing tests and add only demonstrated gaps.
+
+### Scenario A — Independent parallel work
+
+**Goal:** one root request contains two independent deliverables that can safely be handled by separate registered capabilities.
+
+**Example:** review an API contract and independently review the corresponding UI interaction contract. The tasks share a root goal but have no dependency edge between them.
+
+**Acceptance assertions:**
+- The parent discovers eligible registered Agents from capability descriptions rather than fixed role-name logic.
+- The parent creates one delegation invocation with two independent tasks.
+- The scheduler runs both within the configured concurrency bound.
+- Each child uses only its own registered tool allowlist and isolated Job workspace.
+- The parent receives attributable reports, checks both deliverables, and returns one consolidated result.
+- A child failure is visible and does not get silently reported as success.
+
+**Failure injections:** one child fails; one child is cancelled; a child attempts an unavailable tool; parent cancellation occurs while children are active.
+
+### Scenario B — Dependency chain
+
+**Goal:** represent a genuine dependency without inventing dependencies between unrelated tasks.
+
+**Example:** inspect a schema/API contract first, implement against the accepted contract second, then run focused tests third.
+
+**Acceptance assertions:**
+- The delegation plan expresses explicit predecessor relationships.
+- A dependent task does not start before its prerequisite is complete and its result is available.
+- Independent ready tasks may still execute concurrently when the concurrency budget permits.
+- Child reports and artifacts remain linked to their task and invocation.
+- The parent verifies the final output against the root acceptance criteria, not merely child completion.
+
+**Failure injections:** prerequisite fails; prerequisite report is incomplete; downstream task is cancelled; process restarts with a mixture of completed and pending children.
+
+### Scenario C — Adaptive follow-up round
+
+**Goal:** prove that the parent can change the plan based on evidence from a completed delegation round.
+
+**Example:** first round produces an implementation and review; the review identifies a missing edge case; the parent delegates a targeted correction and regression test in a second invocation.
+
+**Acceptance assertions:**
+- The parent reads and attributes first-round reports before creating the follow-up.
+- The follow-up is a new durable delegation invocation with its own ToolCallID and DAG.
+- The parent event timeline preserves the order and causal explanation between rounds.
+- The system does not fabricate cross-invocation DAG edges.
+- First-round results remain inspectable and are not overwritten by the follow-up.
+- Final acceptance is owned by the parent and reflects both rounds.
+
+**Failure injections:** follow-up creation is retried; parent restarts between rounds; one follow-up child fails; the parent rejects an inadequate child artifact.
+
+### Shared measurement and evidence
+
+For each scenario, record:
+- root Job outcome and whether it satisfies the stated acceptance criteria;
+- selected Agent definitions and why their declared capabilities matched;
+- task DAG and observed execution order/concurrency;
+- child Job identities, reports, artifacts, and tool-authorization outcomes;
+- parent interventions and number of delegation rounds;
+- cancellation, retry, and recovery outcomes;
+- deterministic mock Provider token/cost counters where available.
+
+Do not set a universal latency or quality threshold until a stable baseline is measured. Correctness, authority boundaries, durable attribution, and honest partial-failure reporting are hard gates.
+
+### Test ownership and implementation discipline
+
+P6-A should first map these scenarios to existing unit/integration/browser/host-runtime tests. If the current implementation already satisfies a scenario, preserve it as a regression contract rather than rewriting it. Any missing behavior must be demonstrated by a failing test on the selected integration SHA before a production change is proposed.
+
+No real Provider is required for these scenarios. Mock-based acceptance is the default; external Provider validation remains a separately approved, budgeted activity.
