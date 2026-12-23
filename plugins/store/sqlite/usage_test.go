@@ -184,6 +184,7 @@ func TestReconcileJobUsageFromEventsIsIdempotentAndPreservesUnknownPricing(t *te
 		t.Fatal(err)
 	}
 	defer store.Close()
+	store.DB.SetMaxOpenConns(1) // catch nested-query connection-pool deadlocks
 	if err := store.JobStart("job-reconcile", "task", "", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -232,6 +233,7 @@ func TestReconcileJobUsageFromDAGStepEventsPreservesStepAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
+	store.DB.SetMaxOpenConns(1) // catch nested-query connection-pool deadlocks
 	if err := store.JobStart("job-dag", "task", "", ""); err != nil {
 		t.Fatal(err)
 	}
