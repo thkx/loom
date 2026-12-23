@@ -31,7 +31,7 @@ func TestFinishJobCompletesWithUnknownUsagePricingAndExposesIncompleteCost(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status != "done" || string(result) != "`completed output`" {
+	if status != "done" || string(result) != "\"completed output\"" {
 		t.Fatalf("terminal result status=%q result=%s, want done and completed output", status, result)
 	}
 	job, found, err := store.ExecutionJob(context.Background(), "job-1")
@@ -73,7 +73,7 @@ func TestFinishChildCompletesWithUnknownUsagePricingAndExposesIncompleteCost(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status != "done" || string(result) != "`child output`" {
+	if status != "done" || string(result) != "\"child output\"" {
 		t.Fatalf("child terminal result status=%q result=%s, want done and child output", status, result)
 	}
 	job, found, err := store.ExecutionJob(context.Background(), "child-1")
