@@ -3729,16 +3729,16 @@ The active engineering sequence is:
 | P3 | Workspace isolation, execution security and host sandbox contracts | Implemented baseline; exact-host acceptance evidence is recorded on the current candidate |
 | P4 | Reliable execution core, lifecycle, observability and recovery integration | Implemented baseline; final exit review remains part of the bounded phase review |
 | P5 | Autonomous Engineering Workspace: integrated Runtime, Provider routing/usage, budgets, isolated execution, artifacts, durable Jobs and operator visibility | DONE — formally accepted by the user on 2026-12-23 against `docs/P5_EXIT_REVIEW_2026-12-23.md` and code SHA `c6553b98ead509a1b13a6c74666d0147915786f8` |
-| P6 | Dynamic multi-Agent collaboration: capability-driven assignment, bounded DAG execution, adaptive follow-up and parent-owned verification | ACTIVE — P6-A/B/C DONE; P6-E end-to-end acceptance in progress; P6-D deferred unless evidence requires hierarchy |
+| P6 | Dynamic multi-Agent collaboration: capability-driven assignment, bounded DAG execution, adaptive follow-up and parent-owned verification | DONE — bounded Mock-first acceptance completed 2026-12-23; P6-A/B/C/E DONE; P6-D correctly deferred (no demonstrated need for recursive delegation) |
 | P7 | Long-term Memory governance: source provenance, RAW-RAG, temporal relevance, confidence, correction, decay and project isolation | Not started |
 | P8 | Multi-user and productization: workspace/tenant isolation, permissions, resource coordination, operations and integrations | Not started |
 
 ### 7.1 Current integration baseline
 
 - Main code candidate: PR #126, branch `integration/runtime-artifact-v1-stack`.
-- Exact code head recorded for this checkpoint: `c6553b98ead509a1b13a6c74666d0147915786f8`.
+- Current exact code head: `c756433e457ff0ce34f666b99a57a5e99df4efd2`.
 - PR #126 remains Draft/Open/unmerged; its base is `test/executor-host-runtime-acceptance`.
-- Exact-head Standard CI and Executor Host Runtime acceptance passed on both PR and push triggers (run IDs 51252323890, 51252323903, 51252319913, 51252319932).
+- Exact-head Standard CI run `51286667997` and Executor Host Runtime run `51286668039` both completed SUCCESS on `c756433e`; the former includes formatting, Vet, full race-enabled Go tests, command builds, Chromium Browser E2E and six platform cross-builds; the latter includes Linux Bubblewrap and macOS Seatbelt.
 - PR #112 is the documentation review branch only; it remains Draft/Open/unmerged. Its changes do not alter the code integration baseline.
 - No default-branch change is authorized by this checkpoint.
 
@@ -3924,3 +3924,19 @@ The P6 end-to-end acceptance matrix is now recorded in `docs/P6_MULTI_AGENT_COLL
 The real Chromium browser suite is not merely onboarding smoke coverage: `tests/browser/first-run.spec.js` also tests dynamic Parent→Child delegation with a dependent task and Child Artifact capture → Parent read/accept → HTTP download, including exact downloaded bytes and filename. Browser-driven multi-round crash recovery is not claimed; that is covered by App/SQLite recovery acceptance tests.
 
 The matrix is based on PR #126 exact code SHA `c756433e457ff0ce34f666b99a57a5e99df4efd2`, whose Standard CI run `51286667997` and Executor Host Runtime run `51286668039` both passed. P6-E remains ACTIVE pending final source-level review and phase exit decision. Current evidence demonstrates no justified additional production change; avoid duplicating tests. No live external Provider quality or reasoning-quality claim is made.
+
+
+## P6 exit checkpoint — 2026-12-23
+
+P6 (Dynamic Multi-Agent Collaboration) is DONE for its bounded objective. Final source-level review confirmed that the P6-E acceptance matrix maps to real tests present on PR #126 exact code head `c756433e457ff0ce34f666b99a57a5e99df4efd2`:
+
+- Capability-driven assignment and authority: `TestParentSelectsRegisteredAgentFromCapabilityCatalog` checks the Parent's actual capability-catalog call, matching registered capability metadata, unavailable-tool visibility, and the Child's exact tool allowlist; `TestRuntimeRejectsUnknownAgentBeforePersistenceOrLaunch` independently enforces registration.
+- Parallel work and Parent integration: `TestRunTaskCompletesParentDelegationChildAndIntegrationLoop` forces two Child model calls to overlap, checks both reports at the Parent, and verifies shared TraceID correlation after SQLite reopen.
+- DAG correctness: Runtime tests cover successful dependency ordering within the concurrency budget, dependency blocking after failure, and cancellation/recovery boundaries; graph tests cover cycle rejection.
+- Parent-owned Artifact review/publication: App-level tests cover Child capture, Parent read/review/accept; Chromium browser E2E checks the published download's HTTP status, filename, content length, and exact bytes.
+- Adaptive rounds and durability: `TestParentReviewsArtifactAndDelegatesTargetedSecondRound` covers `needs_work`, targeted follow-up, accepted second-round Artifact, SQLite reconstruction, durable review provenance, distinct Child Job IDs and Artifact digests, and ordered EventLog replay.
+- Honest failure and privacy: follow-up failure is reported as incomplete/unverified with separately durable reports; execution-view tests cover missing-child semantics, event ordering, malformed review evidence, and exclusion of private reconciliation details.
+
+Exact-head validation remains Standard CI `51286667997` SUCCESS and Executor Host Runtime `51286668039` SUCCESS on the same code SHA. PR #112 documentation commit `0b36391b70a3475b8d932a0c4cd31b445b03a29f` passed its own exact-head CI run `51293001434` SUCCESS. Both PRs remain Draft/Open/unmerged; `main` is unchanged.
+
+Acceptance boundary: this closes deterministic, Mock-first engineering acceptance. It does not claim general live-model assignment/reasoning quality, real external Provider quality/latency/cost, or customer/device acceptance. P6-D remains deferred because no scenario justified recursive delegation. P7 is the next canonical phase, not yet started. No paid Provider calls, merges, or default-branch changes were made.
