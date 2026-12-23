@@ -106,11 +106,11 @@ func TestMergeExactDuplicatesRejectsUnsafeMerges(t *testing.T) {
 	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
 	base := validDerivedMemory("memory-a", "exact statement", "event-a", now)
 	tests := []struct {
-		name      string
-		left      DerivedMemory
-		right     DerivedMemory
-		mergedID  string
-		mergedAt  time.Time
+		name     string
+		left     DerivedMemory
+		right    DerivedMemory
+		mergedID string
+		mergedAt time.Time
 	}{
 		{name: "different workspace", left: base, right: func() DerivedMemory {
 			m := validDerivedMemory("memory-b", base.Content, "event-b", now)
