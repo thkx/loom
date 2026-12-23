@@ -1223,7 +1223,7 @@ func (a *App) dagFor(jobID string) (*dag.DAG, bool) {
 }
 
 func (a *App) sessionSpent() float64 {
-	if a.Router.Budget == nil {
+	if a.Router == nil || a.Router.Budget == nil {
 		return 0
 	}
 	return a.Router.Budget.Spent()
