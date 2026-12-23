@@ -415,7 +415,7 @@ func (a *App) logClassificationTrace(ctx context.Context, jobID string, trace *i
 	// Its successful exchange is retained in ClassificationTrace and accounted
 	// here, only after the Job's Agent identity is durably available.
 	usageStore, recordsUsage := a.Store.(interface {
-		RecordUsage(string, string, string, string, int, int, float64, bool, bool) error
+		RecordUsageWithCallID(string, string, string, string, string, int, int, float64, bool, bool) error
 	})
 	agentStore, resolvesAgent := a.Store.(interface {
 		JobAgent(string) (string, error)
@@ -427,7 +427,7 @@ func (a *App) logClassificationTrace(ctx context.Context, jobID string, trace *i
 		} else {
 			usage := router.NormalizeUsage(trace.Request.Route, trace.Request, trace.Response, a.Router.Price(trace.Response.Model))
 			usage.CostKnown = a.Router.HasPrice(trace.Response.Model)
-			if err := usageStore.RecordUsage(jobID, agent, usage.Route, usage.Model, usage.InputTokens, usage.OutputTokens, usage.CostUSD, usage.CostKnown, usage.Estimated); err != nil {
+			if err := usageStore.RecordUsageWithCallID(trace.Response.Accounting.CallID, jobID, agent, usage.Route, usage.Model, usage.InputTokens, usage.OutputTokens, usage.CostUSD, usage.CostKnown, usage.Estimated); err != nil {
 				fmt.Fprintf(os.Stderr, "warning: intent-classifier usage persistence failed (job=%q): %v\n", jobID, err)
 			}
 		}
