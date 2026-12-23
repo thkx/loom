@@ -253,14 +253,14 @@ func TestParentReviewsArtifactAndDelegatesTargetedSecondRound(t *testing.T) {
 						Content string `json:"content"`
 					}
 					if err := json.Unmarshal(raw, &input); err != nil {
-				return "", err
-			}
+						return "", err
+					}
 					if filepath.Base(input.Path) != input.Path || input.Path == "." || input.Path == ".." {
 						return "", fmt.Errorf("write path must be a plain filename")
 					}
 					if err := os.WriteFile(filepath.Join(childRoot, input.Path), []byte(input.Content), 0o600); err != nil {
-				return "", err
-			}
+						return "", err
+					}
 					return "written", nil
 				},
 			}
@@ -272,15 +272,15 @@ func TestParentReviewsArtifactAndDelegatesTargetedSecondRound(t *testing.T) {
 						Path string `json:"path"`
 					}
 					if err := json.Unmarshal(raw, &input); err != nil {
-				return "", err
-			}
+						return "", err
+					}
 					ref, err := store.CaptureArtifactFromWorkspace(toolCtx, childRoot, sqlite.ArtifactCapture{
 						WorkspaceID: workspaceID, RefID: "artifact-" + childJobID, JobID: childJobID,
 						SourcePath: input.Path, FileName: filepath.Base(input.Path), MaxBytes: 1024,
 					})
 					if err != nil {
-				return "", err
-			}
+						return "", err
+					}
 					encoded, err := json.Marshal(ref)
 					return string(encoded), err
 				},
