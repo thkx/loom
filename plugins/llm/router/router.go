@@ -382,7 +382,7 @@ func (r *Router) Do(ctx context.Context, req api.Request) (resp *api.Response, e
 		// or an ordinary provider error.
 		defer commit(0)
 		resp, err := r.callModel(ctx, alias, spec.Name, chat, pool, req)
-		if err == nil {
+		if resp != nil && (err == nil || resp.Usage.TokenUsageAvailable) {
 			resp.Model = alias
 			record := NormalizeUsage(route, req, *resp, price)
 			record.CostKnown = priceConfigured
@@ -398,14 +398,14 @@ func (r *Router) Do(ctx context.Context, req api.Request) (resp *api.Response, e
 					}
 				}
 			}
-			// 记下这次用的特征（和待回填的决策日志，如果写了的话），供之后（可能在另一个
-			// ctx 里）调用的 Feedback 使用——见 Router.fc 的说明。记的是"实际成功调用的
-			// 模型"，不是链里第一个候选，这样 Feedback(route, alias, ...) 查表时 key
-			// 总能对上。如果链上第一个模型失败、实际成功的是后备模型
-			// （alias != pending.Action），ValidateLogs 会在离线评估时把这条记录丢弃
-			// （Executed != Action），而不是悄悄按错的归因保留。
-			r.rememberFeatures(route, alias, pending, x)
-			return resp, nil
+			if err == nil {
+				// Remember only accepted responses for later policy feedback.
+				r.rememberFeatures(route, alias, pending, x)
+				return resp, nil
+			}
+			// The response is billable but rejected. Never return it as a
+			// successful model result or allow its tool calls to be executed.
+			resp = nil
 		}
 		commit(0)
 		lastErr = err
@@ -485,12 +485,9 @@ func (r *Router) callModel(ctx context.Context, alias, model string, chat ChatFu
 			pool.Report(key, nil)
 		}
 		if reservationID != "" {
-			if err != nil {
-				// ChatFunc does not expose whether bytes reached the provider.
-				// Conservatively retain the entire reservation on every error.
-				// The caller context may already be cancelled (including when the
-				// provider returns ctx.Err after an in-flight request). Accounting
-				// must still persist the unknown outcome so it can be reconciled.
+			if err != nil && (resp == nil || !resp.Usage.TokenUsageAvailable) {
+				// An error without trustworthy response usage remains ambiguous.
+				// Retain the reservation rather than pretending the call was free.
 				if settleErr := markTokenReservationUnknown(ctx, r.TokenBudgetStore, reservationID); settleErr != nil {
 					return nil, fmt.Errorf("provider attempt failed (%v); mark token reservation unknown: %w", err, settleErr)
 				}
@@ -524,6 +521,11 @@ func (r *Router) callModel(ctx context.Context, alias, model string, chat ChatFu
 
 		if err == nil {
 			return resp, nil
+		}
+		if resp != nil {
+			// A provider supplied a billable but semantically rejected response.
+			// Do not retry it: the request was completed and may already be charged.
+			return resp, err
 		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
