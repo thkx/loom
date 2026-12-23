@@ -161,7 +161,7 @@ func TestParentReviewsArtifactAndDelegatesTargetedSecondRound(t *testing.T) {
 						return &api.Response{Model: model, ToolCalls: []api.ToolCall{
 							toolCall("delegate-round-two", "delegate_tasks", json.RawMessage(planArgs("second-round: add retry validation to the baseline"))),
 						}}, nil
-				case 6:
+					case 6:
 						var err error
 						secondRef, err = reportArtifactRef(req)
 						if err != nil {
