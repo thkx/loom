@@ -188,6 +188,10 @@ func TestParentSelectsRegisteredAgentFromCapabilityCatalog(t *testing.T) {
 					}
 				case "researcher-model":
 					researcherCalls++
+					if len(req.Messages) == 0 || req.Messages[0].Role != "system" ||
+						strings.Contains(req.Messages[0].Content, "Parent responsibilities:") {
+						return nil, fmt.Errorf("Child received the Parent-only orchestration policy")
+					}
 					if len(req.Tools) != 1 || req.Tools[0].Function.Name != "search_docs" {
 						return nil, fmt.Errorf("docs_researcher received tools outside its allowlist: %+v", req.Tools)
 					}
