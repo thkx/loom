@@ -1,6 +1,6 @@
 # P5 Exit Review — 2026-12-23
 
-> Status: EXIT CANDIDATE — pending explicit user review and acceptance  
+> Status: ACCEPTED — user formally accepted on 2026-12-23  
 > Code baseline: PR #126, `integration/runtime-artifact-v1-stack`  
 > Exact code SHA: `c6553b98ead509a1b13a6c74666d0147915786f8`  
 > PR: #126 — Draft / Open / unmerged  
@@ -65,7 +65,7 @@ No blocking data-integrity or accounting defect was identified in this focused r
 
 The project lead recommends accepting P5 as complete against the bounded scope and evidence above, with the listed limitations tracked as explicit follow-up items.
 
-**Decision: pending user review.** Until the user accepts this exit review, P5 remains an exit candidate. P6 implementation remains blocked by the P6 entry checklist and requires separate explicit authorization.
+**Decision: ACCEPTED by the user on 2026-12-23.** P5 is formally complete against the bounded objective and evidence in this review. The explicit limitations above remain tracked. P6 implementation remains blocked until its proposal is reviewed and the user separately authorizes implementation.
 
 PR #126 remains Draft/Open/unmerged. The default branch is unchanged.
 
