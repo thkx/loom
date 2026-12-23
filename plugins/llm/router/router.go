@@ -243,6 +243,10 @@ func (r *Router) Apply(c Config) error {
 		t.models[k] = v
 	}
 	for k, v := range c.Prices {
+		if math.IsNaN(v.In) || math.IsInf(v.In, 0) || v.In < 0 ||
+			math.IsNaN(v.Out) || math.IsInf(v.Out, 0) || v.Out < 0 {
+			return fmt.Errorf("model %q has invalid token price: input and output prices must be finite and non-negative", k)
+		}
 		t.prices[k] = v
 	}
 	for k, v := range c.Routes {
