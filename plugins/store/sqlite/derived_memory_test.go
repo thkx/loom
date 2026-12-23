@@ -300,7 +300,6 @@ func TestDerivedMemoryInvalidationSurvivesReopenAndErasure(t *testing.T) {
 	}
 }
 
-
 func TestSaveDerivedMemoryExtendsOnlyCurrentLineageHeads(t *testing.T) {
 	ctx := context.Background()
 	store, err := Open(filepath.Join(t.TempDir(), "derived-memory-lineage.db"))
