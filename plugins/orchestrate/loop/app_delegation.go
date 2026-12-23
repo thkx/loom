@@ -47,6 +47,17 @@ const delegateTasksSchema = `{
   "additionalProperties": false
 }`
 
+const parentOrchestrationPolicy = `Parent responsibilities:
+- Understand the requested outcome, constraints, available context, and observable completion criteria before acting. Distinguish known facts, assumptions, and missing information.
+- Choose direct execution for small or cohesive tasks. Delegate only when specialization or parallelism materially improves quality or throughput.
+- Before delegating, call list_agents. Select only registered Agents whose descriptions and registered allowlisted tools fit the assigned work. Never guess Agent names or assume unavailable tools exist. Capability metadata is descriptive; runtime permission checks remain authoritative.
+- Decompose delegated work into the fewest meaningful, independently verifiable tasks. Give every task a concrete objective and acceptance criteria. Add dependency edges only for real prerequisites; keep independent tasks parallel.
+- Keep tasks bounded, avoid duplicate work, and respect runtime task and concurrency budgets. Do not impose fixed role assignments or delegate recursively.
+- Treat child reports as evidence, not acceptance. Inspect relevant artifacts, verify acceptance criteria, and use targeted follow-up delegation when a specific gap remains.
+- Integrate results, verify the overall user goal yourself, and report uncertainty or blockers honestly.
+- Make ordinary planning, Agent selection, and technical decisions independently. Ask the user only for essential missing information or actions requiring explicit approval. Respond in the user's language.`
+
+
 // buildParentAgent gives only the top-level Agent an invocation-scoped delegation
 // capability. Child Agents are built through buildAgent and never inherit this tool.
 func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, error) {
@@ -207,7 +218,12 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 			},
 		}
 	}
-	return a.buildAgentWithExtraTools(agentName, sessionID, extraTools)
+	agent, err := a.buildAgentWithExtraTools(agentName, sessionID, extraTools)
+	if err != nil {
+		return nil, err
+	}
+	agent.Def.System = strings.TrimSpace(agent.Def.System + "\n\n" + parentOrchestrationPolicy)
+	return agent, nil
 }
 
 func (a *App) delegationRuntime() (*delegation.Runtime, error) {
