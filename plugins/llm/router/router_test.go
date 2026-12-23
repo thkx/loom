@@ -67,7 +67,7 @@ func TestApplyRejectsInvalidModelPrices(t *testing.T) {
 				Providers: map[string]ChatFunc{"p": func(context.Context, string, string, api.Request) (*api.Response, error) {
 					return &api.Response{Content: "unused"}, nil
 				}},
-				Keys: map[string][]keypool.KeyEntry{"p": {{ID: "k1", Value: "key-1"}}},
+				Keys:   map[string][]keypool.KeyEntry{"p": {{ID: "k1", Value: "key-1"}}},
 				Models: map[string]ModelSpec{"m1": {Provider: "p", Name: "model-1"}},
 				Prices: map[string]Price{"m1": tc.price},
 				Routes: map[string][]string{"default": {"m1"}},
