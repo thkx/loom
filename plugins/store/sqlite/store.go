@@ -767,16 +767,28 @@ func (s *Store) RecordUsageWithCallID(callID, job, agent, route, model string, i
 	if err != nil {
 		return fmt.Errorf("record model usage: %w", err)
 	}
+	if callID != "" {
+		var storedJob, storedAgent, storedRoute, storedModel string
+		var storedIn, storedOut int
+		var storedCost float64
+		var storedKnown, storedEstimated int
+		if err := s.DB.QueryRow(`SELECT job,agent,route,model,tok_in,tok_out,cost,cost_known,estimated
+			FROM usage WHERE call_id=?`, callID).Scan(&storedJob, &storedAgent, &storedRoute, &storedModel, &storedIn, &storedOut, &storedCost, &storedKnown, &storedEstimated); err != nil {
+			return fmt.Errorf("verify model usage call %s: %w", callID, err)
+		}
+		wantKnown, wantEstimated := 0, 0
+		if costKnown { wantKnown = 1 }
+		if estimated { wantEstimated = 1 }
+		if storedJob != job || storedAgent != agent || storedRoute != route || storedModel != model || storedIn != in || storedOut != out || storedCost != cost || storedKnown != wantKnown || storedEstimated != wantEstimated {
+			return fmt.Errorf("conflicting usage payload for provider call %s", callID)
+		}
+	}
 	return nil
 }
 
 // ReconcileJobUsageFromEvents repairs missing Usage rows from durable model-call
 // events. The call-ID unique index makes repeated and partially completed passes safe.
 func (s *Store) ReconcileJobUsageFromEvents(job string) (int, error) {
-	agent, err := s.JobAgent(job)
-	if err != nil {
-		return 0, fmt.Errorf("resolve Agent for usage reconciliation Job %s: %w", job, err)
-	}
 	rows, err := s.DB.Query(`SELECT payload FROM session_events WHERE session_id=? AND kind=? ORDER BY seq`, job, string(api.EventModelCall))
 	if err != nil {
 		return 0, fmt.Errorf("load model-call events for usage reconciliation: %w", err)
@@ -793,6 +805,13 @@ func (s *Store) ReconcileJobUsageFromEvents(job string) (int, error) {
 	}
 	if err := rows.Err(); err != nil { rows.Close(); return 0, err }
 	if err := rows.Close(); err != nil { return 0, err }
+	if len(recovered) == 0 {
+		return 0, nil
+	}
+	agent, err := s.JobAgent(job)
+	if err != nil {
+		return 0, fmt.Errorf("resolve Agent for usage reconciliation Job %s: %w", job, err)
+	}
 	reconciled := 0
 	for _, usage := range recovered {
 		if err := s.RecordUsageWithCallID(usage.CallID, job, agent, usage.Route, usage.Model, usage.InputTokens, usage.OutputTokens, usage.CostUSD, usage.CostKnown, usage.Estimated); err != nil {
