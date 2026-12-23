@@ -108,7 +108,21 @@ type Usage struct {
 	ReasoningUsageAvailable bool
 }
 
+// UsageAccounting is the immutable billing projection attached to a provider response.
+// It lets the durable session event recover a Usage row if the observer write was lost.
+type UsageAccounting struct {
+	CallID       string  `json:"call_id"`
+	Route        string  `json:"route"`
+	Model        string  `json:"model"`
+	InputTokens  int     `json:"input_tokens"`
+	OutputTokens int     `json:"output_tokens"`
+	CostUSD      float64 `json:"cost_usd"`
+	CostKnown    bool    `json:"cost_known"
+	Estimated    bool    `json:"estimated"
+}
+
 type Response struct {
+	Accounting *UsageAccounting
 	Content      string
 	ToolCalls    []ToolCall
 	FinishReason string
