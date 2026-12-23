@@ -1,0 +1,144 @@
+# P6 Proposal — Dynamic Multi-Agent Collaboration
+
+> Status: PROPOSAL ONLY — not approved for implementation  
+> Date: 2026-12-23  
+> Integration baseline: PR #126, `integration/runtime-artifact-v1-stack` @ `c6553b98ead509a1b13a6c74666d0147915786f8`  
+> Related contracts: `MULTI_AGENT_RUNTIME_V1.md`, `DYNAMIC_ORCHESTRATION.md`
+
+This document is a review artifact. It does not start P6, change PR #126, or authorize new runtime behavior. P6 starts only after the user and project lead review and approve its goal, boundaries, slices, and acceptance gates.
+
+## 1. Proposed objective
+
+Enable Loom to coordinate multiple specialized Agents dynamically around one user goal: select capabilities based on the work, decompose and sequence tasks, run independent work safely in parallel, adapt after receiving results, and have one accountable parent verify the final outcome.
+
+The system should not require a fixed roster such as Backend/Frontend/UI/Test/Product. Those are examples of possible capabilities, not mandatory built-in roles. Agent selection must be based on registered capability descriptions, tool allowlists, task requirements, and execution constraints.
+
+## 2. Evidence: what already exists on the current candidate
+
+The current PR #126 candidate already implements a substantial single-parent, single-level collaboration loop:
+
+- The top-level Agent remains responsible for understanding the goal and deciding whether to delegate.
+- Invocation-scoped `list_agents` exposes registered Agent descriptions and allowlisted tool metadata.
+- Invocation-scoped `delegate_tasks` accepts a dynamic task plan; task count is bounded by runtime safety budgets rather than a fixed product roster.
+- Each delegation invocation is durably identified by parent Job ID + model ToolCallID. The complete plan and stable child Job identities are persisted before launch.
+- A delegation plan can express dependencies; a bounded wave scheduler runs ready tasks within a concurrency budget.
+- The parent can inspect reports and make another delegation call, so the overall process can adapt across multiple rounds.
+- Child Agents use their own tool allowlists and do not inherit the parent's delegation capability.
+- Child Jobs, reports, event logs, cancellation, recovery, and read-only execution aggregation are durable.
+- The parent, not the child, owns acceptance of the overall user goal.
+
+This means P6 must not rebuild the Agent loop, DAG scheduler, Job lifecycle, delegation persistence, or ExecutionView.
+
+## 3. Known boundaries and open questions
+
+The current contract explicitly remains single-parent and single-level:
+
+1. A child Agent cannot itself delegate to further child Agents.
+2. Each `delegate_tasks` invocation owns a separate DAG. Ordering and causality between invocations are represented by the parent event timeline, not by fabricated cross-invocation DAG edges.
+3. The capability registry is based on registered Agent definitions; dynamic creation, mutation, or persistence of new Agent definitions at runtime is not established as a required capability.
+4. CI uses deterministic fake/mock Providers. Real external-Provider quality and end-user acceptance have not been demonstrated.
+5. The current workspace/security integration is being accepted as part of the P5 candidate; P6 must consume its verified contracts rather than invent a parallel isolation model.
+
+These are boundaries, not automatically defects. P6 should expand only those that block a concrete collaboration scenario.
+
+## 4. Proposed architecture constraints
+
+### 4.1 One root Job and one accountable parent
+
+Keep the existing root Job, parent Session Event Log, durable delegation records, child Jobs, and ExecutionView. Do not add a second workflow-state database or a synthetic global DAG merely to unify the display.
+
+### 4.2 Capability-driven Agent selection
+
+Treat Agent definitions as available capabilities with explicit descriptions, tool allowlists, and execution constraints. The parent chooses the smallest useful set for the task. Role labels may help the model reason, but they must not grant permissions; permissions continue to come from validated Agent definitions and tool contracts.
+
+### 4.3 Bounded execution and explicit authority
+
+Any future hierarchy must have explicit maximum depth, task-count/concurrency limits, cost budgets where supported, cancellation propagation, stable identities, and auditable parent-child ownership. No recursive delegation should be added without a complete persistence, recovery, and authorization contract.
+
+### 4.4 Preserve truthful workflow semantics
+
+Do not infer dependencies between separate delegation invocations. Keep parent event order as the source of cross-round causality unless a real scenario proves that explicit cross-invocation edges are necessary.
+
+### 4.5 Parent-owned verification
+
+A completed child report is input to verification, not proof of the parent goal. The parent must validate artifacts/results against task acceptance criteria and report partial or failed outcomes honestly.
+
+## 5. Proposed implementation/validation slices
+
+These are candidate slices for review, not approved work items.
+
+### P6-A — Baseline contract and scenario definition
+
+- Inventory the exact current code paths and tests for capability discovery, delegation planning, scheduling, child isolation, cancellation, recovery, and reporting.
+- Define two or three representative scenarios with measurable success conditions: independent parallel work, dependent work, and a follow-up round after inspecting prior results.
+- Define explicit non-goals and resource limits.
+- Confirm that P5's workspace and security contracts are stable on the selected integration SHA.
+
+**Exit:** the scenario can be expressed using current semantics, or a specific missing capability is demonstrated with a failing test.
+
+### P6-B — Capability-driven task assignment
+
+- Verify that Agent descriptions are sufficient for selecting an Agent for a task without hard-coded role names.
+- Verify that selection cannot grant tools or permissions beyond the registered AgentDef allowlist.
+- Add only the smallest metadata or selection improvement justified by scenario failures.
+- Test unknown, unavailable, unsuitable, and under-permissioned Agent assignments.
+
+**Exit:** a parent can choose appropriate registered capabilities while permission enforcement remains independent and fail-closed.
+
+### P6-C — Multi-round adaptive collaboration
+
+- Validate that the parent can inspect child reports, identify gaps, and create a second delegation invocation.
+- Verify that prior child reports and artifacts remain attributable to their invocation and child Job.
+- Verify cancellation, partial failure, restart, and retry behavior across rounds.
+- Keep separate invocation DAGs unless scenario evidence requires stronger dependency semantics.
+
+**Exit:** the parent completes a multi-round task without losing identity, history, or result provenance.
+
+### P6-D — Hierarchical delegation decision gate (not presumed)
+
+Only consider child-to-grandchild delegation if P6-A scenarios demonstrate that single-level delegation is materially insufficient.
+
+Before implementation, separately specify:
+- parent/child/grandchild authority and tool permissions;
+- maximum depth and resource/cost budgets;
+- stable identity and idempotency across levels;
+- cancellation and failure propagation;
+- crash recovery and unknown side-effect handling;
+- workspace ownership/isolation;
+- execution-view representation and auditability.
+
+If these requirements cannot be met without duplicating state or weakening safety, retain single-level delegation and document the limitation.
+
+### P6-E — End-to-end acceptance
+
+- Run deterministic mock-based integration and failure-injection tests on every change.
+- Verify exact-head CI, browser acceptance where UI changes, and real Linux/macOS Host Runtime checks where sandbox/runtime paths change.
+- Conduct real external-Provider acceptance only after explicit user approval and with a bounded budget; never call a paid Provider in routine CI.
+- Record task success, parent interventions, incorrect assignments, recovery outcomes, latency, and token/cost usage.
+
+**Exit:** representative multi-Agent scenarios demonstrate correct delegation, safe execution, adaptive follow-up, and parent-owned verification with recorded evidence.
+
+## 6. Explicit non-goals unless separately approved
+
+- Fixed built-in Agent roles or a mandatory Backend/Frontend/Test/Product roster.
+- Arbitrary recursive delegation or unbounded Agent trees.
+- A new generic Workflow DSL or a second workflow state store.
+- Cross-invocation DAG edges without a demonstrated need.
+- Distributed runners, multi-user collaboration, or scale-out infrastructure.
+- Autonomous Provider spending or unapproved external side effects.
+- Rewriting existing Planner, DAG, Job, EventLog, delegation, or ExecutionView foundations.
+
+## 7. P6 entry checklist
+
+P6 must not begin until all are true:
+
+- [ ] P5 exit review is explicitly accepted.
+- [ ] This proposal's objective and non-goals are reviewed.
+- [ ] The initial scenarios and success criteria are agreed.
+- [ ] Existing capabilities to reuse are confirmed against the chosen PR #126 SHA.
+- [ ] The need (or non-need) for hierarchical delegation is decided from scenario evidence.
+- [ ] Each implementation slice has bounded scope and testable acceptance criteria.
+- [ ] Provider usage and approval boundaries are explicit.
+- [ ] The user explicitly authorizes P6 implementation to start.
+
+Until then, PR #126 remains Draft/Open/unmerged and the current mainline remains unchanged.
