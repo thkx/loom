@@ -231,3 +231,12 @@ P7-A remains IN_PROGRESS: current tests pin the temporal reference function and 
 - PR #126 SHA `82407b8702b91f5dcb8441fa47d872640e520657`: Standard CI push `51301598373` and PR `51301609032` SUCCESS; Linux Bubblewrap passed in both Host Runtime runs. macOS Seatbelt attempts were cancelled; fresh individual retries are now queued as push job `158553317287` and PR job `158553325026`. No Seatbelt result is claimed yet.
 - PR #112 documentation SHA `35a1bfb122118d113af043556b35fa87367a94b8`: Standard CI run `51304664785` SUCCESS across Go checks, Chromium browser E2E, and all six cross-builds.
 - PR #126 and #112 remain Draft/Open/unmerged; the default branch is unchanged.
+
+
+## P7-A mixed-source tie-order checkpoint — 2026-12-23
+
+A test-only extension was added to `plugins/store/sqlite/memory_mixed_search_test.go` on PR #126 code SHA `248aadb7026aaa9e1f7498cfc7a66565403a1368`. The real SQLite mixed-source fixture gives both sources rank 1 (therefore equal RRF scores), while the Artifact is captured after the deliberately old SessionEvent timestamp. The test asserts that the newer Artifact sorts first and that repeated searches preserve the same order. This exercises the existing comparator's timestamp tie-break across source kinds; it does not alter production ranking.
+
+P7-A remains IN_PROGRESS. The remaining work is to complete exact-head CI and finish the ranking-explanation/labelled-evaluation boundary review. No production scoring, schema, or API change is introduced by this test.
+
+Host-runtime status on prior code SHA `82407b8702b91f5dcb8441fa47d872640e520657`: PR-triggered macOS Seatbelt retry job `158553325026` SUCCESS, Linux Bubblewrap SUCCESS; push-triggered Seatbelt retry job `158553317287` was CANCELLED while its Linux Bubblewrap job succeeded. Therefore the exact SHA has successful PR Host Runtime acceptance evidence, but the push workflow is not fully green. New code SHA `248aadb7026aaa9e1f7498cfc7a66565403a1368` requires its own CI evidence.
