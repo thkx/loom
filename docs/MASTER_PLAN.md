@@ -3711,3 +3711,57 @@ These are materially different phase definitions, not a wording variation. This 
 - Before P6 starts, review its goal, architecture, boundaries, acceptance criteria, and phase slices with the user.
 - Do not silently reinterpret the old P6 product-validation scenario as the agreed dynamic multi-Agent phase.
 - Keep PR #126 Draft/Open and unmerged unless the user explicitly authorizes a merge.
+
+
+---
+
+## 7. Canonical active execution roadmap (2026-12-23)
+
+**This section supersedes the legacy P0–P7 phase taxonomy in Sections 4–5 above for current execution decisions.** The older taxonomy is retained as historical planning context only. Do not use its old P5/P6/P7 labels to infer current phase status.
+
+The active engineering sequence is:
+
+| Phase | Canonical objective | Current status |
+|---|---|---|
+| P0 | Repository foundation, integration convergence, engineering governance | Implemented baseline; final exit review remains part of the bounded phase review |
+| P1 | Core Agent Runtime and model invocation reliability | Implemented baseline; final exit review remains part of the bounded phase review |
+| P2 | Tools, task execution, durable Job lifecycle and recovery | Implemented baseline; final exit review remains part of the bounded phase review |
+| P3 | Workspace isolation, execution security and host sandbox contracts | Implemented baseline; exact-host acceptance evidence is recorded on the current candidate |
+| P4 | Reliable execution core, lifecycle, observability and recovery integration | Implemented baseline; final exit review remains part of the bounded phase review |
+| P5 | Autonomous Engineering Workspace: integrated Runtime, Provider routing/usage, budgets, isolated execution, artifacts, durable Jobs and operator visibility | Exit candidate; pending explicit user acceptance |
+| P6 | Dynamic multi-Agent collaboration: capability-driven assignment, bounded DAG execution, adaptive follow-up and parent-owned verification | Proposal and acceptance design only; implementation not started |
+| P7 | Long-term Memory governance: source provenance, RAW-RAG, temporal relevance, confidence, correction, decay and project isolation | Not started |
+| P8 | Multi-user and productization: workspace/tenant isolation, permissions, resource coordination, operations and integrations | Not started |
+
+### 7.1 Current integration baseline
+
+- Main code candidate: PR #126, branch `integration/runtime-artifact-v1-stack`.
+- Exact code head recorded for this checkpoint: `c6553b98ead509a1b13a6c74666d0147915786f8`.
+- PR #126 remains Draft/Open/unmerged; its base is `test/executor-host-runtime-acceptance`.
+- Exact-head Standard CI and Executor Host Runtime acceptance passed on both PR and push triggers (run IDs 51252323890, 51252323903, 51252319913, 51252319932).
+- PR #112 is the documentation review branch only; it remains Draft/Open/unmerged. Its changes do not alter the code integration baseline.
+- No default-branch change is authorized by this checkpoint.
+
+### 7.2 Phase transition discipline
+
+Every phase review must separate:
+1. **Core objective:** what the phase is responsible for delivering.
+2. **Blocking exit gates:** correctness, safety, data integrity, security, and required verification.
+3. **Non-blocking maintenance:** known bounded issues that do not invalidate the phase contract.
+4. **Deferred external acceptance:** Provider/device/product checks that require environment access, user approval, or additional budget.
+5. **New proposals:** ideas that must not silently expand the active phase.
+
+A phase is accepted when its bounded objective and blocking gates are met and the user accepts the review. It is not held open indefinitely for every possible improvement. Conversely, passing CI alone does not equal product acceptance.
+
+### 7.3 P5 and P6 transition
+
+- P5 has a separate exit review at `docs/P5_EXIT_REVIEW_2026-12-23.md`; status remains exit candidate until explicit user acceptance.
+- P6 proposal and scenario design live in `docs/P6_MULTI_AGENT_COLLABORATION_PLAN.md`; it is not an implementation authorization.
+- P6 entry requires P5 acceptance, review of P6 objectives/non-goals/scenarios/architecture/slices, and explicit user authorization.
+- Current P6 design reuses the existing single-parent/single-level delegation, DAG, Job lifecycle, workspace and security contracts. It must not rebuild them.
+- The need for child-to-grandchild delegation is an evidence-based decision gate, not a default requirement.
+- Routine acceptance remains mock-based. Real external Provider calls require explicit user approval and a bounded budget.
+
+### 7.4 Roadmap governance
+
+The canonical roadmap is now the P0–P8 table in this section plus the phase-specific review artifacts. Any future plan edit must update this canonical section and affected phase documents together. Historical sections must not be silently relabelled or treated as current execution authority.
