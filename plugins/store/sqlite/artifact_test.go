@@ -1245,6 +1245,22 @@ func TestCaptureArtifactFromChildExecutionRootRetainsWorkspaceOwnership(t *testi
 	}
 }
 
+func TestExportArtifactArchiveRejectsInvalidExecutionMode(t *testing.T) {
+	store := openArtifactTestStore(t)
+	if err := store.JobStart("job-execution-mode", "task", "ws-execution-mode", "/workspace"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.Exec("UPDATE jobs SET execution_mode='unknown' WHERE id='job-execution-mode'"); err != nil {
+		t.Fatal(err)
+	}
+
+	var archive bytes.Buffer
+	if _, err := store.ExportArtifactArchive(context.Background(), "ws-execution-mode", "/workspace", &archive); err == nil ||
+		!strings.Contains(err.Error(), "invalid execution mode") {
+		t.Fatalf("expected invalid execution mode to reject export, got %v", err)
+	}
+}
+
 func TestExportArtifactArchiveRejectsInvalidLifecycleStatus(t *testing.T) {
 	for _, test := range []struct {
 		name  string
