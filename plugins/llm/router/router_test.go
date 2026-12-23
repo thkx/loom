@@ -498,7 +498,7 @@ func TestDoDoesNotFallbackAfterRejectedProviderResponse(t *testing.T) {
 				primaryCalls++
 				return &api.Response{
 					Content: "partial output",
-					Usage: api.Usage{Prompt: 5, Completion: 2, TokenUsageAvailable: true},
+					Usage:   api.Usage{Prompt: 5, Completion: 2, TokenUsageAvailable: true},
 				}, errors.New("provider rejected incomplete response")
 			},
 			"fallback": func(context.Context, string, string, api.Request) (*api.Response, error) {
@@ -507,11 +507,11 @@ func TestDoDoesNotFallbackAfterRejectedProviderResponse(t *testing.T) {
 			},
 		},
 		Keys: map[string][]keypool.KeyEntry{
-			"primary": {{ID: "primary-key", Value: "primary-secret"}},
+			"primary":  {{ID: "primary-key", Value: "primary-secret"}},
 			"fallback": {{ID: "fallback-key", Value: "fallback-secret"}},
 		},
 		Models: map[string]ModelSpec{
-			"primary-model": {Provider: "primary", Name: "primary-model"},
+			"primary-model":  {Provider: "primary", Name: "primary-model"},
 			"fallback-model": {Provider: "fallback", Name: "fallback-model"},
 		},
 		Prices: map[string]Price{"primary-model": {In: 0.1, Out: 0.2}, "fallback-model": {In: 0.1, Out: 0.2}},
