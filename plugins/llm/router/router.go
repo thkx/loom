@@ -491,20 +491,22 @@ func (r *Router) callModel(ctx context.Context, alias, model string, chat ChatFu
 				if settleErr := markTokenReservationUnknown(ctx, r.TokenBudgetStore, reservationID); settleErr != nil {
 					return nil, fmt.Errorf("provider attempt failed (%v); mark token reservation unknown: %w", err, settleErr)
 				}
-				return nil, fmt.Errorf("provider attempt outcome is unknown; automatic retry stopped to protect token budget: %w", err)
+				return resp, fmt.Errorf("provider attempt outcome is unknown; automatic retry stopped to protect token budget: %w", err)
 			}
 			if resp == nil || !resp.Usage.TokenUsageAvailable {
 				if settleErr := markTokenReservationUnknown(ctx, r.TokenBudgetStore, reservationID); settleErr != nil {
 					return nil, fmt.Errorf("provider returned no trustworthy usage; mark token reservation unknown: %w", settleErr)
 				}
-				return nil, fmt.Errorf("provider returned no trustworthy token usage; reservation retained as unknown")
+				return resp, fmt.Errorf("provider returned no trustworthy token usage; reservation retained as unknown")
 			}
 			prompt, completion := int64(resp.Usage.Prompt), int64(resp.Usage.Completion)
 			if prompt < 0 || completion < 0 || prompt > math.MaxInt64-completion {
 				if settleErr := markTokenReservationUnknown(ctx, r.TokenBudgetStore, reservationID); settleErr != nil {
 					return nil, fmt.Errorf("provider returned invalid token usage; mark reservation unknown: %w", settleErr)
 				}
-				return nil, fmt.Errorf("provider returned invalid or overflowing token usage; reservation retained as unknown")
+				resp.Usage.Prompt, resp.Usage.Completion = 0, 0
+				resp.Usage.TokenUsageAvailable = false
+				return resp, fmt.Errorf("provider returned invalid or overflowing token usage; reservation retained as unknown")
 			}
 			actual := prompt + completion
 			if err := r.TokenBudgetStore.SettleTokenBudget(ctx, reservationID, &actual); err != nil {
