@@ -148,12 +148,20 @@ func TestParentReviewsArtifactAndDelegatesTargetedSecondRound(t *testing.T) {
 					case 4:
 						message, ok := lastTool(req)
 						if !ok || !strings.Contains(message.Content, `"outcome":"needs_work"`) {
-							return nil, fmt.Errorf("Parent did not receive the needs_work review receipt: %+v", message)
+							return nil, fmt.Errorf("Parent did not receive the needs_work review receipt before interruption: %+v", message)
+						}
+						// Simulate a process/provider interruption after the review receipt
+						// is durably recorded, but before the Parent starts round two.
+						return nil, fmt.Errorf("simulated interruption after first-round review")
+					case 5:
+						message, ok := lastTool(req)
+						if !ok || !strings.Contains(message.Content, `"outcome":"needs_work"`) {
+							return nil, fmt.Errorf("resumed Parent did not receive the durable needs_work review receipt: %+v", message)
 						}
 						return &api.Response{Model: model, ToolCalls: []api.ToolCall{
 							toolCall("delegate-round-two", "delegate_tasks", json.RawMessage(planArgs("second-round: add retry validation to the baseline"))),
 						}}, nil
-					case 5:
+				case 6:
 						var err error
 						secondRef, err = reportArtifactRef(req)
 						if err != nil {
@@ -162,7 +170,7 @@ func TestParentReviewsArtifactAndDelegatesTargetedSecondRound(t *testing.T) {
 						return &api.Response{Model: model, ToolCalls: []api.ToolCall{
 							toolCall("read-round-two", "read_child_artifact", map[string]string{"ref": secondRef}),
 						}}, nil
-					case 6:
+					case 8:
 						message, ok := lastTool(req)
 						if !ok || !strings.Contains(message.Content, "implementation with retry validation") {
 							return nil, fmt.Errorf("Parent did not inspect the second-round artifact: %+v", message)
@@ -332,16 +340,38 @@ func TestParentReviewsArtifactAndDelegatesTargetedSecondRound(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	result, err := app.RunTaskWithID(ctx, "parent-job-cross-round-review", "parent",
+	_, err = app.RunTaskWithID(ctx, "parent-job-cross-round-review", "parent",
 		"deliver an implementation, inspect its artifact, request a targeted correction, and verify the revised artifact")
+	if err == nil || !strings.Contains(err.Error(), "simulated interruption after first-round review") {
+		t.Fatalf("RunTaskWithID error = %v, want simulated interruption after durable first-round review", err)
+	}
+	status, statusErr := store.JobStatus("parent-job-cross-round-review")
+	if statusErr != nil || status != "failed" {
+		t.Fatalf("Parent status after interruption = %q, err=%v; want failed", status, statusErr)
+	}
+
+	// Reconstruct the Store and App as a new process would. Resume must replay
+	// the durable needs_work receipt and start a distinct second delegation.
+	if err := store.Close(); err != nil {
+		t.Fatalf("close SQLite store after interruption: %v", err)
+	}
+	store, err = sqlite.Open(dbPath)
 	if err != nil {
-		t.Fatalf("RunTaskWithID: %v", err)
+		t.Fatalf("reopen SQLite store for Parent Resume: %v", err)
+	}
+	app.Store, app.EventLog = store, store
+	app.JobLock = mustTestJobLock(t, dbPath)
+	app.Sess = session.NewRegistry()
+
+	result, err := app.Resume(ctx, "parent-job-cross-round-review")
+	if err != nil {
+		t.Fatalf("Resume Parent after cross-round interruption: %v", err)
 	}
 	if result != finalAnswer {
-		t.Fatalf("Parent final answer = %q, want %q", result, finalAnswer)
+		t.Fatalf("resumed Parent final answer = %q, want %q", result, finalAnswer)
 	}
-	if parentCalls != 7 {
-		t.Fatalf("Parent model calls = %d, want 7", parentCalls)
+	if parentCalls != 8 {
+		t.Fatalf("Parent model calls = %d, want 8 (including one interrupted attempt)", parentCalls)
 	}
 	if firstRef == "" || secondRef == "" || firstRef == secondRef {
 		t.Fatalf("round artifact refs are not distinct: first=%q second=%q", firstRef, secondRef)
