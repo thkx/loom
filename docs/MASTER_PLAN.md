@@ -4022,3 +4022,15 @@ No result is claimed until those exact-head runs complete. The assertion does no
 ## P7-A exact-head validation update — 2026-12-23
 
 Code SHA `82407b8702b91f5dcb8441fa47d872640e520657`: Standard CI push `51301598373` SUCCESS; Standard CI pull request `51301609032` SUCCESS. Linux Bubblewrap passed in both host-runtime runs. The initial Seatbelt jobs were cancelled; individual retries are queued (job IDs `158487941133`, `158487952891`) and remain pending. Documentation SHA `251e0a337e7575fa62b0d10f8082686b9c748d93` passed Standard CI run `51301755803` SUCCESS. P7-A remains active; no production ranking/schema/API change, PR merge, or default-branch change was made.
+
+
+## P7-A neutral legacy semantics and exact-head verification — 2026-12-23
+
+PR #126 code SHA `82407b8702b91f5dcb8441fa47d872640e520657` now has two separate deterministic contracts: the test-only injected-clock decay reference and a real SQLite mixed-source RRF assertion pinning rank-1 SessionEvent and Artifact evidence to `1/(60+1)`. These tests protect the baseline; they do not combine decay, importance, or confidence into production scoring.
+
+P7-A decision: no production schema/API change is justified. Missing/legacy importance or confidence metadata contributes no adjustment; no arbitrary numeric default is invented. Without approved derived ranking metadata, current per-source BM25 + RRF behavior must remain unchanged. Missing timestamps are neutral in the test-only decay helper; the 30-day value is only a test vector, not a production default. P7-B remains conditional. P7-A remains IN_PROGRESS because no composite scoring model or labelled-data improvement has been established.
+
+Exact-head verification:
+- Code SHA `82407b8702b91f5dcb8441fa47d872640e520657`: Standard CI push `51301598373` and PR `51301609032` SUCCESS; Linux Bubblewrap passed. Fresh macOS Seatbelt retries are queued as jobs `158553317287` (push) and `158553325026` (PR), so Host Runtime is not yet fully green.
+- Documentation SHA `35a1bfb122118d113af043556b35fa87367a94b8`: Standard CI run `51304664785` SUCCESS across Go checks, Chromium browser E2E and six cross-builds.
+- PR #126 and PR #112 remain Draft/Open/unmerged; `main` is unchanged.
