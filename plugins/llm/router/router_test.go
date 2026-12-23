@@ -623,6 +623,39 @@ func TestDoMarksReservationUnknownWhenSuccessfulUsageSettlementFails(t *testing.
 	}
 }
 
+func TestDoAccountsEstimatedCostAndRetainsUnknownTokenReservationOnRejectedResponse(t *testing.T) {
+	budget := newMemoryTokenBudget(10_000)
+	r := newTestRouter(t, func(context.Context, string, string, api.Request) (*api.Response, error) {
+		return &api.Response{Content: "partial response without usage"},
+			errors.New("provider rejected incomplete response")
+	})
+	r.TokenBudgetStore = budget
+	r.TokenBudgetAccount = "provider"
+	r.Budget = budgetpkg.New("job", 1, nil)
+	var recorded UsageRecord
+	r.OnUsageRecord = func(_ context.Context, got UsageRecord) error {
+		recorded = got
+		return nil
+	}
+
+	resp, err := r.Do(context.Background(), api.Request{
+		Route: "default",
+		Messages: []api.Message{{Role: "user", Content: "please summarize this important document"}},
+	})
+	if err == nil || resp != nil {
+		t.Fatalf("expected rejected response and no usable result, got response=%+v err=%v", resp, err)
+	}
+	if !recorded.Estimated || recorded.InputTokens <= 0 || recorded.OutputTokens <= 0 || recorded.CostUSD <= 0 {
+		t.Fatalf("expected estimated billable usage to be recorded, got %+v", recorded)
+	}
+	if got := r.Budget.Spent(); math.Abs(got-recorded.CostUSD) > 1e-12 {
+		t.Fatalf("USD budget spent = %.12f, want estimated %.12f", got, recorded.CostUSD)
+	}
+	if len(budget.unknown) != 1 || len(budget.settled) != 0 || len(budget.reserved) != 1 {
+		t.Fatalf("ambiguous provider token usage must remain unknown: %+v", budget)
+	}
+}
+
 func TestDoRetainsUnknownReservationWhenProviderUsageIsMissing(t *testing.T) {
 	budget := newMemoryTokenBudget(10_000)
 	var attempts int
