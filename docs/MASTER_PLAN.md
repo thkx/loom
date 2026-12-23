@@ -3729,7 +3729,7 @@ The active engineering sequence is:
 | P3 | Workspace isolation, execution security and host sandbox contracts | Implemented baseline; exact-host acceptance evidence is recorded on the current candidate |
 | P4 | Reliable execution core, lifecycle, observability and recovery integration | Implemented baseline; final exit review remains part of the bounded phase review |
 | P5 | Autonomous Engineering Workspace: integrated Runtime, Provider routing/usage, budgets, isolated execution, artifacts, durable Jobs and operator visibility | DONE — formally accepted by the user on 2026-12-23 against `docs/P5_EXIT_REVIEW_2026-12-23.md` and code SHA `c6553b98ead509a1b13a6c74666d0147915786f8` |
-| P6 | Dynamic multi-Agent collaboration: capability-driven assignment, bounded DAG execution, adaptive follow-up and parent-owned verification | Proposal and acceptance design only; implementation not started |
+| P6 | Dynamic multi-Agent collaboration: capability-driven assignment, bounded DAG execution, adaptive follow-up and parent-owned verification | ACTIVE — P6-A Mock-only cross-round Artifact review acceptance test in progress |
 | P7 | Long-term Memory governance: source provenance, RAW-RAG, temporal relevance, confidence, correction, decay and project isolation | Not started |
 | P8 | Multi-user and productization: workspace/tenant isolation, permissions, resource coordination, operations and integrations | Not started |
 
