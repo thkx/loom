@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -133,6 +134,72 @@ func TestDerivedMemoryInvalidationIsAtomicAndAppendOnly(t *testing.T) {
 	}
 	if len(got) != 0 {
 		t.Fatalf("erased source content remains in derived memory: %+v", got)
+	}
+}
+
+func TestDerivedMemorySourceObservedAtMustMatchAuthoritativeTimestamp(t *testing.T) {
+	ctx := context.Background()
+	store := openArtifactTestStore(t)
+	now := time.Date(2026, 12, 24, 9, 30, 0, 123000000, time.UTC)
+	if err := store.JobStart("job-observed-at", "task", "workspace-observed-at", "/workspace"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AppendEvent(eventlog.Row{
+		ID: "event-observed-at", SessionID: "job-observed-at:session", Seq: 0,
+		Kind: "user", Time: now, Payload: `{"text":"timestamp provenance"}`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CaptureArtifact(ctx, ArtifactCapture{
+		WorkspaceID: "workspace-observed-at", RefID: "artifact-observed-at",
+		SourcePath: "out/result.txt", FileName: "result.txt",
+		CapturedAt: now, Reader: strings.NewReader("artifact timestamp provenance"), MaxBytes: 1024,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, source := range []memory.MemorySourceRef{
+		{WorkspaceID: "workspace-observed-at", Kind: memory.MemorySourceSessionEvent, ID: "event-observed-at", ObservedAt: now.Add(time.Second)},
+		{WorkspaceID: "workspace-observed-at", Kind: memory.MemorySourceArtifact, ID: "artifact-observed-at", ObservedAt: now.Add(time.Second)},
+	} {
+		item := memory.DerivedMemory{
+			ID: string(source.Kind) + "-wrong-time", WorkspaceID: "workspace-observed-at",
+			Kind: memory.MemoryKindFact, Content: "must not accept fabricated source time",
+			Sources: []memory.MemorySourceRef{source}, Revision: 1,
+			Status: memory.DerivedMemoryActive, CreatedAt: now, UpdatedAt: now,
+		}
+		if err := store.SaveDerivedMemory(ctx, item); err == nil || !strings.Contains(err.Error(), "observedAt does not match authoritative source timestamp") {
+			t.Fatalf("expected authoritative timestamp mismatch for %s, got %v", source.Kind, err)
+		}
+		got, err := store.LoadDerivedMemories(ctx, "workspace-observed-at")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 0 {
+			t.Fatalf("rejected %s source timestamp must not persist memory: %+v", source.Kind, got)
+		}
+	}
+
+	for _, source := range []memory.MemorySourceRef{
+		{WorkspaceID: "workspace-observed-at", Kind: memory.MemorySourceSessionEvent, ID: "event-observed-at", ObservedAt: now},
+		{WorkspaceID: "workspace-observed-at", Kind: memory.MemorySourceArtifact, ID: "artifact-observed-at", ObservedAt: now},
+	} {
+		item := memory.DerivedMemory{
+			ID: string(source.Kind) + "-correct-time", WorkspaceID: "workspace-observed-at",
+			Kind: memory.MemoryKindFact, Content: "authoritative source timestamp",
+			Sources: []memory.MemorySourceRef{source}, Revision: 1,
+			Status: memory.DerivedMemoryActive, CreatedAt: now, UpdatedAt: now,
+		}
+		if err := store.SaveDerivedMemory(ctx, item); err != nil {
+			t.Fatalf("correct %s source timestamp should save: %v", source.Kind, err)
+		}
+	}
+	got, err := store.LoadDerivedMemories(ctx, "workspace-observed-at")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("expected both correctly-provenanced memories, got %+v", got)
 	}
 }
 

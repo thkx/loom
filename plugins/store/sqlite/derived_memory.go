@@ -60,7 +60,8 @@ func (s *Store) SaveDerivedMemory(ctx context.Context, item memory.DerivedMemory
 			switch source.Kind {
 			case memory.MemorySourceSessionEvent:
 				var sessionID string
-				if err := conn.QueryRowContext(ctx, "SELECT session_id FROM session_events WHERE id=?", source.ID).Scan(&sessionID); err != nil {
+				var observedAt int64
+				if err := conn.QueryRowContext(ctx, "SELECT session_id, ts FROM session_events WHERE id=?", source.ID).Scan(&sessionID, &observedAt); err != nil {
 					return fmt.Errorf("resolve session-event source %q: %w", source.ID, err)
 				}
 				jobID, _, _ := strings.Cut(sessionID, ":")
@@ -71,13 +72,19 @@ func (s *Store) SaveDerivedMemory(ctx context.Context, item memory.DerivedMemory
 				if jobID == "" || workspaceID != item.WorkspaceID {
 					return fmt.Errorf("session-event source %q is not owned by workspace %q", source.ID, item.WorkspaceID)
 				}
+				if !source.ObservedAt.IsZero() && source.ObservedAt.UTC().UnixMilli() != observedAt {
+					return fmt.Errorf("session-event source %q observedAt does not match authoritative source timestamp", source.ID)
+				}
 			case memory.MemorySourceArtifact:
-				var exists int
-				if err := conn.QueryRowContext(ctx, "SELECT COUNT(*) FROM artifact_refs WHERE workspace_id=? AND id=?", item.WorkspaceID, source.ID).Scan(&exists); err != nil {
+				var capturedAt int64
+				if err := conn.QueryRowContext(ctx, "SELECT captured_at FROM artifact_refs WHERE workspace_id=? AND id=?", item.WorkspaceID, source.ID).Scan(&capturedAt); err != nil {
+					if errors.Is(err, sql.ErrNoRows) {
+						return fmt.Errorf("artifact source %q does not exist in workspace %q", source.ID, item.WorkspaceID)
+					}
 					return err
 				}
-				if exists != 1 {
-					return fmt.Errorf("artifact source %q does not exist in workspace %q", source.ID, item.WorkspaceID)
+				if !source.ObservedAt.IsZero() && source.ObservedAt.UTC().UnixMilli() != capturedAt {
+					return fmt.Errorf("artifact source %q observedAt does not match authoritative source timestamp", source.ID)
 				}
 			}
 		}
