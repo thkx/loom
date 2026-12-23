@@ -351,9 +351,9 @@ This is test-first evidence work. It does not add production behavior, recursive
 ### Exact-head validation
 
 - P6-C acceptance code SHA `d1a2f403106fe35e5f79a1d3bb82328f01f4f2cc` passed exact-head Standard CI run `51265501754` and Executor Host Runtime run `51265501713`: Go format, Vet, full `go test -race ./...`, command builds, Browser E2E, six cross-builds, Linux Bubblewrap and macOS Seatbelt all passed.
-- Current P6-B capability-assignment test head: `2ef57bb831eb014524903980811e0139473b3f9c`.
-- Current exact-head Standard CI run `51267502546` and Executor Host Runtime run `51267502744` were pending at the last observation; no result is claimed yet.
-- The superseded `f8ea562f6f7ea4bf81271adc9b1a0eb2f16eece3` Go-check run stopped at gofmt only; the two reported alignment differences were corrected in the current head. Vet and Go tests were skipped on that superseded attempt.
+- Capability assignment test head `2ef57bb831eb014524903980811e0139473b3f9c` passed exact-head Standard CI run `51267502546`: format, Vet, full race suite, command builds, Browser E2E, and all six cross-builds. Its Host Runtime Bubblewrap check passed; Seatbelt was cancelled, so that host check is inconclusive (not a code failure).
+- Current Parent orchestration-policy code head: `92c916511dca93d21069344c027c78716acbe438`.
+- Current exact-head Standard CI run `51268363822` and Executor Host Runtime run `51268363820` were queued at the last observation; no result is claimed yet.
 - Earlier intermediate commits were superseded and must not be used as validation evidence.
 - PR #126 remains Draft/Open/unmerged. PR #112 remains Draft/Open/unmerged. The default branch is unchanged.
 
@@ -367,3 +367,20 @@ Added two Mock-only regression contracts on PR #126:
 - Existing `TestBuildAgentAllowsJobScopedReplacementOnlyWithoutChangingToolPolicy` remains the lower-level fail-closed contract for under-allowlisted tools and attempts to change a tool's security metadata.
 
 This is a protocol/authority test, not a claim that a Mock proves general natural-language reasoning quality. No production code changed. Exact-head CI is pending as recorded above.
+
+
+## 19. Parent planning and decomposition policy (2026-12-23)
+
+P6-B now adds an explicit Parent-only operating policy in `plugins/orchestrate/loop/app_delegation.go`. It is appended to the top-level Agent's invocation-scoped system prompt and is not inherited by Child Agents. The policy makes the Parent's decision loop explicit:
+
+1. Understand the requested outcome, constraints, context, and observable completion criteria; distinguish facts, assumptions, and missing information.
+2. Decide whether to execute directly or delegate; avoid delegation when coordination costs exceed its benefit.
+3. Before delegation, inspect `list_agents`; choose only registered capabilities with suitable descriptions and available allowlisted tools. Catalog metadata is not authorization.
+4. Decompose into the fewest meaningful, independently verifiable tasks; give each an objective and acceptance criteria; encode only real dependencies and keep independent work parallel.
+5. Respect task/concurrency budgets, avoid duplicate work, and do not recurse into child delegation.
+6. Inspect reports and relevant artifacts; completion is evidence, not acceptance. Use targeted follow-up when a specific gap remains.
+7. Retain Parent ownership of integration, final verification, truthful reporting, and routine technical decisions.
+
+Regression assertions verify that the actual Parent model request receives this policy and that Child prompts do not. The capability-assignment App test verifies the Parent calls `list_agents` before selecting the documentation Agent, while the Runtime test verifies unknown Agent rejection before plan persistence/launch.
+
+This is a deterministic prompt/protocol contract. It does not claim that a Mock proves the semantic quality of arbitrary model decomposition; live external-Provider quality acceptance remains separately gated. No real Provider was called.
