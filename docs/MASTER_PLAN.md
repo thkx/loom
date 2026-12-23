@@ -3765,3 +3765,24 @@ A phase is accepted when its bounded objective and blocking gates are met and th
 ### 7.4 Roadmap governance
 
 The canonical roadmap is now the P0–P8 table in this section plus the phase-specific review artifacts. Any future plan edit must update this canonical section and affected phase documents together. Historical sections must not be silently relabelled or treated as current execution authority.
+
+### 7.5 Documentation branch maintenance protocol
+
+PR #112 (`docs/loom-master-plan`) is a continuously maintained project-governance and documentation branch, not a one-time roadmap snapshot. Keep its scope separate from the code integration branch PR #126.
+
+Update PR #112 at meaningful project checkpoints, especially when any of the following changes:
+- phase status, exit decision, entry criteria, or acceptance evidence;
+- integration baseline, exact code SHA, PR state, or CI/host-runtime result;
+- architecture decisions, explicit non-goals, security boundaries, or known limitations;
+- implementation scope, dependency order, deferred work, or newly discovered risks;
+- P6 scenarios, acceptance criteria, or the decision to begin/stop a phase.
+
+For each update:
+1. Update the canonical roadmap and every affected phase/review artifact in the same documentation change.
+2. Record exact refs/SHAs and distinguish implemented, tested, reviewed, proposed, and unverified claims.
+3. Record the observation date and evidence source for time-sensitive status; never carry forward a green result to a different code SHA.
+4. Keep updates checkpoint-based rather than committing every conversational micro-step. Avoid unnecessary CI churn, but do not leave a material decision or status change undocumented.
+5. Verify the latest PR #112 head and its checks after pushing. If a run is cancelled because a newer documentation commit superseded it, report that accurately and wait for checks on the latest head; do not present a cancelled run as a failure or a pass.
+6. Keep PR #112 Draft/Open/unmerged unless the user explicitly authorizes a state change. It is documentation governance, not permission to merge PR #126 or change the default branch.
+
+PR #126 remains the implementation/integration candidate. When its code or acceptance status changes materially, update the relevant PR #112 records without copying implementation code into the documentation branch.
