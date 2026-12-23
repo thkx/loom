@@ -489,6 +489,45 @@ func TestDoPreservesBillableRejectedResponseForDurableLogging(t *testing.T) {
 	}
 }
 
+func TestDoDoesNotFallbackAfterRejectedProviderResponse(t *testing.T) {
+	var primaryCalls, fallbackCalls int
+	r := New()
+	if err := r.Apply(Config{
+		Providers: map[string]ChatFunc{
+			"primary": func(context.Context, string, string, api.Request) (*api.Response, error) {
+				primaryCalls++
+				return &api.Response{
+					Content: "partial output",
+					Usage: api.Usage{Prompt: 5, Completion: 2, TokenUsageAvailable: true},
+				}, errors.New("provider rejected incomplete response")
+			},
+			"fallback": func(context.Context, string, string, api.Request) (*api.Response, error) {
+				fallbackCalls++
+				return &api.Response{Content: "must not be called"}, nil
+			},
+		},
+		Keys: map[string][]keypool.KeyEntry{
+			"primary": {{ID: "primary-key", Value: "primary-secret"}},
+			"fallback": {{ID: "fallback-key", Value: "fallback-secret"}},
+		},
+		Models: map[string]ModelSpec{
+			"primary-model": {Provider: "primary", Name: "primary-model"},
+			"fallback-model": {Provider: "fallback", Name: "fallback-model"},
+		},
+		Prices: map[string]Price{"primary-model": {In: 0.1, Out: 0.2}, "fallback-model": {In: 0.1, Out: 0.2}},
+		Routes: map[string][]string{"default": {"primary-model", "fallback-model"}},
+	}); err != nil {
+		t.Fatalf("Apply failed: %v", err)
+	}
+	resp, err := r.Do(context.Background(), api.Request{Route: "default"})
+	if err == nil || resp == nil || resp.Accounting == nil {
+		t.Fatalf("expected billable rejected response and error, got response=%+v err=%v", resp, err)
+	}
+	if primaryCalls != 1 || fallbackCalls != 0 {
+		t.Fatalf("rejected response triggered fallback: primary=%d fallback=%d", primaryCalls, fallbackCalls)
+	}
+}
+
 func TestDoRejectsUnknownPriceWhenCostBudgetIsEnabled(t *testing.T) {
 	var calls int
 	r := New()
