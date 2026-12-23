@@ -81,15 +81,25 @@ func (s *Store) PruneSessionEventsBefore(ctx context.Context, workspaceID string
 			JOIN jobs j ON j.id=`+sessionEventJobIDExpr+`
 			WHERE j.workspace_id=? AND e.ts < ?`+sessionEventRetentionEligible+`
 			ORDER BY e.id`, workspaceID, before.UnixMilli())
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		var sources []memory.MemorySourceRef
 		for rows.Next() {
 			var id string
-			if err := rows.Scan(&id); err != nil { rows.Close(); return err }
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return err
+			}
 			sources = append(sources, memory.MemorySourceRef{WorkspaceID: workspaceID, Kind: memory.MemorySourceSessionEvent, ID: id})
 		}
-		if err := rows.Err(); err != nil { rows.Close(); return err }
-		if err := rows.Close(); err != nil { return err }
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
 		if len(sources) > 0 {
 			if _, err := applyDerivedMemorySourceInvalidationConn(ctx, conn, workspaceID, sources, memory.SourceInvalidationUnavailable, time.Now().UTC()); err != nil {
 				return fmt.Errorf("invalidate derived memories before session-event retention: %w", err)
@@ -105,6 +115,8 @@ func (s *Store) PruneSessionEventsBefore(ctx context.Context, workspaceID string
 		deleted, err = result.RowsAffected()
 		return err
 	})
-	if err != nil { return 0, err }
+	if err != nil {
+		return 0, err
+	}
 	return deleted, nil
 }
