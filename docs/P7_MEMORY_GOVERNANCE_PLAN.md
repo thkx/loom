@@ -240,3 +240,20 @@ A test-only extension was added to `plugins/store/sqlite/memory_mixed_search_tes
 P7-A remains IN_PROGRESS. The remaining work is to complete exact-head CI and finish the ranking-explanation/labelled-evaluation boundary review. No production scoring, schema, or API change is introduced by this test.
 
 Host-runtime status on prior code SHA `82407b8702b91f5dcb8441fa47d872640e520657`: PR-triggered macOS Seatbelt retry job `158553325026` SUCCESS, Linux Bubblewrap SUCCESS; push-triggered Seatbelt retry job `158553317287` was CANCELLED while its Linux Bubblewrap job succeeded. Therefore the exact SHA has successful PR Host Runtime acceptance evidence, but the push workflow is not fully green. New code SHA `248aadb7026aaa9e1f7498cfc7a66565403a1368` requires its own CI evidence.
+
+
+## P7-A exact-head verification and macOS runner queue checkpoint — 2026-12-23
+
+PR #126 code SHA `248aadb7026aaa9e1f7498cfc7a66565403a1368` completed exact-head Standard CI successfully:
+- Push run `51327272441`: SUCCESS (Go checks, Chromium browser E2E, and six platform cross-builds).
+- Pull-request run `51327284983`: SUCCESS (same checks and merge-tree audit).
+- Linux Bubblewrap passed in both Host Runtime runs.
+- Both macOS Seatbelt jobs (`158565214736`, `158565258320`) ended CANCELLED after approximately 15 minutes. GitHub's job records show `runner_id=0`, an empty runner name, and no steps. Therefore neither Seatbelt test process started; this is not a test failure and no pass is claimed.
+
+The Executor Host Runtime workflow's macOS Seatbelt job timeout was increased from 15 to 45 minutes at code SHA `8dbd873027374bfca26443286ee78afeb610b3bc`, to tolerate delayed macOS runner allocation. The actual Seatbelt test remains bounded by its 3-minute step timeout and Go's 2-minute test timeout; Linux Bubblewrap's timeout is unchanged. This is a CI scheduling tolerance change, not a relaxation of the sandbox acceptance test.
+
+At the time of this update, exact-head validation for `8dbd873027374bfca26443286ee78afeb610b3bc` has started but remains queued/in progress: Standard CI push `51330510921`, Standard CI PR `51330517071`, Host Runtime push `51330511123`, and Host Runtime PR `51330517074`. No result is claimed until these runs complete.
+
+PR #112 documentation SHA `3c4188bc91c324946243ff0d41a15ae951fc8a74` passed Standard CI run `51327362349` (Go checks, Chromium browser E2E, and six platform cross-builds).
+
+P7-A remains IN_PROGRESS. Current production retrieval remains independent per-source BM25 + RRF (constant 60), with evidence time used only as a deterministic tie-break and stable key as the final tie-break. The public MemoryHit exposes the fused score and typed provenance, but not a per-source contribution trace; no new explanation API is justified without a concrete evaluation need. Keep production scoring/schema/API unchanged, preserve P7-B as conditional, and do not claim retrieval-quality improvement without an approved labelled corpus.
