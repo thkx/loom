@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/thkx/loom/kernel/eventlog"
-	"github.com/thkx/loom/plugins/pack/memory"
 	"github.com/thkx/loom/plugins/orchestrate/delegation"
+	"github.com/thkx/loom/plugins/pack/memory"
 )
 
 func TestApplyWorkspacePurgeDeletesOnlyProvenWorkspaceData(t *testing.T) {
