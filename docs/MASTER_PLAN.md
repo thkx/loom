@@ -3831,3 +3831,14 @@ After the user's formal P5 acceptance, the P6 proposal was reviewed against the 
 The source review confirms that `list_agents` provides a read-only catalog of registered Agent descriptions and allowlisted tool metadata, while the parent model chooses assignments and the delegation runtime independently validates AgentDef registration. Child tool authority remains bounded by the selected AgentDef allowlist. Existing tests establish catalog fidelity and failure-driven multi-round delegation, but do not establish general natural-language selection quality or compose successful artifact review, a targeted second round, and cross-round artifact/event replay in one App-level acceptance scenario.
 
 The remaining high-value candidate is the mock-only composition recorded in `docs/P6_MULTI_AGENT_COLLABORATION_PLAN.md` §15–16. Do not add a deterministic role router, recursive delegation, cross-invocation DAG edges, or production behavior without concrete scenario evidence and a failing test. P6 is active under project-lead ownership. The next slice is the composed cross-round artifact-review acceptance test; it is test-first and uses Mock Providers only. No code changed in this documentation checkpoint. PR #126 remains Draft/Open/unmerged.
+
+
+### 7.8 P6 activation and first implementation checkpoint — 2026-12-23
+
+P6 is ACTIVE under project-lead ownership. This checkpoint supersedes the proposal-only and separate-user-authorization wording in the earlier P6 proposal-review notes (§7.7 and historical P6 records). The project lead owns routine product/technical decisions, research, implementation, testing, code review, and phase progression. Explicit user approval remains required for paid external Provider calls, irreversible/destructive operations, PR merges, and changes to the default branch.
+
+The first P6 implementation slice is a Mock Provider-only, test-first App acceptance scenario in PR #126: successful first-round Child Artifact production; Parent read and durable `needs_work` review; a distinct second delegation invocation; second-round Artifact production and Parent acceptance; then SQLite reopen and Parent EventLog replay proving both rounds' ToolCallIDs, Child Job IDs, Artifact refs/digests, review attribution, and chronological tool-result history remain durable.
+
+Code head: `0443d9f60adde242c67ab196c008e6d5c2f4f850`. Exact-head Standard CI push run `51264931461` was queued at the last observation; exact-head Executor Host Runtime push run `51264931319` was in progress. No validation result is claimed until both complete. An earlier intermediate test commit was superseded and is not a validation baseline.
+
+No production behavior, recursive delegation, fixed role router, or cross-invocation DAG edges are introduced by this slice. Real Provider calls remain separately gated. PR #126 and PR #112 remain Draft/Open/unmerged; the default branch is unchanged.
