@@ -76,6 +76,15 @@ func validArtifactV4JobStatus(status string) bool {
 	}
 }
 
+func validArtifactV4StepStatus(status string) bool {
+	switch status {
+	case "pending", "running", "done", "failed":
+		return true
+	default:
+		return false
+	}
+}
+
 func (p *artifactV4Preflight) accept(record artifactV4Envelope, payload io.Reader, payloadSize int64) error {
 	switch record.Type {
 	case "header":
@@ -120,8 +129,9 @@ func (p *artifactV4Preflight) accept(record artifactV4Envelope, payload io.Reade
 		p.phase = 2
 		step := record.Step
 		if strings.TrimSpace(step.JobID) == "" || strings.TrimSpace(step.StepID) == "" ||
-			strings.ContainsRune(step.JobID, '\x00') || strings.ContainsRune(step.StepID, '\x00') {
-			return errors.New("step has invalid identity")
+			strings.ContainsRune(step.JobID, '\x00') || strings.ContainsRune(step.StepID, '\x00') ||
+			!validArtifactV4StepStatus(step.Status) {
+			return errors.New("step has invalid identity or status")
 		}
 		if _, exists := p.jobs[step.JobID]; !exists {
 			return fmt.Errorf("step %q references unknown job %q", step.StepID, step.JobID)
