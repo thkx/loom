@@ -800,13 +800,38 @@ func (s *Store) ReconcileJobUsageFromEvents(job string) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("load model-call events for usage reconciliation: %w", err)
 	}
-	type modelCallPayload struct {
-		Response api.Response `json:"response"`
+	type modelCallEvent struct {
+		sessionID string
+		payload   string
+	}
+	var events []modelCallEvent
+	for rows.Next() {
+		var event modelCallEvent
+		if err := rows.Scan(&event.sessionID, &event.payload); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		events = append(events, event)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return 0, err
+	}
+	if err := rows.Close(); err != nil {
+		return 0, err
+	}
+	// Release the EventLog query connection before issuing any other database
+	// query. Stores may have a one-connection pool; nesting LoadSteps/JobAgent
+	// queries while rows remain open would wait forever for the held connection.
+	if len(events) == 0 {
+		return 0, nil
 	}
 	steps, err := s.LoadSteps(job)
 	if err != nil {
-		rows.Close()
 		return 0, fmt.Errorf("load DAG steps for usage reconciliation Job %s: %w", job, err)
+	}
+	type modelCallPayload struct {
+		Response api.Response `json:"response"`
 	}
 	type recoveredCall struct {
 		usage api.UsageAccounting
@@ -815,33 +840,26 @@ func (s *Store) ReconcileJobUsageFromEvents(job string) (int, error) {
 	var recovered []recoveredCall
 	jobAgent := ""
 	jobAgentLoaded := false
-	for rows.Next() {
-		var sessionID, payload string
-		if err := rows.Scan(&sessionID, &payload); err != nil {
-			rows.Close()
-			return 0, err
-		}
+	for _, stored := range events {
 		var event modelCallPayload
-		if err := json.Unmarshal([]byte(payload), &event); err != nil {
-			rows.Close()
+		if err := json.Unmarshal([]byte(stored.payload), &event); err != nil {
 			return 0, fmt.Errorf("decode model-call event for usage reconciliation: %w", err)
 		}
 		if event.Response.Accounting == nil || event.Response.Accounting.CallID == "" {
 			continue
 		}
 		agent := ""
-		if sessionID == job {
+		if stored.sessionID == job {
 			if !jobAgentLoaded {
 				jobAgent, err = s.JobAgent(job)
 				if err != nil {
-					rows.Close()
 					return 0, fmt.Errorf("resolve Agent for usage reconciliation Job %s: %w", job, err)
 				}
 				jobAgentLoaded = true
 			}
 			agent = jobAgent
 		} else {
-			stepSession := strings.TrimPrefix(sessionID, job+":")
+			stepSession := strings.TrimPrefix(stored.sessionID, job+":")
 			bestMatch := ""
 			for stepID, step := range steps {
 				if (stepSession == stepID || strings.HasPrefix(stepSession, stepID+":generation:")) && len(stepID) > len(bestMatch) {
@@ -857,13 +875,6 @@ func (s *Store) ReconcileJobUsageFromEvents(job string) (int, error) {
 			}
 		}
 		recovered = append(recovered, recoveredCall{usage: *event.Response.Accounting, agent: agent})
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return 0, err
-	}
-	if err := rows.Close(); err != nil {
-		return 0, err
 	}
 	reconciled := 0
 	for _, call := range recovered {
