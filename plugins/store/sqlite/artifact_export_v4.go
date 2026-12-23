@@ -231,6 +231,10 @@ func (s *Store) ExportArtifactArchive(ctx context.Context, workspaceID, workspac
 			jobs.Close()
 			return summary, fmt.Errorf("job %q has invalid lifecycle status %q", job.ID, job.Status)
 		}
+		if job.ExecutionMode != "live" && job.ExecutionMode != "archive" {
+			jobs.Close()
+			return summary, fmt.Errorf("job %q has invalid execution mode %q", job.ID, job.ExecutionMode)
+		}
 		if math.IsNaN(job.Spent) || math.IsInf(job.Spent, 0) {
 			jobs.Close()
 			return summary, fmt.Errorf("job %q has non-finite spent value", job.ID)
