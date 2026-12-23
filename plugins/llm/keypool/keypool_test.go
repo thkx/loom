@@ -36,3 +36,26 @@ func TestReportUsesGenericClassWithoutHTTPStatus(t *testing.T) {
 		t.Fatalf("LastErr = %q, want retryable_error", got)
 	}
 }
+
+func TestReportCoolsForbiddenKeyAndKeepsOtherKeysAvailable(t *testing.T) {
+	p := New([]KeyEntry{
+		{ID: "forbidden", Value: "forbidden-key"},
+		{ID: "healthy", Value: "healthy-key"},
+	})
+	p.Report("forbidden-key", &RetryableError{Status: 403, Err: errors.New("forbidden")})
+
+	status := p.Status()
+	if len(status) != 2 || status[0].LastErr != "http_403" || status[0].CoolingUntil.IsZero() {
+		t.Fatalf("forbidden key status = %+v, want http_403 with cooldown", status)
+	}
+	if status[1].LastErr != "" || !status[1].CoolingUntil.IsZero() {
+		t.Fatalf("healthy key status = %+v, want no cooldown", status[1])
+	}
+	key, err := p.Acquire()
+	if err != nil {
+		t.Fatalf("Acquire() error = %v, want healthy key", err)
+	}
+	if key != "healthy-key" {
+		t.Fatalf("Acquire() = %q, want healthy-key", key)
+	}
+}
