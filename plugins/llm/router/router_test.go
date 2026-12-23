@@ -50,6 +50,35 @@ func TestApplyRejectsModelWithUnknownProvider(t *testing.T) {
 	}
 }
 
+func TestApplyRejectsInvalidModelPrices(t *testing.T) {
+	invalid := []struct {
+		name  string
+		price Price
+	}{
+		{name: "negative input", price: Price{In: -0.1, Out: 0.2}},
+		{name: "negative output", price: Price{In: 0.1, Out: -0.2}},
+		{name: "NaN input", price: Price{In: math.NaN(), Out: 0.2}},
+		{name: "infinite output", price: Price{In: 0.1, Out: math.Inf(1)}},
+	}
+	for _, tc := range invalid {
+		t.Run(tc.name, func(t *testing.T) {
+			r := New()
+			err := r.Apply(Config{
+				Providers: map[string]ChatFunc{"p": func(context.Context, string, string, api.Request) (*api.Response, error) {
+					return &api.Response{Content: "unused"}, nil
+				}},
+				Keys: map[string][]keypool.KeyEntry{"p": {{ID: "k1", Value: "key-1"}}},
+				Models: map[string]ModelSpec{"m1": {Provider: "p", Name: "model-1"}},
+				Prices: map[string]Price{"m1": tc.price},
+				Routes: map[string][]string{"default": {"m1"}},
+			})
+			if err == nil || !strings.Contains(err.Error(), "invalid token price") {
+				t.Fatalf("expected invalid token price rejection, got %v", err)
+			}
+		})
+	}
+}
+
 func TestApplyRejectsRouteWithUnknownModel(t *testing.T) {
 	r := New()
 	err := r.Apply(Config{Routes: map[string][]string{"default": {"missing-model"}}})
