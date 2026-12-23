@@ -75,7 +75,7 @@ func (p *Provider) Chat(ctx context.Context, key string, model string, req api.R
 	if resp.StatusCode != http.StatusOK {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
 		e := fmt.Errorf("http %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
-		if resp.StatusCode == 429 || resp.StatusCode == 401 || resp.StatusCode == 402 || resp.StatusCode >= 500 {
+		if resp.StatusCode == 429 || resp.StatusCode == 401 || resp.StatusCode == 402 || resp.StatusCode == 403 || resp.StatusCode >= 500 {
 			return nil, &keypool.RetryableError{Status: resp.StatusCode, Err: e}
 		}
 		return nil, e
