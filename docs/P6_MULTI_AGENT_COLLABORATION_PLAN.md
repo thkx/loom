@@ -222,7 +222,7 @@ This is a source/test inventory against PR #126 exact code head `c6553b98ead509a
 | Capability / scenario slice | Existing evidence | Assessment |
 |---|---|---|
 | Capability discovery and declared allowlists | `plugins/orchestrate/loop/app_capabilities_test.go`: `TestListAgentsToolReturnsSortedAllowlistedCapabilities`, `TestListAgentsToolRejectsMissingRegistry` | Core catalog behavior covered; scenario-level selection quality still needs evaluation. |
-| Independent parallel child execution | `plugins/orchestrate/delegation/runtime_test.go`: `TestRuntimeSchedulesDynamicPlanWithinConcurrencyBudget`, `TestRuntimeResumesPartiallyCompletedParallelWave`; `plugins/orchestrate/loop/app_acceptance_test.go`: `TestRunTaskCompletesParentDelegationChildAndIntegrationLoop` | Scheduler and one parent/child integration path covered. Add an explicit end-to-end independent-deliverables scenario if no existing fixture asserts the full acceptance contract. |
+| Independent parallel child execution | `plugins/orchestrate/delegation/runtime_test.go`: `TestRuntimeSchedulesDynamicPlanWithinConcurrencyBudget`, `TestRuntimeResumesPartiallyCompletedParallelWave`; `plugins/orchestrate/loop/app_acceptance_test.go`: `TestRunTaskCompletesParentDelegationChildAndIntegrationLoop` | Scheduler and one parent/child integration path covered. Covered by `TestRunTaskCompletesParentDelegationChildAndIntegrationLoop`: two child model calls are forced to overlap, both reports are checked by the parent, and parent/child TraceID correlation is verified after SQLite reopen. Do not add a duplicate scenario. |
 | Dependency chain | `plugins/orchestrate/delegation/graph_test.go`: `TestValidateGraphAcceptsDependencies`, `TestValidateGraphRejectsCyclesBeforeExecution`; runtime: `TestRuntimeBlocksDependentsAfterFailure` | Graph validation and failure blocking covered; add/confirm an end-to-end ordered dependency scenario in P6-A. |
 | Child workspace isolation and recovery | `internal/jobworkspace/allocator_test.go`: independent workspace, concurrent allocation, interrupted staging recovery and identity-drift tests; loop tests cover persisted child workspace restoration. | Strong lower-level evidence; reuse the P5 contract. |
 | Cancellation, recovery and cross-process durability | `app_delegation_cancellation_test.go`, `app_delegation_recovery_test.go`, `app_delegation_parent_resume_acceptance_test.go`, `app_delegation_cross_process_test.go` | Important lifecycle failure paths already have dedicated regression coverage. |
@@ -231,7 +231,7 @@ This is a source/test inventory against PR #126 exact code head `c6553b98ead509a
 
 ### Consequence for P6-A
 
-Start with test mapping, not production changes. Preserve all passing coverage above. Existing evidence already covers bounded parallel scheduling, dependency validation/failure blocking, and a failure-driven second delegation round. Do not add duplicate tests for those contracts. The next useful test-only candidates are: (1) a scenario-level independent two-deliverable parent/child acceptance assertion if existing integration coverage does not fully assert it; (2) a three-step dependency chain with observable start order and downstream suppression; and (3) a successful first-round review that identifies a concrete gap and causes a targeted second invocation, with parent event chronology and artifact provenance asserted. Run these against the selected exact integration SHA before proposing production changes.
+Start with test mapping, not production changes. Preserve all passing coverage above. Existing evidence already covers bounded parallel scheduling, independent parallel child overlap and parent integration, dependency validation/failure blocking, and a failure-driven second delegation round. Do not duplicate these contracts. Remaining test-only candidates are: (1) a three-step successful dependency chain with observable start order if not already covered by the full App path; and (2) a successful first-round review that identifies a concrete gap and causes a targeted second invocation, with parent event chronology and artifact provenance asserted. Run these against the selected exact integration SHA before proposing production changes.
 
 
 ## 10. Roadmap authority
@@ -265,3 +265,22 @@ A focused source review of the recovery and artifact acceptance fixtures narrows
 Therefore, the remaining P6-C evidence gap is specifically a composed scenario: first-round successful review identifies a concrete gap; the parent records that evidence and creates a targeted second invocation; the second-round artifact remains attributable to its Child Job and invocation; and the parent resumes/replays and accepts the final result without losing first-round history. This is a test candidate, not a demonstrated production defect.
 
 Do not expand the persistence model or add cross-invocation DAG edges to satisfy the test by assumption. First build the deterministic mock-based acceptance fixture against the current exact code SHA. Only a failing assertion that demonstrates missing behavior should justify a production change.
+
+
+## 13. Independent parallel acceptance coverage confirmed (2026-12-23)
+
+A further source review confirms that the independent two-deliverable scenario is already covered more strongly than the earlier inventory stated:
+
+- `plugins/orchestrate/loop/app_acceptance_test.go`: `TestRunTaskCompletesParentDelegationChildAndIntegrationLoop` starts two independent child model calls and uses a synchronization channel so a serial scheduler fails; this proves the child executions overlap under the configured concurrency bound.
+- The same test verifies the parent receives both distinct child summaries, completes the root Job, and persists completed child reports with distinct task identities.
+- It also verifies parent/child TraceID correlation survives closing and reopening SQLite.
+- `TestRunTaskUsesOpenAICompatibleProviderForMultiAgentDelegation` separately covers the complete parent/child path through the OpenAI-compatible HTTP adapter, checks that child Agents do not receive the parent-only delegation tool, and verifies both durable child reports.
+
+Correction to Section 9: Scenario A (independent parallel work and parent integration) is already covered; do not add a duplicate scenario-level test. The remaining end-to-end ordering gap is narrower: the delegation graph/runtime tests validate dependencies and block dependents after prerequisite failure, but the current reviewed integration fixtures do not yet establish an observable three-step successful dependency order through the full parent/child App path.
+
+Updated P6-A test-only candidates:
+1. A successful first-round review identifies a concrete quality/edge-case gap and triggers a targeted second invocation.
+2. Assert cross-round parent EventLog chronology and preserve first- and second-round Artifact provenance, including parent resume/recovery where the composed scenario requires it.
+3. Add a three-step successful dependency-chain integration assertion only if a full App-level fixture cannot reuse existing DAG-step coverage.
+
+No production-code gap has been demonstrated. Existing parallel acceptance coverage must be retained as a regression contract, not rewritten.
