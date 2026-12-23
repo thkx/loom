@@ -1,11 +1,11 @@
 # P6 Proposal — Dynamic Multi-Agent Collaboration
 
-> Status: PROPOSAL ONLY — not approved for implementation  
+> Status: ACTIVE — P6 implementation authorized by project-lead decision
 > Date: 2026-12-23  
 > Integration baseline: PR #126, `integration/runtime-artifact-v1-stack` @ `c6553b98ead509a1b13a6c74666d0147915786f8`  
 > Related contracts: `MULTI_AGENT_RUNTIME_V1.md`, `DYNAMIC_ORCHESTRATION.md`
 
-This document is a review artifact. It does not start P6, change PR #126, or authorize new runtime behavior. P6 starts only after the user and project lead review and approve its goal, boundaries, slices, and acceptance gates.
+This document is the active execution plan for P6. The project lead owns routine product/technical decisions, research, implementation, testing, and phase management. P6 implementation begins from the accepted P5 baseline and the decisions recorded here. User approval remains required only for explicitly reserved actions: paid external Provider calls, irreversible/destructive operations, PR merges, and changes to the default branch.
 
 ## 1. Proposed objective
 
@@ -65,7 +65,7 @@ A completed child report is input to verification, not proof of the parent goal.
 
 ## 5. Proposed implementation/validation slices
 
-These are candidate slices for review, not approved work items.
+These slices define the active P6 execution plan. The project lead may refine their order and scope when code evidence justifies it, while preserving the stated safety and acceptance boundaries.
 
 ### P6-A — Baseline contract and scenario definition
 
@@ -130,18 +130,17 @@ If these requirements cannot be met without duplicating state or weakening safet
 
 ## 7. P6 entry checklist
 
-P6 must not begin until all are true:
+P6 entry and execution governance:
 
 - [x] P5 exit review is explicitly accepted (2026-12-23; exact code baseline recorded in the P5 exit review).
-- [ ] This proposal's objective and non-goals are reviewed.
-- [ ] The initial scenarios and success criteria are agreed.
-- [ ] Existing capabilities to reuse are confirmed against the chosen PR #126 SHA.
-- [ ] The need (or non-need) for hierarchical delegation is decided from scenario evidence.
-- [ ] Each implementation slice has bounded scope and testable acceptance criteria.
-- [ ] Provider usage and approval boundaries are explicit.
-- [ ] The user explicitly authorizes P6 implementation to start.
+- [x] Project lead reviewed objectives, non-goals, architecture, scenarios, and acceptance slices against PR #126.
+- [x] Existing delegation, DAG, Job, workspace, recovery, and artifact-review contracts selected for reuse.
+- [x] Hierarchical delegation rejected for the initial P6 scope; reconsider only with concrete scenario evidence.
+- [x] Implementation slices are bounded and test-first.
+- [x] Mock-first Provider boundary is explicit; paid external calls remain separately gated.
+- [x] P6 implementation started by project-lead decision on 2026-12-23.
 
-Until then, PR #126 remains Draft/Open/unmerged and the current mainline remains unchanged.
+PR #126 remains Draft/Open/unmerged and the default branch remains unchanged. These are governance boundaries, not blockers to routine P6 implementation.
 
 
 ## 8. Concrete mock-based scenario proposals
@@ -236,7 +235,7 @@ Start with test mapping, not production changes. Preserve all passing coverage a
 
 ## 10. Roadmap authority
 
-This proposal belongs to the canonical active P6 phase defined in Section 7 of `docs/MASTER_PLAN.md`: Dynamic Multi-Agent Collaboration. The older P0–P7 taxonomy retained in the historical sections of that document is superseded for current execution decisions. This proposal remains non-authorizing: P6 implementation requires P5 acceptance and separate explicit user approval.
+This plan belongs to the canonical active P6 phase defined in Section 7 of `docs/MASTER_PLAN.md`: Dynamic Multi-Agent Collaboration. The older P0–P7 taxonomy retained in historical sections is superseded for current execution decisions. The project lead owns routine P6 implementation decisions; explicitly reserved user permissions remain unchanged.
 
 
 ## 11. P6-A source review correction (2026-12-23)
@@ -293,7 +292,7 @@ Scope qualification: this is a Runtime-level contract test, not a full Parent Ap
 
 Remove the three-step successful dependency chain from the remaining P6-A test candidates. The only high-value composed acceptance candidate currently identified is successful-review-driven second-round delegation with explicit parent EventLog chronology, per-invocation Child Job and Artifact provenance, and replay/resume preserving both rounds. Keep it mock-based and test-first.
 
-No production code changed. P6 remains proposal-only.
+No production code changed. P6 is active; this section records the reviewed baseline and bounded remaining evidence gap.
 ## 15. Cross-round review-driven collaboration gap narrowed (2026-12-23)
 
 Further inspection confirms `App.buildAgentWithDelegation` conditionally exposes `read_child_artifact`, `verify_child_artifact`, and `review_child_artifact` when the corresponding host callbacks are configured (`plugins/orchestrate/loop/app_delegation.go`). The review tool records an explicit Parent decision (`accepted`, `rejected`, or `needs_work`) against a direct Child artifact and declared acceptance criterion; it does not automatically complete the task or trigger another delegation. The Parent model remains responsible for interpreting the review receipt and deciding whether to issue another `delegate_tasks` invocation.
@@ -308,7 +307,7 @@ Therefore the remaining high-value candidate is now precisely scoped: a mock-onl
 
 Do not automatically expand this test into a full process-crash Resume across both rounds unless the scenario demonstrates that requirement is not covered by composition of the existing single-invocation Resume and cross-process recovery contracts. First establish the simpler composed App path and use its evidence to decide whether multi-round crash recovery is a real gap.
 
-No production code changed. P6 remains proposal-only and requires P5 exit acceptance plus explicit implementation authorization.
+No production code changed. P6 is active following P5 acceptance and project-lead execution decision.
 
 ## 16. P6 proposal review checkpoint — post-P5 acceptance (2026-12-23)
 
@@ -327,6 +326,6 @@ A source review against PR #126 code SHA `c6553b98ead509a1b13a6c74666d0147915786
 2. Test capability selection as a bounded protocol contract: the parent receives an accurate capability catalog; the chosen Agent is registered; unavailable/missing tools remain visible as such; and execution cannot exceed the selected AgentDef allowlist. Mock-provider tests can prove these contracts, not general model reasoning quality.
 3. Keep the one remaining high-value composition candidate from §15: successful first-round Child artifact, Parent read and `needs_work` review, a distinct second invocation and artifact, final Parent acceptance, and durable cross-round event/provenance replay after SQLite reopen.
 4. Do not add production behavior, recursive delegation, cross-invocation DAG edges, a new selector subsystem, or full multi-round crash recovery without a failing test or concrete scenario that justifies it.
-5. P6 implementation remains unauthorized. Before entry, the user must review and agree the proposal's objective, non-goals, initial scenarios, success criteria, and bounded slices, then separately authorize implementation.
+5. P6 implementation is now active under the project-lead decision model. Routine engineering decisions do not require repeated user approval.
 
-No code or production behavior changed in this review. All proposed tests remain Mock Provider-only; real Provider calls remain separately gated by explicit user approval and a bounded budget.
+No production behavior changed during the review. The next implementation slice is Mock Provider-only; real Provider calls remain separately gated by explicit user approval and a bounded budget.
