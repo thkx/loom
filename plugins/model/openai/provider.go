@@ -112,6 +112,21 @@ func (p *Provider) Chat(ctx context.Context, key string, model string, req api.R
 		return nil, fmt.Errorf("empty choices")
 	}
 	c := out.Choices[0]
+	// Only a provider-declared normal stop or completed tool-call turn is safe
+	// to expose to the Agent Loop. Length limits, content filters, missing finish
+	// reasons, and unknown provider states must never become successful final answers.
+	switch c.FinishReason {
+	case "stop":
+		if len(c.Message.ToolCalls) != 0 {
+			return nil, fmt.Errorf("provider response has tool calls with finish reason stop")
+		}
+	case "tool_calls":
+		if len(c.Message.ToolCalls) == 0 {
+			return nil, fmt.Errorf("provider response has finish reason tool_calls without tool calls")
+		}
+	default:
+		return nil, fmt.Errorf("provider response is incomplete: finish reason %q", c.FinishReason)
+	}
 	usage := api.Usage{}
 	if out.Usage.PromptTokens != nil && out.Usage.CompletionTokens != nil &&
 		*out.Usage.PromptTokens >= 0 && *out.Usage.CompletionTokens >= 0 {
