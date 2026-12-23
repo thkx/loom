@@ -108,6 +108,18 @@ Exit:
 - the durable representation, reopen behavior, workspace isolation, invalidation, and purge behavior are covered by tests; event-retention and per-Artifact deletion must invalidate derived lineage in the same source transaction before P7-B closes;
 - no unapproved model calls, arbitrary quotas, or unmeasured ranking signals are introduced.
 
+### P7-B bounded review notes (IN PROGRESS)
+
+The first persistence-boundary review found that `SaveDerivedMemory` verified that superseded parent IDs existed, but did not ensure those parents were still current lineage heads or that the new revision followed the parent revision. That could permit competing successors and ambiguous current-state interpretation.
+
+The candidate fix on PR #126:
+- rejects appends that branch from an already-superseded parent;
+- requires a successor revision to equal the highest parent revision plus one;
+- validates persisted payload identity, workspace scope, and the complete record before using it to authorize a new lineage edge;
+- adds `TestSaveDerivedMemoryExtendsOnlyCurrentLineageHeads` for accepted linear extension, rejected branching, rejected revision jumps, and no persistence after rejection.
+
+Code head: `b321ffe9c81d684db5044588f215c157cb545e20`. Exact-head Standard CI, host-runtime acceptance, and the updated documentation CI are pending. This is a targeted correctness fix, not a broader redesign. The bounded review remains open until exact-head checks complete and the remaining P7-B lifecycle paths are checked against the exit criteria.
+
 ### P7-C — Selective consolidation and compression
 
 Add bounded candidate clustering and model-assisted merge/refine only behind explicit admission, source-lineage, critical-literal, drift, and budget checks. Recurrence and similarity may generate candidates but cannot authorize deletion or merge by themselves. Use deterministic fake/local judges in CI; paid Provider calls require separate approval.
