@@ -3786,3 +3786,14 @@ For each update:
 6. Keep PR #112 Draft/Open/unmerged unless the user explicitly authorizes a state change. It is documentation governance, not permission to merge PR #126 or change the default branch.
 
 PR #126 remains the implementation/integration candidate. When its code or acceptance status changes materially, update the relevant PR #112 records without copying implementation code into the documentation branch.
+
+
+### 7.6 P6-A evidence correction — 2026-12-23
+
+A focused source review against PR #126 exact code SHA `c6553b98ead509a1b13a6c74666d0147915786f8` found that the existing suite already proves a genuine failure-driven adaptive second delegation round: `plugins/orchestrate/loop/app_replan_acceptance_test.go`, test `TestParentCanReplanAfterFailedChildReport`. The parent consumes the first failed Child report, submits a second delegation invocation to a different registered Agent, consumes the fallback report, completes the root Job, and persists separately attributable reports for both ToolCallIDs. The P6 proposal has been corrected; do not plan or implement basic multi-round delegation as new functionality.
+
+Other verified existing contracts include capability discovery/allowlist metadata (`app_capabilities_test.go`), bounded parallel scheduling and partial-wave recovery (`delegation/runtime_test.go`), dependency graph validation and failure blocking (`delegation/graph_test.go` and runtime tests), and independent per-Child workspace allocation (`internal/jobworkspace/allocator_test.go`).
+
+Remaining candidate evidence gaps are narrower: successful-review-driven follow-up (rather than fallback after a failed Child), explicit cross-round parent-event chronology/artifact provenance assertions, and a full end-to-end dependency-order scenario if current integration tests do not already establish it. These are test-mapping candidates only; no production-code deficiency has been demonstrated. P6 remains proposal-only and requires P5 acceptance plus explicit authorization before implementation.
+
+PR #112 documentation head before this checkpoint was `db8faa7ade8383086b7190c805b388c61c47d369`; its exact-head CI run `51257105672` completed SUCCESS across Go checks, Chromium browser E2E, and six platform cross-builds. The current PR #126 code head remains `c6553b98ead509a1b13a6c74666d0147915786f8`, with previously recorded exact-head PR and push CI/Host Runtime acceptance still successful. This documentation-only update does not alter PR #126 or `main`.
