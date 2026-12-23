@@ -125,7 +125,7 @@ func TestRunHistoryPersistsRejectedProviderResponseAsUnaccepted(t *testing.T) {
 	}
 	var payload struct {
 		Response api.Response `json:"response"`
-		Accepted bool `json:"accepted"`
+		Accepted bool         `json:"accepted"`
 	}
 	if err := json.Unmarshal(modelEvents[0].Payload, &payload); err != nil {
 		t.Fatal(err)
