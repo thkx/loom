@@ -83,4 +83,4 @@ jobs:
 
       - name: Verify real Seatbelt isolation and cancellation
         timeout-minutes: 3
-        run: go test -race -timeout 2m ./plugins/exec/seatbelt -run '^TestHostRuntimeCancellationKillsDescendantProcesses -count=1
+        run: go test -race -timeout 2m ./plugins/exec/seatbelt -run TestHostRuntimeCancellationKillsDescendantProcesses -count=1
