@@ -226,6 +226,50 @@ func TestReconcileJobUsageFromEventsIsIdempotentAndPreservesUnknownPricing(t *te
 	}
 }
 
+func TestReconcileJobUsageFromDAGStepEventsPreservesStepAgent(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "usage-dag-reconcile.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.JobStart("job-dag", "task", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetJobAgent("job-dag", "planner"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveStep("job-dag", "implement", "coder", "implement task", "done", "ok", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	response := api.Response{Model: "step-model", Accounting: &api.UsageAccounting{
+		CallID: "provider-step-call", Route: "default", Model: "step-model",
+		InputTokens: 23, OutputTokens: 11, CostUSD: 0.03, CostKnown: true,
+	}}
+	payload, err := json.Marshal(struct {
+		Request  api.Request  `json:"request"`
+		Response api.Response `json:"response"`
+		Accepted bool         `json:"accepted"`
+	}{Request: api.Request{Route: "default"}, Response: response, Accepted: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AppendEvent(eventlog.Row{ID: "event-dag-step", SessionID: "job-dag:implement:generation:2", Seq: 0,
+		Kind: string(api.EventModelCall), Payload: string(payload)}); err != nil {
+		t.Fatal(err)
+	}
+	if count, err := store.ReconcileJobUsageFromEvents("job-dag"); err != nil || count != 1 {
+		t.Fatalf("reconcile count=%d err=%v, want one recovered call", count, err)
+	}
+	var agent string
+	var inputTokens int
+	if err := store.DB.QueryRow("SELECT agent,tok_in FROM usage WHERE call_id='provider-step-call'").Scan(&agent, &inputTokens); err != nil {
+		t.Fatal(err)
+	}
+	if agent != "coder" || inputTokens != 23 {
+		t.Fatalf("recovered DAG usage agent=%q input=%d, want coder/23", agent, inputTokens)
+	}
+}
+
 func TestRecordUsageWithCallIDIsIdempotent(t *testing.T) {
 	store, err := Open(filepath.Join(t.TempDir(), "usage-call-id.db"))
 	if err != nil {
