@@ -352,8 +352,9 @@ This is test-first evidence work. It does not add production behavior, recursive
 
 - P6-C acceptance code SHA `d1a2f403106fe35e5f79a1d3bb82328f01f4f2cc` passed exact-head Standard CI run `51265501754` and Executor Host Runtime run `51265501713`: Go format, Vet, full `go test -race ./...`, command builds, Browser E2E, six cross-builds, Linux Bubblewrap and macOS Seatbelt all passed.
 - Capability assignment test head `2ef57bb831eb014524903980811e0139473b3f9c` passed exact-head Standard CI run `51267502546`: format, Vet, full race suite, command builds, Browser E2E, and all six cross-builds. Its Host Runtime Bubblewrap check passed; Seatbelt was cancelled, so that host check is inconclusive (not a code failure).
-- Current Parent orchestration-policy code head: `92c916511dca93d21069344c027c78716acbe438`.
-- Current exact-head Standard CI run `51268363822` and Executor Host Runtime run `51268363820` were queued at the last observation; no result is claimed yet.
+- Parent orchestration-policy code head `92c916511dca93d21069344c027c78716acbe438` passed exact-head Standard CI run `51268363822`: formatting, Vet, full race tests, command builds, Browser E2E and six cross-builds passed. Its Host Runtime Linux Bubblewrap check passed; macOS Seatbelt was cancelled, so that check is inconclusive.
+- Current bounded-test code head: `2c5de63d500e94e1d0255b12643d2392da2a03df`.
+- Current exact-head Standard CI run `51269118931` and Executor Host Runtime run `51269118929` are in progress; no result is claimed yet.
 - Earlier intermediate commits were superseded and must not be used as validation evidence.
 - PR #126 remains Draft/Open/unmerged. PR #112 remains Draft/Open/unmerged. The default branch is unchanged.
 
@@ -381,6 +382,6 @@ P6-B now adds an explicit Parent-only operating policy in `plugins/orchestrate/l
 6. Inspect reports and relevant artifacts; completion is evidence, not acceptance. Use targeted follow-up when a specific gap remains.
 7. Retain Parent ownership of integration, final verification, truthful reporting, and routine technical decisions.
 
-Regression assertions verify that the actual Parent model request receives this policy and that Child prompts do not. The capability-assignment App test verifies the Parent calls `list_agents` before selecting the documentation Agent, while the Runtime test verifies unknown Agent rejection before plan persistence/launch.
+Regression assertions verify that the actual Parent model request receives this policy and that Child prompts do not. The capability-assignment App test verifies the Parent calls `list_agents` before selecting the documentation Agent, while the Runtime test verifies unknown Agent rejection before plan persistence/launch. The App-level capability fixture is bounded by a 30-second context deadline so a future orchestration regression cannot hang the full race suite indefinitely.
 
 This is a deterministic prompt/protocol contract. It does not claim that a Mock proves the semantic quality of arbitrary model decomposition; live external-Provider quality acceptance remains separately gated. No real Provider was called.
