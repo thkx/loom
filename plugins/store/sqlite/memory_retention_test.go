@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/thkx/loom/kernel/eventlog"
+	"github.com/thkx/loom/plugins/pack/memory"
 )
 
 func TestSessionEventRetentionIsWorkspaceScopedAndKeepsDerivedIndexConsistent(t *testing.T) {
@@ -97,6 +98,15 @@ func TestSessionEventRetentionIsWorkspaceScopedAndKeepsDerivedIndexConsistent(t 
 		}
 	}
 
+	derivedAt := cutoff.Add(-2 * time.Hour)
+	if err := store.SaveDerivedMemory(ctx, memory.DerivedMemory{
+		ID: "memory-old-event", WorkspaceID: "workspace-a", Kind: memory.MemoryKindFact,
+		Content: "derived from old event", Sources: []memory.MemorySourceRef{{WorkspaceID: "workspace-a", Kind: memory.MemorySourceSessionEvent, ID: "event-old-a"}},
+		Revision: 1, Status: memory.DerivedMemoryActive, CreatedAt: derivedAt, UpdatedAt: derivedAt,
+	}); err != nil {
+		t.Fatalf("save derived memory before retention: %v", err)
+	}
+
 	preview, err := store.PreviewSessionEventRetention(ctx, "workspace-a", cutoff)
 	if err != nil {
 		t.Fatalf("preview retention: %v", err)
@@ -111,6 +121,23 @@ func TestSessionEventRetentionIsWorkspaceScopedAndKeepsDerivedIndexConsistent(t 
 	}
 	if deleted != 2 {
 		t.Fatalf("deleted %d events, want 2", deleted)
+	}
+
+	derived, err := store.LoadDerivedMemories(ctx, "workspace-a")
+	if err != nil {
+		t.Fatalf("load derived memories after retention: %v", err)
+	}
+	if len(derived) != 2 {
+		t.Fatalf("retention should append an incomplete successor without destroying history: %+v", derived)
+	}
+	var incomplete bool
+	for _, item := range derived {
+		if item.ID == "memory-old-event-provenance-incomplete" && item.Status == memory.DerivedMemoryProvenanceIncomplete {
+			incomplete = true
+		}
+	}
+	if !incomplete {
+		t.Fatalf("retention did not mark derived lineage incomplete: %+v", derived)
 	}
 
 	for _, id := range []string{"event-new-a", "event-at-cutoff", "event-old-b", "event-running", "event-resumable", "event-failed-step", "event-failed-no-steps", "event-running-step", "event-orphan"} {
@@ -269,6 +296,14 @@ func TestSessionEventRetentionRollsBackWhenDeleteTriggerFails(t *testing.T) {
 	if err := store.AppendEvent(event); err != nil {
 		t.Fatalf("append event: %v", err)
 	}
+	derivedAt := time.Unix(50, 0)
+	if err := store.SaveDerivedMemory(ctx, memory.DerivedMemory{
+		ID: "memory-rollback-event", WorkspaceID: "workspace-rollback", Kind: memory.MemoryKindFact,
+		Content: "must survive failed prune", Sources: []memory.MemorySourceRef{{WorkspaceID: "workspace-rollback", Kind: memory.MemorySourceSessionEvent, ID: event.ID}},
+		Revision: 1, Status: memory.DerivedMemoryActive, CreatedAt: derivedAt, UpdatedAt: derivedAt,
+	}); err != nil {
+		t.Fatalf("save derived memory: %v", err)
+	}
 	// Fail inside the existing AFTER DELETE cleanup path, after the raw-row
 	// deletion has started and the projection trigger attempts to remove its row.
 	// This verifies SQLite rolls back the raw delete as well as derived-index work.
@@ -303,5 +338,12 @@ func TestSessionEventRetentionRollsBackWhenDeleteTriggerFails(t *testing.T) {
 	}
 	if len(hits) != 1 || hits[0].Event.ID != event.ID {
 		t.Fatalf("failed prune must preserve searchable projection: hits=%+v", hits)
+	}
+	derived, err := store.LoadDerivedMemories(ctx, "workspace-rollback")
+	if err != nil {
+		t.Fatalf("load derived memories after rollback: %v", err)
+	}
+	if len(derived) != 1 || derived[0].ID != "memory-rollback-event" || derived[0].Status != memory.DerivedMemoryActive {
+		t.Fatalf("failed prune must roll back derived-memory invalidation too: %+v", derived)
 	}
 }
