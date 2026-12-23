@@ -1,8 +1,8 @@
 # P6 Execution Plan — Dynamic Multi-Agent Collaboration
 
-> Status: ACTIVE — P6 implementation authorized by project-lead decision
+> Status: COMPLETE — bounded P6 acceptance closed 2026-12-23
 > Date: 2026-12-23  
-> Integration baseline: PR #126, `integration/runtime-artifact-v1-stack` @ `c6553b98ead509a1b13a6c74666d0147915786f8`  
+> Integration baseline: PR #126, `integration/runtime-artifact-v1-stack` @ `c756433e457ff0ce34f666b99a57a5e99df4efd2`  
 > Related contracts: `MULTI_AGENT_RUNTIME_V1.md`, `DYNAMIC_ORCHESTRATION.md`
 
 This document is the active execution plan for P6. The project lead owns routine product/technical decisions, research, implementation, testing, and phase management. P6 implementation begins from the accepted P5 baseline and the decisions recorded here. User approval remains required only for explicitly reserved actions: paid external Provider calls, irreversible/destructive operations, PR merges, and changes to the default branch.
@@ -109,14 +109,15 @@ Before implementation, separately specify:
 
 If these requirements cannot be met without duplicating state or weakening safety, retain single-level delegation and document the limitation.
 
-### P6-E — End-to-end acceptance (IN PROGRESS — acceptance matrix and exact-head evidence consolidation)
+### P6-E — End-to-end acceptance (DONE — 2026-12-23)
 
 - Run deterministic mock-based integration and failure-injection tests on every change.
 - Verify exact-head CI, browser acceptance where UI changes, and real Linux/macOS Host Runtime checks where sandbox/runtime paths change.
 - Conduct real external-Provider acceptance only after explicit user approval and with a bounded budget; never call a paid Provider in routine CI.
 - Record task success, parent interventions, incorrect assignments, recovery outcomes, latency, and token/cost usage.
+- Final source-level review of the acceptance matrix completed against PR #126 exact code head `c756433e457ff0ce34f666b99a57a5e99df4efd2`; every matrix row was checked against the referenced test source and the browser flow.
 
-**Exit:** representative multi-Agent scenarios demonstrate correct delegation, safe execution, adaptive follow-up, and parent-owned verification with recorded evidence.
+**Exit (met):** representative mock-based multi-Agent scenarios demonstrate capability-driven delegation, safe bounded execution, adaptive follow-up, durable recovery, and parent-owned Artifact verification with exact-head CI/host-runtime evidence. Live external Provider and general model-reasoning quality remain explicitly outside this bounded exit.
 
 ## 6. Explicit non-goals unless separately approved
 
@@ -460,3 +461,22 @@ Browser scope is stronger than a first-run smoke test alone: `tests/browser/firs
 Exact code-head validation for this matrix: PR #126 Standard CI `51286667997` SUCCESS; Executor Host Runtime `51286668039` SUCCESS (Linux Bubblewrap + macOS Seatbelt). This matrix records implemented/tested behavior, not external Provider quality or live-model reasoning quality.
 
 P6-E remains ACTIVE until the project lead completes the final source-level review of the acceptance contracts and records the phase exit decision. No additional production change is justified by the current matrix; do not add duplicate tests or broaden the hierarchy without a demonstrated gap.
+
+
+## 10. P6 phase exit decision — 2026-12-23
+
+P6 is DONE for its bounded objective. Final source-level review verified the P6-E matrix against the actual PR #126 source at exact code SHA `c756433e457ff0ce34f666b99a57a5e99df4efd2`, not merely against test names in documentation.
+
+The reviewed evidence includes:
+- Capability catalog selection and independent fail-closed Agent registration/tool allowlist enforcement.
+- Parallel Child overlap, Parent report integration, and TraceID persistence across SQLite reopen.
+- Successful dependency ordering, concurrency bounds, cycle rejection, dependent failure blocking, and cancellation/recovery.
+- Parent-owned Child Artifact read/review/accept, plus Chromium browser download verification of HTTP status, content length, filename, and exact bytes.
+- Review-driven second-round correction and acceptance, followed by SQLite reconstruction and ordered EventLog replay preserving both rounds' ToolCallIDs, Child Job IDs, Artifact refs/digests, and review attribution.
+- Honest incomplete/unverified reporting after a failed follow-up Child, plus execution-view integrity and privacy regression tests.
+
+Exact code-head checks: Standard CI `51286667997` SUCCESS and Executor Host Runtime `51286668039` SUCCESS on `c756433e`. The current PR #112 documentation head before this phase-exit update, `0b36391b70a3475b8d932a0c4cd31b445b03a29f`, passed exact-head CI `51293001434` SUCCESS.
+
+P6-A, P6-B, P6-C, and P6-E are DONE. P6-D remains deferred because no representative scenario demonstrated that recursive delegation is necessary. The accepted boundary is deterministic Mock-first engineering behavior; live external-Provider quality, latency, cost, and general model-reasoning quality are not claimed. P7 is the next phase and remains NOT STARTED.
+
+PR #126 and PR #112 remain Draft/Open/unmerged. The default branch is unchanged. No paid Provider calls, merge actions, or default-branch changes were performed.
