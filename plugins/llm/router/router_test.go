@@ -470,6 +470,22 @@ func TestDoReportsUsageObserverErrorWithoutFailingSuccessfulCall(t *testing.T) {
 	}
 }
 
+func TestDoPreservesBillableRejectedResponseForDurableLogging(t *testing.T) {
+	r := newTestRouter(t, func(ctx context.Context, key, model string, req api.Request) (*api.Response, error) {
+		return &api.Response{Content: "rejected", FinishReason: "content_filter", Usage: api.Usage{Prompt: 8, Completion: 3, TokenUsageAvailable: true}}, nil
+	})
+	resp, err := r.Do(context.Background(), api.Request{Route: "default"})
+	if err == nil {
+		t.Fatal("expected semantic response rejection")
+	}
+	if resp == nil || resp.Accounting == nil || resp.Accounting.CallID == "" {
+		t.Fatalf("billable rejected response must retain its accounting receipt: %+v", resp)
+	}
+	if resp.Accounting.InputTokens != 8 || resp.Accounting.OutputTokens != 3 {
+		t.Fatalf("unexpected rejected response accounting: %+v", resp.Accounting)
+	}
+}
+
 func TestDoRejectsUnknownPriceWhenCostBudgetIsEnabled(t *testing.T) {
 	var calls int
 	r := New()
