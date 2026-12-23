@@ -122,7 +122,7 @@ type UsageAccounting struct {
 }
 
 type Response struct {
-	Accounting *UsageAccounting
+	Accounting   *UsageAccounting
 	Content      string
 	ToolCalls    []ToolCall
 	FinishReason string
