@@ -151,3 +151,15 @@ RAW-RAG 是项目内部的设计名称；不把它扩展成未经用户定义的
 - 不把每次任务都强制总结成“永久记忆”。
 - 不做跨 workspace 的默认全局搜索。
 - 不在缺少检索评测前自动注入大量历史内容。
+
+
+## 9. P7 governance boundary (2026-12-23)
+
+- Retrieval relevance and historical truth are separate: temporal decay may lower retrieval priority but never delete, rewrite, or invalidate the source event.
+- Importance is explicit, explainable metadata with a neutral missing-value default; repeated model mentions do not automatically increase importance.
+- Confidence describes evidence quality (source provenance, verification, freshness where relevant), not model certainty or fluent wording. Conflicting evidence remains separately traceable.
+- Corrections are append-only superseding/retraction records that point to the prior source and preserve actor, reason, and time. Raw events remain immutable.
+- Ranking must be deterministic under an injected/fixed clock, bounded against stale/future timestamps, and decomposable into lexical relevance, source/evidence quality, importance, and temporal contribution. Do not add these signals to production until the labelled evaluation can detect regressions.
+- Workspace isolation is an authorization boundary, not merely a ranking preference. No global fallback is permitted.
+- Erasure claims must name each storage class: raw SQLite rows, search projections/FTS, Artifact refs/blobs, exports, backups, and external copies. A successful workspace purge does not erase user-created exports or backups outside Loom's control.
+- P7-A is contract/evaluation work; it does not introduce embeddings, a vector database, a memory microservice, or paid Provider calls.
