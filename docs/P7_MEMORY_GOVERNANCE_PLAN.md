@@ -257,3 +257,16 @@ At the time of this update, exact-head validation for `8dbd873027374bfca26443286
 PR #112 documentation SHA `3c4188bc91c324946243ff0d41a15ae951fc8a74` passed Standard CI run `51327362349` (Go checks, Chromium browser E2E, and six platform cross-builds).
 
 P7-A remains IN_PROGRESS. Current production retrieval remains independent per-source BM25 + RRF (constant 60), with evidence time used only as a deterministic tie-break and stable key as the final tie-break. The public MemoryHit exposes the fused score and typed provenance, but not a per-source contribution trace; no new explanation API is justified without a concrete evaluation need. Keep production scoring/schema/API unchanged, preserve P7-B as conditional, and do not claim retrieval-quality improvement without an approved labelled corpus.
+
+
+## Delivery-velocity correction — 2026-12-23
+
+The temporary 45-minute macOS Seatbelt job timeout introduced at code SHA `8dbd873027374bfca26443286ee78afeb610b3bc` was not supported by enough evidence: it extended the maximum feedback delay without addressing runner allocation. It is superseded by code SHA `31cd01107687431ec9faf16b415bc1463fd31404`:
+- Restore the macOS job timeout to 15 minutes.
+- Run Seatbelt on pull_request and explicit workflow_dispatch only, not on every push. This removes the duplicate push-triggered macOS queue for the same source SHA.
+- Keep Linux Bubblewrap on both push and pull_request for fast host-isolation feedback.
+- Preserve the 3-minute Seatbelt step timeout and 2-minute Go test timeout.
+
+This is a CI scheduling optimization, not a reduction in sandbox coverage: PR validation still includes the real macOS Seatbelt test. If macOS allocation remains unreliable, record it as an infrastructure limitation and use an explicit manual retry/escalation; do not silently treat the PR as Seatbelt-accepted.
+
+Project delivery policy: long-term scope must not become an excuse for slow visible progress. Prefer small, end-to-end user-visible vertical slices, keep CI feedback proportional to risk, and timebox governance/infrastructure work. P7 remains bounded by an evidence-backed memory governance contract; do not expand it into indefinite ranking research. Once its minimum acceptance contract is closed, move to the next product-facing milestone rather than inventing more prerequisites. Every active milestone must identify a demonstrable user capability and a concrete acceptance test.
