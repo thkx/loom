@@ -4050,3 +4050,10 @@ Current PR #126 code head: `8dbd873027374bfca26443286ee78afeb610b3bc`. PR #126 r
 The Seatbelt job's overall timeout was raised from 15 to 45 minutes at `8dbd873027374bfca26443286ee78afeb610b3bc` to tolerate macOS runner allocation delays. The Seatbelt verification step remains capped at 3 minutes and the Go test at 2 minutes. Exact-head workflows for this new SHA are pending: Standard CI push `51330510921`, Standard CI PR `51330517071`, Host Runtime push `51330511123`, Host Runtime PR `51330517074`.
 
 PR #112 documentation head `3c4188bc91c324946243ff0d41a15ae951fc8a74` passed Standard CI run `51327362349`. P7-A remains active; no production ranking/schema/API change, paid Provider call, PR merge, or default-branch change was made.
+
+
+## Delivery velocity and CI feedback policy — 2026-12-23
+
+The 45-minute Seatbelt timeout introduced at `8dbd873027374bfca26443286ee78afeb610b3bc` was judged too permissive: it increased worst-case feedback latency without fixing runner allocation. It is superseded by `31cd01107687431ec9faf16b415bc1463fd31404`: restore the 15-minute job timeout; run Seatbelt on pull_request and explicit workflow_dispatch only; retain Linux Bubblewrap on push and pull_request; keep the 3-minute Seatbelt step and 2-minute Go test bounds. PRs still receive real Seatbelt validation while duplicate push-triggered macOS queueing is removed.
+
+Project execution policy: prioritize end-to-end, user-visible vertical slices; timebox governance and infrastructure work; avoid waiting for low-risk exhaustive checks before continuing independent product work; never claim an unrun security check passed. Each active milestone must state the user capability it delivers and its executable acceptance criteria. P7 is not allowed to become indefinite memory-ranking research: close it on a minimal evidence-backed governance contract, then advance to product-facing delivery.
