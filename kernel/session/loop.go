@@ -190,7 +190,16 @@ func (a *Agent) RunHistory(ctx context.Context, sess *Session, msgs []api.Messag
 	}
 	resp, err := a.Call(ctx, finalReq)
 	if err != nil {
-		if checkpointErr := Checkpoint(ctx); checkpointErr != nil {
+		checkpointErr := Checkpoint(ctx)
+		if resp != nil {
+			// Preserve billable but rejected final-summary responses for usage
+			// reconciliation, while marking them unaccepted for replay.
+			if logErr := a.Log.LogModelCallWithAcceptance(ctx, finalReq, *resp, false); logErr != nil {
+				return "", errors.Join(fmt.Errorf("agent %s final summary call: %w", a.Def.Name, err),
+					fmt.Errorf("log rejected final summary call: %w", logErr))
+			}
+		}
+		if checkpointErr != nil {
 			return "", checkpointErr
 		}
 		return "", fmt.Errorf("agent %s final summary call: %w", a.Def.Name, err)
