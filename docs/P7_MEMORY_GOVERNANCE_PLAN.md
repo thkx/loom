@@ -1,7 +1,7 @@
 # P7 — Long-term Memory Governance Plan
 
 > Status: ACTIVE. Current subphase: P7-B (deterministic derived-memory lifecycle core), opened 2026-12-23.
-> Code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `f3b53fd945380027031d7e6b3254f136f7a72e76`. This head adds SQLite persistence for workspace-scoped derived-memory records, append-only source-invalidation application, and Workspace Purge accounting/deletion. Exact-head validation for `0f6986c0b5036035fef7c9aea109cd9a36c75c60` is queued/in progress; no result is claimed yet. The first two persistence heads were stopped by the changed-Go-file gofmt gate (test fixture formatting only); those formatting corrections are included in the current head. The preceding source-invalidation-only head `a6bae4af1219a496c26f720667cf309c8c6685fd` passed Standard CI push/PR and Linux Bubblewrap; its PR Seatbelt job was cancelled before runner allocation and is unverified.
+> Code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `2e181b5559461430fdde23d1dac1c65ee5f6903b`. The preceding implementation head `f3b53fd945380027031d7e6b3254f136f7a72e76` passed push and PR Standard CI, including the full race suite, command builds, six cross-builds, and Chromium E2E; Linux Bubblewrap passed. Its PR macOS Seatbelt job was cancelled before executing steps, so Seatbelt remains unverified for that head. The current head adds a database-reopen lifecycle regression covering unavailable successor persistence, subsequent source erasure, and non-resurrection after a second reopen; exact-head CI is pending.
 > This plan governs the current single-user/workspace-scoped memory system. Multi-user tenancy remains P8.
 
 ## 1. Objective
@@ -339,3 +339,13 @@ Source invalidation is now called inside the same SQLite `BEGIN IMMEDIATE` trans
 Regression coverage now checks successful SessionEvent retention invalidation, retention rollback preserving both raw/projection and the original active derived record, Artifact Ref erasure, Artifact deletion rollback restoring derived records, and workspace-wide Artifact erasure.
 
 Exact-head Standard CI and Host Runtime checks for `f3b53fd945380027031d7e6b3254f136f7a72e76` are pending; no local test execution or exact-head CI pass is claimed. Earlier runs exposed formatting and a missing `database/sql` import; both were corrected, and the latest parent push has passed formatting and Vet while race tests continue. macOS Seatbelt remains a separate PR-only host check.
+
+
+## P7-B persistence/reopen regression follow-up — 2026-12-24
+
+PR #126 adds `TestDerivedMemoryInvalidationSurvivesReopenAndErasure`. The test persists an active memory, appends a provenance-incomplete successor when its source becomes unavailable, closes/reopens SQLite and verifies both revisions and their supersession link, then erases the source lineage, closes/reopens again, and verifies no derived content reappears.
+
+The preceding code head `f3b53fd945380027031d7e6b3254f136f7a72e76` passed Standard CI on both push and pull request (format, Vet, race suite, command builds, six cross-builds, Chromium browser E2E, and PR merge-tree audit). Linux Bubblewrap passed. The PR Seatbelt job was cancelled before running steps; it is unverified, not a code-test failure. New exact-head validation is pending.
+
+Export/import boundary audit: Memory Export currently excludes `derived_memories` as derived data, and Import has no derived-memory record type. This means derived records are not restored by a Memory Export archive; they also cannot be resurrected by importing an archive produced by the current implementation. This is a deliberate scope gap to resolve before describing export/import as a complete memory portability or erasure workflow. It remains tracked under P7-D, not silently treated as P7-B persistence coverage.
+
