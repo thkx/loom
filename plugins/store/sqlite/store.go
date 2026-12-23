@@ -834,9 +834,11 @@ func (s *Store) ReconcileJobUsageFromEvents(job string) (int, error) {
 					agent = step.Agent
 				}
 			}
+			// A step may have been removed by a later replan while its
+			// durable model-call event remains. Preserve its accounting with
+			// an explicit unknown Agent label rather than blocking Job completion.
 			if bestMatch == "" || strings.TrimSpace(agent) == "" {
-				rows.Close()
-				return 0, fmt.Errorf("cannot resolve Agent for model-call session %q in Job %s", sessionID, job)
+				agent = "unknown"
 			}
 		}
 		var event modelCallPayload
