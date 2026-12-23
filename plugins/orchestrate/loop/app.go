@@ -869,7 +869,7 @@ func (a *App) finishJob(jobID, status string, spent float64, result any, executi
 	// Repair observer-write gaps from the durable model-call event log before
 	// calculating the terminal cost projection. Call-ID uniqueness makes this safe
 	// after retries or process recovery.
-	if reconciler, ok := a.Store.(interface { ReconcileJobUsageFromEvents(string) (int, error) }); ok {
+	if reconciler, ok := a.Store.(interface{ ReconcileJobUsageFromEvents(string) (int, error) }); ok {
 		if _, err := reconciler.ReconcileJobUsageFromEvents(jobID); err != nil {
 			return fmt.Errorf("reconcile persisted usage for Job %s: %w", jobID, err)
 		}
