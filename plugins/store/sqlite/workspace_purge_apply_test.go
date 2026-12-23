@@ -137,7 +137,7 @@ func TestApplyWorkspacePurgeDeletesOnlyProvenWorkspaceData(t *testing.T) {
 		"artifact_refs":       "SELECT COUNT(*) FROM artifact_refs WHERE workspace_id='ws-owned'",
 		"artifact_blobs":      "SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id='ws-owned'",
 		"workspace snapshots": "SELECT COUNT(*) FROM job_workspace_snapshots WHERE job_id='job-owned'",
-		"derived memories":      "SELECT COUNT(*) FROM derived_memories WHERE workspace_id='ws-owned'",
+		"derived memories":    "SELECT COUNT(*) FROM derived_memories WHERE workspace_id='ws-owned'",
 	} {
 		var count int
 		if err := s.DB.QueryRow(query).Scan(&count); err != nil {
