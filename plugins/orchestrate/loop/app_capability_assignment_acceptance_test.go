@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/kernel/perm"
@@ -262,7 +263,9 @@ func TestParentSelectsRegisteredAgentFromCapabilityCatalog(t *testing.T) {
 		Classify: &intent.Classifier{Rules: []intent.Rule{{Keywords: []string{"sandbox policy"}, Tier: intent.Tier3Dynamic}}},
 	}
 
-	got, err := app.RunTask(context.Background(), "parent", "Find the documented sandbox policy and summarize its constraints.")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	got, err := app.RunTask(ctx, "parent", "Find the documented sandbox policy and summarize its constraints.")
 	if err != nil {
 		t.Fatalf("RunTask: %v", err)
 	}
