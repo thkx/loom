@@ -311,7 +311,7 @@ No production code changed. P6 is active following P5 acceptance and project-lea
 
 ## 16. P6 proposal review checkpoint — post-P5 acceptance (2026-12-23)
 
-P5 was formally accepted by the user on 2026-12-23. This closes the first P6 entry prerequisite only; it does not approve the P6 proposal or authorize implementation.
+Historical note: P5 was formally accepted by the user on 2026-12-23. The original proposal-only status recorded at this checkpoint was superseded by the project-lead activation decision in §17.
 
 A source review against PR #126 code SHA `c6553b98ead509a1b13a6c74666d0147915786f8` inspected the current capability catalog, parent delegation tool construction, and the relevant acceptance fixtures:
 
@@ -329,3 +329,29 @@ A source review against PR #126 code SHA `c6553b98ead509a1b13a6c74666d0147915786
 5. P6 implementation is now active under the project-lead decision model. Routine engineering decisions do not require repeated user approval.
 
 No production behavior changed during the review. The next implementation slice is Mock Provider-only; real Provider calls remain separately gated by explicit user approval and a bounded budget.
+
+
+## 17. P6 activation and first implementation slice (2026-12-23)
+
+P6 is ACTIVE. The project lead has assumed responsibility for routine product and technical decisions, research, implementation, test strategy, code review, and phase progression. This activation supersedes the earlier proposal-only and separate-user-authorization wording in §§1, 7, 10, 11, and 16. The user retains explicit approval rights for paid external Provider calls, irreversible/destructive operations, PR merges, and changes to the default branch.
+
+### First implementation slice
+
+Added `plugins/orchestrate/loop/app_delegation_cross_round_review_acceptance_test.go` on PR #126. The Mock Provider-only App-level acceptance scenario exercises:
+
+1. A successful first delegation invocation produces a durable Child Artifact.
+2. The Parent reads the exact artifact and records a `needs_work` review against the task's declared acceptance criterion.
+3. The Parent consumes the durable review receipt and starts a distinct second `delegate_tasks` invocation.
+4. The second Child produces a different artifact; the Parent reads and accepts it.
+5. After closing and reopening SQLite, both invocation reports and review records retain distinct ToolCallIDs, Child Job IDs, Artifact refs, SHA-256 digests, and review outcomes.
+6. Parent EventLog replay preserves the six tool-result calls in chronological order and retains the final accepted answer.
+
+This is test-first evidence work. It does not add production behavior, recursive delegation, a role router, cross-invocation DAG edges, or real Provider usage.
+
+### Exact-head validation
+
+- PR #126 code SHA: `0443d9f60adde242c67ab196c008e6d5c2f4f850`.
+- Standard CI push run `51264931461`: queued at the last observation; exact-head validation is pending.
+- Executor Host Runtime push run `51264931319`: in progress at the last observation; exact-head validation is pending.
+- The earlier intermediate test commit `a3f281c591ef806ae215ec3c8a9814f7949537b2` was superseded by the current SHA and must not be used as validation evidence.
+- PR #126 remains Draft/Open/unmerged. PR #112 remains Draft/Open/unmerged. The default branch is unchanged.
