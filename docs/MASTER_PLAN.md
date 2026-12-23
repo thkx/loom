@@ -3982,3 +3982,11 @@ P7 sequencing:
 - Embeddings, vector databases, cross-workspace global memory, autonomous permanent summaries, and broad multi-user tenancy remain evidence-gated and are not default P7 deliverables.
 
 No paid Provider calls are required or authorized for P7-A. No PR merge or default-branch change is implied.
+
+## P7-A source-level governance baseline review — 2026-12-23
+
+The exact PR #126 code baseline `c756433e457ff0ce34f666b99a57a5e99df4efd2` has been reviewed against the P7 governance invariants. The detailed source mapping, retention boundaries, current ranking algorithm, evaluation baseline, and remaining gaps are recorded in [P7_MEMORY_GOVERNANCE_BASELINE_REVIEW_2026-12-23.md](reviews/P7_MEMORY_GOVERNANCE_BASELINE_REVIEW_2026-12-23.md).
+
+Key finding: current mixed retrieval is independent per-source BM25 followed by RRF (constant 60). Timestamps provide limited deterministic tie-breaking only; importance, evidence confidence, and temporal decay are not scoring components. Existing typed provenance, workspace filtering, redacted rebuildable projections, and default-off Artifact indexing should be reused.
+
+P7-A source mapping is complete but the phase remains IN_PROGRESS pending a fixed-clock synthetic ranking/evaluation fixture and final metadata/API decision. No production schema/API change, vector infrastructure, paid Provider call, PR merge, or default-branch change is implied.
