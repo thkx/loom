@@ -793,19 +793,51 @@ func (s *Store) RecordUsageWithCallID(callID, job, agent, route, model string, i
 // ReconcileJobUsageFromEvents repairs missing Usage rows from durable model-call
 // events. The call-ID unique index makes repeated and partially completed passes safe.
 func (s *Store) ReconcileJobUsageFromEvents(job string) (int, error) {
-	rows, err := s.DB.Query(`SELECT payload FROM session_events WHERE session_id=? AND kind=? ORDER BY seq`, job, string(api.EventModelCall))
+	rows, err := s.DB.Query(`SELECT session_id, payload FROM session_events
+		WHERE (session_id=? OR substr(session_id,1,length(?)+1)=? || ':')
+		AND kind=? ORDER BY session_id, seq`,
+		job, job, job, string(api.EventModelCall))
 	if err != nil {
 		return 0, fmt.Errorf("load model-call events for usage reconciliation: %w", err)
 	}
 	type modelCallPayload struct {
 		Response api.Response `json:"response"`
 	}
-	var recovered []api.UsageAccounting
+	jobAgent, err := s.JobAgent(job)
+	if err != nil {
+		rows.Close()
+		return 0, fmt.Errorf("resolve Agent for usage reconciliation Job %s: %w", job, err)
+	}
+	steps, err := s.LoadSteps(job)
+	if err != nil {
+		rows.Close()
+		return 0, fmt.Errorf("load DAG steps for usage reconciliation Job %s: %w", job, err)
+	}
+	type recoveredCall struct {
+		usage api.UsageAccounting
+		agent string
+	}
+	var recovered []recoveredCall
 	for rows.Next() {
-		var payload string
-		if err := rows.Scan(&payload); err != nil {
+		var sessionID, payload string
+		if err := rows.Scan(&sessionID, &payload); err != nil {
 			rows.Close()
 			return 0, err
+		}
+		agent := jobAgent
+		if sessionID != job {
+			stepSession := strings.TrimPrefix(sessionID, job+":")
+			bestMatch := ""
+			for stepID, step := range steps {
+				if (stepSession == stepID || strings.HasPrefix(stepSession, stepID+":generation:")) && len(stepID) > len(bestMatch) {
+					bestMatch = stepID
+					agent = step.Agent
+				}
+			}
+			if bestMatch == "" || strings.TrimSpace(agent) == "" {
+				rows.Close()
+				return 0, fmt.Errorf("cannot resolve Agent for model-call session %q in Job %s", sessionID, job)
+			}
 		}
 		var event modelCallPayload
 		if err := json.Unmarshal([]byte(payload), &event); err != nil {
@@ -815,7 +847,7 @@ func (s *Store) ReconcileJobUsageFromEvents(job string) (int, error) {
 		if event.Response.Accounting == nil || event.Response.Accounting.CallID == "" {
 			continue
 		}
-		recovered = append(recovered, *event.Response.Accounting)
+		recovered = append(recovered, recoveredCall{usage: *event.Response.Accounting, agent: agent})
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
@@ -824,16 +856,10 @@ func (s *Store) ReconcileJobUsageFromEvents(job string) (int, error) {
 	if err := rows.Close(); err != nil {
 		return 0, err
 	}
-	if len(recovered) == 0 {
-		return 0, nil
-	}
-	agent, err := s.JobAgent(job)
-	if err != nil {
-		return 0, fmt.Errorf("resolve Agent for usage reconciliation Job %s: %w", job, err)
-	}
 	reconciled := 0
-	for _, usage := range recovered {
-		if err := s.RecordUsageWithCallID(usage.CallID, job, agent, usage.Route, usage.Model, usage.InputTokens, usage.OutputTokens, usage.CostUSD, usage.CostKnown, usage.Estimated); err != nil {
+	for _, call := range recovered {
+		usage := call.usage
+		if err := s.RecordUsageWithCallID(usage.CallID, job, call.agent, usage.Route, usage.Model, usage.InputTokens, usage.OutputTokens, usage.CostUSD, usage.CostKnown, usage.Estimated); err != nil {
 			return reconciled, err
 		}
 		reconciled++
