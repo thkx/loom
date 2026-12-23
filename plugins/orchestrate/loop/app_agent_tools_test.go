@@ -3,6 +3,7 @@ package loop
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -192,10 +193,27 @@ func TestComplexRunTaskLetsParentAgentChooseDelegation(t *testing.T) {
 
 	sawDelegationTool := false
 	sawListAgentsTool := false
+	sawParentPolicy := false
 	llm := router.New()
 	if err := llm.Apply(router.Config{
 		Providers: map[string]router.ChatFunc{
 			"test": func(_ context.Context, _, model string, req api.Request) (*api.Response, error) {
+				if len(req.Messages) == 0 || req.Messages[0].Role != "system" {
+					return nil, fmt.Errorf("Parent request is missing its system policy")
+				}
+				systemPrompt := req.Messages[0].Content
+				for _, required := range []string{
+					"Understand the requested outcome",
+					"Before delegating, call list_agents",
+					"acceptance criteria",
+					"Treat child reports as evidence, not acceptance",
+					"Make ordinary planning, Agent selection, and technical decisions independently",
+				} {
+					if !strings.Contains(systemPrompt, required) {
+						return nil, fmt.Errorf("Parent system policy is missing %q", required)
+					}
+				}
+				sawParentPolicy = true
 				for _, tool := range req.Tools {
 					switch tool.Function.Name {
 					case "delegate_tasks":
@@ -237,6 +255,9 @@ func TestComplexRunTaskLetsParentAgentChooseDelegation(t *testing.T) {
 	}
 	if !sawListAgentsTool {
 		t.Fatal("parent Agent was not given the capability-discovery tool")
+	}
+	if !sawParentPolicy {
+		t.Fatal("Parent did not receive the orchestration policy")
 	}
 }
 
