@@ -3887,3 +3887,15 @@ The cross-round interruption/Resume acceptance scenario is implemented in PR #12
 - The cancelled macOS Seatbelt job was individually re-run as attempt 2; at this update it remains QUEUED. No Seatbelt pass is claimed for SHA `4876f1f` until that job completes successfully.
 - P6-B capability-driven assignment and Parent planning/decomposition policy are DONE. P6-C remains IN_PROGRESS until the exact-head host-runtime gate and the remaining P6 scenario review are closed. P6 is not complete.
 - PR #126 and PR #112 remain Draft/Open/unmerged. No PR merge or default-branch modification is authorized or performed.
+
+
+## P6-C validation checkpoint — 2026-12-23
+
+PR #126 exact code head `c756433e457ff0ce34f666b99a57a5e99df4efd2` passed both exact-head validation workflows:
+
+- Standard CI run `51286667997`: SUCCESS — formatting, Vet, full race-enabled Go tests, command builds, Chromium browser E2E, and six platform cross-builds.
+- Executor Host Runtime run `51286668039`: SUCCESS — Linux Bubblewrap and macOS Seatbelt.
+
+The latest mock-only P6-C regression, `TestParentReportsFollowUpChildFailureWithoutClaimingSuccess`, verifies that when an initial delegation succeeds but a follow-up verification Child fails, the Parent receives the failure report and does not claim the requested result is complete or verified. Both delegation invocations remain durably attributable. This supplements the successful review-driven multi-round Artifact scenario and the cross-round interruption/Parent Resume scenario.
+
+Canonical phase status: P6-A DONE; P6-B DONE; P6-C IN PROGRESS; P6-D remains deferred/not presumed; P6-E pending. P6 is not complete. No live external Provider quality, latency, or cost validation is claimed. PR #126 and PR #112 remain Draft/Open/unmerged; the default branch is unchanged. No paid Provider calls, PR merges, or default-branch changes were made.
