@@ -321,7 +321,7 @@ func TestDoAccountsUsageFromRejectedProviderResponse(t *testing.T) {
 	r := newTestRouter(t, func(ctx context.Context, key, model string, req api.Request) (*api.Response, error) {
 		return &api.Response{
 			Content: "partial output",
-			Usage: api.Usage{Prompt: 10, Completion: 3, TokenUsageAvailable: true},
+			Usage:   api.Usage{Prompt: 10, Completion: 3, TokenUsageAvailable: true},
 		}, errors.New("provider response rejected: incomplete finish reason")
 	})
 	r.Budget = budget.New("job", 1, nil)
@@ -578,7 +578,7 @@ func TestDoSettlesDurableUsageFromRejectedProviderResponse(t *testing.T) {
 	r := newTestRouter(t, func(context.Context, string, string, api.Request) (*api.Response, error) {
 		return &api.Response{
 			Content: "partial output",
-			Usage: api.Usage{Prompt: 12, Completion: 7, TokenUsageAvailable: true},
+			Usage:   api.Usage{Prompt: 12, Completion: 7, TokenUsageAvailable: true},
 		}, errors.New("provider response rejected: incomplete finish reason")
 	})
 	r.TokenBudgetStore = budget
