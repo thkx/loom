@@ -3876,3 +3876,14 @@ P6-C already has a passing uninterrupted two-round Artifact review scenario. The
 - The prior intermediate test SHA `4cc4c8e740984b6ece6db2faccdc073cfc5e6a6a` failed only the changed-Go-file gofmt gate due one switch-case indentation. The correction is in `4876f1f`.
 - Current phase status: P6-B implemented and CI-validated; P6-C active pending cross-round interruption/Resume exact-head validation. P6 is not complete.
 - PR #126 and PR #112 remain Draft/Open/unmerged. No PR merge or default-branch modification is authorized or performed.
+
+
+### 7.12 P6-C cross-round Parent Resume exact-head validation update — 2026-12-23
+
+The cross-round interruption/Resume acceptance scenario is implemented in PR #126 at code SHA `4876f1fd5044eedd14ac9eeccdf3ce994be2c955`. The test simulates a durable first-round `needs_work` review, interrupts the Parent before round two, closes/reopens SQLite, reconstructs the App, resumes through public `App.Resume`, completes a distinct second delegation, and verifies durable reports, review attribution, distinct Child Job IDs/Artifact refs/digests, and chronological EventLog replay. It uses only a deterministic Mock Provider.
+
+- Exact-head Standard CI run `51274450089`: SUCCESS. Formatting, Vet, full race tests, command builds, Chromium Browser E2E, merge-tree audit, and all six cross-builds passed.
+- Exact-head Executor Host Runtime run `51274450152`, attempt 1: Linux Bubblewrap SUCCESS; macOS Seatbelt was CANCELLED without a test result. This is inconclusive, not a Seatbelt test failure.
+- The cancelled macOS Seatbelt job was individually re-run as attempt 2; at this update it remains QUEUED. No Seatbelt pass is claimed for SHA `4876f1f` until that job completes successfully.
+- P6-B capability-driven assignment and Parent planning/decomposition policy are DONE. P6-C remains IN_PROGRESS until the exact-head host-runtime gate and the remaining P6 scenario review are closed. P6 is not complete.
+- PR #126 and PR #112 remain Draft/Open/unmerged. No PR merge or default-branch modification is authorized or performed.
