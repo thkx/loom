@@ -21,13 +21,13 @@ type DerivedMemoryBudgetLimits struct {
 // estimated tokens. Protected entries are included in total usage and identified
 // separately; this function never evicts or mutates memory.
 type DerivedMemoryBudgetUsage struct {
-	WorkspaceID     string
-	Records         int
-	Bytes           int64
+	WorkspaceID      string
+	Records          int
+	Bytes            int64
 	ProtectedRecords int
 	ProtectedBytes   int64
-	OverRecordLimit bool
-	OverByteLimit   bool
+	OverRecordLimit  bool
+	OverByteLimit    bool
 }
 
 // MeasureDerivedMemoryBudget measures a single workspace's retained derived

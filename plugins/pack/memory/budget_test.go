@@ -71,11 +71,11 @@ func TestMeasureDerivedMemoryBudgetRejectsInvalidScopeAndIdentity(t *testing.T) 
 	otherWorkspace.Sources[0].WorkspaceID = "workspace-b"
 
 	tests := []struct {
-		name       string
-		workspace  string
-		memories   []DerivedMemory
+		name      string
+		workspace string
+		memories  []DerivedMemory
 		protected map[string]struct{}
-		limits     DerivedMemoryBudgetLimits
+		limits    DerivedMemoryBudgetLimits
 	}{
 		{name: "missing workspace", memories: []DerivedMemory{first}},
 		{name: "cross workspace record", workspace: "workspace-a", memories: []DerivedMemory{otherWorkspace}},
