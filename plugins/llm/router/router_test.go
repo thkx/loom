@@ -363,8 +363,11 @@ func TestDoAccountsUsageFromRejectedProviderResponse(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected rejected provider response error")
 	}
-	if resp != nil {
-		t.Fatalf("rejected provider response must not reach caller, got %+v", resp)
+	if resp == nil || resp.Accounting == nil {
+		t.Fatalf("rejected provider response must be preserved with its accounting receipt, got %+v", resp)
+	}
+	if resp.Content != "partial output" || resp.Accounting.CallID == "" {
+		t.Fatalf("rejected response accounting receipt was not preserved: %+v", resp)
 	}
 	if got := r.Budget.Spent(); math.Abs(got-wantCost) > 1e-12 {
 		t.Fatalf("USD budget spent = %.12f, want %.12f", got, wantCost)
@@ -634,8 +637,8 @@ func TestDoSettlesDurableUsageFromRejectedProviderResponse(t *testing.T) {
 	r.TokenBudgetAccount = "provider"
 
 	resp, err := r.Do(context.Background(), api.Request{Route: "default"})
-	if err == nil || resp != nil {
-		t.Fatalf("expected rejected response and no usable result, got response=%+v err=%v", resp, err)
+	if err == nil || resp == nil || resp.Accounting == nil {
+		t.Fatalf("expected rejected response with accounting receipt and an error, got response=%+v err=%v", resp, err)
 	}
 	if budget.reserveCalls != 1 || len(budget.settled) != 1 || len(budget.unknown) != 0 || len(budget.reserved) != 0 {
 		t.Fatalf("billable rejected response was not settled exactly once: %+v", budget)
@@ -691,8 +694,8 @@ func TestDoAccountsEstimatedCostAndRetainsUnknownTokenReservationOnRejectedRespo
 		Route:    "default",
 		Messages: []api.Message{{Role: "user", Content: "please summarize this important document"}},
 	})
-	if err == nil || resp != nil {
-		t.Fatalf("expected rejected response and no usable result, got response=%+v err=%v", resp, err)
+	if err == nil || resp == nil || resp.Accounting == nil {
+		t.Fatalf("expected rejected response with accounting receipt and an error, got response=%+v err=%v", resp, err)
 	}
 	if !recorded.Estimated || recorded.InputTokens <= 0 || recorded.OutputTokens <= 0 || recorded.CostUSD <= 0 {
 		t.Fatalf("expected estimated billable usage to be recorded, got %+v", recorded)
