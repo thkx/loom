@@ -3915,3 +3915,12 @@ Exact-head code validation: Standard CI `51286667997` SUCCESS and Executor Host 
 P6-E is ACTIVE for the final end-to-end acceptance matrix and exact-head evidence review. P6-D remains deferred because current scenarios do not demonstrate a need for recursive delegation. No live external Provider quality/latency/cost claim is made; acceptance remains Mock-first. PR #126 and PR #112 remain Draft/Open/unmerged; the default branch is unchanged.
 
 PR #112 documentation head `8294ef9d4b047a8857330584fe57f446e396f816` passed exact-head CI run `51290178287` (Go checks, Chromium Browser E2E, and six platform cross-builds).
+
+
+## P6-E acceptance matrix checkpoint — 2026-12-23
+
+The P6 end-to-end acceptance matrix is now recorded in `docs/P6_MULTI_AGENT_COLLABORATION_PLAN.md`. It maps capability assignment, independent parallel work, dependency ordering, Parent-owned Artifact review/publication, adaptive multi-round provenance, interruption/recovery, honest partial-failure reporting, execution-view integrity, and privacy to existing deterministic tests.
+
+The real Chromium browser suite is not merely onboarding smoke coverage: `tests/browser/first-run.spec.js` also tests dynamic Parent→Child delegation with a dependent task and Child Artifact capture → Parent read/accept → HTTP download, including exact downloaded bytes and filename. Browser-driven multi-round crash recovery is not claimed; that is covered by App/SQLite recovery acceptance tests.
+
+The matrix is based on PR #126 exact code SHA `c756433e457ff0ce34f666b99a57a5e99df4efd2`, whose Standard CI run `51286667997` and Executor Host Runtime run `51286668039` both passed. P6-E remains ACTIVE pending final source-level review and phase exit decision. Current evidence demonstrates no justified additional production change; avoid duplicating tests. No live external Provider quality or reasoning-quality claim is made.
