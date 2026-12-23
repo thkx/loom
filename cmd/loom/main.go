@@ -602,7 +602,7 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 		if err != nil {
 			return fmt.Errorf("resolve Agent for usage Job %s: %w", jobID, err)
 		}
-		return st.RecordUsage(jobID, agent, usage.Route, usage.Model, usage.InputTokens, usage.OutputTokens, usage.CostUSD, usage.CostKnown, usage.Estimated)
+		return st.RecordUsageWithCallID(usage.CallID, jobID, agent, usage.Route, usage.Model, usage.InputTokens, usage.OutputTokens, usage.CostUSD, usage.CostKnown, usage.Estimated)
 	}
 	r.OnUsageError = func(ctx context.Context, err error) {
 		fmt.Fprintf(os.Stderr, "warning: model usage persistence failed (job=%q): %v\n", api.JobIDFrom(ctx), err)
