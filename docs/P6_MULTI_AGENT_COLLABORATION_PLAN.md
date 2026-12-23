@@ -351,8 +351,9 @@ This is test-first evidence work. It does not add production behavior, recursive
 ### Exact-head validation
 
 - P6-C acceptance code SHA `d1a2f403106fe35e5f79a1d3bb82328f01f4f2cc` passed exact-head Standard CI run `51265501754` and Executor Host Runtime run `51265501713`: Go format, Vet, full `go test -race ./...`, command builds, Browser E2E, six cross-builds, Linux Bubblewrap and macOS Seatbelt all passed.
-- Current P6-B capability-assignment test head: `f8ea562f6f7ea4bf81271adc9b1a0eb2f16eece3`.
-- Current exact-head Standard CI run `51267388488` and Executor Host Runtime run `51267388587` were queued at the last observation; no result is claimed yet.
+- Current P6-B capability-assignment test head: `2ef57bb831eb014524903980811e0139473b3f9c`.
+- Current exact-head Standard CI run `51267502546` and Executor Host Runtime run `51267502744` were pending at the last observation; no result is claimed yet.
+- The superseded `f8ea562f6f7ea4bf81271adc9b1a0eb2f16eece3` Go-check run stopped at gofmt only; the two reported alignment differences were corrected in the current head. Vet and Go tests were skipped on that superseded attempt.
 - Earlier intermediate commits were superseded and must not be used as validation evidence.
 - PR #126 remains Draft/Open/unmerged. PR #112 remains Draft/Open/unmerged. The default branch is unchanged.
 
