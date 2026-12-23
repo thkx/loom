@@ -131,7 +131,7 @@ func TestArtifactV4PreflightValidatesJobLifecycleStatus(t *testing.T) {
 			preflight.header = &artifactV4Header{WorkspaceID: "workspace"}
 			err := preflight.accept(artifactV4Envelope{
 				Type: "job",
-				Job: &artifactV4Job{ID: "job", Status: status, ExecutionMode: "live", WorkspaceID: "workspace"},
+				Job:  &artifactV4Job{ID: "job", Status: status, ExecutionMode: "live", WorkspaceID: "workspace"},
 			}, bytes.NewReader(nil), 0)
 			if err != nil {
 				t.Fatalf("valid Job status %q rejected: %v", status, err)
