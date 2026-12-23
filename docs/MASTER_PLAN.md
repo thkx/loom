@@ -3822,3 +3822,12 @@ Remaining test-only candidate: add one mock-based App acceptance test for that c
 ## P5 formal acceptance checkpoint — 2026-12-23
 
 The user formally accepted P5 (Autonomous Engineering Workspace) against `docs/P5_EXIT_REVIEW_2026-12-23.md`, using PR #126 exact code SHA `c6553b98ead509a1b13a6c74666d0147915786f8`. P5 is DONE for its bounded objective. This acceptance does not claim live external Provider quality/latency/cost validation, does not erase the recorded non-blocking artifact temporary-file cleanup item, does not merge PR #126, and does not authorize P6 implementation. P6 remains proposal-only pending review of its objectives, non-goals, scenarios, architecture and slices, followed by separate explicit user authorization. PR #112 and PR #126 remain Draft/Open/unmerged.
+
+
+## 7.7 P6 proposal review checkpoint — 2026-12-23
+
+After the user's formal P5 acceptance, the P6 proposal was reviewed against the current PR #126 source and tests. The P5 acceptance prerequisite is now satisfied; the remaining P6 proposal review and separate implementation authorization are not.
+
+The source review confirms that `list_agents` provides a read-only catalog of registered Agent descriptions and allowlisted tool metadata, while the parent model chooses assignments and the delegation runtime independently validates AgentDef registration. Child tool authority remains bounded by the selected AgentDef allowlist. Existing tests establish catalog fidelity and failure-driven multi-round delegation, but do not establish general natural-language selection quality or compose successful artifact review, a targeted second round, and cross-round artifact/event replay in one App-level acceptance scenario.
+
+The remaining high-value candidate is the mock-only composition recorded in `docs/P6_MULTI_AGENT_COLLABORATION_PLAN.md` §15–16. Do not add a deterministic role router, recursive delegation, cross-invocation DAG edges, or production behavior without concrete scenario evidence and a failing test. P6 remains proposal-only; the user must review the objective, non-goals, scenarios, success criteria, and bounded slices, then separately authorize implementation. No code changed. PR #126 remains Draft/Open/unmerged.
