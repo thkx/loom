@@ -573,6 +573,34 @@ func TestDoUsesDurableTokenBudgetForSuccessfulProviderAttempt(t *testing.T) {
 	}
 }
 
+func TestDoSettlesDurableUsageFromRejectedProviderResponse(t *testing.T) {
+	budget := newMemoryTokenBudget(10_000)
+	r := newTestRouter(t, func(context.Context, string, string, api.Request) (*api.Response, error) {
+		return &api.Response{
+			Content: "partial output",
+			Usage: api.Usage{Prompt: 12, Completion: 7, TokenUsageAvailable: true},
+		}, errors.New("provider response rejected: incomplete finish reason")
+	})
+	r.TokenBudgetStore = budget
+	r.TokenBudgetAccount = "provider"
+
+	resp, err := r.Do(context.Background(), api.Request{Route: "default"})
+	if err == nil || resp != nil {
+		t.Fatalf("expected rejected response and no usable result, got response=%+v err=%v", resp, err)
+	}
+	if budget.reserveCalls != 1 || len(budget.settled) != 1 || len(budget.unknown) != 0 || len(budget.reserved) != 0 {
+		t.Fatalf("billable rejected response was not settled exactly once: %+v", budget)
+	}
+	for id, actual := range budget.settled {
+		if actual != 19 || budget.reserved[id] != 0 {
+			t.Fatalf("reservation %q settled %d tokens, want 19", id, actual)
+		}
+	}
+	if budget.remaining != 9_981 {
+		t.Fatalf("remaining token budget = %d, want 9981", budget.remaining)
+	}
+}
+
 func TestDoMarksReservationUnknownWhenSuccessfulUsageSettlementFails(t *testing.T) {
 	budget := newMemoryTokenBudget(10_000)
 	settleErr := errors.New("sqlite temporarily unavailable")
