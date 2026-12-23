@@ -519,15 +519,13 @@ func (e delegatedChildExecutor) finishChild(ctx context.Context, execution deleg
 	if usageStore, ok := e.app.Store.(interface {
 		JobUsageCostForCompletion(string) (float64, bool, error)
 	}); ok {
-		var complete bool
 		var err error
-		spent, complete, err = usageStore.JobUsageCostForCompletion(execution.ChildJobID)
+		spent, _, err = usageStore.JobUsageCostForCompletion(execution.ChildJobID)
 		if err != nil {
 			return delegation.Report{}, fmt.Errorf("summarize persisted usage for child Job %s: %w", execution.ChildJobID, err)
 		}
 		// Unknown-priced calls remain explicitly marked in the durable usage
 		// ledger. Persist the known subtotal without blocking Child JobEnd.
-		_ = complete
 	}
 	if err := e.app.Store.JobEnd(execution.ChildJobID, jobStatus, spent, output, errMsg); err != nil {
 		return delegation.Report{}, fmt.Errorf("persist child JobEnd %s: %w", execution.ChildJobID, err)
