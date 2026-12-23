@@ -134,3 +134,42 @@ func TestLegacyUsageRowsMigrateAsUnknownPricing(t *testing.T) {
 		t.Fatal("legacy usage with unknown historical pricing was treated as a known total")
 	}
 }
+
+func TestJobUsageCostForCompletionReturnsKnownSubtotalWithoutHidingUnknownRows(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "usage-completion.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	for _, row := range []struct {
+		model string
+		cost float64
+		known bool
+	}{
+		{model: "priced-model", cost: 0.25, known: true},
+		{model: "unpriced-model", cost: 0, known: false},
+	} {
+		if err := store.RecordUsage("job-1", "agent", "default", row.model, 10, 5, row.cost, row.known, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	knownCost, complete, err := store.JobUsageCostForCompletion("job-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if knownCost < 0.249999 || knownCost > 0.250001 || complete {
+		t.Fatalf("known subtotal=%f complete=%v, want 0.25 and false", knownCost, complete)
+	}
+	if _, err := store.JobUsageCost("job-1"); err == nil {
+		t.Fatal("strict JobUsageCost must continue rejecting unknown pricing")
+	}
+	var rows, unknown int
+	if err := store.DB.QueryRow("SELECT COUNT(*), SUM(CASE WHEN cost_known=0 THEN 1 ELSE 0 END) FROM usage WHERE job='job-1'").Scan(&rows, &unknown); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 2 || unknown != 1 {
+		t.Fatalf("usage ledger rows=%d unknown=%d, want 2 and 1", rows, unknown)
+	}
+}
