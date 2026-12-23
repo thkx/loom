@@ -101,7 +101,7 @@ func TestParentSelectsRegisteredAgentFromCapabilityCatalog(t *testing.T) {
 			Version: delegation.ContractVersion,
 			Tasks: []delegation.Task{{
 				ID: "research", Agent: "docs_researcher",
-				Objective: "Find the documented sandbox policy and summarize its constraints.",
+				Objective:          "Find the documented sandbox policy and summarize its constraints.",
 				AcceptanceCriteria: []string{"The answer is grounded in project documentation."},
 			}},
 		}})
@@ -209,8 +209,8 @@ func TestParentSelectsRegisteredAgentFromCapabilityCatalog(t *testing.T) {
 		},
 		Keys: map[string][]keypool.KeyEntry{"mock": {{ID: "mock-key", Value: "mock-key"}}},
 		Models: map[string]router.ModelSpec{
-			"parent-model": {Provider: "mock", Name: "parent-model"},
-			"researcher-model": {Provider: "mock", Name: "researcher-model"},
+			"parent-model":      {Provider: "mock", Name: "parent-model"},
+			"researcher-model":  {Provider: "mock", Name: "researcher-model"},
 			"implementer-model": {Provider: "mock", Name: "implementer-model"},
 		},
 		Prices: map[string]router.Price{"parent-model": {}, "researcher-model": {}, "implementer-model": {}},
