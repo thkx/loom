@@ -425,7 +425,7 @@ Postgres 实现和 `IdentityProvider` 的 team 实现需要真实 Postgres + Go 
 
 - [x] 在现有 Artifact Ref / SQLite 存储与只读执行视图之上，提供 workspace/Job/Child 所有权受限的产物清单和可检查入口；不创建第二套 Artifact 状态存储，不将原始 Blob 暴露到公共 Execution API。 已实现：受 workspace/Job/Child 归属约束的 Artifact ledger、只读执行页检查与受限下载。
 - [x] **Acceptance 发布账本与幂等恢复**：在文件发布前持久化 `publishing`，发布后持久化 `accepted`；幂等身份使用 `(workspace_id, parent_job, tool_call_id, task_id, child_job, artifact_ref, target_name)`，其中 `tool_call_id/task_id/child_job` 必须从已持久化的直接 Child 委派关系解析，不接受模型另行提供的身份字段。账本保存 Artifact SHA-256、大小和目标文件名快照，不对 `artifact_refs` 建立级联外键；删除单个 Ref 或执行 `DeleteWorkspaceArtifacts` 后，接受事实仍保留。账本通过 `(parent_job, tool_call_id, task_id)` 关联 `delegation_tasks`，Task 被显式删除（包括 Workspace Purge）时随其生命周期清理；Purge 预览/执行需纳入计数，且现有 immutable Verification Reconciliation blocker 继续生效。重试时仅当目标文件 SHA-256 与快照一致才恢复为成功；不一致则记录 `conflict`，绝不覆盖。需要覆盖并发、发布前/后崩溃、目标已存在、清理语义及只读查询测试。账本只记录发布事实，不复制 Blob，也不替代 Parent Review / Child Verification。 已实现并有并发、崩溃恢复、冲突及清理语义测试；发布记录保留独立于 Blob 生命周期。
-- [ ] 增加一条整合验收路径：浏览器提交目标 → Parent 动态委派 Child → Child capture Artifact → Parent read/review/accept → 执行页可检查交付产物及 provenance。现有浏览器 E2E 与 Artifact Runtime E2E 分开通过，不等于该整合路径已通过。
+- [x] **浏览器到 Child Artifact 的端到端交付验收**：`tests/browser/first-run.spec.js` 的 `browser Parent-to-Child artifact publication and download` 覆盖浏览器提交目标、Parent 动态委派 Child、Child 写入并 capture Artifact、Parent read/accept、执行页展示 provenance/下载入口，以及浏览器实际下载并逐字节核对交付内容与文件名/长度。测试使用本地确定性 Provider 和临时 Git workspace，不调用真实模型服务。已由 PR #126 的 Chromium browser E2E 在 `aa9dc887` 通过；另有 Runtime/SQLite 测试覆盖账本、scope 校验、摘要核对与下载完整性。
 
 ## 2026-12-16 Runtime Resume consistency follow-up
 
