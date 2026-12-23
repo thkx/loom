@@ -144,7 +144,7 @@ func TestJobUsageCostForCompletionReturnsKnownSubtotalWithoutHidingUnknownRows(t
 
 	for _, row := range []struct {
 		model string
-		cost float64
+		cost  float64
 		known bool
 	}{
 		{model: "priced-model", cost: 0.25, known: true},
