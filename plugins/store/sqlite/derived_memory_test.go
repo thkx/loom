@@ -299,3 +299,62 @@ func TestDerivedMemoryInvalidationSurvivesReopenAndErasure(t *testing.T) {
 		t.Fatalf("erased derived content reappeared after reopen: %+v", got)
 	}
 }
+
+
+func TestSaveDerivedMemoryExtendsOnlyCurrentLineageHeads(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(filepath.Join(t.TempDir(), "derived-memory-lineage.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	now := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+	if err := store.JobStart("job-lineage", "task", "workspace-lineage", "/workspace"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AppendEvent(eventlog.Row{
+		ID: "event-lineage", SessionID: "job-lineage:session", Seq: 0,
+		Kind: "user", Time: now, Payload: `{"text":"lineage source"}`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	source := []memory.MemorySourceRef{{
+		WorkspaceID: "workspace-lineage", Kind: memory.MemorySourceSessionEvent,
+		ID: "event-lineage", ObservedAt: now,
+	}}
+	record := func(id string, revision int, parents ...string) memory.DerivedMemory {
+		return memory.DerivedMemory{
+			ID: id, WorkspaceID: "workspace-lineage", Kind: memory.MemoryKindDecision,
+			Content: "one evolving decision", Sources: source, SupersedesIDs: parents,
+			Revision: revision, Status: memory.DerivedMemoryActive,
+			CreatedAt: now, UpdatedAt: now.Add(time.Duration(revision) * time.Minute),
+		}
+	}
+
+	if err := store.SaveDerivedMemory(ctx, record("memory-v1", 1)); err != nil {
+		t.Fatalf("save initial memory: %v", err)
+	}
+	if err := store.SaveDerivedMemory(ctx, record("memory-v2", 2, "memory-v1")); err != nil {
+		t.Fatalf("save first successor: %v", err)
+	}
+	if err := store.SaveDerivedMemory(ctx, record("memory-branch", 2, "memory-v1")); err == nil ||
+		!strings.Contains(err.Error(), "not a current lineage head") {
+		t.Fatalf("expected superseded parent rejection, got %v", err)
+	}
+	if err := store.SaveDerivedMemory(ctx, record("memory-wrong-revision", 4, "memory-v2")); err == nil ||
+		!strings.Contains(err.Error(), "must follow parent revision") {
+		t.Fatalf("expected non-monotonic revision rejection, got %v", err)
+	}
+	if err := store.SaveDerivedMemory(ctx, record("memory-v3", 3, "memory-v2")); err != nil {
+		t.Fatalf("save current-head successor: %v", err)
+	}
+
+	got, err := store.LoadDerivedMemories(ctx, "workspace-lineage")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("rejected lineage writes must not persist; got %d records: %+v", len(got), got)
+	}
+}
