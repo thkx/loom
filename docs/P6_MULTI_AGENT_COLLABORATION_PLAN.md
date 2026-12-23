@@ -85,7 +85,7 @@ These slices define the active P6 execution plan. The project lead may refine th
 
 **Exit:** a parent can choose appropriate registered capabilities while permission enforcement remains independent and fail-closed.
 
-### P6-C — Multi-round adaptive collaboration (IN PROGRESS — cross-round Parent Resume and follow-up failure scenarios implemented and exact-head CI/Host Runtime validated)
+### P6-C — Multi-round adaptive collaboration (DONE — 2026-12-23; composed review/follow-up, Parent Resume, honest failure reporting, and cancellation/recovery contracts validated)
 
 - Validate that the parent can inspect child reports, identify gaps, and create a second delegation invocation.
 - Verify that prior child reports and artifacts remain attributable to their invocation and child Job.
@@ -109,7 +109,7 @@ Before implementation, separately specify:
 
 If these requirements cannot be met without duplicating state or weakening safety, retain single-level delegation and document the limitation.
 
-### P6-E — End-to-end acceptance
+### P6-E — End-to-end acceptance (IN PROGRESS — acceptance matrix and exact-head evidence consolidation)
 
 - Run deterministic mock-based integration and failure-injection tests on every change.
 - Verify exact-head CI, browser acceptance where UI changes, and real Linux/macOS Host Runtime checks where sandbox/runtime paths change.
@@ -423,3 +423,19 @@ PR #126 code head `c756433e457ff0ce34f666b99a57a5e99df4efd2` now passes both req
 The mock-only regression `TestParentReportsFollowUpChildFailureWithoutClaimingSuccess` now covers a successful first delegation followed by a failed adaptive verification round. The Parent receives the failed report and explicitly reports the root result as incomplete/unverified; both invocation reports remain separately attributable in SQLite. This complements the successful review-driven second-round and cross-round Parent Resume scenarios recorded above.
 
 P6-C remains IN PROGRESS pending final scenario/code review and P6-E end-to-end acceptance. This checkpoint does not claim live Provider quality/latency/cost validation. PR #126 and PR #112 remain Draft/Open/unmerged; the default branch is unchanged.
+
+
+## P6-C exit decision and P6-E activation — 2026-12-23
+
+P6-C is DONE for its bounded objective. This decision is based on composable, exact-head regression evidence rather than requiring every lifecycle behavior to be repeated in one oversized test:
+
+- Successful review-driven adaptive follow-up: `TestParentReviewsArtifactAndDelegatesTargetedSecondRound` proves two distinct invocation ToolCallIDs, Child Job IDs, Artifact identities/digests, durable review attribution, and chronological Parent EventLog replay.
+- Cross-round interruption and continuation: the cross-round Parent Resume acceptance test proves SQLite close/reopen, App reconstruction, public `App.Resume`, replay of the durable `needs_work` receipt, a distinct second delegation, final Artifact acceptance, and preservation of both rounds.
+- Honest partial failure: `TestParentReportsFollowUpChildFailureWithoutClaimingSuccess` proves the Parent reports incomplete/unverified status after a successful initial round followed by failed verification, with both reports durably attributable.
+- Cancellation and scheduler recovery: Runtime tests prove no next wave launches after Parent cancellation; all in-flight Child outcomes are persisted; untouched tasks remain `planned`; cancellation during Child recovery does not start a new Child; and the Runtime waits for in-flight work to settle. Existing App/store tests preserve terminal cancellation and recovery semantics.
+
+Latest code baseline: PR #126 `c756433e457ff0ce34f666b99a57a5e99df4efd2`. Exact-head Standard CI run `51286667997` and Executor Host Runtime run `51286668039` both SUCCESS, including Go race tests, Chromium Browser E2E, six platform cross-builds, Linux Bubblewrap, and macOS Seatbelt. The documentation update before this decision passed its own exact-head CI at PR #112 head `8294ef9d4b047a8857330584fe57f446e396f816`, run `51290178287`.
+
+P6-E is now ACTIVE. It will consolidate the representative scenario evidence into a bounded end-to-end acceptance matrix, verify parent-owned final acceptance and authority boundaries, inspect the UI/browser acceptance evidence, and perform a final exact-head review. This is not a claim of live-model reasoning quality or external Provider quality/latency/cost; all current scenario evidence is Mock-first. P6-D remains deferred: no concrete scenario demonstrates a need for recursive delegation.
+
+PR #126 and PR #112 remain Draft/Open/unmerged. The default branch is unchanged. No paid Provider calls or merge actions were performed.
