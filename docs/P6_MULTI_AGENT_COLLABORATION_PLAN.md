@@ -1,4 +1,4 @@
-# P6 Proposal — Dynamic Multi-Agent Collaboration
+# P6 Execution Plan — Dynamic Multi-Agent Collaboration
 
 > Status: ACTIVE — P6 implementation authorized by project-lead decision
 > Date: 2026-12-23  
@@ -63,7 +63,7 @@ Do not infer dependencies between separate delegation invocations. Keep parent e
 
 A completed child report is input to verification, not proof of the parent goal. The parent must validate artifacts/results against task acceptance criteria and report partial or failed outcomes honestly.
 
-## 5. Proposed implementation/validation slices
+## 5. P6 implementation/validation slices
 
 These slices define the active P6 execution plan. The project lead may refine their order and scope when code evidence justifies it, while preserving the stated safety and acceptance boundaries.
 
@@ -143,9 +143,9 @@ P6 entry and execution governance:
 PR #126 remains Draft/Open/unmerged and the default branch remains unchanged. These are governance boundaries, not blockers to routine P6 implementation.
 
 
-## 8. Concrete mock-based scenario proposals
+## 8. Concrete mock-based acceptance scenarios
 
-The following are proposed acceptance scenarios for P6-A. They are deliberately expressed as testable behaviors, not claims that the current test suite already proves them. Before implementation, map each assertion to existing tests and add only demonstrated gaps.
+The following acceptance scenarios define the initial P6-A evidence baseline. They are deliberately expressed as testable behaviors, not claims that the current test suite already proves them. Map each assertion to existing tests and add only demonstrated gaps.
 
 ### Scenario A — Independent parallel work
 
