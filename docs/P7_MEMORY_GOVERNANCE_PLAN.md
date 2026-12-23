@@ -1,7 +1,7 @@
 # P7 — Long-term Memory Governance Plan
 
 > Status: ACTIVE. Current subphase: P7-B (deterministic derived-memory lifecycle core), opened 2026-12-23.
-> Code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `247de09e28dc5d6edf6f41f6af6ec7448dacf44f`. Preceding code head `2e181b5559461430fdde23d1dac1c65ee5f6903b` passed exact-head Standard CI (push and PR), Linux Bubblewrap, and PR macOS Seatbelt. The current head additionally validates optional `ObservedAt` values against authoritative SessionEvent `ts` and Artifact `captured_at` timestamps; mismatches are rejected and zero timestamps remain optional. New exact-head CI is pending.
+> Code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `247de09e28dc5d6edf6f41f6af6ec7448dacf44f`. Exact-head PR Standard CI `51463819353` passed all Go checks/race tests, Chromium browser E2E, six cross-builds, and merge-tree audit; exact-head PR Host Runtime `51463819383` passed Linux Bubblewrap and macOS Seatbelt. Push Standard CI `51463811474` passed; push Host Runtime `51463811595` passed Linux Bubblewrap with Seatbelt intentionally skipped by push-workflow design. The docs-head CI `51463857841` also passed. The current head validates optional `ObservedAt` values against authoritative SessionEvent `ts` and Artifact `captured_at` timestamps; mismatches are rejected and zero timestamps remain optional. P7-B remains ACTIVE pending bounded lifecycle review and any resulting corrections; green CI is evidence, not phase acceptance.
 > This plan governs the current single-user/workspace-scoped memory system. Multi-user tenancy remains P8.
 
 ## 1. Objective
