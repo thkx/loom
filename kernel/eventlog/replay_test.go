@@ -602,3 +602,38 @@ func TestReplayDelegationRuntimeReconciliationPreservesExactToolResult(t *testin
 		t.Fatalf("delegation runtime must replay the exact reconstructed result, got %+v", got.Messages)
 	}
 }
+
+
+func TestReplayDoesNotCompleteTruncatedModelResponse(t *testing.T) {
+	events := []api.SessionEvent{
+		userInputEvent(t, 0, "write a careful implementation"),
+		{Seq: 1, Kind: api.EventModelCall, Payload: mustJSON(t, struct {
+			Request  api.Request  `json:"request"`
+			Response api.Response `json:"response"`
+		}{Response: api.Response{Content: "partial output", FinishReason: "length"}})},
+	}
+	got, err := Replay(events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Complete || got.FinalAnswer != "" {
+		t.Fatalf("truncated response was accepted as complete: %+v", got)
+	}
+	if len(got.Messages) != 1 || got.Messages[0].Role != "user" {
+		t.Fatalf("truncated assistant content must not enter resumed history: %+v", got.Messages)
+	}
+}
+
+func TestReplayRejectsToolCallsFromIncompleteModelResponse(t *testing.T) {
+	call := toolCall("partial-call", "write_file", `{"path":"result.txt"}`)
+	events := []api.SessionEvent{
+		userInputEvent(t, 0, "write a file"),
+		{Seq: 1, Kind: api.EventModelCall, Payload: mustJSON(t, struct {
+			Request  api.Request  `json:"request"`
+			Response api.Response `json:"response"`
+		}{Response: api.Response{ToolCalls: []api.ToolCall{call}, FinishReason: "length"}})},
+	}
+	if _, err := Replay(events); err == nil || !strings.Contains(err.Error(), "incomplete finish reason") {
+		t.Fatalf("partial tool call must block replay, got %v", err)
+	}
+}
