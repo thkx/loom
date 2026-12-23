@@ -639,7 +639,7 @@ func TestDoAccountsEstimatedCostAndRetainsUnknownTokenReservationOnRejectedRespo
 	}
 
 	resp, err := r.Do(context.Background(), api.Request{
-		Route: "default",
+		Route:    "default",
 		Messages: []api.Message{{Role: "user", Content: "please summarize this important document"}},
 	})
 	if err == nil || resp != nil {
