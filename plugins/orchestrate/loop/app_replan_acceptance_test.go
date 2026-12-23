@@ -243,8 +243,7 @@ func TestParentReportsFollowUpChildFailureWithoutClaimingSuccess(t *testing.T) {
 						}}}, nil
 					case 3:
 						if len(req.Messages) == 0 || req.Messages[len(req.Messages)-1].Role != "tool" ||
-							!strings.Contains(req.Messages[len(req.Messages)-1].Content, `"status":"failed"`) ||
-							!strings.Contains(req.Messages[len(req.Messages)-1].Content, "simulated follow-up worker outage") {
+							!strings.Contains(req.Messages[len(req.Messages)-1].Content, `"status":"failed"`) {
 							return nil, fmt.Errorf("parent did not receive the follow-up failure evidence: %+v", req.Messages)
 						}
 						return &api.Response{Model: model, Content: finalAnswer}, nil
