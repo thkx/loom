@@ -1,7 +1,7 @@
 # P7 — Long-term Memory Governance Plan
 
 > Status: ACTIVE. Current subphase: P7-A (governance contract and baseline review), opened 2026-12-23.
-> Code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `c756433e457ff0ce34f666b99a57a5e99df4efd2`.
+> Code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `546e1ea85c74eedaa14e2682d3e1b9bab3601468` (exact-head PR Standard CI and Executor Host Runtime acceptance passed; push-triggered Seatbelt job was cancelled, while the matching PR-triggered Seatbelt job passed).
 > This plan governs the current single-user/workspace-scoped memory system. Multi-user tenancy remains P8.
 
 ## 1. Objective
@@ -175,3 +175,18 @@ It defines the minimum temporal-decay invariants before any production ranking c
 - Evaluation does not mutate source timestamps and is deterministic for a fixed clock.
 
 The 30-day half-life in the fixture is a test vector only, not an approved production default. The helper is test-only and is not wired into retrieval. Production ranking, importance/confidence semantics, schema and API remain unchanged pending P7-A review.
+
+
+## P7-A exact-head validation checkpoint — 2026-12-23
+
+The fixed-clock temporal-decay contract fixture is present on PR #126 exact code head `546e1ea85c74eedaa14e2682d3e1b9bab3601468`.
+
+Exact-head validation:
+- Standard CI push run `51297731351`: SUCCESS (Go checks, Chromium browser E2E, six cross-builds).
+- Standard CI pull-request run `51297740164`: SUCCESS.
+- Executor Host Runtime pull-request run `51297740435`: SUCCESS (Linux Bubblewrap and macOS Seatbelt).
+- Executor Host Runtime push run `51297731358`: FAILURE at workflow level because the macOS Seatbelt job was cancelled; Linux Bubblewrap passed. The matching pull-request-triggered Seatbelt job passed, so the exact SHA has successful host-runtime acceptance evidence, but the cancelled push run is retained as a separate result rather than described as green.
+
+The fixture remains test-only. Its 30-day half-life is a test vector, not a production default. No production retrieval scoring, schema, or API behavior has changed.
+
+P7-A remains IN_PROGRESS. The remaining decision is whether temporal ranking, importance, and confidence metadata provide enough measurable value to justify a derived-data/API change. Existing source timestamps and provenance do not, by themselves, establish that such a change should be enabled. Preserve lexical BM25 + RRF as the baseline; do not begin P7-B until this decision and the neutral legacy semantics are documented.
