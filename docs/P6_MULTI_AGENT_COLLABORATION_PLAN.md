@@ -350,9 +350,9 @@ This is test-first evidence work. It does not add production behavior, recursive
 
 ### Exact-head validation
 
-- PR #126 code SHA: `4e53cc7e062811298630977e678072039477ee6d`.
-- - Standard CI push run `51265082485`: queued at the last observation; exact-head validation is pending.
-- Executor Host Runtime push run `51265082495`: in progress at the last observation; exact-head validation is pending.
-- The prior exact-head push run `51264931461` stopped at the changed-Go-file gofmt gate only; the reported formatting differences were corrected in the current head. No Go tests ran in that failed gate.
-- The earlier intermediate test commits `a3f281c591ef806ae215ec3c8a9814f7949537b2` and `0443d9f60adde242c67ab196c008e6d5c2f4f850` are superseded and must not be used as validation evidence.
+- PR #126 code SHA: `d1a2f403106fe35e5f79a1d3bb82328f01f4f2cc`.
+- Standard CI push run `51265501754`: pending at the last observation; exact-head validation is not yet complete.
+- Executor Host Runtime push run `51265501713`: in progress at the last observation; exact-head validation is not yet complete.
+- Two earlier exact-head formatting gates on superseded commits reported gofmt-only failures; those formatting differences have been corrected in the current source. No Vet or Go tests ran in those failed gates.
+- Earlier intermediate test commits are superseded and must not be used as validation evidence.
 - PR #126 remains Draft/Open/unmerged. PR #112 remains Draft/Open/unmerged. The default branch is unchanged.
