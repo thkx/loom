@@ -403,17 +403,27 @@ func (s *Store) DeleteArtifactRef(ctx context.Context, workspaceID, refID string
 	err := withImmediateConnTx(ctx, s.DB, func(conn *sql.Conn) error {
 		var digest string
 		err := conn.QueryRowContext(ctx, "SELECT sha256 FROM artifact_refs WHERE workspace_id=? AND id=?", workspaceID, refID).Scan(&digest)
-		if errors.Is(err, sql.ErrNoRows) { return nil }
-		if err != nil { return err }
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
 		source := memory.MemorySourceRef{WorkspaceID: workspaceID, Kind: memory.MemorySourceArtifact, ID: refID}
 		if _, err := applyDerivedMemorySourceInvalidationConn(ctx, conn, workspaceID, []memory.MemorySourceRef{source}, memory.SourceInvalidationErase, time.Time{}); err != nil {
 			return fmt.Errorf("erase derived memories before artifact deletion: %w", err)
 		}
 		result, err := conn.ExecContext(ctx, "DELETE FROM artifact_refs WHERE workspace_id=? AND id=?", workspaceID, refID)
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		count, err := result.RowsAffected()
-		if err != nil { return err }
-		if count == 0 { return nil }
+		if err != nil {
+			return err
+		}
+		if count == 0 {
+			return nil
+		}
 		if _, err := conn.ExecContext(ctx, `DELETE FROM artifact_blobs
 			WHERE workspace_id=? AND sha256=?
 			AND NOT EXISTS (SELECT 1 FROM artifact_refs WHERE workspace_id=? AND sha256=?)
@@ -423,7 +433,9 @@ func (s *Store) DeleteArtifactRef(ctx context.Context, workspaceID, refID string
 		deleted = true
 		return ctx.Err()
 	})
-	if err != nil { return false, err }
+	if err != nil {
+		return false, err
+	}
 	return deleted, nil
 }
 
@@ -442,30 +454,48 @@ func (s *Store) DeleteWorkspaceArtifacts(ctx context.Context, workspaceID string
 	var refCount, blobCount int64
 	err := withImmediateConnTx(ctx, s.DB, func(conn *sql.Conn) error {
 		rows, err := conn.QueryContext(ctx, "SELECT id FROM artifact_refs WHERE workspace_id=? ORDER BY id", workspaceID)
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		var sources []memory.MemorySourceRef
 		for rows.Next() {
 			var id string
-			if err := rows.Scan(&id); err != nil { rows.Close(); return err }
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return err
+			}
 			sources = append(sources, memory.MemorySourceRef{WorkspaceID: workspaceID, Kind: memory.MemorySourceArtifact, ID: id})
 		}
-		if err := rows.Err(); err != nil { rows.Close(); return err }
-		if err := rows.Close(); err != nil { return err }
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
 		if len(sources) > 0 {
 			if _, err := applyDerivedMemorySourceInvalidationConn(ctx, conn, workspaceID, sources, memory.SourceInvalidationErase, time.Time{}); err != nil {
 				return fmt.Errorf("erase derived memories before workspace artifact deletion: %w", err)
 			}
 		}
 		refResult, err := conn.ExecContext(ctx, "DELETE FROM artifact_refs WHERE workspace_id=?", workspaceID)
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		refCount, err = refResult.RowsAffected()
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		blobResult, err := conn.ExecContext(ctx, "DELETE FROM artifact_blobs WHERE workspace_id=?", workspaceID)
 		if err != nil { return fmt.Errorf("delete workspace artifact blobs: %w", err) }
 		blobCount, err = blobResult.RowsAffected()
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		return ctx.Err()
 	})
-	if err != nil { return 0, 0, err }
+	if err != nil {
+			return 0, 0, err
+		}
 	return refCount, blobCount, nil
 }

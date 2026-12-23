@@ -111,7 +111,9 @@ func (s *Store) PruneSessionEventsBefore(ctx context.Context, workspaceID string
 				JOIN jobs j ON j.id=`+sessionEventJobIDExpr+`
 				WHERE j.workspace_id=? AND e.ts < ?`+sessionEventRetentionEligible+`
 			)`, workspaceID, before.UnixMilli())
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		deleted, err = result.RowsAffected()
 		return err
 	})
