@@ -112,8 +112,17 @@ func TestMergeExactDuplicatesRejectsUnsafeMerges(t *testing.T) {
 		mergedID  string
 		mergedAt  time.Time
 	}{
-		{name: "different workspace", left: base, right: func() DerivedMemory { m := validDerivedMemory("memory-b", base.Content, "event-b", now); m.WorkspaceID = "workspace-b"; m.Sources[0].WorkspaceID = "workspace-b"; return m }(), mergedID: "memory-c", mergedAt: now.Add(time.Minute)},
-		{name: "different type", left: base, right: func() DerivedMemory { m := validDerivedMemory("memory-b", base.Content, "event-b", now); m.Kind = MemoryKindConstraint; return m }(), mergedID: "memory-c", mergedAt: now.Add(time.Minute)},
+		{name: "different workspace", left: base, right: func() DerivedMemory {
+			m := validDerivedMemory("memory-b", base.Content, "event-b", now)
+			m.WorkspaceID = "workspace-b"
+			m.Sources[0].WorkspaceID = "workspace-b"
+			return m
+		}(), mergedID: "memory-c", mergedAt: now.Add(time.Minute)},
+		{name: "different type", left: base, right: func() DerivedMemory {
+			m := validDerivedMemory("memory-b", base.Content, "event-b", now)
+			m.Kind = MemoryKindConstraint
+			return m
+		}(), mergedID: "memory-c", mergedAt: now.Add(time.Minute)},
 		{name: "different content", left: base, right: validDerivedMemory("memory-b", "similar but not identical", "event-b", now), mergedID: "memory-c", mergedAt: now.Add(time.Minute)},
 		{name: "same id", left: base, right: base, mergedID: "memory-c", mergedAt: now.Add(time.Minute)},
 		{name: "reused output id", left: base, right: validDerivedMemory("memory-b", base.Content, "event-b", now), mergedID: "memory-a", mergedAt: now.Add(time.Minute)},
