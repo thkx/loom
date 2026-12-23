@@ -67,6 +67,15 @@ func (p *artifactV4Preflight) addIdentity(values ...string) error {
 	return nil
 }
 
+func validArtifactV4JobStatus(status string) bool {
+	switch status {
+	case "queued", "claimed", "running", "done", "failed", "cancelled":
+		return true
+	default:
+		return false
+	}
+}
+
 func (p *artifactV4Preflight) accept(record artifactV4Envelope, payload io.Reader, payloadSize int64) error {
 	switch record.Type {
 	case "header":
@@ -90,6 +99,7 @@ func (p *artifactV4Preflight) accept(record artifactV4Envelope, payload io.Reade
 		job := record.Job
 		if strings.TrimSpace(job.ID) == "" || strings.ContainsAny(job.ID, ":\x00") ||
 			job.WorkspaceID != p.header.WorkspaceID ||
+			!validArtifactV4JobStatus(job.Status) ||
 			(job.ExecutionMode != "live" && job.ExecutionMode != "archive") ||
 			math.IsNaN(job.Spent) || math.IsInf(job.Spent, 0) {
 			return fmt.Errorf("job %q has invalid identity, workspace, mode, or spent value", job.ID)
