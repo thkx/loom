@@ -316,6 +316,35 @@ func TestDoReleasesBudgetReservationWhenProviderPanics(t *testing.T) {
 	}
 }
 
+func TestDoAccountsUsageFromRejectedProviderResponse(t *testing.T) {
+	wantCost := (10*0.1 + 3*0.2) / 1e6
+	r := newTestRouter(t, func(ctx context.Context, key, model string, req api.Request) (*api.Response, error) {
+		return &api.Response{
+			Content: "partial output",
+			Usage: api.Usage{Prompt: 10, Completion: 3, TokenUsageAvailable: true},
+		}, errors.New("provider response rejected: incomplete finish reason")
+	})
+	r.Budget = budget.New("job", 1, nil)
+	var recordedCost float64
+	r.OnUsage = func(_ string, _ string, _ int, _ int, cost float64) {
+		recordedCost = cost
+	}
+
+	resp, err := r.Do(context.Background(), api.Request{Route: "default"})
+	if err == nil {
+		t.Fatal("expected rejected provider response error")
+	}
+	if resp != nil {
+		t.Fatalf("rejected provider response must not reach caller, got %+v", resp)
+	}
+	if got := r.Budget.Spent(); math.Abs(got-wantCost) > 1e-12 {
+		t.Fatalf("USD budget spent = %.12f, want %.12f", got, wantCost)
+	}
+	if math.Abs(recordedCost-wantCost) > 1e-12 {
+		t.Fatalf("usage observer cost = %.12f, want %.12f", recordedCost, wantCost)
+	}
+}
+
 func TestDoPreservesProviderReportedZeroUsage(t *testing.T) {
 	var gotIn, gotOut int
 	var gotCost float64
