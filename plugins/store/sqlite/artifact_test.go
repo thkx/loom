@@ -1244,3 +1244,32 @@ func TestCaptureArtifactFromChildExecutionRootRetainsWorkspaceOwnership(t *testi
 		t.Fatalf("captured artifact ownership = %+v", ref)
 	}
 }
+
+func TestExportArtifactArchiveRejectsInvalidLifecycleStatus(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		query string
+	}{
+		{name: "job", query: "UPDATE jobs SET status='unknown' WHERE id='job-status'"},
+		{name: "step", query: "UPDATE steps SET status='unknown' WHERE job='job-status' AND id='step-status'"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			store := openArtifactTestStore(t)
+			if err := store.JobStart("job-status", "task", "ws-status", "/workspace"); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.SaveStep("job-status", "step-status", "agent", "", "done", "", "", nil); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.DB.Exec(test.query); err != nil {
+				t.Fatal(err)
+			}
+
+			var archive bytes.Buffer
+			if _, err := store.ExportArtifactArchive(context.Background(), "ws-status", "/workspace", &archive); err == nil ||
+				!strings.Contains(err.Error(), "invalid lifecycle status") {
+				t.Fatalf("expected invalid lifecycle status to reject export, got %v", err)
+			}
+		})
+	}
+}
