@@ -23,6 +23,10 @@ import (
 
 func TestParentReviewsArtifactAndDelegatesTargetedSecondRound(t *testing.T) {
 	base := t.TempDir()
+	parentRoot := filepath.Join(base, "parent")
+	if err := os.MkdirAll(parentRoot, 0o700); err != nil {
+		t.Fatalf("create Parent workspace: %v", err)
+	}
 	dbPath := filepath.Join(base, "loom.db")
 	store, err := sqlite.Open(dbPath)
 	if err != nil {
@@ -229,7 +233,7 @@ func TestParentReviewsArtifactAndDelegatesTargetedSecondRound(t *testing.T) {
 	}
 
 	app := &App{
-		WorkspaceID: workspaceID, WorkspacePath: filepath.Join(base, "parent"),
+		WorkspaceID: workspaceID, WorkspacePath: parentRoot,
 		Host: host, Router: llm, Store: store, EventLog: store,
 		Gate: perm.NewGate(perm.PersonalIdentity()), Sess: session.NewRegistry(),
 		JobLock: mustTestJobLock(t, dbPath), MaxConcurrentChildren: 1,
