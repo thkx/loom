@@ -35,9 +35,9 @@ func TestMemoryTemporalDecayContractUsesInjectedClockAndHalfLife(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0).UTC()
 	halfLife := 30 * 24 * time.Hour
 	tests := []struct {
-		name      string
-		observed  time.Time
-		want      float64
+		name     string
+		observed time.Time
+		want     float64
 	}{
 		{name: "missing timestamp is neutral", want: 1},
 		{name: "now is full relevance", observed: now, want: 1},
