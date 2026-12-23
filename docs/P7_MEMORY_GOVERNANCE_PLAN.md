@@ -1,7 +1,7 @@
 # P7 — Long-term Memory Governance Plan
 
 > Status: ACTIVE. Current subphase: P7-B (deterministic derived-memory lifecycle core), opened 2026-12-23.
-> Code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `0f6986c0b5036035fef7c9aea109cd9a36c75c60`. This head adds SQLite persistence for workspace-scoped derived-memory records, append-only source-invalidation application, and Workspace Purge accounting/deletion. Exact-head validation for `0f6986c0b5036035fef7c9aea109cd9a36c75c60` is queued/in progress; no result is claimed yet. The first two persistence heads were stopped by the changed-Go-file gofmt gate (test fixture formatting only); those formatting corrections are included in the current head. The preceding source-invalidation-only head `a6bae4af1219a496c26f720667cf309c8c6685fd` passed Standard CI push/PR and Linux Bubblewrap; its PR Seatbelt job was cancelled before runner allocation and is unverified.
+> Code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `99b77fc2ba09c57193f9eaeb66136c48367832f8`. This head adds SQLite persistence for workspace-scoped derived-memory records, append-only source-invalidation application, and Workspace Purge accounting/deletion. Exact-head validation for `0f6986c0b5036035fef7c9aea109cd9a36c75c60` is queued/in progress; no result is claimed yet. The first two persistence heads were stopped by the changed-Go-file gofmt gate (test fixture formatting only); those formatting corrections are included in the current head. The preceding source-invalidation-only head `a6bae4af1219a496c26f720667cf309c8c6685fd` passed Standard CI push/PR and Linux Bubblewrap; its PR Seatbelt job was cancelled before runner allocation and is unverified.
 > This plan governs the current single-user/workspace-scoped memory system. Multi-user tenancy remains P8.
 
 ## 1. Objective
@@ -323,3 +323,19 @@ PR #126 code head `914d2c99bfcc557d66f1aa2db3f7e50c90866d5d` adds:
 The durable row is a derived projection, not a new raw evidence authority. Full payload and lineage remain typed JSON; scope and lifecycle columns support filtering. The SQLite schema rejects updates; changes are appended as new revisions. No FTS projection, retrieval ranking change, automatic admission, semantic compression, vector database, or model call is introduced.
 
 Important remaining boundary: the invalidation persistence method currently commits the derived-memory side of the operation; it is not yet wired into SessionEvent pruning or per-Artifact deletion in the same transaction as raw source deletion. That integration is still required before P7-B closes. Workspace Purge is integrated. Exact-head CI is pending; no local test run is claimed.
+
+
+## P7-B source-deletion transaction integration — 2026-12-24
+
+PR #126 code head: `99b77fc2ba09c57193f9eaeb66136c48367832f8`.
+
+Source invalidation is now called inside the same SQLite `BEGIN IMMEDIATE` transaction as the source-specific deletion:
+
+- `PruneSessionEventsBefore`: identifies the exact eligible event IDs under the writer reservation, appends `provenance_incomplete` successors for dependent derived memories, then deletes the raw events and their search projection in the same transaction.
+- `DeleteArtifactRef`: explicitly erases directly dependent derived records and all supersession descendants before deleting the Artifact Ref and collecting its unreferenced blob, atomically.
+- `DeleteWorkspaceArtifacts`: gathers every Ref in the workspace, erases all dependent derived-memory lineages, then removes the refs/blobs atomically.
+- Workspace Purge already removes all workspace-derived rows in its existing immediate transaction.
+
+Regression coverage now checks successful SessionEvent retention invalidation, retention rollback preserving both raw/projection and the original active derived record, Artifact Ref erasure, Artifact deletion rollback restoring derived records, and workspace-wide Artifact erasure.
+
+Exact-head Standard CI and Host Runtime checks are still pending for `99b77fc2ba09c57193f9eaeb66136c48367832f8`; no local test execution or CI pass is claimed. macOS Seatbelt remains a separate PR-only host check.

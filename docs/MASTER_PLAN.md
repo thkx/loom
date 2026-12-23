@@ -4102,3 +4102,15 @@ The first persistence vertical slice is implemented on PR #126 code head `0f6986
 - New tests cover database reopen, workspace isolation, duplicate rejection, unavailable/erase lifecycle behavior, and purge isolation.
 
 This slice does not yet connect source invalidation to SessionEvent retention pruning or per-Artifact deletion in the same transaction. That is the remaining P7-B lifecycle integration gate. Exact-head Standard CI and Host Runtime validation for `0f6986c0b5036035fef7c9aea109cd9a36c75c60` are queued/in progress; no test pass is claimed until those exact-SHA runs finish. Two preceding attempts stopped at the Go formatting gate because of test-only formatting/alignment, corrected in this current head. No paid Provider calls were made.
+
+
+## P7-B atomic source lifecycle integration — 2026-12-24
+
+PR #126 code head `99b77fc2ba09c57193f9eaeb66136c48367832f8` wires derived-memory invalidation into the existing SQLite source-deletion transactions:
+
+- SessionEvent retention: mark dependent memory lineage provenance-incomplete before raw event deletion, with event search projection cleanup in the same transaction.
+- Explicit Artifact Ref deletion: erase directly dependent derived records and supersession descendants in the same transaction as ref deletion/blob collection.
+- Workspace Artifact deletion: erase all dependent artifact-derived lineages in the same transaction as workspace refs/blobs.
+- Workspace Purge: delete all workspace-derived records atomically with other workspace-owned data.
+
+Regression tests cover successful invalidation and injected source-delete failures that must roll back derived-memory changes. Exact-head Standard CI and Host Runtime checks are pending; no pass is claimed yet.
