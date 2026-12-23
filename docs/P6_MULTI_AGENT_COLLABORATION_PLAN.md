@@ -232,3 +232,8 @@ This is a source/test inventory against PR #126 exact code head `c6553b98ead509a
 ### Consequence for P6-A
 
 Start with test mapping, not production changes. Preserve all passing coverage above. Add the smallest missing mock-based scenario tests for independent parallel work, explicit dependency ordering, and especially a true second delegation round. If the second-round test passes without production changes, record that capability as existing behavior; if it fails, isolate whether the gap is test setup, model-loop semantics, persistence, or actual missing functionality before selecting a bounded implementation slice.
+
+
+## 10. Roadmap authority
+
+This proposal belongs to the canonical active P6 phase defined in Section 7 of `docs/MASTER_PLAN.md`: Dynamic Multi-Agent Collaboration. The older P0–P7 taxonomy retained in the historical sections of that document is superseded for current execution decisions. This proposal remains non-authorizing: P6 implementation requires P5 acceptance and separate explicit user approval.
