@@ -4005,3 +4005,15 @@ PR #126 code head `546e1ea85c74eedaa14e2682d3e1b9bab3601468` now has exact-head 
 PR #112 documentation head `de7541257994ea45c8ac7489507d1558160f9ef0` passed exact-head CI run `51297660718` (Go checks, Chromium browser E2E, and six platform cross-builds). This is the pre-checkpoint documentation SHA; the present documentation update will require its own exact-head CI.
 
 The P7 fixed-clock temporal-decay fixture is test-only. Its 30-day half-life is a test vector, not a production default. No production retrieval behavior, schema, or API has changed. P7-A remains IN_PROGRESS pending a final evidence-based decision on whether derived ranking metadata/API changes are justified. PR #126 and PR #112 remain Draft/Open/unmerged; the default branch is unchanged.
+
+## P7-A mixed-source RRF baseline assertion — 2026-12-23
+
+PR #126 added an exact-score assertion to `plugins/store/sqlite/memory_mixed_search_test.go` at code SHA `82407b8702b91f5dcb8441fa47d872640e520657`. The test runs the real SQLite-backed mixed SessionEvent/Artifact search path and verifies that each source's rank-1 result receives the existing RRF baseline score `1/(60+1)`. This protects the current cross-source ranking contract without duplicating the implementation in a test-only helper.
+
+Exact-head validation runs:
+- Standard CI push `51301598373`: queued/in progress at documentation time.
+- Standard CI pull request `51301609032`: queued/in progress at documentation time.
+- Executor Host Runtime push `51301598342`: queued/in progress at documentation time.
+- Executor Host Runtime pull request `51301609031`: queued/in progress at documentation time.
+
+No result is claimed until those exact-head runs complete. The assertion does not define importance/confidence scales, choose a composite ranking formula, or approve a production decay half-life. No production ranking, schema, or API behavior changed. P7-A remains ACTIVE; P7-B remains conditional. PR #126 and PR #112 remain Draft/Open/unmerged; `main` is unchanged.
