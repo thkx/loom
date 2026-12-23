@@ -766,7 +766,7 @@ func (s *Store) JobUsageCostForCompletion(job string) (knownCost float64, comple
 // JobUsageCost returns the sum of successfully persisted model-call costs for one
 // Job. It is an accounting projection, not a durable budget reservation balance.
 // It remains strict and rejects incomplete pricing.
-// func (s *Store) JobUsageCost(job string) (float64, error) {
+func (s *Store) JobUsageCost(job string) (float64, error) {
 	cost, complete, err := s.JobUsageCostForCompletion(job)
 	if err != nil {
 		return 0, err
