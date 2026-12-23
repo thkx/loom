@@ -862,6 +862,14 @@ func terminalJobStatus(err error) string {
 // finishJob persists a terminal job state and never hides a persistence failure.
 // When execution and persistence both fail, errors.Join preserves both causes for callers.
 func (a *App) finishJob(jobID, status string, spent float64, result any, executionErr error) error {
+	// Repair observer-write gaps from the durable model-call event log before
+	// calculating the terminal cost projection. Call-ID uniqueness makes this safe
+	// after retries or process recovery.
+	if reconciler, ok := a.Store.(interface { ReconcileJobUsageFromEvents(string) (int, error) }); ok {
+		if _, err := reconciler.ReconcileJobUsageFromEvents(jobID); err != nil {
+			return fmt.Errorf("reconcile persisted usage for Job %s: %w", jobID, err)
+		}
+	}
 	// Prefer the durable per-Job usage projection when the backing store supports it.
 	// The Router budget is process-wide and must never be copied into each Job row.
 	if usageStore, ok := a.Store.(interface {
