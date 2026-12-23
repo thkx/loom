@@ -257,8 +257,25 @@ func TestReconcileJobUsageFromDAGStepEventsPreservesStepAgent(t *testing.T) {
 		Kind: string(api.EventModelCall), Payload: string(payload)}); err != nil {
 		t.Fatal(err)
 	}
-	if count, err := store.ReconcileJobUsageFromEvents("job-dag"); err != nil || count != 1 {
-		t.Fatalf("reconcile count=%d err=%v, want one recovered call", count, err)
+	retiredResponse := response
+	retiredResponse.Accounting = &api.UsageAccounting{
+		CallID: "provider-retired-step-call", Route: "default", Model: "step-model",
+		InputTokens: 7, OutputTokens: 3, CostUSD: 0.01, CostKnown: true,
+	}
+	retiredPayload, err := json.Marshal(struct {
+		Request  api.Request  `json:"request"`
+		Response api.Response `json:"response"`
+		Accepted bool         `json:"accepted"`
+	}{Request: api.Request{Route: "default"}, Response: retiredResponse, Accepted: false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AppendEvent(eventlog.Row{ID: "event-retired-step", SessionID: "job-dag:retired:generation:3", Seq: 0,
+		Kind: string(api.EventModelCall), Payload: string(retiredPayload)}); err != nil {
+		t.Fatal(err)
+	}
+	if count, err := store.ReconcileJobUsageFromEvents("job-dag"); err != nil || count != 2 {
+		t.Fatalf("reconcile count=%d err=%v, want two recovered calls", count, err)
 	}
 	var agent string
 	var inputTokens int
@@ -267,6 +284,13 @@ func TestReconcileJobUsageFromDAGStepEventsPreservesStepAgent(t *testing.T) {
 	}
 	if agent != "coder" || inputTokens != 23 {
 		t.Fatalf("recovered DAG usage agent=%q input=%d, want coder/23", agent, inputTokens)
+	}
+	var retiredAgent string
+	if err := store.DB.QueryRow("SELECT agent FROM usage WHERE call_id='provider-retired-step-call'").Scan(&retiredAgent); err != nil {
+		t.Fatal(err)
+	}
+	if retiredAgent != "unknown" {
+		t.Fatalf("superseded step usage Agent=%q, want explicit unknown attribution", retiredAgent)
 	}
 }
 
