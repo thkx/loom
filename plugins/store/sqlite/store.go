@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/plugins/facts"
 	"github.com/thkx/loom/plugins/orchestrate/dag"
 	_ "modernc.org/sqlite"
@@ -31,7 +32,8 @@ CREATE INDEX IF NOT EXISTS idx_jobs_created ON jobs(created_at DESC);
 CREATE TABLE IF NOT EXISTS usage (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, day TEXT NOT NULL,
   job TEXT, agent TEXT, route TEXT, model TEXT,
-  tok_in INTEGER, tok_out INTEGER, cost REAL, cost_known INTEGER NOT NULL DEFAULT 0, estimated INTEGER
+  tok_in INTEGER, tok_out INTEGER, cost REAL, cost_known INTEGER NOT NULL DEFAULT 0, estimated INTEGER,
+  call_id TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_usage_day ON usage(day);
 CREATE INDEX IF NOT EXISTS idx_usage_job ON usage(job);
@@ -243,6 +245,14 @@ func Open(path string) (*Store, error) {
 	if err := ensureColumn(db, "usage", "cost_known", "INTEGER NOT NULL DEFAULT 0"); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("upgrade usage cost-known status: %w", err)
+	}
+	if err := ensureColumn(db, "usage", "call_id", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("upgrade usage call identity: %w", err)
+	}
+	if _, err := db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_usage_call_id ON usage(call_id) WHERE call_id <> ''`); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("upgrade usage call identity index: %w", err)
 	}
 	if err := ensureColumn(db, "jobs", "agent", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		db.Close()
@@ -741,13 +751,59 @@ func (s *Store) JobResult(id string) (status string, result json.RawMessage, err
 }
 
 func (s *Store) RecordUsage(job, agent, route, model string, in, out int, cost float64, costKnown, estimated bool) error {
+	return s.RecordUsageWithCallID("", job, agent, route, model, in, out, cost, costKnown, estimated)
+}
+
+// RecordUsageWithCallID writes one provider-call ledger row. A non-empty call ID
+// is unique and retries are idempotent, so recovery never double-counts a call.
+func (s *Store) RecordUsageWithCallID(callID, job, agent, route, model string, in, out int, cost float64, costKnown, estimated bool) error {
 	now := time.Now()
-	_, err := s.DB.Exec(`INSERT INTO usage(ts,day,job,agent,route,model,tok_in,tok_out,cost,cost_known,estimated)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?)`, now.Unix(), now.Format("2006-01-02"), job, agent, route, model, in, out, cost, costKnown, estimated)
+	query := `INSERT INTO usage(ts,day,job,agent,route,model,tok_in,tok_out,cost,cost_known,estimated,call_id)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`
+	if callID != "" {
+		query += ` ON CONFLICT(call_id) WHERE call_id <> '' DO NOTHING`
+	}
+	_, err := s.DB.Exec(query, now.Unix(), now.Format("2006-01-02"), job, agent, route, model, in, out, cost, costKnown, estimated, callID)
 	if err != nil {
 		return fmt.Errorf("record model usage: %w", err)
 	}
 	return nil
+}
+
+// ReconcileJobUsageFromEvents repairs missing Usage rows from durable model-call
+// events. The call-ID unique index makes repeated and partially completed passes safe.
+func (s *Store) ReconcileJobUsageFromEvents(job string) (int, error) {
+	agent, err := s.JobAgent(job)
+	if err != nil {
+		return 0, fmt.Errorf("resolve Agent for usage reconciliation Job %s: %w", job, err)
+	}
+	rows, err := s.DB.Query(`SELECT payload FROM session_events WHERE session_id=? AND kind=? ORDER BY seq`, job, string(api.EventModelCall))
+	if err != nil {
+		return 0, fmt.Errorf("load model-call events for usage reconciliation: %w", err)
+	}
+	type modelCallPayload struct { Response api.Response `json:"response"` }
+	var recovered []api.UsageAccounting
+	for rows.Next() {
+		var payload string
+		if err := rows.Scan(&payload); err != nil { rows.Close(); return 0, err }
+		var event modelCallPayload
+		if err := json.Unmarshal([]byte(payload), &event); err != nil { rows.Close(); return 0, fmt.Errorf("decode model-call event for usage reconciliation: %w", err) }
+		if event.Response.Accounting == nil || event.Response.Accounting.CallID == "" { continue }
+		recovered = append(recovered, *event.Response.Accounting)
+	}
+	if err := rows.Err(); err != nil { rows.Close(); return 0, err }
+	if err := rows.Close(); err != nil { return 0, err }
+	inserted := 0
+	for _, usage := range recovered {
+		before, err := s.DB.Exec(`SELECT 1`)
+		_ = before
+		if err != nil { return inserted, err }
+		if err := s.RecordUsageWithCallID(usage.CallID, job, agent, usage.Route, usage.Model, usage.InputTokens, usage.OutputTokens, usage.CostUSD, usage.CostKnown, usage.Estimated); err != nil {
+			return inserted, err
+		}
+		inserted++
+	}
+	return inserted, nil
 }
 
 // JobUsageCostForCompletion returns the known-cost subtotal and whether every
