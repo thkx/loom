@@ -4,7 +4,7 @@
 > Plan version: 1.0  
 > Last updated: 2026-12-23  
 > Repository: `thkx/loom`  
-> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `546e1ea85c74eedaa14e2682d3e1b9bab3601468` (PR #126; exact-head Standard CI and PR-triggered Executor Host Runtime acceptance passed; push-triggered Seatbelt job was cancelled; Draft/Open/unmerged).
+> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `82407b8702b91f5dcb8441fa47d872640e520657` (PR #126; exact-head Standard CI push/PR SUCCESS; Linux Bubblewrap passed; macOS Seatbelt retries queued; Draft/Open/unmerged).
 
 This document is the durable engineering roadmap for Loom. It is updated as work is verified. A checked item means its stated evidence and acceptance conditions have been met; implementation, passing CI, review, and product acceptance are tracked separately.
 
@@ -4017,3 +4017,8 @@ Exact-head validation runs:
 - Executor Host Runtime pull request `51301609031`: queued/in progress at documentation time.
 
 No result is claimed until those exact-head runs complete. The assertion does not define importance/confidence scales, choose a composite ranking formula, or approve a production decay half-life. No production ranking, schema, or API behavior changed. P7-A remains ACTIVE; P7-B remains conditional. PR #126 and PR #112 remain Draft/Open/unmerged; `main` is unchanged.
+
+
+## P7-A exact-head validation update — 2026-12-23
+
+Code SHA `82407b8702b91f5dcb8441fa47d872640e520657`: Standard CI push `51301598373` SUCCESS; Standard CI pull request `51301609032` SUCCESS. Linux Bubblewrap passed in both host-runtime runs. The initial Seatbelt jobs were cancelled; individual retries are queued (job IDs `158487941133`, `158487952891`) and remain pending. Documentation SHA `251e0a337e7575fa62b0d10f8082686b9c748d93` passed Standard CI run `51301755803` SUCCESS. P7-A remains active; no production ranking/schema/API change, PR merge, or default-branch change was made.
