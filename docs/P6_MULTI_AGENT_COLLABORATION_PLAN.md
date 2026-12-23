@@ -407,6 +407,7 @@ This tests the composition of review persistence, single-Agent Parent Resume, ad
 
 - Parent orchestration-policy code SHA `d9702169ad1108395b03532601419885be6de3b7` passed Standard CI run `51270896075` and Executor Host Runtime run `51270896064`, including full race tests, Browser E2E, six cross-builds, Linux Bubblewrap, and macOS Seatbelt.
 - Cross-round interruption/Resume test SHA `4876f1fd5044eedd14ac9eeccdf3ce994be2c955` supersedes intermediate test SHA `4cc4c8e740984b6ece6db2faccdc073cfc5e6a6a`, whose Go check stopped at formatting only (one switch-case indentation); the formatting correction is included in `4876f1f`.
-- Exact-head Standard CI run `51274440576` and Executor Host Runtime run `51274440596` are queued/running. The latest observed Standard CI Go checks passed formatting and were progressing through Vet; no full test or host-runtime pass is claimed yet.
-- P6-B capability assignment and Parent planning policy are implemented; P6-C remains active until this recovery composition passes exact-head validation.
+- Exact-head Standard CI run `51274450089` on SHA `4876f1fd5044eedd14ac9eeccdf3ce994be2c955`: SUCCESS. Formatting, Vet, full `go test -race ./...`, command builds, Chromium Browser E2E, PR #54/#106 merge-tree audit, and all six cross-builds passed.
+- Exact-head Executor Host Runtime run `51274450152`, attempt 1: Linux Bubblewrap SUCCESS; macOS Seatbelt CANCELLED while queued and produced no test result. This is inconclusive, not a Seatbelt test failure. The Seatbelt job was individually rerun as attempt 2 and remains QUEUED; no current-SHA Seatbelt pass is claimed.
+- P6-B capability assignment and Parent planning policy are DONE. P6-C remains active until the exact-head Seatbelt gate and remaining P6 scenario review are closed.
 - PR #126 and PR #112 remain Draft/Open/unmerged; the default branch is unchanged.
