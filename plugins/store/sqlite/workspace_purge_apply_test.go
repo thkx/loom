@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/thkx/loom/kernel/eventlog"
+	"github.com/thkx/loom/plugins/pack/memory"
 	"github.com/thkx/loom/plugins/orchestrate/delegation"
 )
 
@@ -98,6 +99,15 @@ func TestApplyWorkspacePurgeDeletesOnlyProvenWorkspaceData(t *testing.T) {
 	capture("ws-owned", "owned-ref-1", "job-owned", "step-1")
 	capture("ws-owned", "owned-ref-2", "", "") // Same-workspace refs share one blob.
 	capture("ws-other", "other-ref", "", "")   // Same digest, distinct workspace-scoped blob.
+	created := time.Now().UTC()
+	for _, item := range []memory.DerivedMemory{
+		{ID: "derived-owned", WorkspaceID: "ws-owned", Kind: memory.MemoryKindDecision, Content: "private workspace decision", Sources: []memory.MemorySourceRef{{WorkspaceID: "ws-owned", Kind: memory.MemorySourceSessionEvent, ID: "owned-event"}}, Revision: 1, Status: memory.DerivedMemoryActive, CreatedAt: created, UpdatedAt: created},
+		{ID: "derived-other", WorkspaceID: "ws-other", Kind: memory.MemoryKindDecision, Content: "other workspace decision", Sources: []memory.MemorySourceRef{{WorkspaceID: "ws-other", Kind: memory.MemorySourceSessionEvent, ID: "other-event"}}, Revision: 1, Status: memory.DerivedMemoryActive, CreatedAt: created, UpdatedAt: created},
+	} {
+		if err := s.SaveDerivedMemory(ctx, item); err != nil {
+			t.Fatalf("save derived memory %s: %v", item.ID, err)
+		}
+	}
 	if _, err := s.DB.Exec(`INSERT INTO policy_state(name,version,data,updated_at) VALUES('global',1,'{}',1)`); err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +118,7 @@ func TestApplyWorkspacePurgeDeletesOnlyProvenWorkspaceData(t *testing.T) {
 	}
 	want := WorkspacePurgeCounts{
 		Jobs: 1, Steps: 1, Facts: 1, Usage: 1, Decisions: 1,
-		Events: 1, SessionEvents: 1, DAGPlans: 1, DAGStepGenerations: 1, ArtifactRefs: 2, ArtifactBlobs: 1, WorkspaceSnapshots: 1,
+		Events: 1, SessionEvents: 1, DAGPlans: 1, DAGStepGenerations: 1, ArtifactRefs: 2, ArtifactBlobs: 1, WorkspaceSnapshots: 1, DerivedMemories: 1,
 	}
 	if got != want {
 		t.Fatalf("purge counts = %+v, want %+v", got, want)
@@ -127,6 +137,7 @@ func TestApplyWorkspacePurgeDeletesOnlyProvenWorkspaceData(t *testing.T) {
 		"artifact_refs":       "SELECT COUNT(*) FROM artifact_refs WHERE workspace_id='ws-owned'",
 		"artifact_blobs":      "SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id='ws-owned'",
 		"workspace snapshots": "SELECT COUNT(*) FROM job_workspace_snapshots WHERE job_id='job-owned'",
+		"derived memories": "SELECT COUNT(*) FROM derived_memories WHERE workspace_id='ws-owned'",
 	} {
 		var count int
 		if err := s.DB.QueryRow(query).Scan(&count); err != nil {
@@ -158,6 +169,7 @@ func TestApplyWorkspacePurgeDeletesOnlyProvenWorkspaceData(t *testing.T) {
 		"orphan delegation plan": "SELECT COUNT(*) FROM delegation_plans WHERE parent_job='missing-job'",
 		"orphan delegation task": "SELECT COUNT(*) FROM delegation_tasks WHERE parent_job='missing-job'",
 		"global policy":          "SELECT COUNT(*) FROM policy_state WHERE name='global'",
+		"other derived memory": "SELECT COUNT(*) FROM derived_memories WHERE workspace_id='ws-other' AND id='derived-other'",
 	} {
 		var count int
 		if err := s.DB.QueryRow(query).Scan(&count); err != nil {
