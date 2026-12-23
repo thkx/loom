@@ -1,0 +1,197 @@
+package memory
+
+import (
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+)
+
+// MemoryKind describes the durable purpose of a derived memory. It is deliberately
+// separate from source-event kinds: one memory may be grounded in several sources.
+type MemoryKind string
+
+const (
+	MemoryKindPreference MemoryKind = "preference"
+	MemoryKindGoal       MemoryKind = "goal"
+	MemoryKindConstraint MemoryKind = "constraint"
+	MemoryKindDecision   MemoryKind = "decision"
+	MemoryKindProcedure  MemoryKind = "procedure"
+	MemoryKindLesson     MemoryKind = "lesson"
+	MemoryKindFact       MemoryKind = "fact"
+)
+
+// MemorySourceKind identifies an authoritative evidence source. Derived memories
+// never become their own source of corroboration.
+type MemorySourceKind string
+
+const (
+	MemorySourceSessionEvent MemorySourceKind = "session_event"
+	MemorySourceArtifact     MemorySourceKind = "artifact"
+)
+
+// MemorySourceRef is a workspace-bound pointer to immutable evidence. ObservedAt
+// may be zero when the source timestamp is genuinely unavailable; it must not be
+// fabricated from the time the derived memory was created.
+type MemorySourceRef struct {
+	WorkspaceID string
+	Kind        MemorySourceKind
+	ID          string
+	ObservedAt  time.Time
+}
+
+type DerivedMemoryStatus string
+
+const (
+	DerivedMemoryActive              DerivedMemoryStatus = "active"
+	DerivedMemorySuperseded          DerivedMemoryStatus = "superseded"
+	DerivedMemoryRetracted           DerivedMemoryStatus = "retracted"
+	DerivedMemoryProvenanceIncomplete DerivedMemoryStatus = "provenance_incomplete"
+)
+
+// DerivedMemory is a compact interpretation grounded in one or more source
+// records. It is not authoritative raw history. Updates create a new record and
+// name the previous records in SupersedesIDs; callers must never mutate old rows.
+type DerivedMemory struct {
+	ID            string
+	WorkspaceID   string
+	Kind          MemoryKind
+	Content       string
+	Sources       []MemorySourceRef
+	SupersedesIDs []string
+	Revision      int
+	Status        DerivedMemoryStatus
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+}
+
+var (
+	errInvalidDerivedMemory = errors.New("invalid derived memory")
+	errIncompatibleMemory   = errors.New("derived memories are not safe to consolidate")
+)
+
+// Validate checks the minimum provenance and lifecycle contract. It intentionally
+// does not infer confidence, importance, or truth from content or source count.
+func (m DerivedMemory) Validate() error {
+	if strings.TrimSpace(m.ID) == "" || strings.TrimSpace(m.WorkspaceID) == "" ||
+		strings.TrimSpace(m.Content) == "" || !validMemoryKind(m.Kind) || m.Revision < 1 {
+		return fmt.Errorf("%w: id, workspace, kind, content, and positive revision are required", errInvalidDerivedMemory)
+	}
+	if m.Status != DerivedMemoryActive && m.Status != DerivedMemorySuperseded &&
+		m.Status != DerivedMemoryRetracted && m.Status != DerivedMemoryProvenanceIncomplete {
+		return fmt.Errorf("%w: unsupported status %q", errInvalidDerivedMemory, m.Status)
+	}
+	if m.CreatedAt.IsZero() || m.UpdatedAt.IsZero() || m.UpdatedAt.Before(m.CreatedAt) {
+		return fmt.Errorf("%w: valid creation/update timestamps are required", errInvalidDerivedMemory)
+	}
+	if len(m.Sources) == 0 {
+		return fmt.Errorf("%w: at least one authoritative source is required", errInvalidDerivedMemory)
+	}
+	seenSources := make(map[string]struct{}, len(m.Sources))
+	for _, source := range m.Sources {
+		if source.WorkspaceID != m.WorkspaceID || strings.TrimSpace(source.ID) == "" || !validMemorySourceKind(source.Kind) {
+			return fmt.Errorf("%w: source must have the same workspace and a supported kind/id", errInvalidDerivedMemory)
+		}
+		key := memorySourceKey(source)
+		if _, exists := seenSources[key]; exists {
+			return fmt.Errorf("%w: duplicate source reference %q", errInvalidDerivedMemory, key)
+		}
+		seenSources[key] = struct{}{}
+	}
+	seenParents := make(map[string]struct{}, len(m.SupersedesIDs))
+	for _, parentID := range m.SupersedesIDs {
+		if strings.TrimSpace(parentID) == "" || parentID == m.ID {
+			return fmt.Errorf("%w: invalid superseded memory id %q", errInvalidDerivedMemory, parentID)
+		}
+		if _, exists := seenParents[parentID]; exists {
+			return fmt.Errorf("%w: duplicate superseded memory id %q", errInvalidDerivedMemory, parentID)
+		}
+		seenParents[parentID] = struct{}{}
+	}
+	return nil
+}
+
+// MergeExactDuplicates creates a new append-only derived-memory revision from two
+// active records only when their workspace, type, and content are byte-for-byte
+// identical. It never mutates either input. Similarity, paraphrase, or shared words
+// are not sufficient grounds for a merge; semantic merge belongs behind a separate
+// reviewed consolidation policy.
+func MergeExactDuplicates(left, right DerivedMemory, mergedID string, at time.Time) (DerivedMemory, error) {
+	if err := left.Validate(); err != nil {
+		return DerivedMemory{}, fmt.Errorf("left memory: %w", err)
+	}
+	if err := right.Validate(); err != nil {
+		return DerivedMemory{}, fmt.Errorf("right memory: %w", err)
+	}
+	if left.Status != DerivedMemoryActive || right.Status != DerivedMemoryActive ||
+		left.ID == right.ID || strings.TrimSpace(mergedID) == "" ||
+		mergedID == left.ID || mergedID == right.ID ||
+		left.WorkspaceID != right.WorkspaceID || left.Kind != right.Kind || left.Content != right.Content {
+		return DerivedMemory{}, errIncompatibleMemory
+	}
+	if at.IsZero() || at.Before(left.UpdatedAt) || at.Before(right.UpdatedAt) {
+		return DerivedMemory{}, fmt.Errorf("%w: consolidation time must not precede either input", errIncompatibleMemory)
+	}
+	sources, err := mergeMemorySources(left.Sources, right.Sources)
+	if err != nil {
+		return DerivedMemory{}, err
+	}
+	parents := []string{left.ID, right.ID}
+	sort.Strings(parents)
+	revision := left.Revision
+	if right.Revision > revision {
+		revision = right.Revision
+	}
+	return DerivedMemory{
+		ID: mergedID, WorkspaceID: left.WorkspaceID, Kind: left.Kind, Content: left.Content,
+		Sources: sources, SupersedesIDs: parents, Revision: revision + 1,
+		Status: DerivedMemoryActive, CreatedAt: at, UpdatedAt: at,
+	}, nil
+}
+
+func mergeMemorySources(left, right []MemorySourceRef) ([]MemorySourceRef, error) {
+	byKey := make(map[string]MemorySourceRef, len(left)+len(right))
+	for _, source := range append(append([]MemorySourceRef(nil), left...), right...) {
+		key := memorySourceKey(source)
+		if existing, ok := byKey[key]; ok {
+			if !existing.ObservedAt.IsZero() && !source.ObservedAt.IsZero() && !existing.ObservedAt.Equal(source.ObservedAt) {
+				return nil, fmt.Errorf("%w: source %q has conflicting immutable timestamps", errIncompatibleMemory, key)
+			}
+			if existing.ObservedAt.IsZero() && !source.ObservedAt.IsZero() {
+				existing.ObservedAt = source.ObservedAt
+				byKey[key] = existing
+			}
+			continue
+		}
+		byKey[key] = source
+	}
+	keys := make([]string, 0, len(byKey))
+	for key := range byKey {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	merged := make([]MemorySourceRef, 0, len(keys))
+	for _, key := range keys {
+		merged = append(merged, byKey[key])
+	}
+	return merged, nil
+}
+
+func memorySourceKey(source MemorySourceRef) string {
+	return string(source.Kind) + ":" + source.WorkspaceID + ":" + source.ID
+}
+
+func validMemoryKind(kind MemoryKind) bool {
+	switch kind {
+	case MemoryKindPreference, MemoryKindGoal, MemoryKindConstraint, MemoryKindDecision,
+		MemoryKindProcedure, MemoryKindLesson, MemoryKindFact:
+		return true
+	default:
+		return false
+	}
+}
+
+func validMemorySourceKind(kind MemorySourceKind) bool {
+	return kind == MemorySourceSessionEvent || kind == MemorySourceArtifact
+}
