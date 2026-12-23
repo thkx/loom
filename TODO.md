@@ -470,3 +470,12 @@ Postgres 实现和 `IdentityProvider` 的 team 实现需要真实 Postgres + Go 
 - [x] 区分未配置价格与显式零价格：只有存在显式价格条目时才将成本标记为已知；未知价格仍保留 Token 记录，但不伪装成零成本。
 - [x] 增加回归测试，覆盖未知价格与显式零价格两种情况。
 - [x] 精确 HEAD `660a58e65e8bbc9a0812d20a6ba9003dfaf41dfb` 的 Standard CI、Linux Bubblewrap 与 macOS Seatbelt 均通过（2026-12-23）。
+
+
+## 2026-12-23 Artifact V4 lifecycle validation follow-up
+
+- [x] Artifact V4 import preflight rejects unknown Job lifecycle states; accepted values are the durable Runtime states `queued`, `claimed`, `running`, `done`, `failed`, and `cancelled`.
+- [x] Artifact V4 import preflight rejects unknown DAG Step states; accepted values are `pending`, `running`, `done`, and `failed`.
+- [x] Artifact V4 export validates stored Job and Step lifecycle states before emitting archive records, preventing export of malformed durable rows.
+- [x] Added positive/negative preflight tests and export regressions for malformed Job/Step rows.
+- [ ] Exact-head validation for `915b99cac30196ee1c28239969a144bc2fe8e5cb`: Standard CI pending; Linux Bubblewrap passed; macOS Seatbelt queued. Do not reuse prior-head results.
