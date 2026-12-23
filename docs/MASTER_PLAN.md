@@ -4106,11 +4106,11 @@ This slice does not yet connect source invalidation to SessionEvent retention pr
 
 ## P7-B atomic source lifecycle integration — 2026-12-24
 
-PR #126 code head `1ce1bbb903852adb581dffffec0a9ea0a517554d` wires derived-memory invalidation into the existing SQLite source-deletion transactions:
+PR #126 code head `f3b53fd945380027031d7e6b3254f136f7a72e76` wires derived-memory invalidation into the existing SQLite source-deletion transactions:
 
 - SessionEvent retention: mark dependent memory lineage provenance-incomplete before raw event deletion, with event search projection cleanup in the same transaction.
 - Explicit Artifact Ref deletion: erase directly dependent derived records and supersession descendants in the same transaction as ref deletion/blob collection.
 - Workspace Artifact deletion: erase all dependent artifact-derived lineages in the same transaction as workspace refs/blobs.
 - Workspace Purge: delete all workspace-derived records atomically with other workspace-owned data.
 
-Regression tests cover successful invalidation and injected source-delete failures that must roll back derived-memory changes. Exact-head Standard CI and Host Runtime checks are pending; no pass is claimed yet. Previous attempts identified formatting and import issues, both corrected in the current head.
+Regression tests cover successful invalidation and injected source-delete failures that must roll back derived-memory changes. Exact-head Standard CI and Host Runtime checks are pending; no pass is claimed yet. Previous attempts identified formatting and import issues, both corrected; the latest parent push has passed formatting and Vet, with exact-head CI still pending.

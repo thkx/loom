@@ -1,7 +1,7 @@
 # P7 — Long-term Memory Governance Plan
 
 > Status: ACTIVE. Current subphase: P7-B (deterministic derived-memory lifecycle core), opened 2026-12-23.
-> Code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `1ce1bbb903852adb581dffffec0a9ea0a517554d`. This head adds SQLite persistence for workspace-scoped derived-memory records, append-only source-invalidation application, and Workspace Purge accounting/deletion. Exact-head validation for `0f6986c0b5036035fef7c9aea109cd9a36c75c60` is queued/in progress; no result is claimed yet. The first two persistence heads were stopped by the changed-Go-file gofmt gate (test fixture formatting only); those formatting corrections are included in the current head. The preceding source-invalidation-only head `a6bae4af1219a496c26f720667cf309c8c6685fd` passed Standard CI push/PR and Linux Bubblewrap; its PR Seatbelt job was cancelled before runner allocation and is unverified.
+> Code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `f3b53fd945380027031d7e6b3254f136f7a72e76`. This head adds SQLite persistence for workspace-scoped derived-memory records, append-only source-invalidation application, and Workspace Purge accounting/deletion. Exact-head validation for `0f6986c0b5036035fef7c9aea109cd9a36c75c60` is queued/in progress; no result is claimed yet. The first two persistence heads were stopped by the changed-Go-file gofmt gate (test fixture formatting only); those formatting corrections are included in the current head. The preceding source-invalidation-only head `a6bae4af1219a496c26f720667cf309c8c6685fd` passed Standard CI push/PR and Linux Bubblewrap; its PR Seatbelt job was cancelled before runner allocation and is unverified.
 > This plan governs the current single-user/workspace-scoped memory system. Multi-user tenancy remains P8.
 
 ## 1. Objective
@@ -327,7 +327,7 @@ Important remaining boundary: the invalidation persistence method currently comm
 
 ## P7-B source-deletion transaction integration — 2026-12-24
 
-PR #126 code head: `1ce1bbb903852adb581dffffec0a9ea0a517554d`.
+PR #126 code head: `f3b53fd945380027031d7e6b3254f136f7a72e76`.
 
 Source invalidation is now called inside the same SQLite `BEGIN IMMEDIATE` transaction as the source-specific deletion:
 
@@ -338,4 +338,4 @@ Source invalidation is now called inside the same SQLite `BEGIN IMMEDIATE` trans
 
 Regression coverage now checks successful SessionEvent retention invalidation, retention rollback preserving both raw/projection and the original active derived record, Artifact Ref erasure, Artifact deletion rollback restoring derived records, and workspace-wide Artifact erasure.
 
-Exact-head Standard CI and Host Runtime checks for `1ce1bbb903852adb581dffffec0a9ea0a517554d` are pending; no local test execution or CI pass is claimed. Earlier runs exposed formatting and a missing `database/sql` import; both were corrected before this head. macOS Seatbelt remains a separate PR-only host check.
+Exact-head Standard CI and Host Runtime checks for `f3b53fd945380027031d7e6b3254f136f7a72e76` are pending; no local test execution or exact-head CI pass is claimed. Earlier runs exposed formatting and a missing `database/sql` import; both were corrected, and the latest parent push has passed formatting and Vet while race tests continue. macOS Seatbelt remains a separate PR-only host check.
