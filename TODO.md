@@ -432,7 +432,7 @@ Postgres 实现和 `IdentityProvider` 的 team 实现需要真实 Postgres + Go 
 - [x] 修复恢复历史重复记账：当进程在 `user_input` 已持久化、首个 `model_call` 尚未写入时中断，Resume 会重建只含用户消息的历史；此前 `RunHistory` 会再次把末尾 user 消息写成新输入。现在通过 `eventlog.ResumeHistoryFrom(ctx)` 判断恢复路径，恢复历史不再重复追加 `user_input`。
 - [x] 新增 `TestRunHistoryDoesNotDuplicatePersistedResumeInput`，断言恢复后只追加 `model_call`，原始用户输入事件仍只有一条。
 - [x] 失败日志写入的运行约束已有回归覆盖：关键输入事件无法持久化时，不得继续调用模型。
-- [ ] 最新代码头的完整 Standard CI 与 Host Runtime 验收；格式修复已提交，等待该 SHA 的新流水线结果。
+- [x] 最新代码头 `660a58e65e8bbc9a0812d20a6ba9003dfaf41dfb` 的完整 Standard CI 与 Host Runtime 验收：Go checks、Chromium E2E、六平台交叉构建、PR merge-tree audit、Linux Bubblewrap 与 macOS Seatbelt 均通过（2026-12-23）。
 
 
 ## 2026-12-16 Runtime recovery audit — P1 follow-up
@@ -469,4 +469,4 @@ Postgres 实现和 `IdentityProvider` 的 team 实现需要真实 Postgres + Go 
 - [x] 修复分类器补记路径漏传 `CostKnown` 的接口问题。
 - [x] 区分未配置价格与显式零价格：只有存在显式价格条目时才将成本标记为已知；未知价格仍保留 Token 记录，但不伪装成零成本。
 - [x] 增加回归测试，覆盖未知价格与显式零价格两种情况。
-- [ ] 等待该精确 HEAD 的 Standard CI、Linux Bubblewrap 与 macOS Seatbelt 验收。
+- [x] 精确 HEAD `660a58e65e8bbc9a0812d20a6ba9003dfaf41dfb` 的 Standard CI、Linux Bubblewrap 与 macOS Seatbelt 均通过（2026-12-23）。
