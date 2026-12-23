@@ -248,10 +248,19 @@ func TestParentReviewsArtifactAndDelegatesTargetedSecondRound(t *testing.T) {
 				Name: "write_file", Schema: `{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"],"additionalProperties":false}`,
 				Idempotent: true, Declared: true, DefaultAction: api.Allow,
 				Fn: func(_ context.Context, raw json.RawMessage) (string, error) {
-					var input struct { Path string `json:"path"`; Content string `json:"content"` }
-					if err := json.Unmarshal(raw, &input); err != nil { return "", err }
-					if filepath.Base(input.Path) != input.Path || input.Path == "." || input.Path == ".." { return "", fmt.Errorf("write path must be a plain filename") }
-					if err := os.WriteFile(filepath.Join(childRoot, input.Path), []byte(input.Content), 0o600); err != nil { return "", err }
+					var input struct {
+						Path    string `json:"path"`
+						Content string `json:"content"`
+					}
+					if err := json.Unmarshal(raw, &input); err != nil {
+						return "", err
+					}
+					if filepath.Base(input.Path) != input.Path || input.Path == "." || input.Path == ".." {
+						return "", fmt.Errorf("write path must be a plain filename")
+					}
+					if err := os.WriteFile(filepath.Join(childRoot, input.Path), []byte(input.Content), 0o600); err != nil {
+						return "", err
+					}
 					return "written", nil
 				},
 			}
@@ -259,13 +268,19 @@ func TestParentReviewsArtifactAndDelegatesTargetedSecondRound(t *testing.T) {
 				Name: "capture_artifact", Schema: `{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}`,
 				Declared: true, DefaultAction: api.Allow,
 				Fn: func(toolCtx context.Context, raw json.RawMessage) (string, error) {
-					var input struct { Path string `json:"path"` }
-					if err := json.Unmarshal(raw, &input); err != nil { return "", err }
+					var input struct {
+						Path string `json:"path"`
+					}
+					if err := json.Unmarshal(raw, &input); err != nil {
+						return "", err
+					}
 					ref, err := store.CaptureArtifactFromWorkspace(toolCtx, childRoot, sqlite.ArtifactCapture{
 						WorkspaceID: workspaceID, RefID: "artifact-" + childJobID, JobID: childJobID,
 						SourcePath: input.Path, FileName: filepath.Base(input.Path), MaxBytes: 1024,
 					})
-					if err != nil { return "", err }
+					if err != nil {
+						return "", err
+					}
 					encoded, err := json.Marshal(ref)
 					return string(encoded), err
 				},
@@ -274,26 +289,38 @@ func TestParentReviewsArtifactAndDelegatesTargetedSecondRound(t *testing.T) {
 		},
 		CollectChildArtifacts: func(ctx context.Context, childJobID string) ([]delegation.Artifact, error) {
 			hits, err := store.SearchArtifacts(ctx, workspaceID, childJobID, 100)
-			if err != nil { return nil, err }
+			if err != nil {
+				return nil, err
+			}
 			out := make([]delegation.Artifact, 0, len(hits))
 			for _, hit := range hits {
-				if hit.Ref.JobID == childJobID { out = append(out, delegation.Artifact{Kind: "file", Ref: hit.Ref.ID}) }
+				if hit.Ref.JobID == childJobID {
+					out = append(out, delegation.Artifact{Kind: "file", Ref: hit.Ref.ID})
+				}
 			}
 			return out, nil
 		},
 		ReadChildArtifact: func(ctx context.Context, refID string) (string, error) {
 			parentJobID := api.JobIDFrom(ctx)
 			ref, payload, err := store.ReadArtifact(ctx, workspaceID, refID, 128<<10)
-			if err != nil { return "", err }
+			if err != nil {
+						return "", err
+					}
 			owned, err := store.IsDelegatedChildOf(parentJobID, ref.JobID)
-			if err != nil { return "", err }
-			if !owned { return "", fmt.Errorf("artifact is not owned by a direct Child of Parent %q", parentJobID) }
+			if err != nil {
+						return "", err
+					}
+			if !owned {
+				return "", fmt.Errorf("artifact is not owned by a direct Child of Parent %q", parentJobID)
+			}
 			return string(payload), nil
 		},
 		RecordChildReview: func(ctx context.Context, taskID, refID, criterion, outcome, evidence string) (string, error) {
 			parentJobID := api.JobIDFrom(ctx)
 			review, err := store.RecordDelegationReview(ctx, "review-"+refID, parentJobID, taskID, refID, criterion, outcome, evidence)
-			if err != nil { return "", err }
+			if err != nil {
+						return "", err
+					}
 			encoded, err := json.Marshal(review)
 			return string(encoded), err
 		},
