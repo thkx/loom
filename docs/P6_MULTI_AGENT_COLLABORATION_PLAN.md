@@ -213,3 +213,22 @@ Do not set a universal latency or quality threshold until a stable baseline is m
 P6-A should first map these scenarios to existing unit/integration/browser/host-runtime tests. If the current implementation already satisfies a scenario, preserve it as a regression contract rather than rewriting it. Any missing behavior must be demonstrated by a failing test on the selected integration SHA before a production change is proposed.
 
 No real Provider is required for these scenarios. Mock-based acceptance is the default; external Provider validation remains a separately approved, budgeted activity.
+
+
+## 9. Initial scenario-to-test evidence map (2026-12-23)
+
+This is a source/test inventory against PR #126 exact code head `c6553b98ead509a1b13a6c74666d0147915786f8`. It is not a claim that each complete P6 scenario has already passed.
+
+| Capability / scenario slice | Existing evidence | Assessment |
+|---|---|---|
+| Capability discovery and declared allowlists | `plugins/orchestrate/loop/app_capabilities_test.go`: `TestListAgentsToolReturnsSortedAllowlistedCapabilities`, `TestListAgentsToolRejectsMissingRegistry` | Core catalog behavior covered; scenario-level selection quality still needs evaluation. |
+| Independent parallel child execution | `plugins/orchestrate/delegation/runtime_test.go`: `TestRuntimeSchedulesDynamicPlanWithinConcurrencyBudget`, `TestRuntimeResumesPartiallyCompletedParallelWave`; `plugins/orchestrate/loop/app_acceptance_test.go`: `TestRunTaskCompletesParentDelegationChildAndIntegrationLoop` | Scheduler and one parent/child integration path covered. Add an explicit end-to-end independent-deliverables scenario if no existing fixture asserts the full acceptance contract. |
+| Dependency chain | `plugins/orchestrate/delegation/graph_test.go`: `TestValidateGraphAcceptsDependencies`, `TestValidateGraphRejectsCyclesBeforeExecution`; runtime: `TestRuntimeBlocksDependentsAfterFailure` | Graph validation and failure blocking covered; add/confirm an end-to-end ordered dependency scenario in P6-A. |
+| Child workspace isolation and recovery | `internal/jobworkspace/allocator_test.go`: independent workspace, concurrent allocation, interrupted staging recovery and identity-drift tests; loop tests cover persisted child workspace restoration. | Strong lower-level evidence; reuse the P5 contract. |
+| Cancellation, recovery and cross-process durability | `app_delegation_cancellation_test.go`, `app_delegation_recovery_test.go`, `app_delegation_parent_resume_acceptance_test.go`, `app_delegation_cross_process_test.go` | Important lifecycle failure paths already have dedicated regression coverage. |
+| Adaptive second delegation round | Existing parent integration test `TestRunTaskCompletesParentDelegationChildAndIntegrationLoop` proves a delegation call followed by parent processing of child results. It does not, by itself, prove a second `delegate_tasks` invocation after inspecting the first round. | Explicit evidence gap: add a deterministic mock test in P6-A only if current code behavior supports it; otherwise demonstrate the missing behavior before proposing implementation. |
+| Parent-owned final acceptance and artifact review | `app_delegation_artifact_runtime_e2e_test.go`: `TestDelegatedChildArtifactCaptureReportReadAndAcceptRuntimeE2E` | Artifact handoff/read/accept path covered; root-goal acceptance remains a separate scenario assertion. |
+
+### Consequence for P6-A
+
+Start with test mapping, not production changes. Preserve all passing coverage above. Add the smallest missing mock-based scenario tests for independent parallel work, explicit dependency ordering, and especially a true second delegation round. If the second-round test passes without production changes, record that capability as existing behavior; if it fails, isolate whether the gap is test setup, model-loop semantics, persistence, or actual missing functionality before selecting a bounded implementation slice.
