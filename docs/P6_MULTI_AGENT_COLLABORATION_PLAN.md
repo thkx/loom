@@ -439,3 +439,24 @@ Latest code baseline: PR #126 `c756433e457ff0ce34f666b99a57a5e99df4efd2`. Exact-
 P6-E is now ACTIVE. It will consolidate the representative scenario evidence into a bounded end-to-end acceptance matrix, verify parent-owned final acceptance and authority boundaries, inspect the UI/browser acceptance evidence, and perform a final exact-head review. This is not a claim of live-model reasoning quality or external Provider quality/latency/cost; all current scenario evidence is Mock-first. P6-D remains deferred: no concrete scenario demonstrates a need for recursive delegation.
 
 PR #126 and PR #112 remain Draft/Open/unmerged. The default branch is unchanged. No paid Provider calls or merge actions were performed.
+
+
+## P6-E acceptance evidence matrix — 2026-12-23
+
+The end-to-end acceptance review uses the exact PR #126 code baseline `c756433e457ff0ce34f666b99a57a5e99df4efd2`. The matrix maps each required behavior to the smallest existing test that actually proves it; it does not require one monolithic test to duplicate all lower-level contracts.
+
+| Acceptance area | Evidence | Result / boundary |
+|---|---|---|
+| Capability-driven assignment and permission boundary | `app_capability_assignment_acceptance_test.go`: `TestParentSelectsRegisteredAgentFromCapabilityCatalog`; `delegation/runtime_test.go`: `TestRuntimeRejectsUnknownAgentBeforePersistenceOrLaunch` | Parent discovers and selects from declared capabilities; runtime independently rejects unregistered Agents. |
+| Independent parallel work and Parent integration | `app_acceptance_test.go`: `TestRunTaskCompletesParentDelegationChildAndIntegrationLoop` | Two child model calls overlap; Parent receives and integrates both reports; TraceID correlation survives SQLite reopen. |
+| Dependency ordering and failure blocking | `delegation/runtime_test.go`: `TestRuntimeSchedulesDynamicPlanWithinConcurrencyBudget`, `TestRuntimeBlocksDependentsAfterFailure`; `delegation/graph_test.go` graph validation tests | Successful DAG ordering, concurrency bounds, cycle rejection, and dependent blocking are covered at Runtime/graph boundaries. |
+| Parent-owned Artifact verification and publication | `app_delegation_artifact_runtime_e2e_test.go`: `TestDelegatedChildArtifactCaptureReportReadAndAcceptRuntimeE2E`; `tests/browser/first-run.spec.js`: browser Parent-to-Child artifact publication/download test | Parent reads and accepts Child artifact; real Chromium flow verifies published download bytes and filename. |
+| Multi-round adaptive follow-up and provenance | `app_delegation_cross_round_review_acceptance_test.go`: `TestParentReviewsArtifactAndDelegatesTargetedSecondRound` | Distinct invocation/Child identities and artifact digests, durable review attribution, and ordered Parent EventLog replay. |
+| Interruption, recovery, and honest partial failure | Cross-round Parent Resume acceptance; `app_replan_acceptance_test.go`: `TestParentReportsFollowUpChildFailureWithoutClaimingSuccess`; Runtime cancellation tests | Parent resumes after SQLite reopen; failed follow-up is not misreported as success; in-flight cancellation and untouched planned work are persisted correctly. |
+| Execution-view integrity and privacy | `executionview/view_test.go`: multi-delegation order, trace correlation, missing-child no-fabricated-success and malformed review tests; frontend execution page privacy tests | Durable event order and privacy boundaries have server-level regression coverage. |
+
+Browser scope is stronger than a first-run smoke test alone: `tests/browser/first-run.spec.js` also exercises dynamic Parent→Child delegation with a dependent task, and a separate Child Artifact capture → Parent read/accept → HTTP download path. The current browser suite does not claim browser-driven multi-round crash recovery; that behavior is covered by deterministic App/SQLite acceptance tests.
+
+Exact code-head validation for this matrix: PR #126 Standard CI `51286667997` SUCCESS; Executor Host Runtime `51286668039` SUCCESS (Linux Bubblewrap + macOS Seatbelt). This matrix records implemented/tested behavior, not external Provider quality or live-model reasoning quality.
+
+P6-E remains ACTIVE until the project lead completes the final source-level review of the acceptance contracts and records the phase exit decision. No additional production change is justified by the current matrix; do not add duplicate tests or broaden the hierarchy without a demonstrated gap.
