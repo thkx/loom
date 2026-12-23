@@ -63,6 +63,56 @@ func TestRunLogsUserInputAndModelCallWithNoToolCalls(t *testing.T) {
 	}
 }
 
+func TestRunLogsRejectedFinalSummaryResponseAsUnaccepted(t *testing.T) {
+	log := &memLog{}
+	gate := perm.NewGate(perm.PersonalIdentity())
+	gate.RegisterOwner("echo", func(string, json.RawMessage) (api.Action, string) { return api.Allow, "" })
+	calls := 0
+	agent := &Agent{
+		Def: api.AgentDef{System: "sys", MaxSteps: 1, Tools: []string{"echo"}},
+		Tools: map[string]*api.Tool{
+			"echo": {
+				Name: "echo", Declared: true, DefaultAction: api.Allow,
+				Fn: func(context.Context, json.RawMessage) (string, error) { return "echoed", nil },
+			},
+		},
+		Gate: gate,
+		Log: eventlog.New(log, "job-final-summary-rejected"),
+		Call: func(context.Context, api.Request) (*api.Response, error) {
+			calls++
+			if calls == 1 {
+				return &api.Response{
+					Model: "test-model",
+					ToolCalls: []api.ToolCall{{
+						ID: "call-echo", Type: "function",
+						Function: struct {
+							Name string ` + "`json:"name"`" + `
+							Arguments string ` + "`json:"arguments"`" + `
+						}{Name: "echo", Arguments: "{}"},
+					}},
+				}, nil
+			}
+			return &api.Response{
+				Content: "partial summary", Model: "test-model",
+				Accounting: &api.UsageAccounting{CallID: "rejected-final-summary"},
+			}, fmt.Errorf("provider rejected incomplete final summary")
+		},
+	}
+	if _, err := agent.Run(context.Background(), nil, "run the tool and summarize"); err == nil { t.Fatal("expected rejected final summary error") }
+	if calls != 2 { t.Fatalf("model calls = %d, want 2", calls) }
+	var modelEvents []api.SessionEvent
+	for _, event := range log.events { if event.Kind == api.EventModelCall { modelEvents = append(modelEvents, event) } }
+	if len(modelEvents) != 2 { t.Fatalf("model events = %d, want accepted tool call plus rejected summary: %+v", len(modelEvents), log.events) }
+	var payload struct {
+		Accepted bool ` + "`json:"accepted"`" + `
+		Response api.Response ` + "`json:"response"`" + `
+	}
+	if err := json.Unmarshal(modelEvents[1].Payload, &payload); err != nil { t.Fatalf("decode rejected final summary event: %v", err) }
+	if payload.Accepted || payload.Response.Accounting == nil || payload.Response.Accounting.CallID != "rejected-final-summary" {
+		t.Fatalf("rejected final summary was not durably logged as unaccepted with accounting: %+v", payload)
+	}
+}
+
 func TestRunWithNilLogDoesNotPanic(t *testing.T) {
 	// The most basic guarantee docs/SESSION_LOG.md requires: an Agent with no Log
 	// configured must behave exactly as before this feature existed.
