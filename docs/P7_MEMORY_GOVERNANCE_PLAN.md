@@ -1,7 +1,7 @@
 # P7 — Long-term Memory Governance Plan
 
 > Status: ACTIVE. Current subphase: P7-A (governance contract and baseline review), opened 2026-12-23.
-> Code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `82407b8702b91f5dcb8441fa47d872640e520657` (exact-head Standard CI push and PR runs passed; Linux Bubblewrap passed; macOS Seatbelt retry is queued after the initial jobs were cancelled).
+> Code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `31cd01107687431ec9faf16b415bc1463fd31404` (current branch head at this update; earlier CI results do not validate this SHA) (exact-head Standard CI push and PR runs passed; Linux Bubblewrap passed; macOS Seatbelt retry is queued after the initial jobs were cancelled).
 > This plan governs the current single-user/workspace-scoped memory system. Multi-user tenancy remains P8.
 
 ## 1. Objective
@@ -270,3 +270,23 @@ The temporary 45-minute macOS Seatbelt job timeout introduced at code SHA `8dbd8
 This is a CI scheduling optimization, not a reduction in sandbox coverage: PR validation still includes the real macOS Seatbelt test. If macOS allocation remains unreliable, record it as an infrastructure limitation and use an explicit manual retry/escalation; do not silently treat the PR as Seatbelt-accepted.
 
 Project delivery policy: long-term scope must not become an excuse for slow visible progress. Prefer small, end-to-end user-visible vertical slices, keep CI feedback proportional to risk, and timebox governance/infrastructure work. P7 remains bounded by an evidence-backed memory governance contract; do not expand it into indefinite ranking research. Once its minimum acceptance contract is closed, move to the next product-facing milestone rather than inventing more prerequisites. Every active milestone must identify a demonstrable user capability and a concrete acceptance test.
+
+## P7-A lifecycle and compression design update — 2026-12-23
+
+The initial P7 plan focused too narrowly on retrieval ranking and correction metadata. A full lifecycle gap review found that the current RAW-RAG implementation preserves and retrieves evidence but does not yet define a complete policy for admitting durable derived memories, consolidating repeated knowledge, compressing it under budgets, or preventing summary drift.
+
+The complete design contract is now recorded in [P7_MEMORY_LIFECYCLE_DESIGN.md](P7_MEMORY_LIFECYCLE_DESIGN.md). Key decisions:
+
+- Separate evidence archive, derived memory, and task working context. Storage retention is not the same as prompt injection.
+- Raw SessionEvents and Artifact bytes remain authoritative. Compression creates traceable derived versions; it never rewrites source evidence.
+- Admit only durable, useful, provenance-bearing knowledge. Explicit user memory instructions and low-frequency safety/authorization boundaries receive protected treatment.
+- Use exact deduplication first. Similarity may propose merge candidates but cannot authorize deletion or merge by itself.
+- Trigger expensive consolidation selectively (explicit pin, independently recurring evidence, verified reusable outcome, or measured budget pressure), not after every interaction.
+- Keep source leaf IDs and exact critical literals; re-compress from leaf evidence to prevent summary-of-summary drift.
+- Distinguish context eviction, derived-memory supersession/expiry, raw evidence retention, user erasure, and uncontrolled external copies.
+- Track prompt tokens, derived storage, and raw evidence retention as separate budgets. Rune counts are not token counts.
+- Keep SQLite/FTS5/RAW-RAG. No vector database, new memory service, or production ranking changes are justified now.
+
+Research synthesis includes the 2025 memory-operations survey, RecMem (Findings of ACL 2026), MemRefine (2026), A-MAC (ICLR 2026), and MemGPT. These works inform design hypotheses, not guaranteed Loom outcomes; all adoption remains subject to Loom-specific tests.
+
+P7-A remains IN PROGRESS until the contract is translated into deterministic acceptance fixtures and the minimum lifecycle/API decision is closed. P7-B production persistence has not started. No production code or schema change is implied by this design update.
