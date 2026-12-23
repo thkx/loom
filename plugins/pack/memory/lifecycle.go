@@ -44,8 +44,8 @@ type MemorySourceRef struct {
 type DerivedMemoryStatus string
 
 const (
-	DerivedMemoryActive              DerivedMemoryStatus = "active"
-	DerivedMemoryRetracted           DerivedMemoryStatus = "retracted"
+	DerivedMemoryActive               DerivedMemoryStatus = "active"
+	DerivedMemoryRetracted            DerivedMemoryStatus = "retracted"
 	DerivedMemoryProvenanceIncomplete DerivedMemoryStatus = "provenance_incomplete"
 )
 
@@ -172,17 +172,21 @@ func mergeMemorySources(left, right []MemorySourceRef) ([]MemorySourceRef, error
 		merged = append(merged, source)
 	}
 	sort.Slice(merged, func(i, j int) bool {
-		if merged[i].Kind != merged[j].Kind { return merged[i].Kind < merged[j].Kind }
-		if merged[i].WorkspaceID != merged[j].WorkspaceID { return merged[i].WorkspaceID < merged[j].WorkspaceID }
+		if merged[i].Kind != merged[j].Kind {
+			return merged[i].Kind < merged[j].Kind
+		}
+		if merged[i].WorkspaceID != merged[j].WorkspaceID {
+			return merged[i].WorkspaceID < merged[j].WorkspaceID
+		}
 		return merged[i].ID < merged[j].ID
 	})
 	return merged, nil
 }
 
 type memorySourceIdentity struct {
-	kind MemorySourceKind
+	kind        MemorySourceKind
 	workspaceID string
-	id string
+	id          string
 }
 
 func memorySourceKey(source MemorySourceRef) string {
