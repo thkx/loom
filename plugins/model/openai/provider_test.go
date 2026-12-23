@@ -183,6 +183,7 @@ func TestChatClassifiesHTTPFailures(t *testing.T) {
 		{status: http.StatusRequestTimeout, retryable: false},
 		{status: http.StatusTooEarly, retryable: false},
 		{status: http.StatusUnauthorized, retryable: true},
+		{status: http.StatusForbidden, retryable: true},
 		{status: http.StatusPaymentRequired, retryable: true},
 		{status: http.StatusTooManyRequests, retryable: true},
 		{status: http.StatusInternalServerError, retryable: true},
