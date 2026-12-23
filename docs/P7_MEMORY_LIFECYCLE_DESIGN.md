@@ -195,7 +195,7 @@ The remaining P7-B closure gap is source-transaction integration: SessionEvent r
 
 ## 10.2 Atomic source deletion integration — 2026-12-24
 
-At PR #126 code head `99b77fc2ba09c57193f9eaeb66136c48367832f8`, the shared invalidation planner now has a connection-scoped persistence helper. Callers that own source deletion use that helper within their existing SQLite immediate transaction; this avoids a gap in which raw evidence could be deleted while derived content remains active.
+At PR #126 code head `1ce1bbb903852adb581dffffec0a9ea0a517554d`, the shared invalidation planner now has a connection-scoped persistence helper. Callers that own source deletion use that helper within their existing SQLite immediate transaction; this avoids a gap in which raw evidence could be deleted while derived content remains active.
 
 - SessionEvent retention first snapshots the eligible event IDs in the exact workspace while holding the writer reservation. It applies `unavailable` invalidation at the current time, then deletes raw events; existing triggers remove redacted search projections/FTS rows. A failure in any stage rolls back both derived successors and source/index deletion.
 - Explicit Artifact Ref deletion applies `erase` to the exact `(workspace, artifact, ref ID)` source identity and its supersession descendants before deleting the Ref and collecting the blob if no other Ref points to it.
@@ -204,4 +204,4 @@ At PR #126 code head `99b77fc2ba09c57193f9eaeb66136c48367832f8`, the shared inva
 
 The integration tests exercise successful and failed source deletion, including rollback of derived-memory changes. The external export/archive/backup boundary remains separate: deleting SQLite source rows does not retroactively erase user-controlled exported files or backups.
 
-Exact-head CI is pending; no test pass is claimed until the current SHA completes.
+Exact-head CI is pending; the previous attempts exposed and corrected Go formatting and a missing `database/sql` import. No test pass is claimed until the current SHA completes.
