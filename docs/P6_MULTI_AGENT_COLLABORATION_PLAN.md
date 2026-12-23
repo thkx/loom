@@ -85,7 +85,7 @@ These slices define the active P6 execution plan. The project lead may refine th
 
 **Exit:** a parent can choose appropriate registered capabilities while permission enforcement remains independent and fail-closed.
 
-### P6-C — Multi-round adaptive collaboration (IN PROGRESS — cross-round Parent Resume scenario implemented; Standard CI passed, macOS Seatbelt retry pending)
+### P6-C — Multi-round adaptive collaboration (IN PROGRESS — cross-round Parent Resume and follow-up failure scenarios implemented and exact-head CI/Host Runtime validated)
 
 - Validate that the parent can inspect child reports, identify gaps, and create a second delegation invocation.
 - Verify that prior child reports and artifacts remain attributable to their invocation and child Job.
@@ -411,3 +411,15 @@ This tests the composition of review persistence, single-Agent Parent Resume, ad
 - Exact-head Executor Host Runtime run `51274450152`, attempt 1: Linux Bubblewrap SUCCESS; macOS Seatbelt CANCELLED while queued and produced no test result. This is inconclusive, not a Seatbelt test failure. The Seatbelt job was individually rerun as attempt 2 and remains QUEUED; no current-SHA Seatbelt pass is claimed.
 - P6-B capability assignment and Parent planning policy are DONE. P6-C remains active until the exact-head Seatbelt gate and remaining P6 scenario review are closed.
 - PR #126 and PR #112 remain Draft/Open/unmerged; the default branch is unchanged.
+
+
+### P6-C exact-head validation checkpoint — 2026-12-23
+
+PR #126 code head `c756433e457ff0ce34f666b99a57a5e99df4efd2` now passes both required exact-head workflows:
+
+- Standard CI run `51286667997`: SUCCESS — formatting, Vet, full race-enabled Go tests, command builds, Chromium browser E2E, and all six platform cross-builds.
+- Executor Host Runtime run `51286668039`: SUCCESS — Linux Bubblewrap and macOS Seatbelt.
+
+The mock-only regression `TestParentReportsFollowUpChildFailureWithoutClaimingSuccess` now covers a successful first delegation followed by a failed adaptive verification round. The Parent receives the failed report and explicitly reports the root result as incomplete/unverified; both invocation reports remain separately attributable in SQLite. This complements the successful review-driven second-round and cross-round Parent Resume scenarios recorded above.
+
+P6-C remains IN PROGRESS pending final scenario/code review and P6-E end-to-end acceptance. This checkpoint does not claim live Provider quality/latency/cost validation. PR #126 and PR #112 remain Draft/Open/unmerged; the default branch is unchanged.
