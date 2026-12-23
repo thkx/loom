@@ -179,6 +179,7 @@ func TestParentCanReplanAfterFailedChildReport(t *testing.T) {
 }
 
 
+
 func TestParentReportsFollowUpChildFailureWithoutClaimingSuccess(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "loom.db")
 	store, err := sqlite.Open(dbPath)
@@ -225,7 +226,7 @@ func TestParentReportsFollowUpChildFailureWithoutClaimingSuccess(t *testing.T) {
 						return &api.Response{Model: model, ToolCalls: []api.ToolCall{{
 							ID: "delegate-initial", Type: "function",
 							Function: struct {
-								Name string `json:"name"`
+								Name      string `json:"name"`
 								Arguments string `json:"arguments"`
 							}{Name: "delegate_tasks", Arguments: planArgs("worker-a", "Produce initial evidence.")},
 						}}}, nil
@@ -237,14 +238,14 @@ func TestParentReportsFollowUpChildFailureWithoutClaimingSuccess(t *testing.T) {
 						return &api.Response{Model: model, ToolCalls: []api.ToolCall{{
 							ID: "delegate-follow-up", Type: "function",
 							Function: struct {
-								Name string `json:"name"`
+								Name      string `json:"name"`
 								Arguments string `json:"arguments"`
 							}{Name: "delegate_tasks", Arguments: planArgs("worker-b", "Complete the missing verification using the initial evidence.")},
 						}}}, nil
 					case 3:
 						if len(req.Messages) == 0 || req.Messages[len(req.Messages)-1].Role != "tool" ||
 							!strings.Contains(req.Messages[len(req.Messages)-1].Content, `"status":"failed"`) {
-							return nil, fmt.Errorf("parent did not receive the follow-up failure evidence: %+v", req.Messages)
+							return nil, fmt.Errorf("parent did not receive the follow-up failure report: %+v", req.Messages)
 						}
 						return &api.Response{Model: model, Content: finalAnswer}, nil
 					default:
@@ -261,9 +262,11 @@ func TestParentReportsFollowUpChildFailureWithoutClaimingSuccess(t *testing.T) {
 				}
 			},
 		},
-		Keys: map[string][]keypool.KeyEntry{"test": {{ID: "test-key", Value: "test-key"}}},
+		Keys: map[string][]keypool.KeyEntry{
+			"test": {{ID: "test-key", Value: "test-key"}},
+		},
 		Models: map[string]router.ModelSpec{
-			"parent-model": {Provider: "test", Name: "parent-model"},
+			"parent-model":   {Provider: "test", Name: "parent-model"},
 			"worker-a-model": {Provider: "test", Name: "worker-a-model"},
 			"worker-b-model": {Provider: "test", Name: "worker-b-model"},
 		},
@@ -271,8 +274,10 @@ func TestParentReportsFollowUpChildFailureWithoutClaimingSuccess(t *testing.T) {
 			"parent-model": {}, "worker-a-model": {}, "worker-b-model": {},
 		},
 		Routes: map[string][]string{
-			"default": {"parent-model"}, "parent": {"parent-model"},
-			"worker-a": {"worker-a-model"}, "worker-b": {"worker-b-model"},
+			"default":  {"parent-model"},
+			"parent":   {"parent-model"},
+			"worker-a": {"worker-a-model"},
+			"worker-b": {"worker-b-model"},
 		},
 	}); err != nil {
 		t.Fatalf("configure router: %v", err)
@@ -307,7 +312,7 @@ func TestParentReportsFollowUpChildFailureWithoutClaimingSuccess(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		callID string
-		agent string
+		agent  string
 		status delegation.ReportStatus
 	}{
 		{callID: "delegate-initial", agent: "worker-a", status: delegation.ReportCompleted},
