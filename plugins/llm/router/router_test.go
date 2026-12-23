@@ -434,7 +434,8 @@ func TestDoEmitsContextAwareNormalizedUsage(t *testing.T) {
 		got, gotJob = record, api.JobIDFrom(callCtx)
 		return nil
 	}
-	if _, err := r.Do(ctx, api.Request{Route: "default"}); err != nil {
+	resp, err := r.Do(ctx, api.Request{Route: "default"})
+	if err != nil {
 		t.Fatalf("Do failed: %v", err)
 	}
 	if gotJob != "job-usage-1" {
@@ -443,10 +444,8 @@ func TestDoEmitsContextAwareNormalizedUsage(t *testing.T) {
 	if got.Route != "default" || got.Model != "m1" || got.InputTokens != 12 || got.OutputTokens != 7 || got.CostUSD <= 0 || got.Estimated || got.CallID == "" {
 		t.Fatalf("unexpected normalized usage record: %+v", got)
 	}
-	resp, err := r.Do(ctx, api.Request{Route: "default"})
-	if err != nil { t.Fatalf("second Do failed: %v", err) }
-	if resp.Accounting == nil || resp.Accounting.CallID == "" || resp.Accounting.CallID == got.CallID {
-		t.Fatalf("each provider call must carry its own durable accounting identity: %+v", resp.Accounting)
+	if resp.Accounting == nil || resp.Accounting.CallID == "" || resp.Accounting.CallID != got.CallID {
+		t.Fatalf("response and usage ledger must share a durable accounting identity: response=%+v usage=%+v", resp.Accounting, got)
 	}
 }
 
