@@ -472,7 +472,7 @@ func TestDoReportsUsageObserverErrorWithoutFailingSuccessfulCall(t *testing.T) {
 
 func TestDoPreservesBillableRejectedResponseForDurableLogging(t *testing.T) {
 	r := newTestRouter(t, func(ctx context.Context, key, model string, req api.Request) (*api.Response, error) {
-		return &api.Response{Content: "rejected", FinishReason: "content_filter", Usage: api.Usage{Prompt: 8, Completion: 3, TokenUsageAvailable: true}}, nil
+		return &api.Response{Content: "rejected", FinishReason: "content_filter", Usage: api.Usage{Prompt: 8, Completion: 3, TokenUsageAvailable: true}}, errors.New("semantic response rejection")
 	})
 	resp, err := r.Do(context.Background(), api.Request{Route: "default"})
 	if err == nil {
