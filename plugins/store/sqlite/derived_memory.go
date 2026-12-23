@@ -158,27 +158,52 @@ func applyDerivedMemorySourceInvalidationConn(
 ) (memory.DerivedMemoryInvalidationPlan, error) {
 	var plan memory.DerivedMemoryInvalidationPlan
 	rows, err := conn.QueryContext(ctx, "SELECT payload FROM derived_memories WHERE workspace_id=? ORDER BY id", workspaceID)
-	if err != nil { return plan, err }
+	if err != nil {
+		return plan, err
+	}
 	var memories []memory.DerivedMemory
 	for rows.Next() {
 		var payload string
-		if err := rows.Scan(&payload); err != nil { rows.Close(); return plan, err }
+		if err := rows.Scan(&payload); err != nil {
+			rows.Close()
+			return plan, err
+		}
 		var item memory.DerivedMemory
-		if err := json.Unmarshal([]byte(payload), &item); err != nil { rows.Close(); return plan, err }
-		if item.WorkspaceID != workspaceID { rows.Close(); return plan, fmt.Errorf("derived memory %q escaped workspace scope", item.ID) }
-		if err := item.Validate(); err != nil { rows.Close(); return plan, fmt.Errorf("validate derived memory %q before invalidation: %w", item.ID, err) }
+		if err := json.Unmarshal([]byte(payload), &item); err != nil {
+			rows.Close()
+			return plan, err
+		}
+		if item.WorkspaceID != workspaceID {
+			rows.Close()
+			return plan, fmt.Errorf("derived memory %q escaped workspace scope", item.ID)
+		}
+		if err := item.Validate(); err != nil {
+			rows.Close()
+			return plan, fmt.Errorf("validate derived memory %q before invalidation: %w", item.ID, err)
+		}
 		memories = append(memories, item)
 	}
-	if err := rows.Err(); err != nil { rows.Close(); return plan, err }
-	if err := rows.Close(); err != nil { return plan, err }
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return plan, err
+	}
+	if err := rows.Close(); err != nil {
+		return plan, err
+	}
 	for _, source := range sources {
-		if source.WorkspaceID != workspaceID { return plan, fmt.Errorf("source %q belongs to another workspace", source.ID) }
+		if source.WorkspaceID != workspaceID {
+			return plan, fmt.Errorf("source %q belongs to another workspace", source.ID)
+		}
 	}
 	plan, err = memory.PlanDerivedMemorySourceInvalidation(memories, sources, mode, at)
-	if err != nil { return plan, err }
+	if err != nil {
+		return plan, err
+	}
 	for _, item := range plan.Successors {
 		payload, err := json.Marshal(item)
-		if err != nil { return plan, err }
+		if err != nil {
+			return plan, err
+		}
 		if _, err := conn.ExecContext(ctx, `INSERT INTO derived_memories(
 			workspace_id,id,kind,status,revision,created_at,updated_at,payload
 		) VALUES(?,?,?,?,?,?,?,?)`, item.WorkspaceID, item.ID, item.Kind, item.Status,
@@ -205,7 +230,9 @@ func (s *Store) ApplyDerivedMemorySourceInvalidation(
 	at time.Time,
 ) (memory.DerivedMemoryInvalidationPlan, error) {
 	var plan memory.DerivedMemoryInvalidationPlan
-	if ctx == nil { return plan, errors.New("derived memory invalidation context is required") }
+	if ctx == nil {
+		return plan, errors.New("derived memory invalidation context is required")
+	}
 	if strings.TrimSpace(workspaceID) == "" || len(sources) == 0 {
 		return plan, errors.New("workspace and at least one source are required")
 	}
@@ -214,6 +241,8 @@ func (s *Store) ApplyDerivedMemorySourceInvalidation(
 		plan, err = applyDerivedMemorySourceInvalidationConn(ctx, conn, workspaceID, sources, mode, at)
 		return err
 	})
-	if err != nil { return memory.DerivedMemoryInvalidationPlan{}, err }
+	if err != nil {
+		return memory.DerivedMemoryInvalidationPlan{}, err
+	}
 	return plan, nil
 }
