@@ -1,6 +1,9 @@
 name: Executor host runtime acceptance
 
 on:
+  push:
+    branches:
+      - 'integration/**'
   pull_request:
     branches:
       - main
