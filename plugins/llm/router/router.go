@@ -59,6 +59,7 @@ type Config struct {
 // It deliberately carries no inferred Job or Agent identity: callers obtain the
 // Job ID from the original context and resolve the persisted Agent identity.
 type UsageRecord struct {
+	CallID       string
 	Route        string
 	Model        string
 	InputTokens  int
@@ -389,7 +390,13 @@ func (r *Router) Do(ctx context.Context, req api.Request) (resp *api.Response, e
 		if resp != nil {
 			resp.Model = alias
 			record := NormalizeUsage(route, req, *resp, price)
+			record.CallID = newDecisionID()
 			record.CostKnown = priceConfigured
+			resp.Accounting = &api.UsageAccounting{
+				CallID: record.CallID, Route: record.Route, Model: record.Model,
+				InputTokens: record.InputTokens, OutputTokens: record.OutputTokens,
+				CostUSD: record.CostUSD, CostKnown: record.CostKnown, Estimated: record.Estimated,
+			}
 			commit(record.CostUSD)
 			if r.OnUsage != nil {
 				r.OnUsage(route, alias, record.InputTokens, record.OutputTokens, record.CostUSD)
