@@ -1,0 +1,227 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/thkx/loom/plugins/pack/memory"
+)
+
+func ensureDerivedMemorySchema(db *sql.DB) error {
+	_, err := db.Exec(`
+		CREATE TABLE IF NOT EXISTS derived_memories (
+			workspace_id TEXT NOT NULL,
+			id TEXT NOT NULL,
+			kind TEXT NOT NULL,
+			status TEXT NOT NULL,
+			revision INTEGER NOT NULL CHECK(revision > 0),
+			created_at INTEGER NOT NULL,
+			updated_at INTEGER NOT NULL,
+			payload TEXT NOT NULL,
+			PRIMARY KEY(workspace_id, id)
+		);
+		CREATE INDEX IF NOT EXISTS idx_derived_memories_workspace_status
+			ON derived_memories(workspace_id, status, updated_at DESC);
+		CREATE TRIGGER IF NOT EXISTS trg_derived_memories_no_update
+		BEFORE UPDATE ON derived_memories BEGIN
+			SELECT RAISE(ABORT, 'derived memories are append-only');
+		END;
+	`)
+	return err
+}
+
+// SaveDerivedMemory appends one immutable workspace-scoped interpretation.
+// Active records must still resolve every source to authoritative evidence;
+// provenance-incomplete records may intentionally retain unavailable references.
+func (s *Store) SaveDerivedMemory(ctx context.Context, item memory.DerivedMemory) error {
+	if ctx == nil {
+		return errors.New("derived memory context is required")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := item.Validate(); err != nil {
+		return err
+	}
+	payload, err := json.Marshal(item)
+	if err != nil {
+		return fmt.Errorf("encode derived memory: %w", err)
+	}
+	return withImmediateConnTx(ctx, s.DB, func(conn *sql.Conn) error {
+		for _, source := range item.Sources {
+			if item.Status == memory.DerivedMemoryProvenanceIncomplete {
+				continue
+			}
+			switch source.Kind {
+			case memory.MemorySourceSessionEvent:
+				var sessionID string
+				if err := conn.QueryRowContext(ctx, "SELECT session_id FROM session_events WHERE id=?", source.ID).Scan(&sessionID); err != nil {
+					return fmt.Errorf("resolve session-event source %q: %w", source.ID, err)
+				}
+				jobID, _, _ := strings.Cut(sessionID, ":")
+				var workspaceID string
+				if err := conn.QueryRowContext(ctx, "SELECT workspace_id FROM jobs WHERE id=?", jobID).Scan(&workspaceID); err != nil {
+					return fmt.Errorf("resolve source Job for event %q: %w", source.ID, err)
+				}
+				if jobID == "" || workspaceID != item.WorkspaceID {
+					return fmt.Errorf("session-event source %q is not owned by workspace %q", source.ID, item.WorkspaceID)
+				}
+			case memory.MemorySourceArtifact:
+				var exists int
+				if err := conn.QueryRowContext(ctx, "SELECT COUNT(*) FROM artifact_refs WHERE workspace_id=? AND id=?", item.WorkspaceID, source.ID).Scan(&exists); err != nil {
+					return err
+				}
+				if exists != 1 {
+					return fmt.Errorf("artifact source %q does not exist in workspace %q", source.ID, item.WorkspaceID)
+				}
+			}
+		}
+		for _, parentID := range item.SupersedesIDs {
+			var exists int
+			if err := conn.QueryRowContext(ctx, "SELECT COUNT(*) FROM derived_memories WHERE workspace_id=? AND id=?", item.WorkspaceID, parentID).Scan(&exists); err != nil {
+				return err
+			}
+			if exists != 1 {
+				return fmt.Errorf("superseded memory %q does not exist in workspace %q", parentID, item.WorkspaceID)
+			}
+		}
+		_, err := conn.ExecContext(ctx, `INSERT INTO derived_memories(
+			workspace_id,id,kind,status,revision,created_at,updated_at,payload
+		) VALUES(?,?,?,?,?,?,?,?)`,
+			item.WorkspaceID, item.ID, item.Kind, item.Status, item.Revision,
+			item.CreatedAt.UTC().UnixMilli(), item.UpdatedAt.UTC().UnixMilli(), string(payload))
+		if err != nil {
+			return fmt.Errorf("append derived memory %q: %w", item.ID, err)
+		}
+		return ctx.Err()
+	})
+}
+
+// LoadDerivedMemories returns only records in the exact requested workspace.
+// The JSON payload preserves the complete typed lineage; indexed columns are
+// deliberately limited to stable filtering and ordering metadata.
+func (s *Store) LoadDerivedMemories(ctx context.Context, workspaceID string) ([]memory.DerivedMemory, error) {
+	if ctx == nil {
+		return nil, errors.New("derived memory context is required")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(workspaceID) == "" {
+		return nil, errors.New("workspace ID is required")
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT payload FROM derived_memories
+		WHERE workspace_id=? ORDER BY created_at,id`, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []memory.DerivedMemory
+	for rows.Next() {
+		var payload string
+		if err := rows.Scan(&payload); err != nil {
+			return nil, err
+		}
+		var item memory.DerivedMemory
+		if err := json.Unmarshal([]byte(payload), &item); err != nil {
+			return nil, fmt.Errorf("decode persisted derived memory: %w", err)
+		}
+		if item.WorkspaceID != workspaceID {
+			return nil, fmt.Errorf("persisted derived memory %q has mismatched workspace", item.ID)
+		}
+		if err := item.Validate(); err != nil {
+			return nil, fmt.Errorf("validate persisted derived memory %q: %w", item.ID, err)
+		}
+		out = append(out, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ApplyDerivedMemorySourceInvalidation atomically persists the deterministic
+// lifecycle plan. Source deletion itself is owned by the caller's source-specific
+// transaction and is integrated separately for retention and explicit erasure.
+func (s *Store) ApplyDerivedMemorySourceInvalidation(
+	ctx context.Context,
+	workspaceID string,
+	sources []memory.MemorySourceRef,
+	mode memory.SourceInvalidationMode,
+	at time.Time,
+) (memory.DerivedMemoryInvalidationPlan, error) {
+	var plan memory.DerivedMemoryInvalidationPlan
+	if ctx == nil {
+		return plan, errors.New("derived memory invalidation context is required")
+	}
+	if strings.TrimSpace(workspaceID) == "" || len(sources) == 0 {
+		return plan, errors.New("workspace and at least one source are required")
+	}
+	err := withImmediateConnTx(ctx, s.DB, func(conn *sql.Conn) error {
+		rows, err := conn.QueryContext(ctx, "SELECT payload FROM derived_memories WHERE workspace_id=? ORDER BY id", workspaceID)
+		if err != nil {
+			return err
+		}
+		var memories []memory.DerivedMemory
+		for rows.Next() {
+			var payload string
+			if err := rows.Scan(&payload); err != nil {
+				rows.Close()
+				return err
+			}
+			var item memory.DerivedMemory
+			if err := json.Unmarshal([]byte(payload), &item); err != nil {
+				rows.Close()
+				return err
+			}
+			memories = append(memories, item)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+		for _, source := range sources {
+			if source.WorkspaceID != workspaceID {
+				return fmt.Errorf("source %q belongs to another workspace", source.ID)
+			}
+		}
+		plan, err = memory.PlanDerivedMemorySourceInvalidation(memories, sources, mode, at)
+		if err != nil {
+			return err
+		}
+		for _, item := range plan.Successors {
+			payload, err := json.Marshal(item)
+			if err != nil {
+				return err
+			}
+			if _, err := conn.ExecContext(ctx, `INSERT INTO derived_memories(
+				workspace_id,id,kind,status,revision,created_at,updated_at,payload
+			) VALUES(?,?,?,?,?,?,?,?)`, item.WorkspaceID, item.ID, item.Kind, item.Status,
+				item.Revision, item.CreatedAt.UTC().UnixMilli(), item.UpdatedAt.UTC().UnixMilli(), string(payload)); err != nil {
+				return fmt.Errorf("append provenance-incomplete memory %q: %w", item.ID, err)
+			}
+		}
+		if len(plan.EraseIDs) > 0 {
+			sort.Strings(plan.EraseIDs)
+			for _, id := range plan.EraseIDs {
+				if _, err := conn.ExecContext(ctx, "DELETE FROM derived_memories WHERE workspace_id=? AND id=?", workspaceID, id); err != nil {
+					return fmt.Errorf("erase derived memory %q: %w", id, err)
+				}
+			}
+		}
+		return ctx.Err()
+	})
+	if err != nil {
+		return memory.DerivedMemoryInvalidationPlan{}, err
+	}
+	return plan, nil
+}

@@ -280,6 +280,10 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("upgrade artifact schema: %w", err)
 	}
+	if err := ensureDerivedMemorySchema(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("upgrade derived memory schema: %w", err)
+	}
 	if err := ensureChildArtifactAcceptanceSchema(db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("upgrade Child artifact acceptance schema: %w", err)
