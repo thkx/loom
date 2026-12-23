@@ -631,7 +631,7 @@ func TestDoAccountsEstimatedCostAndRetainsUnknownTokenReservationOnRejectedRespo
 	})
 	r.TokenBudgetStore = budget
 	r.TokenBudgetAccount = "provider"
-	r.Budget = budgetpkg.New("job", 1, nil)
+	r.Budget = budget.New("job", 1, nil)
 	var recorded UsageRecord
 	r.OnUsageRecord = func(_ context.Context, got UsageRecord) error {
 		recorded = got
