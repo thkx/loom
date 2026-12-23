@@ -652,7 +652,7 @@ func TestDoAccountsEstimatedCostAndRetainsUnknownTokenReservationOnRejectedRespo
 		t.Fatalf("USD budget spent = %.12f, want estimated %.12f", got, recorded.CostUSD)
 	}
 	if len(tokenBudget.unknown) != 1 || len(tokenBudget.settled) != 0 || len(tokenBudget.reserved) != 1 {
-		t.Fatalf("ambiguous provider token usage must remain unknown: %+v", budget)
+		t.Fatalf("ambiguous provider token usage must remain unknown: %+v", tokenBudget)
 	}
 }
 
