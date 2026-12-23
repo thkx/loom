@@ -3728,7 +3728,7 @@ The active engineering sequence is:
 | P2 | Tools, task execution, durable Job lifecycle and recovery | Implemented baseline; final exit review remains part of the bounded phase review |
 | P3 | Workspace isolation, execution security and host sandbox contracts | Implemented baseline; exact-host acceptance evidence is recorded on the current candidate |
 | P4 | Reliable execution core, lifecycle, observability and recovery integration | Implemented baseline; final exit review remains part of the bounded phase review |
-| P5 | Autonomous Engineering Workspace: integrated Runtime, Provider routing/usage, budgets, isolated execution, artifacts, durable Jobs and operator visibility | Exit candidate; pending explicit user acceptance |
+| P5 | Autonomous Engineering Workspace: integrated Runtime, Provider routing/usage, budgets, isolated execution, artifacts, durable Jobs and operator visibility | DONE — formally accepted by the user on 2026-12-23 against `docs/P5_EXIT_REVIEW_2026-12-23.md` and code SHA `c6553b98ead509a1b13a6c74666d0147915786f8` |
 | P6 | Dynamic multi-Agent collaboration: capability-driven assignment, bounded DAG execution, adaptive follow-up and parent-owned verification | Proposal and acceptance design only; implementation not started |
 | P7 | Long-term Memory governance: source provenance, RAW-RAG, temporal relevance, confidence, correction, decay and project isolation | Not started |
 | P8 | Multi-user and productization: workspace/tenant isolation, permissions, resource coordination, operations and integrations | Not started |
@@ -3755,7 +3755,7 @@ A phase is accepted when its bounded objective and blocking gates are met and th
 
 ### 7.3 P5 and P6 transition
 
-- P5 has a separate exit review at `docs/P5_EXIT_REVIEW_2026-12-23.md`; status remains exit candidate until explicit user acceptance.
+- P5 was formally accepted by the user on 2026-12-23 against `docs/P5_EXIT_REVIEW_2026-12-23.md` and exact code SHA `c6553b98ead509a1b13a6c74666d0147915786f8`. Its bounded objective is complete; the report's explicit limitations remain tracked.
 - P6 proposal and scenario design live in `docs/P6_MULTI_AGENT_COLLABORATION_PLAN.md`; it is not an implementation authorization.
 - P6 entry requires P5 acceptance, review of P6 objectives/non-goals/scenarios/architecture/slices, and explicit user authorization.
 - Current P6 design reuses the existing single-parent/single-level delegation, DAG, Job lifecycle, workspace and security contracts. It must not rebuild them.
@@ -3818,3 +3818,7 @@ Inspection of `plugins/orchestrate/loop/app_delegation.go` confirms the App can 
 Existing tests separately cover: failed-report-driven second delegation (`TestParentCanReplanAfterFailedChildReport`); one-round App artifact capture/read/accept (`TestDelegatedChildArtifactCaptureReportReadAndAcceptRuntimeE2E`); durable review decisions at the CLI/store layer (`TestChildArtifactReviewPersistsTrustedParentDecision`, `TestChildArtifactVerificationReviewBindsCompletedAttempt`); single-invocation Parent Resume; and single-invocation cross-process report/EventLog recovery. No single App-level test currently composes successful round-one Child output, Parent artifact read + `needs_work` review, a distinct second delegation invocation, round-two artifact provenance, and Parent EventLog replay preserving both rounds.
 
 Remaining test-only candidate: add one mock-based App acceptance test for that composition. Assert distinct ToolCallIDs, Child Job IDs, Artifact refs/digests, durable review attribution, chronological Parent events, and replay after closing/reopening SQLite. Do not add full multi-round crash Resume to this test unless evidence shows the existing single-invocation Resume/recovery contracts do not compose. No production defect is demonstrated and no production code changed. P6 remains proposal-only. See `docs/P6_MULTI_AGENT_COLLABORATION_PLAN.md` §15.
+
+## P5 formal acceptance checkpoint — 2026-12-23
+
+The user formally accepted P5 (Autonomous Engineering Workspace) against `docs/P5_EXIT_REVIEW_2026-12-23.md`, using PR #126 exact code SHA `c6553b98ead509a1b13a6c74666d0147915786f8`. P5 is DONE for its bounded objective. This acceptance does not claim live external Provider quality/latency/cost validation, does not erase the recorded non-blocking artifact temporary-file cleanup item, does not merge PR #126, and does not authorize P6 implementation. P6 remains proposal-only pending review of its objectives, non-goals, scenarios, architecture and slices, followed by separate explicit user authorization. PR #112 and PR #126 remain Draft/Open/unmerged.
