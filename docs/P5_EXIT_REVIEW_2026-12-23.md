@@ -68,3 +68,10 @@ The project lead recommends accepting P5 as complete against the bounded scope a
 **Decision: pending user review.** Until the user accepts this exit review, P5 remains an exit candidate. P6 implementation remains blocked by the P6 entry checklist and requires separate explicit authorization.
 
 PR #126 remains Draft/Open/unmerged. The default branch is unchanged.
+
+
+## 7. Roadmap authority
+
+The legacy P0–P7 phase labels in the earlier sections of `docs/MASTER_PLAN.md` describe a superseded roadmap and must not be used to reinterpret this review. The canonical active P0–P8 execution sequence is now recorded in Section 7 of `docs/MASTER_PLAN.md`. Under that sequence, P5 means Autonomous Engineering Workspace and P6 means Dynamic Multi-Agent Collaboration.
+
+This review concerns only the active P5 objective. It does not assert completion of the older roadmap's user-centered assistant experience or real-world product-validation phase.
