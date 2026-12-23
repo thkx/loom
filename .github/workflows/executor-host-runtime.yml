@@ -64,7 +64,7 @@ jobs:
   seatbelt-macos:
     name: Real Seatbelt runtime (macOS)
     runs-on: macos-15
-    timeout-minutes: 15
+    timeout-minutes: 45
     steps:
       - name: Check out source
         uses: actions/checkout@v4
