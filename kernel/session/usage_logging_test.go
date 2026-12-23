@@ -98,11 +98,17 @@ func TestRunHistoryPersistsFinalSummaryModelUsage(t *testing.T) {
 func TestRunHistoryPersistsRejectedProviderResponseAsUnaccepted(t *testing.T) {
 	log := &usageCaptureLog{}
 	agent := &Agent{
-		Def: api.AgentDef{Name: "worker", System: "system"},
+		Def:  api.AgentDef{Name: "worker", System: "system"},
 		Gate: perm.NewGate(perm.PersonalIdentity()),
-		Log: eventlog.New(log, "job-rejected-call"),
+		Log:  eventlog.New(log, "job-rejected-call"),
 		Call: func(context.Context, api.Request) (*api.Response, error) {
-			return &api.Response{Content: "must not be replayed", Accounting: &api.UsageAccounting{CallID: "billable-rejected-call", Route: "default", Model: "model-a", InputTokens: 9, OutputTokens: 4, CostUSD: 0.02, CostKnown: true}}, errors.New("provider response rejected")
+			return &api.Response{
+				Content: "must not be replayed",
+				Accounting: &api.UsageAccounting{
+					CallID: "billable-rejected-call", Route: "default", Model: "model-a",
+					InputTokens: 9, OutputTokens: 4, CostUSD: 0.02, CostKnown: true,
+				},
+			}, errors.New("provider response rejected")
 		},
 	}
 	if _, err := agent.Run(context.Background(), nil, "do task"); err == nil {
@@ -110,15 +116,23 @@ func TestRunHistoryPersistsRejectedProviderResponseAsUnaccepted(t *testing.T) {
 	}
 	var modelEvents []api.SessionEvent
 	for _, event := range log.events {
-		if event.Kind == api.EventModelCall { modelEvents = append(modelEvents, event) }
+		if event.Kind == api.EventModelCall {
+			modelEvents = append(modelEvents, event)
+		}
 	}
-	if len(modelEvents) != 1 { t.Fatalf("model-call events = %d, want 1", len(modelEvents)) }
+	if len(modelEvents) != 1 {
+		t.Fatalf("model-call events = %d, want 1", len(modelEvents))
+	}
 	var payload struct {
 		Response api.Response `json:"response"`
 		Accepted bool `json:"accepted"`
 	}
-	if err := json.Unmarshal(modelEvents[0].Payload, &payload); err != nil { t.Fatal(err) }
-	if payload.Accepted { t.Fatal("rejected provider response was incorrectly marked accepted") }
+	if err := json.Unmarshal(modelEvents[0].Payload, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.Accepted {
+		t.Fatal("rejected provider response was incorrectly marked accepted")
+	}
 	if payload.Response.Accounting == nil || payload.Response.Accounting.CallID != "billable-rejected-call" {
 		t.Fatalf("rejected provider accounting receipt was not persisted: %+v", payload.Response.Accounting)
 	}
