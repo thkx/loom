@@ -210,3 +210,24 @@ This test does not select an importance/confidence scale, combine metadata signa
 At code SHA `82407b8702b91f5dcb8441fa47d872640e520657`, Standard CI push run `51301598373` and pull-request run `51301609032` both completed SUCCESS, including Go checks, Chromium browser E2E, and six cross-builds. Linux Bubblewrap passed in both Executor Host Runtime runs. The initial macOS Seatbelt jobs in host runs `51301598342` and `51301609031` were cancelled; both jobs have been individually re-run and are queued as job IDs `158487941133` and `158487952891`. Seatbelt acceptance remains pending until those retries complete.
 
 PR #112 documentation SHA `251e0a337e7575fa62b0d10f8082686b9c748d93` passed exact-head Standard CI run `51301755803`: SUCCESS. No merge or default-branch change was performed.
+
+
+## P7-A neutral legacy semantics and decision checkpoint — 2026-12-23
+
+The exact code baseline is PR #126 SHA `82407b8702b91f5dcb8441fa47d872640e520657`. The test-only temporal-decay contract and the real SQLite mixed-source RRF assertion are both present and covered by Standard CI on this SHA. The latter pins rank-1 Event and Artifact evidence to the current RRF score `1/(60+1)` without changing production retrieval.
+
+Decision on missing metadata:
+- Missing/legacy importance or confidence metadata must not be converted into an invented numeric score. Until a signal has an approved definition and provenance, it contributes no adjustment.
+- In the absence of approved derived ranking metadata, retrieval must preserve the current BM25-per-source + RRF baseline exactly. No implicit boost, penalty, or confidence inference is applied.
+- A missing source timestamp remains neutral in the test-only decay reference contract (factor 1). This does not approve a production half-life or enable decay in production.
+- The 30-day half-life remains only a boundary-test vector. No production default is selected.
+
+Schema/API decision: **no production schema or API change in P7-A**. Current source provenance is sufficient for the existing baseline, and no labelled dataset demonstrates that a new ranking signal improves retrieval. If future evaluation justifies a signal, its origin, lifecycle, score contribution, migration/rebuild, and neutral legacy behavior must be specified before P7-B.
+
+P7-A remains IN_PROGRESS: current tests pin the temporal reference function and current RRF baseline separately, but do not yet establish an approved composite ranking function or measured benefit. P7-B remains conditional and is not started. Next work is a narrow deterministic tie-order / ranking explanation review against the actual comparator, not production ranking changes.
+
+## Exact-head CI refresh — 2026-12-23
+
+- PR #126 SHA `82407b8702b91f5dcb8441fa47d872640e520657`: Standard CI push `51301598373` and PR `51301609032` SUCCESS; Linux Bubblewrap passed in both Host Runtime runs. macOS Seatbelt attempts were cancelled; fresh individual retries are now queued as push job `158553317287` and PR job `158553325026`. No Seatbelt result is claimed yet.
+- PR #112 documentation SHA `35a1bfb122118d113af043556b35fa87367a94b8`: Standard CI run `51304664785` SUCCESS across Go checks, Chromium browser E2E, and all six cross-builds.
+- PR #126 and #112 remain Draft/Open/unmerged; the default branch is unchanged.
