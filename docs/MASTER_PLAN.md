@@ -3730,7 +3730,7 @@ The active engineering sequence is:
 | P4 | Reliable execution core, lifecycle, observability and recovery integration | Implemented baseline; final exit review remains part of the bounded phase review |
 | P5 | Autonomous Engineering Workspace: integrated Runtime, Provider routing/usage, budgets, isolated execution, artifacts, durable Jobs and operator visibility | DONE — formally accepted by the user on 2026-12-23 against `docs/P5_EXIT_REVIEW_2026-12-23.md` and code SHA `c6553b98ead509a1b13a6c74666d0147915786f8` |
 | P6 | Dynamic multi-Agent collaboration: capability-driven assignment, bounded DAG execution, adaptive follow-up and parent-owned verification | DONE — bounded Mock-first acceptance completed 2026-12-23; P6-A/B/C/E DONE; P6-D correctly deferred (no demonstrated need for recursive delegation) |
-| P7 | Long-term Memory governance: source provenance, RAW-RAG, temporal relevance, confidence, correction, decay and project isolation | Not started |
+| P7 | Long-term Memory governance: source provenance, RAW-RAG, temporal relevance, confidence, correction, decay and project isolation | ACTIVE — P7-A governance contract and baseline review in progress |
 | P8 | Multi-user and productization: workspace/tenant isolation, permissions, resource coordination, operations and integrations | Not started |
 
 ### 7.1 Current integration baseline
@@ -3940,3 +3940,45 @@ P6 (Dynamic Multi-Agent Collaboration) is DONE for its bounded objective. Final 
 Exact-head validation remains Standard CI `51286667997` SUCCESS and Executor Host Runtime `51286668039` SUCCESS on the same code SHA. PR #112 documentation commit `0b36391b70a3475b8d932a0c4cd31b445b03a29f` passed its own exact-head CI run `51293001434` SUCCESS. Both PRs remain Draft/Open/unmerged; `main` is unchanged.
 
 Acceptance boundary: this closes deterministic, Mock-first engineering acceptance. It does not claim general live-model assignment/reasoning quality, real external Provider quality/latency/cost, or customer/device acceptance. P6-D remains deferred because no scenario justified recursive delegation. P7 is the next canonical phase, not yet started. No paid Provider calls, merges, or default-branch changes were made.
+
+
+## P7 kickoff — 2026-12-23
+
+P7 (Long-term Memory governance) is now ACTIVE. P7-A begins with a source-level contract and baseline review; it does not authorize a new storage engine or speculative memory abstraction.
+
+Initial implementation facts from PR #126 code head `c756433e457ff0ce34f666b99a57a5e99df4efd2`:
+- SessionEvent retrieval is workspace-scoped SQLite FTS5/trigram with BM25 ordering; Artifact evidence is separately opt-in and workspace-scoped.
+- Mixed-source ranking uses reciprocal-rank fusion (RRF), then recency only as a tie-breaker. There is no explicit importance, confidence, decay, task-state, or user-feedback signal in the ranking formula.
+- Raw events remain authoritative; search projection is derived and redacted. The current heuristic redaction is not encryption or complete DLP.
+- Retention currently has separate event pruning, Artifact reference/blob lifecycle, and workspace purge paths; user-created exports/backups remain outside automatic erasure.
+- Deterministic task-derived smoke tests exist, but the held-out, user-approved labelled real-history evaluation described in `docs/MEMORY_RETRIEVAL_EVAL.md` has not been run.
+
+### P7-A — Governance contract and evaluation baseline
+
+Status: IN PROGRESS.
+
+Deliverables:
+1. Define evidence identity, provenance, workspace scope, trust level, and source immutability.
+2. Define importance as explicit, explainable evidence metadata—not a model-generated permanent truth. Missing importance must have a neutral default.
+3. Define temporal relevance separately from source truth: recency may affect retrieval usefulness but must never rewrite or invalidate historical evidence. Decay must be bounded, deterministic, configurable, and testable with a fixed clock.
+4. Define confidence as provenance/verification quality, not model fluency or repetition count. Conflicting evidence must remain visible and must not be silently collapsed into one fact.
+5. Define correction as an append-only superseding/retraction relationship with actor, reason, timestamp, and source reference. Never mutate raw history to “correct” it.
+6. Define deletion/retention boundaries across raw sources, derived projections, Artifact refs/blobs, exports, backups, and workspace purge; explicitly identify which copies Loom can and cannot erase.
+7. Define an offline evaluation protocol with multiple relevant labels, paraphrases, hard negatives, workspace-leakage hard failures, and fixed-clock ranking comparisons. Private raw history and source mappings remain local and are not committed.
+8. Record the current ranking baseline (BM25 per source + RRF; event timestamp tie-break only) before proposing a production ranking change.
+
+Exit criteria:
+- Contract reviewed against existing tables, APIs, source IDs, deletion paths, and tests.
+- A small synthetic fixture can prove deterministic ranking under a fixed clock, explainable score components, and unchanged source/provenance.
+- A labelled-evaluation protocol and decision gates exist; no claim of real-history retrieval quality without an approved local dataset.
+- Any production schema/API change is justified by a concrete gap and has rollback/rebuild behavior for derived data.
+
+P7 sequencing:
+- P7-A: governance contract + baseline (current).
+- P7-B: smallest metadata/projection change justified by P7-A, if required.
+- P7-C: correction/conflict and provenance lifecycle.
+- P7-D: retention/erasure boundary and operational controls.
+- P7-E: labelled retrieval evaluation and ranking calibration.
+- Embeddings, vector databases, cross-workspace global memory, autonomous permanent summaries, and broad multi-user tenancy remain evidence-gated and are not default P7 deliverables.
+
+No paid Provider calls are required or authorized for P7-A. No PR merge or default-branch change is implied.
