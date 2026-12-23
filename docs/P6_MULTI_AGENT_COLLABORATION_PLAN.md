@@ -231,7 +231,7 @@ This is a source/test inventory against PR #126 exact code head `c6553b98ead509a
 
 ### Consequence for P6-A
 
-Start with test mapping, not production changes. Preserve all passing coverage above. Existing evidence already covers bounded parallel scheduling, independent parallel child overlap and parent integration, dependency validation/failure blocking, and a failure-driven second delegation round. Do not duplicate these contracts. Remaining test-only candidates are: (1) a three-step successful dependency chain with observable start order if not already covered by the full App path; and (2) a successful first-round review that identifies a concrete gap and causes a targeted second invocation, with parent event chronology and artifact provenance asserted. Run these against the selected exact integration SHA before proposing production changes.
+Start with test mapping, not production changes. Preserve all passing coverage above. Existing evidence already covers bounded parallel scheduling, independent parallel child overlap and parent integration, dependency validation/failure blocking, and a failure-driven second delegation round. Do not duplicate these contracts. Remaining high-value test-only candidate: a successful first-round review that identifies a concrete gap and causes a targeted second invocation, with parent EventLog chronology, per-invocation Child Job / Artifact provenance, and replay/resume preserving both rounds asserted. Successful dependency availability/order is already covered at the Runtime boundary by `TestRuntimeSchedulesDynamicPlanWithinConcurrencyBudget`; do not duplicate it without evidence of an App-level defect. Run these against the selected exact integration SHA before proposing production changes.
 
 
 ## 10. Roadmap authority
@@ -284,3 +284,13 @@ Updated P6-A test-only candidates:
 3. Add a three-step successful dependency-chain integration assertion only if a full App-level fixture cannot reuse existing DAG-step coverage.
 
 No production-code gap has been demonstrated. Existing parallel acceptance coverage must be retained as a regression contract, not rewritten.
+
+## 14. Successful dependency-chain coverage confirmed (2026-12-23)
+
+Review of `plugins/orchestrate/delegation/runtime_test.go` confirms `TestRuntimeSchedulesDynamicPlanWithinConcurrencyBudget` already exercises a successful four-step dependency graph: independent `a` and `b`, then `c` depending on both, then `d` depending on `c`. The fake child executor rejects a dependent invocation unless every declared dependency report is already `completed`, so this test establishes successful dependency availability/order at the delegation Runtime boundary while also checking the concurrency budget and completion of all reports.
+
+Scope qualification: this is a Runtime-level contract test, not a full Parent App / model-tool integration test. However, no production defect or compelling P6 acceptance gap has been demonstrated that warrants duplicating the graph test at App level. Keep the existing test as the dependency scheduling contract.
+
+Remove the three-step successful dependency chain from the remaining P6-A test candidates. The only high-value composed acceptance candidate currently identified is successful-review-driven second-round delegation with explicit parent EventLog chronology, per-invocation Child Job and Artifact provenance, and replay/resume preserving both rounds. Keep it mock-based and test-first.
+
+No production code changed. P6 remains proposal-only.
