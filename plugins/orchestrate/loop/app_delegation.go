@@ -514,6 +514,11 @@ func (e delegatedChildExecutor) finishChild(ctx context.Context, execution deleg
 		jobStatus = "cancelled"
 	}
 	spent := e.app.sessionSpent()
+	if reconciler, ok := e.app.Store.(interface { ReconcileJobUsageFromEvents(string) (int, error) }); ok {
+		if _, err := reconciler.ReconcileJobUsageFromEvents(execution.ChildJobID); err != nil {
+			return delegation.Report{}, fmt.Errorf("reconcile persisted usage for child Job %s: %w", execution.ChildJobID, err)
+		}
+	}
 	// A shared Router budget is not a Child Job cost. Use only usage rows carrying
 	// this Child's durable Job ID when the store exposes the accounting projection.
 	if usageStore, ok := e.app.Store.(interface {
