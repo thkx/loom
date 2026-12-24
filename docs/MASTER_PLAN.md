@@ -4139,3 +4139,11 @@ The earlier P7-B ACTIVE statements above are historical snapshots and are supers
 - Final bounded review closed the dangling supersession-parent gap with fail-closed validation and regression tests for both unavailable and erase invalidation.
 - **P7-C ACTIVE**. Initial plan: [P7_SELECTIVE_CONSOLIDATION_PLAN.md](P7_SELECTIVE_CONSOLIDATION_PLAN.md). Begin with deterministic bounded candidate nomination and eligibility/protection checks. Similarity is candidate evidence only, never merge authority. No paid Provider calls, no automatic eviction, and no retrieval-ranking changes are authorized by this phase activation.
 - P7-D and P7-E remain future phases. PR #126 and #112 remain Draft/Open/unmerged; main is unchanged.
+
+## P7-C implementation status — 2026-12-24
+
+P7-C is ACTIVE. PR #126 contains bounded deterministic candidate nomination, fail-closed review eligibility screening, NFKC/full Unicode case-fold/whitespace normalization for comparison features, and expanded input-byte accounting for memory metadata and lineage. These slices are review-only: no model proposal, SQLite application, retrieval-ranking change, automatic merge/delete, or paid Provider call.
+
+Code head: `d35e9f751945e359f00dcc814509cd526c837b6e`. Host-runtime checks passed on the immediately preceding code head `e31fb61666129f7b44e7a1715e38bf994696cd84` (Linux Bubblewrap and macOS Seatbelt). That head's Standard Go gate found import formatting only; the correction is in `d35e9f7`, whose exact-head Standard validation remains pending. Do not mark the P7-C slices accepted yet.
+
+Next: complete exact-head validation; then bounded false-positive/false-negative review and proposal validation contract; only after that design append-only apply. Caller-provided eligibility policy must be built from complete authoritative workspace lineage, protection/correction state, and source storage—not inferred from the candidate batch.
