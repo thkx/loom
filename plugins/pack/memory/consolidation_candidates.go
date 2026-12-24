@@ -15,8 +15,8 @@ import (
 // is an error rather than silent sampling, so callers never mistake a partial
 // scan for a complete workspace review.
 type ConsolidationCandidateLimits struct {
-	MaxRecords      int
-	MaxInputBytes   int
+	MaxRecords    int
+	MaxInputBytes int
 }
 
 func DefaultConsolidationCandidateLimits() ConsolidationCandidateLimits {
@@ -36,11 +36,11 @@ type ConsolidationCandidate struct {
 
 var (
 	errInvalidCandidateInput = errors.New("invalid consolidation candidate input")
-	urlLiteralPattern = regexp.MustCompile(`(?i)https?://[^\s<>"']+`)
-	numberLiteralPattern = regexp.MustCompile(`[+-]?(?:\d+(?:[.,]\d+)*(?:%|[a-zA-Z]+)?|\.\d+)`)
+	urlLiteralPattern        = regexp.MustCompile(`(?i)https?://[^\s<>"']+`)
+	numberLiteralPattern     = regexp.MustCompile(`[+-]?(?:\d+(?:[.,]\d+)*(?:%|[a-zA-Z]+)?|\.\d+)`)
 	identifierLiteralPattern = regexp.MustCompile(`(?:[A-Za-z_][A-Za-z0-9_]*[/.:#-][A-Za-z0-9_./:#-]+|#[0-9]+|\b[0-9a-fA-F]{7,40}\b)`)
-	englishNegationPattern = regexp.MustCompile(`(?i)(?:^|[^[:alnum:]_])(?:no|not|never|without|cannot|can't|mustn't)(?:$|[^[:alnum:]_])`)
-	conditionalPattern = regexp.MustCompile(`(?i)(?:^|[^[:alnum:]_])(?:if|unless|only if|provided that|when|may|might|must|should|shall|can|cannot)(?:$|[^[:alnum:]_])`)
+	englishNegationPattern   = regexp.MustCompile(`(?i)(?:^|[^[:alnum:]_])(?:no|not|never|without|cannot|can't|mustn't)(?:$|[^[:alnum:]_])`)
+	conditionalPattern       = regexp.MustCompile(`(?i)(?:^|[^[:alnum:]_])(?:if|unless|only if|provided that|when|may|might|must|should|shall|can|cannot)(?:$|[^[:alnum:]_])`)
 
 	stopWords = map[string]struct{}{
 		"a": {}, "an": {}, "and": {}, "are": {}, "as": {}, "at": {}, "be": {},
@@ -81,7 +81,9 @@ func GenerateConsolidationCandidates(memories []DerivedMemory, limits Consolidat
 		if !utf8.ValidString(item.Content) {
 			return nil, fmt.Errorf("%w: memory %q content is not valid UTF-8", errInvalidCandidateInput, item.ID)
 		}
-		if _, ok := seen[item.ID]; ok { return nil, fmt.Errorf("%w: duplicate memory ID %q", errInvalidCandidateInput, item.ID) }
+		if _, ok := seen[item.ID]; ok {
+			return nil, fmt.Errorf("%w: duplicate memory ID %q", errInvalidCandidateInput, item.ID)
+		}
 		seen[item.ID] = struct{}{}
 		totalBytes += len(item.Content)
 		if totalBytes > limits.MaxInputBytes {
@@ -116,15 +118,25 @@ func GenerateConsolidationCandidates(memories []DerivedMemory, limits Consolidat
 	for i := 0; i < len(memories); i++ {
 		for j := i + 1; j < len(memories); j++ {
 			left, right := memories[i], memories[j]
-			if _, old := superseded[left.ID]; old { continue }
-			if _, old := superseded[right.ID]; old { continue }
-			if left.Kind != right.Kind { continue }
+			if _, old := superseded[left.ID]; old {
+				continue
+			}
+			if _, old := superseded[right.ID]; old {
+				continue
+			}
+			if left.Kind != right.Kind {
+				continue
+			}
 			exact := left.Content == right.Content
 			shared := intersectSortedFeatures(features[i], features[j])
-			if !exact && len(shared) < 2 { continue }
+			if !exact && len(shared) < 2 {
+				continue
+			}
 			literals := uniqueSorted(append(append([]string(nil), protected[i]...), protected[j]...))
 			a, b := left.ID, right.ID
-			if b < a { a, b = b, a }
+			if b < a {
+				a, b = b, a
+			}
 			candidates = append(candidates, ConsolidationCandidate{
 				LeftID: a, RightID: b, ExactContentMatch: exact,
 				SharedFeatures: shared, ProtectedLiterals: literals,
@@ -132,7 +144,9 @@ func GenerateConsolidationCandidates(memories []DerivedMemory, limits Consolidat
 		}
 	}
 	sort.Slice(candidates, func(i, j int) bool {
-		if candidates[i].LeftID != candidates[j].LeftID { return candidates[i].LeftID < candidates[j].LeftID }
+		if candidates[i].LeftID != candidates[j].LeftID {
+			return candidates[i].LeftID < candidates[j].LeftID
+		}
 		return candidates[i].RightID < candidates[j].RightID
 	})
 	return candidates, nil
@@ -143,7 +157,9 @@ func memoryLexicalFeatures(content string) map[string]struct{} {
 	features := make(map[string]struct{})
 	var token []rune
 	flush := func() {
-		if len(token) == 0 { return }
+		if len(token) == 0 {
+			return
+		}
 		word := string(token)
 		if _, stop := stopWords[word]; !stop && len([]rune(word)) >= 2 {
 			features["w:"+word] = struct{}{}
@@ -155,10 +171,16 @@ func memoryLexicalFeatures(content string) map[string]struct{} {
 		if isCJK(r) {
 			flush()
 			end := i
-			for end < len(runes) && isCJK(runes[end]) { end++ }
+			for end < len(runes) && isCJK(runes[end]) {
+				end++
+			}
 			run := runes[i:end]
-			if len(run) == 2 { features["c:"+string(run)] = struct{}{} }
-			for k := 0; k+3 <= len(run); k++ { features["c:"+string(run[k:k+3])] = struct{}{} }
+			if len(run) == 2 {
+				features["c:"+string(run)] = struct{}{}
+			}
+			for k := 0; k+3 <= len(run); k++ {
+				features["c:"+string(run[k:k+3])] = struct{}{}
+			}
 			i = end
 			continue
 		}
@@ -192,23 +214,35 @@ func memoryProtectedLiterals(content string) []string {
 		found = append(found, strings.TrimSpace(match))
 	}
 	for _, word := range []string{"不要", "不能", "不得", "禁止", "未", "不", "无", "如果", "除非", "仅当", "只有", "必须", "可以", "可能", "应当"} {
-		if strings.Contains(content, word) { found = append(found, word) }
+		if strings.Contains(content, word) {
+			found = append(found, word)
+		}
 	}
 	return uniqueSorted(found)
 }
 
 func intersectSortedFeatures(left, right map[string]struct{}) []string {
 	out := make([]string, 0)
-	for feature := range left { if _, ok := right[feature]; ok { out = append(out, feature) } }
+	for feature := range left {
+		if _, ok := right[feature]; ok {
+			out = append(out, feature)
+		}
+	}
 	sort.Strings(out)
 	return out
 }
 
 func uniqueSorted(values []string) []string {
 	set := make(map[string]struct{}, len(values))
-	for _, value := range values { if value != "" { set[value] = struct{}{} } }
+	for _, value := range values {
+		if value != "" {
+			set[value] = struct{}{}
+		}
+	}
 	out := make([]string, 0, len(set))
-	for value := range set { out = append(out, value) }
+	for value := range set {
+		out = append(out, value)
+	}
 	sort.Strings(out)
 	return out
 }
