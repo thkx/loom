@@ -18,8 +18,8 @@ type ConsolidationCandidateLimits struct {
 	MaxContentBytes  int
 }
 
-var DefaultConsolidationCandidateLimits = ConsolidationCandidateLimits{
-	MaxRecords: 64, MaxContentBytes: 64 * 1024,
+func DefaultConsolidationCandidateLimits() ConsolidationCandidateLimits {
+	return ConsolidationCandidateLimits{MaxRecords: 64, MaxContentBytes: 64 * 1024}
 }
 
 // ConsolidationCandidate is a review hint only. SharedFeatures explain lexical
