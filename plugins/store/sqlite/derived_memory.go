@@ -163,6 +163,10 @@ func (s *Store) SaveDerivedMemory(ctx context.Context, item memory.DerivedMemory
 				if _, superseded := alreadySuperseded[parentID]; superseded {
 					return fmt.Errorf("superseded memory %q is not a current lineage head", parentID)
 				}
+				if item.CreatedAt.Before(parent.UpdatedAt) {
+					return fmt.Errorf("derived memory creation time %s precedes parent %q update time %s",
+						item.CreatedAt.UTC().Format(time.RFC3339Nano), parentID, parent.UpdatedAt.UTC().Format(time.RFC3339Nano))
+				}
 				if parent.Revision > maxParentRevision {
 					maxParentRevision = parent.Revision
 				}
