@@ -464,3 +464,9 @@ PR #126 now contains the first deterministic nomination and review-eligibility s
 Code head: `d35e9f751945e359f00dcc814509cd526c837b6e`. The prior head's host-runtime PR checks passed Linux Bubblewrap and macOS Seatbelt. Its Standard Go formatting gate failed on import ordering; the formatting correction is present in `d35e9f7`, but exact-head Standard CI has not yet been observed. P7-C remains ACTIVE and these slices are not yet accepted.
 
 The caller contract remains important: eligibility depends on a genuinely complete authoritative policy snapshot. A boolean flag cannot itself prove complete current-head, pin, unresolved-correction/conflict, or source-availability data. No paid Provider call has been made.
+
+## P7-C proposal validation slice — 2026-12-24
+
+PR #126 now adds a pure proposal validator after nomination and eligibility screening. It re-screens the candidate, checks append-only two-parent lineage and revision, enforces exact source-reference preservation, and rejects proposals that drop protected content literals. It performs no persistence or model invocation.
+
+Code head: `5eb0915c9af481c2a28f40fd8cbf1c79bde3db4f`. Exact-head Standard and Host Runtime validation are pending. P7-C remains ACTIVE. The next apply layer must revalidate current-head and policy/source state inside the same SQLite immediate transaction that appends the successor; a previously valid proposal can become stale before application.
