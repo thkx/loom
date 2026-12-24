@@ -62,10 +62,7 @@ func GenerateConsolidationCandidates(memories []DerivedMemory, limits Consolidat
 	if len(memories) > limits.MaxRecords {
 		return nil, fmt.Errorf("%w: record limit exceeded (%d > %d)", errInvalidCandidateInput, len(memories), limits.MaxRecords)
 	}
-	if len(memories) < 2 {
-		for _, item := range memories {
-			if err := item.Validate(); err != nil { return nil, fmt.Errorf("%w: %v", errInvalidCandidateInput, err) }
-		}
+	if len(memories) == 0 {
 		return nil, nil
 	}
 
@@ -79,11 +76,11 @@ func GenerateConsolidationCandidates(memories []DerivedMemory, limits Consolidat
 		if err := item.Validate(); err != nil {
 			return nil, fmt.Errorf("%w: memory %q: %v", errInvalidCandidateInput, item.ID, err)
 		}
-		if !utf8.ValidString(item.Content) {
-			return nil, fmt.Errorf("%w: memory %q content is not valid UTF-8", errInvalidCandidateInput, item.ID)
-		}
 		if item.WorkspaceID != workspace || item.Status != DerivedMemoryActive {
 			return nil, fmt.Errorf("%w: inputs must be active records from one workspace", errInvalidCandidateInput)
+		}
+		if !utf8.ValidString(item.Content) {
+			return nil, fmt.Errorf("%w: memory %q content is not valid UTF-8", errInvalidCandidateInput, item.ID)
 		}
 		if _, ok := seen[item.ID]; ok { return nil, fmt.Errorf("%w: duplicate memory ID %q", errInvalidCandidateInput, item.ID) }
 		seen[item.ID] = struct{}{}
@@ -96,6 +93,10 @@ func GenerateConsolidationCandidates(memories []DerivedMemory, limits Consolidat
 		for _, parentID := range item.SupersedesIDs {
 			superseded[parentID] = struct{}{}
 		}
+	}
+
+	if len(memories) < 2 {
+		return nil, nil
 	}
 
 	candidates := make([]ConsolidationCandidate, 0)
