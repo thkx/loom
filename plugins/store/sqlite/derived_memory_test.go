@@ -422,3 +422,67 @@ func TestDerivedMemoryRejectsPersistedProjectionMismatch(t *testing.T) {
 		t.Fatalf("rejected operations changed persisted records: got %d", count)
 	}
 }
+
+
+func TestSaveDerivedMemorySupportsConsistentMultiParentMerge(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(filepath.Join(t.TempDir(), "derived-memory-multi-parent.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	now := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+	if err := store.JobStart("job-multi-parent", "task", "workspace-multi-parent", "/workspace"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AppendEvent(eventlog.Row{
+		ID: "event-multi-parent", SessionID: "job-multi-parent:session", Seq: 0,
+		Kind: "user", Time: now, Payload: `{"text":"multi-parent source"}`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	source := []memory.MemorySourceRef{{
+		WorkspaceID: "workspace-multi-parent", Kind: memory.MemorySourceSessionEvent,
+		ID: "event-multi-parent", ObservedAt: now,
+	}}
+	record := func(id string, revision int, parents ...string) memory.DerivedMemory {
+		return memory.DerivedMemory{
+			ID: id, WorkspaceID: "workspace-multi-parent", Kind: memory.MemoryKindDecision,
+			Content: "consolidated decision", Sources: source, SupersedesIDs: parents,
+			Revision: revision, Status: memory.DerivedMemoryActive,
+			CreatedAt: now.Add(time.Duration(revision-1) * time.Minute),
+			UpdatedAt: now.Add(time.Duration(revision) * time.Minute),
+		}
+	}
+
+	if err := store.SaveDerivedMemory(ctx, record("memory-a-v1", 1)); err != nil {
+		t.Fatalf("save first root: %v", err)
+	}
+	if err := store.SaveDerivedMemory(ctx, record("memory-b-v1", 1)); err != nil {
+		t.Fatalf("save second root: %v", err)
+	}
+	if err := store.SaveDerivedMemory(ctx, record("memory-b-v2", 2, "memory-b-v1")); err != nil {
+		t.Fatalf("save second lineage successor: %v", err)
+	}
+	merged := record("memory-merged-v3", 3, "memory-a-v1", "memory-b-v2")
+	if err := store.SaveDerivedMemory(ctx, merged); err != nil {
+		t.Fatalf("save consistent multi-parent merge: %v", err)
+	}
+
+	// Both parents are now superseded. A later branch from either old parent
+	// must be rejected even though the merged record has multiple parents.
+	branch := record("memory-a-branch", 2, "memory-a-v1")
+	if err := store.SaveDerivedMemory(ctx, branch); err == nil ||
+		!strings.Contains(err.Error(), "not a current lineage head") {
+		t.Fatalf("expected stale multi-parent input rejection, got %v", err)
+	}
+
+	got, err := store.LoadDerivedMemories(ctx, "workspace-multi-parent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 4 {
+		t.Fatalf("rejected stale branch must not persist; got %d records: %+v", len(got), got)
+	}
+}
