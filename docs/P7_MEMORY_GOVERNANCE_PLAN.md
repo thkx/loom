@@ -509,3 +509,26 @@ For PR #126 code head `ed853582a256123e5624027542e52ea1bbe2747b`:
 - Push Host Runtime run `51563941536`: SUCCESS (Linux Bubblewrap; macOS is skipped by workflow design).
 
 This supersedes the earlier pending/queued status notes for this exact SHA. P7-C remains ACTIVE; green CI validates this code slice, not the missing transactional apply or semantic correctness of generated claims. The apply path remains gated on P7-D's authoritative protection/correction/conflict boundary.
+
+## P7-D authoritative policy source inventory — 2026-12-24
+
+A focused source review was performed against PR #126 branch `integration/runtime-artifact-v1-stack` at code head `ed853582a256123e5624027542e52ea1bbe2747b`.
+
+Confirmed implementation facts:
+
+- `plugins/pack/memory/lifecycle.go` defines `DerivedMemory`, source provenance, `SupersedesIDs`, revisions, and active/retracted/provenance-incomplete statuses. It has no durable pin/protection state, correction actor/reason/type, or unresolved-conflict relation.
+- `plugins/store/sqlite/derived_memory.go` persists immutable records in `derived_memories`, validates source existence/workspace and append-only current-head lineage, and applies source invalidation transactionally. Its schema contains no separate authoritative policy or correction/conflict records.
+- `plugins/pack/memory/consolidation_eligibility.go` accepts `ProtectedMemoryIDs`, `UnresolvedMemoryIDs`, `CurrentHeadIDs`, and `AvailableSources` from its caller. `PolicySnapshotComplete` is also caller-supplied. These fields are useful inputs to a pure screening function, but are not themselves authoritative storage or proof that the snapshot is complete.
+- `plugins/store/sqlite/artifact_memory_policy.go` stores per-Artifact indexing opt-in/default-off. That policy controls Artifact search projection eligibility; it is not a user pin on a derived memory and must not be reused as one.
+- Existing `SupersedesIDs` expresses lineage only. It does not encode whether a successor was a user correction, an automated consolidation, a retraction, or a clarification, nor whether two current claims remain in unresolved conflict.
+
+P7-D design gate:
+
+1. Define the minimal durable semantics for explicit protection (pin/unpin), correction/retraction/clarification, and unresolved conflict/resolution before choosing tables or APIs.
+2. Every state change must be attributable and timestamped; corrections/conflict resolution must reference exact workspace-scoped memory/claim identities and preserve prior history.
+3. Define how a conflict attaches to claims or records, what makes it unresolved, and what explicit action resolves it. Do not infer resolution from similarity, revision order, or model confidence.
+4. Define pin lifetime and scope, including behavior when a pinned record is superseded, retracted, source-invalidated, or erased. A pin must never override workspace authorization or an explicit erasure request.
+5. Only after those semantics are testable should SQLite expose authoritative readers/writers. Transactional consolidation apply must read those records, source availability, and current lineage heads inside the same immediate transaction; caller booleans/sets cannot authorize it.
+6. Keep source retention/erasure semantics distinct from correction and protection. Existing SessionEvent/Artifact invalidation paths remain authoritative for source lifecycle.
+
+No production schema or code change is approved by this inventory alone. It confirms that P7-C apply must remain blocked until the P7-D authority contract exists. The review found no justification to add a generic policy framework, reuse Artifact indexing policy, or trust caller-asserted completeness. P7-C remains ACTIVE; P7-D design work may proceed only as the prerequisite needed to unblock its apply boundary. No Provider call or PR merge was performed.
