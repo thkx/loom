@@ -2,6 +2,7 @@ package memory
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -104,4 +105,16 @@ func TestGenerateConsolidationCandidatesRequiresSameKind(t *testing.T) {
 	got, err := GenerateConsolidationCandidates([]DerivedMemory{left, right}, DefaultConsolidationCandidateLimits())
 	if err != nil { t.Fatal(err) }
 	if len(got) != 0 { t.Fatalf("incompatible kinds were nominated: %+v", got) }
+}
+
+func TestGenerateConsolidationCandidatesBoundsProvenanceBytes(t *testing.T) {
+	left := candidateMemory("memory-a", "shared meaningful terms")
+	right := candidateMemory("memory-b", "shared meaningful terms")
+	left.Sources[0].ID = strings.Repeat("x", 128)
+	if _, err := GenerateConsolidationCandidates(
+		[]DerivedMemory{left, right},
+		ConsolidationCandidateLimits{MaxRecords: 2, MaxInputBytes: 100},
+	); err == nil {
+		t.Fatal("oversized provenance unexpectedly accepted")
+	}
 }
