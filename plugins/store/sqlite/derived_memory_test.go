@@ -361,3 +361,80 @@ func TestSaveDerivedMemoryExtendsOnlyCurrentLineageHeads(t *testing.T) {
 		t.Fatalf("rejected lineage writes must not persist; got %d records: %+v", len(got), got)
 	}
 }
+
+
+func TestDeleteArtifactRefErasesDerivedLineageAtomically(t *testing.T) {
+	ctx := context.Background()
+	store := openArtifactTestStore(t)
+	now := time.Date(2026, 12, 24, 11, 0, 0, 0, time.UTC)
+	ref, err := store.CaptureArtifact(ctx, ArtifactCapture{
+		WorkspaceID: "workspace-artifact-erasure", RefID: "artifact-source",
+		SourcePath: "notes/decision.txt", FileName: "decision.txt",
+		CapturedAt: now, Reader: strings.NewReader("source content"), MaxBytes: 1024,
+	})
+	if err != nil {
+		t.Fatalf("capture artifact: %v", err)
+	}
+	source := []memory.MemorySourceRef{{
+		WorkspaceID: ref.WorkspaceID, Kind: memory.MemorySourceArtifact,
+		ID: ref.ID, ObservedAt: now,
+	}}
+	root := memory.DerivedMemory{
+		ID: "artifact-memory-v1", WorkspaceID: ref.WorkspaceID,
+		Kind: memory.MemoryKindDecision, Content: "derived from artifact",
+		Sources: source, Revision: 1, Status: memory.DerivedMemoryActive,
+		CreatedAt: now, UpdatedAt: now,
+	}
+	if err := store.SaveDerivedMemory(ctx, root); err != nil {
+		t.Fatalf("save root derived memory: %v", err)
+	}
+	successor := root
+	successor.ID = "artifact-memory-v2"
+	successor.SupersedesIDs = []string{root.ID}
+	successor.Revision = 2
+	successor.UpdatedAt = now.Add(time.Minute)
+	if err := store.SaveDerivedMemory(ctx, successor); err != nil {
+		t.Fatalf("save derived-memory successor: %v", err)
+	}
+
+	if _, err := store.DB.Exec(`CREATE TRIGGER reject_artifact_ref_delete
+		BEFORE DELETE ON artifact_refs BEGIN
+			SELECT RAISE(ABORT, 'injected artifact deletion failure');
+		END`); err != nil {
+		t.Fatalf("create deletion failure trigger: %v", err)
+	}
+	if deleted, err := store.DeleteArtifactRef(ctx, ref.WorkspaceID, ref.ID); err == nil || deleted {
+		t.Fatalf("expected artifact deletion failure, deleted=%v err=%v", deleted, err)
+	}
+	records, err := store.LoadDerivedMemories(ctx, ref.WorkspaceID)
+	if err != nil {
+		t.Fatalf("load memories after rolled-back deletion: %v", err)
+	}
+	if len(records) != 2 {
+		t.Fatalf("failed artifact deletion must roll back derived erasure, got %+v", records)
+	}
+	var refs int
+	if err := store.DB.QueryRowContext(ctx,
+		"SELECT COUNT(*) FROM artifact_refs WHERE workspace_id=? AND id=?", ref.WorkspaceID, ref.ID,
+	).Scan(&refs); err != nil {
+		t.Fatal(err)
+	}
+	if refs != 1 {
+		t.Fatalf("failed artifact deletion removed its source ref: count=%d", refs)
+	}
+
+	if _, err := store.DB.Exec("DROP TRIGGER reject_artifact_ref_delete"); err != nil {
+		t.Fatalf("drop deletion failure trigger: %v", err)
+	}
+	deleted, err := store.DeleteArtifactRef(ctx, ref.WorkspaceID, ref.ID)
+	if err != nil || !deleted {
+		t.Fatalf("delete artifact and derived lineage: deleted=%v err=%v", deleted, err)
+	}
+	records, err = store.LoadDerivedMemories(ctx, ref.WorkspaceID)
+	if err != nil {
+		t.Fatalf("load memories after successful erasure: %v", err)
+	}
+	if len(records) != 0 {
+		t.Fatalf("artifact source erasure left derived lineage behind: %+v", records)
+	}
+}
