@@ -36,7 +36,7 @@ var (
 	errInvalidCandidateInput = errors.New("invalid consolidation candidate input")
 	urlLiteralPattern = regexp.MustCompile(`(?i)https?://[^\s<>"']+`)
 	numberLiteralPattern = regexp.MustCompile(`[+-]?(?:\d+(?:[.,]\d+)*(?:%|[a-zA-Z]+)?|\.\d+)`)
-	identifierLiteralPattern = regexp.MustCompile(`(?:[A-Za-z_][A-Za-z0-9_]*[/.:#-][A-Za-z0-9_./:#-]+|#[0-9]+|\\b[0-9a-fA-F]{7,40}\\b)`)
+	identifierLiteralPattern = regexp.MustCompile(`(?:[A-Za-z_][A-Za-z0-9_]*[/.:#-][A-Za-z0-9_./:#-]+|#[0-9]+|\b[0-9a-fA-F]{7,40}\b)`)
 	negationWords = map[string]struct{}{
 		"no": {}, "not": {}, "never": {}, "without": {}, "cannot": {},
 		"can't": {}, "mustn't": {}, "不要": {}, "不能": {}, "不得": {},
