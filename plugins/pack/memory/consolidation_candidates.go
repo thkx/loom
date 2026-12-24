@@ -3,12 +3,16 @@ package memory
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"regexp"
 	"sort"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/cases"
+	"golang.org/x/text/unicode/norm"
 )
 
 // ConsolidationCandidateLimits bound deterministic candidate generation. Overflow
@@ -85,20 +89,28 @@ func GenerateConsolidationCandidates(memories []DerivedMemory, limits Consolidat
 			return nil, fmt.Errorf("%w: duplicate memory ID %q", errInvalidCandidateInput, item.ID)
 		}
 		seen[item.ID] = struct{}{}
-		totalBytes += len(item.Content)
-		if totalBytes > limits.MaxInputBytes {
-			return nil, fmt.Errorf("%w: input byte limit exceeded (%d > %d)", errInvalidCandidateInput, totalBytes, limits.MaxInputBytes)
+		budgetFields := []string{
+			item.ID, item.WorkspaceID, string(item.Kind), string(item.Status), item.Content,
+			strconv.FormatInt(int64(item.Revision), 10),
+			item.CreatedAt.UTC().Format(time.RFC3339Nano),
+			item.UpdatedAt.UTC().Format(time.RFC3339Nano),
+		}
+		budgetFields = append(budgetFields, item.SupersedesIDs...)
+		for _, source := range item.Sources {
+			budgetFields = append(budgetFields, source.WorkspaceID, string(source.Kind), source.ID)
+			if !source.ObservedAt.IsZero() {
+				budgetFields = append(budgetFields, source.ObservedAt.UTC().Format(time.RFC3339Nano))
+			}
+		}
+		for _, field := range budgetFields {
+			if len(field) > limits.MaxInputBytes-totalBytes {
+				return nil, fmt.Errorf("%w: input byte limit exceeded (%d + %d > %d)", errInvalidCandidateInput, totalBytes, len(field), limits.MaxInputBytes)
+			}
+			totalBytes += len(field)
 		}
 		features[i] = memoryLexicalFeatures(item.Content)
 		protected[i] = memoryProtectedLiterals(item.Content)
 		for _, source := range item.Sources {
-			totalBytes += len(source.WorkspaceID) + len(string(source.Kind)) + len(source.ID)
-			if !source.ObservedAt.IsZero() {
-				totalBytes += len(source.ObservedAt.UTC().Format(time.RFC3339Nano))
-			}
-			if totalBytes > limits.MaxInputBytes {
-				return nil, fmt.Errorf("%w: input byte limit exceeded (%d > %d)", errInvalidCandidateInput, totalBytes, limits.MaxInputBytes)
-			}
 			protected[i] = append(protected[i], "source:"+source.WorkspaceID+":"+string(source.Kind)+":"+source.ID)
 			if !source.ObservedAt.IsZero() {
 				protected[i] = append(protected[i], "observed_at:"+source.ObservedAt.UTC().Format(time.RFC3339Nano))
@@ -153,7 +165,9 @@ func GenerateConsolidationCandidates(memories []DerivedMemory, limits Consolidat
 }
 
 func memoryLexicalFeatures(content string) map[string]struct{} {
-	runes := []rune(strings.ToLower(content))
+	normalized := norm.NFKC.String(cases.Fold().String(content))
+	normalized = strings.Join(strings.Fields(normalized), " ")
+	runes := []rune(normalized)
 	features := make(map[string]struct{})
 	var token []rune
 	flush := func() {
