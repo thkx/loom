@@ -3,9 +3,9 @@ package memory
 import (
 	"errors"
 	"fmt"
-	"strconv"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
