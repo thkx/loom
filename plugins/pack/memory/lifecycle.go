@@ -54,12 +54,25 @@ const (
 // name the previous records in SupersedesIDs; callers must never mutate old rows.
 // Supersession is determined by the append-only relationship, not by rewriting the
 // status of an older record.
+// DerivedMemoryClaim records which authoritative source references support a
+// specific, verbatim span in a consolidated memory. This is an auditable
+// provenance assertion, not an automated proof that the sources semantically
+// entail the claim.
+type DerivedMemoryClaim struct {
+	ID      string
+	Text    string
+	Sources []MemorySourceRef
+}
+
 type DerivedMemory struct {
 	ID            string
 	WorkspaceID   string
 	Kind          MemoryKind
 	Content       string
 	Sources       []MemorySourceRef
+	// Claims is populated for reviewed semantic consolidations. Legacy/root
+	// memories may leave it empty; a consolidation proposal may not.
+	Claims        []DerivedMemoryClaim
 	SupersedesIDs []string
 	Revision      int
 	Status        DerivedMemoryStatus
