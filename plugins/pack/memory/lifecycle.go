@@ -130,9 +130,14 @@ func (m DerivedMemory) Validate() error {
 			seenClaimSources := make(map[memorySourceIdentity]struct{}, len(claim.Sources))
 			for _, source := range claim.Sources {
 				key := memorySourceIdentity{kind: source.Kind, workspaceID: source.WorkspaceID, id: source.ID}
-				authoritative, exists := seenSources[key]
-				if !exists || source.WorkspaceID != m.WorkspaceID || !validMemorySourceKind(source.Kind) ||
-					authoritative != struct{}{} {
+				authoritative := false
+				for _, memorySource := range m.Sources {
+					if memorySourceIdentity{kind: memorySource.Kind, workspaceID: memorySource.WorkspaceID, id: memorySource.ID} == key {
+						authoritative = memorySource.ObservedAt.Equal(source.ObservedAt)
+						break
+					}
+				}
+				if !authoritative || source.WorkspaceID != m.WorkspaceID || !validMemorySourceKind(source.Kind) {
 					return fmt.Errorf("%w: claim %q references a source outside the memory source set", errInvalidDerivedMemory, claim.ID)
 				}
 				if _, duplicate := seenClaimSources[key]; duplicate {
