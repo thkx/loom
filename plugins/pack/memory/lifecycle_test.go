@@ -162,3 +162,52 @@ func TestMergeExactDuplicatesPreservesCriticalLiteralsVerbatim(t *testing.T) {
 		t.Fatalf("critical literals changed: got %q want %q", merged.Content, content)
 	}
 }
+
+
+func TestDerivedMemoryValidateChecksPersistedClaimSourceMapping(t *testing.T) {
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	base := validDerivedMemory("memory-merged", "Keep PR #126 unchanged.", "event-a", now)
+	base.Sources = append(base.Sources, MemorySourceRef{
+		WorkspaceID: "workspace-a", Kind: MemorySourceArtifact, ID: "artifact-a",
+		ObservedAt: now.Add(-2 * time.Hour),
+	})
+	base.Claims = []DerivedMemoryClaim{{
+		ID: "claim-1", Text: "Keep PR #126 unchanged.",
+		Sources: append([]MemorySourceRef(nil), base.Sources...),
+	}}
+	if err := base.Validate(); err != nil {
+		t.Fatalf("valid claim provenance rejected: %v", err)
+	}
+	tests := []struct {
+		name   string
+		mutate func(*DerivedMemory)
+	}{
+		{name: "source timestamp changed", mutate: func(m *DerivedMemory) {
+			m.Claims[0].Sources[0].ObservedAt = m.Claims[0].Sources[0].ObservedAt.Add(time.Second)
+		}},
+		{name: "claim source outside source set", mutate: func(m *DerivedMemory) {
+			m.Claims[0].Sources[0].ID = "invented-event"
+		}},
+		{name: "not all sources covered", mutate: func(m *DerivedMemory) {
+			m.Claims[0].Sources = m.Claims[0].Sources[:1]
+		}},
+		{name: "claim text absent from content", mutate: func(m *DerivedMemory) {
+			m.Claims[0].Text = "Not in final memory"
+		}},
+		{name: "duplicate claim ID", mutate: func(m *DerivedMemory) {
+			m.Claims = append(m.Claims, m.Claims[0])
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			candidate := base
+			candidate.Sources = append([]MemorySourceRef(nil), base.Sources...)
+			candidate.Claims = append([]DerivedMemoryClaim(nil), base.Claims...)
+			candidate.Claims[0].Sources = append([]MemorySourceRef(nil), base.Claims[0].Sources...)
+			tt.mutate(&candidate)
+			if err := candidate.Validate(); err == nil {
+				t.Fatal("invalid persisted claim provenance unexpectedly validated")
+			}
+		})
+	}
+}
