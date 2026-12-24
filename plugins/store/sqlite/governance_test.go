@@ -247,7 +247,6 @@ func TestSourceErasureOverridesPinnedGovernanceAndWorkspacePurgeClearsLedger(t *
 	}
 }
 
-
 func TestErasedDerivedMemoryIdentityCannotBeReused(t *testing.T) {
 	store := openArtifactTestStore(t)
 	defer store.Close()
@@ -347,7 +346,7 @@ func TestApplyConsolidationProposalUsesTransactionalGovernanceAndSources(t *test
 	sourceB := memory.MemorySourceRef{WorkspaceID: workspaceID, Kind: memory.MemorySourceSessionEvent, ID: "source-b", ObservedAt: sourceBAt}
 	content := "Prefer deterministic bounded implementation."
 	for _, item := range []struct {
-		id string
+		id     string
 		source memory.MemorySourceRef
 	}{
 		{id: "memory-a", source: sourceA},
@@ -372,7 +371,7 @@ func TestApplyConsolidationProposalUsesTransactionalGovernanceAndSources(t *test
 	candidate := candidates[0]
 	if err := store.AppendGovernanceEvent(ctx, memory.GovernanceEvent{
 		ID: "pin-before-apply", WorkspaceID: workspaceID, Kind: memory.GovernancePin,
-		Actor: "local-operator", At: now.Add(2*time.Second), Reason: "hold during review",
+		Actor: "local-operator", At: now.Add(2 * time.Second), Reason: "hold during review",
 		TargetMemoryID: "memory-a",
 	}); err != nil {
 		t.Fatal(err)
@@ -386,7 +385,7 @@ func TestApplyConsolidationProposalUsesTransactionalGovernanceAndSources(t *test
 		},
 		SupersedesIDs: []string{"memory-a", "memory-b"},
 		Revision: 2, Status: memory.DerivedMemoryActive,
-		CreatedAt: now.Add(3*time.Second), UpdatedAt: now.Add(3*time.Second),
+		CreatedAt: now.Add(3 * time.Second), UpdatedAt: now.Add(3*time.Second),
 	}
 	if err := store.ApplyConsolidationProposal(ctx, candidate, proposal); err == nil ||
 		!strings.Contains(err.Error(), "governance-blocked") {
@@ -394,7 +393,7 @@ func TestApplyConsolidationProposalUsesTransactionalGovernanceAndSources(t *test
 	}
 	if err := store.AppendGovernanceEvent(ctx, memory.GovernanceEvent{
 		ID: "unpin-before-apply", WorkspaceID: workspaceID, Kind: memory.GovernanceUnpin,
-		Actor: "local-operator", At: now.Add(4*time.Second), Reason: "review completed",
+		Actor: "local-operator", At: now.Add(4 * time.Second), Reason: "review completed",
 		TargetMemoryID: "memory-a",
 	}); err != nil {
 		t.Fatal(err)
