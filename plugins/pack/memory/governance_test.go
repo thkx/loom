@@ -24,12 +24,42 @@ func TestGovernanceEventValidateKinds(t *testing.T) {
 	}{
 		{"pin", func() GovernanceEvent { e := validGovernanceEvent(GovernancePin); e.TargetMemoryID = "m1"; return e }()},
 		{"unpin", func() GovernanceEvent { e := validGovernanceEvent(GovernanceUnpin); e.TargetMemoryID = "m1"; return e }()},
-		{"correction", func() GovernanceEvent { e := validGovernanceEvent(GovernanceCorrection); e.TargetMemoryID = "m1"; e.RelatedMemoryID = "m2"; return e }()},
-		{"clarification", func() GovernanceEvent { e := validGovernanceEvent(GovernanceClarification); e.TargetMemoryID = "m1"; e.RelatedMemoryID = "m2"; return e }()},
-		{"retraction", func() GovernanceEvent { e := validGovernanceEvent(GovernanceRetraction); e.TargetMemoryID = "m1"; return e }()},
-		{"conflict opened", func() GovernanceEvent { e := validGovernanceEvent(GovernanceConflictOpened); e.TargetMemoryID = "m1"; e.RelatedMemoryID = "m2"; e.ConflictID = "conflict-1"; return e }()},
-		{"conflict resolved", func() GovernanceEvent { e := validGovernanceEvent(GovernanceConflictResolved); e.ConflictID = "conflict-1"; e.Disposition = GovernanceConflictQualified; return e }()},
-		{"conflict reopened", func() GovernanceEvent { e := validGovernanceEvent(GovernanceConflictReopened); e.ConflictID = "conflict-2"; e.PriorConflictID = "conflict-1"; return e }()},
+		{"correction", func() GovernanceEvent {
+			e := validGovernanceEvent(GovernanceCorrection)
+			e.TargetMemoryID = "m1"
+			e.RelatedMemoryID = "m2"
+			return e
+		}()},
+		{"clarification", func() GovernanceEvent {
+			e := validGovernanceEvent(GovernanceClarification)
+			e.TargetMemoryID = "m1"
+			e.RelatedMemoryID = "m2"
+			return e
+		}()},
+		{"retraction", func() GovernanceEvent {
+			e := validGovernanceEvent(GovernanceRetraction)
+			e.TargetMemoryID = "m1"
+			return e
+		}()},
+		{"conflict opened", func() GovernanceEvent {
+			e := validGovernanceEvent(GovernanceConflictOpened)
+			e.TargetMemoryID = "m1"
+			e.RelatedMemoryID = "m2"
+			e.ConflictID = "conflict-1"
+			return e
+		}()},
+		{"conflict resolved", func() GovernanceEvent {
+			e := validGovernanceEvent(GovernanceConflictResolved)
+			e.ConflictID = "conflict-1"
+			e.Disposition = GovernanceConflictQualified
+			return e
+		}()},
+		{"conflict reopened", func() GovernanceEvent {
+			e := validGovernanceEvent(GovernanceConflictReopened)
+			e.ConflictID = "conflict-2"
+			e.PriorConflictID = "conflict-1"
+			return e
+		}()},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -50,11 +80,29 @@ func TestGovernanceEventValidateRejectsIncompleteAndAmbiguousEvents(t *testing.T
 		{"missing timestamp", func(e *GovernanceEvent) { e.At = time.Time{} }},
 		{"pin with successor", func(e *GovernanceEvent) { e.Kind = GovernancePin; e.TargetMemoryID = "m1"; e.RelatedMemoryID = "m2" }},
 		{"correction without successor", func(e *GovernanceEvent) { e.Kind = GovernanceCorrection; e.TargetMemoryID = "m1" }},
-		{"partial claim relation", func(e *GovernanceEvent) { e.Kind = GovernanceCorrection; e.TargetMemoryID = "m1"; e.RelatedMemoryID = "m2"; e.TargetClaimID = "c1" }},
-		{"conflict without ID", func(e *GovernanceEvent) { e.Kind = GovernanceConflictOpened; e.TargetMemoryID = "m1"; e.RelatedMemoryID = "m2" }},
-		{"conflict self reference", func(e *GovernanceEvent) { e.Kind = GovernanceConflictOpened; e.TargetMemoryID = "m1"; e.RelatedMemoryID = "m1"; e.ConflictID = "c1" }},
+		{"partial claim relation", func(e *GovernanceEvent) {
+			e.Kind = GovernanceCorrection
+			e.TargetMemoryID = "m1"
+			e.RelatedMemoryID = "m2"
+			e.TargetClaimID = "c1"
+		}},
+		{"conflict without ID", func(e *GovernanceEvent) {
+			e.Kind = GovernanceConflictOpened
+			e.TargetMemoryID = "m1"
+			e.RelatedMemoryID = "m2"
+		}},
+		{"conflict self reference", func(e *GovernanceEvent) {
+			e.Kind = GovernanceConflictOpened
+			e.TargetMemoryID = "m1"
+			e.RelatedMemoryID = "m1"
+			e.ConflictID = "c1"
+		}},
 		{"resolution without disposition", func(e *GovernanceEvent) { e.Kind = GovernanceConflictResolved; e.ConflictID = "c1" }},
-		{"reopen same episode", func(e *GovernanceEvent) { e.Kind = GovernanceConflictReopened; e.ConflictID = "c1"; e.PriorConflictID = "c1" }},
+		{"reopen same episode", func(e *GovernanceEvent) {
+			e.Kind = GovernanceConflictReopened
+			e.ConflictID = "c1"
+			e.PriorConflictID = "c1"
+		}},
 		{"unknown kind", func(e *GovernanceEvent) { e.Kind = "automatic_magic" }},
 	}
 	for _, tt := range tests {
