@@ -78,8 +78,8 @@ func TestScreenConsolidationCandidatesFailsClosedOnPolicyAndProvenanceGaps(t *te
 		},
 		{
 			name: "source timestamp mismatch",
-			mutate: func(memories []DerivedMemory, policy *ConsolidationEligibilityContext) {
-				memories[1].Sources[0].ObservedAt = memories[1].Sources[0].ObservedAt.Add(time.Minute)
+			mutate: func(_ []DerivedMemory, policy *ConsolidationEligibilityContext) {
+				policy.AvailableSources[1].ObservedAt = policy.AvailableSources[1].ObservedAt.Add(time.Minute)
 			},
 			want: ConsolidationRejectSourceTimestampConflict,
 		},
