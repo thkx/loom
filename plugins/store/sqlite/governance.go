@@ -279,7 +279,6 @@ func (s *Store) LoadGovernanceState(ctx context.Context, workspaceID string) (me
 	return state, nil
 }
 
-
 func loadAvailableMemorySourcesConn(
 	ctx context.Context,
 	conn *sql.Conn,
