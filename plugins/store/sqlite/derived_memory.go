@@ -46,6 +46,13 @@ func ensureDerivedMemorySchema(db *sql.DB) error {
 		);
 		CREATE INDEX IF NOT EXISTS idx_derived_memories_workspace_status
 			ON derived_memories(workspace_id, status, updated_at DESC);
+		CREATE TABLE IF NOT EXISTS derived_memory_id_reservations (
+			workspace_id TEXT NOT NULL,
+			memory_id TEXT NOT NULL,
+			PRIMARY KEY(workspace_id, memory_id)
+		);
+		INSERT OR IGNORE INTO derived_memory_id_reservations(workspace_id,memory_id)
+			SELECT workspace_id,id FROM derived_memories;
 		CREATE TRIGGER IF NOT EXISTS trg_derived_memories_no_update
 		BEFORE UPDATE ON derived_memories BEGIN
 			SELECT RAISE(ABORT, 'derived memories are append-only');
@@ -78,6 +85,16 @@ func (s *Store) SaveDerivedMemory(ctx context.Context, item memory.DerivedMemory
 		return fmt.Errorf("encode derived memory: %w", err)
 	}
 	return withImmediateConnTx(ctx, s.DB, func(conn *sql.Conn) error {
+		return appendDerivedMemoryConn(ctx, conn, item, payload)
+	})
+}
+
+func appendDerivedMemoryConn(
+	ctx context.Context,
+	conn *sql.Conn,
+	item memory.DerivedMemory,
+	payload []byte,
+) error {
 		for _, source := range item.Sources {
 			if item.Status == memory.DerivedMemoryProvenanceIncomplete {
 				continue
@@ -190,7 +207,6 @@ func (s *Store) SaveDerivedMemory(ctx context.Context, item memory.DerivedMemory
 			return fmt.Errorf("append derived memory %q: %w", item.ID, err)
 		}
 		return ctx.Err()
-	})
 }
 
 // LoadDerivedMemories returns only records in the exact requested workspace.
