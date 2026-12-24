@@ -38,6 +38,7 @@ var (
 	urlLiteralPattern = regexp.MustCompile(`(?i)https?://[^\s<>"']+`)
 	numberLiteralPattern = regexp.MustCompile(`[+-]?(?:\d+(?:[.,]\d+)*(?:%|[a-zA-Z]+)?|\.\d+)`)
 	identifierLiteralPattern = regexp.MustCompile(`(?:[A-Za-z_][A-Za-z0-9_]*[/.:#-][A-Za-z0-9_./:#-]+|#[0-9]+|\b[0-9a-fA-F]{7,40}\b)`)
+	englishNegationPattern = regexp.MustCompile(`(?i)(?:^|[^[:alnum:]_])(?:no|not|never|without|cannot|can't|mustn't)(?:$|[^[:alnum:]_])`)
 	negationWords = map[string]struct{}{
 		"no": {}, "not": {}, "never": {}, "without": {}, "cannot": {},
 		"can't": {}, "mustn't": {}, "不要": {}, "不能": {}, "不得": {},
@@ -167,11 +168,16 @@ func isCJK(r rune) bool {
 
 func memoryProtectedLiterals(content string) []string {
 	found := make([]string, 0)
-	found = append(found, urlLiteralPattern.FindAllString(content, -1)...)
+	for _, url := range urlLiteralPattern.FindAllString(content, -1) {
+		found = append(found, strings.TrimRight(url, ".,;:!?)]}"))
+	}
 	found = append(found, numberLiteralPattern.FindAllString(content, -1)...)
 	found = append(found, identifierLiteralPattern.FindAllString(content, -1)...)
-	for word := range negationWords {
-		if strings.Contains(strings.ToLower(content), word) { found = append(found, word) }
+	for _, match := range englishNegationPattern.FindAllString(strings.ToLower(content), -1) {
+		found = append(found, strings.TrimSpace(match))
+	}
+	for _, word := range []string{"不要", "不能", "不得", "禁止", "未", "不", "无"} {
+		if strings.Contains(content, word) { found = append(found, word) }
 	}
 	return uniqueSorted(found)
 }
