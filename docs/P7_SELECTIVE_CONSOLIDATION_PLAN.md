@@ -114,3 +114,18 @@ Review caveats retained for the next integration slice:
 - `PolicySnapshotComplete` is a caller assertion, not proof. The future storage caller must build it from authoritative, complete workspace lineage, pin/correction state, and source-store results.
 - Current-head IDs must not be inferred from the bounded candidate batch.
 - No model proposal, SQLite apply path, retrieval-ranking change, or automatic merge/delete exists yet.
+
+## Proposal validation slice — 2026-12-24
+
+A provider-independent proposal validator has now been added to PR #126:
+
+- Re-screens the candidate against the supplied complete policy snapshot; an ineligible pair cannot proceed.
+- Requires a new active derived-memory ID, same workspace and memory kind, exact two-parent supersession, and the next revision number.
+- Requires proposal chronology not to precede either input's latest update.
+- Requires the exact deterministic union of source references, including immutable observed timestamps.
+- Re-extracts protected literals from proposed content and rejects dropped numbers, identifiers, URLs, negation, and conditional markers.
+- Performs no model call, database write, mutation, or automatic merge.
+
+Tests cover accepted proposals, dropped protected literals, provenance/lineage tampering, ineligible candidates, and input immutability.
+
+Current proposal-validation code head: `5eb0915c9af481c2a28f40fd8cbf1c79bde3db4f`. Exact-head CI and host-runtime validation are pending. This validator is not an apply path. The future transactional apply must re-check that both inputs are still current heads and policy/source state has not changed at commit time; validation against an earlier snapshot alone cannot prevent a race.
