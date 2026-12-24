@@ -44,7 +44,13 @@ The Store import copies the caller's input into a private temporary spool, valid
 8. Insert raw session events and redacted search projections through the shared transaction-scoped append path. FTS remains synchronized through the existing projection triggers.
 9. Verify imported job/step/event counts and projection count before commit.
 10. Check context cancellation during spooling, validation, record replay, and immediately before commit. Cancellation cannot interrupt a source Reader already blocked inside its own Read call; cancellation racing with the final commit cannot be made absolutely atomic with the commit operation.
-11. Treat this as a history import, not full workspace restore: facts, usage, decisions, policy state, workspace files, secrets, external dependencies, and artifacts are not included in this format.
+11. Treat this as a history import, not a full workspace or memory backup: facts, usage, decisions, policy state, workspace files, secrets, external dependencies, and artifacts are not included in this format. In particular, this archive does not export or import DerivedMemory records, their claim/lineage data, memory-governance events (Pin/Unpin, Correction, Clarification, Retraction, Conflict), or derived-memory ID reservations. Artifact V4 is a separate raw-artifact archive contract; it does not turn Memory Export V2/V3 into a complete workspace backup or transfer DerivedMemory governance state.
+
+## Explicit exclusions and operational boundary
+
+Memory Export V2/V3 is intentionally history-only. It must not be described as a complete backup, a portable long-term-memory snapshot, or a governance-state restore. DerivedMemory and governance state remain local to the source database and are not recreated by importing V2/V3. A future portable derived-memory format requires a separately versioned contract for workspace/source identity remapping, claim and lineage provenance, reservation collision handling, and the trust/disposition of imported governance history. Do not copy governance events into a destination as immediately authoritative policy merely because the archive checksum is valid; the checksum provides corruption detection, not authenticated authorship.
+
+Artifact V4 is separate and covers raw Artifact archive data. It does not implicitly export Artifact Memory indexing policy/projections or DerivedMemory governance. Local workspace purge/erasure cannot reach independent external copies of exported archives; manage those copies under their own retention and access controls.
 
 ## Integrity and trust limits
 
