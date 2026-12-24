@@ -600,3 +600,21 @@ Deliberate limits:
 - No SQLite ledger, reducer, consolidation Apply integration, or schema change is included. Those remain subsequent slices; no caller-provided snapshot is treated as authority by a future persistence API.
 
 Exact code head: `cf28c35ef296d9363f7e9b37fc2a1bd4d18be174`. Standard and Host Runtime workflows have been created for this exact PR head and are pending/queued at the time of this note. P7-C remains ACTIVE; P7-D contract implementation is in progress.
+
+
+## P7-D reducer slice — 2026-12-24
+
+This note supersedes the earlier typed-event progress status above for the current implementation.
+
+PR #126 now includes:
+- An explicit `relation_resolved` event that settles one exact prior correction/clarification event; a relation cannot be settled twice or settled before it exists.
+- A pure append-order reducer for pin/unpin, retraction, correction/clarification settlement, and conflict episode transitions.
+- Duplicate event IDs, mixed-workspace histories, duplicate conflict IDs, resolving absent/already-resolved conflicts, reopening unresolved/missing conflicts, and settling unknown relations fail closed.
+- Reopened conflict episodes inherit the exact memory/claim pair from the resolved prior episode. Resolution does not mutate the earlier episode.
+- Consolidation blocking reasons are projected for pinned/retracted memories and memories participating in unresolved correction/clarification or conflict relations.
+
+The reducer intentionally follows ledger append order rather than sorting timestamps; timestamps can be affected by clock skew. It is a deterministic pure projection only, not an authority source by itself. The SQLite ledger must call it over the complete workspace history inside the same write transaction, after validating target ownership and actor authorization.
+
+Not implemented yet: SQLite event persistence, transaction-bound authoritative reads, actor authorization, source-erasure precedence integration, malformed persisted-history handling at the storage boundary, and consolidation Apply integration. No ranking changes or Provider calls.
+
+Current exact code head: `e3eedac82c617ab34836d625116d41c403e8b80f`. Exact-head CI/Host Runtime results must be checked before accepting this slice. P7-C remains ACTIVE.
