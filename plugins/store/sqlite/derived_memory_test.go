@@ -25,9 +25,11 @@ func TestDerivedMemoryPersistsAcrossReopenAndIsWorkspaceScoped(t *testing.T) {
 	if err := store.AppendEvent(eventlog.Row{ID: "event-a", SessionID: "job-a:session", Seq: 0, Kind: "user", Time: now, Payload: `{"text":"durable preference"}`}); err != nil {
 		t.Fatal(err)
 	}
+	source := memory.MemorySourceRef{WorkspaceID: "workspace-a", Kind: memory.MemorySourceSessionEvent, ID: "event-a", ObservedAt: now}
 	item := memory.DerivedMemory{
 		ID: "memory-a", WorkspaceID: "workspace-a", Kind: memory.MemoryKindPreference,
-		Content: "Prefer concise implementation plans.", Sources: []memory.MemorySourceRef{{WorkspaceID: "workspace-a", Kind: memory.MemorySourceSessionEvent, ID: "event-a", ObservedAt: now}},
+		Content: "Prefer concise implementation plans.", Sources: []memory.MemorySourceRef{source},
+		Claims: []memory.DerivedMemoryClaim{{ID: "claim-1", Text: "Prefer concise implementation plans.", Sources: []memory.MemorySourceRef{source}}},
 		Revision: 1, Status: memory.DerivedMemoryActive, CreatedAt: now, UpdatedAt: now,
 	}
 	if err := store.SaveDerivedMemory(ctx, item); err != nil {
@@ -46,8 +48,10 @@ func TestDerivedMemoryPersistsAcrossReopenAndIsWorkspaceScoped(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load after reopen: %v", err)
 	}
-	if len(got) != 1 || got[0].ID != item.ID || got[0].Content != item.Content || got[0].Sources[0].ID != "event-a" {
-		t.Fatalf("persisted memory mismatch: %+v", got)
+	if len(got) != 1 || got[0].ID != item.ID || got[0].Content != item.Content ||
+		got[0].Sources[0].ID != "event-a" || len(got[0].Claims) != 1 ||
+		got[0].Claims[0].ID != "claim-1" || got[0].Claims[0].Sources[0].ID != "event-a" {
+		t.Fatalf("persisted memory or claim provenance mismatch: %+v", got)
 	}
 	other, err := store.LoadDerivedMemories(ctx, "workspace-b")
 	if err != nil {
