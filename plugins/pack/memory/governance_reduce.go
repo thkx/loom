@@ -22,7 +22,7 @@ type GovernanceConflictEpisode struct {
 // governance events. It is not itself authoritative until built from the
 // complete ledger inside the caller's storage transaction.
 type GovernanceLedgerState struct {
-	WorkspaceID        string
+	WorkspaceID         string
 	PinnedMemoryIDs     map[string]bool
 	RetractedMemoryIDs  map[string]bool
 	UnresolvedRelations map[string]GovernanceEvent
