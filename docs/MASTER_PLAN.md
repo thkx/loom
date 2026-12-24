@@ -4197,3 +4197,9 @@ At code head `ed853582a256123e5624027542e52ea1bbe2747b`, source review confirmed
 Decision: do not ship a transactional consolidation apply API that trusts caller-asserted policy completeness, and do not add a speculative policy store during P7-C. Keep proposal validation pure and fail-closed. P7-D must first define authoritative correction/conflict and protection semantics/storage; the append-only apply path can then revalidate those states, source availability, and current heads inside one SQLite immediate transaction. See `docs/P7_MEMORY_GOVERNANCE_PLAN.md` for the detailed boundary review.
 
 Exact-head CI refresh for `ed853582a256123e5624027542e52ea1bbe2747b`: Push and PR Standard CI both SUCCESS; Push Host Runtime SUCCESS (Linux Bubblewrap; macOS skipped by design); PR Host Runtime Linux Bubblewrap SUCCESS and macOS Seatbelt was cancelled before execution, then explicitly re-queued for a fresh run. The PR Host Runtime gate remains pending until Seatbelt completes. P7-C remains ACTIVE.
+
+## P7-C exact-head verification completed — 2026-12-24
+
+For PR #126 code head `ed853582a256123e5624027542e52ea1bbe2747b`, PR Standard CI `51563945335` and Push Standard CI `51563941596` both completed SUCCESS. PR Host Runtime `51563945346` completed SUCCESS with real Linux Bubblewrap and macOS Seatbelt; Push Host Runtime `51563941536` completed SUCCESS with Linux Bubblewrap (macOS skipped by workflow design). This supersedes the earlier pending/queued status note for this exact SHA.
+
+P7-C remains ACTIVE. The candidate nomination, eligibility, proposal, and claim-coverage code slice is exact-head validated, but CI success does not supply the missing transactional apply path or semantic entailment proof. The apply path remains gated on P7-D defining authoritative protection and correction/conflict state. PR #126 and PR #112 remain Draft/Open/unmerged; `main` is unchanged.
