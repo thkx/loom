@@ -41,7 +41,7 @@ func TestValidateConsolidationProposalRejectsDroppedProtectedLiterals(t *testing
 	}{
 		{name: "negation", content: "Change PR #126; retain the exact source evidence."},
 		{name: "identifier", content: "Do not change PR #127; retain the exact source evidence."},
-		{name: "number", content: "Do not change PR #126; retain 127 source evidence."},
+		{name: "number", content: "Do not change the project; retain the exact source evidence."},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
