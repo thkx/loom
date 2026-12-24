@@ -532,3 +532,52 @@ P7-D design gate:
 6. Keep source retention/erasure semantics distinct from correction and protection. Existing SessionEvent/Artifact invalidation paths remain authoritative for source lifecycle.
 
 No production schema or code change is approved by this inventory alone. It confirms that P7-C apply must remain blocked until the P7-D authority contract exists. The review found no justification to add a generic policy framework, reuse Artifact indexing policy, or trust caller-asserted completeness. P7-C remains ACTIVE; P7-D design work may proceed only as the prerequisite needed to unblock its apply boundary. No Provider call or PR merge was performed.
+
+
+## P7-D governance semantics proposal — 2026-12-24
+
+The source inventory is complete enough to define a minimal behavioral contract. This section records the implementation decision before any production schema is added.
+
+### 1. Protection is an explicit, version-scoped state
+
+- A pin/unpin action targets one exact `(workspace_id, derived_memory_id)`, not a content hash or a mutable "current memory" alias.
+- Pin and unpin are append-only, attributable actions. Current pin state is derived from the latest valid action for that exact target; missing or malformed history fails closed for consolidation.
+- A pinned record is ineligible for consolidation. Pinning is not a claim that its content is true; it only protects that version from automated consolidation.
+- Pin does not silently transfer to a successor. A successor is a new identity and requires an explicit pin if it should also be protected. This avoids surprising propagation across corrections or automated rewrites.
+- Supersession does not erase the historical pin record. A retracted or superseded record is already ineligible for consolidation for its lifecycle status; the old pin remains audit history but does not authorize or protect a different successor.
+- Explicit source erasure and workspace authorization always outrank pin state. Pin must never prevent a valid erasure request.
+
+### 2. Correction, clarification, and retraction are distinct append-only relations
+
+- A correction records that a specific prior memory or claim is being replaced because it was wrong or materially inaccurate. It must identify the exact prior target and the exact successor target, with an attributable actor, timestamp, reason, and supporting authoritative evidence where available.
+- A clarification narrows or qualifies a prior statement without asserting that the entire earlier statement was false. It must preserve the relation to the prior target; it must not silently rewrite the old record.
+- A retraction withdraws a prior memory/claim from current use without requiring a replacement. It is not equivalent to source erasure: the evidence archive remains governed by its own retention and erasure rules.
+- These actions do not mutate DerivedMemory rows. They append governance facts and, where a new derived interpretation is needed, append a successor through the existing lineage mechanism.
+- A correction/clarification is unresolved for consolidation purposes until its target relation is explicitly settled. A retracted target is not eligible regardless of whether a replacement exists.
+
+### 3. Conflict is a first-class relation between exact claims
+
+- A conflict identifies at least two exact workspace-scoped claim identities (memory ID + claim ID); record-level references are allowed only for legacy memories without claims.
+- Opening a conflict is an append-only, attributable event. It does not select a winner and does not change either claim's content.
+- A conflict remains unresolved until an explicit resolution event references that exact conflict identity. Similarity, revision order, source count, confidence score, or model output cannot resolve it implicitly.
+- Resolution must state its disposition (for example: one claim supersedes another, both are contextually qualified, or the conflict is withdrawn as invalid) and include an attributable actor, timestamp, rationale, and evidence references where applicable.
+- An automated Agent may prepare a resolution proposal, but it cannot make that proposal authoritative merely by writing a derived memory. The authority boundary must represent an explicit user-authorized action or a separately defined trusted policy action.
+- Reopening a previously resolved conflict creates a new append-only conflict episode linked to the earlier one; it does not rewrite the old resolution.
+
+### 4. Authority and transaction boundary
+
+- Governance records are workspace-scoped and append-only. Every action has a stable ID, action kind, target identity, actor/principal, timestamp, and typed payload; correction/conflict actions additionally retain their exact relation and evidence references.
+- The authoritative current state is reconstructed from validated governance records, not caller-provided booleans or ID sets. Invalid sequence, cross-workspace references, unknown action kinds, or missing required actor/target data fail closed.
+- The SQLite write API validates target existence and workspace ownership inside an immediate transaction. No governance action may refer to a target in another workspace.
+- Consolidation Apply reads the complete relevant governance history/state, source availability, and complete current lineage heads on the same SQLite connection and inside the same immediate transaction that appends the successor. It rejects either parent if pinned, subject to an unresolved correction/clarification, or involved in an unresolved conflict.
+- The pure candidate/proposal functions may continue accepting explicit snapshots for deterministic tests, but a persistence API must not accept caller assertions as its authority source.
+
+### 5. Minimal implementation shape and exclusions
+
+The preferred first implementation is one narrowly scoped append-only SQLite governance-event ledger with typed Go constructors/validators and transaction-bound readers. Separate tables or indexes should be added only where query correctness or bounded reads require them; do not introduce a generic policy engine or a new service.
+
+The ledger is not a replacement for immutable SessionEvent/Artifact evidence, DerivedMemory lineage, source retention, or source erasure. It must not store source content redundantly. Evidence references remain workspace-scoped and are revalidated against authoritative source storage when an operation requires live evidence.
+
+Out of scope: automatic conflict resolution, model-authorized pin/unpin, silent pin inheritance, automatic eviction, retrieval ranking changes, paid Provider calls, and generalized multi-tenant authorization redesign.
+
+This is the chosen behavioral contract for the next P7-D implementation slice. Before schema work, tests must cover pin lifecycle and erasure precedence, correction vs clarification vs retraction, exact claim-level conflict identity, explicit resolution/reopening, cross-workspace rejection, malformed history fail-closed behavior, and transaction races with consolidation Apply.
