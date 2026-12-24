@@ -1,7 +1,7 @@
 # P7 — Long-term Memory Governance Plan
 
 > Status: ACTIVE. Current subphase: P7-B (deterministic derived-memory lifecycle core), opened 2026-12-23.
-> Code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `e0cfa019536faa9d486ebd4f4aaf29884dff80a6`. Exact-head PR Standard CI `51463819353` passed all Go checks/race tests, Chromium browser E2E, six cross-builds, and merge-tree audit; exact-head PR Host Runtime `51463819383` passed Linux Bubblewrap and macOS Seatbelt. Push Standard CI `51463811474` passed; push Host Runtime `51463811595` passed Linux Bubblewrap with Seatbelt intentionally skipped by push-workflow design. The docs-head CI `51463857841` also passed. The current head validates optional `ObservedAt` values against authoritative SessionEvent `ts` and Artifact `captured_at` timestamps; mismatches are rejected and zero timestamps remain optional. P7-B remains ACTIVE pending exact-head validation of the lineage-head fix and completion of the bounded lifecycle review; green CI is evidence, not phase acceptance.
+> Code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `9b56d5ed16d87dbe75050c42bb3492d33ad08a9f`. Exact-head PR Standard CI `51463819353` passed all Go checks/race tests, Chromium browser E2E, six cross-builds, and merge-tree audit; exact-head PR Host Runtime `51463819383` passed Linux Bubblewrap and macOS Seatbelt. Push Standard CI `51463811474` passed; push Host Runtime `51463811595` passed Linux Bubblewrap with Seatbelt intentionally skipped by push-workflow design. The docs-head CI `51463857841` also passed. The current head validates optional `ObservedAt` values against authoritative SessionEvent `ts` and Artifact `captured_at` timestamps; mismatches are rejected and zero timestamps remain optional. P7-B remains ACTIVE pending exact-head validation of the lineage-head fix and completion of the bounded lifecycle review; green CI is evidence, not phase acceptance.
 > This plan governs the current single-user/workspace-scoped memory system. Multi-user tenancy remains P8.
 
 ## 1. Objective
@@ -116,9 +116,10 @@ The candidate fix on PR #126:
 - rejects appends that branch from an already-superseded parent;
 - requires a successor revision to equal the highest parent revision plus one;
 - validates persisted payload identity, workspace scope, and the complete record before using it to authorize a new lineage edge;
+- requires root records without parents to begin at revision 1;
 - adds `TestSaveDerivedMemoryExtendsOnlyCurrentLineageHeads` for accepted linear extension, rejected branching, rejected revision jumps, and no persistence after rejection.
 
-Code head: `b321ffe9c81d684db5044588f215c157cb545e20`. Exact-head Standard CI, host-runtime acceptance, and the updated documentation CI are pending. This is a targeted correctness fix, not a broader redesign. The bounded review remains open until exact-head checks complete and the remaining P7-B lifecycle paths are checked against the exit criteria.
+Code head: `b321ffe9c81d684db5044588f215c157cb545e20`. Exact-head Standard CI, host-runtime acceptance, and the updated documentation CI are pending. The wider P7-B review also identified and closed the root-revision gap; the new test rejects root revision 2 before any row is persisted. This is a targeted correctness fix, not a broader redesign. The bounded review remains open until exact-head checks complete and the remaining P7-B lifecycle paths are checked against the exit criteria.
 
 ### P7-C — Selective consolidation and compression
 
