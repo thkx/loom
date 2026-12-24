@@ -7,7 +7,6 @@ import (
 	"sort"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 )
 
 // ConsolidationCandidateLimits bound deterministic candidate generation. Overflow
@@ -127,23 +126,24 @@ func memoryLexicalFeatures(content string) map[string]struct{} {
 		}
 		token = token[:0]
 	}
-	for i, r := range runes {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '\'' {
-			token = append(token, r)
-			continue
-		}
-		flush()
-		// CJK text commonly has no whitespace. Use overlapping trigrams; for
-		// short runs, retain the whole two-rune run as a feature.
+	for i := 0; i < len(runes); {
+		r := runes[i]
 		if isCJK(r) {
+			flush()
 			end := i
 			for end < len(runes) && isCJK(runes[end]) { end++ }
 			run := runes[i:end]
 			if len(run) == 2 { features["c:"+string(run)] = struct{}{} }
 			for k := 0; k+3 <= len(run); k++ { features["c:"+string(run[k:k+3])] = struct{}{} }
-			i = end - 1
-			_ = i // loop index is advanced by the range loop; runes in the run are harmlessly revisited.
+			i = end
+			continue
 		}
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '\\'' {
+			token = append(token, r)
+		} else {
+			flush()
+		}
+		i++
 	}
 	flush()
 	return features
@@ -181,6 +181,3 @@ func uniqueSorted(values []string) []string {
 	return out
 }
 
-// Keep utf8 imported as an explicit guard against malformed text entering the
-// comparison pipeline; Go strings can contain arbitrary bytes.
-func validConsolidationText(content string) bool { return utf8.ValidString(content) }
