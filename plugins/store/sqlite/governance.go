@@ -398,16 +398,13 @@ func (s *Store) ApplyConsolidationProposal(
 		if err != nil {
 			return err
 		}
-		allMemories := make([]memory.DerivedMemory, 0, len(memoriesByID))
 		activeMemories := make([]memory.DerivedMemory, 0, len(memoriesByID))
 		superseded := make(map[string]struct{})
 		for _, item := range memoriesByID {
-			allMemories = append(allMemories, item)
 			for _, parentID := range item.SupersedesIDs {
 				superseded[parentID] = struct{}{}
 			}
 		}
-		sort.Slice(allMemories, func(i, j int) bool { return allMemories[i].ID < allMemories[j].ID })
 		currentHeads := make(map[string]struct{})
 		for _, item := range allMemories {
 			if item.Status == memory.DerivedMemoryActive {
