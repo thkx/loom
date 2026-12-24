@@ -124,7 +124,11 @@ func TestReduceGovernanceEventsRejectsInvalidHistory(t *testing.T) {
 		{"duplicate event ID", []GovernanceEvent{opened, opened}},
 		{"duplicate conflict ID", []GovernanceEvent{opened, func() GovernanceEvent { e := opened; e.ID = "e4"; return e }()}},
 		{"cross workspace ledger", []GovernanceEvent{opened, func() GovernanceEvent { e := resolved; e.WorkspaceID = "workspace-2"; return e }()}},
-		{"settle unknown relation", []GovernanceEvent{func() GovernanceEvent { e := governanceEvent("e5", GovernanceRelationResolved); e.RelatedEventID = "missing"; return e }()}},
+		{"settle unknown relation", []GovernanceEvent{func() GovernanceEvent {
+			e := governanceEvent("e5", GovernanceRelationResolved)
+			e.RelatedEventID = "missing"
+			return e
+		}()}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
