@@ -29,7 +29,7 @@ func TestDerivedMemoryPersistsAcrossReopenAndIsWorkspaceScoped(t *testing.T) {
 	item := memory.DerivedMemory{
 		ID: "memory-a", WorkspaceID: "workspace-a", Kind: memory.MemoryKindPreference,
 		Content: "Prefer concise implementation plans.", Sources: []memory.MemorySourceRef{source},
-		Claims: []memory.DerivedMemoryClaim{{ID: "claim-1", Text: "Prefer concise implementation plans.", Sources: []memory.MemorySourceRef{source}}},
+		Claims:   []memory.DerivedMemoryClaim{{ID: "claim-1", Text: "Prefer concise implementation plans.", Sources: []memory.MemorySourceRef{source}}},
 		Revision: 1, Status: memory.DerivedMemoryActive, CreatedAt: now, UpdatedAt: now,
 	}
 	if err := store.SaveDerivedMemory(ctx, item); err != nil {
