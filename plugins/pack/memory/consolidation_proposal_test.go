@@ -122,14 +122,13 @@ func TestValidateConsolidationProposalDoesNotMutateInputs(t *testing.T) {
 	}
 }
 
-
 func TestValidateConsolidationProposalRequiresCompleteClaimCoverage(t *testing.T) {
 	tests := []struct {
 		name   string
 		mutate func(*DerivedMemory)
 	}{
 		{
-			name: "missing claim",
+			name:   "missing claim",
 			mutate: func(proposal *DerivedMemory) { proposal.Claims = nil },
 		},
 		{
