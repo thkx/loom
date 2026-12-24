@@ -69,7 +69,11 @@ func PlanDerivedMemorySourceInvalidation(
 	}
 	for _, item := range memories {
 		for _, parentID := range item.SupersedesIDs {
-			if parent, exists := byID[parentID]; exists && parent.WorkspaceID != item.WorkspaceID {
+			parent, exists := byID[parentID]
+			if !exists {
+				return plan, fmt.Errorf("derived memory %q supersedes missing memory %q", item.ID, parentID)
+			}
+			if parent.WorkspaceID != item.WorkspaceID {
 				return plan, fmt.Errorf("derived memory %q supersedes memory %q from another workspace", item.ID, parentID)
 			}
 			children[parentID] = append(children[parentID], item.ID)
