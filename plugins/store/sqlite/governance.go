@@ -424,7 +424,7 @@ func (s *Store) ApplyConsolidationProposal(
 			}
 		}
 		currentHeads := make(map[string]struct{})
-		for _, item := range allMemories {
+		for _, item := range memoriesByID {
 			if item.Status == memory.DerivedMemoryActive {
 				if _, old := superseded[item.ID]; !old {
 					currentHeads[item.ID] = struct{}{}
