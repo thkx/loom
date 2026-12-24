@@ -331,6 +331,10 @@ func TestSaveDerivedMemoryExtendsOnlyCurrentLineageHeads(t *testing.T) {
 		}
 	}
 
+	if err := store.SaveDerivedMemory(ctx, record("memory-root-invalid", 2)); err == nil ||
+		!strings.Contains(err.Error(), "root derived memory revision must be 1") {
+		t.Fatalf("expected invalid root revision rejection, got %v", err)
+	}
 	if err := store.SaveDerivedMemory(ctx, record("memory-v1", 1)); err != nil {
 		t.Fatalf("save initial memory: %v", err)
 	}
