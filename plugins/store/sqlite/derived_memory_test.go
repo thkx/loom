@@ -139,6 +139,21 @@ func TestDerivedMemoryInvalidationIsAtomicAndAppendOnly(t *testing.T) {
 	if len(got) != 0 {
 		t.Fatalf("erased source content remains in derived memory: %+v", got)
 	}
+	// Erasure removes derived content, but the identity of every appended
+	// successor remains reserved so stale governance references cannot attach
+	// to a newly-created record with the same ID.
+	if len(plan.Successors) != 1 {
+		t.Fatalf("expected one invalidation successor for reservation check: %+v", plan.Successors)
+	}
+	reused := plan.Successors[0]
+	reused.SupersedesIDs = nil
+	reused.Revision = 1
+	reused.CreatedAt = now.Add(2 * time.Minute)
+	reused.UpdatedAt = reused.CreatedAt
+	if err := store.SaveDerivedMemory(ctx, reused); err == nil ||
+		!strings.Contains(err.Error(), "already used") {
+		t.Fatalf("erased invalidation successor ID must remain reserved, got %v", err)
+	}
 }
 
 func TestDerivedMemorySourceObservedAtMustMatchAuthoritativeTimestamp(t *testing.T) {
