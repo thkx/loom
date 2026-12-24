@@ -4209,3 +4209,10 @@ P7-C remains ACTIVE. The candidate nomination, eligibility, proposal, and claim-
 The P7-D source inventory is recorded in `docs/P7_MEMORY_GOVERNANCE_PLAN.md`. Current code has append-only derived-memory lineage and source invalidation, but no authoritative durable records for user pin/protection, correction type/actor/reason, or unresolved conflict state. Consolidation eligibility receives these as caller-supplied sets plus a completeness boolean; Artifact indexing opt-in is a separate policy and is not a substitute.
 
 Decision: keep P7-C proposal validation pure and do not add a caller-authorized transactional apply path yet. P7-D must first define minimal, attributable, append-only protection/correction/conflict semantics; then SQLite can provide authoritative reads/writes and the apply path can re-check policy, source availability, and current lineage heads inside one immediate transaction. No speculative policy framework or retrieval-ranking change is justified. P7-C remains ACTIVE; P7-D prerequisite design is now underway. PR #126 and PR #112 remain Draft/Open/unmerged; `main` is unchanged.
+
+
+### P7-D governance semantics contract — 2026-12-24
+
+The P7-D source inventory is followed by a defined behavioral contract in `docs/P7_MEMORY_GOVERNANCE_PLAN.md`: version-scoped append-only pin/unpin; distinct correction, clarification, and retraction relations; exact claim-level conflict episodes with explicit attributable resolution/reopening; and a workspace-scoped authority ledger. Consolidation Apply must read validated governance state, source availability, and complete current lineage heads inside the same SQLite immediate transaction that appends its successor. Caller-supplied completeness booleans/ID sets remain non-authoritative.
+
+This is a behavioral contract, not a production schema implementation. Next gate: implement typed event validation and lifecycle tests first, then the minimal SQLite append-only ledger and transaction-bound readers. P7-C remains ACTIVE until transactional Apply is implemented and verified. No Provider call, PR merge, or main-branch change.
