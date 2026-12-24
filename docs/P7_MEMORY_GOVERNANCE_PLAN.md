@@ -486,3 +486,16 @@ Exact-head validation status:
 - PR Host Runtime: Linux Bubblewrap passed; macOS Seatbelt remains queued.
 
 P7-C remains ACTIVE and these changes are not accepted until exact-head PR Standard CI and PR Host Runtime checks finish. Next engineering gate: design and implement a minimal SQLite append-only apply path that performs the full authoritative revalidation inside the same immediate transaction as persistence. The protection/pin and unresolved correction/conflict state must be read from authoritative storage, not asserted by a caller-supplied completeness boolean. Do not introduce paid Provider calls, automatic eviction, retrieval ranking changes, or a new storage subsystem as part of this slice.
+
+## P7-C transactional apply boundary review — 2026-12-24
+
+A source-level review of the current SQLite persistence boundary found that the planned apply operation cannot yet perform every required authoritative check without inventing a new policy store:
+
+- `SaveDerivedMemory` already uses an SQLite immediate transaction and rechecks source existence, source workspace ownership, source timestamps when supplied, parent existence, current lineage-head status, and revision/chronology before appending.
+- The current `derived_memories` table stores immutable memory payloads and indexed lifecycle metadata. It does not persist authoritative pin/protection state or unresolved correction/conflict state.
+- `ConsolidationEligibilityContext` currently receives `PolicySnapshotComplete`, `ProtectedMemoryIDs`, and `UnresolvedMemoryIDs` from its caller. The boolean is an assertion, not evidence that those sets are complete or authoritative.
+- Reconstructing current heads from the complete workspace lineage and rechecking source rows can be done transactionally with the existing storage model. Pin and unresolved correction/conflict checks cannot be independently re-established from current authoritative storage.
+
+**Decision:** do not add an apply API that treats caller-supplied policy completeness as authority, and do not introduce a speculative policy schema solely to unblock P7-C. Keep proposal validation pure and fail-closed. The transactionally persisted apply step is gated on P7-D defining authoritative correction/conflict and protection semantics and their storage/read boundary; then revalidate those states, current heads, and sources inside the same immediate transaction that appends the successor. This is a sequencing dependency, not a reason to broaden P7-C with an incomplete policy subsystem.
+
+This review does not change the no-paid-Provider, no-automatic-eviction, and no-retrieval-ranking-change constraints.
