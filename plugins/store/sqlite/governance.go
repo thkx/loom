@@ -29,6 +29,16 @@ func ensureMemoryGovernanceSchema(db *sql.DB) error {
 			SELECT RAISE(ABORT, 'memory governance events are append-only');
 		END;
 	`)
+	if err != nil {
+		return err
+	}
+	// Backfill identity reservations from immutable governance references.
+	_, err = db.Exec(`INSERT OR IGNORE INTO derived_memory_id_reservations(workspace_id,memory_id)
+		SELECT workspace_id,memory_id FROM (
+			SELECT workspace_id,json_extract(payload,'$.TargetMemoryID') AS memory_id FROM memory_governance_events
+			UNION ALL
+			SELECT workspace_id,json_extract(payload,'$.RelatedMemoryID') AS memory_id FROM memory_governance_events
+		) WHERE memory_id IS NOT NULL AND trim(memory_id)!=''`)
 	return err
 }
 
