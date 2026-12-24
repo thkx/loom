@@ -147,3 +147,27 @@ func TestPlanDerivedMemorySourceInvalidationRejectsSupersessionCycle(t *testing.
 		t.Fatal("cyclic supersession graph unexpectedly succeeded")
 	}
 }
+
+func TestPlanDerivedMemorySourceInvalidationRejectsDanglingSupersessionParent(t *testing.T) {
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	child := validDerivedMemory("memory-child", "Copied content", "event-child", now)
+	child.SupersedesIDs = []string{"missing-parent"}
+
+	for _, mode := range []SourceInvalidationMode{SourceInvalidationUnavailable, SourceInvalidationErase} {
+		t.Run(string(mode), func(t *testing.T) {
+			at := time.Time{}
+			if mode == SourceInvalidationUnavailable {
+				at = now.Add(time.Minute)
+			}
+			_, err := PlanDerivedMemorySourceInvalidation(
+				[]DerivedMemory{child},
+				[]MemorySourceRef{{WorkspaceID: "workspace-a", Kind: MemorySourceSessionEvent, ID: "event-child"}},
+				mode,
+				at,
+			)
+			if err == nil {
+				t.Fatal("dangling supersession parent unexpectedly accepted")
+			}
+		})
+	}
+}
