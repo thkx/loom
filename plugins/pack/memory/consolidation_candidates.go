@@ -6,9 +6,9 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
-	"time"
 )
 
 // ConsolidationCandidateLimits bound deterministic candidate generation. Overflow
@@ -27,10 +27,10 @@ func DefaultConsolidationCandidateLimits() ConsolidationCandidateLimits {
 // overlap; ProtectedLiterals expose details a later proposal must preserve.
 // Neither field authorizes a merge or deletion.
 type ConsolidationCandidate struct {
-	LeftID           string
-	RightID          string
-	ExactContentMatch   bool
-	SharedFeatures   []string
+	LeftID            string
+	RightID           string
+	ExactContentMatch bool
+	SharedFeatures    []string
 	ProtectedLiterals []string
 }
 
