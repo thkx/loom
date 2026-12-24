@@ -188,3 +188,25 @@ func TestGenerateConsolidationCandidatesBoundsProvenanceBytes(t *testing.T) {
 		t.Fatal("oversized provenance unexpectedly accepted")
 	}
 }
+
+func TestGenerateConsolidationCandidatesNormalizesUnicodeForFeatures(t *testing.T) {
+	pairs := [][]DerivedMemory{
+		{
+			candidateMemory("memory-a", "Straße   memory policy"),
+			candidateMemory("memory-b", "STRASSE memory policy"),
+		},
+		{
+			candidateMemory("memory-c", "ＡＩ　memory policy"),
+			candidateMemory("memory-d", "AI memory policy"),
+		},
+	}
+	for _, memories := range pairs {
+		got, err := GenerateConsolidationCandidates(memories, DefaultConsolidationCandidateLimits())
+		if err != nil {
+			t.Fatalf("GenerateConsolidationCandidates: %v", err)
+		}
+		if len(got) != 1 || len(got[0].SharedFeatures) < 2 {
+			t.Errorf("expected normalized lexical candidate, got %+v", got)
+		}
+	}
+}
