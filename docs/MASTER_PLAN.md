@@ -4153,3 +4153,20 @@ Next: complete exact-head validation; then bounded false-positive/false-negative
 PR #126 adds a provider-independent, pure consolidation proposal validator. It re-screens eligibility, enforces a new append-only successor with exactly two reviewed parents and the next revision, preserves the exact source-reference union/timestamps, and rejects dropped protected literals in proposed content. No model call or persistence occurs.
 
 Current code head: `5eb0915c9af481c2a28f40fd8cbf1c79bde3db4f`. Exact-head CI and host-runtime checks are pending. The append-only apply stage must re-check current lineage heads and authoritative policy/source state transactionally to prevent stale-proposal races.
+
+## Post-P7 Runtime interaction and context review candidates — 2026-12-24
+
+The following items were raised during architecture discussion and are **review candidates only**, not accepted implementation requirements or a commitment to add new modules. They must not expand or interrupt P7-C. After P7 is complete, inspect the actual code, tests, runtime boundaries, and existing partial implementations; then decide whether each item is missing, incomplete, already adequate, or unnecessary.
+
+Review candidates:
+
+- **Minimum multi-turn conversation:** user messages and assistant responses remain correctly associated across turns; history is loaded in the right order and scope; tool calls and tool results remain linked to the originating turn; the next turn can continue from durable evidence rather than relying on implicit model recall.
+- **Session / conversation lifecycle control:** create, pause, resume, and end sessions; define valid lifecycle transitions and persistence/recovery behavior.
+- **In-flight interaction and interruption:** distinguish appending new instructions while work is running, interrupting current generation, and cancelling execution. Review semantics, race handling, and safe side-effect boundaries rather than treating these as one generic cancel operation.
+- **Streaming output:** verify the complete Provider → Runtime → transport/UI path, including partial text, tool-call deltas, errors, cancellation, and final response persistence. Existing stream interfaces or provider-specific support must not be mistaken for end-to-end streaming.
+- **Context management / compaction:** context construction and selection, token budgeting, trimming, hierarchical compaction, preservation of task goals/constraints/decisions/pending work, and recovery from original durable evidence. Keep this distinct from long-term Memory Governance.
+- **Cross-module boundaries and observability:** review responsibilities and interactions among Session/Conversation, Turn/Runtime execution, Context Builder/Manager, Memory Governance, EventLog, Artifact, and UI; verify ordering, provenance, recoverability, and context-quality observability.
+
+Review classification for every item: implemented and adequately verified; partially implemented; interface/configuration only; absent; or not justified by current product requirements. Record concrete code paths, tests, and evidence. Fix correctness, security, data-integrity, and downstream-blocking gaps; make bounded improvements where value is clear; defer speculative abstractions or items requiring later real usage.
+
+**Decision status:** no implementation decision has been made. User explicitly requested that these topics be recorded for consideration after P7 completion, with implementation determined only after evidence-based review. Current P7-C scope and priority remain unchanged.
