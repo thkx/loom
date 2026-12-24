@@ -16,11 +16,11 @@ import (
 // scan for a complete workspace review.
 type ConsolidationCandidateLimits struct {
 	MaxRecords       int
-	MaxContentBytes  int
+	MaxInputBytes  int
 }
 
 func DefaultConsolidationCandidateLimits() ConsolidationCandidateLimits {
-	return ConsolidationCandidateLimits{MaxRecords: 64, MaxContentBytes: 64 * 1024}
+	return ConsolidationCandidateLimits{MaxRecords: 64, MaxInputBytes: 64 * 1024}
 }
 
 // ConsolidationCandidate is a review hint only. SharedFeatures explain lexical
@@ -55,7 +55,7 @@ var (
 // one workspace. It does not normalize stored content, mutate records, infer
 // semantic equivalence, or apply consolidation.
 func GenerateConsolidationCandidates(memories []DerivedMemory, limits ConsolidationCandidateLimits) ([]ConsolidationCandidate, error) {
-	if limits.MaxRecords <= 0 || limits.MaxContentBytes <= 0 {
+	if limits.MaxRecords <= 0 || limits.MaxInputBytes <= 0 {
 		return nil, fmt.Errorf("%w: positive record and byte limits are required", errInvalidCandidateInput)
 	}
 	if len(memories) > limits.MaxRecords {
@@ -84,12 +84,19 @@ func GenerateConsolidationCandidates(memories []DerivedMemory, limits Consolidat
 		if _, ok := seen[item.ID]; ok { return nil, fmt.Errorf("%w: duplicate memory ID %q", errInvalidCandidateInput, item.ID) }
 		seen[item.ID] = struct{}{}
 		totalBytes += len(item.Content)
-		if totalBytes > limits.MaxContentBytes {
-			return nil, fmt.Errorf("%w: content byte limit exceeded (%d > %d)", errInvalidCandidateInput, totalBytes, limits.MaxContentBytes)
+		if totalBytes > limits.MaxInputBytes {
+			return nil, fmt.Errorf("%w: content byte limit exceeded (%d > %d)", errInvalidCandidateInput, totalBytes, limits.MaxInputBytes)
 		}
 		features[i] = memoryLexicalFeatures(item.Content)
 		protected[i] = memoryProtectedLiterals(item.Content)
 		for _, source := range item.Sources {
+			totalBytes += len(source.WorkspaceID) + len(string(source.Kind)) + len(source.ID)
+			if !source.ObservedAt.IsZero() {
+				totalBytes += len(source.ObservedAt.UTC().Format(time.RFC3339Nano))
+			}
+			if totalBytes > limits.MaxInputBytes {
+				return nil, fmt.Errorf("%w: input byte limit exceeded (%d > %d)", errInvalidCandidateInput, totalBytes, limits.MaxInputBytes)
+			}
 			protected[i] = append(protected[i], "source:"+source.WorkspaceID+":"+string(source.Kind)+":"+source.ID)
 			if !source.ObservedAt.IsZero() {
 				protected[i] = append(protected[i], "observed_at:"+source.ObservedAt.UTC().Format(time.RFC3339Nano))
