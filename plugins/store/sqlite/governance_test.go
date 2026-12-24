@@ -246,3 +246,173 @@ func TestSourceErasureOverridesPinnedGovernanceAndWorkspacePurgeClearsLedger(t *
 		t.Fatalf("workspace purge left governance events: %+v", events)
 	}
 }
+
+
+func TestErasedDerivedMemoryIdentityCannotBeReused(t *testing.T) {
+	store := openArtifactTestStore(t)
+	defer store.Close()
+	ctx := context.Background()
+	now := time.Now().UTC()
+	workspaceID := "workspace-id-reservation"
+	if _, err := store.CaptureArtifact(ctx, ArtifactCapture{
+		WorkspaceID: workspaceID, RefID: "artifact-original", SourcePath: "out/original.txt",
+		FileName: "original.txt", CapturedAt: now, Reader: strings.NewReader("original identity source"), MaxBytes: 1024,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	originalSource := memory.MemorySourceRef{
+		WorkspaceID: workspaceID, Kind: memory.MemorySourceArtifact,
+		ID: "artifact-original", ObservedAt: now,
+	}
+	original := memory.DerivedMemory{
+		ID: "stable-memory-id", WorkspaceID: workspaceID, Kind: memory.MemoryKindFact,
+		Content: "original identity source", Sources: []memory.MemorySourceRef{originalSource},
+		Revision: 1, Status: memory.DerivedMemoryActive, CreatedAt: now, UpdatedAt: now,
+	}
+	if err := store.SaveDerivedMemory(ctx, original); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AppendGovernanceEvent(ctx, memory.GovernanceEvent{
+		ID: "pin-stable-id", WorkspaceID: workspaceID, Kind: memory.GovernancePin,
+		Actor: "local-operator", At: now, Reason: "protect original identity",
+		TargetMemoryID: original.ID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	deleted, err := store.DeleteArtifactRef(ctx, workspaceID, "artifact-original")
+	if err != nil || !deleted {
+		t.Fatalf("erase original source: deleted=%v err=%v", deleted, err)
+	}
+	if _, err := store.CaptureArtifact(ctx, ArtifactCapture{
+		WorkspaceID: workspaceID, RefID: "artifact-replacement", SourcePath: "out/replacement.txt",
+		FileName: "replacement.txt", CapturedAt: now.Add(time.Minute),
+		Reader: strings.NewReader("replacement source"), MaxBytes: 1024,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	replacement := original
+	replacement.Content = "replacement source"
+	replacement.Sources = []memory.MemorySourceRef{{
+		WorkspaceID: workspaceID, Kind: memory.MemorySourceArtifact,
+		ID: "artifact-replacement", ObservedAt: now.Add(time.Minute),
+	}}
+	replacement.CreatedAt = now.Add(time.Minute)
+	replacement.UpdatedAt = now.Add(time.Minute)
+	if err := store.SaveDerivedMemory(ctx, replacement); err == nil ||
+		!strings.Contains(err.Error(), "already used") {
+		t.Fatalf("erased memory ID must remain reserved while governance history exists, got %v", err)
+	}
+	preview, err := store.PreviewWorkspacePurge(ctx, workspaceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preview.Counts.MemoryIDReservations != 1 {
+		t.Fatalf("memory identity reservation preview count = %d, want 1", preview.Counts.MemoryIDReservations)
+	}
+	counts, err := store.ApplyWorkspacePurge(ctx, workspaceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counts.MemoryIDReservations != 1 {
+		t.Fatalf("purged memory identity reservation count = %d, want 1", counts.MemoryIDReservations)
+	}
+}
+
+func TestApplyConsolidationProposalUsesTransactionalGovernanceAndSources(t *testing.T) {
+	store := openArtifactTestStore(t)
+	defer store.Close()
+	ctx := context.Background()
+	now := time.Now().UTC()
+	workspaceID := "workspace-apply-consolidation"
+	if err := store.JobStart("job-apply-consolidation", "task", workspaceID, "/workspace/apply"); err != nil {
+		t.Fatal(err)
+	}
+	sourceAAt := now
+	sourceBAt := now.Add(time.Second)
+	for i, item := range []struct {
+		id string
+		at time.Time
+	}{
+		{id: "source-a", at: sourceAAt},
+		{id: "source-b", at: sourceBAt},
+	} {
+		if err := store.AppendEvent(eventlog.Row{
+			ID: item.id, SessionID: "job-apply-consolidation:session", Seq: int64(i),
+			Kind: "user", Time: item.at, Payload: `{"text":"Prefer deterministic bounded implementation."}`,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sourceA := memory.MemorySourceRef{WorkspaceID: workspaceID, Kind: memory.MemorySourceSessionEvent, ID: "source-a", ObservedAt: sourceAAt}
+	sourceB := memory.MemorySourceRef{WorkspaceID: workspaceID, Kind: memory.MemorySourceSessionEvent, ID: "source-b", ObservedAt: sourceBAt}
+	content := "Prefer deterministic bounded implementation."
+	for _, item := range []struct {
+		id string
+		source memory.MemorySourceRef
+	}{
+		{id: "memory-a", source: sourceA},
+		{id: "memory-b", source: sourceB},
+	} {
+		if err := store.SaveDerivedMemory(ctx, memory.DerivedMemory{
+			ID: item.id, WorkspaceID: workspaceID, Kind: memory.MemoryKindPreference,
+			Content: content, Sources: []memory.MemorySourceRef{item.source},
+			Revision: 1, Status: memory.DerivedMemoryActive, CreatedAt: now, UpdatedAt: now,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	memories, err := store.LoadDerivedMemories(ctx, workspaceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidates, err := memory.GenerateConsolidationCandidates(memories, memory.DefaultConsolidationCandidateLimits())
+	if err != nil || len(candidates) != 1 {
+		t.Fatalf("generate candidate: candidates=%+v err=%v", candidates, err)
+	}
+	candidate := candidates[0]
+	if err := store.AppendGovernanceEvent(ctx, memory.GovernanceEvent{
+		ID: "pin-before-apply", WorkspaceID: workspaceID, Kind: memory.GovernancePin,
+		Actor: "local-operator", At: now.Add(2*time.Second), Reason: "hold during review",
+		TargetMemoryID: "memory-a",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	proposal := memory.DerivedMemory{
+		ID: "memory-consolidated", WorkspaceID: workspaceID, Kind: memory.MemoryKindPreference,
+		Content: content, Sources: []memory.MemorySourceRef{sourceA, sourceB},
+		Claims: []memory.DerivedMemoryClaim{
+			{ID: "claim-a", Text: content, Sources: []memory.MemorySourceRef{sourceA}},
+			{ID: "claim-b", Text: content, Sources: []memory.MemorySourceRef{sourceB}},
+		},
+		SupersedesIDs: []string{"memory-a", "memory-b"},
+		Revision: 2, Status: memory.DerivedMemoryActive,
+		CreatedAt: now.Add(3*time.Second), UpdatedAt: now.Add(3*time.Second),
+	}
+	if err := store.ApplyConsolidationProposal(ctx, candidate, proposal); err == nil ||
+		!strings.Contains(err.Error(), "governance-blocked") {
+		t.Fatalf("pinned input must block transactional apply, got %v", err)
+	}
+	if err := store.AppendGovernanceEvent(ctx, memory.GovernanceEvent{
+		ID: "unpin-before-apply", WorkspaceID: workspaceID, Kind: memory.GovernanceUnpin,
+		Actor: "local-operator", At: now.Add(4*time.Second), Reason: "review completed",
+		TargetMemoryID: "memory-a",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ApplyConsolidationProposal(ctx, candidate, proposal); err != nil {
+		t.Fatalf("apply after explicit unpin: %v", err)
+	}
+	got, err := store.LoadDerivedMemories(ctx, workspaceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("expected two immutable inputs and one successor, got %d records", len(got))
+	}
+	if got[2].ID != "memory-consolidated" {
+		t.Fatalf("unexpected appended successor: %+v", got)
+	}
+	if err := store.ApplyConsolidationProposal(ctx, candidate, proposal); err == nil {
+		t.Fatal("stale input heads and already-reserved proposal ID must not apply twice")
+	}
+}
