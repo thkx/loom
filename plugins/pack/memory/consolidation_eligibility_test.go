@@ -15,6 +15,7 @@ func eligibilityFixture(t *testing.T) ([]DerivedMemory, []ConsolidationCandidate
 		t.Fatalf("GenerateConsolidationCandidates: %v", err)
 	}
 	policy := ConsolidationEligibilityContext{
+		Limits: DefaultConsolidationCandidateLimits(),
 		PolicySnapshotComplete: true,
 		CurrentHeadIDs: map[string]struct{}{
 			left.ID: {}, right.ID: {},
