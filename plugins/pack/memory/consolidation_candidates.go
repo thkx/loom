@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // ConsolidationCandidateLimits bound deterministic candidate generation. Overflow
@@ -70,12 +71,16 @@ func GenerateConsolidationCandidates(memories []DerivedMemory, limits Consolidat
 
 	workspace := memories[0].WorkspaceID
 	seen := make(map[string]struct{}, len(memories))
+	superseded := make(map[string]struct{})
 	totalBytes := 0
 	features := make([]map[string]struct{}, len(memories))
 	protected := make([][]string, len(memories))
 	for i, item := range memories {
 		if err := item.Validate(); err != nil {
 			return nil, fmt.Errorf("%w: memory %q: %v", errInvalidCandidateInput, item.ID, err)
+		}
+		if !utf8.ValidString(item.Content) {
+			return nil, fmt.Errorf("%w: memory %q content is not valid UTF-8", errInvalidCandidateInput, item.ID)
 		}
 		if item.WorkspaceID != workspace || item.Status != DerivedMemoryActive {
 			return nil, fmt.Errorf("%w: inputs must be active records from one workspace", errInvalidCandidateInput)
@@ -88,12 +93,17 @@ func GenerateConsolidationCandidates(memories []DerivedMemory, limits Consolidat
 		}
 		features[i] = memoryLexicalFeatures(item.Content)
 		protected[i] = memoryProtectedLiterals(item.Content)
+		for _, parentID := range item.SupersedesIDs {
+			superseded[parentID] = struct{}{}
+		}
 	}
 
 	candidates := make([]ConsolidationCandidate, 0)
 	for i := 0; i < len(memories); i++ {
 		for j := i + 1; j < len(memories); j++ {
 			left, right := memories[i], memories[j]
+			if _, old := superseded[left.ID]; old { continue }
+			if _, old := superseded[right.ID]; old { continue }
 			if left.Kind != right.Kind { continue }
 			exact := left.Content == right.Content
 			shared := intersectSortedFeatures(features[i], features[j])
