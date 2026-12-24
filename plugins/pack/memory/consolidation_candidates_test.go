@@ -17,7 +17,9 @@ func TestGenerateConsolidationCandidatesUsesBoundedLexicalEvidence(t *testing.T)
 		candidateMemory("memory-a", "SQLite local storage should use reversible migration policy."),
 	}
 	got, err := GenerateConsolidationCandidates(memories, DefaultConsolidationCandidateLimits())
-	if err != nil { t.Fatalf("GenerateConsolidationCandidates: %v", err) }
+	if err != nil {
+		t.Fatalf("GenerateConsolidationCandidates: %v", err)
+	}
 	if len(got) != 1 { t.Fatalf("candidate count = %d, want 1", len(got)) }
 	if got[0].LeftID != "memory-a" || got[0].RightID != "memory-b" {
 		t.Fatalf("candidate IDs are not stable: %+v", got[0])
@@ -33,7 +35,9 @@ func TestGenerateConsolidationCandidatesHandlesCJKWithoutWhitespace(t *testing.T
 		candidateMemory("memory-b", "选择性压缩长期记忆，同时保留来源证据"),
 	}
 	got, err := GenerateConsolidationCandidates(memories, DefaultConsolidationCandidateLimits())
-	if err != nil { t.Fatalf("GenerateConsolidationCandidates: %v", err) }
+	if err != nil {
+		t.Fatalf("GenerateConsolidationCandidates: %v", err)
+	}
 	if len(got) != 1 || len(got[0].SharedFeatures) < 2 {
 		t.Fatalf("expected CJK lexical candidate with shared trigrams, got %+v", got)
 	}
@@ -58,7 +62,12 @@ func TestGenerateConsolidationCandidatesExposesProtectedLiterals(t *testing.T) {
 	if err != nil { t.Fatalf("GenerateConsolidationCandidates: %v", err) }
 	for _, want := range []string{"#126", "31cd01107687431ec9faf16b415bc1463fd31404", "60000", "https://example.invalid/a?x=1", "not"} {
 		found := false
-		for _, literal := range got[0].ProtectedLiterals { if literal == want { found = true; break } }
+		for _, literal := range got[0].ProtectedLiterals {
+			if literal == want {
+				found = true
+				break
+			}
+		}
 		if !found { t.Errorf("protected literal %q missing from %v", want, got[0].ProtectedLiterals) }
 	}
 }
@@ -71,16 +80,20 @@ func TestGenerateConsolidationCandidatesRejectsInvalidOrUnboundedInput(t *testin
 		items []DerivedMemory
 		limits ConsolidationCandidateLimits
 	}{
-		{name: "cross workspace", items: []DerivedMemory{base, func() DerivedMemory { m := other; m.WorkspaceID = "workspace-b"; m.Sources[0].WorkspaceID = "workspace-b"; return m }(),}, limits: DefaultConsolidationCandidateLimits},
+		{name: "cross workspace", items: []DerivedMemory{base, func() DerivedMemory { m := other; m.WorkspaceID = "workspace-b"; m.Sources[0].WorkspaceID = "workspace-b"; return m }(),}, limits: DefaultConsolidationCandidateLimits()},
 		{name: "non active", items: []DerivedMemory{base, func() DerivedMemory { m := other; m.Status = DerivedMemoryProvenanceIncomplete; return m }()}, limits: DefaultConsolidationCandidateLimits},
 		{name: "missing provenance", items: []DerivedMemory{base, func() DerivedMemory { m := other; m.Sources = nil; return m }()}, limits: DefaultConsolidationCandidateLimits},
 		{name: "record overflow", items: []DerivedMemory{base, other, candidateMemory("memory-c", "another statement")}, limits: ConsolidationCandidateLimits{MaxRecords: 2, MaxInputBytes: 1024}},
 		{name: "byte overflow", items: []DerivedMemory{base, other}, limits: ConsolidationCandidateLimits{MaxRecords: 2, MaxInputBytes: 10}},
 		{name: "invalid limits", items: []DerivedMemory{base, other}, limits: ConsolidationCandidateLimits{}},
 	}
-	for _, tt := range tests { t.Run(tt.name, func(t *testing.T) {
-		if _, err := GenerateConsolidationCandidates(tt.items, tt.limits); err == nil { t.Fatal("invalid input unexpectedly accepted") }
-	}) }
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+		if _, err := GenerateConsolidationCandidates(tt.items, tt.limits); err == nil {
+				t.Fatal("invalid input unexpectedly accepted")
+			}
+		})
+	}
 }
 
 func TestGenerateConsolidationCandidatesDoesNotMutateInputsAndIsDeterministic(t *testing.T) {
@@ -91,7 +104,9 @@ func TestGenerateConsolidationCandidatesDoesNotMutateInputsAndIsDeterministic(t 
 	}
 	before := append([]DerivedMemory(nil), memories...)
 	first, err := GenerateConsolidationCandidates(memories, DefaultConsolidationCandidateLimits())
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	second, err := GenerateConsolidationCandidates(memories, DefaultConsolidationCandidateLimits())
 	if err != nil { t.Fatal(err) }
 	if !reflect.DeepEqual(first, second) { t.Fatalf("candidate ordering changed: %#v vs %#v", first, second) }
