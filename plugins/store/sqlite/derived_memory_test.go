@@ -423,7 +423,6 @@ func TestDerivedMemoryRejectsPersistedProjectionMismatch(t *testing.T) {
 	}
 }
 
-
 func TestSaveDerivedMemorySupportsConsistentMultiParentMerge(t *testing.T) {
 	ctx := context.Background()
 	store, err := Open(filepath.Join(t.TempDir(), "derived-memory-multi-parent.db"))
