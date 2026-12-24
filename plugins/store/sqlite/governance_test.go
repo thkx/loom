@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -426,5 +427,34 @@ func TestApplyConsolidationProposalUsesTransactionalGovernanceAndSources(t *test
 	}
 	if err := store.ApplyConsolidationProposal(ctx, candidate, proposal); err == nil {
 		t.Fatal("stale input heads and already-reserved proposal ID must not apply twice")
+	}
+}
+
+
+func TestConsolidationDuplicateSourceTimestampCannotBypassAuthorityCheck(t *testing.T) {
+	store := openArtifactTestStore(t)
+	defer store.Close()
+	ctx := context.Background()
+	workspaceID := "workspace-duplicate-source-time"
+	if err := store.JobStart("job-duplicate-source-time", "task", workspaceID, "/workspace/duplicate-time"); err != nil {
+		t.Fatal(err)
+	}
+	observedAt := time.Date(2026, 12, 24, 11, 0, 0, 0, time.UTC)
+	if err := store.AppendEvent(eventlog.Row{
+		ID: "event-duplicate-source-time", SessionID: "job-duplicate-source-time:session",
+		Seq: 0, Kind: "user", Time: observedAt, Payload: `{"text":"same source"}`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	sources := []memory.MemorySourceRef{
+		{WorkspaceID: workspaceID, Kind: memory.MemorySourceSessionEvent, ID: "event-duplicate-source-time"},
+		{WorkspaceID: workspaceID, Kind: memory.MemorySourceSessionEvent, ID: "event-duplicate-source-time", ObservedAt: observedAt.Add(time.Minute)},
+	}
+	err := withImmediateConnTx(ctx, store.DB, func(conn *sql.Conn) error {
+		_, err := loadAvailableMemorySourcesConn(ctx, conn, workspaceID, sources)
+		return err
+	})
+	if err == nil || !strings.Contains(err.Error(), "timestamp differs from authoritative evidence") {
+		t.Fatalf("duplicate source with forged timestamp must be rejected, got %v", err)
 	}
 }
