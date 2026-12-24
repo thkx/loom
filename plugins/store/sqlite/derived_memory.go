@@ -12,6 +12,25 @@ import (
 	"github.com/thkx/loom/plugins/pack/memory"
 )
 
+func validatePersistedDerivedMemoryProjection(
+	item memory.DerivedMemory,
+	storedWorkspaceID, storedID, storedKind, storedStatus string,
+	storedRevision int,
+	storedCreatedAt, storedUpdatedAt int64,
+) error {
+	if err := item.Validate(); err != nil {
+		return err
+	}
+	if item.WorkspaceID != storedWorkspaceID || item.ID != storedID ||
+		string(item.Kind) != storedKind || string(item.Status) != storedStatus ||
+		item.Revision != storedRevision ||
+		item.CreatedAt.UTC().UnixMilli() != storedCreatedAt ||
+		item.UpdatedAt.UTC().UnixMilli() != storedUpdatedAt {
+		return fmt.Errorf("derived memory %q payload does not match its persisted identity or indexed metadata", storedID)
+	}
+	return nil
+}
+
 func ensureDerivedMemorySchema(db *sql.DB) error {
 	_, err := db.Exec(`
 		CREATE TABLE IF NOT EXISTS derived_memories (
@@ -95,15 +114,19 @@ func (s *Store) SaveDerivedMemory(ctx context.Context, item memory.DerivedMemory
 			// Supersession is a single append-only lineage, not a mutable status
 			// flag. A new revision may only extend current heads; otherwise an
 			// older parent could acquire multiple competing successors.
-			rows, err := conn.QueryContext(ctx, "SELECT id, payload FROM derived_memories WHERE workspace_id=?", item.WorkspaceID)
+			rows, err := conn.QueryContext(ctx, `SELECT workspace_id,id,kind,status,revision,created_at,updated_at,payload
+				FROM derived_memories WHERE workspace_id=?`, item.WorkspaceID)
 			if err != nil {
 				return err
 			}
 			existing := make(map[string]memory.DerivedMemory)
 			alreadySuperseded := make(map[string]struct{})
 			for rows.Next() {
-				var storedID, existingPayload string
-				if err := rows.Scan(&storedID, &existingPayload); err != nil {
+				var storedWorkspaceID, storedID, storedKind, storedStatus, existingPayload string
+				var storedRevision int
+				var storedCreatedAt, storedUpdatedAt int64
+				if err := rows.Scan(&storedWorkspaceID, &storedID, &storedKind, &storedStatus,
+					&storedRevision, &storedCreatedAt, &storedUpdatedAt, &existingPayload); err != nil {
 					rows.Close()
 					return err
 				}
@@ -112,11 +135,10 @@ func (s *Store) SaveDerivedMemory(ctx context.Context, item memory.DerivedMemory
 					rows.Close()
 					return fmt.Errorf("decode existing derived memory while validating lineage: %w", err)
 				}
-				if record.ID != storedID || record.WorkspaceID != item.WorkspaceID {
-					rows.Close()
-					return fmt.Errorf("existing derived memory %q has inconsistent identity or workspace", storedID)
-				}
-				if err := record.Validate(); err != nil {
+				if err := validatePersistedDerivedMemoryProjection(
+					record, storedWorkspaceID, storedID, storedKind, storedStatus,
+					storedRevision, storedCreatedAt, storedUpdatedAt,
+				); err != nil {
 					rows.Close()
 					return fmt.Errorf("validate existing derived memory %q while checking lineage: %w", storedID, err)
 				}
@@ -174,27 +196,30 @@ func (s *Store) LoadDerivedMemories(ctx context.Context, workspaceID string) ([]
 	if strings.TrimSpace(workspaceID) == "" {
 		return nil, errors.New("workspace ID is required")
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT payload FROM derived_memories
-		WHERE workspace_id=? ORDER BY created_at,id`, workspaceID)
+	rows, err := s.DB.QueryContext(ctx, `SELECT workspace_id,id,kind,status,revision,created_at,updated_at,payload
+		FROM derived_memories WHERE workspace_id=? ORDER BY created_at,id`, workspaceID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []memory.DerivedMemory
 	for rows.Next() {
-		var payload string
-		if err := rows.Scan(&payload); err != nil {
+		var storedWorkspaceID, storedID, storedKind, storedStatus, payload string
+		var storedRevision int
+		var storedCreatedAt, storedUpdatedAt int64
+		if err := rows.Scan(&storedWorkspaceID, &storedID, &storedKind, &storedStatus,
+			&storedRevision, &storedCreatedAt, &storedUpdatedAt, &payload); err != nil {
 			return nil, err
 		}
 		var item memory.DerivedMemory
 		if err := json.Unmarshal([]byte(payload), &item); err != nil {
 			return nil, fmt.Errorf("decode persisted derived memory: %w", err)
 		}
-		if item.WorkspaceID != workspaceID {
-			return nil, fmt.Errorf("persisted derived memory %q has mismatched workspace", item.ID)
-		}
-		if err := item.Validate(); err != nil {
-			return nil, fmt.Errorf("validate persisted derived memory %q: %w", item.ID, err)
+		if err := validatePersistedDerivedMemoryProjection(
+			item, storedWorkspaceID, storedID, storedKind, storedStatus,
+			storedRevision, storedCreatedAt, storedUpdatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("validate persisted derived memory %q: %w", storedID, err)
 		}
 		out = append(out, item)
 	}
@@ -216,14 +241,18 @@ func applyDerivedMemorySourceInvalidationConn(
 	at time.Time,
 ) (memory.DerivedMemoryInvalidationPlan, error) {
 	var plan memory.DerivedMemoryInvalidationPlan
-	rows, err := conn.QueryContext(ctx, "SELECT payload FROM derived_memories WHERE workspace_id=? ORDER BY id", workspaceID)
+	rows, err := conn.QueryContext(ctx, `SELECT workspace_id,id,kind,status,revision,created_at,updated_at,payload
+		FROM derived_memories WHERE workspace_id=? ORDER BY id`, workspaceID)
 	if err != nil {
 		return plan, err
 	}
 	var memories []memory.DerivedMemory
 	for rows.Next() {
-		var payload string
-		if err := rows.Scan(&payload); err != nil {
+		var storedWorkspaceID, storedID, storedKind, storedStatus, payload string
+		var storedRevision int
+		var storedCreatedAt, storedUpdatedAt int64
+		if err := rows.Scan(&storedWorkspaceID, &storedID, &storedKind, &storedStatus,
+			&storedRevision, &storedCreatedAt, &storedUpdatedAt, &payload); err != nil {
 			rows.Close()
 			return plan, err
 		}
@@ -232,13 +261,12 @@ func applyDerivedMemorySourceInvalidationConn(
 			rows.Close()
 			return plan, err
 		}
-		if item.WorkspaceID != workspaceID {
+		if err := validatePersistedDerivedMemoryProjection(
+			item, storedWorkspaceID, storedID, storedKind, storedStatus,
+			storedRevision, storedCreatedAt, storedUpdatedAt,
+		); err != nil {
 			rows.Close()
-			return plan, fmt.Errorf("derived memory %q escaped workspace scope", item.ID)
-		}
-		if err := item.Validate(); err != nil {
-			rows.Close()
-			return plan, fmt.Errorf("validate derived memory %q before invalidation: %w", item.ID, err)
+			return plan, fmt.Errorf("validate derived memory %q before invalidation: %w", storedID, err)
 		}
 		memories = append(memories, item)
 	}
