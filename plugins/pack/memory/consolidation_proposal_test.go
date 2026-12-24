@@ -1,7 +1,7 @@
 package memory
 
 import (
-	"strings"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -115,11 +115,7 @@ func TestValidateConsolidationProposalDoesNotMutateInputs(t *testing.T) {
 	if err := ValidateConsolidationProposal(memories, candidate, policy, proposal); err != nil {
 		t.Fatal(err)
 	}
-	for i := range memories {
-		if memories[i].ID != before[i].ID ||
-			!strings.EqualFold(memories[i].Content, before[i].Content) ||
-			len(memories[i].Sources) != len(before[i].Sources) {
-			t.Fatal("proposal validation mutated input memories")
-		}
+	if !reflect.DeepEqual(memories, before) {
+		t.Fatal("proposal validation mutated input memories")
 	}
 }
