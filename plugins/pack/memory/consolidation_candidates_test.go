@@ -15,7 +15,7 @@ func TestGenerateConsolidationCandidatesUsesBoundedLexicalEvidence(t *testing.T)
 		candidateMemory("memory-b", "Use SQLite local storage with reversible migration policy."),
 		candidateMemory("memory-a", "SQLite local storage should use reversible migration policy."),
 	}
-	got, err := GenerateConsolidationCandidates(memories, DefaultConsolidationCandidateLimits)
+	got, err := GenerateConsolidationCandidates(memories, DefaultConsolidationCandidateLimits())
 	if err != nil { t.Fatalf("GenerateConsolidationCandidates: %v", err) }
 	if len(got) != 1 { t.Fatalf("candidate count = %d, want 1", len(got)) }
 	if got[0].LeftID != "memory-a" || got[0].RightID != "memory-b" {
@@ -31,7 +31,7 @@ func TestGenerateConsolidationCandidatesHandlesCJKWithoutWhitespace(t *testing.T
 		candidateMemory("memory-a", "长期记忆应该保留来源证据并支持选择性压缩"),
 		candidateMemory("memory-b", "选择性压缩长期记忆，同时保留来源证据"),
 	}
-	got, err := GenerateConsolidationCandidates(memories, DefaultConsolidationCandidateLimits)
+	got, err := GenerateConsolidationCandidates(memories, DefaultConsolidationCandidateLimits())
 	if err != nil { t.Fatalf("GenerateConsolidationCandidates: %v", err) }
 	if len(got) != 1 || len(got[0].SharedFeatures) < 2 {
 		t.Fatalf("expected CJK lexical candidate with shared trigrams, got %+v", got)
@@ -42,7 +42,7 @@ func TestGenerateConsolidationCandidatesAllowsExactDuplicateWithoutFeatures(t *t
 	content := "the and of"
 	got, err := GenerateConsolidationCandidates([]DerivedMemory{
 		candidateMemory("memory-a", content), candidateMemory("memory-b", content),
-	}, DefaultConsolidationCandidateLimits)
+	}, DefaultConsolidationCandidateLimits())
 	if err != nil { t.Fatalf("GenerateConsolidationCandidates: %v", err) }
 	if len(got) != 1 || !got[0].ExactDuplicate {
 		t.Fatalf("exact duplicate not nominated: %+v", got)
@@ -53,7 +53,7 @@ func TestGenerateConsolidationCandidatesExposesProtectedLiterals(t *testing.T) {
 	content := "Do not change PR #126, commit 31cd01107687431ec9faf16b415bc1463fd31404, budget $60000, or https://example.invalid/a?x=1."
 	got, err := GenerateConsolidationCandidates([]DerivedMemory{
 		candidateMemory("memory-a", content), candidateMemory("memory-b", content),
-	}, DefaultConsolidationCandidateLimits)
+	}, DefaultConsolidationCandidateLimits())
 	if err != nil { t.Fatalf("GenerateConsolidationCandidates: %v", err) }
 	for _, want := range []string{"#126", "31cd01107687431ec9faf16b415bc1463fd31404", "60000", "https://example.invalid/a?x=1", "not"} {
 		found := false
@@ -89,9 +89,9 @@ func TestGenerateConsolidationCandidatesDoesNotMutateInputsAndIsDeterministic(t 
 		candidateMemory("memory-m", "SQLite local storage migration"),
 	}
 	before := append([]DerivedMemory(nil), memories...)
-	first, err := GenerateConsolidationCandidates(memories, DefaultConsolidationCandidateLimits)
+	first, err := GenerateConsolidationCandidates(memories, DefaultConsolidationCandidateLimits())
 	if err != nil { t.Fatal(err) }
-	second, err := GenerateConsolidationCandidates(memories, DefaultConsolidationCandidateLimits)
+	second, err := GenerateConsolidationCandidates(memories, DefaultConsolidationCandidateLimits())
 	if err != nil { t.Fatal(err) }
 	if !reflect.DeepEqual(first, second) { t.Fatalf("candidate ordering changed: %#v vs %#v", first, second) }
 	if !reflect.DeepEqual(memories, before) { t.Fatal("candidate generation mutated input memories") }
@@ -101,7 +101,7 @@ func TestGenerateConsolidationCandidatesRequiresSameKind(t *testing.T) {
 	left := candidateMemory("memory-a", "SQLite local storage migration")
 	right := candidateMemory("memory-b", "SQLite local storage migration")
 	right.Kind = MemoryKindConstraint
-	got, err := GenerateConsolidationCandidates([]DerivedMemory{left, right}, DefaultConsolidationCandidateLimits)
+	got, err := GenerateConsolidationCandidates([]DerivedMemory{left, right}, DefaultConsolidationCandidateLimits())
 	if err != nil { t.Fatal(err) }
 	if len(got) != 0 { t.Fatalf("incompatible kinds were nominated: %+v", got) }
 }
