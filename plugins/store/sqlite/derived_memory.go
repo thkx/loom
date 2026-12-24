@@ -88,6 +88,9 @@ func (s *Store) SaveDerivedMemory(ctx context.Context, item memory.DerivedMemory
 				}
 			}
 		}
+		if len(item.SupersedesIDs) == 0 && item.Revision != 1 {
+			return fmt.Errorf("root derived memory revision must be 1, got %d", item.Revision)
+		}
 		if len(item.SupersedesIDs) > 0 {
 			// Supersession is a single append-only lineage, not a mutable status
 			// flag. A new revision may only extend current heads; otherwise an
