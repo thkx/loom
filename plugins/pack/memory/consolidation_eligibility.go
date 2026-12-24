@@ -12,6 +12,7 @@ import (
 // protected/unresolved sets must include all known pins and unresolved corrections
 // or conflicts. An incomplete snapshot fails closed.
 type ConsolidationEligibilityContext struct {
+	Limits                 ConsolidationCandidateLimits
 	PolicySnapshotComplete bool
 	CurrentHeadIDs         map[string]struct{}
 	AvailableSources       []MemorySourceRef
@@ -52,6 +53,15 @@ func ScreenConsolidationCandidates(
 	if !policy.PolicySnapshotComplete {
 		return nil, fmt.Errorf("%w: complete policy snapshot is required", errInvalidCandidateInput)
 	}
+	nominated, err := GenerateConsolidationCandidates(memories, policy.Limits)
+	if err != nil {
+		return nil, fmt.Errorf("validate bounded screening input: %w", err)
+	}
+	nominatedPairs := make(map[[2]string]struct{}, len(nominated))
+	for _, item := range nominated {
+		nominatedPairs[[2]string{item.LeftID, item.RightID}] = struct{}{}
+	}
+
 	byID := make(map[string]DerivedMemory, len(memories))
 	workspace := ""
 	for _, item := range memories {
@@ -98,6 +108,9 @@ func ScreenConsolidationCandidates(
 			return nil, fmt.Errorf("%w: duplicate candidate pair %q/%q", errInvalidCandidateInput, pair[0], pair[1])
 		}
 		seenPairs[pair] = struct{}{}
+		if _, nominated := nominatedPairs[pair]; !nominated {
+			return nil, fmt.Errorf("%w: candidate pair was not produced by bounded nomination", errInvalidCandidateInput)
+		}
 		left, leftOK := byID[candidate.LeftID]
 		right, rightOK := byID[candidate.RightID]
 		if !leftOK || !rightOK {
