@@ -465,6 +465,14 @@ func TestSaveDerivedMemorySupportsConsistentMultiParentMerge(t *testing.T) {
 	if err := store.SaveDerivedMemory(ctx, record("memory-b-v2", 2, "memory-b-v1")); err != nil {
 		t.Fatalf("save second lineage successor: %v", err)
 	}
+	tooEarly := record("memory-merged-too-early", 3, "memory-a-v1", "memory-b-v2")
+	tooEarly.CreatedAt = now.Add(time.Minute)
+	tooEarly.UpdatedAt = tooEarly.CreatedAt
+	if err := store.SaveDerivedMemory(ctx, tooEarly); err == nil ||
+		!strings.Contains(err.Error(), "precedes parent") {
+		t.Fatalf("expected every-parent chronology validation, got %v", err)
+	}
+
 	merged := record("memory-merged-v3", 3, "memory-a-v1", "memory-b-v2")
 	if err := store.SaveDerivedMemory(ctx, merged); err != nil {
 		t.Fatalf("save consistent multi-parent merge: %v", err)
