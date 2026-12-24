@@ -4,7 +4,7 @@
 > Plan version: 1.0  
 > Last updated: 2026-12-23  
 > Repository: `thkx/loom`  
-> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `31cd01107687431ec9faf16b415bc1463fd31404` (PR #126; Standard CI and Host Runtime exact-head verification pending; PR remains Draft/Open/unmerged).
+> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `ed853582a256123e5624027542e52ea1bbe2747b` (PR #126; exact-head Standard CI and PR Host Runtime verification in progress; PR remains Draft/Open/unmerged).
 
 This document is the durable engineering roadmap for Loom. It is updated as work is verified. A checked item means its stated evidence and acceptance conditions have been met; implementation, passing CI, review, and product acceptance are tracked separately.
 
@@ -50,7 +50,7 @@ A phase is not DONE merely because its PRs are green. Each item must have eviden
 | P4 | Reliable execution core, lifecycle, observability and recovery integration | IMPLEMENTED BASELINE — bounded historical review remains |
 | P5 | Autonomous Engineering Workspace | DONE — user-accepted |
 | P6 | Dynamic Multi-Agent Collaboration | DONE — Mock-first engineering acceptance scope |
-| P7 | Long-term Memory Governance | ACTIVE — P7-A done; P7-B deterministic lifecycle core in implementation/review |
+| P7 | Long-term Memory Governance | ACTIVE — P7-A and P7-B closed; P7-C selective consolidation in implementation and exact-head verification |
 | P8 | Multi-user and productization | NOT STARTED — scope must be driven by demonstrated product requirements |
 
 The current delivery track above is authoritative for phase status. Older detailed P0–P6 capability notes below are retained as implementation history and evidence, not as a competing roadmap.
@@ -4173,3 +4173,19 @@ Review candidates:
 Review classification for every item: implemented and adequately verified; partially implemented; interface/configuration only; absent; or not justified by current product requirements. Record concrete code paths, tests, and evidence. Fix correctness, security, data-integrity, and downstream-blocking gaps; make bounded improvements where value is clear; defer speculative abstractions or items requiring later real usage.
 
 **Decision status:** no implementation decision has been made. User explicitly requested that these topics be recorded for consideration after P7 completion, with implementation determined only after evidence-based review. Current P7-C scope and priority remain unchanged.
+
+
+## P7-C implementation and validation refresh — 2026-12-24
+
+Current PR #126 code head: `ed853582a256123e5624027542e52ea1bbe2747b`.
+
+P7-B remains CLOSED. P7-C remains ACTIVE. In addition to bounded deterministic candidate nomination, fail-closed eligibility screening, Unicode comparison normalization, and pure proposal validation, the code now carries source-backed `DerivedMemoryClaim` records. Lifecycle validation checks unique claim IDs, non-empty claim text, exact presence in final content, source identity/timestamp consistency, and source coverage. Proposal validation also checks the claims against the authoritative parent-source union and protected literals.
+
+A further review found that checking each claim as a substring was insufficient: unclaimed text could still be appended to the final proposal. The proposal validator now requires every non-whitespace character in final content to be covered by at least one source-backed claim. A regression case appends an unsupported assertion and expects rejection. This is provenance traceability, not a semantic proof that a claim is entailed by its source.
+
+Exact-head validation for `ed853582a256123e5624027542e52ea1bbe2747b` is still in progress:
+- Push and PR Standard CI: formatting passed; six cross-builds passed; Go checks/race tests and Chromium E2E remain in progress. PR merge-tree audit passed.
+- Push Host Runtime: Linux Bubblewrap passed; macOS Seatbelt is skipped by workflow design.
+- PR Host Runtime: Linux Bubblewrap passed; macOS Seatbelt remains queued.
+
+Do not mark this code slice accepted until exact-head PR Standard CI and PR Host Runtime checks complete. The SQLite append-only proposal-application path is still outstanding. It must atomically revalidate current parent heads, authoritative source availability, workspace scope, and the authoritative protection/correction/conflict state before appending the successor. No paid Provider call, automatic eviction, retrieval-ranking change, or PR merge has occurred.
