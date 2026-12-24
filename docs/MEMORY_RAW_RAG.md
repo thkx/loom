@@ -259,3 +259,16 @@ CLI 通过精确 head 的 CI 后，可将 Artifact 状态更新为“底层实�
 - Executor Host Runtime run `49973793112`：Linux Bubblewrap 与 macOS Seatbelt 均 SUCCESS。
 - Standard CI run `49973793081`：当时仍为 PENDING，不能据此标记完整验收。
 - PR #126 继续 Draft/Open/unmerged，base 未变化。
+
+
+## 6.5 Memory archive scope and derived-memory portability (2026-12-25)
+
+The raw evidence archives and the derived long-term-memory governance store are separate portability boundaries:
+
+- Memory Export V2/V3 is a history-only archive of Jobs, DAG Steps, and raw SessionEvents. It does not include DerivedMemory, Claims/lineage, Pin/Unpin, Correction, Clarification, Retraction, Conflict governance events, or derived-memory ID reservations.
+- Artifact V4 is a separate raw Artifact archive. It does not transfer Artifact Memory indexing opt-in/projections or DerivedMemory governance state; imported Artifact content remains unindexed until explicitly authorized in the destination workspace.
+- These formats are not a complete workspace backup, portable long-term-memory snapshot, or governance restore. A valid checksum detects corruption, not archive authorship or trusted governance authority.
+- A portable derived-memory archive is explicitly deferred pending a separately versioned identity/source-remapping, claim/lineage provenance, reservation-collision, and imported-governance trust contract. Do not silently extend V2/V3 or import governance actions as authoritative policy.
+- Local workspace purge cannot erase user-copied exports, database copies, or external backups; those copies require independent retention and access controls.
+
+The user-facing command/API contract and exact exclusions are maintained in [MEMORY_IMPORT.md](MEMORY_IMPORT.md). This section records the RAW-RAG architecture boundary; it does not claim that derived-memory export/import has been implemented.
