@@ -362,7 +362,6 @@ func TestSaveDerivedMemoryExtendsOnlyCurrentLineageHeads(t *testing.T) {
 	}
 }
 
-
 func TestDeleteArtifactRefErasesDerivedLineageAtomically(t *testing.T) {
 	ctx := context.Background()
 	store := openArtifactTestStore(t)
