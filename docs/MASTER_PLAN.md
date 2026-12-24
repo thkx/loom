@@ -4219,3 +4219,10 @@ This is a behavioral contract, not a production schema implementation. Next gate
 
 
 P7-D implementation progress: PR #126 now contains typed, append-only governance event definitions and pure validation for event shape and exact workspace-scoped memory/claim targets (pin/unpin, correction/clarification/retraction, conflict open/resolve/reopen). This is not yet an authoritative ledger or state reducer; actor authorization, transition validation, SQLite persistence, and transactional Apply remain outstanding. Exact code head `cf28c35` Standard and Host Runtime workflows are pending/queued. P7-C remains ACTIVE.
+
+
+### P7-D append-order reducer — 2026-12-24
+
+PR #126 adds a pure governance ledger reducer after the typed event contract. It projects version-scoped pin/unpin and retraction state, tracks unresolved correction/clarification relations until an explicit `relation_resolved` event, and validates conflict open/resolve/reopen transitions in append order. Reopened conflict episodes preserve the exact prior claim pair. Duplicate IDs, invalid transition order, unknown relation settlements, and cross-workspace event histories fail closed.
+
+This is a deterministic projection, not yet an authoritative storage boundary. SQLite append-only persistence, transaction-bound authorization/target/source checks, erasure precedence, and transactional consolidation Apply remain outstanding. Exact code head `e3eedac82c617ab34836d625116d41c403e8b80f`; exact-head workflows are pending. P7-C remains ACTIVE; PR #126 and PR #112 remain Draft/Open/unmerged, and `main` is unchanged.
