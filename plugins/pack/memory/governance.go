@@ -18,6 +18,7 @@ const (
 	GovernanceCorrection       GovernanceEventKind = "correction"
 	GovernanceClarification    GovernanceEventKind = "clarification"
 	GovernanceRetraction       GovernanceEventKind = "retraction"
+	GovernanceRelationResolved GovernanceEventKind = "relation_resolved"
 	GovernanceConflictOpened   GovernanceEventKind = "conflict_opened"
 	GovernanceConflictResolved GovernanceEventKind = "conflict_resolved"
 	GovernanceConflictReopened GovernanceEventKind = "conflict_reopened"
@@ -50,6 +51,7 @@ type GovernanceEvent struct {
 	RelatedClaimID     string
 	ConflictID         string
 	PriorConflictID    string
+	RelatedEventID     string
 	Disposition        GovernanceConflictDisposition
 	Evidence           []MemorySourceRef
 }
@@ -74,27 +76,33 @@ func (e GovernanceEvent) Validate() error {
 	switch e.Kind {
 	case GovernancePin, GovernanceUnpin, GovernanceRetraction:
 		if !nonBlank(e.TargetMemoryID) || hasRelatedTarget(e) || e.ConflictID != "" ||
-			e.PriorConflictID != "" || e.Disposition != "" {
+			e.PriorConflictID != "" || e.RelatedEventID != "" || e.Disposition != "" {
 			return errors.New("pin, unpin, and retraction require only a target memory")
 		}
 	case GovernanceCorrection, GovernanceClarification:
 		if !nonBlank(e.TargetMemoryID) || !nonBlank(e.RelatedMemoryID) ||
 			e.TargetMemoryID == e.RelatedMemoryID || e.ConflictID != "" ||
-			e.PriorConflictID != "" || e.Disposition != "" {
+			e.PriorConflictID != "" || e.RelatedEventID != "" || e.Disposition != "" {
 			return errors.New("correction and clarification require distinct target and successor memories")
 		}
 		if (e.TargetClaimID == "") != (e.RelatedClaimID == "") {
 			return errors.New("claim-level correction/clarification must identify both prior and successor claims")
 		}
+	case GovernanceRelationResolved:
+		if !nonBlank(e.RelatedEventID) || e.TargetMemoryID != "" || e.TargetClaimID != "" ||
+			e.RelatedMemoryID != "" || e.RelatedClaimID != "" || e.ConflictID != "" ||
+			e.PriorConflictID != "" || e.RelatedEventID != "" || e.Disposition != "" {
+			return errors.New("relation resolution requires only the exact prior relation event ID")
+		}
 	case GovernanceConflictOpened:
 		if !validConflictPair(e) || !nonBlank(e.ConflictID) ||
-			e.PriorConflictID != "" || e.Disposition != "" {
+			e.PriorConflictID != "" || e.RelatedEventID != "" || e.Disposition != "" {
 			return errors.New("conflict opening requires a new conflict ID and two distinct memory targets")
 		}
 	case GovernanceConflictResolved:
 		if !nonBlank(e.ConflictID) || e.PriorConflictID != "" ||
 			e.TargetMemoryID != "" || e.TargetClaimID != "" ||
-			e.RelatedMemoryID != "" || e.RelatedClaimID != "" ||
+			e.RelatedMemoryID != "" || e.RelatedClaimID != "" || e.RelatedEventID != "" ||
 			!validConflictDisposition(e.Disposition) {
 			return errors.New("conflict resolution requires an existing conflict ID and explicit disposition only")
 		}
