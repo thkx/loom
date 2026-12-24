@@ -1,7 +1,7 @@
 # P7 — Long-term Memory Governance Plan
 
 > Status: ACTIVE. Current subphase: P7-C (selective consolidation and compression), activated 2026-12-24. P7-A and P7-B are closed.
-> Code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `ed853582a256123e5624027542e52ea1bbe2747b`. Exact-head Standard CI and PR Host Runtime verification are in progress; PR remains Draft/Open/unmerged. See the latest implementation/validation update at the end of this plan for current evidence.
+> Code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `52d2fdd519dee6c6a715ab23788147e792ddd8dd`. Exact-head Standard CI is in progress (format, Vet, Chromium E2E, and six cross-builds passed; race suite running); Linux Bubblewrap passed on the push Host Runtime run, while macOS Seatbelt is not yet validated for this SHA. See the latest implementation/validation update at the end of this plan for current evidence.
 > This plan governs the current single-user/workspace-scoped memory system. Multi-user tenancy remains P8.
 
 ## 1. Objective
