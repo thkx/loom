@@ -298,6 +298,10 @@ func loadAvailableMemorySourcesConn(
 				prior.ObservedAt.UTC().UnixMilli() != source.ObservedAt.UTC().UnixMilli() {
 				return nil, fmt.Errorf("consolidation source %q has conflicting timestamps", source.ID)
 			}
+			if prior.ObservedAt.IsZero() && !source.ObservedAt.IsZero() {
+				prior.ObservedAt = source.ObservedAt
+				byKey[key] = prior
+			}
 			continue
 		}
 		var authoritativeAt int64
@@ -334,8 +338,14 @@ func loadAvailableMemorySourcesConn(
 		if !source.ObservedAt.IsZero() && source.ObservedAt.UTC().UnixMilli() != authoritativeAt {
 			return nil, fmt.Errorf("consolidation source %q timestamp differs from authoritative evidence", source.ID)
 		}
+		verifiedAt := authoritative
+		if !source.ObservedAt.IsZero() {
+			// Source storage persists millisecond precision. Preserve the
+			// immutable in-memory timestamp after verifying that same precision.
+			verifiedAt = source.ObservedAt
+		}
 		byKey[key] = memory.MemorySourceRef{
-			WorkspaceID: workspaceID, Kind: source.Kind, ID: source.ID, ObservedAt: authoritative,
+			WorkspaceID: workspaceID, Kind: source.Kind, ID: source.ID, ObservedAt: verifiedAt,
 		}
 	}
 	out := make([]memory.MemorySourceRef, 0, len(byKey))
