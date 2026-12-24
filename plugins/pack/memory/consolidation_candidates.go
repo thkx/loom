@@ -246,4 +246,3 @@ func uniqueSorted(values []string) []string {
 	sort.Strings(out)
 	return out
 }
-
