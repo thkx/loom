@@ -198,7 +198,19 @@ func appendDerivedMemoryConn(
 				return fmt.Errorf("derived memory revision %d must follow parent revision %d", item.Revision, maxParentRevision)
 			}
 		}
-		_, err := conn.ExecContext(ctx, `INSERT INTO derived_memories(
+		reservation, err := conn.ExecContext(ctx, `INSERT INTO derived_memory_id_reservations(workspace_id,memory_id)
+			VALUES(?,?) ON CONFLICT(workspace_id,memory_id) DO NOTHING`, item.WorkspaceID, item.ID)
+		if err != nil {
+			return fmt.Errorf("reserve derived memory identity %q: %w", item.ID, err)
+		}
+		reserved, err := reservation.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("inspect derived memory identity reservation %q: %w", item.ID, err)
+		}
+		if reserved != 1 {
+			return fmt.Errorf("derived memory identity %q was already used in workspace %q", item.ID, item.WorkspaceID)
+		}
+		_, err = conn.ExecContext(ctx, `INSERT INTO derived_memories(
 			workspace_id,id,kind,status,revision,created_at,updated_at,payload
 		) VALUES(?,?,?,?,?,?,?,?)`,
 			item.WorkspaceID, item.ID, item.Kind, item.Status, item.Revision,
