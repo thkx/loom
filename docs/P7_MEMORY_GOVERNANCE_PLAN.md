@@ -440,3 +440,19 @@ The formatting defect was corrected in code commit `ecc3e53a2ed42922757bf77554db
 A further fail-closed review of source invalidation found that the pure planner rejected cross-workspace supersession links and cycles but silently tolerated a missing supersession parent. The SQLite caller normally supplies the complete workspace record set, and the write path prevents new dangling links; nevertheless, a missing parent in that snapshot indicates incomplete/corrupt lineage. Proceeding could under-compute the erase descendant closure. The planner now rejects missing parents, with regression coverage for both `unavailable` and `erase` modes. Code commits: `5b014a9bc412d5ceabd64c0d173b09db733ac4c1` (test) and `bd6ee42ff7c92db1ae3ecc57a25ae823e5e49f65` (fail-closed implementation).
 
 Current PR #126 code head: `bd6ee42ff7c92db1ae3ecc57a25ae823e5e49f65`. Exact-head workflow runs for this head have not yet been returned by the GitHub Actions run lookup; no validation pass is claimed. P7-B remains ACTIVE pending exact-head Standard and Host Runtime validation and the final bounded review. P7-C has not started.
+
+## P7-B closure and P7-C activation — 2026-12-24
+
+P7-B is **CLOSED** at exact PR #126 code head `bd6ee42ff7c92db1ae3ecc57a25ae823e5e49f65`. The bounded exit review is recorded in `docs/reviews/P7_B_EXIT_REVIEW_2026-12-24.md`.
+
+Exact-head validation:
+- PR Standard `51516703199`: SUCCESS (Go checks/race tests, Chromium E2E, six cross-builds, merge-tree audit).
+- Push Standard `51516697649`: SUCCESS (Go checks, Chromium E2E, six cross-builds; merge-tree audit skipped by design).
+- PR Host Runtime `51516703180`: SUCCESS (Linux Bubblewrap and macOS Seatbelt).
+- Push Host Runtime `51516697642`: Linux Bubblewrap SUCCESS; macOS Seatbelt skipped by design.
+
+The final bounded review added fail-closed rejection of dangling supersession parents so source erasure cannot silently under-compute descendant closure. The latest exact-head CI passed all required checks.
+
+**P7-C — Selective consolidation is now ACTIVE.** Its first deliverable is a deterministic, provider-independent candidate model and policy contract, not an immediate model call or semantic merge. Candidate generation, eligibility, decision, and application must be separate stages. Similarity may nominate candidates but must never authorize a merge or deletion. Preserve critical facts, exact numbers, URLs, source IDs, chronology, workspace scope, and correction lineage. Use deterministic fake/local judges in CI; real paid Provider calls remain separately gated by explicit approval.
+
+P7-D correction/conflict and versioned export/import semantics, and P7-E labelled evaluation/calibration, remain future phases. No retrieval ranking change or arbitrary memory quota is introduced by activating P7-C.
