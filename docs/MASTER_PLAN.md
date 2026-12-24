@@ -4189,3 +4189,11 @@ Exact-head validation for `ed853582a256123e5624027542e52ea1bbe2747b` is still in
 - PR Host Runtime: Linux Bubblewrap passed; macOS Seatbelt remains queued.
 
 Do not mark this code slice accepted until exact-head PR Standard CI and PR Host Runtime checks complete. The SQLite append-only proposal-application path is still outstanding. It must atomically revalidate current parent heads, authoritative source availability, workspace scope, and the authoritative protection/correction/conflict state before appending the successor. No paid Provider call, automatic eviction, retrieval-ranking change, or PR merge has occurred.
+
+## P7-C apply-boundary review — 2026-12-24
+
+At code head `ed853582a256123e5624027542e52ea1bbe2747b`, source review confirmed that SQLite already provides an immediate-transaction append path which rechecks authoritative source rows and current lineage heads. However, the current derived-memory schema does not persist authoritative pin/protection or unresolved correction/conflict state; eligibility currently receives those sets plus a completeness boolean from its caller. That boolean cannot prove policy completeness.
+
+Decision: do not ship a transactional consolidation apply API that trusts caller-asserted policy completeness, and do not add a speculative policy store during P7-C. Keep proposal validation pure and fail-closed. P7-D must first define authoritative correction/conflict and protection semantics/storage; the append-only apply path can then revalidate those states, source availability, and current heads inside one SQLite immediate transaction. See `docs/P7_MEMORY_GOVERNANCE_PLAN.md` for the detailed boundary review.
+
+Exact-head CI refresh for `ed853582a256123e5624027542e52ea1bbe2747b`: Push and PR Standard CI both SUCCESS; Push Host Runtime SUCCESS (Linux Bubblewrap; macOS skipped by design); PR Host Runtime Linux Bubblewrap SUCCESS and macOS Seatbelt was cancelled before execution, then explicitly re-queued for a fresh run. The PR Host Runtime gate remains pending until Seatbelt completes. P7-C remains ACTIVE.
