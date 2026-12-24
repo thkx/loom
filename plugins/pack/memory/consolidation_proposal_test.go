@@ -132,6 +132,12 @@ func TestValidateConsolidationProposalRequiresCompleteClaimCoverage(t *testing.T
 			mutate: func(proposal *DerivedMemory) { proposal.Claims = nil },
 		},
 		{
+			name: "unsupported content outside claims",
+			mutate: func(proposal *DerivedMemory) {
+				proposal.Content += " The system supports arbitrary deletion."
+			},
+		},
+		{
 			name: "source omitted from all claims",
 			mutate: func(proposal *DerivedMemory) {
 				proposal.Claims[0].Sources = proposal.Claims[0].Sources[:1]
