@@ -21,7 +21,7 @@ func TestGenerateConsolidationCandidatesUsesBoundedLexicalEvidence(t *testing.T)
 	if got[0].LeftID != "memory-a" || got[0].RightID != "memory-b" {
 		t.Fatalf("candidate IDs are not stable: %+v", got[0])
 	}
-	if got[0].ExactDuplicate || len(got[0].SharedFeatures) < 2 {
+	if got[0].ExactContentMatch || len(got[0].SharedFeatures) < 2 {
 		t.Fatalf("candidate lacks lexical evidence: %+v", got[0])
 	}
 }
@@ -38,13 +38,13 @@ func TestGenerateConsolidationCandidatesHandlesCJKWithoutWhitespace(t *testing.T
 	}
 }
 
-func TestGenerateConsolidationCandidatesAllowsExactDuplicateWithoutFeatures(t *testing.T) {
+func TestGenerateConsolidationCandidatesAllowsExactContentMatchWithoutFeatures(t *testing.T) {
 	content := "the and of"
 	got, err := GenerateConsolidationCandidates([]DerivedMemory{
 		candidateMemory("memory-a", content), candidateMemory("memory-b", content),
 	}, DefaultConsolidationCandidateLimits())
 	if err != nil { t.Fatalf("GenerateConsolidationCandidates: %v", err) }
-	if len(got) != 1 || !got[0].ExactDuplicate {
+	if len(got) != 1 || !got[0].ExactContentMatch {
 		t.Fatalf("exact duplicate not nominated: %+v", got)
 	}
 }
