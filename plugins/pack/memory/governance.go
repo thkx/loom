@@ -39,21 +39,21 @@ const (
 // the episode created/resolved by this event; PriorConflictID links a reopened
 // episode to its predecessor.
 type GovernanceEvent struct {
-	ID                 string
-	WorkspaceID        string
-	Kind               GovernanceEventKind
-	Actor              string
-	At                 time.Time
-	Reason             string
-	TargetMemoryID     string
-	TargetClaimID      string
-	RelatedMemoryID    string
-	RelatedClaimID     string
-	ConflictID         string
-	PriorConflictID    string
-	RelatedEventID     string
-	Disposition        GovernanceConflictDisposition
-	Evidence           []MemorySourceRef
+	ID              string
+	WorkspaceID     string
+	Kind            GovernanceEventKind
+	Actor           string
+	At              time.Time
+	Reason          string
+	TargetMemoryID  string
+	TargetClaimID   string
+	RelatedMemoryID string
+	RelatedClaimID  string
+	ConflictID      string
+	PriorConflictID string
+	RelatedEventID  string
+	Disposition     GovernanceConflictDisposition
+	Evidence        []MemorySourceRef
 }
 
 // Validate checks the event's self-contained contract. Existence, workspace
