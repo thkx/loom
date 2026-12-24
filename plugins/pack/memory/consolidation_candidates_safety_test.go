@@ -9,7 +9,9 @@ func TestGenerateConsolidationCandidatesExcludesSupersededInputs(t *testing.T) {
 	sibling := candidateMemory("memory-sibling", "SQLite local storage migration")
 
 	got, err := GenerateConsolidationCandidates([]DerivedMemory{parent, child, sibling}, DefaultConsolidationCandidateLimits())
-	if err != nil { t.Fatalf("GenerateConsolidationCandidates: %v", err) }
+	if err != nil {
+		t.Fatalf("GenerateConsolidationCandidates: %v", err)
+	}
 	if len(got) != 1 || got[0].LeftID != "memory-child" || got[0].RightID != "memory-sibling" {
 		t.Fatalf("superseded historical record was nominated: %+v", got)
 	}
