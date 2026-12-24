@@ -1,0 +1,248 @@
+package sqlite
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/thkx/loom/kernel/eventlog"
+	"github.com/thkx/loom/plugins/pack/memory"
+)
+
+func saveGovernanceFixture(t *testing.T, store *Store, workspaceID, jobID, memoryID string, at time.Time) {
+	t.Helper()
+	if err := store.JobStart(jobID, "governance fixture", workspaceID, "/workspace/"+workspaceID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AppendEvent(eventlog.Row{
+		ID: "source-" + memoryID, SessionID: jobID + ":session", Seq: 0,
+		Kind: "user", Time: at, Payload: `{"text":"governance fixture evidence"}`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	source := memory.MemorySourceRef{
+		WorkspaceID: workspaceID, Kind: memory.MemorySourceSessionEvent,
+		ID: "source-" + memoryID, ObservedAt: at,
+	}
+	if err := store.SaveDerivedMemory(context.Background(), memory.DerivedMemory{
+		ID: memoryID, WorkspaceID: workspaceID, Kind: memory.MemoryKindFact,
+		Content: "governance fixture evidence", Sources: []memory.MemorySourceRef{source},
+		Revision: 1, Status: memory.DerivedMemoryActive, CreatedAt: at, UpdatedAt: at,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGovernanceLedgerPersistsAndReducesInAppendOrder(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "governance.db")
+	store, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+	saveGovernanceFixture(t, store, "workspace-governance", "job-governance", "memory-governance", now)
+
+	// Deliberately reverse event timestamps: durable sequence, not wall-clock
+	// ordering, determines the effective pin state.
+	for _, event := range []memory.GovernanceEvent{
+		{
+			ID: "pin-1", WorkspaceID: "workspace-governance", Kind: memory.GovernancePin,
+			Actor: "local-operator", At: now.Add(2 * time.Minute), Reason: "protect during review",
+			TargetMemoryID: "memory-governance",
+		},
+		{
+			ID: "unpin-1", WorkspaceID: "workspace-governance", Kind: memory.GovernanceUnpin,
+			Actor: "local-operator", At: now.Add(time.Minute), Reason: "review completed",
+			TargetMemoryID: "memory-governance",
+		},
+	} {
+		if err := store.AppendGovernanceEvent(ctx, event); err != nil {
+			t.Fatalf("append %s: %v", event.ID, err)
+		}
+	}
+	state, err := store.LoadGovernanceState(ctx, "workspace-governance")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.PinnedMemoryIDs["memory-governance"] {
+		t.Fatal("append-order unpin must win even when its timestamp is earlier")
+	}
+	events, err := store.LoadGovernanceEvents(ctx, "workspace-governance")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 2 || events[0].ID != "pin-1" || events[1].ID != "unpin-1" {
+		t.Fatalf("governance ledger order = %+v", events)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	store, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	state, err = store.LoadGovernanceState(ctx, "workspace-governance")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.PinnedMemoryIDs["memory-governance"] {
+		t.Fatal("unpin state changed after database reopen")
+	}
+}
+
+func TestGovernanceAppendRejectsCrossWorkspaceTargets(t *testing.T) {
+	store := openArtifactTestStore(t)
+	now := time.Now().UTC()
+	saveGovernanceFixture(t, store, "workspace-owned", "job-owned", "memory-owned", now)
+
+	err := store.AppendGovernanceEvent(context.Background(), memory.GovernanceEvent{
+		ID: "cross-workspace-pin", WorkspaceID: "workspace-other", Kind: memory.GovernancePin,
+		Actor: "local-operator", At: now, Reason: "must reject foreign target",
+		TargetMemoryID: "memory-owned",
+	})
+	if err == nil || !strings.Contains(err.Error(), "does not exist") {
+		t.Fatalf("expected cross-workspace target rejection, got %v", err)
+	}
+}
+
+func TestGovernanceCorrectionRequiresDirectSuccessorAndCanBeResolved(t *testing.T) {
+	store := openArtifactTestStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	saveGovernanceFixture(t, store, "workspace-relation", "job-relation", "memory-before", now)
+
+	records, err := store.LoadDerivedMemories(ctx, "workspace-relation")
+	if err != nil || len(records) != 1 {
+		t.Fatalf("load parent memory: records=%+v err=%v", records, err)
+	}
+	successor := records[0]
+	successor.ID = "memory-after"
+	successor.SupersedesIDs = []string{"memory-before"}
+	successor.Revision = 2
+	successor.CreatedAt = now.Add(time.Minute)
+	successor.UpdatedAt = now.Add(time.Minute)
+	if err := store.SaveDerivedMemory(ctx, successor); err != nil {
+		t.Fatal(err)
+	}
+
+	relation := memory.GovernanceEvent{
+		ID: "correction-1", WorkspaceID: "workspace-relation", Kind: memory.GovernanceCorrection,
+		Actor: "local-operator", At: now.Add(2 * time.Minute), Reason: "corrected prior statement",
+		TargetMemoryID: "memory-before", RelatedMemoryID: "memory-after",
+	}
+	if err := store.AppendGovernanceEvent(ctx, relation); err != nil {
+		t.Fatalf("append correction relation: %v", err)
+	}
+	state, err := store.LoadGovernanceState(ctx, "workspace-relation")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := state.UnresolvedRelations["correction-1"]; !ok {
+		t.Fatal("correction must remain unresolved until an explicit resolution event")
+	}
+
+	if err := store.AppendGovernanceEvent(ctx, memory.GovernanceEvent{
+		ID: "resolve-correction-1", WorkspaceID: "workspace-relation",
+		Kind: memory.GovernanceRelationResolved, Actor: "local-operator",
+		At: now.Add(3 * time.Minute), Reason: "reviewed and acknowledged",
+		RelatedEventID: "correction-1",
+	}); err != nil {
+		t.Fatalf("resolve correction: %v", err)
+	}
+	state, err = store.LoadGovernanceState(ctx, "workspace-relation")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.UnresolvedRelations) != 0 || !state.ResolvedRelationIDs["correction-1"] {
+		t.Fatalf("correction resolution was not reduced: %+v", state)
+	}
+}
+
+func TestGovernanceHistoryFailsClosedOnMalformedPersistedPayload(t *testing.T) {
+	store := openArtifactTestStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	if _, err := store.DB.Exec(`INSERT INTO memory_governance_events(
+		event_id,workspace_id,kind,actor,occurred_at,payload
+	) VALUES(?,?,?,?,?,?)`, "malformed", "workspace-malformed", "pin", "operator",
+		now.UnixNano(), "{not-json"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.LoadGovernanceEvents(ctx, "workspace-malformed"); err == nil {
+		t.Fatal("malformed governance payload must fail closed")
+	}
+}
+
+func TestSourceErasureOverridesPinnedGovernanceAndWorkspacePurgeClearsLedger(t *testing.T) {
+	store := openArtifactTestStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	workspaceID := "workspace-erasure"
+	if _, err := store.CaptureArtifact(ctx, ArtifactCapture{
+		WorkspaceID: workspaceID, RefID: "artifact-source", SourcePath: "out/result.txt",
+		FileName: "result.txt", CapturedAt: now, Reader: strings.NewReader("private artifact evidence"), MaxBytes: 1024,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	source := memory.MemorySourceRef{WorkspaceID: workspaceID, Kind: memory.MemorySourceArtifact, ID: "artifact-source", ObservedAt: now}
+	if err := store.SaveDerivedMemory(ctx, memory.DerivedMemory{
+		ID: "pinned-artifact-memory", WorkspaceID: workspaceID, Kind: memory.MemoryKindFact,
+		Content: "private artifact evidence", Sources: []memory.MemorySourceRef{source},
+		Revision: 1, Status: memory.DerivedMemoryActive, CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AppendGovernanceEvent(ctx, memory.GovernanceEvent{
+		ID: "pin-erasure-target", WorkspaceID: workspaceID, Kind: memory.GovernancePin,
+		Actor: "local-operator", At: now, Reason: "protect until source erasure",
+		TargetMemoryID: "pinned-artifact-memory",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	deleted, err := store.DeleteArtifactRef(ctx, workspaceID, "artifact-source")
+	if err != nil || !deleted {
+		t.Fatalf("erase pinned source: deleted=%v err=%v", deleted, err)
+	}
+	records, err := store.LoadDerivedMemories(ctx, workspaceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 0 {
+		t.Fatalf("source erasure must remove pinned derived content: %+v", records)
+	}
+	state, err := store.LoadGovernanceState(ctx, workspaceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !state.PinnedMemoryIDs["pinned-artifact-memory"] {
+		t.Fatal("erasure must not rewrite or silently discard append-only governance history")
+	}
+
+	preview, err := store.PreviewWorkspacePurge(ctx, workspaceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preview.Counts.GovernanceEvents != 1 {
+		t.Fatalf("workspace purge preview governance event count = %d, want 1", preview.Counts.GovernanceEvents)
+	}
+	counts, err := store.ApplyWorkspacePurge(ctx, workspaceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counts.GovernanceEvents != 1 {
+		t.Fatalf("workspace purge governance event count = %d, want 1", counts.GovernanceEvents)
+	}
+	events, err := store.LoadGovernanceEvents(ctx, workspaceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 0 {
+		t.Fatalf("workspace purge left governance events: %+v", events)
+	}
+}
