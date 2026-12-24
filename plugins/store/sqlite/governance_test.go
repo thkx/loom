@@ -385,8 +385,8 @@ func TestApplyConsolidationProposalUsesTransactionalGovernanceAndSources(t *test
 			{ID: "claim-b", Text: content, Sources: []memory.MemorySourceRef{sourceB}},
 		},
 		SupersedesIDs: []string{"memory-a", "memory-b"},
-		Revision: 2, Status: memory.DerivedMemoryActive,
-		CreatedAt: now.Add(3 * time.Second), UpdatedAt: now.Add(3*time.Second),
+		Revision:      2, Status: memory.DerivedMemoryActive,
+		CreatedAt: now.Add(3 * time.Second), UpdatedAt: now.Add(3 * time.Second),
 	}
 	if err := store.ApplyConsolidationProposal(ctx, candidate, proposal); err == nil ||
 		!strings.Contains(err.Error(), "governance-blocked") {
@@ -429,7 +429,6 @@ func TestApplyConsolidationProposalUsesTransactionalGovernanceAndSources(t *test
 		t.Fatal("stale input heads and already-reserved proposal ID must not apply twice")
 	}
 }
-
 
 func TestConsolidationDuplicateSourceTimestampCannotBypassAuthorityCheck(t *testing.T) {
 	store := openArtifactTestStore(t)
