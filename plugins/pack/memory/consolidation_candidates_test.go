@@ -55,7 +55,7 @@ func TestGenerateConsolidationCandidatesExposesProtectedLiterals(t *testing.T) {
 		candidateMemory("memory-a", content), candidateMemory("memory-b", content),
 	}, DefaultConsolidationCandidateLimits)
 	if err != nil { t.Fatalf("GenerateConsolidationCandidates: %v", err) }
-	for _, want := range []string{"#126", "31cd01107687431ec9faf16b415bc1463fd31404", "60000", "https://example.invalid/a?x=1.", "not"} {
+	for _, want := range []string{"#126", "31cd01107687431ec9faf16b415bc1463fd31404", "60000", "https://example.invalid/a?x=1", "not"} {
 		found := false
 		for _, literal := range got[0].ProtectedLiterals { if literal == want { found = true; break } }
 		if !found { t.Errorf("protected literal %q missing from %v", want, got[0].ProtectedLiterals) }
