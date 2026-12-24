@@ -65,11 +65,11 @@ type DerivedMemoryClaim struct {
 }
 
 type DerivedMemory struct {
-	ID            string
-	WorkspaceID   string
-	Kind          MemoryKind
-	Content       string
-	Sources       []MemorySourceRef
+	ID          string
+	WorkspaceID string
+	Kind        MemoryKind
+	Content     string
+	Sources     []MemorySourceRef
 	// Claims is populated for reviewed semantic consolidations. Legacy/root
 	// memories may leave it empty; a consolidation proposal may not.
 	Claims        []DerivedMemoryClaim
