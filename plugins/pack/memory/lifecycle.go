@@ -113,6 +113,39 @@ func (m DerivedMemory) Validate() error {
 		}
 		seenSources[key] = struct{}{}
 	}
+	if len(m.Claims) > 0 {
+		claimIDs := make(map[string]struct{}, len(m.Claims))
+		claimedSources := make(map[memorySourceIdentity]struct{}, len(m.Sources))
+		for _, claim := range m.Claims {
+			if strings.TrimSpace(claim.ID) == "" || strings.TrimSpace(claim.Text) == "" || len(claim.Sources) == 0 {
+				return fmt.Errorf("%w: each claim requires an ID, text, and at least one source", errInvalidDerivedMemory)
+			}
+			if _, exists := claimIDs[claim.ID]; exists {
+				return fmt.Errorf("%w: duplicate claim ID %q", errInvalidDerivedMemory, claim.ID)
+			}
+			claimIDs[claim.ID] = struct{}{}
+			if !strings.Contains(m.Content, claim.Text) {
+				return fmt.Errorf("%w: claim %q is not an exact span of memory content", errInvalidDerivedMemory, claim.ID)
+			}
+			seenClaimSources := make(map[memorySourceIdentity]struct{}, len(claim.Sources))
+			for _, source := range claim.Sources {
+				key := memorySourceIdentity{kind: source.Kind, workspaceID: source.WorkspaceID, id: source.ID}
+				authoritative, exists := seenSources[key]
+				if !exists || source.WorkspaceID != m.WorkspaceID || !validMemorySourceKind(source.Kind) ||
+					authoritative != struct{}{} {
+					return fmt.Errorf("%w: claim %q references a source outside the memory source set", errInvalidDerivedMemory, claim.ID)
+				}
+				if _, duplicate := seenClaimSources[key]; duplicate {
+					return fmt.Errorf("%w: claim %q repeats source %q", errInvalidDerivedMemory, claim.ID, source.ID)
+				}
+				seenClaimSources[key] = struct{}{}
+				claimedSources[key] = struct{}{}
+			}
+		}
+		if len(claimedSources) != len(seenSources) {
+			return fmt.Errorf("%w: claim provenance does not cover every authoritative source", errInvalidDerivedMemory)
+		}
+	}
 	seenParents := make(map[string]struct{}, len(m.SupersedesIDs))
 	for _, parentID := range m.SupersedesIDs {
 		if strings.TrimSpace(parentID) == "" || parentID == m.ID {
