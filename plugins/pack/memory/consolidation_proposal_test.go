@@ -10,16 +10,18 @@ func validProposalFixture(t *testing.T) ([]DerivedMemory, ConsolidationCandidate
 	t.Helper()
 	memories, candidates, policy := eligibilityFixture(t)
 	left, right := memories[0], memories[1]
+	mergedSources, err := mergeMemorySources(left.Sources, right.Sources)
+	if err != nil {
+		t.Fatalf("mergeMemorySources: %v", err)
+	}
 	proposal := DerivedMemory{
 		ID: "memory-merged", WorkspaceID: left.WorkspaceID, Kind: left.Kind,
 		Content: "Do not change PR #126; retain the exact source evidence.",
-		Sources: func() []MemorySourceRef {
-			merged, err := mergeMemorySources(left.Sources, right.Sources)
-			if err != nil {
-				t.Fatalf("mergeMemorySources: %v", err)
-			}
-			return merged
-		}(),
+		Sources: mergedSources,
+		Claims: []DerivedMemoryClaim{{
+			ID: "claim-1", Text: "Do not change PR #126; retain the exact source evidence.",
+			Sources: append([]MemorySourceRef(nil), mergedSources...),
+		}},
 		SupersedesIDs: []string{candidates[0].LeftID, candidates[0].RightID},
 		Revision:      2, Status: DerivedMemoryActive,
 		CreatedAt: left.UpdatedAt.Add(time.Minute), UpdatedAt: left.UpdatedAt.Add(time.Minute),
@@ -117,5 +119,57 @@ func TestValidateConsolidationProposalDoesNotMutateInputs(t *testing.T) {
 	}
 	if !reflect.DeepEqual(memories, before) {
 		t.Fatal("proposal validation mutated input memories")
+	}
+}
+
+
+func TestValidateConsolidationProposalRequiresCompleteClaimCoverage(t *testing.T) {
+	tests := []struct {
+		name   string
+		mutate func(*DerivedMemory)
+	}{
+		{
+			name: "missing claim",
+			mutate: func(proposal *DerivedMemory) { proposal.Claims = nil },
+		},
+		{
+			name: "source omitted from all claims",
+			mutate: func(proposal *DerivedMemory) {
+				proposal.Claims[0].Sources = proposal.Claims[0].Sources[:1]
+			},
+		},
+		{
+			name: "invented source",
+			mutate: func(proposal *DerivedMemory) {
+				proposal.Claims[0].Sources[0].ID = "not-an-input-source"
+			},
+		},
+		{
+			name: "claim not in output",
+			mutate: func(proposal *DerivedMemory) {
+				proposal.Claims[0].Text = "A claim absent from the final content."
+			},
+		},
+		{
+			name: "protected literal outside claims",
+			mutate: func(proposal *DerivedMemory) {
+				proposal.Claims[0].Text = "retain the exact source evidence."
+			},
+		},
+		{
+			name: "duplicate claim ID",
+			mutate: func(proposal *DerivedMemory) {
+				proposal.Claims = append(proposal.Claims, proposal.Claims[0])
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			memories, candidate, policy, proposal := validProposalFixture(t)
+			tt.mutate(&proposal)
+			if err := ValidateConsolidationProposal(memories, candidate, policy, proposal); err == nil {
+				t.Fatal("invalid source-to-claim coverage unexpectedly accepted")
+			}
+		})
 	}
 }
