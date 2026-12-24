@@ -95,130 +95,130 @@ func appendDerivedMemoryConn(
 	item memory.DerivedMemory,
 	payload []byte,
 ) error {
-		for _, source := range item.Sources {
-			if item.Status == memory.DerivedMemoryProvenanceIncomplete {
-				continue
-			}
-			switch source.Kind {
-			case memory.MemorySourceSessionEvent:
-				var sessionID string
-				var observedAt int64
-				if err := conn.QueryRowContext(ctx, "SELECT session_id, ts FROM session_events WHERE id=?", source.ID).Scan(&sessionID, &observedAt); err != nil {
-					return fmt.Errorf("resolve session-event source %q: %w", source.ID, err)
-				}
-				jobID, _, _ := strings.Cut(sessionID, ":")
-				var workspaceID string
-				if err := conn.QueryRowContext(ctx, "SELECT workspace_id FROM jobs WHERE id=?", jobID).Scan(&workspaceID); err != nil {
-					return fmt.Errorf("resolve source Job for event %q: %w", source.ID, err)
-				}
-				if jobID == "" || workspaceID != item.WorkspaceID {
-					return fmt.Errorf("session-event source %q is not owned by workspace %q", source.ID, item.WorkspaceID)
-				}
-				if !source.ObservedAt.IsZero() && source.ObservedAt.UTC().UnixMilli() != observedAt {
-					return fmt.Errorf("session-event source %q observedAt does not match authoritative source timestamp", source.ID)
-				}
-			case memory.MemorySourceArtifact:
-				var capturedAt int64
-				if err := conn.QueryRowContext(ctx, "SELECT captured_at FROM artifact_refs WHERE workspace_id=? AND id=?", item.WorkspaceID, source.ID).Scan(&capturedAt); err != nil {
-					if errors.Is(err, sql.ErrNoRows) {
-						return fmt.Errorf("artifact source %q does not exist in workspace %q", source.ID, item.WorkspaceID)
-					}
-					return err
-				}
-				if !source.ObservedAt.IsZero() && source.ObservedAt.UTC().UnixMilli() != capturedAt {
-					return fmt.Errorf("artifact source %q observedAt does not match authoritative source timestamp", source.ID)
-				}
-			}
+	for _, source := range item.Sources {
+		if item.Status == memory.DerivedMemoryProvenanceIncomplete {
+			continue
 		}
-		if len(item.SupersedesIDs) == 0 && item.Revision != 1 {
-			return fmt.Errorf("root derived memory revision must be 1, got %d", item.Revision)
-		}
-		if len(item.SupersedesIDs) > 0 {
-			// Supersession is a single append-only lineage, not a mutable status
-			// flag. A new revision may only extend current heads; otherwise an
-			// older parent could acquire multiple competing successors.
-			rows, err := conn.QueryContext(ctx, `SELECT workspace_id,id,kind,status,revision,created_at,updated_at,payload
-				FROM derived_memories WHERE workspace_id=?`, item.WorkspaceID)
-			if err != nil {
+		switch source.Kind {
+		case memory.MemorySourceSessionEvent:
+			var sessionID string
+			var observedAt int64
+			if err := conn.QueryRowContext(ctx, "SELECT session_id, ts FROM session_events WHERE id=?", source.ID).Scan(&sessionID, &observedAt); err != nil {
+				return fmt.Errorf("resolve session-event source %q: %w", source.ID, err)
+			}
+			jobID, _, _ := strings.Cut(sessionID, ":")
+			var workspaceID string
+			if err := conn.QueryRowContext(ctx, "SELECT workspace_id FROM jobs WHERE id=?", jobID).Scan(&workspaceID); err != nil {
+				return fmt.Errorf("resolve source Job for event %q: %w", source.ID, err)
+			}
+			if jobID == "" || workspaceID != item.WorkspaceID {
+				return fmt.Errorf("session-event source %q is not owned by workspace %q", source.ID, item.WorkspaceID)
+			}
+			if !source.ObservedAt.IsZero() && source.ObservedAt.UTC().UnixMilli() != observedAt {
+				return fmt.Errorf("session-event source %q observedAt does not match authoritative source timestamp", source.ID)
+			}
+		case memory.MemorySourceArtifact:
+			var capturedAt int64
+			if err := conn.QueryRowContext(ctx, "SELECT captured_at FROM artifact_refs WHERE workspace_id=? AND id=?", item.WorkspaceID, source.ID).Scan(&capturedAt); err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					return fmt.Errorf("artifact source %q does not exist in workspace %q", source.ID, item.WorkspaceID)
+				}
 				return err
 			}
-			existing := make(map[string]memory.DerivedMemory)
-			alreadySuperseded := make(map[string]struct{})
-			for rows.Next() {
-				var storedWorkspaceID, storedID, storedKind, storedStatus, existingPayload string
-				var storedRevision int
-				var storedCreatedAt, storedUpdatedAt int64
-				if err := rows.Scan(&storedWorkspaceID, &storedID, &storedKind, &storedStatus,
-					&storedRevision, &storedCreatedAt, &storedUpdatedAt, &existingPayload); err != nil {
-					rows.Close()
-					return err
-				}
-				var record memory.DerivedMemory
-				if err := json.Unmarshal([]byte(existingPayload), &record); err != nil {
-					rows.Close()
-					return fmt.Errorf("decode existing derived memory while validating lineage: %w", err)
-				}
-				if err := validatePersistedDerivedMemoryProjection(
-					record, storedWorkspaceID, storedID, storedKind, storedStatus,
-					storedRevision, storedCreatedAt, storedUpdatedAt,
-				); err != nil {
-					rows.Close()
-					return fmt.Errorf("validate existing derived memory %q while checking lineage: %w", storedID, err)
-				}
-				existing[record.ID] = record
-				for _, parentID := range record.SupersedesIDs {
-					alreadySuperseded[parentID] = struct{}{}
-				}
+			if !source.ObservedAt.IsZero() && source.ObservedAt.UTC().UnixMilli() != capturedAt {
+				return fmt.Errorf("artifact source %q observedAt does not match authoritative source timestamp", source.ID)
 			}
-			if err := rows.Err(); err != nil {
+		}
+	}
+	if len(item.SupersedesIDs) == 0 && item.Revision != 1 {
+		return fmt.Errorf("root derived memory revision must be 1, got %d", item.Revision)
+	}
+	if len(item.SupersedesIDs) > 0 {
+		// Supersession is a single append-only lineage, not a mutable status
+		// flag. A new revision may only extend current heads; otherwise an
+		// older parent could acquire multiple competing successors.
+		rows, err := conn.QueryContext(ctx, `SELECT workspace_id,id,kind,status,revision,created_at,updated_at,payload
+			FROM derived_memories WHERE workspace_id=?`, item.WorkspaceID)
+		if err != nil {
+			return err
+		}
+		existing := make(map[string]memory.DerivedMemory)
+		alreadySuperseded := make(map[string]struct{})
+		for rows.Next() {
+			var storedWorkspaceID, storedID, storedKind, storedStatus, existingPayload string
+			var storedRevision int
+			var storedCreatedAt, storedUpdatedAt int64
+			if err := rows.Scan(&storedWorkspaceID, &storedID, &storedKind, &storedStatus,
+				&storedRevision, &storedCreatedAt, &storedUpdatedAt, &existingPayload); err != nil {
 				rows.Close()
 				return err
 			}
-			if err := rows.Close(); err != nil {
-				return err
+			var record memory.DerivedMemory
+			if err := json.Unmarshal([]byte(existingPayload), &record); err != nil {
+				rows.Close()
+				return fmt.Errorf("decode existing derived memory while validating lineage: %w", err)
 			}
-			maxParentRevision := 0
-			for _, parentID := range item.SupersedesIDs {
-				parent, exists := existing[parentID]
-				if !exists {
-					return fmt.Errorf("superseded memory %q does not exist in workspace %q", parentID, item.WorkspaceID)
-				}
-				if _, superseded := alreadySuperseded[parentID]; superseded {
-					return fmt.Errorf("superseded memory %q is not a current lineage head", parentID)
-				}
-				if item.CreatedAt.Before(parent.UpdatedAt) {
-					return fmt.Errorf("derived memory creation time %s precedes parent %q update time %s",
-						item.CreatedAt.UTC().Format(time.RFC3339Nano), parentID, parent.UpdatedAt.UTC().Format(time.RFC3339Nano))
-				}
-				if parent.Revision > maxParentRevision {
-					maxParentRevision = parent.Revision
-				}
+			if err := validatePersistedDerivedMemoryProjection(
+				record, storedWorkspaceID, storedID, storedKind, storedStatus,
+				storedRevision, storedCreatedAt, storedUpdatedAt,
+			); err != nil {
+				rows.Close()
+				return fmt.Errorf("validate existing derived memory %q while checking lineage: %w", storedID, err)
 			}
-			if item.Revision != maxParentRevision+1 {
-				return fmt.Errorf("derived memory revision %d must follow parent revision %d", item.Revision, maxParentRevision)
+			existing[record.ID] = record
+			for _, parentID := range record.SupersedesIDs {
+				alreadySuperseded[parentID] = struct{}{}
 			}
 		}
-		reservation, err := conn.ExecContext(ctx, `INSERT INTO derived_memory_id_reservations(workspace_id,memory_id)
-			VALUES(?,?) ON CONFLICT(workspace_id,memory_id) DO NOTHING`, item.WorkspaceID, item.ID)
-		if err != nil {
-			return fmt.Errorf("reserve derived memory identity %q: %w", item.ID, err)
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
 		}
-		reserved, err := reservation.RowsAffected()
-		if err != nil {
-			return fmt.Errorf("inspect derived memory identity reservation %q: %w", item.ID, err)
+		if err := rows.Close(); err != nil {
+			return err
 		}
-		if reserved != 1 {
-			return fmt.Errorf("derived memory identity %q was already used in workspace %q", item.ID, item.WorkspaceID)
+		maxParentRevision := 0
+		for _, parentID := range item.SupersedesIDs {
+			parent, exists := existing[parentID]
+			if !exists {
+				return fmt.Errorf("superseded memory %q does not exist in workspace %q", parentID, item.WorkspaceID)
+			}
+			if _, superseded := alreadySuperseded[parentID]; superseded {
+				return fmt.Errorf("superseded memory %q is not a current lineage head", parentID)
+			}
+			if item.CreatedAt.Before(parent.UpdatedAt) {
+				return fmt.Errorf("derived memory creation time %s precedes parent %q update time %s",
+					item.CreatedAt.UTC().Format(time.RFC3339Nano), parentID, parent.UpdatedAt.UTC().Format(time.RFC3339Nano))
+			}
+			if parent.Revision > maxParentRevision {
+				maxParentRevision = parent.Revision
+			}
 		}
-		_, err = conn.ExecContext(ctx, `INSERT INTO derived_memories(
-			workspace_id,id,kind,status,revision,created_at,updated_at,payload
-		) VALUES(?,?,?,?,?,?,?,?)`,
-			item.WorkspaceID, item.ID, item.Kind, item.Status, item.Revision,
-			item.CreatedAt.UTC().UnixMilli(), item.UpdatedAt.UTC().UnixMilli(), string(payload))
-		if err != nil {
-			return fmt.Errorf("append derived memory %q: %w", item.ID, err)
+		if item.Revision != maxParentRevision+1 {
+			return fmt.Errorf("derived memory revision %d must follow parent revision %d", item.Revision, maxParentRevision)
 		}
-		return ctx.Err()
+	}
+	reservation, err := conn.ExecContext(ctx, `INSERT INTO derived_memory_id_reservations(workspace_id,memory_id)
+		VALUES(?,?) ON CONFLICT(workspace_id,memory_id) DO NOTHING`, item.WorkspaceID, item.ID)
+	if err != nil {
+		return fmt.Errorf("reserve derived memory identity %q: %w", item.ID, err)
+	}
+	reserved, err := reservation.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("inspect derived memory identity reservation %q: %w", item.ID, err)
+	}
+	if reserved != 1 {
+		return fmt.Errorf("derived memory identity %q was already used in workspace %q", item.ID, item.WorkspaceID)
+	}
+	_, err = conn.ExecContext(ctx, `INSERT INTO derived_memories(
+		workspace_id,id,kind,status,revision,created_at,updated_at,payload
+	) VALUES(?,?,?,?,?,?,?,?)`,
+		item.WorkspaceID, item.ID, item.Kind, item.Status, item.Revision,
+		item.CreatedAt.UTC().UnixMilli(), item.UpdatedAt.UTC().UnixMilli(), string(payload))
+	if err != nil {
+		return fmt.Errorf("append derived memory %q: %w", item.ID, err)
+	}
+	return ctx.Err()
 }
 
 // LoadDerivedMemories returns only records in the exact requested workspace.
