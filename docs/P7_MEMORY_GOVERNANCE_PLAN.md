@@ -657,3 +657,15 @@ Tests added in this slice cover ID reuse after source erasure, pin-blocked Apply
 Current code head: `2b446518ba7e4d26df494d21a3b211b5de29563e`. Exact-head formatting has passed. Standard CI is still running (Vet / race test / command build not yet complete); Linux Bubblewrap host acceptance passed, while Seatbelt was skipped on this run. Do not close P7-C or P7-D until exact-head validation completes and the storage/apply boundary receives a final review.
 
 Remaining explicit limit: `Actor` is still a required local attribution label, not an authenticated principal. This slice does not claim actor authentication or permission enforcement.
+
+
+## P7-C / P7-D exact-head verification refresh — 2026-12-24
+
+The consolidation Apply implementation and its follow-up regression fixes are now validated on PR-triggered Standard CI for code commit `229cc38f430e6cfafcff7f6770d552c84b9e7c46`:
+
+- Standard CI run `51610773959`: SUCCESS (changed-Go formatting, Vet, full race-enabled Go test suite, command builds, Chromium browser E2E, PR #54/#106 merge-tree audit, and all six Linux/macOS/Windows amd64/arm64 cross-builds).
+- The initial Race Detector failure was caused by two stale test expectations, not a production data race: the pin-blocked Apply test asserted a specific internal error string instead of the fail-closed behavior, and the Workspace Purge fixture omitted the newly introduced memory-ID reservation count. Test-only corrections are in commits `7a9c571517c41add4d1ee037c889b3dd21d08caf` and `229cc38f430e6cfafcff7f6770d552c84b9e7c46`.
+- PR Host Runtime run `51610773933`: Linux Bubblewrap SUCCESS. The macOS Seatbelt job was cancelled once and has been explicitly re-queued; it is still pending and must pass before this exact candidate's full host-runtime gate is closed.
+- Push Host Runtime run `51610768382`: Linux Bubblewrap SUCCESS; macOS Seatbelt skipped by workflow design, so it is not evidence of a Seatbelt pass.
+
+The fixes change test expectations only; no production behavior changed in these two commits. P7-C and P7-D remain ACTIVE pending the Seatbelt rerun and final bounded review. The remaining known authorization limitation is unchanged: governance Actor is a local attribution label, not an authenticated principal. Claims provide provenance traceability, not semantic entailment proof. PR #126 and PR #112 remain Draft/Open/unmerged; `main` is unchanged.
