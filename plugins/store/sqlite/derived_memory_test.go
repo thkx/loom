@@ -27,7 +27,7 @@ func TestDerivedMemoryPersistsAcrossReopenAndIsWorkspaceScoped(t *testing.T) {
 	}
 	item := memory.DerivedMemory{
 		ID: "memory-a", WorkspaceID: "workspace-a", Kind: memory.MemoryKindPreference,
-		Content: "Prefer concise implementation plans.", Sources:  []memory.MemorySourceRef{{WorkspaceID: "workspace-a", Kind: memory.MemorySourceSessionEvent, ID: "event-a", ObservedAt: now}},
+		Content: "Prefer concise implementation plans.", Sources: []memory.MemorySourceRef{{WorkspaceID: "workspace-a", Kind: memory.MemorySourceSessionEvent, ID: "event-a", ObservedAt: now}},
 		Revision: 1, Status: memory.DerivedMemoryActive, CreatedAt: now, UpdatedAt: now,
 	}
 	if err := store.SaveDerivedMemory(ctx, item); err != nil {
@@ -377,7 +377,7 @@ func TestDerivedMemoryRejectsPersistedProjectionMismatch(t *testing.T) {
 	root := memory.DerivedMemory{
 		ID: "projection-root", WorkspaceID: ref.WorkspaceID,
 		Kind: memory.MemoryKindFact, Content: "derived content",
-		Sources: []memory.MemorySourceRef{{WorkspaceID: ref.WorkspaceID, Kind: memory.MemorySourceArtifact, ID: ref.ID}},
+		Sources:  []memory.MemorySourceRef{{WorkspaceID: ref.WorkspaceID, Kind: memory.MemorySourceArtifact, ID: ref.ID}},
 		Revision: 1, Status: memory.DerivedMemoryActive, CreatedAt: now, UpdatedAt: now,
 	}
 	if err := store.SaveDerivedMemory(ctx, root); err != nil {
