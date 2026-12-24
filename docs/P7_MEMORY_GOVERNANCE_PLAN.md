@@ -402,3 +402,10 @@ Current PR #126 code head: be9188893a6f8222960df0dc7f5c04e6f433ea12. Exact-head 
 The previous candidate `7cd2c39ad963b56e662505873c6d3cde02cd1315` failed only the changed-Go-file gofmt gate. The CI diff identified alignment in two test fixtures: `plugins/store/sqlite/derived_memory_test.go` and `plugins/store/sqlite/workspace_purge_apply_test.go`. No production-code or behavioral test failure was reported; race tests did not start because formatting is an early gate.
 
 Both fixtures have been corrected with gofmt-equivalent alignment-only edits. New code head: `bfa8ba9ca53f3e8f14ae620c777940d8328f909a`. Exact-head Standard CI PR run `51494479611` and Push run `51494476338` are queued. Host Runtime PR run `51494479581` is queued; Push run `51494476339` is in progress. No exact-head validation result is claimed yet. P7-B remains ACTIVE; P7-C must not start until exact-head checks and the bounded lifecycle review close.
+
+
+## P7-B exact-head validation and lineage chronology review — 2026-12-24
+
+The formatting-corrected code head `bfa8ba9ca53f3e8f14ae620c777940d8328f909a` passed exact-head Standard CI on both PR run `51494479611` and Push run `51494476338`: Go checks, Chromium browser E2E, six cross-builds, and PR merge-tree audit succeeded. PR Linux Bubblewrap run `51494479581` succeeded. Its macOS Seatbelt job was cancelled before a result; it is unverified, not a pass. Push Seatbelt was skipped by workflow design.
+
+The bounded review then found a lifecycle invariant gap: SQLite lineage extension enforced monotonically increasing revision numbers and current-head parentage, but did not require a successor's creation time to be at or after each parent's update time. This could produce a chronologically impossible append-only history while satisfying the existing revision checks. The write path now rejects such a successor, and a regression test covers the rejection. New code head: `f34363109bbd04114c6cf38fbdd79de8904c0b0f`. Its exact-head CI has not yet completed. P7-B remains ACTIVE; no P7-C work starts until the new head is validated and the remaining bounded review is closed.
