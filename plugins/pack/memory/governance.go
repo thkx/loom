@@ -91,7 +91,7 @@ func (e GovernanceEvent) Validate() error {
 	case GovernanceRelationResolved:
 		if !nonBlank(e.RelatedEventID) || e.TargetMemoryID != "" || e.TargetClaimID != "" ||
 			e.RelatedMemoryID != "" || e.RelatedClaimID != "" || e.ConflictID != "" ||
-			e.PriorConflictID != "" || e.RelatedEventID != "" || e.Disposition != "" {
+			e.PriorConflictID != "" || e.Disposition != "" {
 			return errors.New("relation resolution requires only the exact prior relation event ID")
 		}
 	case GovernanceConflictOpened:
@@ -110,7 +110,7 @@ func (e GovernanceEvent) Validate() error {
 		if !nonBlank(e.ConflictID) || !nonBlank(e.PriorConflictID) ||
 			e.ConflictID == e.PriorConflictID || e.TargetMemoryID != "" ||
 			e.TargetClaimID != "" || e.RelatedMemoryID != "" ||
-			e.RelatedClaimID != "" || e.Disposition != "" {
+			e.RelatedClaimID != "" || e.RelatedEventID != "" || e.Disposition != "" {
 			return errors.New("conflict reopening requires a new conflict ID linked to a prior conflict episode")
 		}
 	default:
