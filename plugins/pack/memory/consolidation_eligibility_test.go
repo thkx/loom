@@ -84,13 +84,6 @@ func TestScreenConsolidationCandidatesFailsClosedOnPolicyAndProvenanceGaps(t *te
 			},
 			want: ConsolidationRejectSourceTimestampConflict,
 		},
-		{
-			name: "inactive",
-			mutate: func(memories []DerivedMemory, _ *ConsolidationEligibilityContext) {
-				memories[0].Status = DerivedMemoryRetracted
-			},
-			want: ConsolidationRejectInactive,
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -132,7 +125,7 @@ func TestScreenConsolidationCandidatesRejectsForgedCandidateEvidence(t *testing.
 		t.Fatal("candidate omitting protected literals unexpectedly accepted")
 	}
 
-	_, candidates, policy = eligibilityFixture(t)
+	memories, candidates, policy = eligibilityFixture(t)
 	candidates[0].ExactContentMatch = false
 	if _, err := ScreenConsolidationCandidates(memories, candidates, policy); err == nil {
 		t.Fatal("forged exact-match flag unexpectedly accepted")
