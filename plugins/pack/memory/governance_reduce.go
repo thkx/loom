@@ -22,13 +22,13 @@ type GovernanceConflictEpisode struct {
 // governance events. It is not itself authoritative until built from the
 // complete ledger inside the caller's storage transaction.
 type GovernanceLedgerState struct {
-	WorkspaceID          string
-	PinnedMemoryIDs       map[string]bool
-	RetractedMemoryIDs    map[string]bool
-	UnresolvedRelations   map[string]GovernanceEvent
-	ResolvedRelationIDs   map[string]bool
-	Conflicts             map[string]GovernanceConflictEpisode
-	EventIDs              map[string]bool
+	WorkspaceID        string
+	PinnedMemoryIDs     map[string]bool
+	RetractedMemoryIDs  map[string]bool
+	UnresolvedRelations map[string]GovernanceEvent
+	ResolvedRelationIDs map[string]bool
+	Conflicts           map[string]GovernanceConflictEpisode
+	EventIDs            map[string]bool
 }
 
 // ReduceGovernanceEvents validates and reduces events in append order. It
