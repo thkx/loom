@@ -639,4 +639,4 @@ Limits still in force:
 - Consolidation proposal Apply has not yet been wired to read governance state, source availability, and current lineage heads in one immediate transaction. No automatic merge, eviction, ranking change, or Provider call is included.
 - Transaction race tests and exact-head CI/Host Runtime acceptance remain pending for this slice.
 
-Current code head: `5d7dd79071315b702b3042b6ad5da100b9b9ce75`. Standard CI and Linux host-runtime checks have started; do not treat the slice as accepted until exact-head checks finish. P7-D remains ACTIVE; P7-C remains open pending the transactional Apply boundary.
+Current code head: `5d7dd79071315b702b3042b6ad5da100b9b9ce75`. PR Host Runtime Acceptance run `51585774425` completed SUCCESS on this exact code head: real Linux Bubblewrap and macOS Seatbelt both passed. Standard CI run `51585774280` is still running; the slice is not accepted until the race suite, command builds, Chromium E2E, and all cross-build jobs complete. P7-D remains ACTIVE; P7-C remains open pending the transactional Apply boundary.
