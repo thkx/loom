@@ -20,7 +20,9 @@ func TestGenerateConsolidationCandidatesUsesBoundedLexicalEvidence(t *testing.T)
 	if err != nil {
 		t.Fatalf("GenerateConsolidationCandidates: %v", err)
 	}
-	if len(got) != 1 { t.Fatalf("candidate count = %d, want 1", len(got)) }
+	if len(got) != 1 {
+		t.Fatalf("candidate count = %d, want 1", len(got))
+	}
 	if got[0].LeftID != "memory-a" || got[0].RightID != "memory-b" {
 		t.Fatalf("candidate IDs are not stable: %+v", got[0])
 	}
@@ -48,7 +50,9 @@ func TestGenerateConsolidationCandidatesAllowsExactContentMatchWithoutFeatures(t
 	got, err := GenerateConsolidationCandidates([]DerivedMemory{
 		candidateMemory("memory-a", content), candidateMemory("memory-b", content),
 	}, DefaultConsolidationCandidateLimits())
-	if err != nil { t.Fatalf("GenerateConsolidationCandidates: %v", err) }
+	if err != nil {
+		t.Fatalf("GenerateConsolidationCandidates: %v", err)
+	}
 	if len(got) != 1 || !got[0].ExactContentMatch {
 		t.Fatalf("exact duplicate not nominated: %+v", got)
 	}
@@ -59,7 +63,9 @@ func TestGenerateConsolidationCandidatesExposesProtectedLiterals(t *testing.T) {
 	got, err := GenerateConsolidationCandidates([]DerivedMemory{
 		candidateMemory("memory-a", content), candidateMemory("memory-b", content),
 	}, DefaultConsolidationCandidateLimits())
-	if err != nil { t.Fatalf("GenerateConsolidationCandidates: %v", err) }
+	if err != nil {
+		t.Fatalf("GenerateConsolidationCandidates: %v", err)
+	}
 	for _, want := range []string{"#126", "31cd01107687431ec9faf16b415bc1463fd31404", "60000", "https://example.invalid/a?x=1", "not"} {
 		found := false
 		for _, literal := range got[0].ProtectedLiterals {
@@ -68,7 +74,9 @@ func TestGenerateConsolidationCandidatesExposesProtectedLiterals(t *testing.T) {
 				break
 			}
 		}
-		if !found { t.Errorf("protected literal %q missing from %v", want, got[0].ProtectedLiterals) }
+		if !found {
+			t.Errorf("protected literal %q missing from %v", want, got[0].ProtectedLiterals)
+		}
 	}
 }
 
@@ -76,20 +84,57 @@ func TestGenerateConsolidationCandidatesRejectsInvalidOrUnboundedInput(t *testin
 	base := candidateMemory("memory-a", "shared meaningful terms")
 	other := candidateMemory("memory-b", "shared meaningful terms")
 	tests := []struct {
-		name string
-		items []DerivedMemory
+		name   string
+		items  []DerivedMemory
 		limits ConsolidationCandidateLimits
 	}{
-		{name: "cross workspace", items: []DerivedMemory{base, func() DerivedMemory { m := other; m.WorkspaceID = "workspace-b"; m.Sources[0].WorkspaceID = "workspace-b"; return m }(),}, limits: DefaultConsolidationCandidateLimits()},
-		{name: "non active", items: []DerivedMemory{base, func() DerivedMemory { m := other; m.Status = DerivedMemoryProvenanceIncomplete; return m }()}, limits: DefaultConsolidationCandidateLimits},
-		{name: "missing provenance", items: []DerivedMemory{base, func() DerivedMemory { m := other; m.Sources = nil; return m }()}, limits: DefaultConsolidationCandidateLimits},
-		{name: "record overflow", items: []DerivedMemory{base, other, candidateMemory("memory-c", "another statement")}, limits: ConsolidationCandidateLimits{MaxRecords: 2, MaxInputBytes: 1024}},
-		{name: "byte overflow", items: []DerivedMemory{base, other}, limits: ConsolidationCandidateLimits{MaxRecords: 2, MaxInputBytes: 10}},
-		{name: "invalid limits", items: []DerivedMemory{base, other}, limits: ConsolidationCandidateLimits{}},
+		{
+			name: "cross workspace",
+			items: []DerivedMemory{base, func() DerivedMemory {
+				m := other
+				m.WorkspaceID = "workspace-b"
+				m.Sources[0].WorkspaceID = "workspace-b"
+				return m
+			}()},
+			limits: DefaultConsolidationCandidateLimits(),
+		},
+		{
+			name: "non active",
+			items: []DerivedMemory{base, func() DerivedMemory {
+				m := other
+				m.Status = DerivedMemoryProvenanceIncomplete
+				return m
+			}()},
+			limits: DefaultConsolidationCandidateLimits(),
+		},
+		{
+			name: "missing provenance",
+			items: []DerivedMemory{base, func() DerivedMemory {
+				m := other
+				m.Sources = nil
+				return m
+			}()},
+			limits: DefaultConsolidationCandidateLimits(),
+		},
+		{
+			name:   "record overflow",
+			items:  []DerivedMemory{base, other, candidateMemory("memory-c", "another statement")},
+			limits: ConsolidationCandidateLimits{MaxRecords: 2, MaxInputBytes: 1024},
+		},
+		{
+			name:   "byte overflow",
+			items:  []DerivedMemory{base, other},
+			limits: ConsolidationCandidateLimits{MaxRecords: 2, MaxInputBytes: 10},
+		},
+		{
+			name:   "invalid limits",
+			items:  []DerivedMemory{base, other},
+			limits: ConsolidationCandidateLimits{},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-		if _, err := GenerateConsolidationCandidates(tt.items, tt.limits); err == nil {
+			if _, err := GenerateConsolidationCandidates(tt.items, tt.limits); err == nil {
 				t.Fatal("invalid input unexpectedly accepted")
 			}
 		})
@@ -108,9 +153,15 @@ func TestGenerateConsolidationCandidatesDoesNotMutateInputsAndIsDeterministic(t 
 		t.Fatal(err)
 	}
 	second, err := GenerateConsolidationCandidates(memories, DefaultConsolidationCandidateLimits())
-	if err != nil { t.Fatal(err) }
-	if !reflect.DeepEqual(first, second) { t.Fatalf("candidate ordering changed: %#v vs %#v", first, second) }
-	if !reflect.DeepEqual(memories, before) { t.Fatal("candidate generation mutated input memories") }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(first, second) {
+		t.Fatalf("candidate ordering changed: %#v vs %#v", first, second)
+	}
+	if !reflect.DeepEqual(memories, before) {
+		t.Fatal("candidate generation mutated input memories")
+	}
 }
 
 func TestGenerateConsolidationCandidatesRequiresSameKind(t *testing.T) {
@@ -118,8 +169,12 @@ func TestGenerateConsolidationCandidatesRequiresSameKind(t *testing.T) {
 	right := candidateMemory("memory-b", "SQLite local storage migration")
 	right.Kind = MemoryKindConstraint
 	got, err := GenerateConsolidationCandidates([]DerivedMemory{left, right}, DefaultConsolidationCandidateLimits())
-	if err != nil { t.Fatal(err) }
-	if len(got) != 0 { t.Fatalf("incompatible kinds were nominated: %+v", got) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("incompatible kinds were nominated: %+v", got)
+	}
 }
 
 func TestGenerateConsolidationCandidatesBoundsProvenanceBytes(t *testing.T) {
