@@ -362,3 +362,56 @@ func TestSaveDerivedMemoryExtendsOnlyCurrentLineageHeads(t *testing.T) {
 	}
 }
 
+func TestDerivedMemoryRejectsPersistedProjectionMismatch(t *testing.T) {
+	ctx := context.Background()
+	store := openArtifactTestStore(t)
+	now := time.Now().UTC()
+	ref, err := store.CaptureArtifact(ctx, ArtifactCapture{
+		WorkspaceID: "workspace-projection", RefID: "artifact-projection",
+		SourcePath: "notes/source.txt", FileName: "source.txt",
+		CapturedAt: now, Reader: strings.NewReader("source"), MaxBytes: 1024,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := memory.DerivedMemory{
+		ID: "projection-root", WorkspaceID: ref.WorkspaceID,
+		Kind: memory.MemoryKindFact, Content: "derived content",
+		Sources: []memory.MemorySourceRef{{WorkspaceID: ref.WorkspaceID, Kind: memory.MemorySourceArtifact, ID: ref.ID}},
+		Revision: 1, Status: memory.DerivedMemoryActive, CreatedAt: now, UpdatedAt: now,
+	}
+	if err := store.SaveDerivedMemory(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.Exec("DROP TRIGGER trg_derived_memories_no_update"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.Exec("UPDATE derived_memories SET revision=revision+1 WHERE workspace_id=? AND id=?",
+		root.WorkspaceID, root.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := store.LoadDerivedMemories(ctx, root.WorkspaceID); err == nil {
+		t.Fatal("load accepted a payload whose revision disagrees with its indexed projection")
+	}
+	if _, err := store.ApplyDerivedMemorySourceInvalidation(ctx, root.WorkspaceID,
+		[]memory.MemorySourceRef{{WorkspaceID: root.WorkspaceID, Kind: memory.MemorySourceArtifact, ID: ref.ID}},
+		memory.SourceInvalidationErase, time.Time{}); err == nil {
+		t.Fatal("source invalidation accepted a mismatched persisted projection")
+	}
+	child := root
+	child.ID = "projection-child"
+	child.SupersedesIDs = []string{root.ID}
+	child.Revision = 2
+	child.UpdatedAt = now.Add(time.Minute)
+	if err := store.SaveDerivedMemory(ctx, child); err == nil {
+		t.Fatal("lineage extension accepted a mismatched persisted parent projection")
+	}
+	var count int
+	if err := store.DB.QueryRow("SELECT COUNT(*) FROM derived_memories WHERE workspace_id=?", root.WorkspaceID).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("rejected operations changed persisted records: got %d", count)
+	}
+}
