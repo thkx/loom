@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+	"time"
 )
 
 // ConsolidationCandidateLimits bound deterministic candidate generation. Overflow
@@ -28,7 +29,7 @@ func DefaultConsolidationCandidateLimits() ConsolidationCandidateLimits {
 type ConsolidationCandidate struct {
 	LeftID           string
 	RightID          string
-	ExactDuplicate   bool
+	ExactContentMatch   bool
 	SharedFeatures   []string
 	ProtectedLiterals []string
 }
@@ -39,6 +40,7 @@ var (
 	numberLiteralPattern = regexp.MustCompile(`[+-]?(?:\d+(?:[.,]\d+)*(?:%|[a-zA-Z]+)?|\.\d+)`)
 	identifierLiteralPattern = regexp.MustCompile(`(?:[A-Za-z_][A-Za-z0-9_]*[/.:#-][A-Za-z0-9_./:#-]+|#[0-9]+|\b[0-9a-fA-F]{7,40}\b)`)
 	englishNegationPattern = regexp.MustCompile(`(?i)(?:^|[^[:alnum:]_])(?:no|not|never|without|cannot|can't|mustn't)(?:$|[^[:alnum:]_])`)
+	conditionalPattern = regexp.MustCompile(`(?i)(?:^|[^[:alnum:]_])(?:if|unless|only if|provided that|when|may|might|must|should|shall|can|cannot)(?:$|[^[:alnum:]_])`)
 
 	stopWords = map[string]struct{}{
 		"a": {}, "an": {}, "and": {}, "are": {}, "as": {}, "at": {}, "be": {},
@@ -87,6 +89,13 @@ func GenerateConsolidationCandidates(memories []DerivedMemory, limits Consolidat
 		}
 		features[i] = memoryLexicalFeatures(item.Content)
 		protected[i] = memoryProtectedLiterals(item.Content)
+		for _, source := range item.Sources {
+			protected[i] = append(protected[i], "source:"+source.WorkspaceID+":"+string(source.Kind)+":"+source.ID)
+			if !source.ObservedAt.IsZero() {
+				protected[i] = append(protected[i], "observed_at:"+source.ObservedAt.UTC().Format(time.RFC3339Nano))
+			}
+		}
+		protected[i] = uniqueSorted(protected[i])
 		for _, parentID := range item.SupersedesIDs {
 			superseded[parentID] = struct{}{}
 		}
@@ -110,7 +119,7 @@ func GenerateConsolidationCandidates(memories []DerivedMemory, limits Consolidat
 			a, b := left.ID, right.ID
 			if b < a { a, b = b, a }
 			candidates = append(candidates, ConsolidationCandidate{
-				LeftID: a, RightID: b, ExactDuplicate: exact,
+				LeftID: a, RightID: b, ExactContentMatch: exact,
 				SharedFeatures: shared, ProtectedLiterals: literals,
 			})
 		}
@@ -172,7 +181,10 @@ func memoryProtectedLiterals(content string) []string {
 	for _, match := range englishNegationPattern.FindAllString(strings.ToLower(content), -1) {
 		found = append(found, strings.TrimSpace(match))
 	}
-	for _, word := range []string{"不要", "不能", "不得", "禁止", "未", "不", "无"} {
+	for _, match := range conditionalPattern.FindAllString(strings.ToLower(content), -1) {
+		found = append(found, strings.TrimSpace(match))
+	}
+	for _, word := range []string{"不要", "不能", "不得", "禁止", "未", "不", "无", "如果", "除非", "仅当", "只有", "必须", "可以", "可能", "应当"} {
 		if strings.Contains(content, word) { found = append(found, word) }
 	}
 	return uniqueSorted(found)
