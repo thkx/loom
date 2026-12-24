@@ -385,3 +385,14 @@ The immediately preceding code head `2e181b5559461430fdde23d1dac1c65ee5f6903b` c
 - Host Runtime PR run `51461744344`: Linux Bubblewrap and macOS Seatbelt SUCCESS.
 
 The new timestamp-validation commit requires its own exact-head Standard CI and PR Host Runtime evidence. P7-B remains ACTIVE until that evidence and the bounded final lifecycle review are complete. Export/import of derived memories remains a P7-D scope gap.
+
+## P7-B bounded persistence-integrity review — 2026-12-24
+
+The bounded review identified two concrete coverage/integrity improvements:
+
+- Artifact deletion success and rollback tests already existed in source_invalidation_integration_test.go; an attempted duplicate test was rejected by go vet because it redeclared the existing test. The duplicate was removed. Existing tests were strengthened to include a two-revision derived-memory lineage, and workspace-wide Artifact deletion now has an injected blob-delete failure test proving source rows and the full derived lineage roll back together.
+- Workspace Purge rollback coverage now includes a derived memory sourced from a SessionEvent, verifying that a late purge failure preserves the derived row along with the raw source and other workspace data.
+
+A separate persistence review found that SQLite reads validated the JSON payload and workspace but did not compare all indexed projection columns with the payload. derived_memory.go now uses one validation helper across LoadDerivedMemories, lineage extension, and source invalidation. It checks workspace/ID, kind, status, revision, and created/updated timestamps at the database's Unix-millisecond precision. A corruption regression test tampers with the indexed revision and verifies that load, invalidation, and lineage extension all fail closed without changing rows.
+
+Current PR #126 code head: be9188893a6f8222960df0dc7f5c04e6f433ea12. Exact-head Standard CI and Host Runtime checks have started; results are pending, so no pass is claimed. The preceding head 74f132b9a27abbc9b352cf420ea6b9b4a3e99601 failed Go Vet because of the duplicate test; the same run's browser E2E and six cross-builds passed. Its PR Seatbelt job was cancelled and remains unverified. P7-B remains ACTIVE pending exact-head CI and completion of the bounded review.
