@@ -618,3 +618,25 @@ The reducer intentionally follows ledger append order rather than sorting timest
 Not implemented yet: SQLite event persistence, transaction-bound authoritative reads, actor authorization, source-erasure precedence integration, malformed persisted-history handling at the storage boundary, and consolidation Apply integration. No ranking changes or Provider calls.
 
 Current exact code head: `e3eedac82c617ab34836d625116d41c403e8b80f`. Exact-head CI/Host Runtime results must be checked before accepting this slice. P7-C remains ACTIVE.
+
+
+## P7-D SQLite governance ledger slice — 2026-12-24
+
+PR #126 now adds `plugins/store/sqlite/governance.go` and a workspace-scoped SQLite event ledger.
+
+Implemented in this slice:
+- `memory_governance_events` uses a durable autoincrement sequence as append order, a globally unique event ID, workspace/kind/actor/timestamp index columns, and a typed JSON payload. Updates are rejected by a SQLite trigger; workspace purge is the explicit authorized deletion boundary.
+- Store initialization creates the ledger schema alongside derived-memory storage.
+- `AppendGovernanceEvent` holds `BEGIN IMMEDIATE` while it loads and validates the complete workspace memory snapshot, checks exact memory/claim ownership, checks correction/clarification successors directly extend the referenced target, validates any supplied evidence against live SessionEvent/Artifact rows, reduces the existing append-ordered history plus the proposed event, and only then inserts.
+- Persisted event payloads are checked against their indexed identity, kind, actor, workspace, and timestamp columns. Malformed rows and invalid transition history fail closed.
+- Transaction-bound readers expose the complete ordered events and reduced workspace state.
+- Workspace purge preview and apply now count and remove the workspace's governance events in the same purge transaction.
+- Source erasure remains authoritative over pinning: the existing source-specific deletion transaction erases affected derived-memory lineage; the append-only governance history remains intact until an explicit workspace purge.
+
+Limits still in force:
+- `Actor` is currently a required attributable local-process label, not an authenticated principal. The SQLite store has no identity-provider or authorization boundary, so this slice does not claim actor authentication or permission enforcement.
+- Governance history is intentionally retained when an individual source is erased; historical references do not resurrect erased memories. Current consolidation must always re-check the live memory rows and authoritative source availability.
+- Consolidation proposal Apply has not yet been wired to read governance state, source availability, and current lineage heads in one immediate transaction. No automatic merge, eviction, ranking change, or Provider call is included.
+- Transaction race tests and exact-head CI/Host Runtime acceptance remain pending for this slice.
+
+Current code head: `5d7dd79071315b702b3042b6ad5da100b9b9ce75`. Standard CI and Linux host-runtime checks have started; do not treat the slice as accepted until exact-head checks finish. P7-D remains ACTIVE; P7-C remains open pending the transactional Apply boundary.
