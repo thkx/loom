@@ -456,3 +456,11 @@ The final bounded review added fail-closed rejection of dangling supersession pa
 **P7-C — Selective consolidation is now ACTIVE.** Its first deliverable is a deterministic, provider-independent candidate model and policy contract, not an immediate model call or semantic merge. Candidate generation, eligibility, decision, and application must be separate stages. Similarity may nominate candidates but must never authorize a merge or deletion. Preserve critical facts, exact numbers, URLs, source IDs, chronology, workspace scope, and correction lineage. Use deterministic fake/local judges in CI; real paid Provider calls remain separately gated by explicit approval.
 
 P7-D correction/conflict and versioned export/import semantics, and P7-E labelled evaluation/calibration, remain future phases. No retrieval ranking change or arbitrary memory quota is introduced by activating P7-C.
+
+## P7-C implementation update — 2026-12-24
+
+PR #126 now contains the first deterministic nomination and review-eligibility slices, plus Unicode normalization and expanded input-byte accounting. These are provider-independent and do not write memory or alter retrieval. NFKC/full case-fold/whitespace normalization is applied only to comparison features; original memory content is preserved.
+
+Code head: `d35e9f751945e359f00dcc814509cd526c837b6e`. The prior head's host-runtime PR checks passed Linux Bubblewrap and macOS Seatbelt. Its Standard Go formatting gate failed on import ordering; the formatting correction is present in `d35e9f7`, but exact-head Standard CI has not yet been observed. P7-C remains ACTIVE and these slices are not yet accepted.
+
+The caller contract remains important: eligibility depends on a genuinely complete authoritative policy snapshot. A boolean flag cannot itself prove complete current-head, pin, unresolved-correction/conflict, or source-availability data. No paid Provider call has been made.
