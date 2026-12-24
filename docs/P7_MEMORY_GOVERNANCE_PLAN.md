@@ -701,4 +701,17 @@ This is a confirmed P7-D scope gap, not a completed feature. P7-D cannot close u
 - The governance reducer returns a value projection containing Go maps. Those maps are caller-mutable, but the projection is not persisted or accepted as authority by consolidation Apply; the store rebuilds it from the full ledger inside the write transaction. This is an API ergonomics/defensive-copy consideration, not a demonstrated authority bypass.
 - Repeated Pin/Unpin actions remain distinct append-only audit events; Retraction is intentionally one-way in the current contract. Actor authentication/authorization remains absent and must not be implied.
 
-P7-C and P7-D remain ACTIVE. P7-E has not started. The exact-head race suite, browser E2E, and macOS Seatbelt acceptance must complete before the current code head is treated as validated. PR #126 and PR #112 remain Draft/Open/unmerged; `main` is unchanged.
+P7-C and P7-D remain ACTIVE. P7-E has not started. The code head is now fully validated by exact-head PR Standard CI and Host Runtime acceptance (see the 2026-12-25 verification update below). The archive contract documentation remains an open P7-D completion item. PR #126 and PR #112 remain Draft/Open/unmerged; `main` is unchanged.
+
+
+## P7-C / P7-D exact-head acceptance — 2026-12-25
+
+The source-invalidation ID-reservation correction is fully validated at PR #126 code SHA `52d2fdd519dee6c6a715ab23788147e792ddd8dd`:
+
+- PR Standard CI run `51625750863`: SUCCESS. Go formatting, Vet, full race-enabled test suite, command builds, Chromium browser E2E, PR #54/#106 merge-tree audit, and all six Linux/macOS/Windows amd64/arm64 cross-builds passed.
+- PR Host Runtime run `51625750799`: SUCCESS. Real Linux Bubblewrap and real macOS Seatbelt runtime jobs both passed.
+- The earlier push-triggered run `51625740701` also completed successfully, including Race Detector and Chromium E2E; the PR-triggered exact-head runs above are the authoritative final acceptance evidence.
+
+The invalidation successor now uses the shared transactional append helper and reserves its ID; the regression confirms the erased successor identity cannot be reused. The archive contract was clarified in `docs/MEMORY_IMPORT.md` at code commit `073a04044a65230345e85223830e6f6e1f174cf9`: V2/V3 are history-only and exclude DerivedMemory, claims/lineage, governance events, and memory-ID reservations; Artifact V4 remains separate. A future portable derived-memory archive requires a separately versioned trust and identity-mapping contract and is not implemented.
+
+This closes the exact-head CI/Host Runtime validation gate, not all of P7-D. The remaining P7-D work is to complete the archive-contract review and verify that user-facing documentation and tests consistently describe the exclusions. P7-C/D remain ACTIVE; P7-E has not started. Actor remains local attribution only, not authenticated authorization. PR #126/#112 remain Draft/Open/unmerged; `main` is unchanged.
