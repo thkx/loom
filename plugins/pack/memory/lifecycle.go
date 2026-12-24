@@ -132,7 +132,7 @@ func (m DerivedMemory) Validate() error {
 				key := memorySourceIdentity{kind: source.Kind, workspaceID: source.WorkspaceID, id: source.ID}
 				authoritative := false
 				for _, memorySource := range m.Sources {
-					if memorySourceIdentity{kind: memorySource.Kind, workspaceID: memorySource.WorkspaceID, id: memorySource.ID} == key {
+					if (memorySourceIdentity{kind: memorySource.Kind, workspaceID: memorySource.WorkspaceID, id: memorySource.ID}) == key {
 						authoritative = memorySource.ObservedAt.Equal(source.ObservedAt)
 						break
 					}
