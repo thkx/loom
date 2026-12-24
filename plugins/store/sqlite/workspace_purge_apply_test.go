@@ -101,7 +101,7 @@ func TestApplyWorkspacePurgeDeletesOnlyProvenWorkspaceData(t *testing.T) {
 	capture("ws-other", "other-ref", "", "")   // Same digest, distinct workspace-scoped blob.
 	created := time.Now().UTC()
 	for _, item := range []memory.DerivedMemory{
-		{ID: "derived-owned", WorkspaceID: "ws-owned", Kind: memory.MemoryKindDecision, Content: "private workspace decision", Sources:  []memory.MemorySourceRef{{WorkspaceID: "ws-owned", Kind: memory.MemorySourceSessionEvent, ID: "owned-event"}}, Revision: 1, Status: memory.DerivedMemoryActive, CreatedAt: created, UpdatedAt: created},
+		{ID: "derived-owned", WorkspaceID: "ws-owned", Kind: memory.MemoryKindDecision, Content: "private workspace decision", Sources: []memory.MemorySourceRef{{WorkspaceID: "ws-owned", Kind: memory.MemorySourceSessionEvent, ID: "owned-event"}}, Revision: 1, Status: memory.DerivedMemoryActive, CreatedAt: created, UpdatedAt: created},
 		{ID: "derived-other", WorkspaceID: "ws-other", Kind: memory.MemoryKindDecision, Content: "other workspace decision", Sources: []memory.MemorySourceRef{{WorkspaceID: "ws-other", Kind: memory.MemorySourceSessionEvent, ID: "other-event"}}, Revision: 1, Status: memory.DerivedMemoryActive, CreatedAt: created, UpdatedAt: created},
 	} {
 		if err := s.SaveDerivedMemory(ctx, item); err != nil {
@@ -260,7 +260,7 @@ func TestApplyWorkspacePurgeRollsBackAllDeletesOnFailure(t *testing.T) {
 	if err := s.SaveDerivedMemory(ctx, memory.DerivedMemory{
 		ID: "rollback-derived-memory", WorkspaceID: "ws-rollback",
 		Kind: memory.MemoryKindDecision, Content: "rollback derived memory",
-		Sources: []memory.MemorySourceRef{{WorkspaceID: "ws-rollback", Kind: memory.MemorySourceSessionEvent, ID: "rollback-event"}},
+		Sources:  []memory.MemorySourceRef{{WorkspaceID: "ws-rollback", Kind: memory.MemorySourceSessionEvent, ID: "rollback-event"}},
 		Revision: 1, Status: memory.DerivedMemoryActive, CreatedAt: created, UpdatedAt: created,
 	}); err != nil {
 		t.Fatalf("save rollback derived memory: %v", err)
