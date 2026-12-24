@@ -39,11 +39,7 @@ var (
 	numberLiteralPattern = regexp.MustCompile(`[+-]?(?:\d+(?:[.,]\d+)*(?:%|[a-zA-Z]+)?|\.\d+)`)
 	identifierLiteralPattern = regexp.MustCompile(`(?:[A-Za-z_][A-Za-z0-9_]*[/.:#-][A-Za-z0-9_./:#-]+|#[0-9]+|\b[0-9a-fA-F]{7,40}\b)`)
 	englishNegationPattern = regexp.MustCompile(`(?i)(?:^|[^[:alnum:]_])(?:no|not|never|without|cannot|can't|mustn't)(?:$|[^[:alnum:]_])`)
-	negationWords = map[string]struct{}{
-		"no": {}, "not": {}, "never": {}, "without": {}, "cannot": {},
-		"can't": {}, "mustn't": {}, "不要": {}, "不能": {}, "不得": {},
-		"禁止": {}, "未": {}, "不": {}, "无": {},
-	}
+
 	stopWords = map[string]struct{}{
 		"a": {}, "an": {}, "and": {}, "are": {}, "as": {}, "at": {}, "be": {},
 		"but": {}, "by": {}, "for": {}, "from": {}, "in": {}, "into": {},
