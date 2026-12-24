@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
+	"time"
 
 	"github.com/thkx/loom/plugins/pack/memory"
 )
@@ -276,4 +278,222 @@ func (s *Store) LoadGovernanceState(ctx context.Context, workspaceID string) (me
 	}
 	state.WorkspaceID = workspaceID
 	return state, nil
+}
+
+
+func loadAvailableMemorySourcesConn(
+	ctx context.Context,
+	conn *sql.Conn,
+	workspaceID string,
+) ([]memory.MemorySourceRef, error) {
+	rows, err := conn.QueryContext(ctx, `SELECT e.id,e.ts
+		FROM session_events e
+		JOIN jobs j ON j.id=CASE
+			WHEN instr(e.session_id, ':')>0 THEN substr(e.session_id,1,instr(e.session_id,':')-1)
+			ELSE e.session_id
+		END
+		WHERE j.workspace_id=? ORDER BY e.id`, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	var sources []memory.MemorySourceRef
+	for rows.Next() {
+		var id string
+		var timestamp int64
+		if err := rows.Scan(&id, &timestamp); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		sources = append(sources, memory.MemorySourceRef{
+			WorkspaceID: workspaceID, Kind: memory.MemorySourceSessionEvent,
+			ID: id, ObservedAt: time.UnixMilli(timestamp).UTC(),
+		})
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+
+	rows, err = conn.QueryContext(ctx, `SELECT id,captured_at FROM artifact_refs
+		WHERE workspace_id=? ORDER BY id`, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var timestamp int64
+		if err := rows.Scan(&id, &timestamp); err != nil {
+			return nil, err
+		}
+		sources = append(sources, memory.MemorySourceRef{
+			WorkspaceID: workspaceID, Kind: memory.MemorySourceArtifact,
+			ID: id, ObservedAt: time.UnixMilli(timestamp).UTC(),
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	sort.Slice(sources, func(i, j int) bool {
+		if sources[i].Kind != sources[j].Kind {
+			return sources[i].Kind < sources[j].Kind
+		}
+		return sources[i].ID < sources[j].ID
+	})
+	return sources, nil
+}
+
+func sameConsolidationCandidate(left, right memory.ConsolidationCandidate) bool {
+	if left.LeftID != right.LeftID || left.RightID != right.RightID ||
+		left.ExactContentMatch != right.ExactContentMatch ||
+		len(left.SharedFeatures) != len(right.SharedFeatures) ||
+		len(left.ProtectedLiterals) != len(right.ProtectedLiterals) {
+		return false
+	}
+	for i := range left.SharedFeatures {
+		if left.SharedFeatures[i] != right.SharedFeatures[i] {
+			return false
+		}
+	}
+	for i := range left.ProtectedLiterals {
+		if left.ProtectedLiterals[i] != right.ProtectedLiterals[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// ApplyConsolidationProposal re-derives all policy inputs from authoritative
+// SQLite state and appends the successor under one BEGIN IMMEDIATE transaction.
+// The caller supplies only a nominated pair and proposed content; caller policy
+// snapshots, pin flags, source lists, and current-head claims are never trusted.
+func (s *Store) ApplyConsolidationProposal(
+	ctx context.Context,
+	candidate memory.ConsolidationCandidate,
+	proposal memory.DerivedMemory,
+) error {
+	if ctx == nil {
+		return errors.New("consolidation apply context is required")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if strings.TrimSpace(candidate.LeftID) == "" || strings.TrimSpace(candidate.RightID) == "" ||
+		candidate.LeftID >= candidate.RightID {
+		return errors.New("consolidation candidate must identify two distinct ordered memory IDs")
+	}
+	if err := proposal.Validate(); err != nil {
+		return fmt.Errorf("validate consolidation proposal: %w", err)
+	}
+	payload, err := json.Marshal(proposal)
+	if err != nil {
+		return fmt.Errorf("encode consolidation proposal: %w", err)
+	}
+
+	return withImmediateConnTx(ctx, s.DB, func(conn *sql.Conn) error {
+		memoriesByID, err := loadDerivedMemorySnapshotConn(ctx, conn, proposal.WorkspaceID)
+		if err != nil {
+			return err
+		}
+		allMemories := make([]memory.DerivedMemory, 0, len(memoriesByID))
+		activeMemories := make([]memory.DerivedMemory, 0, len(memoriesByID))
+		superseded := make(map[string]struct{})
+		for _, item := range memoriesByID {
+			allMemories = append(allMemories, item)
+			for _, parentID := range item.SupersedesIDs {
+				superseded[parentID] = struct{}{}
+			}
+		}
+		sort.Slice(allMemories, func(i, j int) bool { return allMemories[i].ID < allMemories[j].ID })
+		currentHeads := make(map[string]struct{})
+		for _, item := range allMemories {
+			if item.Status == memory.DerivedMemoryActive {
+				if _, old := superseded[item.ID]; !old {
+					currentHeads[item.ID] = struct{}{}
+				}
+				activeMemories = append(activeMemories, item)
+			}
+		}
+
+		limits := memory.DefaultConsolidationCandidateLimits()
+		nominated, err := memory.GenerateConsolidationCandidates(activeMemories, limits)
+		if err != nil {
+			return fmt.Errorf("generate complete workspace consolidation nominations: %w", err)
+		}
+		var canonical *memory.ConsolidationCandidate
+		for i := range nominated {
+			if nominated[i].LeftID == candidate.LeftID && nominated[i].RightID == candidate.RightID {
+				canonical = &nominated[i]
+				break
+			}
+		}
+		if canonical == nil || !sameConsolidationCandidate(candidate, *canonical) {
+			return errors.New("consolidation candidate does not match the current bounded workspace nomination")
+		}
+
+		events, err := loadGovernanceEventsConn(ctx, conn, proposal.WorkspaceID)
+		if err != nil {
+			return err
+		}
+		governance, err := memory.ReduceGovernanceEvents(events)
+		if err != nil {
+			return fmt.Errorf("reduce authoritative governance history: %w", err)
+		}
+		governance.WorkspaceID = proposal.WorkspaceID
+		protected := make(map[string]struct{})
+		unresolved := make(map[string]struct{})
+		for id, pinned := range governance.PinnedMemoryIDs {
+			if pinned {
+				protected[id] = struct{}{}
+			}
+		}
+		for id, retracted := range governance.RetractedMemoryIDs {
+			if retracted {
+				protected[id] = struct{}{}
+			}
+		}
+		for _, relation := range governance.UnresolvedRelations {
+			unresolved[relation.TargetMemoryID] = struct{}{}
+			unresolved[relation.RelatedMemoryID] = struct{}{}
+		}
+		for _, episode := range governance.Conflicts {
+			if !episode.Resolved {
+				unresolved[episode.TargetMemoryID] = struct{}{}
+				unresolved[episode.RelatedMemoryID] = struct{}{}
+			}
+		}
+
+		available, err := loadAvailableMemorySourcesConn(ctx, conn, proposal.WorkspaceID)
+		if err != nil {
+			return err
+		}
+		policy := memory.ConsolidationEligibilityContext{
+			Limits: limits, PolicySnapshotComplete: true,
+			CurrentHeadIDs: currentHeads, AvailableSources: available,
+			ProtectedMemoryIDs: protected, UnresolvedMemoryIDs: unresolved,
+		}
+		screened, err := memory.ScreenConsolidationCandidates(activeMemories, []memory.ConsolidationCandidate{*canonical}, policy)
+		if err != nil {
+			return fmt.Errorf("screen proposal against authoritative workspace state: %w", err)
+		}
+		if len(screened) != 1 || !screened[0].Eligible {
+			if len(screened) == 1 {
+				return fmt.Errorf("consolidation proposal is no longer eligible: %v", screened[0].RejectionReasons)
+			}
+			return errors.New("consolidation proposal is no longer eligible")
+		}
+		if reason := governance.ConsolidationBlockReason(candidate.LeftID); reason != "" {
+			return fmt.Errorf("left consolidation input is governance-blocked: %s", reason)
+		}
+		if reason := governance.ConsolidationBlockReason(candidate.RightID); reason != "" {
+			return fmt.Errorf("right consolidation input is governance-blocked: %s", reason)
+		}
+		if err := memory.ValidateConsolidationProposal(allMemories, *canonical, policy, proposal); err != nil {
+			return fmt.Errorf("validate authoritative consolidation proposal: %w", err)
+		}
+		return appendDerivedMemoryConn(ctx, conn, proposal, payload)
+	})
 }
