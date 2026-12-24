@@ -98,3 +98,19 @@ Budget pressure may trigger candidate generation; it does not authorize eviction
 3. Add tests and a small synthetic labelled candidate fixture set.
 4. Review false-positive/false-negative behavior before implementing any semantic decision interface.
 5. Only then define a model proposal contract and append-only apply path.
+
+## Implementation progress — 2026-12-24
+
+The first two provider-independent slices are implemented on PR #126:
+
+1. **Bounded candidate nomination**: stable lexical candidates with English tokens and CJK trigrams, exact-content evidence, protected literals, source provenance, superseded-record exclusion, and fail-closed record/input limits.
+2. **Eligibility screening**: validates nominated evidence and requires an explicit complete policy snapshot for current lineage heads, source availability, user protection, and unresolved corrections/conflicts. Eligibility means review-only; it is not merge approval.
+
+A follow-up hardening slice adds NFKC + Unicode full case-fold + whitespace normalization for comparison features only. Stored memory content remains unchanged. The input byte budget now includes record identity/type/status/revision/timestamps, supersession IDs, and source metadata, not only content.
+
+Current code head: `d35e9f751945e359f00dcc814509cd526c837b6e`. The preceding exact head `e31fb61666129f7b44e7a1715e38bf994696cd84` passed both Linux Bubblewrap and macOS Seatbelt host-runtime jobs; its Standard Go gate failed only because of import formatting, which was corrected in the current head. Exact-head Standard validation for `d35e9f7` has not yet been observed. Do not treat these slices as fully accepted until exact-head CI completes.
+
+Review caveats retained for the next integration slice:
+- `PolicySnapshotComplete` is a caller assertion, not proof. The future storage caller must build it from authoritative, complete workspace lineage, pin/correction state, and source-store results.
+- Current-head IDs must not be inferred from the bounded candidate batch.
+- No model proposal, SQLite apply path, retrieval-ranking change, or automatic merge/delete exists yet.
