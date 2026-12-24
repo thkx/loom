@@ -63,6 +63,7 @@ func (s *Store) ApplyWorkspacePurge(ctx context.Context, workspaceID string) (Wo
 			{query: `SELECT COUNT(*) FROM job_workspace_snapshots WHERE job_id IN (SELECT id FROM loom_workspace_purge_job_ids)`, dest: &counts.WorkspaceSnapshots},
 			{query: `SELECT COUNT(*) FROM derived_memories WHERE workspace_id=?`, args: []any{workspaceID}, dest: &counts.DerivedMemories},
 			{query: `SELECT COUNT(*) FROM memory_governance_events WHERE workspace_id=?`, args: []any{workspaceID}, dest: &counts.GovernanceEvents},
+			{query: `SELECT COUNT(*) FROM derived_memory_id_reservations WHERE workspace_id=?`, args: []any{workspaceID}, dest: &counts.MemoryIDReservations},
 		}
 		for _, item := range countsByQuery {
 			if err := conn.QueryRowContext(ctx, item.query, item.args...).Scan(item.dest); err != nil {
@@ -89,6 +90,7 @@ func (s *Store) ApplyWorkspacePurge(ctx context.Context, workspaceID string) (Wo
 			{"artifact blobs", `DELETE FROM artifact_blobs WHERE workspace_id=?`, []any{workspaceID}},
 			{"derived memories", `DELETE FROM derived_memories WHERE workspace_id=?`, []any{workspaceID}},
 			{"memory governance events", `DELETE FROM memory_governance_events WHERE workspace_id=?`, []any{workspaceID}},
+			{"derived memory identity reservations", `DELETE FROM derived_memory_id_reservations WHERE workspace_id=?`, []any{workspaceID}},
 			{"steps", `DELETE FROM steps WHERE job IN (SELECT id FROM loom_workspace_purge_job_ids)`, nil},
 			{"DAG plans", `DELETE FROM dag_plans WHERE job IN (SELECT id FROM loom_workspace_purge_job_ids)`, nil},
 			{"DAG step generations", `DELETE FROM dag_step_generations WHERE job IN (SELECT id FROM loom_workspace_purge_job_ids)`, nil},
