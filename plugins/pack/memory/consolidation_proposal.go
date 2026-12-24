@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -102,7 +103,79 @@ func ValidateConsolidationProposal(
 		sort.Strings(missing)
 		return fmt.Errorf("proposal dropped protected content literals: %v", missing)
 	}
+	if err := validateConsolidationClaimCoverage(proposal, expectedSources, requiredContentLiterals); err != nil {
+		return err
+	}
 	return nil
+}
+
+// validateConsolidationClaimCoverage checks the durable source-to-output map.
+// A claim must be a verbatim span of the final content and reference only
+// authoritative input sources. Every input source must support at least one
+// claim, and protected literals must remain inside source-backed claim text.
+// This verifies traceability assertions, not semantic entailment.
+func validateConsolidationClaimCoverage(
+	proposal DerivedMemory,
+	expectedSources []MemorySourceRef,
+	requiredLiterals []string,
+) error {
+	if len(proposal.Claims) == 0 {
+		return errors.New("consolidation proposal requires source-backed claims")
+	}
+	authoritative := make(map[memorySourceIdentity]MemorySourceRef, len(expectedSources))
+	for _, source := range expectedSources {
+		key := memorySourceIdentity{kind: source.Kind, workspaceID: source.WorkspaceID, id: source.ID}
+		authoritative[key] = source
+	}
+	usedSources := make(map[memorySourceIdentity]struct{}, len(expectedSources))
+	claimIDs := make(map[string]struct{}, len(proposal.Claims))
+	claimTexts := make([]string, 0, len(proposal.Claims))
+	for _, claim := range proposal.Claims {
+		if strings.TrimSpace(claim.ID) == "" || strings.TrimSpace(claim.Text) == "" || len(claim.Sources) == 0 {
+			return errors.New("each consolidation claim requires an ID, text, and at least one source")
+		}
+		if _, exists := claimIDs[claim.ID]; exists {
+			return fmt.Errorf("duplicate consolidation claim ID %q", claim.ID)
+		}
+		claimIDs[claim.ID] = struct{}{}
+		if !strings.Contains(proposal.Content, claim.Text) {
+			return fmt.Errorf("claim %q is not an exact span of final derived-memory content", claim.ID)
+		}
+		claimTexts = append(claimTexts, claim.Text)
+		seenClaimSources := make(map[memorySourceIdentity]struct{}, len(claim.Sources))
+		for _, source := range claim.Sources {
+			key := memorySourceIdentity{kind: source.Kind, workspaceID: source.WorkspaceID, id: source.ID}
+			authoritativeSource, ok := authoritative[key]
+			if !ok || authoritativeSource.ObservedAt != source.ObservedAt {
+				return fmt.Errorf("claim %q references a source outside the authoritative input union", claim.ID)
+			}
+			if _, duplicate := seenClaimSources[key]; duplicate {
+				return fmt.Errorf("claim %q repeats source %q", claim.ID, source.ID)
+			}
+			seenClaimSources[key] = struct{}{}
+			usedSources[key] = struct{}{}
+		}
+	}
+	for key, source := range authoritative {
+		if _, used := usedSources[key]; !used {
+			return fmt.Errorf("authoritative source %q has no supporting claim", source.ID)
+		}
+	}
+	for _, literal := range requiredLiterals {
+		if !containsAnySubstring(claimTexts, literal) {
+			return fmt.Errorf("protected literal %q is not present in a source-backed claim", literal)
+		}
+	}
+	return nil
+}
+
+func containsAnySubstring(values []string, needle string) bool {
+	for _, value := range values {
+		if strings.Contains(value, needle) {
+			return true
+		}
+	}
+	return false
 }
 
 func sameMemorySources(left, right []MemorySourceRef) bool {
