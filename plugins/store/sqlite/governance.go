@@ -285,65 +285,73 @@ func loadAvailableMemorySourcesConn(
 	ctx context.Context,
 	conn *sql.Conn,
 	workspaceID string,
+	required []memory.MemorySourceRef,
 ) ([]memory.MemorySourceRef, error) {
-	rows, err := conn.QueryContext(ctx, `SELECT e.id,e.ts
-		FROM session_events e
-		JOIN jobs j ON j.id=CASE
-			WHEN instr(e.session_id, ':')>0 THEN substr(e.session_id,1,instr(e.session_id,':')-1)
-			ELSE e.session_id
-		END
-		WHERE j.workspace_id=? ORDER BY e.id`, workspaceID)
-	if err != nil {
-		return nil, err
-	}
-	var sources []memory.MemorySourceRef
-	for rows.Next() {
-		var id string
-		var timestamp int64
-		if err := rows.Scan(&id, &timestamp); err != nil {
-			rows.Close()
-			return nil, err
+	byKey := make(map[string]memory.MemorySourceRef, len(required))
+	for _, source := range required {
+		if source.WorkspaceID != workspaceID || strings.TrimSpace(source.ID) == "" {
+			return nil, errors.New("consolidation source is empty or outside the target workspace")
 		}
-		sources = append(sources, memory.MemorySourceRef{
-			WorkspaceID: workspaceID, Kind: memory.MemorySourceSessionEvent,
-			ID: id, ObservedAt: time.UnixMilli(timestamp).UTC(),
-		})
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-
-	rows, err = conn.QueryContext(ctx, `SELECT id,captured_at FROM artifact_refs
-		WHERE workspace_id=? ORDER BY id`, workspaceID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id string
-		var timestamp int64
-		if err := rows.Scan(&id, &timestamp); err != nil {
-			return nil, err
+		key := string(source.Kind) + "\x00" + source.WorkspaceID + "\x00" + source.ID
+		if prior, ok := byKey[key]; ok {
+			if !prior.ObservedAt.IsZero() && !source.ObservedAt.IsZero() &&
+				!prior.ObservedAt.Equal(source.ObservedAt) {
+				return nil, fmt.Errorf("consolidation source %q has conflicting timestamps", source.ID)
+			}
+			continue
 		}
-		sources = append(sources, memory.MemorySourceRef{
-			WorkspaceID: workspaceID, Kind: memory.MemorySourceArtifact,
-			ID: id, ObservedAt: time.UnixMilli(timestamp).UTC(),
-		})
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	sort.Slice(sources, func(i, j int) bool {
-		if sources[i].Kind != sources[j].Kind {
-			return sources[i].Kind < sources[j].Kind
+		var authoritativeAt int64
+		switch source.Kind {
+		case memory.MemorySourceSessionEvent:
+			var sessionID string
+			if err := conn.QueryRowContext(ctx,
+				"SELECT session_id,ts FROM session_events WHERE id=?", source.ID,
+			).Scan(&sessionID, &authoritativeAt); err != nil {
+				return nil, fmt.Errorf("resolve consolidation SessionEvent source %q: %w", source.ID, err)
+			}
+			jobID, _, _ := strings.Cut(sessionID, ":")
+			var owner string
+			if jobID == "" {
+				return nil, fmt.Errorf("consolidation SessionEvent source %q has no Job owner", source.ID)
+			}
+			if err := conn.QueryRowContext(ctx, "SELECT workspace_id FROM jobs WHERE id=?", jobID).Scan(&owner); err != nil {
+				return nil, fmt.Errorf("resolve consolidation source Job %q: %w", jobID, err)
+			}
+			if owner != workspaceID {
+				return nil, fmt.Errorf("consolidation SessionEvent source %q belongs to another workspace", source.ID)
+			}
+		case memory.MemorySourceArtifact:
+			if err := conn.QueryRowContext(ctx,
+				"SELECT captured_at FROM artifact_refs WHERE workspace_id=? AND id=?",
+				workspaceID, source.ID,
+			).Scan(&authoritativeAt); err != nil {
+				return nil, fmt.Errorf("resolve consolidation Artifact source %q: %w", source.ID, err)
+			}
+		default:
+			return nil, fmt.Errorf("unsupported consolidation source kind %q", source.Kind)
 		}
-		return sources[i].ID < sources[j].ID
+		authoritative := time.UnixMilli(authoritativeAt).UTC()
+		if !source.ObservedAt.IsZero() && !source.ObservedAt.Equal(authoritative) {
+			return nil, fmt.Errorf("consolidation source %q timestamp differs from authoritative evidence", source.ID)
+		}
+		byKey[key] = memory.MemorySourceRef{
+			WorkspaceID: workspaceID, Kind: source.Kind, ID: source.ID, ObservedAt: authoritative,
+		}
+	}
+	out := make([]memory.MemorySourceRef, 0, len(byKey))
+	for _, source := range byKey {
+		out = append(out, source)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Kind != out[j].Kind {
+			return out[i].Kind < out[j].Kind
+		}
+		if out[i].WorkspaceID != out[j].WorkspaceID {
+			return out[i].WorkspaceID < out[j].WorkspaceID
+		}
+		return out[i].ID < out[j].ID
 	})
-	return sources, nil
+	return out, nil
 }
 
 func sameConsolidationCandidate(left, right memory.ConsolidationCandidate) bool {
@@ -394,6 +402,16 @@ func (s *Store) ApplyConsolidationProposal(
 	}
 
 	return withImmediateConnTx(ctx, s.DB, func(conn *sql.Conn) error {
+		limits := memory.DefaultConsolidationCandidateLimits()
+		var recordCount int
+		if err := conn.QueryRowContext(ctx,
+			"SELECT COUNT(*) FROM derived_memories WHERE workspace_id=?", proposal.WorkspaceID,
+		).Scan(&recordCount); err != nil {
+			return err
+		}
+		if recordCount > limits.MaxRecords {
+			return fmt.Errorf("consolidation workspace record limit exceeded (%d > %d)", recordCount, limits.MaxRecords)
+		}
 		memoriesByID, err := loadDerivedMemorySnapshotConn(ctx, conn, proposal.WorkspaceID)
 		if err != nil {
 			return err
@@ -415,7 +433,6 @@ func (s *Store) ApplyConsolidationProposal(
 			}
 		}
 
-		limits := memory.DefaultConsolidationCandidateLimits()
 		nominated, err := memory.GenerateConsolidationCandidates(activeMemories, limits)
 		if err != nil {
 			return fmt.Errorf("generate complete workspace consolidation nominations: %w", err)
@@ -463,7 +480,11 @@ func (s *Store) ApplyConsolidationProposal(
 			}
 		}
 
-		available, err := loadAvailableMemorySourcesConn(ctx, conn, proposal.WorkspaceID)
+		var requiredSources []memory.MemorySourceRef
+		for _, item := range activeMemories {
+			requiredSources = append(requiredSources, item.Sources...)
+		}
+		available, err := loadAvailableMemorySourcesConn(ctx, conn, proposal.WorkspaceID, requiredSources)
 		if err != nil {
 			return err
 		}
