@@ -51,7 +51,13 @@ func ensureDerivedMemorySchema(db *sql.DB) error {
 			SELECT RAISE(ABORT, 'derived memories are append-only');
 		END;
 	`)
-	return err
+	if err != nil {
+		return err
+	}
+	if err := ensureMemoryGovernanceSchema(db); err != nil {
+		return fmt.Errorf("upgrade memory governance schema: %w", err)
+	}
+	return nil
 }
 
 // SaveDerivedMemory appends one immutable workspace-scoped interpretation.
