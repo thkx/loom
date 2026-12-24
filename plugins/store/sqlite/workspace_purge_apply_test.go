@@ -118,7 +118,7 @@ func TestApplyWorkspacePurgeDeletesOnlyProvenWorkspaceData(t *testing.T) {
 	}
 	want := WorkspacePurgeCounts{
 		Jobs: 1, Steps: 1, Facts: 1, Usage: 1, Decisions: 1,
-		Events: 1, SessionEvents: 1, DAGPlans: 1, DAGStepGenerations: 1, ArtifactRefs: 2, ArtifactBlobs: 1, WorkspaceSnapshots: 1, DerivedMemories: 1,
+		Events: 1, SessionEvents: 1, DAGPlans: 1, DAGStepGenerations: 1, ArtifactRefs: 2, ArtifactBlobs: 1, WorkspaceSnapshots: 1, DerivedMemories: 1, MemoryIDReservations: 1,
 	}
 	if got != want {
 		t.Fatalf("purge counts = %+v, want %+v", got, want)
