@@ -295,7 +295,7 @@ func loadAvailableMemorySourcesConn(
 		key := string(source.Kind) + "\x00" + source.WorkspaceID + "\x00" + source.ID
 		if prior, ok := byKey[key]; ok {
 			if !prior.ObservedAt.IsZero() && !source.ObservedAt.IsZero() &&
-				!prior.ObservedAt.Equal(source.ObservedAt) {
+				prior.ObservedAt.UTC().UnixMilli() != source.ObservedAt.UTC().UnixMilli() {
 				return nil, fmt.Errorf("consolidation source %q has conflicting timestamps", source.ID)
 			}
 			continue
@@ -331,7 +331,7 @@ func loadAvailableMemorySourcesConn(
 			return nil, fmt.Errorf("unsupported consolidation source kind %q", source.Kind)
 		}
 		authoritative := time.UnixMilli(authoritativeAt).UTC()
-		if !source.ObservedAt.IsZero() && !source.ObservedAt.Equal(authoritative) {
+		if !source.ObservedAt.IsZero() && source.ObservedAt.UTC().UnixMilli() != authoritativeAt {
 			return nil, fmt.Errorf("consolidation source %q timestamp differs from authoritative evidence", source.ID)
 		}
 		byKey[key] = memory.MemorySourceRef{
