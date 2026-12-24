@@ -416,3 +416,10 @@ The bounded review then found a lifecycle invariant gap: SQLite lineage extensio
 Exact-head Standard CI for code head `f34363109bbd04114c6cf38fbdd79de8904c0b0f` failed in both PR run `51498208330` and Push run `51498202781`. The only failing package was `plugins/store/sqlite`, in `TestSaveDerivedMemoryExtendsOnlyCurrentLineageHeads`: the shared test-record helper assigned every revision a `CreatedAt` equal to the root timestamp while assigning each parent a later `UpdatedAt`. The new production chronology invariant correctly rejected that fixture. This is a test-fixture chronology defect, not evidence that the production guard should be weakened.
 
 The fixture now sets each successor's creation time to the preceding revision's update time, while retaining the explicit `tooEarly` negative case. Fix commit: `1a39ecbb384aebde02629daafaa260c252ece767`. This is a test-only change. Its exact-head CI and host-runtime checks are pending; the preceding failed head is not considered validated. P7-B remains ACTIVE.
+
+
+## P7-B chronology regression test correction — 2026-12-24
+
+The first fixture correction at code head `1a39ecbb384aebde02629daafaa260c252ece767` passed formatting, vet, all six cross-builds, Chromium browser E2E, Linux Bubblewrap, and macOS Seatbelt. However, Go race tests still failed in `TestSaveDerivedMemoryExtendsOnlyCurrentLineageHeads`: the negative chronology case referenced `memory-v1` after it had already been superseded by `memory-v2`, so the store correctly rejected non-current parentage before reaching the chronology assertion. The test did not isolate the invariant it intended to test.
+
+The negative case now targets current head `memory-v2` with revision 3 and a creation timestamp earlier than that parent's update timestamp. This preserves the current-head precondition and makes chronology the first violated invariant. Test correction commit: `87f85a5cc75c7814fc0a7e83776d69f4457afa0e`. New exact-head CI is required; no pass is claimed. P7-B remains ACTIVE.
