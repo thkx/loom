@@ -491,7 +491,7 @@ func (s *Store) ApplyConsolidationProposal(
 		if reason := governance.ConsolidationBlockReason(candidate.RightID); reason != "" {
 			return fmt.Errorf("right consolidation input is governance-blocked: %s", reason)
 		}
-		if err := memory.ValidateConsolidationProposal(allMemories, *canonical, policy, proposal); err != nil {
+		if err := memory.ValidateConsolidationProposal(activeMemories, *canonical, policy, proposal); err != nil {
 			return fmt.Errorf("validate authoritative consolidation proposal: %w", err)
 		}
 		return appendDerivedMemoryConn(ctx, conn, proposal, payload)
