@@ -423,3 +423,8 @@ The fixture now sets each successor's creation time to the preceding revision's 
 The first fixture correction at code head `1a39ecbb384aebde02629daafaa260c252ece767` passed formatting, vet, all six cross-builds, Chromium browser E2E, Linux Bubblewrap, and macOS Seatbelt. However, Go race tests still failed in `TestSaveDerivedMemoryExtendsOnlyCurrentLineageHeads`: the negative chronology case referenced `memory-v1` after it had already been superseded by `memory-v2`, so the store correctly rejected non-current parentage before reaching the chronology assertion. The test did not isolate the invariant it intended to test.
 
 The negative case now targets current head `memory-v2` with revision 3 and a creation timestamp earlier than that parent's update timestamp. This preserves the current-head precondition and makes chronology the first violated invariant. Test correction commit: `87f85a5cc75c7814fc0a7e83776d69f4457afa0e`. New exact-head CI is required; no pass is claimed. P7-B remains ACTIVE.
+
+
+## P7-B multi-parent persistence review coverage — 2026-12-24
+
+The bounded lineage review identified that pure exact-duplicate consolidation already covered deterministic source union and parent chronology, while the SQLite append path's multi-parent behavior lacked a direct integration regression test. Added `TestSaveDerivedMemorySupportsConsistentMultiParentMerge`: two independent roots, one advanced to revision 2, then a revision-3 record superseding both current heads; the test also verifies that attempting to branch again from one consumed parent is rejected and does not persist. Code commit: `ee80ac72f214a2c192873257bd7d949fc59259bc`. Exact-head validation has not yet been observed; P7-B remains ACTIVE.
