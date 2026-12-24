@@ -1,7 +1,7 @@
 # P7 — Long-term Memory Governance Plan
 
-> Status: ACTIVE. Current subphase: P7-C (selective consolidation and compression), activated 2026-12-24. P7-A and P7-B are closed.
-> Code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `52d2fdd519dee6c6a715ab23788147e792ddd8dd`. Exact-head Standard CI is in progress (format, Vet, Chromium E2E, and six cross-builds passed; race suite running); Linux Bubblewrap passed on the push Host Runtime run, while macOS Seatbelt is not yet validated for this SHA. See the latest implementation/validation update at the end of this plan for current evidence.
+> Status: ACTIVE. Current subphases: P7-C (selective consolidation and compression) and P7-D (correction, conflict, retention, erasure, and archive-boundary integration). P7-A and P7-B are closed.
+> Code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `073a04044a65230345e85223830e6f6e1f174cf9`. Exact-head PR Standard CI run `51686681917` and PR Executor Host Runtime run `51686682036` both completed SUCCESS; the latter passed real Linux Bubblewrap and macOS Seatbelt. The latest commit is documentation-only on top of the fully validated code head `52d2fdd519dee6c6a715ab23788147e792ddd8dd`.
 > This plan governs the current single-user/workspace-scoped memory system. Multi-user tenancy remains P8.
 
 ## 1. Objective
@@ -715,3 +715,25 @@ The source-invalidation ID-reservation correction is fully validated at PR #126 
 The invalidation successor now uses the shared transactional append helper and reserves its ID; the regression confirms the erased successor identity cannot be reused. The archive contract was clarified in `docs/MEMORY_IMPORT.md` at code commit `073a04044a65230345e85223830e6f6e1f174cf9`: V2/V3 are history-only and exclude DerivedMemory, claims/lineage, governance events, and memory-ID reservations; Artifact V4 remains separate. A future portable derived-memory archive requires a separately versioned trust and identity-mapping contract and is not implemented.
 
 This closes the exact-head CI/Host Runtime validation gate, not all of P7-D. The remaining P7-D work is to complete the archive-contract review and verify that user-facing documentation and tests consistently describe the exclusions. P7-C/D remain ACTIVE; P7-E has not started. Actor remains local attribution only, not authenticated authorization. PR #126/#112 remain Draft/Open/unmerged; `main` is unchanged.
+
+
+## P7-C / P7-D archive disposition and exact-head verification — 2026-12-25
+
+The archive-contract review now has an explicit product-scope disposition, recorded in PR #126 `docs/MEMORY_IMPORT.md` and `docs/MEMORY_RAW_RAG.md`:
+
+- Memory Export V2/V3 remains a backward-compatible history-only archive (Jobs, DAG Steps, raw SessionEvents). DerivedMemory records, Claims/lineage, governance events, and ID reservations are explicitly excluded.
+- Artifact V4 remains a separate raw Artifact archive. It does not transfer Artifact Memory indexing policy/projections or DerivedMemory governance state.
+- Neither format is a full workspace backup, portable long-term-memory snapshot, or governance restore. Checksums are corruption detection, not authenticated authorship.
+- A portable DerivedMemory archive and trusted governance-history import are explicitly deferred, not silently omitted from an existing format. Any future implementation requires a separately versioned identity/source-remapping, provenance, reservation-collision, and trust/disposition contract.
+- External copies remain outside local purge/erasure control and require independent retention/access management.
+
+**P7-D scope decision:** P7-D requires correct and unambiguous export/retention/erasure boundaries; it does not require implementing a portable DerivedMemory archive or importing governance history as trusted policy. The latter is a separate future portability feature and remains a documented non-goal for P7. This closes the ambiguity in the prior "confirmed gap" wording, but does not by itself close P7-D: the remaining code/test review and governance lifecycle acceptance still apply. No archive format was extended and no derived-memory export/import feature is claimed.
+
+The RAW-RAG architecture document now points to `MEMORY_IMPORT.md` for the command/API contract and records the same boundary without duplicating its detailed format specification.
+
+Exact-head verification for the latest PR #126 commit `073a04044a65230345e85223830e6f6e1f174cf9`:
+- PR Standard CI run `51686681917`: SUCCESS.
+- PR Executor Host Runtime run `51686682036`: SUCCESS, including real Linux Bubblewrap and macOS Seatbelt.
+- This commit only clarifies documentation; the underlying code head `52d2fdd519dee6c6a715ab23788147e792ddd8dd` retains its previously recorded full code validation.
+
+P7-C and P7-D remain ACTIVE pending the final bounded implementation review and exit decision. P7-E has not started. Actor remains a local attribution label, not an authenticated principal; Claims provide provenance traceability, not semantic entailment proof. The full-history current-head reconstruction cost remains a measurement follow-up, not a speculative optimization target. PR #126 and PR #112 remain Draft/Open/unmerged; `main` is unchanged.
