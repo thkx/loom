@@ -341,6 +341,13 @@ func TestSaveDerivedMemoryExtendsOnlyCurrentLineageHeads(t *testing.T) {
 	if err := store.SaveDerivedMemory(ctx, record("memory-v2", 2, "memory-v1")); err != nil {
 		t.Fatalf("save first successor: %v", err)
 	}
+	tooEarly := record("memory-too-early", 2, "memory-v1")
+	tooEarly.CreatedAt = now.Add(-time.Minute)
+	tooEarly.UpdatedAt = tooEarly.CreatedAt
+	if err := store.SaveDerivedMemory(ctx, tooEarly); err == nil ||
+		!strings.Contains(err.Error(), "precedes parent") {
+		t.Fatalf("expected successor chronology rejection, got %v", err)
+	}
 	if err := store.SaveDerivedMemory(ctx, record("memory-branch", 2, "memory-v1")); err == nil ||
 		!strings.Contains(err.Error(), "not a current lineage head") {
 		t.Fatalf("expected superseded parent rejection, got %v", err)
