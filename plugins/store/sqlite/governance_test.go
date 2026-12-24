@@ -337,7 +337,7 @@ func TestApplyConsolidationProposalUsesTransactionalGovernanceAndSources(t *test
 		{id: "source-b", at: sourceBAt},
 	} {
 		if err := store.AppendEvent(eventlog.Row{
-			ID: item.id, SessionID: "job-apply-consolidation:session", Seq: int64(i),
+			ID: item.id, SessionID: "job-apply-consolidation:session", Seq: i,
 			Kind: "user", Time: item.at, Payload: `{"text":"Prefer deterministic bounded implementation."}`,
 		}); err != nil {
 			t.Fatal(err)
