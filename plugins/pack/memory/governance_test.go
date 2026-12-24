@@ -8,12 +8,12 @@ import (
 
 func validGovernanceEvent(kind GovernanceEventKind) GovernanceEvent {
 	return GovernanceEvent{
-		ID:        "event-1",
+		ID:          "event-1",
 		WorkspaceID: "workspace-1",
-		Kind:      kind,
-		Actor:     "user:1",
-		At:        time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC),
-		Reason:    "explicit user decision",
+		Kind:        kind,
+		Actor:       "user:1",
+		At:          time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC),
+		Reason:      "explicit user decision",
 	}
 }
 
