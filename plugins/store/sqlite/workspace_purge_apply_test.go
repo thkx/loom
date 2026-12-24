@@ -256,6 +256,15 @@ func TestApplyWorkspacePurgeRollsBackAllDeletesOnFailure(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	created := time.Now().UTC()
+	if err := s.SaveDerivedMemory(ctx, memory.DerivedMemory{
+		ID: "rollback-derived-memory", WorkspaceID: "ws-rollback",
+		Kind: memory.MemoryKindDecision, Content: "rollback derived memory",
+		Sources: []memory.MemorySourceRef{{WorkspaceID: "ws-rollback", Kind: memory.MemorySourceSessionEvent, ID: "rollback-event"}},
+		Revision: 1, Status: memory.DerivedMemoryActive, CreatedAt: created, UpdatedAt: created,
+	}); err != nil {
+		t.Fatalf("save rollback derived memory: %v", err)
+	}
 	if _, err := s.CaptureArtifact(ctx, ArtifactCapture{
 		WorkspaceID: "ws-rollback", RefID: "rollback-ref", SourcePath: "artifact.bin",
 		FileName: "artifact.bin", Reader: strings.NewReader("rollback bytes"), MaxBytes: 100,
@@ -287,6 +296,13 @@ func TestApplyWorkspacePurgeRollsBackAllDeletesOnFailure(t *testing.T) {
 
 	if _, err := s.ApplyWorkspacePurge(ctx, "ws-rollback"); err == nil {
 		t.Fatal("ApplyWorkspacePurge() succeeded despite injected delete failure")
+	}
+	derived, err := s.LoadDerivedMemories(ctx, "ws-rollback")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(derived) != 1 || derived[0].ID != "rollback-derived-memory" {
+		t.Fatalf("failed workspace purge must roll back derived-memory erasure: %+v", derived)
 	}
 
 	for table, query := range map[string]string{
