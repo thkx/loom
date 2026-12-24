@@ -22,6 +22,32 @@ func saveArtifactDerivedMemory(t *testing.T, store *Store, workspaceID, refID, m
 	}
 }
 
+func saveArtifactDerivedMemorySuccessor(t *testing.T, store *Store, workspaceID, parentID, successorID string) {
+	t.Helper()
+	records, err := store.LoadDerivedMemories(context.Background(), workspaceID)
+	if err != nil {
+		t.Fatalf("load parent derived memory: %v", err)
+	}
+	var parent *memory.DerivedMemory
+	for i := range records {
+		if records[i].ID == parentID {
+			parent = &records[i]
+			break
+		}
+	}
+	if parent == nil {
+		t.Fatalf("parent derived memory %q not found", parentID)
+	}
+	successor := *parent
+	successor.ID = successorID
+	successor.SupersedesIDs = []string{parentID}
+	successor.Revision = parent.Revision + 1
+	successor.UpdatedAt = parent.UpdatedAt.Add(time.Minute)
+	if err := store.SaveDerivedMemory(context.Background(), successor); err != nil {
+		t.Fatalf("save derived-memory successor: %v", err)
+	}
+}
+
 func captureArtifactForInvalidationTest(t *testing.T, store *Store, workspaceID, refID string) {
 	t.Helper()
 	if _, err := store.CaptureArtifact(context.Background(), ArtifactCapture{
@@ -36,6 +62,7 @@ func TestDeleteArtifactRefErasesDerivedLineageAtomically(t *testing.T) {
 	store := openArtifactTestStore(t)
 	captureArtifactForInvalidationTest(t, store, "workspace-artifact-delete", "ref-delete")
 	saveArtifactDerivedMemory(t, store, "workspace-artifact-delete", "ref-delete", "memory-delete")
+	saveArtifactDerivedMemorySuccessor(t, store, "workspace-artifact-delete", "memory-delete", "memory-delete-v2")
 
 	deleted, err := store.DeleteArtifactRef(context.Background(), "workspace-artifact-delete", "ref-delete")
 	if err != nil || !deleted {
@@ -64,6 +91,7 @@ func TestDeleteArtifactRefRollsBackDerivedErasureWhenSourceDeleteFails(t *testin
 	store := openArtifactTestStore(t)
 	captureArtifactForInvalidationTest(t, store, "workspace-artifact-rollback", "ref-rollback")
 	saveArtifactDerivedMemory(t, store, "workspace-artifact-rollback", "ref-rollback", "memory-rollback")
+	saveArtifactDerivedMemorySuccessor(t, store, "workspace-artifact-rollback", "memory-rollback", "memory-rollback-v2")
 
 	if _, err := store.DB.Exec(`CREATE TRIGGER reject_artifact_ref_delete
 		BEFORE DELETE ON artifact_refs
@@ -77,7 +105,7 @@ func TestDeleteArtifactRefRollsBackDerivedErasureWhenSourceDeleteFails(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(derived) != 1 || derived[0].ID != "memory-rollback" {
+	if len(derived) != 2 {
 		t.Fatalf("failed artifact deletion must roll back derived erasure: %+v", derived)
 	}
 	var refs int
