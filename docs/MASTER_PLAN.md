@@ -4129,3 +4129,13 @@ PR #126 code head `f3b53fd945380027031d7e6b3254f136f7a72e76` wires derived-memor
 - Workspace Purge: delete all workspace-derived records atomically with other workspace-owned data.
 
 Regression tests cover successful invalidation and injected source-delete failures that must roll back derived-memory changes. Exact-head Standard CI and Host Runtime checks are pending; no pass is claimed yet. Previous attempts identified formatting and import issues, both corrected; the latest parent push has passed formatting and Vet, with exact-head CI still pending.
+
+## P7-B closure / P7-C activation — 2026-12-24
+
+The earlier P7-B ACTIVE statements above are historical snapshots and are superseded by this phase decision.
+
+- **P7-B CLOSED** at PR #126 exact code head `bd6ee42ff7c92db1ae3ecc57a25ae823e5e49f65`. Exit review: [P7_B_EXIT_REVIEW_2026-12-24.md](reviews/P7_B_EXIT_REVIEW_2026-12-24.md).
+- Exact-head PR Standard `51516703199` and Push Standard `51516697649` succeeded; Go checks/race tests, Chromium E2E and six cross-builds passed. PR Host Runtime `51516703180` passed Linux Bubblewrap and macOS Seatbelt. Push Host Runtime `51516697642` passed Linux Bubblewrap; Seatbelt was skipped by design.
+- Final bounded review closed the dangling supersession-parent gap with fail-closed validation and regression tests for both unavailable and erase invalidation.
+- **P7-C ACTIVE**. Initial plan: [P7_SELECTIVE_CONSOLIDATION_PLAN.md](P7_SELECTIVE_CONSOLIDATION_PLAN.md). Begin with deterministic bounded candidate nomination and eligibility/protection checks. Similarity is candidate evidence only, never merge authority. No paid Provider calls, no automatic eviction, and no retrieval-ranking changes are authorized by this phase activation.
+- P7-D and P7-E remain future phases. PR #126 and #112 remain Draft/Open/unmerged; main is unchanged.
