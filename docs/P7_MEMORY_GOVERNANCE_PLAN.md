@@ -1,7 +1,7 @@
 # P7 — Long-term Memory Governance Plan
 
-> Status: ACTIVE. Current subphase: P7-B (deterministic derived-memory lifecycle core), opened 2026-12-23.
-> Code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `9b56d5ed16d87dbe75050c42bb3492d33ad08a9f`. Exact-head PR Standard CI `51463819353` passed all Go checks/race tests, Chromium browser E2E, six cross-builds, and merge-tree audit; exact-head PR Host Runtime `51463819383` passed Linux Bubblewrap and macOS Seatbelt. Push Standard CI `51463811474` passed; push Host Runtime `51463811595` passed Linux Bubblewrap with Seatbelt intentionally skipped by push-workflow design. The docs-head CI `51463857841` also passed. The current head validates optional `ObservedAt` values against authoritative SessionEvent `ts` and Artifact `captured_at` timestamps; mismatches are rejected and zero timestamps remain optional. P7-B remains ACTIVE pending exact-head validation of the lineage-head fix and completion of the bounded lifecycle review; green CI is evidence, not phase acceptance.
+> Status: ACTIVE. Current subphase: P7-C (selective consolidation and compression), activated 2026-12-24. P7-A and P7-B are closed.
+> Code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `ed853582a256123e5624027542e52ea1bbe2747b`. Exact-head Standard CI and PR Host Runtime verification are in progress; PR remains Draft/Open/unmerged. See the latest implementation/validation update at the end of this plan for current evidence.
 > This plan governs the current single-user/workspace-scoped memory system. Multi-user tenancy remains P8.
 
 ## 1. Objective
@@ -470,3 +470,19 @@ The caller contract remains important: eligibility depends on a genuinely comple
 PR #126 now adds a pure proposal validator after nomination and eligibility screening. It re-screens the candidate, checks append-only two-parent lineage and revision, enforces exact source-reference preservation, and rejects proposals that drop protected content literals. It performs no persistence or model invocation.
 
 Code head: `5eb0915c9af481c2a28f40fd8cbf1c79bde3db4f`. Exact-head Standard and Host Runtime validation are pending. P7-C remains ACTIVE. The next apply layer must revalidate current-head and policy/source state inside the same SQLite immediate transaction that appends the successor; a previously valid proposal can become stale before application.
+
+
+## P7-C claims and complete-content provenance follow-up — 2026-12-24
+
+Current code head: `ed853582a256123e5624027542e52ea1bbe2747b`.
+
+The pure proposal validator now requires every non-whitespace character in the final proposal content to be covered by one or more source-backed claims. This closes a gap where individually valid claim substrings could coexist with additional unsupported text elsewhere in the proposal. A regression test appends an unsupported assertion and verifies rejection.
+
+The `DerivedMemoryClaim` contract provides traceability from content fragments to authoritative source references and timestamps. It does not prove semantic entailment; that remains a limitation to preserve explicitly rather than overstate the guarantee.
+
+Exact-head validation status:
+- PR and Push Standard CI: changed-Go-file formatting passed; all six cross-builds passed; PR merge-tree audit passed. Go checks/race tests and Chromium browser E2E are still running.
+- Push Host Runtime: Linux Bubblewrap passed; Seatbelt is skipped by design.
+- PR Host Runtime: Linux Bubblewrap passed; macOS Seatbelt remains queued.
+
+P7-C remains ACTIVE and these changes are not accepted until exact-head PR Standard CI and PR Host Runtime checks finish. Next engineering gate: design and implement a minimal SQLite append-only apply path that performs the full authoritative revalidation inside the same immediate transaction as persistence. The protection/pin and unresolved correction/conflict state must be read from authoritative storage, not asserted by a caller-supplied completeness boolean. Do not introduce paid Provider calls, automatic eviction, retrieval ranking changes, or a new storage subsystem as part of this slice.
