@@ -405,7 +405,7 @@ func (s *Store) ApplyConsolidationProposal(
 		limits := memory.DefaultConsolidationCandidateLimits()
 		var recordCount int
 		if err := conn.QueryRowContext(ctx,
-			"SELECT COUNT(*) FROM derived_memories WHERE workspace_id=?", proposal.WorkspaceID,
+			"SELECT COUNT(*) FROM derived_memories WHERE workspace_id=? AND status=?", proposal.WorkspaceID, memory.DerivedMemoryActive,
 		).Scan(&recordCount); err != nil {
 			return err
 		}
