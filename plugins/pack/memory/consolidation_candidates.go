@@ -138,7 +138,7 @@ func memoryLexicalFeatures(content string) map[string]struct{} {
 			i = end
 			continue
 		}
-		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '\\'' {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '\'' {
 			token = append(token, r)
 		} else {
 			flush()
