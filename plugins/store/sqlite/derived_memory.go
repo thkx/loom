@@ -329,10 +329,9 @@ func applyDerivedMemorySourceInvalidationConn(
 		if err != nil {
 			return plan, err
 		}
-		if _, err := conn.ExecContext(ctx, `INSERT INTO derived_memories(
-			workspace_id,id,kind,status,revision,created_at,updated_at,payload
-		) VALUES(?,?,?,?,?,?,?,?)`, item.WorkspaceID, item.ID, item.Kind, item.Status,
-			item.Revision, item.CreatedAt.UTC().UnixMilli(), item.UpdatedAt.UTC().UnixMilli(), string(payload)); err != nil {
+		// Use the shared append path so every derived-memory identity is
+		// reserved even when the record is created by source invalidation.
+		if err := appendDerivedMemoryConn(ctx, conn, item, payload); err != nil {
 			return plan, fmt.Errorf("append provenance-incomplete memory %q: %w", item.ID, err)
 		}
 	}
