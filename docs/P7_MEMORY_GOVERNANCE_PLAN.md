@@ -669,3 +669,36 @@ The consolidation Apply implementation and its follow-up regression fixes are no
 - Push Host Runtime run `51610768382`: Linux Bubblewrap SUCCESS; macOS Seatbelt skipped by workflow design, so it is not evidence of a Seatbelt pass.
 
 The fixes change test expectations only; no production behavior changed in these two commits. P7-C and P7-D remain ACTIVE pending the Seatbelt rerun and final bounded review. The remaining known authorization limitation is unchanged: governance Actor is a local attribution label, not an authenticated principal. Claims provide provenance traceability, not semantic entailment proof. PR #126 and PR #112 remain Draft/Open/unmerged; `main` is unchanged.
+
+
+## P7-C / P7-D bounded storage and archive-boundary review — 2026-12-25
+
+A further review found one concrete identity-reservation bypass in the source-invalidation path. `applyDerivedMemorySourceInvalidationConn` appended provenance-incomplete successors directly to `derived_memories`, instead of using the shared append helper that also reserves the workspace-scoped memory ID. This could leave an erased successor identity reusable even though ordinary saves and consolidation Apply reserve IDs.
+
+The correction on PR #126:
+- routes invalidation successors through `appendDerivedMemoryConn`, preserving the same transactional validation and identity-reservation behavior as ordinary append;
+- adds a regression to `TestDerivedMemoryInvalidationIsAtomicAndAppendOnly`: after the source lineage is erased, attempting to reuse the invalidation successor ID as a new root must fail.
+
+Exact code head: `52d2fdd519dee6c6a715ab23788147e792ddd8dd`.
+- Push Standard CI run `51625740701`: changed-Go formatting, Vet, and all six cross-builds passed; the race-enabled Go suite and Chromium browser E2E were still running at the time of this note.
+- Push Host Runtime run `51625740715`: Linux Bubblewrap passed; macOS Seatbelt was skipped by workflow design. No Seatbelt pass is claimed for this SHA. The earlier PR-triggered Seatbelt retry remained cancelled, so exact-head macOS acceptance is still outstanding.
+
+### Export/import boundary finding
+
+The source-level review of `memory_export.go`, `memory_import.go`, and `memory_import_validate.go` confirms that Memory Export V2/V3 contains only Jobs, DAG Steps, and raw SessionEvents. It does not export/import DerivedMemory records, governance events, or memory-ID reservations. Artifact V4 is a separate raw Artifact archive; its documented contract also does not transfer Artifact Memory indexing policy/projections. These formats are history/artifact archives, not a complete workspace backup or full memory-governance restore.
+
+Decision for the current implementation:
+- Keep V2/V3 backward-compatible and history-only; do not silently add derived records or governance state to an existing archive format.
+- Do not import governance events as immediately authoritative policy. The current Actor field is only a local attribution label, not an authenticated principal; importing Pin, Retraction, Correction, or Conflict state as trusted authority would cross a trust boundary.
+- A future derived-memory archive requires a separately versioned, explicit contract for workspace/source identity remapping, lineage and claim provenance, reservation collision handling, and the trust/disposition of imported governance history. This is not a reason to add a generic backup subsystem in P7.
+- Existing export/import documentation must explicitly say that DerivedMemory, governance history, and reservations are excluded. External copies remain outside local purge/erasure control.
+
+This is a confirmed P7-D scope gap, not a completed feature. P7-D cannot close until the user-visible archive contract clearly distinguishes history export from full memory backup and the derived-memory export/import disposition is explicit. No derived-memory archive or governance import is implemented by this review.
+
+### Bounded storage observations
+
+- Consolidation nomination is bounded to at most 64 active records and 64 KiB of candidate content/source metadata. However, authoritative current-head reconstruction currently reads and validates the workspace's full derived-memory history. This preserves fail-closed lineage validation but means historical-row read cost is not bounded by the 64-record nomination limit. No production optimization is justified without a representative growth benchmark; retain this as a measured-scaling follow-up.
+- The governance reducer returns a value projection containing Go maps. Those maps are caller-mutable, but the projection is not persisted or accepted as authority by consolidation Apply; the store rebuilds it from the full ledger inside the write transaction. This is an API ergonomics/defensive-copy consideration, not a demonstrated authority bypass.
+- Repeated Pin/Unpin actions remain distinct append-only audit events; Retraction is intentionally one-way in the current contract. Actor authentication/authorization remains absent and must not be implied.
+
+P7-C and P7-D remain ACTIVE. P7-E has not started. The exact-head race suite, browser E2E, and macOS Seatbelt acceptance must complete before the current code head is treated as validated. PR #126 and PR #112 remain Draft/Open/unmerged; `main` is unchanged.
