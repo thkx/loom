@@ -327,7 +327,7 @@ func TestSaveDerivedMemoryExtendsOnlyCurrentLineageHeads(t *testing.T) {
 			ID: id, WorkspaceID: "workspace-lineage", Kind: memory.MemoryKindDecision,
 			Content: "one evolving decision", Sources: source, SupersedesIDs: parents,
 			Revision: revision, Status: memory.DerivedMemoryActive,
-			CreatedAt: now, UpdatedAt: now.Add(time.Duration(revision) * time.Minute),
+			CreatedAt: now.Add(time.Duration(revision-1) * time.Minute), UpdatedAt: now.Add(time.Duration(revision) * time.Minute),
 		}
 	}
 
