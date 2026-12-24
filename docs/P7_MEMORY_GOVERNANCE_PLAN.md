@@ -581,3 +581,22 @@ The ledger is not a replacement for immutable SessionEvent/Artifact evidence, De
 Out of scope: automatic conflict resolution, model-authorized pin/unpin, silent pin inheritance, automatic eviction, retrieval ranking changes, paid Provider calls, and generalized multi-tenant authorization redesign.
 
 This is the chosen behavioral contract for the next P7-D implementation slice. Before schema work, tests must cover pin lifecycle and erasure precedence, correction vs clarification vs retraction, exact claim-level conflict identity, explicit resolution/reopening, cross-workspace rejection, malformed history fail-closed behavior, and transaction races with consolidation Apply.
+
+
+## P7-D typed governance event slice — 2026-12-24
+
+PR #126 adds the first provider-independent Go contract in `plugins/pack/memory/governance.go` with focused tests in `governance_test.go`.
+
+Implemented in this slice:
+- Typed event kinds for pin/unpin, correction, clarification, retraction, conflict open/resolve/reopen.
+- Required stable event/workspace identity, actor, timestamp, and auditable reason.
+- Exact target/successor memory references for correction and clarification; claim-level relations must identify both sides.
+- Explicit conflict episode IDs and a closed set of resolution dispositions; reopening must create a distinct episode linked to its predecessor.
+- Evidence references are checked for supported source kind and workspace scope.
+- A pure target validator checks referenced memory existence, workspace ownership, and exact claim membership against a supplied snapshot.
+
+Deliberate limits:
+- This is event-shape and snapshot validation only. It does not yet establish actor authorization, append ordering, pin state, correction/clarification settlement, conflict episode transitions, or authoritative completeness.
+- No SQLite ledger, reducer, consolidation Apply integration, or schema change is included. Those remain subsequent slices; no caller-provided snapshot is treated as authority by a future persistence API.
+
+Exact code head: `cf28c35ef296d9363f7e9b37fc2a1bd4d18be174`. Standard and Host Runtime workflows have been created for this exact PR head and are pending/queued at the time of this note. P7-C remains ACTIVE; P7-D contract implementation is in progress.
