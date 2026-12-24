@@ -499,3 +499,13 @@ A source-level review of the current SQLite persistence boundary found that the 
 **Decision:** do not add an apply API that treats caller-supplied policy completeness as authority, and do not introduce a speculative policy schema solely to unblock P7-C. Keep proposal validation pure and fail-closed. The transactionally persisted apply step is gated on P7-D defining authoritative correction/conflict and protection semantics and their storage/read boundary; then revalidate those states, current heads, and sources inside the same immediate transaction that appends the successor. This is a sequencing dependency, not a reason to broaden P7-C with an incomplete policy subsystem.
 
 This review does not change the no-paid-Provider, no-automatic-eviction, and no-retrieval-ranking-change constraints.
+
+## Exact-head verification completed — 2026-12-24
+
+For PR #126 code head `ed853582a256123e5624027542e52ea1bbe2747b`:
+- PR Standard CI run `51563945335`: SUCCESS (Go checks, Chromium browser E2E, PR #54/#106 merge-tree audit, and all six platform cross-builds).
+- Push Standard CI run `51563941596`: SUCCESS.
+- PR Host Runtime run `51563945346`: SUCCESS (real Linux Bubblewrap and macOS Seatbelt).
+- Push Host Runtime run `51563941536`: SUCCESS (Linux Bubblewrap; macOS is skipped by workflow design).
+
+This supersedes the earlier pending/queued status notes for this exact SHA. P7-C remains ACTIVE; green CI validates this code slice, not the missing transactional apply or semantic correctness of generated claims. The apply path remains gated on P7-D's authoritative protection/correction/conflict boundary.
