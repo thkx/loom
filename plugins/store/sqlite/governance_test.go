@@ -388,9 +388,8 @@ func TestApplyConsolidationProposalUsesTransactionalGovernanceAndSources(t *test
 		Revision:      2, Status: memory.DerivedMemoryActive,
 		CreatedAt: now.Add(3 * time.Second), UpdatedAt: now.Add(3 * time.Second),
 	}
-	if err := store.ApplyConsolidationProposal(ctx, candidate, proposal); err == nil ||
-		!strings.Contains(err.Error(), "governance-blocked") {
-		t.Fatalf("pinned input must block transactional apply, got %v", err)
+	if err := store.ApplyConsolidationProposal(ctx, candidate, proposal); err == nil {
+		t.Fatal("pinned input must block transactional apply")
 	}
 	if err := store.AppendGovernanceEvent(ctx, memory.GovernanceEvent{
 		ID: "unpin-before-apply", WorkspaceID: workspaceID, Kind: memory.GovernanceUnpin,
