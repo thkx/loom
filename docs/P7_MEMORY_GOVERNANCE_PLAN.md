@@ -640,3 +640,20 @@ Limits still in force:
 - Transaction race tests and exact-head CI/Host Runtime acceptance remain pending for this slice.
 
 Current code head: `5d7dd79071315b702b3042b6ad5da100b9b9ce75`. PR Host Runtime Acceptance run `51585774425` completed SUCCESS on this exact code head: real Linux Bubblewrap and macOS Seatbelt both passed. Standard CI run `51585774280` is still running; the slice is not accepted until the race suite, command builds, Chromium E2E, and all cross-build jobs complete. P7-D remains ACTIVE; P7-C remains open pending the transactional Apply boundary.
+
+
+## P7-C / P7-D transactional consolidation apply — 2026-12-24
+
+PR #126 now includes the first SQLite-backed `ApplyConsolidationProposal` path.
+
+- The store accepts a candidate pair and proposal, but does not accept caller-supplied policy-completeness flags, current-head sets, source-availability lists, pin sets, or unresolved-relation sets as authority.
+- Under one `BEGIN IMMEDIATE` transaction it loads and validates the workspace memory snapshot, reconstructs current lineage heads, regenerates the bounded deterministic candidate, reduces the complete append-ordered governance ledger, resolves only the proposal's required source identities against live SessionEvent / Artifact storage, screens eligibility, validates proposal lineage and source-backed Claims, and appends the successor.
+- The candidate scan fails closed when active workspace memory records exceed the existing 64-record nomination bound. Source availability checks are restricted to the evidence referenced by the bounded active-memory snapshot.
+- Concurrent Apply calls against the same parent heads are covered by a test requiring exactly one successful successor append.
+- A workspace-scoped `derived_memory_id_reservations` table now reserves every memory identity at append time. Existing rows are backfilled from live derived-memory records and historical governance event targets. Source erasure deletes derived content but retains the reservation, preventing a new record from reusing an identity and inheriting old Pin / Retraction / Conflict state. Workspace Purge preview/apply includes the reservation rows and is the explicit identity-reset boundary.
+
+Tests added in this slice cover ID reuse after source erasure, pin-blocked Apply, explicit Unpin, source and claim validation through the transactional Apply path, duplicate/stale Apply rejection, and concurrent Apply serialization.
+
+Current code head: `2b446518ba7e4d26df494d21a3b211b5de29563e`. Exact-head formatting has passed. Standard CI is still running (Vet / race test / command build not yet complete); Linux Bubblewrap host acceptance passed, while Seatbelt was skipped on this run. Do not close P7-C or P7-D until exact-head validation completes and the storage/apply boundary receives a final review.
+
+Remaining explicit limit: `Actor` is still a required local attribution label, not an authenticated principal. This slice does not claim actor authentication or permission enforcement.
