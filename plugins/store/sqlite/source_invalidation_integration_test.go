@@ -139,3 +139,36 @@ func TestDeleteWorkspaceArtifactsErasesAllDerivedArtifactLineage(t *testing.T) {
 		t.Fatalf("workspace artifact erasure left derived content: %+v", derived)
 	}
 }
+
+func TestDeleteWorkspaceArtifactsRollsBackDerivedErasureWhenBlobDeleteFails(t *testing.T) {
+	store := openArtifactTestStore(t)
+	captureArtifactForInvalidationTest(t, store, "workspace-artifact-all-rollback", "ref-all-rollback")
+	saveArtifactDerivedMemory(t, store, "workspace-artifact-all-rollback", "ref-all-rollback", "memory-all-rollback")
+	saveArtifactDerivedMemorySuccessor(t, store, "workspace-artifact-all-rollback", "memory-all-rollback", "memory-all-rollback-v2")
+
+	if _, err := store.DB.Exec(`CREATE TRIGGER reject_workspace_artifact_blob_delete
+		BEFORE DELETE ON artifact_blobs
+		BEGIN SELECT RAISE(ABORT, 'injected workspace artifact blob delete failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if refs, blobs, err := store.DeleteWorkspaceArtifacts(context.Background(), "workspace-artifact-all-rollback"); err == nil || refs != 0 || blobs != 0 {
+		t.Fatalf("expected atomic workspace artifact delete failure, refs=%d blobs=%d err=%v", refs, blobs, err)
+	}
+	derived, err := store.LoadDerivedMemories(context.Background(), "workspace-artifact-all-rollback")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(derived) != 2 {
+		t.Fatalf("failed workspace artifact deletion must roll back derived lineage erasure: %+v", derived)
+	}
+	var refs, blobs int
+	if err := store.DB.QueryRow("SELECT COUNT(*) FROM artifact_refs WHERE workspace_id=?", "workspace-artifact-all-rollback").Scan(&refs); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.DB.QueryRow("SELECT COUNT(*) FROM artifact_blobs WHERE workspace_id=?", "workspace-artifact-all-rollback").Scan(&blobs); err != nil {
+		t.Fatal(err)
+	}
+	if refs != 1 || blobs != 1 {
+		t.Fatalf("failed workspace artifact deletion must preserve source data: refs=%d blobs=%d", refs, blobs)
+	}
+}
