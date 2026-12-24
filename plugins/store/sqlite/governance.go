@@ -297,6 +297,41 @@ func loadAvailableMemorySourcesConn(
 				return nil, fmt.Errorf("consolidation source %q has conflicting timestamps", source.ID)
 			}
 			if prior.ObservedAt.IsZero() && !source.ObservedAt.IsZero() {
+				// A prior zero timestamp must not let a later duplicate bypass
+				// the authoritative source timestamp check.
+				var authoritativeAt int64
+				switch source.Kind {
+				case memory.MemorySourceSessionEvent:
+					var sessionID string
+					if err := conn.QueryRowContext(ctx,
+						"SELECT session_id,ts FROM session_events WHERE id=?", source.ID,
+					).Scan(&sessionID, &authoritativeAt); err != nil {
+						return nil, fmt.Errorf("resolve consolidation SessionEvent source %q: %w", source.ID, err)
+					}
+					jobID, _, _ := strings.Cut(sessionID, ":")
+					var owner string
+					if jobID == "" {
+						return nil, fmt.Errorf("consolidation SessionEvent source %q has no Job owner", source.ID)
+					}
+					if err := conn.QueryRowContext(ctx, "SELECT workspace_id FROM jobs WHERE id=?", jobID).Scan(&owner); err != nil {
+						return nil, fmt.Errorf("resolve consolidation source Job %q: %w", jobID, err)
+					}
+					if owner != workspaceID {
+						return nil, fmt.Errorf("consolidation SessionEvent source %q belongs to another workspace", source.ID)
+					}
+				case memory.MemorySourceArtifact:
+					if err := conn.QueryRowContext(ctx,
+						"SELECT captured_at FROM artifact_refs WHERE workspace_id=? AND id=?",
+						workspaceID, source.ID,
+					).Scan(&authoritativeAt); err != nil {
+						return nil, fmt.Errorf("resolve consolidation Artifact source %q: %w", source.ID, err)
+					}
+				default:
+					return nil, fmt.Errorf("unsupported consolidation source kind %q", source.Kind)
+				}
+				if source.ObservedAt.UTC().UnixMilli() != authoritativeAt {
+					return nil, fmt.Errorf("consolidation source %q timestamp differs from authoritative evidence", source.ID)
+				}
 				prior.ObservedAt = source.ObservedAt
 				byKey[key] = prior
 			}
