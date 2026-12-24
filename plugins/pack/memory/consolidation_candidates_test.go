@@ -73,9 +73,9 @@ func TestGenerateConsolidationCandidatesRejectsInvalidOrUnboundedInput(t *testin
 	}{
 		{name: "cross workspace", items: []DerivedMemory{base, func() DerivedMemory { m := other; m.WorkspaceID = "workspace-b"; m.Sources[0].WorkspaceID = "workspace-b"; return m }(),}, limits: DefaultConsolidationCandidateLimits},
 		{name: "non active", items: []DerivedMemory{base, func() DerivedMemory { m := other; m.Status = DerivedMemoryProvenanceIncomplete; return m }()}, limits: DefaultConsolidationCandidateLimits},
-		{name: "missing provenance", items: []DerivedMemory{base, func() DerivedMemory { m := other; m.Sources=nil; return m }()}, limits: DefaultConsolidationCandidateLimits},
+		{name: "missing provenance", items: []DerivedMemory{base, func() DerivedMemory { m := other; m.Sources = nil; return m }()}, limits: DefaultConsolidationCandidateLimits},
 		{name: "record overflow", items: []DerivedMemory{base, other, candidateMemory("memory-c", "another statement")}, limits: ConsolidationCandidateLimits{MaxRecords: 2, MaxInputBytes: 1024}},
-		{name: "byte overflow", items: []DerivedMemory{base, other}, limits: ConsolidationCandidateLimits{MaxRecords: 2, MaxInputBytes:10}},
+		{name: "byte overflow", items: []DerivedMemory{base, other}, limits: ConsolidationCandidateLimits{MaxRecords: 2, MaxInputBytes: 10}},
 		{name: "invalid limits", items: []DerivedMemory{base, other}, limits: ConsolidationCandidateLimits{}},
 	}
 	for _, tt := range tests { t.Run(tt.name, func(t *testing.T) {
