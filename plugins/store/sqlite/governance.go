@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/thkx/loom/plugins/pack/memory"
 )
@@ -334,18 +333,13 @@ func loadAvailableMemorySourcesConn(
 		default:
 			return nil, fmt.Errorf("unsupported consolidation source kind %q", source.Kind)
 		}
-		authoritative := time.UnixMilli(authoritativeAt).UTC()
 		if !source.ObservedAt.IsZero() && source.ObservedAt.UTC().UnixMilli() != authoritativeAt {
 			return nil, fmt.Errorf("consolidation source %q timestamp differs from authoritative evidence", source.ID)
 		}
-		verifiedAt := authoritative
-		if !source.ObservedAt.IsZero() {
-			// Source storage persists millisecond precision. Preserve the
-			// immutable in-memory timestamp after verifying that same precision.
-			verifiedAt = source.ObservedAt
-		}
+		// Preserve the source record's exact timestamp for deterministic
+		// proposal validation; a zero timestamp remains explicitly unspecified.
 		byKey[key] = memory.MemorySourceRef{
-			WorkspaceID: workspaceID, Kind: source.Kind, ID: source.ID, ObservedAt: verifiedAt,
+			WorkspaceID: workspaceID, Kind: source.Kind, ID: source.ID, ObservedAt: source.ObservedAt,
 		}
 	}
 	out := make([]memory.MemorySourceRef, 0, len(byKey))
