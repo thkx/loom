@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -154,6 +155,34 @@ func validateConsolidationClaimCoverage(
 			}
 			seenClaimSources[key] = struct{}{}
 			usedSources[key] = struct{}{}
+		}
+	}
+	// Every non-whitespace byte of the final content must belong to at least
+	// one source-backed claim. Checking only that claims are substrings would
+	// allow unsupported model-generated text to be appended between them.
+	covered := make([]bool, len(proposal.Content))
+	for _, claimText := range claimTexts {
+		for offset := 0; offset < len(proposal.Content); {
+			relative := strings.Index(proposal.Content[offset:], claimText)
+			if relative < 0 {
+				break
+			}
+			start := offset + relative
+			end := start + len(claimText)
+			for i := start; i < end; i++ {
+				covered[i] = true
+			}
+			offset = start + 1
+		}
+	}
+	for offset, r := range proposal.Content {
+		if unicode.IsSpace(r) {
+			continue
+		}
+		for i := offset; i < offset+utf8.RuneLen(r); i++ {
+			if !covered[i] {
+				return errors.New("proposal content contains text outside source-backed claims")
+			}
 		}
 	}
 	for key, source := range authoritative {
