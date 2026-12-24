@@ -4147,3 +4147,9 @@ P7-C is ACTIVE. PR #126 contains bounded deterministic candidate nomination, fai
 Code head: `d35e9f751945e359f00dcc814509cd526c837b6e`. Host-runtime checks passed on the immediately preceding code head `e31fb61666129f7b44e7a1715e38bf994696cd84` (Linux Bubblewrap and macOS Seatbelt). That head's Standard Go gate found import formatting only; the correction is in `d35e9f7`, whose exact-head Standard validation remains pending. Do not mark the P7-C slices accepted yet.
 
 Next: complete exact-head validation; then bounded false-positive/false-negative review and proposal validation contract; only after that design append-only apply. Caller-provided eligibility policy must be built from complete authoritative workspace lineage, protection/correction state, and source storage—not inferred from the candidate batch.
+
+## P7-C proposal validation update — 2026-12-24
+
+PR #126 adds a provider-independent, pure consolidation proposal validator. It re-screens eligibility, enforces a new append-only successor with exactly two reviewed parents and the next revision, preserves the exact source-reference union/timestamps, and rejects dropped protected literals in proposed content. No model call or persistence occurs.
+
+Current code head: `5eb0915c9af481c2a28f40fd8cbf1c79bde3db4f`. Exact-head CI and host-runtime checks are pending. The append-only apply stage must re-check current lineage heads and authoritative policy/source state transactionally to prevent stale-proposal races.
