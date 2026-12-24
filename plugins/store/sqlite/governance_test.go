@@ -399,8 +399,21 @@ func TestApplyConsolidationProposalUsesTransactionalGovernanceAndSources(t *test
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.ApplyConsolidationProposal(ctx, candidate, proposal); err != nil {
-		t.Fatalf("apply after explicit unpin: %v", err)
+	// Two callers may prepare against the same heads. BEGIN IMMEDIATE must
+	// serialize them so exactly one successor can be appended.
+	secondProposal := proposal
+	secondProposal.ID = "memory-consolidated-racer"
+	errs := make(chan error, 2)
+	go func() { errs <- store.ApplyConsolidationProposal(ctx, candidate, proposal) }()
+	go func() { errs <- store.ApplyConsolidationProposal(ctx, candidate, secondProposal) }()
+	successes := 0
+	for i := 0; i < 2; i++ {
+		if err := <-errs; err == nil {
+			successes++
+		}
+	}
+	if successes != 1 {
+		t.Fatalf("concurrent consolidation apply successes = %d, want exactly one", successes)
 	}
 	got, err := store.LoadDerivedMemories(ctx, workspaceID)
 	if err != nil {
@@ -409,7 +422,7 @@ func TestApplyConsolidationProposalUsesTransactionalGovernanceAndSources(t *test
 	if len(got) != 3 {
 		t.Fatalf("expected two immutable inputs and one successor, got %d records", len(got))
 	}
-	if got[2].ID != "memory-consolidated" {
+	if got[2].ID != "memory-consolidated" && got[2].ID != "memory-consolidated-racer" {
 		t.Fatalf("unexpected appended successor: %+v", got)
 	}
 	if err := store.ApplyConsolidationProposal(ctx, candidate, proposal); err == nil {
