@@ -23,18 +23,18 @@ type ConsolidationEligibilityContext struct {
 type ConsolidationRejectionReason string
 
 const (
-	ConsolidationRejectNotCurrentHead       ConsolidationRejectionReason = "not_current_head"
-	ConsolidationRejectInactive             ConsolidationRejectionReason = "inactive_memory"
-	ConsolidationRejectProtected            ConsolidationRejectionReason = "protected_memory"
-	ConsolidationRejectUnresolvedConflict   ConsolidationRejectionReason = "unresolved_correction_or_conflict"
-	ConsolidationRejectUnavailableProvenance ConsolidationRejectionReason = "unavailable_provenance"
+	ConsolidationRejectNotCurrentHead          ConsolidationRejectionReason = "not_current_head"
+	ConsolidationRejectInactive                ConsolidationRejectionReason = "inactive_memory"
+	ConsolidationRejectProtected               ConsolidationRejectionReason = "protected_memory"
+	ConsolidationRejectUnresolvedConflict      ConsolidationRejectionReason = "unresolved_correction_or_conflict"
+	ConsolidationRejectUnavailableProvenance   ConsolidationRejectionReason = "unavailable_provenance"
 	ConsolidationRejectSourceTimestampConflict ConsolidationRejectionReason = "source_timestamp_conflict"
 )
 
 type ConsolidationEligibility struct {
-	Candidate                ConsolidationCandidate
-	Eligible                 bool
-	RejectionReasons         []ConsolidationRejectionReason
+	Candidate                 ConsolidationCandidate
+	Eligible                  bool
+	RejectionReasons          []ConsolidationRejectionReason
 	RequiredProtectedLiterals []string
 }
 
