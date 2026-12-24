@@ -15,8 +15,8 @@ import (
 // is an error rather than silent sampling, so callers never mistake a partial
 // scan for a complete workspace review.
 type ConsolidationCandidateLimits struct {
-	MaxRecords       int
-	MaxInputBytes  int
+	MaxRecords      int
+	MaxInputBytes   int
 }
 
 func DefaultConsolidationCandidateLimits() ConsolidationCandidateLimits {
@@ -85,7 +85,7 @@ func GenerateConsolidationCandidates(memories []DerivedMemory, limits Consolidat
 		seen[item.ID] = struct{}{}
 		totalBytes += len(item.Content)
 		if totalBytes > limits.MaxInputBytes {
-			return nil, fmt.Errorf("%w: content byte limit exceeded (%d > %d)", errInvalidCandidateInput, totalBytes, limits.MaxInputBytes)
+			return nil, fmt.Errorf("%w: input byte limit exceeded (%d > %d)", errInvalidCandidateInput, totalBytes, limits.MaxInputBytes)
 		}
 		features[i] = memoryLexicalFeatures(item.Content)
 		protected[i] = memoryProtectedLiterals(item.Content)
