@@ -79,6 +79,11 @@ func (p *Pack) buildResponse(ctx context.Context, query string, hits []api.Memor
 				return memoryResponse{}, fmt.Errorf("artifact memory hit belongs to workspace %q, not requested workspace %q",
 					hit.Artifact.WorkspaceID, p.WorkspaceID)
 			}
+			wantSourceID := "artifact:" + hit.Artifact.WorkspaceID + ":" + hit.Artifact.RefID
+			if hit.SourceID != wantSourceID {
+				return memoryResponse{}, fmt.Errorf("artifact memory hit source identity %q does not match provenance %q",
+					hit.SourceID, wantSourceID)
+			}
 		default:
 			return memoryResponse{}, fmt.Errorf("unsupported memory evidence kind %q", kind)
 		}
