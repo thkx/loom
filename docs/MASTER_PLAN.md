@@ -4,7 +4,7 @@
 > Plan version: 1.0  
 > Last updated: 2026-12-25  
 > Repository: `thkx/loom`  
-> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `9ee4d75e9a6ee5225c90753863cecfe5419fd3dd` (PR #126; exact-head Standard CI SUCCESS; Linux Bubblewrap SUCCESS; macOS Seatbelt retry in progress; PR remains Draft/Open/unmerged).
+> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `9ee4d75e9a6ee5225c90753863cecfe5419fd3dd` (PR #126; exact-head Standard CI SUCCESS; Linux Bubblewrap SUCCESS; macOS Seatbelt SUCCESS after infrastructure-side retry; PR remains Draft/Open/unmerged).
 
 This document is the durable engineering roadmap for Loom. It is updated as work is verified. A checked item means its stated evidence and acceptance conditions have been met; implementation, passing CI, review, and product acceptance are tracked separately.
 
