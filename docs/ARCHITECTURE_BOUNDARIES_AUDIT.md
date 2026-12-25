@@ -380,10 +380,10 @@ Implementation: PR #126 commits `a3e04562a34e427401419c458627f539b498b527` and `
 
 ## 22. User-input mode write/read contract
 
-Follow-up reviewed against PR #126 code head `0023193a5141b541bda9b2e79582c519ca9e150e`.
+Follow-up reviewed against PR #126 code head `c8785de79d34a024bf34c7d9b2dc3608a169d21a`.
 
 - `Logger.LogUserInput` now validates non-empty modes before appending. The accepted values are `queue`, `steer`, and `interrupt`; empty mode remains accepted for compatibility with legacy callers/events.
 - `Replay` independently validates persisted mode values and rejects unknown values rather than silently converting them into ordinary user messages.
-- Logger tests cover rejection without append and all accepted values. Replay tests cover unknown persisted values.
+- Logger tests cover rejection without append, all accepted values, and preservation of the nil-Logger no-op contract. Replay tests cover unknown persisted values.
 - This closes the malformed-mode producer/consumer gap only. It does **not** define distinct replay semantics for `interrupt`, make Inbox delivery durable, or solve late-input arbitration. Those remain separate lifecycle/protocol work and must not be inferred from validation alone.
-- Exact-head CI and Host Runtime checks for this code update are pending at the time of this documentation commit.
+- Exact-head CI and Host Runtime checks for code head `c8785de79d34a024bf34c7d9b2dc3608a169d21a` are pending at the time of this documentation commit.
