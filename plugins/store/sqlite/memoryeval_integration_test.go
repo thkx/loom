@@ -96,6 +96,9 @@ func TestSearchEventsMemoryEvalIntegration(t *testing.T) {
 	if result.Aggregate.MacroPrecisionAt[1] != 1 || result.Aggregate.MacroRecallAt[1] != 1 {
 		t.Fatalf("unexpected Precision/Recall@1: %+v", result.Aggregate)
 	}
+	if result.Cases[0].HardNegativeHitsAt[3] != 1 {
+		t.Fatalf("expected the same-workspace hard negative to be counted in top 3, got %+v", result.Cases[0])
+	}
 	if result.ByCategory["literal-technical"].QueryCount != 1 {
 		t.Fatalf("missing category aggregate: %+v", result.ByCategory)
 	}
