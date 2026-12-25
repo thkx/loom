@@ -746,6 +746,11 @@ func (e *Executor) runOne(ctx context.Context, d *DAG, st *Step, generations ...
 		fail(err.Error())
 		return
 	}
+	if sess != nil && e.Sess != nil {
+		// A Step owns its process-local Session for exactly this run. Clean it up
+		// on every return path, including replay-complete and recovery-blocked paths.
+		defer e.Sess.DoneSession(sess)
+	}
 	if e.EventLog != nil {
 		replayed, handled := e.tryReplay(ctx, d, st, generation)
 		if handled {
@@ -844,7 +849,11 @@ func (e *Executor) sessionFor(ctx context.Context, job, stepID string, generatio
 	if e.Sess == nil {
 		return ctx, nil, nil
 	}
-	c, s := e.Sess.Start(ctx, stepSessionID(job, stepID, generation))
+	sessionID := stepSessionID(job, stepID, generation)
+	c, s, err := e.Sess.StartUnique(ctx, sessionID)
+	if err != nil {
+		return ctx, nil, fmt.Errorf("start DAG Step Session %s: %w", sessionID, err)
+	}
 	return c, s, nil
 }
 
