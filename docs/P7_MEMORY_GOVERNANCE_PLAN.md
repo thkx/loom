@@ -1,7 +1,8 @@
 # P7 — Long-term Memory Governance Plan
 
-> Status: ACTIVE. Current subphases: P7-C (selective consolidation and compression) and P7-D (correction, conflict, retention, erasure, and archive-boundary integration). P7-A and P7-B are closed.
-> Code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `073a04044a65230345e85223830e6f6e1f174cf9`. Exact-head PR Standard CI run `51686681917` and PR Executor Host Runtime run `51686682036` both completed SUCCESS; the latter passed real Linux Bubblewrap and macOS Seatbelt. The latest commit is documentation-only on top of the fully validated code head `52d2fdd519dee6c6a715ab23788147e792ddd8dd`.
+> Status: ACTIVE. P7-A and P7-B are CLOSED. P7-C (selective consolidation) and P7-D (correction, conflict, retention, erasure, and archive-boundary integration) are under final bounded review; P7-E has not started.
+> Code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `e90769d6f055e6377254f10252dde54a0572f7f3`. Exact-head PR Standard CI run `51691130128` and PR Executor Host Runtime run `51691130058` both completed SUCCESS; Host Runtime passed real Linux Bubblewrap and macOS Seatbelt. Push Standard CI run `51691126585` also completed SUCCESS.
+> This plan governs the current single-user/workspace-scoped memory system. Multi-user tenancy remains P8.
 > This plan governs the current single-user/workspace-scoped memory system. Multi-user tenancy remains P8.
 
 ## 1. Objective
@@ -91,7 +92,7 @@ Loom can only erase copies it can locate and control. A purge success must not b
 
 The complete governance contract is recorded in `P7_MEMORY_LIFECYCLE_DESIGN.md`. Its exit criteria are closed: evidence archive, derived memory, and working context are distinct; admission, consolidation, compression, provenance, conflict, forgetting, budgets, and evaluation boundaries are explicit. No production ranking change or speculative storage engine was justified.
 
-### P7-B — Deterministic derived-memory lifecycle core (ACTIVE)
+### P7-B — Deterministic derived-memory lifecycle core (DONE)
 
 Deliver:
 - typed derived-memory records with workspace-bound authoritative source lineage;
@@ -737,3 +738,46 @@ Exact-head verification for the latest PR #126 commit `073a04044a65230345e852238
 - This commit only clarifies documentation; the underlying code head `52d2fdd519dee6c6a715ab23788147e792ddd8dd` retains its previously recorded full code validation.
 
 P7-C and P7-D remain ACTIVE pending the final bounded implementation review and exit decision. P7-E has not started. Actor remains a local attribution label, not an authenticated principal; Claims provide provenance traceability, not semantic entailment proof. The full-history current-head reconstruction cost remains a measurement follow-up, not a speculative optimization target. PR #126 and PR #112 remain Draft/Open/unmerged; `main` is unchanged.
+
+
+## P7-C / P7-D final bounded review update — 2026-12-25
+
+The earlier progress notes above are retained as chronological history. The following is the current state and supersedes any earlier "pending" or "outstanding" validation statements.
+
+### Exact-head validation
+
+PR #126 code head `e90769d6f055e6377254f10252dde54a0572f7f3` completed:
+- PR Standard CI run `51691130128`: SUCCESS — Go checks, Chromium browser E2E, PR #54/#106 merge-tree audit, and all six Linux/macOS/Windows amd64/arm64 cross-builds.
+- PR Executor Host Runtime run `51691130058`: SUCCESS — real Linux Bubblewrap and real macOS Seatbelt.
+- Push Standard CI run `51691126585`: SUCCESS.
+
+The final code head includes persisted SQLite conflict-episode lifecycle coverage (`TestGovernanceConflictEpisodesPersistResolveAndReopenInAppendOrder`) and exact claim-pair persistence coverage (`TestGovernanceClaimConflictPersistsExactClaimPair`). These tests verify append-order semantics, blocked participants, premature reopen rejection, explicit resolution, prior-episode linkage, and exact claim identity checks.
+
+### Current P7-C disposition
+
+Implemented and exact-head validated:
+- bounded deterministic candidate nomination and eligibility screening;
+- proposal validation for current candidate parents, revision, workspace/kind, exact source union, protected literals, and source-backed claim coverage;
+- transactional SQLite Apply that derives current heads, governance state, and authoritative source availability inside one immediate transaction;
+- durable memory-ID reservations and atomic source invalidation / workspace purge behavior;
+- concurrent Apply serialization, stale candidate rejection, and pin/unpin gating.
+
+The proposal-generation boundary remains intentionally caller-supplied: the memory package validates a proposed result, and SQLite transactionally revalidates and applies it. There is no production model-generation adapter or automatic model invocation in this slice. This is deliberate under the no-unapproved-Provider-call constraint; deterministic governance and acceptance do not require paid calls. Claims prove declared provenance coverage, not semantic entailment. Do not describe this as a semantic fact-verification system.
+
+The bounded nomination limit is 64 active records / 64 KiB, while current-head reconstruction still reads historical derived-memory rows. Keep that as a measured scaling follow-up; do not optimize without a representative growth benchmark.
+
+### Current P7-D disposition
+
+Implemented and exact-head validated:
+- append-only typed governance events and append-order reducer;
+- workspace-scoped SQLite ledger with transaction-bound target/source validation;
+- Pin/Unpin, Correction, Clarification, Retraction, exact claim-level Conflict open/resolve/reopen;
+- source erasure precedence over pin, durable identity reservations, and Workspace Purge accounting;
+- transactional Apply integration that reads governance, sources, and lineage heads atomically;
+- export/import contract clearly stating V2/V3 history-only and Artifact V4 separate; no claim of full memory backup or governance restore.
+
+Explicit limits remain: Actor is a local attribution label, not authenticated identity or authorization; no user identity/permission enforcement is claimed. Portable DerivedMemory archive and trusted governance-history import are deferred as a separately versioned portability feature, not a P7-D omission. External copies remain outside local purge control.
+
+### Exit decision
+
+P7-B is CLOSED. P7-C and P7-D implementation and exact-head automated validation are complete at the stated code head, subject to final bounded review of the contracts and documented limitations. P7-E remains NOT STARTED; no importance/decay ranking calibration or labelled private-corpus evaluation is claimed. The next work item is to complete that bounded review and decide whether any concrete correctness issue remains before opening P7-E. No paid Provider call, PR merge, or main-branch change has occurred. PR #126 and PR #112 remain Draft/Open/unmerged; `main` is unchanged.
