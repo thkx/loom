@@ -201,3 +201,12 @@ A process interruption may leave durable generator SessionEvents while losing th
 - Keep cancellation/deadline propagation conservative; do not convert an interrupted verification into a normal negative verdict or silently proceed to another generation round.
 
 No code change is proposed in this review. The current limitation is recorded as an explicit recovery boundary rather than hidden behind ordinary Session Replay.
+
+
+## 9. Refine cancellation acceptance hardening
+
+A focused follow-up found a cancellation race in the in-process Refine loop: both the generator and verifier are caller-supplied boundaries. A callback could ignore its canceled context and return a plausible response/verdict normally. Before this fix, the loop checked selected returned errors but did not independently check `ctx.Err()` after each callback; a verifier that canceled the context and returned an approved verdict could therefore cause the round to be accepted.
+
+The code candidate now checks cancellation immediately after generation (before invoking verification) and immediately after verification (before scoring, `OnRound`, history mutation, or success). Tests cover both late generator responses and late approved verifier verdicts. This preserves the existing rule that interrupted work is not promoted to accepted output.
+
+Code commits: `87de36d0793451c1eac4c4bfc5d25d3cbecdf7fd` and `4b28e93297c9ebc0b39dca30b38a758dff6e067b`. Exact-head CI is pending; do not treat this fix as accepted until all required jobs pass.
