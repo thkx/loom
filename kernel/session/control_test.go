@@ -130,3 +130,25 @@ func TestRegistryStartUniqueRejectsEmptyID(t *testing.T) {
 		t.Fatalf("StartUnique empty ID error = %v, want ErrInvalidID", err)
 	}
 }
+
+
+func TestRegistrySendRejectsUnknownInputModes(t *testing.T) {
+	for _, mode := range []InputMode{-1, 3, 99} {
+		r := NewRegistry()
+		ctx, sess, err := r.StartUnique(context.Background(), "job")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Send("job", Input{Mode: mode, Text: "must not be queued"}); !errors.Is(err, ErrInvalidInputMode) {
+			t.Fatalf("Send mode %d = %v, want ErrInvalidInputMode", mode, err)
+		}
+		if got := len(sess.Inbox); got != 0 {
+			t.Fatalf("Send mode %d queued input despite rejection: inbox length %d", mode, got)
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("Send mode %d unexpectedly canceled the session", mode)
+		default:
+		}
+	}
+}
