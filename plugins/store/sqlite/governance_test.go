@@ -457,7 +457,6 @@ func TestConsolidationDuplicateSourceTimestampCannotBypassAuthorityCheck(t *test
 	}
 }
 
-
 func TestGovernanceConflictEpisodesPersistResolveAndReopenInAppendOrder(t *testing.T) {
 	store := openArtifactTestStore(t)
 	defer store.Close()
@@ -547,7 +546,6 @@ func TestGovernanceConflictEpisodesPersistResolveAndReopenInAppendOrder(t *testi
 		}
 	}
 }
-
 
 func TestGovernanceClaimConflictPersistsExactClaimPair(t *testing.T) {
 	store := openArtifactTestStore(t)
