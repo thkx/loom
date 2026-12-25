@@ -547,3 +547,77 @@ func TestGovernanceConflictEpisodesPersistResolveAndReopenInAppendOrder(t *testi
 		}
 	}
 }
+
+
+func TestGovernanceClaimConflictPersistsExactClaimPair(t *testing.T) {
+	store := openArtifactTestStore(t)
+	defer store.Close()
+	ctx := context.Background()
+	now := time.Now().UTC()
+	workspaceID := "workspace-claim-conflict"
+	claimIDs := []string{"claim-left-exact", "claim-right-exact"}
+	memoryIDs := []string{"memory-claim-left", "memory-claim-right"}
+	for i := range memoryIDs {
+		jobID := "job-claim-conflict-" + memoryIDs[i]
+		sourceID := "source-claim-conflict-" + memoryIDs[i]
+		at := now.Add(time.Duration(i) * time.Second)
+		if err := store.JobStart(jobID, "claim conflict fixture", workspaceID, "/workspace/"+workspaceID); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.AppendEvent(eventlog.Row{
+			ID: sourceID, SessionID: jobID + ":session", Seq: 0,
+			Kind: "user", Time: at, Payload: `{"text":"claim-specific conflict evidence"}`,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		source := memory.MemorySourceRef{
+			WorkspaceID: workspaceID, Kind: memory.MemorySourceSessionEvent,
+			ID: sourceID, ObservedAt: at,
+		}
+		record := memory.DerivedMemory{
+			ID: memoryIDs[i], WorkspaceID: workspaceID, Kind: memory.MemoryKindFact,
+			Content: "claim-specific conflict evidence", Sources: []memory.MemorySourceRef{source},
+			Claims: []memory.DerivedMemoryClaim{{
+				ID: claimIDs[i], Text: "claim-specific conflict evidence", Sources: []memory.MemorySourceRef{source},
+			}},
+			Revision: 1, Status: memory.DerivedMemoryActive, CreatedAt: at, UpdatedAt: at,
+		}
+		if err := store.SaveDerivedMemory(ctx, record); err != nil {
+			t.Fatalf("save claim-bearing memory %q: %v", record.ID, err)
+		}
+	}
+
+	event := memory.GovernanceEvent{
+		ID: "claim-conflict-open", WorkspaceID: workspaceID, Kind: memory.GovernanceConflictOpened,
+		Actor: "local-operator", At: now.Add(time.Minute), Reason: "these exact claims conflict",
+		TargetMemoryID: memoryIDs[0], TargetClaimID: claimIDs[0],
+		RelatedMemoryID: memoryIDs[1], RelatedClaimID: claimIDs[1],
+		ConflictID: "claim-conflict-episode",
+	}
+	if err := store.AppendGovernanceEvent(ctx, event); err != nil {
+		t.Fatalf("append exact claim conflict: %v", err)
+	}
+	invalid := event
+	invalid.ID = "claim-conflict-wrong-target"
+	invalid.ConflictID = "claim-conflict-invalid-episode"
+	invalid.TargetClaimID = "claim-from-another-record"
+	if err := store.AppendGovernanceEvent(ctx, invalid); err == nil {
+		t.Fatal("claim conflict must reject a claim ID not owned by the exact target memory")
+	}
+	events, err := store.LoadGovernanceEvents(ctx, workspaceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 || events[0].TargetClaimID != claimIDs[0] ||
+		events[0].RelatedClaimID != claimIDs[1] {
+		t.Fatalf("persisted conflict did not preserve exact claim identity: %+v", events)
+	}
+	state, err := store.LoadGovernanceState(ctx, workspaceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	episode := state.Conflicts[event.ConflictID]
+	if episode.TargetClaimID != claimIDs[0] || episode.RelatedClaimID != claimIDs[1] {
+		t.Fatalf("reduced conflict lost exact claim pair: %+v", episode)
+	}
+}
