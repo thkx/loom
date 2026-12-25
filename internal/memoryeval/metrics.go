@@ -15,15 +15,15 @@ type Evidence struct {
 
 // CaseMetrics contains per-query metrics at the requested cutoffs.
 type CaseMetrics struct {
-	QueryID             string
-	Category            string
-	Split               string
-	PrecisionAt         map[int]float64
-	RecallAt            map[int]float64
-	PartialHitsAt       map[int]int
-	HardNegativeHitsAt  map[int]int
-	ReciprocalRank      float64
-	EmptyResults        bool
+	QueryID            string
+	Category           string
+	Split              string
+	PrecisionAt        map[int]float64
+	RecallAt           map[int]float64
+	PartialHitsAt      map[int]int
+	HardNegativeHitsAt map[int]int
+	ReciprocalRank     float64
+	EmptyResults       bool
 }
 
 // AggregateMetrics is a macro-average across queries, so large workspaces do
@@ -66,11 +66,11 @@ func Evaluate(query Query, results []Evidence, cutoffs []int) (CaseMetrics, erro
 
 	metrics := CaseMetrics{
 		QueryID: query.QueryID, Category: query.Category, Split: query.Split,
-		PrecisionAt: make(map[int]float64, len(ks)),
-		RecallAt: make(map[int]float64, len(ks)),
-		PartialHitsAt: make(map[int]int, len(ks)),
+		PrecisionAt:        make(map[int]float64, len(ks)),
+		RecallAt:           make(map[int]float64, len(ks)),
+		PartialHitsAt:      make(map[int]int, len(ks)),
 		HardNegativeHitsAt: make(map[int]int, len(ks)),
-		EmptyResults: len(results) == 0,
+		EmptyResults:       len(results) == 0,
 	}
 	firstRelevantRank := 0
 	for i, result := range results {
@@ -119,9 +119,9 @@ func Aggregate(cases []CaseMetrics, cutoffs []int) (AggregateMetrics, error) {
 		return AggregateMetrics{}, err
 	}
 	out := AggregateMetrics{
-		QueryCount: len(cases),
+		QueryCount:       len(cases),
 		MacroPrecisionAt: make(map[int]float64, len(ks)),
-		MacroRecallAt: make(map[int]float64, len(ks)),
+		MacroRecallAt:    make(map[int]float64, len(ks)),
 	}
 	for _, item := range cases {
 		out.MacroMRR += item.ReciprocalRank
