@@ -249,8 +249,14 @@ A follow-up review of `kernel/session/control.go`, `plugins/orchestrate/loop/app
 - `App.acquireJobLock` deliberately preserves optional-lock behavior when `JobLock == nil`. Tests and embedders can construct an App without the lock; in that configuration, the Registry's duplicate-ID overwrite remains reachable. The Registry itself does not enforce uniqueness.
 - The lock and Registry are separate protection layers: the JobLock coordinates durable Job execution across App/process entry points; the Registry mutex orders process-local Send/Done operations. Neither makes the Inbox durable.
 
-### Decision
+### Decision and implementation status
 
-Treat this as a real API hardening gap, but do not disguise it with a local mutex tweak. `Start` currently has no error return, so it cannot reject a duplicate ID cleanly. A future focused change should introduce an error-returning start operation (or deliberately change the Start contract), migrate all production call sites to handle duplicate-session rejection, and test that a duplicate start cannot replace the original Session and that Done cannot remove a newer Session. Preserve compatibility only if a concrete external caller requires it; do not silently return the existing Session, because that would permit two executions to share one control channel.
+This was a real API hardening gap and has now been addressed on PR #126:
 
-This does not invalidate the normal CLI path protected by the canonical JobLock. It does mean that custom App composition with a nil JobLock must not be described as having the same duplicate-execution guarantee. No behavior is changed in this documentation-only review.
+- Added `Registry.StartUnique(parent, id)`, which validates the ID and atomically rejects an already-active ID with `ErrAlreadyExists`; it never returns or shares the existing Session.
+- Migrated the production delegated-child and parent-resume paths to `StartUnique` and identity-bound `DoneSession(sess)`.
+- Added `DoneSession`, which cancels the supplied Session but removes the registry entry only when that exact Session pointer is still current. A stale deferred cleanup therefore cannot unregister a newer Session reusing the same ID.
+- Retained the old two-result `Start` signature for source compatibility, marked it deprecated, and made duplicate use fail loudly with a panic rather than silently replacing the active Session. New code must use `StartUnique`.
+- Added tests for duplicate rejection without replacement, concurrent duplicate starts, empty IDs, and stale cleanup after an ID is reused.
+
+The canonical CLI path remains protected by the database-derived JobLock. The Registry uniqueness check is an independent process-local defense, so custom App composition with a nil JobLock now also rejects duplicate active Session IDs at registration. This does not make the Inbox durable and does not replace JobLock coordination across processes. Exact-head CI/host validation for the implementation is tracked separately; do not mark it accepted until the applicable runs pass.
