@@ -12,12 +12,12 @@ import (
 )
 
 var (
-	ErrNotFound       = errors.New("not found")
-	ErrAlreadyExists  = errors.New("session already exists")
-	ErrInvalidID      = errors.New("session ID is required")
+	ErrNotFound         = errors.New("not found")
+	ErrAlreadyExists    = errors.New("session already exists")
+	ErrInvalidID        = errors.New("session ID is required")
 	ErrInvalidInputMode = errors.New("invalid session input mode")
-	ErrCanceledByUser = errors.New("canceled by user")
-	ErrInterrupted    = errors.New("interrupted by user")
+	ErrCanceledByUser   = errors.New("canceled by user")
+	ErrInterrupted      = errors.New("interrupted by user")
 )
 
 // PauseGate 暂停闸门：暂停时 Wait 阻塞，直到继续或 ctx 取消。原样保留 agentflow 的实现。
