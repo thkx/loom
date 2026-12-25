@@ -209,7 +209,7 @@ A focused follow-up found a cancellation race in the in-process Refine loop: bot
 
 The code candidate now checks cancellation immediately after generation (before invoking verification) and immediately after verification (before scoring, `OnRound`, history mutation, or success). Tests cover both late generator responses and late approved verifier verdicts. This preserves the existing rule that interrupted work is not promoted to accepted output.
 
-Code commits: `87de36d0793451c1eac4c4bfc5d25d3cbecdf7fd` and `4b28e93297c9ebc0b39dca30b38a758dff6e067b`. Exact-head CI is pending; do not treat this fix as accepted until all required jobs pass.
+The cancellation hardening and subsequent deadline-propagation fixes are included in PR #126 code head `ba7115ee61c1ef98947bb2a6051f2bac2581e458`. Exact-head Standard CI run `51761442270` passed all jobs (Go checks/race tests, command builds, Chromium E2E, six cross-builds, and merge-tree audit); Host Runtime run `51761442291` passed real Linux Bubblewrap and macOS Seatbelt. The exact-head code validation gate is closed.
 
 
 The same race also existed inside `LLMVerifier`'s JSON-parse retry loop: a caller could return a malformed response after cancellation, and the verifier could issue a second provider request. The verifier now checks `ctx.Err()` immediately after the caller and after durable call logging, before parsing or retrying. A regression test asserts that a canceled malformed response causes exactly one provider call. This avoids an unnecessary post-cancellation provider request; it does not change the rule that external provider billing cannot be rolled back once a request has already been sent.
@@ -223,7 +223,7 @@ The implementation now holds the Registry mutex across lookup, bounded Inbox enq
 
 This does not make Inbox durable. A successful Send only means the process-local Inbox accepted the input; it does not prove the Agent consumed it, and queued inputs are not restored after process restart. Current event logging occurs when the Agent polls/processes an input, not at the Registry enqueue boundary. A durable command-acceptance ledger is not being added in this audit.
 
-Code commits: `32e7ad3a0d7e00e4c80a50d517922b3ffadd070a` and `bf4a060c388ff1d8d83bc453b5ae08f7fff354a4`. Exact-head CI is pending.
+Code commits: `32e7ad3a0d7e00e4c80a50d517922b3ffadd070a` and `bf4a060c388ff1d8d83bc453b5ae08f7fff354a4`. These fixes are included in PR #126 code head `ba7115ee61c1ef98947bb2a6051f2bac2581e458`; exact-head Standard CI run `51761442270` and Host Runtime run `51761442291` both passed.
 
 
 ## 11. Refine deadline propagation
@@ -238,3 +238,19 @@ The loop now propagates both `context.Canceled` and `context.DeadlineExceeded` i
 The current `Agent.RunHistory` polls the Session Inbox only at the beginning of each ReAct iteration. It does not poll again after a model response returns and before accepting a final answer or dispatching that response's tool calls. Therefore a Steer/Queue input arriving during an in-flight model call is not applied to that response: the response may still be accepted, and its tool calls may still execute. If the response is final, the newly queued input can remain unconsumed when the run exits. Interrupt is different: `Registry.Send` cancels the session context immediately, and the post-call checkpoint rejects a late response.
 
 This is a confirmed semantic boundary, not a demonstrated data race. The current implementation provides next-iteration steering, not preemption of an in-flight model response or a guarantee that every successful Inbox enqueue is consumed before Job completion. A stronger contract would need an explicit post-call arbitration point, treatment of unexecuted model tool calls in replay, and a closing/acceptance state that prevents late enqueue at completion. No change is made here because those semantics should be designed together rather than patched by polling the channel at an arbitrary extra location.
+
+
+## 13. Session Registry identity and construction boundary
+
+A follow-up review of `kernel/session/control.go`, `plugins/orchestrate/loop/app.go`, and production CLI composition found a separate lifecycle hazard that is not covered by the Send/Done mutex fix:
+
+- `Registry.Start(parent, id)` unconditionally assigns `jobs[id] = s`. Starting the same ID twice in one Registry silently replaces the first Session. The old caller still holds its original context and Session pointer, but a later `Done(id)` addresses the replacement by ID; it can therefore cancel/remove the wrong Session while leaving the original execution detached from Registry control.
+- Production CLI composition creates one Registry per App and configures a canonical database-derived `coord.FileLock`. New Job execution, Resume, Worker entry, and child execution acquire that Job lock before creating the Session, so duplicate active execution of the same durable Job is rejected on the normal production path.
+- `App.acquireJobLock` deliberately preserves optional-lock behavior when `JobLock == nil`. Tests and embedders can construct an App without the lock; in that configuration, the Registry's duplicate-ID overwrite remains reachable. The Registry itself does not enforce uniqueness.
+- The lock and Registry are separate protection layers: the JobLock coordinates durable Job execution across App/process entry points; the Registry mutex orders process-local Send/Done operations. Neither makes the Inbox durable.
+
+### Decision
+
+Treat this as a real API hardening gap, but do not disguise it with a local mutex tweak. `Start` currently has no error return, so it cannot reject a duplicate ID cleanly. A future focused change should introduce an error-returning start operation (or deliberately change the Start contract), migrate all production call sites to handle duplicate-session rejection, and test that a duplicate start cannot replace the original Session and that Done cannot remove a newer Session. Preserve compatibility only if a concrete external caller requires it; do not silently return the existing Session, because that would permit two executions to share one control channel.
+
+This does not invalidate the normal CLI path protected by the canonical JobLock. It does mean that custom App composition with a nil JobLock must not be described as having the same duplicate-execution guarantee. No behavior is changed in this documentation-only review.
