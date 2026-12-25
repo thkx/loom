@@ -358,3 +358,12 @@ A focused review of `kernel/session/control.go`, `kernel/session/loop.go`, and t
 Keep targeted Step/child delivery explicitly unsupported until a real routing contract exists; do not silently imply that the current `Target` field routes input. The coordinated Session input protocol should either remove the field before it becomes a relied-upon API or validate/reject non-empty targets until routing is implemented.
 
 Treat successful `Send` as process-local queue admission only, not durable acceptance or guaranteed consumption. The unified protocol must define how dequeue and event persistence are ordered, what happens on log failure, whether a failed input is restored/retried or reported as undelivered, and how overflow is surfaced. Do not add an isolated requeue that can duplicate or reorder inputs under concurrent Send/Interrupt/Done; solve it with the same Session lifecycle and event-ordering design as Section 14.
+
+
+## 20. Mixed Step reset and conversational Steer options are now rejected
+
+The `SteerOptions` contract defines Step reset and Queue/Steer/Interrupt input as mutually exclusive control paths. The CLI accepts both `-step` and `-interrupt` flags, however, and the App previously selected the Step path while silently ignoring the accompanying text or interrupt intent.
+
+PR #126 now rejects a request that combines a non-empty Step with either text or Interrupt before looking up or mutating the target Job. Step-only reset remains unchanged; Tier1 text/Interrupt and DAG Step reset continue through their existing separate paths. A regression test covers both mixed combinations.
+
+Implementation: PR #126 commits `5a30181ebd236fc2efd7abb13be6ec9be2467e07` and `2bc6ec5799fe86aaedaebb15fa609abb8ebafc20`. Exact-head Standard CI and Host Runtime acceptance for `2bc6ec5` are required before this guard is considered validated.
