@@ -83,11 +83,11 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			default:
 				return ReplayResult{}, fmt.Errorf("user_input at seq %d has unsupported mode %q", ev.Seq, p.Mode)
 			}
-			// user_input 事件只会在没有待定工具轮次时出现（Steer/Queue 发生在
-			// RunHistory 每一步开始时检查 Inbox 的时机，不会插在"模型调用"和
-			// "工具调用"之间），如果真的出现这种情况说明日志本身有问题，但不在这里
-			// 报错中断整个回放——把已经确认完整的部分照常返回，让调用方（resume）
-			// 至少能从一个不完整但不是错的起点继续，比直接失败更有用。
+			// user_input is only valid at a completed tool-round boundary. If it
+			// appears while a tool round or attempt is unresolved, the event order
+			// cannot be replayed safely: fail closed rather than pairing new input
+			// with an incomplete set of tool results. Unknown external outcomes
+			// require reconciliation before the session can resume.
 			msgs = append(msgs, api.Message{Role: "user", Content: p.Text})
 
 		case api.EventModelCall:
