@@ -4,7 +4,7 @@
 > Plan version: 1.0  
 > Last updated: 2026-12-23  
 > Repository: `thkx/loom`  
-> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `ed853582a256123e5624027542e52ea1bbe2747b` (PR #126; exact-head Standard CI and PR Host Runtime verification in progress; PR remains Draft/Open/unmerged).
+> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `e90769d6f055e6377254f10252dde54a0572f7f3` (PR #126; exact-head Standard CI and PR Host Runtime both SUCCESS; PR remains Draft/Open/unmerged).
 
 This document is the durable engineering roadmap for Loom. It is updated as work is verified. A checked item means its stated evidence and acceptance conditions have been met; implementation, passing CI, review, and product acceptance are tracked separately.
 
@@ -50,7 +50,7 @@ A phase is not DONE merely because its PRs are green. Each item must have eviden
 | P4 | Reliable execution core, lifecycle, observability and recovery integration | IMPLEMENTED BASELINE — bounded historical review remains |
 | P5 | Autonomous Engineering Workspace | DONE — user-accepted |
 | P6 | Dynamic Multi-Agent Collaboration | DONE — Mock-first engineering acceptance scope |
-| P7 | Long-term Memory Governance | ACTIVE — P7-A and P7-B closed; P7-C selective consolidation in implementation and exact-head verification |
+| P7 | Long-term Memory Governance | ACTIVE — P7-A/B closed; P7-C/D implementation and exact-head automated validation complete; bounded review before P7-E |
 | P8 | Multi-user and productization | NOT STARTED — scope must be driven by demonstrated product requirements |
 
 The current delivery track above is authoritative for phase status. Older detailed P0–P6 capability notes below are retained as implementation history and evidence, not as a competing roadmap.
@@ -4267,3 +4267,16 @@ The P7-D scope decision is to require accurate export/retention/erasure boundari
 Latest PR #126 head `073a04044a65230345e85223830e6f6e1f174cf9` exact-head PR Standard CI run `51686681917` and Executor Host Runtime run `51686682036` both completed SUCCESS. Host Runtime passed real Linux Bubblewrap and macOS Seatbelt. This latest commit is documentation-only atop the fully validated code head `52d2fdd519dee6c6a715ab23788147e792ddd8dd`.
 
 P7-C/P7-D remain ACTIVE; P7-E has not started. Governance Actor remains local attribution, not authenticated authorization. PR #112/#126 remain Draft/Open/unmerged; `main` is unchanged.
+
+
+## P7-C / P7-D current status refresh — 2026-12-25
+
+This section supersedes older P7 progress notes above where they describe earlier pending validation or missing transactional Apply work.
+
+PR #126 code head `e90769d6f055e6377254f10252dde54a0572f7f3` passed exact-head PR Standard CI run `51691130128` and PR Executor Host Runtime run `51691130058`. Standard CI passed Go checks, Chromium browser E2E, PR #54/#106 merge-tree audit, and all six cross-builds. Host Runtime passed real Linux Bubblewrap and macOS Seatbelt. Push Standard CI run `51691126585` also passed.
+
+P7-C now includes bounded candidate nomination, eligibility, protected-literal and source-backed claim validation, and a SQLite `ApplyConsolidationProposal` transaction that reconstructs current lineage heads, authoritative source availability, and governance state before appending a successor. Durable memory-ID reservations prevent erased identities from being reused. Candidate proposal generation remains caller-supplied; no production model-generation adapter or paid Provider invocation is included. Claim coverage is provenance traceability, not semantic entailment proof.
+
+P7-D now includes append-only governance events, append-order reduction, transactional SQLite persistence, exact claim-level conflict lifecycle, source-erasure precedence, workspace purge accounting, and transactional consolidation gating. The latest code adds persisted conflict episode lifecycle and exact claim-pair tests. Archive docs explicitly define Memory Export V2/V3 as history-only and Artifact V4 as a separate raw Artifact archive; neither is a full memory-governance backup. Portable DerivedMemory archives and trusted governance-history import are deferred as a separate versioned portability contract.
+
+Known limitations are explicit: governance Actor is local attribution, not authentication/authorization; full historical lineage reconstruction is not bounded by the active-candidate limit and remains a measurement follow-up; Claims do not prove semantic entailment. P7-A/B are CLOSED. P7-C/D are implementation-complete and exact-head automated-validation-complete, pending the final bounded review. P7-E has not started; no ranking calibration or labelled private-corpus evaluation is claimed. PR #126/#112 remain Draft/Open/unmerged; `main` is unchanged.
