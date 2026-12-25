@@ -43,6 +43,9 @@ func (h *Host) Boot() error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
+	if h.shutdown {
+		return fmt.Errorf("plugin host has already been shut down")
+	}
 	if h.bootAttempted {
 		return fmt.Errorf("plugin host Boot may only be called once")
 	}
