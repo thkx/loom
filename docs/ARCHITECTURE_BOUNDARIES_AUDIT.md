@@ -146,3 +146,30 @@ The matrix below distinguishes durable authority from rebuildable views. “Writ
 4. Recovery is performed by the owner of the corresponding execution boundary under the canonical JobLock. A projection rebuild cannot mutate Job lifecycle or fabricate successful tool outcomes.
 5. Deletion follows provenance downward: deleting a source event removes its redacted projection and FTS posting atomically; deleting an Artifact reference must not remove shared blob bytes while another valid reference remains.
 6. No consumer should independently invent a second durable lifecycle or retention ledger for facts already owned by Job, EventLog, DAG, delegation, or Artifact storage.
+
+
+## 7. Execution recovery and artifact handoff follow-up
+
+Reviewed against the cumulative code candidate at `4ac8b5243e1e3cd003c6434841257879bc687172` (PR #126), including:
+
+- `plugins/orchestrate/dag`: Step generation fencing, persistence-failure blocking, SessionEvent replay, and explicit recovery-blocked outcomes.
+- `plugins/orchestrate/delegation/runtime.go`: durable plan creation before child launch, stable child Job IDs, child JobLock acquisition before exposing/ensuring the child Job, recovery before a fresh child run, and validation of persisted terminal reports.
+- `plugins/orchestrate/loop/app_reconcile.go`: operator reconciliation is appended to the EventLog and replayed; it does not impersonate the original tool result. Reopening a Step is generation-fenced.
+- `internal/jobworkspace/verification.go` and `cmd/loom/child_artifacts.go`: verification uses an immutable Child source snapshot plus an exact bounded artifact overlay; artifact publication uses a durable acceptance intent and safe recovery checks.
+
+### Findings
+
+1. **The ordinary recovery path is conservative.** Unknown tool-attempt outcomes block ordinary replay/replanning. Operator reconciliation is a separate, attributable decision; it does not create an exactly-once guarantee for arbitrary external side effects.
+2. **Delegation has a stable recovery identity.** A persisted plan binds each task to a stable Child Job ID. Resume first attempts to recover a durable child result/report; it does not casually allocate a replacement Child Job.
+3. **Child reports are not Parent acceptance.** The Parent policy explicitly requires inspection of relevant artifacts and independent verification of the overall user goal. A child report or passing verification command is evidence, not automatic acceptance.
+4. **Artifact handoff is explicit.** Child artifacts are read under direct-child ownership checks; acceptance is a separate confirmed operation, does not overwrite an existing Parent target, and has durable intent/status handling for interrupted publication.
+5. **Verification is bounded and provenance-bound.** It reconstructs the immutable Child source snapshot, overlays only the selected captured artifacts, checks per-artifact and aggregate limits/digests, and binds the attempt to the source snapshot and artifact set. Interrupted verification attempts remain unresolved rather than being silently retried.
+
+### Remaining limits / acceptance gaps
+
+- These safeguards establish durable orchestration and conservative recovery, not universal exactly-once execution for external systems.
+- The Reviewed/Refine Agent path has a distinct state machine and is not covered by ordinary Session Replay; its interruption/recovery semantics require a separate focused review.
+- The existence of delegation, DAG, verification, and artifact handoff does not by itself prove a general autonomous Agent Harness. End-to-end acceptance still needs evidence that a user goal can be understood, planned, executed, verified, repaired when necessary, and delivered with honest blocker reporting, without hidden manual orchestration.
+- Real-provider quality and real-world multi-Agent acceptance remain separate from mock/synthetic CI evidence.
+
+No code change is proposed by this review. Preserve the current fail-closed behavior; do not weaken recovery gates to improve apparent automation.
