@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"unicode/utf8"
 )
 
 const (
@@ -40,6 +41,9 @@ func DecodeJSONL(r io.Reader) ([]Query, error) {
 	for scanner.Scan() {
 		line++
 		raw := bytes.TrimSpace(scanner.Bytes())
+		if !utf8.Valid(raw) {
+			return nil, fmt.Errorf("decode JSONL line %d: input is not valid UTF-8", line)
+		}
 		if len(raw) == 0 {
 			continue
 		}
