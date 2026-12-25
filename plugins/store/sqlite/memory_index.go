@@ -271,6 +271,12 @@ func (s *Store) RebuildEventSearchIndex() error {
 // Returned payloads are safe-to-search derivatives; callers must not substitute them
 // for raw replay evidence, which remains available through LoadEvents.
 func (s *Store) SearchEvents(ctx context.Context, workspaceID, query string, limit int) ([]EventSearchHit, error) {
+	if ctx == nil {
+		return nil, errors.New("memory search context is required")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if strings.TrimSpace(workspaceID) == "" {
 		return nil, errors.New("workspace_id is required for memory search")
 	}
@@ -340,7 +346,7 @@ func (s *Store) SearchEvents(ctx context.Context, workspaceID, query string, lim
 		JOIN session_event_search_projection p ON p.event_id=e.id
 		JOIN jobs j ON j.id=`+jobExpr+`
 		WHERE j.workspace_id=? AND instr(p.payload, ?)>0
-		ORDER BY e.ts DESC
+		ORDER BY e.ts DESC,e.id ASC
 		LIMIT ?`, workspaceID, query, limit)
 	if err != nil {
 		return nil, err
