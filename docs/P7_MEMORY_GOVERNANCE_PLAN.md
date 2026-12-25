@@ -3,7 +3,6 @@
 > Status: ACTIVE. P7-A and P7-B are CLOSED. P7-C (selective consolidation) and P7-D (correction, conflict, retention, erasure, and archive-boundary integration) are under final bounded review; P7-E has not started.
 > Code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `e90769d6f055e6377254f10252dde54a0572f7f3`. Exact-head PR Standard CI run `51691130128` and PR Executor Host Runtime run `51691130058` both completed SUCCESS; Host Runtime passed real Linux Bubblewrap and macOS Seatbelt. Push Standard CI run `51691126585` also completed SUCCESS.
 > This plan governs the current single-user/workspace-scoped memory system. Multi-user tenancy remains P8.
-> This plan governs the current single-user/workspace-scoped memory system. Multi-user tenancy remains P8.
 
 ## 1. Objective
 
