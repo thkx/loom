@@ -2,6 +2,8 @@ package memory
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -63,7 +65,22 @@ func (p *Pack) buildResponse(ctx context.Context, query string, hits []api.Memor
 	for _, hit := range hits {
 		kind := hit.EvidenceKind
 		if kind == "" {
+			// Empty kind is accepted only for pre-typed SessionEvent records.
 			kind = api.MemoryEvidenceSessionEvent
+		}
+		switch kind {
+		case api.MemoryEvidenceSessionEvent:
+		case api.MemoryEvidenceArtifact:
+			if hit.Artifact == nil || strings.TrimSpace(hit.Artifact.WorkspaceID) == "" ||
+				strings.TrimSpace(hit.Artifact.RefID) == "" {
+				return memoryResponse{}, fmt.Errorf("artifact memory hit is missing authoritative provenance")
+			}
+			if hit.Artifact.WorkspaceID != p.WorkspaceID {
+				return memoryResponse{}, fmt.Errorf("artifact memory hit belongs to workspace %q, not requested workspace %q",
+					hit.Artifact.WorkspaceID, p.WorkspaceID)
+			}
+		default:
+			return memoryResponse{}, fmt.Errorf("unsupported memory evidence kind %q", kind)
 		}
 		sourceID := hit.SourceID
 		if sourceID == "" {
