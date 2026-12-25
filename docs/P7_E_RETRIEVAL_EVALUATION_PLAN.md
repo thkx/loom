@@ -259,3 +259,9 @@ Important scope boundaries remain:
 - Job recovery and Session replay reconstruct execution progress, not a durable user-facing Session lifecycle state machine or process-independent live Inbox/PauseGate.
 
 No production behavior or ranking was changed by this review. The remaining items are explicit post-P7 architecture review boundaries, not reasons to expand P7-E's retrieval implementation.
+
+## Verification update — 2026-12-25
+
+The E2 synthetic SQLite-to-evaluator integration is present in PR #126 cumulative code head `9ee4d75e9a6ee5225c90753863cecfe5419fd3dd`. Exact-head Standard CI run `51788353789` passed. The exact-head Executor Host Runtime retry `51788353762` passed both real Linux Bubblewrap and macOS Seatbelt jobs; the first macOS attempt was cancelled and was rerun successfully. The current PR #112 plan/documentation update at `50a07318cc2024735393896f1ef49e01bbd87be7` passed Documentation CI run `51790953599`.
+
+This closes the automated synthetic-integration verification only. It does not provide a real-corpus retrieval-quality baseline. E2's local labelled corpus, snapshot manifest, and miss categorization remain outstanding external acceptance work; E3 ranking experiments and E4 calibration remain not started. Production retrieval/ranking is unchanged.
