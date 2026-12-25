@@ -61,10 +61,10 @@ func TestSearchEventsMemoryEvalIntegration(t *testing.T) {
 
 	queries := []memoryeval.Query{{
 		QueryID: "synthetic-query-1", WorkspaceID: "workspace-a",
-		Query: "PostgreSQL connection pool saturation",
-		RelevantEventIDs: []string{"event-relevant"},
+		Query:                "PostgreSQL connection pool saturation",
+		RelevantEventIDs:     []string{"event-relevant"},
 		HardNegativeEventIDs: []string{"event-negative"},
-		Category: "literal-technical", Split: "evaluation",
+		Category:             "literal-technical", Split: "evaluation",
 	}}
 	result, err := memoryeval.EvaluateDataset(
 		context.Background(), queries, "evaluation", []int{1, 3, 5}, 10,
