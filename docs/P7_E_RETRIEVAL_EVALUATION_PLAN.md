@@ -128,3 +128,10 @@ The first baseline is deliberately **SessionEvent-only**. The integration test c
 The synthetic integration test is committed at `b1bf7f9865a5aa0f203ba15178fe8b3782bd62f2` and passed exact-head Standard CI run `51702883646` plus Executor Host Runtime run `51702883625`. All Standard CI jobs passed, including Go formatting/Vet/race tests, command builds, Chromium E2E, merge-tree audit, and six cross-builds; both Linux Bubblewrap and macOS Seatbelt host jobs passed. The test validates a relevant event against a same-workspace hard negative and includes a same-query matching event in another workspace; any leaked result is rejected by authoritative workspace validation.
 
 This remains synthetic integration evidence, not a quality benchmark. The local corpus, label mapping, and source snapshot are unavailable to hosted CI and are not committed. No real retrieval metric is claimed. The next useful action is a local-only run when a user-approved corpus and local runtime are available; adding a CLI or Artifact adapter before that input exists would add an unvalidated surface without improving the current acceptance evidence.
+
+## Evaluation manifest ownership clarification — 2026-12-25
+
+The evaluator core intentionally returns identity-safe metrics and category aggregates; it does not inspect Git state, local corpus files, index schema, or runtime build metadata. The required reproducibility manifest belongs to the eventual local evaluation harness/adapter, which has access to those facts. It must record code SHA, dataset version/hash, local corpus snapshot ID, index/policy version, cutoffs, split, and runtime version. Keep query payloads, source-ID mappings, and corpus contents local; any exported report remains aggregate-safe.
+
+Do not add a speculative CLI or make the evaluator depend on Git/SQLite internals merely to populate this manifest. Implement the manifest at the same time as the first approved local-corpus execution path, then validate that a report can be reproduced from its recorded inputs. Until that dependency exists, the synthetic E2 integration test remains the only validated evidence and no quality baseline is claimed.
+
