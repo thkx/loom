@@ -368,9 +368,12 @@ func (a *App) runSingleAgentWithTraceAndIDMode(parent context.Context, jobID, ag
 		return "", a.finishJob(jobID, "failed", 0, nil, err)
 	}
 	defer span.End(retErr)
-	ctx, sess := a.Sess.Start(ctx, jobID)
+	ctx, sess, err := a.Sess.StartUnique(ctx, jobID)
+	if err != nil {
+		return "", a.finishJob(jobID, "failed", 0, nil, fmt.Errorf("start Job Session %s: %w", jobID, err))
+	}
 	ctx = api.WithJobID(ctx, jobID) // 顶层任务 ID，facts 等共享状态按它隔离（见 kernel/session.Agent.execTool 的说明）
-	defer a.Sess.Done(jobID)
+	defer a.Sess.DoneSession(sess)
 	if setter, ok := a.Store.(interface{ SetJobAgent(string, string) error }); ok {
 		if err := setter.SetJobAgent(jobID, agentName); err != nil {
 			return "", a.finishJob(jobID, "failed", 0, nil, fmt.Errorf("persist parent Agent identity: %w", err))
@@ -480,9 +483,12 @@ func (a *App) runDAG(parent context.Context, task string) (result string, retErr
 		return "", a.finishJob(jobID, "failed", 0, nil, err)
 	}
 	defer span.End(retErr)
-	ctx, _ := a.Sess.Start(traceCtx, jobID)
+	ctx, sess, err := a.Sess.StartUnique(traceCtx, jobID)
+	if err != nil {
+		return "", a.finishJob(jobID, "failed", 0, nil, fmt.Errorf("start DAG Session %s: %w", jobID, err))
+	}
 	ctx = api.WithJobID(ctx, jobID) // 每个 DAG 步骤都跑在 "job:step" 子会话里，顶层任务 ID 要显式往下传
-	defer a.Sess.Done(jobID)
+	defer a.Sess.DoneSession(sess)
 
 	d, err := a.Plan.Plan(ctx, jobID, task)
 	if err != nil {
@@ -797,9 +803,12 @@ func (a *App) resumeLocked(parent context.Context, jobID string) (result string,
 	if err != nil {
 		return "", err
 	}
-	ctx, _ := a.Sess.Start(traceCtx, jobID)
+	ctx, sess, err := a.Sess.StartUnique(traceCtx, jobID)
+	if err != nil {
+		return "", fmt.Errorf("start resumed DAG Session %s: %w", jobID, err)
+	}
 	ctx = api.WithJobID(ctx, jobID)
-	defer a.Sess.Done(jobID)
+	defer a.Sess.DoneSession(sess)
 	a.trackDAGForPreparation(jobID, d)
 	defer a.untrackDAG(jobID)
 	exec := a.buildExecutor()
