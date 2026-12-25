@@ -183,3 +183,18 @@ The original §3.1 / summary table above is stale with respect to the current in
 Scope must not be overstated. The `step.after` subscription is routed through `Bus.On/Emit`, but the plugin's current `anomaly.detected` dispatch calls its own handler directly rather than re-emitting through the shared bus. Thus the second registered handler is not yet a general broadcast extension point for other subscribers. Budget checks, model routing, tracing, and approval also remain on their existing direct call/injection paths; this does not make Hook the universal cross-cutting mechanism. No evidence justifies migrating those paths to Hooks merely for architectural uniformity.
 
 Updated assessment: Hook is no longer an unused/zero-subscriber design remnant; it is a narrowly adopted, opt-in extension point with an end-to-end tested consumer. Keep its present scope unless a concrete additional subscriber or cross-cutting requirement demonstrates a need to expand it. The rest of this document's Seam inventory should be revalidated against the current code before its ratings are treated as current architecture facts.
+
+
+## Plugin Host lifecycle review — confirmed gap (2026-12-26)
+
+Current integration-branch code review confirms a lifecycle gap beyond the earlier Seam inventory:
+
+- `kernel/plugin.Host.Boot` invokes `Setup` in registration order, marks a name in `started` only after success, but does not use that map for cleanup. On the first Setup error it returns immediately; already-started plugins are not rolled back.
+- `kernel/plugin.Host.Shutdown` iterates every registered plugin in reverse registration order, not only successfully started plugins. It stops at the first Teardown error, so later cleanup handlers are skipped.
+- The main runtime path calls `host.Boot()` but has no corresponding `host.Shutdown()` call/defer. This matters for process plugins: `plugins/pluginproc.Pack.Teardown` sends the teardown RPC and closes/kills its child transport. Without Host.Shutdown, normal application return does not run that plugin cleanup path.
+- `Host.Boot` has no dependency sorting/validation; `Manifest.Requires` is documented as informational and caller registration order is the contract. This is an explicit current simplification, not automatically a defect while all dependencies are assembled in one binary.
+- There are no dedicated `kernel/plugin` Host lifecycle tests or `kernel/slot` Registry tests in the current tree. Plugin-specific tests cover process Pack teardown, but not that the Host reliably invokes it.
+
+Decision: classify lifecycle cleanup as **Fix** before expanding process-plugin use; classify dependency ordering as **Defer** unless independently loaded plugins or real ordering failures become a requirement. The cleanup fix should track only successfully started plugins, roll them back in reverse order on Boot failure, attempt all Teardown calls during Shutdown while aggregating errors, make Shutdown idempotent, and be invoked from the main runtime path after successful Boot. Add focused Host tests for partial Boot failure, reverse cleanup, cleanup-error continuation, idempotence, and normal shutdown invocation. Do not introduce a dependency graph/topological loader solely to make the plugin architecture look more dynamic.
+
+This is a code-backed architecture finding, not yet a code change. PR #126 remains the implementation target; this document records the review decision and acceptance criteria only.
