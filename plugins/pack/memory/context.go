@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/thkx/loom/kernel/api"
+	"github.com/thkx/loom/kernel/eventlog"
 	"github.com/thkx/loom/kernel/security"
 )
 
@@ -131,6 +132,9 @@ func (p *Pack) buildResponse(ctx context.Context, query string, hits []api.Memor
 		// remains a distinct source and must never be expanded as a synthetic event.
 		isSessionEvent := hit.EvidenceKind == "" || hit.EvidenceKind == api.MemoryEvidenceSessionEvent
 		if isSessionEvent && p.Log != nil && budget > 0 && hit.SessionID != "" {
+			if strings.TrimSpace(hit.JobID) == "" || eventlog.JobIDFromSessionID(hit.SessionID) != hit.JobID {
+				return memoryResponse{}, fmt.Errorf("session event %q has inconsistent job/session ownership", hit.EventID)
+			}
 			events, ok := sessionEvents[hit.SessionID]
 			if !ok {
 				var err error
@@ -141,6 +145,9 @@ func (p *Pack) buildResponse(ctx context.Context, query string, hits []api.Memor
 				sessionEvents[hit.SessionID] = events
 			}
 			for _, event := range events {
+				if event.SessionID != hit.SessionID || eventlog.JobIDFromSessionID(event.SessionID) != hit.JobID {
+					return memoryResponse{}, fmt.Errorf("loaded session event %q does not belong to requested job/session", event.ID)
+				}
 				if event.Seq < hit.Seq-1 || event.Seq > hit.Seq+1 || event.Seq == hit.Seq {
 					continue
 				}
