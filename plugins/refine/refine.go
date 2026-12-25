@@ -116,7 +116,7 @@ func (f *Loop) Run(ctx context.Context, task string) (string, []Round, error) {
 	for n := 1; n <= maxRounds; n++ {
 		out, err := wrapped.RunHistory(ctx, f.Sess, history)
 		if err != nil {
-			if errors.Is(err, context.Canceled) || errors.Is(err, session.ErrInterrupted) {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, session.ErrInterrupted) {
 				return best.Output, rounds, err
 			}
 			return best.Output, rounds, fmt.Errorf("第 %d 轮生成失败: %w", n, err)
@@ -129,7 +129,7 @@ func (f *Loop) Run(ctx context.Context, task string) (string, []Round, error) {
 		}
 
 		v, verr := f.Verifier.Verify(ctx, task, out)
-		if verr != nil && errors.Is(verr, context.Canceled) {
+		if verr != nil && (errors.Is(verr, context.Canceled) || errors.Is(verr, context.DeadlineExceeded)) {
 			return best.Output, rounds, verr
 		}
 		// Verifiers are caller-supplied and may also ignore cancellation while
