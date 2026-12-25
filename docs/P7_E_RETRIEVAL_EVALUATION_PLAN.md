@@ -135,3 +135,12 @@ The evaluator core intentionally returns identity-safe metrics and category aggr
 
 Do not add a speculative CLI or make the evaluator depend on Git/SQLite internals merely to populate this manifest. Implement the manifest at the same time as the first approved local-corpus execution path, then validate that a report can be reproduced from its recorded inputs. Until that dependency exists, the synthetic E2 integration test remains the only validated evidence and no quality baseline is claimed.
 
+
+
+## E2 exact-head validation refresh — 2026-12-25
+
+This update supersedes the earlier E2 notes that described Host Runtime validation as pending. PR #126 code head `081935e03edb9ca49f2af9ed9b38cf06b2339ced` passed exact-head Standard CI run `51724303220` and Executor Host Runtime run `51724303046`. The Host Runtime run completed successfully on both real Linux Bubblewrap and macOS Seatbelt jobs; the Seatbelt job was rerun after an infrastructure-side cancellation and then passed its actual isolation/cancellation test. PR #126 remains Draft/Open/unmerged.
+
+The synthetic SQLite-to-evaluator integration contract is now validated at this exact head, including a same-workspace hard negative that is lexically retrievable (so the hard-negative metric assertion tests counting rather than mere absence), authoritative workspace checks, and cross-workspace leakage rejection. This closes the synthetic integration implementation/automation checkpoint only.
+
+E2 remains ACTIVE because no user-approved local labelled SessionEvent corpus has been supplied or run. Consequently there is still no measured real-corpus Precision/Recall/MRR baseline and no categorized real retrieval-miss report. Do not treat synthetic fixtures as a substitute. Keep the corpus and source-ID mapping local; when an approved local corpus/runtime becomes available, run the baseline and create its reproducibility manifest in that local harness as already specified above. Until then, the local baseline is an explicit external acceptance dependency. No production ranking changes, paid Provider calls, or Artifact-evidence expansion were made.
