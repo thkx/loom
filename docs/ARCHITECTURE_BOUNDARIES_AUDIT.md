@@ -367,3 +367,12 @@ The `SteerOptions` contract defines Step reset and Queue/Steer/Interrupt input a
 PR #126 now rejects a request that combines a non-empty Step with either text or Interrupt before looking up or mutating the target Job. Step-only reset remains unchanged; Tier1 text/Interrupt and DAG Step reset continue through their existing separate paths. A regression test covers both mixed combinations.
 
 Implementation: PR #126 commits `5a30181ebd236fc2efd7abb13be6ec9be2467e07`, `2bc6ec5799fe86aaedaebb15fa609abb8ebafc20`, `235568111275049f9679570a57d4176613a867cc`, and `f48bb4bc4f27de9b5de3ea7efcbdc18acb643a15`. Exact-head Standard CI and Host Runtime acceptance for the final PR #126 head are required before these guards are considered validated.
+
+
+## 21. Replay now rejects unknown user-input modes
+
+The replay decoder previously read the `mode` field but ignored its value, treating every value—including an unknown future or malformed mode—as an ordinary user message. The runtime producer validates `session.InputMode`, but persisted event data and direct `eventlog.Logger.LogUserInput` callers are separate trust boundaries.
+
+PR #126 now accepts the known modes `queue`, `steer`, and `interrupt`, plus an empty mode for legacy compatibility, and rejects any other value with the event sequence in the error. This is schema validation only: it does not solve the already documented semantic issue that replay currently reconstructs a known `interrupt` event as an ordinary user message. Distinct Interrupt replay semantics remain deferred to the unified Session protocol.
+
+Implementation: PR #126 commits `a3e04562a34e427401419c458627f539b498b527` and `5afa6035a7fda752bc0531d2f64f23f64e318301`. Exact-head Standard CI and Host Runtime acceptance are required.
