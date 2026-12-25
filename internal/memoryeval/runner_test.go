@@ -64,34 +64,35 @@ func TestEvaluateDatasetRejectsInvalidInputsAndMissingSplit(t *testing.T) {
 	}
 }
 
-
 func TestEvaluateDatasetRejectsUnverifiedSearchEvidence(t *testing.T) {
 	query := Query{
 		QueryID: "q", WorkspaceID: "ws-a", Query: "lookup",
 		RelevantEventIDs: []string{"label-event"}, Category: "literal", Split: "evaluation",
 	}
 	tests := []struct {
-		name       string
-		evidence   Evidence
-		resultID   string
-		resultWS   string
-		wantError  string
+		name      string
+		evidence  Evidence
+		resultID  string
+		resultWS  string
+		wantError string
 	}{
 		{
-			name: "result identity missing from local corpus",
-			evidence: Evidence{WorkspaceID: "ws-a", EventID: "unknown-event"},
+			name:      "result identity missing from local corpus",
+			evidence:  Evidence{WorkspaceID: "ws-a", EventID: "unknown-event"},
 			wantError: "does not exist in the local corpus",
 		},
 		{
-			name: "foreign result with truthful workspace",
-			evidence: Evidence{WorkspaceID: "ws-b", EventID: "foreign-event"},
-			resultID: "foreign-event", resultWS: "ws-b",
+			name:      "foreign result with truthful workspace",
+			evidence:  Evidence{WorkspaceID: "ws-b", EventID: "foreign-event"},
+			resultID:  "foreign-event",
+			resultWS:  "ws-b",
 			wantError: "authoritative workspace is \"ws-b\"",
 		},
 		{
-			name: "adapter forges current workspace for foreign result",
-			evidence: Evidence{WorkspaceID: "ws-a", EventID: "foreign-event"},
-			resultID: "foreign-event", resultWS: "ws-b",
+			name:      "adapter forges current workspace for foreign result",
+			evidence:  Evidence{WorkspaceID: "ws-a", EventID: "foreign-event"},
+			resultID:  "foreign-event",
+			resultWS:  "ws-b",
 			wantError: "authoritative workspace is \"ws-b\"",
 		},
 	}
