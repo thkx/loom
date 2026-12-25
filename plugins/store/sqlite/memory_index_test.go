@@ -778,9 +778,16 @@ func TestSearchEventsRejectsOversizedQuery(t *testing.T) {
 	}
 	defer store.Close()
 
-	query := strings.Repeat("a", maxMemorySearchQueryBytes+1)
-	if _, err := store.SearchEvents(context.Background(), "workspace-query-limit", query, 5); err == nil ||
-		!strings.Contains(err.Error(), "exceeds") {
-		t.Fatalf("expected oversized query rejection, got %v", err)
+	for name, query := range map[string]string{
+		"content":          strings.Repeat("a", maxMemorySearchQueryBytes+1),
+		"whitespace prefix": strings.Repeat(" ", maxMemorySearchQueryBytes) + "x",
+		"whitespace only":   strings.Repeat(" ", maxMemorySearchQueryBytes+1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := store.SearchEvents(context.Background(), "workspace-query-limit", query, 5); err == nil ||
+				!strings.Contains(err.Error(), "exceeds") {
+				t.Fatalf("expected oversized query rejection, got %v", err)
+			}
+		})
 	}
 }
