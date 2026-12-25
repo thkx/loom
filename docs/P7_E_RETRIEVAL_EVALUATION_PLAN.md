@@ -1,6 +1,6 @@
 # P7-E — labelled retrieval evaluation and ranking calibration
 
-**Status:** ACTIVE — E1 CLOSED; E2 ACTIVE. Exact-head E1 Standard CI and both real host runtimes passed. E2 currently has a synthetic SQLite-to-evaluator integration test; a local labelled corpus and measured baseline remain outstanding. No production ranking change is authorized by this plan alone.
+**Status:** ACTIVE — E1 CLOSED; E2 ACTIVE. E1 exact-head validation passed. E2 synthetic SQLite-to-evaluator integration passed exact-head Standard CI and both real host runtimes; a local labelled corpus and measured baseline remain outstanding. No production ranking change is authorized by this plan alone.
 
 ## Objective
 
@@ -77,7 +77,8 @@ Do not let source count, repeated paraphrases, model confidence, or recency alon
 
 ### P7-E2 — baseline measurement
 - [x] Add a synthetic integration test wiring SQLite `SearchEvents` into `memoryeval.EvaluateDataset`, with authoritative workspace lookup for labels and returned evidence.
-- [ ] Run current lexical retrieval against the locally approved labelled set.
+- [ ] Run current SessionEvent lexical retrieval against the locally approved labelled set.
+- [ ] Keep Artifact evidence explicitly out of this first baseline: the current JSONL label contract identifies SessionEvent IDs only. Add a separate mixed-source contract only if later evaluation needs it.
 - Record aggregate and category-level metrics plus categorized misses.
 - Separate query-construction misses, capture gaps, redaction gaps, and true ranking misses.
 - Do not change production ranking during baseline collection.
@@ -118,3 +119,12 @@ P7-E1 is CLOSED for its agreed implementation and automation scope. Code head `c
 P7-E2 is ACTIVE. A synthetic integration test now connects the production SQLite `SearchEvents` retriever to `memoryeval.EvaluateDataset`, and resolves both labels and returned event identities against the authoritative workspace relation. It deliberately keeps the evaluator independent of SQLite and adds no production ranking behavior. The test is committed on PR #126 as `9809f0cf99f76524d29a4d9ec9686d166f2eb14d`; exact-head CI/Host Runtime validation is still required. This synthetic fixture is contract/integration coverage only, not a retrieval-quality measurement.
 
 No user-approved local labelled corpus is available in the repository or hosted CI. Therefore no real Precision/Recall/MRR baseline is claimed. The next E2 acceptance step is to validate the new integration test, then run the same callback runner against a local-only labelled dataset and publish only aggregate-safe metrics plus miss categories. Keep the corpus and source-ID mapping outside Git and CI. PR #126/#112 remain Draft/Open/unmerged; `main` is unchanged.
+
+
+## E2 scope clarification — 2026-12-25
+
+The first baseline is deliberately **SessionEvent-only**. The integration test calls SQLite `SearchEvents`, whose FTS5/trigram index uses the redacted SessionEvent search projection and BM25 ordering. It does not call the combined `Store.Search` path and therefore does not claim Artifact retrieval coverage. The JSONL label contract currently names Event IDs only; mixing Artifact identities into this evaluation would require an explicit typed evidence identity and authoritative workspace resolver, not an implicit ID convention.
+
+The synthetic integration test is committed at `b1bf7f9865a5aa0f203ba15178fe8b3782bd62f2` and passed exact-head Standard CI run `51702883646` plus Executor Host Runtime run `51702883625`. All Standard CI jobs passed, including Go formatting/Vet/race tests, command builds, Chromium E2E, merge-tree audit, and six cross-builds; both Linux Bubblewrap and macOS Seatbelt host jobs passed. The test validates a relevant event against a same-workspace hard negative and includes a same-query matching event in another workspace; any leaked result is rejected by authoritative workspace validation.
+
+This remains synthetic integration evidence, not a quality benchmark. The local corpus, label mapping, and source snapshot are unavailable to hosted CI and are not committed. No real retrieval metric is claimed. The next useful action is a local-only run when a user-approved corpus and local runtime are available; adding a CLI or Artifact adapter before that input exists would add an unvalidated surface without improving the current acceptance evidence.
