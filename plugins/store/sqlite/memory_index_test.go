@@ -770,3 +770,18 @@ func TestSearchEventsShortQueryBreaksEqualTimestampTiesDeterministically(t *test
 		}
 	}
 }
+
+
+func TestSearchEventsRejectsOversizedQuery(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "memory-search-query-limit.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	query := strings.Repeat("a", maxMemorySearchQueryBytes+1)
+	if _, err := store.SearchEvents(context.Background(), "workspace-query-limit", query, 5); err == nil ||
+		!strings.Contains(err.Error(), "exceeds") {
+		t.Fatalf("expected oversized query rejection, got %v", err)
+	}
+}
