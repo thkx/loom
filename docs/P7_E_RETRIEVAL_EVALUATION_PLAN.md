@@ -152,3 +152,16 @@ The callback runner now independently verifies every returned search-evidence id
 Exact code head `5f468dcd1126011f01c7bdaae930dbc67d418812` passed Standard CI run `51728083914` and PR Standard CI run `51728088772`. Host Runtime push run `51728083863` passed Linux Bubblewrap; PR Host Runtime run `51728089912` passed both Linux Bubblewrap and macOS Seatbelt. The Standard CI included Go formatting, Vet, race tests, command builds, Chromium E2E, and six platform cross-builds. The exact-head validation is complete for this change.
 
 E2 remains ACTIVE: the local approved labelled corpus and real retrieval-quality baseline are still unavailable. Synthetic integration and adapter-boundary tests are not a substitute for measured Precision/Recall/MRR or real miss categorization. No production ranking change, paid Provider call, or Artifact-evidence expansion was made.
+
+
+## E2 evaluation-boundary hardening — 2026-12-25
+
+The evaluation runner now rejects a retriever adapter that returns more evidence identities than the requested result limit. It also rejects a configuration whose maximum metric cutoff exceeds that retrieval limit, before invoking the retriever. These checks prevent the evaluator from silently scoring an adapter response or a result window that violates the declared experiment configuration.
+
+Every returned event identity is resolved through the same authoritative local workspace lookup used for ground-truth labels. Missing identities, foreign-workspace evidence, and adapter-supplied workspace values that disagree with the authoritative lookup fail closed.
+
+Metric denominator semantics are explicit: Precision@k always divides fully relevant hits in the first k positions by k, even when the retriever returns fewer than k results; unreturned positions therefore contribute no relevant hits. Recall@k divides fully relevant hits in the first k positions by the total number of fully relevant labels. Partially relevant and hard-negative hits are reported separately and do not count as fully relevant precision/recall hits. The runner requires the configured retrieval limit to be at least the maximum cutoff, but it does not fabricate missing result rows when the retriever naturally returns fewer than that limit.
+
+Code head `53c753d89aec5bfbeafe7b67e0b3cdb75955ab31` passed exact-head PR Standard CI run `51732058165` (all 9 jobs successful, including formatting, Vet, race tests, command builds, Chromium E2E, six cross-builds, and merge-tree audit) and Executor Host Runtime run `51732058106` (real Linux Bubblewrap and macOS Seatbelt both successful). Push Standard CI run `51732052403` and Host Runtime run `51732052354` also completed successfully; the push-only merge-tree and macOS Seatbelt jobs were skipped by workflow design. This validation applies to the exact code head above.
+
+E2 remains ACTIVE because there is still no user-approved local labelled SessionEvent corpus. Synthetic integration tests and evaluator-boundary tests are not a measured retrieval-quality baseline. No production ranking change, paid Provider call, private corpus upload, or Artifact-evidence expansion was made.
