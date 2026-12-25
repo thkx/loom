@@ -20,14 +20,14 @@ const (
 // Query is one labelled retrieval query. Event IDs should be synthetic aliases;
 // any alias-to-source mapping must remain outside the repository.
 type Query struct {
-	QueryID                  string   `json:"query_id"`
-	WorkspaceID              string   `json:"workspace_id"`
-	Query                    string   `json:"query"`
-	RelevantEventIDs         []string `json:"relevant_event_ids"`
+	QueryID                   string   `json:"query_id"`
+	WorkspaceID               string   `json:"workspace_id"`
+	Query                     string   `json:"query"`
+	RelevantEventIDs          []string `json:"relevant_event_ids"`
 	PartiallyRelevantEventIDs []string `json:"partially_relevant_event_ids,omitempty"`
-	HardNegativeEventIDs     []string `json:"hard_negative_event_ids,omitempty"`
-	Category                 string   `json:"category"`
-	Split                    string   `json:"split"`
+	HardNegativeEventIDs      []string `json:"hard_negative_event_ids,omitempty"`
+	Category                  string   `json:"category"`
+	Split                     string   `json:"split"`
 }
 
 // DecodeJSONL reads a bounded UTF-8 JSONL dataset and validates every record.
