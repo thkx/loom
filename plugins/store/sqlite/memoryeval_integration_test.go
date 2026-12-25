@@ -1,0 +1,102 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/thkx/loom/internal/memoryeval"
+	"github.com/thkx/loom/kernel/eventlog"
+)
+
+// TestSearchEventsMemoryEvalIntegration wires the production SQLite retriever
+// into the offline evaluator without introducing private corpus data or a
+// production dependency from the store package to the evaluator.
+func TestSearchEventsMemoryEvalIntegration(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "memoryeval.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	fixtures := []struct {
+		job, workspace, eventID, payload string
+	}{
+		{"job-relevant", "workspace-a", "event-relevant", `{"text":"PostgreSQL connection pool saturation caused request queueing under concurrent load"}`},
+		{"job-negative", "workspace-a", "event-negative", `{"text":"PostgreSQL connection pool configuration and default limits"}`},
+		{"job-other", "workspace-b", "event-other-workspace", `{"text":"PostgreSQL connection pool saturation in another project"}`},
+	}
+	for i, fixture := range fixtures {
+		if err := store.JobStart(fixture.job, "memory evaluation fixture", fixture.workspace, "/work/"+fixture.workspace); err != nil {
+			t.Fatalf("create job %s: %v", fixture.job, err)
+		}
+		if err := store.AppendEvent(eventlog.Row{
+			ID: fixture.eventID, SessionID: fixture.job + ":step", Seq: 0,
+			Kind: "tool_call", Time: time.Unix(int64(100+i), 0), Payload: fixture.payload,
+		}); err != nil {
+			t.Fatalf("append event %s: %v", fixture.eventID, err)
+		}
+	}
+
+	lookupWorkspace := func(eventID string) (string, bool) {
+		var workspaceID string
+		err := store.DB.QueryRow(`SELECT j.workspace_id
+			FROM session_events e
+			JOIN jobs j ON j.id = CASE
+				WHEN instr(e.session_id, ':') > 0
+				THEN substr(e.session_id, 1, instr(e.session_id, ':') - 1)
+				ELSE e.session_id
+			END
+			WHERE e.id = ?`, eventID).Scan(&workspaceID)
+		if err != nil {
+			if err == sql.ErrNoRows {
+				return "", false
+			}
+			t.Fatalf("lookup event workspace for %s: %v", eventID, err)
+		}
+		return workspaceID, true
+	}
+
+	queries := []memoryeval.Query{{
+		QueryID: "synthetic-query-1", WorkspaceID: "workspace-a",
+		Query: "PostgreSQL connection pool saturation",
+		RelevantEventIDs: []string{"event-relevant"},
+		HardNegativeEventIDs: []string{"event-negative"},
+		Category: "literal-technical", Split: "evaluation",
+	}}
+	result, err := memoryeval.EvaluateDataset(
+		context.Background(), queries, "evaluation", []int{1, 3, 5}, 10,
+		lookupWorkspace,
+		func(ctx context.Context, workspaceID, query string, limit int) ([]memoryeval.Evidence, error) {
+			hits, err := store.SearchEvents(ctx, workspaceID, query, limit)
+			if err != nil {
+				return nil, err
+			}
+			evidence := make([]memoryeval.Evidence, 0, len(hits))
+			for _, hit := range hits {
+				actualWorkspace, ok := lookupWorkspace(hit.Event.ID)
+				if !ok {
+					t.Fatalf("retriever returned an event without authoritative workspace: %s", hit.Event.ID)
+				}
+				evidence = append(evidence, memoryeval.Evidence{
+					WorkspaceID: actualWorkspace, EventID: hit.Event.ID,
+				})
+			}
+			return evidence, nil
+		},
+	)
+	if err != nil {
+		t.Fatalf("evaluate SQLite event retrieval: %v", err)
+	}
+	if result.Aggregate.QueryCount != 1 || result.Aggregate.MacroMRR != 1 {
+		t.Fatalf("expected the labelled relevant event at rank 1, got %+v", result.Aggregate)
+	}
+	if result.Aggregate.MacroPrecisionAt[1] != 1 || result.Aggregate.MacroRecallAt[1] != 1 {
+		t.Fatalf("unexpected Precision/Recall@1: %+v", result.Aggregate)
+	}
+	if result.ByCategory["literal-technical"].QueryCount != 1 {
+		t.Fatalf("missing category aggregate: %+v", result.ByCategory)
+	}
+}
