@@ -192,3 +192,16 @@ The combined-search entry point was included after review found that trimming be
 The previous paragraph's statement that the limit was applied after trimming is superseded: the enforced contract is a raw-byte check before trimming. This correction also applies to the combined `Store.Search` entry point, which was not covered by the earlier two-entry-point wording.
 
 E2 remains ACTIVE. No user-approved local labelled SessionEvent corpus has been run, so no real-corpus Precision/Recall/MRR baseline or real miss categorization is claimed. Synthetic integration tests and input-boundary tests are not retrieval-quality measurements. No production ranking change, paid Provider call, private corpus upload, or Artifact-evidence expansion was made. PR #126 and PR #112 remain Draft/Open/unmerged; `main` is unchanged.
+
+
+## E2 retrieval ordering audit — 2026-12-25
+
+A read-only review of the current SQLite retrieval paths found deterministic tie-breakers at each ranking boundary:
+
+- SessionEvent FTS5/BM25 orders by BM25 ascending, then event timestamp descending, then event ID ascending. The short-query substring fallback orders by event timestamp descending, then event ID ascending.
+- Artifact FTS5/BM25 orders by BM25 ascending, then Artifact ref ID ascending.
+- Combined SessionEvent/Artifact retrieval uses reciprocal-rank fusion (RRF) rather than comparing BM25 scores from independent indexes. The fused results order by RRF score descending, evidence time descending, then the stable kind-prefixed source identity ascending.
+
+These keys make limit-window selection and equal-score ordering reproducible for a fixed corpus. They do not establish that the relevance policy is optimal. No evidence currently justifies changing BM25, the strict-first/pairwise fallback, RRF constant, or time-based tie-break. Keep production ranking unchanged until a user-approved local labelled corpus can expose actual ranking misses and held-out ablations can measure candidate improvements.
+
+This audit is based on code at `ee8e40731a74794204495cd5c63381f743221d22`. It is a deterministic-ordering review, not a real-corpus quality evaluation. E2 remains ACTIVE; E3/E4 have not started.
