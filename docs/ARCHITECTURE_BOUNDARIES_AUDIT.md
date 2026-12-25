@@ -173,3 +173,31 @@ Reviewed against the cumulative code candidate at `4ac8b5243e1e3cd003c6434841257
 - Real-provider quality and real-world multi-Agent acceptance remain separate from mock/synthetic CI evidence.
 
 No code change is proposed by this review. Preserve the current fail-closed behavior; do not weaken recovery gates to improve apparent automation.
+
+
+## 8. Reviewed/Refine loop interruption and recovery review
+
+Reviewed `plugins/refine/refine.go`, `plugins/refine/runner.go`, and the scripted unit tests at the current PR #126 candidate.
+
+### Confirmed behavior
+
+- The loop is a bounded in-process generate → verify → revise sequence, defaulting to three rounds.
+- It preserves the best-scoring output only in local variables and returns it on ordinary exhaustion/failure.
+- It propagates `context.Canceled` and `session.ErrInterrupted` from generation, and propagates verifier cancellation when the verifier returns an error matching `context.Canceled`.
+- The DAG Runner adapts the loop to the ordinary AgentRunner signature, but this adapter does not add a durable refine checkpoint or replay protocol.
+- Existing tests exercise pass/retry/stale-stop/best-output behavior and selected cancellation/error paths using scripted in-process collaborators.
+
+### Recovery gap
+
+The loop's round history, best result, stale counter, and current revision prompt are process-local variables. The inspected implementation does not persist a refine-specific round/checkpoint record or reconstruct those variables from SessionEvent history after process restart. Ordinary Session Replay therefore cannot be treated as sufficient to resume this loop at its previous round boundary.
+
+A process interruption may leave durable generator SessionEvents while losing the refine loop's verifier verdict and orchestration state. Restarting the enclosing DAG step must not be assumed to continue at the next refine round; depending on the outer step recovery contract, it may be blocked or require a fresh bounded run. This is not an exactly-once continuation guarantee.
+
+### Decision
+
+- Treat Refine as a bounded in-process retry/verification helper, not a durable resumable sub-workflow.
+- Do not add a second checkpoint ledger solely to make Refine independently resumable without a concrete product acceptance requirement.
+- Before claiming Refine supports interruption-safe resume, define and test durable round identity, generator output binding, verifier verdict persistence, best-output/staleness restoration, and behavior for interruption between generation and verification.
+- Keep cancellation/deadline propagation conservative; do not convert an interrupted verification into a normal negative verdict or silently proceed to another generation round.
+
+No code change is proposed in this review. The current limitation is recorded as an explicit recovery boundary rather than hidden behind ordinary Session Replay.
