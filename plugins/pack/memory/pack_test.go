@@ -285,3 +285,17 @@ func TestMemorySearchRejectsArtifactSourceIDMismatch(t *testing.T) {
 		t.Fatalf("expected mismatched Artifact source identity to fail closed, got %v", err)
 	}
 }
+
+func TestMemorySearchRejectsSessionEventSourceIDMismatch(t *testing.T) {
+	searcher := &fakeSearcher{hits: []api.MemoryHit{{
+		EvidenceKind: api.MemoryEvidenceSessionEvent,
+		SourceID:     "event-source-a",
+		EventID:      "event-source-b",
+		Payload:      "event excerpt",
+	}}}
+	pack := &Pack{Searcher: searcher, WorkspaceID: "workspace-event-identity"}
+	if _, err := pack.searchTool().Fn(context.Background(), json.RawMessage(`{"query":"event"}`)); err == nil ||
+		!strings.Contains(err.Error(), "does not match event ID") {
+		t.Fatalf("expected mismatched SessionEvent source identity to fail closed, got %v", err)
+	}
+}
