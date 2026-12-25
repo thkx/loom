@@ -1,0 +1,114 @@
+name: Documentation CI
+
+on:
+  push:
+    branches:
+      - 'docs/**'
+    paths:
+      - 'docs/**'
+      - '*.md'
+      - '**/*.md'
+      - '.github/workflows/docs.yml'
+  pull_request:
+    paths:
+      - 'docs/**'
+      - '*.md'
+      - '**/*.md'
+      - '.github/workflows/docs.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate-markdown:
+    name: Validate documentation
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check diff whitespace
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_BEFORE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            base="$PR_BASE"
+          elif [[ -n "$EVENT_BEFORE" && "$EVENT_BEFORE" != "0000000000000000000000000000000000000000" ]]; then
+            base="$EVENT_BEFORE"
+          else
+            base="$(git rev-parse HEAD^)"
+          fi
+          git diff --check "$base"...HEAD
+
+      - name: Validate changed Markdown structure
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_BEFORE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            base="$PR_BASE"
+          elif [[ -n "$EVENT_BEFORE" && "$EVENT_BEFORE" != "0000000000000000000000000000000000000000" ]]; then
+            base="$EVENT_BEFORE"
+          else
+            base="$(git rev-parse HEAD^)"
+          fi
+
+          python3 - "$base" <<'PY'
+          import pathlib
+          import subprocess
+          import sys
+
+          base = sys.argv[1]
+          changed = subprocess.check_output(
+              ["git", "diff", "--name-only", f"{base}...HEAD", "--", "*.md"],
+              text=True,
+          ).splitlines()
+
+          errors = []
+          for name in changed:
+              path = pathlib.Path(name)
+              if not path.is_file():
+                  continue
+              try:
+                  text = path.read_text(encoding="utf-8")
+              except UnicodeDecodeError:
+                  errors.append(f"{name}: invalid UTF-8")
+                  continue
+              if not text.strip():
+                  errors.append(f"{name}: empty Markdown document")
+                  continue
+
+              fence = None
+              for number, line in enumerate(text.splitlines(), 1):
+                  stripped = line.lstrip()
+                  if stripped.startswith(("<<<<<<< ", ">>>>>>> ")):
+                      errors.append(f"{name}:{number}: merge-conflict marker")
+                  if stripped.startswith("=======") and stripped.strip("= ").strip() == "":
+                      errors.append(f"{name}:{number}: merge-conflict marker")
+                  marker = stripped[:3]
+                  if marker in ("~~~", "```"):
+                      if fence is None:
+                          fence = marker
+                      elif marker == fence:
+                          fence = None
+              if fence is not None:
+                  errors.append(f"{name}: unclosed fenced code block")
+
+          if errors:
+              print("\n".join(errors))
+              sys.exit(1)
+          print(f"Validated {len(changed)} changed Markdown file(s).")
+          PY
