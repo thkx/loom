@@ -311,3 +311,15 @@ The current control implementation contains `PauseGate` and `Checkpoint`, and `S
 ### Decision
 
 Do not describe Loom as currently offering an operational pause/resume control feature. Keep PauseGate as an internal cooperative checkpoint primitive until a concrete product requirement justifies wiring it through App and control surfaces. Any future implementation should define whether pause takes effect before or after the in-flight model/tool operation, how pause state behaves across process restart (currently it is process-local), and how pause/resume races with Session completion. Add tests for pause before a model call, pause during a model call, pause before tool dispatch, and cancellation while paused. This is distinct from durable Job Resume, which reconstructs execution from persisted Job/DAG/SessionEvent state.
+
+## 17. Replay currently treats every user_input mode as conversational content
+
+A further read of `kernel/eventlog/replay.go` shows that the replay reducer decodes both `text` and `mode` from `user_input`, but currently appends the text as a user message without branching on the mode. Thus:
+
+- Queue and Steer are reconstructed as conversational user messages.
+- An `interrupt` event, if newly persisted without changing Replay, would also be reconstructed as a conversational user message rather than a control/cancellation event.
+- The current runtime does not reliably persist Interrupt in the first place, so this is a latent compatibility boundary, not evidence that existing histories are currently replaying Interrupt as text.
+
+### Decision
+
+The coordinated Interrupt persistence change must also define replay semantics by mode. Do not simply start logging Interrupt with the existing `LogUserInput` method and assume recovery will be correct. Decide whether an interrupt event is (a) audit-only and excluded from reconstructed messages, (b) a durable terminal/cancellation marker that blocks automatic resume, or (c) a user message with explicit intent to continue after restart. The choice must be represented in `ReplayResult` and covered by ordering tests alongside in-flight model/tool outcomes. Until then, keep the current process-local cancellation behavior and do not claim durable interrupt replay.
