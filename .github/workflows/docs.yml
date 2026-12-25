@@ -1,7 +1,9 @@
 name: Documentation CI
 
 on:
-  pull_request:
+  push:
+    branches:
+      - 'docs/**'
     paths:
       - 'docs/**'
       - '*.md'
