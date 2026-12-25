@@ -137,6 +137,27 @@ func TestSearchMixedSourcesHonorsArtifactRevocation(t *testing.T) {
 	}
 }
 
+func TestSearchRejectsOversizedRawQueryBeforeTrimming(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "mixed-memory-query-limit.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	for name, query := range map[string]string{
+		"content":           strings.Repeat("a", maxMemorySearchQueryBytes+1),
+		"whitespace prefix": strings.Repeat(" ", maxMemorySearchQueryBytes) + "x",
+		"whitespace only":   strings.Repeat(" ", maxMemorySearchQueryBytes+1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := store.Search(context.Background(), "workspace-query-limit", query, 5); err == nil ||
+				!strings.Contains(err.Error(), "exceeds") {
+				t.Fatalf("expected oversized mixed-search query rejection, got %v", err)
+			}
+		})
+	}
+}
+
 // Equal FTS5 BM25 scores must have a stable secondary order before LIMIT is
 // applied; otherwise mixed-source RRF can inherit nondeterministic event ranks.
 func TestSearchEventsBreaksEqualRankTiesDeterministically(t *testing.T) {
