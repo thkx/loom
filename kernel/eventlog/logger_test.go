@@ -350,7 +350,6 @@ func TestLoggerRefreshesSequenceAfterConcurrentAppendConflict(t *testing.T) {
 	}
 }
 
-
 func TestLogUserInputRejectsUnknownModeWithoutAppending(t *testing.T) {
 	m := &memLog{}
 	l := New(m, "invalid-mode")
@@ -376,7 +375,6 @@ func TestLogUserInputAcceptsAllDefinedModes(t *testing.T) {
 		})
 	}
 }
-
 
 func TestNilLoggerIgnoresUnknownUserInputMode(t *testing.T) {
 	var l *Logger
