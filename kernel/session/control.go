@@ -16,6 +16,7 @@ var (
 	ErrAlreadyExists    = errors.New("session already exists")
 	ErrInvalidID        = errors.New("session ID is required")
 	ErrInvalidInputMode = errors.New("invalid session input mode")
+	ErrUnsupportedInputTarget = errors.New("targeted session input is not supported")
 	ErrCanceledByUser   = errors.New("canceled by user")
 	ErrInterrupted      = errors.New("interrupted by user")
 )
@@ -110,7 +111,7 @@ const (
 type Input struct {
 	Mode   InputMode
 	Text   string
-	Target string // 可选：只发给某个步骤或子 agent
+	Target string // Reserved; non-empty values are rejected until targeted routing is implemented.
 }
 
 // inputModeString 把 InputMode 转成字符串，供 kernel/eventlog.Logger.LogUserInput
@@ -205,6 +206,9 @@ func (r *Registry) Get(id string) (*Session, error) {
 
 // Send 把一条输入投递到会话的 Inbox；Interrupt 会额外取消当前上下文。
 func (r *Registry) Send(id string, in Input) error {
+	if in.Target != "" {
+		return fmt.Errorf("%w: %q", ErrUnsupportedInputTarget, in.Target)
+	}
 	if in.Mode != Queue && in.Mode != Steer && in.Mode != Interrupt {
 		return fmt.Errorf("%w: %d", ErrInvalidInputMode, in.Mode)
 	}
