@@ -168,9 +168,16 @@ func TestSearchArtifactMemoryRejectsStaleRefMetadataProjection(t *testing.T) {
 
 func TestSearchArtifactMemoryRejectsOversizedQuery(t *testing.T) {
 	store := openArtifactTestStore(t)
-	query := strings.Repeat("a", maxMemorySearchQueryBytes+1)
-	if _, err := store.SearchArtifactMemory(context.Background(), "workspace-query-limit", query, 5); err == nil ||
-		!strings.Contains(err.Error(), "exceeds") {
-		t.Fatalf("expected oversized artifact query rejection, got %v", err)
+	for name, query := range map[string]string{
+		"content":          strings.Repeat("a", maxMemorySearchQueryBytes+1),
+		"whitespace prefix": strings.Repeat(" ", maxMemorySearchQueryBytes) + "x",
+		"whitespace only":   strings.Repeat(" ", maxMemorySearchQueryBytes+1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := store.SearchArtifactMemory(context.Background(), "workspace-query-limit", query, 5); err == nil ||
+				!strings.Contains(err.Error(), "exceeds") {
+				t.Fatalf("expected oversized artifact query rejection, got %v", err)
+			}
+		})
 	}
 }
