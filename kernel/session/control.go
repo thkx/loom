@@ -7,11 +7,14 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"sync"
 )
 
 var (
 	ErrNotFound       = errors.New("not found")
+	ErrAlreadyExists  = errors.New("session already exists")
+	ErrInvalidID      = errors.New("session ID is required")
 	ErrCanceledByUser = errors.New("canceled by user")
 	ErrInterrupted    = errors.New("interrupted by user")
 )
@@ -130,22 +133,64 @@ type Registry struct {
 
 func NewRegistry() *Registry { return &Registry{jobs: map[string]*Session{}} }
 
-func (r *Registry) Start(parent context.Context, id string) (context.Context, *Session) {
+// StartUnique creates a process-local Session only when its ID is not already active.
+// The check and registration are atomic, so concurrent starts cannot replace one another.
+func (r *Registry) StartUnique(parent context.Context, id string) (context.Context, *Session, error) {
+	if id == "" {
+		return nil, nil, ErrInvalidID
+	}
+	if parent == nil {
+		return nil, nil, errors.New("session parent context is nil")
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, exists := r.jobs[id]; exists {
+		return nil, nil, fmt.Errorf("%w: %s", ErrAlreadyExists, id)
+	}
 	ctx, cancel := context.WithCancelCause(parent)
 	s := &Session{ID: id, Cancel: cancel, Gate: &PauseGate{}, Inbox: make(chan Input, 16)}
-	r.mu.Lock()
 	r.jobs[id] = s
-	r.mu.Unlock()
-	return withGate(ctx, s.Gate), s
+	return withGate(ctx, s.Gate), s, nil
 }
 
+// Start is retained for source compatibility. New execution paths must use
+// StartUnique so duplicate IDs are rejected instead of replacing a live Session.
+//
+// Deprecated: use StartUnique and handle ErrAlreadyExists.
+func (r *Registry) Start(parent context.Context, id string) (context.Context, *Session) {
+	ctx, sess, err := r.StartUnique(parent, id)
+	if err != nil {
+		// Preserve the legacy signature while failing loudly; returning an existing
+		// Session would let two executions share one cancellation and Inbox channel.
+		panic(err)
+	}
+	return ctx, sess
+}
+
+// DoneSession ends exactly the supplied Session. A stale deferred cleanup cannot
+// unregister a newer Session that happens to reuse the same ID.
+func (r *Registry) DoneSession(sess *Session) {
+	if sess == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	sess.Cancel(nil)
+	if current, ok := r.jobs[sess.ID]; ok && current == sess {
+		delete(r.jobs, sess.ID)
+	}
+}
+
+// Done ends the currently registered Session for compatibility with ID-based callers.
+// New execution paths should use DoneSession with the Session they created.
 func (r *Registry) Done(id string) {
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	if s, ok := r.jobs[id]; ok {
 		s.Cancel(nil)
 		delete(r.jobs, id)
 	}
-	r.mu.Unlock()
 }
 
 func (r *Registry) Get(id string) (*Session, error) {
