@@ -231,3 +231,10 @@ Code commits: `32e7ad3a0d7e00e4c80a50d517922b3ffadd070a` and `bf4a060c388ff1d8d8
 The Refine audit also confirmed that `context.DeadlineExceeded` was not treated like cancellation in the orchestration loop. In particular, a custom verifier could return a deadline error while its parent context remained active; the loop would append it as a review issue and start another generation round. A generator deadline error was terminal but was wrapped as an ordinary generation failure.
 
 The loop now propagates both `context.Canceled` and `context.DeadlineExceeded` immediately from generator/verifier boundaries. Regression tests verify that neither a verifier deadline nor a generator deadline advances to another stage. This is distinct from the post-callback `ctx.Err()` checks: both returned control errors and the parent context state must be honored.
+
+
+## 12. Steer sampling point and in-flight work
+
+The current `Agent.RunHistory` polls the Session Inbox only at the beginning of each ReAct iteration. It does not poll again after a model response returns and before accepting a final answer or dispatching that response's tool calls. Therefore a Steer/Queue input arriving during an in-flight model call is not applied to that response: the response may still be accepted, and its tool calls may still execute. If the response is final, the newly queued input can remain unconsumed when the run exits. Interrupt is different: `Registry.Send` cancels the session context immediately, and the post-call checkpoint rejects a late response.
+
+This is a confirmed semantic boundary, not a demonstrated data race. The current implementation provides next-iteration steering, not preemption of an in-flight model response or a guarantee that every successful Inbox enqueue is consumed before Job completion. A stronger contract would need an explicit post-call arbitration point, treatment of unexecuted model tool calls in replay, and a closing/acceptance state that prevents late enqueue at completion. No change is made here because those semantics should be designed together rather than patched by polling the channel at an arbitrary extra location.
