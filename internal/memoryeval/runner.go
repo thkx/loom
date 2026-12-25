@@ -72,6 +72,11 @@ func EvaluateDataset(
 			return DatasetResult{}, fmt.Errorf("validate query %q labels: %w", query.QueryID, err)
 		}
 		evidence, err := search(ctx, query.WorkspaceID, query.Query, limit)
+		// A callback may return normally even after its context was canceled.
+		// Do not score that partial execution as a successful evaluation.
+		if err := ctx.Err(); err != nil {
+			return DatasetResult{}, err
+		}
 		if err != nil {
 			return DatasetResult{}, fmt.Errorf("retrieve query %q: %w", query.QueryID, err)
 		}
