@@ -387,3 +387,12 @@ Follow-up reviewed against PR #126 code head `fb6208768fe3c31bfaa3f9e6a05e62c61a
 - Logger tests cover rejection without append, all accepted values, and preservation of the nil-Logger no-op contract. Replay tests cover unknown persisted values.
 - This closes the malformed-mode producer/consumer gap only. It does **not** define distinct replay semantics for `interrupt`, make Inbox delivery durable, or solve late-input arbitration. Those remain separate lifecycle/protocol work and must not be inferred from validation alone.
 - Exact-head CI and Host Runtime checks for code head `fb6208768fe3c31bfaa3f9e6a05e62c61a1bb4cd` are pending at the time of this documentation commit.
+
+
+## 23. Replay fail-closed tool-round boundary clarification
+
+Reviewed against PR #126 code head `9ee4d75e9a6ee5225c90753863cecfe5419fd3dd`.
+
+- Replay rejects a `user_input` event while a tool round or tool attempt remains unresolved. This is intentional fail-closed behavior: accepting the new input could pair it with an incomplete set of tool results and produce an invalid continuation history.
+- A comment that described returning partial history was stale and contradicted the implementation. It has been corrected; runtime behavior and existing regression test `TestReplayRejectsUserInputInsideUnfinishedToolRound` are unchanged.
+- This does not implement late-input arbitration or make Inbox delivery durable. Those remain separate session lifecycle protocol work.
