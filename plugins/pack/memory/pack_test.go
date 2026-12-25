@@ -299,3 +299,46 @@ func TestMemorySearchRejectsSessionEventSourceIDMismatch(t *testing.T) {
 		t.Fatalf("expected mismatched SessionEvent source identity to fail closed, got %v", err)
 	}
 }
+
+
+func TestMemorySearchRejectsMismatchedSessionOwnership(t *testing.T) {
+	for name, test := range map[string]struct {
+		hit    api.MemoryHit
+		events []api.SessionEvent
+	}{
+		"hit job does not own session": {
+			hit: api.MemoryHit{
+				EvidenceKind: api.MemoryEvidenceSessionEvent,
+				SourceID:     "event-hit",
+				EventID:      "event-hit",
+				JobID:        "job-a",
+				SessionID:    "job-b:step",
+				Seq:          1,
+			},
+		},
+		"loaded event belongs to another session": {
+			hit: api.MemoryHit{
+				EvidenceKind: api.MemoryEvidenceSessionEvent,
+				SourceID:     "event-hit",
+				EventID:      "event-hit",
+				JobID:        "job-a",
+				SessionID:    "job-a:step",
+				Seq:          1,
+			},
+			events: []api.SessionEvent{{
+				ID: "event-neighbor", SessionID: "job-b:step", Seq: 2,
+				Kind: api.EventModelCall, Payload: []byte(`{"content":"foreign event"}`),
+			}},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pack := &Pack{
+				Log:         &fakeSessionLog{events: map[string][]api.SessionEvent{"job-a:step": test.events}},
+				WorkspaceID: "workspace-a",
+			}
+			if _, err := pack.buildResponse(context.Background(), "query", []api.MemoryHit{test.hit}); err == nil {
+				t.Fatal("expected inconsistent session ownership to fail closed")
+			}
+		})
+	}
+}
