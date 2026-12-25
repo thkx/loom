@@ -121,3 +121,29 @@ func TestEvaluateDatasetRejectsUnverifiedSearchEvidence(t *testing.T) {
 		})
 	}
 }
+
+func TestEvaluateDatasetRejectsSearchResultsOverLimit(t *testing.T) {
+	query := Query{
+		QueryID: "q", WorkspaceID: "ws-a", Query: "lookup",
+		RelevantEventIDs: []string{"event-a"}, Category: "literal", Split: "evaluation",
+	}
+	lookup := func(id string) (string, bool) {
+		if id == "event-a" || id == "event-b" {
+			return "ws-a", true
+		}
+		return "", false
+	}
+	_, err := EvaluateDataset(
+		context.Background(), []Query{query}, "evaluation", []int{1}, 1,
+		lookup,
+		func(context.Context, string, string, int) ([]Evidence, error) {
+			return []Evidence{
+				{WorkspaceID: "ws-a", EventID: "event-a"},
+				{WorkspaceID: "ws-a", EventID: "event-b"},
+			}, nil
+		},
+	)
+	if err == nil || !strings.Contains(err.Error(), "exceeding requested limit 1") {
+		t.Fatalf("expected over-limit retrieval rejection, got %v", err)
+	}
+}
