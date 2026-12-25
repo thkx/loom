@@ -331,4 +331,15 @@ The process-local Registry accepted arbitrary integer values for `session.InputM
 
 PR #126 now rejects unknown modes in `Registry.Send` before enqueue or cancellation, and the Agent Inbox consumer fails closed if an invalid value is injected through the exported channel directly. Regression coverage checks negative and out-of-range values, verifies no enqueue, and verifies no accidental session cancellation. This is input-contract validation only; it does not change the existing Queue/Steer/Interrupt timing or persistence semantics.
 
-Code commits: `a8eeae9454a0de1c6b5b5e9efa608bfeb5597a48`, `96a7292dff6672b3b41fc4252b0cb95b84e98e12`, and `1c72c5794f8da8b7bd6cdd74022af4bc2d45180a`. Exact-head CI for the latest code SHA is pending; no validation pass is claimed here.
+Code commits: `a8eeae9454a0de1c6b5b5e9efa608bfeb5597a48`, `96a7292dff6672b3b41fc4252b0cb95b84e98e12`, and `1c72c5794f8da8b7bd6cdd74022af4bc2d45180a`. The formatting-only follow-ups are `cba826f17590a6f0a7264c11faf2058b0293eae6` and `7c634e5bc29c711b610525a6469f8303ac50ca02`. Exact-head Standard CI passed. Linux Bubblewrap passed; the macOS Seatbelt job was cancelled before starting and has been re-queued for a job-level rerun. Do not interpret that cancellation as a code failure or as a completed host acceptance.
+
+
+## 18. Step-limit final-summary call does not arbitrate pending Inbox input
+
+A focused read of the tail of `Agent.RunHistory` found that the normal ReAct loop polls the Inbox only at the beginning of its bounded iterations. When the loop exhausts `MaxSteps`, it appends an internal progress-summary prompt and performs one additional model call with tools disabled. That final-summary path performs cancellation checkpoints and persists model-call acceptance, but it does not poll or arbitrate Queue/Steer input before accepting the summary response.
+
+Therefore a Queue/Steer input arriving during the last regular model/tool iteration, or during the final-summary model call, can remain pending while `RunHistory` returns a progress summary. This is consistent with the existing next-iteration-only contract, but it is an additional concrete exit path where successful Inbox admission does not imply consumption. Interrupt remains different because cancellation is observed by the checkpoints.
+
+### Decision
+
+Do not add a one-off Inbox poll to the final-summary path. It must be handled by the same coordinated post-call arbitration and Session closing protocol described in Section 14, including the durable treatment of any unexecuted tool calls and the final-answer-versus-late-input ordering. Until that protocol exists, document the final summary as a bounded progress response that may leave late Queue/Steer input unconsumed.
