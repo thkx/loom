@@ -33,6 +33,6 @@ The initial macOS job was cancelled before executing its host acceptance step. I
 - The full-history lineage reconstruction cost remains a measurement follow-up; no speculative optimization is introduced.
 - Portable DerivedMemory archive and trusted governance-history import remain explicitly deferred under a separately versioned portability contract.
 
-P7-B remains CLOSED. P7-C and P7-D implementation and exact-head automated validation are complete, with the limitations above retained. P7-E remains NOT STARTED; labelled retrieval evaluation and ranking calibration have not begun.
+P7-B remains CLOSED. P7-C and P7-D implementation and exact-head automated validation are complete, with the limitations above retained. P7-E is now ACTIVE under `docs/P7_E_RETRIEVAL_EVALUATION_PLAN.md`. Its E1 evaluator implementation is in PR #126 at code head `2bd82fd49855121e35bf82981f5143e6d0d214fe`; exact-head CI and Host Runtime validation are pending. No labelled private-corpus baseline or production ranking change is claimed.
 
 PR #126 and PR #112 remain Draft/Open/unmerged. No PR was merged, no paid Provider call was made, and `main` was not modified.
