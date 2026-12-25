@@ -419,9 +419,12 @@ func (e delegatedChildExecutor) RunChild(ctx context.Context, execution delegati
 		return delegation.Report{}, a.finishJob(execution.ChildJobID, "failed", 0, nil, err)
 	}
 	defer span.End(retErr)
-	childCtx, sess := a.Sess.Start(traceCtx, execution.ChildJobID)
+	childCtx, sess, err := a.Sess.StartUnique(traceCtx, execution.ChildJobID)
+	if err != nil {
+		return delegation.Report{}, fmt.Errorf("start child Session %s: %w", execution.ChildJobID, err)
+	}
 	childCtx = api.WithJobID(childCtx, execution.ChildJobID)
-	defer a.Sess.Done(execution.ChildJobID)
+	defer a.Sess.DoneSession(sess)
 	setter, ok := a.Store.(interface{ SetJobAgent(string, string) error })
 	if !ok {
 		return delegation.Report{}, fmt.Errorf("job store cannot persist child Agent identity")
@@ -625,9 +628,12 @@ func (a *App) resumeSingleAgent(parent context.Context, jobID, task string) (str
 		}
 	}
 
-	ctx, sess := a.Sess.Start(parent, jobID)
+	ctx, sess, err := a.Sess.StartUnique(parent, jobID)
+	if err != nil {
+		return "", fmt.Errorf("start resumed Session %s: %w", jobID, err)
+	}
 	ctx = api.WithJobID(ctx, jobID)
-	defer a.Sess.Done(jobID)
+	defer a.Sess.DoneSession(sess)
 
 	agent, err := a.buildParentAgentFromJob(ctx, jobID)
 	if err != nil {
