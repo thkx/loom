@@ -115,6 +115,8 @@ func (a *Agent) RunHistory(ctx context.Context, sess *Session, msgs []api.Messag
 					}
 				case Interrupt:
 					return "", fmt.Errorf("%w: %s", ErrInterrupted, in.Text)
+				default:
+					return "", fmt.Errorf("%w: %d", ErrInvalidInputMode, in.Mode)
 				}
 			}
 		}
