@@ -224,3 +224,10 @@ The implementation now holds the Registry mutex across lookup, bounded Inbox enq
 This does not make Inbox durable. A successful Send only means the process-local Inbox accepted the input; it does not prove the Agent consumed it, and queued inputs are not restored after process restart. Current event logging occurs when the Agent polls/processes an input, not at the Registry enqueue boundary. A durable command-acceptance ledger is not being added in this audit.
 
 Code commits: `32e7ad3a0d7e00e4c80a50d517922b3ffadd070a` and `bf4a060c388ff1d8d83bc453b5ae08f7fff354a4`. Exact-head CI is pending.
+
+
+## 11. Refine deadline propagation
+
+The Refine audit also confirmed that `context.DeadlineExceeded` was not treated like cancellation in the orchestration loop. In particular, a custom verifier could return a deadline error while its parent context remained active; the loop would append it as a review issue and start another generation round. A generator deadline error was terminal but was wrapped as an ordinary generation failure.
+
+The loop now propagates both `context.Canceled` and `context.DeadlineExceeded` immediately from generator/verifier boundaries. Regression tests verify that neither a verifier deadline nor a generator deadline advances to another stage. This is distinct from the post-callback `ctx.Err()` checks: both returned control errors and the parent context state must be honored.
