@@ -213,3 +213,14 @@ Code commits: `87de36d0793451c1eac4c4bfc5d25d3cbecdf7fd` and `4b28e93297c9ebc0b3
 
 
 The same race also existed inside `LLMVerifier`'s JSON-parse retry loop: a caller could return a malformed response after cancellation, and the verifier could issue a second provider request. The verifier now checks `ctx.Err()` immediately after the caller and after durable call logging, before parsing or retrying. A regression test asserts that a canceled malformed response causes exactly one provider call. This avoids an unnecessary post-cancellation provider request; it does not change the rule that external provider billing cannot be rolled back once a request has already been sent.
+
+
+## 10. Session Registry Send/Done concurrency boundary
+
+The process-local `session.Registry.Send` previously called `Get`, released the Registry mutex, and only then enqueued input / canceled an Interrupt. A concurrent `Done` could remove and cancel that Session between lookup and enqueue, while `Send` still returned nil. That made a late input appear accepted after the Session had already been unregistered.
+
+The implementation now holds the Registry mutex across lookup, bounded Inbox enqueue (including the existing drop-oldest behavior), and Interrupt cancellation. `Done` uses the same mutex, so the operation has a clear in-process ordering: Send wins before Done, or Send observes `ErrNotFound` after Done. Tests cover post-Done rejection and concurrent Send/Done under the race-enabled suite.
+
+This does not make Inbox durable. A successful Send only means the process-local Inbox accepted the input; it does not prove the Agent consumed it, and queued inputs are not restored after process restart. Current event logging occurs when the Agent polls/processes an input, not at the Registry enqueue boundary. A durable command-acceptance ledger is not being added in this audit.
+
+Code commits: `32e7ad3a0d7e00e4c80a50d517922b3ffadd070a` and `bf4a060c388ff1d8d83bc453b5ae08f7fff354a4`. Exact-head CI is pending.
