@@ -166,7 +166,6 @@ func TestSearchArtifactMemoryRejectsStaleRefMetadataProjection(t *testing.T) {
 	}
 }
 
-
 func TestSearchArtifactMemoryRejectsOversizedQuery(t *testing.T) {
 	store := openArtifactTestStore(t)
 	query := strings.Repeat("a", maxMemorySearchQueryBytes+1)
