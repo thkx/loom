@@ -91,6 +91,26 @@ func TestAggregateUsesMacroAverages(t *testing.T) {
 	}
 }
 
+func TestAggregateRejectsDuplicateQueriesAndMixedSplits(t *testing.T) {
+	first, err := Evaluate(sampleQuery(), []Evidence{{WorkspaceID: "ws-a", EventID: "evt-a"}}, []int{1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Aggregate([]CaseMetrics{first, first}, []int{1}); err == nil || !strings.Contains(err.Error(), "duplicate query ID") {
+		t.Fatalf("expected duplicate query ID rejection, got %v", err)
+	}
+	secondQuery := sampleQuery()
+	secondQuery.QueryID = "q-2"
+	secondQuery.Split = "development"
+	second, err := Evaluate(secondQuery, []Evidence{{WorkspaceID: "ws-a", EventID: "evt-a"}}, []int{1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Aggregate([]CaseMetrics{first, second}, []int{1}); err == nil || !strings.Contains(err.Error(), "mixed dataset splits") {
+		t.Fatalf("expected mixed split rejection, got %v", err)
+	}
+}
+
 func TestValidateQueryRejectsOverlappingLabelsAndInvalidSplit(t *testing.T) {
 	query := sampleQuery()
 	query.HardNegativeEventIDs = []string{"evt-b"}
