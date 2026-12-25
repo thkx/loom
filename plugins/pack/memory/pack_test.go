@@ -163,7 +163,7 @@ func TestMemorySearchDoesNotExpandArtifactEvidenceAsSessionEvents(t *testing.T) 
 		t.Fatalf("decode memory response: %v", err)
 	}
 	if len(response.Results) != 1 || response.Results[0].EvidenceKind != api.MemoryEvidenceArtifact ||
-		response.Results[0].SourceID != "artifact-ref-1" || response.Results[0].Artifact == nil {
+		response.Results[0].SourceID != "artifact:workspace-artifact:artifact-ref-1" || response.Results[0].Artifact == nil {
 		t.Fatalf("artifact source identity was not preserved: %+v", response.Results)
 	}
 	if len(response.Results[0].Context) != 0 || log.loads != 0 || response.Trace.ContextEvents != 0 {
