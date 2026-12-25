@@ -283,3 +283,18 @@ Do not patch this by adding an isolated extra `Poll`. A correct stronger contrac
 5. a clear rule for final-answer-versus-late-input ordering and for whether a successful Send guarantees consumption, durable recording, or merely queue admission.
 
 Until that design is implemented, retain the current bounded next-iteration behavior and describe its limits accurately. This is a post-P7 architecture review item; it does not change P7-E retrieval scope, does not imply durable Inbox delivery, and does not authorize exactly-once claims.
+
+## 15. Interrupt input is control-delivered but not event-logged
+
+A focused trace from `App.Steer` through `Registry.Send` and `Agent.RunHistory` found that Interrupt currently has different persistence semantics from Queue/Steer:
+
+- `App.Steer(..., Interrupt: true)` calls `Registry.Send` with an Interrupt input.
+- `Registry.Send` enqueues the input and immediately cancels the Session context with `ErrInterrupted`.
+- `RunHistory` checks `Checkpoint(ctx)` before polling the Inbox at the top of each iteration. If Interrupt arrives during a model or tool call, the post-call/tool checkpoint returns the cancellation before the next Inbox poll.
+- Even if the Interrupt branch in the Inbox switch is reached, it returns `ErrInterrupted` without calling `LogUserInput`.
+
+Consequently, Interrupt reliably acts as an in-process cancellation signal, but its text/mode is not guaranteed to appear in the durable SessionEvent history. The schema and session log documentation allow `user_input.mode = interrupt`, so the implementation and documented event contract are not fully aligned. Existing tests verify context cancellation, not durable recording of the interrupt request.
+
+### Decision
+
+Treat this as an audit finding for the coordinated Session input protocol, not as a standalone logging patch. A fix must define how the control request is durably recorded when cancellation is already active, how logging failure affects cancellation (cancellation must not be delayed or lost), and how the event is ordered relative to any in-flight model/tool outcome. The eventual implementation should add tests for Interrupt during a model call, Interrupt during a tool call, and Replay of the resulting event sequence. Until then, describe Interrupt as immediate process-local cancellation, not as a durable user-input event.
