@@ -133,6 +133,14 @@ func (l *Logger) append(ctx context.Context, kind api.SessionEventKind, payload 
 // （见包注释：避免循环 import），调用方传 "queue"/"steer"/"interrupt" 这几个值，
 // 和 kernel/session.InputMode 的三个取值对应，但这个包本身不认识 session 包的类型。
 func (l *Logger) LogUserInput(ctx context.Context, text, mode string) error {
+	// Empty mode remains accepted for legacy callers; Replay also accepts it for
+	// historical events. New non-empty values must be one of the defined modes so
+	// invalid input cannot be durably appended and only discovered during Resume.
+	switch mode {
+	case "", "queue", "steer", "interrupt":
+	default:
+		return fmt.Errorf("unsupported user input mode %q", mode)
+	}
 	return l.append(ctx, api.EventUserInput, struct {
 		Text string `json:"text"`
 		Mode string `json:"mode"`
