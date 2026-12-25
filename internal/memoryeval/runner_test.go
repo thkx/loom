@@ -122,6 +122,28 @@ func TestEvaluateDatasetRejectsUnverifiedSearchEvidence(t *testing.T) {
 	}
 }
 
+func TestEvaluateDatasetRejectsLimitBelowMaximumCutoff(t *testing.T) {
+	query := Query{
+		QueryID: "q", WorkspaceID: "ws-a", Query: "lookup",
+		RelevantEventIDs: []string{"event-a"}, Category: "literal", Split: "evaluation",
+	}
+	searchCalled := false
+	_, err := EvaluateDataset(
+		context.Background(), []Query{query}, "evaluation", []int{1, 3, 5}, 3,
+		func(string) (string, bool) { return "ws-a", true },
+		func(context.Context, string, string, int) ([]Evidence, error) {
+			searchCalled = true
+			return nil, nil
+		},
+	)
+	if err == nil || !strings.Contains(err.Error(), "smaller than maximum evaluation cutoff 5") {
+		t.Fatalf("expected insufficient retrieval limit rejection, got %v", err)
+	}
+	if searchCalled {
+		t.Fatal("retrieval must not run when limit is smaller than the maximum cutoff")
+	}
+}
+
 func TestEvaluateDatasetRejectsSearchResultsOverLimit(t *testing.T) {
 	query := Query{
 		QueryID: "q", WorkspaceID: "ws-a", Query: "lookup",
