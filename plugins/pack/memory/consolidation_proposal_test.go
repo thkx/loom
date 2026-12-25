@@ -103,6 +103,22 @@ func TestValidateConsolidationProposalRejectsProvenanceAndLineageChanges(t *test
 	}
 }
 
+
+func TestValidateConsolidationProposalAcceptsEquivalentClaimSourceTimestamp(t *testing.T) {
+	memories, candidate, policy, proposal := validProposalFixture(t)
+	original := proposal.Claims[0].Sources[0].ObservedAt
+	proposal.Claims[0].Sources[0].ObservedAt = original.In(time.FixedZone("equivalent-offset", 3600))
+	if !original.Equal(proposal.Claims[0].Sources[0].ObservedAt) {
+		t.Fatal("test timestamps must represent the same instant")
+	}
+	if original == proposal.Claims[0].Sources[0].ObservedAt {
+		t.Fatal("test timestamps must have distinct representations")
+	}
+	if err := ValidateConsolidationProposal(memories, candidate, policy, proposal); err != nil {
+		t.Fatalf("equivalent claim source timestamp should be accepted: %v", err)
+	}
+}
+
 func TestValidateConsolidationProposalRejectsIneligibleCandidate(t *testing.T) {
 	memories, candidate, policy, proposal := validProposalFixture(t)
 	policy.ProtectedMemoryIDs[candidate.LeftID] = struct{}{}
