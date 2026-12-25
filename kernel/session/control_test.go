@@ -9,7 +9,9 @@ import (
 
 func TestRegistrySendRejectsAfterDone(t *testing.T) {
 	r := NewRegistry()
-	r.Start(context.Background(), "job")
+	if _, _, err := r.StartUnique(context.Background(), "job"); err != nil {
+		t.Fatal(err)
+	}
 	r.Done("job")
 
 	if err := r.Send("job", Input{Mode: Steer, Text: "late"}); !errors.Is(err, ErrNotFound) {
@@ -20,7 +22,9 @@ func TestRegistrySendRejectsAfterDone(t *testing.T) {
 func TestRegistrySendRacesSafelyWithDone(t *testing.T) {
 	for i := 0; i < 200; i++ {
 		r := NewRegistry()
-		r.Start(context.Background(), "job")
+		if _, _, err := r.StartUnique(context.Background(), "job"); err != nil {
+			t.Fatal(err)
+		}
 		start := make(chan struct{})
 		var wg sync.WaitGroup
 		var sendErr error
