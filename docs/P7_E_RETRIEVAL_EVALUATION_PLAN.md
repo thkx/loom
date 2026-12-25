@@ -1,0 +1,108 @@
+# P7-E — labelled retrieval evaluation and ranking calibration
+
+**Status:** ACTIVE — evaluation design and baseline preparation. No production ranking change is authorized by this plan alone.
+
+## Objective
+
+Establish whether Loom's current workspace-scoped lexical retrieval is good enough for real task recall, and identify which ranking failures are actually caused by relevance ordering rather than missing capture or query formulation.
+
+P7-E is evidence-led. It must not add ranking metadata, recency weighting, importance/confidence scores, embeddings, or a new storage service merely because those mechanisms are plausible.
+
+## Current baseline
+
+The current retriever is SQLite FTS5/BM25 with bounded query construction and a strict-first, pairwise-AND fallback. CJK queries use overlapping trigrams. Existing task-derived tests are regression smoke tests, not a labelled quality benchmark.
+
+The current memory-ranking contract test contains a test-only temporal decay reference function. It verifies deterministic half-life behavior, neutral treatment for missing timestamps, and clamping of future timestamps. It is not connected to production retrieval and must remain so until labelled evaluation justifies a change.
+
+Current known gaps include:
+- no explicit recency/task-state weighting in production retrieval;
+- no user-feedback relevance labels;
+- no production importance/confidence ranking metadata;
+- rune-count rather than model-token context budgeting;
+- evidence that was never captured cannot be retrieved.
+
+## Dataset boundary and privacy
+
+The labelled corpus must remain local and outside the repository and CI. Do not commit private session logs, raw payloads, source mappings, or per-event excerpts.
+
+Use the JSONL record contract in docs/MEMORY_RETRIEVAL_EVAL.md. A first useful sample is approximately 20–30 task-shaped queries over 50–100 sanitized events. Use synthetic workspace and event IDs; keep any source-ID mapping in a separate local-only file.
+
+Queries should cover:
+- direct literal lookup;
+- paraphrase and vocabulary mismatch;
+- short and underspecified queries;
+- CJK queries;
+- recency-sensitive decisions and procedures;
+- stable preferences/constraints that should not decay like transient facts;
+- superseded or corrected memories;
+- plausible same-workspace hard negatives;
+- evidence missing because the relevant Artifact or event was never captured.
+
+Labels distinguish fully relevant, partially relevant, and hard-negative evidence. The held-out evaluation split must not be used to tune query or ranking rules.
+
+## Metrics and hard invariants
+
+Report macro-averaged per-query:
+- Precision@1/3/5;
+- Recall@1/3/5;
+- MRR;
+- empty-result rate;
+- category-level breakdown and miss reasons.
+
+Partially relevant results are reported separately and do not silently count as fully relevant. Workspace leakage is a hard failure across the entire returned page, not a score penalty. Label sets must be valid, unique, and mutually disjoint before evaluation.
+
+Record the code SHA, dataset version, local corpus snapshot ID, index/policy version, cutoffs, and runtime version with each result. The report shared outside the local environment may contain only aggregate metrics, sanitized labels, and synthetic-ID diagnostics.
+
+## Ranking experiments
+
+Run experiments as isolated ablations against the same fixed corpus and query set:
+
+1. **Baseline:** current lexical/BM25 retrieval, unchanged.
+2. **Query construction:** evaluate only bounded query transformations already supported by the implementation; do not conflate query recall with ranking.
+3. **Recency:** test candidate temporal decay using an injected clock and explicit half-life values. Missing timestamps remain neutral; future timestamps receive no bonus. Compare transient facts/procedures separately from stable preferences and constraints.
+4. **Importance/confidence:** do not introduce these fields until there is a reproducible annotation rule and a measurable reason. If later introduced, they must be derived, provenance-bearing, rebuildable ranking metadata—not mutations to immutable SessionEvents or Artifact provenance.
+5. **Combined candidate:** evaluate only combinations whose individual effect is understood.
+
+Do not let source count, repeated paraphrases, model confidence, or recency alone imply truth. Current heads, correction/retraction state, and explicit user protection are lifecycle/governance concerns, not ranking bonuses. Ranking must never resurrect superseded, retracted, erased, or cross-workspace evidence.
+
+## Work sequence
+
+### P7-E1 — local labelled dataset and evaluator contract
+- Validate JSONL shape, unique query IDs, workspace-scoped label resolution, and disjoint relevance sets.
+- Implement deterministic metric calculation for multiple relevant events.
+- Keep source mappings and corpus content local.
+- Add synthetic evaluator tests only; no private data in CI.
+
+### P7-E2 — baseline measurement
+- Run current lexical retrieval against the locally approved labelled set.
+- Record aggregate and category-level metrics plus categorized misses.
+- Separate query-construction misses, capture gaps, redaction gaps, and true ranking misses.
+- Do not change production ranking during baseline collection.
+
+### P7-E3 — bounded ranking experiments
+- Compare recency-only and any later evidence-backed metadata as ablations.
+- Use fixed clocks, explicit parameters, and reproducible result manifests.
+- Reject changes that improve one category by materially harming another without an explicit product trade-off.
+
+### P7-E4 — calibration and go/no-go
+- Adopt a ranking change only when held-out results show repeatable improvement and all workspace/lifecycle invariants remain hard-passing.
+- If baseline performance is adequate, keep BM25 and close P7-E without extra ranking machinery.
+- If labels show a semantic recall gap, first assess query expansion/hybrid lexical options. Consider embeddings only when simpler approaches fail materially and the measured benefit justifies operational complexity.
+
+## Explicit non-goals
+
+- No production ranking changes before baseline evidence.
+- No embeddings/vector database, graph database, Redis, or memory service by default.
+- No automatic importance inference or score-based eviction.
+- No per-turn consolidation or paid Provider evaluation.
+- No use of private session history in repository fixtures or hosted CI.
+- No claim that this small labelled set is statistically representative of all users or workspaces.
+
+## Exit criteria
+
+P7-E can close when:
+1. the local labelled-data contract and deterministic multi-label evaluator are implemented and tested;
+2. a user-approved local dataset has a recorded baseline, or the absence of such a dataset is explicitly recorded as an external acceptance dependency;
+3. retrieval misses are categorized into capture, query, redaction, ranking, and lifecycle causes;
+4. any proposed ranking change has an ablation report and held-out evidence, or the documented decision is to retain the current BM25 baseline;
+5. workspace isolation, source traceability, and lifecycle/governance invariants remain hard failures throughout.
