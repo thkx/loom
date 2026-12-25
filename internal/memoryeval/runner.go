@@ -13,10 +13,10 @@ type SearchFunc func(ctx context.Context, workspaceID, query string, limit int) 
 // DatasetResult contains only aggregate-safe metrics and per-query metric values.
 // It intentionally excludes query text, payloads, and source mappings.
 type DatasetResult struct {
-	Split       string                     `json:"split"`
-	Cases       []CaseMetrics              `json:"cases"`
-	Aggregate   AggregateMetrics           `json:"aggregate"`
-	ByCategory  map[string]AggregateMetrics `json:"by_category"`
+	Split      string                      `json:"split"`
+	Cases      []CaseMetrics               `json:"cases"`
+	Aggregate  AggregateMetrics            `json:"aggregate"`
+	ByCategory map[string]AggregateMetrics `json:"by_category"`
 }
 
 // EvaluateDataset evaluates exactly one split from a validated local dataset.
