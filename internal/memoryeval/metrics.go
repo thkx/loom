@@ -123,7 +123,24 @@ func Aggregate(cases []CaseMetrics, cutoffs []int) (AggregateMetrics, error) {
 		MacroPrecisionAt: make(map[int]float64, len(ks)),
 		MacroRecallAt:    make(map[int]float64, len(ks)),
 	}
+	seenQueryIDs := make(map[string]struct{}, len(cases))
+	datasetSplit := ""
 	for _, item := range cases {
+		if strings.TrimSpace(item.QueryID) == "" {
+			return AggregateMetrics{}, fmt.Errorf("aggregate contains an empty query ID")
+		}
+		if _, exists := seenQueryIDs[item.QueryID]; exists {
+			return AggregateMetrics{}, fmt.Errorf("aggregate contains duplicate query ID %q", item.QueryID)
+		}
+		seenQueryIDs[item.QueryID] = struct{}{}
+		if item.Split != "development" && item.Split != "evaluation" {
+			return AggregateMetrics{}, fmt.Errorf("query %q has unsupported split %q", item.QueryID, item.Split)
+		}
+		if datasetSplit == "" {
+			datasetSplit = item.Split
+		} else if item.Split != datasetSplit {
+			return AggregateMetrics{}, fmt.Errorf("cannot aggregate mixed dataset splits %q and %q", datasetSplit, item.Split)
+		}
 		out.MacroMRR += item.ReciprocalRank
 		if item.EmptyResults {
 			out.EmptyResultRate++
