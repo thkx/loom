@@ -428,7 +428,6 @@ func TestLLMVerifierDoesNotRetryLateResponseAfterCancellation(t *testing.T) {
 	}
 }
 
-
 func TestLoopRunPropagatesVerifierDeadlineExceeded(t *testing.T) {
 	verifier := &scriptedVerifier{
 		verdicts: []Verdict{{Approved: false, Score: 10}},
