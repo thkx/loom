@@ -501,6 +501,9 @@ func (s *Store) Search(ctx context.Context, workspaceID, query string, limit int
 	if strings.TrimSpace(workspaceID) == "" {
 		return nil, errors.New("workspace_id is required for memory search")
 	}
+	if len(query) > maxMemorySearchQueryBytes {
+		return nil, fmt.Errorf("memory search query exceeds %d bytes", maxMemorySearchQueryBytes)
+	}
 	query = strings.TrimSpace(query)
 	if query == "" {
 		return nil, nil
