@@ -71,6 +71,7 @@ Do not let source count, repeated paraphrases, model confidence, or recency alon
 - Validate JSONL shape, unique query IDs, workspace-scoped label resolution, and disjoint relevance sets.
 - Implement deterministic metric calculation for multiple relevant events.
 - Reject duplicate query IDs and mixed development/evaluation splits at both dataset and aggregate boundaries.
+- Provide a callback-based runner that evaluates exactly one split, validates every label against its authoritative local workspace, and reports aggregate plus category-level metrics without exposing query payloads or source mappings.
 - Keep source mappings and corpus content local.
 - Add synthetic evaluator tests only; no private data in CI.
 
