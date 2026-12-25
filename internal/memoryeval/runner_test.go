@@ -169,3 +169,28 @@ func TestEvaluateDatasetRejectsSearchResultsOverLimit(t *testing.T) {
 		t.Fatalf("expected over-limit retrieval rejection, got %v", err)
 	}
 }
+
+func TestEvaluateDatasetRejectsCancellationAfterSearchReturns(t *testing.T) {
+	query := Query{
+		QueryID: "q", WorkspaceID: "ws-a", Query: "lookup",
+		RelevantEventIDs: []string{"event-a"}, Category: "literal", Split: "evaluation",
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	_, err := EvaluateDataset(
+		ctx, []Query{query}, "evaluation", []int{1}, 1,
+		func(id string) (string, bool) {
+			return "ws-a", id == "event-a"
+		},
+		func(context.Context, string, string, int) ([]Evidence, error) {
+			cancel()
+			// Simulate an adapter that does not propagate cancellation and
+			// returns a plausible partial page anyway.
+			return []Evidence{{WorkspaceID: "ws-a", EventID: "event-a"}}, nil
+		},
+	)
+	if err != context.Canceled {
+		t.Fatalf("expected context.Canceled after retrieval, got %v", err)
+	}
+}
