@@ -22,12 +22,12 @@ func (s *Store) SearchArtifactMemory(ctx context.Context, workspaceID, query str
 	if strings.TrimSpace(workspaceID) == "" {
 		return nil, errors.New("workspace_id is required for artifact memory search")
 	}
+	if len(query) > maxMemorySearchQueryBytes {
+		return nil, fmt.Errorf("artifact memory search query exceeds %d bytes", maxMemorySearchQueryBytes)
+	}
 	query = strings.TrimSpace(query)
 	if query == "" {
 		return nil, nil
-	}
-	if len(query) > maxMemorySearchQueryBytes {
-		return nil, fmt.Errorf("artifact memory search query exceeds %d bytes", maxMemorySearchQueryBytes)
 	}
 	if limit <= 0 {
 		limit = 10
