@@ -7,11 +7,14 @@ import (
 
 func sampleQuery() Query {
 	return Query{
-		QueryID: "q-1", WorkspaceID: "ws-a", Query: "find recovery evidence",
-		RelevantEventIDs: []string{"evt-a", "evt-b"},
+		QueryID:                   "q-1",
+		WorkspaceID:               "ws-a",
+		Query:                     "find recovery evidence",
+		RelevantEventIDs:          []string{"evt-a", "evt-b"},
 		PartiallyRelevantEventIDs: []string{"evt-c"},
-		HardNegativeEventIDs: []string{"evt-d"},
-		Category: "paraphrase", Split: "evaluation",
+		HardNegativeEventIDs:      []string{"evt-d"},
+		Category:                  "paraphrase",
+		Split:                     "evaluation",
 	}
 }
 
