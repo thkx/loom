@@ -9,10 +9,10 @@ import (
 )
 
 type lifecyclePlugin struct {
-	name       string
-	setupErr   error
+	name        string
+	setupErr    error
 	teardownErr error
-	calls      *[]string
+	calls       *[]string
 }
 
 func (p *lifecyclePlugin) Manifest() api.Manifest {
