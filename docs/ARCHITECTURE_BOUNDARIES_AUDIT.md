@@ -323,3 +323,12 @@ A further read of `kernel/eventlog/replay.go` shows that the replay reducer deco
 ### Decision
 
 The coordinated Interrupt persistence change must also define replay semantics by mode. Do not simply start logging Interrupt with the existing `LogUserInput` method and assume recovery will be correct. Decide whether an interrupt event is (a) audit-only and excluded from reconstructed messages, (b) a durable terminal/cancellation marker that blocks automatic resume, or (c) a user message with explicit intent to continue after restart. The choice must be represented in `ReplayResult` and covered by ordering tests alongside in-flight model/tool outcomes. Until then, keep the current process-local cancellation behavior and do not claim durable interrupt replay.
+
+
+## Session input mode validation (2026-12-25)
+
+The process-local Registry accepted arbitrary integer values for `session.InputMode`. The consumer handled only Queue, Steer, and Interrupt, with no default branch; an unknown value could therefore be removed from the Inbox and silently discarded. The string conversion helper also defaulted unknown values to the Queue label, which could misclassify invalid input if reached outside the normal Registry path.
+
+PR #126 now rejects unknown modes in `Registry.Send` before enqueue or cancellation, and the Agent Inbox consumer fails closed if an invalid value is injected through the exported channel directly. Regression coverage checks negative and out-of-range values, verifies no enqueue, and verifies no accidental session cancellation. This is input-contract validation only; it does not change the existing Queue/Steer/Interrupt timing or persistence semantics.
+
+Code commits: `a8eeae9454a0de1c6b5b5e9efa608bfeb5597a48`, `96a7292dff6672b3b41fc4252b0cb95b84e98e12`, and `1c72c5794f8da8b7bd6cdd74022af4bc2d45180a`. Exact-head CI for the latest code SHA is pending; no validation pass is claimed here.
