@@ -361,7 +361,6 @@ func TestLLMVerifierPersistsUsageForEveryAttempt(t *testing.T) {
 	}
 }
 
-
 func TestLoopRunDoesNotVerifyGeneratorResponseAfterCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -410,7 +409,6 @@ func TestLoopRunRejectsVerdictReturnedAfterCancellation(t *testing.T) {
 		t.Fatalf("canceled verdict was accepted: out=%q rounds=%d verifier_calls=%d", out, len(rounds), verifier.calls)
 	}
 }
-
 
 func TestLLMVerifierDoesNotRetryLateResponseAfterCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
