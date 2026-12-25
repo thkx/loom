@@ -2,9 +2,9 @@
 
 > Status: Active baseline  
 > Plan version: 1.0  
-> Last updated: 2026-12-23  
+> Last updated: 2026-12-25  
 > Repository: `thkx/loom`  
-> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `e90769d6f055e6377254f10252dde54a0572f7f3` (PR #126; exact-head Standard CI and PR Host Runtime both SUCCESS; PR remains Draft/Open/unmerged).
+> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `9ee4d75e9a6ee5225c90753863cecfe5419fd3dd` (PR #126; exact-head Standard CI SUCCESS; Linux Bubblewrap SUCCESS; macOS Seatbelt retry in progress; PR remains Draft/Open/unmerged).
 
 This document is the durable engineering roadmap for Loom. It is updated as work is verified. A checked item means its stated evidence and acceptance conditions have been met; implementation, passing CI, review, and product acceptance are tracked separately.
 
@@ -50,7 +50,7 @@ A phase is not DONE merely because its PRs are green. Each item must have eviden
 | P4 | Reliable execution core, lifecycle, observability and recovery integration | IMPLEMENTED BASELINE — bounded historical review remains |
 | P5 | Autonomous Engineering Workspace | DONE — user-accepted |
 | P6 | Dynamic Multi-Agent Collaboration | DONE — Mock-first engineering acceptance scope |
-| P7 | Long-term Memory Governance | ACTIVE — P7-A/B closed; P7-C/D implementation and exact-head automated validation complete; bounded review before P7-E |
+| P7 | Long-term Memory Governance | ACTIVE — P7-A–D closed; P7-E1 closed; E2 synthetic SQLite-to-evaluator integration implemented and validated; local labelled corpus/baseline remains external acceptance dependency |
 | P8 | Multi-user and productization | NOT STARTED — scope must be driven by demonstrated product requirements |
 
 The current delivery track above is authoritative for phase status. Older detailed P0–P6 capability notes below are retained as implementation history and evidence, not as a competing roadmap.
