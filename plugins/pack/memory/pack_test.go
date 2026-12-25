@@ -273,11 +273,11 @@ func TestMemorySearchRejectsArtifactSourceIDMismatch(t *testing.T) {
 	searcher := &fakeSearcher{hits: []api.MemoryHit{{
 		EvidenceKind: api.MemoryEvidenceArtifact,
 		SourceID:     "artifact:workspace-identity:other-ref",
-		Artifact:     &api.ArtifactMemoryEvidence{
+		Artifact: &api.ArtifactMemoryEvidence{
 			WorkspaceID: "workspace-identity",
 			RefID:       "actual-ref",
 		},
-		Payload:      "artifact excerpt",
+		Payload: "artifact excerpt",
 	}}}
 	pack := &Pack{Searcher: searcher, WorkspaceID: "workspace-identity"}
 	if _, err := pack.searchTool().Fn(context.Background(), json.RawMessage(`{"query":"artifact"}`)); err == nil ||
