@@ -2,6 +2,7 @@ package memoryeval
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
 
