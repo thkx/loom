@@ -131,6 +131,26 @@ func TestRegistryStartUniqueRejectsEmptyID(t *testing.T) {
 	}
 }
 
+func TestRegistrySendRejectsUnsupportedTarget(t *testing.T) {
+	r := NewRegistry()
+	ctx, sess, err := r.StartUnique(context.Background(), "job")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = r.Send("job", Input{Mode: Steer, Text: "targeted", Target: "step-a"})
+	if !errors.Is(err, ErrUnsupportedInputTarget) {
+		t.Fatalf("Send with Target = %v, want ErrUnsupportedInputTarget", err)
+	}
+	if got := len(sess.Inbox); got != 0 {
+		t.Fatalf("unsupported targeted input was queued: inbox length %d", got)
+	}
+	select {
+	case <-ctx.Done():
+		t.Fatal("unsupported targeted input unexpectedly canceled the session")
+	default:
+	}
+}
+
 func TestRegistrySendRejectsUnknownInputModes(t *testing.T) {
 	for _, mode := range []InputMode{-1, 3, 99} {
 		r := NewRegistry()
