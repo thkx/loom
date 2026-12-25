@@ -376,3 +376,14 @@ The replay decoder previously read the `mode` field but ignored its value, treat
 PR #126 now accepts the known modes `queue`, `steer`, and `interrupt`, plus an empty mode for legacy compatibility, and rejects any other value with the event sequence in the error. This is schema validation only: it does not solve the already documented semantic issue that replay currently reconstructs a known `interrupt` event as an ordinary user message. Distinct Interrupt replay semantics remain deferred to the unified Session protocol.
 
 Implementation: PR #126 commits `a3e04562a34e427401419c458627f539b498b527` and `5afa6035a7fda752bc0531d2f64f23f64e318301`. Exact-head Standard CI and Host Runtime acceptance are required.
+
+
+## 22. User-input mode write/read contract
+
+Follow-up reviewed against PR #126 code head `0023193a5141b541bda9b2e79582c519ca9e150e`.
+
+- `Logger.LogUserInput` now validates non-empty modes before appending. The accepted values are `queue`, `steer`, and `interrupt`; empty mode remains accepted for compatibility with legacy callers/events.
+- `Replay` independently validates persisted mode values and rejects unknown values rather than silently converting them into ordinary user messages.
+- Logger tests cover rejection without append and all accepted values. Replay tests cover unknown persisted values.
+- This closes the malformed-mode producer/consumer gap only. It does **not** define distinct replay semantics for `interrupt`, make Inbox delivery durable, or solve late-input arbitration. Those remain separate lifecycle/protocol work and must not be inferred from validation alone.
+- Exact-head CI and Host Runtime checks for this code update are pending at the time of this documentation commit.
