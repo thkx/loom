@@ -234,3 +234,37 @@ func TestMemorySearchKeepsEqualArtifactAndEventIDsAsDistinctEvidence(t *testing.
 		t.Fatalf("expected exactly one SessionEvent load, got %d", log.loads)
 	}
 }
+
+func TestMemorySearchRejectsUnknownEvidenceKind(t *testing.T) {
+	searcher := &fakeSearcher{hits: []api.MemoryHit{{
+		EvidenceKind: api.MemoryEvidenceKind("future_unknown"),
+		SourceID: "unknown-source",
+		Payload: "unclassified evidence",
+	}}}
+	pack := &Pack{Searcher: searcher, WorkspaceID: "workspace-unknown-kind"}
+	if _, err := pack.searchTool().Fn(context.Background(), json.RawMessage(`{"query":"evidence"}`)); err == nil ||
+		!strings.Contains(err.Error(), "unsupported memory evidence kind") {
+		t.Fatalf("expected unknown evidence kind to fail closed, got %v", err)
+	}
+}
+
+func TestMemorySearchRejectsArtifactWithoutMatchingWorkspaceProvenance(t *testing.T) {
+	for name, evidence := range map[string]*api.ArtifactMemoryEvidence{
+		"missing provenance": nil,
+		"foreign workspace": {WorkspaceID: "workspace-foreign", RefID: "artifact-1"},
+		"missing ref": {WorkspaceID: "workspace-artifact-guard"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			searcher := &fakeSearcher{hits: []api.MemoryHit{{
+				EvidenceKind: api.MemoryEvidenceArtifact,
+				SourceID: "artifact-1",
+				Artifact: evidence,
+				Payload: "artifact excerpt",
+			}}}
+			pack := &Pack{Searcher: searcher, WorkspaceID: "workspace-artifact-guard"}
+			if _, err := pack.searchTool().Fn(context.Background(), json.RawMessage(`{"query":"artifact"}`)); err == nil {
+				t.Fatal("expected malformed or cross-workspace Artifact provenance to be rejected")
+			}
+		})
+	}
+}
