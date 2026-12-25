@@ -174,3 +174,12 @@
 
 `model.provider`/`router`/`keypool`/`store.*` 这组要先走第 2.4 节末尾说的前置步骤（先在
 `kernel/api` 补接口类型），工作量明显更大，不是简单加几行 `Provide`/`Get` 能解决的。
+
+
+## Current implementation correction — Hook adoption (2026-12-26)
+
+The original §3.1 / summary table above is stale with respect to the current integration branch. It states that no plugin subscribes to Hook events and that the bus has zero subscribers. Current code has one real, optional consumer: `plugins/selfheal.Plugin.Setup` registers handlers for `step.after` and `anomaly.detected`; `cmd/loom/main.go` registers this plugin only when `-selfheal` is enabled. `plugins/selfheal/plugin_test.go` exercises the actual `hook.Bus.Emit(step.after)` path and verifies detection can inject a Steer message into the session Inbox. The default remains disabled, so existing behavior is not changed unless explicitly enabled.
+
+Scope must not be overstated. The `step.after` subscription is routed through `Bus.On/Emit`, but the plugin's current `anomaly.detected` dispatch calls its own handler directly rather than re-emitting through the shared bus. Thus the second registered handler is not yet a general broadcast extension point for other subscribers. Budget checks, model routing, tracing, and approval also remain on their existing direct call/injection paths; this does not make Hook the universal cross-cutting mechanism. No evidence justifies migrating those paths to Hooks merely for architectural uniformity.
+
+Updated assessment: Hook is no longer an unused/zero-subscriber design remnant; it is a narrowly adopted, opt-in extension point with an end-to-end tested consumer. Keep its present scope unless a concrete additional subscriber or cross-cutting requirement demonstrates a need to expand it. The rest of this document's Seam inventory should be revalidated against the current code before its ratings are treated as current architecture facts.
