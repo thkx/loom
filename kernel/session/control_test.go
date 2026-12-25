@@ -45,3 +45,85 @@ func TestRegistrySendRacesSafelyWithDone(t *testing.T) {
 		}
 	}
 }
+
+
+func TestRegistryStartUniqueRejectsDuplicateWithoutReplacingSession(t *testing.T) {
+	r := NewRegistry()
+	_, first, err := r.StartUnique(context.Background(), "job")
+	if err != nil {
+		t.Fatalf("first StartUnique: %v", err)
+	}
+	ctx, second, err := r.StartUnique(context.Background(), "job")
+	if !errors.Is(err, ErrAlreadyExists) {
+		t.Fatalf("duplicate StartUnique error = %v, want ErrAlreadyExists", err)
+	}
+	if ctx != nil || second != nil {
+		t.Fatal("duplicate StartUnique returned a context or Session")
+	}
+	current, err := r.Get("job")
+	if err != nil || current != first {
+		t.Fatalf("registered Session = %p, %v; want original %p", current, err, first)
+	}
+}
+
+func TestRegistryDoneSessionDoesNotRemoveNewerSession(t *testing.T) {
+	r := NewRegistry()
+	_, first, err := r.StartUnique(context.Background(), "job")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Done("job")
+	_, second, err := r.StartUnique(context.Background(), "job")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r.DoneSession(first)
+	current, err := r.Get("job")
+	if err != nil || current != second {
+		t.Fatalf("stale DoneSession removed newer Session: got %p, %v; want %p", current, err, second)
+	}
+	r.DoneSession(second)
+	if _, err := r.Get("job"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("Get after DoneSession = %v, want ErrNotFound", err)
+	}
+}
+
+func TestRegistryStartUniqueConcurrentDuplicate(t *testing.T) {
+	r := NewRegistry()
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	var successes int
+	var mu sync.Mutex
+	var unexpected error
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			_, _, err := r.StartUnique(context.Background(), "job")
+			mu.Lock()
+			defer mu.Unlock()
+			if err == nil {
+				successes++
+			} else if !errors.Is(err, ErrAlreadyExists) {
+				unexpected = err
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	if unexpected != nil {
+		t.Fatalf("unexpected StartUnique error: %v", unexpected)
+	}
+	if successes != 1 {
+		t.Fatalf("successful starts = %d, want exactly one", successes)
+	}
+}
+
+func TestRegistryStartUniqueRejectsEmptyID(t *testing.T) {
+	r := NewRegistry()
+	if _, _, err := r.StartUnique(context.Background(), ""); !errors.Is(err, ErrInvalidID) {
+		t.Fatalf("StartUnique empty ID error = %v, want ErrInvalidID", err)
+	}
+}
