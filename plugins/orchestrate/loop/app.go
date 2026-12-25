@@ -585,6 +585,11 @@ func (a *App) execWithReplan(ctx context.Context, d *dag.DAG, task string, exec 
 //   - jobID 不对应任何正在跑的 DAG（Tier1 任务，或者 jobID 根本不存在）：指定了 opts.Step
 //     直接报错（这不是一个能按步骤重置的任务）；否则走 Inbox，和原来的 Steer 行为一致。
 func (a *App) Steer(jobID string, opts SteerOptions) error {
+	// Step reset and conversational input are distinct control paths. Reject a
+	// mixed request instead of silently discarding its text or interrupt intent.
+	if opts.Step != "" && (opts.Text != "" || opts.Interrupt) {
+		return fmt.Errorf("job %s: Step reset cannot be combined with text or Interrupt input", jobID)
+	}
 	// Keep registry lookup and the durable reset in one critical section. Replan
 	// uses the same mutex to mark its transition, so it cannot snapshot a DAG while
 	// Steer mutates it or publish a replacement while Steer targets the old pointer.
