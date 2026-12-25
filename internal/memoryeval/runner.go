@@ -43,6 +43,13 @@ func EvaluateDataset(
 	if limit <= 0 || limit > 100 {
 		return DatasetResult{}, fmt.Errorf("result limit must be within 1..100")
 	}
+	ks, err := normalizeCutoffs(cutoffs)
+	if err != nil {
+		return DatasetResult{}, err
+	}
+	if ks[len(ks)-1] > limit {
+		return DatasetResult{}, fmt.Errorf("result limit %d is smaller than maximum evaluation cutoff %d", limit, ks[len(ks)-1])
+	}
 	if lookup == nil {
 		return DatasetResult{}, fmt.Errorf("event workspace lookup is required")
 	}
