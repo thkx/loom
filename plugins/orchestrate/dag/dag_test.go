@@ -220,6 +220,45 @@ func TestExecutorRunCompletesAllSteps(t *testing.T) {
 	}
 }
 
+func TestExecutorReleasesStepSessionAfterCompletion(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		d, err := New("job-session-cleanup", []*Step{{ID: "step", Agent: "agent"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		registry := session.NewRegistry()
+		exec := &Executor{Agents: map[string]AgentRunner{"agent": fakeRunner{fail: fail}}, Sess: registry}
+		_, _ = exec.Run(context.Background(), d)
+
+		sessionID := SessionIDForStep("job-session-cleanup", "step", 0)
+		if _, err := registry.Get(sessionID); !errors.Is(err, session.ErrNotFound) {
+			t.Fatalf("failed=%v: Step Session remains registered: %v", fail, err)
+		}
+	}
+}
+
+func TestExecutorRejectsExistingStepSessionWithoutReplacingIt(t *testing.T) {
+	const jobID, stepID = "job-session-duplicate", "step"
+	d, err := New(jobID, []*Step{{ID: stepID, Agent: "agent"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry := session.NewRegistry()
+	_, original, err := registry.StartUnique(context.Background(), SessionIDForStep(jobID, stepID, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec := &Executor{Agents: map[string]AgentRunner{"agent": fakeRunner{}}, Sess: registry}
+	if _, err := exec.Run(context.Background(), d); err == nil {
+		t.Fatal("expected duplicate Step Session to block execution")
+	}
+	current, err := registry.Get(original.ID)
+	if err != nil || current != original {
+		t.Fatalf("duplicate execution replaced original Session: got %p, %v; want %p", current, err, original)
+	}
+	registry.DoneSession(original)
+}
+
 func TestExecutorRunReportsFailure(t *testing.T) {
 	d, err := New("job1", []*Step{
 		{ID: "a", Agent: "bad"},
