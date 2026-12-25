@@ -2,7 +2,6 @@ package memoryeval
 
 import (
 	"context"
-	"reflect"
 	"testing"
 )
 
@@ -43,7 +42,7 @@ func TestEvaluateDatasetUsesOneSplitAndReportsCategories(t *testing.T) {
 	if result.Aggregate.MacroMRR != 1 || result.ByCategory["paraphrase"].QueryCount != 2 {
 		t.Fatalf("unexpected metrics: %+v", result)
 	}
-	if !reflect.DeepEqual(result.Cases[0].QueryID, "eval-1") || result.Split != "evaluation" {
+	if result.Cases[0].QueryID != "eval-1" || result.Split != "evaluation" {
 		t.Fatalf("unexpected split/case order: %+v", result)
 	}
 }
