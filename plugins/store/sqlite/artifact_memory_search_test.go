@@ -169,7 +169,7 @@ func TestSearchArtifactMemoryRejectsStaleRefMetadataProjection(t *testing.T) {
 func TestSearchArtifactMemoryRejectsOversizedQuery(t *testing.T) {
 	store := openArtifactTestStore(t)
 	for name, query := range map[string]string{
-		"content":          strings.Repeat("a", maxMemorySearchQueryBytes+1),
+		"content":           strings.Repeat("a", maxMemorySearchQueryBytes+1),
 		"whitespace prefix": strings.Repeat(" ", maxMemorySearchQueryBytes) + "x",
 		"whitespace only":   strings.Repeat(" ", maxMemorySearchQueryBytes+1),
 	} {
