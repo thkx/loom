@@ -92,20 +92,31 @@ jobs:
                   continue
 
               fence = None
+              conflict = False
               for number, line in enumerate(text.splitlines(), 1):
                   stripped = line.lstrip()
-                  if stripped.startswith(("<<<<<<< ", ">>>>>>> ")):
+                  if stripped.startswith("<<<<<<< "):
                       errors.append(f"{name}:{number}: merge-conflict marker")
-                  if stripped.startswith("=======") and stripped.strip("= ").strip() == "":
+                      conflict = True
+                  elif conflict and stripped == "=======":
                       errors.append(f"{name}:{number}: merge-conflict marker")
-                  marker = stripped[:3]
-                  if marker in ("~~~", "```"):
-                      if fence is None:
-                          fence = marker
-                      elif marker == fence:
+                  elif conflict and stripped.startswith(">>>>>>> "):
+                      errors.append(f"{name}:{number}: merge-conflict marker")
+                      conflict = False
+
+                  if fence is None:
+                      if stripped.startswith("```") or stripped.startswith("~~~"):
+                          marker = stripped[0]
+                          length = len(stripped) - len(stripped.lstrip(marker))
+                          fence = (marker, length)
+                  else:
+                      marker, length = fence
+                      if stripped.startswith(marker * length) and stripped[length:].strip() == "":
                           fence = None
               if fence is not None:
                   errors.append(f"{name}: unclosed fenced code block")
+              if conflict:
+                  errors.append(f"{name}: unclosed merge-conflict block")
 
           if errors:
               print("\n".join(errors))
