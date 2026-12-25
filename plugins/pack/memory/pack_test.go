@@ -136,7 +136,7 @@ func TestMemorySearchToolRejectsMissingWorkspace(t *testing.T) {
 func TestMemorySearchDoesNotExpandArtifactEvidenceAsSessionEvents(t *testing.T) {
 	searcher := &fakeSearcher{hits: []api.MemoryHit{{
 		EvidenceKind: api.MemoryEvidenceArtifact,
-		SourceID:     "artifact-ref-1",
+		SourceID:     "artifact:workspace-artifact:artifact-ref-1",
 		Artifact: &api.ArtifactMemoryEvidence{
 			WorkspaceID: "workspace-artifact",
 			RefID:       "artifact-ref-1",
@@ -177,7 +177,7 @@ func TestMemorySearchKeepsEqualArtifactAndEventIDsAsDistinctEvidence(t *testing.
 	searcher := &fakeSearcher{hits: []api.MemoryHit{
 		{
 			EvidenceKind: api.MemoryEvidenceArtifact,
-			SourceID:     sharedID,
+			SourceID:     "artifact:workspace-4:" + sharedID,
 			Artifact: &api.ArtifactMemoryEvidence{
 				WorkspaceID: "workspace-4",
 				RefID:       sharedID,
@@ -257,7 +257,7 @@ func TestMemorySearchRejectsArtifactWithoutMatchingWorkspaceProvenance(t *testin
 		t.Run(name, func(t *testing.T) {
 			searcher := &fakeSearcher{hits: []api.MemoryHit{{
 				EvidenceKind: api.MemoryEvidenceArtifact,
-				SourceID:     "artifact-1",
+				SourceID:     "artifact:workspace-artifact-guard:artifact-1",
 				Artifact:     evidence,
 				Payload:      "artifact excerpt",
 			}}}
@@ -266,5 +266,22 @@ func TestMemorySearchRejectsArtifactWithoutMatchingWorkspaceProvenance(t *testin
 				t.Fatal("expected malformed or cross-workspace Artifact provenance to be rejected")
 			}
 		})
+	}
+}
+
+func TestMemorySearchRejectsArtifactSourceIDMismatch(t *testing.T) {
+	searcher := &fakeSearcher{hits: []api.MemoryHit{{
+		EvidenceKind: api.MemoryEvidenceArtifact,
+		SourceID:     "artifact:workspace-identity:other-ref",
+		Artifact: &api.ArtifactMemoryEvidence{
+			WorkspaceID: "workspace-identity",
+			RefID:       "actual-ref",
+		},
+		Payload: "artifact excerpt",
+	}}}
+	pack := &Pack{Searcher: searcher, WorkspaceID: "workspace-identity"}
+	if _, err := pack.searchTool().Fn(context.Background(), json.RawMessage(`{"query":"artifact"}`)); err == nil ||
+		!strings.Contains(err.Error(), "does not match provenance") {
+		t.Fatalf("expected mismatched Artifact source identity to fail closed, got %v", err)
 	}
 }
