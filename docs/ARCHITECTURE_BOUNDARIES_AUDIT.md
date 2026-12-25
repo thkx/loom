@@ -355,7 +355,7 @@ A focused review of `kernel/session/control.go`, `kernel/session/loop.go`, and t
 
 ### Decision
 
-Keep targeted Step/child delivery explicitly unsupported until a real routing contract exists; do not silently imply that the current `Target` field routes input. The coordinated Session input protocol should either remove the field before it becomes a relied-upon API or validate/reject non-empty targets until routing is implemented.
+Keep targeted Step/child delivery explicitly unsupported until a real routing contract exists; do not silently imply that the current `Target` field routes input. PR #126 now preserves the field for source compatibility but marks it reserved and rejects every non-empty Target in `Registry.Send` before queue admission or cancellation. This prevents callers from mistaking an ignored target for successful targeted delivery. A regression test verifies rejection leaves both Inbox and Session context unchanged. Actual Step/child routing remains unimplemented.
 
 Treat successful `Send` as process-local queue admission only, not durable acceptance or guaranteed consumption. The unified protocol must define how dequeue and event persistence are ordered, what happens on log failure, whether a failed input is restored/retried or reported as undelivered, and how overflow is surfaced. Do not add an isolated requeue that can duplicate or reorder inputs under concurrent Send/Interrupt/Done; solve it with the same Session lifecycle and event-ordering design as Section 14.
 
@@ -366,4 +366,4 @@ The `SteerOptions` contract defines Step reset and Queue/Steer/Interrupt input a
 
 PR #126 now rejects a request that combines a non-empty Step with either text or Interrupt before looking up or mutating the target Job. Step-only reset remains unchanged; Tier1 text/Interrupt and DAG Step reset continue through their existing separate paths. A regression test covers both mixed combinations.
 
-Implementation: PR #126 commits `5a30181ebd236fc2efd7abb13be6ec9be2467e07` and `2bc6ec5799fe86aaedaebb15fa609abb8ebafc20`. Exact-head Standard CI and Host Runtime acceptance for `2bc6ec5` are required before this guard is considered validated.
+Implementation: PR #126 commits `5a30181ebd236fc2efd7abb13be6ec9be2467e07`, `2bc6ec5799fe86aaedaebb15fa609abb8ebafc20`, `235568111275049f9679570a57d4176613a867cc`, and `f48bb4bc4f27de9b5de3ea7efcbdc18acb643a15`. Exact-head Standard CI and Host Runtime acceptance for the final PR #126 head are required before these guards are considered validated.
