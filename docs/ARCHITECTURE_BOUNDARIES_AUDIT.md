@@ -244,10 +244,10 @@ This is a confirmed semantic boundary, not a demonstrated data race. The current
 
 A follow-up review of `kernel/session/control.go`, `plugins/orchestrate/loop/app.go`, and production CLI composition found a separate lifecycle hazard that is not covered by the Send/Done mutex fix:
 
-- `Registry.Start(parent, id)` unconditionally assigns `jobs[id] = s`. Starting the same ID twice in one Registry silently replaces the first Session. The old caller still holds its original context and Session pointer, but a later `Done(id)` addresses the replacement by ID; it can therefore cancel/remove the wrong Session while leaving the original execution detached from Registry control.
+- The original `Registry.Start(parent, id)` unconditionally assigned `jobs[id] = s`. Starting the same ID twice silently replaced the first Session; a later ID-based `Done(id)` could then cancel/remove the replacement while leaving the original execution detached from Registry control. The implementation status below records the hardening that closes this path.
 - Production CLI composition creates one Registry per App and configures a canonical database-derived `coord.FileLock`. New Job execution, Resume, Worker entry, and child execution acquire that Job lock before creating the Session, so duplicate active execution of the same durable Job is rejected on the normal production path.
-- `App.acquireJobLock` deliberately preserves optional-lock behavior when `JobLock == nil`. Tests and embedders can construct an App without the lock; in that configuration, the Registry's duplicate-ID overwrite remains reachable. The Registry itself does not enforce uniqueness.
-- The lock and Registry are separate protection layers: the JobLock coordinates durable Job execution across App/process entry points; the Registry mutex orders process-local Send/Done operations. Neither makes the Inbox durable.
+- `App.acquireJobLock` deliberately preserves optional-lock behavior when `JobLock == nil`. Tests and embedders can construct an App without the lock; before the hardening below, duplicate-ID replacement was reachable in that configuration.
+- The lock and Registry are separate protection layers: the JobLock coordinates durable Job execution across App/process entry points; the Registry mutex serializes process-local session registration, input delivery, and cleanup. Neither makes the Inbox durable.
 
 ### Decision and implementation status
 
