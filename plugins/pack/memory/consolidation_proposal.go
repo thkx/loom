@@ -147,7 +147,7 @@ func validateConsolidationClaimCoverage(
 		for _, source := range claim.Sources {
 			key := memorySourceIdentity{kind: source.Kind, workspaceID: source.WorkspaceID, id: source.ID}
 			authoritativeSource, ok := authoritative[key]
-			if !ok || authoritativeSource.ObservedAt != source.ObservedAt {
+			if !ok || !authoritativeSource.ObservedAt.Equal(source.ObservedAt) {
 				return fmt.Errorf("claim %q references a source outside the authoritative input union", claim.ID)
 			}
 			if _, duplicate := seenClaimSources[key]; duplicate {
