@@ -103,7 +103,6 @@ func TestValidateConsolidationProposalRejectsProvenanceAndLineageChanges(t *test
 	}
 }
 
-
 func TestValidateConsolidationProposalAcceptsEquivalentClaimSourceTimestamp(t *testing.T) {
 	memories, candidate, policy, proposal := validProposalFixture(t)
 	original := proposal.Claims[0].Sources[0].ObservedAt
