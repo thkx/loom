@@ -270,6 +270,8 @@ func (s *Store) RebuildEventSearchIndex() error {
 // SearchEvents performs workspace-scoped lexical retrieval over redacted projections.
 // Returned payloads are safe-to-search derivatives; callers must not substitute them
 // for raw replay evidence, which remains available through LoadEvents.
+const maxMemorySearchQueryBytes = 4 * 1024
+
 func (s *Store) SearchEvents(ctx context.Context, workspaceID, query string, limit int) ([]EventSearchHit, error) {
 	if ctx == nil {
 		return nil, errors.New("memory search context is required")
@@ -283,6 +285,9 @@ func (s *Store) SearchEvents(ctx context.Context, workspaceID, query string, lim
 	query = strings.TrimSpace(query)
 	if query == "" {
 		return nil, nil
+	}
+	if len(query) > maxMemorySearchQueryBytes {
+		return nil, fmt.Errorf("memory search query exceeds %d bytes", maxMemorySearchQueryBytes)
 	}
 	if limit <= 0 {
 		limit = 10
