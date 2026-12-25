@@ -298,3 +298,16 @@ Consequently, Interrupt reliably acts as an in-process cancellation signal, but 
 ### Decision
 
 Treat this as an audit finding for the coordinated Session input protocol, not as a standalone logging patch. A fix must define how the control request is durably recorded when cancellation is already active, how logging failure affects cancellation (cancellation must not be delayed or lost), and how the event is ordered relative to any in-flight model/tool outcome. The eventual implementation should add tests for Interrupt during a model call, Interrupt during a tool call, and Replay of the resulting event sequence. Until then, describe Interrupt as immediate process-local cancellation, not as a durable user-input event.
+
+## 16. PauseGate is a cooperative primitive, not a wired Job control feature
+
+The current control implementation contains `PauseGate` and `Checkpoint`, and `StartUnique` attaches a gate to each process-local Session context. The Agent calls `Checkpoint` before each ReAct iteration and before tool execution. This gives the primitive cooperative semantics only:
+
+- Pausing cannot preempt a model/provider call or a tool function already in flight; the current operation must return before a later checkpoint can observe the paused gate.
+- A pause that arrives during an operation may therefore allow that operation's response or side effect to complete before the next checkpoint blocks.
+- The current App/CLI/control HTTP surface exposes Steer and Interrupt, but no corresponding Pause/Resume operation that looks up the active Session and changes its Gate. The CLI command switch likewise has no pause/resume command.
+- The current `kernel/session/control_test.go` covers Registry start/send/done races, but does not exercise PauseGate behavior or pause interaction with model/tool calls.
+
+### Decision
+
+Do not describe Loom as currently offering an operational pause/resume control feature. Keep PauseGate as an internal cooperative checkpoint primitive until a concrete product requirement justifies wiring it through App and control surfaces. Any future implementation should define whether pause takes effect before or after the in-flight model/tool operation, how pause state behaves across process restart (currently it is process-local), and how pause/resume races with Session completion. Add tests for pause before a model call, pause during a model call, pause before tool dispatch, and cancellation while paused. This is distinct from durable Job Resume, which reconstructs execution from persisted Job/DAG/SessionEvent state.
