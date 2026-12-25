@@ -114,3 +114,18 @@ func TestHostBootCanOnlyBeCalledOnce(t *testing.T) {
 		t.Fatalf("Shutdown failed: %v", err)
 	}
 }
+
+func TestHostCannotBootAfterShutdown(t *testing.T) {
+	var calls []string
+	host := NewHost()
+	host.Register(&lifecyclePlugin{name: "first", calls: &calls})
+	if err := host.Shutdown(); err != nil {
+		t.Fatalf("Shutdown before Boot failed: %v", err)
+	}
+	if err := host.Boot(); err == nil {
+		t.Fatal("expected Boot after Shutdown to fail")
+	}
+	if len(calls) != 0 {
+		t.Fatalf("plugin lifecycle calls = %v, want none", calls)
+	}
+}
