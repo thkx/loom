@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -710,5 +711,62 @@ func TestMemorySearchAdapterTagsSessionEventEvidence(t *testing.T) {
 	if hits[0].EvidenceKind != api.MemoryEvidenceSessionEvent || hits[0].SourceID != "event-evidence" ||
 		hits[0].EventID != "event-evidence" || hits[0].Artifact != nil {
 		t.Fatalf("unexpected typed evidence contract: %+v", hits[0])
+	}
+}
+
+func TestSearchEventsRejectsNilAndCanceledContexts(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "memory-search-context.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	if _, err := store.SearchEvents(nil, "workspace-context", "searchable", 5); err == nil || !strings.Contains(err.Error(), "context is required") {
+		t.Fatalf("expected nil context rejection, got %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := store.SearchEvents(ctx, "workspace-context", "searchable", 5); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected canceled context propagation, got %v", err)
+	}
+}
+
+func TestSearchEventsShortQueryBreaksEqualTimestampTiesDeterministically(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "memory-short-query-ties.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	const workspace = "short-query-ties-workspace"
+	const jobID = "short-query-ties-job"
+	if err := store.JobStart(jobID, "short query tie fixtures", workspace, "/work/short-query-ties"); err != nil {
+		t.Fatalf("create job: %v", err)
+	}
+	for i, id := range []string{"short-tie-c", "short-tie-a", "short-tie-b"} {
+		if err := store.AppendEvent(eventlog.Row{
+			ID: id, SessionID: jobID + ":step", Seq: i + 1,
+			Kind: "tool_call", Time: time.Unix(700, 0),
+			Payload: `{"text":"xy short-query matching evidence"}`,
+		}); err != nil {
+			t.Fatalf("append event %s: %v", id, err)
+		}
+	}
+
+	want := []string{"short-tie-a", "short-tie-b", "short-tie-c"}
+	for attempt := 0; attempt < 5; attempt++ {
+		hits, err := store.SearchEvents(context.Background(), workspace, "xy", 10)
+		if err != nil {
+			t.Fatalf("search short query attempt %d: %v", attempt, err)
+		}
+		if len(hits) != len(want) {
+			t.Fatalf("expected %d short-query hits, got %d: %+v", len(want), len(hits), hits)
+		}
+		for i, id := range want {
+			if hits[i].Event.ID != id {
+				t.Fatalf("attempt %d rank %d: got %q, want %q", attempt, i, hits[i].Event.ID, id)
+			}
+		}
 	}
 }
