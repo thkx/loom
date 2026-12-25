@@ -131,7 +131,6 @@ func TestRegistryStartUniqueRejectsEmptyID(t *testing.T) {
 	}
 }
 
-
 func TestRegistrySendRejectsUnknownInputModes(t *testing.T) {
 	for _, mode := range []InputMode{-1, 3, 99} {
 		r := NewRegistry()
