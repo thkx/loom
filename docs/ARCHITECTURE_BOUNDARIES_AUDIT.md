@@ -343,3 +343,18 @@ Therefore a Queue/Steer input arriving during the last regular model/tool iterat
 ### Decision
 
 Do not add a one-off Inbox poll to the final-summary path. It must be handled by the same coordinated post-call arbitration and Session closing protocol described in Section 14, including the durable treatment of any unexecuted tool calls and the final-answer-versus-late-input ordering. Until that protocol exists, document the final summary as a bounded progress response that may leave late Queue/Steer input unconsumed.
+
+
+
+## 19. Session input target is reserved, and Inbox admission is not durable delivery
+
+A focused review of `kernel/session/control.go`, `kernel/session/loop.go`, and the current `App.Steer` path found two related boundaries:
+
+- `session.Input` exposes a `Target` field whose comment describes optional delivery to one Step or child Agent. The current `App.Steer` API does not populate it, and `Agent.RunHistory` does not inspect it: Queue/Steer inputs are appended to the current Agent's conversation without target filtering. A non-empty Target passed directly to `Registry.Send` is therefore not a targeted delivery contract and must not be presented as one.
+- `Registry.Send` returning nil means only that the in-memory bounded Inbox accepted the input (and, when full, may have evicted its oldest pending item). `Agent.RunHistory` removes an input with `Poll` before it appends the corresponding `user_input` event. If that event append fails, the Agent returns an error; the polled input is no longer in the Inbox, and no durable event proves it was delivered. The in-memory conversation append and steer hook happen before the logging error is returned, but the model call is not started after that error.
+
+### Decision
+
+Keep targeted Step/child delivery explicitly unsupported until a real routing contract exists; do not silently imply that the current `Target` field routes input. The coordinated Session input protocol should either remove the field before it becomes a relied-upon API or validate/reject non-empty targets until routing is implemented.
+
+Treat successful `Send` as process-local queue admission only, not durable acceptance or guaranteed consumption. The unified protocol must define how dequeue and event persistence are ordered, what happens on log failure, whether a failed input is restored/retried or reported as undelivered, and how overflow is surfaced. Do not add an isolated requeue that can duplicate or reorder inputs under concurrent Send/Interrupt/Done; solve it with the same Session lifecycle and event-ordering design as Section 14.
