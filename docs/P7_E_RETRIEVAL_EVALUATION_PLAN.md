@@ -1,6 +1,6 @@
 # P7-E — labelled retrieval evaluation and ranking calibration
 
-**Status:** ACTIVE — E1 CLOSED; E2 ACTIVE. E1 exact-head validation passed. E2 synthetic SQLite-to-evaluator integration passed exact-head Standard CI and both real host runtimes; a local labelled corpus and measured baseline remain outstanding. No production ranking change is authorized by this plan alone.
+**Status:** ACTIVE — E1 CLOSED; E2 synthetic integration implementation complete; local labelled corpus and measured baseline remain an external acceptance dependency. E3/E4 have not started. No production ranking change is authorized by this plan alone.
 
 ## Objective
 
