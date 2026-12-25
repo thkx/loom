@@ -771,7 +771,6 @@ func TestSearchEventsShortQueryBreaksEqualTimestampTiesDeterministically(t *test
 	}
 }
 
-
 func TestSearchEventsRejectsOversizedQuery(t *testing.T) {
 	store, err := Open(filepath.Join(t.TempDir(), "memory-search-query-limit.db"))
 	if err != nil {
