@@ -121,10 +121,22 @@ func (f *Loop) Run(ctx context.Context, task string) (string, []Round, error) {
 			}
 			return best.Output, rounds, fmt.Errorf("第 %d 轮生成失败: %w", n, err)
 		}
+		// A generator may return a response after cancellation (for example, a
+		// provider callback that does not honor its context). Never start verification
+		// or accept that response as a completed refine round.
+		if err := ctx.Err(); err != nil {
+			return best.Output, rounds, err
+		}
 
 		v, verr := f.Verifier.Verify(ctx, task, out)
 		if verr != nil && errors.Is(verr, context.Canceled) {
 			return best.Output, rounds, verr
+		}
+		// Verifiers are caller-supplied and may also ignore cancellation while
+		// returning a plausible verdict. Cancellation wins over scoring, callbacks,
+		// retry-history mutation, and successful approval.
+		if err := ctx.Err(); err != nil {
+			return best.Output, rounds, err
 		}
 		r := Round{N: n, Output: out, Verdict: v, Model: usedModel}
 		rounds = append(rounds, r)
