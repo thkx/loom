@@ -237,3 +237,25 @@ The current memory tool is an on-demand tool call, not an automatic prompt-conte
 The Session control registry (`kernel/session.Registry`) is process-local: active sessions, cancellation functions, pause gates, and inboxes live in memory. The append-only SessionLog separately persists event history; `eventlog.Replay` reconstructs message history and fails closed for unresolved tool attempts. These are complementary but not equivalent capabilities: durable event replay does not by itself persist a complete session lifecycle record (created/paused/resumed/ended state), nor does the in-memory Registry survive process restart. Treat durable lifecycle management and restart reattachment as explicit post-P7 architecture-review questions; do not infer them from event append/load/replay alone.
 
 The current evidence path is therefore bounded and explicit: Agent tool selection invokes workspace-scoped lexical retrieval; it is not implicit memory injection. Adjacent context expansion uses the hit's session identity and authoritative log read. Keep this behavior unchanged during P7-E; any future automatic Working Context assembly or DerivedMemory retrieval must separately define eligibility, governance filtering, source erasure handling, and evaluation coverage.
+
+
+### Job / DAG / Session recovery call-chain review
+
+The ordinary DAG resume path is explicitly layered:
+
+1. The caller acquires the canonical per-Job execution lock and authorizes the Job's Workspace.
+2. `App.Resume` invokes `RecoverJob` for that one Job; recovery changes interrupted live Job state and running Steps in one transaction, and marks in-flight delegation verifications unknown.
+3. The persisted DAG plan and Step rows are validated and loaded.
+4. `dag.Executor.runOne` reads the generation-specific SessionEvent history. A complete final answer is committed as the Step output without another Agent call; partial history is replayed into `RunHistory`; malformed history or unresolved tool attempts fail closed.
+5. Step transitions are generation-fenced and persisted; an unknown external tool outcome blocks ordinary replanning until explicit reconciliation.
+
+This is stronger than simply resetting running Steps to pending: the SessionEvent replay layer prevents a Step reset from automatically repeating a tool call whose external outcome is uncertain. Generation-specific session IDs also prevent a Steer/replan generation from inheriting an older generation's final answer or event history.
+
+Important scope boundaries remain:
+- The legacy database-wide `Recover()` API is explicitly deprecated and documented as unsafe when another Loom process may be executing Jobs. The supported path is per-Job recovery after acquiring the canonical execution lock.
+- `dag.Executor.EventLog` is optional at the generic DAG layer. In the application path, an Agent that declares tools is refused construction when the durable event log is unavailable; however, a tool-free Agent can still run without replay history. This distinction should remain explicit in deployment validation.
+- Reviewed/refine Agent execution is intentionally excluded from the ordinary Session Replay integration because its generator-verifier loop has a different state machine. Its crash/resume semantics require a separate review; do not assume ordinary DAG Session Replay covers it.
+- Session replay protects known tool-attempt uncertainty; it does not make arbitrary external systems transactional or provide exactly-once side effects. A started call without a durable completed result remains unknown and requires reconciliation.
+- Job recovery and Session replay reconstruct execution progress, not a durable user-facing Session lifecycle state machine or process-independent live Inbox/PauseGate.
+
+No production behavior or ranking was changed by this review. The remaining items are explicit post-P7 architecture review boundaries, not reasons to expand P7-E's retrieval implementation.
