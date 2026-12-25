@@ -55,6 +55,16 @@ func TestReplayEmptyLogReturnsEmptyIncompleteResult(t *testing.T) {
 	}
 }
 
+func TestReplayRejectsUnknownUserInputMode(t *testing.T) {
+	events := []api.SessionEvent{{
+		Seq: 0, Kind: api.EventUserInput,
+		Payload: mustJSON(t, map[string]string{"text": "do work", "mode": "future-mode"}),
+	}}
+	if _, err := Replay(events); err == nil || !strings.Contains(err.Error(), "unsupported mode") {
+		t.Fatalf("Replay unknown user input mode error = %v, want unsupported mode", err)
+	}
+}
+
 func TestReplayIgnoresModelResponseRejectedByCancellation(t *testing.T) {
 	accepted := false
 	events := []api.SessionEvent{
