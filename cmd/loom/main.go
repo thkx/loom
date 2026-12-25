@@ -673,6 +673,11 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 	if err := host.Boot(); err != nil {
 		fatal(err)
 	}
+	defer func() {
+		if err := host.Shutdown(); err != nil {
+			fmt.Fprintf(os.Stderr, "plugin shutdown: %v\n", err)
+		}
+	}()
 
 	classifier := &intent.Classifier{Rules: intent.DefaultRules(), FallbackCall: r.Do, FallbackRoute: "default"}
 	pl := &planner.Planner{Call: r.Do, Route: "plan", Agents: host.Slots.Names(api.SlotAgentDef)}
