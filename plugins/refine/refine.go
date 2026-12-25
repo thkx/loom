@@ -214,11 +214,19 @@ func (l LLMVerifier) Verify(ctx context.Context, task, output string) (Verdict, 
 		if err != nil {
 			return Verdict{}, err
 		}
+		// Do not log/parse a late response or issue the JSON-repair retry after
+		// cancellation. The caller may have returned normally despite ctx being done.
+		if err := ctx.Err(); err != nil {
+			return Verdict{}, err
+		}
 		if resp == nil {
 			return Verdict{}, fmt.Errorf("refine: verifier model call returned an empty response")
 		}
 		if err := l.Log.LogModelCall(ctx, req, *resp); err != nil {
 			return Verdict{}, fmt.Errorf("refine: log verifier model call: %w", err)
+		}
+		if err := ctx.Err(); err != nil {
+			return Verdict{}, err
 		}
 		v, perr := ParseVerdict(resp.Content)
 		if perr == nil {
