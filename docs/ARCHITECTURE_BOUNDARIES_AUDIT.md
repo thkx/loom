@@ -254,9 +254,9 @@ A follow-up review of `kernel/session/control.go`, `plugins/orchestrate/loop/app
 This was a real API hardening gap and has now been addressed on PR #126:
 
 - Added `Registry.StartUnique(parent, id)`, which validates the ID and atomically rejects an already-active ID with `ErrAlreadyExists`; it never returns or shares the existing Session.
-- Migrated the production delegated-child and parent-resume paths to `StartUnique` and identity-bound `DoneSession(sess)`.
+- Migrated all five production Session creation paths—fresh single-Agent Job, fresh DAG Job, DAG Resume, delegated Child Job, and Parent Resume—to `StartUnique` and identity-bound `DoneSession(sess)`.
 - Added `DoneSession`, which cancels the supplied Session but removes the registry entry only when that exact Session pointer is still current. A stale deferred cleanup therefore cannot unregister a newer Session reusing the same ID.
 - Retained the old two-result `Start` signature for source compatibility, marked it deprecated, and made duplicate use fail loudly with a panic rather than silently replacing the active Session. New code must use `StartUnique`.
 - Added tests for duplicate rejection without replacement, concurrent duplicate starts, empty IDs, and stale cleanup after an ID is reused.
 
-The canonical CLI path remains protected by the database-derived JobLock. The Registry uniqueness check is an independent process-local defense, so custom App composition with a nil JobLock now also rejects duplicate active Session IDs at registration. This does not make the Inbox durable and does not replace JobLock coordination across processes. Exact-head CI/host validation for the implementation is tracked separately; do not mark it accepted until the applicable runs pass.
+The canonical CLI path remains protected by the database-derived JobLock. The Registry uniqueness check is an independent process-local defense, so custom App composition with a nil JobLock now also rejects duplicate active Session IDs at registration. This does not make the Inbox durable and does not replace JobLock coordination across processes. The latest implementation head is PR #126 commit `69b1989867e0b72cb0e4ebf0aeced21ae829d15e`; its exact-head Standard CI and Host Runtime acceptance are pending. Do not mark this change accepted until both applicable runs pass.
