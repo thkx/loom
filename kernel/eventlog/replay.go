@@ -76,6 +76,13 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			if err := json.Unmarshal(ev.Payload, &p); err != nil {
 				return ReplayResult{}, err
 			}
+			switch p.Mode {
+			case "", "queue", "steer", "interrupt":
+				// Empty mode is retained for compatibility with legacy user_input events.
+				// Interrupt still has no distinct replay semantics; see the architecture audit.
+			default:
+				return ReplayResult{}, fmt.Errorf("user_input at seq %d has unsupported mode %q", ev.Seq, p.Mode)
+			}
 			// user_input 事件只会在没有待定工具轮次时出现（Steer/Queue 发生在
 			// RunHistory 每一步开始时检查 Inbox 的时机，不会插在"模型调用"和
 			// "工具调用"之间），如果真的出现这种情况说明日志本身有问题，但不在这里
