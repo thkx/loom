@@ -376,3 +376,11 @@ func TestLogUserInputAcceptsAllDefinedModes(t *testing.T) {
 		})
 	}
 }
+
+
+func TestNilLoggerIgnoresUnknownUserInputMode(t *testing.T) {
+	var l *Logger
+	if err := l.LogUserInput(context.Background(), "hello", "future-mode"); err != nil {
+		t.Fatalf("nil Logger must remain a no-op, got %v", err)
+	}
+}
