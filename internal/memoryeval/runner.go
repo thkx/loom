@@ -68,6 +68,9 @@ func EvaluateDataset(
 		if err != nil {
 			return DatasetResult{}, fmt.Errorf("retrieve query %q: %w", query.QueryID, err)
 		}
+		if len(evidence) > limit {
+			return DatasetResult{}, fmt.Errorf("query %q returned %d results, exceeding requested limit %d", query.QueryID, len(evidence), limit)
+		}
 		// Do not trust the workspace label supplied by the retriever adapter.
 		// Resolve every returned identity against the same authoritative local
 		// corpus used for the ground-truth labels before scoring it.
