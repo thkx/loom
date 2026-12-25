@@ -1,6 +1,6 @@
 # P7-E — labelled retrieval evaluation and ranking calibration
 
-**Status:** ACTIVE — E1 evaluator implementation complete; exact-head CI/host validation pending. No production ranking change is authorized by this plan alone.
+**Status:** ACTIVE — E1 CLOSED; E2 ACTIVE. Exact-head E1 Standard CI and both real host runtimes passed. E2 currently has a synthetic SQLite-to-evaluator integration test; a local labelled corpus and measured baseline remain outstanding. No production ranking change is authorized by this plan alone.
 
 ## Objective
 
@@ -76,7 +76,8 @@ Do not let source count, repeated paraphrases, model confidence, or recency alon
 - Add synthetic evaluator tests only; no private data in CI.
 
 ### P7-E2 — baseline measurement
-- Run current lexical retrieval against the locally approved labelled set.
+- [x] Add a synthetic integration test wiring SQLite `SearchEvents` into `memoryeval.EvaluateDataset`, with authoritative workspace lookup for labels and returned evidence.
+- [ ] Run current lexical retrieval against the locally approved labelled set.
 - Record aggregate and category-level metrics plus categorized misses.
 - Separate query-construction misses, capture gaps, redaction gaps, and true ranking misses.
 - Do not change production ranking during baseline collection.
@@ -108,3 +109,12 @@ P7-E can close when:
 3. retrieval misses are categorized into capture, query, redaction, ranking, and lifecycle causes;
 4. any proposed ranking change has an ablation report and held-out evidence, or the documented decision is to retain the current BM25 baseline;
 5. workspace isolation, source traceability, and lifecycle/governance invariants remain hard failures throughout.
+
+
+## Status update — 2026-12-25
+
+P7-E1 is CLOSED for its agreed implementation and automation scope. Code head `c95bb667c64368f41667f6073e6d230397092b49` passed Standard CI run `51701464617` (Go formatting, Vet, race tests, command builds, Chromium E2E, merge-tree audit, and six cross-builds) and Host Runtime run `51701464613` (real Linux Bubblewrap and macOS Seatbelt). PR #112 documentation head `90c6e1adc8407e4bfc096956ef84b6cbbe3e72b2` passed CI run `51701385909`.
+
+P7-E2 is ACTIVE. A synthetic integration test now connects the production SQLite `SearchEvents` retriever to `memoryeval.EvaluateDataset`, and resolves both labels and returned event identities against the authoritative workspace relation. It deliberately keeps the evaluator independent of SQLite and adds no production ranking behavior. The test is committed on PR #126 as `9809f0cf99f76524d29a4d9ec9686d166f2eb14d`; exact-head CI/Host Runtime validation is still required. This synthetic fixture is contract/integration coverage only, not a retrieval-quality measurement.
+
+No user-approved local labelled corpus is available in the repository or hosted CI. Therefore no real Precision/Recall/MRR baseline is claimed. The next E2 acceptance step is to validate the new integration test, then run the same callback runner against a local-only labelled dataset and publish only aggregate-safe metrics plus miss categories. Keep the corpus and source-ID mapping outside Git and CI. PR #126/#112 remain Draft/Open/unmerged; `main` is unchanged.
