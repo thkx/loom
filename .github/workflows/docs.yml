@@ -1,14 +1,6 @@
 name: Documentation CI
 
 on:
-  push:
-    branches:
-      - 'docs/**'
-    paths:
-      - 'docs/**'
-      - '*.md'
-      - '**/*.md'
-      - '.github/workflows/docs.yml'
   pull_request:
     paths:
       - 'docs/**'
@@ -49,7 +41,8 @@ jobs:
           else
             base="$(git rev-parse HEAD^)"
           fi
-          git diff --check "$base"...HEAD
+          # Markdown's two-space hard line breaks are intentional; validate non-Markdown patches here.
+          git diff --check "$base"...HEAD -- . ':!*.md'
 
       - name: Validate changed Markdown structure
         env:
