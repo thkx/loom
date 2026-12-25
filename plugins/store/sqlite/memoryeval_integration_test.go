@@ -25,7 +25,7 @@ func TestSearchEventsMemoryEvalIntegration(t *testing.T) {
 		job, workspace, eventID, payload string
 	}{
 		{"job-relevant", "workspace-a", "event-relevant", `{"text":"PostgreSQL connection pool saturation caused request queueing under concurrent load"}`},
-		{"job-negative", "workspace-a", "event-negative", `{"text":"PostgreSQL connection pool configuration and default limits"}`},
+		{"job-negative", "workspace-a", "event-negative", `{"text":"PostgreSQL connection pool saturation is not the issue; configuration and default limits were reviewed"}`},
 		{"job-other", "workspace-b", "event-other-workspace", `{"text":"PostgreSQL connection pool saturation in another project"}`},
 	}
 	for i, fixture := range fixtures {
