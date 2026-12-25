@@ -46,7 +46,6 @@ func TestRegistrySendRacesSafelyWithDone(t *testing.T) {
 	}
 }
 
-
 func TestRegistryStartUniqueRejectsDuplicateWithoutReplacingSession(t *testing.T) {
 	r := NewRegistry()
 	_, first, err := r.StartUnique(context.Background(), "job")
