@@ -300,7 +300,6 @@ func TestMemorySearchRejectsSessionEventSourceIDMismatch(t *testing.T) {
 	}
 }
 
-
 func TestMemorySearchRejectsMismatchedSessionOwnership(t *testing.T) {
 	for name, test := range map[string]struct {
 		hit    api.MemoryHit
