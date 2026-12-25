@@ -410,3 +410,22 @@ func TestLoopRunRejectsVerdictReturnedAfterCancellation(t *testing.T) {
 		t.Fatalf("canceled verdict was accepted: out=%q rounds=%d verifier_calls=%d", out, len(rounds), verifier.calls)
 	}
 }
+
+
+func TestLLMVerifierDoesNotRetryLateResponseAfterCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	calls := 0
+	caller := func(context.Context, api.Request) (*api.Response, error) {
+		calls++
+		cancel()
+		return &api.Response{Content: "not json"}, nil
+	}
+	verifier := LLMVerifier{Caller: caller, Criteria: "check it"}
+	if _, err := verifier.Verify(ctx, "task", "output"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Verify() error = %v, want context.Canceled", err)
+	}
+	if calls != 1 {
+		t.Fatalf("provider calls = %d, want 1; canceled verifier must not issue JSON-repair retry", calls)
+	}
+}
