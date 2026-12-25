@@ -456,3 +456,94 @@ func TestConsolidationDuplicateSourceTimestampCannotBypassAuthorityCheck(t *test
 		t.Fatalf("duplicate source with forged timestamp must be rejected, got %v", err)
 	}
 }
+
+
+func TestGovernanceConflictEpisodesPersistResolveAndReopenInAppendOrder(t *testing.T) {
+	store := openArtifactTestStore(t)
+	defer store.Close()
+	ctx := context.Background()
+	now := time.Now().UTC()
+	workspaceID := "workspace-conflict-episodes"
+	saveGovernanceFixture(t, store, workspaceID, "job-conflict-left", "memory-conflict-left", now)
+	saveGovernanceFixture(t, store, workspaceID, "job-conflict-right", "memory-conflict-right", now.Add(time.Second))
+
+	open := memory.GovernanceEvent{
+		ID: "conflict-open-1", WorkspaceID: workspaceID, Kind: memory.GovernanceConflictOpened,
+		Actor: "local-operator", At: now.Add(3 * time.Minute), Reason: "contradictory evidence requires review",
+		TargetMemoryID: "memory-conflict-left", RelatedMemoryID: "memory-conflict-right",
+		ConflictID: "conflict-episode-1",
+	}
+	if err := store.AppendGovernanceEvent(ctx, open); err != nil {
+		t.Fatalf("append conflict opening: %v", err)
+	}
+	state, err := store.LoadGovernanceState(ctx, workspaceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	episode, ok := state.Conflicts["conflict-episode-1"]
+	if !ok || episode.Resolved || episode.TargetMemoryID != open.TargetMemoryID ||
+		episode.RelatedMemoryID != open.RelatedMemoryID {
+		t.Fatalf("opened conflict episode not preserved: %+v", state.Conflicts)
+	}
+	if state.ConsolidationBlockReason(open.TargetMemoryID) == "" ||
+		state.ConsolidationBlockReason(open.RelatedMemoryID) == "" {
+		t.Fatal("both conflict participants must block consolidation while unresolved")
+	}
+
+	// A reopened episode must link to an already resolved prior episode.
+	invalidReopen := memory.GovernanceEvent{
+		ID: "conflict-reopen-too-early", WorkspaceID: workspaceID, Kind: memory.GovernanceConflictReopened,
+		Actor: "local-operator", At: now.Add(4 * time.Minute), Reason: "premature reopen",
+		ConflictID: "conflict-episode-invalid", PriorConflictID: "conflict-episode-1",
+	}
+	if err := store.AppendGovernanceEvent(ctx, invalidReopen); err == nil {
+		t.Fatal("unresolved conflict episode must not be reopened")
+	}
+
+	resolve := memory.GovernanceEvent{
+		ID: "conflict-resolve-1", WorkspaceID: workspaceID, Kind: memory.GovernanceConflictResolved,
+		Actor: "local-operator", At: now.Add(5 * time.Minute), Reason: "review established a qualified interpretation",
+		ConflictID: "conflict-episode-1", Disposition: memory.GovernanceConflictQualified,
+	}
+	if err := store.AppendGovernanceEvent(ctx, resolve); err != nil {
+		t.Fatalf("resolve conflict episode: %v", err)
+	}
+	reopen := memory.GovernanceEvent{
+		ID: "conflict-reopen-1", WorkspaceID: workspaceID, Kind: memory.GovernanceConflictReopened,
+		Actor: "local-operator", At: now.Add(2 * time.Minute), Reason: "new evidence reopened the dispute",
+		ConflictID: "conflict-episode-2", PriorConflictID: "conflict-episode-1",
+	}
+	if err := store.AppendGovernanceEvent(ctx, reopen); err != nil {
+		t.Fatalf("reopen resolved conflict episode: %v", err)
+	}
+	state, err = store.LoadGovernanceState(ctx, workspaceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prior := state.Conflicts["conflict-episode-1"]
+	current := state.Conflicts["conflict-episode-2"]
+	if !prior.Resolved || prior.Disposition != memory.GovernanceConflictQualified {
+		t.Fatalf("prior conflict resolution was not preserved: %+v", prior)
+	}
+	if current.Resolved || current.PriorConflictID != prior.ID ||
+		current.TargetMemoryID != prior.TargetMemoryID || current.RelatedMemoryID != prior.RelatedMemoryID {
+		t.Fatalf("reopened conflict did not preserve exact prior pair and lineage: %+v", current)
+	}
+	if state.ConsolidationBlockReason(open.TargetMemoryID) == "" ||
+		state.ConsolidationBlockReason(open.RelatedMemoryID) == "" {
+		t.Fatal("reopened conflict must block both participants again")
+	}
+	events, err := store.LoadGovernanceEvents(ctx, workspaceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantOrder := []string{"conflict-open-1", "conflict-resolve-1", "conflict-reopen-1"}
+	if len(events) != len(wantOrder) {
+		t.Fatalf("governance event count = %d, want %d", len(events), len(wantOrder))
+	}
+	for i, want := range wantOrder {
+		if events[i].ID != want {
+			t.Fatalf("governance append order[%d] = %q, want %q", i, events[i].ID, want)
+		}
+	}
+}
