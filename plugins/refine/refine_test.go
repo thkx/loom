@@ -427,3 +427,38 @@ func TestLLMVerifierDoesNotRetryLateResponseAfterCancellation(t *testing.T) {
 		t.Fatalf("provider calls = %d, want 1; canceled verifier must not issue JSON-repair retry", calls)
 	}
 }
+
+
+func TestLoopRunPropagatesVerifierDeadlineExceeded(t *testing.T) {
+	verifier := &scriptedVerifier{
+		verdicts: []Verdict{{Approved: false, Score: 10}},
+		errs:     []error{context.DeadlineExceeded},
+	}
+	loop := &Loop{Params: Params{MaxRounds: 3, PassScore: 80}, Generator: newGeneratorAgent([]string{"draft 1", "draft 2"}),
+		Verifier: verifier}
+
+	_, rounds, err := loop.Run(context.Background(), "task")
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Run() error = %v, want context.DeadlineExceeded", err)
+	}
+	if len(rounds) != 0 || verifier.calls != 1 {
+		t.Fatalf("deadline failure was treated as a review verdict: rounds=%d verifier_calls=%d", len(rounds), verifier.calls)
+	}
+}
+
+func TestLoopRunPropagatesGeneratorDeadlineExceeded(t *testing.T) {
+	gen := newGeneratorAgent([]string{"unused"})
+	gen.Call = func(context.Context, api.Request) (*api.Response, error) {
+		return nil, context.DeadlineExceeded
+	}
+	verifier := &scriptedVerifier{verdicts: []Verdict{{Approved: true, Score: 100}}}
+	loop := &Loop{Params: Params{MaxRounds: 2, PassScore: 80}, Generator: gen, Verifier: verifier}
+
+	_, rounds, err := loop.Run(context.Background(), "task")
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Run() error = %v, want context.DeadlineExceeded", err)
+	}
+	if len(rounds) != 0 || verifier.calls != 0 {
+		t.Fatalf("generator deadline failure advanced the loop: rounds=%d verifier_calls=%d", len(rounds), verifier.calls)
+	}
+}
