@@ -265,3 +265,10 @@ No production behavior or ranking was changed by this review. The remaining item
 The E2 synthetic SQLite-to-evaluator integration is present in PR #126 cumulative code head `9ee4d75e9a6ee5225c90753863cecfe5419fd3dd`. Exact-head Standard CI run `51788353789` passed. The exact-head Executor Host Runtime retry `51788353762` passed both real Linux Bubblewrap and macOS Seatbelt jobs; the first macOS attempt was cancelled and was rerun successfully. The current PR #112 plan/documentation update at `50a07318cc2024735393896f1ef49e01bbd87be7` passed Documentation CI run `51790953599`.
 
 This closes the automated synthetic-integration verification only. It does not provide a real-corpus retrieval-quality baseline. E2's local labelled corpus, snapshot manifest, and miss categorization remain outstanding external acceptance work; E3 ranking experiments and E4 calibration remain not started. Production retrieval/ranking is unchanged.
+
+
+## Local alias adapter contract — 2026-12-25
+
+The JSONL dataset uses synthetic workspace and event aliases. Those aliases are evaluator identities, not necessarily identifiers stored in a local Loom database. A local SQLite adapter must translate the query's workspace alias to the approved local workspace ID before calling `Store.SearchEvents`, then translate each returned source Event ID back to its dataset alias before returning `memoryeval.Evidence`. The authoritative lookup supplied to `EvaluateDataset` must resolve each dataset event alias to the corresponding local source event and return that source event's authoritative workspace under the dataset's workspace-alias namespace. The mapping remains in a separate local-only file.
+
+Never pass a synthetic alias directly to the production store and assume it identifies a real row. Never return raw source IDs or workspace IDs in an exported evaluator report. The checked-in SQLite integration fixture uses self-contained synthetic database rows and therefore does not implement or validate the private-corpus alias mapping adapter. Validate that adapter only against a user-approved local corpus; do not add private mappings to tests, CI, or this repository.
