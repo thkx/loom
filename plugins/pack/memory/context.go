@@ -70,6 +70,10 @@ func (p *Pack) buildResponse(ctx context.Context, query string, hits []api.Memor
 		}
 		switch kind {
 		case api.MemoryEvidenceSessionEvent:
+			if hit.SourceID != "" && hit.EventID != "" && hit.SourceID != hit.EventID {
+				return memoryResponse{}, fmt.Errorf("session event source identity %q does not match event ID %q",
+					hit.SourceID, hit.EventID)
+			}
 		case api.MemoryEvidenceArtifact:
 			if hit.Artifact == nil || strings.TrimSpace(hit.Artifact.WorkspaceID) == "" ||
 				strings.TrimSpace(hit.Artifact.RefID) == "" {
