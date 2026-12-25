@@ -117,3 +117,11 @@ func TestDecodeJSONLRejectsUnknownFieldsAndDuplicateQueryIDs(t *testing.T) {
 		t.Fatal("expected duplicate query ID rejection")
 	}
 }
+
+func TestDecodeJSONLRejectsInvalidUTF8(t *testing.T) {
+	input := append([]byte(`{"query_id":"q","workspace_id":"ws","query":"`), 0xff)
+	input = append(input, []byte(`","relevant_event_ids":["e"],"category":"literal","split":"evaluation"}`)...)
+	if _, err := DecodeJSONL(strings.NewReader(string(input))); err == nil {
+		t.Fatal("expected invalid UTF-8 rejection")
+	}
+}
