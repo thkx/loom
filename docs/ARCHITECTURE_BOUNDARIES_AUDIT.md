@@ -261,3 +261,25 @@ This was a real API hardening gap and has now been addressed on PR #126:
 - Added tests for duplicate rejection without replacement, concurrent duplicate starts, empty IDs, and stale cleanup after an ID is reused.
 
 The canonical CLI path remains protected by the database-derived JobLock. The Registry uniqueness check is an independent process-local defense, so custom App composition with a nil JobLock now also rejects duplicate active Session IDs at registration. This does not make the Inbox durable and does not replace JobLock coordination across processes. The latest implementation head is PR #126 commit `9fb387eb4f1f72a2524ce96a09173e4a3081f9db`; its exact-head Standard CI and Host Runtime acceptance are pending. Do not mark this change accepted until both applicable runs pass.
+
+## 14. Inbox acceptance, completion, and replay arbitration boundary
+
+A follow-up review of `kernel/session/control.go`, `kernel/session/loop.go`, and `kernel/eventlog/replay.go` confirms three related semantics that must be treated as one lifecycle contract:
+
+- The process-local Inbox is bounded to 16 entries. When full, `Registry.Send` drops the oldest queued input and accepts the newest one. The caller receives no indication that an earlier queued input was evicted; a nil return means only that this particular input entered the in-memory queue.
+- `Agent.RunHistory` polls at the beginning of each ReAct iteration. After a model call returns, it checks cancellation and records whether the response was accepted, but it does not arbitrate newly queued Steer/Queue inputs before accepting a final answer or dispatching the response's tool calls. A Steer/Queue arriving during the model call therefore does not affect that response; if it is final, the input may remain unconsumed.
+- The current Send/Done mutex ordering does not by itself close the execution-completion race. An Agent can decide to return, then a concurrent Send can enqueue successfully before the caller's deferred `DoneSession` obtains the Registry mutex. That input is accepted into a Session whose Agent has already stopped and will never poll it. The current registry has no explicit closing/accepting state.
+
+Replay imposes an additional constraint on any future post-call arbitration: `eventlog.Replay` rejects a `user_input` event that appears while a model tool round is unfinished. If a newly arrived Steer/Queue input wins arbitration after a model response containing tool calls, Loom must durably represent every call that was not dispatched as not-executed before appending the new user input. Otherwise the replay history is ambiguous and must fail closed. Already-started tool calls remain subject to the existing unknown-outcome reconciliation rule; they must not be relabelled not-executed merely because a new input arrived.
+
+### Decision
+
+Do not patch this by adding an isolated extra `Poll`. A correct stronger contract needs one coordinated design covering:
+
+1. an explicit Session accepting/closing transition serialized with `Send`;
+2. a documented overflow policy, including whether eviction is acceptable or must return a visible overflow result;
+3. a post-model-call arbitration point before final-answer acceptance and before tool dispatch;
+4. durable not-executed outcomes for tool calls skipped by arbitration, compatible with Replay's pending-round rules;
+5. a clear rule for final-answer-versus-late-input ordering and for whether a successful Send guarantees consumption, durable recording, or merely queue admission.
+
+Until that design is implemented, retain the current bounded next-iteration behavior and describe its limits accurately. This is a post-P7 architecture review item; it does not change P7-E retrieval scope, does not imply durable Inbox delivery, and does not authorize exactly-once claims.
