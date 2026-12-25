@@ -15,6 +15,7 @@ var (
 	ErrNotFound       = errors.New("not found")
 	ErrAlreadyExists  = errors.New("session already exists")
 	ErrInvalidID      = errors.New("session ID is required")
+	ErrInvalidInputMode = errors.New("invalid session input mode")
 	ErrCanceledByUser = errors.New("canceled by user")
 	ErrInterrupted    = errors.New("interrupted by user")
 )
@@ -204,6 +205,9 @@ func (r *Registry) Get(id string) (*Session, error) {
 
 // Send 把一条输入投递到会话的 Inbox；Interrupt 会额外取消当前上下文。
 func (r *Registry) Send(id string, in Input) error {
+	if in.Mode != Queue && in.Mode != Steer && in.Mode != Interrupt {
+		return fmt.Errorf("%w: %d", ErrInvalidInputMode, in.Mode)
+	}
 	// Keep lookup, enqueue, and interrupt cancellation atomic with Done. Otherwise
 	// Send can retain a stale Session pointer, enqueue after Done has unregistered
 	// it, and incorrectly report that the input was accepted.
