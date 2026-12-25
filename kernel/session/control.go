@@ -159,9 +159,14 @@ func (r *Registry) Get(id string) (*Session, error) {
 
 // Send 把一条输入投递到会话的 Inbox；Interrupt 会额外取消当前上下文。
 func (r *Registry) Send(id string, in Input) error {
-	s, err := r.Get(id)
-	if err != nil {
-		return err
+	// Keep lookup, enqueue, and interrupt cancellation atomic with Done. Otherwise
+	// Send can retain a stale Session pointer, enqueue after Done has unregistered
+	// it, and incorrectly report that the input was accepted.
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	s, ok := r.jobs[id]
+	if !ok {
+		return ErrNotFound
 	}
 	select {
 	case s.Inbox <- in:
