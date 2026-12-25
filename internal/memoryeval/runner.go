@@ -68,6 +68,19 @@ func EvaluateDataset(
 		if err != nil {
 			return DatasetResult{}, fmt.Errorf("retrieve query %q: %w", query.QueryID, err)
 		}
+		// Do not trust the workspace label supplied by the retriever adapter.
+		// Resolve every returned identity against the same authoritative local
+		// corpus used for the ground-truth labels before scoring it.
+		for _, item := range evidence {
+			actualWorkspace, found := lookup(item.EventID)
+			if !found {
+				return DatasetResult{}, fmt.Errorf("query %q returned event %q that does not exist in the local corpus", query.QueryID, item.EventID)
+			}
+			if actualWorkspace != query.WorkspaceID || item.WorkspaceID != actualWorkspace {
+				return DatasetResult{}, fmt.Errorf("query %q returned event %q with workspace %q; authoritative workspace is %q (expected %q)",
+					query.QueryID, item.EventID, item.WorkspaceID, actualWorkspace, query.WorkspaceID)
+			}
+		}
 		metrics, err := Evaluate(query, evidence, cutoffs)
 		if err != nil {
 			return DatasetResult{}, err
