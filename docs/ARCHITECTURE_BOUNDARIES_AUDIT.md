@@ -210,3 +210,6 @@ A focused follow-up found a cancellation race in the in-process Refine loop: bot
 The code candidate now checks cancellation immediately after generation (before invoking verification) and immediately after verification (before scoring, `OnRound`, history mutation, or success). Tests cover both late generator responses and late approved verifier verdicts. This preserves the existing rule that interrupted work is not promoted to accepted output.
 
 Code commits: `87de36d0793451c1eac4c4bfc5d25d3cbecdf7fd` and `4b28e93297c9ebc0b39dca30b38a758dff6e067b`. Exact-head CI is pending; do not treat this fix as accepted until all required jobs pass.
+
+
+The same race also existed inside `LLMVerifier`'s JSON-parse retry loop: a caller could return a malformed response after cancellation, and the verifier could issue a second provider request. The verifier now checks `ctx.Err()` immediately after the caller and after durable call logging, before parsing or retrying. A regression test asserts that a canceled malformed response causes exactly one provider call. This avoids an unnecessary post-cancellation provider request; it does not change the rule that external provider billing cannot be rolled back once a request has already been sent.
