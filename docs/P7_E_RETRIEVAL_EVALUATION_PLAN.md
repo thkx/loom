@@ -326,3 +326,17 @@ The typed Evidence evaluator contract described above is now validated at exact 
 - PR Host Runtime: run `51891393893` — SUCCESS.
 
 This closes automated code validation for the typed evaluator contract at this exact head. It does not validate a private alias adapter or a real labelled retrieval-quality baseline: no user-approved private corpus was evaluated, synthetic mixed-source smoke tests are not quality benchmarks, production ranking is unchanged, and E3/E4 remain not started. Implement and validate the private adapter only after explicit approval of a local corpus; keep all real IDs, mappings, and payloads local.
+
+
+## Duplicate JSON object-key rejection — exact-head validated (2026-12-26)
+
+The bounded JSONL decoder now performs a token-level validation pass before typed decoding and rejects duplicate object keys at every nesting level. This is necessary because Go's standard `encoding/json` decoder otherwise accepts repeated keys and silently retains the later value, which could make a labelled evaluation record ambiguous. Tests cover top-level duplicates, nested EvidenceRef duplicates, and escaped-equivalent keys (`id` versus `\u0069d`). The existing unknown-field, trailing-value, UTF-8, size, and record-count checks remain in place.
+
+Exact PR #126 code head: `4a5e778dc68e7a6157b899d2fba9cba7a79a67a2`.
+
+- Push Standard CI run `51893635285`: SUCCESS.
+- PR Standard CI run `51893639207`: SUCCESS, including the read-only merge-tree audit.
+- Push Host Runtime run `51893635278`: SUCCESS.
+- PR Host Runtime run `51893639213`: SUCCESS; real Linux Bubblewrap and macOS Seatbelt both passed.
+
+This closes automated validation for this parser-integrity correction only. It does not create a private corpus, validate a private alias adapter, establish retrieval-quality metrics, or authorize ranking changes. E3/E4 remain not started. The next evidence gate is still an explicitly user-approved local labelled corpus; all real workspace/source IDs, alias mappings, and payloads must remain local and outside the repository/CI.
