@@ -631,7 +631,6 @@ func TestSQLiteBackupRestorePreservesWorkspaceIdentityAndFiles(t *testing.T) {
 	}
 }
 
-
 func TestMemoryCorpusEvalHitIdentityRejectsMismatchedSourceIDs(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -641,28 +640,28 @@ func TestMemoryCorpusEvalHitIdentityRejectsMismatchedSourceIDs(t *testing.T) {
 		wantError bool
 	}{
 		{
-			name: "valid SessionEvent",
-			hit: api.MemoryHit{EvidenceKind: api.MemoryEvidenceSessionEvent, SourceID: "event-1", EventID: "event-1", JobID: "job-1", SessionID: "job-1:step"},
+			name:     "valid SessionEvent",
+			hit:      api.MemoryHit{EvidenceKind: api.MemoryEvidenceSessionEvent, SourceID: "event-1", EventID: "event-1", JobID: "job-1", SessionID: "job-1:step"},
 			wantKind: memoryeval.EvidenceKindSessionEvent, wantKey: "session_event:event-1",
 		},
 		{
-			name: "mismatched SessionEvent SourceID",
-			hit: api.MemoryHit{EvidenceKind: api.MemoryEvidenceSessionEvent, SourceID: "event-other", EventID: "event-1", JobID: "job-1", SessionID: "job-1:step"},
+			name:      "mismatched SessionEvent SourceID",
+			hit:       api.MemoryHit{EvidenceKind: api.MemoryEvidenceSessionEvent, SourceID: "event-other", EventID: "event-1", JobID: "job-1", SessionID: "job-1:step"},
 			wantError: true,
 		},
 		{
-			name: "valid Artifact",
-			hit: api.MemoryHit{EvidenceKind: api.MemoryEvidenceArtifact, SourceID: "artifact:workspace-a:ref-1", Artifact: &api.ArtifactMemoryEvidence{WorkspaceID: "workspace-a", RefID: "ref-1"}},
+			name:     "valid Artifact",
+			hit:      api.MemoryHit{EvidenceKind: api.MemoryEvidenceArtifact, SourceID: "artifact:workspace-a:ref-1", Artifact: &api.ArtifactMemoryEvidence{WorkspaceID: "workspace-a", RefID: "ref-1"}},
 			wantKind: memoryeval.EvidenceKindArtifact, wantKey: "artifact:artifact:workspace-a:ref-1",
 		},
 		{
-			name: "mismatched Artifact SourceID",
-			hit: api.MemoryHit{EvidenceKind: api.MemoryEvidenceArtifact, SourceID: "artifact:workspace-a:other", Artifact: &api.ArtifactMemoryEvidence{WorkspaceID: "workspace-a", RefID: "ref-1"}},
+			name:      "mismatched Artifact SourceID",
+			hit:       api.MemoryHit{EvidenceKind: api.MemoryEvidenceArtifact, SourceID: "artifact:workspace-a:other", Artifact: &api.ArtifactMemoryEvidence{WorkspaceID: "workspace-a", RefID: "ref-1"}},
 			wantError: true,
 		},
 		{
-			name: "foreign Artifact",
-			hit: api.MemoryHit{EvidenceKind: api.MemoryEvidenceArtifact, SourceID: "artifact:workspace-b:ref-1", Artifact: &api.ArtifactMemoryEvidence{WorkspaceID: "workspace-b", RefID: "ref-1"}},
+			name:      "foreign Artifact",
+			hit:       api.MemoryHit{EvidenceKind: api.MemoryEvidenceArtifact, SourceID: "artifact:workspace-b:ref-1", Artifact: &api.ArtifactMemoryEvidence{WorkspaceID: "workspace-b", RefID: "ref-1"}},
 			wantError: true,
 		},
 	}
@@ -679,11 +678,10 @@ func TestMemoryCorpusEvalHitIdentityRejectsMismatchedSourceIDs(t *testing.T) {
 	}
 }
 
-
 func TestMemoryCorpusEvalManifestRejectsDuplicateJSONKeys(t *testing.T) {
 	for name, raw := range map[string]string{
 		"duplicate top-level key": `{"version":1,"version":1,"workspace_alias":"ws","workspace_id":"private"}`,
-		"duplicate nested key": `{"version":1,"workspace_alias":"ws","workspace_id":"private","query_sources":[{"query_alias":"q1","query_alias":"q2","job_id":"job"}]}`,
+		"duplicate nested key":    `{"version":1,"workspace_alias":"ws","workspace_id":"private","query_sources":[{"query_alias":"q1","query_alias":"q2","job_id":"job"}]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := decodeMemoryCorpusEvalManifest(strings.NewReader(raw)); err == nil {
@@ -692,7 +690,6 @@ func TestMemoryCorpusEvalManifestRejectsDuplicateJSONKeys(t *testing.T) {
 		})
 	}
 }
-
 
 func TestReadBoundedPrivateFileAndSHA256(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "private-input.json")
