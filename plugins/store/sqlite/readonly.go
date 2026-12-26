@@ -30,6 +30,7 @@ func OpenReadOnly(path string) (*Store, error) {
 	query := url.Values{}
 	query.Set("mode", "ro")
 	query.Add("_pragma", "busy_timeout(5000)")
+	query.Add("_pragma", "query_only(1)")
 	u.RawQuery = query.Encode()
 
 	db, err := sql.Open("sqlite", u.String())
@@ -40,6 +41,15 @@ func OpenReadOnly(path string) (*Store, error) {
 	if err := db.Ping(); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("open existing SQLite database read-only: %w", err)
+	}
+	var queryOnly int
+	if err := db.QueryRow("PRAGMA query_only").Scan(&queryOnly); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("verify SQLite query-only mode: %w", err)
+	}
+	if queryOnly != 1 {
+		_ = db.Close()
+		return nil, fmt.Errorf("SQLite query-only mode was not enabled")
 	}
 	return &Store{DB: db}, nil
 }
