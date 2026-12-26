@@ -230,3 +230,12 @@ Implementation commit: `76f908814d7edb680bb513252b173bb70fabfc0d`. Exact-head va
 - The documentation branch's PR CI for the preceding record update (`943062dde2fea2056514acee8b5da9f9673a18a8`) passed as run `51872799538`.
 
 Assessment: **caller-lifetime correction validated on the exact implementation head**. The Host remains alive while the returned App uses its Slots and process-plugin transports, and cleanup is attached to the App's caller-owned lifetime. This closes the identified lifecycle integration gap for the exercised run/resume/worker call paths; it does not claim process-plugin crash recovery or dynamic dependency loading. PR #126 remains Draft/Open and unmerged; no main-branch change was made.
+
+
+## Runtime cleanup on fatal exits — follow-up finding (2026-12-26)
+
+A further caller-path inspection found that the returned buildApp cleanup function was correctly deferred on normal returns, but the command handlers call the process-level fatal helper on several post-construction errors. fatal calls os.Exit(1), which bypasses all deferred functions in the process. Consequently, failures after buildApp could skip Plugin Host teardown, LinUCB persistence, and the App-owned SQLite close even though a defer closeFn() / defer closeApp() was present.
+
+The integration branch now invokes the relevant cleanup function synchronously immediately before each post-buildApp fatal exit in cmdRun, cmdResume, and cmdWorker. Pre-construction validation failures remain unchanged because no App-owned resources exist yet. Normal-return cleanup remains deferred.
+
+Implementation commit: 0bbb2c312ba04a709d9117f94799d61d7088549c. Exact-head Standard CI and Host Runtime validation are pending. This is a narrow error-path lifecycle correction; it does not change the Host's single-use semantics or add a new lifecycle abstraction.
