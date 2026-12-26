@@ -4,7 +4,7 @@
 > Plan version: 1.0  
 > Last updated: 2026-12-26  
 > Repository: `thkx/loom`  
-> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `3a2d3eca6c2094ff247487cdad8560bc6c479ec3` (PR #126; exact-head Standard CI run `51947207435` IN_PROGRESS; Executor Host Runtime run `51947207486` IN_PROGRESS; PR remains Draft/Open/unmerged). Latest documentation head: `docs/loom-master-plan` @ `b53dcd481eaa0289d3e7f15aa35b7030ca4cecb0` (PR #112; Documentation CI run `51945666069` SUCCESS; full CI run `51945670171` SUCCESS; PR remains Draft/Open/unmerged).
+> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `3a2d3eca6c2094ff247487cdad8560bc6c479ec3` (PR #126; exact-head Standard CI run `51947207435` SUCCESS; Executor Host Runtime run `51947207486` SUCCESS; PR remains Draft/Open/unmerged). Latest documentation head: `docs/loom-master-plan` @ `b53dcd481eaa0289d3e7f15aa35b7030ca4cecb0` (PR #112; Documentation CI run `51945666069` SUCCESS; full CI run `51945670171` SUCCESS; PR remains Draft/Open/unmerged).
 
 This document is the durable engineering roadmap for Loom. It is updated as work is verified. A checked item means its stated evidence and acceptance conditions have been met; implementation, passing CI, review, and product acceptance are tracked separately.
 
@@ -4549,3 +4549,14 @@ The self-contained annotation page now defers `URL.revokeObjectURL` for the expo
 - Exact-head Standard CI run `51947207435`: IN_PROGRESS at this update; merge-tree audit passed, cross-builds and Chromium E2E are running, Go checks queued.
 - Exact-head Executor Host Runtime run `51947207486`: IN_PROGRESS; Linux Bubblewrap and macOS Seatbelt jobs running.
 - No prior-head validation is reused. PR #126 remains Draft/Open/unmerged; main unchanged.
+
+
+## P7-E annotation export hardening — exact-head validation closed (2026-12-26)
+
+PR #126 code head `3a2d3eca6c2094ff247487cdad8560bc6c479ec3` passed exact-head Standard CI run [51947207435](https://github.com/thkx/loom/actions/runs/51947207435): Go formatting, Vet, full race tests, command builds, Chromium browser E2E, PR54/PR106 merge-tree audit, and all six Linux/macOS/Windows amd64/arm64 cross-builds succeeded. Executor Host Runtime run [51947207486](https://github.com/thkx/loom/actions/runs/51947207486) passed real Linux Bubblewrap and macOS Seatbelt isolation/cancellation checks.
+
+The annotation worksheet export now defers object-URL revocation for one second after the download click, with a regression assertion in the generated offline page test. This is a narrow browser download-lifecycle hardening change; it does not alter annotation semantics, source privacy, evaluator behavior, or production retrieval/ranking.
+
+PR #112 documentation head `f09f0dc13be7e528c2f372432c84a6eddf563b9e` passed Documentation CI run [51947293344](https://github.com/thkx/loom/actions/runs/51947293344) and full PR CI run [51947298626](https://github.com/thkx/loom/actions/runs/51947298626).
+
+This closes the exact-head automation gate for the export hardening only. P7-E2 remains ACTIVE: no local human-reviewed corpus or measured real retrieval-quality baseline has been produced. E3/E4 remain NOT STARTED; production ranking remains unchanged. P7 acceptance and the post-P7 architecture review remain gated. PR #126 and #112 remain Draft/Open/unmerged; `main` is unchanged.
