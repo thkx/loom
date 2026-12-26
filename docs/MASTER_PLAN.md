@@ -4457,3 +4457,8 @@ Added an end-to-end command test for `memory corpus-evaluate`: temporary SQLite 
 ## P7-E latest formatting correction — 2026-12-26
 
 The CLI integration-test head `54aa08c` failed only the changed-Go-file gofmt gate (one blank line and one constant alignment); Vet/race/build did not run. Corrected in `8de6fa91885cf26c3eb0b0582f790a103e57c1e7`. Exact-head CI and Host Runtime checks are pending; do not reuse prior-head results.
+
+
+## P7-E exact-head validation checkpoint — 2026-12-26
+
+Current code head `8de6fa91885cf26c3eb0b0582f790a103e57c1e7` passed all exact-head CI and host-runtime checks: Go checks; Chromium browser E2E; PR54/PR106 merge-tree audit; six darwin/linux/windows amd64/arm64 cross-builds; Linux Bubblewrap; macOS Seatbelt. The CLI-level local corpus evaluator test is included in this green head and verifies private snapshot evaluation, report fingerprints/runtime metadata, no private source/query leakage, and mode-0600 report output. Documentation CI on the previous docs head passed; this checkpoint will be validated separately. This remains synthetic contract coverage, not a real labelled baseline. P7-E and P7 remain unaccepted; P8 and post-P7 architecture review remain gated. PR #126 and #112 remain Draft/Open; main unchanged.

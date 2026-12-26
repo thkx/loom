@@ -499,3 +499,14 @@ Added a CLI-level integration test that builds a temporary Loom SQLite database,
 ## Final gofmt alignment correction for CLI integration test — 2026-12-26
 
 The `54aa08c` CLI integration-test head failed the changed-Go-file gofmt gate: one extra blank line in `cmd/loom/main_test.go` and one constant alignment in `cmd/loom/memory_corpus_eval.go`. No downstream Go checks ran on that head. Both formatting issues are corrected in code head `8de6fa91885cf26c3eb0b0582f790a103e57c1e7`; exact-head CI and Host Runtime validation are pending.
+
+
+## Exact-head validation result — 2026-12-26
+
+The latest CLI integration-test code head `8de6fa91885cf26c3eb0b0582f790a103e57c1e7` has completed all exact-head checks successfully:
+
+- CI run `51912513271`: Go checks, Chromium browser E2E, PR54/PR106 merge-tree audit, and six cross-builds (darwin/linux/windows × amd64/arm64) all passed.
+- Host runtime run `51912513305`: real Bubblewrap (Linux) and Seatbelt (macOS) both passed.
+- Documentation CI for the preceding docs head passed; this update receives its own docs run.
+
+This validates the current code head, including the local `memory corpus-evaluate` CLI integration test. It does not create a real-labelled retrieval baseline. P7-E remains in progress pending an approved, privacy-safe real corpus and human relevance labels; production ranking is unchanged. PR #126 remains Draft/Open/unmerged; main unchanged.
