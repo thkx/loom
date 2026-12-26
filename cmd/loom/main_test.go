@@ -712,3 +712,70 @@ func TestReadBoundedPrivateFileAndSHA256(t *testing.T) {
 		t.Fatalf("SHA-256 = %q, want %q", got, want)
 	}
 }
+
+
+func TestMemoryCorpusEvaluateUsesPrivateSnapshotAndReportsFingerprints(t *testing.T) {
+	root := t.TempDir()
+	dbPath := filepath.Join(root, "loom.db")
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open source store: %v", err)
+	}
+	const workspaceID = "eval-snapshot-workspace"
+	const jobID = "eval-snapshot-job"
+	const eventID = "eval-snapshot-event"
+	const sessionID = "eval-snapshot-job:step"
+	if err := store.JobStart(jobID, "evaluation snapshot fixture", workspaceID, "/work/eval-snapshot"); err != nil {
+		t.Fatalf("create job: %v", err)
+	}
+	if err := store.AppendEvent(eventlog.Row{
+		ID: eventID, SessionID: sessionID, Seq: 1, Kind: "tool_call",
+		Time: time.Unix(100, 0), Payload: `{"text":"evalsnapshotmarker retrieval fixture"}`,
+	}); err != nil {
+		t.Fatalf("append event: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close source store: %v", err)
+	}
+
+	manifestPath := filepath.Join(root, "source-manifest.private.json")
+	manifest := `{"version":1,"workspace_alias":"ws-alias","workspace_id":"eval-snapshot-workspace","generated_at":"2026-12-26T00:00:00Z","query_sources":[{"query_alias":"q-alias","job_id":"eval-snapshot-job"}],"evidence_sources":[{"evidence_alias":"ev-alias","kind":"session_event","job_id":"eval-snapshot-job","event_id":"eval-snapshot-event","session_id":"eval-snapshot-job:step"}]}`
+	if err := os.WriteFile(manifestPath, []byte(manifest), 0o600); err != nil {
+		t.Fatalf("write private manifest: %v", err)
+	}
+	datasetPath := filepath.Join(root, "dataset.jsonl")
+	dataset := `{"query_id":"q-alias","workspace_id":"synthetic-workspace:ws-alias","query":"evalsnapshotmarker","relevant_evidence":[{"kind":"session_event","id":"ev-alias"}],"category":"integration","split":"evaluation"}` + "\n"
+	if err := os.WriteFile(datasetPath, []byte(dataset), 0o600); err != nil {
+		t.Fatalf("write anonymous dataset: %v", err)
+	}
+	reportPath := filepath.Join(root, "report.json")
+	if err := cmdMemoryCorpusEvaluate([]string{
+		"-db", dbPath, "-manifest", manifestPath, "-dataset", datasetPath, "-out", reportPath,
+	}); err != nil {
+		t.Fatalf("evaluate local corpus: %v", err)
+	}
+	report, err := os.ReadFile(reportPath)
+	if err != nil {
+		t.Fatalf("read report: %v", err)
+	}
+	for _, field := range []string{
+		"\"manifest_sha256\"", "\"dataset_sha256\"", "\"database_snapshot_sha256\"",
+		"\"code_revision\"", "\"go_version\"", "\"retriever_version\"",
+	} {
+		if !strings.Contains(string(report), field) {
+			t.Errorf("report is missing metadata field %s: %s", field, report)
+		}
+	}
+	for _, privateValue := range []string{workspaceID, jobID, eventID, "evalsnapshotmarker"} {
+		if strings.Contains(string(report), privateValue) {
+			t.Errorf("private source value %q leaked into report", privateValue)
+		}
+	}
+	info, err := os.Stat(reportPath)
+	if err != nil {
+		t.Fatalf("stat report: %v", err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Fatalf("report permissions = %04o, want 0600", got)
+	}
+}
