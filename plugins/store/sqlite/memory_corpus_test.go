@@ -132,7 +132,7 @@ func TestBuildMemoryCorpusWorksheetRequiresExactWorkspaceAndBounds(t *testing.T)
 	defer store.Close()
 
 	for _, tc := range []struct {
-		name, workspace       string
+		name, workspace        string
 		maxJobs, maxCandidates int
 	}{
 		{"empty workspace", "", 1, 1},
