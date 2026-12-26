@@ -150,7 +150,7 @@ func TestEvaluateDistinguishesSameAliasAcrossEvidenceKinds(t *testing.T) {
 	query := Query{
 		QueryID: "mixed-q", WorkspaceID: "ws-a", Query: "mixed evidence",
 		RelevantEvidence: []EvidenceRef{eventRef("shared-alias"), artifactRef("shared-alias")},
-		Category: "mixed-source", Split: "evaluation",
+		Category:         "mixed-source", Split: "evaluation",
 	}
 	results := []Evidence{
 		{Kind: EvidenceKindArtifact, WorkspaceID: "ws-a", ID: "shared-alias"},
