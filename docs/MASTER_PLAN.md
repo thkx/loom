@@ -4452,3 +4452,8 @@ The `00f6344` exact-head CI run passed formatting in `cmd/loom/main_test.go` but
 ## P7-E CLI integration coverage — 2026-12-26
 
 Added an end-to-end command test for `memory corpus-evaluate`: temporary SQLite source, private manifest, anonymous JSONL, private per-run online-backup snapshot, production search, and private report. Assertions cover metadata fingerprints, absence of private source IDs/query text in the report, and mode-0600 output. Current code head `54aa08cf14e8bbe0e54cd5e6088ff6f2939b2cec` is awaiting exact-head CI and Host Runtime checks. It remains synthetic contract coverage only; no real labels/baseline have been produced.
+
+
+## P7-E latest formatting correction — 2026-12-26
+
+The CLI integration-test head `54aa08c` failed only the changed-Go-file gofmt gate (one blank line and one constant alignment); Vet/race/build did not run. Corrected in `8de6fa91885cf26c3eb0b0582f790a103e57c1e7`. Exact-head CI and Host Runtime checks are pending; do not reuse prior-head results.

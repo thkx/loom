@@ -494,3 +494,8 @@ Exact-head CI on `00f634405e1796c2c8f2161c55cadad88ed677b7` passed formatting fo
 ## Local evaluator command integration coverage — 2026-12-26
 
 Added a CLI-level integration test that builds a temporary Loom SQLite database, writes a private source manifest and anonymous labelled JSONL, invokes `loom memory corpus-evaluate`, and verifies that evaluation succeeds through a private per-run DB snapshot. It checks that the report includes manifest/dataset/snapshot fingerprints and build/runtime/retriever metadata, excludes the workspace/Job/Event IDs and query text, and is mode 0600. Code head `54aa08cf14e8bbe0e54cd5e6088ff6f2939b2cec`; exact-head CI and Host Runtime validation are pending. This is a synthetic CLI contract test, not a real-history baseline.
+
+
+## Final gofmt alignment correction for CLI integration test — 2026-12-26
+
+The `54aa08c` CLI integration-test head failed the changed-Go-file gofmt gate: one extra blank line in `cmd/loom/main_test.go` and one constant alignment in `cmd/loom/memory_corpus_eval.go`. No downstream Go checks ran on that head. Both formatting issues are corrected in code head `8de6fa91885cf26c3eb0b0582f790a103e57c1e7`; exact-head CI and Host Runtime validation are pending.
