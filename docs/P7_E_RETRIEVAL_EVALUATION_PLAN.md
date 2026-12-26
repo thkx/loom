@@ -393,3 +393,20 @@ Implementation order:
 5. After annotation, run the first SessionEvent-only baseline and classify misses. Artifact quality evaluation remains a separate later expansion; the existing typed evaluator contract does not imply Artifact baseline coverage.
 
 Acceptance must include tests for exact workspace scoping, Job/session association, `done`/live filtering, archive exclusion, bounded excerpt sizes, redaction, alias uniqueness, missing/wrong-kind/foreign-workspace mappings, output permissions/no-overwrite, read-only source preservation, and absence of source identifiers or payloads in logs/reports. Until the local command is explicitly run and labels are reviewed, no real retrieval-quality baseline exists and E3/E4 remain NOT STARTED.
+
+## Implementation checkpoint — 2026-12-26
+
+The first local bootstrap slice is now implemented on PR #126 code branch `integration/runtime-artifact-v1-stack` (review head at checkpoint: `f8b2bbb3c6fb0b5c73215ae00e9f16c9b4c8f1a3`). This is implementation evidence, not a claim that a real corpus or retrieval-quality baseline exists.
+
+Implemented in this slice:
+- `sqlite.OpenReadOnly` opens an existing file using SQLite read-only mode and `query_only`, without running schema setup or migrations.
+- The existing online `BackupTo` primitive is reused to create a consistent private snapshot from the read-only source connection. The bootstrap reads from that snapshot rather than copying live database/WAL files.
+- `BuildMemoryCorpusWorksheet` selects only terminal `done`, live Jobs in the exact workspace that have SessionEvents; archive Jobs, foreign-workspace Jobs, and Jobs without events are excluded. Event ownership uses the same session-ID prefix rule as `SearchEvents`.
+- Query seeds and bounded redacted SessionEvent excerpts are written as an annotation worksheet. Originating-Job and same-workspace-other-Job relations are provenance hints only, not relevance labels.
+- Workspace/query/evidence aliases are synthetic. Real workspace, Job, Event, and Session IDs are kept in a separate private source manifest.
+- `loom memory corpus-bootstrap` requires an explicit workspace and a new output directory; it creates owner-only directory/file permissions, does not overwrite existing output, makes no Provider calls, and reports counts/paths rather than source content.
+- Tests cover workspace isolation, live/archive filtering, Job/session association, redaction, alias uniqueness, bounded excerpts, read-only access, and backup from a read-only source.
+
+At the time of this checkpoint, formatting, `go vet`, and all six cross-build targets had passed; race tests and browser E2E were still running. The full CI result must be checked against the final PR #126 head before this slice is called validated.
+
+Still outstanding: worksheet review/label schema validation; conversion to the typed `memoryeval` JSONL contract; a local alias resolver that invokes the production retriever and maps results back to synthetic IDs; dry-run/privacy validation; and an explicitly invoked local run. No real labelled baseline exists yet. E3/E4 remain NOT STARTED, Artifact retrieval evaluation remains separate, and production ranking remains unchanged.
