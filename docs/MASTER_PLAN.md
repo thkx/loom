@@ -4560,3 +4560,12 @@ The annotation worksheet export now defers object-URL revocation for one second 
 PR #112 documentation head `f09f0dc13be7e528c2f372432c84a6eddf563b9e` passed Documentation CI run [51947293344](https://github.com/thkx/loom/actions/runs/51947293344) and full PR CI run [51947298626](https://github.com/thkx/loom/actions/runs/51947298626).
 
 This closes the exact-head automation gate for the export hardening only. P7-E2 remains ACTIVE: no local human-reviewed corpus or measured real retrieval-quality baseline has been produced. E3/E4 remain NOT STARTED; production ranking remains unchanged. P7 acceptance and the post-P7 architecture review remain gated. PR #126 and #112 remain Draft/Open/unmerged; `main` is unchanged.
+
+
+## Documentation checkpoint CI completed (2026-12-26)
+
+PR #112 documentation head `44ba7a47a395b01a0b1ad63baf6041c1550659b8` passed Documentation CI [51947843953](https://github.com/thkx/loom/actions/runs/51947843953) and full PR CI [51947850341](https://github.com/thkx/loom/actions/runs/51947850341). The full workflow completed Go checks, Chromium browser E2E, and all six Linux/macOS/Windows amd64/arm64 cross-build jobs successfully. This is exact-head evidence for the current documentation commit.
+
+The code candidate remains PR #126 head `3a2d3eca6c2094ff247487cdad8560bc6c479ec3`, with Standard CI [51947207435](https://github.com/thkx/loom/actions/runs/51947207435) and Executor Host Runtime [51947207486](https://github.com/thkx/loom/actions/runs/51947207486) both SUCCESS. The annotation export URL lifecycle hardening is validated; no annotation semantics or production retrieval ranking changed.
+
+P7-E2 remains ACTIVE until a real local human-reviewed corpus has been evaluated and its aggregate-safe retrieval metrics/miss categories recorded. E3/E4 remain NOT STARTED. P7 acceptance and post-P7 architecture review remain gated. PR #112/#126 remain Draft/Open/unmerged; `main` unchanged.
