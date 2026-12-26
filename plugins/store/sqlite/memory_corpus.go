@@ -48,8 +48,8 @@ type MemoryCorpusSourceManifest struct {
 	Version        int                            `json:"version"`
 	WorkspaceAlias string                         `json:"workspace_alias"`
 	WorkspaceID    string                         `json:"workspace_id"`
-	GeneratedAt   time.Time                      `json:"generated_at"`
-	QuerySources  []MemoryCorpusQuerySource      `json:"query_sources"`
+	GeneratedAt    time.Time                      `json:"generated_at"`
+	QuerySources   []MemoryCorpusQuerySource      `json:"query_sources"`
 	EvidenceSources []MemoryCorpusEvidenceSource `json:"evidence_sources"`
 }
 
@@ -129,7 +129,6 @@ func (s *Store) BuildMemoryCorpusWorksheet(
 		return MemoryCorpusWorksheet{}, MemoryCorpusSourceManifest{}, err
 	}
 	worksheet.WorkspaceAlias = workspaceAlias
-	manifest.WorkspaceAlias = workspaceAlias
 	manifest.WorkspaceAlias = workspaceAlias
 
 	for _, job := range jobs {
