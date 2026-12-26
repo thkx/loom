@@ -4581,3 +4581,12 @@ This is a diagnostic only. Precision/Recall/MRR semantics, retriever implementat
 - The first exact-head Standard CI attempts (`51948667082`, `51948672681`) caught only gofmt alignment in the newly added metric fields; Vet/race/build steps were skipped on those attempts. The formatting-only correction is now included in `ee9757534724cc0e8af84b32db27bde139d8eb51`; new exact-head Standard CI runs `51948804130` and `51948808264` are pending.
 - Executor Host Runtime runs `51948667067` and `51948672719` passed Linux Bubblewrap; macOS Seatbelt was skipped by workflow conditions because this change does not touch executor/runtime code. New exact-head Host Runtime runs `51948804097` and `51948808280` are pending/running (Linux Bubblewrap; Seatbelt is conditional).
 - No prior-head validation is reused. P7-E2 remains active pending a local human-reviewed corpus and measured baseline. E3/E4 remain not started; production ranking unchanged.
+
+## P7-E2 unjudged-metric validation follow-up (2026-12-26)
+
+- Code branch `integration/runtime-artifact-v1-stack` latest head: `3a49ef6427c9dc20c48d30ba53f475bf38f20510`.
+- The unjudged-result diagnostic remains evaluation-only: it does not change retrieval ranking, label semantics, or production behavior.
+- PR merge-view CI for predecessor `ee9757534724cc0e8af84b32db27bde139d8eb51` exposed a gofmt alignment issue in `internal/memoryeval/metrics_test.go` that the direct-push run did not expose. Corrected in `3a49ef6427c9dc20c48d30ba53f475bf38f20510`; all validation must be rerun against this exact head.
+- Previous-head Linux Bubblewrap acceptance passed; the macOS Seatbelt job was skipped/queued in that attempt and is not counted as a pass for the new head.
+- Documentation CI for the prior docs head `c48c19e29feef44d2d76fa3a5d792ea09b812f49` passed. The current docs update will trigger its own exact-head checks.
+- P7-E2 remains incomplete until a real locally sourced, human-reviewed corpus and measured retrieval baseline exist. No synthetic labels are substituted. P7-E3/E4 remain NOT STARTED; production ranking remains unchanged.
