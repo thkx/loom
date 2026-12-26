@@ -49,7 +49,7 @@ A phase is not DONE merely because its PRs are green. Each item must have eviden
 | P3 | Workspace isolation, execution safety and host sandbox contract | IMPLEMENTED BASELINE — host acceptance evidence recorded; bounded historical review remains |
 | P4 | Reliable execution core, lifecycle, observability and recovery integration | IMPLEMENTED BASELINE — bounded historical review remains |
 | P5 | Autonomous Engineering Workspace | DONE — user-accepted |
-| P6 | Dynamic Multi-Agent Collaboration | DONE — Mock-first engineering acceptance scope |
+| P6 | Dynamic Multi-Agent Collaboration | PROPOSAL ONLY — implementation not authorized; separate review and explicit authorization required |
 | P7 | Long-term Memory Governance | ACTIVE — P7-A–D closed; P7-E1 closed; E2 synthetic SQLite-to-evaluator integration implemented and validated; local labelled corpus/baseline remains external acceptance dependency |
 | P8 | Multi-user and productization | NOT STARTED — scope must be driven by demonstrated product requirements |
 
@@ -67,7 +67,7 @@ Each major phase follows a feedback loop rather than a one-time pass/fail ceremo
 
 The review covers cross-module coupling, duplicated behavior, unnecessary abstractions, concurrency and failure paths, data/provenance integrity, security boundaries, test effectiveness, operational behavior, and documentation drift. A later phase may justify revisiting an earlier local decision; any such change needs evidence and a migration path. Review must improve the next phase's starting point without becoming an indefinite development freeze.
 
-Dependencies: P0–P4 provide the implemented runtime and execution baseline. P5 and P6 establish the accepted Autonomous Engineering Workspace and Mock-first collaboration capabilities. P7 governs long-term memory. P8 follows only after P7 review and is driven by actual product and tenancy requirements.
+Dependencies: P0–P4 provide the implemented runtime and execution baseline. P5 (Autonomous Engineering Workspace) is user-accepted. P6 remains proposal-only: historical Mock-first implementation notes and test evidence do not constitute current authorization to implement or advance that phase. P7 governs long-term memory. P8 follows only after P7 review and is driven by actual product and tenancy requirements.
 
 ---
 
@@ -4352,3 +4352,16 @@ PR #112 documentation branch now contains the restored `docs/MEMORY_RETRIEVAL_EV
 - PR #112 remains Draft/Open/unmerged, head `8326d523de4b180264e28cd5818ab3d721977801`; PR #126 remains Draft/Open/unmerged at code head `4a5e778dc68e7a6157b899d2fba9cba7a79a67a2`; PR #128 remains Draft/Open and divergent/non-mergeable. No PR was merged and `main` was not changed.
 
 P7-A through P7-D remain closed for their agreed scope. P7-E remains active: E1 and synthetic E2 contracts are implemented and validated, but the first real labelled baseline still requires an explicitly approved local corpus and private alias adapter. No real-corpus Precision/Recall/MRR baseline or miss categorization exists; E3/E4 have not started; production ranking remains unchanged. This update records status only and does not authorize private corpus access, paid Provider calls, ranking changes, P6 implementation, or P8.
+
+
+## Governance correction — P6 authorization boundary (2026-12-26)
+
+This section is the current authoritative decision for P6 and supersedes any earlier statement in this document that P6 was activated, active, implementation-authorized, or complete. Historical P6 checkpoints remain as records of earlier planning and code/test work; they must not be interpreted as current phase authorization or as a current accepted milestone.
+
+- P5 remains DONE and user-accepted against `docs/P5_EXIT_REVIEW_2026-12-23.md` and PR #126 code SHA `c6553b98ead509a1b13a6c74666d0147915786f8`.
+- P6 (Dynamic Multi-Agent Collaboration) is PROPOSAL ONLY. No P6 implementation or phase progression is currently authorized.
+- Before P6 can begin, review its goal, non-goals, architecture, boundaries, scenarios, phase slices, dependencies, and acceptance criteria as a separate proposal.
+- Starting P6 requires a distinct, explicit user authorization after that review. P5 acceptance, historical P6 commits, green CI, and earlier project-lead checkpoint wording do not substitute for this authorization.
+- Routine project decisions within already-authorized P7 work remain with the project lead. This does not override the approval boundaries for paid Provider calls, destructive/irreversible actions, PR merges, or default-branch changes.
+
+This correction changes governance/status documentation only. It does not revert or alter historical P6 code, change P7 scope, authorize P8, or authorize any merge.
