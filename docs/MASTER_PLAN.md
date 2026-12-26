@@ -4,7 +4,7 @@
 > Plan version: 1.0  
 > Last updated: 2026-12-26  
 > Repository: `thkx/loom`  
-> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `4a5e778dc68e7a6157b899d2fba9cba7a79a67a2` (PR #126; exact-head Standard CI run `51893639207` SUCCESS; Executor Host Runtime run `51893639213` SUCCESS; PR remains Draft/Open/unmerged). Documentation branch latest status corrections: P6 authorization boundary and P7 governance headers reconciled in commits `d7cf1c2`, `6ec225b`, `8b73273`, and `1ec139e`; exact-head docs CI for the newest commits is pending.
+> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `4a5e778dc68e7a6157b899d2fba9cba7a79a67a2` (PR #126; exact-head Standard CI run `51893639207` SUCCESS; Executor Host Runtime run `51893639213` SUCCESS; PR remains Draft/Open/unmerged). Documentation branch latest status corrections: P6 authorization boundary and P7 governance headers reconciled; exact documentation head `fe8a888557ce635609296745259ba85c8dfade88` passed Documentation CI run `51897107809` and PR CI run `51897112156` (both SUCCESS).
 
 This document is the durable engineering roadmap for Loom. It is updated as work is verified. A checked item means its stated evidence and acceptance conditions have been met; implementation, passing CI, review, and product acceptance are tracked separately.
 
@@ -4367,3 +4367,14 @@ This section is the current authoritative decision for P6 and supersedes any ear
 - Routine project decisions within already-authorized P7 work remain with the project lead. This does not override the approval boundaries for paid Provider calls, destructive/irreversible actions, PR merges, or default-branch changes.
 
 This correction changes governance/status documentation only. It does not revert or alter historical P6 code, change P7 scope, authorize P8, or authorize any merge.
+
+
+## Documentation exact-head validation refresh — 2026-12-26
+
+The current PR #112 documentation head `fe8a888557ce635609296745259ba85c8dfade88` was rechecked against GitHub Actions:
+
+- Documentation CI run `51897107809`: completed SUCCESS.
+- PR CI run `51897112156`: completed SUCCESS.
+- PR #112 remains Draft/Open/unmerged; current head and base are unchanged by this documentation update. PR #126 remains Draft/Open/unmerged at code head `4a5e778dc68e7a6157b899d2fba9cba7a79a67a2`.
+
+This closes the pending exact-head documentation-validation note above. It does not change P7 acceptance: P7-E still requires a user-approved local labelled corpus for the first real retrieval-quality baseline and miss categorization; E3/E4 remain not started. No private corpus, paid Provider call, production ranking change, merge, or default-branch change is involved.
