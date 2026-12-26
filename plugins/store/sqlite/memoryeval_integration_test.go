@@ -190,7 +190,7 @@ func TestCombinedSearchMemoryEvalIntegration(t *testing.T) {
 		Query:                     queryText,
 		RelevantEvidence:          []memoryeval.EvidenceRef{{Kind: memoryeval.EvidenceKindSessionEvent, ID: "label-event-relevant"}},
 		PartiallyRelevantEvidence: []memoryeval.EvidenceRef{{Kind: memoryeval.EvidenceKindArtifact, ID: "label-artifact-partial"}},
-		HardNegativeEvidence: []memoryeval.EvidenceRef{{Kind: memoryeval.EvidenceKindArtifact, ID: "label-artifact-negative"}},
+		HardNegativeEvidence:      []memoryeval.EvidenceRef{{Kind: memoryeval.EvidenceKindArtifact, ID: "label-artifact-negative"}},
 		Category:                  "mixed-source", Split: "evaluation",
 	}}
 	result, err := memoryeval.EvaluateDataset(
