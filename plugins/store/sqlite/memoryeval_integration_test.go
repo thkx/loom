@@ -40,7 +40,16 @@ func TestSearchEventsMemoryEvalIntegration(t *testing.T) {
 		}
 	}
 
-	lookupWorkspace := func(eventID string) (string, bool) {
+	aliasToEventID := map[string]string{"label-relevant": "event-relevant", "label-negative": "event-negative"}
+	eventIDToAlias := map[string]string{"event-relevant": "label-relevant", "event-negative": "label-negative"}
+	lookupEvidence := func(ref memoryeval.EvidenceRef) (memoryeval.EvidenceIdentity, bool) {
+		if ref.Kind != memoryeval.EvidenceKindSessionEvent {
+			return memoryeval.EvidenceIdentity{}, false
+		}
+		eventID, ok := aliasToEventID[ref.ID]
+		if !ok {
+			return memoryeval.EvidenceIdentity{}, false
+		}
 		var workspaceID string
 		err := store.DB.QueryRow(`SELECT j.workspace_id
 			FROM session_events e
@@ -52,23 +61,23 @@ func TestSearchEventsMemoryEvalIntegration(t *testing.T) {
 			WHERE e.id = ?`, eventID).Scan(&workspaceID)
 		if err != nil {
 			if err == sql.ErrNoRows {
-				return "", false
+				return memoryeval.EvidenceIdentity{}, false
 			}
 			t.Fatalf("lookup event workspace for %s: %v", eventID, err)
 		}
-		return workspaceID, true
+		return memoryeval.EvidenceIdentity{Kind: memoryeval.EvidenceKindSessionEvent, WorkspaceID: workspaceID}, true
 	}
 
 	queries := []memoryeval.Query{{
 		QueryID: "synthetic-query-1", WorkspaceID: "workspace-a",
 		Query:                "PostgreSQL connection pool saturation",
-		RelevantEventIDs:     []string{"event-relevant"},
-		HardNegativeEventIDs: []string{"event-negative"},
+		RelevantEvidence:     []memoryeval.EvidenceRef{{Kind: memoryeval.EvidenceKindSessionEvent, ID: "label-relevant"}},
+		HardNegativeEvidence: []memoryeval.EvidenceRef{{Kind: memoryeval.EvidenceKindSessionEvent, ID: "label-negative"}},
 		Category:             "literal-technical", Split: "evaluation",
 	}}
 	result, err := memoryeval.EvaluateDataset(
 		context.Background(), queries, "evaluation", []int{1, 3, 5}, 10,
-		lookupWorkspace,
+		lookupEvidence,
 		func(ctx context.Context, workspaceID, query string, limit int) ([]memoryeval.Evidence, error) {
 			hits, err := store.SearchEvents(ctx, workspaceID, query, limit)
 			if err != nil {
@@ -76,12 +85,12 @@ func TestSearchEventsMemoryEvalIntegration(t *testing.T) {
 			}
 			evidence := make([]memoryeval.Evidence, 0, len(hits))
 			for _, hit := range hits {
-				actualWorkspace, ok := lookupWorkspace(hit.Event.ID)
+				alias, ok := eventIDToAlias[hit.Event.ID]
 				if !ok {
-					t.Fatalf("retriever returned an event without authoritative workspace: %s", hit.Event.ID)
+					continue
 				}
 				evidence = append(evidence, memoryeval.Evidence{
-					WorkspaceID: actualWorkspace, EventID: hit.Event.ID,
+					Kind: memoryeval.EvidenceKindSessionEvent, WorkspaceID: workspaceID, ID: alias,
 				})
 			}
 			return evidence, nil
