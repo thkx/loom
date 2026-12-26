@@ -20,7 +20,6 @@ type AnnotationQualityReport struct {
 	Labels                     map[string]int `json:"labels"`
 	EvidenceAliasesReused      int            `json:"evidence_aliases_reused"`
 	RepeatedEvidenceReferences int            `json:"repeated_evidence_references"`
-	CrossSplitFamilyLeaks      int            `json:"cross_split_family_leaks"`
 	SplitIsolation             string         `json:"split_isolation"`
 }
 
