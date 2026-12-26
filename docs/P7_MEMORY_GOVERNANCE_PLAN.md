@@ -1,7 +1,7 @@
 # P7 — Long-term Memory Governance Plan
 
 > Current status (2026-12-26): P7-A–D CLOSED for their agreed scope. P7-E ACTIVE; E1 and synthetic E2 evaluator/integration contracts are implemented and exact-head validated. No approved local labelled corpus has been run, so no real-corpus quality baseline or miss analysis exists; E3/E4 have not started. P7 as a whole is NOT COMPLETE.
-> Code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `e90769d6f055e6377254f10252dde54a0572f7f3`. Exact-head PR Standard CI run `51691130128` and PR Executor Host Runtime run `51691130058` both completed SUCCESS; Host Runtime passed real Linux Bubblewrap and macOS Seatbelt. Push Standard CI run `51691126585` also completed SUCCESS.
+> Current code baseline: PR #126 `integration/runtime-artifact-v1-stack` at `4a5e778dc68e7a6157b899d2fba9cba7a79a67a2`. Exact-head PR Standard CI run `51893639207` and PR Executor Host Runtime run `51893639213` both completed SUCCESS; Host Runtime passed real Linux Bubblewrap and macOS Seatbelt. The older `e90769d` / `516911...` evidence below remains historical evidence for the earlier P7-C/D checkpoint, not the current cumulative candidate.
 > This plan governs the current single-user/workspace-scoped memory system. Multi-user tenancy remains P8.
 
 ## 1. Objective
