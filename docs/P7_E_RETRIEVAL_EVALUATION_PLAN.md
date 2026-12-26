@@ -654,3 +654,14 @@ The CLI usage text has also been updated to show the required `-snapshot` input 
 The local command sequence passes the original database with `corpus-bootstrap -db`; bootstrap creates and retains `source-snapshot.sqlite` in the new private output directory. The evaluator then consumes that retained file with `corpus-evaluate -snapshot`. These are distinct inputs: the first is the source database, the second is the immutable evaluation snapshot.
 
 Exact code head `2146196270c18f8d1c31dc861632c959cac720b8` passed Standard CI run [51942242656](https://github.com/thkx/loom/actions/runs/51942242656) and Executor Host Runtime run [51942242704](https://github.com/thkx/loom/actions/runs/51942242704). Both Linux Bubblewrap and macOS Seatbelt passed. P7-E2 remains ACTIVE until a local human-reviewed dataset is run and a real retrieval baseline plus miss-category report are recorded. No production ranking change is made.
+
+
+## Offline annotation tool — exact-head validation passed (2026-12-26)
+
+The local-only HTML annotation page is implemented as `loom memory corpus-annotate`. It consumes the private worksheet and source manifest, validates bounded inputs and workspace alias agreement, and writes a self-contained offline HTML file with owner-only permissions (`0600`) without overwriting an existing path. The manifest's private source identifiers are not embedded in the page. Candidate excerpts are rendered as text; worksheet JSON is HTML-escaped; the page has no external network dependencies. Reviewers can mark candidates `relevant`, `partially_relevant`, `hard_negative`, or `ignore`, then export a labelled worksheet for the existing canonical `corpus-report` / `corpus-convert` validation path. Labels remain in the page's current browser session until explicitly exported; the page does not silently persist or upload them.
+
+Exact PR #126 code head `1030f22d5f767825be83c510967af768ca31f121` passed:
+- Standard CI run [51944724757](https://github.com/thkx/loom/actions/runs/51944724757): **SUCCESS**, including Go formatting, Vet, full race suite, command builds, Chromium browser E2E, PR54/#106 three-way merge-tree audit, and all six Linux/macOS/Windows amd64/arm64 cross-builds.
+- Executor Host Runtime run [51944724644](https://github.com/thkx/loom/actions/runs/51944724644): **SUCCESS**, including real Linux Bubblewrap and macOS Seatbelt isolation/cancellation checks.
+
+This closes the implementation and exact-head automation checkpoint for the offline annotation page. It does not mean any human labels have been created, and it does not close P7-E2: the local human-reviewed SessionEvent dataset, measured Precision/Recall/MRR baseline, and categorized real retrieval misses remain outstanding. E3/E4 remain NOT STARTED; production ranking is unchanged. No private corpus was uploaded and no paid Provider was called. PR #126 and #112 remain Draft/Open/unmerged; `main` is unchanged.
