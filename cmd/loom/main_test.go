@@ -778,3 +778,24 @@ func TestMemoryCorpusEvaluateUsesPrivateSnapshotAndReportsFingerprints(t *testin
 		t.Fatalf("report permissions = %04o, want 0600", got)
 	}
 }
+
+
+func TestMemoryCorpusEvalRetrieverLabelScope(t *testing.T) {
+	queries := []memoryeval.Query{{
+		QueryID: "q1", Split: "evaluation",
+		RelevantEvidence: []memoryeval.EvidenceRef{{Kind: memoryeval.EvidenceKindSessionEvent, ID: "e1"}},
+		PartiallyRelevantEvidence: []memoryeval.EvidenceRef{{Kind: memoryeval.EvidenceKindArtifact, ID: "a1"}},
+	}}
+	if err := validateMemoryCorpusEvalRetrieverLabels(queries, "evaluation", "session_event"); err == nil {
+		t.Fatal("expected Artifact label to be rejected by the SessionEvent-only baseline")
+	}
+	if err := validateMemoryCorpusEvalRetrieverLabels(queries, "evaluation", "combined"); err != nil {
+		t.Fatalf("combined retriever rejected mixed-source labels: %v", err)
+	}
+	if err := validateMemoryCorpusEvalRetrieverLabels(queries, "development", "session_event"); err != nil {
+		t.Fatalf("labels from a different split should not affect this run: %v", err)
+	}
+	if err := validateMemoryCorpusEvalRetrieverLabels(queries, "evaluation", "unknown"); err == nil {
+		t.Fatal("expected unknown retriever to be rejected")
+	}
+}

@@ -79,6 +79,7 @@ func cmdMemoryCorpusEvaluate(args []string) error {
 	split := fs.String("split", "evaluation", "评估 split：development 或 evaluation")
 	cutoffText := fs.String("cutoffs", "1,3,5", "逗号分隔的排名截断点")
 	limit := fs.Int("limit", 10, "生产检索返回上限（1..100）")
+	retriever := fs.String("retriever", "session_event", "检索路径：session_event（首个基线）或 combined（SessionEvent + policy-enabled Artifact）")
 	outPath := fs.String("out", "", "必须指定一个不存在的私有 JSON 报告文件")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -140,6 +141,12 @@ func cmdMemoryCorpusEvaluate(args []string) error {
 		if query.WorkspaceID != syntheticWorkspace {
 			return fmt.Errorf("query %q does not belong to this manifest workspace alias", query.QueryID)
 		}
+	}
+	if *retriever != "session_event" && *retriever != "combined" {
+		return errors.New("-retriever 必须是 session_event 或 combined")
+	}
+	if err := validateMemoryCorpusEvalRetrieverLabels(queries, *split, *retriever); err != nil {
+		return err
 	}
 	if manifest.GeneratedAt.IsZero() {
 		return errors.New("private manifest is missing its corpus generation timestamp")
@@ -238,9 +245,28 @@ func cmdMemoryCorpusEvaluate(args []string) error {
 	}
 	result, err := memoryeval.EvaluateDataset(ctx, queries, *split, cutoffs, *limit, lookup,
 		func(ctx context.Context, _ string, query string, requested int) ([]memoryeval.Evidence, error) {
-			hits, err := store.Search(ctx, manifest.WorkspaceID, query, requested)
-			if err != nil {
-				return nil, err
+			var hits []api.MemoryHit
+			if *retriever == "session_event" {
+				eventHits, err := store.SearchEvents(ctx, manifest.WorkspaceID, query, requested)
+				if err != nil {
+					return nil, err
+				}
+				hits = make([]api.MemoryHit, 0, len(eventHits))
+				for _, eventHit := range eventHits {
+					hits = append(hits, api.MemoryHit{
+						EvidenceKind: api.MemoryEvidenceSessionEvent,
+						SourceID: eventHit.Event.ID, JobID: eventHit.JobID,
+						EventID: eventHit.Event.ID, SessionID: eventHit.Event.SessionID,
+						Seq: eventHit.Event.Seq, Kind: eventHit.Event.Kind,
+						Time: eventHit.Event.Time, Payload: eventHit.Event.Payload, Rank: eventHit.Rank,
+					})
+				}
+			} else {
+				var err error
+				hits, err = store.Search(ctx, manifest.WorkspaceID, query, requested)
+				if err != nil {
+					return nil, err
+				}
 			}
 			out := make([]memoryeval.Evidence, 0, len(hits))
 			for _, hit := range hits {
@@ -406,4 +432,30 @@ func memoryCorpusEvalBuildInfo() (revision, modified string) {
 		}
 	}
 	return revision, modified
+}
+
+
+func validateMemoryCorpusEvalRetrieverLabels(queries []memoryeval.Query, split, retriever string) error {
+	if retriever != "session_event" && retriever != "combined" {
+		return fmt.Errorf("unsupported retrieval path %q", retriever)
+	}
+	if retriever == "combined" {
+		return nil
+	}
+	for _, query := range queries {
+		if query.Split != split {
+			continue
+		}
+		refs := [][]memoryeval.EvidenceRef{
+			query.RelevantEvidence, query.PartiallyRelevantEvidence, query.HardNegativeEvidence,
+		}
+		for _, group := range refs {
+			for _, ref := range group {
+				if ref.Kind != memoryeval.EvidenceKindSessionEvent {
+					return fmt.Errorf("split %q contains non-SessionEvent labels; use -retriever combined or remove those labels", split)
+				}
+			}
+		}
+	}
+	return nil
 }
