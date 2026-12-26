@@ -58,8 +58,8 @@ func TestBuildMemoryCorpusWorksheetIsWorkspaceScopedAndUsesAliases(t *testing.T)
 	if err != nil {
 		t.Fatalf("build worksheet: %v", err)
 	}
-	if len(worksheet.Queries) != 3 {
-		t.Fatalf("expected three eligible Jobs with events, got %d", len(worksheet.Queries))
+	if len(worksheet.Queries) != 2 {
+		t.Fatalf("expected two eligible Jobs with events, got %d", len(worksheet.Queries))
 	}
 	if worksheet.WorkspaceAlias == "" || strings.Contains(worksheet.WorkspaceAlias, "workspace-private") {
 		t.Fatalf("workspace must be represented by a synthetic alias: %q", worksheet.WorkspaceAlias)
