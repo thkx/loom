@@ -143,7 +143,7 @@ func cmdMemoryCorpusEvaluate(args []string) error {
 				case api.MemoryEvidenceSessionEvent:
 					if hit.EventID == "" || hit.JobID == "" || hit.SessionID == "" { return nil, errors.New("production search returned incomplete SessionEvent provenance") }
 					var actualWorkspace string
-					lookupErr := store.DB.QueryRowContext(ctx, `SELECT j.workspace_id FROM session_events e JOIN jobs j ON j.id=? WHERE e.id=? AND e.session_id=?`, hit.JobID, hit.EventID, hit.SessionID).Scan(&actualWorkspace)
+					lookupErr := store.DB.QueryRowContext(ctx, `SELECT j.workspace_id FROM session_events e JOIN jobs j ON j.id=CASE WHEN instr(e.session_id, ':') > 0 THEN substr(e.session_id, 1, instr(e.session_id, ':') - 1) ELSE e.session_id END WHERE j.id=? AND e.id=? AND e.session_id=?`, hit.JobID, hit.EventID, hit.SessionID).Scan(&actualWorkspace)
 					if lookupErr != nil || actualWorkspace != manifest.WorkspaceID { return nil, errors.New("production search returned SessionEvent outside the selected workspace") }
 					kind = memoryeval.EvidenceKindSessionEvent
 					key = memoryEvalSourceKey(kind, hit.EventID)
