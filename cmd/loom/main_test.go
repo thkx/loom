@@ -948,3 +948,88 @@ func TestMemoryCorpusReportCommandRequiresAllPaths(t *testing.T) {
 		t.Fatal("expected worksheet, manifest, and output paths to be required")
 	}
 }
+
+
+func TestMemoryCorpusBootstrapRetainsExactPrivateSourceSnapshot(t *testing.T) {
+	root := t.TempDir()
+	workspace := filepath.Join(root, "workspace")
+	if err := os.Mkdir(workspace, 0o700); err != nil {
+		t.Fatalf("create workspace: %v", err)
+	}
+	_, workspaceID, err := resolveWorkspace(workspace)
+	if err != nil {
+		t.Fatalf("resolve workspace: %v", err)
+	}
+	dbPath := filepath.Join(root, "loom.db")
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open source store: %v", err)
+	}
+	const jobID = "bootstrap-snapshot-job"
+	if err := store.JobStart(jobID, "bootstrap snapshot fixture", workspaceID, workspace); err != nil {
+		t.Fatalf("start fixture Job: %v", err)
+	}
+	if err := store.AppendEvent(eventlog.Row{
+		ID: "bootstrap-snapshot-event", SessionID: jobID + ":step", Seq: 1,
+		Kind: "assistant_message", Time: time.Unix(200, 0),
+		Payload: `{"text":"bootstrap snapshot retrieval evidence"}`,
+	}); err != nil {
+		t.Fatalf("append fixture event: %v", err)
+	}
+	if err := store.JobEnd(jobID, "done", 0, map[string]any{"ok": true}, ""); err != nil {
+		t.Fatalf("finish fixture Job: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close source store: %v", err)
+	}
+
+	outDir := filepath.Join(root, "private-corpus")
+	if err := cmdMemoryCorpusBootstrap([]string{
+		"-db", dbPath, "-workdir", workspace, "-out", outDir,
+	}); err != nil {
+		t.Fatalf("bootstrap private corpus: %v", err)
+	}
+	dirInfo, err := os.Stat(outDir)
+	if err != nil {
+		t.Fatalf("stat private corpus directory: %v", err)
+	}
+	if got := dirInfo.Mode().Perm(); got != 0o700 {
+		t.Fatalf("corpus directory permissions = %04o, want 0700", got)
+	}
+	snapshotPath := filepath.Join(outDir, "source-snapshot.sqlite")
+	snapshotInfo, err := os.Stat(snapshotPath)
+	if err != nil {
+		t.Fatalf("bootstrap snapshot was not retained: %v", err)
+	}
+	if got := snapshotInfo.Mode().Perm(); got != 0o600 {
+		t.Fatalf("source snapshot permissions = %04o, want 0600", got)
+	}
+	digest, err := sha256File(snapshotPath)
+	if err != nil {
+		t.Fatalf("hash retained source snapshot: %v", err)
+	}
+	manifestFile, err := os.Open(filepath.Join(outDir, "source-manifest.private.json"))
+	if err != nil {
+		t.Fatalf("open private manifest: %v", err)
+	}
+	manifest, decodeErr := decodeMemoryCorpusEvalManifest(manifestFile)
+	closeErr := manifestFile.Close()
+	if decodeErr != nil {
+		t.Fatalf("decode private manifest: %v", decodeErr)
+	}
+	if closeErr != nil {
+		t.Fatalf("close private manifest: %v", closeErr)
+	}
+	if manifest.DatabaseSnapshotSHA256 != digest {
+		t.Fatalf("manifest snapshot digest = %q, want %q", manifest.DatabaseSnapshotSHA256, digest)
+	}
+	snapshot, err := sqlite.OpenReadOnly(snapshotPath)
+	if err != nil {
+		t.Fatalf("open retained source snapshot read-only: %v", err)
+	}
+	defer snapshot.Close()
+	gotWorkspace, _, err := snapshot.JobWorkspace(jobID)
+	if err != nil || gotWorkspace != workspaceID {
+		t.Fatalf("retained snapshot Job workspace = %q, err=%v; want %q", gotWorkspace, err, workspaceID)
+	}
+}
