@@ -4332,3 +4332,11 @@ PR #127 remains a Draft source PR; its verified-completion provenance behavior h
 P7-E remains ACTIVE. E1 and the synthetic E2 evaluator/integration contracts are implemented and exact-head validated, but no approved local labelled corpus has been run, so there is still no real-corpus Precision/Recall/MRR baseline or categorized real miss report. E3/E4 have not started; production retrieval ranking remains unchanged. P7 is not complete, and the post-P7 architecture review/P8 remain gated on P7 closure.
 
 No PR was merged, no branch was deleted, no default-branch change was made, no private corpus was used, and no paid Provider call was made in this checkpoint.
+
+
+## PR #127 / #128 lineage disposition — 2026-12-26
+
+- PR #127 is still Draft/Open and targets PR #126. Its verified-completion provenance behavior is already ported into the cumulative candidate (recorded above); do not integrate the source PR independently or duplicate the same change.
+- PR #128 is still Draft/Open and currently reports head `ba84fe0c8bd07c063d66200f51b51320d75cc8af`, base `74d0812a84c26de8b590fa9269969583afaa6d87`, and `mergeable=false`. A commit comparison against PR #126 head `4a5e778dc68e7a6157b899d2fba9cba7a79a67a2` reports the branches diverged (294 commits ahead / 1,194 behind; common ancestor `52ee9c5ed5bf923f7eb8d25e09f7da2643ff277e)); the comparison identifies 39 changed paths in the Child-workspace slice. The earlier green CI cited in the PR body belongs to SHA `f994af785ec9e63ab64aa346607a58b60c7a9e17`, not the current `ba84fe0` head; no matching exact-head workflow run was returned for `ba84fe0` in this check.
+- Decision: preserve #128 as an isolated architecture candidate, not as an approved implementation dependency for P7 or a reason to advance P8. Before any future integration, reconstruct its intended patch against the current accepted candidate, re-review its security assumptions and data lifecycle, and run fresh exact-head CI/host-runtime checks. Do not merge the stale branch wholesale.
+
