@@ -1,11 +1,11 @@
 # P6 Execution Plan — Dynamic Multi-Agent Collaboration
 
-> Status: COMPLETE — bounded P6 acceptance closed 2026-12-23
+> Historical status recorded 2026-12-23: bounded Mock-first acceptance was marked complete at that checkpoint. **Current status (2026-12-26): PROPOSAL ONLY — no new P6 implementation is authorized.**
 > Date: 2026-12-23  
 > Integration baseline: PR #126, `integration/runtime-artifact-v1-stack` @ `c756433e457ff0ce34f666b99a57a5e99df4efd2`  
 > Related contracts: `MULTI_AGENT_RUNTIME_V1.md`, `DYNAMIC_ORCHESTRATION.md`
 
-This document is the active execution plan for P6. The project lead owns routine product/technical decisions, research, implementation, testing, and phase management. P6 implementation begins from the accepted P5 baseline and the decisions recorded here. User approval remains required only for explicitly reserved actions: paid external Provider calls, irreversible/destructive operations, PR merges, and changes to the default branch.
+This document preserves the P6 goals, design, scenarios, and historical implementation/test evidence to support a future proposal review. It is not an active execution plan. The project lead may research and prepare the proposal, but must not begin new P6 implementation until the user has reviewed the proposal and explicitly authorized the phase. Paid Provider calls, destructive/irreversible operations, PR merges, and default-branch changes retain their separate approval boundaries.
 
 ## 1. Proposed objective
 
@@ -65,7 +65,7 @@ A completed child report is input to verification, not proof of the parent goal.
 
 ## 5. P6 implementation/validation slices
 
-These slices define the active P6 execution plan. The project lead may refine their order and scope when code evidence justifies it, while preserving the stated safety and acceptance boundaries.
+These slices define the proposed P6 scope for future review. They are not currently authorized implementation tasks. Any refinement must remain proposal work until explicit phase authorization.
 
 ### P6-A — Baseline contract and scenario definition (DONE — 2026-12-23)
 
@@ -480,3 +480,12 @@ Exact code-head checks: Standard CI `51286667997` SUCCESS and Executor Host Runt
 P6-A, P6-B, P6-C, and P6-E are DONE. P6-D remains deferred because no representative scenario demonstrated that recursive delegation is necessary. The accepted boundary is deterministic Mock-first engineering behavior; live external-Provider quality, latency, cost, and general model-reasoning quality are not claimed. P7 is the next phase and remains NOT STARTED.
 
 PR #126 and PR #112 remain Draft/Open/unmerged. The default branch is unchanged. No paid Provider calls, merge actions, or default-branch changes were performed.
+
+
+## 18. Current authorization status — supersedes earlier activation records (2026-12-26)
+
+P6 is currently **PROPOSAL ONLY**. This section supersedes the historical activation decision in §17 and every earlier statement in this document that P6 is active or implementation-authorized. Earlier P6-A/B/C/E completion records remain useful evidence of code and test work that existed at those historical checkpoints; they do not establish current phase acceptance or authorize further P6 implementation.
+
+Before P6 starts, the proposal must be reviewed separately for goals, non-goals, architecture, module boundaries, scenarios, phase slices, dependencies, security implications, and measurable acceptance criteria. A distinct, explicit user authorization is required after that review. P5 acceptance and historical P6 code/CI evidence do not replace this authorization.
+
+No new P6 implementation, phase progression, or P8 work is authorized by this status correction. This update changes proposal governance only; it does not revert historical code or authorize any merge.
