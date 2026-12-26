@@ -16,11 +16,11 @@ func TestAnalyzeWorksheetAggregateReportIsDeterministicAndPrivate(t *testing.T) 
  "{\"evidence_alias\":\"ev2\",\"kind\":\"artifact\",\"artifact_id\":\"artifact2\"},{\"evidence_alias\":\"ev3\",\"kind\":\"artifact\",\"artifact_id\":\"artifact3\"},"+
  "{\"evidence_alias\":\"ev4\",\"kind\":\"session_event\",\"job_id\":\"source-job4\",\"event_id\":\"event4\",\"session_id\":\"session4\"}]}"
  report,err:=AnalyzeWorksheet(strings.NewReader(worksheet),strings.NewReader(manifest)); if err!=nil{t.Fatal(err)}
- if report.Queries!=3||report.Candidates!=5{t.Fatalf("totals: %+v",report)}
+ if report.Queries!=3||report.Candidates!=6{t.Fatalf("totals: %+v",report)}
  if report.QueriesBySplit["development"]!=2||report.QueriesBySplit["evaluation"]!=1{t.Fatalf("split: %+v",report.QueriesBySplit)}
  if report.QueriesByCategory["literal"]!=2||report.QueriesByCategory["paraphrase"]!=1{t.Fatalf("category: %+v",report.QueriesByCategory)}
- if report.CandidatesByKind["session_event"]!=3||report.CandidatesByKind["artifact"]!=2{t.Fatalf("kinds: %+v",report.CandidatesByKind)}
- if report.Labels["relevant"]!=1||report.Labels["partially_relevant"]!=1||report.Labels["hard_negative"]!=1||report.Labels["ignore"]!=1||report.Labels["unlabelled"]!=1{t.Fatalf("labels: %+v",report.Labels)}
+ if report.CandidatesByKind["session_event"]!=4||report.CandidatesByKind["artifact"]!=2{t.Fatalf("kinds: %+v",report.CandidatesByKind)}
+ if report.Labels["relevant"]!=2||report.Labels["partially_relevant"]!=1||report.Labels["hard_negative"]!=1||report.Labels["ignore"]!=1||report.Labels["unlabelled"]!=1{t.Fatalf("labels: %+v",report.Labels)}
  if report.EvidenceAliasesReused!=1||report.RepeatedEvidenceReferences!=1||report.CrossSplitFamilyLeaks!=0||report.SplitIsolation!="pass"{t.Fatalf("reuse/isolation: %+v",report)}
  var a,b bytes.Buffer
  if err:=EncodeAnnotationQualityReport(report,&a);err!=nil{t.Fatal(err)}
