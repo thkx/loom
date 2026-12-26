@@ -4427,3 +4427,8 @@ The formatting-only correction is code commit `f92ecade10fd7ee90b3ac8c74266de4fc
 Code review identified a provenance-integrity gap in the local evaluator adapter: typed Artifact workspace/ref fields were checked, but `MemoryHit.SourceID` was not checked against the canonical Artifact identity; SessionEvent `SourceID` was likewise not checked against `EventID`. Commit `952044d6ae3fe13cee105e7f50403f13d732ea20` adds fail-closed validation for both canonical identity forms and regression tests for valid, mismatched, and foreign-workspace cases.
 
 Exact-head CI/host-runtime checks for `952044d` are pending. Its predecessor `f92ecade` had gofmt, Vet, and all six cross-builds pass; race tests and Chromium E2E were still running when the branch advanced, so no complete CI pass is claimed for that predecessor. A reproducibility audit also found missing dataset/manifest fingerprints and build/runtime metadata, plus the absence of an immutable per-run DB snapshot in `corpus-evaluate`; these remain required before a real labelled baseline can be considered reproducible. P7-E remains active; no labels/baseline exist; P7 is not accepted and P8/post-P7 architecture review remain gated.
+
+
+## P7-E private-manifest parser hardening — 2026-12-26
+
+The private evaluator manifest parser now rejects duplicate JSON object keys at every nesting level, in addition to unknown fields, invalid UTF-8, oversized input, and trailing values. It reuses the bounded strict JSON decoder in `internal/memoryeval`; regression tests cover duplicate top-level and nested keys. Current code head is `3f5e0442a94e3a0b0c931657495e5a795e8055f0`; exact-head CI and host-runtime validation are pending.

@@ -465,3 +465,10 @@ A code review of `loom memory corpus-evaluate` found that Artifact hits were che
 Code head: `952044d6ae3fe13cee105e7f50403f13d732ea20`. Exact-head CI and host-runtime validation are pending. The preceding formatting-only head `f92ecade10fd7ee90b3ac8c74266de4fcd91e918` passed gofmt, Vet, and six cross-builds; race tests and browser E2E were still running when it was superseded, so it is not recorded as a complete CI pass.
 
 Reproducibility review remains open: the report currently lacks the dataset/manifest fingerprints and build/runtime metadata called for by `docs/MEMORY_RETRIEVAL_EVAL.md`, and evaluation reads the live DB rather than an immutable per-run snapshot. These are now explicit follow-up items before claiming a reproducible labelled baseline. No real labels or baseline exist; production ranking remains unchanged.
+
+
+## Private manifest strict-decoding hardening — 2026-12-26
+
+The evaluator's private source-manifest decoder previously rejected unknown fields and trailing values but did not reject duplicate JSON object keys. This could allow ambiguous source identity fields to be silently overwritten by `encoding/json`. It now reuses the evaluator's bounded strict JSON decoder, including UTF-8 validation, duplicate-key rejection at all nesting levels, unknown-field rejection, and trailing-value rejection. Added top-level and nested duplicate-key regression tests.
+
+Current #126 code head: `3f5e0442a94e3a0b0c931657495e5a795e8055f0`. Exact-head CI/host-runtime validation is pending. Reproducibility metadata and immutable evaluation snapshot remain open before a real labelled baseline.
