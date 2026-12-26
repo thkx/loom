@@ -1,0 +1,620 @@
+schema_version: 1
+repository: thkx/loom
+updated_at: 2026-12-15
+repository_inventory:
+  open_pr_count: 104
+  open_pr_pages: [100, 4]
+  branch_count: 136
+  branch_pages: [100, 36]
+  main_sha: e3239da99c1c945ff3bfe64a32d4057bb9f6106f
+  inventory_checked_at: 2026-12-15
+policy:
+  source_commit_sha_is_immutable_identity: true
+  branch_name_is_not_sufficient_identity: true
+  no_automatic_merge: true
+  rescan_rule: >
+    Before proposing migration or cherry-pick, compare each source PR head SHA and
+    source commit range with this ledger and the current candidate ancestry/tree.
+    Reprocess only new or changed commits, uncovered paths, or entries whose evidence
+    is stale. A source PR remaining open does not mean its changes are unprocessed.
+  status_vocabulary:
+    NOT_STARTED: no migration or disposition work recorded
+    IN_PROGRESS: analysis or migration is underway
+    ACCOUNTED_FOR: source changes have a recorded disposition, but not necessarily copied
+    STAGED: changes are present in a named candidate branch but not fully verified
+    VERIFIED_CANDIDATE: exact candidate SHA and required checks/review are verified; not merged
+    INTEGRATED: changes are present in the approved target branch
+    SUPERSEDED: replaced by a newer candidate; never use as integration source
+    BLOCKED: explicit unresolved blocker prevents progress
+entries:
+  - id: pr54-into-pr106
+    source:
+      pr: 54
+      branch: integration/multi-agent-runtime-20261210
+      head_sha: 158c74cd2254358f90f14c7b26f0dd72aef8ec6b
+      unique_commit_count_at_review: 21
+    disposition:
+      type: semantic_reconciliation
+      target_base_branch: feat/eventlog-trace-correlation
+      target_base_sha: 74d05b71c234452317ae533423a0d18894caba72
+      candidate_pr: 116
+      candidate_branch: integration/pr54-pr106-review-candidate-32
+      candidate_sha: a77629644ed4eca5273c67d6b02a62012ea19471
+      candidate_changed_paths: 12
+      evidence:
+        integration_workflow_run: 49463589737
+        candidate_pr_ci_run: 49463746919
+        candidate_pr_ci_jobs_passed: 8
+        semantic_review: "32/32 shared-path review completed; no P0 found"
+    status: VERIFIED_CANDIDATE
+    limitations:
+      - "This is semantic reconciliation of the 21 source-only commits, not a literal preservation of the source commit history."
+      - "Candidate is not merged; source PR #54 remains open."
+  - id: pr106-base
+    source:
+      pr: 106
+      branch: feat/eventlog-trace-correlation
+      head_sha: 74d05b71c234452317ae533423a0d18894caba72
+    disposition:
+      type: integration_base
+      used_by_candidate_prs: [116, 118, 119]
+    status: ACCOUNTED_FOR
+    limitations:
+      - "Base branch is not merged to main; source PR #106 remains open."
+  - id: worker-lifecycle-pr-family
+    source:
+      prs: [80, 81, 85, 87, 89, 91]
+      note: "Historical branches are stacked/diverged; do not replay by PR title."
+    disposition:
+      type: already_present_in_base
+      verified_in_candidate_pr: 118
+      base_branch: feat/eventlog-trace-correlation
+      base_sha: 74d05b71c234452317ae533423a0d18894caba72
+      evidence:
+        candidate_ci_run: 49464698932
+        candidate_ci_jobs_passed: 8
+    status: ACCOUNTED_FOR
+    limitations:
+      - "The relevant worker lifecycle implementation was found in the PR #106 base/candidate tree; no independent cherry-pick was performed."
+      - "Historical source PRs remain unmerged and are not thereby declared merged."
+  - id: pr102-tool-diagnostics
+    source:
+      pr: 102
+      note: "Original implementation was stacked on #101/#100; only the minimal two-file behavior was ported."
+    disposition:
+      type: minimal_patch_reapplied
+      candidate_pr: 118
+      candidate_branch: "PR #118 head branch"
+      candidate_sha: a83b322202c55e9ea53143e819474881f09a8a77
+      added_paths:
+        - kernel/session/loop.go
+        - kernel/session/tool_attempt_test.go
+      evidence:
+        candidate_ci_run: 49464698932
+        candidate_ci_jobs_passed: 8
+    status: VERIFIED_CANDIDATE
+    limitations:
+      - "This records the minimal diagnostic-preservation slice, not wholesale migration of the #100/#101/#102 stack."
+      - "PR #102 remains open/unmerged unless separately reconciled."
+  - id: pr115-integration-attempt
+    source:
+      pr: 115
+      branch: integration/pr54-pr106-review-candidate-31
+      head_sha: f705b02b3346451e7438e40b4bded2127df2c8ab
+    disposition:
+      type: incomplete_candidate_superseded
+      replacement_pr: 116
+    status: SUPERSEDED
+    limitations:
+      - "Run #31 tested a working tree whose complete patch was not staged; its green result does not validate this commit."
+      - "Never merge or use this candidate as a source."
+  - id: pr117-tool-diagnostics-attempt
+    source:
+      pr: 117
+      branch: integration/p1-tool-diagnostics-on-pr116
+      head_sha: a83b322202c55e9ea53143e819474881f09a8a77
+    disposition:
+      type: superseded_candidate
+      replacement_pr: 118
+    status: SUPERSEDED
+    limitations:
+      - "The diagnostic patch is carried and verified in PR #118; do not replay PR #117."
+  - id: pr118-p1-candidate
+    source:
+      pr: 118
+      branch: "PR #118 head branch"
+      head_sha: a83b322202c55e9ea53143e819474881f09a8a77
+    disposition:
+      type: cumulative_candidate
+      includes:
+        - "PR #116 verified P0 integration candidate"
+        - "Minimal P1.2 diagnostic-preservation patch"
+        - "P1.1 worker lifecycle implementation already present in PR #106 base"
+      evidence:
+        ci_run: 49464698932
+        ci_jobs_passed: 8
+    status: VERIFIED_CANDIDATE
+    limitations:
+      - "Draft and unmerged; not the mainline."
+  - id: pr28-artifact-capture-prototype
+    source:
+      pr: 28
+      branch: feature/artifact-store-capture-20261208
+      head_sha: 0846b905de0398a5f440dc24e867bdb63361bb1e
+    disposition:
+      type: prototype_accounted_for
+      preferred_successor_pr: 29
+      accounted_behavior:
+        - "Bounded workspace-rooted capture and Blob/Ref deduplication."
+        - "Restrictive Job/Step foreign keys prevent deleting provenance owners while refs exist."
+      evidence:
+        successor_ci_run: 48195650173
+        successor_ci_jobs_passed: 8
+    status: ACCOUNTED_FOR
+    limitations:
+      - "Do not cherry-pick #28 wholesale; #29 has the more developed bounded-reader and Artifact V4 archive contract."
+      - "The stronger Job/Step FK behavior is explicitly recorded as a contract difference requiring a future decision."
+
+  - id: pr29-workspace-artifact-archive
+    source:
+      pr: 29
+      branch: feature/raw-artifact-store-v1
+      head_sha: 2da24671b818fb6233dd7136aa3a950c5065b9fe
+    disposition:
+      type: candidate_foundation
+      target_base_branch: feature/memory-import-apply
+      added_paths:
+        - plugins/store/sqlite/artifact.go
+        - plugins/store/sqlite/artifact_export_v4.go
+        - plugins/store/sqlite/artifact_import_v4.go
+        - plugins/store/sqlite/workspace_purge_apply.go
+        - plugins/store/sqlite/workspace_purge_preview.go
+        - plugins/store/sqlite/immediate_tx.go
+      evidence:
+        exact_head_ci_run: 48195650173
+        exact_head_ci_jobs_passed: 8
+      findings:
+        - "Workspace-scoped Blob/Ref capture, last-reference GC, transactional workspace purge, and Artifact V4 export/import are covered."
+        - "Raw event pruning preserves opaque event_id provenance."
+        - "Job/Step provenance is checked at capture and export; DB schema has no Job/Step foreign keys, unlike #28."
+    status: VERIFIED_CANDIDATE
+    limitations:
+      - "Candidate remains unmerged; branch/base ancestry must be reconciled before mainline integration."
+      - "Job/Step DB-level referential integrity is weaker than #28 and needs an explicit lifecycle decision."
+      - "Current V4 contract defines StepID as the stable logical DAG step slot, not an exact execution generation; EventID remains an optional opaque finer-grained pointer. Consumers must not infer generation-level attribution or replay identity from StepID."
+      - "Exact generation attribution is deferred until a real capture caller requires it; then add an explicit generation field end-to-end and deliberately version the archive."
+      - "V4 export requires the referenced logical Step row to remain present; any future individual Step deletion/pruning path must first handle dependent Refs. Workspace purge already deletes Refs before Jobs."
+
+  - id: pr30-artifact-read-search-v1
+    source:
+      pr: 30
+      branch: feature/artifact-read-api
+      head_sha: 6502d54ee77dfeb384a288e8546793d73c989717
+    disposition:
+      type: superseded_sibling
+      preferred_successor_pr: 31
+      accounted_behavior:
+        - "Bounded workspace-scoped Artifact Read implementation is byte-identical to #31."
+        - "Search query normalization differs from SQLite built-in lower() semantics."
+    status: SUPERSEDED
+    limitations:
+      - "Do not merge or cherry-pick #30 independently of the reconciled #29 artifact foundation."
+
+  - id: pr31-artifact-read-search-v2
+    source:
+      pr: 31
+      branch: feature/artifact-read-api-v2
+      head_sha: 1c25ad8fcb22d0a560cded742a0949f8ccf1ae4f
+    disposition:
+      type: read_search_patch_candidate
+      preferred_foundation_pr: 29
+      exact_head_ci_run: 48185891555
+      exact_head_ci_jobs_passed: 8
+      direct_compare_to_pr29:
+        status: diverged
+        ahead_by: 9
+        behind_by: 38
+      path_accounting:
+        missing_from_pr31:
+          - plugins/store/sqlite/immediate_tx.go
+          - plugins/store/sqlite/immediate_tx_test.go
+          - plugins/store/sqlite/workspace_purge_apply.go
+          - plugins/store/sqlite/workspace_purge_apply_test.go
+          - plugins/store/sqlite/workspace_purge_preview.go
+          - plugins/store/sqlite/workspace_purge_preview_test.go
+        added_by_pr31:
+          - plugins/store/sqlite/artifact_read.go
+          - plugins/store/sqlite/artifact_read_test.go
+          - plugins/store/sqlite/artifact_search.go
+          - plugins/store/sqlite/artifact_search_test.go
+    status: SUPERSEDED
+    limitations:
+      - "The four Read/Search files were ported onto PR #29's exact tree in PR #123; do not use #31 as an integration source."
+
+  - id: pr123-artifact-read-search-on-pr29
+    source:
+      pr: 123
+      branch: integration/artifact-read-search-on-pr29
+      head_sha: 7e78000b48281e024f99e83a89a9a0cfd2a64bd1
+    disposition:
+      type: read_search_port_and_provenance_lifecycle_guards
+      parent_pr: 29
+      parent_sha: 2da24671b818fb6233dd7136aa3a950c5065b9fe
+      ported_from_pr: 31
+      added_paths:
+        - plugins/store/sqlite/artifact_read.go
+        - plugins/store/sqlite/artifact_read_test.go
+        - plugins/store/sqlite/artifact_search.go
+        - plugins/store/sqlite/artifact_search_test.go
+        - plugins/store/sqlite/workspace_purge_apply.go
+        - plugins/store/sqlite/workspace_purge_apply_test.go
+        - plugins/store/sqlite/artifact.go
+        - plugins/store/sqlite/artifact_test.go
+      evidence:
+        first_read_search_ci_run: 49476359472
+        first_read_search_ci_status: success
+        first_read_search_ci_jobs_passed: 8
+        first_lifecycle_ci_run: 49477220009
+        first_lifecycle_ci_result: "failed formatting gate only: one extra blank line in artifact_test.go"
+        corrected_exact_head: 7e78000b48281e024f99e83a89a9a0cfd2a64bd1
+        latest_exact_head_ci_run: 49477470505
+        latest_exact_head_ci_status_at_update: success
+        latest_exact_head_ci_jobs_passed: 8
+        compare_status: ahead
+        commits_ahead: 56
+        commits_behind: 0
+        exact_tree_paths: 8
+      lifecycle_guards:
+        - "SQLite BEFORE DELETE triggers reject Job/Step deletion while artifact refs remain."
+        - "Workspace purge deletes artifact refs/blobs before Step/Job owners."
+        - "Tests cover direct owner-delete rejection and successful purge ordering."
+    status: VERIFIED_CANDIDATE
+    limitations:
+      - "Draft PR and unmerged; verified candidate does not imply integration into main."
+      - "The candidate is nine commits directly on PR #29's exact head and preserves its immediate transaction implementation; workspace purge clears refs before owner rows."
+      - "Exact-head CI run 49477470505 passed all 8 jobs; the first lifecycle attempt failed only the formatting gate and was corrected."
+      - "StepID is logical-slot provenance, not generation-level provenance; see the artifact provenance contract."
+      - "Separate integration gate remains: #106 SavePlan may remove superseded pending/failed Step rows; #29 CaptureArtifact currently accepts any existing Step status while V4 export requires the row. Resolve this before mainline integration."
+  - id: pr122-executor-host-runtime-acceptance
+    source:
+      pr: 122
+      branch: test/executor-host-runtime-acceptance
+      head_sha: 215a6a81b756ef2eee27f81589f26ef141c21499
+    disposition:
+      type: cumulative_candidate
+      parent_candidate_pr: 120
+      parent_candidate_sha: fffaae3e1fa18fb969cc5529b90f97ad62e4f9a3
+      target_base_branch: fix/executor-process-tree-cancellation
+      added_paths:
+        - .github/workflows/executor-host-runtime.yml
+        - plugins/exec/bwrap/host_runtime_linux_test.go
+        - plugins/exec/seatbelt/host_runtime_darwin_test.go
+      coverage: >
+        Real bubblewrap isolation self-check and process-tree cancellation on
+        Ubuntu; real macOS sandbox-exec isolation self-check and process-tree
+        cancellation on macOS. Each test asserts context.Canceled and no delayed
+        descendant side-effect marker.
+      evidence:
+        first_host_run: 49473023898
+        first_host_result: "Linux failed before test execution because the diagnostic probe used a PATH-unavailable command name; macOS job was cancelled by the subsequent commit update."
+        latest_host_run: 49473562554
+        latest_host_result: success
+        linux_bwrap_job: success
+        macos_seatbelt_job: success
+        exact_head_ci: 49473562664
+        exact_head_ci_status: success
+        exact_head_ci_jobs_passed: 8
+        latest_status: success
+        host_runtime_jobs: success
+    status: VERIFIED_CANDIDATE
+    limitations:
+      - "Verified candidate remains Draft/unmerged; host tests validate cancellation behavior, not every isolation policy edge case."
+      - "Windows process-tree termination remains a documented direct-child-only limitation."
+  - id: pr121-queue-worker-app-acceptance
+    source:
+      pr: 121
+      branch: test/queue-worker-app-acceptance
+      head_sha: 292f5216e8c9b2c36f828c29f342c803eb361460
+    disposition:
+      type: cumulative_candidate
+      parent_candidate_pr: 120
+      parent_candidate_sha: fffaae3e1fa18fb969cc5529b90f97ad62e4f9a3
+      target_base_branch: fix/executor-process-tree-cancellation
+      added_paths:
+        - plugins/orchestrate/loop/app_acceptance_test.go
+      coverage: >
+        SQLite durable reservation -> Worker lease and atomic claim -> App
+        RunReservedTaskWithLease -> deterministic model provider -> persisted
+        Job result and session events -> clean Worker shutdown.
+      evidence:
+        first_ci_run: 49468165352
+        first_ci_result: "failed Go checks only on gofmt import ordering; corrected in the next commit"
+        latest_ci_run: 49468284269
+        latest_ci_status: success
+        latest_ci_jobs_passed: 8
+    status: VERIFIED_CANDIDATE
+    limitations:
+      - "Draft and stacked on PR #120; parent must be approved before this test-only layer can integrate."
+      - "Uses a deterministic in-process model provider; live external-model acceptance remains separate."
+  - id: pr120-sandbox-process-tree-cancellation
+    source:
+      pr: 120
+      branch: fix/executor-process-tree-cancellation
+      head_sha: fffaae3e1fa18fb969cc5529b90f97ad62e4f9a3
+    disposition:
+      type: cumulative_candidate
+      parent_candidate_pr: 119
+      parent_candidate_sha: 92cc393dfc86addc94d8600726071c6ba1106539
+      added_paths:
+        - plugins/exec/bwrap/bwrap.go
+        - plugins/exec/bwrap/proc_unix_test.go
+        - plugins/exec/seatbelt/seatbelt.go
+        - plugins/exec/seatbelt/proc_unix_test.go
+      finding: >
+        bwrap and Seatbelt created process groups and killed them on timeout, but
+        ordinary context cancellation relied on exec.CommandContext's direct-process
+        kill. A descendant could outlive the canceled command. Both now install a
+        process-group cancellation callback, with Unix regression tests.
+      evidence:
+        first_ci_run: 49467210200
+        first_ci_result: "failed in Go race tests: cancellation returned signal: killed instead of the documented context.Canceled contract"
+        latest_ci_run: 49467593328
+        latest_ci_status: success
+        latest_ci_jobs_passed: 8
+    status: VERIFIED_CANDIDATE
+    limitations:
+      - "Tests use fake wrapper executables; actual bwrap and Seatbelt host-runtime acceptance is tracked separately in PR #122."
+      - "Windows process-tree termination remains a documented direct-child-only limitation."
+  - id: pr119-mcp-duplicate-connect
+    source:
+      pr: 119
+      branch: fix/mcp-manager-duplicate-connect
+      head_sha: 92cc393dfc86addc94d8600726071c6ba1106539
+    disposition:
+      type: cumulative_candidate
+      parent_candidate_sha: a83b322202c55e9ea53143e819474881f09a8a77
+      added_paths:
+        - plugins/mcp/manager.go
+        - plugins/mcp/manager_test.go
+      evidence:
+        ci_run: 49465459412
+        ci_jobs_passed: 8
+        jobs:
+          - Go checks
+          - Chromium browser E2E
+          - Cross-build linux-amd64
+          - Cross-build linux-arm64
+          - Cross-build darwin-amd64
+          - Cross-build darwin-arm64
+          - Cross-build windows-amd64
+          - Cross-build windows-arm64
+    status: VERIFIED_CANDIDATE
+    limitations:
+      - "Draft and unmerged; no source branch or mainline merge is implied."
+
+
+  - id: pr124-runtime-memory-index-convergence
+    source:
+      pr: 124
+      branch: integration/runtime-memory-index-convergence
+      head_sha: 2bf172e00e4ac21cced6e7a94bc4bb5250dc9174
+    disposition:
+      type: runtime_based_memory_index_convergence
+      parent_pr: 106
+      parent_sha: 74d05b71c234452317ae533423a0d18894caba72
+      added_paths:
+        - plugins/store/sqlite/memory_index.go
+        - plugins/store/sqlite/memory_index_test.go
+      finding: >
+        Combines the runtime branch's SQLite writer reservation (prevents append/rebuild
+        races and SQLITE_BUSY_SNAPSHOT) with the artifact branch's bounded 256-row
+        projection rebuild. Projection replacement, FTS5 rebuild, metadata update, and
+        projection trigger restoration now share one transaction; failure rolls back
+        without exposing a trigger-disabled intermediate state.
+      evidence:
+        exact_head: 44828b3ae567484735251836a19d26b00169548b
+        ci_run: 49480323792
+        ci_status: success
+        ci_jobs_passed: 8
+        jobs:
+          - Go checks (vet, race tests, command builds)
+          - Chromium browser E2E
+          - Cross-build linux-amd64
+          - Cross-build linux-arm64
+          - Cross-build darwin-amd64
+          - Cross-build darwin-arm64
+          - Cross-build windows-amd64
+          - Cross-build windows-arm64
+    status: VERIFIED_CANDIDATE
+    limitations:
+      - "Draft and unmerged; candidate is stacked on PR #106's runtime branch."
+      - "Draft and unmerged; Artifact V1 integration is tracked in PR #125."
+
+  - id: pr125-runtime-artifact-v1-convergence
+    source:
+      prs: [29, 31, 123]
+      source_foundation_sha: 2da24671b818fb6233dd7136aa3a950c5065b9fe
+      read_search_candidate_sha: 7e78000b48281e024f99e83a89a9a0cfd2a64bd1
+    disposition:
+      type: semantic_port_onto_runtime_memory_candidate
+      candidate_pr: 125
+      candidate_branch: integration/runtime-artifact-v1
+      target_base_branch: feat/eventlog-trace-correlation
+      target_base_sha: 74d05b71c234452317ae533423a0d18894caba72
+      included_parent_candidate:
+        pr: 124
+        sha: 44828b3ae567484735251836a19d26b00169548b
+      candidate_sha: 8c5a5a3e5199af09e41d3eb9eb8b3d90b2bb4eaf
+      added_paths:
+        - plugins/store/sqlite/artifact.go
+        - plugins/store/sqlite/artifact_export_v4.go
+        - plugins/store/sqlite/artifact_import_v4.go
+        - plugins/store/sqlite/artifact_import_v4_preflight.go
+        - plugins/store/sqlite/artifact_import_v4_preflight_test.go
+        - plugins/store/sqlite/artifact_import_v4_reader.go
+        - plugins/store/sqlite/artifact_import_v4_reader_test.go
+        - plugins/store/sqlite/artifact_import_v4_spool.go
+        - plugins/store/sqlite/artifact_import_v4_spool_test.go
+        - plugins/store/sqlite/artifact_import_v4_test.go
+        - plugins/store/sqlite/artifact_read.go
+        - plugins/store/sqlite/artifact_read_test.go
+        - plugins/store/sqlite/artifact_search.go
+        - plugins/store/sqlite/artifact_search_test.go
+        - plugins/store/sqlite/artifact_test.go
+        - plugins/store/sqlite/artifact_dag_lifecycle_test.go
+        - kernel/eventlog/session_owner.go
+        - plugins/store/sqlite/artifact_import_helpers.go
+        - plugins/store/sqlite/memory_import_validate.go
+        - plugins/store/sqlite/step_dependencies.go
+        - plugins/store/sqlite/immediate_tx.go
+        - plugins/store/sqlite/immediate_tx_test.go
+        - plugins/store/sqlite/memory_retention.go
+        - plugins/store/sqlite/memory_retention_test.go
+        - plugins/store/sqlite/store.go
+        - plugins/store/sqlite/workspace_purge_apply.go
+        - plugins/store/sqlite/workspace_purge_apply_test.go
+        - plugins/store/sqlite/workspace_purge_preview.go
+        - plugins/store/sqlite/workspace_purge_preview_test.go
+      integration_decisions:
+        - "Runtime Store.Open now runs Artifact schema initialization and explicit compatibility migrations for jobs.execution_mode and steps.depends_on_format."
+        - "SQLite foreign_keys pragma is enabled so the workspace-scoped Blob/Ref foreign key is enforced."
+        - "Runtime steps.generation and trace-correlation columns are retained; Artifact StepID remains logical-slot provenance, not generation provenance."
+        - "New Step dependency writes use JSON arrays; legacy CSV rows remain readable. Comma-containing dependency IDs round-trip through SavePlan/LoadSteps."
+        - "Memory search, Artifact V4 export, and retention map empty derived Job IDs to SQL NULL, preventing malformed :step sessions from being attributed."
+        - "Artifact V4 optional trace_id/span_id metadata preserves Runtime trace correlation across export/import; old archives remain readable."
+        - "SavePlan deletion of an Artifact-referenced Step fails closed via SQLite trigger; regression asserts transaction rollback and absence of the replacement dag_plans marker."
+    evidence:
+      exact_head_ci_run: 49493632699
+      exact_head_ci_status_at_update: in_progress
+      exact_head_ci_jobs_expected: 8
+      earlier_ci_runs:
+        - run: 49482348576
+          result: failure
+          cause: "Missing Runtime-compatible archive support helpers; first integration attempt."
+        - run: 49482655949
+          result: failure
+          cause: "Added import helpers; remaining Memory archive metadata compatibility was missing."
+        - run: 49482868560
+          result: cancelled
+          cause: "Superseded after adding execution_mode to the shared archive Job record."
+        - run: 49483040222
+          result: cancelled
+          cause: "Superseded after final provenance-guard and purge-order test reconciliation."
+        - run: 49484910153
+          result: failure
+          cause: "Go race tests found two fixture/legacy-row compatibility issues: new writes correctly use json_array rather than legacy_csv, and legacy Step output/error fields may be SQL NULL. Updated expectations and made LoadSteps null-safe."
+        - run: 49483376881
+          result: failure
+          cause: "Six cross-builds and Chromium E2E passed; Go race tests found legacy CSV dependency encoding lost comma-containing IDs and Memory search attributed malformed :step sessions to an empty-ID Job. Both corrected in current head."
+        - run: 49484068476
+          result: failure
+          cause: "Go checks stopped at gofmt gate only; the single alignment difference in store.go was corrected."
+      compare_to_runtime_base:
+        status: ahead
+        commits_ahead: 56
+        commits_behind: 0
+    status: SUPERSEDED
+    limitations:
+      - "Exact candidate head passed all eight CI jobs on the PR #106-based tree."
+      - "Superseded as the cumulative integration target by PR #126, which carries this feature slice onto PR #122's newer Runtime reliability/host-runtime tree."
+      - "Draft and unmerged; retained as independently verified provenance. No merge to main or source PR closure."
+
+  - id: pr126-runtime-stack-artifact-v1-convergence
+    source:
+      prs: [29, 31, 123, 124, 125]
+      runtime_parent_pr: 122
+      runtime_parent_sha: 215a6a81b756ef2eee27f81589f26ef141c21499
+      runtime_ancestor_prs: [116, 118, 119, 120, 122]
+      runtime_ancestry_note: >-
+        PR #116 semantically reconciles the 21 PR #54-only reliability commits onto
+        #106 (32/32 shared-path review; exact CI 8/8). PR #118 adds bounded tool
+        diagnostics; #119 adds MCP duplicate-name cleanup; #120 adds process-tree
+        cancellation; #122 adds real Linux/macOS host-sandbox acceptance. PR #122
+        is a strict ancestor of this candidate, not a branch to replay.
+      memory_index_code_sha: 44828b3ae567484735251836a19d26b00169548b
+      artifact_candidate_sha: 5d8539cb647975171f171912aefc5a3008e2a375
+    disposition:
+      type: semantic_port_onto_verified_runtime_stack
+      candidate_pr: 126
+      candidate_branch: integration/runtime-artifact-v1-stack
+      target_base_branch: test/executor-host-runtime-acceptance
+      target_base_sha: 215a6a81b756ef2eee27f81589f26ef141c21499
+      candidate_sha: 5d8539cb647975171f171912aefc5a3008e2a375
+      commits_ahead: 112
+      commits_behind: 0
+      changed_paths: 64
+      integration_decisions:
+        - "Preserves PR #122 dag_step_generations high-water ledger and ResetStepsWithDefinitions behavior."
+        - "New Step dependency writes use versioned JSON arrays; legacy CSV rows remain readable, including definition-checked reset."
+        - "SavePlan updates retained changed StepID logical slots in place while advancing generation; Artifact refs remain attached to the logical slot."
+        - "SavePlan removal of an Artifact-referenced Step is rejected by SQLite BEFORE DELETE guard and rolls back the generation ledger and plan marker."
+        - "Runtime Store.Open enables foreign keys via DSN, migrates depends_on_format and jobs.execution_mode, and initializes Artifact schema."
+        - "Artifact V4 preserves optional event trace_id/span_id across export/import."
+        - "Memory search, retention, and Artifact export reject empty derived Job ownership by mapping it to SQL NULL."
+        - "Workspace purge removes Artifact refs/blobs before deleting owner rows."
+        - "PR #113 late-generic-error-after-Steer fence is ported with a regression test for a completed side effect followed by a generic provider error."
+        - "PR #10–#14 V2/V3 history import, PR #27 explicit-destination CLI, and PR #24 atomic no-replace export are semantically integrated; PR #23 is superseded by #27."
+        - "Memory Export V3 includes execution_mode and optional trace_id/span_id; V2 remains importable."
+        - "Structured Step dependencies convert to legacy V2/V3 only when lossless; comma-containing IDs fail closed."
+        - "Imported Jobs are forced to archive; archive Jobs are excluded from App Resume, queue scans, claims, starts, worker finalizers, and transactional crash recovery."
+        - "Memory and Artifact imports share bounded collision checks including jobs, facts, usage, decisions, events, steps, session_events, and artifact_refs; orphaned Artifact provenance cannot be silently rebound."
+        - "Raw event writes and redacted search projections share prepared transactional append; trace IDs and span IDs are preserved."
+        - "Archive-aware retention, foreign-key pool checks, dependency migration tests, archive-to-Resume tests, and queue execution-boundary tests are included."
+        - "Large archive benchmark and duplicate-key JSON scanner comparison are retained behind manual workflow dispatch."
+        - "Trace attributes are filtered, scalar-bounded, secret-redacted, and error spans record stable classes rather than raw provider/tool error text."
+        - "Event replay rejects empty/duplicate tool-call IDs, duplicate attempt starts, duplicate outcomes, and attempts/results that reuse resolved IDs."
+        - "Legacy session-event migration retry and concurrent Job terminal-write regression tests are included."
+    evidence:
+      previous_verified_head: 9635d20f026e9a0e96ee325752e143a66569d12c
+      previous_standard_ci_run: 49500562330
+      previous_standard_ci_status: success
+      previous_host_runtime_run: 49500562313
+      previous_host_runtime_status: success
+      exact_head_ci_run: 49501486649
+      exact_head_ci_status: success
+      exact_head_ci_jobs: 8/8
+      host_runtime_run: 49501486604
+      host_runtime_status: success
+      host_runtime_jobs: 2/2
+      standard_ci_jobs_expected: 8
+      host_runtime_jobs_expected: 2
+    status: VERIFIED_CANDIDATE
+    limitations:
+      - "Exact-head CI and host-runtime checks certify candidate SHA 5d8539cb647975171f171912aefc5a3008e2a375 only; later code changes require fresh exact-head checks."
+      - "No real external Provider credentials are available in CI, so live multi-Agent Provider acceptance remains outstanding."
+      - "Draft and unmerged. No merge to main; PR #125 remains open as independent provenance and is superseded as the cumulative integration target."
+
+  - id: pr107-pr111-trace-replay-and-sqlite-regressions
+    source:
+      prs: [103, 105, 107, 108, 109, 110, 111, 114]
+      heads:
+        pr103: de80789170af66beaa7da1cd76e3247b788165f5
+        pr105: 460c14a3179d4369a73c7773a119ebf23a9b0662
+        pr107: 0c61bfa4f87e93b995c550630073d46dec66b588
+        pr108: 3e433c384abae95106f248d1815c580f40d7f1ee
+        pr109: b48391fce7a43193e7a1ecd5aeadd9acea7f144e
+        pr110: 181b8fce0f1d663878bc766507deda2448ef4025
+        pr111: b3fd5c27e7ffb317e15c7093dbed9e39d470f4d8
+        pr114: f8156d87127a12e1151c099a4e87520921a64bbc
+    disposition:
+      type: semantic_port_into_cumulative_candidate
+      candidate_pr: 126
+      candidate_sha: 5d8539cb647975171f171912aefc5a3008e2a375
+      slices:
+        - "PR #103: bounded local JSONL trace rotation and private file handling are already present through the selected #104/#106 ancestry."
+        - "PR #105: the 64 KiB JSONL exporter record cap is byte-identical in the candidate; its API privacy behavior is covered by the #108 port."
+        - "PR #107: repeated legacy session-event migration and explicit-repair retry regression tests."
+        - "PR #108: trace attribute filtering, bounded scalar values, secret redaction, and stable error classification."
+        - "PR #109/#111: fail-closed replay guards for empty/duplicate call IDs, duplicate attempt starts/results, and reuse of resolved IDs."
+        - "PR #110: concurrent JobEnd single-winner regression coverage."
+        - "PR #114: terminal execution-view failure-detail privacy, bounded final-report, and blocked-child privacy tests."
+      evidence:
+        exact_head_ci_run: 49501486649
+        exact_head_ci_status: success
+        exact_head_host_runtime_run: 49501486604
+        exact_head_host_runtime_status: success
+    status: VERIFIED_CANDIDATE
+    limitations:
+      - "These source PRs were semantically ported or verified already present; their branches and PRs remain open as provenance. No wholesale branch merge or source PR closure."
+      - "These source PRs were semantically ported or verified already present; their branches and PRs remain open as provenance. No wholesale branch merge or source PR closure."
+      - "Verified candidate is Draft/unmerged and is not integrated into main."

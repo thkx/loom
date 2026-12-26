@@ -1,6 +1,6 @@
 # Multi-Agent Runtime V1: Execution and Recovery Contract
 
-Status: implementation design for the integration branch; not an acceptance claim.
+Status (2026-12-16): the single-parent, single-level durable delegation contract is implemented in the PR #126 cumulative candidate, including invocation-scoped `list_agents` and `delegate_tasks`, durable child Jobs/reports, recovery, and read-only execution aggregation. This remains a Draft/unmerged candidate, not final product acceptance. Real external Provider and user-level multi-Agent acceptance are outstanding.
 
 ## Goal
 
