@@ -484,3 +484,8 @@ Current code head: `81bf7d4f3ae4697c4770e5c77760d31a7544038c`. Exact-head CI and
 ## Formatting correction for reproducibility controls — 2026-12-26
 
 The first metadata/snapshot implementation head `81bf7d4f3ae4697c4770e5c77760d31a7544038c` failed only the changed-Go-file `gofmt` gate in `cmd/loom/main_test.go` and `cmd/loom/memory_corpus_eval.go`; Vet, race tests, and command builds were skipped. The formatting correction is code commit `00f634405e1796c2c8f2161c55cadad88ed677b7`. Its exact-head Standard CI and Host Runtime checks are pending. The previous #112 Documentation CI run passed; this new documentation checkpoint will be validated independently.
+
+
+## Metadata formatting correction — 2026-12-26
+
+Exact-head CI on `00f634405e1796c2c8f2161c55cadad88ed677b7` passed formatting for `cmd/loom/main_test.go` but failed formatting in `cmd/loom/memory_corpus_eval.go` due field/constant alignment in the new report metadata. Vet, race tests, and command builds were skipped. Corrected the alignment in code commit `f222bdfe3298abc00b637980d6325b433132a851`; exact-head CI and Host Runtime checks are pending. The docs workflow for the prior docs head passed.

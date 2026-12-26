@@ -4442,3 +4442,8 @@ The local evaluator now creates a private, immutable SQLite online-backup snapsh
 ## P7-E formatting correction — 2026-12-26
 
 The first evaluator reproducibility metadata/snapshot implementation head `81bf7d4f3ae4697c4770e5c77760d31a7544038c` failed the changed-Go-file formatting gate in two files. No Vet/race/build result is available for that head. Formatting corrections are in code head `00f634405e1796c2c8f2161c55cadad88ed677b7`; exact-head CI and Host Runtime validation are pending. Do not reuse predecessor statuses.
+
+
+## P7-E metadata formatting correction — 2026-12-26
+
+The `00f6344` exact-head CI run passed formatting in `cmd/loom/main_test.go` but failed on gofmt alignment in `cmd/loom/memory_corpus_eval.go`; downstream Go checks were skipped. The metadata alignment is corrected in code head `f222bdfe3298abc00b637980d6325b433132a851`. Its exact-head CI and Host Runtime validation remain pending. No previous-head pass is reused.
