@@ -576,3 +576,18 @@ The worksheet converter now enforces source-family isolation between `developmen
 Exact PR #126 head `2df1d6c4f9dcdb75eef0ec0f28de214d69897965` passed Standard CI run `51923448799`: Go checks (including the race suite and command builds), Chromium browser E2E, PR54/PR106 merge-tree audit, and all six Linux/macOS/Windows amd64/arm64 cross-builds. Host Runtime run `51923448823` passed real Linux Bubblewrap and macOS Seatbelt checks. A second overlapping run was not used as the source of the green claim.
 
 This closes the automation gate for the converter's split-family isolation and the evaluator metadata assertion. It does not provide human-reviewed labels or a measured retrieval-quality baseline. E2 remains active; E3/E4 remain NOT STARTED; production ranking is unchanged. PR #126 remains Draft/Open/unmerged; main unchanged.
+
+
+## E2 annotation report and exact-head validation — 2026-12-26
+
+The local annotation-quality report is now implemented as `loom memory corpus-report -worksheet <path> -manifest <path> -out <new-path>`. It reuses the canonical worksheet converter/validator before reporting, so invalid labels, missing provenance, and cross-split source-family contamination cannot be reported as a passing worksheet. The report contains aggregate query/candidate counts, split/category/kind/label distributions, repeated evidence-alias statistics, and split-isolation status only; it excludes query text, excerpts, workspace IDs, and source IDs. Output is owner-only (`0600`), refuses overwrite, and cannot target the worksheet or private manifest path.
+
+A final CI run on the preceding code head `366aab57284e75288d037bb4ab0da5951af08c74` caught one invalid synthetic test fixture: query q2 had no fully relevant candidate, contrary to the evaluator's required per-query ground-truth contract. The fixture—not the validator—was corrected in `b46fd7480db9b80bcc8ea5c2813e727b8a9b2204` by assigning its Artifact candidate the `relevant` label and updating aggregate expectations. No validation rule was relaxed and no production retrieval/ranking behavior changed.
+
+Exact-head validation for PR #126 code head `b46fd7480db9b80bcc8ea5c2813e727b8a9b2204`:
+- Standard CI run [51935462714](https://github.com/thkx/loom/actions/runs/51935462714): **SUCCESS** — Go formatting, Vet, full race tests, command builds, Chromium browser E2E, and six platform cross-builds passed. The PR54/PR106 merge-tree audit was skipped by workflow conditions and is not counted as a pass in this run.
+- Executor Host Runtime run [51935462690](https://github.com/thkx/loom/actions/runs/51935462690): **SUCCESS** — real Linux Bubblewrap passed; macOS Seatbelt was skipped by workflow conditions and is not counted as a pass in this run.
+
+This closes the current code/automation validation checkpoint for the local annotation report and evaluator test fixture. It does not close E2: no local human-reviewed dataset has been run, and no real Precision/Recall/MRR baseline or miss-category report is claimed. The first measured baseline remains SessionEvent-only; combined Artifact evaluation is opt-in. E3/E4 remain NOT STARTED, production ranking is unchanged, and P7 acceptance remains gated. PR #126 and #112 remain Draft/Open/unmerged; main unchanged.
+
+The report command supersedes the earlier preflight notes above that said query/category/split counts, candidate counts, and label distribution were manual-only. The report is still diagnostic, not a relevance judge: labels must be supplied by a human reviewer, and the report does not infer semantic relevance.

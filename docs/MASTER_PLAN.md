@@ -4,7 +4,7 @@
 > Plan version: 1.0  
 > Last updated: 2026-12-26  
 > Repository: `thkx/loom`  
-> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `4a5e778dc68e7a6157b899d2fba9cba7a79a67a2` (PR #126; exact-head Standard CI run `51893639207` SUCCESS; Executor Host Runtime run `51893639213` SUCCESS; PR remains Draft/Open/unmerged). Latest documentation verification before this update: exact PR #112 head `08e181e4c8288dec82241530a00f74e8f1265f84` passed Documentation CI run `51897637216` and PR CI run `51897641607` (both SUCCESS). This commit updates the roadmap verification pointer; its own exact-head CI must be checked separately.
+> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `b46fd7480db9b80bcc8ea5c2813e727b8a9b2204` (PR #126; exact-head Standard CI run `51935462714` SUCCESS; Executor Host Runtime run `51935462690` SUCCESS; PR remains Draft/Open/unmerged). Latest documentation verification before this update: exact PR #112 head `8a4e37c2fdb7fdb4a234bec8d861f39b4868e01c`; this commit updates E2 evidence and its own documentation CI must be checked separately.
 
 This document is the durable engineering roadmap for Loom. It is updated as work is verified. A checked item means its stated evidence and acceptance conditions have been met; implementation, passing CI, review, and product acceptance are tracked separately.
 
@@ -4490,3 +4490,14 @@ A source-level review of the local worksheet generator/converter found that boot
 PR #126 code head `2df1d6c4f9dcdb75eef0ec0f28de214d69897965` adds fail-closed split-family validation to worksheet conversion. Query Jobs, SessionEvent owning Jobs, and Artifact identities may not appear in both Development and Evaluation; reuse across queries within the same split remains allowed. Regression coverage exercises each family type. Exact-head Standard CI run `51923448799` passed Go checks, race suite, command builds, Chromium E2E, merge-tree audit, and six cross-builds. Host Runtime run `51923448823` passed Bubblewrap and Seatbelt checks.
 
 The prior `9d105d0` CI failure was a test assertion formatting mismatch (compact-vs-indented JSON), not a race failure or evaluator runtime defect; corrected in `d0c5254`. No real labels or quality baseline exist. E2 remains active; E3/E4 not started; ranking unchanged.
+
+
+## P7-E2 annotation report — exact-head code validation (2026-12-26)
+
+PR #126 code head `b46fd7480db9b80bcc8ea5c2813e727b8a9b2204` passed Standard CI run [51935462714](https://github.com/thkx/loom/actions/runs/51935462714): Go formatting, Vet, full race tests, command builds, Chromium browser E2E, and six platform cross-builds succeeded. The PR54/PR106 merge-tree audit was skipped by workflow conditions. Executor Host Runtime run [51935462690](https://github.com/thkx/loom/actions/runs/51935462690) passed real Linux Bubblewrap; macOS Seatbelt was skipped by workflow conditions.
+
+The local annotation-quality report command `loom memory corpus-report` is implemented. It validates the worksheet using the canonical converter before emitting aggregate-only diagnostics, including query/category/split counts, candidate kind/split counts, label distribution, shared evidence alias statistics, and split-isolation status. It writes a new private `0600` report and refuses overwrite. The report contains no query text, excerpts, workspace IDs, or source IDs. This supersedes the earlier note that these annotation preflight statistics were manual-only.
+
+The initial CI failure on `366aab5` was a synthetic fixture violating the required fully-relevant-label invariant for q2. The fixture was corrected at `b46fd74`; no validator was weakened and no production retrieval/ranking behavior changed.
+
+E2 remains ACTIVE because no local human-reviewed labelled dataset has been run and no real retrieval-quality baseline or miss-category report exists. The report does not infer relevance; semantic labels remain human judgements. The first measured baseline remains SessionEvent-only; combined Artifact evaluation remains explicit opt-in. E3/E4 remain NOT STARTED; production ranking is unchanged; P7 acceptance and post-P7 architecture review remain gated. PR #126 and #112 remain Draft/Open/unmerged; main unchanged.
