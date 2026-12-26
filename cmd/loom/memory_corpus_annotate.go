@@ -92,14 +92,22 @@ func cmdMemoryCorpusAnnotate(args []string) error {
 	if err := memoryeval.DecodeStrictJSON(bytes.NewReader(worksheetBytes), &worksheet); err != nil {
 		return fmt.Errorf("校验 annotation worksheet JSON: %w", err)
 	}
-	var manifest annotationPageManifest
+	var manifest map[string]json.RawMessage
 	if err := memoryeval.DecodeStrictJSON(bytes.NewReader(manifestBytes), &manifest); err != nil {
 		return fmt.Errorf("校验 private source manifest JSON: %w", err)
 	}
+	var manifestVersion int
+	var manifestWorkspaceAlias string
+	if err := json.Unmarshal(manifest["version"], &manifestVersion); err != nil {
+		return fmt.Errorf("private source manifest 缺少有效 version: %w", err)
+	}
+	if err := json.Unmarshal(manifest["workspace_alias"], &manifestWorkspaceAlias); err != nil {
+		return fmt.Errorf("private source manifest 缺少有效 workspace_alias: %w", err)
+	}
 	if worksheet.Version != 1 ||
-		manifest.Version != 1 ||
+		manifestVersion != 1 ||
 		worksheet.WorkspaceAlias == "" ||
-		worksheet.WorkspaceAlias != manifest.WorkspaceAlias ||
+		worksheet.WorkspaceAlias != manifestWorkspaceAlias ||
 		len(worksheet.Queries) == 0 {
 		return errors.New("worksheet 与 manifest 版本、工作区别名不匹配，或 worksheet 没有查询")
 	}
