@@ -1,5 +1,7 @@
 # P7-A — Memory Governance Baseline Review
 
+> Historical snapshot: this review records the initial 2026-12-23 baseline and its then-open P7-A decision. Its `IN_PROGRESS` exit-status wording below is superseded by the later P7-A closure recorded in `docs/MASTER_PLAN.md` and `docs/P7_MEMORY_GOVERNANCE_PLAN.md`. Do not use this document's original status snapshot as the current phase status. The source findings remain useful historical rationale unless superseded by a later implementation/review record.
+
 Date: 2026-12-23
 
 ## Review scope and exact source baseline
