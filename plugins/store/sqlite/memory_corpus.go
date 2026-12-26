@@ -24,8 +24,8 @@ const (
 // MemoryCorpusWorksheet is a private review artifact. CandidateRelation is
 // provenance only; it is deliberately not a relevance label.
 type MemoryCorpusWorksheet struct {
-	Version        int                         `json:"version"`
-	WorkspaceAlias string                      `json:"workspace_alias"`
+	Version        int                          `json:"version"`
+	WorkspaceAlias string                       `json:"workspace_alias"`
 	Queries        []MemoryCorpusQueryCandidate `json:"queries"`
 }
 
@@ -45,11 +45,11 @@ type MemoryCorpusEvidenceCandidate struct {
 // MemoryCorpusSourceManifest contains real source identities and must be kept
 // separate from the worksheet with owner-only filesystem permissions.
 type MemoryCorpusSourceManifest struct {
-	Version        int                            `json:"version"`
-	WorkspaceAlias string                         `json:"workspace_alias"`
-	WorkspaceID    string                         `json:"workspace_id"`
-	GeneratedAt    time.Time                      `json:"generated_at"`
-	QuerySources   []MemoryCorpusQuerySource      `json:"query_sources"`
+	Version         int                          `json:"version"`
+	WorkspaceAlias  string                       `json:"workspace_alias"`
+	WorkspaceID     string                       `json:"workspace_id"`
+	GeneratedAt     time.Time                    `json:"generated_at"`
+	QuerySources    []MemoryCorpusQuerySource    `json:"query_sources"`
 	EvidenceSources []MemoryCorpusEvidenceSource `json:"evidence_sources"`
 }
 
@@ -72,11 +72,11 @@ type memoryCorpusJob struct {
 }
 
 type memoryCorpusEvent struct {
-	jobID    string
-	eventID  string
-	session  string
-	kind     string
-	excerpt  string
+	jobID   string
+	eventID string
+	session string
+	kind    string
+	excerpt string
 }
 
 // BuildMemoryCorpusWorksheet discovers candidate queries and typed SessionEvent
@@ -120,7 +120,7 @@ func (s *Store) BuildMemoryCorpusWorksheet(
 	worksheet := MemoryCorpusWorksheet{Version: 1}
 	manifest := MemoryCorpusSourceManifest{
 		Version: 1, WorkspaceID: workspaceID, GeneratedAt: time.Now().UTC(),
-		QuerySources: make([]MemoryCorpusQuerySource, 0, len(jobs)),
+		QuerySources:    make([]MemoryCorpusQuerySource, 0, len(jobs)),
 		EvidenceSources: make([]MemoryCorpusEvidenceSource, 0, len(jobs)*maxCandidatesPerQuery),
 	}
 	aliasSet := make(map[string]struct{}, 1+len(jobs)*(maxCandidatesPerQuery+1))
