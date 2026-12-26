@@ -1171,40 +1171,48 @@ func cmdWorker(args []string) {
 	if err != nil {
 		fatal(fmt.Errorf("打开任务队列失败: %w", err))
 	}
-	defer queueStore.Close()
-
-	sandbox := sandboxOpts{Mode: *sandboxMode, Image: *sandboxImage, Network: "none"}
+	 sandbox := sandboxOpts{Mode: *sandboxMode, Image: *sandboxImage, Network: "none"}
 	app, approver, asker, closeApp := buildApp(*dbPath, root, 0, nil, nil, *noLinUCB, sandbox, false)
-	defer closeApp()
+	var submitListener interface{ Close() error }
+	var stop context.CancelFunc
+	cleanup := func() {
+		if submitListener != nil {
+			_ = submitListener.Close()
+		}
+		if stop != nil {
+			stop()
+		}
+		_ = queueStore.Close()
+		closeApp()
+	}
+	defer cleanup()
 	if strings.TrimSpace(*ctlAddr) != "" {
 		if err := configureControlServer(app, approver, asker, *ctlAddr); err != nil {
-			closeApp()
+			cleanup()
 			fatal(fmt.Errorf("启动本机控制 API 失败: %w", err))
 		}
 	}
 	settingsPath, err := modelconfig.DefaultPath()
 	if err != nil {
-		closeApp()
+		cleanup()
 		fatal(fmt.Errorf("解析本地模型配置路径失败: %w", err))
 	}
 	modelSettings, envOverride, err := modelconfig.StartupConfig(settingsPath)
 	if err != nil {
-		closeApp()
+		cleanup()
 		fatal(fmt.Errorf("读取本地模型配置失败: %w", err))
 	}
 	settingsManager := modelconfig.NewManager(settingsPath, app.Router, modelSettings, envOverride)
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
-	var submitListener interface{ Close() error }
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	stop = cancel
 	if strings.TrimSpace(*submitAddr) != "" {
 		submission := &ctl.SubmissionServer{
 			App: app, Queue: queueStore, History: queueStore, TokenBudget: queueStore, WorkspaceID: workspaceID, WorkspacePath: root, Addr: *submitAddr, Settings: settingsManager,
 		}
 		listener, err := submission.Listen()
 		if err != nil {
-			closeApp()
+			cleanup()
 			fatal(fmt.Errorf("启动本机任务提交 API 失败: %w", err))
 		}
 		submitListener = listener
@@ -1217,10 +1225,7 @@ func cmdWorker(args []string) {
 		}()
 		fmt.Fprintf(os.Stderr, "Loom workspace UI: http://%s/\nTasks API: http://%s/jobs (POST)\n", listener.Addr(), listener.Addr())
 	}
-	if submitListener != nil {
-		defer submitListener.Close()
-	}
-	w := &worker.Worker{
+		w := &worker.Worker{
 		Store: queueStore, JobLock: app.JobLock, WorkspaceID: workspaceID, WorkspacePath: root, Concurrency: *concurrency, BatchSize: *concurrency, PollInterval: *poll, JobTimeout: *jobTimeout,
 		ResumeJob: func(jobCtx context.Context, job sqlite.QueuedJob, lease *coord.JobLease) error {
 			_, err := app.ResumeWithLease(jobCtx, job.ID, lease)
@@ -1248,7 +1253,7 @@ func cmdWorker(args []string) {
 	}
 	fmt.Fprintf(os.Stderr, "Loom Worker started: workspace=%s concurrency=%d poll=%s\n", workspaceID, *concurrency, *poll)
 	if err := w.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
-		closeApp()
+		cleanup()
 		fatal(err)
 	}
 }
