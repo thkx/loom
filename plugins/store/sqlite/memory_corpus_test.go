@@ -54,7 +54,7 @@ func TestBuildMemoryCorpusWorksheetIsWorkspaceScopedAndUsesAliases(t *testing.T)
 	artifact, err := store.CaptureArtifact(context.Background(), ArtifactCapture{
 		WorkspaceID: "workspace-private-a", RefID: "artifact-design",
 		SourcePath: "docs/design.md", FileName: "design.md",
-		Reader: strings.NewReader("explicitly indexed artifact candidate with a redacted excerpt"),
+		Reader:   strings.NewReader("explicitly indexed artifact candidate with a redacted excerpt"),
 		MaxBytes: 2048,
 	})
 	if err != nil {
@@ -66,7 +66,7 @@ func TestBuildMemoryCorpusWorksheetIsWorkspaceScopedAndUsesAliases(t *testing.T)
 	if _, err := store.CaptureArtifact(context.Background(), ArtifactCapture{
 		WorkspaceID: "workspace-private-a", RefID: "artifact-default-off",
 		SourcePath: "docs/private.md", FileName: "private.md",
-		Reader: strings.NewReader("default off artifact must not enter corpus"),
+		Reader:   strings.NewReader("default off artifact must not enter corpus"),
 		MaxBytes: 2048,
 	}); err != nil {
 		t.Fatalf("capture default-off Artifact: %v", err)
