@@ -1225,7 +1225,7 @@ func cmdWorker(args []string) {
 		}()
 		fmt.Fprintf(os.Stderr, "Loom workspace UI: http://%s/\nTasks API: http://%s/jobs (POST)\n", listener.Addr(), listener.Addr())
 	}
-		w := &worker.Worker{
+	w := &worker.Worker{
 		Store: queueStore, JobLock: app.JobLock, WorkspaceID: workspaceID, WorkspacePath: root, Concurrency: *concurrency, BatchSize: *concurrency, PollInterval: *poll, JobTimeout: *jobTimeout,
 		ResumeJob: func(jobCtx context.Context, job sqlite.QueuedJob, lease *coord.JobLease) error {
 			_, err := app.ResumeWithLease(jobCtx, job.ID, lease)
