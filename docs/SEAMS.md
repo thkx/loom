@@ -239,3 +239,18 @@ A further caller-path inspection found that the returned buildApp cleanup functi
 The integration branch now invokes the relevant cleanup function synchronously immediately before each post-buildApp fatal exit in cmdRun, cmdResume, and cmdWorker. Pre-construction validation failures remain unchanged because no App-owned resources exist yet. Normal-return cleanup remains deferred.
 
 Implementation commits: initial error-path correction 0bbb2c312ba04a709d9117f94799d61d7088549c; consolidated Worker cleanup e35cfdd3bf4ee570f6a0448a14de3c3144c7e03f; formatting-only corrections db84dd61b4ff6df93242ce74dfb3a1199a5dea79 and bcf6c3550da9ea6614f105827c48704c425b9234. The first exact-head CI exposed a gofmt-only failure in cmd/loom/main.go; the formatting was corrected without behavioral changes. The Worker cleanup closes its submission listener, cancels its signal context, closes the queue-store connection, and then runs App/Plugin Host cleanup before fatal exits; normal return uses the same cleanup closure. Exact-head Standard CI and Host Runtime validation for bcf6c3550da9ea6614f105827c48704c425b9234 are pending. This is a narrow error-path lifecycle correction; it does not change the Host's single-use semantics or add a new lifecycle abstraction.
+
+
+## Runtime cleanup on fatal exits — exact-head validation (2026-12-26)
+
+The narrow fatal-exit cleanup correction on PR #126 is validated at exact code head `bcf6c3550da9ea6614f105827c48704c425b9234`:
+
+- Push Standard CI run `51884715261` — passed.
+- Push Host Runtime run `51884715211` — passed.
+- PR Standard CI run `51884719455` — passed.
+- PR Host Runtime run `51884719435` — passed.
+- The documentation update on #112 at `fb470c278619f05f18d67cb74a649c31658b16c6` passed Documentation CI `51884729075` and PR CI `51884735867`.
+
+A follow-up source inspection of `cmdWorker` confirms that the queue store is opened immediately before `buildApp`, and the shared cleanup closure is installed immediately after `buildApp` returns. Every explicit fatal path after that closure is created invokes it synchronously; normal return uses the defer. There is no intervening Worker-specific fatal branch between queue-store open and closure creation. If `buildApp` itself exits fatally before returning, the process exits and the OS closes process-owned file descriptors; Host Boot failure performs its own rollback. After successful Host Boot, `buildApp` has no further fatal exit before returning the App and cleanup function.
+
+Assessment: **fatal-exit cleanup correction validated** for the exercised run/resume/worker call paths. The Worker listener, signal context, queue-store handle, Plugin Host, LinUCB persistence, and App SQLite handle are covered by the shared cleanup path after App construction. This does not claim graceful cleanup on uncatchable termination (for example SIGKILL), nor exactly-once external side-effect handling. No additional code change was warranted by the Worker boundary inspection. PR #126 and #112 remain Draft/Open and unmerged; main is unchanged.
