@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -76,13 +77,25 @@ func cmdMemoryCorpusEvaluate(args []string) error {
 	if cutoffs[len(cutoffs)-1] > *limit {
 		return errors.New("-limit 不能小于最大 cutoff")
 	}
-	manifestAbs, err := filepath.Abs(*manifestPath); if err != nil { return err }
-	datasetAbs, err := filepath.Abs(*datasetPath); if err != nil { return err }
-	outAbs, err := filepath.Abs(*outPath); if err != nil { return err }
+	manifestAbs, err := filepath.Abs(*manifestPath)
+	if err != nil {
+		return err
+	}
+	datasetAbs, err := filepath.Abs(*datasetPath)
+	if err != nil {
+		return err
+	}
+	outAbs, err := filepath.Abs(*outPath)
+	if err != nil {
+		return err
+	}
 	if outAbs == manifestAbs || outAbs == datasetAbs {
 		return errors.New("报告输出不能覆盖 manifest 或 dataset")
 	}
-	manifestFile, err := os.Open(manifestAbs); if err != nil { return fmt.Errorf("打开 private manifest: %w", err) }
+	manifestFile, err := os.Open(manifestAbs)
+	if err != nil {
+		return fmt.Errorf("打开 private manifest: %w", err)
+	}
 	manifest, err := decodeMemoryCorpusEvalManifest(manifestFile)
 	closeManifestErr := manifestFile.Close()
 	if err != nil {
@@ -91,7 +104,10 @@ func cmdMemoryCorpusEvaluate(args []string) error {
 	if closeManifestErr != nil {
 		return fmt.Errorf("关闭 private manifest: %w", closeManifestErr)
 	}
-	datasetFile, err := os.Open(datasetAbs); if err != nil { return fmt.Errorf("打开匿名 evaluator dataset: %w", err) }
+	datasetFile, err := os.Open(datasetAbs)
+	if err != nil {
+		return fmt.Errorf("打开匿名 evaluator dataset: %w", err)
+	}
 	queries, decodeErr := memoryeval.DecodeJSONL(datasetFile)
 	closeDatasetErr := datasetFile.Close()
 	if decodeErr != nil {
@@ -129,7 +145,11 @@ func cmdMemoryCorpusEvaluate(args []string) error {
 		}
 		querySources[source.QueryAlias] = source.JobID
 	}
-	for _, query := range queries { if _, exists := querySources[query.QueryID]; !exists { return fmt.Errorf("dataset query alias %q is absent from private manifest", query.QueryID) } }
+	for _, query := range queries {
+		if _, exists := querySources[query.QueryID]; !exists {
+			return fmt.Errorf("dataset query alias %q is absent from private manifest", query.QueryID)
+		}
+	}
 	identities := make(map[string]memoryeval.EvidenceIdentity, len(manifest.EvidenceSources)+64)
 	sourceAliases := make(map[string]string, len(manifest.EvidenceSources)+64)
 	for _, source := range manifest.EvidenceSources {
