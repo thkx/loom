@@ -765,6 +765,9 @@ func TestMemoryCorpusEvaluateUsesPrivateSnapshotAndReportsFingerprints(t *testin
 			t.Errorf("report is missing metadata field %s: %s", field, report)
 		}
 	}
+	if !strings.Contains(string(report), `"retriever_version":"sqlite-search-events-v1"`) {
+		t.Fatalf("default evaluator report does not identify the SessionEvent-only retriever: %s", report)
+	}
 	for _, privateValue := range []string{workspaceID, jobID, eventID, "evalsnapshotmarker"} {
 		if strings.Contains(string(report), privateValue) {
 			t.Errorf("private source value %q leaked into report", privateValue)
