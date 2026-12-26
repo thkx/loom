@@ -4584,10 +4584,10 @@ This is a diagnostic only. Precision/Recall/MRR semantics, retriever implementat
 
 ## P7-E2 unjudged-metric validation follow-up (2026-12-26)
 
-- Code branch `integration/runtime-artifact-v1-stack` latest head: `25ae7ef2f3fb6c561f15b8f0ee02aa4a7ae0f1cf`.
+- Code branch `integration/runtime-artifact-v1-stack` latest head: `3dbaac15409e56d046c12a7074e0342d54bac962`.
 - The unjudged-result diagnostic remains evaluation-only: it does not change retrieval ranking, label semantics, or production behavior.
-- PR merge-view CI for predecessor `ee9757534724cc0e8af84b32db27bde139d8eb51` exposed a gofmt alignment issue in `internal/memoryeval/metrics_test.go` that the direct-push run did not expose. Corrected in `25ae7ef2f3fb6c561f15b8f0ee02aa4a7ae0f1cf`; all validation must be rerun against this exact head.
-- Added aggregate-level regression coverage for macro-averaged unjudged counts and rejection of negative unjudged counts. The prior `25ae7ef2f3fb6c561f15b8f0ee02aa4a7ae0f1cf` validation is superseded; rerun all checks against the new head `25ae7ef2f3fb6c561f15b8f0ee02aa4a7ae0f1cf`.
+- PR merge-view CI for predecessor `ee9757534724cc0e8af84b32db27bde139d8eb51` exposed a gofmt alignment issue in `internal/memoryeval/metrics_test.go` that the direct-push run did not expose. Corrected in `3dbaac15409e56d046c12a7074e0342d54bac962`; all validation must be rerun against this exact head.
+- Added aggregate-level regression coverage for macro-averaged unjudged counts and rejection of negative unjudged counts. The prior `3dbaac15409e56d046c12a7074e0342d54bac962` validation is superseded; rerun all checks against the new head `3dbaac15409e56d046c12a7074e0342d54bac962`.
 - Previous-head Linux Bubblewrap acceptance passed; the macOS Seatbelt job was skipped/queued in that attempt and is not counted as a pass for the new head.
 - Documentation CI for the prior docs head `c48c19e29feef44d2d76fa3a5d792ea09b812f49` passed. The current docs update will trigger its own exact-head checks.
 - P7-E2 remains incomplete until a real locally sourced, human-reviewed corpus and measured retrieval baseline exist. No synthetic labels are substituted. P7-E3/E4 remain NOT STARTED; production ranking remains unchanged.
