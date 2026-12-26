@@ -1,6 +1,6 @@
 # P7-E — labelled retrieval evaluation and ranking calibration
 
-**Status:** ACTIVE — E1 CLOSED; E2 synthetic integration implementation complete; local labelled corpus and measured baseline remain an external acceptance dependency. E3/E4 have not started. No production ranking change is authorized by this plan alone.
+**Status:** ACTIVE — E1 CLOSED; E2 synthetic integration implementation complete; project-owned local corpus bootstrap is the next implementation slice. A pre-labelled corpus is not a user prerequisite: Loom will generate a private annotation worksheet from an explicitly selected local SQLite snapshot, and a human will review/assign labels before evaluation. E3/E4 have not started. No production ranking change is authorized by this plan alone.
 
 ## Objective
 
@@ -23,7 +23,7 @@ Current known gaps include:
 
 ## Dataset boundary and privacy
 
-The labelled corpus must remain local and outside the repository and CI. Do not commit private session logs, raw payloads, source mappings, or per-event excerpts.
+The labelled corpus must remain local and outside the repository and CI. Do not commit private session logs, raw payloads, source mappings, or per-event excerpts. The project owns candidate discovery and worksheet generation; the user does not need to prepare or hand over a ready-labelled corpus. The only user-side gate is an explicit local invocation selecting the exact workspace/database snapshot and output location. No source content is uploaded or sent to a Provider.
 
 Use the JSONL record contract in docs/MEMORY_RETRIEVAL_EVAL.md. A first useful sample is approximately 20–30 task-shaped queries over 50–100 sanitized events. Use synthetic workspace and event IDs; keep any source-ID mapping in a separate local-only file.
 
@@ -106,7 +106,7 @@ Do not let source count, repeated paraphrases, model confidence, or recency alon
 
 P7-E can close when:
 1. the local labelled-data contract and deterministic multi-label evaluator are implemented and tested;
-2. a user-approved local dataset has a recorded baseline, or the absence of such a dataset is explicitly recorded as an external acceptance dependency;
+2. Loom's local bootstrap has generated a candidate worksheet from an explicitly selected read-only workspace snapshot, a human has reviewed the labels, and the resulting local dataset has a reproducible baseline; if the user declines to run the local command, record that as the remaining acceptance dependency;
 3. retrieval misses are categorized into capture, query, redaction, ranking, and lifecycle causes;
 4. any proposed ranking change has an ablation report and held-out evidence, or the documented decision is to retain the current BM25 baseline;
 5. workspace isolation, source traceability, and lifecycle/governance invariants remain hard failures throughout.
@@ -369,3 +369,27 @@ Preflight acceptance before the first run:
 - A dry run confirms that stdout/stderr and result artifacts contain no real source IDs, paths, workspace names, or payload excerpts.
 
 Until those conditions are met, E2 has no real-corpus quality baseline; E3/E4 remain not started. No synthetic fixture may be presented as a substitute for the approved corpus. This checklist does not authorize corpus access, paid Provider calls, or production ranking changes.
+
+## Project-owned local corpus bootstrap — decision (2026-12-26)
+
+The previous wording treated a user-supplied, already-labelled corpus as a prerequisite. That is not the project workflow: Loom owns the bootstrap, candidate discovery, alias generation, local adapter, manifest, and evaluation command. The user is not expected to manually assemble dozens of query/evidence records.
+
+The first implementation slice is a local-only annotation-worksheet generator, not an automatic labeller and not a benchmark fixture:
+
+- Input is one explicit workspace selection and one local SQLite database/snapshot. The command must fail closed on an empty/ambiguous workspace selection; it must never mean “all workspaces”.
+- It creates or consumes a consistent read-only snapshot. Normal `sqlite.Open` is unsuitable because it initializes schema/indexes and performs migrations; the bootstrap path must not write to the source DB. Use the existing `Store.SearchEvents` implementation only through a read-only DB handle/snapshot.
+- Candidate Jobs are terminal `done`, live-execution Jobs in the selected workspace. Archive-imported Jobs, failed/cancelled Jobs, foreign-workspace Jobs, and Jobs without SessionEvents are excluded. Event-to-Job association must use the same session-ID prefix rule as production `SearchEvents`; do not infer ownership from task text.
+- Query seeds come from bounded Job task descriptions. Candidate evidence consists of bounded redacted SessionEvent excerpts from the originating Job and plausible same-workspace evidence from other Jobs. This is only a review worksheet: no candidate is automatically labelled relevant, partially relevant, or hard negative.
+- The worksheet schema is separate from evaluator JSONL because the evaluator correctly requires at least one reviewed relevant label. A conversion/validation step produces the existing typed `memoryeval` dataset only after human annotation.
+- Synthetic aliases are generated for workspace and typed evidence identities. Real workspace IDs, Job IDs, Event IDs, paths, and alias mappings stay in a separate local-only manifest. The evaluation callback resolves aliases to real identities locally, checks authoritative kind/workspace, invokes production `SearchEvents`, then maps results back to synthetic aliases.
+- Output goes only to a private local directory (directory mode 0700, files mode 0600 where supported); existing output is not overwritten by default. Logs contain counts and generic status only. No Provider calls, network upload, CI secret, repository fixture, or production ranking change is permitted.
+- Human review is mandatory for text minimization, query wording, and relevance labels. This is a quality-control step, not a request for the user to prepare the corpus manually.
+
+Implementation order:
+1. Add a read-only snapshot/opening primitive and prove source DB/schema/WAL bytes are not changed.
+2. Add bounded candidate discovery and annotation-worksheet output with synthetic aliases/private manifest.
+3. Add worksheet-to-typed-JSONL validation and the local alias adapter for SessionEvents.
+4. Run a local dry-run first; inspect only aggregate counts and privacy checks. The user explicitly invokes the actual local command against the chosen workspace; the assistant does not remotely access the local DB.
+5. After annotation, run the first SessionEvent-only baseline and classify misses. Artifact quality evaluation remains a separate later expansion; the existing typed evaluator contract does not imply Artifact baseline coverage.
+
+Acceptance must include tests for exact workspace scoping, Job/session association, `done`/live filtering, archive exclusion, bounded excerpt sizes, redaction, alias uniqueness, missing/wrong-kind/foreign-workspace mappings, output permissions/no-overwrite, read-only source preservation, and absence of source identifiers or payloads in logs/reports. Until the local command is explicitly run and labels are reviewed, no real retrieval-quality baseline exists and E3/E4 remain NOT STARTED.
