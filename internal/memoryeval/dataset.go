@@ -18,30 +18,15 @@ const (
 	maxDatasetLine    = 1 << 20
 )
 
-// EvidenceKind identifies a supported source without importing storage packages.
-type EvidenceKind string
-
-const (
-	EvidenceKindSessionEvent EvidenceKind = "session_event"
-	EvidenceKindArtifact     EvidenceKind = "artifact"
-)
-
-// EvidenceRef is a typed synthetic alias. Real source IDs and alias mappings
-// must remain in the caller's private local adapter.
-type EvidenceRef struct {
-	Kind EvidenceKind `json:"kind"`
-	ID   string       `json:"id"`
-}
-
-// Query is one labelled retrieval query. Evidence IDs should be synthetic aliases;
+// Query is one labelled retrieval query. Event IDs should be synthetic aliases;
 // any alias-to-source mapping must remain outside the repository.
 type Query struct {
 	QueryID                   string   `json:"query_id"`
 	WorkspaceID               string   `json:"workspace_id"`
 	Query                     string   `json:"query"`
-	RelevantEvidence          []EvidenceRef `json:"relevant_evidence"`
-	PartiallyRelevantEvidence []EvidenceRef `json:"partially_relevant_evidence,omitempty"`
-	HardNegativeEvidence      []EvidenceRef `json:"hard_negative_evidence,omitempty"`
+	RelevantEventIDs          []string `json:"relevant_event_ids"`
+	PartiallyRelevantEventIDs []string `json:"partially_relevant_event_ids,omitempty"`
+	HardNegativeEventIDs      []string `json:"hard_negative_event_ids,omitempty"`
 	Category                  string   `json:"category"`
 	Split                     string   `json:"split"`
 }
@@ -128,31 +113,28 @@ func ValidateQuery(query Query) error {
 	if query.Split != "development" && query.Split != "evaluation" {
 		return fmt.Errorf("split must be development or evaluation")
 	}
-	if len(query.RelevantEvidence) == 0 {
-		return fmt.Errorf("at least one fully relevant evidence reference is required")
+	if len(query.RelevantEventIDs) == 0 {
+		return fmt.Errorf("at least one fully relevant event ID is required")
 	}
-	seen := make(map[EvidenceRef]string,
-		len(query.RelevantEvidence)+len(query.PartiallyRelevantEvidence)+len(query.HardNegativeEvidence))
-	check := func(label string, refs []EvidenceRef) error {
-		for _, ref := range refs {
-			if strings.TrimSpace(ref.ID) == "" {
-				return fmt.Errorf("%s contains an empty evidence ID", label)
+	seen := make(map[string]string,
+		len(query.RelevantEventIDs)+len(query.PartiallyRelevantEventIDs)+len(query.HardNegativeEventIDs))
+	check := func(label string, ids []string) error {
+		for _, id := range ids {
+			if strings.TrimSpace(id) == "" {
+				return fmt.Errorf("%s contains an empty event ID", label)
 			}
-			if ref.Kind != EvidenceKindSessionEvent && ref.Kind != EvidenceKindArtifact {
-				return fmt.Errorf("%s contains unsupported evidence kind %q", label, ref.Kind)
+			if prior, exists := seen[id]; exists {
+				return fmt.Errorf("event ID %q appears in both or multiple label sets (%s, %s)", id, prior, label)
 			}
-			if prior, exists := seen[ref]; exists {
-				return fmt.Errorf("evidence reference %q/%q appears in multiple label sets (%s, %s)", ref.Kind, ref.ID, prior, label)
-			}
-			seen[ref] = label
+			seen[id] = label
 		}
 		return nil
 	}
-	if err := check("relevant", query.RelevantEvidence); err != nil {
+	if err := check("relevant", query.RelevantEventIDs); err != nil {
 		return err
 	}
-	if err := check("partially_relevant", query.PartiallyRelevantEvidence); err != nil {
+	if err := check("partially_relevant", query.PartiallyRelevantEventIDs); err != nil {
 		return err
 	}
-	return check("hard_negative", query.HardNegativeEvidence)
+	return check("hard_negative", query.HardNegativeEventIDs)
 }
