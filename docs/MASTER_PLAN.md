@@ -4404,3 +4404,12 @@ Documentation commit: `df76b806f27baff913979cb03381d435ba51b515` updates `docs/P
 The initial project-owned local corpus bootstrap is implemented on PR #126 (`integration/runtime-artifact-v1-stack`, checkpoint head `f8b2bbb3c6fb0b5c73215ae00e9f16c9b4c8f1a3`): query-only SQLite opening, consistent online snapshot reuse, bounded workspace-scoped candidate discovery, synthetic worksheet aliases plus separate private source manifest, and the `loom memory corpus-bootstrap` CLI. Formatting, `go vet`, and cross-builds passed at the checkpoint; race tests and browser E2E were still in progress, so full CI validation was not yet established.
 
 The implementation does not create relevance labels, convert to the evaluator JSONL, or run a real baseline. The next code slice is the reviewed-worksheet validator/converter and local alias evaluation adapter. User-side action is limited to explicitly invoking the local command against one chosen workspace; no DB upload, Provider call, CI secret, production ranking change, P6/P8 work, merge, or main-branch modification is authorized. P7-E remains ACTIVE; E3/E4 remain NOT STARTED.
+
+## P7-E combined evaluator integration update — 2026-12-26
+
+The evaluator integration now has explicit deterministic coverage for the combined production `Store.Search` path, not only the earlier SessionEvent-only `SearchEvents` path. The new test covers typed Event/Artifact provenance, preservation of all retrieved result positions, and full/partial/hard-negative metric accounting. This is still synthetic integration evidence, not a real labelled quality baseline.
+
+At code head `f8e57a372e9822196a4d239eb0adc392976c2232`, exact-head CI run `51910328678` and Executor Host Runtime run `51910328618` are queued/in progress; validation is pending. The parent code head `513b89dd9fddfeabf68bd1711f95b6561eab232c` had both workflows complete successfully. PR #126 and PR #112 remain Draft/Open/unmerged; no merge or main-branch change is authorized.
+
+P7-E1/E2 remain implemented; E3/E4 remain NOT STARTED until the local worksheet is reviewed and labelled and the corpus is explicitly evaluated. No relevance labels are inferred from provenance. Production ranking remains unchanged; no paid Provider or external upload is used. P7 is not accepted, P8 does not start, and the post-P7 architecture review remains gated until P7 completion.
+
