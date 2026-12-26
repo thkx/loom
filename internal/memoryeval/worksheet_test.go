@@ -100,3 +100,25 @@ func TestConvertWorksheetRejectsDuplicateJSONKeys(t *testing.T) {
 		t.Fatal("invalid JSON wrote output")
 	}
 }
+
+
+func TestConvertWorksheetAllowsSharedEvidenceAcrossQueries(t *testing.T) {
+	worksheet := `{"version":1,"workspace_alias":"ws-shared","queries":[
+		{"query_alias":"q-one","query_seed":"first query","category":"literal","split":"evaluation","candidates":[{"evidence_alias":"ev-shared","kind":"session_event","label":"relevant"}]},
+		{"query_alias":"q-two","query_seed":"second query","category":"paraphrase","split":"evaluation","candidates":[{"evidence_alias":"ev-shared","kind":"session_event","label":"relevant"}]}
+	]}`
+	manifest := `{"version":1,"workspace_alias":"ws-shared","workspace_id":"real-workspace","query_sources":[
+		{"query_alias":"q-one","job_id":"job-one"},{"query_alias":"q-two","job_id":"job-two"}
+	],"evidence_sources":[{"evidence_alias":"ev-shared","kind":"session_event","job_id":"job-source","event_id":"event-shared","session_id":"session-shared"}]}`
+	var output bytes.Buffer
+	if err := ConvertWorksheet(strings.NewReader(worksheet), strings.NewReader(manifest), &output); err != nil {
+		t.Fatalf("shared evidence alias should be valid across queries: %v", err)
+	}
+	queries, err := DecodeJSONL(strings.NewReader(output.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(queries) != 2 || queries[0].RelevantEvidence[0].ID != queries[1].RelevantEvidence[0].ID {
+		t.Fatalf("shared evidence identity was not preserved: %+v", queries)
+	}
+}

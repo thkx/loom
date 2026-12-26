@@ -97,17 +97,25 @@ func TestBuildMemoryCorpusWorksheetIsWorkspaceScopedAndUsesAliases(t *testing.T)
 		t.Fatalf("expected task and evidence secrets to be redacted: %s", encoded)
 	}
 
-	seen := map[string]bool{worksheet.WorkspaceAlias: true}
+	seenQueryAliases := map[string]bool{worksheet.WorkspaceAlias: true}
+	manifestAliases := make(map[string]bool, len(manifest.EvidenceSources))
+	for _, source := range manifest.EvidenceSources {
+		if source.EvidenceAlias == "" || manifestAliases[source.EvidenceAlias] {
+			t.Fatalf("manifest evidence alias is empty or duplicated: %q", source.EvidenceAlias)
+		}
+		manifestAliases[source.EvidenceAlias] = true
+	}
 	for _, query := range worksheet.Queries {
-		if query.QueryAlias == "" || seen[query.QueryAlias] {
+		if query.QueryAlias == "" || seenQueryAliases[query.QueryAlias] {
 			t.Fatalf("query alias is empty or duplicated: %q", query.QueryAlias)
 		}
-		seen[query.QueryAlias] = true
+		seenQueryAliases[query.QueryAlias] = true
+		seenCandidates := make(map[string]bool)
 		for _, candidate := range query.Candidates {
-			if candidate.EvidenceAlias == "" || seen[candidate.EvidenceAlias] {
-				t.Fatalf("evidence alias is empty or duplicated: %q", candidate.EvidenceAlias)
+			if candidate.EvidenceAlias == "" || seenCandidates[candidate.EvidenceAlias] || !manifestAliases[candidate.EvidenceAlias] {
+				t.Fatalf("candidate alias is empty, duplicated within query, or absent from manifest: %q", candidate.EvidenceAlias)
 			}
-			seen[candidate.EvidenceAlias] = true
+			seenCandidates[candidate.EvidenceAlias] = true
 			if candidate.Kind != "session_event" {
 				t.Fatalf("unexpected evidence kind: %q", candidate.Kind)
 			}
