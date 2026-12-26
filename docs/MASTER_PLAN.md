@@ -4447,3 +4447,8 @@ The first evaluator reproducibility metadata/snapshot implementation head `81bf7
 ## P7-E metadata formatting correction — 2026-12-26
 
 The `00f6344` exact-head CI run passed formatting in `cmd/loom/main_test.go` but failed on gofmt alignment in `cmd/loom/memory_corpus_eval.go`; downstream Go checks were skipped. The metadata alignment is corrected in code head `f222bdfe3298abc00b637980d6325b433132a851`. Its exact-head CI and Host Runtime validation remain pending. No previous-head pass is reused.
+
+
+## P7-E CLI integration coverage — 2026-12-26
+
+Added an end-to-end command test for `memory corpus-evaluate`: temporary SQLite source, private manifest, anonymous JSONL, private per-run online-backup snapshot, production search, and private report. Assertions cover metadata fingerprints, absence of private source IDs/query text in the report, and mode-0600 output. Current code head `54aa08cf14e8bbe0e54cd5e6088ff6f2939b2cec` is awaiting exact-head CI and Host Runtime checks. It remains synthetic contract coverage only; no real labels/baseline have been produced.

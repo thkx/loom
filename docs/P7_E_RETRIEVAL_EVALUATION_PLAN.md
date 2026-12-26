@@ -489,3 +489,8 @@ The first metadata/snapshot implementation head `81bf7d4f3ae4697c4770e5c77760d31
 ## Metadata formatting correction — 2026-12-26
 
 Exact-head CI on `00f634405e1796c2c8f2161c55cadad88ed677b7` passed formatting for `cmd/loom/main_test.go` but failed formatting in `cmd/loom/memory_corpus_eval.go` due field/constant alignment in the new report metadata. Vet, race tests, and command builds were skipped. Corrected the alignment in code commit `f222bdfe3298abc00b637980d6325b433132a851`; exact-head CI and Host Runtime checks are pending. The docs workflow for the prior docs head passed.
+
+
+## Local evaluator command integration coverage — 2026-12-26
+
+Added a CLI-level integration test that builds a temporary Loom SQLite database, writes a private source manifest and anonymous labelled JSONL, invokes `loom memory corpus-evaluate`, and verifies that evaluation succeeds through a private per-run DB snapshot. It checks that the report includes manifest/dataset/snapshot fingerprints and build/runtime/retriever metadata, excludes the workspace/Job/Event IDs and query text, and is mode 0600. Code head `54aa08cf14e8bbe0e54cd5e6088ff6f2939b2cec`; exact-head CI and Host Runtime validation are pending. This is a synthetic CLI contract test, not a real-history baseline.
