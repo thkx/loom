@@ -673,11 +673,6 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 	if err := host.Boot(); err != nil {
 		fatal(err)
 	}
-	defer func() {
-		if err := host.Shutdown(); err != nil {
-			fmt.Fprintf(os.Stderr, "plugin shutdown: %v\n", err)
-		}
-	}()
 
 	classifier := &intent.Classifier{Rules: intent.DefaultRules(), FallbackCall: r.Do, FallbackRoute: "default"}
 	pl := &planner.Planner{Call: r.Do, Route: "plan", Agents: host.Slots.Names(api.SlotAgentDef)}
@@ -869,6 +864,11 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 		// eventlog.Backend（AppendEvent/LoadEvents 操作的就是 eventlog.Row）。
 		EventLog: st}
 	closeFn := func() {
+		// buildApp returns the App to its caller, so Host must stay alive for the
+		// App's entire lifetime. Callers defer this cleanup function after use.
+		if err := host.Shutdown(); err != nil {
+			fmt.Fprintf(os.Stderr, "plugin shutdown: %v\n", err)
+		}
 		if linucb != nil {
 			if stopBackgroundSave != nil {
 				stopBackgroundSave()
