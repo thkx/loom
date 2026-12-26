@@ -779,6 +779,31 @@ func TestMemoryCorpusEvaluateUsesPrivateSnapshotAndReportsFingerprints(t *testin
 	}
 }
 
+func TestMemoryCorpusEvalRetrieverInfo(t *testing.T) {
+	tests := []struct {
+		name        string
+		version     string
+		description string
+	}{
+		{name: "session_event", version: memoryCorpusRetrieverVersionSessionEvent, description: "SessionEvent Store.SearchEvents"},
+		{name: "combined", version: memoryCorpusRetrieverVersionCombined, description: "combined Store.Search (SessionEvent + policy-enabled Artifact)"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			version, description, err := memoryCorpusEvalRetrieverInfo(tt.name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if version != tt.version || description != tt.description {
+				t.Fatalf("retriever info = (%q, %q), want (%q, %q)", version, description, tt.version, tt.description)
+			}
+		})
+	}
+	if _, _, err := memoryCorpusEvalRetrieverInfo("unknown"); err == nil {
+		t.Fatal("expected unsupported retriever to be rejected")
+	}
+}
+
 func TestMemoryCorpusEvalRetrieverLabelScope(t *testing.T) {
 	queries := []memoryeval.Query{{
 		QueryID: "q1", Split: "evaluation",
