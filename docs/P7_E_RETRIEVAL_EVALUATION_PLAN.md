@@ -340,3 +340,10 @@ Exact PR #126 code head: `4a5e778dc68e7a6157b899d2fba9cba7a79a67a2`.
 - PR Host Runtime run `51893639213`: SUCCESS; real Linux Bubblewrap and macOS Seatbelt both passed.
 
 This closes automated validation for this parser-integrity correction only. It does not create a private corpus, validate a private alias adapter, establish retrieval-quality metrics, or authorize ranking changes. E3/E4 remain not started. The next evidence gate is still an explicitly user-approved local labelled corpus; all real workspace/source IDs, alias mappings, and payloads must remain local and outside the repository/CI.
+
+
+## Exact-head integration refresh — 2026-12-26
+
+The evaluator/parser work remains validated within its stated synthetic and boundary-test scope. PR #126 cumulative code head `4a5e778dc68e7a6157b899d2fba9cba7a79a67a2` passed exact-head Standard CI run `51893639207` and Executor Host Runtime run `51893639213`. The immediately preceding token-budget formatting attempt at `6ea121a770adc41515b1909fc551db2270490439` failed the changed-Go-file formatting gate and did not run Vet or the race suite; the later `4a5e778` green result supersedes that intermediate failure for the cumulative candidate.
+
+No local labelled corpus was supplied or executed. Therefore E2 still has no real-corpus quality baseline or real miss categorization; E3/E4 remain not started. Keep ranking unchanged and keep private corpus/source-ID mappings outside Git and hosted CI. This checkpoint adds no P7-E scope and does not authorize paid Provider evaluation.
