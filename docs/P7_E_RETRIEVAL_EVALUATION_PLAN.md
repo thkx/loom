@@ -423,3 +423,17 @@ PR #126 candidate code head `ed12e88cff63acb94ea4e6c4069056551db4f6b7` adds:
 Exact-head verification at this checkpoint: changed-Go formatting and `go vet` passed; all six cross-builds and the PR #54/#106 merge-tree audit passed; Linux Bubblewrap and macOS Seatbelt host-runtime acceptance passed. The full race test suite and Chromium browser E2E were still running when this checkpoint was recorded. Do not treat this as full CI success until those jobs and command builds complete.
 
 Scope boundary: this closes a missing worksheet-to-evaluator data-contract seam; it does not create relevance labels or a real retrieval-quality baseline. The local worksheet still requires human review. `P7-E3/E4` real labelled baseline and evaluation remain NOT STARTED; production ranking remains unchanged; no paid Provider is used. PR #126 remains Draft/Open/unmerged and `main` is unchanged.
+
+## 2026-12-26 production-search evaluation adapter checkpoint
+
+PR #126 code checkpoint: `df95df70ea0bac073a18529e051ae1b82455356c`.
+
+- Added `loom memory corpus-evaluate`: local read-only SQLite evaluation through the production combined `Store.Search` path (SessionEvent plus explicitly policy-enabled Artifact), with source provenance and workspace checks before scoring.
+- Candidate bootstrap now includes only Artifacts already present in the valid, explicitly enabled redacted search projection; default-off, revoked, stale-policy, and stale-source projections are excluded by the same policy/source checks used by retrieval.
+- The source manifest records Artifact aliases separately from SessionEvent identities. Repeated evidence across query cases reuses one synthetic alias; worksheet conversion permits that cross-query reuse while still rejecting duplicate candidates within a query.
+- The evaluator output is a private mode-0600 metrics report. It contains synthetic query aliases and aggregate/per-query metrics, not source IDs, query text, excerpts, or retrieved payloads.
+- The macro partial-hit / hard-negative test fixture was corrected to include those labels in the ranked top-3 results. This was a test expectation/fixture mismatch, not a production metric calculation defect.
+
+Validation status for this exact code head: CI is queued/in progress; no complete passing result is recorded yet. Earlier code-head runs had formatting failures in the new evaluator/test files, subsequently corrected. Do not report these additions as fully validated until the latest head's race tests, command builds, browser E2E, cross-builds, and host-runtime checks complete.
+
+Real relevance labels and a real baseline are still outstanding. The candidate worksheet remains a human-review artifact; no labels are inferred from provenance. No paid Provider or external data upload is involved. Production ranking is unchanged. P7-E3/E4 remain NOT STARTED pending a locally reviewed labelled corpus and successful validation of this adapter.
