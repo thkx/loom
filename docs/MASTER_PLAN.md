@@ -4,7 +4,7 @@
 > Plan version: 1.0  
 > Last updated: 2026-12-26  
 > Repository: `thkx/loom`  
-> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `597841a2e6549a8c4be2c20447c3da524010b70b` (PR #126; exact-head Standard CI runs `51955676073` and `51955680239` IN_PROGRESS; Executor Host Runtime run `51955676182` SUCCESS for Linux Bubblewrap, macOS Seatbelt skipped by workflow conditions; PR remains Draft/Open/unmerged). Last verified documentation checkpoint: `docs/loom-master-plan` @ `0b1cf30c30614dd62de2445737e53f35c81ffeef` (PR #112; Documentation CI run `51955529354` SUCCESS; full CI run `51955534801` SUCCESS; this new documentation checkpoint requires its own validation).
+> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `597841a2e6549a8c4be2c20447c3da524010b70b` (PR #126; exact-head Standard CI runs `51955676073` and `51955680239` SUCCESS; Executor Host Runtime run `51955676182` SUCCESS for Linux Bubblewrap; macOS Seatbelt job in rerun of `51955680255` after its initial attempt was cancelled; PR remains Draft/Open/unmerged). Last verified documentation checkpoint: `docs/loom-master-plan` @ `b9318e7f9197424839de9bfbf9e5e973d569a17a` (PR #112; Documentation CI `51955845541` SUCCESS; full CI `51955851515` SUCCESS).
 
 This document is the durable engineering roadmap for Loom. It is updated as work is verified. A checked item means its stated evidence and acceptance conditions have been met; implementation, passing CI, review, and product acceptance are tracked separately.
 
@@ -4600,3 +4600,10 @@ PR #126 adds `loom memory corpus-prepare` to combine the existing workspace-scop
 A CLI integration test covers the combined workflow, private directory/file permissions, worksheet/page source-identity privacy, and refusal to overwrite an existing output directory. Implementation commit: `597841a2e6549a8c4be2c20447c3da524010b70b`. Exact-head Standard CI runs `51955676073` and `51955680239` are still in progress; Executor Host Runtime run `51955676182` passed Linux Bubblewrap, while macOS Seatbelt was skipped because this change does not touch executor/runtime code. No local Go test is claimed outside CI.
 
 This reduces the local preparation workflow by one CLI invocation only. It does not create relevance labels, infer semantic relevance, run the evaluator, or establish a real retrieval-quality baseline. P7-E2 remains ACTIVE pending local human-reviewed labels and measured SessionEvent-only metrics/miss analysis; E3/E4 remain NOT STARTED; production ranking is unchanged. PR #112/#126 remain Draft/Open/unmerged; `main` is unchanged.
+
+
+## P7-E corpus preparation exact-head validation (2026-12-26)
+
+PR #126 code head `597841a2e6549a8c4be2c20447c3da524010b70b` passed both exact-head Standard CI runs `51955676073` and `51955680239` (all 9 jobs successful, including Go formatting/Vet/race suite, command builds, Chromium browser E2E, merge-tree audit, and six cross-builds). Executor Host Runtime run `51955676182` passed Linux Bubblewrap. The macOS Seatbelt job in Host Runtime run `51955680255` was cancelled; it has been explicitly re-run as job `160647969720` and is queued at this update. This is not recorded as a Seatbelt pass until the rerun completes successfully.
+
+PR #112 documentation head `b9318e7f9197424839de9bfbf9e5e973d569a17a` passed Documentation CI `51955845541` and full CI `51955851515`. `loom memory corpus-prepare` is therefore Standard-CI validated at the exact code head; macOS host-runtime validation remains pending. No local Go test execution is claimed. P7-E2 remains active pending the private local human-reviewed corpus, measured SessionEvent-only baseline, and miss analysis; E3/E4 remain not started and production ranking remains unchanged. PR #112/#126 remain Draft/Open/unmerged; `main` is unchanged.
