@@ -52,7 +52,16 @@ func TestBuildMemoryCorpusWorksheetIsWorkspaceScopedAndUsesAliases(t *testing.T)
 	seedCorpusJob(t, store, "job-negative-live", "Review FTS indexing behavior", "workspace-private-a",
 		`{"text":"FTS5 trigram index and search projection"}`)
 
-	worksheet, manifest, err := store.BuildMemoryCorpusWorksheet(
+	if err := store.Close(); err != nil {
+		t.Fatalf("close writable fixture: %v", err)
+	}
+	readOnly, err := OpenReadOnly(path)
+	if err != nil {
+		t.Fatalf("open immutable corpus fixture: %v", err)
+	}
+	defer readOnly.Close()
+
+	worksheet, manifest, err := readOnly.BuildMemoryCorpusWorksheet(
 		context.Background(), "workspace-private-a", 20, 6,
 	)
 	if err != nil {
