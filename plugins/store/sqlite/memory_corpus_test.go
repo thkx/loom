@@ -51,6 +51,29 @@ func TestBuildMemoryCorpusWorksheetIsWorkspaceScopedAndUsesAliases(t *testing.T)
 	// Add a second eligible same-workspace Job after the archive exclusion.
 	seedCorpusJob(t, store, "job-negative-live", "Review FTS indexing behavior", "workspace-private-a",
 		`{"text":"FTS5 trigram index and search projection"}`)
+	artifact, err := store.CaptureArtifact(context.Background(), ArtifactCapture{
+		WorkspaceID: "workspace-private-a", RefID: "artifact-design",
+		SourcePath: "docs/design.md", FileName: "design.md",
+		Reader: strings.NewReader("explicitly indexed artifact candidate with a redacted excerpt"),
+		MaxBytes: 2048,
+	})
+	if err != nil {
+		t.Fatalf("capture opted-in Artifact: %v", err)
+	}
+	if err := store.SetArtifactMemoryIndexing(context.Background(), artifact.WorkspaceID, artifact.ID, true, 1); err != nil {
+		t.Fatalf("opt in Artifact: %v", err)
+	}
+	if _, err := store.CaptureArtifact(context.Background(), ArtifactCapture{
+		WorkspaceID: "workspace-private-a", RefID: "artifact-default-off",
+		SourcePath: "docs/private.md", FileName: "private.md",
+		Reader: strings.NewReader("default off artifact must not enter corpus"),
+		MaxBytes: 2048,
+	}); err != nil {
+		t.Fatalf("capture default-off Artifact: %v", err)
+	}
+	if count, err := store.RebuildArtifactMemoryIndex(context.Background(), "workspace-private-a"); err != nil || count != 1 {
+		t.Fatalf("rebuild opted-in Artifact projection: count=%d err=%v", count, err)
+	}
 
 	if err := store.Close(); err != nil {
 		t.Fatalf("close writable fixture: %v", err)
@@ -96,6 +119,17 @@ func TestBuildMemoryCorpusWorksheetIsWorkspaceScopedAndUsesAliases(t *testing.T)
 	if !strings.Contains(string(encoded), "[REDACTED]") {
 		t.Fatalf("expected task and evidence secrets to be redacted: %s", encoded)
 	}
+	if !strings.Contains(string(encoded), "same_workspace_artifact") {
+		t.Fatalf("expected explicitly indexed Artifact candidates: %s", encoded)
+	}
+	for _, source := range manifest.EvidenceSources {
+		if source.Kind == "artifact" && source.ArtifactID != "artifact-design" {
+			t.Fatalf("unexpected Artifact source mapping: %+v", source)
+		}
+		if source.ArtifactID == "artifact-default-off" {
+			t.Fatalf("default-off Artifact entered the private source manifest")
+		}
+	}
 
 	seenQueryAliases := map[string]bool{worksheet.WorkspaceAlias: true}
 	manifestAliases := make(map[string]bool, len(manifest.EvidenceSources))
@@ -116,11 +150,17 @@ func TestBuildMemoryCorpusWorksheetIsWorkspaceScopedAndUsesAliases(t *testing.T)
 				t.Fatalf("candidate alias is empty, duplicated within query, or absent from manifest: %q", candidate.EvidenceAlias)
 			}
 			seenCandidates[candidate.EvidenceAlias] = true
-			if candidate.Kind != "session_event" {
+			switch candidate.Kind {
+			case "session_event":
+				if candidate.CandidateRelation != "originating_job" && candidate.CandidateRelation != "same_workspace_other_job" {
+					t.Fatalf("unexpected SessionEvent candidate provenance: %q", candidate.CandidateRelation)
+				}
+			case "artifact":
+				if candidate.CandidateRelation != "same_workspace_artifact" {
+					t.Fatalf("unexpected Artifact candidate provenance: %q", candidate.CandidateRelation)
+				}
+			default:
 				t.Fatalf("unexpected evidence kind: %q", candidate.Kind)
-			}
-			if candidate.CandidateRelation != "originating_job" && candidate.CandidateRelation != "same_workspace_other_job" {
-				t.Fatalf("unexpected candidate provenance: %q", candidate.CandidateRelation)
 			}
 			if len(candidate.Excerpt) > memoryCorpusMaxExcerpt {
 				t.Fatalf("candidate excerpt exceeded bound: %d", len(candidate.Excerpt))
