@@ -144,11 +144,11 @@ func TestDecodeJSONLRejectsDuplicateObjectKeysAtEveryDepth(t *testing.T) {
 		input string
 	}{
 		{
-			name: "duplicate top-level key",
+			name:  "duplicate top-level key",
 			input: `{"query_id":"q","query_id":"overridden","workspace_id":"ws","query":"x","relevant_evidence":[{"kind":"session_event","id":"e"}],"category":"literal","split":"evaluation"}`,
 		},
 		{
-			name: "duplicate nested evidence key",
+			name:  "duplicate nested evidence key",
 			input: `{"query_id":"q","workspace_id":"ws","query":"x","relevant_evidence":[{"kind":"session_event","id":"e","id":"overridden"}],"category":"literal","split":"evaluation"}`,
 		},
 		{
