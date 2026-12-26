@@ -456,3 +456,12 @@ The combined production-search adapter and Artifact candidate bootstrap are impl
 The first exact-head validation for code commit `6cbac9cad377002264631e1173b5fe9d54700035` did not pass Standard CI: `gofmt` identified one field-alignment mismatch in `plugins/store/sqlite/memoryeval_integration_test.go`; Vet, race tests, and command builds were skipped. The same head's Executor Host Runtime acceptance passed both Linux Bubblewrap and macOS Seatbelt. Documentation CI for this plan passed.
 
 Corrected the single formatting issue in code commit `f92ecade10fd7ee90b3ac8c74266de4fcd91e918`. This is a formatting-only correction; no production behavior changed. Exact-head Standard CI and Host Runtime checks for `f92ecade` are pending and must be evaluated independently. No prior-head result is carried forward.
+
+
+## Retrieval source-identity hardening — 2026-12-26
+
+A code review of `loom memory corpus-evaluate` found that Artifact hits were checked for typed Artifact/workspace provenance but their `SourceID` was not required to match `artifact:<workspace>:<ref_id>`. A malformed hit could therefore be mapped as an unlabelled retrieved result rather than rejected as inconsistent provenance. The same invariant is now enforced for both sources: SessionEvent `SourceID` must equal `EventID`, and Artifact `SourceID` must equal `artifact:<workspace>:<ref_id>`. Added table-driven regression coverage for valid identities, mismatches, and foreign Artifact workspace identity.
+
+Code head: `952044d6ae3fe13cee105e7f50403f13d732ea20`. Exact-head CI and host-runtime validation are pending. The preceding formatting-only head `f92ecade10fd7ee90b3ac8c74266de4fcd91e918` passed gofmt, Vet, and six cross-builds; race tests and browser E2E were still running when it was superseded, so it is not recorded as a complete CI pass.
+
+Reproducibility review remains open: the report currently lacks the dataset/manifest fingerprints and build/runtime metadata called for by `docs/MEMORY_RETRIEVAL_EVAL.md`, and evaluation reads the live DB rather than an immutable per-run snapshot. These are now explicit follow-up items before claiming a reproducible labelled baseline. No real labels or baseline exist; production ranking remains unchanged.
