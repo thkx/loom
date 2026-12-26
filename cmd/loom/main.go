@@ -218,6 +218,7 @@ loom [-env loom.env] worker [-db loom.db] [-workdir .] [-submit 127.0.0.1:8788] 
   loom [-env loom.env] memory import -db loom.db -workdir <existing-empty-target> -in loom-memory.jsonl
   loom [-env loom.env] memory prune-events -before <RFC3339> [-db loom.db] [-workdir .] [-apply]
   loom [-env loom.env] memory purge-workspace [-db loom.db] [-workdir .] [-apply]  # 默认 dry-run，-apply 永久删除可归属数据
+  loom [-env loom.env] memory corpus-bootstrap -db loom.db [-workdir .] -out <new-private-dir> [-max-jobs 20] [-candidates 8]  # 本地只读生成标注候选
   loom [-env loom.env] artifact capture -path <relative-file> [-db loom.db] [-workdir .] [-max-bytes 1048576]
   loom [-env loom.env] artifact search -query <text> [-db loom.db] [-workdir .] [-limit 10]
   loom [-env loom.env] artifact read -ref <artifact-ref> [-db loom.db] [-workdir .] [-max-bytes 1048576]
@@ -942,6 +943,8 @@ func cmdMemory(args []string) {
 		err = cmdMemoryPruneEvents(args[1:])
 	case "purge-workspace":
 		err = cmdMemoryPurgeWorkspace(args[1:])
+	case "corpus-bootstrap":
+		err = cmdMemoryCorpusBootstrap(args[1:])
 	default:
 		usage()
 		os.Exit(1)
