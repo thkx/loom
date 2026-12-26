@@ -479,3 +479,8 @@ Current #126 code head: `3f5e0442a94e3a0b0c931657495e5a795e8055f0`. Exact-head C
 `loom memory corpus-evaluate` now reads bounded private inputs, fingerprints the exact manifest and anonymous dataset bytes, creates a private temporary SQLite online-backup snapshot, and runs all production `Store.Search` queries against that immutable snapshot. The temporary snapshot is removed after evaluation. The report records the snapshot SHA-256, manifest/dataset SHA-256 fingerprints, corpus generation time, build VCS revision/modified flag, Go version, GOOS/GOARCH, and a named retriever protocol version. Added bounded-input and SHA-256 regression coverage. This identifies the exact DB snapshot used for the run; it does not claim the evaluation snapshot is byte-identical to the earlier bootstrap snapshot.
 
 Current code head: `81bf7d4f3ae4697c4770e5c77760d31a7544038c`. Exact-head CI and host-runtime validation are pending. No real corpus labels or baseline exist yet.
+
+
+## Formatting correction for reproducibility controls — 2026-12-26
+
+The first metadata/snapshot implementation head `81bf7d4f3ae4697c4770e5c77760d31a7544038c` failed only the changed-Go-file `gofmt` gate in `cmd/loom/main_test.go` and `cmd/loom/memory_corpus_eval.go`; Vet, race tests, and command builds were skipped. The formatting correction is code commit `00f634405e1796c2c8f2161c55cadad88ed677b7`. Its exact-head Standard CI and Host Runtime checks are pending. The previous #112 Documentation CI run passed; this new documentation checkpoint will be validated independently.

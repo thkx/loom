@@ -4437,3 +4437,8 @@ The private evaluator manifest parser now rejects duplicate JSON object keys at 
 ## P7-E reproducibility controls — 2026-12-26
 
 The local evaluator now creates a private, immutable SQLite online-backup snapshot for each run and executes every production `Store.Search` query against that same snapshot. It fingerprints the exact private manifest, anonymous dataset, and evaluation snapshot; reports the corpus generation timestamp, build revision/modified state, Go version, OS/architecture, and retriever protocol version; and bounds manifest/dataset input sizes. The snapshot is temporary and removed after evaluation. The fingerprint identifies the evaluated snapshot; it does not prove that it is byte-identical to the bootstrap-time snapshot. Exact-head code validation for `81bf7d4f3ae4697c4770e5c77760d31a7544038c` is pending. This closes a reproducibility tooling gap, not the human-labelled baseline gate.
+
+
+## P7-E formatting correction — 2026-12-26
+
+The first evaluator reproducibility metadata/snapshot implementation head `81bf7d4f3ae4697c4770e5c77760d31a7544038c` failed the changed-Go-file formatting gate in two files. No Vet/race/build result is available for that head. Formatting corrections are in code head `00f634405e1796c2c8f2161c55cadad88ed677b7`; exact-head CI and Host Runtime validation are pending. Do not reuse predecessor statuses.
