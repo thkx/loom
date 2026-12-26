@@ -17,31 +17,31 @@ import (
 const maxAnnotationInputBytes = 8 << 20
 
 type annotationPage struct {
-	Version        int                    \`json:"version"\`
-	WorkspaceAlias string                 \`json:"workspace_alias"\`
-	Queries        []annotationPageQuery  \`json:"queries"\`
+	Version        int                    `json:"version"`
+	WorkspaceAlias string                 `json:"workspace_alias"`
+	Queries        []annotationPageQuery  `json:"queries"`
 }
 
 type annotationPageQuery struct {
-	QueryAlias string                    \`json:"query_alias"\`
-	QuerySeed  string                    \`json:"query_seed"\`
-	Query      string                    \`json:"query,omitempty"\`
-	Category   string                    \`json:"category,omitempty"\`
-	Split      string                    \`json:"split,omitempty"\`
-	Candidates []annotationPageCandidate \`json:"candidates"\`
+	QueryAlias string                    `json:"query_alias"`
+	QuerySeed  string                    `json:"query_seed"`
+	Query      string                    `json:"query,omitempty"`
+	Category   string                    `json:"category,omitempty"`
+	Split      string                    `json:"split,omitempty"`
+	Candidates []annotationPageCandidate `json:"candidates"`
 }
 
 type annotationPageCandidate struct {
-	EvidenceAlias     string \`json:"evidence_alias"\`
-	Kind              string \`json:"kind"\`
-	CandidateRelation string \`json:"candidate_relation"\`
-	Excerpt           string \`json:"excerpt"\`
-	Label             string \`json:"label,omitempty"\`
+	EvidenceAlias     string `json:"evidence_alias"`
+	Kind              string `json:"kind"`
+	CandidateRelation string `json:"candidate_relation"`
+	Excerpt           string `json:"excerpt"`
+	Label             string `json:"label,omitempty"`
 }
 
 type annotationPageManifest struct {
-	Version        int    \`json:"version"\`
-	WorkspaceAlias string \`json:"workspace_alias"\`
+	Version        int    `json:"version"`
+	WorkspaceAlias string `json:"workspace_alias"`
 }
 
 // cmdMemoryCorpusAnnotate creates a self-contained, offline HTML annotation
