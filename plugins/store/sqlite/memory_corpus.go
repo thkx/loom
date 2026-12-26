@@ -64,6 +64,7 @@ type MemoryCorpusEvidenceSource struct {
 	JobID         string `json:"job_id"`
 	EventID       string `json:"event_id"`
 	SessionID     string `json:"session_id"`
+	ArtifactID    string `json:"artifact_id,omitempty"`
 }
 
 type memoryCorpusJob struct {
@@ -76,6 +77,11 @@ type memoryCorpusEvent struct {
 	eventID string
 	session string
 	kind    string
+	excerpt string
+}
+
+type memoryCorpusArtifact struct {
+	refID   string
 	excerpt string
 }
 
@@ -125,6 +131,15 @@ func (s *Store) BuildMemoryCorpusWorksheet(
 	}
 	aliasSet := make(map[string]struct{}, 1+len(jobs)*(maxCandidatesPerQuery+1))
 	evidenceAliases := make(map[string]string)
+	artifactLimit := maxCandidatesPerQuery / 4
+	eventBudget := maxCandidatesPerQuery - artifactLimit
+	artifacts := make([]memoryCorpusArtifact, 0)
+	if artifactLimit > 0 {
+		artifacts, err = loadMemoryCorpusArtifacts(ctx, tx, workspaceID, artifactLimit)
+		if err != nil {
+			return MemoryCorpusWorksheet{}, MemoryCorpusSourceManifest{}, err
+		}
+	}
 	workspaceAlias, err := newMemoryCorpusAlias("ws", aliasSet)
 	if err != nil {
 		return MemoryCorpusWorksheet{}, MemoryCorpusSourceManifest{}, err
@@ -140,7 +155,7 @@ func (s *Store) BuildMemoryCorpusWorksheet(
 		if strings.TrimSpace(seed) == "" {
 			continue
 		}
-		originLimit := (maxCandidatesPerQuery + 1) / 2
+		originLimit := (eventBudget + 1) / 2
 		origin, err := loadMemoryCorpusEvents(ctx, tx, job.id, "", workspaceID, originLimit)
 		if err != nil {
 			return MemoryCorpusWorksheet{}, MemoryCorpusSourceManifest{}, err
@@ -148,7 +163,7 @@ func (s *Store) BuildMemoryCorpusWorksheet(
 		if len(origin) == 0 {
 			continue
 		}
-		otherLimit := maxCandidatesPerQuery - len(origin)
+		otherLimit := eventBudget - len(origin)
 		other := make([]memoryCorpusEvent, 0)
 		if otherLimit > 0 {
 			other, err = loadMemoryCorpusEvents(ctx, tx, job.id, workspaceID, workspaceID, otherLimit)
@@ -167,13 +182,14 @@ func (s *Store) BuildMemoryCorpusWorksheet(
 		}
 		manifest.QuerySources = append(manifest.QuerySources, MemoryCorpusQuerySource{QueryAlias: queryAlias, JobID: job.id})
 		for _, candidate := range append(origin, other...) {
-			evidenceAlias, exists := evidenceAliases[candidate.eventID]
+			sourceKey := "session_event:" + candidate.eventID
+			evidenceAlias, exists := evidenceAliases[sourceKey]
 			if !exists {
 				evidenceAlias, err = newMemoryCorpusAlias("ev", aliasSet)
 				if err != nil {
 					return MemoryCorpusWorksheet{}, MemoryCorpusSourceManifest{}, err
 				}
-				evidenceAliases[candidate.eventID] = evidenceAlias
+				evidenceAliases[sourceKey] = evidenceAlias
 				manifest.EvidenceSources = append(manifest.EvidenceSources, MemoryCorpusEvidenceSource{
 					EvidenceAlias: evidenceAlias, Kind: "session_event", JobID: candidate.jobID,
 					EventID: candidate.eventID, SessionID: candidate.session,
@@ -187,6 +203,25 @@ func (s *Store) BuildMemoryCorpusWorksheet(
 				EvidenceAlias: evidenceAlias, Kind: "session_event",
 				CandidateRelation: relation, Excerpt: boundedMemoryCorpusText(
 					security.RedactMemoryPayload(candidate.excerpt), memoryCorpusMaxExcerpt),
+			})
+		}
+		for _, artifact := range artifacts {
+			sourceKey := "artifact:" + artifact.refID
+			evidenceAlias, exists := evidenceAliases[sourceKey]
+			if !exists {
+				evidenceAlias, err = newMemoryCorpusAlias("ev", aliasSet)
+				if err != nil {
+					return MemoryCorpusWorksheet{}, MemoryCorpusSourceManifest{}, err
+				}
+				evidenceAliases[sourceKey] = evidenceAlias
+				manifest.EvidenceSources = append(manifest.EvidenceSources, MemoryCorpusEvidenceSource{
+					EvidenceAlias: evidenceAlias, Kind: "artifact", ArtifactID: artifact.refID,
+				})
+			}
+			query.Candidates = append(query.Candidates, MemoryCorpusEvidenceCandidate{
+				EvidenceAlias: evidenceAlias, Kind: "artifact",
+				CandidateRelation: "same_workspace_artifact",
+				Excerpt: boundedMemoryCorpusText(security.RedactMemoryPayload(artifact.excerpt), memoryCorpusMaxExcerpt),
 			})
 		}
 		worksheet.Queries = append(worksheet.Queries, query)
@@ -307,4 +342,39 @@ func boundedMemoryCorpusText(value string, maxBytes int) string {
 		value = value[:len(value)-1]
 	}
 	return strings.TrimSpace(value)
+}
+
+func loadMemoryCorpusArtifacts(ctx context.Context, tx *sql.Tx, workspaceID string, limit int) ([]memoryCorpusArtifact, error) {
+	if limit <= 0 {
+		return nil, nil
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT r.id,p.content
+		FROM artifact_memory_search_projection p
+		JOIN artifact_refs r ON r.workspace_id=p.workspace_id AND r.id=p.ref_id
+		JOIN artifact_memory_index_policy policy
+			ON policy.workspace_id=p.workspace_id AND policy.ref_id=p.ref_id
+		WHERE p.workspace_id=? AND policy.enabled=1
+			AND policy.policy_version=p.policy_version
+			AND p.sha256=r.sha256
+			AND p.source_path=r.source_path
+			AND p.file_name=r.file_name
+		ORDER BY r.captured_at DESC,r.id ASC
+		LIMIT ?`, workspaceID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("load explicitly indexed local Artifact candidates: %w", err)
+	}
+	defer rows.Close()
+	out := make([]memoryCorpusArtifact, 0, limit)
+	for rows.Next() {
+		var item memoryCorpusArtifact
+		if err := rows.Scan(&item.refID, &item.excerpt); err != nil {
+			return nil, fmt.Errorf("read local Artifact candidate: %w", err)
+		}
+		item.excerpt = boundedMemoryCorpusText(item.excerpt, memoryCorpusMaxExcerpt)
+		out = append(out, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate local Artifact candidates: %w", err)
+	}
+	return out, nil
 }
