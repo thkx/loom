@@ -35,11 +35,13 @@ type CaseMetrics struct {
 // AggregateMetrics is a macro-average across queries, so large workspaces do
 // not dominate the result.
 type AggregateMetrics struct {
-	QueryCount       int
-	MacroPrecisionAt map[int]float64
-	MacroRecallAt    map[int]float64
-	MacroMRR         float64
-	EmptyResultRate  float64
+	QueryCount           int
+	MacroPrecisionAt     map[int]float64
+	MacroRecallAt        map[int]float64
+	MacroPartialHitsAt   map[int]float64
+	MacroHardNegativeAt  map[int]float64
+	MacroMRR             float64
+	EmptyResultRate      float64
 }
 
 // Evaluate computes multi-label metrics for one query. The caller supplies the
@@ -129,8 +131,10 @@ func Aggregate(cases []CaseMetrics, cutoffs []int) (AggregateMetrics, error) {
 	}
 	out := AggregateMetrics{
 		QueryCount:       len(cases),
-		MacroPrecisionAt: make(map[int]float64, len(ks)),
-		MacroRecallAt:    make(map[int]float64, len(ks)),
+		MacroPrecisionAt:    make(map[int]float64, len(ks)),
+		MacroRecallAt:       make(map[int]float64, len(ks)),
+		MacroPartialHitsAt:  make(map[int]float64, len(ks)),
+		MacroHardNegativeAt: make(map[int]float64, len(ks)),
 	}
 	seenQueryIDs := make(map[string]struct{}, len(cases))
 	datasetSplit := ""
@@ -165,6 +169,16 @@ func Aggregate(cases []CaseMetrics, cutoffs []int) (AggregateMetrics, error) {
 			}
 			out.MacroPrecisionAt[k] += precision
 			out.MacroRecallAt[k] += recall
+			partialHits, ok := item.PartialHitsAt[k]
+			if !ok || partialHits < 0 {
+				return AggregateMetrics{}, fmt.Errorf("query %q has missing or invalid PartialHits@%d", item.QueryID, k)
+			}
+			hardNegativeHits, ok := item.HardNegativeHitsAt[k]
+			if !ok || hardNegativeHits < 0 {
+				return AggregateMetrics{}, fmt.Errorf("query %q has missing or invalid HardNegativeHits@%d", item.QueryID, k)
+			}
+			out.MacroPartialHitsAt[k] += float64(partialHits)
+			out.MacroHardNegativeAt[k] += float64(hardNegativeHits)
 		}
 	}
 	n := float64(len(cases))
@@ -173,6 +187,8 @@ func Aggregate(cases []CaseMetrics, cutoffs []int) (AggregateMetrics, error) {
 	for _, k := range ks {
 		out.MacroPrecisionAt[k] /= n
 		out.MacroRecallAt[k] /= n
+		out.MacroPartialHitsAt[k] /= n
+		out.MacroHardNegativeAt[k] /= n
 	}
 	return out, nil
 }

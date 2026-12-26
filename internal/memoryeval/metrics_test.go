@@ -89,6 +89,10 @@ func TestAggregateUsesMacroAverages(t *testing.T) {
 	if got.QueryCount != 2 || got.MacroRecallAt[1] != 0.25 || got.MacroMRR != 0.5 || got.EmptyResultRate != 0.5 {
 		t.Fatalf("unexpected macro aggregate: %+v", got)
 	}
+	if got.MacroPartialHitsAt[1] != 0.5 || got.MacroHardNegativeAt[1] != 0.5 {
+		t.Fatalf("partial/hard-negative macro hits = %v/%v, want 0.5/0.5",
+			got.MacroPartialHitsAt[1], got.MacroHardNegativeAt[1])
+	}
 }
 
 func TestAggregateRejectsDuplicateQueriesAndMixedSplits(t *testing.T) {
@@ -108,6 +112,11 @@ func TestAggregateRejectsDuplicateQueriesAndMixedSplits(t *testing.T) {
 	}
 	if _, err := Aggregate([]CaseMetrics{first, second}, []int{1}); err == nil || !strings.Contains(err.Error(), "mixed dataset splits") {
 		t.Fatalf("expected mixed split rejection, got %v", err)
+	}
+	missing := first
+	missing.PartialHitsAt = nil
+	if _, err := Aggregate([]CaseMetrics{missing}, []int{1}); err == nil || !strings.Contains(err.Error(), "PartialHits") {
+		t.Fatalf("expected missing partial-hit metric rejection, got %v", err)
 	}
 }
 
