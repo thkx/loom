@@ -658,7 +658,7 @@ Exact code head `2146196270c18f8d1c31dc861632c959cac720b8` passed Standard CI ru
 
 ## Offline annotation page — implementation candidate (2026-12-26)
 
-A new `loom memory corpus-annotate` command generates a private, self-contained HTML page from the local worksheet and manifest. It validates the JSON and workspace alias match, embeds only the worksheet (never the private manifest), uses DOM text nodes for query/evidence content, and emits a restrictive CSP with no network-capable resource references. The output file is created exclusively with mode `0600`; existing files are never overwritten. The page offers four relevance labels plus an explicit unlabelled state and exports the worksheet JSON for the existing `corpus-convert` validation path.
+A new `loom memory corpus-annotate` command generates a private, self-contained HTML page from the local worksheet and manifest. It validates bounded strict JSON and the workspace alias match, embeds only the worksheet (never the private manifest), uses DOM text nodes for query/evidence content, and emits a restrictive CSP with no network-capable resource references. The output file is created exclusively with mode `0600`; existing files are never overwritten. The page offers four relevance labels plus an explicit unlabelled state and exports the worksheet JSON for the existing `corpus-convert` validation path.
 
 Local usage:
 
