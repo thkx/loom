@@ -94,3 +94,10 @@ For a multi-relevant query, calculate Precision@k as the number of fully relevan
 Every result page must be checked for workspace leakage, including results after the first relevant hit. Leakage is a hard failure even if relevance metrics are high. Record the evaluation commit SHA, query-set version, local corpus snapshot identifier, retrieval/index policy version, cutoffs, and runtime version alongside aggregate output. Keep raw payloads, source mappings, and per-event result excerpts local; share only sanitized queries/labels and aggregate or synthetic-ID diagnostics when needed.
 
 Before running, verify that every label resolves to the same authoritative source kind and declared workspace, and that relevant/partial/hard-negative typed-reference sets are disjoint. Retrieval results are checked against the same authoritative lookup before scoring; adapter-supplied kind/workspace claims are not trusted. Annotation should be based on the source task and surrounding event context, not on whether the current retriever happens to return an event.
+
+
+## Unjudged retrieval-result coverage diagnostic
+
+The local multi-label evaluator reports `UnjudgedHits@K` for every query and macro-averages the count across queries. A retrieved item is unjudged when it is not present in the query's fully relevant, partially relevant, or hard-negative label sets. This includes explicitly ignored worksheet candidates, candidates left unlabelled, and retrieved evidence outside the bounded annotation candidate set.
+
+Unjudged is not a human negative judgement. Existing Precision@K keeps its fixed K denominator for protocol compatibility, so a high unjudged-hit count means the precision score is assessment-incomplete and must not be interpreted as a clean estimate of relevance. Review or expand the judged candidate coverage before using such a score to make retrieval/ranking decisions. This diagnostic does not alter production retrieval or ranking.

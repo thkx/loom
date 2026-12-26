@@ -4569,3 +4569,15 @@ PR #112 documentation head `44ba7a47a395b01a0b1ad63baf6041c1550659b8` passed Doc
 The code candidate remains PR #126 head `3a2d3eca6c2094ff247487cdad8560bc6c479ec3`, with Standard CI [51947207435](https://github.com/thkx/loom/actions/runs/51947207435) and Executor Host Runtime [51947207486](https://github.com/thkx/loom/actions/runs/51947207486) both SUCCESS. The annotation export URL lifecycle hardening is validated; no annotation semantics or production retrieval ranking changed.
 
 P7-E2 remains ACTIVE until a real local human-reviewed corpus has been evaluated and its aggregate-safe retrieval metrics/miss categories recorded. E3/E4 remain NOT STARTED. P7 acceptance and post-P7 architecture review remain gated. PR #112/#126 remain Draft/Open/unmerged; `main` unchanged.
+
+
+## P7-E unjudged retrieval coverage diagnostic — implementation and validation pending (2026-12-26)
+
+A review of the bounded annotation candidate protocol found that the evaluator could return evidence outside the worksheet's judged candidate set. Those results were scored under the existing fixed-cutoff Precision@K denominator but were not separately visible from judged non-relevant outcomes. Added per-query `UnjudgedHitsAt` and macro-averaged `MacroUnjudgedHitsAt` diagnostics. Unjudged means the retrieved identity is absent from the fully relevant, partially relevant, and hard-negative label sets; explicit `ignore`, unlabelled candidates, and retrieved items outside the candidate worksheet all remain unjudged, not human negatives.
+
+This is a diagnostic only. Precision/Recall/MRR semantics, retriever implementation, production ranking, and source privacy are unchanged. A high unjudged count signals that the measured precision is assessment-incomplete and that candidate coverage should be expanded before making ranking decisions.
+
+- Code head: `84bb3ca566a7d952dce29a4475cdbd22f71c852a`.
+- Exact-head Standard CI run `51948667082`: running; Go formatting/Vet/race tests, Chromium E2E, and six cross-builds pending/in progress.
+- Executor Host Runtime run `51948667067`: Linux Bubblewrap running; macOS Seatbelt skipped by workflow conditions because this change does not touch executor/runtime code.
+- No prior-head validation is reused. P7-E2 remains active pending a local human-reviewed corpus and measured baseline. E3/E4 remain not started; production ranking unchanged.
