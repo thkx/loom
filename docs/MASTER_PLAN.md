@@ -4472,3 +4472,10 @@ The local corpus bootstrap, annotation worksheet conversion, typed private alias
 ## P7-E first-baseline retriever selector validation
 
 The first labelled baseline is now explicitly protected as SessionEvent-only by default: `loom memory corpus-evaluate -retriever session_event` calls `Store.SearchEvents`; any Artifact labels in the selected split fail closed. Mixed-source evaluation remains a separate explicit opt-in using `-retriever combined` and production `Store.Search`. Initial formatting-only failures were corrected; current code head `ed0b522be76675ffe53e3b5343e45a22d30c9ae8` is awaiting exact-head CI and Host Runtime validation. No real labels/baseline exist yet.
+
+
+## P7-E retriever-scope correction — exact-head validation closed (2026-12-26)
+
+PR #126 code head `ed0b522be76675ffe53e3b5343e45a22d30c9ae8` has completed its exact-head validation: Standard CI run `51914129203` passed Go formatting, Vet, full race tests, command builds, Chromium browser E2E, PR54/PR106 merge-tree audit, and all six Linux/macOS/Windows amd64/arm64 cross-builds; Host Runtime run `51914129187` passed real Linux Bubblewrap and macOS Seatbelt checks. The first retrieval baseline is now enforced as SessionEvent-only by default (`Store.SearchEvents`); mixed-source `Store.Search` requires explicit `-retriever combined`. Artifact labels in the selected SessionEvent-only split fail closed.
+
+This closes the code/automation validation gate for this selector change, not P7-E acceptance. No local human-labelled corpus or measured quality baseline exists yet. E2 remains active; E3/E4 remain NOT STARTED; production ranking is unchanged. P7 remains unaccepted and P8/post-P7 architecture review remain gated. PR #126 and #112 remain Draft/Open/unmerged; main unchanged. Documentation CI run `51914155387` passed for the preceding docs checkpoint; this update will receive its own docs validation.
