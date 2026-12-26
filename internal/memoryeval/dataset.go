@@ -202,6 +202,9 @@ func ValidateQuery(query Query) error {
 		strings.TrimSpace(query.Category) == "" {
 		return fmt.Errorf("query_id, workspace_id, query, and category are required")
 	}
+	if !isAllowedQueryCategory(query.Category) {
+		return fmt.Errorf("unsupported query category %q", query.Category)
+	}
 	if query.Split != "development" && query.Split != "evaluation" {
 		return fmt.Errorf("split must be development or evaluation")
 	}
@@ -232,4 +235,14 @@ func ValidateQuery(query Query) error {
 		return err
 	}
 	return check("hard_negative", query.HardNegativeEvidence)
+}
+
+func isAllowedQueryCategory(category string) bool {
+	switch strings.TrimSpace(category) {
+	case "literal", "paraphrase", "short", "CJK", "redaction-sensitive",
+		"recency-sensitive", "stable-preference", "superseded-corrected", "mixed-source":
+		return true
+	default:
+		return false
+	}
 }

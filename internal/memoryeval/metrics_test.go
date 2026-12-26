@@ -212,3 +212,14 @@ func TestValidateQueryRejectsUnsupportedEvidenceKind(t *testing.T) {
 		t.Fatal("expected unsupported evidence kind rejection")
 	}
 }
+
+func TestValidateQueryRejectsUncontrolledCategory(t *testing.T) {
+	query := Query{
+		QueryID: "q", WorkspaceID: "ws", Query: "lookup",
+		RelevantEvidence: []EvidenceRef{eventRef("e")},
+		Category: "PRIVATE QUERY TEXT", Split: "evaluation",
+	}
+	if err := ValidateQuery(query); err == nil || !strings.Contains(err.Error(), "unsupported query category") {
+		t.Fatalf("expected uncontrolled category to be rejected, got %v", err)
+	}
+}
