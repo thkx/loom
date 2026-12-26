@@ -4,10 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/thkx/loom/internal/memoryeval"
+	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/kernel/eventlog"
 )
 
@@ -120,3 +122,128 @@ func TestSearchEventsMemoryEvalIntegration(t *testing.T) {
 		t.Fatalf("missing category aggregate: %+v", result.ByCategory)
 	}
 }
+
+// TestCombinedSearchMemoryEvalIntegration wires the production mixed-source
+// Store.Search path into the offline evaluator. It verifies that Event and
+// explicitly opted-in Artifact results retain typed identities and ranking
+// positions through scoring. This remains a deterministic fixture, not a
+// real-history relevance baseline.
+func TestCombinedSearchMemoryEvalIntegration(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "combined-memoryeval.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	const workspace = "combined-memoryeval-workspace"
+	const queryText = "crosssourceevaluationmarker"
+	if err := store.JobStart("combined-memoryeval-job", "combined retrieval fixture", workspace, "/work/combined"); err != nil {
+		t.Fatalf("create job: %v", err)
+	}
+	if err := store.AppendEvent(eventlog.Row{
+		ID: "combined-event-relevant", SessionID: "combined-memoryeval-job:step",
+		Seq: 1, Kind: "tool_call", Time: time.Unix(100, 0),
+		Payload: `{"text":"crosssourceevaluationmarker directly answers the task"}`,
+	}); err != nil {
+		t.Fatalf("append relevant event: %v", err)
+	}
+
+	artifacts := []struct {
+		refID, content, alias string
+		label                 string
+	}{
+		{"combined-artifact-partial", "crosssourceevaluationmarker provides useful supporting context", "label-artifact-partial", "partial"},
+		{"combined-artifact-negative", "crosssourceevaluationmarker mentions the same topic but does not answer it", "label-artifact-negative", "negative"},
+	}
+	aliasBySource := map[string]string{
+		"combined-event-relevant": "label-event-relevant",
+	}
+	identityByAlias := map[string]memoryeval.EvidenceIdentity{
+		"label-event-relevant": {Kind: memoryeval.EvidenceKindSessionEvent, WorkspaceID: workspace},
+	}
+	for _, item := range artifacts {
+		ref, err := store.CaptureArtifact(context.Background(), ArtifactCapture{
+			WorkspaceID: workspace, RefID: item.refID,
+			SourcePath: "docs/" + item.refID + ".md", FileName: item.refID + ".md",
+			Reader: strings.NewReader(item.content), MaxBytes: 2048,
+		})
+		if err != nil {
+			t.Fatalf("capture artifact %s: %v", item.refID, err)
+		}
+		if err := store.SetArtifactMemoryIndexing(context.Background(), workspace, ref.ID, true, 1); err != nil {
+			t.Fatalf("opt in artifact %s: %v", item.refID, err)
+		}
+		sourceID := "artifact:" + workspace + ":" + ref.ID
+		aliasBySource[sourceID] = item.alias
+		identityByAlias[item.alias] = memoryeval.EvidenceIdentity{Kind: memoryeval.EvidenceKindArtifact, WorkspaceID: workspace}
+	}
+	if count, err := store.RebuildArtifactMemoryIndex(context.Background(), workspace); err != nil || count != len(artifacts) {
+		t.Fatalf("rebuild Artifact projection: count=%d err=%v", count, err)
+	}
+
+	lookup := func(ref memoryeval.EvidenceRef) (memoryeval.EvidenceIdentity, bool) {
+		identity, ok := identityByAlias[ref.ID]
+		return identity, ok && identity.Kind == ref.Kind
+	}
+	queries := []memoryeval.Query{{
+		QueryID: "synthetic-combined-query", WorkspaceID: workspace,
+		Query: queryText,
+		RelevantEvidence: []memoryeval.EvidenceRef{{Kind: memoryeval.EvidenceKindSessionEvent, ID: "label-event-relevant"}},
+		PartiallyRelevantEvidence: []memoryeval.EvidenceRef{{Kind: memoryeval.EvidenceKindArtifact, ID: "label-artifact-partial"}},
+		HardNegativeEvidence: []memoryeval.EvidenceRef{{Kind: memoryeval.EvidenceKindArtifact, ID: "label-artifact-negative"}},
+		Category: "mixed-source", Split: "evaluation",
+	}}
+	result, err := memoryeval.EvaluateDataset(
+		context.Background(), queries, "evaluation", []int{1, 3}, 10, lookup,
+		func(ctx context.Context, workspaceID, query string, limit int) ([]memoryeval.Evidence, error) {
+			hits, err := store.Search(ctx, workspaceID, query, limit)
+			if err != nil {
+				return nil, err
+			}
+			evidence := make([]memoryeval.Evidence, 0, len(hits))
+			for _, hit := range hits {
+				var sourceID string
+				var kind memoryeval.EvidenceKind
+				switch hit.EvidenceKind {
+				case api.MemoryEvidenceSessionEvent:
+					if hit.EventID == "" || hit.JobID == "" || hit.SessionID == "" {
+						t.Fatalf("incomplete SessionEvent provenance: %+v", hit)
+					}
+					sourceID = hit.EventID
+					kind = memoryeval.EvidenceKindSessionEvent
+				case api.MemoryEvidenceArtifact:
+					if hit.Artifact == nil || hit.Artifact.RefID == "" ||
+						hit.Artifact.WorkspaceID != workspace ||
+						hit.SourceID != "artifact:"+workspace+":"+hit.Artifact.RefID {
+						t.Fatalf("incomplete or inconsistent Artifact provenance: %+v", hit)
+					}
+					sourceID = hit.SourceID
+					kind = memoryeval.EvidenceKindArtifact
+				default:
+					t.Fatalf("unsupported production evidence kind %q", hit.EvidenceKind)
+				}
+				alias, ok := aliasBySource[sourceID]
+				if !ok {
+					t.Fatalf("production search result was dropped instead of retaining its rank: %+v", hit)
+				}
+				evidence = append(evidence, memoryeval.Evidence{
+					Kind: kind, ID: alias, WorkspaceID: workspaceID,
+				})
+			}
+			return evidence, nil
+		},
+	)
+	if err != nil {
+		t.Fatalf("evaluate combined production retrieval: %v", err)
+	}
+	if result.Aggregate.QueryCount != 1 || result.Aggregate.MacroRecallAt[3] != 1 {
+		t.Fatalf("combined evaluator did not retain the relevant Event: %+v", result.Aggregate)
+	}
+	if result.Cases[0].PartialHitsAt[3] != 1 || result.Cases[0].HardNegativeHitsAt[3] != 1 {
+		t.Fatalf("combined evaluator did not retain partial/negative Artifact results: %+v", result.Cases[0])
+	}
+	if result.ByCategory["mixed-source"].QueryCount != 1 {
+		t.Fatalf("missing mixed-source category aggregate: %+v", result.ByCategory)
+	}
+}
+
