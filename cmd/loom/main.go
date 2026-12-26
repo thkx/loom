@@ -1171,7 +1171,7 @@ func cmdWorker(args []string) {
 	if err != nil {
 		fatal(fmt.Errorf("打开任务队列失败: %w", err))
 	}
-	 sandbox := sandboxOpts{Mode: *sandboxMode, Image: *sandboxImage, Network: "none"}
+	sandbox := sandboxOpts{Mode: *sandboxMode, Image: *sandboxImage, Network: "none"}
 	app, approver, asker, closeApp := buildApp(*dbPath, root, 0, nil, nil, *noLinUCB, sandbox, false)
 	var submitListener interface{ Close() error }
 	var stop context.CancelFunc
