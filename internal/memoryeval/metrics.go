@@ -28,6 +28,7 @@ type CaseMetrics struct {
 	RecallAt           map[int]float64
 	PartialHitsAt      map[int]int
 	HardNegativeHitsAt map[int]int
+	UnjudgedHitsAt      map[int]int
 	ReciprocalRank     float64
 	EmptyResults       bool
 }
@@ -40,6 +41,7 @@ type AggregateMetrics struct {
 	MacroRecallAt       map[int]float64
 	MacroPartialHitsAt  map[int]float64
 	MacroHardNegativeAt map[int]float64
+	MacroUnjudgedHitsAt  map[int]float64
 	MacroMRR            float64
 	EmptyResultRate     float64
 }
@@ -81,6 +83,7 @@ func Evaluate(query Query, results []Evidence, cutoffs []int) (CaseMetrics, erro
 		RecallAt:           make(map[int]float64, len(ks)),
 		PartialHitsAt:      make(map[int]int, len(ks)),
 		HardNegativeHitsAt: make(map[int]int, len(ks)),
+		UnjudgedHitsAt:      make(map[int]int, len(ks)),
 		EmptyResults:       len(results) == 0,
 	}
 	firstRelevantRank := 0
@@ -94,7 +97,7 @@ func Evaluate(query Query, results []Evidence, cutoffs []int) (CaseMetrics, erro
 	}
 
 	for _, k := range ks {
-		fullHits, partialHits, negativeHits := 0, 0, 0
+		fullHits, partialHits, negativeHits, unjudgedHits := 0, 0, 0, 0
 		limit := k
 		if limit > len(results) {
 			limit = len(results)
@@ -106,8 +109,14 @@ func Evaluate(query Query, results []Evidence, cutoffs []int) (CaseMetrics, erro
 			if _, ok := partial[result.Ref()]; ok {
 				partialHits++
 			}
-			if _, ok := negative[result.Ref()]; ok {
+			_, isFull := full[result.Ref()]
+			_, isPartial := partial[result.Ref()]
+			_, isNegative := negative[result.Ref()]
+			if isNegative {
 				negativeHits++
+			}
+			if !isFull && !isPartial && !isNegative {
+				unjudgedHits++
 			}
 		}
 		// Precision uses k as the denominator even when fewer than k results
@@ -116,6 +125,7 @@ func Evaluate(query Query, results []Evidence, cutoffs []int) (CaseMetrics, erro
 		metrics.RecallAt[k] = float64(fullHits) / float64(len(full))
 		metrics.PartialHitsAt[k] = partialHits
 		metrics.HardNegativeHitsAt[k] = negativeHits
+		metrics.UnjudgedHitsAt[k] = unjudgedHits
 	}
 	return metrics, nil
 }
@@ -135,6 +145,7 @@ func Aggregate(cases []CaseMetrics, cutoffs []int) (AggregateMetrics, error) {
 		MacroRecallAt:       make(map[int]float64, len(ks)),
 		MacroPartialHitsAt:  make(map[int]float64, len(ks)),
 		MacroHardNegativeAt: make(map[int]float64, len(ks)),
+		MacroUnjudgedHitsAt:  make(map[int]float64, len(ks)),
 	}
 	seenQueryIDs := make(map[string]struct{}, len(cases))
 	datasetSplit := ""
@@ -179,6 +190,11 @@ func Aggregate(cases []CaseMetrics, cutoffs []int) (AggregateMetrics, error) {
 			}
 			out.MacroPartialHitsAt[k] += float64(partialHits)
 			out.MacroHardNegativeAt[k] += float64(hardNegativeHits)
+			unjudgedHits, ok := item.UnjudgedHitsAt[k]
+			if !ok || unjudgedHits < 0 {
+				return AggregateMetrics{}, fmt.Errorf("query %q has missing or invalid UnjudgedHits@%d", item.QueryID, k)
+			}
+			out.MacroUnjudgedHitsAt[k] += float64(unjudgedHits)
 		}
 	}
 	n := float64(len(cases))
@@ -189,6 +205,7 @@ func Aggregate(cases []CaseMetrics, cutoffs []int) (AggregateMetrics, error) {
 		out.MacroRecallAt[k] /= n
 		out.MacroPartialHitsAt[k] /= n
 		out.MacroHardNegativeAt[k] /= n
+		out.MacroUnjudgedHitsAt[k] /= n
 	}
 	return out, nil
 }

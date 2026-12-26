@@ -39,8 +39,30 @@ func TestEvaluateMultiLabelMetricsAndLabelKinds(t *testing.T) {
 	if got.ReciprocalRank != 0.5 {
 		t.Fatalf("MRR contribution = %v, want 0.5", got.ReciprocalRank)
 	}
-	if got.PartialHitsAt[3] != 1 || got.HardNegativeHitsAt[3] != 1 {
-		t.Fatalf("partial/hard-negative diagnostics missing: %#v %#v", got.PartialHitsAt, got.HardNegativeHitsAt)
+	if got.PartialHitsAt[3] != 1 || got.HardNegativeHitsAt[3] != 1 || got.UnjudgedHitsAt[3] != 0 {
+		t.Fatalf("partial/hard-negative/unjudged diagnostics missing: %#v %#v %#v", got.PartialHitsAt, got.HardNegativeHitsAt, got.UnjudgedHitsAt)
+	}
+}
+
+func TestEvaluateReportsUnjudgedResultsSeparately(t *testing.T) {
+	query := Query{
+		QueryID: "q-unjudged", WorkspaceID: "ws-a", Query: "find evidence",
+		RelevantEvidence: []EvidenceRef{eventRef("known-relevant")},
+		Category: "literal", Split: "evaluation",
+	}
+	results := []Evidence{
+		{Kind: EvidenceKindSessionEvent, WorkspaceID: "ws-a", ID: "not-in-worksheet"},
+		{Kind: EvidenceKindSessionEvent, WorkspaceID: "ws-a", ID: "known-relevant"},
+	}
+	got, err := Evaluate(query, results, []int{1, 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.UnjudgedHitsAt[1] != 1 || got.UnjudgedHitsAt[2] != 1 {
+		t.Fatalf("unjudged retrieval hits = %#v, want 1 at both cutoffs", got.UnjudgedHitsAt)
+	}
+	if got.PrecisionAt[2] != 0.5 || got.RecallAt[2] != 1 {
+		t.Fatalf("existing precision/recall semantics changed: P@2=%v R@2=%v", got.PrecisionAt[2], got.RecallAt[2])
 	}
 }
 
@@ -93,9 +115,9 @@ func TestAggregateUsesMacroAverages(t *testing.T) {
 	if got.QueryCount != 2 || got.MacroRecallAt[1] != 0.25 || got.MacroMRR != 0.5 || got.EmptyResultRate != 0.5 {
 		t.Fatalf("unexpected macro aggregate: %+v", got)
 	}
-	if got.MacroPartialHitsAt[3] != 0.5 || got.MacroHardNegativeAt[3] != 0.5 {
-		t.Fatalf("partial/hard-negative macro hits = %v/%v, want 0.5/0.5",
-			got.MacroPartialHitsAt[3], got.MacroHardNegativeAt[3])
+	if got.MacroPartialHitsAt[3] != 0.5 || got.MacroHardNegativeAt[3] != 0.5 || got.MacroUnjudgedHitsAt[3] != 0 {
+		t.Fatalf("partial/hard-negative/unjudged macro hits = %v/%v/%v, want 0.5/0.5/0",
+			got.MacroPartialHitsAt[3], got.MacroHardNegativeAt[3], got.MacroUnjudgedHitsAt[3])
 	}
 }
 
@@ -121,6 +143,11 @@ func TestAggregateRejectsDuplicateQueriesAndMixedSplits(t *testing.T) {
 	missing.PartialHitsAt = nil
 	if _, err := Aggregate([]CaseMetrics{missing}, []int{1}); err == nil || !strings.Contains(err.Error(), "PartialHits") {
 		t.Fatalf("expected missing partial-hit metric rejection, got %v", err)
+	}
+	missing = first
+	missing.UnjudgedHitsAt = nil
+	if _, err := Aggregate([]CaseMetrics{missing}, []int{1}); err == nil || !strings.Contains(err.Error(), "UnjudgedHits") {
+		t.Fatalf("expected missing unjudged-hit metric rejection, got %v", err)
 	}
 }
 
