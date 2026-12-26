@@ -53,7 +53,7 @@ A phase is not DONE merely because its PRs are green. Each item must have eviden
 | P7 | Long-term Memory Governance | ACTIVE — P7-A–D closed; P7-E1 closed; E2 synthetic SQLite-to-evaluator integration implemented and validated; local labelled corpus/baseline remains external acceptance dependency |
 | P8 | Multi-user and productization | NOT STARTED — scope must be driven by demonstrated product requirements |
 
-The current delivery track above is authoritative for phase status. Older detailed P0–P6 capability notes below are retained as implementation history and evidence, not as a competing roadmap.
+The current delivery track above is authoritative for phase status. Older detailed P0–P7 capability notes below are retained as implementation history and evidence, not as a competing roadmap.
 
 ### Phase feedback and review gate
 
