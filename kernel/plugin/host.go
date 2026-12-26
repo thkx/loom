@@ -33,6 +33,9 @@ func NewHost() *Host {
 func (h *Host) Register(p api.Plugin) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.bootAttempted || h.shutdown {
+		panic("plugin host: Register must be called before Boot")
+	}
 	h.plugins = append(h.plugins, p)
 }
 
