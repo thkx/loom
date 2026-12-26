@@ -4340,3 +4340,15 @@ No PR was merged, no branch was deleted, no default-branch change was made, no p
 - PR #128 is still Draft/Open and currently reports head `ba84fe0c8bd07c063d66200f51b51320d75cc8af`, base `74d0812a84c26de8b590fa9269969583afaa6d87`, and `mergeable=false`. A commit comparison against PR #126 head `4a5e778dc68e7a6157b899d2fba9cba7a79a67a2` reports the branches diverged (294 commits ahead / 1,194 behind; common ancestor `52ee9c5ed5bf923f7eb8d25e09f7da2643ff277e)); the comparison identifies 39 changed paths in the Child-workspace slice. The earlier green CI cited in the PR body belongs to SHA `f994af785ec9e63ab64aa346607a58b60c7a9e17`, not the current `ba84fe0` head; no matching exact-head workflow run was returned for `ba84fe0` in this check.
 - Decision: preserve #128 as an isolated architecture candidate, not as an approved implementation dependency for P7 or a reason to advance P8. Before any future integration, reconstruct its intended patch against the current accepted candidate, re-review its security assumptions and data lifecycle, and run fresh exact-head CI/host-runtime checks. Do not merge the stale branch wholesale.
 
+
+
+## Documentation and P7-E status refresh — 2026-12-26
+
+PR #112 documentation branch now contains the restored `docs/MEMORY_RETRIEVAL_EVAL.md` protocol (commit `3ed83e3bba6445def2622faa684eecf65ce56a7b`) and the reconciled P7-E history in `docs/P7_E_RETRIEVAL_EVALUATION_PLAN.md` (commit `8326d523de4b180264e28cd5818ab3d721977801`). The reconciliation removes the stale claim that the evaluator API remains event-only while preserving the SessionEvent-only scope of the first measured baseline. Typed Evidence support does not validate the private alias adapter or an Artifact quality baseline.
+
+- Documentation CI for `3ed83e3`: run `51896216339` — SUCCESS.
+- Documentation CI for `8326d52`: run `51896497012` — SUCCESS.
+- PR CI for `8326d52`: run `51896504403` was still in progress at this refresh. Six cross-build jobs had completed successfully; Go checks and Chromium browser E2E were still running at the last poll. Do not record the PR workflow as passed until the run completes successfully.
+- PR #112 remains Draft/Open/unmerged, head `8326d523de4b180264e28cd5818ab3d721977801`; PR #126 remains Draft/Open/unmerged at code head `4a5e778dc68e7a6157b899d2fba9cba7a79a67a2`; PR #128 remains Draft/Open and divergent/non-mergeable. No PR was merged and `main` was not changed.
+
+P7-A through P7-D remain closed for their agreed scope. P7-E remains active: E1 and synthetic E2 contracts are implemented and validated, but the first real labelled baseline still requires an explicitly approved local corpus and private alias adapter. No real-corpus Precision/Recall/MRR baseline or miss categorization exists; E3/E4 have not started; production ranking remains unchanged. This update records status only and does not authorize private corpus access, paid Provider calls, ranking changes, P6 implementation, or P8.
