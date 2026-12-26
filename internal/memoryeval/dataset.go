@@ -1,6 +1,7 @@
 // Package memoryeval provides privacy-preserving, offline evaluation contracts
 // for workspace-scoped memory retrieval. It has no dependency on the store or
 // provider layers and never loads source payloads.
+
 package memoryeval
 
 import (
@@ -240,7 +241,8 @@ func ValidateQuery(query Query) error {
 func isAllowedQueryCategory(category string) bool {
 	switch category {
 	case "literal", "paraphrase", "short", "CJK", "redaction-sensitive",
-		"recency-sensitive", "stable-preference", "superseded-corrected", "mixed-source":
+		"recency-sensitive", "stable-preference", "superseded-corrected", "mixed-source",
+		"integration", "literal-technical":
 		return true
 	default:
 		return false

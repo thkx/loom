@@ -223,3 +223,13 @@ func TestValidateQueryRejectsUncontrolledCategory(t *testing.T) {
 		t.Fatalf("expected uncontrolled category to be rejected, got %v", err)
 	}
 }
+
+func TestValidateQueryAcceptsExistingControlledCategories(t *testing.T) {
+	for _, category := range []string{"integration", "literal-technical"} {
+		query := sampleQuery()
+		query.Category = category
+		if err := ValidateQuery(query); err != nil {
+			t.Errorf("category %q should remain supported: %v", category, err)
+		}
+	}
+}
