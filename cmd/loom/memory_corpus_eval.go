@@ -1,13 +1,18 @@
 package main
 
 import (
-	"io"
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -40,9 +45,29 @@ type memoryCorpusEvalEvidenceSource struct {
 	ArtifactID    string `json:"artifact_id,omitempty"`
 }
 
+const (
+	maxPrivateManifestBytes = 8 << 20
+	maxPrivateDatasetBytes  = 32 << 20
+	memoryCorpusRetrieverVersion = "sqlite-store-search-v1"
+)
+
+type memoryCorpusEvalMetadata struct {
+	CodeRevision             string    `json:"code_revision"`
+	BuildModified            string    `json:"build_modified"`
+	GoVersion                string    `json:"go_version"`
+	GOOS                     string    `json:"goos"`
+	GOARCH                   string    `json:"goarch"`
+	RetrieverVersion         string    `json:"retriever_version"`
+	ManifestSHA256           string    `json:"manifest_sha256"`
+	DatasetSHA256            string    `json:"dataset_sha256"`
+	DatabaseSnapshotSHA256   string    `json:"database_snapshot_sha256"`
+	CorpusGeneratedAt        time.Time `json:"corpus_generated_at"`
+}
+
 type memoryCorpusEvalReport struct {
 	Version     int                      `json:"version"`
 	GeneratedAt time.Time                `json:"generated_at"`
+	Metadata    memoryCorpusEvalMetadata `json:"metadata"`
 	Result      memoryeval.DatasetResult `json:"result"`
 }
 
@@ -89,29 +114,23 @@ func cmdMemoryCorpusEvaluate(args []string) error {
 	if outAbs == manifestAbs || outAbs == datasetAbs {
 		return errors.New("报告输出不能覆盖 manifest 或 dataset")
 	}
-	manifestFile, err := os.Open(manifestAbs)
-	if err != nil {
-		return fmt.Errorf("打开 private manifest: %w", err)
-	}
-	manifest, err := decodeMemoryCorpusEvalManifest(manifestFile)
-	closeManifestErr := manifestFile.Close()
+	manifestBytes, err := readBoundedPrivateFile(manifestAbs, maxPrivateManifestBytes)
 	if err != nil {
 		return fmt.Errorf("读取 private manifest: %w", err)
 	}
-	if closeManifestErr != nil {
-		return fmt.Errorf("关闭 private manifest: %w", closeManifestErr)
-	}
-	datasetFile, err := os.Open(datasetAbs)
+	manifestDigest := sha256.Sum256(manifestBytes)
+	manifest, err := decodeMemoryCorpusEvalManifest(bytes.NewReader(manifestBytes))
 	if err != nil {
-		return fmt.Errorf("打开匿名 evaluator dataset: %w", err)
+		return fmt.Errorf("读取 private manifest: %w", err)
 	}
-	queries, decodeErr := memoryeval.DecodeJSONL(datasetFile)
-	closeDatasetErr := datasetFile.Close()
-	if decodeErr != nil {
-		return fmt.Errorf("读取 evaluator dataset: %w", decodeErr)
+	datasetBytes, err := readBoundedPrivateFile(datasetAbs, maxPrivateDatasetBytes)
+	if err != nil {
+		return fmt.Errorf("读取匿名 evaluator dataset: %w", err)
 	}
-	if closeDatasetErr != nil {
-		return fmt.Errorf("关闭 evaluator dataset: %w", closeDatasetErr)
+	datasetDigest := sha256.Sum256(datasetBytes)
+	queries, err := memoryeval.DecodeJSONL(bytes.NewReader(datasetBytes))
+	if err != nil {
+		return fmt.Errorf("读取 evaluator dataset: %w", err)
 	}
 	if manifest.Version != 1 || strings.TrimSpace(manifest.WorkspaceAlias) == "" || strings.TrimSpace(manifest.WorkspaceID) == "" {
 		return errors.New("private manifest version or workspace identity is invalid")
@@ -122,10 +141,35 @@ func cmdMemoryCorpusEvaluate(args []string) error {
 			return fmt.Errorf("query %q does not belong to this manifest workspace alias", query.QueryID)
 		}
 	}
+	if manifest.GeneratedAt.IsZero() {
+		return errors.New("private manifest is missing its corpus generation timestamp")
+	}
 	ctx := context.Background()
-	store, err := sqlite.OpenReadOnly(*dbPath)
+	snapshotDir, err := os.MkdirTemp("", "loom-memory-eval-")
+	if err != nil {
+		return fmt.Errorf("create private evaluation snapshot directory: %w", err)
+	}
+	defer os.RemoveAll(snapshotDir)
+	snapshotPath := filepath.Join(snapshotDir, "snapshot.sqlite")
+	source, err := sqlite.OpenReadOnly(*dbPath)
 	if err != nil {
 		return fmt.Errorf("open Loom SQLite database read-only: %w", err)
+	}
+	backupErr := source.BackupTo(ctx, snapshotPath)
+	closeSourceErr := source.Close()
+	if backupErr != nil {
+		return fmt.Errorf("create consistent evaluation database snapshot: %w", backupErr)
+	}
+	if closeSourceErr != nil {
+		return fmt.Errorf("close source database after snapshot: %w", closeSourceErr)
+	}
+	snapshotDigest, err := sha256File(snapshotPath)
+	if err != nil {
+		return fmt.Errorf("fingerprint evaluation database snapshot: %w", err)
+	}
+	store, err := sqlite.OpenReadOnly(snapshotPath)
+	if err != nil {
+		return fmt.Errorf("open immutable evaluation snapshot read-only: %w", err)
 	}
 	defer store.Close()
 	querySources := make(map[string]string, len(manifest.QuerySources))
@@ -237,7 +281,19 @@ func cmdMemoryCorpusEvaluate(args []string) error {
 	if err != nil {
 		return fmt.Errorf("evaluate production workspace-scoped retrieval: %w", err)
 	}
-	report := memoryCorpusEvalReport{Version: 1, GeneratedAt: time.Now().UTC(), Result: result}
+	revision, modified := memoryCorpusEvalBuildInfo()
+	report := memoryCorpusEvalReport{
+		Version: 1, GeneratedAt: time.Now().UTC(), Result: result,
+		Metadata: memoryCorpusEvalMetadata{
+			CodeRevision: revision, BuildModified: modified,
+			GoVersion: runtime.Version(), GOOS: runtime.GOOS, GOARCH: runtime.GOARCH,
+			RetrieverVersion: memoryCorpusRetrieverVersion,
+			ManifestSHA256: hex.EncodeToString(manifestDigest[:]),
+			DatasetSHA256: hex.EncodeToString(datasetDigest[:]),
+			DatabaseSnapshotSHA256: snapshotDigest,
+			CorpusGeneratedAt: manifest.GeneratedAt,
+		},
+	}
 	if err := writePrivateJSON(outAbs, report); err != nil {
 		return fmt.Errorf("write private evaluation report: %w", err)
 	}
@@ -305,4 +361,51 @@ func memoryCorpusEvalHitIdentity(hit api.MemoryHit, workspaceID string) (memorye
 	default:
 		return "", "", fmt.Errorf("production search returned unsupported evidence kind %q", hit.EvidenceKind)
 	}
+}
+
+
+func readBoundedPrivateFile(path string, maxBytes int64) ([]byte, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, maxBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > maxBytes {
+		return nil, fmt.Errorf("private input exceeds %d bytes", maxBytes)
+	}
+	return data, nil
+}
+
+func sha256File(path string) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	hash := sha256.New()
+	if _, err := io.Copy(hash, file); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+func memoryCorpusEvalBuildInfo() (revision, modified string) {
+	revision, modified = "unknown", "unknown"
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return revision, modified
+	}
+	for _, setting := range info.Settings {
+		switch setting.Key {
+		case "vcs.revision":
+			revision = setting.Value
+		case "vcs.modified":
+			modified = setting.Value
+		}
+	}
+	return revision, modified
 }
