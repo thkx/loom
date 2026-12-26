@@ -219,6 +219,7 @@ loom [-env loom.env] worker [-db loom.db] [-workdir .] [-submit 127.0.0.1:8788] 
   loom [-env loom.env] memory prune-events -before <RFC3339> [-db loom.db] [-workdir .] [-apply]
   loom [-env loom.env] memory purge-workspace [-db loom.db] [-workdir .] [-apply]  # 默认 dry-run，-apply 永久删除可归属数据
   loom [-env loom.env] memory corpus-bootstrap -db loom.db [-workdir .] -out <new-private-dir> [-max-jobs 20] [-candidates 8]  # 本地只读生成标注候选
+  loom [-env loom.env] memory corpus-convert -worksheet annotation-worksheet.json -manifest source-manifest.private.json -out evaluation.jsonl  # 本地校验并匿名转换人工标注
   loom [-env loom.env] artifact capture -path <relative-file> [-db loom.db] [-workdir .] [-max-bytes 1048576]
   loom [-env loom.env] artifact search -query <text> [-db loom.db] [-workdir .] [-limit 10]
   loom [-env loom.env] artifact read -ref <artifact-ref> [-db loom.db] [-workdir .] [-max-bytes 1048576]
@@ -945,6 +946,8 @@ func cmdMemory(args []string) {
 		err = cmdMemoryPurgeWorkspace(args[1:])
 	case "corpus-bootstrap":
 		err = cmdMemoryCorpusBootstrap(args[1:])
+	case "corpus-convert":
+		err = cmdMemoryCorpusConvert(args[1:])
 	default:
 		usage()
 		os.Exit(1)
