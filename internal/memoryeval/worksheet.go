@@ -118,7 +118,6 @@ func ConvertWorksheet(worksheetReader, manifestReader io.Reader, output io.Write
 		return fmt.Errorf("worksheet query count must be within 1..%d", maxDatasetRecords)
 	}
 	seenQueries := make(map[string]struct{}, len(worksheet.Queries))
-	usedQuerySources := make(map[string]struct{}, len(worksheet.Queries))
 	usedEvidence := make(map[string]struct{})
 	queries := make([]Query, 0, len(worksheet.Queries))
 	workspaceAlias := "synthetic-workspace:" + worksheet.WorkspaceAlias
@@ -137,7 +136,6 @@ func ConvertWorksheet(worksheetReader, manifestReader io.Reader, output io.Write
 		if _, exists := querySources[alias]; !exists {
 			return fmt.Errorf("query alias %q is absent from private source manifest", alias)
 		}
-		usedQuerySources[alias] = struct{}{}
 		queryText := strings.TrimSpace(item.Query)
 		if queryText == "" {
 			queryText = strings.TrimSpace(item.QuerySeed)
@@ -194,9 +192,6 @@ func ConvertWorksheet(worksheetReader, manifestReader io.Reader, output io.Write
 			return fmt.Errorf("validate annotated query %q: %w", alias, err)
 		}
 		queries = append(queries, query)
-	}
-	if len(usedQuerySources) != len(querySources) {
-		return fmt.Errorf("worksheet and manifest query source sets do not match")
 	}
 	if err := ValidateDataset(queries); err != nil {
 		return err
