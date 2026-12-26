@@ -1,6 +1,6 @@
 # P7 Memory Lifecycle and Compaction Design
 
-Status: GOVERNANCE CONTRACT CLOSED — P7-A; implementation active in P7-B, 2026-12-23  
+Status: P7-A governance contract closed; P7-B implementation history retained below. Current overall phase status is maintained in `MASTER_PLAN.md` and `P7_MEMORY_GOVERNANCE_PLAN.md` (P7-A–D closed; P7-E active), 2026-12-26  
 Scope: current single-user, workspace-scoped Loom memory. This document defines behavior before any production schema or Provider-dependent implementation.
 
 ## 1. Finding: retrieval is not memory governance
