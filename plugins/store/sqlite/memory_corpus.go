@@ -221,7 +221,7 @@ func (s *Store) BuildMemoryCorpusWorksheet(
 			query.Candidates = append(query.Candidates, MemoryCorpusEvidenceCandidate{
 				EvidenceAlias: evidenceAlias, Kind: "artifact",
 				CandidateRelation: "same_workspace_artifact",
-				Excerpt: boundedMemoryCorpusText(security.RedactMemoryPayload(artifact.excerpt), memoryCorpusMaxExcerpt),
+				Excerpt:           boundedMemoryCorpusText(security.RedactMemoryPayload(artifact.excerpt), memoryCorpusMaxExcerpt),
 			})
 		}
 		worksheet.Queries = append(worksheet.Queries, query)
