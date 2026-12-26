@@ -48,7 +48,7 @@ type Query struct {
 }
 
 // DecodeJSONL reads a bounded UTF-8 JSONL dataset and validates every record.
-// Unknown fields and trailing JSON values are rejected.
+// Duplicate object keys, unknown fields, and trailing JSON values are rejected.
 func DecodeJSONL(r io.Reader) ([]Query, error) {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 64*1024), maxDatasetLine)
@@ -65,6 +65,9 @@ func DecodeJSONL(r io.Reader) ([]Query, error) {
 		}
 		if len(queries) >= maxDatasetRecords {
 			return nil, fmt.Errorf("dataset exceeds %d records", maxDatasetRecords)
+		}
+		if err := rejectDuplicateJSONKeys(raw); err != nil {
+			return nil, fmt.Errorf("decode JSONL line %d: %w", line, err)
 		}
 		decoder := json.NewDecoder(bytes.NewReader(raw))
 		decoder.DisallowUnknownFields()
@@ -94,6 +97,79 @@ func DecodeJSONL(r io.Reader) ([]Query, error) {
 		return nil, err
 	}
 	return queries, nil
+}
+
+// rejectDuplicateJSONKeys validates one JSON value while rejecting repeated
+// object keys at every nesting level. encoding/json otherwise accepts duplicate
+// keys and silently keeps the later value.
+func rejectDuplicateJSONKeys(raw []byte) error {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	if err := consumeJSONValue(decoder); err != nil {
+		return err
+	}
+	if _, err := decoder.Token(); err != io.EOF {
+		if err == nil {
+			return fmt.Errorf("multiple JSON values")
+		}
+		return fmt.Errorf("trailing JSON data: %w", err)
+	}
+	return nil
+}
+
+func consumeJSONValue(decoder *json.Decoder) error {
+	token, err := decoder.Token()
+	if err != nil {
+		return err
+	}
+	delim, ok := token.(json.Delim)
+	if !ok {
+		return nil
+	}
+	switch delim {
+	case '{':
+		seen := make(map[string]struct{})
+		for decoder.More() {
+			keyToken, err := decoder.Token()
+			if err != nil {
+				return err
+			}
+			key, ok := keyToken.(string)
+			if !ok {
+				return fmt.Errorf("object key is not a string")
+			}
+			if _, exists := seen[key]; exists {
+				return fmt.Errorf("duplicate JSON object key %q", key)
+			}
+			seen[key] = struct{}{}
+			if err := consumeJSONValue(decoder); err != nil {
+				return err
+			}
+		}
+		closing, err := decoder.Token()
+		if err != nil {
+			return err
+		}
+		if closing != json.Delim('}') {
+			return fmt.Errorf("unterminated JSON object")
+		}
+	case '[':
+		for decoder.More() {
+			if err := consumeJSONValue(decoder); err != nil {
+				return err
+			}
+		}
+		closing, err := decoder.Token()
+		if err != nil {
+			return err
+		}
+		if closing != json.Delim(']') {
+			return fmt.Errorf("unterminated JSON array")
+		}
+	default:
+		return fmt.Errorf("unexpected JSON delimiter %q", delim)
+	}
+	return nil
 }
 
 // ValidateDataset checks stable query identity and the structural label contract.
