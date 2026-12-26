@@ -592,7 +592,7 @@ go build -o ./loom ./cmd/loom
   -out /path/to/private-memory-corpus/evaluation-report.json
 ```
 
-The category field is a controlled enum, not free text: `literal`, `paraphrase`, `short`, `CJK`, `redaction-sensitive`, `recency-sensitive`, `stable-preference`, `superseded-corrected`, or `mixed-source`. This prevents category aggregates from becoming an accidental channel for query text or other private strings. New categories require an explicit code and documentation change.
+The category field is a controlled enum, not free text: `literal`, `paraphrase`, `short`, `CJK`, `redaction-sensitive`, `recency-sensitive`, `stable-preference`, `superseded-corrected`, `mixed-source`, `integration`, or `literal-technical`. The final two retain existing integration-fixture classifications; they remain controlled values, not free text.
 
 All corpus, worksheet, manifest, JSONL, and evaluation files stay local. The commands make no Provider calls and do not upload data. The first measured baseline must use `-retriever session_event`; do not select `combined` for the initial baseline. The report is a validation/diagnostic tool, not an automated relevance judge: human review supplies semantic labels.
 
