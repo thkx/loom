@@ -449,3 +449,10 @@ Exact-head validation:
 
 The combined production-search adapter and Artifact candidate bootstrap are implemented, but real human relevance labels, a locally executed corpus, and a real retrieval-quality baseline remain outstanding. E3/E4 are NOT STARTED; production ranking is unchanged; no paid Provider or external data upload is involved. P7-E remains active and P8 remains gated.
 
+
+
+## Exact-head validation correction — 2026-12-26
+
+The first exact-head validation for code commit `6cbac9cad377002264631e1173b5fe9d54700035` did not pass Standard CI: `gofmt` identified one field-alignment mismatch in `plugins/store/sqlite/memoryeval_integration_test.go`; Vet, race tests, and command builds were skipped. The same head's Executor Host Runtime acceptance passed both Linux Bubblewrap and macOS Seatbelt. Documentation CI for this plan passed.
+
+Corrected the single formatting issue in code commit `f92ecade10fd7ee90b3ac8c74266de4fcd91e918`. This is a formatting-only correction; no production behavior changed. Exact-head Standard CI and Host Runtime checks for `f92ecade` are pending and must be evaluated independently. No prior-head result is carried forward.

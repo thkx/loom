@@ -4413,3 +4413,10 @@ At code head `6cbac9cad377002264631e1173b5fe9d54700035`, exact-head CI run `5191
 
 P7-E1/E2 remain implemented; E3/E4 remain NOT STARTED until the local worksheet is reviewed and labelled and the corpus is explicitly evaluated. No relevance labels are inferred from provenance. Production ranking remains unchanged; no paid Provider or external upload is used. P7 is not accepted, P8 does not start, and the post-P7 architecture review remains gated until P7 completion.
 
+
+
+## P7-E validation correction — 2026-12-26
+
+The combined evaluator integration test is present, but the first exact-head Standard CI run on `6cbac9cad377002264631e1173b5fe9d54700035` failed the changed-Go-file `gofmt` gate on one `HardNegativeEvidence` field alignment. Vet, race tests, and command builds were skipped. The matching Executor Host Runtime run passed Linux Bubblewrap and macOS Seatbelt; this does not substitute for Standard CI.
+
+The formatting-only correction is code commit `f92ecade10fd7ee90b3ac8c74266de4fcd91e918`. Its exact-head CI and host-runtime validation are pending. The documentation workflow for the current #112 checkpoint passed. P7-E remains active; no real labelled baseline exists; P7 is not accepted; P8 and the post-P7 architecture review remain gated. Both PRs remain Draft/Open/unmerged and `main` is unchanged.
