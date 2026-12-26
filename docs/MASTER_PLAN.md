@@ -4506,3 +4506,14 @@ E2 remains ACTIVE because no local human-reviewed labelled dataset has been run 
 ## E2 controlled-category compatibility correction — 2026-12-26
 
 Exact-head Standard CI run `51938120675` on code SHA `3ef3fb39b0e62a277fac2a2c9bfac346526e084a` failed only in the race-test suite because two existing synthetic integration fixtures use controlled categories `integration` and `literal-technical`, which were omitted when the category allowlist was introduced. The privacy boundary remains necessary: arbitrary category strings are still rejected so aggregate category keys cannot leak query text or identifiers. Code commit `4a00b5ca1235ba1aa5c18375f20f3201c935ea2d` adds those two existing controlled values and explicit acceptance regression coverage; it does not relax the enum to free text or change retrieval/ranking behavior. Exact-head Standard CI and Host Runtime validation for the correction are pending. The failed run's Chromium E2E, six cross-builds, and merge-tree audit passed; Host Runtime run `51938120602` passed both real Linux Bubblewrap and macOS Seatbelt checks for the predecessor SHA.
+
+
+## P7-E2 controlled-category correction — exact-head validation passed (2026-12-26)
+
+PR #126 code head `4a00b5ca1235ba1aa5c18375f20f3201c935ea2d` has completed exact-head validation. Standard CI run [51939704257](https://github.com/thkx/loom/actions/runs/51939704257) passed Go checks (including the race suite), Chromium browser E2E, PR54/PR106 merge-tree audit, and all six Linux/macOS/Windows amd64/arm64 cross-builds. Host Runtime run [51939704267](https://github.com/thkx/loom/actions/runs/51939704267) passed real Linux Bubblewrap and macOS Seatbelt checks.
+
+The correction restores `integration` and `literal-technical` as explicitly controlled query categories used by existing fixtures; arbitrary category strings remain rejected. No production retrieval/ranking behavior changed. The preceding failure on `3ef3fb3` was limited to the race suite's category validation assertions and is superseded by this exact-head green result.
+
+PR #112 documentation head `96125aab424f5ec3ab3601b677fc6be3cfeaa344` also passed Documentation CI [51939722041](https://github.com/thkx/loom/actions/runs/51939722041) and full PR CI [51939725220](https://github.com/thkx/loom/actions/runs/51939725220). Both PRs remain Draft/Open/unmerged; `main` is unchanged.
+
+This closes the automation gate for the category-compatibility correction only. P7-E2 remains ACTIVE: no local human-reviewed corpus or measured retrieval-quality baseline has been produced. E3/E4 remain NOT STARTED; production ranking remains unchanged; P7 acceptance and the post-P7 architecture review remain gated.
