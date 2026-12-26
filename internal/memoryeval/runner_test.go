@@ -21,8 +21,8 @@ func TestEvaluateDatasetUsesOneSplitAndReportsCategories(t *testing.T) {
 		{QueryID: "eval-2", WorkspaceID: "ws-a", Query: "second evaluation lookup", RelevantEvidence: []EvidenceRef{artifactRef("event-c")}, Category: "paraphrase", Split: "evaluation"},
 	}
 	lookups := map[EvidenceRef]EvidenceIdentity{
-		eventRef("event-a"): {Kind: EvidenceKindSessionEvent, WorkspaceID: "ws-a"},
-		eventRef("event-b"): {Kind: EvidenceKindSessionEvent, WorkspaceID: "ws-a"},
+		eventRef("event-a"):    {Kind: EvidenceKindSessionEvent, WorkspaceID: "ws-a"},
+		eventRef("event-b"):    {Kind: EvidenceKindSessionEvent, WorkspaceID: "ws-a"},
 		artifactRef("event-c"): {Kind: EvidenceKindArtifact, WorkspaceID: "ws-a"},
 	}
 	calls := 0
