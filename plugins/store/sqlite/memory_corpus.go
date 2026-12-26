@@ -124,6 +124,7 @@ func (s *Store) BuildMemoryCorpusWorksheet(
 		EvidenceSources: make([]MemoryCorpusEvidenceSource, 0, len(jobs)*maxCandidatesPerQuery),
 	}
 	aliasSet := make(map[string]struct{}, 1+len(jobs)*(maxCandidatesPerQuery+1))
+	evidenceAliases := make(map[string]string)
 	workspaceAlias, err := newMemoryCorpusAlias("ws", aliasSet)
 	if err != nil {
 		return MemoryCorpusWorksheet{}, MemoryCorpusSourceManifest{}, err
@@ -166,9 +167,17 @@ func (s *Store) BuildMemoryCorpusWorksheet(
 		}
 		manifest.QuerySources = append(manifest.QuerySources, MemoryCorpusQuerySource{QueryAlias: queryAlias, JobID: job.id})
 		for _, candidate := range append(origin, other...) {
-			evidenceAlias, err := newMemoryCorpusAlias("ev", aliasSet)
-			if err != nil {
-				return MemoryCorpusWorksheet{}, MemoryCorpusSourceManifest{}, err
+			evidenceAlias, exists := evidenceAliases[candidate.eventID]
+			if !exists {
+				evidenceAlias, err = newMemoryCorpusAlias("ev", aliasSet)
+				if err != nil {
+					return MemoryCorpusWorksheet{}, MemoryCorpusSourceManifest{}, err
+				}
+				evidenceAliases[candidate.eventID] = evidenceAlias
+				manifest.EvidenceSources = append(manifest.EvidenceSources, MemoryCorpusEvidenceSource{
+					EvidenceAlias: evidenceAlias, Kind: "session_event", JobID: candidate.jobID,
+					EventID: candidate.eventID, SessionID: candidate.session,
+				})
 			}
 			relation := "same_workspace_other_job"
 			if candidate.jobID == job.id {
@@ -178,10 +187,6 @@ func (s *Store) BuildMemoryCorpusWorksheet(
 				EvidenceAlias: evidenceAlias, Kind: "session_event",
 				CandidateRelation: relation, Excerpt: boundedMemoryCorpusText(
 					security.RedactMemoryPayload(candidate.excerpt), memoryCorpusMaxExcerpt),
-			})
-			manifest.EvidenceSources = append(manifest.EvidenceSources, MemoryCorpusEvidenceSource{
-				EvidenceAlias: evidenceAlias, Kind: "session_event", JobID: candidate.jobID,
-				EventID: candidate.eventID, SessionID: candidate.session,
 			})
 		}
 		worksheet.Queries = append(worksheet.Queries, query)

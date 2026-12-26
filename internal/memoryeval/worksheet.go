@@ -118,7 +118,6 @@ func ConvertWorksheet(worksheetReader, manifestReader io.Reader, output io.Write
 		return fmt.Errorf("worksheet query count must be within 1..%d", maxDatasetRecords)
 	}
 	seenQueries := make(map[string]struct{}, len(worksheet.Queries))
-	usedEvidence := make(map[string]struct{})
 	queries := make([]Query, 0, len(worksheet.Queries))
 	workspaceAlias := "synthetic-workspace:" + worksheet.WorkspaceAlias
 	if workspaceAlias == manifest.WorkspaceID {
@@ -170,10 +169,6 @@ func ConvertWorksheet(worksheetReader, manifestReader io.Reader, output io.Write
 			if candidate.Kind != source.Kind {
 				return fmt.Errorf("evidence alias %q kind mismatch: worksheet=%q manifest=%q", evidenceAlias, candidate.Kind, source.Kind)
 			}
-			if _, exists := usedEvidence[evidenceAlias]; exists {
-				return fmt.Errorf("evidence alias %q is reused across worksheet queries", evidenceAlias)
-			}
-			usedEvidence[evidenceAlias] = struct{}{}
 			ref := EvidenceRef{Kind: EvidenceKind(candidate.Kind), ID: evidenceAlias}
 			switch candidate.Label {
 			case "relevant":
