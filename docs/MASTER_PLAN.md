@@ -4,7 +4,7 @@
 > Plan version: 1.0  
 > Last updated: 2026-12-26  
 > Repository: `thkx/loom`  
-> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `1030f22d5f767825be83c510967af768ca31f121` (PR #126; exact-head Standard CI run `51944724757` SUCCESS; Executor Host Runtime run `51944724644` SUCCESS; PR remains Draft/Open/unmerged). Latest documentation head: `docs/loom-master-plan` @ `b53dcd481eaa0289d3e7f15aa35b7030ca4cecb0` (PR #112; Documentation CI run `51945666069` SUCCESS; full CI run `51945670171` SUCCESS; PR remains Draft/Open/unmerged).
+> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `3a2d3eca6c2094ff247487cdad8560bc6c479ec3` (PR #126; exact-head Standard CI run `51947207435` IN_PROGRESS; Executor Host Runtime run `51947207486` IN_PROGRESS; PR remains Draft/Open/unmerged). Latest documentation head: `docs/loom-master-plan` @ `b53dcd481eaa0289d3e7f15aa35b7030ca4cecb0` (PR #112; Documentation CI run `51945666069` SUCCESS; full CI run `51945670171` SUCCESS; PR remains Draft/Open/unmerged).
 
 This document is the durable engineering roadmap for Loom. It is updated as work is verified. A checked item means its stated evidence and acceptance conditions have been met; implementation, passing CI, review, and product acceptance are tracked separately.
 
@@ -4539,3 +4539,13 @@ PR #126 code head `2146196270c18f8d1c31dc861632c959cac720b8` passed Standard CI 
 The bootstrap preserves the exact private database snapshot used to generate the worksheet, and the evaluator verifies its SHA-256 against the private manifest before reading it. The local bootstrap command uses `-db` for the original database; evaluation uses `-snapshot` for the generated immutable snapshot. These are distinct inputs.
 
 This closes the code/automation verification gate only. P7-E2 remains active until a local human-reviewed dataset is evaluated and aggregate-safe real Precision/Recall/MRR plus miss categories are recorded. E3/E4 remain not started; production ranking is unchanged. PR #126/#112 remain Draft/Open/unmerged; main unchanged.
+
+
+## Offline annotation export download lifecycle follow-up (2026-12-26)
+
+The self-contained annotation page now defers `URL.revokeObjectURL` for the exported worksheet download by one second after the anchor click. Immediate revocation could race browser download consumption. Added a regression assertion that the generated offline page uses deferred revocation. This does not change worksheet format, labels, privacy boundaries, or evaluator semantics.
+
+- Current code head: `3a2d3eca6c2094ff247487cdad8560bc6c479ec3`.
+- Exact-head Standard CI run `51947207435`: IN_PROGRESS at this update; merge-tree audit passed, cross-builds and Chromium E2E are running, Go checks queued.
+- Exact-head Executor Host Runtime run `51947207486`: IN_PROGRESS; Linux Bubblewrap and macOS Seatbelt jobs running.
+- No prior-head validation is reused. PR #126 remains Draft/Open/unmerged; main unchanged.
