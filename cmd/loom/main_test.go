@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/thkx/loom/internal/memoryeval"
+	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/kernel/eventlog"
 	"github.com/thkx/loom/kernel/trace"
 	"github.com/thkx/loom/plugins/approval"
@@ -626,5 +628,53 @@ func TestSQLiteBackupRestorePreservesWorkspaceIdentityAndFiles(t *testing.T) {
 	}
 	if err := rows.Err(); err != nil {
 		t.Fatalf("iterate restored foreign-key check: %v", err)
+	}
+}
+
+
+func TestMemoryCorpusEvalHitIdentityRejectsMismatchedSourceIDs(t *testing.T) {
+	tests := []struct {
+		name      string
+		hit       api.MemoryHit
+		wantKind  memoryeval.EvidenceKind
+		wantKey   string
+		wantError bool
+	}{
+		{
+			name: "valid SessionEvent",
+			hit: api.MemoryHit{EvidenceKind: api.MemoryEvidenceSessionEvent, SourceID: "event-1", EventID: "event-1", JobID: "job-1", SessionID: "job-1:step"},
+			wantKind: memoryeval.EvidenceKindSessionEvent, wantKey: "session_event:event-1",
+		},
+		{
+			name: "mismatched SessionEvent SourceID",
+			hit: api.MemoryHit{EvidenceKind: api.MemoryEvidenceSessionEvent, SourceID: "event-other", EventID: "event-1", JobID: "job-1", SessionID: "job-1:step"},
+			wantError: true,
+		},
+		{
+			name: "valid Artifact",
+			hit: api.MemoryHit{EvidenceKind: api.MemoryEvidenceArtifact, SourceID: "artifact:workspace-a:ref-1", Artifact: &api.ArtifactMemoryEvidence{WorkspaceID: "workspace-a", RefID: "ref-1"}},
+			wantKind: memoryeval.EvidenceKindArtifact, wantKey: "artifact:artifact:workspace-a:ref-1",
+		},
+		{
+			name: "mismatched Artifact SourceID",
+			hit: api.MemoryHit{EvidenceKind: api.MemoryEvidenceArtifact, SourceID: "artifact:workspace-a:other", Artifact: &api.ArtifactMemoryEvidence{WorkspaceID: "workspace-a", RefID: "ref-1"}},
+			wantError: true,
+		},
+		{
+			name: "foreign Artifact",
+			hit: api.MemoryHit{EvidenceKind: api.MemoryEvidenceArtifact, SourceID: "artifact:workspace-b:ref-1", Artifact: &api.ArtifactMemoryEvidence{WorkspaceID: "workspace-b", RefID: "ref-1"}},
+			wantError: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			kind, key, err := memoryCorpusEvalHitIdentity(tt.hit, "workspace-a")
+			if (err != nil) != tt.wantError {
+				t.Fatalf("identity validation error = %v, wantError %v", err, tt.wantError)
+			}
+			if err == nil && (kind != tt.wantKind || key != tt.wantKey) {
+				t.Fatalf("identity = (%q, %q), want (%q, %q)", kind, key, tt.wantKind, tt.wantKey)
+			}
+		})
 	}
 }

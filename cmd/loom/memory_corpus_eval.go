@@ -203,33 +203,23 @@ func cmdMemoryCorpusEvaluate(args []string) error {
 			}
 			out := make([]memoryeval.Evidence, 0, len(hits))
 			for _, hit := range hits {
-				var kind memoryeval.EvidenceKind
-				var key string
-				switch hit.EvidenceKind {
-				case api.MemoryEvidenceSessionEvent:
-					if hit.EventID == "" || hit.JobID == "" || hit.SessionID == "" {
-						return nil, errors.New("production search returned incomplete SessionEvent provenance")
-					}
+				kind, key, identityErr := memoryCorpusEvalHitIdentity(hit, manifest.WorkspaceID)
+				if identityErr != nil {
+					return nil, identityErr
+				}
+				switch kind {
+				case memoryeval.EvidenceKindSessionEvent:
 					var actualWorkspace string
 					lookupErr := store.DB.QueryRowContext(ctx, `SELECT j.workspace_id FROM session_events e JOIN jobs j ON j.id=CASE WHEN instr(e.session_id, ':') > 0 THEN substr(e.session_id, 1, instr(e.session_id, ':') - 1) ELSE e.session_id END WHERE j.id=? AND e.id=? AND e.session_id=?`, hit.JobID, hit.EventID, hit.SessionID).Scan(&actualWorkspace)
 					if lookupErr != nil || actualWorkspace != manifest.WorkspaceID {
 						return nil, errors.New("production search returned SessionEvent outside the selected workspace")
 					}
-					kind = memoryeval.EvidenceKindSessionEvent
-					key = memoryEvalSourceKey(kind, hit.EventID)
-				case api.MemoryEvidenceArtifact:
-					if hit.Artifact == nil || hit.Artifact.RefID == "" || hit.Artifact.WorkspaceID != manifest.WorkspaceID {
-						return nil, errors.New("production search returned incomplete or foreign Artifact provenance")
-					}
+				case memoryeval.EvidenceKindArtifact:
 					var actualWorkspace string
 					lookupErr := store.DB.QueryRowContext(ctx, `SELECT workspace_id FROM artifact_refs WHERE workspace_id=? AND id=?`, manifest.WorkspaceID, hit.Artifact.RefID).Scan(&actualWorkspace)
 					if lookupErr != nil || actualWorkspace != manifest.WorkspaceID {
 						return nil, errors.New("production search returned an unknown Artifact source")
 					}
-					kind = memoryeval.EvidenceKindArtifact
-					key = memoryEvalSourceKey(kind, hit.SourceID)
-				default:
-					return nil, fmt.Errorf("production search returned unsupported evidence kind %q", hit.EvidenceKind)
 				}
 				alias, exists := sourceAliases[key]
 				if !exists {
@@ -310,4 +300,28 @@ func parseMemoryEvalCutoffs(raw string) ([]int, error) {
 
 func memoryEvalSourceKey(kind memoryeval.EvidenceKind, sourceID string) string {
 	return string(kind) + ":" + sourceID
+}
+
+
+// memoryCorpusEvalHitIdentity validates that the public SourceID agrees with
+// the typed provenance fields before a retrieval hit can be mapped to labels.
+func memoryCorpusEvalHitIdentity(hit api.MemoryHit, workspaceID string) (memoryeval.EvidenceKind, string, error) {
+	switch hit.EvidenceKind {
+	case api.MemoryEvidenceSessionEvent:
+		if hit.EventID == "" || hit.JobID == "" || hit.SessionID == "" || hit.SourceID != hit.EventID {
+			return "", "", errors.New("production search returned incomplete or inconsistent SessionEvent provenance")
+		}
+		return memoryeval.EvidenceKindSessionEvent, memoryEvalSourceKey(memoryeval.EvidenceKindSessionEvent, hit.EventID), nil
+	case api.MemoryEvidenceArtifact:
+		if hit.Artifact == nil || hit.Artifact.RefID == "" || hit.Artifact.WorkspaceID != workspaceID {
+			return "", "", errors.New("production search returned incomplete or foreign Artifact provenance")
+		}
+		wantSourceID := "artifact:" + workspaceID + ":" + hit.Artifact.RefID
+		if hit.SourceID != wantSourceID {
+			return "", "", errors.New("production search returned inconsistent Artifact source identity")
+		}
+		return memoryeval.EvidenceKindArtifact, memoryEvalSourceKey(memoryeval.EvidenceKindArtifact, hit.SourceID), nil
+	default:
+		return "", "", fmt.Errorf("production search returned unsupported evidence kind %q", hit.EvidenceKind)
+	}
 }
