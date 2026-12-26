@@ -692,3 +692,26 @@ func TestMemoryCorpusEvalManifestRejectsDuplicateJSONKeys(t *testing.T) {
 		})
 	}
 }
+
+
+func TestReadBoundedPrivateFileAndSHA256(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "private-input.json")
+	if err := os.WriteFile(path, []byte("hello"), 0o600); err != nil {
+		t.Fatalf("write input: %v", err)
+	}
+	data, err := readBoundedPrivateFile(path, 5)
+	if err != nil || string(data) != "hello" {
+		t.Fatalf("read bounded input = %q, err=%v", data, err)
+	}
+	if _, err := readBoundedPrivateFile(path, 4); err == nil {
+		t.Fatal("expected oversized private input to be rejected")
+	}
+	got, err := sha256File(path)
+	if err != nil {
+		t.Fatalf("hash input: %v", err)
+	}
+	const want = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+	if got != want {
+		t.Fatalf("SHA-256 = %q, want %q", got, want)
+	}
+}

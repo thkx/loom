@@ -5,10 +5,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"io"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -47,7 +47,7 @@ type memoryCorpusEvalEvidenceSource struct {
 
 const (
 	maxPrivateManifestBytes = 8 << 20
-	maxPrivateDatasetBytes  = 32 << 20
+	maxPrivateDatasetBytes        = 32 << 20
 	memoryCorpusRetrieverVersion = "sqlite-store-search-v1"
 )
 
@@ -339,7 +339,6 @@ func memoryEvalSourceKey(kind memoryeval.EvidenceKind, sourceID string) string {
 	return string(kind) + ":" + sourceID
 }
 
-
 // memoryCorpusEvalHitIdentity validates that the public SourceID agrees with
 // the typed provenance fields before a retrieval hit can be mapped to labels.
 func memoryCorpusEvalHitIdentity(hit api.MemoryHit, workspaceID string) (memoryeval.EvidenceKind, string, error) {
@@ -362,7 +361,6 @@ func memoryCorpusEvalHitIdentity(hit api.MemoryHit, workspaceID string) (memorye
 		return "", "", fmt.Errorf("production search returned unsupported evidence kind %q", hit.EvidenceKind)
 	}
 }
-
 
 func readBoundedPrivateFile(path string, maxBytes int64) ([]byte, error) {
 	file, err := os.Open(path)
