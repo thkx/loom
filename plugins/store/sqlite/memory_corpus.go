@@ -59,6 +59,7 @@ type MemoryCorpusQuerySource struct {
 
 type MemoryCorpusEvidenceSource struct {
 	EvidenceAlias string `json:"evidence_alias"`
+	Kind          string `json:"kind"`
 	JobID         string `json:"job_id"`
 	EventID       string `json:"event_id"`
 	SessionID     string `json:"session_id"`
@@ -127,6 +128,7 @@ func (s *Store) BuildMemoryCorpusWorksheet(
 		return MemoryCorpusWorksheet{}, MemoryCorpusSourceManifest{}, err
 	}
 	worksheet.WorkspaceAlias = workspaceAlias
+	manifest.WorkspaceAlias = workspaceAlias
 
 	for _, job := range jobs {
 		if err := ctx.Err(); err != nil {
@@ -177,7 +179,7 @@ func (s *Store) BuildMemoryCorpusWorksheet(
 					security.RedactMemoryPayload(candidate.excerpt), memoryCorpusMaxExcerpt),
 			})
 			manifest.EvidenceSources = append(manifest.EvidenceSources, MemoryCorpusEvidenceSource{
-				EvidenceAlias: evidenceAlias, JobID: candidate.jobID,
+				EvidenceAlias: evidenceAlias, Kind: "session_event", JobID: candidate.jobID,
 				EventID: candidate.eventID, SessionID: candidate.session,
 			})
 		}
