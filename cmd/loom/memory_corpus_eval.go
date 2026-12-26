@@ -23,6 +23,7 @@ type memoryCorpusEvalManifest struct {
 	Version int `json:"version"`
 	WorkspaceAlias string `json:"workspace_alias"`
 	WorkspaceID string `json:"workspace_id"`
+	GeneratedAt time.Time `json:"generated_at"`
 	QuerySources []memoryCorpusEvalQuerySource `json:"query_sources"`
 	EvidenceSources []memoryCorpusEvalEvidenceSource `json:"evidence_sources"`
 }
@@ -110,7 +111,7 @@ func cmdMemoryCorpusEvaluate(args []string) error {
 		case memoryeval.EvidenceKindSessionEvent:
 			if source.JobID == "" || source.EventID == "" || source.SessionID == "" { return fmt.Errorf("SessionEvent source %q is incomplete", source.EvidenceAlias) }
 			var actualWorkspace string
-			err := store.DB.QueryRowContext(ctx, `SELECT j.workspace_id FROM session_events e JOIN jobs j ON j.id=? WHERE e.id=? AND e.session_id=?`, source.JobID, source.EventID, source.SessionID).Scan(&actualWorkspace)
+			err := store.DB.QueryRowContext(ctx, `SELECT j.workspace_id FROM session_events e JOIN jobs j ON j.id=CASE WHEN instr(e.session_id, ':') > 0 THEN substr(e.session_id, 1, instr(e.session_id, ':') - 1) ELSE e.session_id END WHERE j.id=? AND e.id=? AND e.session_id=?`, source.JobID, source.EventID, source.SessionID).Scan(&actualWorkspace)
 			if err != nil || actualWorkspace != manifest.WorkspaceID { return fmt.Errorf("SessionEvent source alias %q is absent or outside the manifest workspace", source.EvidenceAlias) }
 			sourceKey = memoryEvalSourceKey(kind, source.EventID)
 		case memoryeval.EvidenceKindArtifact:
