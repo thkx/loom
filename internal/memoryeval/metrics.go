@@ -28,7 +28,7 @@ type CaseMetrics struct {
 	RecallAt           map[int]float64
 	PartialHitsAt      map[int]int
 	HardNegativeHitsAt map[int]int
-	UnjudgedHitsAt      map[int]int
+	UnjudgedHitsAt     map[int]int
 	ReciprocalRank     float64
 	EmptyResults       bool
 }
@@ -41,7 +41,7 @@ type AggregateMetrics struct {
 	MacroRecallAt       map[int]float64
 	MacroPartialHitsAt  map[int]float64
 	MacroHardNegativeAt map[int]float64
-	MacroUnjudgedHitsAt  map[int]float64
+	MacroUnjudgedHitsAt map[int]float64
 	MacroMRR            float64
 	EmptyResultRate     float64
 }
@@ -83,7 +83,7 @@ func Evaluate(query Query, results []Evidence, cutoffs []int) (CaseMetrics, erro
 		RecallAt:           make(map[int]float64, len(ks)),
 		PartialHitsAt:      make(map[int]int, len(ks)),
 		HardNegativeHitsAt: make(map[int]int, len(ks)),
-		UnjudgedHitsAt:      make(map[int]int, len(ks)),
+		UnjudgedHitsAt:     make(map[int]int, len(ks)),
 		EmptyResults:       len(results) == 0,
 	}
 	firstRelevantRank := 0
@@ -145,7 +145,7 @@ func Aggregate(cases []CaseMetrics, cutoffs []int) (AggregateMetrics, error) {
 		MacroRecallAt:       make(map[int]float64, len(ks)),
 		MacroPartialHitsAt:  make(map[int]float64, len(ks)),
 		MacroHardNegativeAt: make(map[int]float64, len(ks)),
-		MacroUnjudgedHitsAt:  make(map[int]float64, len(ks)),
+		MacroUnjudgedHitsAt: make(map[int]float64, len(ks)),
 	}
 	seenQueryIDs := make(map[string]struct{}, len(cases))
 	datasetSplit := ""
