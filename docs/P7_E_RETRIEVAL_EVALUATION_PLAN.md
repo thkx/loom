@@ -440,11 +440,11 @@ Real relevance labels and a real baseline are still outstanding. The candidate w
 
 ## 2026-12-26 combined retrieval evaluator integration checkpoint
 
-PR #126 code head `68daeaa379fede36a9e1ea40d26d25a15fc6edb6` adds a deterministic integration test that sends production combined `Store.Search` results (SessionEvent plus explicitly opted-in Artifact) through the offline evaluator. The test checks typed provenance, verifies that mixed-source result positions are not silently dropped, and asserts full/partial/hard-negative metrics at the requested cutoff. It is a contract/integration smoke test only; it does not establish semantic retrieval quality over real user histories.
+PR #126 code head `6cbac9cad377002264631e1173b5fe9d54700035` adds a deterministic integration test that sends production combined `Store.Search` results (SessionEvent plus explicitly opted-in Artifact) through the offline evaluator. The test checks typed provenance, verifies that mixed-source result positions are not silently dropped, and asserts full/partial/hard-negative metrics at the requested cutoff. It is a contract/integration smoke test only; it does not establish semantic retrieval quality over real user histories.
 
 Exact-head validation:
 - Parent code head `513b89dd9fddfeabf68bd1711f95b6561eab232c` completed CI run `51909113489` SUCCESS and Executor Host Runtime acceptance run `51909113466` SUCCESS (the matching push runs also succeeded).
-- New code head `68daeaa379fede36a9e1ea40d26d25a15fc6edb6` initial exact-head runs exposed a formatting-only issue in the new test fixture; that alignment was corrected in `68daeaa`. For `68daeaa`, push/PR CI and Host Runtime workflows are queued/in progress at this checkpoint. No result is claimed for the new test until those exact-head runs finish.
+- New code head `6cbac9cad377002264631e1173b5fe9d54700035` initial exact-head runs exposed a formatting-only issue in the new test fixture; that alignment was corrected in `68daeaa`. For `68daeaa`, push/PR CI and Host Runtime workflows are queued/in progress at this checkpoint. No result is claimed for the new test until those exact-head runs finish.
 - PR #126 remains Draft/Open/unmerged; `main` is unchanged.
 
 The combined production-search adapter and Artifact candidate bootstrap are implemented, but real human relevance labels, a locally executed corpus, and a real retrieval-quality baseline remain outstanding. E3/E4 are NOT STARTED; production ranking is unchanged; no paid Provider or external data upload is involved. P7-E remains active and P8 remains gated.
