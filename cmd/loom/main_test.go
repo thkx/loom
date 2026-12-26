@@ -949,7 +949,6 @@ func TestMemoryCorpusReportCommandRequiresAllPaths(t *testing.T) {
 	}
 }
 
-
 func TestMemoryCorpusBootstrapRetainsExactPrivateSourceSnapshot(t *testing.T) {
 	root := t.TempDir()
 	workspace := filepath.Join(root, "workspace")
