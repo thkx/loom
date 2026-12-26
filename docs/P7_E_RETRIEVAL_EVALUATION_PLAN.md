@@ -665,3 +665,62 @@ Exact PR #126 code head `1030f22d5f767825be83c510967af768ca31f121` passed:
 - Executor Host Runtime run [51944724644](https://github.com/thkx/loom/actions/runs/51944724644): **SUCCESS**, including real Linux Bubblewrap and macOS Seatbelt isolation/cancellation checks.
 
 This closes the implementation and exact-head automation checkpoint for the offline annotation page. It does not mean any human labels have been created, and it does not close P7-E2: the local human-reviewed SessionEvent dataset, measured Precision/Recall/MRR baseline, and categorized real retrieval misses remain outstanding. E3/E4 remain NOT STARTED; production ranking is unchanged. No private corpus was uploaded and no paid Provider was called. PR #126 and #112 remain Draft/Open/unmerged; `main` is unchanged.
+
+
+## Operator workflow — use the offline annotation page (2026-12-26)
+
+The original local-only sequence above describes manual worksheet editing. The preferred workflow is now the offline page, which reduces accidental JSON editing and keeps relevance decisions explicit. Build from the verified PR #126 code branch/head (do not build from the docs-only PR #112 branch):
+
+```sh
+git fetch origin integration/runtime-artifact-v1-stack
+git switch integration/runtime-artifact-v1-stack
+git pull --ff-only origin integration/runtime-artifact-v1-stack
+go build -o ./loom ./cmd/loom
+
+CORPUS_DIR="/path/to/new-private-memory-corpus"
+
+./loom memory corpus-bootstrap \
+  -db "/path/to/loom.db" \
+  -workdir "/path/to/workspace" \
+  -out "$CORPUS_DIR"
+
+./loom memory corpus-annotate \
+  -worksheet "$CORPUS_DIR/annotation-worksheet.json" \
+  -manifest "$CORPUS_DIR/source-manifest.private.json" \
+  -out "$CORPUS_DIR/annotate.html"
+
+open "$CORPUS_DIR/annotate.html"
+```
+
+In the page, label each candidate and click **导出标注 JSON**. Keep the downloaded `annotation-worksheet-labeled.json` inside the private corpus directory (move it there if the browser saved it elsewhere). The page keeps labels only in its current browser session until export; export periodically as a progress checkpoint. If the page is closed, reopen the exported labelled JSON as the worksheet input to continue:
+
+```sh
+./loom memory corpus-annotate \
+  -worksheet "$CORPUS_DIR/annotation-worksheet-labeled.json" \
+  -manifest "$CORPUS_DIR/source-manifest.private.json" \
+  -out "$CORPUS_DIR/annotate-resume.html"
+```
+
+After labelling, use the exported worksheet—not the original unlabelled worksheet—for validation, conversion, and evaluation:
+
+```sh
+./loom memory corpus-report \
+  -worksheet "$CORPUS_DIR/annotation-worksheet-labeled.json" \
+  -manifest "$CORPUS_DIR/source-manifest.private.json" \
+  -out "$CORPUS_DIR/annotation-report.json"
+
+./loom memory corpus-convert \
+  -worksheet "$CORPUS_DIR/annotation-worksheet-labeled.json" \
+  -manifest "$CORPUS_DIR/source-manifest.private.json" \
+  -out "$CORPUS_DIR/evaluation.jsonl"
+
+./loom memory corpus-evaluate \
+  -snapshot "$CORPUS_DIR/source-snapshot.sqlite" \
+  -manifest "$CORPUS_DIR/source-manifest.private.json" \
+  -dataset "$CORPUS_DIR/evaluation.jsonl" \
+  -split evaluation \
+  -retriever session_event \
+  -out "$CORPUS_DIR/evaluation-report.json"
+```
+
+The annotation page and all corpus artifacts are local-only. The snapshot is a copy of the entire selected Loom SQLite database, not merely the sampled workspace; keep the whole directory private and do not commit, upload, or attach it. No Provider call is needed. If the worksheet has too few valid evaluation queries or a source-family split leak, the validator must reject it; do not weaken validation to force a report. Keep the initial measured baseline on `session_event`; `combined` is a separate opt-in experiment.
