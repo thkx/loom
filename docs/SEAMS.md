@@ -220,4 +220,13 @@ A follow-up inspection of the actual `buildApp` call graph found an integration 
 
 Correction on PR #126: remove the function-local Host shutdown defer and include `host.Shutdown()` in the cleanup function returned by `buildApp`. The `run`, `resume`, and `worker` callers already defer that returned cleanup function, so plugin resources now remain active for the App's full lifetime and are shut down before LinUCB persistence and SQLite closure. Shutdown errors are reported while the remaining cleanup continues.
 
-Implementation commit: `76f908814d7edb680bb513252b173bb70fabfc0d`. Exact-head CI and runtime acceptance are pending; this finding must not be marked validated until those checks pass.
+Implementation commit: `76f908814d7edb680bb513252b173bb70fabfc0d`. Exact-head validation is now complete:
+
+- Push Standard CI: `51872777025` — passed.
+- Push Host Runtime: `51872776993` — passed.
+- PR Standard CI: `51872809452` — passed.
+- PR Host Runtime: `51872809447` — passed. Both real runtime jobs passed: Linux Bubblewrap isolation/cancellation and macOS Seatbelt isolation/cancellation.
+- The PR-triggered macOS Seatbelt job `160400800809` completed successfully; Linux Bubblewrap job `160400803797` also completed successfully.
+- The documentation branch's PR CI for the preceding record update (`943062dde2fea2056514acee8b5da9f9673a18a8`) passed as run `51872799538`.
+
+Assessment: **caller-lifetime correction validated on the exact implementation head**. The Host remains alive while the returned App uses its Slots and process-plugin transports, and cleanup is attached to the App's caller-owned lifetime. This closes the identified lifecycle integration gap for the exercised run/resume/worker call paths; it does not claim process-plugin crash recovery or dynamic dependency loading. PR #126 remains Draft/Open and unmerged; no main-branch change was made.
