@@ -827,7 +827,6 @@ func TestMemoryCorpusEvalRetrieverLabelScope(t *testing.T) {
 	}
 }
 
-
 func TestMemoryCorpusReportCommandWritesPrivateAggregateAndRefusesOverwrite(t *testing.T) {
 	root := t.TempDir()
 	worksheetPath := filepath.Join(root, "annotation-worksheet.json")
