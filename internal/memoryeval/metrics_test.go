@@ -70,7 +70,11 @@ func TestEvaluateRejectsDuplicateResultsAndInvalidCutoffs(t *testing.T) {
 }
 
 func TestAggregateUsesMacroAverages(t *testing.T) {
-	first, err := Evaluate(sampleQuery(), []Evidence{{Kind: EvidenceKindSessionEvent, WorkspaceID: "ws-a", ID: "evt-a"}}, []int{1, 3})
+	first, err := Evaluate(sampleQuery(), []Evidence{
+		{Kind: EvidenceKindSessionEvent, WorkspaceID: "ws-a", ID: "evt-a"},
+		{Kind: EvidenceKindSessionEvent, WorkspaceID: "ws-a", ID: "evt-c"},
+		{Kind: EvidenceKindSessionEvent, WorkspaceID: "ws-a", ID: "evt-d"},
+	}, []int{1, 3})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,9 +93,9 @@ func TestAggregateUsesMacroAverages(t *testing.T) {
 	if got.QueryCount != 2 || got.MacroRecallAt[1] != 0.25 || got.MacroMRR != 0.5 || got.EmptyResultRate != 0.5 {
 		t.Fatalf("unexpected macro aggregate: %+v", got)
 	}
-	if got.MacroPartialHitsAt[1] != 0.5 || got.MacroHardNegativeAt[1] != 0.5 {
+	if got.MacroPartialHitsAt[3] != 0.5 || got.MacroHardNegativeAt[3] != 0.5 {
 		t.Fatalf("partial/hard-negative macro hits = %v/%v, want 0.5/0.5",
-			got.MacroPartialHitsAt[1], got.MacroHardNegativeAt[1])
+			got.MacroPartialHitsAt[3], got.MacroHardNegativeAt[3])
 	}
 }
 
