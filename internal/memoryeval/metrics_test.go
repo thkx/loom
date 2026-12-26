@@ -153,7 +153,7 @@ func TestDecodeJSONLRejectsDuplicateObjectKeysAtEveryDepth(t *testing.T) {
 		},
 		{
 			name: "escaped-equivalent object key",
-			input: `{"query_id":"q","workspace_id":"ws","query":"x","relevant_evidence":[{"kind":"session_event","id":"e","\\u0069d":"overridden"}],"category":"literal","split":"evaluation"}`,
+			input: `{"query_id":"q","workspace_id":"ws","query":"x","relevant_evidence":[{"kind":"session_event","id":"e","\u0069d":"overridden"}],"category":"literal","split":"evaluation"}`,
 		},
 	}
 	for _, tt := range tests {
