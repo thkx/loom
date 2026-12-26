@@ -410,3 +410,16 @@ Implemented in this slice:
 At the time of this checkpoint, formatting, `go vet`, and all six cross-build targets had passed; race tests and browser E2E were still running. The full CI result must be checked against the final PR #126 head before this slice is called validated.
 
 Still outstanding: worksheet review/label schema validation; conversion to the typed `memoryeval` JSONL contract; a local alias resolver that invokes the production retriever and maps results back to synthetic IDs; dry-run/privacy validation; and an explicitly invoked local run. No real labelled baseline exists yet. E3/E4 remain NOT STARTED, Artifact retrieval evaluation remains separate, and production ranking remains unchanged.
+
+## 2026-12-26 worksheet conversion and metric aggregation checkpoint
+
+PR #126 candidate code head `ed12e88cff63acb94ea4e6c4069056551db4f6b7` adds:
+
+- Macro-average aggregation for `PartialHits@k` and `HardNegativeHits@k`; aggregation now rejects missing or negative diagnostic values.
+- A strict local worksheet converter that validates worksheet aliases and evidence kinds against the private source manifest, accepts `relevant`, `partially_relevant`, `hard_negative`, and `ignore`, and emits evaluator JSONL using a synthetic workspace identity.
+- `loom memory corpus-convert`, which reads the private manifest locally and writes a new mode-0600 evaluator file without overwriting existing files.
+- Tests for label conversion, alias/kind mismatch, duplicate JSON keys, source-ID/excerpt non-disclosure, and no partial output on validation failure.
+
+Exact-head verification at this checkpoint: changed-Go formatting and `go vet` passed; all six cross-builds and the PR #54/#106 merge-tree audit passed; Linux Bubblewrap and macOS Seatbelt host-runtime acceptance passed. The full race test suite and Chromium browser E2E were still running when this checkpoint was recorded. Do not treat this as full CI success until those jobs and command builds complete.
+
+Scope boundary: this closes a missing worksheet-to-evaluator data-contract seam; it does not create relevance labels or a real retrieval-quality baseline. The local worksheet still requires human review. `P7-E3/E4` real labelled baseline and evaluation remain NOT STARTED; production ranking remains unchanged; no paid Provider is used. PR #126 remains Draft/Open/unmerged and `main` is unchanged.
