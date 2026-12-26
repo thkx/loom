@@ -4462,3 +4462,8 @@ The CLI integration-test head `54aa08c` failed only the changed-Go-file gofmt ga
 ## P7-E exact-head validation checkpoint — 2026-12-26
 
 Current code head `8de6fa91885cf26c3eb0b0582f790a103e57c1e7` passed all exact-head CI and host-runtime checks: Go checks; Chromium browser E2E; PR54/PR106 merge-tree audit; six darwin/linux/windows amd64/arm64 cross-builds; Linux Bubblewrap; macOS Seatbelt. The CLI-level local corpus evaluator test is included in this green head and verifies private snapshot evaluation, report fingerprints/runtime metadata, no private source/query leakage, and mode-0600 report output. Documentation CI on the previous docs head passed; this checkpoint will be validated separately. This remains synthetic contract coverage, not a real labelled baseline. P7-E and P7 remain unaccepted; P8 and post-P7 architecture review remain gated. PR #126 and #112 remain Draft/Open; main unchanged.
+
+
+## P7-E2 local evaluator and baseline scope
+
+The local corpus bootstrap, annotation worksheet conversion, typed private alias adapter, and evaluator CLI are implemented. The first measured quality baseline remains SessionEvent-only and uses `Store.SearchEvents` by default; `-retriever combined` is a separate opt-in path for mixed SessionEvent + policy-enabled Artifact evidence. The evaluator uses a private immutable SQLite snapshot and records manifest/dataset/snapshot fingerprints plus build/runtime/retriever metadata. Exact-head green status for the preceding CLI adapter is recorded in the P7-E plan; the current retriever-scope correction is being validated separately. No local labelled corpus has been run, so E2 has no real retrieval-quality baseline; E3/E4 remain not started and production ranking remains unchanged.

@@ -1,6 +1,6 @@
 # P7-E — labelled retrieval evaluation and ranking calibration
 
-**Status:** ACTIVE — E1 CLOSED; E2 synthetic integration implementation complete; project-owned local corpus bootstrap is the next implementation slice. A pre-labelled corpus is not a user prerequisite: Loom will generate a private annotation worksheet from an explicitly selected local SQLite snapshot, and a human will review/assign labels before evaluation. E3/E4 have not started. No production ranking change is authorized by this plan alone.
+**Status:** ACTIVE — E1 CLOSED; E2 local bootstrap, worksheet conversion, typed alias adapter, and evaluator CLI are implemented and exact-head validated on #126. The first measured baseline remains SessionEvent-only (`-retriever session_event`, default); combined SessionEvent + policy-enabled Artifact evaluation is an explicit opt-in (`-retriever combined`) and is not the first baseline. The only remaining E2 quality gate is a locally invoked, human-reviewed dataset and measured baseline. E3/E4 have not started. No production ranking change is authorized by this plan alone.
 
 ## Objective
 
@@ -510,3 +510,14 @@ The latest CLI integration-test code head `8de6fa91885cf26c3eb0b0582f790a103e57c
 - Documentation CI for the preceding docs head passed; this update receives its own docs run.
 
 This validates the current code head, including the local `memory corpus-evaluate` CLI integration test. It does not create a real-labelled retrieval baseline. P7-E remains in progress pending an approved, privacy-safe real corpus and human relevance labels; production ranking is unchanged. PR #126 remains Draft/Open/unmerged; main unchanged.
+
+
+## E2 local adapter and retriever-scope reconciliation — exact-head validated (2026-12-26)
+
+The local adapter work described as future work in the earlier preflight section is now implemented on #126: `loom memory corpus-bootstrap` creates a private annotation worksheet and source manifest from an explicitly selected workspace; `loom memory corpus-convert` validates reviewed labels and emits synthetic typed JSONL; `loom memory corpus-evaluate` validates the private alias manifest against an immutable local SQLite snapshot and invokes the production retriever without exporting source IDs, query text, or payloads. The CLI-level synthetic integration test verifies the report fingerprints/runtime metadata, no private source/query leakage, and mode-0600 output.
+
+The first quality baseline scope remains SessionEvent-only as originally decided. `-retriever session_event` is the default and calls production `Store.SearchEvents`; it rejects Artifact labels in the selected split rather than silently scoring them as misses. `-retriever combined` is an explicit separate path for the production `Store.Search` fusion of SessionEvent and policy-enabled Artifact evidence. The combined path has synthetic mixed-source integration coverage, but it is not the first measured baseline and does not authorize production ranking changes. This corrects the previous implementation/documentation ambiguity where the local adapter always invoked combined `Store.Search` despite the SessionEvent-only first-baseline decision.
+
+Exact code head before this scope correction: `8de6fa91885cf26c3eb0b0582f790a103e57c1e7`, with all CI, browser E2E, six cross-builds, Linux Bubblewrap, macOS Seatbelt, and docs CI passing. The retriever-scope correction is code commit `2ba0b16a4fe7261ea6e927055e87f82cb9612fe8`; exact-head validation is pending. The docs checkpoint will be validated separately.
+
+Remaining E2 acceptance dependency: a local invocation against the explicitly selected approved workspace/database, human review of query wording and relevance labels, and a measured SessionEvent-only baseline plus miss categorization. No local corpus was accessed by hosted automation; no private data was uploaded; no paid Provider was called. E3/E4 remain NOT STARTED; production ranking is unchanged.
