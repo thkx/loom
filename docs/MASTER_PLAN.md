@@ -4291,3 +4291,18 @@ P7-E1 is CLOSED for its agreed implementation and automation scope. Exact code h
 P7-E2 is ACTIVE. PR #126 contains a synthetic integration test connecting SQLite `SearchEvents` to the callback-based `memoryeval.EvaluateDataset`, with authoritative workspace resolution for labels and returned evidence. The test is committed at `b1bf7f9865a5aa0f203ba15178fe8b3782bd62f2` and passed exact-head Standard CI run `51702883646` and Host Runtime run `51702883625`; all Standard CI jobs, Linux Bubblewrap, and macOS Seatbelt passed. It does not add a production dependency or change ranking.
 
 The first E2 baseline is SessionEvent-only: the current JSONL contract labels Event IDs, and the test invokes `SearchEvents` rather than combined Event/Artifact retrieval. Artifact evaluation requires a separate typed evidence identity and authoritative workspace-resolution contract. The synthetic fixture covers a same-workspace hard negative and a matching event in another workspace; leaked results fail workspace validation. This is integration evidence, not a quality benchmark. No private corpus, source mapping, or real retrieval metric has been committed or run. A local labelled dataset remains an external dependency for actual Precision/Recall/MRR measurement and miss categorization. No production ranking change is authorized. PR #126/#112 remain Draft/Open/unmerged; `main` is unchanged.
+
+
+## Authoritative P7-E status refresh — 2026-12-26
+
+This entry supersedes earlier P7-E status snapshots above where they describe E2 as the latest completed work.
+
+- P7-A through P7-D remain CLOSED for their agreed scope. P7-E remains ACTIVE; P7 as a whole is not complete.
+- E1 is CLOSED. E2 synthetic SQLite integration and deterministic mixed-source Store.Search smoke coverage are complete. These are integration/smoke tests, not labelled retrieval-quality benchmarks.
+- The event-only evaluator contract has been explicitly generalized to typed Evidence references (`session_event` / `artifact`) across JSONL labels, metric identity, duplicate detection, authoritative source-kind/workspace validation, and result scoring. The private adapter must map dataset aliases to approved local identities and back; real workspace/source IDs and payloads remain local.
+- Exact PR #126 code head: `56590762a82e3450181e38e245af6c4f67aa3513`. Push Standard CI `51891389274` and PR Standard CI `51891393667` both SUCCESS; Push Host Runtime `51891389089` and PR Host Runtime `51891393893` both SUCCESS. The typed evaluator implementation is validated at this exact head.
+- PR #112 documentation update commit `88eebfc43d8acad42845765dc0f2994442174615` passed documentation validation run `51892157821` (whitespace and Markdown structure checks).
+- No approved private labelled corpus has been evaluated; no private alias adapter has been implemented or validated; no real retrieval-quality baseline or miss categorization is claimed. Synthetic scores are not quality evidence. Production ranking is unchanged. E3/E4 have not started.
+- Next gate: only after a user-approved local labelled corpus is available, implement and validate the private typed alias adapter locally, then decide whether E3/E4 are justified. Do not put private data/mappings in repository or CI. Do not start the post-P7 architecture review or P8 before P7 is closed.
+
+PR #126 and PR #112 remain Draft/Open/unmerged; `main` is unchanged.
