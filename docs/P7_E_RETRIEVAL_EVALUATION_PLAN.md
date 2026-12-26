@@ -640,7 +640,10 @@ The report command supersedes the earlier preflight notes above that said query/
 
 The evaluator now uses the exact private SQLite snapshot that generated the annotation worksheet, rather than taking a fresh snapshot of the mutable working database at evaluation time. `corpus-bootstrap` retains `source-snapshot.sqlite` in the new private output directory, sets mode 0600, and records its SHA-256 in `source-manifest.private.json`. `corpus-evaluate` requires `-snapshot`, verifies the file digest against the manifest, and opens that exact file read-only. A mismatch fails closed before retrieval or report publication. This snapshot contains the whole selected Loom database, not only the sampled workspace; keep the directory local and private. The prior `-db` evaluator invocation is superseded.
 
-Code head `ac7b5707f42f15bfa0dde2ab76870ba213bf9d82` includes the snapshot binding and a regression test that tampers with the snapshot and verifies evaluation is rejected without producing a report. Exact-head Standard CI and Host Runtime validation are pending; no pass is claimed yet.
+Code head `2146196270c18f8d1c31dc861632c959cac720b8` includes the snapshot binding and a regression test that tampers with the snapshot and verifies evaluation is rejected without producing a report. Exact-head Standard CI and Host Runtime validation are pending; no pass is claimed yet.
 
 
-Bootstrap regression coverage now also exercises the command end-to-end: it verifies the retained snapshot exists, has mode 0600, matches the manifest SHA-256, and contains the source Job in the expected workspace. This coverage is included in code head `ac7b5707f42f15bfa0dde2ab76870ba213bf9d82`; exact-head CI is pending.
+Bootstrap regression coverage now also exercises the command end-to-end: it verifies the retained snapshot exists, has mode 0600, matches the manifest SHA-256, and contains the source Job in the expected workspace. This coverage is included in code head `2146196270c18f8d1c31dc861632c959cac720b8`; exact-head CI is pending.
+
+
+The CLI usage text has also been updated to show the required `-snapshot` input and the SessionEvent-only default baseline; combined retrieval is described as explicit opt-in. This correction is included in code head `2146196270c18f8d1c31dc861632c959cac720b8`.

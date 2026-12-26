@@ -4523,7 +4523,10 @@ This closes the automation gate for the category-compatibility correction only. 
 
 A reproducibility review found that the previous evaluator created a new snapshot from the current mutable database, which could differ from the database snapshot used to generate annotation candidates. The P7-E flow now retains the exact bootstrap SQLite snapshot as a private `source-snapshot.sqlite`, stores its SHA-256 in the private source manifest, and requires the evaluator to verify and open that same snapshot read-only. The snapshot is mode 0600 inside the mode-0700 private corpus directory and contains the selected Loom database; it must remain local and must not be uploaded or committed. A tampered/mismatched snapshot is rejected before retrieval and report creation.
 
-Implementation head: PR #126 `ac7b5707f42f15bfa0dde2ab76870ba213bf9d82`. Exact-head Standard CI and Host Runtime validation are pending. This closes a reproducibility design gap only if the exact-head code gates pass; no human-labelled baseline exists yet. E2 remains ACTIVE; E3/E4 NOT STARTED; no ranking change, no P7 acceptance, no P8 start.
+Implementation head: PR #126 `2146196270c18f8d1c31dc861632c959cac720b8`. Exact-head Standard CI and Host Runtime validation are pending. This closes a reproducibility design gap only if the exact-head code gates pass; no human-labelled baseline exists yet. E2 remains ACTIVE; E3/E4 NOT STARTED; no ranking change, no P7 acceptance, no P8 start.
 
 
-The snapshot binding also has command-level regression coverage for both sides of the contract: bootstrap retains a mode-0600 source snapshot and records its digest; evaluator rejects a tampered snapshot without writing a report. Latest implementation head is `ac7b5707f42f15bfa0dde2ab76870ba213bf9d82`; exact-head Standard CI and Host Runtime remain pending.
+The snapshot binding also has command-level regression coverage for both sides of the contract: bootstrap retains a mode-0600 source snapshot and records its digest; evaluator rejects a tampered snapshot without writing a report. Latest implementation head is `2146196270c18f8d1c31dc861632c959cac720b8`; exact-head Standard CI and Host Runtime remain pending.
+
+
+The command help/usage synopsis was corrected alongside the implementation: it now requires `-snapshot` and identifies SessionEvent-only as the default baseline, with combined retrieval explicit. Latest code head: `2146196270c18f8d1c31dc861632c959cac720b8`; exact-head validation pending.
