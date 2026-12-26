@@ -46,10 +46,10 @@ type memoryCorpusEvalEvidenceSource struct {
 }
 
 const (
-	maxPrivateManifestBytes      = 8 << 20
-	maxPrivateDatasetBytes       = 32 << 20
+	maxPrivateManifestBytes                  = 8 << 20
+	maxPrivateDatasetBytes                   = 32 << 20
 	memoryCorpusRetrieverVersionSessionEvent = "sqlite-search-events-v1"
-	memoryCorpusRetrieverVersionCombined    = "sqlite-search-combined-v1"
+	memoryCorpusRetrieverVersionCombined     = "sqlite-search-combined-v1"
 )
 
 type memoryCorpusEvalMetadata struct {
