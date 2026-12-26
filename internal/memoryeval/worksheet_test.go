@@ -121,3 +121,63 @@ func TestConvertWorksheetAllowsSharedEvidenceAcrossQueries(t *testing.T) {
 		t.Fatalf("shared evidence identity was not preserved: %+v", queries)
 	}
 }
+
+func TestConvertWorksheetRejectsSourceFamiliesAcrossSplits(t *testing.T) {
+	tests := []struct {
+		name      string
+		worksheet string
+		manifest  string
+	}{
+		{
+			name: "query job",
+			worksheet: `{"version":1,"workspace_alias":"ws","queries":[
+				{"query_alias":"q-one","query_seed":"first","category":"literal","split":"development","candidates":[{"evidence_alias":"ev-one","kind":"session_event","label":"relevant"}]},
+				{"query_alias":"q-two","query_seed":"second","category":"literal","split":"evaluation","candidates":[{"evidence_alias":"ev-two","kind":"session_event","label":"relevant"}]}
+			]}`,
+			manifest: `{"version":1,"workspace_alias":"ws","workspace_id":"real-ws","query_sources":[
+				{"query_alias":"q-one","job_id":"shared-query-job"},{"query_alias":"q-two","job_id":"shared-query-job"}
+			],"evidence_sources":[
+				{"evidence_alias":"ev-one","kind":"session_event","job_id":"event-job-one","event_id":"event-one","session_id":"session-one"},
+				{"evidence_alias":"ev-two","kind":"session_event","job_id":"event-job-two","event_id":"event-two","session_id":"session-two"}
+			]}`,
+		},
+		{
+			name: "event owning job",
+			worksheet: `{"version":1,"workspace_alias":"ws","queries":[
+				{"query_alias":"q-one","query_seed":"first","category":"literal","split":"development","candidates":[{"evidence_alias":"ev-one","kind":"session_event","label":"relevant"}]},
+				{"query_alias":"q-two","query_seed":"second","category":"literal","split":"evaluation","candidates":[{"evidence_alias":"ev-two","kind":"session_event","label":"relevant"}]}
+			]}`,
+			manifest: `{"version":1,"workspace_alias":"ws","workspace_id":"real-ws","query_sources":[
+				{"query_alias":"q-one","job_id":"query-job-one"},{"query_alias":"q-two","job_id":"query-job-two"}
+			],"evidence_sources":[
+				{"evidence_alias":"ev-one","kind":"session_event","job_id":"shared-event-job","event_id":"event-one","session_id":"session-one"},
+				{"evidence_alias":"ev-two","kind":"session_event","job_id":"shared-event-job","event_id":"event-two","session_id":"session-two"}
+			]}`,
+		},
+		{
+			name: "artifact identity",
+			worksheet: `{"version":1,"workspace_alias":"ws","queries":[
+				{"query_alias":"q-one","query_seed":"first","category":"literal","split":"development","candidates":[{"evidence_alias":"ev-one","kind":"artifact","label":"relevant"}]},
+				{"query_alias":"q-two","query_seed":"second","category":"literal","split":"evaluation","candidates":[{"evidence_alias":"ev-two","kind":"artifact","label":"relevant"}]}
+			]}`,
+			manifest: `{"version":1,"workspace_alias":"ws","workspace_id":"real-ws","query_sources":[
+				{"query_alias":"q-one","job_id":"query-job-one"},{"query_alias":"q-two","job_id":"query-job-two"}
+			],"evidence_sources":[
+				{"evidence_alias":"ev-one","kind":"artifact","artifact_id":"shared-artifact"},
+				{"evidence_alias":"ev-two","kind":"artifact","artifact_id":"shared-artifact"}
+			]}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var output bytes.Buffer
+			err := ConvertWorksheet(strings.NewReader(tt.worksheet), strings.NewReader(tt.manifest), &output)
+			if err == nil || !strings.Contains(err.Error(), "both") || !strings.Contains(err.Error(), "splits") {
+				t.Fatalf("expected cross-split source-family rejection, got %v", err)
+			}
+			if output.Len() != 0 {
+				t.Fatalf("cross-split worksheet wrote partial output: %q", output.String())
+			}
+		})
+	}
+}
