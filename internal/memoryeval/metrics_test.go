@@ -139,7 +139,6 @@ func TestDecodeJSONLRejectsUnknownFieldsAndDuplicateQueryIDs(t *testing.T) {
 }
 
 func TestDecodeJSONLRejectsDuplicateObjectKeysAtEveryDepth(t *testing.T) {
-	validPrefix := `{"query_id":"q","workspace_id":"ws","query":"x","relevant_evidence":[{"kind":"session_event","id":"e"}],"category":"literal","split":"evaluation"}`
 	tests := []struct {
 		name  string
 		input string
@@ -157,7 +156,6 @@ func TestDecodeJSONLRejectsDuplicateObjectKeysAtEveryDepth(t *testing.T) {
 			input: `{"query_id":"q","workspace_id":"ws","query":"x","relevant_evidence":[{"kind":"session_event","id":"e","\\u0069d":"overridden"}],"category":"literal","split":"evaluation"}`,
 		},
 	}
-	_ = validPrefix
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			if _, err := DecodeJSONL(strings.NewReader(tt.input)); err == nil || !strings.Contains(err.Error(), "duplicate JSON object key") {
