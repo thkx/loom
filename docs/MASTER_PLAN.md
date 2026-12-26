@@ -4,7 +4,7 @@
 > Plan version: 1.0  
 > Last updated: 2026-12-25  
 > Repository: `thkx/loom`  
-> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `9ee4d75e9a6ee5225c90753863cecfe5419fd3dd` (PR #126; exact-head Standard CI SUCCESS; Linux Bubblewrap SUCCESS; macOS Seatbelt SUCCESS after infrastructure-side retry; PR remains Draft/Open/unmerged).
+> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `4a5e778dc68e7a6157b899d2fba9cba7a79a67a2` (PR #126; exact-head Standard CI run `51893639207` SUCCESS; Executor Host Runtime run `51893639213` SUCCESS; PR remains Draft/Open/unmerged).
 
 This document is the durable engineering roadmap for Loom. It is updated as work is verified. A checked item means its stated evidence and acceptance conditions have been met; implementation, passing CI, review, and product acceptance are tracked separately.
 
@@ -4319,3 +4319,16 @@ The typed Evidence evaluator's bounded JSONL decoder now rejects duplicate objec
 - PR Executor Host Runtime run `51893639213`: SUCCESS (real Linux Bubblewrap and macOS Seatbelt).
 
 This is parser-integrity hardening for the evaluation dataset, not a retrieval-ranking change and not a labelled-corpus quality result. No private corpus or alias mapping was used; E3/E4 remain not started. P7-E remains ACTIVE and P7 as a whole is not complete. PR #126/#112 remain Draft/Open/unmerged; `main` is unchanged.
+
+
+## Current integration checkpoint — 2026-12-26
+
+PR #126 current head is `4a5e778dc68e7a6157b899d2fba9cba7a79a67a2`. Exact-head Standard CI run `51893639207` and Executor Host Runtime run `51893639213` both completed SUCCESS. This supersedes the earlier intermediate token-budget formatting failure at `6ea121a770adc41515b1909fc551db2270490439`; that failed attempt stopped at the Go formatting gate, before Vet/race/build ran, and must not be counted as validation. The subsequent exact-head green runs apply to `4a5e778`.
+
+The cumulative candidate now includes the durable token-budget integration recorded on 2026-12-22: provider attempts reserve available account capacity before dispatch; usage is settled only when provider-reported usage is explicitly available; ambiguous failures or missing usage retain an `unknown` reservation and block automatic retry/fallback. The default `provider:default` account is created only when absent. This is a conservative cumulative budget gate, **not** a provider-side per-request hard cap. No live Provider call was made. Treat this as an implemented, CI-validated runtime capability, not evidence of external billing correctness or real-provider acceptance.
+
+PR #127 remains a Draft source PR; its verified-completion provenance behavior has already been semantically ported into PR #126. PR #128 remains a separate Draft proposal for Job-scoped Child execution workspaces; it is not merged into #126 and is not authorized as a new phase or as a reason to advance P8. Its stated boundaries include absolute persisted paths, no transparent relocation, no physical workspace cleanup, explicit Artifact acceptance, and Local executor root-scoping that is not an OS sandbox. Keep it as a separately reviewed architecture candidate; do not silently absorb its scope.
+
+P7-E remains ACTIVE. E1 and the synthetic E2 evaluator/integration contracts are implemented and exact-head validated, but no approved local labelled corpus has been run, so there is still no real-corpus Precision/Recall/MRR baseline or categorized real miss report. E3/E4 have not started; production retrieval ranking remains unchanged. P7 is not complete, and the post-P7 architecture review/P8 remain gated on P7 closure.
+
+No PR was merged, no branch was deleted, no default-branch change was made, no private corpus was used, and no paid Provider call was made in this checkpoint.
