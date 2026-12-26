@@ -4432,3 +4432,8 @@ Exact-head CI/host-runtime checks for `952044d` are pending. Its predecessor `f9
 ## P7-E private-manifest parser hardening — 2026-12-26
 
 The private evaluator manifest parser now rejects duplicate JSON object keys at every nesting level, in addition to unknown fields, invalid UTF-8, oversized input, and trailing values. It reuses the bounded strict JSON decoder in `internal/memoryeval`; regression tests cover duplicate top-level and nested keys. Current code head is `3f5e0442a94e3a0b0c931657495e5a795e8055f0`; exact-head CI and host-runtime validation are pending.
+
+
+## P7-E reproducibility controls — 2026-12-26
+
+The local evaluator now creates a private, immutable SQLite online-backup snapshot for each run and executes every production `Store.Search` query against that same snapshot. It fingerprints the exact private manifest, anonymous dataset, and evaluation snapshot; reports the corpus generation timestamp, build revision/modified state, Go version, OS/architecture, and retriever protocol version; and bounds manifest/dataset input sizes. The snapshot is temporary and removed after evaluation. The fingerprint identifies the evaluated snapshot; it does not prove that it is byte-identical to the bootstrap-time snapshot. Exact-head code validation for `81bf7d4f3ae4697c4770e5c77760d31a7544038c` is pending. This closes a reproducibility tooling gap, not the human-labelled baseline gate.

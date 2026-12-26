@@ -472,3 +472,10 @@ Reproducibility review remains open: the report currently lacks the dataset/mani
 The evaluator's private source-manifest decoder previously rejected unknown fields and trailing values but did not reject duplicate JSON object keys. This could allow ambiguous source identity fields to be silently overwritten by `encoding/json`. It now reuses the evaluator's bounded strict JSON decoder, including UTF-8 validation, duplicate-key rejection at all nesting levels, unknown-field rejection, and trailing-value rejection. Added top-level and nested duplicate-key regression tests.
 
 Current #126 code head: `3f5e0442a94e3a0b0c931657495e5a795e8055f0`. Exact-head CI/host-runtime validation is pending. Reproducibility metadata and immutable evaluation snapshot remain open before a real labelled baseline.
+
+
+## Reproducible evaluation-run metadata and snapshot — 2026-12-26
+
+`loom memory corpus-evaluate` now reads bounded private inputs, fingerprints the exact manifest and anonymous dataset bytes, creates a private temporary SQLite online-backup snapshot, and runs all production `Store.Search` queries against that immutable snapshot. The temporary snapshot is removed after evaluation. The report records the snapshot SHA-256, manifest/dataset SHA-256 fingerprints, corpus generation time, build VCS revision/modified flag, Go version, GOOS/GOARCH, and a named retriever protocol version. Added bounded-input and SHA-256 regression coverage. This identifies the exact DB snapshot used for the run; it does not claim the evaluation snapshot is byte-identical to the earlier bootstrap snapshot.
+
+Current code head: `81bf7d4f3ae4697c4770e5c77760d31a7544038c`. Exact-head CI and host-runtime validation are pending. No real corpus labels or baseline exist yet.
