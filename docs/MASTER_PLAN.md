@@ -4306,3 +4306,16 @@ This entry supersedes earlier P7-E status snapshots above where they describe E2
 - Next gate: only after a user-approved local labelled corpus is available, implement and validate the private typed alias adapter locally, then decide whether E3/E4 are justified. Do not put private data/mappings in repository or CI. Do not start the post-P7 architecture review or P8 before P7 is closed.
 
 PR #126 and PR #112 remain Draft/Open/unmerged; `main` is unchanged.
+
+
+## P7-E strict JSONL parser hardening — exact-head validated (2026-12-26)
+
+The typed Evidence evaluator's bounded JSONL decoder now rejects duplicate object keys at every nesting level before decoding the typed record. This closes an ambiguity in Go's standard JSON decoder, which otherwise accepts repeated keys and silently keeps the later value. Regression coverage includes duplicate top-level keys, nested evidence keys, and escaped-equivalent keys (for example, `id` and `\u0069d`). Unknown fields and trailing JSON values remain rejected.
+
+- Exact PR #126 code head: `4a5e778dc68e7a6157b899d2fba9cba7a79a67a2`.
+- Push Standard CI run `51893635285`: SUCCESS (Go checks, Chromium browser E2E, and all six cross-build targets).
+- PR Standard CI run `51893639207`: SUCCESS (same matrix plus the read-only PR #54/#106 merge-tree audit).
+- Push Executor Host Runtime run `51893635278`: SUCCESS.
+- PR Executor Host Runtime run `51893639213`: SUCCESS (real Linux Bubblewrap and macOS Seatbelt).
+
+This is parser-integrity hardening for the evaluation dataset, not a retrieval-ranking change and not a labelled-corpus quality result. No private corpus or alias mapping was used; E3/E4 remain not started. P7-E remains ACTIVE and P7 as a whole is not complete. PR #126/#112 remain Draft/Open/unmerged; `main` is unchanged.
