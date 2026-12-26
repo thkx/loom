@@ -679,15 +679,13 @@ go build -o ./loom ./cmd/loom
 
 CORPUS_DIR="/path/to/new-private-memory-corpus"
 
-./loom memory corpus-bootstrap \
+./loom memory corpus-prepare \
   -db "/path/to/loom.db" \
   -workdir "/path/to/workspace" \
   -out "$CORPUS_DIR"
 
-./loom memory corpus-annotate \
-  -worksheet "$CORPUS_DIR/annotation-worksheet.json" \
-  -manifest "$CORPUS_DIR/source-manifest.private.json" \
-  -out "$CORPUS_DIR/annotate.html"
+# The command creates the source snapshot, worksheet, private manifest,
+# and offline annotation page in the new private directory.
 
 open "$CORPUS_DIR/annotate.html"
 ```

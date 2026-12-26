@@ -4,7 +4,7 @@
 > Plan version: 1.0  
 > Last updated: 2026-12-26  
 > Repository: `thkx/loom`  
-> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `3dbaac15409e56d046c12a7074e0342d54bac962` (PR #126; exact-head Standard CI run `51949767261` SUCCESS; Executor Host Runtime run `51949767235` SUCCESS; PR remains Draft/Open/unmerged). Latest documentation head: `docs/loom-master-plan` @ `bf991d9de4d0a4098e5e10e8cfc23a59ce35f56b` (PR #112; Documentation CI run `51949771431` SUCCESS; full CI run `51949775960` SUCCESS; PR remains Draft/Open/unmerged).
+> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `597841a2e6549a8c4be2c20447c3da524010b70b` (PR #126; exact-head Standard CI runs `51955676073` and `51955680239` IN_PROGRESS; Executor Host Runtime run `51955676182` SUCCESS for Linux Bubblewrap, macOS Seatbelt skipped by workflow conditions; PR remains Draft/Open/unmerged). Last verified documentation checkpoint: `docs/loom-master-plan` @ `0b1cf30c30614dd62de2445737e53f35c81ffeef` (PR #112; Documentation CI run `51955529354` SUCCESS; full CI run `51955534801` SUCCESS; this new documentation checkpoint requires its own validation).
 
 This document is the durable engineering roadmap for Loom. It is updated as work is verified. A checked item means its stated evidence and acceptance conditions have been met; implementation, passing CI, review, and product acceptance are tracked separately.
 
@@ -4591,3 +4591,12 @@ This is a diagnostic only. Precision/Recall/MRR semantics, retriever implementat
 - Previous-head Linux Bubblewrap acceptance passed; the macOS Seatbelt job was skipped/queued in that attempt and is not counted as a pass for the new head.
 - Documentation CI for the prior docs head `c48c19e29feef44d2d76fa3a5d792ea09b812f49` passed. The current docs update will trigger its own exact-head checks.
 - P7-E2 remains incomplete until a real locally sourced, human-reviewed corpus and measured retrieval baseline exist. No synthetic labels are substituted. P7-E3/E4 remain NOT STARTED; production ranking remains unchanged.
+
+
+## P7-E local corpus preparation command consolidation — implementation and validation pending (2026-12-26)
+
+PR #126 adds `loom memory corpus-prepare` to combine the existing workspace-scoped, read-only corpus bootstrap with generation of the self-contained offline annotation page. It retains the existing bootstrap flags and no-overwrite behavior; one invocation creates the private SQLite source snapshot, anonymous worksheet, private source manifest, and `annotate.html` in the requested new output directory. The existing `corpus-bootstrap` and `corpus-annotate` commands remain available independently.
+
+A CLI integration test covers the combined workflow, private directory/file permissions, worksheet/page source-identity privacy, and refusal to overwrite an existing output directory. Implementation commit: `597841a2e6549a8c4be2c20447c3da524010b70b`. Exact-head Standard CI runs `51955676073` and `51955680239` are still in progress; Executor Host Runtime run `51955676182` passed Linux Bubblewrap, while macOS Seatbelt was skipped because this change does not touch executor/runtime code. No local Go test is claimed outside CI.
+
+This reduces the local preparation workflow by one CLI invocation only. It does not create relevance labels, infer semantic relevance, run the evaluator, or establish a real retrieval-quality baseline. P7-E2 remains ACTIVE pending local human-reviewed labels and measured SessionEvent-only metrics/miss analysis; E3/E4 remain NOT STARTED; production ranking is unchanged. PR #112/#126 remain Draft/Open/unmerged; `main` is unchanged.
