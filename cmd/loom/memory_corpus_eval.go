@@ -329,7 +329,7 @@ func cmdMemoryCorpusEvaluate(args []string) error {
 		return fmt.Errorf("write private evaluation report: %w", err)
 	}
 	fmt.Fprintf(os.Stdout, "local-only retrieval evaluation report created: %s\n", outAbs)
-	fmt.Fprintf(os.Stdout, "split=%s queries=%d; retriever=SQLite Store.Search (SessionEvent + policy-enabled Artifact)\n", result.Split, result.Aggregate.QueryCount)
+	fmt.Fprintf(os.Stdout, "split=%s queries=%d; retriever=%s\n", result.Split, result.Aggregate.QueryCount, retrieverDescription)
 	fmt.Fprintln(os.Stdout, "Report contains metrics and synthetic query aliases only; no source IDs, query text, or retrieved payloads are exported.")
 	return nil
 }
