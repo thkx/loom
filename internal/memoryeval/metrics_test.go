@@ -102,7 +102,7 @@ func TestAggregateUsesMacroAverages(t *testing.T) {
 	}
 	secondQuery := Query{
 		QueryID: "q-2", WorkspaceID: "ws-a", Query: "another query",
-		RelevantEvidence: []EvidenceRef{eventRef("evt-x")}, Category:         "literal", Split: "evaluation",
+		RelevantEvidence: []EvidenceRef{eventRef("evt-x")}, Category: "literal", Split: "evaluation",
 	}
 	second, err := Evaluate(secondQuery, nil, []int{1, 3})
 	if err != nil {
