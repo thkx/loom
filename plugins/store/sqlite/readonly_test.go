@@ -42,3 +42,55 @@ func TestOpenReadOnlyDoesNotAllowWrites(t *testing.T) {
 		t.Fatal("expected write through read-only store to fail")
 	}
 }
+
+func TestReadOnlyStoreCanCreateConsistentBackupWithoutSourceWrites(t *testing.T) {
+	dir := t.TempDir()
+	sourcePath := filepath.Join(dir, "source.db")
+	writable, err := Open(sourcePath)
+	if err != nil {
+		t.Fatalf("create source database: %v", err)
+	}
+	if err := writable.JobStart("backup-readonly", "snapshot source", "workspace-a", dir); err != nil {
+		t.Fatalf("seed source database: %v", err)
+	}
+	if err := writable.Close(); err != nil {
+		t.Fatalf("close source database: %v", err)
+	}
+	before, err := os.ReadFile(sourcePath)
+	if err != nil {
+		t.Fatalf("read source before backup: %v", err)
+	}
+
+	source, err := OpenReadOnly(sourcePath)
+	if err != nil {
+		t.Fatalf("open source read-only: %v", err)
+	}
+	backupPath := filepath.Join(dir, "snapshot.db")
+	if err := source.BackupTo(context.Background(), backupPath); err != nil {
+		_ = source.Close()
+		t.Fatalf("backup from read-only source: %v", err)
+	}
+	if err := source.Close(); err != nil {
+		t.Fatalf("close read-only source: %v", err)
+	}
+	after, err := os.ReadFile(sourcePath)
+	if err != nil {
+		t.Fatalf("read source after backup: %v", err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatal("online backup from read-only source changed the main database file")
+	}
+
+	snapshot, err := OpenReadOnly(backupPath)
+	if err != nil {
+		t.Fatalf("open read-only snapshot: %v", err)
+	}
+	defer snapshot.Close()
+	var jobs int
+	if err := snapshot.DB.QueryRow("SELECT COUNT(*) FROM jobs WHERE id='backup-readonly'").Scan(&jobs); err != nil {
+		t.Fatalf("read snapshot: %v", err)
+	}
+	if jobs != 1 {
+		t.Fatalf("snapshot lost source Job: got %d", jobs)
+	}
+}
