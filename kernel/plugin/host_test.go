@@ -129,3 +129,39 @@ func TestHostCannotBootAfterShutdown(t *testing.T) {
 		t.Fatalf("plugin lifecycle calls = %v, want none", calls)
 	}
 }
+
+func TestHostRegisterAfterBootPanics(t *testing.T) {
+	var calls []string
+	host := NewHost()
+	host.Register(&lifecyclePlugin{name: "first", calls: &calls})
+	if err := host.Boot(); err != nil {
+		t.Fatalf("Boot failed: %v", err)
+	}
+
+	defer func() {
+		if recover() == nil {
+			t.Fatal("expected Register after Boot to panic")
+		}
+		if err := host.Shutdown(); err != nil {
+			t.Fatalf("Shutdown failed: %v", err)
+		}
+		want := []string{"setup:first", "teardown:first"}
+		if !reflect.DeepEqual(calls, want) {
+			t.Fatalf("lifecycle calls = %v, want %v", calls, want)
+		}
+	}()
+	host.Register(&lifecyclePlugin{name: "late", calls: &calls})
+}
+
+func TestHostRegisterAfterShutdownPanics(t *testing.T) {
+	host := NewHost()
+	if err := host.Shutdown(); err != nil {
+		t.Fatalf("Shutdown failed: %v", err)
+	}
+	defer func() {
+		if recover() == nil {
+			t.Fatal("expected Register after Shutdown to panic")
+		}
+	}()
+	host.Register(&lifecyclePlugin{name: "late", calls: new([]string)})
+}
