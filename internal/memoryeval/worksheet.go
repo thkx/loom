@@ -119,6 +119,14 @@ func ConvertWorksheet(worksheetReader, manifestReader io.Reader, output io.Write
 	}
 	seenQueries := make(map[string]struct{}, len(worksheet.Queries))
 	queries := make([]Query, 0, len(worksheet.Queries))
+	familySplits := make(map[string]string)
+	claimFamilySplit := func(family, split string) error {
+		if prior, exists := familySplits[family]; exists && prior != split {
+			return fmt.Errorf("source family appears in both %q and %q splits", prior, split)
+		}
+		familySplits[family] = split
+		return nil
+	}
 	workspaceAlias := "synthetic-workspace:" + worksheet.WorkspaceAlias
 	if workspaceAlias == manifest.WorkspaceID {
 		return fmt.Errorf("synthetic workspace identity collides with private source identity")
@@ -132,8 +140,13 @@ func ConvertWorksheet(worksheetReader, manifestReader io.Reader, output io.Write
 			return fmt.Errorf("worksheet contains duplicate query alias %q", alias)
 		}
 		seenQueries[alias] = struct{}{}
-		if _, exists := querySources[alias]; !exists {
+		queryJobID, exists := querySources[alias]
+		if !exists {
 			return fmt.Errorf("query alias %q is absent from private source manifest", alias)
+		}
+		split := strings.TrimSpace(item.Split)
+		if err := claimFamilySplit("job:"+queryJobID, split); err != nil {
+			return fmt.Errorf("query %q: %w", alias, err)
 		}
 		queryText := strings.TrimSpace(item.Query)
 		if queryText == "" {
@@ -168,6 +181,16 @@ func ConvertWorksheet(worksheetReader, manifestReader io.Reader, output io.Write
 			}
 			if candidate.Kind != source.Kind {
 				return fmt.Errorf("evidence alias %q kind mismatch: worksheet=%q manifest=%q", evidenceAlias, candidate.Kind, source.Kind)
+			}
+			family := ""
+			switch EvidenceKind(source.Kind) {
+			case EvidenceKindSessionEvent:
+				family = "job:" + source.JobID
+			case EvidenceKindArtifact:
+				family = "artifact:" + source.ArtifactID
+			}
+			if err := claimFamilySplit(family, split); err != nil {
+				return fmt.Errorf("query %q evidence %q: %w", alias, evidenceAlias, err)
 			}
 			ref := EvidenceRef{Kind: EvidenceKind(candidate.Kind), ID: evidenceAlias}
 			switch candidate.Label {
