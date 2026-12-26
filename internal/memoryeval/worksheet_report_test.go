@@ -17,7 +17,7 @@ func TestAnalyzeWorksheetAggregateReportIsDeterministicAndPrivate(t *testing.T) 
 			]},
 			{"query_alias":"q2","query_seed":"PRIVATE QUERY TWO","category":"paraphrase","split":"development","candidates":[
 				{"evidence_alias":"shared","kind":"session_event","candidate_relation":"same_workspace_other_job","excerpt":"private","label":"partially_relevant"},
-				{"evidence_alias":"ev3","kind":"artifact","candidate_relation":"same_workspace_artifact","excerpt":"private"}
+				{"evidence_alias":"ev3","kind":"artifact","candidate_relation":"same_workspace_artifact","excerpt":"private","label":"relevant"}
 			]},
 			{"query_alias":"q3","query_seed":"PRIVATE QUERY THREE","category":"literal","split":"evaluation","candidates":[
 				{"evidence_alias":"ev4","kind":"session_event","candidate_relation":"originating_job","excerpt":"private","label":"hard_negative"},
@@ -60,9 +60,9 @@ func TestAnalyzeWorksheetAggregateReportIsDeterministicAndPrivate(t *testing.T) 
 	if report.CandidatesByKind["session_event"] != 4 || report.CandidatesByKind["artifact"] != 2 {
 		t.Fatalf("unexpected source counts: %+v", report.CandidatesByKind)
 	}
-	if report.Labels["relevant"] != 2 || report.Labels["partially_relevant"] != 1 ||
+	if report.Labels["relevant"] != 3 || report.Labels["partially_relevant"] != 1 ||
 		report.Labels["hard_negative"] != 1 || report.Labels["ignore"] != 1 ||
-		report.Labels["unlabelled"] != 1 {
+		report.Labels["unlabelled"] != 0 {
 		t.Fatalf("unexpected label counts: %+v", report.Labels)
 	}
 	if report.EvidenceAliasesReused != 1 || report.RepeatedEvidenceReferences != 1 ||
