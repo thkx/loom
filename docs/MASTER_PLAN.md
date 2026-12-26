@@ -4577,7 +4577,7 @@ A review of the bounded annotation candidate protocol found that the evaluator c
 
 This is a diagnostic only. Precision/Recall/MRR semantics, retriever implementation, production ranking, and source privacy are unchanged. A high unjudged count signals that the measured precision is assessment-incomplete and that candidate coverage should be expanded before making ranking decisions.
 
-- Code head: `84bb3ca566a7d952dce29a4475cdbd22f71c852a`.
-- Exact-head Standard CI run `51948667082`: running; Go formatting/Vet/race tests, Chromium E2E, and six cross-builds pending/in progress.
-- Executor Host Runtime run `51948667067`: Linux Bubblewrap running; macOS Seatbelt skipped by workflow conditions because this change does not touch executor/runtime code.
+- Code head: `ee9757534724cc0e8af84b32db27bde139d8eb51` (formatting correction; supersedes `84bb3ca566a7d952dce29a4475cdbd22f71c852a`).
+- The first exact-head Standard CI attempts (`51948667082`, `51948672681`) caught only gofmt alignment in the newly added metric fields; Vet/race/build steps were skipped on those attempts. The formatting-only correction is now included in `ee9757534724cc0e8af84b32db27bde139d8eb51`; new exact-head Standard CI runs `51948804130` and `51948808264` are pending.
+- Executor Host Runtime runs `51948667067` and `51948672719` passed Linux Bubblewrap; macOS Seatbelt was skipped by workflow conditions because this change does not touch executor/runtime code. New exact-head Host Runtime runs `51948804097` and `51948808280` are pending/running (Linux Bubblewrap; Seatbelt is conditional).
 - No prior-head validation is reused. P7-E2 remains active pending a local human-reviewed corpus and measured baseline. E3/E4 remain not started; production ranking unchanged.
