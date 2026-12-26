@@ -551,7 +551,50 @@ The bootstrap worksheet is a candidate-discovery aid, not a pre-labelled benchma
 - Remove candidates that cannot be judged safely or confidently; do not force labels to fill the worksheet. The converter rejects duplicate candidates within one query, alias/kind mismatches, invalid labels, and queries without a fully relevant item, and emits no partial JSONL on validation failure.
 - Review query wording and labels before conversion. Keep the worksheet and `source-manifest.private.json` local and private; the manifest contains real workspace/Job/Event/Session/Artifact identifiers. The converted JSONL contains synthetic aliases, but queries and labels are still potentially sensitive and must remain outside the repository/CI unless separately sanitized and explicitly approved.
 
-A first baseline should report query count by category/split, candidate count and label distribution, and the number of shared evidence aliases across queries/splits before interpreting Recall/Precision/MRR. The converter now enforces source-family isolation across Development/Evaluation splits for query Jobs, SessionEvent owning Jobs, and Artifact identities. It does not yet produce this full annotation-quality report; query/category/split counts, candidate counts, and label distribution remain a manual preflight requirement. The bootstrap's bounded/repeated candidate construction also means the first measured set is a controlled diagnostic sample, not a statistically representative estimate of all user memory queries.
+A first baseline should report query count by category/split, candidate count and label distribution, and the number of shared evidence aliases across queries/splits before interpreting Recall/Precision/MRR. The converter enforces source-family isolation across Development/Evaluation splits for query Jobs, SessionEvent owning Jobs, and Artifact identities. `loom memory corpus-report` now performs this aggregate preflight after running the canonical converter validation; it emits only numeric counts and controlled category/kind/split/label values, never query text, excerpts, workspace IDs, or source IDs. The bootstrap's bounded/repeated candidate construction also means the first measured set is a controlled diagnostic sample, not a statistically representative estimate of all user memory queries.
+
+
+
+## Local-only execution sequence
+
+Run these commands from the Loom repository root on the machine that owns the SQLite database. Replace the paths with the exact local database, workspace, and a new private output location.
+
+```sh
+go build -o ./loom ./cmd/loom
+
+./loom memory corpus-bootstrap \
+  -db /path/to/loom.db \
+  -workdir /path/to/workspace \
+  -out /path/to/private-memory-corpus
+
+# Review annotation-worksheet.json locally:
+# - rewrite query_seed into a natural task-shaped query
+# - add category and split (development/evaluation)
+# - label candidates as relevant, partially_relevant, hard_negative, or ignore
+# Keep source-manifest.private.json private and separate.
+
+./loom memory corpus-report \
+  -worksheet /path/to/private-memory-corpus/annotation-worksheet.json \
+  -manifest /path/to/private-memory-corpus/source-manifest.private.json \
+  -out /path/to/private-memory-corpus/annotation-report.json
+
+./loom memory corpus-convert \
+  -worksheet /path/to/private-memory-corpus/annotation-worksheet.json \
+  -manifest /path/to/private-memory-corpus/source-manifest.private.json \
+  -out /path/to/private-memory-corpus/evaluation.jsonl
+
+./loom memory corpus-evaluate \
+  -db /path/to/loom.db \
+  -manifest /path/to/private-memory-corpus/source-manifest.private.json \
+  -dataset /path/to/private-memory-corpus/evaluation.jsonl \
+  -split evaluation \
+  -retriever session_event \
+  -out /path/to/private-memory-corpus/evaluation-report.json
+```
+
+The category field is a controlled enum, not free text: `literal`, `paraphrase`, `short`, `CJK`, `redaction-sensitive`, `recency-sensitive`, `stable-preference`, `superseded-corrected`, or `mixed-source`. This prevents category aggregates from becoming an accidental channel for query text or other private strings. New categories require an explicit code and documentation change.
+
+All corpus, worksheet, manifest, JSONL, and evaluation files stay local. The commands make no Provider calls and do not upload data. The first measured baseline must use `-retriever session_event`; do not select `combined` for the initial baseline. The report is a validation/diagnostic tool, not an automated relevance judge: human review supplies semantic labels.
 
 
 ## Retriever protocol metadata correction — exact-head validation in progress (2026-12-26)
