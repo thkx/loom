@@ -46,7 +46,7 @@ type memoryCorpusEvalEvidenceSource struct {
 }
 
 const (
-	maxPrivateManifestBytes = 8 << 20
+	maxPrivateManifestBytes      = 8 << 20
 	maxPrivateDatasetBytes       = 32 << 20
 	memoryCorpusRetrieverVersion = "sqlite-store-search-v1"
 )

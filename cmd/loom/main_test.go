@@ -713,7 +713,6 @@ func TestReadBoundedPrivateFileAndSHA256(t *testing.T) {
 	}
 }
 
-
 func TestMemoryCorpusEvaluateUsesPrivateSnapshotAndReportsFingerprints(t *testing.T) {
 	root := t.TempDir()
 	dbPath := filepath.Join(root, "loom.db")
