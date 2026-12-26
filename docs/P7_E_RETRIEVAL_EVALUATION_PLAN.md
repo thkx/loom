@@ -563,7 +563,7 @@ Run these commands from the Loom repository root on the machine that owns the SQ
 go build -o ./loom ./cmd/loom
 
 ./loom memory corpus-bootstrap \
-  -db /path/to/loom.db \
+  -snapshot /path/to/private-memory-corpus/source-snapshot.sqlite \
   -workdir /path/to/workspace \
   -out /path/to/private-memory-corpus
 
@@ -584,7 +584,7 @@ go build -o ./loom ./cmd/loom
   -out /path/to/private-memory-corpus/evaluation.jsonl
 
 ./loom memory corpus-evaluate \
-  -db /path/to/loom.db \
+  -snapshot /path/to/private-memory-corpus/source-snapshot.sqlite \
   -manifest /path/to/private-memory-corpus/source-manifest.private.json \
   -dataset /path/to/private-memory-corpus/evaluation.jsonl \
   -split evaluation \
@@ -634,3 +634,10 @@ Exact-head validation for PR #126 code head `b46fd7480db9b80bcc8ea5c2813e727b8a9
 This closes the current code/automation validation checkpoint for the local annotation report and evaluator test fixture. It does not close E2: no local human-reviewed dataset has been run, and no real Precision/Recall/MRR baseline or miss-category report is claimed. The first measured baseline remains SessionEvent-only; combined Artifact evaluation is opt-in. E3/E4 remain NOT STARTED, production ranking is unchanged, and P7 acceptance remains gated. PR #126 and #112 remain Draft/Open/unmerged; main unchanged.
 
 The report command supersedes the earlier preflight notes above that said query/category/split counts, candidate counts, and label distribution were manual-only. The report is still diagnostic, not a relevance judge: labels must be supplied by a human reviewer, and the report does not infer semantic relevance.
+
+
+## Bootstrap snapshot identity binding — implementation under exact-head validation (2026-12-26)
+
+The evaluator now uses the exact private SQLite snapshot that generated the annotation worksheet, rather than taking a fresh snapshot of the mutable working database at evaluation time. `corpus-bootstrap` retains `source-snapshot.sqlite` in the new private output directory, sets mode 0600, and records its SHA-256 in `source-manifest.private.json`. `corpus-evaluate` requires `-snapshot`, verifies the file digest against the manifest, and opens that exact file read-only. A mismatch fails closed before retrieval or report publication. This snapshot contains the whole selected Loom database, not only the sampled workspace; keep the directory local and private. The prior `-db` evaluator invocation is superseded.
+
+Code head `871001a7f51d92778b4dfa664bc75acab0889b5c` includes the snapshot binding and a regression test that tampers with the snapshot and verifies evaluation is rejected without producing a report. Exact-head Standard CI and Host Runtime validation are pending; no pass is claimed yet.

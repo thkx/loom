@@ -4517,3 +4517,10 @@ The correction restores `integration` and `literal-technical` as explicitly cont
 PR #112 documentation head `96125aab424f5ec3ab3601b677fc6be3cfeaa344` also passed Documentation CI [51939722041](https://github.com/thkx/loom/actions/runs/51939722041) and full PR CI [51939725220](https://github.com/thkx/loom/actions/runs/51939725220). Both PRs remain Draft/Open/unmerged; `main` is unchanged.
 
 This closes the automation gate for the category-compatibility correction only. P7-E2 remains ACTIVE: no local human-reviewed corpus or measured retrieval-quality baseline has been produced. E3/E4 remain NOT STARTED; production ranking remains unchanged; P7 acceptance and the post-P7 architecture review remain gated.
+
+
+## P7-E bootstrap/evaluation snapshot identity binding — validation pending (2026-12-26)
+
+A reproducibility review found that the previous evaluator created a new snapshot from the current mutable database, which could differ from the database snapshot used to generate annotation candidates. The P7-E flow now retains the exact bootstrap SQLite snapshot as a private `source-snapshot.sqlite`, stores its SHA-256 in the private source manifest, and requires the evaluator to verify and open that same snapshot read-only. The snapshot is mode 0600 inside the mode-0700 private corpus directory and contains the selected Loom database; it must remain local and must not be uploaded or committed. A tampered/mismatched snapshot is rejected before retrieval and report creation.
+
+Implementation head: PR #126 `871001a7f51d92778b4dfa664bc75acab0889b5c`. Exact-head Standard CI and Host Runtime validation are pending. This closes a reproducibility design gap only if the exact-head code gates pass; no human-labelled baseline exists yet. E2 remains ACTIVE; E3/E4 NOT STARTED; no ranking change, no P7 acceptance, no P8 start.
