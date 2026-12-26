@@ -4,7 +4,7 @@
 > Plan version: 1.0  
 > Last updated: 2026-12-26  
 > Repository: `thkx/loom`  
-> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `b46fd7480db9b80bcc8ea5c2813e727b8a9b2204` (PR #126; exact-head Standard CI run `51935462714` SUCCESS; Executor Host Runtime run `51935462690` SUCCESS; PR remains Draft/Open/unmerged). Latest documentation verification before this update: exact PR #112 head `8a4e37c2fdb7fdb4a234bec8d861f39b4868e01c`; this commit updates E2 evidence and its own documentation CI must be checked separately.
+> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `2146196270c18f8d1c31dc861632c959cac720b8` (PR #126; exact-head Standard CI run `51942242656` SUCCESS; Executor Host Runtime run `51942242704` SUCCESS; PR remains Draft/Open/unmerged). Latest documentation head: `docs/loom-master-plan` @ `bab7cee885416483dc0ab52263256ce84a2eeb35` (PR #112; Documentation CI run `51942266103` SUCCESS; full CI run `51942269465` SUCCESS; PR remains Draft/Open/unmerged).
 
 This document is the durable engineering roadmap for Loom. It is updated as work is verified. A checked item means its stated evidence and acceptance conditions have been met; implementation, passing CI, review, and product acceptance are tracked separately.
 
@@ -50,7 +50,7 @@ A phase is not DONE merely because its PRs are green. Each item must have eviden
 | P4 | Reliable execution core, lifecycle, observability and recovery integration | IMPLEMENTED BASELINE — bounded historical review remains |
 | P5 | Autonomous Engineering Workspace | DONE — user-accepted |
 | P6 | Dynamic Multi-Agent Collaboration | PROPOSAL ONLY — implementation not authorized; separate review and explicit authorization required |
-| P7 | Long-term Memory Governance | ACTIVE — P7-A–D closed; P7-E1 closed; E2 synthetic SQLite-to-evaluator integration implemented and validated; local labelled corpus/baseline remains external acceptance dependency |
+| P7 | Long-term Memory Governance | ACTIVE — P7-A–D and E1 closed; E2 bootstrap, annotation report, snapshot-bound evaluator, and exact-head CI/host validation implemented; local human-labelled corpus, measured baseline, and miss analysis remain acceptance dependencies |
 | P8 | Multi-user and productization | NOT STARTED — scope must be driven by demonstrated product requirements |
 
 The current delivery track above is authoritative for phase status. Older detailed P0–P7 capability notes below are retained as implementation history and evidence, not as a competing roadmap.
@@ -4530,3 +4530,12 @@ The snapshot binding also has command-level regression coverage for both sides o
 
 
 The command help/usage synopsis was corrected alongside the implementation: it now requires `-snapshot` and identifies SessionEvent-only as the default baseline, with combined retrieval explicit. Latest code head: `2146196270c18f8d1c31dc861632c959cac720b8`; exact-head validation pending.
+
+
+## P7-E2 exact-head verification refresh — 2026-12-26
+
+PR #126 code head `2146196270c18f8d1c31dc861632c959cac720b8` passed Standard CI run [51942242656](https://github.com/thkx/loom/actions/runs/51942242656) and Executor Host Runtime run [51942242704](https://github.com/thkx/loom/actions/runs/51942242704). Standard CI completed formatting, Vet, race tests, command builds, Chromium browser E2E, and all six cross-builds. Host Runtime passed real Linux Bubblewrap and macOS Seatbelt. PR #112 head `bab7cee885416483dc0ab52263256ce84a2eeb35` passed Documentation CI [51942266103](https://github.com/thkx/loom/actions/runs/51942266103) and full CI [51942269465](https://github.com/thkx/loom/actions/runs/51942269465).
+
+The bootstrap preserves the exact private database snapshot used to generate the worksheet, and the evaluator verifies its SHA-256 against the private manifest before reading it. The local bootstrap command uses `-db` for the original database; evaluation uses `-snapshot` for the generated immutable snapshot. These are distinct inputs.
+
+This closes the code/automation verification gate only. P7-E2 remains active until a local human-reviewed dataset is evaluated and aggregate-safe real Precision/Recall/MRR plus miss categories are recorded. E3/E4 remain not started; production ranking is unchanged. PR #126/#112 remain Draft/Open/unmerged; main unchanged.

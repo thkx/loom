@@ -563,7 +563,7 @@ Run these commands from the Loom repository root on the machine that owns the SQ
 go build -o ./loom ./cmd/loom
 
 ./loom memory corpus-bootstrap \
-  -snapshot /path/to/private-memory-corpus/source-snapshot.sqlite \
+  -db /path/to/loom.db \
   -workdir /path/to/workspace \
   -out /path/to/private-memory-corpus
 
@@ -636,14 +636,21 @@ This closes the current code/automation validation checkpoint for the local anno
 The report command supersedes the earlier preflight notes above that said query/category/split counts, candidate counts, and label distribution were manual-only. The report is still diagnostic, not a relevance judge: labels must be supplied by a human reviewer, and the report does not infer semantic relevance.
 
 
-## Bootstrap snapshot identity binding — implementation under exact-head validation (2026-12-26)
+## Bootstrap snapshot identity binding — exact-head validation passed (2026-12-26)
 
 The evaluator now uses the exact private SQLite snapshot that generated the annotation worksheet, rather than taking a fresh snapshot of the mutable working database at evaluation time. `corpus-bootstrap` retains `source-snapshot.sqlite` in the new private output directory, sets mode 0600, and records its SHA-256 in `source-manifest.private.json`. `corpus-evaluate` requires `-snapshot`, verifies the file digest against the manifest, and opens that exact file read-only. A mismatch fails closed before retrieval or report publication. This snapshot contains the whole selected Loom database, not only the sampled workspace; keep the directory local and private. The prior `-db` evaluator invocation is superseded.
 
-Code head `2146196270c18f8d1c31dc861632c959cac720b8` includes the snapshot binding and a regression test that tampers with the snapshot and verifies evaluation is rejected without producing a report. Exact-head Standard CI and Host Runtime validation are pending; no pass is claimed yet.
+Code head `2146196270c18f8d1c31dc861632c959cac720b8` includes the snapshot binding and a regression test that tampers with the snapshot and verifies evaluation is rejected without producing a report. Exact-head Standard CI run `51942242656` and Executor Host Runtime run `51942242704` both completed successfully. Standard CI passed formatting, Vet, race tests, command builds, Chromium browser E2E, and six cross-builds; Host Runtime passed real Linux Bubblewrap and macOS Seatbelt checks.
 
 
-Bootstrap regression coverage now also exercises the command end-to-end: it verifies the retained snapshot exists, has mode 0600, matches the manifest SHA-256, and contains the source Job in the expected workspace. This coverage is included in code head `2146196270c18f8d1c31dc861632c959cac720b8`; exact-head CI is pending.
+Bootstrap regression coverage now also exercises the command end-to-end: it verifies the retained snapshot exists, has mode 0600, matches the manifest SHA-256, and contains the source Job in the expected workspace. This coverage is included in code head `2146196270c18f8d1c31dc861632c959cac720b8`; exact-head Standard CI and Host Runtime validation passed as recorded above.
 
 
 The CLI usage text has also been updated to show the required `-snapshot` input and the SessionEvent-only default baseline; combined retrieval is described as explicit opt-in. This correction is included in code head `2146196270c18f8d1c31dc861632c959cac720b8`.
+
+
+## Snapshot-bound bootstrap and evaluator — verified command sequence (2026-12-26)
+
+The local command sequence passes the original database with `corpus-bootstrap -db`; bootstrap creates and retains `source-snapshot.sqlite` in the new private output directory. The evaluator then consumes that retained file with `corpus-evaluate -snapshot`. These are distinct inputs: the first is the source database, the second is the immutable evaluation snapshot.
+
+Exact code head `2146196270c18f8d1c31dc861632c959cac720b8` passed Standard CI run [51942242656](https://github.com/thkx/loom/actions/runs/51942242656) and Executor Host Runtime run [51942242704](https://github.com/thkx/loom/actions/runs/51942242704). Both Linux Bubblewrap and macOS Seatbelt passed. P7-E2 remains ACTIVE until a local human-reviewed dataset is run and a real retrieval baseline plus miss-category report are recorded. No production ranking change is made.
