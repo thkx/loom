@@ -798,6 +798,19 @@ func TestMemoryCorpusEvaluateUsesPrivateSnapshotAndReportsFingerprints(t *testin
 	if got := info.Mode().Perm(); got != 0o600 {
 		t.Fatalf("report permissions = %04o, want 0600", got)
 	}
+
+	if err := os.WriteFile(snapshotPath, []byte("tampered snapshot"), 0o600); err != nil {
+		t.Fatalf("tamper snapshot fixture: %v", err)
+	}
+	mismatchReport := filepath.Join(root, "mismatch-report.json")
+	if err := cmdMemoryCorpusEvaluate([]string{
+		"-snapshot", snapshotPath, "-manifest", manifestPath, "-dataset", datasetPath, "-out", mismatchReport,
+	}); err == nil || !strings.Contains(err.Error(), "fingerprint does not match") {
+		t.Fatalf("tampered source snapshot error = %v, want fingerprint mismatch", err)
+	}
+	if _, err := os.Stat(mismatchReport); !os.IsNotExist(err) {
+		t.Fatalf("mismatched snapshot unexpectedly produced a report: stat err=%v", err)
+	}
 }
 
 func TestMemoryCorpusEvalRetrieverInfo(t *testing.T) {

@@ -48,8 +48,8 @@ type MemoryCorpusSourceManifest struct {
 	Version         int                          `json:"version"`
 	WorkspaceAlias  string                       `json:"workspace_alias"`
 	WorkspaceID     string                       `json:"workspace_id"`
-	GeneratedAt     time.Time                    `json:"generated_at"`
-	DatabaseSnapshotSHA256 string                 `json:"database_snapshot_sha256"`
+	GeneratedAt            time.Time `json:"generated_at"`
+	DatabaseSnapshotSHA256 string    `json:"database_snapshot_sha256"`
 	QuerySources    []MemoryCorpusQuerySource    `json:"query_sources"`
 	EvidenceSources []MemoryCorpusEvidenceSource `json:"evidence_sources"`
 }

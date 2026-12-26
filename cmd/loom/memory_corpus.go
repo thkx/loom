@@ -51,14 +51,6 @@ func cmdMemoryCorpusBootstrap(args []string) error {
 		return fmt.Errorf("secure corpus output directory permissions: %w", err)
 	}
 	published := false
-
-	ctx := context.Background()
-	source, err := sqlite.OpenReadOnly(*dbPath)
-	if err != nil {
-		return fmt.Errorf("open selected Loom database read-only: %w", err)
-	}
-	defer source.Close()
-
 	snapshotPath := filepath.Join(absoluteOut, "source-snapshot.sqlite")
 	defer func() {
 		if !published {
@@ -71,6 +63,13 @@ func cmdMemoryCorpusBootstrap(args []string) error {
 			_ = os.Remove(absoluteOut)
 		}
 	}()
+
+	ctx := context.Background()
+	source, err := sqlite.OpenReadOnly(*dbPath)
+	if err != nil {
+		return fmt.Errorf("open selected Loom database read-only: %w", err)
+	}
+	defer source.Close()
 	if err := source.BackupTo(ctx, snapshotPath); err != nil {
 		return fmt.Errorf("create consistent local SQLite snapshot: %w", err)
 	}
