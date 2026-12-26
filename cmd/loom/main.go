@@ -218,6 +218,7 @@ loom [-env loom.env] worker [-db loom.db] [-workdir .] [-submit 127.0.0.1:8788] 
   loom [-env loom.env] memory import -db loom.db -workdir <existing-empty-target> -in loom-memory.jsonl
   loom [-env loom.env] memory prune-events -before <RFC3339> [-db loom.db] [-workdir .] [-apply]
   loom [-env loom.env] memory purge-workspace [-db loom.db] [-workdir .] [-apply]  # 默认 dry-run，-apply 永久删除可归属数据
+  loom [-env loom.env] memory corpus-prepare -db loom.db [-workdir .] -out <new-private-dir> [-max-jobs 20] [-candidates 8]  # 一步生成候选、私有快照和离线标注页
   loom [-env loom.env] memory corpus-bootstrap -db loom.db [-workdir .] -out <new-private-dir> [-max-jobs 20] [-candidates 8]  # 本地只读生成标注候选
   loom [-env loom.env] memory corpus-annotate -worksheet annotation-worksheet.json -manifest source-manifest.private.json -out annotate.html  # 本地离线浏览器标注页
   loom [-env loom.env] memory corpus-convert -worksheet annotation-worksheet.json -manifest source-manifest.private.json -out evaluation.jsonl  # 本地校验并匿名转换人工标注
@@ -947,6 +948,8 @@ func cmdMemory(args []string) {
 		err = cmdMemoryPruneEvents(args[1:])
 	case "purge-workspace":
 		err = cmdMemoryPurgeWorkspace(args[1:])
+	case "corpus-prepare":
+		err = cmdMemoryCorpusPrepare(args[1:])
 	case "corpus-bootstrap":
 		err = cmdMemoryCorpusBootstrap(args[1:])
 	case "corpus-annotate":
