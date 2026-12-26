@@ -3,6 +3,7 @@ package loop
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -25,6 +26,7 @@ import (
 	"github.com/thkx/loom/plugins/orchestrate/delegation"
 	"github.com/thkx/loom/plugins/orchestrate/intent"
 	"github.com/thkx/loom/plugins/orchestrate/planner"
+	"github.com/thkx/loom/plugins/orchestrate/worker"
 	"github.com/thkx/loom/plugins/pack/code"
 	"github.com/thkx/loom/plugins/store/sqlite"
 )
@@ -263,7 +265,15 @@ func TestRunDAGPersistsCompletedStepAndSessionLog(t *testing.T) {
 		Sess: session.NewRegistry(), EventLog: store,
 		Plan: &planner.Planner{
 			Route: "plan", Agents: []string{"coder"},
-			Call: func(context.Context, api.Request) (*api.Response, error) {
+			Call: func(ctx context.Context, _ api.Request) (*api.Response, error) {
+				jobID := api.JobIDFrom(ctx)
+				if jobID == "" {
+					t.Error("Planner call did not receive its durable Job ID")
+				} else if agent, err := store.JobAgent(jobID); err != nil {
+					t.Errorf("read Planner Job Agent before first model call: %v", err)
+				} else if agent != "planner" {
+					t.Errorf("Planner Job Agent before first model call = %q, want planner", agent)
+				}
 				return &api.Response{Content: "[{\"id\":\"inspect\",\"agent\":\"coder\",\"input\":\"Inspect the acceptance workspace.\",\"depends_on\":[]}]"}, nil
 			},
 		},
@@ -283,6 +293,11 @@ func TestRunDAGPersistsCompletedStepAndSessionLog(t *testing.T) {
 	}
 	if status != "done" {
 		t.Fatalf("expected persisted DAG job status done, got %q", status)
+	}
+	if agent, err := store.JobAgent(jobID); err != nil {
+		t.Fatalf("read persisted DAG Planner identity: %v", err)
+	} else if agent != "planner" {
+		t.Fatalf("persisted DAG Job Agent = %q, want planner", agent)
 	}
 
 	steps, err := store.LoadSteps(jobID)
@@ -551,6 +566,9 @@ func TestRunTaskCompletesParentDelegationChildAndIntegrationLoop(t *testing.T) {
 		Host: host, Router: llm, Store: store, EventLog: store, JobLock: jobLock,
 		Gate: perm.NewGate(perm.PersonalIdentity()), Sess: session.NewRegistry(),
 		MaxConcurrentChildren: 2,
+		BuildChildTools: func(context.Context, string, string, string) (map[string]*api.Tool, error) {
+			return map[string]*api.Tool{}, nil
+		},
 		Classify: &intent.Classifier{Rules: []intent.Rule{{
 			Keywords: []string{"complex"}, Tier: intent.Tier3Dynamic,
 		}}},
@@ -640,5 +658,476 @@ func TestRunTaskCompletesParentDelegationChildAndIntegrationLoop(t *testing.T) {
 		if gotTraceID != expectedTraceID || gotTraceID != reopenedParentTraceID {
 			t.Fatalf("child Job %s TraceID after reopen=%q, want %q", childJobID, gotTraceID, reopenedParentTraceID)
 		}
+	}
+}
+
+// TestQueueWorkerRunsReservedJobThroughAppAndPersistsModelResult exercises the
+// production queue boundary end to end: SQLite reservation -> Worker lease and
+// atomic claim -> App reserved execution -> deterministic model -> durable result.
+func TestQueueWorkerRunsReservedJobThroughAppAndPersistsModelResult(t *testing.T) {
+	root := t.TempDir()
+	var mu sync.Mutex
+	modelCalls := 0
+	llm := router.New()
+	if err := llm.Apply(router.Config{
+		Providers: map[string]router.ChatFunc{
+			"queue-acceptance": func(_ context.Context, _, model string, _ api.Request) (*api.Response, error) {
+				mu.Lock()
+				modelCalls++
+				mu.Unlock()
+				return &api.Response{Content: "Queue worker acceptance completed", Model: model}, nil
+			},
+		},
+		Keys: map[string][]keypool.KeyEntry{
+			"queue-acceptance": {{ID: "queue-key", Value: "queue-test-key"}},
+		},
+		Models: map[string]router.ModelSpec{
+			"default": {Provider: "queue-acceptance", Name: "queue-acceptance-model"},
+		},
+		Prices: map[string]router.Price{"default": {}},
+		Routes: map[string][]string{"default": {"default"}, "auto": {"default"}},
+	}); err != nil {
+		t.Fatalf("configure deterministic model router: %v", err)
+	}
+
+	store, err := sqlite.Open(filepath.Join(t.TempDir(), "queue-worker-acceptance.db"))
+	if err != nil {
+		t.Fatalf("open SQLite store: %v", err)
+	}
+	defer store.Close()
+
+	host := plugin.NewHost()
+	host.Register(&code.Pack{Exec: local.New(root), Root: root})
+	if err := host.Boot(); err != nil {
+		t.Fatalf("boot plugin host: %v", err)
+	}
+	defer host.Shutdown()
+
+	app := &App{
+		WorkspaceID: "queue-workspace", WorkspacePath: root,
+		Host: host, Router: llm, Store: store,
+		Gate: perm.NewGate(perm.PersonalIdentity()),
+		Sess: session.NewRegistry(), EventLog: store,
+	}
+	const jobID = "queue-worker-app-acceptance"
+	const task = "Return the deterministic queue acceptance result."
+	if err := store.ReserveJobWithAgent(jobID, task, "coder", app.WorkspaceID, root); err != nil {
+		t.Fatalf("durably reserve Job: %v", err)
+	}
+
+	jobLock := coord.NewInProcessLock()
+	w := &worker.Worker{
+		Store: store, JobLock: jobLock, WorkspaceID: app.WorkspaceID,
+		Concurrency: 1, BatchSize: 1, PollInterval: 5 * time.Millisecond,
+		JobTimeout: 5 * time.Second,
+		RunJob: func(ctx context.Context, job sqlite.QueuedJob, lease *coord.JobLease) error {
+			if job.ID != jobID || job.AgentName != "coder" || job.Task != task {
+				return fmt.Errorf("worker received unexpected queued Job: %+v", job)
+			}
+			_, runErr := app.RunReservedTaskWithLease(ctx, job.ID, job.AgentName, job.Task, lease)
+			return runErr
+		},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	workerDone := make(chan error, 1)
+	go func() { workerDone <- w.Run(ctx) }()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		status, _, _, resultErr := store.JobResult(jobID)
+		if resultErr != nil {
+			t.Fatalf("read persisted Job result: %v", resultErr)
+		}
+		if status == "done" {
+			break
+		}
+		if status == "failed" || status == "cancelled" {
+			_, _, failure, _ := store.JobResult(jobID)
+			t.Fatalf("queued Job reached unexpected terminal status %q: %s", status, failure)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	status, result, failure, err := store.JobResult(jobID)
+	if err != nil {
+		t.Fatalf("read final Job result: %v", err)
+	}
+	if status != "done" {
+		t.Fatalf("queued Job status = %q after worker execution, want done", status)
+	}
+	if !strings.Contains(string(result), "Queue worker acceptance completed") {
+		t.Fatalf("durable Job result = %s, want deterministic model output", result)
+	}
+	if failure != "" {
+		t.Fatalf("successful Job retained failure: %q", failure)
+	}
+	mu.Lock()
+	calls := modelCalls
+	mu.Unlock()
+	if calls != 1 {
+		t.Fatalf("deterministic model calls = %d, want exactly one", calls)
+	}
+
+	events, err := store.LoadEvents(jobID)
+	if err != nil {
+		t.Fatalf("load persisted Job session events: %v", err)
+	}
+	var sawUserInput, sawModelCall bool
+	for _, event := range events {
+		switch event.Kind {
+		case "user_input":
+			sawUserInput = true
+		case "model_call":
+			sawModelCall = true
+		}
+	}
+	if !sawUserInput || !sawModelCall {
+		t.Fatalf("persisted session history incomplete: user_input=%v model_call=%v", sawUserInput, sawModelCall)
+	}
+
+	cancel()
+	select {
+	case runErr := <-workerDone:
+		if !errors.Is(runErr, context.Canceled) {
+			t.Fatalf("Worker.Run error = %v, want context.Canceled after clean shutdown", runErr)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Worker did not stop after queue acceptance completed")
+	}
+}
+
+// TestRunTaskUsesOpenAICompatibleProviderForMultiAgentDelegation exercises the
+// complete parent/child path through the actual OpenAI-compatible HTTP adapter.
+// The local server is scripted rather than a live model, so this is a wire and
+// runtime integration gate, not a substitute for external-provider acceptance.
+func TestRunTaskUsesOpenAICompatibleProviderForMultiAgentDelegation(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "multi-agent-openai-acceptance.db")
+	store, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open SQLite store: %v", err)
+	}
+	defer store.Close()
+	jobLock, err := coord.NewFileLock(dbPath)
+	if err != nil {
+		t.Fatalf("create process-shared Job lock: %v", err)
+	}
+
+	host := plugin.NewHost()
+	for _, def := range []api.AgentDef{
+		{Name: "parent", Route: "parent", System: "You are the main Agent.", MaxSteps: 4},
+		{Name: "worker", Route: "child", System: "You are a focused child Agent.", MaxSteps: 2},
+	} {
+		if err := host.Slots.Provide(api.SlotAgentDef, def.Name, def); err != nil {
+			t.Fatalf("register AgentDef %q: %v", def.Name, err)
+		}
+	}
+
+	planJSON, err := json.Marshal(struct {
+		Plan delegation.Plan `json:"plan"`
+	}{Plan: delegation.Plan{
+		Version: delegation.ContractVersion,
+		Tasks: []delegation.Task{
+			{ID: "research-a", Agent: "worker", Objective: "Find key facts A."},
+			{ID: "research-b", Agent: "worker", Objective: "Find key facts B."},
+		},
+	}})
+	if err != nil {
+		t.Fatalf("marshal delegation plan: %v", err)
+	}
+
+	var mu sync.Mutex
+	parentCalls, childCalls := 0, 0
+	var parentResumeMessages []api.Message
+	var handlerErr string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/chat/completions" {
+			http.Error(w, "unexpected endpoint", http.StatusNotFound)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer multi-agent-acceptance-key" {
+			http.Error(w, "missing bearer token", http.StatusUnauthorized)
+			return
+		}
+		var req struct {
+			Model    string
+			Messages []api.Message
+			Tools    []api.ToolDef
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "invalid request JSON", http.StatusBadRequest)
+			return
+		}
+
+		var message api.Message
+		finishReason := "stop"
+		mu.Lock()
+		switch req.Model {
+		case "parent-model":
+			parentCalls++
+			switch parentCalls {
+			case 1:
+				hasDelegate := false
+				for _, tool := range req.Tools {
+					if tool.Function.Name == "delegate_tasks" {
+						hasDelegate = true
+					}
+				}
+				if !hasDelegate {
+					handlerErr = "parent request did not expose delegate_tasks"
+					mu.Unlock()
+					http.Error(w, handlerErr, http.StatusBadRequest)
+					return
+				}
+				var call api.ToolCall
+				call.ID = "openai-delegate-call"
+				call.Type = "function"
+				call.Function.Name = "delegate_tasks"
+				call.Function.Arguments = string(planJSON)
+				message = api.Message{Role: "assistant", ToolCalls: []api.ToolCall{call}}
+				finishReason = "tool_calls"
+			case 2:
+				parentResumeMessages = append([]api.Message(nil), req.Messages...)
+				message = api.Message{Role: "assistant", Content: "Integrated result accepted by the parent."}
+			default:
+				handlerErr = fmt.Sprintf("unexpected parent request %d", parentCalls)
+				mu.Unlock()
+				http.Error(w, handlerErr, http.StatusBadRequest)
+				return
+			}
+		case "child-model":
+			childCalls++
+			for _, tool := range req.Tools {
+				if tool.Function.Name == "delegate_tasks" {
+					handlerErr = "child request inherited parent-only delegation capability"
+					mu.Unlock()
+					http.Error(w, handlerErr, http.StatusBadRequest)
+					return
+				}
+			}
+			objective := ""
+			for i := len(req.Messages) - 1; i >= 0; i-- {
+				if req.Messages[i].Role == "user" {
+					objective = req.Messages[i].Content
+					break
+				}
+			}
+			switch {
+			case strings.Contains(objective, "Find key facts A."):
+				message = api.Message{Role: "assistant", Content: "child evidence summary A"}
+			case strings.Contains(objective, "Find key facts B."):
+				message = api.Message{Role: "assistant", Content: "child evidence summary B"}
+			default:
+				handlerErr = "child request did not contain a recognized objective"
+				mu.Unlock()
+				http.Error(w, handlerErr, http.StatusBadRequest)
+				return
+			}
+		default:
+			handlerErr = "unexpected model: " + req.Model
+			mu.Unlock()
+			http.Error(w, handlerErr, http.StatusBadRequest)
+			return
+		}
+		mu.Unlock()
+
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []any{map[string]any{
+				"message": message, "finish_reason": finishReason,
+			}},
+			"usage": map[string]int{"prompt_tokens": 10, "completion_tokens": 6},
+		})
+	}))
+	defer server.Close()
+
+	provider := openai.New(server.URL)
+	provider.Client = server.Client()
+	llm := router.New()
+	if err := llm.Apply(router.Config{
+		Providers: map[string]router.ChatFunc{"acceptance": provider.Chat},
+		Keys: map[string][]keypool.KeyEntry{
+			"acceptance": {{ID: "multi-agent-acceptance-key", Value: "multi-agent-acceptance-key"}},
+		},
+		Models: map[string]router.ModelSpec{
+			"parent-model": {Provider: "acceptance", Name: "parent-model"},
+			"child-model":  {Provider: "acceptance", Name: "child-model"},
+		},
+		Prices: map[string]router.Price{"parent-model": {}, "child-model": {}},
+		Routes: map[string][]string{
+			"default": {"parent-model"},
+			"parent":  {"parent-model"},
+			"child":   {"child-model"},
+		},
+	}); err != nil {
+		t.Fatalf("configure OpenAI-compatible router: %v", err)
+	}
+
+	app := &App{
+		WorkspaceID:   "workspace-multi-agent-acceptance",
+		WorkspacePath: t.TempDir(),
+		Host:          host, Router: llm, Store: store, EventLog: store, JobLock: jobLock,
+		Gate: perm.NewGate(perm.PersonalIdentity()), Sess: session.NewRegistry(),
+		MaxConcurrentChildren: 2,
+		BuildChildTools: func(context.Context, string, string, string) (map[string]*api.Tool, error) {
+			return map[string]*api.Tool{}, nil
+		},
+		Classify: &intent.Classifier{Rules: []intent.Rule{{
+			Keywords: []string{"complex"}, Tier: intent.Tier3Dynamic,
+		}}},
+	}
+	got, err := app.RunTask(context.Background(), "parent", "complex research and integrate")
+	if err != nil {
+		t.Fatalf("RunTask: %v", err)
+	}
+	if got != "Integrated result accepted by the parent." {
+		t.Fatalf("unexpected parent result: %q", got)
+	}
+
+	mu.Lock()
+	gotParentCalls, gotChildCalls, gotHandlerErr := parentCalls, childCalls, handlerErr
+	mu.Unlock()
+	if gotHandlerErr != "" {
+		t.Fatalf("OpenAI-compatible server observed invalid interaction: %s", gotHandlerErr)
+	}
+	if gotParentCalls != 2 || gotChildCalls != 2 {
+		t.Fatalf("HTTP model calls parent=%d child=%d, want 2 and 2; parent transcript=%+v", gotParentCalls, gotChildCalls, parentResumeMessages)
+	}
+	var reports []delegation.Report
+	for _, message := range parentResumeMessages {
+		if message.Role != "tool" {
+			continue
+		}
+		var decoded []delegation.Report
+		if err := json.Unmarshal([]byte(message.Content), &decoded); err != nil {
+			t.Fatalf("decode parent delegation tool result %q: %v", message.Content, err)
+		}
+		reports = append(reports, decoded...)
+	}
+	if len(reports) != 2 {
+		t.Fatalf("parent received %d delegation reports, want 2; messages=%+v", len(reports), parentResumeMessages)
+	}
+	for _, report := range reports {
+		if report.Status != delegation.ReportCompleted || report.Summary == "" {
+			t.Fatalf("parent received incomplete child report: %+v", report)
+		}
+	}
+
+	var parentJobID, parentStatus string
+	if err := store.DB.QueryRow("SELECT id, status FROM jobs WHERE task=?",
+		"complex research and integrate").Scan(&parentJobID, &parentStatus); err != nil {
+		t.Fatalf("load parent Job: %v", err)
+	}
+	if parentStatus != "done" {
+		t.Fatalf("parent Job status=%q, want done", parentStatus)
+	}
+	executions, err := store.ListDelegationExecutions(parentJobID, "openai-delegate-call")
+	if err != nil {
+		t.Fatalf("load durable child reports: %v", err)
+	}
+	if len(executions) != 2 {
+		t.Fatalf("got %d child executions, want 2: %+v", len(executions), executions)
+	}
+	for _, execution := range executions {
+		if execution.Report == nil || execution.Report.Status != delegation.ReportCompleted {
+			t.Fatalf("child %s has no completed durable report: %+v", execution.Task.ID, execution.Report)
+		}
+	}
+}
+
+func TestBuildAgentAllowsJobScopedReplacementOnlyWithoutChangingToolPolicy(t *testing.T) {
+	root := t.TempDir()
+	globalPack := &code.Pack{Exec: local.New(root), Root: root}
+	host := plugin.NewHost()
+	host.Register(globalPack)
+	if err := host.Boot(); err != nil {
+		t.Fatalf("boot plugin host: %v", err)
+	}
+	defer host.Shutdown()
+
+	store, err := sqlite.Open(filepath.Join(t.TempDir(), "job-scoped-tools.db"))
+	if err != nil {
+		t.Fatalf("open SQLite store: %v", err)
+	}
+	defer store.Close()
+
+	app := &App{
+		Host: host, Router: router.New(), Store: store, EventLog: store,
+		Gate: perm.NewGate(perm.PersonalIdentity()),
+	}
+	jobRoot := t.TempDir()
+	jobPack := &code.Pack{Exec: local.New(jobRoot), Root: jobRoot}
+	var jobReadFile *api.Tool
+	for _, tool := range jobPack.Tools() {
+		if tool.Name == "read_file" {
+			jobReadFile = tool
+			break
+		}
+	}
+	if jobReadFile == nil {
+		t.Fatal("job-scoped Code pack did not produce read_file")
+	}
+
+	agent, err := app.buildAgentWithExtraTools("coder", "job-scoped-tools", map[string]*api.Tool{
+		"read_file": jobReadFile,
+	})
+	if err != nil {
+		t.Fatalf("build Agent with policy-preserving job-scoped replacement: %v", err)
+	}
+	if agent.Tools["read_file"] != jobReadFile {
+		t.Fatal("Agent did not receive the Job-scoped read_file implementation")
+	}
+
+	unsafeDescription := *jobReadFile
+	unsafeDescription.Description = "A different model-facing tool contract"
+	if _, err := app.buildAgentWithExtraTools("coder", "job-scoped-tools-description", map[string]*api.Tool{
+		"read_file": &unsafeDescription,
+	}); err == nil {
+		t.Fatal("build Agent accepted a replacement that changed the tool description")
+	}
+
+	// Invocation-only additions must not mutate the shared AgentDef slice stored
+	// in the plugin registry, even when its backing array has spare capacity.
+	rawDef, ok := host.Slots.Get(api.SlotAgentDef, "coder")
+	if !ok {
+		t.Fatal("coder AgentDef is not registered")
+	}
+	registeredDef := rawDef.(api.AgentDef)
+	backing := make([]string, len(registeredDef.Tools), len(registeredDef.Tools)+2)
+	copy(backing, registeredDef.Tools)
+	registeredDef.Tools = backing
+	if err := host.Slots.Provide(api.SlotAgentDef, "coder-slice-isolation", registeredDef); err != nil {
+		t.Fatalf("register AgentDef slice-isolation fixture: %v", err)
+	}
+	invocationTool := &api.Tool{Name: "invocation_only", Schema: `{"type":"object"}`}
+	if _, err := app.buildAgentWithExtraTools("coder-slice-isolation", "job-scoped-tools-extra", map[string]*api.Tool{
+		"invocation_only": invocationTool,
+	}); err != nil {
+		t.Fatalf("build Agent with invocation-only tool: %v", err)
+	}
+	storedRaw, ok := host.Slots.Get(api.SlotAgentDef, "coder-slice-isolation")
+	if !ok {
+		t.Fatal("slice-isolation AgentDef disappeared")
+	}
+	storedTools := storedRaw.(api.AgentDef).Tools
+	if len(storedTools) != len(backing) || storedTools[:cap(storedTools)][len(storedTools)] != "" {
+		t.Fatalf("invocation-only tool mutated shared AgentDef backing array: len=%d cap=%d values=%q", len(storedTools), cap(storedTools), storedTools[:cap(storedTools)])
+	}
+
+	unsafeReplacement := *jobReadFile
+	unsafeReplacement.ReadOnly = false
+	if _, err := app.buildAgentWithExtraTools("coder", "job-scoped-tools-unsafe", map[string]*api.Tool{
+		"read_file": &unsafeReplacement,
+	}); err == nil {
+		t.Fatal("build Agent accepted a replacement that changed ReadOnly policy")
+	}
+
+	unallowlisted := &api.Tool{Name: "private_tool", Schema: `{"type":"object"}`}
+	if err := host.Slots.Provide(api.SlotTool, "private_tool", unallowlisted); err != nil {
+		t.Fatalf("register non-allowlisted global tool: %v", err)
+	}
+	if _, err := app.buildAgentWithExtraTools("coder", "job-scoped-tools-unallowlisted", map[string]*api.Tool{
+		"private_tool": unallowlisted,
+	}); err == nil {
+		t.Fatal("build Agent accepted a global tool not allowlisted by coder")
 	}
 }

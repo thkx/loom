@@ -2,10 +2,13 @@ package memory
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/thkx/loom/kernel/api"
+	"github.com/thkx/loom/kernel/eventlog"
 	"github.com/thkx/loom/kernel/security"
 )
 
@@ -46,8 +49,10 @@ type memoryTrace struct {
 	Truncated     bool `json:"truncated"`
 }
 
-// buildResponse expands each raw hit with at most one event on either side.
-// The raw source remains unchanged; truncation applies only to this tool response.
+// buildResponse expands each redacted retrieval hit with at most one adjacent event
+// on either side. Hit payloads are search projections; adjacent SessionEvents are loaded
+// from the authoritative log and redacted before inclusion. Truncation affects only this
+// tool response and never mutates either source.
 func (p *Pack) buildResponse(ctx context.Context, query string, hits []api.MemoryHit) (memoryResponse, error) {
 	response := memoryResponse{
 		Query: query, WorkspaceID: p.WorkspaceID, Scope: "workspace",
@@ -56,16 +61,56 @@ func (p *Pack) buildResponse(ctx context.Context, query string, hits []api.Memor
 		Trace:    memoryTrace{MatchedHits: len(hits)},
 	}
 	unique := make([]api.MemoryHit, 0, len(hits))
-	hitIDs := make(map[string]struct{}, len(hits))
+	hitKeys := make(map[string]struct{}, len(hits))
+	sessionEventHitIDs := make(map[string]struct{}, len(hits))
 	for _, hit := range hits {
-		if hit.EventID == "" {
+		kind := hit.EvidenceKind
+		if kind == "" {
+			// Empty kind is accepted only for pre-typed SessionEvent records.
+			kind = api.MemoryEvidenceSessionEvent
+		}
+		switch kind {
+		case api.MemoryEvidenceSessionEvent:
+			if hit.SourceID != "" && hit.EventID != "" && hit.SourceID != hit.EventID {
+				return memoryResponse{}, fmt.Errorf("session event source identity %q does not match event ID %q",
+					hit.SourceID, hit.EventID)
+			}
+		case api.MemoryEvidenceArtifact:
+			if hit.Artifact == nil || strings.TrimSpace(hit.Artifact.WorkspaceID) == "" ||
+				strings.TrimSpace(hit.Artifact.RefID) == "" {
+				return memoryResponse{}, fmt.Errorf("artifact memory hit is missing authoritative provenance")
+			}
+			if hit.Artifact.WorkspaceID != p.WorkspaceID {
+				return memoryResponse{}, fmt.Errorf("artifact memory hit belongs to workspace %q, not requested workspace %q",
+					hit.Artifact.WorkspaceID, p.WorkspaceID)
+			}
+			wantSourceID := "artifact:" + hit.Artifact.WorkspaceID + ":" + hit.Artifact.RefID
+			if hit.SourceID != wantSourceID {
+				return memoryResponse{}, fmt.Errorf("artifact memory hit source identity %q does not match provenance %q",
+					hit.SourceID, wantSourceID)
+			}
+		default:
+			return memoryResponse{}, fmt.Errorf("unsupported memory evidence kind %q", kind)
+		}
+		sourceID := hit.SourceID
+		if sourceID == "" {
+			sourceID = hit.EventID
+		}
+		if sourceID == "" {
 			unique = append(unique, hit)
 			continue
 		}
-		if _, exists := hitIDs[hit.EventID]; exists {
+		// Event IDs and Artifact ref IDs belong to separate identity spaces.
+		// Keep the evidence kind in the deduplication key so equal strings from
+		// different sources cannot silently suppress one another.
+		key := string(kind) + ":" + sourceID
+		if _, exists := hitKeys[key]; exists {
 			continue
 		}
-		hitIDs[hit.EventID] = struct{}{}
+		hitKeys[key] = struct{}{}
+		if kind == api.MemoryEvidenceSessionEvent {
+			sessionEventHitIDs[sourceID] = struct{}{}
+		}
 		unique = append(unique, hit)
 	}
 
@@ -83,7 +128,13 @@ func (p *Pack) buildResponse(ctx context.Context, query string, hits []api.Memor
 			response.Trace.Truncated = true
 		}
 
-		if p.Log != nil && budget > 0 && hit.SessionID != "" {
+		// Only SessionEvent evidence has adjacent session context. Artifact evidence
+		// remains a distinct source and must never be expanded as a synthetic event.
+		isSessionEvent := hit.EvidenceKind == "" || hit.EvidenceKind == api.MemoryEvidenceSessionEvent
+		if isSessionEvent && p.Log != nil && budget > 0 && hit.SessionID != "" {
+			if strings.TrimSpace(hit.JobID) == "" || eventlog.JobIDFromSessionID(hit.SessionID) != hit.JobID {
+				return memoryResponse{}, fmt.Errorf("session event %q has inconsistent job/session ownership", hit.EventID)
+			}
 			events, ok := sessionEvents[hit.SessionID]
 			if !ok {
 				var err error
@@ -94,10 +145,13 @@ func (p *Pack) buildResponse(ctx context.Context, query string, hits []api.Memor
 				sessionEvents[hit.SessionID] = events
 			}
 			for _, event := range events {
+				if event.SessionID != hit.SessionID || eventlog.JobIDFromSessionID(event.SessionID) != hit.JobID {
+					return memoryResponse{}, fmt.Errorf("loaded session event %q does not belong to requested job/session", event.ID)
+				}
 				if event.Seq < hit.Seq-1 || event.Seq > hit.Seq+1 || event.Seq == hit.Seq {
 					continue
 				}
-				if _, isHit := hitIDs[event.ID]; isHit {
+				if _, isHit := sessionEventHitIDs[event.ID]; isHit {
 					continue
 				}
 				if _, seen := contextSeen[event.ID]; seen {

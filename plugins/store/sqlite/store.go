@@ -9,10 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
 
+	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/plugins/facts"
 	"github.com/thkx/loom/plugins/orchestrate/dag"
 	_ "modernc.org/sqlite"
@@ -30,9 +32,45 @@ CREATE INDEX IF NOT EXISTS idx_jobs_created ON jobs(created_at DESC);
 CREATE TABLE IF NOT EXISTS usage (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, day TEXT NOT NULL,
   job TEXT, agent TEXT, route TEXT, model TEXT,
-  tok_in INTEGER, tok_out INTEGER, cost REAL, estimated INTEGER
+  tok_in INTEGER, tok_out INTEGER, cost REAL, cost_known INTEGER NOT NULL DEFAULT 0, estimated INTEGER,
+  call_id TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_usage_day ON usage(day);
+CREATE INDEX IF NOT EXISTS idx_usage_job ON usage(job);
+
+-- token_budget_accounts and token_budget_reservations are the durable accounting
+-- authority for hard token ceilings. Unknown outcomes retain their reservation.
+CREATE TABLE IF NOT EXISTS token_budget_accounts (
+  name TEXT PRIMARY KEY,
+  limit_tokens INTEGER NOT NULL CHECK (limit_tokens > 0),
+  spent_tokens INTEGER NOT NULL DEFAULT 0 CHECK (spent_tokens >= 0),
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS token_budget_reservations (
+  id TEXT PRIMARY KEY,
+  account TEXT NOT NULL,
+  reserved_tokens INTEGER NOT NULL CHECK (reserved_tokens > 0),
+  actual_tokens INTEGER,
+  status TEXT NOT NULL CHECK (status IN ('reserved', 'settled', 'unknown', 'released')),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  FOREIGN KEY (account) REFERENCES token_budget_accounts(name)
+);
+CREATE INDEX IF NOT EXISTS idx_token_budget_reservations_account
+  ON token_budget_reservations(account, status);
+
+-- Local operator audit trail for explicit Token Budget administration.
+CREATE TABLE IF NOT EXISTS token_budget_audit (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts INTEGER NOT NULL,
+  actor TEXT NOT NULL,
+  action TEXT NOT NULL,
+  account TEXT NOT NULL,
+  subject TEXT NOT NULL DEFAULT '',
+  details TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_token_budget_audit_account_ts
+  ON token_budget_audit(account, ts DESC, id DESC);
 
 CREATE TABLE IF NOT EXISTS facts (
   job TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, source TEXT, agent TEXT,
@@ -60,7 +98,7 @@ CREATE TABLE IF NOT EXISTS session_events (
 CREATE INDEX IF NOT EXISTS idx_session_events_session ON session_events(session_id, seq);
 
 -- steps：DAG 执行的步骤级状态，用于 resume（文档第 11.2 节、第 5.2 节）。
--- depends_on 以逗号分隔存成文本，骨架版本不需要专门的关系表。
+-- 新写入的 depends_on 使用带格式标记的 JSON 数组；旧数据库的 CSV 行按 legacy_csv 继续读取。
 CREATE TABLE IF NOT EXISTS steps (
   job TEXT NOT NULL, id TEXT NOT NULL, agent TEXT, input TEXT NOT NULL DEFAULT '', status TEXT NOT NULL,
   output TEXT, error TEXT, depends_on TEXT,
@@ -99,6 +137,36 @@ CREATE TABLE IF NOT EXISTS delegation_tasks (
 );
 CREATE INDEX IF NOT EXISTS idx_delegation_tasks_parent
   ON delegation_tasks(parent_job, created_at, ordinal);
+CREATE TABLE IF NOT EXISTS delegation_reviews (
+  id TEXT PRIMARY KEY,
+  parent_job TEXT NOT NULL, tool_call_id TEXT NOT NULL, task_id TEXT NOT NULL,
+  child_job TEXT NOT NULL, artifact_ref TEXT NOT NULL, artifact_sha256 TEXT NOT NULL,
+  verification_id TEXT NOT NULL DEFAULT '', artifact_set_sha256 TEXT NOT NULL DEFAULT '',
+  criterion TEXT NOT NULL, outcome TEXT NOT NULL
+    CHECK (outcome IN ('accepted', 'rejected', 'needs_work')),
+  evidence TEXT NOT NULL, created_at INTEGER NOT NULL,
+  FOREIGN KEY (parent_job, tool_call_id, task_id)
+    REFERENCES delegation_tasks(parent_job, tool_call_id, task_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_delegation_reviews_task
+  ON delegation_reviews(parent_job, tool_call_id, task_id, created_at);
+
+CREATE TABLE IF NOT EXISTS delegation_verifications (
+  id TEXT PRIMARY KEY,
+  parent_job TEXT NOT NULL, tool_call_id TEXT NOT NULL, task_id TEXT NOT NULL,
+  child_job TEXT NOT NULL, artifact_ref TEXT NOT NULL, artifact_sha256 TEXT NOT NULL,
+  criterion TEXT NOT NULL, command TEXT NOT NULL, args_json TEXT NOT NULL,
+  executor TEXT NOT NULL, isolated INTEGER NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('running', 'unknown', 'passed', 'failed', 'error')),
+  exit_code INTEGER NOT NULL, stdout TEXT NOT NULL, stderr TEXT NOT NULL,
+  stdout_sha256 TEXT NOT NULL, stderr_sha256 TEXT NOT NULL,
+  stdout_truncated INTEGER NOT NULL, stderr_truncated INTEGER NOT NULL,
+  error TEXT NOT NULL, started_at INTEGER NOT NULL, finished_at INTEGER NOT NULL,
+  FOREIGN KEY (parent_job, tool_call_id, task_id)
+    REFERENCES delegation_tasks(parent_job, tool_call_id, task_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_delegation_verifications_task
+  ON delegation_verifications(parent_job, tool_call_id, task_id, started_at);
 
 -- policy_state：任意插件要跨进程重启保留的学习状态（比如 LinUCB 的岭回归参数），
 -- 按名字存一份 JSON。version 变了说明状态的含义或维度变了，旧状态要当作不兼容丢弃
@@ -117,6 +185,7 @@ CREATE TABLE IF NOT EXISTS decisions (
   quality REAL, cost REAL, reward REAL
 );
 CREATE INDEX IF NOT EXISTS idx_dec_route_ts ON decisions(route, ts);
+CREATE INDEX IF NOT EXISTS idx_decisions_job ON decisions(job);
 
 -- users：team profile 的 basic 认证用户表。password_hash 使用标准库 crypto/pbkdf2
 -- 提供的 PBKDF2-HMAC-SHA256，哈希字段带算法前缀，salt/iterations 单独存储。
@@ -131,7 +200,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_users_name ON users(name);
 type Store struct{ DB *sql.DB }
 
 func Open(path string) (*Store, error) {
-	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"
+	dsnPath := path
+	if path != ":memory:" && !strings.HasPrefix(path, "file:") {
+		dsnPath = sqliteFileURI(path)
+	}
+	dsn := dsnPath + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(ON)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -141,6 +214,14 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	if err := ensureDelegationVerificationRunningStatus(db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := ensureDelegationVerificationReconciliationSchema(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("upgrade delegation verification reconciliation schema: %w", err)
+	}
 	if err := ensureStepInputColumn(db); err != nil {
 		db.Close()
 		return nil, err
@@ -149,9 +230,29 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	if err := ensureColumn(db, "steps", "depends_on_format", "TEXT NOT NULL DEFAULT 'legacy_csv'"); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("upgrade step dependency format: %w", err)
+	}
+	if err := ensureColumn(db, "jobs", "execution_mode", "TEXT NOT NULL DEFAULT 'live' CHECK (execution_mode IN ('live', 'archive'))"); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("upgrade job execution mode: %w", err)
+	}
 	if err := ensureJobWorkspaceColumns(db); err != nil {
 		db.Close()
 		return nil, err
+	}
+	if err := ensureColumn(db, "usage", "cost_known", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("upgrade usage cost-known status: %w", err)
+	}
+	if err := ensureColumn(db, "usage", "call_id", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("upgrade usage call identity: %w", err)
+	}
+	if _, err := db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_usage_call_id ON usage(call_id) WHERE call_id <> ''`); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("upgrade usage call identity index: %w", err)
 	}
 	if err := ensureColumn(db, "jobs", "agent", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		db.Close()
@@ -174,6 +275,30 @@ func Open(path string) (*Store, error) {
 	if err := ensureSessionEventFTS(db); err != nil {
 		db.Close()
 		return nil, err
+	}
+	if err := ensureArtifactSchema(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("upgrade artifact schema: %w", err)
+	}
+	if err := ensureDerivedMemorySchema(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("upgrade derived memory schema: %w", err)
+	}
+	if err := ensureChildArtifactAcceptanceSchema(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("upgrade Child artifact acceptance schema: %w", err)
+	}
+	if err := ensureDelegationVerificationArtifactSet(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("upgrade delegation verification artifact sets: %w", err)
+	}
+	if err := ensureColumn(db, "delegation_reviews", "verification_id", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("upgrade delegation review verification identity: %w", err)
+	}
+	if err := ensureColumn(db, "delegation_reviews", "artifact_set_sha256", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("upgrade delegation review artifact set digest: %w", err)
 	}
 	if _, err := db.Exec("CREATE INDEX IF NOT EXISTS idx_jobs_workspace_created ON jobs(workspace_id, created_at DESC)"); err != nil {
 		db.Close()
@@ -241,7 +366,7 @@ func (s *Store) RecoverJob(jobID string) (int64, error) {
 	defer tx.Rollback()
 
 	result, err := tx.Exec(`UPDATE jobs SET status='failed', error='process restarted', ended_at=?
-		WHERE id=? AND status IN ('running','claimed')`, time.Now().Unix(), jobID)
+		WHERE id=? AND status IN ('running','claimed') AND execution_mode='live'`, time.Now().Unix(), jobID)
 	if err != nil {
 		return 0, fmt.Errorf("recover job %s: %w", jobID, err)
 	}
@@ -249,12 +374,19 @@ func (s *Store) RecoverJob(jobID string) (int64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("count recovered job %s: %w", jobID, err)
 	}
-	// Only reopen running steps while the Job is resumable. A completed or
-	// cancelled Job must remain immutable even if stale step rows are present.
-	if _, err := tx.Exec(`UPDATE steps SET status='pending'
-		WHERE job=? AND status='running'
-		AND EXISTS (SELECT 1 FROM jobs WHERE id=? AND status IN ('running','failed'))`, jobID, jobID); err != nil {
-		return 0, fmt.Errorf("reset running steps for job %s: %w", jobID, err)
+	// Only recover child state when this call actually recovered the Parent Job.
+	// A completed or concurrently active Job must retain its in-flight attempts.
+	if recovered > 0 {
+		if _, err := tx.Exec(`UPDATE delegation_verifications
+			SET status='unknown', error='process restarted before verification result was committed', finished_at=?
+			WHERE parent_job=? AND status='running'`, time.Now().UTC().UnixMilli(), jobID); err != nil {
+			return 0, fmt.Errorf("mark interrupted verification attempts for Job %s: %w", jobID, err)
+		}
+		if _, err := tx.Exec(`UPDATE steps SET status='pending'
+			WHERE job=? AND status='running'
+			AND EXISTS (SELECT 1 FROM jobs WHERE id=? AND status='failed' AND execution_mode='live')`, jobID, jobID); err != nil {
+			return 0, fmt.Errorf("reset running steps for job %s: %w", jobID, err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, fmt.Errorf("commit recovery for job %s: %w", jobID, err)
@@ -270,26 +402,48 @@ func (s *Store) RecoverJob(jobID string) (int64, error) {
 // Prefer RecoverJob for one Job after acquiring its canonical execution lock.
 // Use this method only when the caller has exclusive ownership of the database.
 func (s *Store) Recover() (int64, error) {
-	r, err := s.DB.Exec(`UPDATE jobs SET status='failed', error='process restarted', ended_at=?
-		WHERE status='running'`, time.Now().Unix())
+	tx, err := s.DB.Begin()
 	if err != nil {
 		return 0, err
 	}
-	// 步骤本身不标记失败：resume 时要按"已完成的步骤跳过，running/pending 的步骤重跑"处理，
-	// 所以只把悬空的 running 步骤退回 pending，而不是标记失败（文档第 11.2 节"崩溃/中断"）。
-	if _, err := s.DB.Exec(`UPDATE steps SET status='pending'
-		WHERE status='running'
-		AND EXISTS (SELECT 1 FROM jobs WHERE jobs.id=steps.job AND jobs.status='failed')`); err != nil {
-		return 0, fmt.Errorf("reset running steps for recovered jobs: %w", err)
+	defer tx.Rollback()
+
+	// Repair steps only for Jobs that are actually interrupted live executions.
+	// Keep both changes in one transaction so a failed step repair cannot leave
+	// a partially recovered Job. Archive Jobs are immutable historical records.
+	if _, err := tx.Exec(`UPDATE steps SET status='pending'
+		WHERE status='running' AND job IN (
+			SELECT id FROM jobs WHERE status='running' AND execution_mode='live'
+		)`); err != nil {
+		return 0, err
 	}
-	return r.RowsAffected()
+	if _, err := tx.Exec(`UPDATE delegation_verifications
+		SET status='unknown', error='process restarted before verification result was committed', finished_at=?
+		WHERE status='running' AND parent_job IN (
+			SELECT id FROM jobs WHERE status='running' AND execution_mode='live'
+		)`, time.Now().UTC().UnixMilli()); err != nil {
+		return 0, err
+	}
+	r, err := tx.Exec(`UPDATE jobs SET status='failed', error='process restarted', ended_at=?
+		WHERE status='running' AND execution_mode='live'`, time.Now().Unix())
+	if err != nil {
+		return 0, err
+	}
+	recovered, err := r.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return recovered, nil
 }
 
 // StartClaimedJob is called only after the worker has acquired the JobLock.
 // It closes the claim-to-execution handoff: Resume can safely recover a claimed
 // Job only when it wins the same lock before a worker begins execution.
 func (s *Store) StartClaimedJob(id string) error {
-	result, err := s.DB.Exec("UPDATE jobs SET status='running' WHERE id=? AND status='claimed'", id)
+	result, err := s.DB.Exec("UPDATE jobs SET status='running' WHERE id=? AND status='claimed' AND execution_mode='live'", id)
 	if err != nil {
 		return fmt.Errorf("start claimed Job %s: %w", id, err)
 	}
@@ -344,6 +498,46 @@ func (s *Store) JobWorkspace(id string) (string, string, error) {
 	return workspaceID, workspacePath, err
 }
 
+// SetJobExecutionPath assigns the physical execution directory once. Repeating
+// the same assignment is idempotent; changing an existing assignment is rejected.
+func (s *Store) SetJobExecutionPath(id, executionPath string) error {
+	if strings.TrimSpace(id) == "" || strings.TrimSpace(executionPath) == "" {
+		return fmt.Errorf("job ID and execution path are required")
+	}
+	if !filepath.IsAbs(executionPath) || filepath.Clean(executionPath) != executionPath {
+		return fmt.Errorf("job execution path must be absolute and clean: %q", executionPath)
+	}
+	result, err := s.DB.Exec(`UPDATE jobs SET execution_path=?
+		WHERE id=? AND (execution_path='' OR execution_path=?)`, executionPath, id, executionPath)
+	if err != nil {
+		return fmt.Errorf("assign execution path for Job %s: %w", id, err)
+	}
+	updated, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("inspect execution path assignment for Job %s: %w", id, err)
+	}
+	if updated > 0 {
+		return nil
+	}
+	var existing string
+	if err := s.DB.QueryRow("SELECT execution_path FROM jobs WHERE id=?", id).Scan(&existing); err != nil {
+		return fmt.Errorf("read execution path for Job %s: %w", id, err)
+	}
+	if existing != executionPath {
+		return fmt.Errorf("Job %s already has a different execution path assigned", id)
+	}
+	return nil
+}
+
+// JobExecutionPath returns the persisted physical execution directory.
+func (s *Store) JobExecutionPath(id string) (string, error) {
+	var executionPath string
+	if err := s.DB.QueryRow("SELECT execution_path FROM jobs WHERE id=?", id).Scan(&executionPath); err != nil {
+		return "", err
+	}
+	return executionPath, nil
+}
+
 // SetJobAgent persists the Agent definition name needed to resume a single-Agent Job.
 func (s *Store) SetJobAgent(id, agent string) error {
 	if strings.TrimSpace(id) == "" || strings.TrimSpace(agent) == "" {
@@ -376,12 +570,29 @@ func (s *Store) JobAgent(id string) (string, error) {
 }
 
 func ensureJobWorkspaceColumns(db *sql.DB) error {
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS job_workspace_snapshots (
+		job_id TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
+		execution_path TEXT NOT NULL,
+		source_root TEXT NOT NULL,
+		source_commit TEXT NOT NULL,
+		manifest_version INTEGER NOT NULL,
+		manifest_digest TEXT NOT NULL,
+		entries_json TEXT NOT NULL,
+		allocation_state TEXT NOT NULL DEFAULT 'pending' CHECK (allocation_state IN ('pending','ready')),
+		created_at INTEGER NOT NULL
+	)`); err != nil {
+		return fmt.Errorf("create Job workspace snapshot table: %w", err)
+	}
+	if err := ensureColumn(db, "job_workspace_snapshots", "allocation_state", "TEXT NOT NULL DEFAULT 'pending' CHECK (allocation_state IN ('pending','ready'))"); err != nil {
+		return fmt.Errorf("upgrade Job workspace allocation state: %w", err)
+	}
 	for _, column := range []struct {
 		name       string
 		definition string
 	}{
 		{name: "workspace_id", definition: "TEXT NOT NULL DEFAULT ''"},
 		{name: "workspace_path", definition: "TEXT NOT NULL DEFAULT ''"},
+		{name: "execution_path", definition: "TEXT NOT NULL DEFAULT ''"},
 	} {
 		if err := ensureColumn(db, "jobs", column.name, column.definition); err != nil {
 			return err
@@ -507,6 +718,15 @@ func (s *Store) JobEnd(id, status string, spent float64, result any, errMsg stri
 		WHERE job=? AND status='running'`, time.Now().Unix(), id); err != nil {
 		return fmt.Errorf("reset running steps while finishing job %s: %w", id, err)
 	}
+	// Close any verification attempt whose executor result was not committed
+	// before the Parent reached a terminal state. Keep this in the same
+	// transaction as JobEnd so a crash cannot leave a terminal Job with a
+	// misleadingly live verification attempt.
+	if _, err := tx.Exec(`UPDATE delegation_verifications
+		SET status='unknown', error='parent Job reached terminal state before verification result was committed', finished_at=?
+		WHERE parent_job=? AND status='running'`, time.Now().UTC().UnixMilli(), id); err != nil {
+		return fmt.Errorf("finalize unfinished verification attempts for Job %s: %w", id, err)
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit finish job %s: %w", id, err)
 	}
@@ -534,10 +754,168 @@ func (s *Store) JobResult(id string) (status string, result json.RawMessage, err
 	return status, result, errMsg, nil
 }
 
-func (s *Store) RecordUsage(job, agent, route, model string, in, out int, cost float64, estimated bool) {
-	day := time.Now().Format("2006-01-02")
-	s.DB.Exec(`INSERT INTO usage(ts,day,job,agent,route,model,tok_in,tok_out,cost,estimated)
-		VALUES(?,?,?,?,?,?,?,?,?,?)`, time.Now().Unix(), day, job, agent, route, model, in, out, cost, estimated)
+func (s *Store) RecordUsage(job, agent, route, model string, in, out int, cost float64, costKnown, estimated bool) error {
+	return s.RecordUsageWithCallID("", job, agent, route, model, in, out, cost, costKnown, estimated)
+}
+
+// RecordUsageWithCallID writes one provider-call ledger row. A non-empty call ID
+// is unique and retries are idempotent, so recovery never double-counts a call.
+func (s *Store) RecordUsageWithCallID(callID, job, agent, route, model string, in, out int, cost float64, costKnown, estimated bool) error {
+	now := time.Now()
+	query := `INSERT INTO usage(ts,day,job,agent,route,model,tok_in,tok_out,cost,cost_known,estimated,call_id)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`
+	if callID != "" {
+		query += ` ON CONFLICT(call_id) WHERE call_id <> '' DO NOTHING`
+	}
+	_, err := s.DB.Exec(query, now.Unix(), now.Format("2006-01-02"), job, agent, route, model, in, out, cost, costKnown, estimated, callID)
+	if err != nil {
+		return fmt.Errorf("record model usage: %w", err)
+	}
+	if callID != "" {
+		var storedJob, storedAgent, storedRoute, storedModel string
+		var storedIn, storedOut int
+		var storedCost float64
+		var storedKnown, storedEstimated int
+		if err := s.DB.QueryRow(`SELECT job,agent,route,model,tok_in,tok_out,cost,cost_known,estimated
+			FROM usage WHERE call_id=?`, callID).Scan(&storedJob, &storedAgent, &storedRoute, &storedModel, &storedIn, &storedOut, &storedCost, &storedKnown, &storedEstimated); err != nil {
+			return fmt.Errorf("verify model usage call %s: %w", callID, err)
+		}
+		wantKnown, wantEstimated := 0, 0
+		if costKnown {
+			wantKnown = 1
+		}
+		if estimated {
+			wantEstimated = 1
+		}
+		if storedJob != job || storedAgent != agent || storedRoute != route || storedModel != model || storedIn != in || storedOut != out || storedCost != cost || storedKnown != wantKnown || storedEstimated != wantEstimated {
+			return fmt.Errorf("conflicting usage payload for provider call %s", callID)
+		}
+	}
+	return nil
+}
+
+// ReconcileJobUsageFromEvents repairs missing Usage rows from durable model-call
+// events. The call-ID unique index makes repeated and partially completed passes safe.
+func (s *Store) ReconcileJobUsageFromEvents(job string) (int, error) {
+	rows, err := s.DB.Query(`SELECT session_id, payload FROM session_events
+		WHERE (session_id=? OR substr(session_id,1,length(?)+1)=? || ':')
+		AND kind=? ORDER BY session_id, seq`,
+		job, job, job, string(api.EventModelCall))
+	if err != nil {
+		return 0, fmt.Errorf("load model-call events for usage reconciliation: %w", err)
+	}
+	type modelCallEvent struct {
+		sessionID string
+		payload   string
+	}
+	var events []modelCallEvent
+	for rows.Next() {
+		var event modelCallEvent
+		if err := rows.Scan(&event.sessionID, &event.payload); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		events = append(events, event)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return 0, err
+	}
+	if err := rows.Close(); err != nil {
+		return 0, err
+	}
+	// Release the EventLog query connection before issuing any other database
+	// query. Stores may have a one-connection pool; nesting LoadSteps/JobAgent
+	// queries while rows remain open would wait forever for the held connection.
+	if len(events) == 0 {
+		return 0, nil
+	}
+	steps, err := s.LoadSteps(job)
+	if err != nil {
+		return 0, fmt.Errorf("load DAG steps for usage reconciliation Job %s: %w", job, err)
+	}
+	type modelCallPayload struct {
+		Response api.Response `json:"response"`
+	}
+	type recoveredCall struct {
+		usage api.UsageAccounting
+		agent string
+	}
+	var recovered []recoveredCall
+	jobAgent := ""
+	jobAgentLoaded := false
+	for _, stored := range events {
+		var event modelCallPayload
+		if err := json.Unmarshal([]byte(stored.payload), &event); err != nil {
+			return 0, fmt.Errorf("decode model-call event for usage reconciliation: %w", err)
+		}
+		if event.Response.Accounting == nil || event.Response.Accounting.CallID == "" {
+			continue
+		}
+		agent := ""
+		if stored.sessionID == job {
+			if !jobAgentLoaded {
+				jobAgent, err = s.JobAgent(job)
+				if err != nil {
+					return 0, fmt.Errorf("resolve Agent for usage reconciliation Job %s: %w", job, err)
+				}
+				jobAgentLoaded = true
+			}
+			agent = jobAgent
+		} else {
+			stepSession := strings.TrimPrefix(stored.sessionID, job+":")
+			bestMatch := ""
+			for stepID, step := range steps {
+				if (stepSession == stepID || strings.HasPrefix(stepSession, stepID+":generation:")) && len(stepID) > len(bestMatch) {
+					bestMatch = stepID
+					agent = step.Agent
+				}
+			}
+			// A step may have been removed by a later replan while its
+			// durable model-call event remains. Preserve its accounting with
+			// an explicit unknown Agent label rather than blocking Job completion.
+			if bestMatch == "" || strings.TrimSpace(agent) == "" {
+				agent = "unknown"
+			}
+		}
+		recovered = append(recovered, recoveredCall{usage: *event.Response.Accounting, agent: agent})
+	}
+	reconciled := 0
+	for _, call := range recovered {
+		usage := call.usage
+		if err := s.RecordUsageWithCallID(usage.CallID, job, call.agent, usage.Route, usage.Model, usage.InputTokens, usage.OutputTokens, usage.CostUSD, usage.CostKnown, usage.Estimated); err != nil {
+			return reconciled, err
+		}
+		reconciled++
+	}
+	return reconciled, nil
+}
+
+// JobUsageCostForCompletion returns the known-cost subtotal and whether every
+// usage row has known pricing. Unknown-priced calls remain visible in the usage
+// ledger; they must not prevent an otherwise completed Job from reaching a
+// terminal lifecycle state, nor be silently represented as part of the subtotal.
+func (s *Store) JobUsageCostForCompletion(job string) (knownCost float64, complete bool, err error) {
+	if err := s.DB.QueryRow(`SELECT COALESCE(SUM(CASE WHEN cost_known=1 THEN cost ELSE 0 END), 0),
+		NOT EXISTS(SELECT 1 FROM usage WHERE job=? AND cost_known=0)
+		FROM usage WHERE job=?`, job, job).Scan(&knownCost, &complete); err != nil {
+		return 0, false, fmt.Errorf("summarize model usage for Job %s: %w", job, err)
+	}
+	return knownCost, complete, nil
+}
+
+// JobUsageCost returns the sum of successfully persisted model-call costs for one
+// Job. It is an accounting projection, not a durable budget reservation balance.
+// It remains strict and rejects incomplete pricing.
+func (s *Store) JobUsageCost(job string) (float64, error) {
+	cost, complete, err := s.JobUsageCostForCompletion(job)
+	if err != nil {
+		return 0, err
+	}
+	if !complete {
+		return 0, fmt.Errorf("Job %s has usage record(s) with unknown model pricing", job)
+	}
+	return cost, nil
 }
 
 // ---------------- Steps（dag.StepSaver 实现，用于 resume） ----------------
@@ -548,13 +926,16 @@ func (s *Store) SaveStepAtGeneration(job, id, agent, input, status, output, errM
 	if generation < 0 {
 		return fmt.Errorf("step generation must not be negative")
 	}
-	dep := strings.Join(dependsOn, ",")
+	dep, err := encodeStepDependencies(dependsOn)
+	if err != nil {
+		return err
+	}
 	// This is a compare-and-swap update, not an upsert. In particular, a Step
 	// removed by a concurrent replan must not be resurrected by an older
 	// execution generation.
 	result, err := s.DB.Exec(`UPDATE steps SET agent=?, input=?, status=?, output=?,
-		error=?, depends_on=?, updated_at=? WHERE job=? AND id=? AND generation=?`,
-		agent, input, status, output, errMsg, dep, time.Now().Unix(), job, id, generation)
+		error=?, depends_on=?, depends_on_format=?, updated_at=? WHERE job=? AND id=? AND generation=?`,
+		agent, input, status, output, errMsg, dep, stepDependencyFormatJSONArray, time.Now().Unix(), job, id, generation)
 	if err != nil {
 		return err
 	}
@@ -591,13 +972,17 @@ func (s *Store) ResetStepsWithDefinitions(job string, steps []dag.PlanStep) (map
 		}
 		seen[step.ID] = struct{}{}
 
-		var agent, input, dependsOn, status string
-		if err := tx.QueryRow(`SELECT agent,input,depends_on,status FROM steps WHERE job=? AND id=?`, job, step.ID).
-			Scan(&agent, &input, &dependsOn, &status); err != nil {
+		var agent, input, status, dependencyFormat string
+		var dependsOn sql.NullString
+		if err := tx.QueryRow(`SELECT agent,input,depends_on,depends_on_format,status FROM steps WHERE job=? AND id=?`, job, step.ID).
+			Scan(&agent, &input, &dependsOn, &dependencyFormat, &status); err != nil {
 			return nil, fmt.Errorf("inspect persisted Step %s before reset: %w", step.ID, err)
 		}
-		expectedDependsOn := strings.Join(step.DependsOn, ",")
-		if agent != step.Agent || input != step.Input || dependsOn != expectedDependsOn {
+		persistedDependencies, err := decodeStepDependencies(step.ID, dependsOn.String, dependencyFormat)
+		if err != nil {
+			return nil, fmt.Errorf("decode persisted Step %s before reset: %w", step.ID, err)
+		}
+		if agent != step.Agent || input != step.Input || !equalStepDependencies(persistedDependencies, step.DependsOn) {
 			return nil, fmt.Errorf("persisted Step %s definition differs from in-memory DAG", step.ID)
 		}
 		if status == "running" {
@@ -683,13 +1068,17 @@ func (s *Store) ResetSteps(job string, ids []string) (map[string]int64, error) {
 }
 
 func (s *Store) SaveStep(job, id, agent, input, status, output, errMsg string, dependsOn []string) error {
-	dep := strings.Join(dependsOn, ",")
-	_, err := s.DB.Exec(`INSERT INTO steps(job,id,agent,input,status,output,error,depends_on,updated_at)
-		VALUES(?,?,?,?,?,?,?,?,?)
+	dep, err := encodeStepDependencies(dependsOn)
+	if err != nil {
+		return err
+	}
+	_, err = s.DB.Exec(`INSERT INTO steps(job,id,agent,input,status,output,error,depends_on,depends_on_format,updated_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(job,id) DO UPDATE SET agent=excluded.agent, input=excluded.input,
 		status=excluded.status, output=excluded.output, error=excluded.error,
-		depends_on=excluded.depends_on, updated_at=excluded.updated_at`,
-		job, id, agent, input, status, output, errMsg, dep, time.Now().Unix())
+		depends_on=excluded.depends_on, depends_on_format=excluded.depends_on_format,
+		updated_at=excluded.updated_at`,
+		job, id, agent, input, status, output, errMsg, dep, stepDependencyFormatJSONArray, time.Now().Unix())
 	return err
 }
 
@@ -713,18 +1102,19 @@ func (s *Store) SavePlan(job string, plan []dag.PlanStep) error {
 		planByID[step.ID] = step
 	}
 
-	rows, err := tx.Query(`SELECT id,agent,input,depends_on,status,generation FROM steps WHERE job=?`, job)
+	rows, err := tx.Query(`SELECT id,agent,input,depends_on,depends_on_format,status,generation FROM steps WHERE job=?`, job)
 	if err != nil {
 		return fmt.Errorf("inspect existing DAG steps: %w", err)
 	}
 	type existingStep struct {
-		id, agent, input, dependsOn, status string
+		id, input, dependencyFormat, status string
+		agent, dependsOn                    sql.NullString
 		generation                          int64
 	}
 	var existing []existingStep
 	for rows.Next() {
 		var step existingStep
-		if err := rows.Scan(&step.id, &step.agent, &step.input, &step.dependsOn, &step.status, &step.generation); err != nil {
+		if err := rows.Scan(&step.id, &step.agent, &step.input, &step.dependsOn, &step.dependencyFormat, &step.status, &step.generation); err != nil {
 			rows.Close()
 			return fmt.Errorf("read existing DAG step: %w", err)
 		}
@@ -750,8 +1140,12 @@ func (s *Store) SavePlan(job string, plan []dag.PlanStep) error {
 
 	for _, old := range existing {
 		step, retained := planByID[old.id]
-		dep := strings.Join(step.DependsOn, ",")
-		changed := retained && (old.agent != step.Agent || old.input != step.Input || old.dependsOn != dep)
+		oldDependencies, err := decodeStepDependencies(old.id, old.dependsOn.String, old.dependencyFormat)
+		if err != nil {
+			return fmt.Errorf("decode existing DAG step %s dependencies: %w", old.id, err)
+		}
+		changed := retained && (old.agent.String != step.Agent || old.input != step.Input ||
+			!equalStepDependencies(oldDependencies, step.DependsOn))
 		if !retained || changed {
 			if old.status == string(dag.Done) {
 				return fmt.Errorf("replan cannot remove or change completed step %s", old.id)
@@ -760,13 +1154,22 @@ func (s *Store) SavePlan(job string, plan []dag.PlanStep) error {
 				return fmt.Errorf("advance generation for superseded step %s: %w", old.id, err)
 			}
 			if changed {
-				if _, err := tx.Exec(`UPDATE steps SET agent=?,input=?,status=?,output='',error='',depends_on=?,
-					generation=(SELECT generation FROM dag_step_generations WHERE job=? AND step_id=?),updated_at=?
+				dep, err := encodeStepDependencies(step.DependsOn)
+				if err != nil {
+					return fmt.Errorf("encode replacement step %s dependencies: %w", old.id, err)
+				}
+				// StepID is the stable logical slot. Keep the row and its Artifact
+				// provenance; the generation ledger distinguishes this new execution.
+				if _, err := tx.Exec(`UPDATE steps SET agent=?,input=?,status=?,output='',error='',
+					depends_on=?,depends_on_format=?,generation=(SELECT generation FROM dag_step_generations WHERE job=? AND step_id=?),updated_at=?
 					WHERE job=? AND id=?`,
-					step.Agent, step.Input, string(dag.Pending), dep, job, old.id, time.Now().Unix(), job, old.id); err != nil {
+					step.Agent, step.Input, string(dag.Pending), dep, stepDependencyFormatJSONArray,
+					job, old.id, time.Now().Unix(), job, old.id); err != nil {
 					return fmt.Errorf("replace superseded DAG step %s: %w", old.id, err)
 				}
 			} else {
+				// A removed logical slot may not be deleted while Artifact refs
+				// still point at it. The SQLite guard aborts this transaction.
 				if _, err := tx.Exec(`DELETE FROM steps WHERE job=? AND id=?`, job, old.id); err != nil {
 					return fmt.Errorf("remove superseded DAG step %s: %w", old.id, err)
 				}
@@ -775,22 +1178,30 @@ func (s *Store) SavePlan(job string, plan []dag.PlanStep) error {
 	}
 
 	for _, step := range plan {
-		dep := strings.Join(step.DependsOn, ",")
-		_, err := tx.Exec(`INSERT INTO steps(job,id,agent,input,status,output,error,depends_on,generation,updated_at)
-			VALUES(?,?,?,?,?,?,?,?,COALESCE((SELECT generation FROM dag_step_generations WHERE job=? AND step_id=?),0),?)
+		dep, err := encodeStepDependencies(step.DependsOn)
+		if err != nil {
+			return fmt.Errorf("encode plan step %s dependencies: %w", step.ID, err)
+		}
+		_, err = tx.Exec(`INSERT INTO steps(job,id,agent,input,status,output,error,depends_on,depends_on_format,generation,updated_at)
+			VALUES(?,?,?,?,?,?,?,?,?,COALESCE((SELECT generation FROM dag_step_generations WHERE job=? AND step_id=?),0),?)
 			ON CONFLICT(job,id) DO NOTHING`,
-			job, step.ID, step.Agent, step.Input, string(dag.Pending), "", "", dep,
+			job, step.ID, step.Agent, step.Input, string(dag.Pending), "", "", dep, stepDependencyFormatJSONArray,
 			job, step.ID, time.Now().Unix())
 		if err != nil {
 			return fmt.Errorf("insert plan step %s: %w", step.ID, err)
 		}
 
-		var agent, input, dependsOn string
-		if err := tx.QueryRow(`SELECT agent,input,depends_on FROM steps WHERE job=? AND id=?`, job, step.ID).
-			Scan(&agent, &input, &dependsOn); err != nil {
+		var agent, input, dependencyFormat string
+		var dependsOn sql.NullString
+		if err := tx.QueryRow(`SELECT agent,input,depends_on,depends_on_format FROM steps WHERE job=? AND id=?`, job, step.ID).
+			Scan(&agent, &input, &dependsOn, &dependencyFormat); err != nil {
 			return fmt.Errorf("verify plan step %s: %w", step.ID, err)
 		}
-		if agent != step.Agent || input != step.Input || dependsOn != dep {
+		persistedDependencies, err := decodeStepDependencies(step.ID, dependsOn.String, dependencyFormat)
+		if err != nil {
+			return fmt.Errorf("verify plan step %s dependencies: %w", step.ID, err)
+		}
+		if agent != step.Agent || input != step.Input || !equalStepDependencies(persistedDependencies, step.DependsOn) {
 			return fmt.Errorf("persisted step %s conflicts with requested DAG plan", step.ID)
 		}
 	}
@@ -828,23 +1239,24 @@ func (s *Store) ValidatePlan(job string, actualSteps int) error {
 }
 
 func (s *Store) LoadSteps(job string) (map[string]dag.StepRow, error) {
-	rows, err := s.DB.Query(`SELECT id, agent, input, status, output, error, depends_on, generation FROM steps WHERE job=?`, job)
+	rows, err := s.DB.Query(`SELECT id, agent, input, status, output, error, depends_on, depends_on_format, generation FROM steps WHERE job=?`, job)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := map[string]dag.StepRow{}
 	for rows.Next() {
-		var id, agent, input, status, output, errMsg, dep string
+		var id, input, status, dependencyFormat string
+		var agent, output, errMsg, dep sql.NullString
 		var generation int64
-		if err := rows.Scan(&id, &agent, &input, &status, &output, &errMsg, &dep, &generation); err != nil {
+		if err := rows.Scan(&id, &agent, &input, &status, &output, &errMsg, &dep, &dependencyFormat, &generation); err != nil {
 			return nil, err
 		}
-		var deps []string
-		if dep != "" {
-			deps = strings.Split(dep, ",")
+		dependencies, err := decodeStepDependencies(id, dep.String, dependencyFormat)
+		if err != nil {
+			return nil, err
 		}
-		out[id] = dag.StepRow{Agent: agent, Input: input, Status: status, Output: output, Error: errMsg, DependsOn: deps, Generation: generation}
+		out[id] = dag.StepRow{Agent: agent.String, Input: input, Status: status, Output: output.String, Error: errMsg.String, DependsOn: dependencies, Generation: generation}
 	}
 	return out, rows.Err()
 }
@@ -852,6 +1264,13 @@ func (s *Store) LoadSteps(job string) (map[string]dag.StepRow, error) {
 // IncompleteJobs 返回状态仍是 running 的任务 id（配合 LoadSteps 实现 resume：
 // 任务本身在 Recover() 里已经被标记失败，这里是给"显式恢复某个任务"的命令用，
 // 比如 `loom resume <job>` 从标记失败的任务里把已完成步骤的结果捞出来重新接着跑）。
+// JobExecutionMode reports whether a Job is executable work or immutable history.
+func (s *Store) JobExecutionMode(id string) (string, error) {
+	var mode string
+	err := s.DB.QueryRow(`SELECT execution_mode FROM jobs WHERE id=?`, id).Scan(&mode)
+	return mode, err
+}
+
 func (s *Store) JobTask(id string) (string, error) {
 	var task string
 	err := s.DB.QueryRow(`SELECT task FROM jobs WHERE id=?`, id).Scan(&task)

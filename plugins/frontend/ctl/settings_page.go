@@ -3,8 +3,11 @@ package ctl
 import (
 	"context"
 	"errors"
+	"fmt"
 	"html/template"
+	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -12,13 +15,15 @@ import (
 )
 
 type settingsPageData struct {
-	Settings    modelconfig.PublicConfig
-	FormBaseURL string
-	FormModel   string
-	Saved       bool
-	Tested      bool
-	TestFailed  bool
-	Error       string
+	Settings        modelconfig.PublicConfig
+	FormBaseURL     string
+	FormModel       string
+	FormInputPrice  string
+	FormOutputPrice string
+	Saved           bool
+	Tested          bool
+	TestFailed      bool
+	Error           string
 }
 
 var settingsPageTemplate = template.Must(template.New("settings").Parse(`<!doctype html>
@@ -52,11 +57,14 @@ nav{margin-top:18px;display:flex;gap:16px;flex-wrap:wrap}.meta{font-size:13px;co
 <label for="api_key">API key</label><input id="api_key" name="api_key" type="password" maxlength="4096" autocomplete="new-password" placeholder="{{if .Settings.Configured}}Leave blank to keep the current key{{else}}Paste your API key{{end}}">
 <p class="hint">The key is not echoed into this page, task history, or the settings response. Local settings file permissions are restricted to the current user on Unix-like systems.</p>
 <label for="model">Model ID</label><input id="model" name="model" maxlength="256" required value="{{.FormModel}}" placeholder="gpt-4o-mini">
+<label for="input_price_per_million">Input price (USD / 1M tokens)</label><input id="input_price_per_million" name="input_price_per_million" type="number" min="0" step="any" value="{{.FormInputPrice}}" placeholder="Blank means unknown; 0 means free">
+<label for="output_price_per_million">Output price (USD / 1M tokens)</label><input id="output_price_per_million" name="output_price_per_million" type="number" min="0" step="any" value="{{.FormOutputPrice}}" placeholder="Blank means unknown; 0 means free">
+<p class="hint">Pricing is used for usage-cost estimates and cost budgets. Leave both fields blank when the provider price is unknown. Enter 0 explicitly only when the model is free.</p>
 <button type="submit">Save and apply</button>
 <button class="secondary" type="submit" formaction="/settings/test">Test connection</button>
 </form>
 {{end}}
-</section><nav><a href="/">← Workspace Home</a></nav></main></body></html>`))
+</section><nav><a href="/">← Workspace Home</a> · <a href="/ui/budget">Token Budget</a></nav></main></body></html>`))
 
 func (s *SubmissionServer) handleSettingsPage(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/ui/settings" || r.Method != http.MethodGet {
@@ -69,12 +77,14 @@ func (s *SubmissionServer) handleSettingsPage(w http.ResponseWriter, r *http.Req
 	}
 	query := r.URL.Query()
 	data := settingsPageData{
-		Settings:    s.Settings.Public(),
-		FormBaseURL: s.Settings.Public().BaseURL,
-		FormModel:   s.Settings.Public().Model,
-		Saved:       query.Get("saved") == "1",
-		Tested:      query.Get("tested") == "1",
-		TestFailed:  query.Get("failed") == "1",
+		Settings:        s.Settings.Public(),
+		FormBaseURL:     s.Settings.Public().BaseURL,
+		FormModel:       s.Settings.Public().Model,
+		FormInputPrice:  priceFormValue(s.Settings.Public().PriceConfigured, s.Settings.Public().InputPricePerMillion),
+		FormOutputPrice: priceFormValue(s.Settings.Public().PriceConfigured, s.Settings.Public().OutputPricePerMillion),
+		Saved:           query.Get("saved") == "1",
+		Tested:          query.Get("tested") == "1",
+		TestFailed:      query.Get("failed") == "1",
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
@@ -117,11 +127,13 @@ func (s *SubmissionServer) handleSettingsTest(w http.ResponseWriter, r *http.Req
 	defer cancel()
 	err = s.Settings.TestConnection(ctx, candidate)
 	data := settingsPageData{
-		Settings:    s.Settings.Public(),
-		FormBaseURL: candidate.BaseURL,
-		FormModel:   candidate.Model,
-		Tested:      true,
-		TestFailed:  err != nil,
+		Settings:        s.Settings.Public(),
+		FormBaseURL:     candidate.BaseURL,
+		FormModel:       candidate.Model,
+		FormInputPrice:  priceFormValue(candidate.PriceConfigured, candidate.InputPricePerMillion),
+		FormOutputPrice: priceFormValue(candidate.PriceConfigured, candidate.OutputPricePerMillion),
+		Tested:          true,
+		TestFailed:      err != nil,
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
@@ -135,17 +147,51 @@ func parseSettingsForm(w http.ResponseWriter, r *http.Request) (modelconfig.Conf
 		return modelconfig.Config{}, err
 	}
 	for key, values := range r.PostForm {
-		if key != "provider" && key != "base_url" && key != "api_key" && key != "model" {
+		if key != "provider" && key != "base_url" && key != "api_key" && key != "model" && key != "input_price_per_million" && key != "output_price_per_million" {
 			return modelconfig.Config{}, errors.New("unknown field")
 		}
 		if len(values) != 1 {
 			return modelconfig.Config{}, errors.New("duplicate field")
 		}
 	}
+	inputPrice, inputSet, err := parseOptionalPrice(r.PostForm.Get("input_price_per_million"))
+	if err != nil {
+		return modelconfig.Config{}, err
+	}
+	outputPrice, outputSet, err := parseOptionalPrice(r.PostForm.Get("output_price_per_million"))
+	if err != nil {
+		return modelconfig.Config{}, err
+	}
+	if inputSet != outputSet {
+		return modelconfig.Config{}, errors.New("both model prices must be set or blank")
+	}
 	return modelconfig.Config{
-		Provider: strings.TrimSpace(r.PostForm.Get("provider")),
-		BaseURL:  strings.TrimSpace(r.PostForm.Get("base_url")),
-		APIKey:   r.PostForm.Get("api_key"),
-		Model:    strings.TrimSpace(r.PostForm.Get("model")),
+		Provider:              strings.TrimSpace(r.PostForm.Get("provider")),
+		BaseURL:               strings.TrimSpace(r.PostForm.Get("base_url")),
+		APIKey:                r.PostForm.Get("api_key"),
+		Model:                 strings.TrimSpace(r.PostForm.Get("model")),
+		PriceSet:              true,
+		PriceConfigured:       inputSet,
+		InputPricePerMillion:  inputPrice,
+		OutputPricePerMillion: outputPrice,
 	}, nil
+}
+
+func parseOptionalPrice(value string) (float64, bool, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return 0, false, nil
+	}
+	price, err := strconv.ParseFloat(value, 64)
+	if err != nil || price < 0 || math.IsNaN(price) || math.IsInf(price, 0) {
+		return 0, false, errors.New("model price must be a non-negative number")
+	}
+	return price, true, nil
+}
+
+func priceFormValue(known bool, price float64) string {
+	if !known {
+		return ""
+	}
+	return fmt.Sprintf("%g", price)
 }

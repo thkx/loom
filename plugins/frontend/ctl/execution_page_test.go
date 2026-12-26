@@ -403,3 +403,133 @@ func TestExecutionHandlersDoNotExposeInternalReadErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestExecutionPageRendersIndependentVerificationSummary(t *testing.T) {
+	verification := executionview.Verification{
+		ID: "verification-1", ParentJobID: "parent", ToolCallID: "call-1",
+		TaskID: "task-1", ChildJobID: "child-1", ArtifactRef: "artifact-1",
+		ArtifactSHA256: strings.Repeat("a", 64), ArtifactSetSHA256: strings.Repeat("e", 64), ArtifactCount: 2,
+		Criterion: "tests pass", Command: "go", Executor: "*local.Executor", Isolated: false,
+		Status: "passed", ExitCode: 0,
+		StdoutSHA256: strings.Repeat("b", 64), StderrSHA256: strings.Repeat("c", 64),
+		StartedAt: time.Unix(10, 0), FinishedAt: time.Unix(11, 0),
+	}
+	data := executionPageData{View: executionview.View{
+		Parent: executionview.Job{ID: "parent", Status: "done"},
+		Delegations: []executionview.Delegation{{
+			ToolCallID: "call-1",
+			Children: []executionview.Child{{
+				Execution: delegation.Execution{
+					ParentJobID: "parent", ToolCallID: "call-1",
+					Task:       delegation.Task{ID: "task-1", Agent: "coder", Objective: "private objective"},
+					ChildJobID: "child-1", Status: delegation.ExecutionCompleted,
+				},
+				Verifications: []executionview.Verification{
+					verification,
+					{
+						ID: "verification-interrupted", ParentJobID: "parent", ToolCallID: "call-1",
+						TaskID: "task-1", ChildJobID: "child-1", ArtifactRef: "artifact-2",
+						ArtifactSHA256: strings.Repeat("d", 64), Criterion: "tests pass",
+						Command: "go test", Executor: "*local.Executor", Status: "unknown", ExitCode: -1,
+						StartedAt: time.Unix(20, 0), FinishedAt: time.Unix(21, 0),
+					},
+				},
+				Reviews: []executionview.Review{{
+					ID: "review-1", ArtifactSHA256: strings.Repeat("a", 64),
+					VerificationID: "verification-1", ArtifactSetSHA256: strings.Repeat("e", 64),
+					Criterion: "tests pass", Outcome: "accepted", Evidence: "Parent confirmed the test evidence.",
+					CreatedAt: time.Unix(12, 0),
+				}},
+			}},
+		}},
+	}}
+	var body strings.Builder
+	if err := executionPageTemplate.Execute(&body, data); err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{"Snapshot-based executor verification", "selected artifact overlaid", "passed", "unknown", "reconcile external side effects", "*local.Executor", "Artifact SHA-256", verification.ArtifactSHA256, verification.StdoutSHA256,
+		"Artifact set:", strings.Repeat("e", 64), "Parent review ledger", "accepted",
+		"verification-1", "Parent confirmed the test evidence."} {
+		if !strings.Contains(body.String(), expected) {
+			t.Fatalf("verification detail %q missing from execution page: %s", expected, body.String())
+		}
+	}
+	if strings.Contains(body.String(), "private objective") {
+		t.Fatal("execution page leaked private child objective")
+	}
+}
+
+func TestPublicExecutionViewLimitsVerificationDetails(t *testing.T) {
+	view := executionview.View{
+		Parent: executionview.Job{ID: "parent", Status: "done"},
+		Delegations: []executionview.Delegation{{
+			ToolCallID: "call-1",
+			Children: []executionview.Child{{
+				Execution: delegation.Execution{
+					ParentJobID: "parent", ToolCallID: "call-1",
+					Task:       delegation.Task{ID: "task-1", Agent: "coder", Objective: "private objective"},
+					ChildJobID: "child-1", Status: delegation.ExecutionCompleted,
+				},
+				Verifications: []executionview.Verification{{
+					ID: "verification-1", ParentJobID: "parent", ToolCallID: "call-1",
+					TaskID: "task-1", ChildJobID: "child-1", ArtifactRef: "private-artifact-ref",
+					ArtifactSHA256: strings.Repeat("a", 64), Criterion: "private acceptance criterion",
+					Command: "go", Executor: "*local.Executor", Status: "passed", ExitCode: 0,
+					StdoutSHA256: strings.Repeat("b", 64), StderrSHA256: strings.Repeat("c", 64),
+					ArtifactSetSHA256: strings.Repeat("e", 64), ArtifactCount: 2,
+					StartedAt: time.Unix(10, 0), FinishedAt: time.Unix(11, 0),
+				}},
+				Reviews: []executionview.Review{{
+					ID: "review-public", ArtifactSHA256: strings.Repeat("a", 64),
+					VerificationID: "verification-1", ArtifactSetSHA256: strings.Repeat("e", 64),
+					Criterion: "private criterion", Outcome: "accepted", Evidence: "private review evidence",
+				}},
+			}},
+		}},
+	}
+	encoded, err := json.Marshal(toExecutionViewResponse(view))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(encoded)
+	for _, secret := range []string{"private objective", "private-artifact-ref", "private acceptance criterion", "private review evidence", "private criterion"} {
+		if strings.Contains(body, secret) {
+			t.Fatalf("public verification projection leaked %q: %s", secret, body)
+		}
+	}
+	for _, safe := range []string{"verification-1", "*local.Executor", "artifact_sha256", "artifact_set_sha256", "artifact_count", "stdout_sha256", "review-public", "verification_id", "accepted"} {
+		if !strings.Contains(body, safe) {
+			t.Fatalf("safe verification metadata %q missing: %s", safe, body)
+		}
+	}
+}
+
+func TestExecutionPageRendersReconciliationSeparatelyFromUnknownResult(t *testing.T) {
+	const privateEvidence = "confirmed no side effects after inspecting external system"
+	data := executionPageData{View: executionview.View{
+		Parent: executionview.Job{ID: "parent", Status: "done"},
+		Delegations: []executionview.Delegation{{ToolCallID: "call-1", Children: []executionview.Child{{
+			Execution: delegation.Execution{Task: delegation.Task{ID: "task"}, ChildJobID: "child"},
+			Verifications: []executionview.Verification{{
+				ID: "verification-unknown", Status: "unknown", Command: "go test ./...",
+				Reconciliations: []executionview.Reconciliation{{
+					ID: "reconcile-1", Outcome: "side_effects_absent", Actor: "operator",
+					Evidence: privateEvidence, CreatedAt: time.Date(2026, 12, 20, 8, 0, 0, 0, time.UTC),
+				}},
+			}},
+		}}}},
+	}}
+	var body strings.Builder
+	if err := executionPageTemplate.Execute(&body, data); err != nil {
+		t.Fatal(err)
+	}
+	got := body.String()
+	for _, expected := range []string{"unknown", "Manual side-effect reconciliation", "side_effects_absent", "operator", privateEvidence, "do not authorize an automatic retry", `action="/reconcile"`, `name="parent_job_id" value="parent"`, `name="tool_call_id" value="call-1"`, `name="task_id" value="task"`, `name="verification_id" value="verification-unknown"`, `name="evidence"`, `name="outcome"`} {
+		if !strings.Contains(got, expected) {
+			t.Fatalf("expected reconciliation detail %q missing: %s", expected, got)
+		}
+	}
+	if strings.Contains(got, "passed") {
+		t.Fatalf("manual reconciliation must not make executor result appear passed: %s", got)
+	}
+}

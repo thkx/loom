@@ -15,13 +15,15 @@ func TestExecToolPropagatesJobAndToolCallIdentity(t *testing.T) {
 		return api.Allow, ""
 	})
 
-	var gotJobID, gotToolCallID string
+	var gotJobID string
+	var gotSessionIDs, gotToolCallIDs []string
 	modelCalls := 0
 	tool := &api.Tool{
 		Name: "capture_identity", Declared: true, DefaultAction: api.Allow,
 		Fn: func(ctx context.Context, _ json.RawMessage) (string, error) {
 			gotJobID = api.JobIDFrom(ctx)
-			gotToolCallID = api.ToolCallIDFrom(ctx)
+			gotSessionIDs = append(gotSessionIDs, api.SessionIDFrom(ctx))
+			gotToolCallIDs = append(gotToolCallIDs, api.ToolCallIDFrom(ctx))
 			return "identity captured", nil
 		},
 	}
@@ -48,13 +50,22 @@ func TestExecToolPropagatesJobAndToolCallIdentity(t *testing.T) {
 	}
 
 	ctx := api.WithJobID(context.Background(), "parent-job-7")
-	if _, err := agent.Run(ctx, nil, "capture the invocation identity"); err != nil {
-		t.Fatalf("Agent.Run failed: %v", err)
+	for _, sessionID := range []string{
+		"parent-job-7:build:generation-3",
+		"parent-job-7:build:generation-4",
+	} {
+		modelCalls = 0
+		if _, err := agent.Run(ctx, &Session{ID: sessionID}, "capture the invocation identity"); err != nil {
+			t.Fatalf("Agent.Run for session %q failed: %v", sessionID, err)
+		}
 	}
 	if gotJobID != "parent-job-7" {
 		t.Fatalf("tool received JobID %q, want %q", gotJobID, "parent-job-7")
 	}
-	if gotToolCallID != "model-call-42" {
-		t.Fatalf("tool received ToolCallID %q, want %q", gotToolCallID, "model-call-42")
+	if len(gotSessionIDs) != 2 || gotSessionIDs[0] != "parent-job-7:build:generation-3" || gotSessionIDs[1] != "parent-job-7:build:generation-4" {
+		t.Fatalf("tool SessionIDs = %v; want distinct generation-scoped session IDs", gotSessionIDs)
+	}
+	if len(gotToolCallIDs) != 2 || gotToolCallIDs[0] != "model-call-42" || gotToolCallIDs[1] != "model-call-42" {
+		t.Fatalf("tool ToolCallIDs = %v; want same model call ID in both distinct sessions", gotToolCallIDs)
 	}
 }

@@ -7,41 +7,62 @@
 package sqlite
 
 import (
+	"context"
+	"database/sql"
 	"time"
 
 	"github.com/thkx/loom/kernel/eventlog"
 )
 
 // AppendEvent 在一个事务中写入 raw session event 和脱敏 search projection。
-// session_events 是只追加的日志（docs/SESSION_LOG.md 的核心设计原则），所以这里没有
-// ON CONFLICT 覆盖逻辑——和 SaveStep/Put 不一样，
-// 同一个 (session_id, seq) 理论上不应该被写两次；唯一索引会拒绝重复序号，
-// 主键则拒绝重复事件 ID。两种冲突都必须显式报错，不能静默覆盖历史记录。
+// session_events 是只追加的日志；唯一索引拒绝重复的 (session_id, seq)，
+// 主键拒绝重复事件 ID。两种冲突都必须显式报错，不能静默覆盖历史记录。
 func (s *Store) AppendEvent(e eventlog.Row) error {
-	ts := e.Time
-	if ts.IsZero() {
-		ts = time.Now()
-	}
 	tx, err := s.DB.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-
-	if _, err := tx.Exec(`INSERT INTO session_events(id,session_id,seq,kind,ts,payload,trace_id,span_id)
-		VALUES(?,?,?,?,?,?,?,?)`,
-		e.ID, e.SessionID, e.Seq, e.Kind, ts.UnixMilli(), e.Payload, e.TraceID, e.SpanID); err != nil {
-		return err
-	}
-	var rowid int64
-	if err := tx.QueryRow("SELECT rowid FROM session_events WHERE id=?", e.ID).Scan(&rowid); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`INSERT INTO session_event_search_projection(rowid,event_id,session_id,kind,payload)
-		VALUES(?,?,?,?,?)`, rowid, e.ID, e.SessionID, e.Kind, redactMemoryPayload(e.Payload)); err != nil {
+	if err := appendEventTx(tx, e); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+// appendEventTx writes both the authoritative raw event and its redacted
+// search projection using the caller's transaction.
+func appendEventTx(tx *sql.Tx, e eventlog.Row) error {
+	return appendEventTxExec(context.Background(), tx, nil, nil, e)
+}
+
+func appendEventTxExec(ctx context.Context, tx *sql.Tx, raw, projection *sql.Stmt, e eventlog.Row) error {
+	ts := e.Time
+	if ts.IsZero() {
+		ts = time.Now()
+	}
+	var result sql.Result
+	var err error
+	if raw != nil {
+		result, err = raw.ExecContext(ctx, e.ID, e.SessionID, e.Seq, e.Kind, ts.UnixMilli(), e.Payload, e.TraceID, e.SpanID)
+	} else {
+		result, err = tx.ExecContext(ctx, `INSERT INTO session_events(id,session_id,seq,kind,ts,payload,trace_id,span_id)
+			VALUES(?,?,?,?,?,?,?,?)`, e.ID, e.SessionID, e.Seq, e.Kind, ts.UnixMilli(), e.Payload, e.TraceID, e.SpanID)
+	}
+	if err != nil {
+		return err
+	}
+	rowid, err := result.LastInsertId()
+	if err != nil {
+		return err
+	}
+	payload := redactMemoryPayload(e.Payload)
+	if projection != nil {
+		_, err = projection.ExecContext(ctx, rowid, e.ID, e.SessionID, e.Kind, payload)
+	} else {
+		_, err = tx.ExecContext(ctx, `INSERT INTO session_event_search_projection(rowid,event_id,session_id,kind,payload)
+			VALUES(?,?,?,?,?)`, rowid, e.ID, e.SessionID, e.Kind, payload)
+	}
+	return err
 }
 
 // LoadEvents 按 session_id 读出全部事件，按 seq 升序——docs/SESSION_LOG.md 第2.2节：

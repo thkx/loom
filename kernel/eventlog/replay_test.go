@@ -55,6 +55,16 @@ func TestReplayEmptyLogReturnsEmptyIncompleteResult(t *testing.T) {
 	}
 }
 
+func TestReplayRejectsUnknownUserInputMode(t *testing.T) {
+	events := []api.SessionEvent{{
+		Seq: 0, Kind: api.EventUserInput,
+		Payload: mustJSON(t, map[string]string{"text": "do work", "mode": "future-mode"}),
+	}}
+	if _, err := Replay(events); err == nil || !strings.Contains(err.Error(), "unsupported mode") {
+		t.Fatalf("Replay unknown user input mode error = %v, want unsupported mode", err)
+	}
+}
+
 func TestReplayIgnoresModelResponseRejectedByCancellation(t *testing.T) {
 	accepted := false
 	events := []api.SessionEvent{
@@ -453,5 +463,186 @@ func TestReplayRejectsUserInputInsideUnfinishedToolRound(t *testing.T) {
 	}
 	if _, err := Replay(events); err == nil || !strings.Contains(err.Error(), "interrupts an unfinished tool round") {
 		t.Fatalf("expected interrupted tool round to fail closed, got %v", err)
+	}
+}
+
+func TestReplayRejectsDuplicateToolAttemptStart(t *testing.T) {
+	call := toolCall("call-duplicate", "publish", `{}`)
+	started := api.SessionEvent{Kind: api.EventToolAttemptStarted, Payload: mustJSON(t, map[string]any{
+		"id": call.ID, "name": "publish", "args": "{}",
+	})}
+	events := []api.SessionEvent{
+		modelCallEvent(t, 0, "", []api.ToolCall{call}),
+		started,
+		{Kind: api.EventToolAttemptStarted, Payload: started.Payload},
+	}
+	events[2].Seq = 2
+	events[1].Seq = 1
+	if _, err := Replay(events); err == nil || !strings.Contains(err.Error(), "duplicate tool attempt-start") {
+		t.Fatalf("expected duplicate attempt-start to fail closed, got %v", err)
+	}
+}
+
+func TestReplayRejectsDuplicateCompletedToolResult(t *testing.T) {
+	call := toolCall("call-duplicate-result", "publish", `{}`)
+	start := api.SessionEvent{Kind: api.EventToolAttemptStarted, Payload: mustJSON(t, map[string]any{
+		"id": call.ID, "name": "publish", "args": "{}",
+	})}
+	result := api.SessionEvent{Kind: api.EventToolCall, Payload: mustJSON(t, map[string]any{
+		"id": call.ID, "result": "published", "executed": true, "completed": true,
+	})}
+	events := []api.SessionEvent{
+		modelCallEvent(t, 0, "", []api.ToolCall{call}),
+		start,
+		result,
+		result,
+	}
+	events[1].Seq, events[2].Seq, events[3].Seq = 1, 2, 3
+	if _, err := Replay(events); err == nil || !strings.Contains(err.Error(), "duplicate tool result") {
+		t.Fatalf("expected duplicate completed result to fail closed, got %v", err)
+	}
+}
+
+func TestReplayRejectsAttemptStartAfterCompletedResult(t *testing.T) {
+	call := toolCall("call-start-after-result", "publish", `{}`)
+	result := api.SessionEvent{Kind: api.EventToolCall, Payload: mustJSON(t, map[string]any{
+		"id": call.ID, "result": "published", "executed": true, "completed": true,
+	})}
+	start := api.SessionEvent{Kind: api.EventToolAttemptStarted, Payload: mustJSON(t, map[string]any{
+		"id": call.ID, "name": "publish", "args": "{}",
+	})}
+	events := []api.SessionEvent{modelCallEvent(t, 0, "", []api.ToolCall{call}), result, start}
+	events[1].Seq, events[2].Seq = 1, 2
+	if _, err := Replay(events); err == nil || !strings.Contains(err.Error(), "already completed") {
+		t.Fatalf("expected attempt after completion to fail closed, got %v", err)
+	}
+}
+
+func TestReplayRejectsDuplicateToolCallIDsInModelResponse(t *testing.T) {
+	first := toolCall("duplicate-id", "publish", `{"item":"first"}`)
+	second := toolCall("duplicate-id", "publish", `{"item":"second"}`)
+	events := []api.SessionEvent{modelCallEvent(t, 0, "", []api.ToolCall{first, second})}
+	if _, err := Replay(events); err == nil || !strings.Contains(err.Error(), "duplicate tool call ID") {
+		t.Fatalf("expected duplicate tool-call IDs to fail closed, got %v", err)
+	}
+}
+
+func TestReplayRejectsEmptyToolCallIDInModelResponse(t *testing.T) {
+	call := toolCall(" ", "publish", `{}`)
+	events := []api.SessionEvent{modelCallEvent(t, 0, "", []api.ToolCall{call})}
+	if _, err := Replay(events); err == nil || !strings.Contains(err.Error(), "empty ID") {
+		t.Fatalf("expected empty tool-call ID to fail closed, got %v", err)
+	}
+}
+
+func TestReplayCompletedReconciliationLabelsVerificationDetail(t *testing.T) {
+	call := toolCall("completed-call", "publish", `{"item":"release"}`)
+	const detail = "provider dashboard confirms release ID rel-123"
+	events := []api.SessionEvent{
+		modelCallEvent(t, 0, "", []api.ToolCall{call}),
+		{Seq: 1, Kind: api.EventToolAttemptStarted, Payload: mustJSON(t, map[string]any{
+			"id": call.ID, "name": "publish", "args": call.Function.Arguments,
+			"idempotent": false, "irreversible": true,
+		})},
+		{Seq: 2, Kind: api.EventToolAttemptReconciled, Payload: mustJSON(t, map[string]any{
+			"id": call.ID, "resolution": "completed", "detail": detail,
+		})},
+	}
+
+	got, err := Replay(events)
+	if err != nil {
+		t.Fatalf("Replay failed: %v", err)
+	}
+	if len(got.UnknownToolAttempts) != 0 {
+		t.Fatalf("completed reconciliation left unknown attempts: %+v", got.UnknownToolAttempts)
+	}
+	if len(got.Messages) != 2 || got.Messages[1].Role != "tool" || got.Messages[1].ToolCallID != call.ID {
+		t.Fatalf("expected assistant and reconciled tool messages, got %+v", got.Messages)
+	}
+	content := got.Messages[1].Content
+	if !strings.Contains(content, "external side effect completed") ||
+		!strings.Contains(content, "original tool output is unavailable") ||
+		!strings.Contains(content, detail) {
+		t.Fatalf("reconciliation must distinguish verification detail from original tool output, got %q", content)
+	}
+}
+
+func TestReplayRejectsDelegationRuntimeReconciliationForOtherTool(t *testing.T) {
+	call := toolCall("runtime-wrong-tool-call", "publish", `{"item":"release"}`)
+	events := []api.SessionEvent{
+		modelCallEvent(t, 0, "", []api.ToolCall{call}),
+		{Seq: 1, Kind: api.EventToolAttemptStarted, Payload: mustJSON(t, map[string]any{
+			"id": call.ID, "name": "publish", "args": call.Function.Arguments,
+			"idempotent": false, "irreversible": true,
+		})},
+		{Seq: 2, Kind: api.EventToolAttemptReconciled, Payload: mustJSON(t, map[string]any{
+			"id": call.ID, "resolution": "completed", "detail": `{"status":"completed"}`,
+			"resolved_by": "delegation_runtime",
+		})},
+	}
+	if _, err := Replay(events); err == nil || !strings.Contains(err.Error(), "cannot reconcile non-delegation tool call") {
+		t.Fatalf("delegation runtime marker must not authorize a non-delegation tool result, got %v", err)
+	}
+}
+
+func TestReplayDelegationRuntimeReconciliationPreservesExactToolResult(t *testing.T) {
+	call := toolCall("runtime-completed-call", "delegate_tasks", `{"job":"child"}`)
+	const detail = `{"status":"completed","child_job":"child-123","summary":"published"}`
+	events := []api.SessionEvent{
+		modelCallEvent(t, 0, "", []api.ToolCall{call}),
+		{Seq: 1, Kind: api.EventToolAttemptStarted, Payload: mustJSON(t, map[string]any{
+			"id": call.ID, "name": "delegate_tasks", "args": call.Function.Arguments,
+			"idempotent": false, "irreversible": true,
+		})},
+		{Seq: 2, Kind: api.EventToolAttemptReconciled, Payload: mustJSON(t, map[string]any{
+			"id": call.ID, "resolution": "completed", "detail": detail,
+			"resolved_by": "delegation_runtime",
+		})},
+	}
+
+	got, err := Replay(events)
+	if err != nil {
+		t.Fatalf("Replay failed: %v", err)
+	}
+	if len(got.UnknownToolAttempts) != 0 {
+		t.Fatalf("runtime-reconstructed completion left unknown attempts: %+v", got.UnknownToolAttempts)
+	}
+	if len(got.Messages) != 2 || got.Messages[1].Role != "tool" ||
+		got.Messages[1].ToolCallID != call.ID || got.Messages[1].Content != detail {
+		t.Fatalf("delegation runtime must replay the exact reconstructed result, got %+v", got.Messages)
+	}
+}
+
+func TestReplayDoesNotCompleteTruncatedModelResponse(t *testing.T) {
+	events := []api.SessionEvent{
+		userInputEvent(t, 0, "write a careful implementation"),
+		{Seq: 1, Kind: api.EventModelCall, Payload: mustJSON(t, struct {
+			Request  api.Request  `json:"request"`
+			Response api.Response `json:"response"`
+		}{Response: api.Response{Content: "partial output", FinishReason: "length"}})},
+	}
+	got, err := Replay(events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Complete || got.FinalAnswer != "" {
+		t.Fatalf("truncated response was accepted as complete: %+v", got)
+	}
+	if len(got.Messages) != 1 || got.Messages[0].Role != "user" {
+		t.Fatalf("truncated assistant content must not enter resumed history: %+v", got.Messages)
+	}
+}
+
+func TestReplayRejectsToolCallsFromIncompleteModelResponse(t *testing.T) {
+	call := toolCall("partial-call", "write_file", `{"path":"result.txt"}`)
+	events := []api.SessionEvent{
+		userInputEvent(t, 0, "write a file"),
+		{Seq: 1, Kind: api.EventModelCall, Payload: mustJSON(t, struct {
+			Request  api.Request  `json:"request"`
+			Response api.Response `json:"response"`
+		}{Response: api.Response{ToolCalls: []api.ToolCall{call}, FinishReason: "length"}})},
+	}
+	if _, err := Replay(events); err == nil || !strings.Contains(err.Error(), "incomplete finish reason") {
+		t.Fatalf("partial tool call must block replay, got %v", err)
 	}
 }

@@ -759,7 +759,7 @@ selfheal 的设计落地顺序全部四步完成，但**整体仍然没有真的
 - [x] Worker SubmissionServer 增加 /、/ui 首页，显示目标输入框和当前 workspace 最近 10 个任务。
 - [x] 浏览器表单 POST /jobs 与 JSON API 共用同一任务校验及 SQLite durable reservation；表单成功后 303 跳转到 Execution 页面。
 - [x] 首页在存在 queued/claimed/running Job 时自动刷新；Jobs 与 Execution 页面提供返回首页的导航。
-- [ ] 对首页、提交和执行详情做真实浏览器端到端验证（CI 当前覆盖 handler/模板/SQLite，不能代替浏览器交互验收）。
+- [x] 对首页、提交和执行详情做真实浏览器端到端验证：`tests/browser/first-run.spec.js` 通过 Playwright/Chromium 覆盖首次 Provider 配置、连接测试、保存、浏览器目标提交、执行详情与最终结果，并覆盖单 Agent 和动态委派；PR CI 的 Chromium browser E2E 已在功能基线提交 `e84125d` 通过（run `50709526433`）；后续文档提交 `c4ceb77` 的浏览器 E2E 也已通过。该测试使用本地模拟 Provider，只证明浏览器/UI/Worker 集成，不替代真实外部 Provider 与远端副作用验收。
 - [x] D4-B 首次使用引导与 Provider/Model/API Key 本地配置 UI：支持 OpenAI-compatible Provider、Base URL、API Key、Model ID、连接测试；密钥不进入 Job、事件日志或 HTML 响应。
 
-约束：当前首页只提交到 Worker 绑定的 workspace；Worker 必须运行；首页不伪造执行百分比，也不让用户预选 Agent/Workflow。模型配置已由 D4-B 独立切片实现；跨 workspace 选择、预算设置和人工处理事项聚合仍未纳入。
+约束：当前首页只提交到 Worker 绑定的 workspace；Worker 必须运行；首页不伪造执行百分比，也不让用户预选 Agent/Workflow。模型配置已由 D4-B 独立切片实现；跨 workspace 选择、预算设置和人工处理事项聚合仍未纳入。P5 交付闭环仍未完成：执行页尚无 Artifact 清单/已接受产物浏览入口，浏览器 E2E 与 Child Artifact capture→Parent read/accept Runtime E2E 仍是两条独立路径。当前 Accept 通过原子、不覆盖的文件发布提供安全边界，但没有持久化发布账本；发布成功后若在收据写回前中断，重试无法区分此前成功发布与用户预先存在的同名文件。后续需增加最小 `publishing/accepted/conflict` 账本与 SHA-256 幂等恢复，保持 Artifact Blob、Parent Review、Child Verification 三者职责不变。

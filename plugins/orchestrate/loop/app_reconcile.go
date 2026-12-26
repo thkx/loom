@@ -31,6 +31,13 @@ func recoveryEventGeneration(row dag.StepRow) int64 {
 
 // ListUnknownToolAttempts returns the tool calls that still require operator reconciliation.
 func (a *App) ListUnknownToolAttempts(ctx context.Context, jobID, stepID string) ([]eventlog.UnknownToolAttempt, error) {
+	mode, err := a.Store.JobExecutionMode(jobID)
+	if err != nil {
+		return nil, fmt.Errorf("read Job execution mode: %w", err)
+	}
+	if mode != "live" {
+		return nil, fmt.Errorf("Job %s is read-only history (execution mode %q); tool reconciliation is unavailable", jobID, mode)
+	}
 	if a.EventLog == nil {
 		return nil, fmt.Errorf("event log is unavailable")
 	}
@@ -111,6 +118,13 @@ func (a *App) ResolveToolAttempt(ctx context.Context, jobID, stepID, callID, res
 	if strings.TrimSpace(detail) == "" {
 		return fmt.Errorf("reconciliation detail is required")
 	}
+	mode, err := a.Store.JobExecutionMode(jobID)
+	if err != nil {
+		return fmt.Errorf("read Job execution mode before tool reconciliation: %w", err)
+	}
+	if mode != "live" {
+		return fmt.Errorf("Job %s is read-only history (execution mode %q); refusing tool reconciliation", jobID, mode)
+	}
 	if a.EventLog == nil {
 		return fmt.Errorf("event log is unavailable; cannot safely reconcile tool outcomes")
 	}
@@ -133,18 +147,26 @@ func (a *App) ResolveToolAttempt(ctx context.Context, jobID, stepID, callID, res
 	// unresolved attempt. Running is allowed only because the execution lock
 	// above proves no active process currently owns this Job; failed Jobs may
 	// represent a crash recovered before the operator reviewed its tool outcome.
+	var jobStatus string
 	if reader, ok := a.Store.(interface {
 		JobResult(id string) (status string, result json.RawMessage, errMsg string, err error)
 	}); ok {
-		status, _, _, err := reader.JobResult(jobID)
-		if err != nil {
-			return fmt.Errorf("read Job status before tool reconciliation: %w", err)
-		}
-		if status != "running" && status != "failed" {
-			return fmt.Errorf("Job %s is not recoverable (status %q); refusing tool reconciliation", jobID, status)
-		}
-	} else if singleAgent {
-		return fmt.Errorf("job store cannot verify single-Agent Job status; refusing tool reconciliation")
+		jobStatus, _, _, err = reader.JobResult(jobID)
+	} else if reader, ok := a.Store.(interface {
+		JobStatus(id string) (string, error)
+	}); ok {
+		// JobResult also validates the durable result payload, but lifecycle
+		// authorization only needs the status. Keep compatible with narrow
+		// JobStore implementations that expose JobStatus without JobResult.
+		jobStatus, err = reader.JobStatus(jobID)
+	} else {
+		return fmt.Errorf("job store cannot verify Job lifecycle state; refusing tool reconciliation")
+	}
+	if err != nil {
+		return fmt.Errorf("read Job status before tool reconciliation: %w", err)
+	}
+	if jobStatus != "running" && jobStatus != "failed" {
+		return fmt.Errorf("Job %s is not recoverable (status %q); refusing tool reconciliation", jobID, jobStatus)
 	}
 	sessionID := jobID + ":" + stepID
 	if singleAgent {

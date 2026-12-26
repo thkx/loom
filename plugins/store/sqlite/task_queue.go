@@ -81,7 +81,7 @@ func (s *Store) claimQueuedJob(id string, workspaceID *string) (bool, error) {
 	if strings.TrimSpace(id) == "" {
 		return false, fmt.Errorf("job ID is required")
 	}
-	query := "UPDATE jobs SET status='claimed' WHERE id=? AND status='queued'"
+	query := "UPDATE jobs SET status='claimed' WHERE id=? AND status='queued' AND execution_mode='live'"
 	args := []any{id}
 	if workspaceID != nil {
 		query += " AND workspace_id=?"
@@ -115,7 +115,7 @@ func (s *Store) listQueuedJobs(workspaceID *string, limit int) ([]QueuedJob, err
 		return nil, fmt.Errorf("queue limit must be positive")
 	}
 	query := `SELECT id,task,agent,workspace_id,workspace_path,created_at,rowid
-		FROM jobs WHERE status='queued'`
+		FROM jobs WHERE status='queued' AND execution_mode='live'`
 	args := []any{}
 	if workspaceID != nil {
 		query += " AND workspace_id = ?"
@@ -155,16 +155,16 @@ func (s *Store) ListQueuedJobsForWorkspaceAfter(workspaceID string, after Queued
 	}
 	if after.MaxRowID == 0 {
 		if err := s.DB.QueryRow(`SELECT COALESCE((SELECT created_at FROM jobs
-				WHERE status='queued' AND workspace_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1),0),
+				WHERE status='queued' AND execution_mode='live' AND workspace_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1),0),
 			COALESCE((SELECT rowid FROM jobs
-				WHERE status='queued' AND workspace_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1),0)`,
+				WHERE status='queued' AND execution_mode='live' AND workspace_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1),0)`,
 			workspaceID, workspaceID).Scan(&after.MaxCreatedAt, &after.MaxRowID); err != nil {
 			return nil, after, fmt.Errorf("capture queued Job scan boundary: %w", err)
 		}
 	}
 	rows, err := s.DB.Query(`SELECT id,task,agent,workspace_id,workspace_path,created_at,rowid
 		FROM jobs
-		WHERE status='queued' AND workspace_id=?
+		WHERE status='queued' AND execution_mode='live' AND workspace_id=?
 			AND (created_at<? OR (created_at=? AND rowid<=?))
 			AND (created_at>? OR (created_at=? AND rowid>?))
 		ORDER BY created_at,rowid
@@ -202,16 +202,16 @@ func (s *Store) ListRecoverableJobsForWorkspacePage(workspaceID string, after Re
 	}
 	if after.MaxRowID == 0 {
 		if err := s.DB.QueryRow(`SELECT COALESCE((SELECT created_at FROM jobs
-				WHERE status IN ('claimed','running') AND workspace_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1),0),
+				WHERE status IN ('claimed','running') AND execution_mode='live' AND workspace_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1),0),
 			COALESCE((SELECT rowid FROM jobs
-				WHERE status IN ('claimed','running') AND workspace_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1),0)`,
+				WHERE status IN ('claimed','running') AND execution_mode='live' AND workspace_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1),0)`,
 			workspaceID, workspaceID).Scan(&after.MaxCreatedAt, &after.MaxRowID); err != nil {
 			return nil, after, fmt.Errorf("capture recoverable Job scan boundary: %w", err)
 		}
 	}
 	rows, err := s.DB.Query(`SELECT id,task,agent,workspace_id,workspace_path,created_at,rowid
 		FROM jobs
-		WHERE status IN ('claimed','running') AND workspace_id=?
+		WHERE status IN ('claimed','running') AND execution_mode='live' AND workspace_id=?
 			AND (created_at<? OR (created_at=? AND rowid<=?))
 			AND (created_at>? OR (created_at=? AND rowid>?))
 		ORDER BY created_at,rowid
@@ -269,7 +269,7 @@ func (s *Store) finalizeWorkerJob(id, status, reason, defaultReason string) (boo
 	defer tx.Rollback()
 
 	result, err := tx.Exec(`UPDATE jobs SET status=?,error=?,ended_at=?
-		WHERE id=? AND status IN ('claimed','running')`, status, reason, time.Now().Unix(), id)
+		WHERE id=? AND status IN ('claimed','running') AND execution_mode='live'`, status, reason, time.Now().Unix(), id)
 	if err != nil {
 		return false, fmt.Errorf("%s Job %s: %w", status, id, err)
 	}
@@ -301,7 +301,7 @@ func (s *Store) ListRecoverableJobsForWorkspace(workspaceID string, limit int) (
 	}
 	rows, err := s.DB.Query(`SELECT id,task,agent,workspace_id,workspace_path,created_at
 		FROM jobs
-		WHERE status IN ('claimed','running') AND workspace_id=?
+		WHERE status IN ('claimed','running') AND execution_mode='live' AND workspace_id=?
 		ORDER BY created_at,rowid
 		LIMIT ?`, workspaceID, limit)
 	if err != nil {
@@ -333,7 +333,7 @@ func (s *Store) ListRecoverableJobsForWorkspaceAfter(workspaceID, afterID string
 	}
 	rows, err := s.DB.Query(`SELECT id,task,agent,workspace_id,workspace_path,created_at
 		FROM jobs
-		WHERE status IN ('claimed','running') AND workspace_id=? AND id>?
+		WHERE status IN ('claimed','running') AND execution_mode='live' AND workspace_id=? AND id>?
 		ORDER BY id
 		LIMIT ?`, workspaceID, afterID, limit)
 	if err != nil {

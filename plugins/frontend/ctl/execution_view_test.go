@@ -24,6 +24,9 @@ func TestHandleExecutionViewReturnsReadOnlySQLiteProjection(t *testing.T) {
 	if err := store.JobStart("parent-1", "inspect project", "workspace-1", t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
+	if err := store.RecordUsage("parent-1", "agent", "default", "unpriced-model", 3, 2, 0, false, false); err != nil {
+		t.Fatal(err)
+	}
 
 	s := &Server{App: &loop.App{WorkspaceID: "workspace-1", Store: store, EventLog: store}}
 	req := httptest.NewRequest(http.MethodGet, "/execution?job=parent-1", nil)
@@ -45,6 +48,9 @@ func TestHandleExecutionViewReturnsReadOnlySQLiteProjection(t *testing.T) {
 	}
 	if view.Parent.ID != "parent-1" || view.Parent.Status != "running" {
 		t.Fatalf("unexpected parent snapshot: %+v", view.Parent)
+	}
+	if view.Parent.CostKnown || view.Parent.Spent != 0 {
+		t.Fatalf("unexpected incomplete cost metadata: known=%v spent=%f", view.Parent.CostKnown, view.Parent.Spent)
 	}
 
 	// Reading the projection must not mutate the underlying Job.

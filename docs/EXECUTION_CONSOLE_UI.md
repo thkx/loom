@@ -37,10 +37,10 @@ Agent 级可观测性是 Runtime 基础能力，覆盖持久化执行事实、�
 
 ## 3. 交互原则
 
-- Go 服务端模板渲染；htmx 用于局部刷新和轻量交互，不引入 SPA 状态管理。
+- Go 服务端模板渲染，不引入 SPA 状态管理。
 - 页面是 ExecutionView 的只读消费者；ExecutionView / Job / Event Log / delegation store 仍是事实来源。
-- 首版采用低频轮询刷新可变区域，使用完整服务端片段替换，避免客户端重复合并事件。
-- 刷新失败时保留上次成功内容并显示数据更新时间/错误提示；不得把请求失败显示为“没有活动”。
+- 当前首版在 queued/claimed/running 状态下使用 15 秒整页刷新；尚未实现 htmx 局部轮询或刷新失败时保留旧片段。后续若引入局部刷新，必须继续以服务端 ExecutionView 为唯一事实来源，并测试重复刷新不会造成事件重复或状态漂移。
+- 当前整页刷新失败时由浏览器处理请求失败；更细致的更新时间/错误提示属于后续 UX 改进。不得把请求失败解释为“没有活动”。
 - 不暴露原始 Prompt、内部模型调用正文、工具参数或工具原始输出；单独持久化的父 Job 最终交付结果可在认证后的本地执行页展示，不能从 SessionEvent 原文复制。
 - 页面路由复用现有控制服务的 loopback 监听和认证边界。不得新增 wildcard/LAN 监听，不得绕过 IdentityProvider。
 - 所有状态变更（审批、Steer、取消、恢复）暂不由 D3 只读页面实现，后续阶段逐项接入现有控制 API 和权限语义。
@@ -80,7 +80,7 @@ D3 不虚构 Usage 数据，也不为 UI 临时估算 Token。先审查并补齐
 
 - 动态渲染多个 invocation 和任意数量任务。
 - 正确表达依赖、运行状态、报告和完整性问题。
-- htmx 局部轮询替换，测试重复刷新不会产生重复事件或状态漂移。
+- 当前实现尚未使用 htmx 局部轮询；若后续实现局部刷新，必须覆盖重复刷新、事件去重和失败状态保留。
 
 ### D3-C：Usage 数据能力评估与展示接入
 
@@ -96,14 +96,23 @@ D3 不虚构 Usage 数据，也不为 UI 临时估算 Token。先审查并补齐
 - 不让用户预选 Agent 数量、Agent 类型或 Workflow；不提供跨 workspace 选择。Provider/Model/API Key 本地设置已在独立 D4-B 切片实现，详见运维文档。
 - 自动化覆盖首页路由、表单验证、队列持久化、跳转、workspace 隔离和刷新行为。
 
-### D4-C：父 Job 最终交付结果展示（实现中，PR #96）
+### D4-C：父 Job 最终交付结果展示（已实现）
 
 - 只读取 jobs.result 中已持久化的父 Job 最终结果；仅接受 JSON string，不把未知结构直接序列化展示。
 - 仅在认证后的 loopback 执行页展示，HTML 自动转义，长度限制 64 KiB。
 - 不扩展公共 JSON Execution API，不暴露任务目标、内部事件模型正文、子任务报告或错误详情。
 - 测试覆盖 SQLite 重启重建、HTML 转义、公共 API 脱敏和 Chromium 首次使用闭环。
+- 当前执行页显示 Parent Job 的 Artifact publication ledger，并提供受限下载入口。下载只对 accepted 记录开放；请求需匹配 Parent、Tool Call、Task、Child、Artifact Ref 和目标路径的完整身份，重新验证 Workspace/Child 归属、Artifact SHA-256 与大小，限制单次下载 32 MiB，并使用 attachment、no-store 和 nosniff 响应。Ledger 是历史发布证据，不保证 Workspace 目标文件当前仍存在或未被修改。下载入口有路由和安全回归测试；浏览器目标提交到 Artifact 下载的完整单一 E2E 仍待实现与验收。
 
-### D4-B：首次使用与本地 Provider/Model 设置（已实现于 PR #94）\n\n- 首页检测 API Key 是否配置；未配置时引导到设置页并阻止浏览器提交目标。\n- 设置页只支持 OpenAI-compatible Provider，提供 Base URL、API Key、Model ID、密钥保留和连接测试。\n- 本地密钥存于 OS 用户配置目录，不进入工作区、Job/Event 或 HTML；环境变量覆盖时设置页只读。\n- 保存后通过 `Router.Apply` 原子替换运行时路由，后续调用无需重启 Worker。\n- 测试覆盖本地持久化、密钥脱敏、环境覆盖、连接测试和 same-origin 请求保护。\n\n### 验收原则
+### D4-B：首次使用与本地 Provider/Model 设置（已实现于 PR #94）
+
+- 首页检测 API Key 是否配置；未配置时引导到设置页并阻止浏览器提交目标。
+- 设置页只支持 OpenAI-compatible Provider，提供 Base URL、API Key、Model ID、密钥保留和连接测试。
+- 本地密钥存于 OS 用户配置目录，不进入工作区、Job/Event 或 HTML；环境变量覆盖时设置页只读。
+- 保存后通过 `Router.Apply` 原子替换运行时路由，后续调用无需重启 Worker。
+- 测试覆盖本地持久化、密钥脱敏、环境覆盖、连接测试和 same-origin 请求保护。
+
+### 验收原则
 
 1. 页面显示与只读 ExecutionView 一致，刷新和重启后不产生第二份状态。
 2. 多次委派、动态任务数、部分完成、失败、取消和完整性问题都能正确呈现。

@@ -1,6 +1,7 @@
 package ctl
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,6 +25,12 @@ type JobQueue interface {
 	ReserveJobWithAgent(id, task, agentName, workspaceID, workspacePath string) error
 }
 
+// TokenBudgetReader is the narrow read-only capability exposed to the local budget page.
+type TokenBudgetReader interface {
+	TokenBudget(ctx context.Context, account string) (sqlite.TokenBudgetSnapshot, error)
+	ActiveTokenBudgetReservations(ctx context.Context, account string) ([]sqlite.TokenBudgetReservation, error)
+}
+
 // SubmissionServer accepts tasks and durably queues them before acknowledging.
 // It intentionally exposes no execution or filesystem capabilities.
 type JobHistory interface {
@@ -38,6 +45,7 @@ type SubmissionServer struct {
 	WorkspacePath string
 	Addr          string
 	Settings      *modelconfig.Manager
+	TokenBudget   TokenBudgetReader
 }
 
 type submitJobRequest struct {
@@ -67,6 +75,7 @@ func (s *SubmissionServer) Serve(listener net.Listener) error {
 	mux.HandleFunc("/", s.handleHomePage)
 	mux.HandleFunc("/ui", s.handleHomePage)
 	mux.HandleFunc("/ui/settings", s.handleSettingsPage)
+	mux.HandleFunc("/ui/budget", s.handleTokenBudgetPage)
 	mux.HandleFunc("/settings", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
 			s.handleSettingsUpdate(w, r)
@@ -78,6 +87,7 @@ func (s *SubmissionServer) Serve(listener net.Listener) error {
 	ui := &Server{App: s.App}
 	mux.HandleFunc("/ui/jobs", ui.handleJobsPage)
 	mux.HandleFunc("/ui/execution", ui.handleExecutionPage)
+	mux.HandleFunc("/artifact/download", ui.handleAcceptedArtifactDownload)
 	return http.Serve(listener, localRequestGuard(mux))
 }
 

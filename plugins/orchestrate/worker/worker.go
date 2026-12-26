@@ -174,6 +174,37 @@ func (w *Worker) Run(ctx context.Context) error {
 		}
 		defer cancel()
 		runErr := runner(runContext, job, lease)
+		if errors.Is(runContext.Err(), context.DeadlineExceeded) {
+			// A deadline is a failed execution even when a provider normalizes
+			// its cancellation error to context.Canceled or returns nil. Recovery
+			// attempts need the same guarantee as newly claimed Jobs.
+			updated, failErr := w.Store.FailRunningJob(job.ID, "worker job timed out")
+			if failErr != nil {
+				signalFatal(fmt.Errorf("persist worker timeout for Job %s: %w", job.ID, failErr))
+				return
+			}
+			if !updated {
+				// The runner may have committed a successful terminal state at the
+				// deadline boundary. Do not report a timeout for work already done.
+				if reader, ok := w.Store.(interface {
+					JobStatus(string) (string, error)
+				}); ok {
+					status, statusErr := reader.JobStatus(job.ID)
+					if statusErr != nil {
+						signalFatal(fmt.Errorf("inspect Job %s after timeout finalization: %w", job.ID, statusErr))
+						return
+					}
+					if status == "done" {
+						return
+					}
+				}
+			}
+			if runErr == nil {
+				runErr = context.DeadlineExceeded
+			}
+			deferredReport = fmt.Errorf("execute Job %s: %w", job.ID, runErr)
+			return
+		}
 		if !manageFailure {
 			if runErr != nil {
 				// A failed recovery attempt must not remain claimed/running and
@@ -188,19 +219,7 @@ func (w *Worker) Run(ctx context.Context) error {
 			}
 			return
 		}
-		if errors.Is(runContext.Err(), context.DeadlineExceeded) {
-			// A deadline is a failed execution even when a provider normalizes
-			// its cancellation error to context.Canceled or returns nil.
-			_, failErr := w.Store.FailRunningJob(job.ID, "worker job timed out")
-			if failErr != nil {
-				signalFatal(fmt.Errorf("persist worker timeout for Job %s: %w", job.ID, failErr))
-				return
-			}
-			if runErr == nil {
-				runErr = context.DeadlineExceeded
-			}
-			deferredReport = fmt.Errorf("execute Job %s: %w", job.ID, runErr)
-		} else if runErr != nil {
+		if runErr != nil {
 			if errors.Is(runErr, context.Canceled) {
 				_, cancelErr := w.Store.CancelRunningJob(job.ID, "execution cancelled")
 				if cancelErr != nil {

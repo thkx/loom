@@ -291,3 +291,56 @@ type SessionLog interface {
 全部五步目前只做了静态审查（括号平衡、导入依赖图、接口签名核对），**没有真的跑过
 `go build`/`go test`**（环境没有 Go 工具链）——`session_events_test.go` 依赖真实的
 `modernc.org/sqlite` 执行 SQL，这一步的静态审查尤其不能替代真实编译和运行。
+
+
+## 5. Resume 输入事件去重（2026-12-16）
+
+发现一个恢复窗口中的日志一致性问题：如果进程在用户输入已经写入 `session_events`、但第一条模型响应尚未写入时退出，Replay 会得到只含该用户消息的历史。Resume 随后将这段历史交给 `RunHistory`；旧逻辑又把历史末尾的 user 消息当成一次新输入追加，导致同一输入重复记账。重复中断可能累积重复提示，污染后续重放。
+
+修复限定在输入记账边界：`RunHistory` 通过 `eventlog.ResumeHistoryFrom(ctx)` 区分新运行与恢复运行；只有新运行才追加初始 `user_input`。恢复历史仍照常参与模型请求，Steer/Queue 在运行期间新收到的输入仍按原路径单独记账。没有改变 Replay 格式、事件 schema 或工具副作用恢复策略。
+
+回归测试 `TestRunHistoryDoesNotDuplicatePersistedResumeInput` 预置一条已持久化用户输入，将同一消息作为 Resume history 传入，执行一次模型调用后断言事件序列仍是单条 `user_input` 加单条 `model_call`。这是日志去重测试，不代表真实 Provider/多 Agent 恢复验收已经完成。
+
+同轮检查还确认：`MemorySearcher` 返回的是脱敏检索投影而非原始事实记录；该边界已在 `kernel/api` 和 Memory context 注释中明确。Artifact Memory revoke 路径已有 projection 删除和 policy/version 检查及对应测试，本轮未发现需要扩大修改的运行时缺陷。
+
+
+## 6. Runtime 恢复一致性审查补充（2026-12-16）
+
+本轮沿 P1 检查 Logger、Replay、Resume、SQLite Job/Step 恢复和 Parent/Child Delegation：
+
+- Logger 在同一实例内通过 mutex 串行分配序号；首次写入时从已有事件续号。多个 Logger 实例争用同一 Session 时，后端唯一约束冲突会触发序号刷新，调用方可重试。对应 `TestLoggerConcurrentWritesHaveUniqueSequentialIDs`、`TestLoggerResumesSequenceFromExistingEvents`、`TestLoggerRefreshesSequenceAfterConcurrentAppendConflict`。
+- Replay 要求事件序号连续；未知 attempt-start 保留为 `UnknownToolAttempts`，不能被当成未执行；并行轮次中已完成的工具结果会保留，未知结果未 reconcile 前不会提交不完整轮次。人工 reconcile 要求存在匹配的 pending model_call、未决 attempt 和非空验证细节。
+- Resume 在 JobLock 内读取执行模式、校验 Workspace 和 Job 生命周期，再调用 `RecoverJob`。SQLite `RecoverJob` 在单一事务中标记中断 Job 并重置其 running Steps；失败会回滚，且不会修改其他 Job。跨进程 Resume 测试覆盖等待原执行者释放锁后再恢复，以及 claimed Job 的交接窗口。
+- Parent/Child 恢复使用持久化 Child Job ID 和 JobResult。Child 已结束但报告未落盘时可以重建报告；未知工具副作用在跨进程恢复后仍 fail-closed。父任务只对 `delegate_tasks` 使用有持久化 Delegation Plan 作为依据的专门 reconcile，其他工具未知结果仍须显式处理。
+
+本轮代码审查未发现足以支持新的生产代码改动的确定性缺陷，因此没有扩大运行时改动。**P1 不标记为完成**：现有测试虽然覆盖多进程协调和崩溃窗口，但尚未等同于真实 Provider + 真实外部副作用下的强杀/恢复端到端验收。后续验收需明确验证“副作用已发生但结果未落日志”时不会重复执行，并验证操作员 reconcile 后能安全继续。
+
+
+## 7. Memory / Artifact 生命周期审查（P2 部分，2026-12-16）
+
+本轮开始 P2 审查，覆盖 Artifact Memory policy、检索投影、Artifact ref/blob 删除、workspace purge 和 Session Event retention：
+
+- Artifact Memory 默认不启用，必须对 workspace-scoped Artifact ref 显式 opt-in。policy 变更会在事务中删除旧 projection；检索还会重新验证 policy enabled/version、Artifact SHA、source path 和 file name，避免使用过期投影。
+- `artifact_memory_search_projection` 通过外键引用 Artifact ref，删除 ref 时级联清理 policy/projection；projection 的 FTS delete trigger 同步删除全文索引项。Blob 按 workspace + digest 隔离，只在同一 workspace 已无其他 ref 时回收。
+- Workspace purge 使用 immediate transaction 固定待删除 Job ID 集合，先删除 Artifact refs/blobs，再清理 Steps、Session Events、Delegation 和 Jobs；现有测试覆盖其他 workspace 和无法归属 workspace 的 orphan 数据不被误删。
+- Session Event retention 只删除可由 Job 归属证明属于指定 workspace 的记录，并保护 active/resumable live Job 和未完成 DAG Step；Session Event 删除触发器负责同步清理 redacted projection 与 FTS。
+
+本轮在上述路径未发现明确的生产逻辑缺陷，暂不修改代码。P2 仍是部分完成：下一步需审查 Artifact V4 import/export、retention 后 provenance 的可恢复边界，以及 workspace purge preview/apply 在并发和故障注入下的一致性。不能把本轮局部审查描述成完整生命周期验收。
+
+## 8. Artifact V4 retention provenance ownership guard（2026-12-16）
+
+继续审查 V4 导出/导入与 retention 后 provenance：正常路径会将仍存在的 SessionEvent 作为原始事件导出；若原始事件已被 retention 清理，则仅导出 `event_provenance` 元数据。Importer 的 preflight 将该元数据用于验证 Artifact ref 的 EventID/JobID 归属，apply 阶段忽略该 record，不重建原始 SessionEvent，也不生成检索 projection。该边界保持不变。
+
+发现一个异常数据库状态可使导出产生不可导入归档：同一个已清理 EventID 可以被同一 workspace 内两个不同 Job 的 Artifact refs 声明（捕获时原始事件已不存在，无法再核对归属）；旧 exporter 按 EventID 去重，只写入排序后的首个 JobID，随后另一个 ref 在 importer preflight 中因 owner 不匹配而被拒绝。
+
+修复在 exporter 开始写 archive 前查询仍有 Artifact ref 引用、但原始 SessionEvent 已不存在的 EventID，按 EventID 分组检查是否存在多个不同 JobID；若存在则明确拒绝导出，不再生成结构上无法自洽的 archive。新增 `TestExportArtifactArchiveRejectsConflictingPrunedEventProvenance` 覆盖两个 Job 共用已清理 EventID 的情况。没有改变合法单一 Job provenance 的导出格式，也没有把历史 EventID 伪装成可 replay 的 SessionEvent。
+
+本次修改已写入 PR #126 分支；当前仅完成远程文件回读确认，尚未获得该新 HEAD 的 CI/Host Runtime 结果，也没有本地 Go 工具链测试结果可报告。P2 仍未关闭，后续继续检查 purge preview/apply 的并发与故障注入边界。
+
+## 9. Artifact provenance regression fixture correction and purge snapshot audit（2026-12-16）
+
+第一次运行新增 provenance 回归测试时，测试在调用第二个 Job 的 `CaptureArtifact` 时即被既有校验拒绝（`artifact event ... does not belong to job ...`），说明公开捕获 API 已阻止正常路径写入这种跨 Job EventID 归属。原测试夹具并未真正抵达 exporter 的防御逻辑。随后修正夹具：两个 refs 先合法地绑定到事件所属 Job；删除原始 SessionEvent 后，直接更新其中一个 ref 的 job_id，模拟历史/外部数据库损坏状态。Exporter 必须在写 archive header 前识别同一 pruned EventID 的多个 Job owner 并拒绝导出。修正后的测试随提交 `32107cde` 进入 PR #126。
+
+继续审查 Workspace purge：Preview 使用只读 SQL transaction，所有计数与不可归属数据诊断共享同一读快照；Apply 使用 `BEGIN IMMEDIATE`，在取得 SQLite writer reservation 后捕获准确 Job ID 集合，并在同一事务内完成计数和删除。因此 Preview 内部不会因并发写入形成混合快照；Preview 与稍后 Apply 的数量不同是预期行为，因为 Apply 必须基于执行时的新快照，且绝不把 Preview 数字当作删除授权。已有故障注入测试验证中途删除失败会整体回滚；已有隔离测试验证其他 workspace 和无法证明归属的 orphan 数据不被误删。本轮没有发现需要新增 purge 生产代码改动的确定性缺陷。
+
+提交 `32107cde` 的 Standard CI 正在运行：截至本记录更新时，gofmt、go vet、merge-tree audit 和所有已完成的交叉编译均通过；race detector 测试、浏览器 E2E 仍在运行。Linux Bubblewrap Host Runtime 已通过，macOS Seatbelt 尚在队列。尚未将本轮变更标记为完整验收通过。

@@ -79,6 +79,7 @@ func (p *Pack) wrapTool(ex mcp.Exposed) *api.Tool {
 		Description:   fmt.Sprintf("[MCP:%s] %s", ex.Server, ex.Description),
 		Schema:        schema,
 		DefaultAction: api.Confirm,
+		Irreversible:  true, // MCP 工具可能触发任意远端副作用；未知结果时禁止自动重试
 		Declared:      true, // 第三方服务器的工具，默认保守处理
 		Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
 			return p.Manager.Call(ctx, fullName, args, 20000)

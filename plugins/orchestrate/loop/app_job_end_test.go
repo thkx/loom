@@ -63,7 +63,7 @@ func TestFinishJobReturnsTerminalPersistenceError(t *testing.T) {
 }
 
 func TestFinishJobPreservesExecutionAndPersistenceErrors(t *testing.T) {
-	executionErr := errors.New("agent failed")
+	executionErr := errors.New("agent failed: provider-body-secret-marker")
 	persistErr := errors.New("database unavailable")
 	store := &jobEndErrorStore{fakeJobStore: newFakeJobStore(), endErr: persistErr}
 	app := &App{Store: store}
@@ -75,13 +75,16 @@ func TestFinishJobPreservesExecutionAndPersistenceErrors(t *testing.T) {
 	if !errors.Is(err, persistErr) {
 		t.Errorf("expected terminal persistence error to remain discoverable, got %v", err)
 	}
-	if store.lastErrMsg != executionErr.Error() {
-		t.Errorf("expected JobEnd to receive original execution error text, got %q", store.lastErrMsg)
+	if store.lastErrMsg == executionErr.Error() || strings.Contains(store.lastErrMsg, "agent failed") {
+		t.Errorf("JobEnd persisted raw execution error text: %q", store.lastErrMsg)
+	}
+	if store.lastErrMsg == "" {
+		t.Fatal("expected a safe error category to be persisted")
 	}
 }
 
 func TestFinishJobReturnsExecutionErrorWhenPersistenceSucceeds(t *testing.T) {
-	executionErr := errors.New("agent failed")
+	executionErr := errors.New("agent failed: provider-body-secret-marker")
 	store := &jobEndErrorStore{fakeJobStore: newFakeJobStore()}
 	app := &App{Store: store}
 
@@ -89,7 +92,11 @@ func TestFinishJobReturnsExecutionErrorWhenPersistenceSucceeds(t *testing.T) {
 	if !errors.Is(err, executionErr) {
 		t.Fatalf("expected original execution error, got %v", err)
 	}
-	if !strings.Contains(store.lastErrMsg, "agent failed") {
-		t.Fatalf("expected failure reason to be persisted, got %q", store.lastErrMsg)
+	const secretMarker = "provider-body-secret-marker"
+	if strings.Contains(store.lastErrMsg, secretMarker) || strings.Contains(store.lastErrMsg, executionErr.Error()) {
+		t.Fatalf("raw execution error was persisted: %q", store.lastErrMsg)
+	}
+	if store.lastErrMsg == "" {
+		t.Fatal("expected a safe error category to be persisted")
 	}
 }

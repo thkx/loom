@@ -349,3 +349,36 @@ func TestLoggerRefreshesSequenceAfterConcurrentAppendConflict(t *testing.T) {
 		t.Fatalf("unexpected recovered event sequence: %+v", events)
 	}
 }
+
+func TestLogUserInputRejectsUnknownModeWithoutAppending(t *testing.T) {
+	m := &memLog{}
+	l := New(m, "invalid-mode")
+	if err := l.LogUserInput(context.Background(), "hello", "future-mode"); err == nil {
+		t.Fatal("expected unsupported input mode to be rejected")
+	}
+	if len(m.events) != 0 {
+		t.Fatalf("invalid input mode must not append an event, got %d", len(m.events))
+	}
+}
+
+func TestLogUserInputAcceptsAllDefinedModes(t *testing.T) {
+	for _, mode := range []string{"", "queue", "steer", "interrupt"} {
+		t.Run(mode, func(t *testing.T) {
+			m := &memLog{}
+			l := New(m, "valid-mode")
+			if err := l.LogUserInput(context.Background(), "hello", mode); err != nil {
+				t.Fatalf("LogUserInput(%q): %v", mode, err)
+			}
+			if len(m.events) != 1 {
+				t.Fatalf("expected one event, got %d", len(m.events))
+			}
+		})
+	}
+}
+
+func TestNilLoggerIgnoresUnknownUserInputMode(t *testing.T) {
+	var l *Logger
+	if err := l.LogUserInput(context.Background(), "hello", "future-mode"); err != nil {
+		t.Fatalf("nil Logger must remain a no-op, got %v", err)
+	}
+}

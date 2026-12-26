@@ -194,3 +194,51 @@ func TestResetStepsRejectsRunningStepAtomically(t *testing.T) {
 		t.Fatalf("rejected reset changed durable Step: status=%q generation=%d", status, generation)
 	}
 }
+
+func TestSavePlanPreservesGenerationWhenStepIDIsRemovedAndReintroduced(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	const job = "reintroduced-step-generation"
+	if err := store.SavePlan(job, []dag.PlanStep{{ID: "reused", Agent: "worker", Input: "first definition"}}); err != nil {
+		t.Fatalf("save initial plan: %v", err)
+	}
+	initial, err := store.LoadSteps(job)
+	if err != nil {
+		t.Fatalf("load initial plan: %v", err)
+	}
+	if initial["reused"].Generation != 0 {
+		t.Fatalf("initial generation = %d, want 0", initial["reused"].Generation)
+	}
+
+	// Removing a non-terminal logical Step must retain its generation high-water
+	// mark even though the row itself is deleted from the active plan.
+	if err := store.SavePlan(job, []dag.PlanStep{{ID: "replacement", Agent: "worker", Input: "intermediate plan"}}); err != nil {
+		t.Fatalf("remove reused Step: %v", err)
+	}
+	removed, err := store.LoadSteps(job)
+	if err != nil {
+		t.Fatalf("load plan after removal: %v", err)
+	}
+	if _, exists := removed["reused"]; exists {
+		t.Fatal("removed Step unexpectedly remains in the active plan")
+	}
+
+	if err := store.SavePlan(job, []dag.PlanStep{{ID: "reused", Agent: "worker", Input: "reintroduced definition"}}); err != nil {
+		t.Fatalf("reintroduce Step ID: %v", err)
+	}
+	reintroduced, err := store.LoadSteps(job)
+	if err != nil {
+		t.Fatalf("load reintroduced plan: %v", err)
+	}
+	step := reintroduced["reused"]
+	if step.Generation != 1 || step.Input != "reintroduced definition" || step.Status != string(dag.Pending) {
+		t.Fatalf("reintroduced Step = %+v, want pending generation 1 with new definition", step)
+	}
+	if err := store.SaveStepAtGeneration(job, "reused", step.Agent, step.Input, string(dag.Done), "stale result", "", nil, 0); err == nil {
+		t.Fatal("stale generation-zero write unexpectedly succeeded after Step ID reuse")
+	}
+}

@@ -23,6 +23,7 @@ type executionJobResponse struct {
 	Agent     string     `json:"agent,omitempty"`
 	Status    string     `json:"status"`
 	Spent     float64    `json:"spent"`
+	CostKnown bool       `json:"cost_known"`
 	StartedAt time.Time  `json:"started_at"`
 	EndedAt   *time.Time `json:"ended_at,omitempty"`
 }
@@ -32,6 +33,33 @@ type executionDelegationResponse struct {
 	CreatedAt  time.Time                `json:"created_at"`
 	EventSeq   *int                     `json:"event_seq,omitempty"`
 	Children   []executionChildResponse `json:"children"`
+}
+
+type executionVerificationResponse struct {
+	ID                string    `json:"id"`
+	ArtifactSHA256    string    `json:"artifact_sha256"`
+	ArtifactSetSHA256 string    `json:"artifact_set_sha256,omitempty"`
+	ArtifactCount     int       `json:"artifact_count"`
+	Command           string    `json:"command"`
+	Executor          string    `json:"executor"`
+	Isolated          bool      `json:"isolated"`
+	Status            string    `json:"status"`
+	ExitCode          int       `json:"exit_code"`
+	StdoutSHA256      string    `json:"stdout_sha256"`
+	StderrSHA256      string    `json:"stderr_sha256"`
+	StdoutTruncated   bool      `json:"stdout_truncated"`
+	StderrTruncated   bool      `json:"stderr_truncated"`
+	StartedAt         time.Time `json:"started_at"`
+	FinishedAt        time.Time `json:"finished_at"`
+}
+
+type executionReviewResponse struct {
+	ID                string    `json:"id"`
+	ArtifactSHA256    string    `json:"artifact_sha256"`
+	VerificationID    string    `json:"verification_id,omitempty"`
+	ArtifactSetSHA256 string    `json:"artifact_set_sha256,omitempty"`
+	Outcome           string    `json:"outcome"`
+	CreatedAt         time.Time `json:"created_at"`
 }
 
 type executionChildResponse struct {
@@ -46,11 +74,13 @@ type executionChildResponse struct {
 	Job                *executionJobResponse                 `json:"job,omitempty"`
 	Events             []executionview.Event                 `json:"events"`
 	UnresolvedAttempts []executionview.UnresolvedToolAttempt `json:"unresolved_tool_attempts,omitempty"`
+	Verifications      []executionVerificationResponse       `json:"verifications,omitempty"`
+	Reviews            []executionReviewResponse             `json:"reviews,omitempty"`
 }
 
 func publicExecutionJob(job executionview.Job) executionJobResponse {
 	return executionJobResponse{
-		ID: job.ID, Agent: job.Agent, Status: job.Status, Spent: job.Spent,
+		ID: job.ID, Agent: job.Agent, Status: job.Status, Spent: job.Spent, CostKnown: job.CostKnown,
 		StartedAt: job.StartedAt, EndedAt: job.EndedAt,
 	}
 }
@@ -81,6 +111,26 @@ func toExecutionViewResponse(view executionview.View) executionViewResponse {
 				UpdatedAt:          child.Execution.UpdatedAt,
 				Events:             child.Events,
 				UnresolvedAttempts: child.UnresolvedAttempts,
+				Verifications:      make([]executionVerificationResponse, 0, len(child.Verifications)),
+				Reviews:            make([]executionReviewResponse, 0, len(child.Reviews)),
+			}
+			for _, verification := range child.Verifications {
+				publicChild.Verifications = append(publicChild.Verifications, executionVerificationResponse{
+					ID: verification.ID, ArtifactSHA256: verification.ArtifactSHA256,
+					ArtifactSetSHA256: verification.ArtifactSetSHA256, ArtifactCount: verification.ArtifactCount,
+					Command: verification.Command, Executor: verification.Executor, Isolated: verification.Isolated,
+					Status: verification.Status, ExitCode: verification.ExitCode,
+					StdoutSHA256: verification.StdoutSHA256, StderrSHA256: verification.StderrSHA256,
+					StdoutTruncated: verification.StdoutTruncated, StderrTruncated: verification.StderrTruncated,
+					StartedAt: verification.StartedAt, FinishedAt: verification.FinishedAt,
+				})
+			}
+			for _, review := range child.Reviews {
+				publicChild.Reviews = append(publicChild.Reviews, executionReviewResponse{
+					ID: review.ID, ArtifactSHA256: review.ArtifactSHA256,
+					VerificationID: review.VerificationID, ArtifactSetSHA256: review.ArtifactSetSHA256,
+					Outcome: review.Outcome, CreatedAt: review.CreatedAt,
+				})
 			}
 			if child.Execution.Report != nil {
 				publicChild.ReportStatus = child.Execution.Report.Status

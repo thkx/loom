@@ -116,15 +116,27 @@ func (f *Loop) Run(ctx context.Context, task string) (string, []Round, error) {
 	for n := 1; n <= maxRounds; n++ {
 		out, err := wrapped.RunHistory(ctx, f.Sess, history)
 		if err != nil {
-			if errors.Is(err, context.Canceled) || errors.Is(err, session.ErrInterrupted) {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, session.ErrInterrupted) {
 				return best.Output, rounds, err
 			}
 			return best.Output, rounds, fmt.Errorf("第 %d 轮生成失败: %w", n, err)
 		}
+		// A generator may return a response after cancellation (for example, a
+		// provider callback that does not honor its context). Never start verification
+		// or accept that response as a completed refine round.
+		if err := ctx.Err(); err != nil {
+			return best.Output, rounds, err
+		}
 
 		v, verr := f.Verifier.Verify(ctx, task, out)
-		if verr != nil && errors.Is(verr, context.Canceled) {
+		if verr != nil && (errors.Is(verr, context.Canceled) || errors.Is(verr, context.DeadlineExceeded)) {
 			return best.Output, rounds, verr
+		}
+		// Verifiers are caller-supplied and may also ignore cancellation while
+		// returning a plausible verdict. Cancellation wins over scoring, callbacks,
+		// retry-history mutation, and successful approval.
+		if err := ctx.Err(); err != nil {
+			return best.Output, rounds, err
 		}
 		r := Round{N: n, Output: out, Verdict: v, Model: usedModel}
 		rounds = append(rounds, r)
@@ -202,11 +214,19 @@ func (l LLMVerifier) Verify(ctx context.Context, task, output string) (Verdict, 
 		if err != nil {
 			return Verdict{}, err
 		}
+		// Do not log/parse a late response or issue the JSON-repair retry after
+		// cancellation. The caller may have returned normally despite ctx being done.
+		if err := ctx.Err(); err != nil {
+			return Verdict{}, err
+		}
 		if resp == nil {
 			return Verdict{}, fmt.Errorf("refine: verifier model call returned an empty response")
 		}
 		if err := l.Log.LogModelCall(ctx, req, *resp); err != nil {
 			return Verdict{}, fmt.Errorf("refine: log verifier model call: %w", err)
+		}
+		if err := ctx.Err(); err != nil {
+			return Verdict{}, err
 		}
 		v, perr := ParseVerdict(resp.Content)
 		if perr == nil {

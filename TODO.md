@@ -417,4 +417,65 @@ Postgres 实现和 `IdentityProvider` 的 team 实现需要真实 Postgres + Go 
 
 - [x] Worker loopback UI 首页（/、/ui）：描述目标、查看当前 workspace 最近任务。
 - [x] 浏览器表单提交复用 durable POST /jobs 队列入口，校验与 JSON API 一致，提交后跳转执行详情。
-- [x] 首次启动 Provider/Model/API Key 本地配置体验：已实现设置页、连接测试、密钥脱敏、环境变量只读覆盖和 Router 热更新。\n- [ ] 首页、设置页和目标提交的真实浏览器端到端验证；CI 当前覆盖 HTTP/SQLite 集成，不等同于 Playwright 等真实浏览器引擎验收。
+- [x] 首次启动 Provider/Model/API Key 本地配置体验：已实现设置页、连接测试、密钥脱敏、环境变量只读覆盖和 Router 热更新。
+- [x] 首页、设置页和目标提交的真实浏览器端到端验证：Playwright/Chromium 覆盖首次配置、连接测试、密钥保存脱敏、目标提交、执行详情、最终结果、单 Agent 和动态委派；功能基线 `e84125d` 的 PR CI browser E2E 通过；后续文档提交 `c4ceb77` 的 Chromium browser E2E 也通过（run `50709526433`）。使用本地模拟 Provider，不代表真实外部 Provider 验收。
+
+
+## P5 Artifact delivery UX — remaining acceptance
+
+- [x] 在现有 Artifact Ref / SQLite 存储与只读执行视图之上，提供 workspace/Job/Child 所有权受限的产物清单和可检查入口；不创建第二套 Artifact 状态存储，不将原始 Blob 暴露到公共 Execution API。 已实现：受 workspace/Job/Child 归属约束的 Artifact ledger、只读执行页检查与受限下载。
+- [x] **Acceptance 发布账本与幂等恢复**：在文件发布前持久化 `publishing`，发布后持久化 `accepted`；幂等身份使用 `(workspace_id, parent_job, tool_call_id, task_id, child_job, artifact_ref, target_name)`，其中 `tool_call_id/task_id/child_job` 必须从已持久化的直接 Child 委派关系解析，不接受模型另行提供的身份字段。账本保存 Artifact SHA-256、大小和目标文件名快照，不对 `artifact_refs` 建立级联外键；删除单个 Ref 或执行 `DeleteWorkspaceArtifacts` 后，接受事实仍保留。账本通过 `(parent_job, tool_call_id, task_id)` 关联 `delegation_tasks`，Task 被显式删除（包括 Workspace Purge）时随其生命周期清理；Purge 预览/执行需纳入计数，且现有 immutable Verification Reconciliation blocker 继续生效。重试时仅当目标文件 SHA-256 与快照一致才恢复为成功；不一致则记录 `conflict`，绝不覆盖。需要覆盖并发、发布前/后崩溃、目标已存在、清理语义及只读查询测试。账本只记录发布事实，不复制 Blob，也不替代 Parent Review / Child Verification。 已实现并有并发、崩溃恢复、冲突及清理语义测试；发布记录保留独立于 Blob 生命周期。
+- [x] **浏览器到 Child Artifact 的端到端交付验收**：`tests/browser/first-run.spec.js` 的 `browser Parent-to-Child artifact publication and download` 覆盖浏览器提交目标、Parent 动态委派 Child、Child 写入并 capture Artifact、Parent read/accept、执行页展示 provenance/下载入口，以及浏览器实际下载并逐字节核对交付内容与文件名/长度。测试使用本地确定性 Provider 和临时 Git workspace，不调用真实模型服务。已由 PR #126 的 Chromium browser E2E 在 `aa9dc887` 通过；另有 Runtime/SQLite 测试覆盖账本、scope 校验、摘要核对与下载完整性。
+
+## 2026-12-16 Runtime Resume consistency follow-up
+
+- [x] 修复恢复历史重复记账：当进程在 `user_input` 已持久化、首个 `model_call` 尚未写入时中断，Resume 会重建只含用户消息的历史；此前 `RunHistory` 会再次把末尾 user 消息写成新输入。现在通过 `eventlog.ResumeHistoryFrom(ctx)` 判断恢复路径，恢复历史不再重复追加 `user_input`。
+- [x] 新增 `TestRunHistoryDoesNotDuplicatePersistedResumeInput`，断言恢复后只追加 `model_call`，原始用户输入事件仍只有一条。
+- [x] 失败日志写入的运行约束已有回归覆盖：关键输入事件无法持久化时，不得继续调用模型。
+- [x] 最新代码头 `660a58e65e8bbc9a0812d20a6ba9003dfaf41dfb` 的完整 Standard CI 与 Host Runtime 验收：Go checks、Chromium E2E、六平台交叉构建、PR merge-tree audit、Linux Bubblewrap 与 macOS Seatbelt 均通过（2026-12-23）。
+
+
+## 2026-12-16 Runtime recovery audit — P1 follow-up
+
+- [x] 核对 Logger 的单实例并发序号保护、已有历史续号，以及多个 Logger 争用同一 Session 时的冲突刷新；对应 `TestLoggerConcurrentWritesHaveUniqueSequentialIDs`、`TestLoggerResumesSequenceFromExistingEvents`、`TestLoggerRefreshesSequenceAfterConcurrentAppendConflict`。
+- [x] 核对 EventLog Replay 对不完整序列、未知工具执行结果、并行工具部分完成、人工 reconcile 的 fail-closed 行为；已有测试覆盖已完成结果保留和未知结果不自动重放。
+- [x] 核对 Resume 的跨进程 JobLock、workspace 授权、queued/claimed/running/terminal 状态约束，以及 SQLite `RecoverJob` 的 Job/Step 原子恢复。
+- [x] 核对 Parent/Child 跨进程恢复：Child 使用稳定 Job ID；已完成 Child Job 可从持久化 JobResult 重建报告；未知工具副作用保持阻塞，不能自动重试。
+- [ ] P1 尚未最终关闭：仍需在真实 Provider 场景验证端到端 Resume；并补足真实进程强杀时序下的外部工具副作用验收。现有跨进程测试和模拟工具测试不能替代该项。
+
+
+## 2026-12-16 Memory / Artifact lifecycle audit — partial P2
+
+- [x] 核对 Artifact Memory 默认关闭、显式 opt-in、policy version 变更使旧 projection 失效、revoke 删除 projection。
+- [x] 核对检索同时约束 workspace、enabled policy/version、Artifact SHA、source path 与 file name；返回内容仍是 redacted projection。
+- [x] 核对 Artifact ref 删除时 policy/projection 通过外键级联删除，FTS delete trigger 同步清理索引；Blob 仅在 workspace 内无其他 ref 时回收。
+- [x] 核对 Workspace purge 在同一 immediate transaction 内先删 Artifact refs/blobs，再删 Steps/Jobs；跨 workspace 相同 digest 不共享 Blob。
+- [x] 核对 Session Event retention 仅删除可确认归属 workspace 且符合生命周期条件的事件；活动/可恢复 live Job 和未完成 DAG Step 受到保护，删除触发器同步清理脱敏 projection/FTS。
+- [ ] P2 尚未关闭：仍需完成 Artifact import/export 生命周期、provenance 在 retention/purge 后的边界，以及 workspace purge 预览/执行一致性与故障注入审查。
+
+## 2026-12-16 Artifact V4 provenance ownership follow-up
+
+- [x] 在 Artifact V4 导出前检查已被 retention 清理的 EventID 是否被同一 workspace 的多个 Job 声明；存在冲突时拒绝导出，避免生成无法通过自身 preflight 的归档。
+- [x] 新增 `TestExportArtifactArchiveRejectsConflictingPrunedEventProvenance`，覆盖两个 Job 引用同一已清理 EventID 的回归场景。
+- [ ] 等待 `32107cde` 精确 HEAD 的 Standard CI 与 Host Runtime 结果；上一版测试夹具曾被 CaptureArtifact 的既有所有权校验正确拒绝，现已改为直接模拟历史数据库归属损坏。
+- [x] 审查 purge Preview 使用只读事务维持一次预览内部的一致快照；Apply 使用 BEGIN IMMEDIATE 重新固定 Job ID 集合，Preview 与 Apply 之间允许因新写入而出现数量差异，且 Preview 不作为删除授权。
+- [x] 核对 Apply 的故障注入测试覆盖事务中途失败时所有删除回滚；已有测试覆盖跨 workspace 与 orphan 行不误删。
+- [ ] P2 继续：补齐更深的跨 workspace 关联异常审查，并完成本次精确 HEAD 自动化验收。
+
+
+## 2026-12-23 Classifier usage accounting follow-up
+
+- [x] 将分类器成功调用纳入 Job Usage；在 Job Agent 身份持久化后记录 Token、模型与路由归属。
+- [x] 修复分类器补记路径漏传 `CostKnown` 的接口问题。
+- [x] 区分未配置价格与显式零价格：只有存在显式价格条目时才将成本标记为已知；未知价格仍保留 Token 记录，但不伪装成零成本。
+- [x] 增加回归测试，覆盖未知价格与显式零价格两种情况。
+- [x] 精确 HEAD `660a58e65e8bbc9a0812d20a6ba9003dfaf41dfb` 的 Standard CI、Linux Bubblewrap 与 macOS Seatbelt 均通过（2026-12-23）。
+
+
+## 2026-12-23 Artifact V4 lifecycle validation follow-up
+
+- [x] Artifact V4 import preflight rejects unknown Job lifecycle states; accepted values are the durable Runtime states `queued`, `claimed`, `running`, `done`, `failed`, and `cancelled`.
+- [x] Artifact V4 import preflight rejects unknown DAG Step states; accepted values are `pending`, `running`, `done`, and `failed`.
+- [x] Artifact V4 export validates stored Job and Step lifecycle states before emitting archive records, preventing export of malformed durable rows.
+- [x] Added positive/negative preflight tests and export regressions for malformed Job/Step rows.
+- [ ] Exact-head validation for `915b99cac30196ee1c28239969a144bc2fe8e5cb`: Standard CI pending; Linux Bubblewrap passed; macOS Seatbelt queued. Do not reuse prior-head results.

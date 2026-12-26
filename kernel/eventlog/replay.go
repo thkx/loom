@@ -61,6 +61,7 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 	// 以占位工具消息补齐，避免重放已经成功执行过的并行调用。
 	var pending *pendingToolRound
 	started := map[string]UnknownToolAttempt{}
+	resolved := map[string]bool{}
 
 	for _, ev := range events {
 		switch ev.Kind {
@@ -75,11 +76,18 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			if err := json.Unmarshal(ev.Payload, &p); err != nil {
 				return ReplayResult{}, err
 			}
-			// user_input 事件只会在没有待定工具轮次时出现（Steer/Queue 发生在
-			// RunHistory 每一步开始时检查 Inbox 的时机，不会插在"模型调用"和
-			// "工具调用"之间），如果真的出现这种情况说明日志本身有问题，但不在这里
-			// 报错中断整个回放——把已经确认完整的部分照常返回，让调用方（resume）
-			// 至少能从一个不完整但不是错的起点继续，比直接失败更有用。
+			switch p.Mode {
+			case "", "queue", "steer", "interrupt":
+				// Empty mode is retained for compatibility with legacy user_input events.
+				// Interrupt still has no distinct replay semantics; see the architecture audit.
+			default:
+				return ReplayResult{}, fmt.Errorf("user_input at seq %d has unsupported mode %q", ev.Seq, p.Mode)
+			}
+			// user_input is only valid at a completed tool-round boundary. If it
+			// appears while a tool round or attempt is unresolved, the event order
+			// cannot be replayed safely: fail closed rather than pairing new input
+			// with an incomplete set of tool results. Unknown external outcomes
+			// require reconciliation before the session can resume.
 			msgs = append(msgs, api.Message{Role: "user", Content: p.Text})
 
 		case api.EventModelCall:
@@ -105,10 +113,42 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			if p.Accepted != nil && !*p.Accepted {
 				continue
 			}
+			// Older logs may contain responses that the Provider previously exposed
+			// despite a non-final finish reason. Never promote truncated or filtered
+			// text to a completed answer, and never replay tool calls from such a turn.
+			switch p.Response.FinishReason {
+			case "", "stop": // Empty is retained for legacy events written before this field was persisted.
+				if p.Response.FinishReason == "stop" && len(p.Response.ToolCalls) != 0 {
+					return ReplayResult{}, fmt.Errorf("model_call at seq %d has tool calls with finish reason stop", ev.Seq)
+				}
+			case "tool_calls":
+				if len(p.Response.ToolCalls) == 0 {
+					return ReplayResult{}, fmt.Errorf("model_call at seq %d has finish reason tool_calls without tool calls", ev.Seq)
+				}
+			case "length", "content_filter":
+				if len(p.Response.ToolCalls) != 0 {
+					return ReplayResult{}, fmt.Errorf("model_call at seq %d has tool calls with incomplete finish reason %q", ev.Seq, p.Response.FinishReason)
+				}
+				continue
+			default:
+				return ReplayResult{}, fmt.Errorf("model_call at seq %d has unsupported finish reason %q", ev.Seq, p.Response.FinishReason)
+			}
 			// Explicit availability is authoritative for new events. Older logs do not
 			// carry this marker, so retain their historical tool-call replay semantics.
 			if len(p.Response.ToolCalls) == 0 || (p.ToolsAvailable != nil && !*p.ToolsAvailable) {
 				return ReplayResult{Messages: msgs, Complete: true, FinalAnswer: p.Response.Content}, nil
+			}
+			// Tool-call IDs are the durable correlation key for attempt/result events.
+			// Duplicate or empty IDs make the round ambiguous because replay state is keyed by ID.
+			seenCallIDs := make(map[string]struct{}, len(p.Response.ToolCalls))
+			for _, call := range p.Response.ToolCalls {
+				if strings.TrimSpace(call.ID) == "" {
+					return ReplayResult{}, fmt.Errorf("model_call at seq %d contains a tool call with an empty ID", ev.Seq)
+				}
+				if _, exists := seenCallIDs[call.ID]; exists {
+					return ReplayResult{}, fmt.Errorf("model_call at seq %d contains duplicate tool call ID %q", ev.Seq, call.ID)
+				}
+				seenCallIDs[call.ID] = struct{}{}
 			}
 			pending = &pendingToolRound{
 				assistant:   api.Message{Role: "assistant", Content: p.Response.Content, ToolCalls: p.Response.ToolCalls},
@@ -122,6 +162,27 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			if err := json.Unmarshal(ev.Payload, &p); err != nil {
 				return ReplayResult{}, err
 			}
+			if strings.TrimSpace(p.ID) == "" {
+				return ReplayResult{}, fmt.Errorf("tool attempt-start event at seq %d has an empty call ID", ev.Seq)
+			}
+			// Attempt-start events can outlive or be detached from their model_call
+			// in legacy/delegated session histories. Preserve the fail-closed behavior:
+			// an unmatched start remains an UnknownToolAttempt and blocks automatic
+			// replay; it must not be silently discarded or treated as safe to retry.
+			if resolved[p.ID] {
+				return ReplayResult{}, fmt.Errorf("tool attempt-start for already completed or reconciled call %q", p.ID)
+			}
+			if _, exists := started[p.ID]; exists {
+				return ReplayResult{}, fmt.Errorf("duplicate tool attempt-start for call %q", p.ID)
+			}
+			if pending != nil {
+				if _, exists := pending.results[p.ID]; exists {
+					return ReplayResult{}, fmt.Errorf("tool attempt-start for already completed call %q", p.ID)
+				}
+				if _, exists := pending.notExecuted[p.ID]; exists {
+					return ReplayResult{}, fmt.Errorf("tool attempt-start for already resolved call %q", p.ID)
+				}
+			}
 			p.StartedAt = ev.Time
 			started[p.ID] = p
 
@@ -130,6 +191,7 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 				ID         string `json:"id"`
 				Resolution string `json:"resolution"`
 				Detail     string `json:"detail"`
+				ResolvedBy string `json:"resolved_by"`
 			}
 			if err := json.Unmarshal(ev.Payload, &p); err != nil {
 				return ReplayResult{}, err
@@ -140,14 +202,25 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			if _, ok := started[p.ID]; !ok {
 				return ReplayResult{}, fmt.Errorf("tool call %q has no unresolved attempt to reconcile", p.ID)
 			}
+			if p.ResolvedBy == "delegation_runtime" && started[p.ID].Name != "delegate_tasks" {
+				return ReplayResult{}, fmt.Errorf("delegation runtime cannot reconcile non-delegation tool call %q", p.ID)
+			}
 			if strings.TrimSpace(p.Detail) == "" {
 				return ReplayResult{}, fmt.Errorf("tool call %q reconciliation detail is required", p.ID)
 			}
 			delete(started, p.ID)
+			resolved[p.ID] = true
 			switch p.Resolution {
 			case "completed":
 				delete(pending.notExecuted, p.ID)
-				pending.results[p.ID] = p.Detail
+				if p.ResolvedBy == "delegation_runtime" {
+					// The delegation runtime reconstructed this exact tool result from
+					// durable child Job outcomes; unlike operator detail, it is safe to
+					// replay as the original structured tool output.
+					pending.results[p.ID] = p.Detail
+				} else {
+					pending.results[p.ID] = "operator verified that the external side effect completed; the original tool output is unavailable. Verification detail (not the original tool output): " + p.Detail
+				}
 			case "not_executed":
 				delete(pending.results, p.ID)
 				pending.notExecuted[p.ID] = "operator verified that no external side effect occurred: " + p.Detail + "; it is safe to reconsider this tool call"
@@ -170,6 +243,20 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			}
 			if err := json.Unmarshal(ev.Payload, &p); err != nil {
 				return ReplayResult{}, err
+			}
+			if strings.TrimSpace(p.ID) == "" {
+				return ReplayResult{}, fmt.Errorf("tool result event at seq %d has an empty call ID", ev.Seq)
+			}
+			if resolved[p.ID] {
+				return ReplayResult{}, fmt.Errorf("duplicate tool result or reconciliation outcome for call %q", p.ID)
+			}
+			if pending != nil {
+				if _, exists := pending.results[p.ID]; exists {
+					return ReplayResult{}, fmt.Errorf("duplicate tool result for call %q", p.ID)
+				}
+				if _, exists := pending.notExecuted[p.ID]; exists {
+					return ReplayResult{}, fmt.Errorf("duplicate tool outcome for call %q", p.ID)
+				}
 			}
 			executed := p.Result != ""
 			if p.Executed != nil {
@@ -206,6 +293,7 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 			if !completed && executed {
 				continue
 			}
+			resolved[p.ID] = true
 			if !executed {
 				reason := notExecutedReason(p.Action, p.Approved)
 				if reason == "" {

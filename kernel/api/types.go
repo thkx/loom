@@ -30,6 +30,20 @@ func JobIDFrom(ctx context.Context) string {
 	return id
 }
 
+// sessionIDKeyType stores the durable event-log session identity for the current tool invocation.
+type sessionIDKeyType struct{}
+
+// WithSessionID attaches the durable session identity to a tool context.
+func WithSessionID(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, sessionIDKeyType{}, id)
+}
+
+// SessionIDFrom returns the durable session identity, or an empty string when unavailable.
+func SessionIDFrom(ctx context.Context) string {
+	id, _ := ctx.Value(sessionIDKeyType{}).(string)
+	return id
+}
+
 // toolCallIDKeyType stores the model-issued identity of the current tool invocation.
 type toolCallIDKeyType struct{}
 
@@ -94,7 +108,21 @@ type Usage struct {
 	ReasoningUsageAvailable bool
 }
 
+// UsageAccounting is the immutable billing projection attached to a provider response.
+// It lets the durable session event recover a Usage row if the observer write was lost.
+type UsageAccounting struct {
+	CallID       string  `json:"call_id"`
+	Route        string  `json:"route"`
+	Model        string  `json:"model"`
+	InputTokens  int     `json:"input_tokens"`
+	OutputTokens int     `json:"output_tokens"`
+	CostUSD      float64 `json:"cost_usd"`
+	CostKnown    bool    `json:"cost_known"`
+	Estimated    bool    `json:"estimated"`
+}
+
 type Response struct {
+	Accounting   *UsageAccounting
 	Content      string
 	ToolCalls    []ToolCall
 	FinishReason string
@@ -213,19 +241,47 @@ type Searcher interface {
 	Search(ctx context.Context, query string, n int) ([]SearchResult, error)
 }
 
-type MemoryHit struct {
-	JobID     string    `json:"job_id"`
-	EventID   string    `json:"event_id"`
-	SessionID string    `json:"session_id"`
-	Seq       int       `json:"seq"`
-	Kind      string    `json:"kind"`
-	Time      time.Time `json:"time"`
-	Payload   string    `json:"payload"`
-	Rank      float64   `json:"rank"`
+// MemoryEvidenceKind identifies the authoritative source behind a retrieval hit.
+type MemoryEvidenceKind string
+
+const (
+	MemoryEvidenceSessionEvent MemoryEvidenceKind = "session_event"
+	MemoryEvidenceArtifact     MemoryEvidenceKind = "artifact"
+)
+
+// ArtifactMemoryEvidence identifies an Artifact without pretending it is a SessionEvent.
+// Content excerpts are added only by an explicitly enabled, policy-versioned projection.
+type ArtifactMemoryEvidence struct {
+	WorkspaceID string    `json:"workspace_id"`
+	RefID       string    `json:"ref_id"`
+	SHA256      string    `json:"sha256"`
+	SourcePath  string    `json:"source_path"`
+	FileName    string    `json:"file_name"`
+	CapturedAt  time.Time `json:"captured_at"`
 }
 
-// MemorySearcher returns raw, workspace-scoped historical evidence. Implementations
-// must enforce workspace isolation before returning any source record.
+// MemoryHit is a workspace-scoped retrieval result. Payload is a redacted search
+// projection, not the authoritative raw SessionEvent or Artifact content. Use the
+// source identifiers to locate authoritative records through their owning APIs;
+// never use a MemoryHit as replay input or as proof of execution.
+type MemoryHit struct {
+	EvidenceKind MemoryEvidenceKind      `json:"evidence_kind,omitempty"`
+	SourceID     string                  `json:"source_id,omitempty"`
+	Artifact     *ArtifactMemoryEvidence `json:"artifact,omitempty"`
+	JobID        string                  `json:"job_id"`
+	EventID      string                  `json:"event_id"`
+	SessionID    string                  `json:"session_id"`
+	Seq          int                     `json:"seq"`
+	Kind         string                  `json:"kind"`
+	Time         time.Time               `json:"time"`
+	Payload      string                  `json:"payload"`
+	Rank         float64                 `json:"rank"`
+}
+
+// MemorySearcher returns workspace-scoped, redacted retrieval projections.
+// Implementations must enforce workspace isolation before returning any source record.
+// Results are discovery/context evidence only, not authoritative replay data; callers
+// must preserve the provenance fields and use the owning source API for raw records.
 type MemorySearcher interface {
 	Search(ctx context.Context, workspaceID, query string, limit int) ([]MemoryHit, error)
 }

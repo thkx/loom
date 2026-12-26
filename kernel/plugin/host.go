@@ -1,10 +1,10 @@
-// Package plugin 实现文档第 3.1/3.4 节的插件宿主：加载、Setup/Teardown、
-// 把 Slot 注册表和 Hook 总线包装成插件可用的 Context。
-// 当前实现只做 inprocess 级别（编译进二进制、Go init 或显式 Register 注册）；
-// process（gRPC/MCP）和 wasm 级别见文档第 3.4 节，留作后续阶段。
+// Package plugin implements the in-process plugin host: Setup/Teardown,
+// Slot registration, and Hook registration. Process and WASM isolation are
+// separate execution modes and are not loaded by this Host.
 package plugin
 
 import (
+	"errors"
 	"fmt"
 	"sync"
 
@@ -14,53 +14,90 @@ import (
 )
 
 type Host struct {
-	mu      sync.Mutex
-	plugins []api.Plugin
-	started map[string]bool
+	mu sync.Mutex
+
+	plugins       []api.Plugin
+	started       []api.Plugin
+	bootAttempted bool
+	shutdown      bool
 
 	Slots *slot.Registry
 	Hooks *hook.Bus
 }
 
 func NewHost() *Host {
-	return &Host{started: map[string]bool{}, Slots: slot.NewRegistry(), Hooks: hook.NewBus()}
+	return &Host{Slots: slot.NewRegistry(), Hooks: hook.NewBus()}
 }
 
-// Register 把一个插件加入宿主（inprocess 级别：直接传 Go 对象）。
+// Register adds an in-process plugin. Plugins must be registered before Boot.
 func (h *Host) Register(p api.Plugin) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.bootAttempted || h.shutdown {
+		panic("plugin host: Register must be called before Boot")
+	}
 	h.plugins = append(h.plugins, p)
 }
 
-// Boot 按注册顺序调用每个插件的 Setup。简化实现：不做拓扑排序，
-// 要求调用方按依赖顺序 Register（manifest.Requires 仅用于文档化和未来校验）。
+// Boot calls Setup in registration order. Requires remains informational: the
+// caller owns registration order. A Host is single-use; a failed Boot rolls
+// back the failing plugin and all previously started plugins in reverse order.
 func (h *Host) Boot() error {
 	h.mu.Lock()
-	ps := append([]api.Plugin(nil), h.plugins...)
-	h.mu.Unlock()
-	for _, p := range ps {
+	defer h.mu.Unlock()
+
+	if h.shutdown {
+		return fmt.Errorf("plugin host has already been shut down")
+	}
+	if h.bootAttempted {
+		return fmt.Errorf("plugin host Boot may only be called once")
+	}
+	h.bootAttempted = true
+
+	for _, p := range h.plugins {
 		m := p.Manifest()
 		ctx := &pluginContext{host: h, name: m.Name}
 		if err := p.Setup(ctx); err != nil {
-			return fmt.Errorf("插件 %s 启动失败: %w", m.Name, err)
+			errs := []error{fmt.Errorf("plugin %s setup failed: %w", m.Name, err)}
+			if teardownErr := p.Teardown(); teardownErr != nil {
+				errs = append(errs, fmt.Errorf("plugin %s cleanup after failed setup: %w", m.Name, teardownErr))
+			}
+			for i := len(h.started) - 1; i >= 0; i-- {
+				started := h.started[i]
+				if teardownErr := started.Teardown(); teardownErr != nil {
+					errs = append(errs, fmt.Errorf("plugin %s rollback: %w", started.Manifest().Name, teardownErr))
+				}
+			}
+			h.started = nil
+			h.shutdown = true
+			return errors.Join(errs...)
 		}
-		h.started[m.Name] = true
+		h.started = append(h.started, p)
 	}
 	return nil
 }
 
+// Shutdown tears down every successfully started plugin in reverse order.
+// It is idempotent and continues cleanup after an individual Teardown error.
 func (h *Host) Shutdown() error {
 	h.mu.Lock()
-	ps := append([]api.Plugin(nil), h.plugins...)
+	if h.shutdown {
+		h.mu.Unlock()
+		return nil
+	}
+	h.shutdown = true
+	started := append([]api.Plugin(nil), h.started...)
+	h.started = nil
 	h.mu.Unlock()
-	// 逆序关闭（后注册的先关）
-	for i := len(ps) - 1; i >= 0; i-- {
-		if err := ps[i].Teardown(); err != nil {
-			return err
+
+	var errs []error
+	for i := len(started) - 1; i >= 0; i-- {
+		p := started[i]
+		if err := p.Teardown(); err != nil {
+			errs = append(errs, fmt.Errorf("plugin %s teardown failed: %w", p.Manifest().Name, err))
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 type pluginContext struct {
