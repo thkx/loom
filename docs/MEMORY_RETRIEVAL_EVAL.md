@@ -94,3 +94,14 @@ For a multi-relevant query, calculate Precision@k as the number of fully relevan
 Every result page must be checked for workspace leakage, including results after the first relevant hit. Leakage is a hard failure even if relevance metrics are high. Record the evaluation commit SHA, query-set version, local corpus snapshot identifier, retrieval/index policy version, cutoffs, and runtime version alongside aggregate output. Keep raw payloads, source mappings, and per-event result excerpts local; share only sanitized queries/labels and aggregate or synthetic-ID diagnostics when needed.
 
 Before running, verify that every label resolves to the same authoritative source kind and declared workspace, and that relevant/partial/hard-negative typed-reference sets are disjoint. Retrieval results are checked against the same authoritative lookup before scoring; adapter-supplied kind/workspace claims are not trusted. Annotation should be based on the source task and surrounding event context, not on whether the current retriever happens to return an event.
+
+
+## Reproducible local corpus snapshot
+
+The bootstrap command retains the exact private SQLite online-backup snapshot used to discover annotation candidates as `source-snapshot.sqlite` (file mode 0600 inside the private output directory). The private source manifest records its SHA-256. The evaluator requires that snapshot and verifies its digest against the manifest before opening it read-only; it no longer silently evaluates a later copy of the mutable working database. Keep the snapshot, source manifest, and worksheet together in the same private local corpus directory. The snapshot contains the selected Loom database, not just the sampled workspace, so treat it as sensitive local data and never upload or commit it.
+
+Example evaluation invocation:
+
+```sh
+loom memory corpus-evaluate -snapshot /path/to/private-memory-corpus/source-snapshot.sqlite -manifest /path/to/private-memory-corpus/source-manifest.private.json -dataset /path/to/anonymous.jsonl -split evaluation -retriever session_event -out /path/to/private-report.json
+```

@@ -51,13 +51,6 @@ func cmdMemoryCorpusBootstrap(args []string) error {
 		return fmt.Errorf("secure corpus output directory permissions: %w", err)
 	}
 	published := false
-	defer func() {
-		if !published {
-			_ = os.Remove(filepath.Join(absoluteOut, "annotation-worksheet.json"))
-			_ = os.Remove(filepath.Join(absoluteOut, "source-manifest.private.json"))
-			_ = os.Remove(absoluteOut)
-		}
-	}()
 
 	ctx := context.Background()
 	source, err := sqlite.OpenReadOnly(*dbPath)
@@ -66,16 +59,24 @@ func cmdMemoryCorpusBootstrap(args []string) error {
 	}
 	defer source.Close()
 
-	snapshotPath := filepath.Join(absoluteOut, ".evaluation-snapshot.sqlite")
+	snapshotPath := filepath.Join(absoluteOut, "source-snapshot.sqlite")
+	defer func() {
+		if !published {
+			_ = os.Remove(filepath.Join(absoluteOut, "annotation-worksheet.json"))
+			_ = os.Remove(filepath.Join(absoluteOut, "source-manifest.private.json"))
+			_ = os.Remove(snapshotPath)
+			_ = os.Remove(snapshotPath + "-wal")
+			_ = os.Remove(snapshotPath + "-shm")
+			_ = os.Remove(snapshotPath + "-journal")
+			_ = os.Remove(absoluteOut)
+		}
+	}()
 	if err := source.BackupTo(ctx, snapshotPath); err != nil {
 		return fmt.Errorf("create consistent local SQLite snapshot: %w", err)
 	}
-	defer func() {
-		_ = os.Remove(snapshotPath)
-		_ = os.Remove(snapshotPath + "-wal")
-		_ = os.Remove(snapshotPath + "-shm")
-		_ = os.Remove(snapshotPath + "-journal")
-	}()
+	if err := os.Chmod(snapshotPath, 0o600); err != nil {
+		return fmt.Errorf("secure local SQLite snapshot permissions: %w", err)
+	}
 
 	snapshot, err := sqlite.OpenReadOnly(snapshotPath)
 	if err != nil {
@@ -91,6 +92,11 @@ func cmdMemoryCorpusBootstrap(args []string) error {
 	if closeErr != nil {
 		return fmt.Errorf("close local evaluation snapshot: %w", closeErr)
 	}
+	snapshotDigest, err := sha256File(snapshotPath)
+	if err != nil {
+		return fmt.Errorf("fingerprint local source snapshot: %w", err)
+	}
+	manifest.DatabaseSnapshotSHA256 = snapshotDigest
 
 	worksheetPath := filepath.Join(absoluteOut, "annotation-worksheet.json")
 	manifestPath := filepath.Join(absoluteOut, "source-manifest.private.json")
@@ -110,7 +116,8 @@ func cmdMemoryCorpusBootstrap(args []string) error {
 		"local-only corpus worksheet created: queries=%d candidates=%d; private output directory=%s\n",
 		len(worksheet.Queries), candidateCount, absoluteOut,
 	)
-	fmt.Fprintln(os.Stdout, "No relevance labels were assigned. Review and minimize the worksheet locally; keep source-manifest.private.json separate and private.")
+	fmt.Fprintln(os.Stdout, "The exact source-snapshot.sqlite used for candidate discovery is retained privately for reproducible evaluation.")
+	fmt.Fprintln(os.Stdout, "No relevance labels were assigned. Review and minimize the worksheet locally; keep the snapshot and source-manifest.private.json private.")
 	return nil
 }
 

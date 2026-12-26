@@ -737,8 +737,26 @@ func TestMemoryCorpusEvaluateUsesPrivateSnapshotAndReportsFingerprints(t *testin
 		t.Fatalf("close source store: %v", err)
 	}
 
+	snapshotPath := filepath.Join(root, "source-snapshot.sqlite")
+	readOnlySource, err := sqlite.OpenReadOnly(dbPath)
+	if err != nil {
+		t.Fatalf("open source for bootstrap snapshot: %v", err)
+	}
+	if err := readOnlySource.BackupTo(context.Background(), snapshotPath); err != nil {
+		t.Fatalf("create bootstrap snapshot: %v", err)
+	}
+	if err := readOnlySource.Close(); err != nil {
+		t.Fatalf("close snapshot source: %v", err)
+	}
+	if err := os.Chmod(snapshotPath, 0o600); err != nil {
+		t.Fatalf("secure bootstrap snapshot: %v", err)
+	}
+	snapshotDigest, err := sha256File(snapshotPath)
+	if err != nil {
+		t.Fatalf("hash bootstrap snapshot: %v", err)
+	}
 	manifestPath := filepath.Join(root, "source-manifest.private.json")
-	manifest := `{"version":1,"workspace_alias":"ws-alias","workspace_id":"eval-snapshot-workspace","generated_at":"2026-12-26T00:00:00Z","query_sources":[{"query_alias":"q-alias","job_id":"eval-snapshot-job"}],"evidence_sources":[{"evidence_alias":"ev-alias","kind":"session_event","job_id":"eval-snapshot-job","event_id":"eval-snapshot-event","session_id":"eval-snapshot-job:step"}]}`
+	manifest := fmt.Sprintf(`{"version":1,"workspace_alias":"ws-alias","workspace_id":"eval-snapshot-workspace","generated_at":"2026-12-26T00:00:00Z","database_snapshot_sha256":"%s","query_sources":[{"query_alias":"q-alias","job_id":"eval-snapshot-job"}],"evidence_sources":[{"evidence_alias":"ev-alias","kind":"session_event","job_id":"eval-snapshot-job","event_id":"eval-snapshot-event","session_id":"eval-snapshot-job:step"}]}`, snapshotDigest)
 	if err := os.WriteFile(manifestPath, []byte(manifest), 0o600); err != nil {
 		t.Fatalf("write private manifest: %v", err)
 	}
@@ -749,7 +767,7 @@ func TestMemoryCorpusEvaluateUsesPrivateSnapshotAndReportsFingerprints(t *testin
 	}
 	reportPath := filepath.Join(root, "report.json")
 	if err := cmdMemoryCorpusEvaluate([]string{
-		"-db", dbPath, "-manifest", manifestPath, "-dataset", datasetPath, "-out", reportPath,
+		"-snapshot", snapshotPath, "-manifest", manifestPath, "-dataset", datasetPath, "-out", reportPath,
 	}); err != nil {
 		t.Fatalf("evaluate local corpus: %v", err)
 	}

@@ -27,6 +27,7 @@ type memoryCorpusEvalManifest struct {
 	WorkspaceAlias  string                           `json:"workspace_alias"`
 	WorkspaceID     string                           `json:"workspace_id"`
 	GeneratedAt     time.Time                        `json:"generated_at"`
+	DatabaseSnapshotSHA256 string                     `json:"database_snapshot_sha256"`
 	QuerySources    []memoryCorpusEvalQuerySource    `json:"query_sources"`
 	EvidenceSources []memoryCorpusEvalEvidenceSource `json:"evidence_sources"`
 }
@@ -74,7 +75,7 @@ type memoryCorpusEvalReport struct {
 
 func cmdMemoryCorpusEvaluate(args []string) error {
 	fs := flag.NewFlagSet("memory corpus-evaluate", flag.ContinueOnError)
-	dbPath := fs.String("db", "loom.db", "SQLite 数据库文件路径")
+	snapshotPath := fs.String("snapshot", "", "bootstrap 生成的私有 source-snapshot.sqlite（必须与 manifest 匹配）")
 	manifestPath := fs.String("manifest", "", "私有 source manifest JSON（仅本地读取）")
 	datasetPath := fs.String("dataset", "", "已匿名化的 evaluator JSONL")
 	split := fs.String("split", "evaluation", "评估 split：development 或 evaluation")
@@ -88,8 +89,8 @@ func cmdMemoryCorpusEvaluate(args []string) error {
 	if fs.NArg() != 0 {
 		return errors.New("memory corpus-evaluate 不接受额外参数")
 	}
-	if strings.TrimSpace(*manifestPath) == "" || strings.TrimSpace(*datasetPath) == "" || strings.TrimSpace(*outPath) == "" {
-		return errors.New("必须同时指定 -manifest、-dataset 和 -out")
+	if strings.TrimSpace(*snapshotPath) == "" || strings.TrimSpace(*manifestPath) == "" || strings.TrimSpace(*datasetPath) == "" || strings.TrimSpace(*outPath) == "" {
+		return errors.New("必须同时指定 -snapshot、-manifest、-dataset 和 -out")
 	}
 	if *limit <= 0 || *limit > 100 {
 		return errors.New("-limit 必须在 1..100 之间")
@@ -100,6 +101,10 @@ func cmdMemoryCorpusEvaluate(args []string) error {
 	}
 	if cutoffs[len(cutoffs)-1] > *limit {
 		return errors.New("-limit 不能小于最大 cutoff")
+	}
+	snapshotAbs, err := filepath.Abs(*snapshotPath)
+	if err != nil {
+		return err
 	}
 	manifestAbs, err := filepath.Abs(*manifestPath)
 	if err != nil {
@@ -113,8 +118,8 @@ func cmdMemoryCorpusEvaluate(args []string) error {
 	if err != nil {
 		return err
 	}
-	if outAbs == manifestAbs || outAbs == datasetAbs {
-		return errors.New("报告输出不能覆盖 manifest 或 dataset")
+	if outAbs == snapshotAbs || outAbs == manifestAbs || outAbs == datasetAbs {
+		return errors.New("报告输出不能覆盖 source snapshot、manifest 或 dataset")
 	}
 	manifestBytes, err := readBoundedPrivateFile(manifestAbs, maxPrivateManifestBytes)
 	if err != nil {
@@ -134,8 +139,8 @@ func cmdMemoryCorpusEvaluate(args []string) error {
 	if err != nil {
 		return fmt.Errorf("读取 evaluator dataset: %w", err)
 	}
-	if manifest.Version != 1 || strings.TrimSpace(manifest.WorkspaceAlias) == "" || strings.TrimSpace(manifest.WorkspaceID) == "" {
-		return errors.New("private manifest version or workspace identity is invalid")
+	if manifest.Version != 1 || strings.TrimSpace(manifest.WorkspaceAlias) == "" || strings.TrimSpace(manifest.WorkspaceID) == "" || strings.TrimSpace(manifest.DatabaseSnapshotSHA256) == "" {
+		return errors.New("private manifest version, workspace identity, or source snapshot fingerprint is invalid")
 	}
 	syntheticWorkspace := "synthetic-workspace:" + manifest.WorkspaceAlias
 	for _, query := range queries {
@@ -157,29 +162,14 @@ func cmdMemoryCorpusEvaluate(args []string) error {
 		return errors.New("private manifest is missing its corpus generation timestamp")
 	}
 	ctx := context.Background()
-	snapshotDir, err := os.MkdirTemp("", "loom-memory-eval-")
+	snapshotDigest, err := sha256File(snapshotAbs)
 	if err != nil {
-		return fmt.Errorf("create private evaluation snapshot directory: %w", err)
+		return fmt.Errorf("fingerprint bootstrap source snapshot: %w", err)
 	}
-	defer os.RemoveAll(snapshotDir)
-	snapshotPath := filepath.Join(snapshotDir, "snapshot.sqlite")
-	source, err := sqlite.OpenReadOnly(*dbPath)
-	if err != nil {
-		return fmt.Errorf("open Loom SQLite database read-only: %w", err)
+	if snapshotDigest != manifest.DatabaseSnapshotSHA256 {
+		return errors.New("source snapshot fingerprint does not match the private manifest; refusing non-reproducible evaluation")
 	}
-	backupErr := source.BackupTo(ctx, snapshotPath)
-	closeSourceErr := source.Close()
-	if backupErr != nil {
-		return fmt.Errorf("create consistent evaluation database snapshot: %w", backupErr)
-	}
-	if closeSourceErr != nil {
-		return fmt.Errorf("close source database after snapshot: %w", closeSourceErr)
-	}
-	snapshotDigest, err := sha256File(snapshotPath)
-	if err != nil {
-		return fmt.Errorf("fingerprint evaluation database snapshot: %w", err)
-	}
-	store, err := sqlite.OpenReadOnly(snapshotPath)
+	store, err := sqlite.OpenReadOnly(snapshotAbs)
 	if err != nil {
 		return fmt.Errorf("open immutable evaluation snapshot read-only: %w", err)
 	}
