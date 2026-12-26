@@ -48,7 +48,8 @@ type memoryCorpusEvalEvidenceSource struct {
 const (
 	maxPrivateManifestBytes      = 8 << 20
 	maxPrivateDatasetBytes       = 32 << 20
-	memoryCorpusRetrieverVersion = "sqlite-store-search-v1"
+	memoryCorpusRetrieverVersionSessionEvent = "sqlite-search-events-v1"
+	memoryCorpusRetrieverVersionCombined    = "sqlite-search-combined-v1"
 )
 
 type memoryCorpusEvalMetadata struct {
@@ -144,6 +145,10 @@ func cmdMemoryCorpusEvaluate(args []string) error {
 	}
 	if *retriever != "session_event" && *retriever != "combined" {
 		return errors.New("-retriever 必须是 session_event 或 combined")
+	}
+	retrieverVersion, retrieverDescription, err := memoryCorpusEvalRetrieverInfo(*retriever)
+	if err != nil {
+		return err
 	}
 	if err := validateMemoryCorpusEvalRetrieverLabels(queries, *split, *retriever); err != nil {
 		return err
@@ -313,7 +318,7 @@ func cmdMemoryCorpusEvaluate(args []string) error {
 		Metadata: memoryCorpusEvalMetadata{
 			CodeRevision: revision, BuildModified: modified,
 			GoVersion: runtime.Version(), GOOS: runtime.GOOS, GOARCH: runtime.GOARCH,
-			RetrieverVersion:       memoryCorpusRetrieverVersion,
+			RetrieverVersion:       retrieverVersion,
 			ManifestSHA256:         hex.EncodeToString(manifestDigest[:]),
 			DatasetSHA256:          hex.EncodeToString(datasetDigest[:]),
 			DatabaseSnapshotSHA256: snapshotDigest,
@@ -327,6 +332,17 @@ func cmdMemoryCorpusEvaluate(args []string) error {
 	fmt.Fprintf(os.Stdout, "split=%s queries=%d; retriever=SQLite Store.Search (SessionEvent + policy-enabled Artifact)\n", result.Split, result.Aggregate.QueryCount)
 	fmt.Fprintln(os.Stdout, "Report contains metrics and synthetic query aliases only; no source IDs, query text, or retrieved payloads are exported.")
 	return nil
+}
+
+func memoryCorpusEvalRetrieverInfo(retriever string) (version, description string, err error) {
+	switch retriever {
+	case "session_event":
+		return memoryCorpusRetrieverVersionSessionEvent, "SessionEvent Store.SearchEvents", nil
+	case "combined":
+		return memoryCorpusRetrieverVersionCombined, "combined Store.Search (SessionEvent + policy-enabled Artifact)", nil
+	default:
+		return "", "", fmt.Errorf("unsupported retrieval path %q", retriever)
+	}
 }
 
 func decodeMemoryCorpusEvalManifest(reader io.Reader) (memoryCorpusEvalManifest, error) {
