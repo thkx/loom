@@ -566,3 +566,13 @@ For exact code head `68f664bb250e4e163363bad28075f8d3a5dcac15`, formatting, Vet,
 The first complete CI attempt for `68f664b` exposed a test-only assertion defect: the test searched for backslash-escaped quote characters inside a raw Go string, while the JSON report correctly contains ordinary JSON quotes. The report itself showed `retriever_version: sqlite-search-events-v1` and the CLI summary correctly identified `SessionEvent Store.SearchEvents`. The assertion was corrected in code commit `9d105d0fa066ce28ef57eb2d4107235e04642e56`; this is a test fix, not a production behavior change.
 
 For exact code head `9d105d0fa066ce28ef57eb2d4107235e04642e56`, formatting and Vet have passed, PR54/PR106 merge-tree audit passed, all six cross-builds passed, and real Linux Bubblewrap/macOS Seatbelt checks passed. Full race tests, command builds, and Chromium browser E2E are still in progress; no full CI pass is claimed yet.
+
+## Evaluator metadata assertion and source-family split isolation — exact-head validation passed (2026-12-26)
+
+The previous exact-head CI failure at `9d105d0` was confined to `TestMemoryCorpusEvaluateUsesPrivateSnapshotAndReportsFingerprints`: the test expected compact JSON, while the report encoder emits indented JSON. The report itself contained the correct `sqlite-search-events-v1` metadata. The assertion was corrected in `d0c5254`; no evaluator runtime behavior changed.
+
+The worksheet converter now enforces source-family isolation between `development` and `evaluation` splits (`9eb4a1c`). It tracks query Job identity, SessionEvent owning Job identity, and Artifact identity; the same family may recur across queries within one split, but cannot cross the split boundary. Regression tests cover all three family types (`2df1d6c`). The existing same-split shared-evidence test remains valid.
+
+Exact PR #126 head `2df1d6c4f9dcdb75eef0ec0f28de214d69897965` passed Standard CI run `51923448799`: Go checks (including the race suite and command builds), Chromium browser E2E, PR54/PR106 merge-tree audit, and all six Linux/macOS/Windows amd64/arm64 cross-builds. Host Runtime run `51923448823` passed real Linux Bubblewrap and macOS Seatbelt checks. A second overlapping run was not used as the source of the green claim.
+
+This closes the automation gate for the converter's split-family isolation and the evaluator metadata assertion. It does not provide human-reviewed labels or a measured retrieval-quality baseline. E2 remains active; E3/E4 remain NOT STARTED; production ranking is unchanged. PR #126 remains Draft/Open/unmerged; main unchanged.
