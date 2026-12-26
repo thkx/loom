@@ -121,7 +121,6 @@ func TestAggregateUsesMacroAverages(t *testing.T) {
 	}
 }
 
-
 func TestAggregateMacroAveragesUnjudgedHitsAndRejectsNegativeCounts(t *testing.T) {
 	firstQuery := Query{
 		QueryID: "q-unjudged", WorkspaceID: "ws-a", Query: "find evidence",
