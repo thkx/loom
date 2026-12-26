@@ -826,3 +826,94 @@ func TestMemoryCorpusEvalRetrieverLabelScope(t *testing.T) {
 		t.Fatal("expected unknown retriever to be rejected")
 	}
 }
+
+
+func TestMemoryCorpusReportCommandWritesPrivateAggregateAndRefusesOverwrite(t *testing.T) {
+	root := t.TempDir()
+	worksheetPath := filepath.Join(root, "annotation-worksheet.json")
+	manifestPath := filepath.Join(root, "source-manifest.private.json")
+	reportPath := filepath.Join(root, "annotation-report.json")
+	worksheet := `{
+		"version": 1,
+		"workspace_alias": "ws",
+		"queries": [{
+			"query_alias": "q1",
+			"query_seed": "PRIVATE QUERY TEXT",
+			"category": "literal",
+			"split": "evaluation",
+			"candidates": [{
+				"evidence_alias": "ev1",
+				"kind": "session_event",
+				"candidate_relation": "originating_job",
+				"excerpt": "PRIVATE SOURCE EXCERPT",
+				"label": "relevant"
+			}]
+		}]
+	}`
+	manifest := `{
+		"version": 1,
+		"workspace_alias": "ws",
+		"workspace_id": "PRIVATE WORKSPACE ID",
+		"generated_at": "2026-12-26T00:00:00Z",
+		"query_sources": [{"query_alias":"q1","job_id":"PRIVATE JOB ID"}],
+		"evidence_sources": [{
+			"evidence_alias":"ev1",
+			"kind":"session_event",
+			"job_id":"PRIVATE SOURCE JOB",
+			"event_id":"PRIVATE EVENT ID",
+			"session_id":"PRIVATE SESSION ID"
+		}]
+	}`
+	if err := os.WriteFile(worksheetPath, []byte(worksheet), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(manifestPath, []byte(manifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	args := []string{"-worksheet", worksheetPath, "-manifest", manifestPath, "-out", reportPath}
+	if err := cmdMemoryCorpusReport(args); err != nil {
+		t.Fatalf("run corpus report command: %v", err)
+	}
+	reportBytes, err := os.ReadFile(reportPath)
+	if err != nil {
+		t.Fatalf("read aggregate report: %v", err)
+	}
+	for _, expected := range []string{`"queries": 1`, `"candidates": 1`, `"relevant": 1`, `"split_isolation": "pass"`} {
+		if !strings.Contains(string(reportBytes), expected) {
+			t.Errorf("aggregate report missing %q: %s", expected, reportBytes)
+		}
+	}
+	for _, privateValue := range []string{
+		"PRIVATE QUERY TEXT", "PRIVATE SOURCE EXCERPT", "PRIVATE WORKSPACE ID",
+		"PRIVATE JOB ID", "PRIVATE SOURCE JOB", "PRIVATE EVENT ID", "PRIVATE SESSION ID",
+	} {
+		if strings.Contains(string(reportBytes), privateValue) {
+			t.Errorf("aggregate report leaked private value %q", privateValue)
+		}
+	}
+	info, err := os.Stat(reportPath)
+	if err != nil {
+		t.Fatalf("stat aggregate report: %v", err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Fatalf("aggregate report permissions = %04o, want 0600", got)
+	}
+
+	if err := os.WriteFile(reportPath, []byte("preserve-existing-report"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmdMemoryCorpusReport(args); err == nil {
+		t.Fatal("expected report command to refuse overwriting an existing file")
+	}
+	preserved, err := os.ReadFile(reportPath)
+	if err != nil || string(preserved) != "preserve-existing-report" {
+		t.Fatalf("existing report changed: %q err=%v", preserved, err)
+	}
+}
+
+func TestMemoryCorpusReportCommandRequiresAllPaths(t *testing.T) {
+	if err := cmdMemoryCorpusReport([]string{"-worksheet", "worksheet.json", "-manifest", "manifest.json"}); err == nil {
+		t.Fatal("expected worksheet, manifest, and output paths to be required")
+	}
+}
