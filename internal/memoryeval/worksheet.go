@@ -12,17 +12,17 @@ import (
 const maxWorksheetBytes = 8 << 20
 
 type annotationWorksheet struct {
-	Version        int               `json:"version"`
-	WorkspaceAlias string            `json:"workspace_alias"`
-	Queries        []worksheetQuery  `json:"queries"`
+	Version        int              `json:"version"`
+	WorkspaceAlias string           `json:"workspace_alias"`
+	Queries        []worksheetQuery `json:"queries"`
 }
 
 type worksheetQuery struct {
-	QueryAlias string                `json:"query_alias"`
-	QuerySeed  string                `json:"query_seed"`
-	Query      string                `json:"query,omitempty"`
-	Category   string                `json:"category,omitempty"`
-	Split      string                `json:"split,omitempty"`
+	QueryAlias string               `json:"query_alias"`
+	QuerySeed  string               `json:"query_seed"`
+	Query      string               `json:"query,omitempty"`
+	Category   string               `json:"category,omitempty"`
+	Split      string               `json:"split,omitempty"`
 	Candidates []worksheetCandidate `json:"candidates"`
 }
 

@@ -35,13 +35,13 @@ type CaseMetrics struct {
 // AggregateMetrics is a macro-average across queries, so large workspaces do
 // not dominate the result.
 type AggregateMetrics struct {
-	QueryCount           int
-	MacroPrecisionAt     map[int]float64
-	MacroRecallAt        map[int]float64
-	MacroPartialHitsAt   map[int]float64
-	MacroHardNegativeAt  map[int]float64
-	MacroMRR             float64
-	EmptyResultRate      float64
+	QueryCount          int
+	MacroPrecisionAt    map[int]float64
+	MacroRecallAt       map[int]float64
+	MacroPartialHitsAt  map[int]float64
+	MacroHardNegativeAt map[int]float64
+	MacroMRR            float64
+	EmptyResultRate     float64
 }
 
 // Evaluate computes multi-label metrics for one query. The caller supplies the
@@ -130,7 +130,7 @@ func Aggregate(cases []CaseMetrics, cutoffs []int) (AggregateMetrics, error) {
 		return AggregateMetrics{}, err
 	}
 	out := AggregateMetrics{
-		QueryCount:       len(cases),
+		QueryCount:          len(cases),
 		MacroPrecisionAt:    make(map[int]float64, len(ks)),
 		MacroRecallAt:       make(map[int]float64, len(ks)),
 		MacroPartialHitsAt:  make(map[int]float64, len(ks)),
