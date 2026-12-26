@@ -120,3 +120,35 @@ func TestAnalyzeWorksheetRejectsCrossSplitLeak(t *testing.T) {
 		t.Fatalf("expected cross-split isolation failure, got %v", err)
 	}
 }
+
+func TestAnalyzeWorksheetRejectsUncontrolledCategory(t *testing.T) {
+	worksheet := `{
+		"version": 1,
+		"workspace_alias": "ws",
+		"queries": [{
+			"query_alias": "q1",
+			"query_seed": "PRIVATE QUERY",
+			"category": "PRIVATE QUERY TEXT",
+			"split": "evaluation",
+			"candidates": [{
+				"evidence_alias": "ev1",
+				"kind": "session_event",
+				"candidate_relation": "originating_job",
+				"excerpt": "PRIVATE EXCERPT",
+				"label": "relevant"
+			}]
+		}]
+	}`
+	manifest := `{
+		"version": 1,
+		"workspace_alias": "ws",
+		"workspace_id": "PRIVATE-WORKSPACE",
+		"generated_at": "2026-12-26T00:00:00Z",
+		"query_sources": [{"query_alias":"q1","job_id":"job1"}],
+		"evidence_sources": [{"evidence_alias":"ev1","kind":"session_event","job_id":"job1","event_id":"event1","session_id":"session1"}]
+	}`
+	_, err := AnalyzeWorksheet(strings.NewReader(worksheet), strings.NewReader(manifest))
+	if err == nil || !strings.Contains(err.Error(), "unsupported query category") {
+		t.Fatalf("expected uncontrolled category to be rejected, got %v", err)
+	}
+}
