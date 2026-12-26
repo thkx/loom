@@ -305,7 +305,7 @@ After P7 closes, conduct a bounded P0–P7 Architecture Review & Readiness Asses
 Every finding must be evidence-backed and classified as Keep, Fix, Refactor, Defer, or Remove, with impact, risk, migration/compatibility implications, and an acceptance test. Distinguish current defects from architecture debt and future product requirements. Review does not authorize speculative refactoring: fix only demonstrated defects or boundary inconsistencies; defer complexity without a measured need. The output is one consolidated decision report and a P8 go/no-go decision, not an open-ended new implementation phase. P8 must not start until blocking findings, required validation, and scope are explicitly decided. This is a planned post-P7 gate; it does not change the active P7-E scope or status.
 
 
-## Typed Evidence evaluator contract implementation — in progress (2026-12-26)
+## Typed Evidence evaluator contract implementation — validated (2026-12-26)
 
 The #126 implementation now replaces event-only label fields with typed synthetic EvidenceRef values (session_event or artifact) across the JSONL dataset, metric identity, duplicate detection, and evaluator result contract. The authoritative lookup returns both source kind and workspace alias; the local adapter must first verify the actual source workspace against its private mapping, then return the dataset's synthetic workspace alias (never the real local workspace ID) together with the authoritative kind. The runner verifies both for every label and every retrieved result before scoring. The search callback likewise translates the dataset workspace alias to the approved local workspace before retrieval, then maps typed source IDs back to synthetic evidence aliases. Metrics, split/category aggregation, cancellation handling, and privacy boundaries are reused rather than duplicated.
 
@@ -314,3 +314,15 @@ Regression coverage now includes a mixed-source dataset containing both source k
 Code head at the time of this record: 7bfe7a11900bb7aaec028d9761e65afea3f818fa. Standard CI and Host Runtime checks were still queued/in progress when this note was written; this is an implementation-in-progress record, not an acceptance claim. Update this section with the final exact validated head and run IDs only after all applicable push and PR checks pass.
 
 The JSONL schema is now relevant_evidence, partially_relevant_evidence, and hard_negative_evidence, each containing typed {kind, id} references. This is a deliberate evaluator contract revision; old event-only JSONL files need a mechanical conversion to kind=session_event before use. The private alias-to-real-source adapter remains unimplemented because no user-approved private corpus is available. Do not place real IDs, mappings, payloads, or customer data in CI/repository; do not start E3/E4 or change production ranking based on synthetic tests.
+
+
+## Typed Evidence evaluator contract validation — 2026-12-26
+
+The typed Evidence evaluator contract described above is now validated at exact PR #126 code head `56590762a82e3450181e38e245af6c4f67aa3513`.
+
+- Push Standard CI: run `51891389274` — SUCCESS, including changed-Go formatting, Vet, full race-detector tests, command builds, Chromium browser E2E, and all six cross-build targets.
+- PR Standard CI: run `51891393667` — SUCCESS, including the same Go/browser/build matrix and the read-only PR merge-tree audit.
+- Push Host Runtime: run `51891389089` — SUCCESS.
+- PR Host Runtime: run `51891393893` — SUCCESS.
+
+This closes automated code validation for the typed evaluator contract at this exact head. It does not validate a private alias adapter or a real labelled retrieval-quality baseline: no user-approved private corpus was evaluated, synthetic mixed-source smoke tests are not quality benchmarks, production ranking is unchanged, and E3/E4 remain not started. Implement and validate the private adapter only after explicit approval of a local corpus; keep all real IDs, mappings, and payloads local.
