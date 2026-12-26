@@ -1178,15 +1178,18 @@ func cmdWorker(args []string) {
 	defer closeApp()
 	if strings.TrimSpace(*ctlAddr) != "" {
 		if err := configureControlServer(app, approver, asker, *ctlAddr); err != nil {
+			closeApp()
 			fatal(fmt.Errorf("启动本机控制 API 失败: %w", err))
 		}
 	}
 	settingsPath, err := modelconfig.DefaultPath()
 	if err != nil {
+		closeApp()
 		fatal(fmt.Errorf("解析本地模型配置路径失败: %w", err))
 	}
 	modelSettings, envOverride, err := modelconfig.StartupConfig(settingsPath)
 	if err != nil {
+		closeApp()
 		fatal(fmt.Errorf("读取本地模型配置失败: %w", err))
 	}
 	settingsManager := modelconfig.NewManager(settingsPath, app.Router, modelSettings, envOverride)
@@ -1201,6 +1204,7 @@ func cmdWorker(args []string) {
 		}
 		listener, err := submission.Listen()
 		if err != nil {
+			closeApp()
 			fatal(fmt.Errorf("启动本机任务提交 API 失败: %w", err))
 		}
 		submitListener = listener
@@ -1244,6 +1248,7 @@ func cmdWorker(args []string) {
 	}
 	fmt.Fprintf(os.Stderr, "Loom Worker started: workspace=%s concurrency=%d poll=%s\n", workspaceID, *concurrency, *poll)
 	if err := w.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
+		closeApp()
 		fatal(err)
 	}
 }
@@ -1281,6 +1286,7 @@ func cmdRun(args []string) {
 	defer closeFn()
 
 	if err := configureControlServer(app, approver, asker, *ctlAddr); err != nil {
+		closeFn()
 		fatal(err)
 	}
 	if *ctlAddr == "" {
@@ -1290,6 +1296,7 @@ func cmdRun(args []string) {
 
 	out, err := app.RunTask(context.Background(), *agentName, *task)
 	if err != nil {
+		closeFn()
 		fatal(err)
 	}
 	fmt.Println(out)
@@ -1322,6 +1329,7 @@ func cmdResume(args []string) {
 	app, approver, asker, closeFn := buildApp(*dbPath, *workDir, 0, nil, pluginProcs, false, sandbox, *enableSelfheal)
 	defer closeFn()
 	if err := configureControlServer(app, approver, asker, *ctlAddr); err != nil {
+		closeFn()
 		fatal(err)
 	}
 	if *ctlAddr == "" {
@@ -1330,6 +1338,7 @@ func cmdResume(args []string) {
 
 	out, err := app.Resume(context.Background(), jobID)
 	if err != nil {
+		closeFn()
 		fatal(err)
 	}
 	fmt.Println(out)
