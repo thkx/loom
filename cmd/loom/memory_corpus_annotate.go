@@ -1,0 +1,92 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/thkx/loom/internal/memoryeval"
+)
+
+type annotationPage struct {
+	Version int `json:"version"`
+	WorkspaceAlias string `json:"workspace_alias"`
+	Queries []annotationPageQuery `json:"queries"`
+}
+type annotationPageQuery struct {
+	QueryAlias string `json:"query_alias"`
+	QuerySeed string `json:"query_seed"`
+	Query string `json:"query,omitempty"`
+	Category string `json:"category,omitempty"`
+	Split string `json:"split,omitempty"`
+	Candidates []annotationPageCandidate `json:"candidates"`
+}
+type annotationPageCandidate struct {
+	EvidenceAlias string `json:"evidence_alias"`
+	Kind string `json:"kind"`
+	CandidateRelation string `json:"candidate_relation"`
+	Excerpt string `json:"excerpt"`
+	Label string `json:"label,omitempty"`
+}
+type annotationPageManifest struct {
+	Version int `json:"version"`
+	WorkspaceAlias string `json:"workspace_alias"`
+}
+
+func cmdMemoryCorpusAnnotate(args []string) error {
+	flags := flag.NewFlagSet("memory corpus-annotate", flag.ContinueOnError)
+	worksheetPath := flags.String("worksheet", "", "本地 annotation worksheet JSON")
+	manifestPath := flags.String("manifest", "", "私有 source manifest JSON（仅本地读取，不嵌入页面）")
+	outPath := flags.String("out", "", "新的私有离线 HTML 标注页面")
+	if err := flags.Parse(args); err != nil { return err }
+	if flags.NArg() != 0 { return fmt.Errorf("memory corpus-annotate 不接受额外参数") }
+	if strings.TrimSpace(*worksheetPath)=="" || strings.TrimSpace(*manifestPath)=="" || strings.TrimSpace(*outPath)=="" {
+		return errors.New("必须同时指定 -worksheet、-manifest 和 -out")
+	}
+	worksheetAbs,err:=filepath.Abs(*worksheetPath);if err!=nil{return err}
+	manifestAbs,err:=filepath.Abs(*manifestPath);if err!=nil{return err}
+	outAbs,err:=filepath.Abs(*outPath);if err!=nil{return err}
+	if outAbs==worksheetAbs || outAbs==manifestAbs{return errors.New("HTML 输出路径不能覆盖 worksheet 或 private manifest")}
+	worksheetBytes,err:=os.ReadFile(worksheetAbs);if err!=nil{return fmt.Errorf("读取 annotation worksheet: %w",err)}
+	manifestBytes,err:=os.ReadFile(manifestAbs);if err!=nil{return fmt.Errorf("读取 private source manifest: %w",err)}
+	var worksheet annotationPage
+	if err:=memoryeval.DecodeStrictJSON(bytes.NewReader(worksheetBytes),&worksheet);err!=nil{return fmt.Errorf("校验 annotation worksheet JSON: %w",err)}
+	var manifest annotationPageManifest
+	if err:=memoryeval.DecodeStrictJSON(bytes.NewReader(manifestBytes),&manifest);err!=nil{return fmt.Errorf("校验 private source manifest JSON: %w",err)}
+	if worksheet.Version!=1 || manifest.Version!=1 || worksheet.WorkspaceAlias=="" || worksheet.WorkspaceAlias!=manifest.WorkspaceAlias || len(worksheet.Queries)==0 {
+		return errors.New("worksheet 与 manifest 版本、工作区别名不匹配，或 worksheet 没有查询")
+	}
+	for qi,q:=range worksheet.Queries {
+		if q.QueryAlias=="" || len(q.Candidates)==0{return fmt.Errorf("query %d 缺少 query_alias 或 candidates",qi+1)}
+		for ci,c:=range q.Candidates {
+			switch c.Label {case "", "relevant", "partially_relevant", "hard_negative", "ignore": default:return fmt.Errorf("query %q candidate %d 有不支持的标签 %q",q.QueryAlias,ci+1,c.Label)}
+		}
+	}
+	payload,err:=json.Marshal(worksheet);if err!=nil{return fmt.Errorf("编码离线标注数据: %w",err)}
+	html:=strings.Replace(annotationPageHTML,"__WORKSHEET_JSON__",string(payload),1)
+	if err:=writePrivateHTMLNoReplace(outAbs,[]byte(html));err!=nil{return fmt.Errorf("写入私有离线标注页面: %w",err)}
+	fmt.Fprintf(os.Stdout,"离线标注页面已生成：%s
+",outAbs)
+	fmt.Fprintln(os.Stdout,"页面不加载外部资源、不联网；标注完成后点击“导出标注 JSON”，再用导出的文件执行 corpus-convert。")
+	return nil
+}
+
+func writePrivateHTMLNoReplace(path string,content []byte) error {
+	file,err:=os.OpenFile(path,os.O_WRONLY|os.O_CREATE|os.O_EXCL,0o600);if err!=nil{return err}
+	published:=false
+	defer func(){if !published{_ = file.Close();_ = os.Remove(path)}}()
+	if err:=file.Chmod(0o600);err!=nil{return err}
+	written,err:=file.Write(content);if err!=nil{return err}
+	if written!=len(content){return fmt.Errorf("short write: wrote %d of %d bytes",written,len(content))}
+	if err:=file.Sync();err!=nil{return err}
+	if err:=file.Close();err!=nil{return err}
+	published=true
+	return nil
+}
+
+const annotationPageHTML = "<!doctype html>\n<html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\">\n<title>Loom 本地记忆检索标注</title>\n<style>\n:root{color-scheme:light dark;font:15px/1.55 system-ui,sans-serif}body{max-width:1000px;margin:0 auto;padding:24px}\nheader{position:sticky;top:0;background:Canvas;padding:12px 0;border-bottom:1px solid #888;z-index:2}\nbutton{padding:9px 14px;margin:4px;cursor:pointer}.query{border:1px solid #888;border-radius:10px;padding:16px;margin:18px 0}\n.candidate{border-top:1px solid #888;padding:12px 0}.excerpt{white-space:pre-wrap;overflow-wrap:anywhere;background:color-mix(in srgb,CanvasText 7%,Canvas);padding:12px;border-radius:6px}\n.labels{display:flex;gap:14px;flex-wrap:wrap;margin-top:10px}.labels label{white-space:nowrap}.muted{opacity:.72;font-size:.9em}\n.actions{display:flex;gap:8px;flex-wrap:wrap}#status{font-weight:600}\n</style></head><body>\n<header><strong>Loom 本地记忆检索标注</strong><div id=\"progress\" class=\"muted\"></div>\n<div class=\"actions\"><button id=\"export\">导出标注 JSON</button><button id=\"clear\">清除全部标签</button><span id=\"status\" role=\"status\"></span></div>\n<p class=\"muted\">相关：能直接回答查询；部分相关：有帮助但不完整；困难负例：主题接近但不能支持答案；忽略：不参与评估。未标注项不会被当作负例。</p></header>\n<main id=\"app\"></main><script id=\"worksheet\" type=\"application/json\">__WORKSHEET_JSON__</script>\n<script>\n\"use strict\";\nconst data=JSON.parse(document.getElementById(\"worksheet\").textContent),app=document.getElementById(\"app\");\nconst labels=[[\"relevant\",\"相关\"],[\"partially_relevant\",\"部分相关\"],[\"hard_negative\",\"困难负例\"],[\"ignore\",\"忽略\"]];\nfunction el(tag,cls,value){const n=document.createElement(tag);if(cls)n.className=cls;if(value!==undefined)n.textContent=value;return n}\nfunction updateProgress(){let total=0,done=0;for(const q of data.queries)for(const c of q.candidates){total++;if(c.label)done++}document.getElementById(\"progress\").textContent=\"已标注 \"+done+\" / \"+total+\" 项；共 \"+data.queries.length+\" 个查询\"}\nfunction render(){app.replaceChildren();data.queries.forEach((q,qi)=>{const section=el(\"section\",\"query\");section.append(el(\"h2\",\"\", \"查询 \"+(qi+1)+\" · \"+q.query_alias));section.append(el(\"p\",\"\",q.query||q.query_seed));section.append(el(\"p\",\"muted\",\"类别：\"+(q.category||\"未分类\")+\" · 数据集：\"+(q.split||\"未分配\")+\" · 候选：\"+q.candidates.length));q.candidates.forEach((c,ci)=>{const item=el(\"article\",\"candidate\");item.append(el(\"strong\",\"\",\"证据 \"+(ci+1)+\" · \"+c.evidence_alias+\" · \"+c.kind));item.append(el(\"p\",\"muted\",c.candidate_relation||\"候选证据\"));item.append(el(\"div\",\"excerpt\",c.excerpt));const group=el(\"div\",\"labels\");for(const pair of labels){const value=pair[0],title=pair[1],label=el(\"label\"),input=document.createElement(\"input\");input.type=\"radio\";input.name=\"q\"+qi+\"c\"+ci;input.value=value;input.checked=c.label===value;input.addEventListener(\"change\",()=>{c.label=value;updateProgress();document.getElementById(\"status\").textContent=\"已更新\"});label.append(input,document.createTextNode(\" \"+title));group.append(label)}const unlabeled=el(\"label\"),none=document.createElement(\"input\");none.type=\"radio\";none.name=\"q\"+qi+\"c\"+ci;none.value=\"\";none.checked=!c.label;none.addEventListener(\"change\",()=>{delete c.label;updateProgress();document.getElementById(\"status\").textContent=\"已清除\"});unlabeled.append(none,document.createTextNode(\" 未判断\"));group.append(unlabeled);item.append(group);section.append(item)});app.append(section)});updateProgress()}\ndocument.getElementById(\"export\").addEventListener(\"click\",()=>{const blob=new Blob([JSON.stringify(data,null,2)+\"\\n\"],{type:\"application/json\"}),url=URL.createObjectURL(blob),a=el(\"a\");a.href=url;a.download=\"annotation-worksheet-labeled.json\";a.click();URL.revokeObjectURL(url);document.getElementById(\"status\").textContent=\"已导出；请将文件交给 corpus-convert\"});\ndocument.getElementById(\"clear\").addEventListener(\"click\",()=>{if(!confirm(\"清除全部人工标签？\"))return;for(const q of data.queries)for(const c of q.candidates)delete c.label;render();document.getElementById(\"status\").textContent=\"标签已清除\"});\nrender();\n</script></body></html>"
