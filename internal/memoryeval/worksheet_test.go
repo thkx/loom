@@ -101,7 +101,6 @@ func TestConvertWorksheetRejectsDuplicateJSONKeys(t *testing.T) {
 	}
 }
 
-
 func TestConvertWorksheetAllowsSharedEvidenceAcrossQueries(t *testing.T) {
 	worksheet := `{"version":1,"workspace_alias":"ws-shared","queries":[
 		{"query_alias":"q-one","query_seed":"first query","category":"literal","split":"evaluation","candidates":[{"evidence_alias":"ev-shared","kind":"session_event","label":"relevant"}]},
