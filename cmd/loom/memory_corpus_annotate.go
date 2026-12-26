@@ -17,9 +17,9 @@ import (
 const maxAnnotationInputBytes = 8 << 20
 
 type annotationPage struct {
-	Version        int                    `json:"version"`
-	WorkspaceAlias string                 `json:"workspace_alias"`
-	Queries        []annotationPageQuery  `json:"queries"`
+	Version        int                   `json:"version"`
+	WorkspaceAlias string                `json:"workspace_alias"`
+	Queries        []annotationPageQuery `json:"queries"`
 }
 
 type annotationPageQuery struct {
