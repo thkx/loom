@@ -2,9 +2,9 @@
 
 > Status: Active baseline  
 > Plan version: 1.0  
-> Last updated: 2026-12-25  
+> Last updated: 2026-12-26  
 > Repository: `thkx/loom`  
-> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `4a5e778dc68e7a6157b899d2fba9cba7a79a67a2` (PR #126; exact-head Standard CI run `51893639207` SUCCESS; Executor Host Runtime run `51893639213` SUCCESS; PR remains Draft/Open/unmerged).
+> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `4a5e778dc68e7a6157b899d2fba9cba7a79a67a2` (PR #126; exact-head Standard CI run `51893639207` SUCCESS; Executor Host Runtime run `51893639213` SUCCESS; PR remains Draft/Open/unmerged). Documentation branch latest status corrections: P6 authorization boundary and P7 governance headers reconciled in commits `d7cf1c2`, `6ec225b`, `8b73273`, and `1ec139e`; exact-head docs CI for the newest commits is pending.
 
 This document is the durable engineering roadmap for Loom. It is updated as work is verified. A checked item means its stated evidence and acceptance conditions have been met; implementation, passing CI, review, and product acceptance are tracked separately.
 
@@ -71,7 +71,9 @@ Dependencies: P0–P4 provide the implemented runtime and execution baseline. P5
 
 ---
 
-## 5. Detailed execution plan
+## 5. Historical detailed execution plan — legacy phase taxonomy
+
+> The P0–P7 numbering and objectives in this retained section are an earlier planning taxonomy. They are historical context, not the current roadmap and not authoritative phase status. Use the current roadmap in §4 for P0–P8 status: current P7 is Long-term Memory Governance, P6 is proposal-only, and P8 is not started. Do not interpret the legacy “P7 — Multi-user, ecosystem, and scale-out” below as current P7.
 
 ### P0 — Repository audit and integration convergence
 
