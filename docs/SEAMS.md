@@ -207,8 +207,17 @@ The lifecycle finding above has been fixed on PR #126 and validated on the exact
 - Code head: `c01d1c8d9775c0b7ffc167d7c75beccf12a47e99`.
 - `Host.Boot` is single-use. If a plugin's `Setup` fails, Host attempts `Teardown` on that partially initialized plugin, then rolls back previously started plugins in reverse order. Cleanup failures are joined with the original setup error.
 - `Host.Shutdown` only tears down successfully started plugins, in reverse order; it attempts every teardown, aggregates errors, and is idempotent. Boot after shutdown is rejected.
-- The CLI defers Host shutdown after a successful Boot and reports shutdown errors to stderr.
+- `buildApp` returns a cleanup function that shuts down Host and reports shutdown errors; the `run`, `resume`, and `worker` callers defer that function so the Host remains alive for the returned App's lifetime.
 - Focused tests cover partial Boot rollback, reverse order, idempotence, continuing after teardown errors, repeated Boot, and Boot after Shutdown.
 - Exact-head GitHub Actions: Standard CI run `51826576665` passed; Host Runtime run `51826576705` passed; PR Standard CI run `51826580903` passed; PR Host Runtime run `51826580819` passed.
 
 Assessment: **Fix completed and validated**. The previously recorded acceptance criteria are satisfied for the current in-process Host lifecycle. This does not establish dependency ordering, process-plugin crash recovery, or general dynamic plugin loading; those remain outside this fix. Dependency topological loading remains **Defer** absent a concrete requirement. PR #126 remains Draft/Open and unmerged; no main-branch change was made.
+
+
+## Plugin Host caller-lifetime correction — follow-up review (2026-12-26)
+
+A follow-up inspection of the actual `buildApp` call graph found an integration issue that Host unit tests alone could not detect: placing `defer host.Shutdown()` inside `buildApp` shut the Host down as soon as `buildApp` returned, even though the returned `loop.App` still depended on the Host's Slots and process-plugin transports.
+
+Correction on PR #126: remove the function-local Host shutdown defer and include `host.Shutdown()` in the cleanup function returned by `buildApp`. The `run`, `resume`, and `worker` callers already defer that returned cleanup function, so plugin resources now remain active for the App's full lifetime and are shut down before LinUCB persistence and SQLite closure. Shutdown errors are reported while the remaining cleanup continues.
+
+Implementation commit: `76f908814d7edb680bb513252b173bb70fabfc0d`. Exact-head CI and runtime acceptance are pending; this finding must not be marked validated until those checks pass.
