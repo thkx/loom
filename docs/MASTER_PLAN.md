@@ -4378,3 +4378,23 @@ The current PR #112 documentation head `fe8a888557ce635609296745259ba85c8dfade88
 - PR #112 remains Draft/Open/unmerged; current head and base are unchanged by this documentation update. PR #126 remains Draft/Open/unmerged at code head `4a5e778dc68e7a6157b899d2fba9cba7a79a67a2`.
 
 This closes the pending exact-head documentation-validation note above. It does not change P7 acceptance: P7-E still requires a user-approved local labelled corpus for the first real retrieval-quality baseline and miss categorization; E3/E4 remain not started. No private corpus, paid Provider call, production ranking change, merge, or default-branch change is involved.
+
+
+## P7-E project-owned local corpus bootstrap decision — 2026-12-26
+
+This decision supersedes earlier wording that treated a user-supplied, already-labelled corpus as a prerequisite. Loom owns candidate discovery, annotation-worksheet generation, synthetic aliases, the private local adapter, reproducibility manifest, and evaluation command. The user is not expected to manually assemble the dataset.
+
+Source inspection at PR #126 head `4a5e778dc68e7a6157b899d2fba9cba7a79a67a2` established:
+- `jobs.status` uses terminal values `done`, `failed`, and `cancelled`; `JobEnd` accepts those exact values. Imported Artifact V4 Jobs are separately marked with `execution_mode='archive'`.
+- Production `SearchEvents` associates an event with its Job by taking the prefix before the first `:` in `session_id` (or the whole session ID when no separator exists), then joins that Job and filters by its authoritative `workspace_id`.
+- Search uses `session_event_search_projection`, not raw payload, and that projection is redacted. However, redaction is not a guarantee that personal/business-sensitive text is absent; annotation excerpts therefore remain local and require human minimization.
+- `sqlite.Open` executes schema initialization, migrations, index creation/rebuild, and other setup. It is not acceptable for a supposedly read-only corpus bootstrap. The local adapter must use a consistent read-only SQLite snapshot/handle and must prove the source DB and WAL state are not modified.
+- `Store.SearchEvents` can be reused through a `Store` backed by that read-only snapshot DB handle; the evaluator remains independent of SQLite and Provider packages.
+
+Implementation direction: explicitly invoke the local command for one selected workspace; sample only `done` live Jobs with associated SessionEvents; create task-derived query seeds and bounded redacted candidate excerpts from the originating Job plus same-workspace candidate negatives; generate typed synthetic aliases with a separate private source manifest; do not auto-assign relevance labels. A human reviews query wording, minimizes sensitive text, and assigns relevant/partial/hard-negative labels. Convert only reviewed worksheets to the existing typed evaluator JSONL and run the first measured baseline against SessionEvent retrieval. Artifact retrieval quality remains a separate expansion, despite the generic evaluator supporting typed Artifact evidence.
+
+Privacy and operational constraints: local-only, read-only, no Provider calls, no upload, no CI secrets, no repository fixtures, private output directory/files (0700/0600 where supported), no overwrite by default, and no source IDs/paths/payloads in stdout/stderr or aggregate reports. The explicit local command invocation is the user's approval boundary for the selected workspace snapshot; the assistant does not remotely access the user's local database.
+
+Acceptance tests must cover workspace and Job/session scoping, terminal/live/archive filtering, bounded excerpts, redaction, typed alias uniqueness and resolution, missing/wrong-kind/foreign-workspace rejection, read-only source preservation, private output permissions/no-overwrite, and log/report privacy. Until the command is run locally and labels are reviewed, there is no real retrieval-quality baseline; P7-E remains ACTIVE, E3/E4 remain NOT STARTED, production ranking remains unchanged, and the post-P7 architecture review/P8 remain gated.
+
+Documentation commit: `df76b806f27baff913979cb03381d435ba51b515` updates `docs/P7_E_RETRIEVAL_EVALUATION_PLAN.md` with the implementation contract. This master-plan entry records the decision and source evidence; it does not claim the bootstrap command or adapter has been implemented.
