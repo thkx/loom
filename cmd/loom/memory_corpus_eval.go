@@ -255,7 +255,7 @@ func cmdMemoryCorpusEvaluate(args []string) error {
 				for _, eventHit := range eventHits {
 					hits = append(hits, api.MemoryHit{
 						EvidenceKind: api.MemoryEvidenceSessionEvent,
-						SourceID: eventHit.Event.ID, JobID: eventHit.JobID,
+						SourceID:     eventHit.Event.ID, JobID: eventHit.JobID,
 						EventID: eventHit.Event.ID, SessionID: eventHit.Event.SessionID,
 						Seq: eventHit.Event.Seq, Kind: eventHit.Event.Kind,
 						Time: eventHit.Event.Time, Payload: eventHit.Event.Payload, Rank: eventHit.Rank,
@@ -433,7 +433,6 @@ func memoryCorpusEvalBuildInfo() (revision, modified string) {
 	}
 	return revision, modified
 }
-
 
 func validateMemoryCorpusEvalRetrieverLabels(queries []memoryeval.Query, split, retriever string) error {
 	if retriever != "session_event" && retriever != "combined" {
