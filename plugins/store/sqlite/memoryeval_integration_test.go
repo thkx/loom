@@ -47,7 +47,7 @@ func TestSearchEventsMemoryEvalIntegration(t *testing.T) {
 	}
 	eventIDToAlias := map[string]string{
 		"event-relevant":        "label-relevant",
-		"event-negative":         "label-negative",
+		"event-negative":        "label-negative",
 		"event-other-workspace": "label-foreign",
 	}
 	lookupEvidence := func(ref memoryeval.EvidenceRef) (memoryeval.EvidenceIdentity, bool) {
