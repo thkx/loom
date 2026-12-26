@@ -121,6 +121,45 @@ func TestAggregateUsesMacroAverages(t *testing.T) {
 	}
 }
 
+
+func TestAggregateMacroAveragesUnjudgedHitsAndRejectsNegativeCounts(t *testing.T) {
+	firstQuery := Query{
+		QueryID: "q-unjudged", WorkspaceID: "ws-a", Query: "find evidence",
+		RelevantEvidence: []EvidenceRef{eventRef("known-relevant")},
+		Category: "literal", Split: "evaluation",
+	}
+	first, err := Evaluate(firstQuery, []Evidence{
+		{Kind: EvidenceKindSessionEvent, WorkspaceID: "ws-a", ID: "outside-worksheet"},
+	}, []int{1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondQuery := Query{
+		QueryID: "q-judged", WorkspaceID: "ws-a", Query: "find another",
+		RelevantEvidence: []EvidenceRef{eventRef("known-relevant-2")},
+		Category: "literal", Split: "evaluation",
+	}
+	second, err := Evaluate(secondQuery, []Evidence{
+		{Kind: EvidenceKindSessionEvent, WorkspaceID: "ws-a", ID: "known-relevant-2"},
+	}, []int{1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Aggregate([]CaseMetrics{first, second}, []int{1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.MacroUnjudgedHitsAt[1] != 0.5 {
+		t.Fatalf("macro unjudged hits = %v, want 0.5", got.MacroUnjudgedHitsAt[1])
+	}
+
+	invalid := first
+	invalid.UnjudgedHitsAt = map[int]int{1: -1}
+	if _, err := Aggregate([]CaseMetrics{invalid}, []int{1}); err == nil || !strings.Contains(err.Error(), "UnjudgedHits") {
+		t.Fatalf("expected negative unjudged-hit rejection, got %v", err)
+	}
+}
+
 func TestAggregateRejectsDuplicateQueriesAndMixedSplits(t *testing.T) {
 	first, err := Evaluate(sampleQuery(), []Evidence{{Kind: EvidenceKindSessionEvent, WorkspaceID: "ws-a", ID: "evt-a"}}, []int{1})
 	if err != nil {
