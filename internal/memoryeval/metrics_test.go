@@ -48,7 +48,7 @@ func TestEvaluateReportsUnjudgedResultsSeparately(t *testing.T) {
 	query := Query{
 		QueryID: "q-unjudged", WorkspaceID: "ws-a", Query: "find evidence",
 		RelevantEvidence: []EvidenceRef{eventRef("known-relevant")},
-		Category: "literal", Split: "evaluation",
+		Category:         "literal", Split: "evaluation",
 	}
 	results := []Evidence{
 		{Kind: EvidenceKindSessionEvent, WorkspaceID: "ws-a", ID: "not-in-worksheet"},
