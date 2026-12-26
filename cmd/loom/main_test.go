@@ -779,11 +779,10 @@ func TestMemoryCorpusEvaluateUsesPrivateSnapshotAndReportsFingerprints(t *testin
 	}
 }
 
-
 func TestMemoryCorpusEvalRetrieverLabelScope(t *testing.T) {
 	queries := []memoryeval.Query{{
 		QueryID: "q1", Split: "evaluation",
-		RelevantEvidence: []memoryeval.EvidenceRef{{Kind: memoryeval.EvidenceKindSessionEvent, ID: "e1"}},
+		RelevantEvidence:          []memoryeval.EvidenceRef{{Kind: memoryeval.EvidenceKindSessionEvent, ID: "e1"}},
 		PartiallyRelevantEvidence: []memoryeval.EvidenceRef{{Kind: memoryeval.EvidenceKindArtifact, ID: "a1"}},
 	}}
 	if err := validateMemoryCorpusEvalRetrieverLabels(queries, "evaluation", "session_event"); err == nil {
