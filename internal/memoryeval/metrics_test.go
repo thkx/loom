@@ -10,9 +10,9 @@ func sampleQuery() Query {
 		QueryID:                   "q-1",
 		WorkspaceID:               "ws-a",
 		Query:                     "find recovery evidence",
-		RelevantEventIDs:          []string{"evt-a", "evt-b"},
-		PartiallyRelevantEventIDs: []string{"evt-c"},
-		HardNegativeEventIDs:      []string{"evt-d"},
+		RelevantEvidence:          []EvidenceRef{eventRef("evt-a"), eventRef("evt-b")},
+		PartiallyRelevantEvidence: []EvidenceRef{eventRef("evt-c")},
+		HardNegativeEvidence:      []EvidenceRef{eventRef("evt-d")},
 		Category:                  "paraphrase",
 		Split:                     "evaluation",
 	}
@@ -21,10 +21,10 @@ func sampleQuery() Query {
 func TestEvaluateMultiLabelMetricsAndLabelKinds(t *testing.T) {
 	query := sampleQuery()
 	results := []Evidence{
-		{WorkspaceID: "ws-a", EventID: "evt-c"},
-		{WorkspaceID: "ws-a", EventID: "evt-b"},
-		{WorkspaceID: "ws-a", EventID: "evt-d"},
-		{WorkspaceID: "ws-a", EventID: "evt-a"},
+		{Kind: EvidenceKindSessionEvent, WorkspaceID: "ws-a", ID: "evt-c"},
+		{Kind: EvidenceKindSessionEvent, WorkspaceID: "ws-a", ID: "evt-b"},
+		{Kind: EvidenceKindSessionEvent, WorkspaceID: "ws-a", ID: "evt-d"},
+		{Kind: EvidenceKindSessionEvent, WorkspaceID: "ws-a", ID: "evt-a"},
 	}
 	got, err := Evaluate(query, results, []int{1, 3, 5})
 	if err != nil {
@@ -47,8 +47,8 @@ func TestEvaluateMultiLabelMetricsAndLabelKinds(t *testing.T) {
 func TestEvaluateRejectsWorkspaceLeakageAcrossEntirePage(t *testing.T) {
 	query := sampleQuery()
 	results := []Evidence{
-		{WorkspaceID: "ws-a", EventID: "evt-a"},
-		{WorkspaceID: "ws-b", EventID: "evt-secret"},
+		{Kind: EvidenceKindSessionEvent, WorkspaceID: "ws-a", ID: "evt-a"},
+		{Kind: EvidenceKindSessionEvent, WorkspaceID: "ws-b", ID: "evt-secret"},
 	}
 	if _, err := Evaluate(query, results, []int{1}); err == nil || !strings.Contains(err.Error(), "workspace leakage") {
 		t.Fatalf("expected workspace leakage failure, got %v", err)
@@ -58,8 +58,8 @@ func TestEvaluateRejectsWorkspaceLeakageAcrossEntirePage(t *testing.T) {
 func TestEvaluateRejectsDuplicateResultsAndInvalidCutoffs(t *testing.T) {
 	query := sampleQuery()
 	duplicate := []Evidence{
-		{WorkspaceID: "ws-a", EventID: "evt-a"},
-		{WorkspaceID: "ws-a", EventID: "evt-a"},
+		{Kind: EvidenceKindSessionEvent, WorkspaceID: "ws-a", ID: "evt-a"},
+		{Kind: EvidenceKindSessionEvent, WorkspaceID: "ws-a", ID: "evt-a"},
 	}
 	if _, err := Evaluate(query, duplicate, []int{1}); err == nil {
 		t.Fatal("expected duplicate result rejection")
@@ -70,13 +70,13 @@ func TestEvaluateRejectsDuplicateResultsAndInvalidCutoffs(t *testing.T) {
 }
 
 func TestAggregateUsesMacroAverages(t *testing.T) {
-	first, err := Evaluate(sampleQuery(), []Evidence{{WorkspaceID: "ws-a", EventID: "evt-a"}}, []int{1, 3})
+	first, err := Evaluate(sampleQuery(), []Evidence{{Kind: EvidenceKindSessionEvent, WorkspaceID: "ws-a", ID: "evt-a"}}, []int{1, 3})
 	if err != nil {
 		t.Fatal(err)
 	}
 	secondQuery := Query{
 		QueryID: "q-2", WorkspaceID: "ws-a", Query: "another query",
-		RelevantEventIDs: []string{"evt-x"}, Category: "literal", Split: "evaluation",
+		RelevantEvidence: []EvidenceRef{eventRef("evt-x")}, Category: "literal", Split: "evaluation",
 	}
 	second, err := Evaluate(secondQuery, nil, []int{1, 3})
 	if err != nil {
@@ -92,7 +92,7 @@ func TestAggregateUsesMacroAverages(t *testing.T) {
 }
 
 func TestAggregateRejectsDuplicateQueriesAndMixedSplits(t *testing.T) {
-	first, err := Evaluate(sampleQuery(), []Evidence{{WorkspaceID: "ws-a", EventID: "evt-a"}}, []int{1})
+	first, err := Evaluate(sampleQuery(), []Evidence{{Kind: EvidenceKindSessionEvent, WorkspaceID: "ws-a", ID: "evt-a"}}, []int{1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestAggregateRejectsDuplicateQueriesAndMixedSplits(t *testing.T) {
 	secondQuery := sampleQuery()
 	secondQuery.QueryID = "q-2"
 	secondQuery.Split = "development"
-	second, err := Evaluate(secondQuery, []Evidence{{WorkspaceID: "ws-a", EventID: "evt-a"}}, []int{1})
+	second, err := Evaluate(secondQuery, []Evidence{{Kind: EvidenceKindSessionEvent, WorkspaceID: "ws-a", ID: "evt-a"}}, []int{1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestAggregateRejectsDuplicateQueriesAndMixedSplits(t *testing.T) {
 
 func TestValidateQueryRejectsOverlappingLabelsAndInvalidSplit(t *testing.T) {
 	query := sampleQuery()
-	query.HardNegativeEventIDs = []string{"evt-b"}
+	query.HardNegativeEvidence = []EvidenceRef{eventRef("evt-b")}
 	if err := ValidateQuery(query); err == nil {
 		t.Fatal("expected overlapping labels to fail")
 	}
@@ -125,13 +125,13 @@ func TestValidateQueryRejectsOverlappingLabelsAndInvalidSplit(t *testing.T) {
 }
 
 func TestDecodeJSONLRejectsUnknownFieldsAndDuplicateQueryIDs(t *testing.T) {
-	unknown := `{"query_id":"q","workspace_id":"ws","query":"x","relevant_event_ids":["e"],"category":"literal","split":"evaluation","payload":"must-not-be-accepted"}`
+	unknown := `{"query_id":"q","workspace_id":"ws","query":"x","relevant_evidence":[{"kind":"session_event","id":"e"}],"category":"literal","split":"evaluation","payload":"must-not-be-accepted"}`
 	if _, err := DecodeJSONL(strings.NewReader(unknown)); err == nil {
 		t.Fatal("expected unknown field rejection")
 	}
 	duplicate := strings.Join([]string{
-		`{"query_id":"q","workspace_id":"ws","query":"x","relevant_event_ids":["e"],"category":"literal","split":"evaluation"}`,
-		`{"query_id":"q","workspace_id":"ws","query":"y","relevant_event_ids":["f"],"category":"literal","split":"evaluation"}`,
+		`{"query_id":"q","workspace_id":"ws","query":"x","relevant_evidence":[{"kind":"session_event","id":"e"}],"category":"literal","split":"evaluation"}`,
+		`{"query_id":"q","workspace_id":"ws","query":"y","relevant_evidence":[{"kind":"session_event","id":"f"}],"category":"literal","split":"evaluation"}`,
 	}, "\n")
 	if _, err := DecodeJSONL(strings.NewReader(duplicate)); err == nil {
 		t.Fatal("expected duplicate query ID rejection")
@@ -140,7 +140,7 @@ func TestDecodeJSONLRejectsUnknownFieldsAndDuplicateQueryIDs(t *testing.T) {
 
 func TestDecodeJSONLRejectsInvalidUTF8(t *testing.T) {
 	input := append([]byte(`{"query_id":"q","workspace_id":"ws","query":"`), 0xff)
-	input = append(input, []byte(`","relevant_event_ids":["e"],"category":"literal","split":"evaluation"}`)...)
+	input = append(input, []byte(`","relevant_evidence":[{"kind":"session_event","id":"e"}],"category":"literal","split":"evaluation"}`)...)
 	if _, err := DecodeJSONL(strings.NewReader(string(input))); err == nil {
 		t.Fatal("expected invalid UTF-8 rejection")
 	}
