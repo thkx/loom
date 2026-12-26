@@ -30,7 +30,7 @@ Do not copy private session logs into the repository or CI fixtures. Build the n
 1. Select a modest sample of completed Loom tasks across different project areas and task types.
 2. Remove secrets and personal/business-sensitive content before annotation; preserve stable synthetic IDs and enough surrounding text to test retrieval.
 3. Write task-shaped queries without looking at the indexed payload wording where practical.
-4. Have a human label relevant event IDs, partially relevant context, and hard negatives. Keep labels separate from the query corpus.
+4. Have a human label typed SessionEvent/Artifact evidence aliases, partially relevant context, and hard negatives. Keep labels separate from the query corpus.
 5. Run the same query set against the current lexical retriever and record Recall@1/3/5, Precision@3/5, MRR, empty-result rate, and workspace leakage.
 6. Inspect misses by category: vocabulary mismatch, short query, AND-query overconstraint, redaction removing useful terms, missing artifact content, or ranking failure.
 
@@ -63,9 +63,16 @@ Keep the labelled evaluation set outside the repository and CI. Use UTF-8 JSON L
   "query_id": "q-001",
   "workspace_id": "ws-a",
   "query": "Find the evidence explaining why an unknown tool outcome must not be retried automatically.",
-  "relevant_event_ids": ["evt-001"],
-  "partially_relevant_event_ids": ["evt-002"],
-  "hard_negative_event_ids": ["evt-009"],
+  "relevant_evidence": [
+    {"kind": "session_event", "id": "evidence-001"},
+    {"kind": "artifact", "id": "evidence-002"}
+  ],
+  "partially_relevant_evidence": [
+    {"kind": "session_event", "id": "evidence-003"}
+  ],
+  "hard_negative_evidence": [
+    {"kind": "artifact", "id": "evidence-009"}
+  ],
   "category": "paraphrase",
   "split": "evaluation"
 }
@@ -75,10 +82,10 @@ Contract:
 
 - `query_id` is unique and stable within a dataset version.
 - `workspace_id` is a synthetic workspace alias, never a real customer/project name.
-- Event IDs are stable synthetic aliases. Keep the alias-to-source mapping in a separate local-only file; never commit it.
-- `relevant_event_ids` contains every event judged directly useful for answering the query. Do not label only the expected top result when multiple events are genuinely relevant.
-- `partially_relevant_event_ids` records useful context that does not independently answer the query. Report this separately; do not silently count it as fully relevant.
-- `hard_negative_event_ids` identifies plausible but non-answering events, especially same-vocabulary events from the same workspace. A hard negative must not also appear in either relevant set.
+- Each evidence label is a typed pair: `kind` (`session_event` or `artifact`) plus a stable synthetic `id` alias. Keep the `(kind, alias)` to real source mapping in a separate local-only adapter/file; never commit it. The same alias string may be reused for different source kinds because the kind is part of identity.
+- `relevant_evidence` contains every typed evidence item judged directly useful for answering the query. Do not label only the expected top result when multiple events are genuinely relevant.
+- `partially_relevant_evidence` records useful context that does not independently answer the query. Report this separately; do not silently count it as fully relevant.
+- `hard_negative_evidence` identifies plausible but non-answering evidence, especially same-vocabulary items from the same workspace. A hard negative must not also appear in either relevant set.
 - `category` describes the query style or known challenge (for example `literal`, `paraphrase`, `short`, `CJK`, `redaction-sensitive`, or `artifact-missing`).
 - `split` distinguishes any tuning/development queries from the held-out evaluation queries. Do not tune query rules against the held-out set and then report it as an untouched evaluation.
 
@@ -86,4 +93,4 @@ For a multi-relevant query, calculate Precision@k as the number of fully relevan
 
 Every result page must be checked for workspace leakage, including results after the first relevant hit. Leakage is a hard failure even if relevance metrics are high. Record the evaluation commit SHA, query-set version, local corpus snapshot identifier, retrieval/index policy version, cutoffs, and runtime version alongside aggregate output. Keep raw payloads, source mappings, and per-event result excerpts local; share only sanitized queries/labels and aggregate or synthetic-ID diagnostics when needed.
 
-Before running, verify that all labels resolve inside their declared workspace and that relevant/partial/hard-negative sets are disjoint. Annotation should be based on the source task and surrounding event context, not on whether the current retriever happens to return an event.
+Before running, verify that every label resolves to the same authoritative source kind and declared workspace, and that relevant/partial/hard-negative typed-reference sets are disjoint. Retrieval results are checked against the same authoritative lookup before scoring; adapter-supplied kind/workspace claims are not trusted. Annotation should be based on the source task and surrounding event context, not on whether the current retriever happens to return an event.
