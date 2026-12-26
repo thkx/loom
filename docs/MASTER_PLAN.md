@@ -4,7 +4,7 @@
 > Plan version: 1.0  
 > Last updated: 2026-12-26  
 > Repository: `thkx/loom`  
-> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `2146196270c18f8d1c31dc861632c959cac720b8` (PR #126; exact-head Standard CI run `51942242656` SUCCESS; Executor Host Runtime run `51942242704` SUCCESS; PR remains Draft/Open/unmerged). Latest documentation head: `docs/loom-master-plan` @ `bab7cee885416483dc0ab52263256ce84a2eeb35` (PR #112; Documentation CI run `51942266103` SUCCESS; full CI run `51942269465` SUCCESS; PR remains Draft/Open/unmerged).
+> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `1030f22d5f767825be83c510967af768ca31f121` (PR #126; exact-head Standard CI run `51944724757` SUCCESS; Executor Host Runtime run `51944724644` SUCCESS; PR remains Draft/Open/unmerged). Latest documentation head: `docs/loom-master-plan` @ `b53dcd481eaa0289d3e7f15aa35b7030ca4cecb0` (PR #112; Documentation CI run `51945666069` SUCCESS; full CI run `51945670171` SUCCESS; PR remains Draft/Open/unmerged).
 
 This document is the durable engineering roadmap for Loom. It is updated as work is verified. A checked item means its stated evidence and acceptance conditions have been met; implementation, passing CI, review, and product acceptance are tracked separately.
 
