@@ -198,3 +198,17 @@ Current integration-branch code review confirms a lifecycle gap beyond the earli
 Decision: classify lifecycle cleanup as **Fix** before expanding process-plugin use; classify dependency ordering as **Defer** unless independently loaded plugins or real ordering failures become a requirement. The cleanup fix should track only successfully started plugins, roll them back in reverse order on Boot failure, attempt all Teardown calls during Shutdown while aggregating errors, make Shutdown idempotent, and be invoked from the main runtime path after successful Boot. Add focused Host tests for partial Boot failure, reverse cleanup, cleanup-error continuation, idempotence, and normal shutdown invocation. Do not introduce a dependency graph/topological loader solely to make the plugin architecture look more dynamic.
 
 This is a code-backed architecture finding, not yet a code change. PR #126 remains the implementation target; this document records the review decision and acceptance criteria only.
+
+
+## Plugin Host lifecycle fix — exact-head validation (2026-12-26)
+
+The lifecycle finding above has been fixed on PR #126 and validated on the exact implementation head:
+
+- Code head: `c01d1c8d9775c0b7ffc167d7c75beccf12a47e99`.
+- `Host.Boot` is single-use. If a plugin's `Setup` fails, Host attempts `Teardown` on that partially initialized plugin, then rolls back previously started plugins in reverse order. Cleanup failures are joined with the original setup error.
+- `Host.Shutdown` only tears down successfully started plugins, in reverse order; it attempts every teardown, aggregates errors, and is idempotent. Boot after shutdown is rejected.
+- The CLI defers Host shutdown after a successful Boot and reports shutdown errors to stderr.
+- Focused tests cover partial Boot rollback, reverse order, idempotence, continuing after teardown errors, repeated Boot, and Boot after Shutdown.
+- Exact-head GitHub Actions: Standard CI run `51826576665` passed; Host Runtime run `51826576705` passed; PR Standard CI run `51826580903` passed; PR Host Runtime run `51826580819` passed.
+
+Assessment: **Fix completed and validated**. The previously recorded acceptance criteria are satisfied for the current in-process Host lifecycle. This does not establish dependency ordering, process-plugin crash recovery, or general dynamic plugin loading; those remain outside this fix. Dependency topological loading remains **Defer** absent a concrete requirement. PR #126 remains Draft/Open and unmerged; no main-branch change was made.
