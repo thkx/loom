@@ -266,4 +266,12 @@ The current application assembly registers MCP, process plugins, and optional Se
 
 Process plugin review: `pluginproc.Pack.Setup` closes its transport on setup/manifest/registration failure; Host then invokes Teardown for the failing plugin as part of rollback. Teardown's RPC against the already-closed transport returns immediately and the transport close path is best-effort/idempotent in practice. No additional process-plugin code change is justified by the current contract; a dedicated explicit Pack teardown-after-partial-setup test remains a useful adjacent test candidate, not a demonstrated runtime defect.
 
-Code change commits: `b4debcbe047a51f250d5f4b5e35bc4629e27b989` (Host guard), `318e3a5654cdd91c710ffcbbfd0585bbabaaf20c` (regression tests). Exact-head CI is pending and must be checked before calling this correction validated. PR #126/#112 remain Draft/Open and unmerged; main is unchanged.
+Code change commits: `b4debcbe047a51f250d5f4b5e35bc4629e27b989` (Host guard), `318e3a5654cdd91c710ffcbbfd0585bbabaaf20c` (regression tests). Exact-head validation is complete for code head `318e3a5654cdd91c710ffcbbfd0585bbabaaf20c`:
+
+- Push Standard CI `51887164422` — passed.
+- Push Host Runtime `51887164398` — passed.
+- PR Standard CI `51887166604` — passed.
+- PR Host Runtime `51887166576` — passed.
+- Documentation CI for this record `51887179566` — passed; PR documentation CI `51887184327` — passed.
+
+Assessment: **late-registration guard validated**. Host registration is now restricted to the pre-Boot assembly phase, with regression coverage for both post-Boot and post-Shutdown calls. This does not add runtime plugin hot-loading or dependency sorting. PR #126 and #112 remain Draft/Open and unmerged; main is unchanged.
