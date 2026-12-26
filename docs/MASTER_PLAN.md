@@ -4,7 +4,7 @@
 > Plan version: 1.0  
 > Last updated: 2026-12-26  
 > Repository: `thkx/loom`  
-> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `4a5e778dc68e7a6157b899d2fba9cba7a79a67a2` (PR #126; exact-head Standard CI run `51893639207` SUCCESS; Executor Host Runtime run `51893639213` SUCCESS; PR remains Draft/Open/unmerged). Documentation branch latest status corrections: P6 authorization boundary and P7 governance headers reconciled; exact documentation head `fe8a888557ce635609296745259ba85c8dfade88` passed Documentation CI run `51897107809` and PR CI run `51897112156` (both SUCCESS).
+> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `4a5e778dc68e7a6157b899d2fba9cba7a79a67a2` (PR #126; exact-head Standard CI run `51893639207` SUCCESS; Executor Host Runtime run `51893639213` SUCCESS; PR remains Draft/Open/unmerged). Latest documentation verification before this update: exact PR #112 head `08e181e4c8288dec82241530a00f74e8f1265f84` passed Documentation CI run `51897637216` and PR CI run `51897641607` (both SUCCESS). This commit updates the roadmap verification pointer; its own exact-head CI must be checked separately.
 
 This document is the durable engineering roadmap for Loom. It is updated as work is verified. A checked item means its stated evidence and acceptance conditions have been met; implementation, passing CI, review, and product acceptance are tracked separately.
 
