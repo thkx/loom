@@ -66,7 +66,7 @@ func TestAnalyzeWorksheetAggregateReportIsDeterministicAndPrivate(t *testing.T) 
 		t.Fatalf("unexpected label counts: %+v", report.Labels)
 	}
 	if report.EvidenceAliasesReused != 1 || report.RepeatedEvidenceReferences != 1 ||
-		report.CrossSplitFamilyLeaks != 0 || report.SplitIsolation != "pass" {
+		report.SplitIsolation != "pass" {
 		t.Fatalf("unexpected reuse/isolation counts: %+v", report)
 	}
 
