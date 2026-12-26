@@ -2,6 +2,7 @@ package delegation
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -991,5 +992,80 @@ func TestRuntimeWaitsForInFlightChildAfterParentCancellation(t *testing.T) {
 	}
 	if records[1].Status != ExecutionPlanned || records[1].Report != nil {
 		t.Fatalf("next wave launched after cancellation: %+v", records[1])
+	}
+}
+
+func TestTaskValidateIdentityAfterJSONRoundTrip(t *testing.T) {
+	original := Task{
+		ID:                 "recon",
+		Agent:              "worker",
+		Objective:          "inspect repository",
+		AcceptanceCriteria: []string{"identify relevant modules"},
+		DependsOn:          []string{},
+		ContextRefs:        []string{},
+		BudgetUSD:          1.5,
+	}
+
+	encoded, err := json.Marshal(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var restored Task
+	if err := json.Unmarshal(encoded, &restored); err != nil {
+		t.Fatal(err)
+	}
+
+	// JSON omitempty turns empty slices into absent fields.
+	// After decoding, those fields are nil.
+	if restored.DependsOn != nil || restored.ContextRefs != nil {
+		t.Fatal("expected omitted empty slices to decode as nil")
+	}
+
+	plan := Plan{
+		Version: ContractVersion,
+		Tasks:   []Task{original},
+	}
+
+	if err := restored.ValidateIdentity(plan); err != nil {
+		t.Fatalf("JSON round-trip identity should pass: %v", err)
+	}
+}
+
+func TestTaskValidateIdentityRejectsChangedFields(t *testing.T) {
+	original := Task{
+		ID:                 "recon",
+		Agent:              "worker",
+		Objective:          "inspect repository",
+		AcceptanceCriteria: []string{"identify relevant modules"},
+		DependsOn:          []string{"setup"},
+		ContextRefs:        []string{"repo"},
+		BudgetUSD:          1.5,
+	}
+
+	plan := Plan{
+		Version: ContractVersion,
+		Tasks:   []Task{original},
+	}
+
+	changed := original
+	changed.Objective = "different objective"
+
+	if err := changed.ValidateIdentity(plan); err == nil {
+		t.Fatal("expected changed task objective to be rejected")
+	}
+
+	changed = original
+	changed.AcceptanceCriteria = []string{"different criteria"}
+
+	if err := changed.ValidateIdentity(plan); err == nil {
+		t.Fatal("expected changed acceptance criteria to be rejected")
+	}
+
+	changed = original
+	changed.BudgetUSD = 2.0
+
+	if err := changed.ValidateIdentity(plan); err == nil {
+		t.Fatal("expected changed budget to be rejected")
 	}
 }
