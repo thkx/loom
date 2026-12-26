@@ -2,8 +2,8 @@ package sqlite
 
 import (
 	"context"
-	"database/sql"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -45,8 +45,9 @@ type MemoryCorpusEvidenceCandidate struct {
 // MemoryCorpusSourceManifest contains real source identities and must be kept
 // separate from the worksheet with owner-only filesystem permissions.
 type MemoryCorpusSourceManifest struct {
-	Version       int                            `json:"version"`
-	WorkspaceID   string                         `json:"workspace_id"`
+	Version        int                            `json:"version"`
+	WorkspaceAlias string                         `json:"workspace_alias"`
+	WorkspaceID    string                         `json:"workspace_id"`
 	GeneratedAt   time.Time                      `json:"generated_at"`
 	QuerySources  []MemoryCorpusQuerySource      `json:"query_sources"`
 	EvidenceSources []MemoryCorpusEvidenceSource `json:"evidence_sources"`
@@ -128,6 +129,7 @@ func (s *Store) BuildMemoryCorpusWorksheet(
 		return MemoryCorpusWorksheet{}, MemoryCorpusSourceManifest{}, err
 	}
 	worksheet.WorkspaceAlias = workspaceAlias
+	manifest.WorkspaceAlias = workspaceAlias
 	manifest.WorkspaceAlias = workspaceAlias
 
 	for _, job := range jobs {
