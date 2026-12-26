@@ -9,8 +9,13 @@ import (
 // Evidence is the minimal result identity needed by the evaluator. Payload text
 // is deliberately excluded so evaluation output cannot accidentally export it.
 type Evidence struct {
+	Kind        EvidenceKind
+	ID          string
 	WorkspaceID string
-	EventID     string
+}
+
+func (e Evidence) Ref() EvidenceRef {
+	return EvidenceRef{Kind: e.Kind, ID: e.ID}
 }
 
 // CaseMetrics contains per-query metrics at the requested cutoffs.
@@ -46,22 +51,25 @@ func Evaluate(query Query, results []Evidence, cutoffs []int) (CaseMetrics, erro
 	if err != nil {
 		return CaseMetrics{}, err
 	}
-	full := stringSet(query.RelevantEventIDs)
-	partial := stringSet(query.PartiallyRelevantEventIDs)
-	negative := stringSet(query.HardNegativeEventIDs)
-	seen := make(map[string]struct{}, len(results))
+	full := evidenceSet(query.RelevantEvidence)
+	partial := evidenceSet(query.PartiallyRelevantEvidence)
+	negative := evidenceSet(query.HardNegativeEvidence)
+	seen := make(map[EvidenceRef]struct{}, len(results))
 	for _, result := range results {
 		if result.WorkspaceID != query.WorkspaceID {
 			return CaseMetrics{}, fmt.Errorf("workspace leakage: query %q returned event %q from workspace %q",
-				query.QueryID, result.EventID, result.WorkspaceID)
+				query.QueryID, result.ID, result.WorkspaceID)
 		}
-		if strings.TrimSpace(result.EventID) == "" {
-			return CaseMetrics{}, fmt.Errorf("query %q returned an empty event ID", query.QueryID)
+		if strings.TrimSpace(result.ID) == "" {
+			return CaseMetrics{}, fmt.Errorf("query %q returned an empty evidence ID", query.QueryID)
 		}
-		if _, exists := seen[result.EventID]; exists {
-			return CaseMetrics{}, fmt.Errorf("query %q returned duplicate event ID %q", query.QueryID, result.EventID)
+		if result.Kind != EvidenceKindSessionEvent && result.Kind != EvidenceKindArtifact {
+			return CaseMetrics{}, fmt.Errorf("query %q returned unsupported evidence kind %q", query.QueryID, result.Kind)
 		}
-		seen[result.EventID] = struct{}{}
+		if _, exists := seen[result.Ref()]; exists {
+			return CaseMetrics{}, fmt.Errorf("query %q returned duplicate evidence reference %q", query.QueryID, result.ID)
+		}
+		seen[result.Ref()] = struct{}{}
 	}
 
 	metrics := CaseMetrics{
@@ -74,7 +82,7 @@ func Evaluate(query Query, results []Evidence, cutoffs []int) (CaseMetrics, erro
 	}
 	firstRelevantRank := 0
 	for i, result := range results {
-		if _, ok := full[result.EventID]; ok && firstRelevantRank == 0 {
+		if _, ok := full[result.Ref()]; ok && firstRelevantRank == 0 {
 			firstRelevantRank = i + 1
 		}
 	}
@@ -89,13 +97,13 @@ func Evaluate(query Query, results []Evidence, cutoffs []int) (CaseMetrics, erro
 			limit = len(results)
 		}
 		for _, result := range results[:limit] {
-			if _, ok := full[result.EventID]; ok {
+			if _, ok := full[result.Ref()]; ok {
 				fullHits++
 			}
-			if _, ok := partial[result.EventID]; ok {
+			if _, ok := partial[result.Ref()]; ok {
 				partialHits++
 			}
-			if _, ok := negative[result.EventID]; ok {
+			if _, ok := negative[result.Ref()]; ok {
 				negativeHits++
 			}
 		}
@@ -187,8 +195,8 @@ func normalizeCutoffs(cutoffs []int) ([]int, error) {
 	return out, nil
 }
 
-func stringSet(values []string) map[string]struct{} {
-	out := make(map[string]struct{}, len(values))
+func evidenceSet(values []EvidenceRef) map[EvidenceRef]struct{} {
+	out := make(map[EvidenceRef]struct{}, len(values))
 	for _, value := range values {
 		out[value] = struct{}{}
 	}
