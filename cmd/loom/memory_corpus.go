@@ -211,7 +211,7 @@ func cmdMemoryCorpusConvert(args []string) error {
 		return fmt.Errorf("关闭 evaluator 文件: %w", err)
 	}
 	published = true
-	fmt.Fprintf(os.Stdout, "本地 evaluator JSONL 已生成：%s\\n", outAbs)
+	fmt.Fprintf(os.Stdout, "本地 evaluator JSONL 已生成：%s\n", outAbs)
 	fmt.Fprintln(os.Stdout, "输出仅含合成 workspace/query/evidence aliases；private manifest 未写入输出。")
 	return nil
 }
