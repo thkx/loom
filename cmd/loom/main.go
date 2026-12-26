@@ -221,7 +221,7 @@ loom [-env loom.env] worker [-db loom.db] [-workdir .] [-submit 127.0.0.1:8788] 
   loom [-env loom.env] memory corpus-bootstrap -db loom.db [-workdir .] -out <new-private-dir> [-max-jobs 20] [-candidates 8]  # 本地只读生成标注候选
   loom [-env loom.env] memory corpus-convert -worksheet annotation-worksheet.json -manifest source-manifest.private.json -out evaluation.jsonl  # 本地校验并匿名转换人工标注
   loom [-env loom.env] memory corpus-report -worksheet annotation-worksheet.json -manifest source-manifest.private.json -out annotation-quality.private.json  # 本地输出聚合标注质量报告
-  loom [-env loom.env] memory corpus-evaluate -db loom.db -manifest source-manifest.private.json -dataset evaluation.jsonl -split evaluation -out report.json  # 本地运行生产混合检索并输出指标
+  loom [-env loom.env] memory corpus-evaluate -snapshot source-snapshot.sqlite -manifest source-manifest.private.json -dataset evaluation.jsonl -split evaluation -retriever session_event -out report.json  # 本地运行固定快照上的 SessionEvent 基线；combined 为显式混合检索
   loom [-env loom.env] artifact capture -path <relative-file> [-db loom.db] [-workdir .] [-max-bytes 1048576]
   loom [-env loom.env] artifact search -query <text> [-db loom.db] [-workdir .] [-limit 10]
   loom [-env loom.env] artifact read -ref <artifact-ref> [-db loom.db] [-workdir .] [-max-bytes 1048576]
