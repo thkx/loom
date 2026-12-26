@@ -82,7 +82,7 @@ func TestSearchEventsMemoryEvalIntegration(t *testing.T) {
 		QueryID: "synthetic-query-1", WorkspaceID: "workspace-a",
 		Query:                "PostgreSQL connection pool saturation",
 		RelevantEvidence:     []memoryeval.EvidenceRef{{Kind: memoryeval.EvidenceKindSessionEvent, ID: "label-relevant"}},
-		HardNegativeEvidence:      []memoryeval.EvidenceRef{{Kind: memoryeval.EvidenceKindSessionEvent, ID: "label-negative"}},
+		HardNegativeEvidence: []memoryeval.EvidenceRef{{Kind: memoryeval.EvidenceKindSessionEvent, ID: "label-negative"}},
 		Category:             "literal-technical", Split: "evaluation",
 	}}
 	result, err := memoryeval.EvaluateDataset(
@@ -188,7 +188,7 @@ func TestCombinedSearchMemoryEvalIntegration(t *testing.T) {
 	queries := []memoryeval.Query{{
 		QueryID: "synthetic-combined-query", WorkspaceID: workspace,
 		Query:                     queryText,
-		RelevantEvidence: []memoryeval.EvidenceRef{{Kind: memoryeval.EvidenceKindSessionEvent, ID: "label-event-relevant"}},
+		RelevantEvidence:          []memoryeval.EvidenceRef{{Kind: memoryeval.EvidenceKindSessionEvent, ID: "label-event-relevant"}},
 		PartiallyRelevantEvidence: []memoryeval.EvidenceRef{{Kind: memoryeval.EvidenceKindArtifact, ID: "label-artifact-partial"}},
 		HardNegativeEvidence: []memoryeval.EvidenceRef{{Kind: memoryeval.EvidenceKindArtifact, ID: "label-artifact-negative"}},
 		Category:                  "mixed-source", Split: "evaluation",
