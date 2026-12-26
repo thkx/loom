@@ -145,3 +145,30 @@ func TestDecodeJSONLRejectsInvalidUTF8(t *testing.T) {
 		t.Fatal("expected invalid UTF-8 rejection")
 	}
 }
+
+func TestEvaluateDistinguishesSameAliasAcrossEvidenceKinds(t *testing.T) {
+	query := Query{
+		QueryID: "mixed-q", WorkspaceID: "ws-a", Query: "mixed evidence",
+		RelevantEvidence: []EvidenceRef{eventRef("shared-alias"), artifactRef("shared-alias")},
+		Category: "mixed-source", Split: "evaluation",
+	}
+	results := []Evidence{
+		{Kind: EvidenceKindArtifact, WorkspaceID: "ws-a", ID: "shared-alias"},
+		{Kind: EvidenceKindSessionEvent, WorkspaceID: "ws-a", ID: "shared-alias"},
+	}
+	got, err := Evaluate(query, results, []int{1, 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.RecallAt[2] != 1 || got.PrecisionAt[2] != 1 || got.ReciprocalRank != 1 {
+		t.Fatalf("typed identities were not scored independently: %+v", got)
+	}
+}
+
+func TestValidateQueryRejectsUnsupportedEvidenceKind(t *testing.T) {
+	query := sampleQuery()
+	query.RelevantEvidence = []EvidenceRef{{Kind: EvidenceKind("unknown"), ID: "alias"}}
+	if err := ValidateQuery(query); err == nil {
+		t.Fatal("expected unsupported evidence kind rejection")
+	}
+}
