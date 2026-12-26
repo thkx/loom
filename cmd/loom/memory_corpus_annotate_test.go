@@ -42,7 +42,10 @@ func TestMemoryCorpusAnnotateCreatesPrivateOfflinePage(t *testing.T) {
 	if strings.Contains(content, "\"workspace_id\"") || strings.Contains(content, "manifest.json") {
 		t.Fatal("private manifest fields leaked into the page")
 	}
-	if !strings.Contains(content, "setTimeout(()=>URL.revokeObjectURL(url),1000)") {\n\t\tt.Fatal("download URL is revoked before the browser has time to consume it")\n\t}\n\tif strings.Contains(content, "https://") || strings.Contains(content, "http://") {
+	if !strings.Contains(content, "setTimeout(()=>URL.revokeObjectURL(url),1000)") {
+		t.Fatal("download URL is revoked before the browser has time to consume it")
+	}
+	if strings.Contains(content, "https://") || strings.Contains(content, "http://") {
 		t.Fatal("offline page unexpectedly references network URLs")
 	}
 	if err := cmdMemoryCorpusAnnotate([]string{"-worksheet", worksheetPath, "-manifest", manifestPath, "-out", outPath}); err == nil {
