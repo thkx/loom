@@ -28,7 +28,7 @@ func EvaluateDataset(
 	split string,
 	cutoffs []int,
 	limit int,
-	lookup EventWorkspaceLookup,
+	lookup EvidenceLookup,
 	search SearchFunc,
 ) (DatasetResult, error) {
 	if ctx == nil {
@@ -51,7 +51,7 @@ func EvaluateDataset(
 		return DatasetResult{}, fmt.Errorf("result limit %d is smaller than maximum evaluation cutoff %d", limit, ks[len(ks)-1])
 	}
 	if lookup == nil {
-		return DatasetResult{}, fmt.Errorf("event workspace lookup is required")
+		return DatasetResult{}, fmt.Errorf("evidence lookup is required")
 	}
 	if search == nil {
 		return DatasetResult{}, fmt.Errorf("retrieval function is required")
@@ -87,13 +87,17 @@ func EvaluateDataset(
 		// Resolve every returned identity against the same authoritative local
 		// corpus used for the ground-truth labels before scoring it.
 		for _, item := range evidence {
-			actualWorkspace, found := lookup(item.EventID)
+			actual, found := lookup(item.Ref())
 			if !found {
-				return DatasetResult{}, fmt.Errorf("query %q returned event %q that does not exist in the local corpus", query.QueryID, item.EventID)
+				return DatasetResult{}, fmt.Errorf("query %q returned %s evidence %q that does not exist in the local corpus", query.QueryID, item.Kind, item.ID)
 			}
-			if actualWorkspace != query.WorkspaceID || item.WorkspaceID != actualWorkspace {
-				return DatasetResult{}, fmt.Errorf("query %q returned event %q with workspace %q; authoritative workspace is %q (expected %q)",
-					query.QueryID, item.EventID, item.WorkspaceID, actualWorkspace, query.WorkspaceID)
+			if actual.Kind != item.Kind {
+				return DatasetResult{}, fmt.Errorf("query %q returned evidence %q with kind %q; authoritative kind is %q",
+					query.QueryID, item.ID, item.Kind, actual.Kind)
+			}
+			if actual.WorkspaceID != query.WorkspaceID || item.WorkspaceID != actual.WorkspaceID {
+				return DatasetResult{}, fmt.Errorf("query %q returned evidence %q with workspace %q; authoritative workspace is %q (expected %q)",
+					query.QueryID, item.ID, item.WorkspaceID, actual.WorkspaceID, query.WorkspaceID)
 			}
 		}
 		metrics, err := Evaluate(query, evidence, cutoffs)
