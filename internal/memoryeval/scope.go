@@ -2,41 +2,33 @@ package memoryeval
 
 import "fmt"
 
-// EvidenceIdentity is the authoritative source kind and workspace returned by
-// a caller-owned local corpus adapter.
-type EvidenceIdentity struct {
-	Kind        EvidenceKind
-	WorkspaceID string
-}
+// EventWorkspaceLookup resolves a synthetic event alias against the caller's
+// local corpus and returns its authoritative workspace. Implementations should
+// not expose source payloads to the evaluator.
+type EventWorkspaceLookup func(eventID string) (workspaceID string, found bool)
 
-// EvidenceLookup resolves a typed synthetic alias against the caller's local
-// corpus. It must not expose source payloads to the evaluator.
-type EvidenceLookup func(ref EvidenceRef) (EvidenceIdentity, bool)
-
-// ValidateLabelWorkspace verifies that every labelled evidence reference
-// exists with the declared kind in the declared workspace.
-func ValidateLabelWorkspace(query Query, lookup EvidenceLookup) error {
+// ValidateLabelWorkspace verifies that every labelled event exists in the
+// declared workspace. This is intentionally a callback so the evaluator does
+// not depend on SQLite or any particular local corpus format.
+func ValidateLabelWorkspace(query Query, lookup EventWorkspaceLookup) error {
 	if err := ValidateQuery(query); err != nil {
 		return err
 	}
 	if lookup == nil {
-		return fmt.Errorf("evidence lookup is required")
+		return fmt.Errorf("event workspace lookup is required")
 	}
-	refs := make([]EvidenceRef, 0, len(query.RelevantEvidence)+len(query.PartiallyRelevantEvidence)+len(query.HardNegativeEvidence))
-	refs = append(refs, query.RelevantEvidence...)
-	refs = append(refs, query.PartiallyRelevantEvidence...)
-	refs = append(refs, query.HardNegativeEvidence...)
-	for _, ref := range refs {
-		actual, found := lookup(ref)
+	ids := make([]string, 0, len(query.RelevantEventIDs)+len(query.PartiallyRelevantEventIDs)+len(query.HardNegativeEventIDs))
+	ids = append(ids, query.RelevantEventIDs...)
+	ids = append(ids, query.PartiallyRelevantEventIDs...)
+	ids = append(ids, query.HardNegativeEventIDs...)
+	for _, id := range ids {
+		workspaceID, found := lookup(id)
 		if !found {
-			return fmt.Errorf("labelled %s evidence %q does not exist in the local corpus", ref.Kind, ref.ID)
+			return fmt.Errorf("labelled event %q does not exist in the local corpus", id)
 		}
-		if actual.Kind != ref.Kind {
-			return fmt.Errorf("labelled evidence %q has kind %q; authoritative kind is %q", ref.ID, ref.Kind, actual.Kind)
-		}
-		if actual.WorkspaceID != query.WorkspaceID {
-			return fmt.Errorf("labelled evidence %q belongs to workspace %q, not declared workspace %q",
-				ref.ID, actual.WorkspaceID, query.WorkspaceID)
+		if workspaceID != query.WorkspaceID {
+			return fmt.Errorf("labelled event %q belongs to workspace %q, not declared workspace %q",
+				id, workspaceID, query.WorkspaceID)
 		}
 	}
 	return nil
