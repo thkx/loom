@@ -219,7 +219,8 @@ loom [-env loom.env] worker [-db loom.db] [-workdir .] [-submit 127.0.0.1:8788] 
   loom [-env loom.env] memory prune-events -before <RFC3339> [-db loom.db] [-workdir .] [-apply]
   loom [-env loom.env] memory purge-workspace [-db loom.db] [-workdir .] [-apply]  # 默认 dry-run，-apply 永久删除可归属数据
   loom [-env loom.env] memory corpus-bootstrap -db loom.db [-workdir .] -out <new-private-dir> [-max-jobs 20] [-candidates 8]  # 本地只读生成标注候选
-  loom [-env loom.env] memory corpus-annotate -worksheet annotation-worksheet.json -manifest source-manifest.private.json -out annotate.html  # 本地离线浏览器标注页\n  loom [-env loom.env] memory corpus-convert -worksheet annotation-worksheet.json -manifest source-manifest.private.json -out evaluation.jsonl  # 本地校验并匿名转换人工标注
+  loom [-env loom.env] memory corpus-annotate -worksheet annotation-worksheet.json -manifest source-manifest.private.json -out annotate.html  # 本地离线浏览器标注页
+  loom [-env loom.env] memory corpus-convert -worksheet annotation-worksheet.json -manifest source-manifest.private.json -out evaluation.jsonl  # 本地校验并匿名转换人工标注
   loom [-env loom.env] memory corpus-report -worksheet annotation-worksheet.json -manifest source-manifest.private.json -out annotation-quality.private.json  # 本地输出聚合标注质量报告
   loom [-env loom.env] memory corpus-evaluate -snapshot source-snapshot.sqlite -manifest source-manifest.private.json -dataset evaluation.jsonl -split evaluation -retriever session_event -out report.json  # 本地运行固定快照上的 SessionEvent 基线；combined 为显式混合检索
   loom [-env loom.env] artifact capture -path <relative-file> [-db loom.db] [-workdir .] [-max-bytes 1048576]
