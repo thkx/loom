@@ -780,3 +780,16 @@ Explicit limits remain: Actor is a local attribution label, not authenticated id
 ### Exit decision
 
 P7-B is CLOSED. P7-C and P7-D implementation and exact-head automated validation are complete at the stated code head, subject to final bounded review of the contracts and documented limitations. P7-E remains NOT STARTED; no importance/decay ranking calibration or labelled private-corpus evaluation is claimed. The next work item is to complete that bounded review and decide whether any concrete correctness issue remains before opening P7-E. No paid Provider call, PR merge, or main-branch change has occurred. PR #126 and PR #112 remain Draft/Open/unmerged; `main` is unchanged.
+
+
+## Authoritative P7 status refresh — 2026-12-26
+
+This entry supersedes earlier status snapshots in this document that describe P7-E as NOT STARTED or P7-C/P7-D as awaiting final implementation review.
+
+- P7-A, P7-B, P7-C, and P7-D are CLOSED for their agreed implementation scope, with exact-head automated validation recorded in the relevant sections and `docs/MASTER_PLAN.md`.
+- P7-E is ACTIVE. E1 and E2 implementation/automation scope is complete. The evaluator now uses typed Evidence identities (`session_event` / `artifact`), validates authoritative source kind and synthetic workspace alias for labels and returned results, and reuses the existing metrics and privacy machinery.
+- Exact code head `56590762a82e3450181e38e245af6c4f67aa3513` passed Push/PR Standard CI (`51891389274` / `51891393667`) and Push/PR Host Runtime (`51891389089` / `51891393893`). The P7-E plan records the typed-contract details.
+- No approved private labelled corpus has been evaluated and the local private alias adapter is not implemented or validated. No real retrieval-quality baseline or miss categorization is claimed; synthetic smoke tests are not quality benchmarks. Production ranking is unchanged. E3/E4 remain not started.
+- P7 as a whole is NOT COMPLETE. The next dependency is a user-approved local labelled corpus; only then should the private alias adapter be implemented/validated and E3/E4 reconsidered. No private IDs, mappings, or payloads belong in repository or CI.
+
+PR #126 and PR #112 remain Draft/Open/unmerged; `main` is unchanged. The post-P7 P0–P7 Architecture Review & Readiness Assessment remains a later gate, not current work.
