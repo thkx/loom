@@ -117,7 +117,9 @@ func TestEvaluateDatasetRejectsLimitBelowMaximumCutoff(t *testing.T) {
 	query := Query{QueryID: "q", WorkspaceID: "ws-a", Query: "lookup", RelevantEvidence: []EvidenceRef{eventRef("event-a")}, Category: "literal", Split: "evaluation"}
 	searchCalled := false
 	_, err := EvaluateDataset(context.Background(), []Query{query}, "evaluation", []int{1, 3, 5}, 3,
-		func(EvidenceRef) (EvidenceIdentity, bool) { return EvidenceIdentity{Kind: EvidenceKindSessionEvent, WorkspaceID: "ws-a"}, true },
+		func(EvidenceRef) (EvidenceIdentity, bool) {
+			return EvidenceIdentity{Kind: EvidenceKindSessionEvent, WorkspaceID: "ws-a"}, true
+		},
 		func(context.Context, string, string, int) ([]Evidence, error) { searchCalled = true; return nil, nil })
 	if err == nil || !strings.Contains(err.Error(), "smaller than maximum evaluation cutoff 5") {
 		t.Fatalf("expected insufficient retrieval limit rejection, got %v", err)
