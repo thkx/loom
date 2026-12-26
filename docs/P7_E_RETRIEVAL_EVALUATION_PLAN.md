@@ -78,7 +78,7 @@ Do not let source count, repeated paraphrases, model confidence, or recency alon
 ### P7-E2 — baseline measurement
 - [x] Add a synthetic integration test wiring SQLite `SearchEvents` into `memoryeval.EvaluateDataset`, with authoritative workspace lookup for labels and returned evidence.
 - [ ] Run current SessionEvent lexical retrieval against the locally approved labelled set.
-- [ ] Keep Artifact evidence explicitly out of this first baseline: the current JSONL label contract identifies SessionEvent IDs only. Add a separate mixed-source contract only if later evaluation needs it.
+- [ ] Keep the **first measured baseline** SessionEvent-only by deliberate scope: it uses SQLite `SearchEvents` and its redacted SessionEvent projection. The evaluator/JSONL contract now supports typed `session_event` and `artifact` Evidence references, and separate synthetic mixed-source `Store.Search` smoke coverage exists; neither fact makes the first quality baseline mixed-source. Expand the measured corpus to Artifacts only if a later evidence-backed evaluation requires it.
 - Record aggregate and category-level metrics plus categorized misses.
 - Separate query-construction misses, capture gaps, redaction gaps, and true ranking misses.
 - Do not change production ranking during baseline collection.
