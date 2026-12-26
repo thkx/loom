@@ -47,21 +47,21 @@ type memoryCorpusEvalEvidenceSource struct {
 
 const (
 	maxPrivateManifestBytes = 8 << 20
-	maxPrivateDatasetBytes        = 32 << 20
+	maxPrivateDatasetBytes       = 32 << 20
 	memoryCorpusRetrieverVersion = "sqlite-store-search-v1"
 )
 
 type memoryCorpusEvalMetadata struct {
-	CodeRevision             string    `json:"code_revision"`
-	BuildModified            string    `json:"build_modified"`
-	GoVersion                string    `json:"go_version"`
-	GOOS                     string    `json:"goos"`
-	GOARCH                   string    `json:"goarch"`
-	RetrieverVersion         string    `json:"retriever_version"`
-	ManifestSHA256           string    `json:"manifest_sha256"`
-	DatasetSHA256            string    `json:"dataset_sha256"`
-	DatabaseSnapshotSHA256   string    `json:"database_snapshot_sha256"`
-	CorpusGeneratedAt        time.Time `json:"corpus_generated_at"`
+	CodeRevision           string    `json:"code_revision"`
+	BuildModified          string    `json:"build_modified"`
+	GoVersion              string    `json:"go_version"`
+	GOOS                   string    `json:"goos"`
+	GOARCH                 string    `json:"goarch"`
+	RetrieverVersion       string    `json:"retriever_version"`
+	ManifestSHA256         string    `json:"manifest_sha256"`
+	DatasetSHA256          string    `json:"dataset_sha256"`
+	DatabaseSnapshotSHA256 string    `json:"database_snapshot_sha256"`
+	CorpusGeneratedAt      time.Time `json:"corpus_generated_at"`
 }
 
 type memoryCorpusEvalReport struct {
@@ -287,11 +287,11 @@ func cmdMemoryCorpusEvaluate(args []string) error {
 		Metadata: memoryCorpusEvalMetadata{
 			CodeRevision: revision, BuildModified: modified,
 			GoVersion: runtime.Version(), GOOS: runtime.GOOS, GOARCH: runtime.GOARCH,
-			RetrieverVersion: memoryCorpusRetrieverVersion,
-			ManifestSHA256: hex.EncodeToString(manifestDigest[:]),
-			DatasetSHA256: hex.EncodeToString(datasetDigest[:]),
+			RetrieverVersion:       memoryCorpusRetrieverVersion,
+			ManifestSHA256:         hex.EncodeToString(manifestDigest[:]),
+			DatasetSHA256:          hex.EncodeToString(datasetDigest[:]),
 			DatabaseSnapshotSHA256: snapshotDigest,
-			CorpusGeneratedAt: manifest.GeneratedAt,
+			CorpusGeneratedAt:      manifest.GeneratedAt,
 		},
 	}
 	if err := writePrivateJSON(outAbs, report); err != nil {
