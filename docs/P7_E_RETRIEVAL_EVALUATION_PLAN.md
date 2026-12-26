@@ -347,3 +347,27 @@ This closes automated validation for this parser-integrity correction only. It d
 The evaluator/parser work remains validated within its stated synthetic and boundary-test scope. PR #126 cumulative code head `4a5e778dc68e7a6157b899d2fba9cba7a79a67a2` passed exact-head Standard CI run `51893639207` and Executor Host Runtime run `51893639213`. The immediately preceding token-budget formatting attempt at `6ea121a770adc41515b1909fc551db2270490439` failed the changed-Go-file formatting gate and did not run Vet or the race suite; the later `4a5e778` green result supersedes that intermediate failure for the cumulative candidate.
 
 No local labelled corpus was supplied or executed. Therefore E2 still has no real-corpus quality baseline or real miss categorization; E3/E4 remain not started. Keep ranking unchanged and keep private corpus/source-ID mappings outside Git and hosted CI. This checkpoint adds no P7-E scope and does not authorize paid Provider evaluation.
+
+
+## Local corpus adapter preflight — 2026-12-26
+
+The generic `internal/memoryeval` package is implemented; the private corpus adapter is intentionally **not** implemented or checked in. It is the only remaining technical bridge between an approved local corpus and the evaluator. Do not add a generic storage abstraction, CLI, fixture corpus, or CI secret path before the corpus and its local source format are approved.
+
+When a local corpus is explicitly approved, implement the smallest private/local-only adapter with these responsibilities:
+
+1. **Alias manifest:** maintain a local-only mapping from typed synthetic alias `(kind, id)` to the real source locator. Reject duplicate typed aliases, missing targets, and aliases resolving to more than one source. The same text alias may exist under different kinds; never collapse the kind dimension.
+2. **Workspace translation:** map each synthetic dataset workspace alias to exactly one approved local workspace. The `EvidenceLookup` must resolve the real source and return its authoritative kind plus the synthetic workspace alias only after checking the source's actual workspace. The `SearchFunc` must translate the synthetic workspace alias back to the approved local workspace before calling the production retriever.
+3. **Identity-only boundary:** return only `EvidenceIdentity` / `Evidence` metadata to `memoryeval`; never pass source payloads, real IDs, customer/project names, or alias mappings into evaluator results, logs, CI artifacts, or committed files.
+4. **Typed source resolution:** support SessionEvent and Artifact independently. Verify that a real locator resolves to the declared kind; fail closed for deleted, inaccessible, ambiguous, or cross-workspace sources.
+5. **Read-only operation:** the adapter may read the approved snapshot and invoke the production search path; it must not mutate the source corpus, rewrite indexes, or change production ranking/configuration as part of evaluation.
+6. **Reproducibility metadata:** record locally the corpus snapshot identifier, dataset version, code SHA, retrieval/index policy version, runtime version, cutoffs, and adapter version. Share only sanitized metadata and aggregate metrics.
+
+Preflight acceptance before the first run:
+- The corpus owner has explicitly approved the exact local snapshot and its permitted use.
+- Secrets and personal/business-sensitive content have been removed or appropriately minimized before annotation.
+- Every query's workspace alias resolves to one local workspace; every labelled typed alias resolves to one source of the same kind and workspace.
+- Relevant, partially relevant, and hard-negative sets are disjoint; labels were assigned from source/task context rather than current retrieval output.
+- At least one negative test proves that a forged workspace, wrong kind, missing source, duplicate alias, and cross-workspace mapping each fail closed.
+- A dry run confirms that stdout/stderr and result artifacts contain no real source IDs, paths, workspace names, or payload excerpts.
+
+Until those conditions are met, E2 has no real-corpus quality baseline; E3/E4 remain not started. No synthetic fixture may be presented as a substitute for the approved corpus. This checklist does not authorize corpus access, paid Provider calls, or production ranking changes.
