@@ -208,6 +208,16 @@ func ConvertWorksheet(worksheetReader, manifestReader io.Reader, output io.Write
 	return nil
 }
 
+// DecodeStrictJSON validates one bounded UTF-8 JSON value, rejecting duplicate
+// object keys, unknown fields, and trailing values. It is intended for private
+// local manifests and other small, security-sensitive JSON contracts.
+func DecodeStrictJSON(reader io.Reader, target any) error {
+	if reader == nil || target == nil {
+		return fmt.Errorf("reader and target are required")
+	}
+	return decodeBoundedStrict(reader, target)
+}
+
 func decodeBoundedStrict(reader io.Reader, target any) error {
 	raw, err := io.ReadAll(io.LimitReader(reader, maxWorksheetBytes+1))
 	if err != nil {

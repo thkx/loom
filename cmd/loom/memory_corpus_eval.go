@@ -1,12 +1,11 @@
 package main
 
 import (
+	"io"
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -17,8 +16,6 @@ import (
 	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/plugins/store/sqlite"
 )
-
-const maxPrivateManifestBytes = 8 << 20
 
 type memoryCorpusEvalManifest struct {
 	Version         int                              `json:"version"`
@@ -252,24 +249,8 @@ func cmdMemoryCorpusEvaluate(args []string) error {
 
 func decodeMemoryCorpusEvalManifest(reader io.Reader) (memoryCorpusEvalManifest, error) {
 	var manifest memoryCorpusEvalManifest
-	if reader == nil {
-		return manifest, errors.New("manifest reader is required")
-	}
-	raw, err := io.ReadAll(io.LimitReader(reader, maxPrivateManifestBytes+1))
-	if err != nil {
+	if err := memoryeval.DecodeStrictJSON(reader, &manifest); err != nil {
 		return manifest, err
-	}
-	if len(raw) > maxPrivateManifestBytes {
-		return manifest, fmt.Errorf("private manifest exceeds %d bytes", maxPrivateManifestBytes)
-	}
-	decoder := json.NewDecoder(strings.NewReader(string(raw)))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&manifest); err != nil {
-		return manifest, err
-	}
-	var trailing any
-	if err := decoder.Decode(&trailing); err != io.EOF {
-		return manifest, errors.New("private manifest contains trailing JSON data")
 	}
 	return manifest, nil
 }

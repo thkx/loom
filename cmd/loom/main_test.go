@@ -678,3 +678,17 @@ func TestMemoryCorpusEvalHitIdentityRejectsMismatchedSourceIDs(t *testing.T) {
 		})
 	}
 }
+
+
+func TestMemoryCorpusEvalManifestRejectsDuplicateJSONKeys(t *testing.T) {
+	for name, raw := range map[string]string{
+		"duplicate top-level key": `{"version":1,"version":1,"workspace_alias":"ws","workspace_id":"private"}`,
+		"duplicate nested key": `{"version":1,"workspace_alias":"ws","workspace_id":"private","query_sources":[{"query_alias":"q1","query_alias":"q2","job_id":"job"}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := decodeMemoryCorpusEvalManifest(strings.NewReader(raw)); err == nil {
+				t.Fatal("expected duplicate JSON object key to be rejected")
+			}
+		})
+	}
+}
