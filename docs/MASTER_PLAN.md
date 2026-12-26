@@ -4467,3 +4467,8 @@ Current code head `8de6fa91885cf26c3eb0b0582f790a103e57c1e7` passed all exact-he
 ## P7-E2 local evaluator and baseline scope
 
 The local corpus bootstrap, annotation worksheet conversion, typed private alias adapter, and evaluator CLI are implemented. The first measured quality baseline remains SessionEvent-only and uses `Store.SearchEvents` by default; `-retriever combined` is a separate opt-in path for mixed SessionEvent + policy-enabled Artifact evidence. The evaluator uses a private immutable SQLite snapshot and records manifest/dataset/snapshot fingerprints plus build/runtime/retriever metadata. Exact-head green status for the preceding CLI adapter is recorded in the P7-E plan; the current retriever-scope correction is being validated separately. No local labelled corpus has been run, so E2 has no real retrieval-quality baseline; E3/E4 remain not started and production ranking remains unchanged.
+
+
+## P7-E first-baseline retriever selector validation
+
+The first labelled baseline is now explicitly protected as SessionEvent-only by default: `loom memory corpus-evaluate -retriever session_event` calls `Store.SearchEvents`; any Artifact labels in the selected split fail closed. Mixed-source evaluation remains a separate explicit opt-in using `-retriever combined` and production `Store.Search`. Initial formatting-only failures were corrected; current code head `ed0b522be76675ffe53e3b5343e45a22d30c9ae8` is awaiting exact-head CI and Host Runtime validation. No real labels/baseline exist yet.

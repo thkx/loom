@@ -521,3 +521,8 @@ The first quality baseline scope remains SessionEvent-only as originally decided
 Exact code head before this scope correction: `8de6fa91885cf26c3eb0b0582f790a103e57c1e7`, with all CI, browser E2E, six cross-builds, Linux Bubblewrap, macOS Seatbelt, and docs CI passing. The retriever-scope correction is code commit `2ba0b16a4fe7261ea6e927055e87f82cb9612fe8`; exact-head validation is pending. The docs checkpoint will be validated separately.
 
 Remaining E2 acceptance dependency: a local invocation against the explicitly selected approved workspace/database, human review of query wording and relevance labels, and a measured SessionEvent-only baseline plus miss categorization. No local corpus was accessed by hosted automation; no private data was uploaded; no paid Provider was called. E3/E4 remain NOT STARTED; production ranking is unchanged.
+
+
+## SessionEvent-only first-baseline selector — formatting correction (2026-12-26)
+
+The retriever-scope change adds `-retriever session_event` as the default first-baseline path, backed by production `Store.SearchEvents`, and keeps combined `Store.Search` behind explicit `-retriever combined`. The selected split rejects Artifact labels in SessionEvent-only mode. The initial code head `2ba0b16a4fe7261ea6e927055e87f82cb9612fe8` failed only gofmt (test struct alignment and extra blank line); correction `3dae7cc1d1e2d250f693267a25bea0a0a646f544` fixed the test but still failed gofmt in the evaluator file (struct field alignment and one extra blank line). Both are corrected in code head `ed0b522be76675ffe53e3b5343e45a22d30c9ae8`. Exact-head CI/Host Runtime checks are pending; no previous-head results are reused.
