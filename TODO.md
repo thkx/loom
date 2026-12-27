@@ -12,7 +12,7 @@ Loom 是对 [agentflow](kg://entity:02f1833e5435)（`github.com/thkx/agentflow`�
 
 当前开放项只有：
 
-- **安全闭环**：Artifact 生命周期的并发写入和真实文件系统故障注入；需要人工审批的写入；真实外部副作用强杀/恢复验收。
+- **安全闭环**：Artifact 生命周期的并发写入和真实文件系统故障注入；受控本地审批写入与外部副作用强杀/恢复已验收；仍需针对生产外部系统定义专门的 reconcile 场景。
 - **事实闭环**：RAW-RAG 的人工标注 corpus 与真实检索质量基线；Observability 中决策、计划修订、恢复和 parent/child 关联的完整展示。
 - **产品化**：team profile、process/WASM 插件隔离和部署运维完善。
 

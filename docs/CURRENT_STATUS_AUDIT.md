@@ -28,7 +28,7 @@ Runtime 代码回归。
 
 当前工作按问题簇推进，而不是按文档条目逐个重复处理：
 
-1. **安全闭环**：Artifact 并发/文件系统故障注入；审批写入；真实外部副作用强杀、未知结果和人工 reconcile。
+1. **安全闭环**：Artifact 并发/文件系统故障注入；受控本地审批写入和真实外部副作用强杀已验收；生产外部系统仍需专门 reconcile 场景。
 2. **事实闭环**：决策、计划修订、恢复和 parent/child trace 的 Observability；RAW-RAG 人工 corpus 与真实质量基线。
 3. **产品化**：process/WASM 插件隔离、team profile、部署与日志运维。
 
@@ -36,9 +36,9 @@ Runtime 代码回归。
 
 ### P1：真实运行验收
 
-已在独立临时 Git workspace 中用真实 Provider 验证 tool calling、动态委派和 Resume；该验收不覆盖人工审批后的真实写入或外部副作用强杀/恢复。
+已在独立临时 Git workspace 中用真实 Provider 验证 tool calling、动态委派、Resume、审批写入和受控外部副作用中断恢复。
 
-还需补充真实进程强杀时序下的外部工具副作用验收。未知工具结果必须继续保持阻塞，不能被自动恢复为成功。
+受控本地命令的真实进程强杀时序已通过；未知工具结果继续保持阻塞，不能被自动恢复为成功。
 
 ### P2：Artifact 生命周期
 
@@ -88,3 +88,8 @@ process/WASM 插件隔离、team profile、真实部署/日志运维文档仍未
 - 修复后的 Resume 已继续进入 Child 恢复和 Artifact review 流程，证明分类器污染问题已消失。
 
 真实恢复测试曾暴露一个模型契约问题：Provider 生成的 `review_child_artifact` criterion 与持久化 delegation task 的声明不一致时，系统会按 fail-closed 规则拒绝 review。已修复 Parent orchestration prompt 和工具错误反馈，使模型明确复制持久化 criterion 的原文；精确匹配校验仍然保留。修复后的真实 Provider 委派测试已完成：Parent 和两个 Child Job 均为 `done`，最终结果正确，未发生未经批准的写入。
+
+2026-12-27 受控真实副作用验收：`write_file` 请求先进入 pending，人工批准后文件写入成功，Job
+为 `done`，事件记录 `action=confirm/approved=true/executed=true/completed=true`。随后用真实
+`run_command` 执行“写入 marker 后 sleep”的命令，在 marker 已落盘后中断 Loom；恢复明确返回
+`tool outcome unknown` 并拒绝自动重试，marker 保留，Job 记录为 `failed/process restarted`。
