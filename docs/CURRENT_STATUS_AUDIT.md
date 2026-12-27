@@ -53,8 +53,7 @@ marker 保留，Job 记录为 `failed/process restarted`。
 的 worksheet。样本为 1 个查询、3 个候选，标签是助手初步标注，不是人工 ground truth；因此只记录为链路
 诊断，不关闭 P7-E、不调整生产排序，后续仍需人工复核和扩充样本。
 
-跨进程委派恢复测试在当前受限 macOS 环境中因 `httptest` loopback listener 被拒绝而无法完成；
-该结果记录为环境限制，不作为代码通过或失败结论，需在允许 loopback 的环境中复验。
+跨进程委派恢复测试在受限本地 macOS 环境中曾因 `httptest` loopback listener 被拒绝；随后已在允许 loopback 的环境中完成复验，当前 PR 126 HEAD 的 `go test -race ./...` 通过。受限本地环境的失败不作为当前代码回归。
 
 ## 当前决策
 
