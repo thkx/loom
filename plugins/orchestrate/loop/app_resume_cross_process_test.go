@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -34,7 +35,10 @@ func TestResumeFileLockSubprocessHelper(t *testing.T) {
 	if err := os.WriteFile(os.Getenv("LOOM_RESUME_LOCK_READY"), []byte("ready"), 0o600); err != nil {
 		os.Exit(12)
 	}
-	select {}
+	for {
+		runtime.KeepAlive(lock)
+		time.Sleep(time.Second)
+	}
 }
 
 func TestResumeWaitsForCrossProcessExecutionOwnerBeforeRecovery(t *testing.T) {

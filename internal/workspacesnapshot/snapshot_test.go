@@ -99,7 +99,11 @@ func TestMaterializeRequiresExactGitRepositoryRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	subdir := filepath.Join(root, "nested")
+	// Use the inspected canonical root as the base. On macOS /var is commonly
+	// presented through the /private/var symlink; using the original temp path
+	// here would exercise path spelling normalization rather than the exact-root
+	// guard this test is intended to cover.
+	subdir := filepath.Join(snapshot.Manifest.SourceRoot, "nested")
 	if err := os.Mkdir(subdir, 0700); err != nil {
 		t.Fatal(err)
 	}

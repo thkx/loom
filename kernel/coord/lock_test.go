@@ -26,7 +26,10 @@ func TestFileLockSubprocessHelper(t *testing.T) {
 	if err := os.WriteFile(os.Getenv("LOOM_FILELOCK_READY"), []byte("ready"), 0o600); err != nil {
 		os.Exit(12)
 	}
-	select {}
+	for {
+		runtime.KeepAlive(lock)
+		time.Sleep(time.Second)
+	}
 }
 
 func TestFileLockExcludesOtherProcessesAndReleasesOnExit(t *testing.T) {
