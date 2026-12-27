@@ -7,7 +7,7 @@
 
 ## 当前判断
 
-Loom 已形成可持久化、可恢复、带 workspace 隔离、Artifact、Memory、动态 Parent/Child 委派和沙箱执行的 Agent Runtime。PR 112 继续承担主计划、历史审计和风险记录，不应被当作另一套可直接合并的代码基线。
+Loom 的产品定位是 **Autonomous Engineering Workspace**；Independent AI Agent Harness / Runtime 是其核心技术基础。当前代码已形成可持久化、可恢复、带 workspace 隔离、Artifact、Memory、动态 Parent/Child 委派和沙箱执行的工程执行底座。产品成熟度仍以完整工程任务闭环（理解、规划、执行、恢复、验证和交付）的端到端证据判断。PR 112 继续承担主计划、历史审计和风险记录，不应被当作另一套可直接合并的代码基线。
 
 ## 最新实现证据
 
