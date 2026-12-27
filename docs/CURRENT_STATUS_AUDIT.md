@@ -41,6 +41,8 @@ PR 126 当前实现已完成一次真实 Provider 验收：
 已完成的 Child Artifact acceptance ledger 随 workspace purge 清理，`publishing` 状态继续阻塞 purge。
 本轮未发现新的代码缺陷。
 
+2026-12-27 当前 HEAD 的 Artifact source/test re-review（PR #126 `d9b43902006bc0b553cc4766ba3d3ce27aca1270`）未发现已确认的生产正确性或安全缺陷。现有覆盖包括多连接 capture/GC、单快照 export、同目的地并发 import、注入式事务回滚和 purge 回滚。完整故障注入仍未关闭：真实文件系统读/临时 spool create-write-sync-seek-close-remove 失败，以及跨进程并发语义仍需专门验证。详见 [Artifact Lifecycle Re-review — 2026-12-27](reviews/ARTIFACT_LIFECYCLE_REVIEW_2026-12-27.md)。
+
 2026-12-27 受控真实副作用验收：真实 Provider 产生 `write_file` 请求后，审批队列先 pending，
 人工批准后文件才写入，Job 为 `done`，事件记录 approved/executed/completed。随后中断一个真实
 `run_command`（命令先写 marker 再 sleep），恢复明确返回 `tool outcome unknown` 并拒绝自动重试，
