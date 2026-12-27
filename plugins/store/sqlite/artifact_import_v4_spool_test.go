@@ -178,9 +178,9 @@ func TestSpoolArtifactV4ArchiveCleansUpFilesystemFailures(t *testing.T) {
 }
 
 type artifactV4ConfigureSpoolReader struct {
-	fs        *failingArtifactV4SpoolFS
-	configure func(*failingArtifactV4SpoolFile)
-	reader    io.Reader
+	fs         *failingArtifactV4SpoolFS
+	configure  func(*failingArtifactV4SpoolFile)
+	reader     io.Reader
 	configured bool
 }
 
