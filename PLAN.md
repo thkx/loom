@@ -1,6 +1,16 @@
 # Loom 后续工作计划
 
 本文档是 Loom 剩余工作的执行计划，基于 [TODO.md](TODO.md) 的待办清单排出顺序和验收标准。
+
+## 当前有效计划（2026-12-27）
+
+当前只推进以下五条主线：Artifact 生命周期故障注入审查、RAW-RAG 人工 corpus 与质量基线、
+Observability 事实链路补全、审批/真实外部副作用强杀恢复验收，以及 team/deployment 产品化。
+本节和 [TODO.md](TODO.md) 的“当前有效状态”优先于下方历史阶段中的旧状态描述；下方阶段记录
+保留设计依据、已完成工作的验收标准和变更轨迹，不再作为新的重复待办。
+
+文档判定规则见 [docs/DOCUMENT_STATUS.md](docs/DOCUMENT_STATUS.md)，当前审计见
+[docs/CURRENT_STATUS_AUDIT.md](docs/CURRENT_STATUS_AUDIT.md)。
 [agentflow](kg://entity:02f1833e5435) 核心迁移、健壮性改进、首批单元测试已经完成并通过本地
 `go build`/`go test` 验证（见下方"已完成"）。**阶段一**（补测试空白）、**阶段二**
 （DAG 并发安全 + Steer 统一）、**阶段三**（bwrap/Seatbelt 沙箱）、**阶段四的 OpenTelemetry

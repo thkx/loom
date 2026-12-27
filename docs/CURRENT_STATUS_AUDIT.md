@@ -1,13 +1,13 @@
 # Loom 当前实现审计
 
-审计基线：`integration/runtime-artifact-v1-stack`，commit
-`49762170ff2abb64e8d3577d83451438303b89bb`。
+审计基线：`integration/runtime-artifact-v1-stack`，以当前分支最新提交为准；历史提交号仅保留在
+Git 记录中，不再作为当前状态判断依据。
 
 ## 当前结论
 
 Loom 已经具备一个可持久化、可恢复、带工作区隔离和沙箱执行能力的 Agent Runtime。当前代码主线已经覆盖 Runtime、Memory、Artifact、动态委派和本地 Workspace UI 的主要实现路径。
 
-PR 126 的当前 HEAD 已通过 Go checks、race tests、Chromium E2E、六平台交叉编译、Linux Bubblewrap 和 macOS Seatbelt 验收。PR 126 仍是 Draft/Open，`main` 未合并。
+PR 126 的 GitHub 验证记录覆盖 Go checks、race tests、Chromium E2E、六平台交叉编译、Linux Bubblewrap 和 macOS Seatbelt。PR 126 仍是 Draft/Open，`main` 未合并；本地受限环境下的失败不能直接等同于代码回归。
 
 ## 已实现能力
 
@@ -24,7 +24,7 @@ PR 126 的当前 HEAD 已通过 Go checks、race tests、Chromium E2E、六平�
 
 ### P1：真实运行验收
 
-仍需在配置真实 Provider 的环境中验证 tool calling、审批、动态委派和 Resume。模拟 Provider 的集成测试不能替代真实模型验收。
+已在独立临时 Git workspace 中用真实 Provider 验证 tool calling、动态委派和 Resume；该验收不覆盖人工审批后的真实写入或外部副作用强杀/恢复。
 
 还需补充真实进程强杀时序下的外部工具副作用验收。未知工具结果必须继续保持阻塞，不能被自动恢复为成功。
 

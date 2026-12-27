@@ -4,7 +4,7 @@
 发布与跨平台构建说明见 [docs/RELEASING.md](docs/RELEASING.md)。
 CLI 的 `-env` 可以放在子命令前或后；`loom resume -ctl :8787 <job_id>` 可在续跑期间继续处理审批。控制 API 仅允许 loopback 监听。没有开启 `-ctl` 时，需要确认的写入/执行操作会立即拒绝，不会无期限等待不可达的审批端点。
 
-自动化验收由 `go test -race ./...` 覆盖；`plugins/orchestrate/loop/app_acceptance_test.go` 验证 OpenAI 兼容 HTTP Provider、真实工作区 `read_file` 工具、Planner → DAG Executor 持久化，以及从 SQLite 恢复未完成步骤。测试不依赖付费 API Key；真实线上模型验收仍需在配置实际凭据的环境中完成。
+自动化验收由 `go test -race ./...` 覆盖；`plugins/orchestrate/loop/app_acceptance_test.go` 验证 OpenAI 兼容 HTTP Provider、真实工作区 `read_file` 工具、Planner → DAG Executor 持久化，以及从 SQLite 恢复未完成步骤。测试不依赖付费 API Key。另已在独立临时 Git workspace 中用本地真实 Provider 配置完成一次真实模型验收；该验收不上传本项目源文件，详见 [docs/CURRENT_STATUS_AUDIT.md](docs/CURRENT_STATUS_AUDIT.md)。
 
 2026-12-27 已在独立临时 Git workspace 中完成一次真实 Provider 验收：Parent/Child 委派、`read_file`、Artifact 采集、SQLite Job/Session Event/Trace 持久化和中断后 Resume 均实际运行。分类器调用会记录为带 `purpose=intent_classification` 的审计事件，但不会污染对话回放；delegation review 的 acceptance criterion 必须逐字匹配持久化任务声明。完整验收记录见 [docs/CURRENT_STATUS_AUDIT.md](docs/CURRENT_STATUS_AUDIT.md) 和 [docs/SESSION_LOG.md](docs/SESSION_LOG.md)。需要人工审批的写入操作及真实外部副作用强杀/恢复仍未宣称完成。
 
@@ -15,8 +15,7 @@ CLI 的 `-env` 可以放在子命令前或后；`loom resume -ctl :8787 <job_id>
 长期记忆采用 RAW-RAG 方向，设计与实现状态见 [docs/MEMORY_RAW_RAG.md](docs/MEMORY_RAW_RAG.md)。当前已实现 workspace-scoped FTS5 原始事件检索，并向 coder/researcher 提供 `memory_search`；结果带来源 ID、相邻事件上下文、去重、字符预算和检索 trace。离线检索质量评测、token-aware 预算、敏感数据治理与 artifact 归档仍在推进；暂不引入 Embedding。
 各扩展点（Slot/接口）的接口定义者/实现者/消费者分离现状，以及哪些是动态插件化、
 哪些只是构造期手工装配，见 [docs/SEAMS.md](docs/SEAMS.md)——如实记录差距，不只是理想状态。
-剩余工作的执行计划（分阶段、带验收标准）见 [PLAN.md](PLAN.md)；完成/未完成项的清单见
-[TODO.md](TODO.md)。
+当前文档入口和“哪些内容仍然有效”的判定规则见 [docs/DOCUMENT_STATUS.md](docs/DOCUMENT_STATUS.md)。剩余工作的执行计划（分阶段、带验收标准）见 [PLAN.md](PLAN.md)；当前开放项见 [TODO.md](TODO.md)。
 
 team profile（多用户/多进程部署）的设计方案见 [docs/TEAM_PROFILE.md](docs/TEAM_PROFILE.md)。
 落地顺序前三步已完成：`kernel/coord`（`Locker` 接口 + `InProcessLock`，防止两个进程同时
