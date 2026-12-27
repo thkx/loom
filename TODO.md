@@ -1,22 +1,22 @@
 # Loom 待办清单
 
-Loom 是对 [agentflow](kg://entity:02f1833e5435)（`github.com/thkx/agentflow`）做微内核化重构后的产物
-（`github.com/thkx/loom`）。本清单分两类：**迁移清单**（agentflow 有、Loom 还没搬过来，或搬过来但不完整）
-和**架构待办**（Loom 自己的设计文档《Loom_架构重设计.md》规划过、但实现阶段完全没碰的方向）。
+Loom 是 **Autonomous Engineering Workspace**；Independent AI Agent Harness / Runtime 是其核心技术基础。本清单记录当前工程缺口和历史迁移/架构事项，历史条目不自动代表当前待办。
 
 这份清单只罗列"要做什么"；**执行顺序、验收标准、每一项具体怎么做**见 [PLAN.md](PLAN.md)。
 
 ## 当前有效状态（2026-12-27）
 
-本节是本清单唯一的当前状态摘要；下方历史条目用于保留证据，不应再当作“当前未完成工作”重复执行。核心 Runtime、Session Event、DAG Resume、Artifact、动态委派、Workspace UI 和跨平台沙箱路径已经实现；真实 Provider 已在独立临时 workspace 中完成一次 Parent/Child、`read_file`、Artifact、SQLite 持久化和 Resume 验收。
+本节是本清单唯一的当前状态摘要；下方历史条目用于保留证据，不应再当作“当前未完成工作”重复执行。Loom 的产品目标是 Autonomous Engineering Workspace；当前代码已具备 Runtime、Session Event、DAG Resume、Artifact、动态委派、Workspace UI 和跨平台沙箱等主要工程执行基础，并通过了记录在案的真实 Provider 与受控安全场景验收。
 
 当前开放项只有：
 
-- Artifact 生命周期的完整故障注入审查（自动化 SQLite 路径已复核；仍需并发写入和真实文件系统故障注入）；
-- RAW-RAG 的人工标注 corpus 与真实检索质量基线；
-- Observability 中决策、计划修订、恢复和 parent/child 关联的完整展示；
-- 需要人工审批的写入、真实外部副作用强杀/恢复验收；
+- Artifact 生命周期的并发写入和真实文件系统故障注入审查；
+- RAW-RAG 人工复核 corpus、代表性样本扩充、真实检索质量指标和 miss analysis；
+- Observability 中决策、计划修订、恢复和 parent/child 关联的完整事实链与展示；
+- 生产外部系统的副作用 reconciliation 场景；
 - team profile、process/WASM 插件隔离和部署运维完善。
+
+受控本地审批写入和真实进程中断后的未知副作用保护已经验收，不再列为当前开放项。
 
 真实 Provider 验收、验证边界和未宣称完成的能力见 [docs/CURRENT_STATUS_AUDIT.md](docs/CURRENT_STATUS_AUDIT.md)。执行顺序见 [PLAN.md](PLAN.md)。
 
