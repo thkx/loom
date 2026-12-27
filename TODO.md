@@ -10,7 +10,7 @@ Loom 是 **Autonomous Engineering Workspace**；Independent AI Agent Harness / R
 
 当前开放项只有：
 
-- Artifact 生命周期的并发写入和真实文件系统故障注入审查；
+- Artifact 生命周期：当前 HEAD 的 source/test re-review 未发现已确认缺陷；仍需真实文件系统故障注入和跨进程并发语义验证（见 [2026-12-27 Review](docs/reviews/ARTIFACT_LIFECYCLE_REVIEW_2026-12-27.md)）；
 - RAW-RAG 人工复核 corpus、代表性样本扩充、真实检索质量指标和 miss analysis；
 - Observability 中决策、计划修订、恢复和 parent/child 关联的完整事实链与展示；
 - 生产外部系统的副作用 reconciliation 场景；
