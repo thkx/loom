@@ -29,6 +29,7 @@ func TestConvertWorksheetEmitsOnlySyntheticIdentities(t *testing.T) {
 		"workspace_alias":"ws-opaque",
 		"workspace_id":"REAL-WORKSPACE-SECRET",
 		"generated_at":"2026-12-26T00:00:00Z",
+		"database_snapshot_sha256":"PRIVATE-SNAPSHOT-FINGERPRINT",
 		"query_sources":[{"query_alias":"q-opaque","job_id":"REAL-JOB-SECRET"}],
 		"evidence_sources":[
 			{"evidence_alias":"ev-full","kind":"session_event","job_id":"REAL-JOB-SECRET","event_id":"REAL-EVENT-1","session_id":"REAL-SESSION-1"},

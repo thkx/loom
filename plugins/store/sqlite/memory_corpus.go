@@ -32,8 +32,12 @@ type MemoryCorpusWorksheet struct {
 }
 
 type MemoryCorpusQueryCandidate struct {
-	QueryAlias string                          `json:"query_alias"`
-	QuerySeed  string                          `json:"query_seed"`
+	QueryAlias string `json:"query_alias"`
+	QuerySeed  string `json:"query_seed"`
+	// Bootstrap is intentionally conservative: an annotator must review the
+	// query category and promote a query to the evaluation split explicitly.
+	Category   string                          `json:"category"`
+	Split      string                          `json:"split"`
 	Candidates []MemoryCorpusEvidenceCandidate `json:"candidates"`
 }
 
@@ -188,6 +192,7 @@ func (s *Store) BuildMemoryCorpusWorksheet(
 		}
 		query := MemoryCorpusQueryCandidate{
 			QueryAlias: queryAlias, QuerySeed: seed,
+			Category: "literal", Split: "development",
 			Candidates: make([]MemoryCorpusEvidenceCandidate, 0, len(origin)+len(other)),
 		}
 		manifest.QuerySources = append(manifest.QuerySources, MemoryCorpusQuerySource{QueryAlias: queryAlias, JobID: job.id})

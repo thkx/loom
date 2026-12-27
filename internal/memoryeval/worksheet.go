@@ -35,12 +35,13 @@ type worksheetCandidate struct {
 }
 
 type corpusManifest struct {
-	Version         int                `json:"version"`
-	WorkspaceAlias  string             `json:"workspace_alias"`
-	WorkspaceID     string             `json:"workspace_id"`
-	GeneratedAt     string             `json:"generated_at"`
-	QuerySources    []manifestQuery    `json:"query_sources"`
-	EvidenceSources []manifestEvidence `json:"evidence_sources"`
+	Version                int                `json:"version"`
+	WorkspaceAlias         string             `json:"workspace_alias"`
+	WorkspaceID            string             `json:"workspace_id"`
+	GeneratedAt            string             `json:"generated_at"`
+	DatabaseSnapshotSHA256 string             `json:"database_snapshot_sha256,omitempty"`
+	QuerySources           []manifestQuery    `json:"query_sources"`
+	EvidenceSources        []manifestEvidence `json:"evidence_sources"`
 }
 
 type manifestQuery struct {

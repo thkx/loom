@@ -29,7 +29,7 @@ Runtime 代码回归。
 当前工作按问题簇推进，而不是按文档条目逐个重复处理：
 
 1. **安全闭环**：Artifact 并发/文件系统故障注入；受控本地审批写入和真实外部副作用强杀已验收；生产外部系统仍需专门 reconcile 场景。
-2. **事实闭环**：决策、计划修订、恢复和 parent/child trace 的 Observability；RAW-RAG 人工 corpus 与真实质量基线。
+2. **事实闭环**：决策、计划修订、恢复和 parent/child trace 的 Observability；RAW-RAG 仍缺人工复核语料与可代表性的真实质量基线。
 3. **产品化**：process/WASM 插件隔离、team profile、部署与日志运维。
 
 三条主线共享当前 Runtime 基线，但安全闭环优先；产品化不阻塞核心 Runtime 的安全验收。
@@ -55,7 +55,7 @@ Child Artifact acceptance ledger 会随 workspace purge 清理，而 `publishing
 
 ### P7-E：检索质量
 
-评估工具链已经存在，但尚未产生人工审核的数据集和真实 Precision/Recall/MRR 基线。生产检索排序目前不应根据合成标签调整。
+评估工具链已实际跑通：从真实本地 Job 生成私有快照和 worksheet，补齐标签后完成匿名转换、质量预检和 SessionEvent-only 评估。当前仅有 1 个查询、3 个候选，标签是本轮助手的初步标注而非人工 ground truth；因此报告只能作为链路诊断，不能作为真实质量基线，也不能据此调整生产排序。下一步仍需人工复核并扩充查询集。
 
 ### Observability
 
@@ -70,7 +70,7 @@ process/WASM 插件隔离、team profile、真实部署/日志运维文档仍未
 1. 获取真实 Provider 配置后，完成真实任务和 Resume 验收。
 2. 在不改变现有 Artifact 数据契约的前提下完成 P2 故障注入审查。
 3. 补齐 Agent Observability 的事实事件和执行页展示。
-4. 准备本地私有人工标注 corpus，形成第一份真实检索基线。
+4. 对已生成的本地私有 worksheet 做人工复核并扩充样本，形成第一份可解释的真实检索基线。
 5. 最后选择性整理 PR 112 文档；不把 PR 112 整体合并到当前代码线。
 
 ## 验证边界
@@ -93,3 +93,9 @@ process/WASM 插件隔离、team profile、真实部署/日志运维文档仍未
 为 `done`，事件记录 `action=confirm/approved=true/executed=true/completed=true`。随后用真实
 `run_command` 执行“写入 marker 后 sleep”的命令，在 marker 已落盘后中断 Loom；恢复明确返回
 `tool outcome unknown` 并拒绝自动重试，marker 保留，Job 记录为 `failed/process restarted`。
+
+2026-12-27 RAW-RAG 本地链路验收：使用上述真实 Provider 审批 Job 的本地 SQLite，生成了 owner-only
+私有快照、脱敏 worksheet 和 source manifest；修复了 manifest 新增快照指纹字段未被 converter 接受、
+以及 bootstrap worksheet 缺少 `category`/`split` 的契约不一致。补齐初步标签后，`corpus-report`、
+`corpus-convert` 和固定快照上的 `corpus-evaluate -retriever session_event` 均成功。该样本为
+`queries=1/candidates=3`，报告为诊断数据，不是人工标注或统计意义上的质量结论；私有文件未进入 Git。

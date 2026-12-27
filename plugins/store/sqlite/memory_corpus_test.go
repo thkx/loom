@@ -144,6 +144,9 @@ func TestBuildMemoryCorpusWorksheetIsWorkspaceScopedAndUsesAliases(t *testing.T)
 		if query.QueryAlias == "" || seenQueryAliases[query.QueryAlias] {
 			t.Fatalf("query alias is empty or duplicated: %q", query.QueryAlias)
 		}
+		if query.Category != "literal" || query.Split != "development" {
+			t.Fatalf("bootstrap must provide conservative review defaults: category=%q split=%q", query.Category, query.Split)
+		}
 		seenQueryAliases[query.QueryAlias] = true
 		seenCandidates := make(map[string]bool)
 		for _, candidate := range query.Candidates {
