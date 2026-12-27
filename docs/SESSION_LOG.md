@@ -291,3 +291,9 @@ type SessionLog interface {
 全部五步目前只做了静态审查（括号平衡、导入依赖图、接口签名核对），**没有真的跑过
 `go build`/`go test`**（环境没有 Go 工具链）——`session_events_test.go` 依赖真实的
 `modernc.org/sqlite` 执行 SQL，这一步的静态审查尤其不能替代真实编译和运行。
+
+## 10. 非对话模型调用与真实 Provider Resume 验收（2026-12-27）
+
+意图分类器事件属于 usage/observability，而不是 Agent 对话。它现在带有 `purpose: "intent_classification"`，`eventlog.Replay` 会跳过该事件，避免把 `single_agent` 或 `dynamic_plan` 误判为 Resume 的最终答案。真实 Provider 验收覆盖了 Parent/Child 委派、`read_file`、Job/Session Event/Trace 持久化、中断恢复和 Artifact 路径；修复后的真实任务最终完成。
+
+真实模型曾生成与持久化 delegation task 不一致的 review criterion。系统按 fail-closed 规则拒绝后，Parent prompt 和工具错误反馈被增强为要求逐字复制 declared criterion，并继续保持精确匹配校验。后续真实验收证明该修复能完成正常委派任务；未经批准的写入仍被安全门拒绝。

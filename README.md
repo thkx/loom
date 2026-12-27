@@ -6,6 +6,8 @@ CLI 的 `-env` 可以放在子命令前或后；`loom resume -ctl :8787 <job_id>
 
 自动化验收由 `go test -race ./...` 覆盖；`plugins/orchestrate/loop/app_acceptance_test.go` 验证 OpenAI 兼容 HTTP Provider、真实工作区 `read_file` 工具、Planner → DAG Executor 持久化，以及从 SQLite 恢复未完成步骤。测试不依赖付费 API Key；真实线上模型验收仍需在配置实际凭据的环境中完成。
 
+2026-12-27 的真实 Provider 验收已在独立临时 Git workspace 中覆盖 Parent/Child 委派、`read_file`、Artifact 路径、SQLite Job/Session Event/Trace 持久化和中断后 Resume。分类器事件不会污染对话回放，delegation review criterion 必须逐字匹配持久化任务声明。人工审批写入和真实外部副作用强杀/恢复仍未宣称完成；详细记录见 [docs/CURRENT_STATUS_AUDIT.md](docs/CURRENT_STATUS_AUDIT.md)。
+
 一个"万物皆插件"的 Agent Harness 微内核骨架（personal profile 可运行版本，含 M3 编排能力）。
 
 设计文档见 [docs/Loom_架构重设计.md](docs/Loom_架构重设计.md)。

@@ -1,0 +1,30 @@
+# Loom 当前状态审计（PR 112 文档线）
+
+本文件是 PR 112 的文档/审计视角，代码实现以 PR 126 `integration/runtime-artifact-v1-stack` 为准。
+
+## 当前判断
+
+Loom 已形成可持久化、可恢复、带 workspace 隔离、Artifact、Memory、动态 Parent/Child 委派和沙箱执行的 Agent Runtime。PR 112 继续承担主计划、历史审计和风险记录，不应被当作另一套可直接合并的代码基线。
+
+## 最新实现证据
+
+PR 126 当前实现已完成一次真实 Provider 验收：
+
+- Parent/Child Job、delegation plan、Session Event、tool attempt 和 Trace 均持久化；
+- 真实 `read_file` 和 Child workspace 分配正常运行；
+- 中断后的 Job 保持可恢复状态，Resume 继续进入恢复流程；
+- 分类器事件已从对话回放中隔离，避免 Resume 把分类结果当作最终答案；
+- delegation review criterion 必须逐字匹配持久化 acceptance criterion，模型提示和错误反馈已增强；
+- 无审批器时写入操作保持拒绝，没有通过真实测试绕过权限门。
+
+## 未关闭事项
+
+- 真实审批写入和外部副作用强杀/人工 reconcile 验收；
+- Artifact V4 retention/purge 后 provenance 的故障注入审计；
+- Agent Observability 的决策、恢复和 parent-child trace 展示闭环；
+- P7-E 人工标注 corpus 与真实检索质量基线；
+- process/WASM 隔离、team profile 和部署运维文档。
+
+## 当前决策
+
+PR 126 是活动代码候选，PR 112 是配套计划/审计文档线。历史 CI 结论必须绑定精确 SHA；不把 PR 112 整体合并到 PR 126，也不在真实外部副作用验收和 P7-E 质量基线完成前推进 P8。

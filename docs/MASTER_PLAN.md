@@ -4607,3 +4607,23 @@ This reduces the local preparation workflow by one CLI invocation only. It does 
 PR #126 code head `597841a2e6549a8c4be2c20447c3da524010b70b` passed both exact-head Standard CI runs `51955676073` and `51955680239` (all 9 jobs successful, including Go formatting/Vet/race suite, command builds, Chromium browser E2E, merge-tree audit, and six cross-builds). Executor Host Runtime run `51955676182` passed Linux Bubblewrap. The macOS Seatbelt job in Host Runtime run `51955680255` was cancelled; it has been explicitly re-run as job `160647969720` and is queued at this update. This is not recorded as a Seatbelt pass until the rerun completes successfully.
 
 PR #112 documentation head `b9318e7f9197424839de9bfbf9e5e973d569a17a` passed Documentation CI `51955845541` and full CI `51955851515`. `loom memory corpus-prepare` is therefore Standard-CI validated at the exact code head; macOS host-runtime validation remains pending. No local Go test execution is claimed. P7-E2 remains active pending the private local human-reviewed corpus, measured SessionEvent-only baseline, and miss analysis; E3/E4 remain not started and production ranking remains unchanged. PR #112/#126 remain Draft/Open/unmerged; `main` is unchanged.
+
+## Authoritative runtime and documentation checkpoint — 2026-12-27
+
+This section supersedes stale exact-head notes above when they describe an earlier PR #126 or PR #112 head. Historical CI entries remain historical records.
+
+### Current heads and branch roles
+
+- PR #126 code line: `integration/runtime-artifact-v1-stack`, implementation checkpoint `fa09882d`; documentation checkpoint `9dfe23e3`.
+- PR #112 documentation line: `docs/loom-master-plan`; it remains a planning and audit line, not a replacement code baseline.
+- Both PRs remain Draft/Open and `main` remains unchanged. No merge authorization is implied here.
+
+### Real Provider acceptance
+
+Using the configured OpenAI-compatible Provider, an isolated temporary Git workspace, and a separate SQLite database, the runtime completed a real Parent/Child delegation task. The acceptance covered real `read_file`, Child Job allocation, Artifact paths, durable Job/Session Event/Tool/Trace records, interruption with a running Job, and Resume/recovery. The final Parent and both Child Jobs reached `done`; no project source files were sent to the Provider and no unapproved write was performed.
+
+Two issues found by the acceptance were fixed. Intent-classifier `model_call` events now remain durable for usage/observability with `purpose: "intent_classification"`, while replay skips them as non-conversational events. Parent instructions and tool errors now require copying a delegation acceptance criterion byte-for-byte and report available exact values on rejection; the exact-match security check remains fail-closed.
+
+### Remaining gates and decision
+
+Real approval-gated writes and external side-effect termination/reconciliation remain unclaimed. P7-E still has no approved local human-labelled corpus or real Precision/Recall/MRR baseline. Treat PR #126 as the active code candidate and PR #112 as its planning/audit companion; do not merge PR #112 wholesale or advance P8 before those gates close.
