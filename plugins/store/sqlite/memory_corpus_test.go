@@ -267,3 +267,24 @@ func TestBuildMemoryCorpusWorksheetFindsOlderJobBeyondThirtyUnprojectedJobs(t *t
 		t.Fatalf("expected older projected Job beyond the first 30 raw-event Jobs, got %+v", worksheet.Queries)
 	}
 }
+
+func TestBuildMemoryCorpusWorksheetExplainsWhyWorkspaceHasNoEligibleQueries(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "empty-corpus.db")
+	store, err := Open(path)
+	if err != nil {
+		t.Fatalf("open Store: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close writable fixture: %v", err)
+	}
+	readOnly, err := OpenReadOnly(path)
+	if err != nil {
+		t.Fatalf("open read-only fixture: %v", err)
+	}
+	defer readOnly.Close()
+	_, _, err = readOnly.BuildMemoryCorpusWorksheet(context.Background(), "workspace-with-no-jobs", 1, 6)
+	if err == nil || !strings.Contains(err.Error(), "workspace_jobs=0") ||
+		!strings.Contains(err.Error(), "jobs_with_search_projection=0") {
+		t.Fatalf("expected actionable empty-corpus diagnostics, got %v", err)
+	}
+}

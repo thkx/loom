@@ -242,10 +242,57 @@ func (s *Store) BuildMemoryCorpusWorksheet(
 			memoryCorpusMaxJobScan, maxJobs,
 		)
 	}
+	if len(worksheet.Queries) == 0 {
+		counts, diagnosticErr := diagnoseMemoryCorpusJobs(ctx, tx, workspaceID)
+		if diagnosticErr != nil {
+			return MemoryCorpusWorksheet{}, MemoryCorpusSourceManifest{}, diagnosticErr
+		}
+		return MemoryCorpusWorksheet{}, MemoryCorpusSourceManifest{}, fmt.Errorf(
+			"no eligible real corpus queries found for this workspace: workspace_jobs=%d completed_live_jobs=%d jobs_with_session_events=%d jobs_with_search_projection=%d; check that -workdir selects the same workspace used by the database and that completed live Jobs have persisted SessionEvents",
+			counts.workspaceJobs, counts.completedLiveJobs, counts.jobsWithEvents, counts.jobsWithProjection,
+		)
+	}
 	if err := tx.Commit(); err != nil {
 		return MemoryCorpusWorksheet{}, MemoryCorpusSourceManifest{}, fmt.Errorf("finish corpus snapshot read: %w", err)
 	}
 	return worksheet, manifest, nil
+}
+
+type memoryCorpusDiagnosticCounts struct {
+	workspaceJobs       int
+	completedLiveJobs   int
+	jobsWithEvents      int
+	jobsWithProjection  int
+}
+
+// diagnoseMemoryCorpusJobs distinguishes a workspace mismatch from missing
+// execution history or missing redacted search projections. It reads counts only;
+// no source identifiers or payloads leave the local database.
+func diagnoseMemoryCorpusJobs(ctx context.Context, tx *sql.Tx, workspaceID string) (memoryCorpusDiagnosticCounts, error) {
+	const jobExpr = `CASE
+		WHEN instr(e.session_id, ':') > 0
+		THEN substr(e.session_id, 1, instr(e.session_id, ':') - 1)
+		ELSE e.session_id
+	END`
+	var counts memoryCorpusDiagnosticCounts
+	err := tx.QueryRowContext(ctx, `SELECT
+		COUNT(*),
+		COALESCE(SUM(CASE WHEN j.status='done' AND j.execution_mode='live' THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN j.status='done' AND j.execution_mode='live' AND EXISTS (
+			SELECT 1 FROM session_events e WHERE `+jobExpr+`=j.id
+		) THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN j.status='done' AND j.execution_mode='live' AND EXISTS (
+			SELECT 1 FROM session_events e
+			JOIN session_event_search_projection p ON p.event_id=e.id
+			WHERE `+jobExpr+`=j.id
+		) THEN 1 ELSE 0 END),0)
+		FROM jobs j WHERE j.workspace_id=?`, workspaceID).Scan(
+		&counts.workspaceJobs, &counts.completedLiveJobs, &counts.jobsWithEvents, &counts.jobsWithProjection,
+	)
+	if err != nil {
+		return memoryCorpusDiagnosticCounts{}, fmt.Errorf("diagnose local corpus source eligibility: %w", err)
+	}
+	return counts, nil
 }
 
 func loadMemoryCorpusJobs(ctx context.Context, tx *sql.Tx, workspaceID string, limit int) ([]memoryCorpusJob, error) {
