@@ -259,12 +259,12 @@ func (s *Store) BuildMemoryCorpusWorksheet(
 }
 
 type memoryCorpusDiagnosticCounts struct {
-	databaseJobs        int
-	databaseWorkspaces  int
-	workspaceJobs       int
-	completedLiveJobs   int
-	jobsWithEvents      int
-	jobsWithProjection  int
+	databaseJobs       int
+	databaseWorkspaces int
+	workspaceJobs      int
+	completedLiveJobs  int
+	jobsWithEvents     int
+	jobsWithProjection int
 }
 
 // diagnoseMemoryCorpusJobs distinguishes a workspace mismatch from missing
