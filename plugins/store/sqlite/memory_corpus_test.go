@@ -234,7 +234,6 @@ func TestBuildMemoryCorpusWorksheetContinuesPastNewestJobWithoutProjection(t *te
 	}
 }
 
-
 func TestBuildMemoryCorpusWorksheetFindsOlderJobBeyondThirtyUnprojectedJobs(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "candidate-scan-boundary.db")
 	store, err := Open(path)
