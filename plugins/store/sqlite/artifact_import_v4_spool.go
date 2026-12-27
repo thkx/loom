@@ -90,11 +90,11 @@ func spoolArtifactV4ArchiveWithFS(ctx context.Context, source io.Reader, maxByte
 	if err != nil {
 		return nil, fmt.Errorf("create private artifact V4 spool: %w", err)
 	}
-	spool = &artifactV4Spool{file: file, path: file.Name(), fs: fs}
+	createdSpool := &artifactV4Spool{file: file, path: file.Name(), fs: fs}
 	failed := true
 	defer func() {
 		if failed {
-			if cleanupErr := spool.Close(); cleanupErr != nil {
+			if cleanupErr := createdSpool.Close(); cleanupErr != nil {
 				retErr = errors.Join(retErr, fmt.Errorf("cleanup failed artifact V4 spool: %w", cleanupErr))
 			}
 		}
@@ -117,5 +117,5 @@ func spoolArtifactV4ArchiveWithFS(ctx context.Context, source io.Reader, maxByte
 		return nil, fmt.Errorf("rewind artifact V4 spool: %w", err)
 	}
 	failed = false
-	return spool, nil
+	return createdSpool, nil
 }
