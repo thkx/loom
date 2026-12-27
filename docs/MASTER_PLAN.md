@@ -4,7 +4,7 @@
 > Plan version: 1.0  
 > Last updated: 2026-12-27
 > Repository: `thkx/loom`  
-> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `597841a2e6549a8c4be2c20447c3da524010b70b` (PR #126; exact-head Standard CI runs `51955676073` and `51955680239` SUCCESS; Executor Host Runtime run `51955676182` SUCCESS for Linux Bubblewrap; macOS Seatbelt job in rerun of `51955680255` after its initial attempt was cancelled; PR remains Draft/Open/unmerged). Last verified documentation checkpoint: `docs/loom-master-plan` @ `b9318e7f9197424839de9bfbf9e5e973d569a17a` (PR #112; Documentation CI `51955845541` SUCCESS; full CI `51955851515` SUCCESS).
+> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `d9b43902006bc0b553cc4766ba3d3ce27aca1270` (PR #126; exact-head Standard CI run `52083045240` SUCCESS; Executor Host Runtime run `52083045233` SUCCESS; PR remains Draft/Open/unmerged). PR #112 documentation branch was verified at `480267376b96050af7e1a4713a9df584610b0f66` (PR CI run `52083134920` SUCCESS); this checkpoint corrects the stale status and product wording. Documentation CI is being updated to validate pull requests as well as pushes.
 
 This document is the durable engineering roadmap for Loom. It is updated as work is verified. A checked item means its stated evidence and acceptance conditions have been met; implementation, passing CI, review, and product acceptance are tracked separately.
 
@@ -39,9 +39,9 @@ status block to the end of this file; update this checkpoint instead.
 
 ## 1. Product objective
 
-Loom is a user-centered intelligent system that understands the user and their context, coordinates information, tools, services, and agents, and helps the user plan and complete real-world work with less manual coordination.
+Loom is an **Autonomous Engineering Workspace**. A user delegates an engineering goal; Loom understands the project and relevant context, plans the work, coordinates one or more Agents and tools, manages isolated workspaces and durable execution state, handles interruption and recovery, validates the result, and delivers inspectable, traceable artifacts.
 
-The product is not limited to software engineering or coding agents. Software engineering is one workload that Loom should support. The runtime, memory, orchestration, and plugin architecture are enabling foundations, not the product definition.
+The independent AI Agent Harness / Runtime is Loom's core technical foundation, not the product definition. Memory, orchestration, delegation, Artifact, Workspace, permissions, and observability exist to make the end-to-end engineering workflow autonomous, reliable, recoverable, and verifiable. Loom may support adjacent workflows when they directly enable engineering work; this roadmap does not redefine it as a general-purpose personal assistant.
 
 ## 2. Engineering principles
 
@@ -4643,16 +4643,27 @@ This section supersedes stale exact-head notes above when they describe an earli
 
 ### Current heads and branch roles
 
-- PR #126 code line: `integration/runtime-artifact-v1-stack`, implementation checkpoint `fa09882d`; documentation checkpoint `9dfe23e3`.
-- PR #112 documentation line: `docs/loom-master-plan`; it remains a planning and audit line, not a replacement code baseline.
-- Both PRs remain Draft/Open and `main` remains unchanged. No merge authorization is implied here.
+- PR #126 code line: `integration/runtime-artifact-v1-stack` @ `d9b43902006bc0b553cc4766ba3d3ce27aca1270`. Exact-head Standard CI `52083045240` and Executor Host Runtime `52083045233` both passed.
+- PR #112 documentation line: `docs/loom-master-plan`; the pre-checkpoint head was `480267376b96050af7e1a4713a9df584610b0f66`, with PR CI `52083134920` passing. This checkpoint updates the document itself; the next resulting commit becomes the new documentation head.
+- Both PRs remain Draft/Open/unmerged; `main` is unchanged. No merge authorization is implied.
+- PR #126 is the sole active code integration baseline. PR #112 is its planning, architecture, audit, and acceptance-governance companion; it must describe the code baseline rather than define a competing implementation line.
 
-### Real Provider acceptance
+### Product objective
 
-Using the configured OpenAI-compatible Provider, an isolated temporary Git workspace, and a separate SQLite database, the runtime completed a real Parent/Child delegation task. The acceptance covered real `read_file`, Child Job allocation, Artifact paths, durable Job/Session Event/Tool/Trace records, interruption with a running Job, and Resume/recovery. The final Parent and both Child Jobs reached `done`; no project source files were sent to the Provider and no unapproved write was performed.
+Loom is an **Autonomous Engineering Workspace**. The independent AI Agent Harness / Runtime is its core technical foundation. The acceptance standard is the complete engineering workflow: understand the goal and project context, plan and delegate, execute in isolated workspaces, preserve durable state and evidence, handle failures/interruption/recovery, validate, and deliver inspectable, traceable results. Do not narrow the product to a Runtime, or broaden this roadmap into a generic personal assistant.
 
-Two issues found by the acceptance were fixed. Intent-classifier `model_call` events now remain durable for usage/observability with `purpose: "intent_classification"`, while replay skips them as non-conversational events. Parent instructions and tool errors now require copying a delegation acceptance criterion byte-for-byte and report available exact values on rejection; the exact-match security check remains fail-closed.
+### Real Provider and safety acceptance
 
-### Remaining gates and decision
+Using a configured OpenAI-compatible Provider, an isolated temporary Git workspace, and a separate SQLite database, the runtime completed real Parent/Child delegation, `read_file`, Artifact capture, durable Job/Session Event/Tool/Trace persistence, interruption, and Resume/recovery. The final Parent and both Child Jobs reached `done`.
 
-Real approval-gated writes and external side-effect termination/reconciliation remain unclaimed. P7-E still has no approved local human-labelled corpus or real Precision/Recall/MRR baseline. Treat PR #126 as the active code candidate and PR #112 as its planning/audit companion; do not merge PR #112 wholesale or advance P8 before those gates close.
+A controlled approval-gated `write_file` was then verified: the operation remained pending until approval, executed after approval, and the Job completed. A real `run_command` wrote a marker before the Loom process was interrupted; Resume detected the unknown tool outcome and refused automatic retry, while the marker remained. This proves the tested local safety contract, not generic reconciliation for arbitrary production external systems. No project source files were sent to the Provider.
+
+### Current remaining gates
+
+- Artifact lifecycle: automated SQLite coverage passed, but concurrent-write and real filesystem fault injection remain open.
+- P7-E2: the local corpus workflow completed on one query and three candidates; labels were assistant first-pass labels, not human ground truth. Human review, representative sample expansion, measured retrieval metrics, and miss analysis remain required. Production ranking remains unchanged.
+- Observability: decision, plan revision, recovery, phase timing, and parent/child fact-chain presentation remain incomplete.
+- Productization: team profile, process/WASM plugin isolation, deployment, and operational logging remain open.
+- Production external-system reconciliation remains a separate acceptance scope.
+
+P5 (Autonomous Engineering Workspace) remains user-accepted. P6 (Dynamic Multi-Agent Collaboration) remains proposal-only and is not authorized for implementation. P7 remains active. Do not advance P8 or equate green CI with product acceptance.
