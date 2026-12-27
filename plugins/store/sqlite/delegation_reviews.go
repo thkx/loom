@@ -118,7 +118,7 @@ func (s *Store) recordDelegationReview(
 		}
 	}
 	if !matched {
-		return review, errors.New("review criterion must exactly match a criterion declared in the persisted delegation task")
+		return review, fmt.Errorf("review criterion must exactly match one criterion declared in the persisted delegation task; available criteria: %q", task.AcceptanceCriteria)
 	}
 
 	if artifact.JobID != childJobID {

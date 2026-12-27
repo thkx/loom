@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/thkx/loom/kernel/api"
+	"github.com/thkx/loom/kernel/eventlog"
 	"github.com/thkx/loom/plugins/llm/router"
 	"github.com/thkx/loom/plugins/orchestrate/intent"
 	"github.com/thkx/loom/plugins/store/sqlite"
@@ -80,6 +81,36 @@ func TestLogClassificationTracePersistsUsagePricingAvailability(t *testing.T) {
 				t.Fatalf("classifier pricing flags cost_known=%d estimated=%d, want %d and 0", costKnown, estimated, tc.wantCostKnown)
 			}
 		})
+	}
+}
+
+func TestClassificationEventDoesNotBecomeResumeFinalAnswer(t *testing.T) {
+	store, err := sqlite.Open(filepath.Join(t.TempDir(), "classification-replay.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.JobStart("classification-replay-job", "read fixture", "workspace", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	app := &App{Store: store, EventLog: store}
+	trace := &intent.ClassificationTrace{
+		Request:  api.Request{Route: "default", Messages: []api.Message{{Role: "user", Content: "read fixture"}}},
+		Response: api.Response{Model: "classifier", Content: "single_agent", FinishReason: "stop"},
+	}
+	if err := app.logClassificationTrace(context.Background(), "classification-replay-job", trace); err != nil {
+		t.Fatalf("log classification trace: %v", err)
+	}
+	events, err := (eventlog.StoreAdapter{Backend: store}).Load(context.Background(), "classification-replay-job")
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayed, err := eventlog.Replay(events)
+	if err != nil {
+		t.Fatalf("replay classification event: %v", err)
+	}
+	if replayed.Complete || replayed.FinalAnswer != "" || len(replayed.Messages) != 0 {
+		t.Fatalf("classification event contaminated conversational replay: %+v", replayed)
 	}
 }
 

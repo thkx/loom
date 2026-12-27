@@ -449,7 +449,7 @@ func (a *App) logClassificationTrace(ctx context.Context, jobID string, trace *i
 		return nil
 	}
 	logger := eventlog.New(eventlog.StoreAdapter{Backend: a.EventLog}, jobID)
-	return logger.LogModelCall(ctx, trace.Request, trace.Response)
+	return logger.LogModelCallWithAcceptanceAndPurpose(ctx, trace.Request, trace.Response, true, "intent_classification")
 }
 
 // runDAG：Tier3，调用 Planner 生成 DAG，执行，失败就 replan，最多重试 MaxReplan 次。

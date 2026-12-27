@@ -96,9 +96,13 @@ func Replay(events []api.SessionEvent) (ReplayResult, error) {
 				Response       api.Response `json:"response"`
 				Accepted       *bool        `json:"accepted"`
 				ToolsAvailable *bool        `json:"tools_available"`
+				Purpose        string       `json:"purpose"`
 			}
 			if err := json.Unmarshal(ev.Payload, &p); err != nil {
 				return ReplayResult{}, err
+			}
+			if p.Purpose == "intent_classification" {
+				continue
 			}
 			if len(started) > 0 {
 				return ReplayResult{Messages: msgs, UnknownToolAttempts: unknownToolAttempts(started)}, nil

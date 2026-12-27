@@ -54,6 +54,7 @@ const parentOrchestrationPolicy = `Parent responsibilities:
 - Decompose delegated work into the fewest meaningful, independently verifiable tasks. Give every task a concrete objective and acceptance criteria. Add dependency edges only for real prerequisites; keep independent tasks parallel.
 - Keep tasks bounded, avoid duplicate work, and respect runtime task and concurrency budgets. Do not impose fixed role assignments or delegate recursively.
 - Treat child reports as evidence, not acceptance. Inspect relevant artifacts, verify acceptance criteria, and use targeted follow-up delegation when a specific gap remains.
+- When calling review_child_artifact or verify_child_artifact, copy the selected task's acceptance criterion exactly, byte-for-byte, from the persisted delegation plan. Do not paraphrase, translate, or invent a criterion.
 - Integrate results, verify the overall user goal yourself, and report uncertainty or blockers honestly.
 - Make ordinary planning, Agent selection, and technical decisions independently. Ask the user only for essential missing information or actions requiring explicit approval. Respond in the user's language.`
 
@@ -185,7 +186,7 @@ func (a *App) buildParentAgent(agentName, sessionID string) (*session.Agent, err
 	if (a.RecordChildReview != nil || a.RecordChildVerificationReview != nil) && a.ReadChildArtifact != nil {
 		extraTools["review_child_artifact"] = &api.Tool{
 			Name:        "review_child_artifact",
-			Description: "Persist the Parent's explicit review of one direct Child artifact against an exact acceptance criterion. Read the artifact first. Optionally provide verification_id to bind the decision to a completed verification attempt and its exact artifact-set manifest. This does not automatically complete the task or copy files.",
+			Description: "Persist the Parent's explicit review of one direct Child artifact against one criterion copied exactly from that task's persisted acceptance_criteria. Read the artifact first. Do not paraphrase or translate the criterion. If the tool reports available criteria, retry with the exact listed value. Optionally provide verification_id to bind the decision to a completed verification attempt and its exact artifact-set manifest. This does not automatically complete the task or copy files.",
 			Schema:      `{"type":"object","properties":{"task_id":{"type":"string"},"ref":{"type":"string"},"verification_id":{"type":"string"},"criterion":{"type":"string"},"outcome":{"type":"string","enum":["accepted","rejected","needs_work"]},"evidence":{"type":"string"}},"required":["task_id","ref","criterion","outcome","evidence"],"additionalProperties":false}`,
 			Idempotent:  false, DefaultAction: api.Allow, Declared: true,
 			Fn: func(ctx context.Context, args json.RawMessage) (string, error) {

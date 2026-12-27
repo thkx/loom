@@ -120,7 +120,7 @@ func (s *Store) ResolveDelegationVerificationTarget(
 		}
 	}
 	if !matched {
-		return target, errors.New("verification criterion must exactly match a criterion declared in the persisted delegation task")
+		return target, fmt.Errorf("verification criterion must exactly match one criterion declared in the persisted delegation task; available criteria: %q", task.AcceptanceCriteria)
 	}
 	owned, err := s.IsDelegatedChildOf(parentJobID, artifact.JobID)
 	if err != nil {

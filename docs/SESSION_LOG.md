@@ -337,6 +337,14 @@ type SessionLog interface {
 
 本次修改已写入 PR #126 分支；当前仅完成远程文件回读确认，尚未获得该新 HEAD 的 CI/Host Runtime 结果，也没有本地 Go 工具链测试结果可报告。P2 仍未关闭，后续继续检查 purge preview/apply 的并发与故障注入边界。
 
+## 10. 非对话模型调用与真实 Provider Resume 验收（2026-12-27）
+
+意图分类器也会产生一次 `model_call`，但它不是 Agent 对话的一部分。如果把它直接放进同一 Session 的普通回放流，进程在分类完成后中断时，`Replay` 可能把 `direct`、`single_agent` 或 `dynamic_plan` 当作最终答案，导致 Resume 提前结束。
+
+现在分类器事件仍然保留在 `session_events`，用于 usage、ExecutionView 和审计，但 payload 带有 `purpose: "intent_classification"`。`eventlog.Replay` 会跳过这类非对话事件，不把它们当作 `Complete` 或对话消息。普通 Agent `model_call` 的格式和回放语义没有改变；新增回归测试覆盖分类器事件不会污染 Resume。
+
+在真实 OpenAI-compatible Provider、临时 Git workspace 和独立 SQLite 数据库上完成了验证：Parent/Child 委派、真实 `read_file`、Artifact 采集、Job/Tool/Event/Trace 持久化和进程中断后的 Resume 均实际运行。真实模型曾生成与持久化 delegation task 不一致的 review criterion；系统按 fail-closed 规则拒绝该 review。随后增强 Parent prompt 和工具错误反馈，要求 criterion 从持久化 acceptance criteria 原文复制，并继续保留精确匹配校验。修复后的真实委派任务最终完成，未发生未经批准的写入。
+
 ## 9. Artifact provenance regression fixture correction and purge snapshot audit（2026-12-16）
 
 第一次运行新增 provenance 回归测试时，测试在调用第二个 Job 的 `CaptureArtifact` 时即被既有校验拒绝（`artifact event ... does not belong to job ...`），说明公开捕获 API 已阻止正常路径写入这种跨 Job EventID 归属。原测试夹具并未真正抵达 exporter 的防御逻辑。随后修正夹具：两个 refs 先合法地绑定到事件所属 Job；删除原始 SessionEvent 后，直接更新其中一个 ref 的 job_id，模拟历史/外部数据库损坏状态。Exporter 必须在写 archive header 前识别同一 pruned EventID 的多个 Job owner 并拒绝导出。修正后的测试随提交 `32107cde` 进入 PR #126。

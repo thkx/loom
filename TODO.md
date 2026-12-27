@@ -479,3 +479,10 @@ Postgres 实现和 `IdentityProvider` 的 team 实现需要真实 Postgres + Go 
 - [x] Artifact V4 export validates stored Job and Step lifecycle states before emitting archive records, preventing export of malformed durable rows.
 - [x] Added positive/negative preflight tests and export regressions for malformed Job/Step rows.
 - [ ] Exact-head validation for `915b99cac30196ee1c28239969a144bc2fe8e5cb`: Standard CI pending; Linux Bubblewrap passed; macOS Seatbelt queued. Do not reuse prior-head results.
+
+## 2026-12-27 真实 Provider / Resume 验收
+
+- [x] 使用本地配置的真实 Provider，在临时 Git workspace 中完成 Parent/Child 委派、真实 `read_file`、Artifact capture、SQLite Job/Step/Session Event/Trace 持久化验收；Parent 与两个 Child Job 均正常完成。
+- [x] 修复分类器 `model_call` 污染 Resume 回放的问题：分类器事件保留用于 usage/observability，但带 `purpose=intent_classification`，Replay 不再将分类结果误判为最终答案。
+- [x] 修复真实模型 delegation review 的 criterion 交互：Parent prompt 要求逐字复制持久化 acceptance criterion；校验失败会反馈可用原文；精确匹配安全边界保持不变。
+- [ ] 仍需在真实 Provider 下完成需要人工审批的写入操作和真实外部副作用强杀/恢复验收；当前测试明确验证了无审批器时写入被拒绝。

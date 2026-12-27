@@ -160,12 +160,21 @@ func (l *Logger) LogModelCall(ctx context.Context, req api.Request, resp api.Res
 // provider response after checking cancellation. Older events omit this field
 // and remain accepted for backward compatibility.
 func (l *Logger) LogModelCallWithAcceptance(ctx context.Context, req api.Request, resp api.Response, accepted bool) error {
+	return l.LogModelCallWithAcceptanceAndPurpose(ctx, req, resp, accepted, "")
+}
+
+// LogModelCallWithAcceptanceAndPurpose records an accepted model exchange and
+// optionally labels non-conversational calls. Classifier calls belong in the
+// durable event stream for accounting/observability, but must not become
+// conversational replay boundaries.
+func (l *Logger) LogModelCallWithAcceptanceAndPurpose(ctx context.Context, req api.Request, resp api.Response, accepted bool, purpose string) error {
 	return l.append(ctx, api.EventModelCall, struct {
 		Request        api.Request  `json:"request"`
 		Response       api.Response `json:"response"`
 		Accepted       bool         `json:"accepted"`
 		ToolsAvailable bool         `json:"tools_available"`
-	}{Request: req, Response: resp, Accepted: accepted, ToolsAvailable: len(req.Tools) > 0})
+		Purpose        string       `json:"purpose,omitempty"`
+	}{Request: req, Response: resp, Accepted: accepted, ToolsAvailable: len(req.Tools) > 0, Purpose: purpose})
 }
 
 // LogToolCall 明确记录工具函数是否实际执行；兼容旧调用方，executed=true 也视为已返回。
