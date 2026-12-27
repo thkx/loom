@@ -9,6 +9,12 @@ on:
       - '*.md'
       - '**/*.md'
       - '.github/workflows/docs.yml'
+  pull_request:
+    paths:
+      - 'docs/**'
+      - '*.md'
+      - '**/*.md'
+      - '.github/workflows/docs.yml'
 
 permissions:
   contents: read
