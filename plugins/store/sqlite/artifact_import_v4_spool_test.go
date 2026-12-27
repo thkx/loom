@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -80,5 +81,174 @@ func TestSpoolArtifactV4ArchiveRemovesPartialFileOnSourceReadFailure(t *testing.
 	}
 	if len(entries) != 0 {
 		t.Fatalf("failed spool left temporary files behind: %v", entries)
+	}
+}
+
+type failingArtifactV4SpoolFile struct {
+	*os.File
+	writeErr error
+	syncErr  error
+	seekErr  error
+	closeErr error
+}
+
+func (f *failingArtifactV4SpoolFile) Write(p []byte) (int, error) {
+	if f.writeErr != nil {
+		if len(p) == 0 {
+			return 0, f.writeErr
+		}
+		n, _ := f.File.Write(p[:1])
+		return n, f.writeErr
+	}
+	return f.File.Write(p)
+}
+
+func (f *failingArtifactV4SpoolFile) Sync() error {
+	if f.syncErr != nil {
+		return f.syncErr
+	}
+	return f.File.Sync()
+}
+
+func (f *failingArtifactV4SpoolFile) Seek(offset int64, whence int) (int64, error) {
+	if f.seekErr != nil {
+		return 0, f.seekErr
+	}
+	return f.File.Seek(offset, whence)
+}
+
+func (f *failingArtifactV4SpoolFile) Close() error {
+	err := f.File.Close()
+	return errors.Join(err, f.closeErr)
+}
+
+type failingArtifactV4SpoolFS struct {
+	dir       string
+	createErr error
+	removeErr error
+	file      *failingArtifactV4SpoolFile
+	path      string
+}
+
+func (fs *failingArtifactV4SpoolFS) CreateTemp(_ string, pattern string) (artifactV4SpoolFile, error) {
+	if fs.createErr != nil {
+		return nil, fs.createErr
+	}
+	file, err := os.CreateTemp(fs.dir, pattern)
+	if err != nil {
+		return nil, err
+	}
+	fs.path = file.Name()
+	fs.file = &failingArtifactV4SpoolFile{File: file}
+	return fs.file, nil
+}
+
+func (fs *failingArtifactV4SpoolFS) Remove(path string) error {
+	if fs.removeErr != nil {
+		return fs.removeErr
+	}
+	return os.Remove(path)
+}
+
+func TestSpoolArtifactV4ArchiveCleansUpFilesystemFailures(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		set  func(*failingArtifactV4SpoolFile, *failingArtifactV4SpoolFS, error)
+	}{
+		{name: "write", set: func(f *failingArtifactV4SpoolFile, _ *failingArtifactV4SpoolFS, err error) { f.writeErr = err }},
+		{name: "sync", set: func(f *failingArtifactV4SpoolFile, _ *failingArtifactV4SpoolFS, err error) { f.syncErr = err }},
+		{name: "seek", set: func(f *failingArtifactV4SpoolFile, _ *failingArtifactV4SpoolFS, err error) { f.seekErr = err }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fs := &failingArtifactV4SpoolFS{dir: t.TempDir()}
+			injected := errors.New("injected " + tc.name + " failure")
+			// Install the failure after creation through a source reader callback.
+			source := artifactV4ConfigureSpoolReader{fs: fs, configure: func(file *failingArtifactV4SpoolFile) {
+				tc.set(file, fs, injected)
+			}, reader: bytes.NewReader([]byte("archive payload"))}
+			_, err := spoolArtifactV4ArchiveWithFS(context.Background(), source, 1024, fs)
+			if !errors.Is(err, injected) {
+				t.Fatalf("error = %v, want injected failure", err)
+			}
+			if _, statErr := os.Stat(fs.path); !errors.Is(statErr, os.ErrNotExist) {
+				t.Fatalf("failed spool was not removed: %v", statErr)
+			}
+		})
+	}
+}
+
+type artifactV4ConfigureSpoolReader struct {
+	fs        *failingArtifactV4SpoolFS
+	configure func(*failingArtifactV4SpoolFile)
+	reader    io.Reader
+	configured bool
+}
+
+func (r artifactV4ConfigureSpoolReader) Read(p []byte) (int, error) {
+	if !r.configured && r.fs.file != nil {
+		r.configure(r.fs.file)
+		r.configured = true
+	}
+	return r.reader.Read(p)
+}
+
+func TestSpoolArtifactV4ArchiveReportsCleanupFailures(t *testing.T) {
+	t.Run("close and remove", func(t *testing.T) {
+		fs := &failingArtifactV4SpoolFS{dir: t.TempDir()}
+		closeErr := errors.New("injected close failure")
+		removeErr := errors.New("injected remove failure")
+		source := artifactV4ConfigureSpoolReader{fs: fs, reader: bytes.NewReader([]byte("archive")), configure: func(file *failingArtifactV4SpoolFile) {
+			file.writeErr = errors.New("stop before cleanup")
+			file.closeErr = closeErr
+			fs.removeErr = removeErr
+		}}
+		_, err := spoolArtifactV4ArchiveWithFS(context.Background(), source, 1024, fs)
+		if !errors.Is(err, closeErr) || !errors.Is(err, removeErr) {
+			t.Fatalf("error = %v, want close and remove errors", err)
+		}
+		if _, statErr := os.Stat(fs.path); statErr != nil {
+			t.Fatalf("expected injected remove failure to leave file for cleanup, stat error = %v", statErr)
+		}
+		if err := os.Remove(fs.path); err != nil {
+			t.Fatalf("remove test residue: %v", err)
+		}
+	})
+
+	t.Run("remove after successful spool close", func(t *testing.T) {
+		fs := &failingArtifactV4SpoolFS{dir: t.TempDir()}
+		spool, err := spoolArtifactV4SpoolForTest(fs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		removeErr := errors.New("injected remove failure")
+		fs.removeErr = removeErr
+		if err := spool.Close(); !errors.Is(err, removeErr) {
+			t.Fatalf("close error = %v, want remove error", err)
+		}
+		if _, statErr := os.Stat(fs.path); statErr != nil {
+			t.Fatalf("expected file to remain after injected remove failure, stat error = %v", statErr)
+		}
+		if err := os.Remove(fs.path); err != nil {
+			t.Fatalf("remove test residue: %v", err)
+		}
+	})
+}
+
+func spoolArtifactV4SpoolForTest(fs *failingArtifactV4SpoolFS) (*artifactV4Spool, error) {
+	return spoolArtifactV4ArchiveWithFS(context.Background(), bytes.NewReader([]byte("archive")), 1024, fs)
+}
+
+func TestFailingArtifactV4SpoolFSUsesPrivateDirectory(t *testing.T) {
+	dir := t.TempDir()
+	fs := &failingArtifactV4SpoolFS{dir: dir}
+	spool, err := spoolArtifactV4SpoolForTest(fs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Dir(spool.path) != dir {
+		t.Fatalf("spool path = %q, want directory %q", spool.path, dir)
+	}
+	if err := spool.Close(); err != nil {
+		t.Fatal(err)
 	}
 }
