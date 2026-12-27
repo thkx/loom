@@ -27,6 +27,8 @@ and productization. A cross-process recovery test attempted during this checkpoi
 restricted macOS environment refusing an `httptest` loopback listener; it requires a loopback-enabled
 rerun and is not treated as a code result.
 
+That rerun has now completed in an allowed environment: the current PR 126 code passes `go test -race ./...`.
+
 All dated sections below, including the legacy P0–P7 taxonomy, are retained as historical evidence. They
 may contain statuses that were true at the time but are no longer current. Do not append another current
 status block to the end of this file; update this checkpoint instead.

@@ -13,6 +13,10 @@ Loom 已形成可持久化、可恢复、带 workspace 隔离、Artifact、Memor
 
 PR 126 当前实现已完成一次真实 Provider 验收：
 
+2026-12-27 验证补充：在允许 loopback 和 macOS sandbox 自检的环境中，PR 126 当前代码的
+`go test -race ./...` 已通过。此前暴露的跨进程锁测试夹具生命周期和 macOS canonical path
+期望问题已修正，不能再作为当前代码缺陷记录。
+
 - Parent/Child Job、delegation plan、Session Event、tool attempt 和 Trace 均持久化；
 - 真实 `read_file` 和 Child workspace 分配正常运行；
 - 中断后的 Job 保持可恢复状态，Resume 继续进入恢复流程；
