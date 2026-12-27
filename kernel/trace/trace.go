@@ -26,6 +26,7 @@ import (
 	"errors"
 	"os"
 	"reflect"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -293,6 +294,57 @@ func SafeErrorClass(err error) string {
 }
 
 func safeErrorClass(err error) string {
+	leaves := make([]string, 0, 1)
+	collectErrorClasses(err, 0, &leaves)
+	if len(leaves) == 0 {
+		return "error:unknown"
+	}
+	sort.Strings(leaves)
+	unique := leaves[:0]
+	for _, class := range leaves {
+		if len(unique) == 0 || unique[len(unique)-1] != class {
+			unique = append(unique, class)
+		}
+	}
+	if len(unique) == 1 {
+		return unique[0]
+	}
+	return "error:joined[" + strings.Join(unique, ",") + "]"
+}
+
+// collectErrorClasses walks standard Go error wrapping and joining contracts.
+// It records only leaf types / known sentinel classes, never Error() text.
+// The depth bound also prevents pathological custom errors from recursing forever.
+func collectErrorClasses(err error, depth int, classes *[]string) {
+	if err == nil {
+		return
+	}
+	if depth >= 32 {
+		*classes = append(*classes, "error:unwrap_depth_exceeded")
+		return
+	}
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		children := joined.Unwrap()
+		if len(children) == 0 {
+			*classes = append(*classes, classifyLeafError(err))
+			return
+		}
+		for _, child := range children {
+			collectErrorClasses(child, depth+1, classes)
+		}
+		return
+	}
+	if wrapped, ok := err.(interface{ Unwrap() error }); ok {
+		child := wrapped.Unwrap()
+		if child != nil {
+			collectErrorClasses(child, depth+1, classes)
+			return
+		}
+	}
+	*classes = append(*classes, classifyLeafError(err))
+}
+
+func classifyLeafError(err error) string {
 	switch {
 	case errors.Is(err, context.Canceled):
 		return "context_canceled"
