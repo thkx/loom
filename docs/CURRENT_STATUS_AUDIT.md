@@ -31,7 +31,7 @@ PR 126 当前实现已完成一次真实 Provider 验收：
 不会把历史文档中的旧条目重新当作独立当前任务。
 
 - Artifact 生命周期完整故障注入审查：自动化 SQLite 路径已复核并通过，仍需并发写入和真实文件系统故障注入；
-- 真实审批写入和外部副作用强杀/人工 reconcile 验收；
+- 受控本地审批写入和外部副作用强杀/未知结果恢复已验收；生产外部系统仍需专门 reconcile 场景；
 - Artifact V4 retention/purge 后 provenance 的故障注入审计；
 - Agent Observability 的决策、恢复和 parent-child trace 展示闭环；
 - P7-E 人工标注 corpus 与真实检索质量基线；
@@ -40,6 +40,11 @@ PR 126 当前实现已完成一次真实 Provider 验收：
 2026-12-27 自动化 Artifact 审查：`go test ./plugins/store/sqlite -count=1` 通过；已明确验证
 已完成的 Child Artifact acceptance ledger 随 workspace purge 清理，`publishing` 状态继续阻塞 purge。
 本轮未发现新的代码缺陷。
+
+2026-12-27 受控真实副作用验收：真实 Provider 产生 `write_file` 请求后，审批队列先 pending，
+人工批准后文件才写入，Job 为 `done`，事件记录 approved/executed/completed。随后中断一个真实
+`run_command`（命令先写 marker 再 sleep），恢复明确返回 `tool outcome unknown` 并拒绝自动重试，
+marker 保留，Job 记录为 `failed/process restarted`。
 
 跨进程委派恢复测试在当前受限 macOS 环境中因 `httptest` loopback listener 被拒绝而无法完成；
 该结果记录为环境限制，不作为代码通过或失败结论，需在允许 loopback 的环境中复验。

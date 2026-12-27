@@ -29,6 +29,10 @@ rerun and is not treated as a code result.
 
 That rerun has now completed in an allowed environment: the current PR 126 code passes `go test -race ./...`.
 
+The controlled real-provider safety acceptance also completed: approval-gated `write_file` succeeded only
+after approval, and an interrupted real `run_command` retained its marker while Resume rejected the unknown
+outcome instead of retrying it. Production external-system reconciliation remains a separate acceptance scope.
+
 All dated sections below, including the legacy P0–P7 taxonomy, are retained as historical evidence. They
 may contain statuses that were true at the time but are no longer current. Do not append another current
 status block to the end of this file; update this checkpoint instead.
