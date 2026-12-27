@@ -22,6 +22,14 @@ PR 126 的 GitHub 验证记录覆盖 Go checks、race tests、Chromium E2E、六
 
 ## 未闭环事项
 
+当前工作按问题簇推进，而不是按文档条目逐个重复处理：
+
+1. **安全闭环**：Artifact 并发/文件系统故障注入；审批写入；真实外部副作用强杀、未知结果和人工 reconcile。
+2. **事实闭环**：决策、计划修订、恢复和 parent/child trace 的 Observability；RAW-RAG 人工 corpus 与真实质量基线。
+3. **产品化**：process/WASM 插件隔离、team profile、部署与日志运维。
+
+三条主线共享当前 Runtime 基线，但安全闭环优先；产品化不阻塞核心 Runtime 的安全验收。
+
 ### P1：真实运行验收
 
 已在独立临时 Git workspace 中用真实 Provider 验证 tool calling、动态委派和 Resume；该验收不覆盖人工审批后的真实写入或外部副作用强杀/恢复。
