@@ -194,3 +194,42 @@ func TestBuildMemoryCorpusWorksheetRequiresExactWorkspaceAndBounds(t *testing.T)
 		})
 	}
 }
+
+
+func TestBuildMemoryCorpusWorksheetContinuesPastNewestJobWithoutProjection(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "candidate-scan.db")
+	store, err := Open(path)
+	if err != nil {
+		t.Fatalf("open Store: %v", err)
+	}
+	seedCorpusJob(t, store, "job-older-valid", "Investigate retrieval ranking quality", "workspace-scan", `{"text":"retrieval ranking evidence"}`)
+	seedCorpusJob(t, store, "job-newest-no-projection", "Investigate latest deployment status", "workspace-scan", `{"text":"deployment event without projection"}`)
+	if _, err := store.DB.Exec(`UPDATE jobs SET ended_at=CASE id
+		WHEN 'job-older-valid' THEN 100
+		WHEN 'job-newest-no-projection' THEN 200 END
+		WHERE id IN ('job-older-valid','job-newest-no-projection')`); err != nil {
+		t.Fatalf("order fixture Jobs: %v", err)
+	}
+	if _, err := store.DB.Exec(`DELETE FROM session_event_search_projection WHERE event_id='event-job-newest-no-projection'`); err != nil {
+		t.Fatalf("remove newest Job search projection: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close writable fixture: %v", err)
+	}
+
+	readOnly, err := OpenReadOnly(path)
+	if err != nil {
+		t.Fatalf("open read-only fixture: %v", err)
+	}
+	defer readOnly.Close()
+	worksheet, _, err := readOnly.BuildMemoryCorpusWorksheet(context.Background(), "workspace-scan", 1, 6)
+	if err != nil {
+		t.Fatalf("build worksheet: %v", err)
+	}
+	if len(worksheet.Queries) != 1 {
+		t.Fatalf("expected one valid query after scanning past newest invalid Job, got %d", len(worksheet.Queries))
+	}
+	if !strings.Contains(worksheet.Queries[0].QuerySeed, "retrieval ranking quality") {
+		t.Fatalf("expected older valid Job to supply the query, got %q", worksheet.Queries[0].QuerySeed)
+	}
+}

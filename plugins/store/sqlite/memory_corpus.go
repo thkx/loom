@@ -120,7 +120,7 @@ func (s *Store) BuildMemoryCorpusWorksheet(
 	}
 	defer tx.Rollback()
 
-	jobs, err := loadMemoryCorpusJobs(ctx, tx, workspaceID, maxJobs)
+	jobs, err := loadMemoryCorpusJobs(ctx, tx, workspaceID, memoryCorpusMaxJobs)
 	if err != nil {
 		return MemoryCorpusWorksheet{}, MemoryCorpusSourceManifest{}, err
 	}
@@ -149,6 +149,9 @@ func (s *Store) BuildMemoryCorpusWorksheet(
 	manifest.WorkspaceAlias = workspaceAlias
 
 	for _, job := range jobs {
+		if len(worksheet.Queries) >= maxJobs {
+			break
+		}
 		if err := ctx.Err(); err != nil {
 			return MemoryCorpusWorksheet{}, MemoryCorpusSourceManifest{}, err
 		}

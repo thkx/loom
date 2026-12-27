@@ -19,7 +19,7 @@ func cmdMemoryCorpusBootstrap(args []string) error {
 	dbPath := fs.String("db", "loom.db", "SQLite 数据库文件路径")
 	workDir := fs.String("workdir", "", "精确选择一个 Loom 工作区，默认当前目录")
 	outDir := fs.String("out", "", "必须指定一个不存在的私有输出目录")
-	maxJobs := fs.Int("max-jobs", 20, "最多采样的已完成 Job（1..30）")
+	maxJobs := fs.Int("max-jobs", 20, "最多产出的有效查询（1..30；会继续扫描后续候选）")
 	maxCandidates := fs.Int("candidates", 8, "每个查询最多生成的候选事件（1..12）")
 	if err := fs.Parse(args); err != nil {
 		return err
