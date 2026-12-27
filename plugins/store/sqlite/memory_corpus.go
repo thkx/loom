@@ -122,9 +122,13 @@ func (s *Store) BuildMemoryCorpusWorksheet(
 	}
 	defer tx.Rollback()
 
-	jobs, err := loadMemoryCorpusJobs(ctx, tx, workspaceID, memoryCorpusMaxJobScan)
+	jobs, err := loadMemoryCorpusJobs(ctx, tx, workspaceID, memoryCorpusMaxJobScan+1)
 	if err != nil {
 		return MemoryCorpusWorksheet{}, MemoryCorpusSourceManifest{}, err
+	}
+	scanLimitReached := len(jobs) > memoryCorpusMaxJobScan
+	if scanLimitReached {
+		jobs = jobs[:memoryCorpusMaxJobScan]
 	}
 	worksheet := MemoryCorpusWorksheet{Version: 1}
 	manifest := MemoryCorpusSourceManifest{
@@ -231,6 +235,12 @@ func (s *Store) BuildMemoryCorpusWorksheet(
 			})
 		}
 		worksheet.Queries = append(worksheet.Queries, query)
+	}
+	if scanLimitReached && len(worksheet.Queries) < maxJobs {
+		return MemoryCorpusWorksheet{}, MemoryCorpusSourceManifest{}, fmt.Errorf(
+			"corpus candidate scan limit reached (%d Jobs) before producing %d valid queries; narrow the workspace or raise the reviewed scan bound",
+			memoryCorpusMaxJobScan, maxJobs,
+		)
 	}
 	if err := tx.Commit(); err != nil {
 		return MemoryCorpusWorksheet{}, MemoryCorpusSourceManifest{}, fmt.Errorf("finish corpus snapshot read: %w", err)
