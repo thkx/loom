@@ -17,6 +17,11 @@ corpus and measured retrieval baseline, Observability fact-chain completion, app
 acceptance, and team/deployment productization. The exact evidence and environment limits are maintained
 in [docs/CURRENT_STATUS_AUDIT.md](CURRENT_STATUS_AUDIT.md); the actionable checklist is [TODO.md](../TODO.md).
 
+The automated SQLite portion of the Artifact lifecycle review passed on 2026-12-27
+(`go test ./plugins/store/sqlite -count=1`), including purge rollback, retention provenance, import/export
+rollback, cross-workspace isolation, and completed Child Artifact acceptance cleanup. Concurrent-write and
+real filesystem fault injection remain open.
+
 All dated sections below, including the legacy P0–P7 taxonomy, are retained as historical evidence. They
 may contain statuses that were true at the time but are no longer current. Do not append another current
 status block to the end of this file; update this checkpoint instead.

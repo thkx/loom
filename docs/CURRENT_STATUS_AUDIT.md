@@ -22,11 +22,16 @@ PR 126 当前实现已完成一次真实 Provider 验收：
 
 ## 未关闭事项
 
+- Artifact 生命周期完整故障注入审查：自动化 SQLite 路径已复核并通过，仍需并发写入和真实文件系统故障注入；
 - 真实审批写入和外部副作用强杀/人工 reconcile 验收；
 - Artifact V4 retention/purge 后 provenance 的故障注入审计；
 - Agent Observability 的决策、恢复和 parent-child trace 展示闭环；
 - P7-E 人工标注 corpus 与真实检索质量基线；
 - process/WASM 隔离、team profile 和部署运维文档。
+
+2026-12-27 自动化 Artifact 审查：`go test ./plugins/store/sqlite -count=1` 通过；已明确验证
+已完成的 Child Artifact acceptance ledger 随 workspace purge 清理，`publishing` 状态继续阻塞 purge。
+本轮未发现新的代码缺陷。
 
 ## 当前决策
 
