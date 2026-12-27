@@ -558,4 +558,11 @@ func TestApplyWorkspacePurgeBlocksPublishingChildArtifactAcceptance(t *testing.T
 	if counts.ChildArtifactAcceptances != 1 || counts.PublishingChildArtifactAcceptances != 0 || counts.Jobs != 2 {
 		t.Fatalf("completed-publication purge counts = %+v", counts)
 	}
+	var remainingAcceptances int
+	if err := s.DB.QueryRow("SELECT COUNT(*) FROM child_artifact_acceptances WHERE workspace_id='ws-publishing'").Scan(&remainingAcceptances); err != nil {
+		t.Fatal(err)
+	}
+	if remainingAcceptances != 0 {
+		t.Fatalf("completed Child artifact acceptance ledger remains after workspace purge: %d", remainingAcceptances)
+	}
 }

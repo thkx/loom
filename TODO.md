@@ -12,7 +12,7 @@ Loom 是对 [agentflow](kg://entity:02f1833e5435)（`github.com/thkx/agentflow`�
 
 当前开放项只有：
 
-- Artifact 生命周期的完整故障注入审查；
+- Artifact 生命周期的完整故障注入审查（自动化 SQLite 路径已复核；仍需并发写入和真实文件系统故障注入）；
 - RAW-RAG 的人工标注 corpus 与真实检索质量基线；
 - Observability 中决策、计划修订、恢复和 parent/child 关联的完整展示；
 - 需要人工审批的写入、真实外部副作用强杀/恢复验收；

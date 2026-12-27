@@ -32,6 +32,10 @@ PR 126 的 GitHub 验证记录覆盖 Go checks、race tests、Chromium E2E、六
 
 代码和测试已经覆盖大部分边界，包括 retention、purge、pruned event provenance、跨 workspace 隔离、导入回滚和索引清理。剩余工作是一次完整的故障注入审查，重点检查：
 
+2026-12-27 自动化审查结果：`go test ./plugins/store/sqlite -count=1` 通过；补充验证了已完成的
+Child Artifact acceptance ledger 会随 workspace purge 清理，而 `publishing` 状态仍会阻塞 purge。
+本轮未发现新的代码缺陷。
+
 - retention/purge 后 provenance 的长期可解释性；
 - 跨 workspace 关联异常；
 - import/export 中途失败后的全部回滚；
