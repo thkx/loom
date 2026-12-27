@@ -413,3 +413,51 @@ func TestEndSanitizesDirectAttributeMapMutations(t *testing.T) {
 		t.Fatalf("safe scalar lost: %+v", span.Attributes)
 	}
 }
+
+func TestSafeErrorClassUnwrapsWrappedErrorsWithoutLeakingMessages(t *testing.T) {
+	const secret = "provider-body-secret-marker"
+	err := fmt.Errorf("request failed: %w", fmt.Errorf("private detail %s: %w", secret, errors.New("root cause")))
+	got := SafeErrorClass(err)
+	if got != "error:*errors.errorString" {
+		t.Fatalf("SafeErrorClass(wrapped error) = %q, want underlying leaf type", got)
+	}
+	if strings.Contains(got, secret) || strings.Contains(got, "private detail") || strings.Contains(got, "request failed") {
+		t.Fatalf("safe error class leaked message content: %q", got)
+	}
+}
+
+func TestSafeErrorClassPreservesWrappedSentinelCategories(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{name: "wrapped cancellation", err: fmt.Errorf("worker: %w", context.Canceled), want: "context_canceled"},
+		{name: "wrapped deadline", err: fmt.Errorf("provider: %w", context.DeadlineExceeded), want: "deadline_exceeded"},
+		{name: "wrapped permission", err: fmt.Errorf("open file: %w", os.ErrPermission), want: "permission_denied"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := SafeErrorClass(tt.err); got != tt.want {
+				t.Fatalf("SafeErrorClass() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSafeErrorClassSummarizesJoinedErrorsDeterministically(t *testing.T) {
+	const secret = "joined-provider-secret"
+	err := errors.Join(
+		fmt.Errorf("provider response %s: %w", secret, errors.New("provider failure")),
+		fmt.Errorf("worker: %w", context.DeadlineExceeded),
+	)
+	got := SafeErrorClass(err)
+	want := "error:joined[deadline_exceeded,error:*errors.errorString]"
+	if got != want {
+		t.Fatalf("SafeErrorClass(joined error) = %q, want %q", got, want)
+	}
+	if strings.Contains(got, secret) || strings.Contains(got, "provider response") {
+		t.Fatalf("joined error class leaked message content: %q", got)
+	}
+}
+
