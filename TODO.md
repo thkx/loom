@@ -6,9 +6,21 @@ Loom 是对 [agentflow](kg://entity:02f1833e5435)（`github.com/thkx/agentflow`�
 
 这份清单只罗列"要做什么"；**执行顺序、验收标准、每一项具体怎么做**见 [PLAN.md](PLAN.md)。
 
-当前状态：核心骨架可编译通过（已修复两处真实编译错误：`dag.go` 未使用的导入、
-`classifier.go` 字符串里的非法转义）。有了覆盖关键模块的单元测试（`dag`/`intent`/
-`docker`/`bandit` 四个包），但仍然没有跑过一次真实任务（真实模型 API 调用）验证运行期行为。
+## 当前有效状态（2026-12-27）
+
+本节是本清单唯一的当前状态摘要；下方历史条目用于保留证据，不应再当作“当前未完成工作”重复执行。核心 Runtime、Session Event、DAG Resume、Artifact、动态委派、Workspace UI 和跨平台沙箱路径已经实现；真实 Provider 已在独立临时 workspace 中完成一次 Parent/Child、`read_file`、Artifact、SQLite 持久化和 Resume 验收。
+
+当前开放项只有：
+
+- Artifact 生命周期的完整故障注入审查；
+- RAW-RAG 的人工标注 corpus 与真实检索质量基线；
+- Observability 中决策、计划修订、恢复和 parent/child 关联的完整展示；
+- 需要人工审批的写入、真实外部副作用强杀/恢复验收；
+- team profile、process/WASM 插件隔离和部署运维完善。
+
+真实 Provider 验收、验证边界和未宣称完成的能力见 [docs/CURRENT_STATUS_AUDIT.md](docs/CURRENT_STATUS_AUDIT.md)。执行顺序见 [PLAN.md](PLAN.md)。
+
+> 清理规则：后面的历史段落保留“为什么做过这些判断”的记录；其中旧的“尚未真实运行”、“没有工具链”等状态以本节和当前审计为准。新工作完成后只更新本节，不在文末继续堆叠重复状态。
 
 **2026-12 更新**：用户本地跑了一次完整 `go build` + `go test ./...`，这是迄今覆盖面
 最广的一次真实验证。`go build` 发现一处真实编译错误（`loop.JobStore` 缺 `SaveStep`，

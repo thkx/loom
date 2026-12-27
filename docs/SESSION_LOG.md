@@ -2,6 +2,10 @@
 
 > 本文记录设计依据与实现边界。核心能力已落地：SQLite `session_events` 只追加存储、`kernel/eventlog.Logger` 记录会话事件，DAG resume 可重放未完成步骤的内部历史。本文保留原始设计推导，实际完成项以 `PLAN.md` 和当前代码为准。对应设计文档第 13.3 节吸收点第 1 条（吸收自 DeepSeek Harness/dsh："任何模型可见的内容必须先变成一条日志事件才存在，Fork、续读、回放全部从日志派生"）。
 
+> 文档状态说明：本文件是按时间排列的设计/验收历史，不是当前待办清单。当前状态以
+> [docs/CURRENT_STATUS_AUDIT.md](CURRENT_STATUS_AUDIT.md)、[TODO.md](../TODO.md) 和
+> [PLAN.md](../PLAN.md) 为准；旧条目中的“尚未实现”“没有工具链”等判断只描述当时的时间点。
+
 ## 0. 先盘点现状：这次的落差比前几次更大
 
 前几次设计（Seam 文档化、team profile）盘点后发现的是"有类型声明、没真正装配"。这次盘点后

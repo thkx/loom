@@ -2,6 +2,9 @@
 
 本文件是 PR 112 的文档/审计视角，代码实现以 PR 126 `integration/runtime-artifact-v1-stack` 为准。
 
+文档阅读顺序和历史内容处理规则见 [docs/DOCUMENT_STATUS.md](DOCUMENT_STATUS.md)。本文件是当前审计摘要，
+不是 PR 112 长篇历史记录的复制品。
+
 ## 当前判断
 
 Loom 已形成可持久化、可恢复、带 workspace 隔离、Artifact、Memory、动态 Parent/Child 委派和沙箱执行的 Agent Runtime。PR 112 继续承担主计划、历史审计和风险记录，不应被当作另一套可直接合并的代码基线。

@@ -1,12 +1,25 @@
 # Loom Master Development Plan
 
-> Status: Active baseline  
+> Status: Active baseline (current summary below; detailed legacy sections are historical)
 > Plan version: 1.0  
-> Last updated: 2026-12-26  
+> Last updated: 2026-12-27
 > Repository: `thkx/loom`  
 > Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `597841a2e6549a8c4be2c20447c3da524010b70b` (PR #126; exact-head Standard CI runs `51955676073` and `51955680239` SUCCESS; Executor Host Runtime run `51955676182` SUCCESS for Linux Bubblewrap; macOS Seatbelt job in rerun of `51955680255` after its initial attempt was cancelled; PR remains Draft/Open/unmerged). Last verified documentation checkpoint: `docs/loom-master-plan` @ `b9318e7f9197424839de9bfbf9e5e973d569a17a` (PR #112; Documentation CI `51955845541` SUCCESS; full CI `51955851515` SUCCESS).
 
 This document is the durable engineering roadmap for Loom. It is updated as work is verified. A checked item means its stated evidence and acceptance conditions have been met; implementation, passing CI, review, and product acceptance are tracked separately.
+
+## Current authoritative checkpoint
+
+The current delivery decision is: runtime/artifact/dynamic delegation and real Provider acceptance are
+complete for the exercised paths; approval-gated writes and real external-side-effect kill/recovery are
+not claimed complete. The remaining work is limited to Artifact fault-injection review, RAW-RAG human
+corpus and measured retrieval baseline, Observability fact-chain completion, approval/side-effect
+acceptance, and team/deployment productization. The exact evidence and environment limits are maintained
+in [docs/CURRENT_STATUS_AUDIT.md](CURRENT_STATUS_AUDIT.md); the actionable checklist is [TODO.md](../TODO.md).
+
+All dated sections below, including the legacy P0–P7 taxonomy, are retained as historical evidence. They
+may contain statuses that were true at the time but are no longer current. Do not append another current
+status block to the end of this file; update this checkpoint instead.
 
 ## 1. Product objective
 
