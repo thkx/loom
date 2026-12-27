@@ -22,6 +22,11 @@ The automated SQLite portion of the Artifact lifecycle review passed on 2026-12-
 rollback, cross-workspace isolation, and completed Child Artifact acceptance cleanup. Concurrent-write and
 real filesystem fault injection remain open.
 
+Execution is grouped into three workstreams: safety closure, observability/retrieval evidence closure,
+and productization. A cross-process recovery test attempted during this checkpoint was blocked by the
+restricted macOS environment refusing an `httptest` loopback listener; it requires a loopback-enabled
+rerun and is not treated as a code result.
+
 All dated sections below, including the legacy P0–P7 taxonomy, are retained as historical evidence. They
 may contain statuses that were true at the time but are no longer current. Do not append another current
 status block to the end of this file; update this checkpoint instead.
