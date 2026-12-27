@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"testing"
 )
@@ -49,5 +50,35 @@ func TestSpoolArtifactV4ArchiveRejectsCanceledContext(t *testing.T) {
 	cancel()
 	if _, err := spoolArtifactV4Archive(ctx, bytes.NewReader([]byte("archive")), 100); !errors.Is(err, context.Canceled) {
 		t.Fatalf("error = %v, want context.Canceled", err)
+	}
+}
+
+type artifactV4ErrorReader struct {
+	err error
+}
+
+func (r artifactV4ErrorReader) Read([]byte) (int, error) {
+	return 0, r.err
+}
+
+func TestSpoolArtifactV4ArchiveRemovesPartialFileOnSourceReadFailure(t *testing.T) {
+	tempDir := t.TempDir()
+	t.Setenv("TMPDIR", tempDir)
+	if os.TempDir() != tempDir {
+		t.Skipf("platform temp directory does not honor TMPDIR: %q", os.TempDir())
+	}
+
+	readErr := errors.New("injected source read failure")
+	source := io.MultiReader(bytes.NewReader([]byte("partial archive")), artifactV4ErrorReader{err: readErr})
+	if _, err := spoolArtifactV4Archive(context.Background(), source, 1024); !errors.Is(err, readErr) {
+		t.Fatalf("spool error = %v, want source read failure", err)
+	}
+
+	entries, err := os.ReadDir(tempDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("failed spool left temporary files behind: %v", entries)
 	}
 }
