@@ -9,6 +9,10 @@ Loom 已经具备一个可持久化、可恢复、带工作区隔离和沙箱执
 
 PR 126 的 GitHub 验证记录覆盖 Go checks、race tests、Chromium E2E、六平台交叉编译、Linux Bubblewrap 和 macOS Seatbelt。PR 126 仍是 Draft/Open，`main` 未合并；本地受限环境下的失败不能直接等同于代码回归。
 
+2026-12-27 在允许 loopback 和 macOS sandbox 自检的环境中，当前 HEAD 的 `go test -race ./...`
+已通过。此前失败的跨进程锁测试夹具生命周期和 macOS canonical path 期望已修正；这两类失败不是
+Runtime 代码回归。
+
 ## 已实现能力
 
 - Session Event Log、事件回放、DAG Resume、Job/Step 持久化和跨进程锁。
