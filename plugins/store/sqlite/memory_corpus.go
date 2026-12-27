@@ -16,6 +16,8 @@ import (
 
 const (
 	memoryCorpusMaxJobs       = 30
+	// Bound database work independently from the number of valid queries emitted.
+	memoryCorpusMaxJobScan    = 10000
 	memoryCorpusMaxCandidates = 12
 	memoryCorpusMaxTaskBytes  = 1600
 	memoryCorpusMaxExcerpt    = 1200
@@ -120,7 +122,7 @@ func (s *Store) BuildMemoryCorpusWorksheet(
 	}
 	defer tx.Rollback()
 
-	jobs, err := loadMemoryCorpusJobs(ctx, tx, workspaceID, memoryCorpusMaxJobs)
+	jobs, err := loadMemoryCorpusJobs(ctx, tx, workspaceID, memoryCorpusMaxJobScan)
 	if err != nil {
 		return MemoryCorpusWorksheet{}, MemoryCorpusSourceManifest{}, err
 	}
@@ -246,7 +248,9 @@ func loadMemoryCorpusJobs(ctx context.Context, tx *sql.Tx, workspaceID string, l
 		FROM jobs j
 		WHERE j.workspace_id=? AND j.status='done' AND j.execution_mode='live'
 		AND EXISTS (
-			SELECT 1 FROM session_events e
+			SELECT 1
+			FROM session_events e
+			JOIN session_event_search_projection p ON p.event_id=e.id
 			WHERE `+jobExpr+`=j.id
 		)
 		ORDER BY j.ended_at DESC,j.created_at DESC,j.id ASC

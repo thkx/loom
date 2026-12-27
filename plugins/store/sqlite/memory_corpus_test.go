@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -230,5 +231,40 @@ func TestBuildMemoryCorpusWorksheetContinuesPastNewestJobWithoutProjection(t *te
 	}
 	if !strings.Contains(worksheet.Queries[0].QuerySeed, "retrieval ranking quality") {
 		t.Fatalf("expected older valid Job to supply the query, got %q", worksheet.Queries[0].QuerySeed)
+	}
+}
+
+
+func TestBuildMemoryCorpusWorksheetFindsOlderJobBeyondThirtyUnprojectedJobs(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "candidate-scan-boundary.db")
+	store, err := Open(path)
+	if err != nil {
+		t.Fatalf("open Store: %v", err)
+	}
+	seedCorpusJob(t, store, "job-old-valid", "Investigate retrieval ranking quality", "workspace-scan-boundary", `{"text":"retrieval ranking evidence"}`)
+	for i := 0; i < memoryCorpusMaxJobs+5; i++ {
+		id := fmt.Sprintf("job-newest-unprojected-%02d", i)
+		seedCorpusJob(t, store, id, "Recent task without searchable projection", "workspace-scan-boundary", `{"text":"unsearchable event"}`)
+		if _, err := store.DB.Exec("DELETE FROM session_event_search_projection WHERE event_id=?", "event-"+id); err != nil {
+			t.Fatalf("remove projection for %s: %v", id, err)
+		}
+	}
+	if _, err := store.DB.Exec("UPDATE jobs SET ended_at=CASE WHEN id='job-old-valid' THEN 1 ELSE 100 END WHERE workspace_id='workspace-scan-boundary'"); err != nil {
+		t.Fatalf("order fixture Jobs: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close writable fixture: %v", err)
+	}
+	readOnly, err := OpenReadOnly(path)
+	if err != nil {
+		t.Fatalf("open read-only fixture: %v", err)
+	}
+	defer readOnly.Close()
+	worksheet, _, err := readOnly.BuildMemoryCorpusWorksheet(context.Background(), "workspace-scan-boundary", 1, 6)
+	if err != nil {
+		t.Fatalf("build worksheet: %v", err)
+	}
+	if len(worksheet.Queries) != 1 || !strings.Contains(worksheet.Queries[0].QuerySeed, "retrieval ranking quality") {
+		t.Fatalf("expected older projected Job beyond the first 30 raw-event Jobs, got %+v", worksheet.Queries)
 	}
 }
