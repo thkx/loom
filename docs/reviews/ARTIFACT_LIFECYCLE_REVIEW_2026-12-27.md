@@ -3,11 +3,13 @@
 ## Review baseline
 
 - Code branch: `integration/runtime-artifact-v1-stack`
-- Exact code HEAD: `d9b43902006bc0b553cc4766ba3d3ce27aca1270`
-- Standard CI: run `52083045240`, SUCCESS (Go checks/race, merge-tree audit, Chromium E2E, six cross-builds).
-- Executor Host Runtime: run `52083045233`, SUCCESS (Linux Bubblewrap and macOS Seatbelt).
+- Initial source-review baseline: `d9b43902006bc0b553cc4766ba3d3ce27aca1270`
+- Follow-up code HEAD: `0d8e79c14b6aa3ea29bc2779a4d2209b1502b67b`
+- Follow-up Standard CI: run `52084627319`, SUCCESS.
+- Follow-up Executor Host Runtime: run `52084627286`, SUCCESS.
+- Documentation branch: `docs/loom-master-plan`, HEAD `99d1908c871a514d0edb5347a1b0aca6f171e50c`; full PR CI `52084546768` and Documentation CI `52084546827`, both SUCCESS at that exact docs HEAD.
 
-This is a current source-and-test re-review supplementing the historical 2026-12-15 review. It does not claim that the remaining filesystem fault-injection gate is closed.
+This is a source-and-test re-review supplementing the historical 2026-12-15 review. The follow-up test commit is test-only. It does not claim that the remaining filesystem fault-injection gate is closed.
 
 ## Scope inspected
 
@@ -40,7 +42,7 @@ This is a current source-and-test re-review supplementing the historical 2026-12
    - Import copies the caller stream into a bounded private temporary spool, syncs and rewinds it, then uses the same spool for preflight and transactional replay.
    - The import transaction verifies record counts and projections, removes the private spool before commit, and rolls back on failure.
    - Tests cover concurrent imports to one destination (exactly one winner), invalid archive rejection before mutation, global identity collision, and injected Ref-insert failure with full rollback.
-   - Spool tests cover private permissions, rewind, size bounds, and pre-cancelled context.
+   - Spool tests cover private permissions, rewind, size bounds, pre-cancelled context, and partial-file cleanup when the caller-owned source reader fails after yielding bytes. The latter is covered by `TestSpoolArtifactV4ArchiveRemovesPartialFileOnSourceReadFailure`, added in `0d8e79c` and passing in both follow-up CI runs above.
 
 5. **Workspace purge**
    - Purge takes a fresh Job-ID snapshot under an immediate writer transaction; preview counts are not deletion authority.
@@ -53,11 +55,11 @@ No confirmed production correctness or security defect was found in this source-
 
 ## Remaining verification gap
 
-The broader Artifact lifecycle fault-injection gate is **not closed**. Existing tests provide meaningful SQLite concurrency, snapshot, rollback, cancellation, and writer-error coverage, but do not constitute deterministic operating-system filesystem fault injection.
+The broader Artifact lifecycle fault-injection gate is **not closed**. Existing tests provide meaningful SQLite concurrency, snapshot, rollback, cancellation, writer-error, and caller-source-read-error cleanup coverage, but do not constitute deterministic operating-system filesystem fault injection.
 
 Still unverified:
 - Failure during rooted source-file reads after a successful open, and cleanup/close errors on the read path.
-- Temporary spool filesystem failures at create/write/sync/seek/close/remove boundaries.
+- Temporary spool filesystem failures at create/write/sync/seek/close/remove boundaries. The added source-reader failure test does not simulate a failed write to the temporary file or a failed removal.
 - A deterministic test of the documented behavior when capture, import, or purge contend across separate processes (as distinct from multiple Store connection pools in one process).
 - Whether the product-level workspace lifecycle contract intends a purge to prevent new unowned Artifact writes into the same workspace ID after purge; the current Store API has no workspace tombstone, so this needs an explicit contract decision before treating it as a defect.
 
