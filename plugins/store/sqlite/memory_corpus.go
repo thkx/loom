@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	memoryCorpusMaxJobs       = 30
+	memoryCorpusMaxJobs = 30
 	// Bound database work independently from the number of valid queries emitted.
 	memoryCorpusMaxJobScan    = 10000
 	memoryCorpusMaxCandidates = 12
