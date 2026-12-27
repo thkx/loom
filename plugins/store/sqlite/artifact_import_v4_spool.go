@@ -9,12 +9,37 @@ import (
 	"os"
 )
 
+type artifactV4SpoolFile interface {
+	io.Reader
+	io.Writer
+	Sync() error
+	Seek(int64, int) (int64, error)
+	Close() error
+	Name() string
+}
+
+type artifactV4SpoolFS interface {
+	CreateTemp(dir, pattern string) (artifactV4SpoolFile, error)
+	Remove(path string) error
+}
+
+type osArtifactV4SpoolFS struct{}
+
+func (osArtifactV4SpoolFS) CreateTemp(dir, pattern string) (artifactV4SpoolFile, error) {
+	return os.CreateTemp(dir, pattern)
+}
+
+func (osArtifactV4SpoolFS) Remove(path string) error {
+	return os.Remove(path)
+}
+
 // artifactV4Spool keeps the exact validated input bytes on a private temporary
 // file so validation and later transactional replay use the same immutable
 // archive snapshot rather than rereading a caller-owned stream.
 type artifactV4Spool struct {
-	file *os.File
+	file artifactV4SpoolFile
 	path string
+	fs   artifactV4SpoolFS
 }
 
 func (s *artifactV4Spool) Close() error {
@@ -26,19 +51,25 @@ func (s *artifactV4Spool) Close() error {
 		closeErr = s.file.Close()
 		s.file = nil
 	}
-	removeErr := os.Remove(s.path)
-	if errors.Is(removeErr, os.ErrNotExist) {
-		removeErr = nil
+	var removeErr error
+	if s.path != "" {
+		removeErr = s.fs.Remove(s.path)
+		if errors.Is(removeErr, os.ErrNotExist) {
+			removeErr = nil
+		}
 	}
-	if closeErr != nil {
-		return closeErr
-	}
-	return removeErr
+	return errors.Join(closeErr, removeErr)
 }
 
 // spoolArtifactV4Archive bounds temporary-disk use and returns a rewound,
 // synced 0600 spool. The caller must Close it to remove the temporary file.
 func spoolArtifactV4Archive(ctx context.Context, source io.Reader, maxBytes int64) (*artifactV4Spool, error) {
+	return spoolArtifactV4ArchiveWithFS(ctx, source, maxBytes, osArtifactV4SpoolFS{})
+}
+
+// spoolArtifactV4ArchiveWithFS keeps the injectable seam local to this
+// lifecycle. Production callers always use the operating-system filesystem.
+func spoolArtifactV4ArchiveWithFS(ctx context.Context, source io.Reader, maxBytes int64, fs artifactV4SpoolFS) (spool *artifactV4Spool, retErr error) {
 	if ctx == nil {
 		return nil, errors.New("artifact V4 spool context is required")
 	}
@@ -51,16 +82,21 @@ func spoolArtifactV4Archive(ctx context.Context, source io.Reader, maxBytes int6
 	if maxBytes <= 0 || maxBytes == math.MaxInt64 {
 		return nil, errors.New("artifact V4 archive limit must be positive and below MaxInt64")
 	}
+	if fs == nil {
+		return nil, errors.New("artifact V4 spool filesystem is required")
+	}
 
-	file, err := os.CreateTemp("", "loom-artifact-v4-import-*.bin")
+	file, err := fs.CreateTemp("", "loom-artifact-v4-import-*.bin")
 	if err != nil {
 		return nil, fmt.Errorf("create private artifact V4 spool: %w", err)
 	}
-	spool := &artifactV4Spool{file: file, path: file.Name()}
+	spool = &artifactV4Spool{file: file, path: file.Name(), fs: fs}
 	failed := true
 	defer func() {
 		if failed {
-			_ = spool.Close()
+			if cleanupErr := spool.Close(); cleanupErr != nil {
+				retErr = errors.Join(retErr, fmt.Errorf("cleanup failed artifact V4 spool: %w", cleanupErr))
+			}
 		}
 	}()
 
