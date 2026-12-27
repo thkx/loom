@@ -4,7 +4,7 @@
 > Plan version: 1.0  
 > Last updated: 2026-12-27
 > Repository: `thkx/loom`  
-> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `d9b43902006bc0b553cc4766ba3d3ce27aca1270` (PR #126; exact-head Standard CI run `52083045240` SUCCESS; Executor Host Runtime run `52083045233` SUCCESS; PR remains Draft/Open/unmerged). PR #112 documentation branch was verified at `480267376b96050af7e1a4713a9df584610b0f66` (PR CI run `52083134920` SUCCESS); this checkpoint corrects the stale status and product wording. Documentation CI is being updated to validate pull requests as well as pushes.
+> Current cumulative candidate: `integration/runtime-artifact-v1-stack` @ `d9b43902006bc0b553cc4766ba3d3ce27aca1270` (PR #126; exact-head Standard CI run `52083045240` SUCCESS; Executor Host Runtime run `52083045233` SUCCESS; PR remains Draft/Open/unmerged). PR #112 is the documentation/governance companion; its current HEAD and exact-head CI are tracked on the PR. Documentation CI now validates both pushes and pull requests; the current PR checks must pass before this documentation checkpoint is considered validated.
 
 This document is the durable engineering roadmap for Loom. It is updated as work is verified. A checked item means its stated evidence and acceptance conditions have been met; implementation, passing CI, review, and product acceptance are tracked separately.
 
@@ -4639,7 +4639,7 @@ This section supersedes stale exact-head notes above when they describe an earli
 ### Current heads and branch roles
 
 - PR #126 code line: `integration/runtime-artifact-v1-stack` @ `d9b43902006bc0b553cc4766ba3d3ce27aca1270`. Exact-head Standard CI `52083045240` and Executor Host Runtime `52083045233` both passed.
-- PR #112 documentation line: `docs/loom-master-plan`; the pre-checkpoint head was `480267376b96050af7e1a4713a9df584610b0f66`, with PR CI `52083134920` passing. This checkpoint updates the document itself; the next resulting commit becomes the new documentation head.
+- PR #112 documentation line: `docs/loom-master-plan`; use the live PR head and its exact-head Documentation CI / PR CI checks as the source of truth. The documentation branch is intentionally not pinned to a self-referential SHA in this checkpoint.
 - Both PRs remain Draft/Open/unmerged; `main` is unchanged. No merge authorization is implied.
 - PR #126 is the sole active code integration baseline. PR #112 is its planning, architecture, audit, and acceptance-governance companion; it must describe the code baseline rather than define a competing implementation line.
 
