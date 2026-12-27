@@ -10,12 +10,7 @@ This document is the durable engineering roadmap for Loom. It is updated as work
 
 ## Current authoritative checkpoint
 
-The current delivery decision is: runtime/artifact/dynamic delegation and real Provider acceptance are
-complete for the exercised paths; approval-gated writes and real external-side-effect kill/recovery are
-not claimed complete. The remaining work is limited to Artifact fault-injection review, RAW-RAG human
-corpus and measured retrieval baseline, Observability fact-chain completion, approval/side-effect
-acceptance, and team/deployment productization. The exact evidence and environment limits are maintained
-in [docs/CURRENT_STATUS_AUDIT.md](CURRENT_STATUS_AUDIT.md); the actionable checklist is [TODO.md](../TODO.md).
+The current delivery decision is: Runtime, Workspace, Artifact, dynamic delegation, and the exercised real-Provider paths are implemented and validated to their recorded boundaries. Controlled approval-gated writes and local external-side-effect interruption/recovery have passed; production external-system reconciliation remains separate. The remaining work is Artifact concurrent-write/filesystem fault injection, RAW-RAG human-reviewed corpus and measured retrieval baseline, Observability fact-chain completion, and team/deployment/plugin productization. The exact evidence and environment limits are maintained in [docs/CURRENT_STATUS_AUDIT.md](CURRENT_STATUS_AUDIT.md); the actionable checklist is [TODO.md](../TODO.md).
 
 The automated SQLite portion of the Artifact lifecycle review passed on 2026-12-27
 (`go test ./plugins/store/sqlite -count=1`), including purge rollback, retention provenance, import/export
