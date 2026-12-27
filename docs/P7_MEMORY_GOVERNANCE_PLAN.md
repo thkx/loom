@@ -794,3 +794,9 @@ This entry supersedes earlier status snapshots in this document that describe P7
 - P7 as a whole is NOT COMPLETE. The next dependency is a user-approved local labelled corpus; only then should the private alias adapter be implemented/validated and E3/E4 reconsidered. No private IDs, mappings, or payloads belong in repository or CI.
 
 PR #126 and PR #112 remain Draft/Open/unmerged; `main` is unchanged. The post-P7 P0–P7 Architecture Review & Readiness Assessment remains a later gate, not current work.
+
+## Local RAW-RAG smoke checkpoint — 2026-12-27
+
+The project-owned local corpus adapter is now implemented on PR #126 and has been exercised against a real local Loom SQLite database from the controlled Provider approval test. It creates an owner-only immutable snapshot, redacted worksheet, private source manifest, anonymous evaluator JSONL, and a snapshot-bound SessionEvent-only report without uploading source content or calling a Provider. Two data-contract defects found during this run were fixed: the converter accepts the manifest snapshot fingerprint, and bootstrap worksheets carry conservative `literal`/`development` review defaults.
+
+This run produced one query and three candidates after assistant first-pass labels. It is chain-validation evidence only, not human ground truth or a representative retrieval-quality baseline. P7-E remains ACTIVE; human review, a larger corpus, and miss categorization are still required. Production ranking remains unchanged.

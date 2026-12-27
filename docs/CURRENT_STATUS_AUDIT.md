@@ -34,7 +34,7 @@ PR 126 当前实现已完成一次真实 Provider 验收：
 - 受控本地审批写入和外部副作用强杀/未知结果恢复已验收；生产外部系统仍需专门 reconcile 场景；
 - Artifact V4 retention/purge 后 provenance 的故障注入审计；
 - Agent Observability 的决策、恢复和 parent-child trace 展示闭环；
-- P7-E 人工标注 corpus 与真实检索质量基线；
+- P7-E 人工复核 corpus 与可代表性的真实检索质量基线；本地私有链路已跑通，但当前只有助手初标的诊断样本；
 - process/WASM 隔离、team profile 和部署运维文档。
 
 2026-12-27 自动化 Artifact 审查：`go test ./plugins/store/sqlite -count=1` 通过；已明确验证
@@ -45,6 +45,13 @@ PR 126 当前实现已完成一次真实 Provider 验收：
 人工批准后文件才写入，Job 为 `done`，事件记录 approved/executed/completed。随后中断一个真实
 `run_command`（命令先写 marker 再 sleep），恢复明确返回 `tool outcome unknown` 并拒绝自动重试，
 marker 保留，Job 记录为 `failed/process restarted`。
+
+2026-12-27 RAW-RAG 本地链路补充验收：使用受控真实 Provider Job 的本地 SQLite，生成了 owner-only
+私有快照、脱敏 worksheet 和 source manifest，并实际完成 `corpus-report`、`corpus-convert` 及固定快照
+上的 `corpus-evaluate -retriever session_event`。本轮修复了两个真实契约问题：converter 接受快照指纹
+字段；bootstrap worksheet 提供保守的 `category=literal` / `split=development` 默认值，避免生成不可转换
+的 worksheet。样本为 1 个查询、3 个候选，标签是助手初步标注，不是人工 ground truth；因此只记录为链路
+诊断，不关闭 P7-E、不调整生产排序，后续仍需人工复核和扩充样本。
 
 跨进程委派恢复测试在当前受限 macOS 环境中因 `httptest` loopback listener 被拒绝而无法完成；
 该结果记录为环境限制，不作为代码通过或失败结论，需在允许 loopback 的环境中复验。
