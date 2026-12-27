@@ -195,7 +195,6 @@ func TestBuildMemoryCorpusWorksheetRequiresExactWorkspaceAndBounds(t *testing.T)
 	}
 }
 
-
 func TestBuildMemoryCorpusWorksheetContinuesPastNewestJobWithoutProjection(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "candidate-scan.db")
 	store, err := Open(path)
