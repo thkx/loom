@@ -461,4 +461,3 @@ func TestSafeErrorClassSummarizesJoinedErrorsDeterministically(t *testing.T) {
 		t.Fatalf("joined error class leaked message content: %q", got)
 	}
 }
-
