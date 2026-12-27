@@ -76,6 +76,12 @@ func TestBuildMemoryCorpusWorksheetIsWorkspaceScopedAndUsesAliases(t *testing.T)
 		t.Fatalf("rebuild opted-in Artifact projection: count=%d err=%v", count, err)
 	}
 
+	if err := store.JobStart("job-in-another-workspace", "A real task in another workspace", "workspace-other", "/private/workspace-other"); err != nil {
+		t.Fatalf("start other-workspace Job: %v", err)
+	}
+	if err := store.JobEnd("job-in-another-workspace", "done", 0, map[string]any{"ok": true}, ""); err != nil {
+		t.Fatalf("finish other-workspace Job: %v", err)
+	}
 	if err := store.Close(); err != nil {
 		t.Fatalf("close writable fixture: %v", err)
 	}
@@ -283,7 +289,8 @@ func TestBuildMemoryCorpusWorksheetExplainsWhyWorkspaceHasNoEligibleQueries(t *t
 	}
 	defer readOnly.Close()
 	_, _, err = readOnly.BuildMemoryCorpusWorksheet(context.Background(), "workspace-with-no-jobs", 1, 6)
-	if err == nil || !strings.Contains(err.Error(), "workspace_jobs=0") ||
+	if err == nil || !strings.Contains(err.Error(), "database_jobs=1") ||
+		!strings.Contains(err.Error(), "selected_workspace_jobs=0") ||
 		!strings.Contains(err.Error(), "jobs_with_search_projection=0") {
 		t.Fatalf("expected actionable empty-corpus diagnostics, got %v", err)
 	}

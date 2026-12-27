@@ -248,8 +248,8 @@ func (s *Store) BuildMemoryCorpusWorksheet(
 			return MemoryCorpusWorksheet{}, MemoryCorpusSourceManifest{}, diagnosticErr
 		}
 		return MemoryCorpusWorksheet{}, MemoryCorpusSourceManifest{}, fmt.Errorf(
-			"no eligible real corpus queries found for this workspace: workspace_jobs=%d completed_live_jobs=%d jobs_with_session_events=%d jobs_with_search_projection=%d; check that -workdir selects the same workspace used by the database and that completed live Jobs have persisted SessionEvents",
-			counts.workspaceJobs, counts.completedLiveJobs, counts.jobsWithEvents, counts.jobsWithProjection,
+			"no eligible real corpus queries found: database_jobs=%d database_workspaces=%d selected_workspace_jobs=%d completed_live_jobs=%d jobs_with_session_events=%d jobs_with_search_projection=%d; if database_jobs>0 but selected_workspace_jobs=0, -workdir does not select the workspace used by this database",
+			counts.databaseJobs, counts.databaseWorkspaces, counts.workspaceJobs, counts.completedLiveJobs, counts.jobsWithEvents, counts.jobsWithProjection,
 		)
 	}
 	if err := tx.Commit(); err != nil {
@@ -259,6 +259,8 @@ func (s *Store) BuildMemoryCorpusWorksheet(
 }
 
 type memoryCorpusDiagnosticCounts struct {
+	databaseJobs        int
+	databaseWorkspaces  int
 	workspaceJobs       int
 	completedLiveJobs   int
 	jobsWithEvents      int
@@ -275,6 +277,11 @@ func diagnoseMemoryCorpusJobs(ctx context.Context, tx *sql.Tx, workspaceID strin
 		ELSE e.session_id
 	END`
 	var counts memoryCorpusDiagnosticCounts
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*),COUNT(DISTINCT workspace_id) FROM jobs`).Scan(
+		&counts.databaseJobs, &counts.databaseWorkspaces,
+	); err != nil {
+		return memoryCorpusDiagnosticCounts{}, fmt.Errorf("count local corpus database Jobs: %w", err)
+	}
 	err := tx.QueryRowContext(ctx, `SELECT
 		COUNT(*),
 		COALESCE(SUM(CASE WHEN j.status='done' AND j.execution_mode='live' THEN 1 ELSE 0 END),0),
