@@ -1,14 +1,26 @@
 # Loom 待办清单
 
-Loom 是对 [agentflow](kg://entity:02f1833e5435)（`github.com/thkx/agentflow`）做微内核化重构后的产物
-（`github.com/thkx/loom`）。本清单分两类：**迁移清单**（agentflow 有、Loom 还没搬过来，或搬过来但不完整）
-和**架构待办**（Loom 自己的设计文档《Loom_架构重设计.md》规划过、但实现阶段完全没碰的方向）。
+Loom 是 **Autonomous Engineering Workspace**；Independent AI Agent Harness / Runtime 是其核心技术基础。本清单记录当前工程缺口和历史迁移/架构事项，历史条目不自动代表当前待办。
 
 这份清单只罗列"要做什么"；**执行顺序、验收标准、每一项具体怎么做**见 [PLAN.md](PLAN.md)。
 
-当前状态：核心骨架可编译通过（已修复两处真实编译错误：`dag.go` 未使用的导入、
-`classifier.go` 字符串里的非法转义）。有了覆盖关键模块的单元测试（`dag`/`intent`/
-`docker`/`bandit` 四个包），但仍然没有跑过一次真实任务（真实模型 API 调用）验证运行期行为。
+## 当前有效状态（2026-12-27）
+
+本节是本清单唯一的当前状态摘要；下方历史条目用于保留证据，不应再当作“当前未完成工作”重复执行。Loom 的产品目标是 Autonomous Engineering Workspace；当前代码已具备 Runtime、Session Event、DAG Resume、Artifact、动态委派、Workspace UI 和跨平台沙箱等主要工程执行基础，并通过了记录在案的真实 Provider 与受控安全场景验收。
+
+当前开放项只有：
+
+- Artifact 生命周期：当前 HEAD 的 source/test re-review 未发现已确认缺陷；仍需真实文件系统故障注入和跨进程并发语义验证（见 [2026-12-27 Review](docs/reviews/ARTIFACT_LIFECYCLE_REVIEW_2026-12-27.md)）；
+- RAW-RAG 人工复核 corpus、代表性样本扩充、真实检索质量指标和 miss analysis；
+- Observability 中决策、计划修订、恢复和 parent/child 关联的完整事实链与展示；
+- 生产外部系统的副作用 reconciliation 场景；
+- team profile、process/WASM 插件隔离和部署运维完善。
+
+受控本地审批写入和真实进程中断后的未知副作用保护已经验收，不再列为当前开放项。
+
+真实 Provider 验收、验证边界和未宣称完成的能力见 [docs/CURRENT_STATUS_AUDIT.md](docs/CURRENT_STATUS_AUDIT.md)。执行顺序见 [PLAN.md](PLAN.md)。
+
+> 清理规则：后面的历史段落保留“为什么做过这些判断”的记录；其中旧的“尚未真实运行”、“没有工具链”等状态以本节和当前审计为准。新工作完成后只更新本节，不在文末继续堆叠重复状态。
 
 **2026-12 更新**：用户本地跑了一次完整 `go build` + `go test ./...`，这是迄今覆盖面
 最广的一次真实验证。`go build` 发现一处真实编译错误（`loop.JobStore` 缺 `SaveStep`，
@@ -418,3 +430,20 @@ Postgres 实现和 `IdentityProvider` 的 team 实现需要真实 Postgres + Go 
 - [x] Worker loopback UI 首页（/、/ui）：描述目标、查看当前 workspace 最近任务。
 - [x] 浏览器表单提交复用 durable POST /jobs 队列入口，校验与 JSON API 一致，提交后跳转执行详情。
 - [x] 首次启动 Provider/Model/API Key 本地配置体验：已实现设置页、连接测试、密钥脱敏、环境变量只读覆盖和 Router 热更新。\n- [ ] 首页、设置页和目标提交的真实浏览器端到端验证；CI 当前覆盖 HTTP/SQLite 集成，不等同于 Playwright 等真实浏览器引擎验收。
+
+
+## 六、本轮集成审查待办（2026-12-15）
+
+- [x] 已将 PR #31 的 Artifact Read/Search 四个文件移植到 PR #29 精确 head 上，形成 Draft PR #123；Read/Search 最初只增加四个文件；随后扩展为九个提交、八个文件路径，加入 Job/Step 删除保护与 purge 顺序调整，保留 immediate transaction。exact-head CI run 49476359472 已通过 8/8（Go race tests、native macOS、六平台交叉构建）；候选仍为 Draft，尚未合并。
+- [x] Artifact Ref 的 Job/Step 删除保护已实现：SQLite BEFORE DELETE triggers 在仍有 Ref 时拒绝删除 Job/Step；workspace purge 改为先删 Refs/Blobs，再删 Step/Job。PR #123 增加了直接删除保护与 purge 顺序回归测试；首次 CI run 49477220009 仅因 artifact_test.go 多一空行在 gofmt gate 失败，已修正；修正后的 exact-head CI run 49477470505 已通过 8/8（Go race tests、native macOS、六平台交叉构建）。
+- [ ] 将 PR #123 的 8-file 候选与 #106 DAG SavePlan 语义合并验证：当重规划试图删除仍被 Artifact Ref 引用的 pending/failed Step 时，必须事务失败且不留下悬空 Ref。
+- [ ] P0 主线收敛：PR #29/#123 与 #106 共祖为 e3239da，但分别领先 450/1,056 commits，且有 14 个重叠改动路径。禁止整分支合并/整文件覆盖；逐项语义整合 store.go、memory_index.go、DAG、App、CLI、CI 后再形成 runtime-based candidate。
+- [ ] 对合并后的 Artifact Capture/Read/Search/Export/Import/Purge 树运行完整 race tests、8-job CI，并核对 workspace 隔离与 Blob GC。
+- [ ] 在可控真实 Provider 环境可用时，执行 Queue/Worker/App 与 Multi-Agent 的真实模型验收；确定性 Provider CI 不替代该验收。
+- [x] Artifact Step provenance 语义已明确：当前 V4 的 StepID 代表逻辑 DAG 步骤槽位，不代表某次执行 generation；EventID（如有）是更细粒度的不透明事件指针。不得把 StepID 当作执行尝试身份或回放授权依据。
+- [ ] 若未来真实 CaptureArtifact 调用方要求精确 generation 归属，再端到端增加 StepGeneration（Capture API/SQLite/Read-Search/Archive 校验与导入导出），并明确升级归档版本；当前不做推测性 schema 变更。
+- [ ] V4 导出要求关联的逻辑 Step 行仍存在；#106 的 SavePlan 会删除被新计划淘汰的 pending/failed Step，新增触发器应让存在 Artifact Ref 的删除失败。需在 #29 + #106 合并候选上验证事务回滚和错误路径。Workspace purge 已按 Refs → Blobs → Steps → Jobs 的顺序清理。
+
+
+- [x] Memory index 双分支修复已语义合并到 Runtime-based Draft PR #124：保留 #106 writer reservation，移植 #29 256-row bounded rebuild，并将 projection/FTS/meta/trigger 恢复放入同一事务。新增并保留跨 Store 并发测试、FTS 丢失恢复、失败回滚、600-event 分批重建测试；exact-head CI run 49480323792 通过 8/8。
+- [ ] 在 Runtime-based 候选中移植 Artifact V1 schema/capture/read/search/archive/purge；验证 #106 SavePlan 删除仍有 Artifact Ref 的 Step 时触发器拒绝删除且整个事务回滚。

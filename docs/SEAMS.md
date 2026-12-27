@@ -174,3 +174,104 @@
 
 `model.provider`/`router`/`keypool`/`store.*` 这组要先走第 2.4 节末尾说的前置步骤（先在
 `kernel/api` 补接口类型），工作量明显更大，不是简单加几行 `Provide`/`Get` 能解决的。
+
+
+## Current implementation correction — Hook adoption (2026-12-26)
+
+The original §3.1 / summary table above is stale with respect to the current integration branch. It states that no plugin subscribes to Hook events and that the bus has zero subscribers. Current code has one real, optional consumer: `plugins/selfheal.Plugin.Setup` registers handlers for `step.after` and `anomaly.detected`; `cmd/loom/main.go` registers this plugin only when `-selfheal` is enabled. `plugins/selfheal/plugin_test.go` exercises the actual `hook.Bus.Emit(step.after)` path and verifies detection can inject a Steer message into the session Inbox. The default remains disabled, so existing behavior is not changed unless explicitly enabled.
+
+Scope must not be overstated. The `step.after` subscription is routed through `Bus.On/Emit`, but the plugin's current `anomaly.detected` dispatch calls its own handler directly rather than re-emitting through the shared bus. Thus the second registered handler is not yet a general broadcast extension point for other subscribers. Budget checks, model routing, tracing, and approval also remain on their existing direct call/injection paths; this does not make Hook the universal cross-cutting mechanism. No evidence justifies migrating those paths to Hooks merely for architectural uniformity.
+
+Updated assessment: Hook is no longer an unused/zero-subscriber design remnant; it is a narrowly adopted, opt-in extension point with an end-to-end tested consumer. Keep its present scope unless a concrete additional subscriber or cross-cutting requirement demonstrates a need to expand it. The rest of this document's Seam inventory should be revalidated against the current code before its ratings are treated as current architecture facts.
+
+
+## Plugin Host lifecycle review — confirmed gap (2026-12-26)
+
+Current integration-branch code review confirms a lifecycle gap beyond the earlier Seam inventory:
+
+- `kernel/plugin.Host.Boot` invokes `Setup` in registration order, marks a name in `started` only after success, but does not use that map for cleanup. On the first Setup error it returns immediately; already-started plugins are not rolled back.
+- `kernel/plugin.Host.Shutdown` iterates every registered plugin in reverse registration order, not only successfully started plugins. It stops at the first Teardown error, so later cleanup handlers are skipped.
+- The main runtime path calls `host.Boot()` but has no corresponding `host.Shutdown()` call/defer. This matters for process plugins: `plugins/pluginproc.Pack.Teardown` sends the teardown RPC and closes/kills its child transport. Without Host.Shutdown, normal application return does not run that plugin cleanup path.
+- `Host.Boot` has no dependency sorting/validation; `Manifest.Requires` is documented as informational and caller registration order is the contract. This is an explicit current simplification, not automatically a defect while all dependencies are assembled in one binary.
+- There are no dedicated `kernel/plugin` Host lifecycle tests or `kernel/slot` Registry tests in the current tree. Plugin-specific tests cover process Pack teardown, but not that the Host reliably invokes it.
+
+Decision: classify lifecycle cleanup as **Fix** before expanding process-plugin use; classify dependency ordering as **Defer** unless independently loaded plugins or real ordering failures become a requirement. The cleanup fix should track only successfully started plugins, roll them back in reverse order on Boot failure, attempt all Teardown calls during Shutdown while aggregating errors, make Shutdown idempotent, and be invoked from the main runtime path after successful Boot. Add focused Host tests for partial Boot failure, reverse cleanup, cleanup-error continuation, idempotence, and normal shutdown invocation. Do not introduce a dependency graph/topological loader solely to make the plugin architecture look more dynamic.
+
+This is a code-backed architecture finding, not yet a code change. PR #126 remains the implementation target; this document records the review decision and acceptance criteria only.
+
+
+## Plugin Host lifecycle fix — exact-head validation (2026-12-26)
+
+The lifecycle finding above has been fixed on PR #126 and validated on the exact implementation head:
+
+- Code head: `c01d1c8d9775c0b7ffc167d7c75beccf12a47e99`.
+- `Host.Boot` is single-use. If a plugin's `Setup` fails, Host attempts `Teardown` on that partially initialized plugin, then rolls back previously started plugins in reverse order. Cleanup failures are joined with the original setup error.
+- `Host.Shutdown` only tears down successfully started plugins, in reverse order; it attempts every teardown, aggregates errors, and is idempotent. Boot after shutdown is rejected.
+- `buildApp` returns a cleanup function that shuts down Host and reports shutdown errors; the `run`, `resume`, and `worker` callers defer that function so the Host remains alive for the returned App's lifetime.
+- Focused tests cover partial Boot rollback, reverse order, idempotence, continuing after teardown errors, repeated Boot, and Boot after Shutdown.
+- Exact-head GitHub Actions: Standard CI run `51826576665` passed; Host Runtime run `51826576705` passed; PR Standard CI run `51826580903` passed; PR Host Runtime run `51826580819` passed.
+
+Assessment: **Fix completed and validated**. The previously recorded acceptance criteria are satisfied for the current in-process Host lifecycle. This does not establish dependency ordering, process-plugin crash recovery, or general dynamic plugin loading; those remain outside this fix. Dependency topological loading remains **Defer** absent a concrete requirement. PR #126 remains Draft/Open and unmerged; no main-branch change was made.
+
+
+## Plugin Host caller-lifetime correction — follow-up review (2026-12-26)
+
+A follow-up inspection of the actual `buildApp` call graph found an integration issue that Host unit tests alone could not detect: placing `defer host.Shutdown()` inside `buildApp` shut the Host down as soon as `buildApp` returned, even though the returned `loop.App` still depended on the Host's Slots and process-plugin transports.
+
+Correction on PR #126: remove the function-local Host shutdown defer and include `host.Shutdown()` in the cleanup function returned by `buildApp`. The `run`, `resume`, and `worker` callers already defer that returned cleanup function, so plugin resources now remain active for the App's full lifetime and are shut down before LinUCB persistence and SQLite closure. Shutdown errors are reported while the remaining cleanup continues.
+
+Implementation commit: `76f908814d7edb680bb513252b173bb70fabfc0d`. Exact-head validation is now complete:
+
+- Push Standard CI: `51872777025` — passed.
+- Push Host Runtime: `51872776993` — passed.
+- PR Standard CI: `51872809452` — passed.
+- PR Host Runtime: `51872809447` — passed. Both real runtime jobs passed: Linux Bubblewrap isolation/cancellation and macOS Seatbelt isolation/cancellation.
+- The PR-triggered macOS Seatbelt job `160400800809` completed successfully; Linux Bubblewrap job `160400803797` also completed successfully.
+- The documentation branch's PR CI for the preceding record update (`943062dde2fea2056514acee8b5da9f9673a18a8`) passed as run `51872799538`.
+
+Assessment: **caller-lifetime correction validated on the exact implementation head**. The Host remains alive while the returned App uses its Slots and process-plugin transports, and cleanup is attached to the App's caller-owned lifetime. This closes the identified lifecycle integration gap for the exercised run/resume/worker call paths; it does not claim process-plugin crash recovery or dynamic dependency loading. PR #126 remains Draft/Open and unmerged; no main-branch change was made.
+
+
+## Runtime cleanup on fatal exits — follow-up finding (2026-12-26)
+
+A further caller-path inspection found that the returned buildApp cleanup function was correctly deferred on normal returns, but the command handlers call the process-level fatal helper on several post-construction errors. fatal calls os.Exit(1), which bypasses all deferred functions in the process. Consequently, failures after buildApp could skip Plugin Host teardown, LinUCB persistence, and the App-owned SQLite close even though a defer closeFn() / defer closeApp() was present.
+
+The integration branch now invokes the relevant cleanup function synchronously immediately before each post-buildApp fatal exit in cmdRun, cmdResume, and cmdWorker. Pre-construction validation failures remain unchanged because no App-owned resources exist yet. Normal-return cleanup remains deferred.
+
+Implementation commits: initial error-path correction 0bbb2c312ba04a709d9117f94799d61d7088549c; consolidated Worker cleanup e35cfdd3bf4ee570f6a0448a14de3c3144c7e03f; formatting-only corrections db84dd61b4ff6df93242ce74dfb3a1199a5dea79 and bcf6c3550da9ea6614f105827c48704c425b9234. The first exact-head CI exposed a gofmt-only failure in cmd/loom/main.go; the formatting was corrected without behavioral changes. The Worker cleanup closes its submission listener, cancels its signal context, closes the queue-store connection, and then runs App/Plugin Host cleanup before fatal exits; normal return uses the same cleanup closure. Exact-head Standard CI and Host Runtime validation for bcf6c3550da9ea6614f105827c48704c425b9234 subsequently passed; see the exact-head validation section below. This is a narrow error-path lifecycle correction; it does not change the Host's single-use semantics or add a new lifecycle abstraction.
+
+
+## Runtime cleanup on fatal exits — exact-head validation (2026-12-26)
+
+The narrow fatal-exit cleanup correction on PR #126 is validated at exact code head `bcf6c3550da9ea6614f105827c48704c425b9234`:
+
+- Push Standard CI run `51884715261` — passed.
+- Push Host Runtime run `51884715211` — passed.
+- PR Standard CI run `51884719455` — passed.
+- PR Host Runtime run `51884719435` — passed.
+- The documentation update on #112 at `fb470c278619f05f18d67cb74a649c31658b16c6` passed Documentation CI `51884729075` and PR CI `51884735867`.
+
+A follow-up source inspection of `cmdWorker` confirms that the queue store is opened immediately before `buildApp`, and the shared cleanup closure is installed immediately after `buildApp` returns. Every explicit fatal path after that closure is created invokes it synchronously; normal return uses the defer. There is no intervening Worker-specific fatal branch between queue-store open and closure creation. If `buildApp` itself exits fatally before returning, the process exits and the OS closes process-owned file descriptors; Host Boot failure performs its own rollback. After successful Host Boot, `buildApp` has no further fatal exit before returning the App and cleanup function.
+
+Assessment: **fatal-exit cleanup correction validated** for the exercised run/resume/worker call paths. The Worker listener, signal context, queue-store handle, Plugin Host, LinUCB persistence, and App SQLite handle are covered by the shared cleanup path after App construction. This does not claim graceful cleanup on uncatchable termination (for example SIGKILL), nor exactly-once external side-effect handling. No additional code change was warranted by the Worker boundary inspection. PR #126 and #112 remain Draft/Open and unmerged; main is unchanged.
+
+
+## Plugin Host registration lifecycle follow-up (2026-12-26)
+
+A further source review found that `Host.Register` appended plugins unconditionally, even after `Boot` had completed or `Shutdown` had begun. Such a plugin would never receive `Setup` and would not be included in the Host's started-plugin cleanup set, despite appearing to have been registered successfully.
+
+The narrow correction on PR #126 now rejects late registration with a fail-fast panic, preserving the existing no-error-return registration API while making its documented precondition enforceable. Regression tests cover registration after successful Boot and after Shutdown. The guard is synchronized by the Host mutex, so it is ordered against concurrent Boot/Shutdown transitions.
+
+The current application assembly registers MCP, process plugins, and optional SelfHeal before calling Boot; this change does not alter that path. `Manifest.Requires` remains informational and caller registration order remains the contract. Dependency validation/topological sorting is deferred until a concrete dynamic plugin loader or dependency-order requirement exists.
+
+Process plugin review: `pluginproc.Pack.Setup` closes its transport on setup/manifest/registration failure; Host then invokes Teardown for the failing plugin as part of rollback. Teardown's RPC against the already-closed transport returns immediately and the transport close path is best-effort/idempotent in practice. No additional process-plugin code change is justified by the current contract; a dedicated explicit Pack teardown-after-partial-setup test remains a useful adjacent test candidate, not a demonstrated runtime defect.
+
+Code change commits: `b4debcbe047a51f250d5f4b5e35bc4629e27b989` (Host guard), `318e3a5654cdd91c710ffcbbfd0585bbabaaf20c` (regression tests). Exact-head validation is complete for code head `318e3a5654cdd91c710ffcbbfd0585bbabaaf20c`:
+
+- Push Standard CI `51887164422` — passed.
+- Push Host Runtime `51887164398` — passed.
+- PR Standard CI `51887166604` — passed.
+- PR Host Runtime `51887166576` — passed.
+- Documentation CI for this record `51887179566` — passed; PR documentation CI `51887184327` — passed.
+
+Assessment: **late-registration guard validated**. Host registration is now restricted to the pre-Boot assembly phase, with regression coverage for both post-Boot and post-Shutdown calls. This does not add runtime plugin hot-loading or dependency sorting. PR #126 and #112 remain Draft/Open and unmerged; main is unchanged.

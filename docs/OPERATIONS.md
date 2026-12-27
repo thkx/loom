@@ -158,3 +158,16 @@ go build ./cmd/loom ./cmd/plugin-demo
 - 没有内建 TLS、远程控制 API 认证或反向代理部署方案。
 - 没有服务管理器集成、自动迁移回滚或完整的在线备份命令。
 - 续跑时的完整启动配置尚未持久化，需要操作者重新提供一致参数。
+
+
+## Workspace purge（离线破坏性操作）
+
+`loom memory purge-workspace` 默认只预览；永久删除需要显式传入 `-apply`。执行前必须：
+
+1. 先停止所有使用同一 SQLite 数据库的 Loom Worker 和其他 Loom 进程。
+2. 先运行 dry-run，核对目标 Workspace 的规范化路径、Workspace ID、可归属数据数量，以及不会删除的 orphan/unknown-owner 数据。
+3. 确认独立备份和外部导出文件的保留策略后，再执行 `-apply`。
+
+SQLite 写事务只保证这次删除的数据库原子性；它不会停止正在运行的 Agent/工具调用，也不会阻止其他进程在 purge 提交后重新写入。若 Worker 仍在运行，正在执行的外部副作用可能继续发生，或任务/事件在清理后重新出现。因此不要把 Workspace purge 当作在线停机或执行取消机制。
+
+Purge 只删除当前数据库中可归属到该 Workspace 的记录和 Artifact 数据。它不会删除外部 exports、Online Backup、复制的数据库/WAL 文件、文件系统快照或云端副本；恢复旧快照也可能重新引入已删除内容。逻辑删除不等于安全擦除。
