@@ -252,3 +252,27 @@ func TestFailingArtifactV4SpoolFSUsesPrivateDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSpoolArtifactV4ArchiveReportsCreateFailure(t *testing.T) {
+	createErr := errors.New("injected create failure")
+	fs := &failingArtifactV4SpoolFS{dir: t.TempDir(), createErr: createErr}
+	if _, err := spoolArtifactV4ArchiveWithFS(context.Background(), bytes.NewReader([]byte("archive")), 1024, fs); !errors.Is(err, createErr) {
+		t.Fatalf("error = %v, want create failure", err)
+	}
+}
+
+func TestArtifactV4SpoolCloseReportsCloseFailureAndStillRemovesFile(t *testing.T) {
+	fs := &failingArtifactV4SpoolFS{dir: t.TempDir()}
+	spool, err := spoolArtifactV4SpoolForTest(fs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeErr := errors.New("injected close failure")
+	fs.file.closeErr = closeErr
+	if err := spool.Close(); !errors.Is(err, closeErr) {
+		t.Fatalf("close error = %v, want close failure", err)
+	}
+	if _, err := os.Stat(fs.path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("spool file remains after close failure and successful removal: %v", err)
+	}
+}
