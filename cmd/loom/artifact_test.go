@@ -28,8 +28,12 @@ func TestArtifactCLIRequiresExplicitMemoryOptInAndSupportsRevocation(t *testing.
 	if err != nil {
 		t.Fatalf("resolve workspace: %v", err)
 	}
-	if workspacePath != root {
-		t.Fatalf("workspace path = %q, want %q", workspacePath, root)
+	expectedRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatalf("resolve expected workspace root: %v", err)
+	}
+	if workspacePath != expectedRoot {
+		t.Fatalf("workspace path = %q, want canonical root %q", workspacePath, expectedRoot)
 	}
 	store, err := sqlite.Open(dbPath)
 	if err != nil {
