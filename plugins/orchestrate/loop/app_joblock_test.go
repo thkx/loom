@@ -90,6 +90,7 @@ type jobTaskErrorStore struct{ err error }
 
 func (s jobTaskErrorStore) JobStart(string, string, string, string) error     { return nil }
 func (s jobTaskErrorStore) JobEnd(string, string, float64, any, string) error { return nil }
+func (s jobTaskErrorStore) JobExecutionMode(string) (string, error)           { return "live", nil }
 func (s jobTaskErrorStore) JobTask(string) (string, error)                    { return "", s.err }
 func (s jobTaskErrorStore) JobWorkspace(string) (string, string, error)       { return "", "", nil }
 func (s jobTaskErrorStore) LoadSteps(string) (map[string]dag.StepRow, error) {

@@ -4,17 +4,18 @@
 发布与跨平台构建说明见 [docs/RELEASING.md](docs/RELEASING.md)。
 CLI 的 `-env` 可以放在子命令前或后；`loom resume -ctl :8787 <job_id>` 可在续跑期间继续处理审批。控制 API 仅允许 loopback 监听。没有开启 `-ctl` 时，需要确认的写入/执行操作会立即拒绝，不会无期限等待不可达的审批端点。
 
-自动化验收由 `go test -race ./...` 覆盖；`plugins/orchestrate/loop/app_acceptance_test.go` 验证 OpenAI 兼容 HTTP Provider、真实工作区 `read_file` 工具、Planner → DAG Executor 持久化，以及从 SQLite 恢复未完成步骤。测试不依赖付费 API Key；真实线上模型验收仍需在配置实际凭据的环境中完成。
+自动化验收由 `go test -race ./...` 覆盖；`plugins/orchestrate/loop/app_acceptance_test.go` 验证 OpenAI 兼容 HTTP Provider、真实工作区 `read_file` 工具、Planner → DAG Executor 持久化，以及从 SQLite 恢复未完成步骤。测试不依赖付费 API Key。另已在独立临时 Git workspace 中用本地真实 Provider 配置完成一次真实模型验收；该验收不上传本项目源文件，详见 [docs/CURRENT_STATUS_AUDIT.md](docs/CURRENT_STATUS_AUDIT.md)。
+
+2026-12-27 已在独立临时 Git workspace 中完成一次真实 Provider 验收：Parent/Child 委派、`read_file`、Artifact 采集、SQLite Job/Session Event/Trace 持久化和中断后 Resume 均实际运行。分类器调用会记录为带 `purpose=intent_classification` 的审计事件，但不会污染对话回放；delegation review 的 acceptance criterion 必须逐字匹配持久化任务声明。完整验收记录见 [docs/CURRENT_STATUS_AUDIT.md](docs/CURRENT_STATUS_AUDIT.md) 和 [docs/SESSION_LOG.md](docs/SESSION_LOG.md)。需要人工审批的写入操作及真实外部副作用强杀/恢复仍未宣称完成。
 
 一个"万物皆插件"的 Agent Harness 微内核骨架（personal profile 可运行版本，含 M3 编排能力）。
 
 设计文档见 [docs/Loom_架构重设计.md](docs/Loom_架构重设计.md)。
-启动 `loom worker` 后可打开本机 Workspace UI（启动日志会打印地址）：首页 `/` 提交目标，`/ui/jobs` 查看任务历史，`/ui/execution?job=<job_id>` 查看执行详情，`/ui/settings` 配置 OpenAI-compatible Provider、Base URL、API Key 和 Model ID。首次未配置 API Key 时，首页会引导设置并阻止浏览器提交；保存后会热更新运行中的 Router。密钥保存在 OS 用户配置目录的本地文件中（Unix-like 权限为 0700/0600），当前为明文存储；环境变量覆盖时设置页只读。首页不要求预选 Agent 或 Workflow；目标会先持久化排队，由 Worker 执行。该 UI 目前仅监听 loopback，不是远程 Web 服务。动态编排设计基线见 [docs/DYNAMIC_ORCHESTRATION.md](docs/DYNAMIC_ORCHESTRATION.md)：当前以顶层 Agent 作为编排者，复用工具调用、持久化委派 DAG 和 Session Event Log；D1 只读执行视图已实现：按 parent Job 聚合 Session Event Log、委派 DAG、child Job 与报告，并显式暴露未知工具副作用；D2 已增加受现有控制 API 认证保护的 `GET /execution?job=<job_id>` JSON 查询端点。D3 增加受同一认证保护的只读 HTML 页面 `/ui/execution?job=<job_id>`，展示多 Agent 活动时间线、完整性问题、未决工具副作用，以及可用时的总量和 Agent 级 Token/缓存统计；运行中的任务每 15 秒刷新，终态任务停止自动刷新。
+启动 `loom worker` 后可打开本机 Workspace UI（启动日志会打印地址）：首页 `/` 提交目标，`/ui/jobs` 查看任务历史，`/ui/execution?job=<job_id>` 查看执行详情，`/ui/settings` 配置 OpenAI-compatible Provider、Base URL、API Key 和 Model ID。首次未配置 API Key 时，首页会引导设置并阻止浏览器提交；保存后会热更新运行中的 Router。密钥保存在 OS 用户配置目录的本地文件中（Unix-like 权限为 0700/0600），当前为明文存储；环境变量覆盖时设置页只读。首页不要求预选 Agent 或 Workflow；目标会先持久化排队，由 Worker 执行。该 UI 目前仅监听 loopback，不是远程 Web 服务。动态编排设计基线见 [docs/DYNAMIC_ORCHESTRATION.md](docs/DYNAMIC_ORCHESTRATION.md)：当前以顶层 Agent 作为编排者，复用工具调用、持久化委派 DAG 和 Session Event Log；D1 只读执行视图已实现：按 parent Job 聚合 Session Event Log、委派 DAG、child Job 与报告，并显式暴露未知工具副作用；D2 已增加受现有控制 API 认证保护的 `GET /execution?job=<job_id>` JSON 查询端点。D3 增加受同一认证保护的只读 HTML 页面 `/ui/execution?job=<job_id>`，展示多 Agent 活动时间线、完整性问题、未决工具副作用，以及可用时的总量和 Agent 级 Token/缓存统计；统计包含分类器等实际模型调用，未知价格与明确零价格分开记录，不把未知成本显示为零；运行中的任务每 15 秒刷新，终态任务停止自动刷新。
 长期记忆采用 RAW-RAG 方向，设计与实现状态见 [docs/MEMORY_RAW_RAG.md](docs/MEMORY_RAW_RAG.md)。当前已实现 workspace-scoped FTS5 原始事件检索，并向 coder/researcher 提供 `memory_search`；结果带来源 ID、相邻事件上下文、去重、字符预算和检索 trace。离线检索质量评测、token-aware 预算、敏感数据治理与 artifact 归档仍在推进；暂不引入 Embedding。
 各扩展点（Slot/接口）的接口定义者/实现者/消费者分离现状，以及哪些是动态插件化、
 哪些只是构造期手工装配，见 [docs/SEAMS.md](docs/SEAMS.md)——如实记录差距，不只是理想状态。
-剩余工作的执行计划（分阶段、带验收标准）见 [PLAN.md](PLAN.md)；完成/未完成项的清单见
-[TODO.md](TODO.md)。
+当前文档入口和“哪些内容仍然有效”的判定规则见 [docs/DOCUMENT_STATUS.md](docs/DOCUMENT_STATUS.md)。剩余工作的执行计划（分阶段、带验收标准）见 [PLAN.md](PLAN.md)；当前开放项见 [TODO.md](TODO.md)。
 
 team profile（多用户/多进程部署）的设计方案见 [docs/TEAM_PROFILE.md](docs/TEAM_PROFILE.md)。
 落地顺序前三步已完成：`kernel/coord`（`Locker` 接口 + `InProcessLock`，防止两个进程同时

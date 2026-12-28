@@ -360,3 +360,104 @@ func TestLLMVerifierPersistsUsageForEveryAttempt(t *testing.T) {
 		t.Fatalf("final verifier usage = %+v, want %+v", final.Response.Usage, want)
 	}
 }
+
+func TestLoopRunDoesNotVerifyGeneratorResponseAfterCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	gen := newGeneratorAgent([]string{"late response"})
+	original := gen.Call
+	gen.Call = func(callCtx context.Context, req api.Request) (*api.Response, error) {
+		resp, err := original(callCtx, req)
+		cancel()
+		return resp, err
+	}
+	verifier := &scriptedVerifier{verdicts: []Verdict{{Approved: true, Score: 100}}}
+	loop := &Loop{Params: Params{MaxRounds: 2, PassScore: 80}, Generator: gen, Verifier: verifier}
+
+	out, rounds, err := loop.Run(ctx, "task")
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run() error = %v, want context.Canceled", err)
+	}
+	if out != "" || len(rounds) != 0 || verifier.calls != 0 {
+		t.Fatalf("canceled generation was accepted: out=%q rounds=%d verifier_calls=%d", out, len(rounds), verifier.calls)
+	}
+}
+
+type cancelReturningVerifier struct {
+	cancel context.CancelFunc
+	calls  int
+}
+
+func (v *cancelReturningVerifier) Verify(context.Context, string, string) (Verdict, error) {
+	v.calls++
+	v.cancel()
+	return Verdict{Approved: true, Score: 100}, nil
+}
+
+func TestLoopRunRejectsVerdictReturnedAfterCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	verifier := &cancelReturningVerifier{cancel: cancel}
+	loop := &Loop{Params: Params{MaxRounds: 2, PassScore: 80}, Generator: newGeneratorAgent([]string{"draft"}),
+		Verifier: verifier}
+
+	out, rounds, err := loop.Run(ctx, "task")
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run() error = %v, want context.Canceled", err)
+	}
+	if out != "" || len(rounds) != 0 || verifier.calls != 1 {
+		t.Fatalf("canceled verdict was accepted: out=%q rounds=%d verifier_calls=%d", out, len(rounds), verifier.calls)
+	}
+}
+
+func TestLLMVerifierDoesNotRetryLateResponseAfterCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	calls := 0
+	caller := func(context.Context, api.Request) (*api.Response, error) {
+		calls++
+		cancel()
+		return &api.Response{Content: "not json"}, nil
+	}
+	verifier := LLMVerifier{Caller: caller, Criteria: "check it"}
+	if _, err := verifier.Verify(ctx, "task", "output"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Verify() error = %v, want context.Canceled", err)
+	}
+	if calls != 1 {
+		t.Fatalf("provider calls = %d, want 1; canceled verifier must not issue JSON-repair retry", calls)
+	}
+}
+
+func TestLoopRunPropagatesVerifierDeadlineExceeded(t *testing.T) {
+	verifier := &scriptedVerifier{
+		verdicts: []Verdict{{Approved: false, Score: 10}},
+		errs:     []error{context.DeadlineExceeded},
+	}
+	loop := &Loop{Params: Params{MaxRounds: 3, PassScore: 80}, Generator: newGeneratorAgent([]string{"draft 1", "draft 2"}),
+		Verifier: verifier}
+
+	_, rounds, err := loop.Run(context.Background(), "task")
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Run() error = %v, want context.DeadlineExceeded", err)
+	}
+	if len(rounds) != 0 || verifier.calls != 1 {
+		t.Fatalf("deadline failure was treated as a review verdict: rounds=%d verifier_calls=%d", len(rounds), verifier.calls)
+	}
+}
+
+func TestLoopRunPropagatesGeneratorDeadlineExceeded(t *testing.T) {
+	gen := newGeneratorAgent([]string{"unused"})
+	gen.Call = func(context.Context, api.Request) (*api.Response, error) {
+		return nil, context.DeadlineExceeded
+	}
+	verifier := &scriptedVerifier{verdicts: []Verdict{{Approved: true, Score: 100}}}
+	loop := &Loop{Params: Params{MaxRounds: 2, PassScore: 80}, Generator: gen, Verifier: verifier}
+
+	_, rounds, err := loop.Run(context.Background(), "task")
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Run() error = %v, want context.DeadlineExceeded", err)
+	}
+	if len(rounds) != 0 || verifier.calls != 0 {
+		t.Fatalf("generator deadline failure advanced the loop: rounds=%d verifier_calls=%d", len(rounds), verifier.calls)
+	}
+}

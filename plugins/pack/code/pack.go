@@ -1,16 +1,17 @@
-// Package code 迁移 agentflow internal/packs/code 的核心能力：读文件、写文件、跑命令。
-// 对应文档第 11 节的教训（"分析项目却被跑起来"）：read_file 和 write_file/run_command
-// 分开声明权限等级，不能因为同属一个包就一起放行——owner policy 对不同工具给不同判定。
+// Package code provides workspace-bound file and command tools.
+// read_file and write_file/run_command declare separate permission levels so
+// owner policy can make independent decisions for reads, writes, and execution.
 //
-// 骨架版本的简化：没有按"工作区"（workspace）动态绑定执行器，而是在 Setup 时就固定一个
-// Executor.Root；多任务并发时都共享同一个根目录。
-// 后续要支持"每个任务独立 git 分支/工作目录"时，再把 Executor 换成按 job 动态创建的实例。
+// Tools builds fresh instances for a Job. The caller supplies that Job's
+// execution root and executor; delegated Child Jobs therefore receive their
+// own scoped Code tools instead of sharing the process-wide setup root.
 package code
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -34,9 +35,14 @@ func (Pack) Manifest() api.Manifest {
 		Requires: []string{"executor"}}
 }
 
+// Tools builds fresh tool instances bound to this Pack's Root and Exec.
+// Call it for each Job instead of sharing tools registered by Setup globally.
+func (p *Pack) Tools() []*api.Tool {
+	return []*api.Tool{p.readFileTool(), p.writeFileTool(), p.runCommandTool()}
+}
+
 func (p *Pack) Setup(ctx api.Context) error {
-	tools := []*api.Tool{p.readFileTool(), p.writeFileTool(), p.runCommandTool()}
-	for _, t := range tools {
+	for _, t := range p.Tools() {
 		if err := ctx.Provide(api.SlotTool, t.Name, t); err != nil {
 			return err
 		}
@@ -72,17 +78,27 @@ func (p *Pack) readFileTool() *api.Tool {
 			if err := json.Unmarshal(args, &a); err != nil {
 				return "", err
 			}
-			full, err := p.resolve(a.Path)
+			rel, err := pathguard.CleanRelative(a.Path)
 			if err != nil {
 				return "", err
 			}
-			b, err := os.ReadFile(full)
+			root, err := pathguard.OpenVerifiedRoot(p.Root)
+			if err != nil {
+				return "", fmt.Errorf("open verified workspace root: %w", err)
+			}
+			defer root.Close()
+			file, err := root.Open(rel)
 			if err != nil {
 				return "", err
 			}
+			defer file.Close()
 			const maxRead = 100 * 1024
+			b, err := io.ReadAll(io.LimitReader(file, maxRead+1))
+			if err != nil {
+				return "", err
+			}
 			if len(b) > maxRead {
-				return string(b[:maxRead]) + fmt.Sprintf("\n…（文件被截断，完整长度 %d 字节）", len(b)), nil
+				return string(b[:maxRead]) + "\n…（文件内容超过 100 KiB，已截断）", nil
 			}
 			return string(b), nil
 		},
@@ -102,14 +118,33 @@ func (p *Pack) writeFileTool() *api.Tool {
 			if err := json.Unmarshal(args, &a); err != nil {
 				return "", err
 			}
-			full, err := p.resolve(a.Path)
+			rel, err := pathguard.CleanRelative(a.Path)
 			if err != nil {
 				return "", err
 			}
-			if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			if rel == "." {
+				return "", fmt.Errorf("不能将工作目录根路径作为文件写入目标")
+			}
+			root, err := pathguard.OpenVerifiedRoot(p.Root)
+			if err != nil {
+				return "", fmt.Errorf("open verified workspace root: %w", err)
+			}
+			defer root.Close()
+			parent := filepath.Dir(rel)
+			if parent != "." {
+				if err := root.MkdirAll(parent, 0o755); err != nil {
+					return "", err
+				}
+			}
+			file, err := root.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+			if err != nil {
 				return "", err
 			}
-			if err := os.WriteFile(full, []byte(a.Content), 0o644); err != nil {
+			if _, err := io.WriteString(file, a.Content); err != nil {
+				file.Close()
+				return "", err
+			}
+			if err := file.Close(); err != nil {
 				return "", err
 			}
 			return fmt.Sprintf("已写入 %s（%d 字节）", a.Path, len(a.Content)), nil
@@ -147,8 +182,4 @@ func (p *Pack) runCommandTool() *api.Tool {
 			return result, nil
 		},
 	}
-}
-
-func (p *Pack) resolve(relPath string) (string, error) {
-	return pathguard.Resolve(p.Root, relPath)
 }

@@ -734,3 +734,106 @@ func TestListRecoverableJobsPageUsesStableFIFOScanBoundary(t *testing.T) {
 		t.Fatalf("next scan did not restart from oldest candidate: %+v", page)
 	}
 }
+
+func TestArchivedJobsAreExcludedFromWorkerQueueAndRecovery(t *testing.T) {
+	store, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	if err := store.ReserveJob("archive-queued", "historical queued job", "workspace-a", "/workspace-a"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.Exec("UPDATE jobs SET execution_mode='archive' WHERE id='archive-queued'"); err != nil {
+		t.Fatal(err)
+	}
+	queued, err := store.ListQueuedJobsForWorkspace("workspace-a", 10)
+	if err != nil || len(queued) != 0 {
+		t.Fatalf("archive job appeared in queued scan: jobs=%+v err=%v", queued, err)
+	}
+	queuedPage, _, err := store.ListQueuedJobsForWorkspaceAfter("workspace-a", QueuedJobCursor{}, 10)
+	if err != nil || len(queuedPage) != 0 {
+		t.Fatalf("archive job appeared in paged queue scan: jobs=%+v err=%v", queuedPage, err)
+	}
+	if claimed, err := store.ClaimQueuedJobForWorkspace("archive-queued", "workspace-a"); err != nil || claimed {
+		t.Fatalf("archive job was claimable: claimed=%v err=%v", claimed, err)
+	}
+	if _, err := store.DB.Exec("UPDATE jobs SET status='claimed' WHERE id='archive-queued'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.StartClaimedJob("archive-queued"); err == nil {
+		t.Fatal("archive job unexpectedly started")
+	}
+	if finalized, err := store.FailRunningJob("archive-queued", "worker failure"); err != nil || finalized {
+		t.Fatalf("worker failure finalizer mutated archive: finalized=%v err=%v", finalized, err)
+	}
+	if finalized, err := store.CancelRunningJob("archive-queued", "worker cancellation"); err != nil || finalized {
+		t.Fatalf("worker cancellation finalizer mutated archive: finalized=%v err=%v", finalized, err)
+	}
+
+	if _, err := store.DB.Exec("UPDATE jobs SET status='running' WHERE id='archive-queued'"); err != nil {
+		t.Fatal(err)
+	}
+	legacyRecoverable, err := store.ListRecoverableJobsForWorkspace("workspace-a", 10)
+	if err != nil || len(legacyRecoverable) != 0 {
+		t.Fatalf("archive job appeared in unpaged recovery scan: jobs=%+v err=%v", legacyRecoverable, err)
+	}
+	recoverable, err := store.ListRecoverableJobsForWorkspaceAfter("workspace-a", "", 10)
+	if err != nil || len(recoverable) != 0 {
+		t.Fatalf("archive job appeared in legacy recovery scan: jobs=%+v err=%v", recoverable, err)
+	}
+	recoverablePage, _, err := store.ListRecoverableJobsForWorkspacePage("workspace-a", RecoverableJobCursor{}, 10)
+	if err != nil || len(recoverablePage) != 0 {
+		t.Fatalf("archive job appeared in paged recovery scan: jobs=%+v err=%v", recoverablePage, err)
+	}
+}
+
+// TestWorkerFinalizerRollsBackJobWhenStepResetFails verifies that a failed
+// Step reset cannot leave a terminal Job with an interrupted Step still running.
+func TestWorkerFinalizerRollsBackJobWhenStepResetFails(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		finalize func(*Store, string, string) (bool, error)
+	}{
+		{name: "failure", finalize: (*Store).FailRunningJob},
+		{name: "cancellation", finalize: (*Store).CancelRunningJob},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, err := Open(":memory:")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer store.Close()
+
+			jobID := "worker-finalizer-rollback-" + tc.name
+			if err := store.JobStart(jobID, "task", "", ""); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.SaveStep(jobID, "interrupted", "coder", "work", "running", "", "", nil); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.DB.Exec(`CREATE TRIGGER reject_worker_finalizer_step_reset
+				BEFORE UPDATE OF status ON steps
+				WHEN NEW.status = 'pending'
+				BEGIN SELECT RAISE(ABORT, 'injected worker Step reset failure'); END`); err != nil {
+				t.Fatal(err)
+			}
+
+			updated, err := tc.finalize(store, jobID, "injected finalizer failure")
+			if err == nil || updated {
+				t.Fatalf("finalizer result = updated %t, err %v; want rollback error", updated, err)
+			}
+			var jobStatus, stepStatus string
+			if err := store.DB.QueryRow("SELECT status FROM jobs WHERE id=?", jobID).Scan(&jobStatus); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.DB.QueryRow("SELECT status FROM steps WHERE job=? AND id='interrupted'", jobID).Scan(&stepStatus); err != nil {
+				t.Fatal(err)
+			}
+			if jobStatus != "running" || stepStatus != "running" {
+				t.Fatalf("failed finalizer left partial state: Job=%q Step=%q; want running/running", jobStatus, stepStatus)
+			}
+		})
+	}
+}

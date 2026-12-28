@@ -1,0 +1,210 @@
+name: P5-I real provider acceptance
+
+on:
+  # Real provider calls are intentionally manual-only. A workflow edit or
+  # ordinary push must never spend a user's API quota.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: p5-i-real-provider-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  real-provider:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out the integration candidate
+        uses: actions/checkout@v4
+        with:
+          ref: integration/runtime-artifact-v1-stack
+          persist-credentials: false
+
+      - name: Install and verify Bubblewrap
+        shell: bash
+        run: |
+          set -euo pipefail
+          for source in /etc/apt/sources.list.d/*; do
+            if [ -f "$source" ] && grep -q "packages.microsoft.com" "$source"; then
+              sudo mv "$source" "${source}.disabled"
+            fi
+          done
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          bwrap --version
+          bwrap --ro-bind / / --dev /dev --proc /proc --unshare-user --uid 0 --gid 0 true
+
+      - name: Set up Go and prepare isolated workspace
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Download Go dependencies
+        run: |
+          set -euo pipefail
+          go mod download
+          mkdir -m 700 -p .tmp
+          umask 077
+          # The application creates the default 10M-token account when absent.
+          # Pre-create a dedicated low-limit account so this acceptance cannot
+          # inherit the developer default and consume a large real-provider quota.
+          cat > .tmp/init-budget.go <<'GO'
+          package main
+
+          import (
+            "context"
+            "os"
+
+            "github.com/thkx/loom/plugins/store/sqlite"
+          )
+
+          func main() {
+            store, err := sqlite.Open(os.Args[1])
+            if err != nil { panic(err) }
+            if err := store.EnsureTokenBudget(context.Background(), "provider:default", 20000); err != nil { panic(err) }
+            if err := store.Close(); err != nil { panic(err) }
+          }
+          GO
+          go run .tmp/init-budget.go .tmp/p5-i-acceptance.db
+          rm .tmp/init-budget.go
+
+      - name: Verify CTAI model availability without exposing credentials
+        env:
+          P5_I_API_KEY: ${{ secrets.P5_I_API_KEY }}
+          LOOM_API_BASE: https://ai.ctaigw.cn/v1
+          LOOM_MODEL: glm-5.3
+        run: |
+          python3 - <<'PY'
+          import json, os, sys, urllib.request
+          key = os.environ.get("P5_I_API_KEY", "").strip()
+          if not key:
+              print("P5_I_API_KEY is not configured.")
+              sys.exit(1)
+          request = urllib.request.Request(
+              os.environ["LOOM_API_BASE"].rstrip("/") + "/models",
+              headers={"Authorization": "Bearer " + key, "Accept": "application/json"},
+          )
+          try:
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  payload = json.load(response)
+          except Exception as exc:
+              print("CTAI model-list request failed:", type(exc).__name__)
+              sys.exit(1)
+          ids = {item.get("id") for item in payload.get("data", []) if isinstance(item, dict)}
+          model = os.environ["LOOM_MODEL"]
+          if model not in ids:
+              print("Configured model ID is not present in the provider's model list.")
+              print("Available model IDs:", ", ".join(sorted(x for x in ids if isinstance(x, str))))
+              sys.exit(1)
+          print("Provider authentication and configured model ID verified.")
+          PY
+
+      - name: Build Loom
+        run: |
+          set -euo pipefail
+          mkdir -p .tmp
+          go build -o .tmp/loom ./cmd/loom
+
+      - name: Run a bounded real-provider coding/tool acceptance
+        env:
+          LOOM_API_BASE: https://ai.ctaigw.cn/v1
+          LOOM_API_KEY: ${{ secrets.P5_I_API_KEY }}
+          LOOM_MODEL: glm-5.3
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > .tmp/approval-broker.py <<'PY'
+          import json, time, urllib.request, urllib.error
+
+          BASE = "http://127.0.0.1:8787"
+          ALLOWED_PATHS = {
+              "internal/p5acceptance/normalize.go",
+              "internal/p5acceptance/normalize_test.go",
+          }
+          deadline = time.monotonic() + 11 * 60
+          approved = 0
+          while time.monotonic() < deadline:
+              try:
+                  with urllib.request.urlopen(BASE + "/pending", timeout=3) as response:
+                      pending = json.load(response)
+              except Exception:
+                  time.sleep(0.25)
+                  continue
+              for item in pending:
+                  allow = False
+                  try:
+                      args = json.loads(item.get("args") or "{}")
+                      tool = item.get("tool")
+                      if tool == "write_file":
+                          allow = (
+                              args.get("path") in ALLOWED_PATHS
+                              and isinstance(args.get("content"), str)
+                              and len(args["content"]) <= 16000
+                              and approved < 4
+                          )
+                      elif tool == "run_command":
+                          allow = (
+                              args.get("cmd") == "go"
+                              and args.get("args") == ["test", "./internal/p5acceptance"]
+                              and args.get("dir", "") in ("", ".")
+                              and approved < 6
+                          )
+                  except Exception:
+                      allow = False
+                  body = json.dumps({
+                      "id": item.get("id", ""),
+                      "approve": bool(allow),
+                      "note": "P5-I restricted CI allowlist" if allow else "Rejected by P5-I restricted CI allowlist",
+                  }).encode()
+                  request = urllib.request.Request(
+                      BASE + "/approve", data=body,
+                      headers={"Content-Type": "application/json"}, method="POST",
+                  )
+                  try:
+                      with urllib.request.urlopen(request, timeout=3):
+                          pass
+                      if allow:
+                          approved += 1
+                  except Exception:
+                      pass
+              time.sleep(0.25)
+          PY
+          python3 .tmp/approval-broker.py > .tmp/approval-broker.log 2>&1 &
+          broker_pid=$!
+          cleanup() {
+            kill "$broker_pid" 2>/dev/null || true
+            wait "$broker_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          set +e
+          timeout --signal=TERM 10m ./.tmp/loom run \
+            -agent coder \
+            -db .tmp/p5-i-acceptance.db \
+            -workdir . \
+            -sandbox bwrap \
+            -ctl 127.0.0.1:8787 \
+            -task "In this repository, add a small Go package at internal/p5acceptance. Implement NormalizeName(string) string so it trims leading/trailing whitespace, collapses each run of whitespace to one ASCII space, and lowercases the result. Add table-driven tests covering empty input, mixed case, tabs/newlines, and repeated spaces. Read the repository's Go conventions first. Write only internal/p5acceptance/normalize.go and internal/p5acceptance/normalize_test.go. Run exactly: go test ./internal/p5acceptance. Do not modify any other file, do not use network access, and report the test result briefly."
+            > .tmp/loom.stdout 2> .tmp/loom.stderr
+          run_status=$?
+          set -e
+          if [ "$run_status" -ne 0 ]; then
+            echo "Real-provider Loom task failed; raw logs are intentionally withheld from the workflow output."
+            exit "$run_status"
+          fi
+
+          test -s internal/p5acceptance/normalize.go
+          test -s internal/p5acceptance/normalize_test.go
+          gofmt -w internal/p5acceptance/normalize.go internal/p5acceptance/normalize_test.go
+          go test ./internal/p5acceptance
+          echo "Real provider, Loom tool approval, workspace file writes, and Go test execution passed."
+
+      - name: Ensure no acceptance artifacts enter the repository
+        if: always()
+        run: |
+          rm -rf internal/p5acceptance .tmp

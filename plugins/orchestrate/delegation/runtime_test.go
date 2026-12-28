@@ -2,6 +2,7 @@ package delegation
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -198,6 +199,34 @@ func TestRuntimeSchedulesDynamicPlanWithinConcurrencyBudget(t *testing.T) {
 		if report.Status != ReportCompleted {
 			t.Fatalf("task %s status %s", report.TaskID, report.Status)
 		}
+	}
+}
+
+func TestRuntimeRejectsUnknownAgentBeforePersistenceOrLaunch(t *testing.T) {
+	store := newMemoryRuntimeStore()
+	children := &fakeChildren{runs: map[string]int{}}
+	runtime := Runtime{
+		Store: store, Children: children,
+		Policy: RuntimePolicy{MaxTasks: 1, MaxConcurrent: 1},
+		ValidateAgent: func(name string) error {
+			if name != "registered-worker" {
+				return fmt.Errorf("no registered Agent definition")
+			}
+			return nil
+		},
+		NewJobID: func() string { return "must-not-be-created" },
+	}
+	plan := Plan{Version: ContractVersion, Tasks: []Task{
+		{ID: "task", Agent: "unregistered-worker", Objective: "must fail closed"},
+	}}
+	if _, err := runtime.Execute(context.Background(), "parent", "call", plan); err == nil {
+		t.Fatal("delegation accepted an unregistered Agent")
+	}
+	if len(store.plans) != 0 {
+		t.Fatal("unknown Agent plan was persisted")
+	}
+	if len(children.runs) != 0 {
+		t.Fatal("unknown Agent launched child work")
 	}
 }
 
@@ -963,5 +992,80 @@ func TestRuntimeWaitsForInFlightChildAfterParentCancellation(t *testing.T) {
 	}
 	if records[1].Status != ExecutionPlanned || records[1].Report != nil {
 		t.Fatalf("next wave launched after cancellation: %+v", records[1])
+	}
+}
+
+func TestTaskValidateIdentityAfterJSONRoundTrip(t *testing.T) {
+	original := Task{
+		ID:                 "recon",
+		Agent:              "worker",
+		Objective:          "inspect repository",
+		AcceptanceCriteria: []string{"identify relevant modules"},
+		DependsOn:          []string{},
+		ContextRefs:        []string{},
+		BudgetUSD:          1.5,
+	}
+
+	encoded, err := json.Marshal(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var restored Task
+	if err := json.Unmarshal(encoded, &restored); err != nil {
+		t.Fatal(err)
+	}
+
+	// JSON omitempty turns empty slices into absent fields.
+	// After decoding, those fields are nil.
+	if restored.DependsOn != nil || restored.ContextRefs != nil {
+		t.Fatal("expected omitted empty slices to decode as nil")
+	}
+
+	plan := Plan{
+		Version: ContractVersion,
+		Tasks:   []Task{original},
+	}
+
+	if err := restored.ValidateIdentity(plan); err != nil {
+		t.Fatalf("JSON round-trip identity should pass: %v", err)
+	}
+}
+
+func TestTaskValidateIdentityRejectsChangedFields(t *testing.T) {
+	original := Task{
+		ID:                 "recon",
+		Agent:              "worker",
+		Objective:          "inspect repository",
+		AcceptanceCriteria: []string{"identify relevant modules"},
+		DependsOn:          []string{"setup"},
+		ContextRefs:        []string{"repo"},
+		BudgetUSD:          1.5,
+	}
+
+	plan := Plan{
+		Version: ContractVersion,
+		Tasks:   []Task{original},
+	}
+
+	changed := original
+	changed.Objective = "different objective"
+
+	if err := changed.ValidateIdentity(plan); err == nil {
+		t.Fatal("expected changed task objective to be rejected")
+	}
+
+	changed = original
+	changed.AcceptanceCriteria = []string{"different criteria"}
+
+	if err := changed.ValidateIdentity(plan); err == nil {
+		t.Fatal("expected changed acceptance criteria to be rejected")
+	}
+
+	changed = original
+	changed.BudgetUSD = 2.0
+
+	if err := changed.ValidateIdentity(plan); err == nil {
+		t.Fatal("expected changed budget to be rejected")
 	}
 }

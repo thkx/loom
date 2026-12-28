@@ -4,6 +4,7 @@ package executionview
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"sort"
@@ -22,20 +23,86 @@ type Job struct {
 	Agent     string     `json:"agent,omitempty"`
 	Status    string     `json:"status"`
 	Spent     float64    `json:"spent"`
+	CostKnown bool       `json:"cost_known"`
 	Error     string     `json:"error,omitempty"`
 	Report    string     `json:"-"` // Final parent result; rendered only by the authenticated local UI.
 	StartedAt time.Time  `json:"started_at"`
 	EndedAt   *time.Time `json:"ended_at,omitempty"`
 }
 
+// Review is one immutable Parent decision bound to a Child artifact digest.
+type Review struct {
+	ID                string    `json:"id"`
+	ParentJobID       string    `json:"parent_job_id"`
+	ToolCallID        string    `json:"tool_call_id"`
+	TaskID            string    `json:"task_id"`
+	ChildJobID        string    `json:"child_job_id"`
+	ArtifactRef       string    `json:"artifact_ref"`
+	ArtifactSHA256    string    `json:"artifact_sha256"`
+	VerificationID    string    `json:"verification_id,omitempty"`
+	ArtifactSetSHA256 string    `json:"artifact_set_sha256,omitempty"`
+	Criterion         string    `json:"criterion"`
+	Outcome           string    `json:"outcome"`
+	Evidence          string    `json:"evidence"`
+	CreatedAt         time.Time `json:"created_at"`
+}
+
+// VerificationArtifactRef is the minimal identity needed to validate a review's
+// membership in the immutable verification manifest. Paths are deliberately omitted.
+type VerificationArtifactRef struct {
+	Ref    string
+	SHA256 string
+}
+
+// Reconciliation is an operator-authored assessment kept separate from the
+// immutable executor result. It is intentionally excluded from public JSON views.
+type Reconciliation struct {
+	ID        string    `json:"-"`
+	Outcome   string    `json:"-"`
+	Actor     string    `json:"-"`
+	Evidence  string    `json:"-"`
+	CreatedAt time.Time `json:"-"`
+}
+
+// Verification is an immutable result produced by a Loom executor, not a
+// Child Agent claim or Parent-authored review. Raw command output is not exposed
+// through the read-only execution view; its digests remain auditable.
+type Verification struct {
+	ID                string                    `json:"id"`
+	ParentJobID       string                    `json:"parent_job_id"`
+	ToolCallID        string                    `json:"tool_call_id"`
+	TaskID            string                    `json:"task_id"`
+	ChildJobID        string                    `json:"child_job_id"`
+	ArtifactRef       string                    `json:"artifact_ref"`
+	ArtifactSHA256    string                    `json:"artifact_sha256"`
+	ArtifactSetSHA256 string                    `json:"artifact_set_sha256,omitempty"`
+	ArtifactCount     int                       `json:"artifact_count"`
+	ArtifactRefs      []VerificationArtifactRef `json:"-"`
+	Criterion         string                    `json:"criterion"`
+	Command           string                    `json:"command"`
+	Executor          string                    `json:"executor"`
+	Isolated          bool                      `json:"isolated"`
+	Status            string                    `json:"status"`
+	ExitCode          int                       `json:"exit_code"`
+	StdoutSHA256      string                    `json:"stdout_sha256"`
+	StderrSHA256      string                    `json:"stderr_sha256"`
+	StdoutTruncated   bool                      `json:"stdout_truncated"`
+	StderrTruncated   bool                      `json:"stderr_truncated"`
+	StartedAt         time.Time                 `json:"started_at"`
+	FinishedAt        time.Time                 `json:"finished_at"`
+	Reconciliations   []Reconciliation          `json:"-"`
+}
+
 // Invocation is one persisted delegate_tasks tool invocation.
 type Invocation struct {
-	ParentJobID string                 `json:"parent_job_id"`
-	ToolCallID  string                 `json:"tool_call_id"`
-	PlanVersion int                    `json:"plan_version"`
-	TaskCount   int                    `json:"task_count"`
-	CreatedAt   time.Time              `json:"created_at"`
-	Executions  []delegation.Execution `json:"executions"`
+	ParentJobID   string                 `json:"parent_job_id"`
+	ToolCallID    string                 `json:"tool_call_id"`
+	PlanVersion   int                    `json:"plan_version"`
+	TaskCount     int                    `json:"task_count"`
+	CreatedAt     time.Time              `json:"created_at"`
+	Executions    []delegation.Execution `json:"executions"`
+	Reviews       []Review               `json:"reviews,omitempty"`
+	Verifications []Verification         `json:"verifications,omitempty"`
 }
 
 // Store is the narrow read-only persistence boundary for this projection.
@@ -74,6 +141,8 @@ type Child struct {
 	Execution          delegation.Execution    `json:"execution"`
 	Job                *Job                    `json:"job,omitempty"`
 	Events             []Event                 `json:"events"`
+	Reviews            []Review                `json:"reviews,omitempty"`
+	Verifications      []Verification          `json:"verifications,omitempty"`
 	UnresolvedAttempts []UnresolvedToolAttempt `json:"unresolved_tool_attempts,omitempty"`
 }
 
@@ -85,12 +154,33 @@ type Delegation struct {
 	Children   []Child   `json:"children"`
 }
 
+// AcceptedArtifact is a durable publication record, not a claim that the
+// destination file still exists or retains these bytes at the time of viewing.
+type AcceptedArtifact struct {
+	ToolCallID  string    `json:"tool_call_id"`
+	TaskID      string    `json:"task_id"`
+	ChildJobID  string    `json:"child_job_id"`
+	ArtifactRef string    `json:"artifact_ref"`
+	SHA256      string    `json:"sha256"`
+	TargetName  string    `json:"target_name"`
+	Size        int64     `json:"size"`
+	Status      string    `json:"status"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+// AcceptedArtifactStore is an optional narrow read capability. It is kept
+// separate from Store so execution-view consumers need not implement it.
+type AcceptedArtifactStore interface {
+	ExecutionAcceptedArtifacts(ctx context.Context, parentJobID string) ([]AcceptedArtifact, error)
+}
+
 // View is rebuilt from existing durable records on every read.
 type View struct {
 	Parent             Job                     `json:"parent"`
 	Events             []Event                 `json:"events"`
 	UnresolvedAttempts []UnresolvedToolAttempt `json:"unresolved_tool_attempts,omitempty"`
 	Delegations        []Delegation            `json:"delegations"`
+	AcceptedArtifacts  []AcceptedArtifact      `json:"accepted_artifacts,omitempty"`
 	IntegrityIssues    []string                `json:"integrity_issues,omitempty"`
 }
 
@@ -163,6 +253,111 @@ func (b Builder) Build(ctx context.Context, parentJobID string) (View, error) {
 			view.IntegrityIssues = append(view.IntegrityIssues,
 				fmt.Sprintf("delegation %s has no matching parent session event", invocation.ToolCallID))
 		}
+		verificationIDs := make(map[string]struct{}, len(invocation.Verifications))
+		verificationTasks := make(map[string]string, len(invocation.Executions))
+		for _, execution := range invocation.Executions {
+			verificationTasks[execution.Task.ID] = execution.ChildJobID
+		}
+		for _, verification := range invocation.Verifications {
+			if verification.ParentJobID != parentJobID || verification.ToolCallID != invocation.ToolCallID {
+				return View{}, fmt.Errorf("delegation %s contains a verification with mismatched invocation identity", invocation.ToolCallID)
+			}
+			if strings.TrimSpace(verification.ID) == "" {
+				return View{}, fmt.Errorf("delegation %s contains a verification without identity", invocation.ToolCallID)
+			}
+			if _, exists := verificationIDs[verification.ID]; exists {
+				return View{}, fmt.Errorf("delegation %s contains duplicate verification %q", invocation.ToolCallID, verification.ID)
+			}
+			verificationIDs[verification.ID] = struct{}{}
+			childJobID, exists := verificationTasks[verification.TaskID]
+			if !exists || childJobID != verification.ChildJobID {
+				return View{}, fmt.Errorf("delegation %s contains a verification with mismatched task/Child identity", invocation.ToolCallID)
+			}
+			if verification.ArtifactRef == "" || len(verification.ArtifactSHA256) != 64 {
+				return View{}, fmt.Errorf("delegation %s contains an invalid verification artifact identity", invocation.ToolCallID)
+			}
+			if _, err := hex.DecodeString(verification.ArtifactSHA256); err != nil {
+				return View{}, fmt.Errorf("delegation %s verification %q has a malformed artifact SHA-256", invocation.ToolCallID, verification.ID)
+			}
+			if verification.ArtifactSetSHA256 != "" {
+				if len(verification.ArtifactSetSHA256) != 64 || verification.ArtifactCount != len(verification.ArtifactRefs) {
+					return View{}, fmt.Errorf("delegation %s verification %q has an inconsistent artifact manifest", invocation.ToolCallID, verification.ID)
+				}
+				if _, err := hex.DecodeString(verification.ArtifactSetSHA256); err != nil {
+					return View{}, fmt.Errorf("delegation %s verification %q has a malformed artifact-set SHA-256", invocation.ToolCallID, verification.ID)
+				}
+			}
+			if strings.TrimSpace(verification.Command) == "" || strings.TrimSpace(verification.Executor) == "" ||
+				(verification.Status != "running" && verification.Status != "unknown" && verification.Status != "passed" && verification.Status != "failed" && verification.Status != "error") {
+				return View{}, fmt.Errorf("delegation %s contains an invalid verification record %q", invocation.ToolCallID, verification.ID)
+			}
+			if verification.StartedAt.IsZero() ||
+				(verification.Status == "running" && (verification.ExitCode != -1 || !verification.FinishedAt.IsZero())) ||
+				(verification.Status == "unknown" && (verification.ExitCode != -1 || verification.FinishedAt.IsZero())) ||
+				(verification.Status == "passed" && (verification.ExitCode != 0 || verification.FinishedAt.IsZero())) ||
+				(verification.Status == "failed" && (verification.ExitCode == 0 || verification.FinishedAt.IsZero())) ||
+				(verification.Status == "error" && (verification.ExitCode != -1 || verification.FinishedAt.IsZero())) ||
+				(!verification.FinishedAt.IsZero() && verification.FinishedAt.Before(verification.StartedAt)) {
+				return View{}, fmt.Errorf("delegation %s contains an inconsistent verification result %q", invocation.ToolCallID, verification.ID)
+			}
+		}
+		reviewIDs := make(map[string]struct{}, len(invocation.Reviews))
+		reviewTasks := make(map[string]string, len(invocation.Executions))
+		for _, execution := range invocation.Executions {
+			reviewTasks[execution.Task.ID] = execution.ChildJobID
+		}
+		for _, review := range invocation.Reviews {
+			if review.ParentJobID != parentJobID || review.ToolCallID != invocation.ToolCallID {
+				return View{}, fmt.Errorf("delegation %s contains a review with mismatched invocation identity", invocation.ToolCallID)
+			}
+			if strings.TrimSpace(review.ID) == "" {
+				return View{}, fmt.Errorf("delegation %s contains a review without identity", invocation.ToolCallID)
+			}
+			if _, exists := reviewIDs[review.ID]; exists {
+				return View{}, fmt.Errorf("delegation %s contains duplicate review %q", invocation.ToolCallID, review.ID)
+			}
+			reviewIDs[review.ID] = struct{}{}
+			childJobID, exists := reviewTasks[review.TaskID]
+			if !exists || childJobID != review.ChildJobID {
+				return View{}, fmt.Errorf("delegation %s contains a review with mismatched task/Child identity", invocation.ToolCallID)
+			}
+			if review.ArtifactRef == "" || len(review.ArtifactSHA256) != 64 ||
+				(review.Outcome != "accepted" && review.Outcome != "rejected" && review.Outcome != "needs_work") {
+				return View{}, fmt.Errorf("delegation %s contains an invalid review record %q", invocation.ToolCallID, review.ID)
+			}
+			if _, err := hex.DecodeString(review.ArtifactSHA256); err != nil {
+				return View{}, fmt.Errorf("delegation %s review %q has a malformed artifact SHA-256", invocation.ToolCallID, review.ID)
+			}
+			if review.VerificationID == "" {
+				if review.ArtifactSetSHA256 != "" {
+					return View{}, fmt.Errorf("delegation %s artifact-only review %q unexpectedly references an artifact set", invocation.ToolCallID, review.ID)
+				}
+			} else {
+				var linked *Verification
+				for i := range invocation.Verifications {
+					if invocation.Verifications[i].ID == review.VerificationID {
+						linked = &invocation.Verifications[i]
+						break
+					}
+				}
+				if linked == nil || linked.TaskID != review.TaskID || linked.ChildJobID != review.ChildJobID ||
+					linked.Criterion != review.Criterion || linked.ArtifactSetSHA256 == "" ||
+					linked.ArtifactSetSHA256 != review.ArtifactSetSHA256 ||
+					(linked.Status != "passed" && linked.Status != "failed" && linked.Status != "error") {
+					return View{}, fmt.Errorf("delegation %s review %q is not bound to a matching completed verification", invocation.ToolCallID, review.ID)
+				}
+				member := false
+				for _, artifact := range linked.ArtifactRefs {
+					if artifact.Ref == review.ArtifactRef && artifact.SHA256 == review.ArtifactSHA256 {
+						member = true
+						break
+					}
+				}
+				if !member {
+					return View{}, fmt.Errorf("delegation %s review %q references an artifact outside its verification manifest", invocation.ToolCallID, review.ID)
+				}
+			}
+		}
 		for _, execution := range invocation.Executions {
 			if execution.ParentJobID != parentJobID || execution.ToolCallID != invocation.ToolCallID {
 				return View{}, fmt.Errorf("delegation %s contains a child with mismatched identity", invocation.ToolCallID)
@@ -171,6 +366,22 @@ func (b Builder) Build(ctx context.Context, parentJobID string) (View, error) {
 				return View{}, err
 			}
 			child := Child{Execution: execution, Events: []Event{}}
+			for _, verification := range invocation.Verifications {
+				if verification.TaskID == execution.Task.ID {
+					if verification.ChildJobID != execution.ChildJobID {
+						return View{}, fmt.Errorf("delegation %s task %s contains a verification for a different Child Job", invocation.ToolCallID, execution.Task.ID)
+					}
+					child.Verifications = append(child.Verifications, verification)
+				}
+			}
+			for _, review := range invocation.Reviews {
+				if review.TaskID == execution.Task.ID {
+					if review.ChildJobID != execution.ChildJobID {
+						return View{}, fmt.Errorf("delegation %s task %s contains a review for a different Child Job", invocation.ToolCallID, execution.Task.ID)
+					}
+					child.Reviews = append(child.Reviews, review)
+				}
+			}
 			job, exists, err := b.Store.ExecutionJob(ctx, execution.ChildJobID)
 			if err != nil {
 				return View{}, fmt.Errorf("load child job %s: %w", execution.ChildJobID, err)
@@ -198,6 +409,13 @@ func (b Builder) Build(ctx context.Context, parentJobID string) (View, error) {
 		}
 		view.Delegations = append(view.Delegations, delegationView)
 	}
+	if artifactStore, ok := b.Store.(AcceptedArtifactStore); ok {
+		view.AcceptedArtifacts, err = artifactStore.ExecutionAcceptedArtifacts(ctx, parentJobID)
+		if err != nil {
+			return View{}, fmt.Errorf("load accepted artifact publication records: %w", err)
+		}
+	}
+
 	sort.SliceStable(view.Delegations, func(i, j int) bool {
 		a, aOK := eventSeq[view.Delegations[i].ToolCallID]
 		c, cOK := eventSeq[view.Delegations[j].ToolCallID]

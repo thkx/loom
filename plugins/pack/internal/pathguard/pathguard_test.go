@@ -71,3 +71,63 @@ func TestResolveRejectsDanglingSymlinkEscape(t *testing.T) {
 		t.Fatal("expected dangling symlink escape to be rejected")
 	}
 }
+
+func TestCleanRelativeAllowsWorkspaceRelativeNames(t *testing.T) {
+	for input, want := range map[string]string{"": ".", ".": ".", "src/main.go": filepath.Join("src", "main.go"), "src/../main.go": "main.go"} {
+		got, err := CleanRelative(input)
+		if err != nil || got != want {
+			t.Errorf("CleanRelative(%q) = %q, %v; want %q", input, got, err, want)
+		}
+	}
+}
+
+func TestCleanRelativeRejectsEscapes(t *testing.T) {
+	for _, input := range []string{"../secret", "a/../../secret", filepath.Join(string(os.PathSeparator), "etc", "passwd")} {
+		if _, err := CleanRelative(input); err == nil {
+			t.Errorf("CleanRelative(%q) unexpectedly succeeded", input)
+		}
+	}
+}
+
+func TestOpenVerifiedRootOpensRealDirectory(t *testing.T) {
+	rootPath := t.TempDir()
+	root, err := OpenVerifiedRoot(rootPath)
+	if err != nil {
+		t.Fatalf("open verified root: %v", err)
+	}
+	defer root.Close()
+	if _, err := root.Stat("."); err != nil {
+		t.Fatalf("stat opened root: %v", err)
+	}
+}
+
+func TestOpenVerifiedRootRejectsSymlinkRoot(t *testing.T) {
+	parent := t.TempDir()
+	target := filepath.Join(parent, "target")
+	if err := os.Mkdir(target, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(parent, "workspace-link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	if _, err := OpenVerifiedRoot(link); err == nil {
+		t.Fatal("expected symlinked workspace root to be rejected")
+	}
+}
+
+func TestOpenVerifiedRootRejectsSymlinkRootWithTrailingSeparator(t *testing.T) {
+	parent := t.TempDir()
+	target := filepath.Join(parent, "target")
+	if err := os.Mkdir(target, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(parent, "workspace-link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	withSeparator := link + string(os.PathSeparator)
+	if _, err := OpenVerifiedRoot(withSeparator); err == nil {
+		t.Fatal("expected symlinked workspace root with trailing separator to be rejected")
+	}
+}

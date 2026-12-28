@@ -1,10 +1,11 @@
 package delegation
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"reflect"
 	"strings"
 	"sync"
 
@@ -349,14 +350,30 @@ func (r *Runtime) persistReport(parentJobID, toolCallID, taskID string, report R
 }
 
 // ValidateIdentity ensures a persisted task belongs to the submitted plan.
+// Compare the JSON representation because tasks cross a JSON persistence
+// boundary: omitempty fields may decode as nil even when the submitted
+// in-memory value was an empty slice.
 func (t Task) ValidateIdentity(plan Plan) error {
 	for _, expected := range plan.Tasks {
-		if expected.ID == t.ID {
-			if !reflect.DeepEqual(expected, t) {
-				return fmt.Errorf("persisted task %q does not match submitted plan", t.ID)
-			}
-			return nil
+		if expected.ID != t.ID {
+			continue
 		}
+
+		expectedJSON, err := json.Marshal(expected)
+		if err != nil {
+			return fmt.Errorf("marshal submitted task %q: %w", t.ID, err)
+		}
+
+		persistedJSON, err := json.Marshal(t)
+		if err != nil {
+			return fmt.Errorf("marshal persisted task %q: %w", t.ID, err)
+		}
+
+		if !bytes.Equal(expectedJSON, persistedJSON) {
+			return fmt.Errorf("persisted task %q does not match submitted plan", t.ID)
+		}
+		return nil
 	}
+
 	return fmt.Errorf("delegation store returned unknown task %q", t.ID)
 }

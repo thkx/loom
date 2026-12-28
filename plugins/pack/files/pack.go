@@ -8,7 +8,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"sort"
 
 	"github.com/thkx/loom/kernel/api"
@@ -23,9 +22,14 @@ func (Pack) Manifest() api.Manifest {
 	return api.Manifest{Name: "pack.files", Version: "0.1.0", API: ">=1.0 <2.0", Kind: "inprocess"}
 }
 
+// Tools builds fresh tool instances bound to this Pack's Root.
+// Call it for each Job instead of sharing tools registered by Setup globally.
+func (p *Pack) Tools() []*api.Tool {
+	return []*api.Tool{p.listDirTool(), p.statTool()}
+}
+
 func (p *Pack) Setup(ctx api.Context) error {
-	tools := []*api.Tool{p.listDirTool(), p.statTool()}
-	for _, t := range tools {
+	for _, t := range p.Tools() {
 		if err := ctx.Provide(api.SlotTool, t.Name, t); err != nil {
 			return err
 		}
@@ -46,12 +50,24 @@ func (p *Pack) listDirTool() *api.Tool {
 		ReadOnly:      true,
 		Fn: func(ctx context.Context, args json.RawMessage) (string, error) {
 			var a struct{ Path string }
-			json.Unmarshal(args, &a)
-			full, err := p.resolve(a.Path)
+			if err := json.Unmarshal(args, &a); err != nil {
+				return "", err
+			}
+			rel, err := pathguard.CleanRelative(a.Path)
 			if err != nil {
 				return "", err
 			}
-			entries, err := os.ReadDir(full)
+			root, err := pathguard.OpenVerifiedRoot(p.Root)
+			if err != nil {
+				return "", fmt.Errorf("open verified workspace root: %w", err)
+			}
+			defer root.Close()
+			dir, err := root.Open(rel)
+			if err != nil {
+				return "", err
+			}
+			defer dir.Close()
+			entries, err := dir.ReadDir(-1)
 			if err != nil {
 				return "", err
 			}
@@ -84,19 +100,20 @@ func (p *Pack) statTool() *api.Tool {
 			if err := json.Unmarshal(args, &a); err != nil {
 				return "", err
 			}
-			full, err := p.resolve(a.Path)
+			rel, err := pathguard.CleanRelative(a.Path)
 			if err != nil {
 				return "", err
 			}
-			info, err := os.Stat(full)
+			root, err := pathguard.OpenVerifiedRoot(p.Root)
+			if err != nil {
+				return "", fmt.Errorf("open verified workspace root: %w", err)
+			}
+			defer root.Close()
+			info, err := root.Stat(rel)
 			if err != nil {
 				return fmt.Sprintf("不存在: %v", err), nil
 			}
 			return fmt.Sprintf(`{"exists":true,"is_dir":%v,"size":%d}`, info.IsDir(), info.Size()), nil
 		},
 	}
-}
-
-func (p *Pack) resolve(relPath string) (string, error) {
-	return pathguard.Resolve(p.Root, relPath)
 }

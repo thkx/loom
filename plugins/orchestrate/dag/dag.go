@@ -104,8 +104,18 @@ type DAG struct {
 }
 
 func New(jobID string, steps []*Step) (*DAG, error) {
+	// Session ownership uses "<job-id>:<step-id>" for DAG child sessions.
+	// Keep runtime IDs inside the same domain accepted by memory archives:
+	// job IDs cannot contain the delimiter, and neither identity may be empty
+	// (or contain NUL, which breaks SQLite text/prefix semantics).
+	if strings.TrimSpace(jobID) == "" || strings.ContainsAny(jobID, ":\x00") {
+		return nil, fmt.Errorf("invalid DAG job ID %q", jobID)
+	}
 	d := &DAG{JobID: jobID, Steps: steps, index: map[string]*Step{}}
 	for _, s := range steps {
+		if strings.TrimSpace(s.ID) == "" || strings.ContainsRune(s.ID, '\x00') {
+			return nil, fmt.Errorf("invalid DAG step ID %q", s.ID)
+		}
 		if _, dup := d.index[s.ID]; dup {
 			return nil, fmt.Errorf("步骤 id 重复: %s", s.ID)
 		}
@@ -691,12 +701,18 @@ func (e *Executor) runOne(ctx context.Context, d *DAG, st *Step, generations ...
 			applied, _ = d.TransitionAtGeneration(st.ID, generation, Failed, "", blockedMsg, nil)
 			e.reportSaveError(d.JobID, st.ID, err)
 		}
-		if !applied && err == nil && IsRecoveryBlockedError(errMsg) {
-			// A Steer may have advanced the generation while this Agent was in flight.
-			// If its external outcome is unknown, block the new generation rather than
-			// automatically replaying work that may duplicate an external side effect.
+		if !applied && err == nil {
+			// Steer may advance the generation while an Agent is still in flight.
+			// Any late error is ambiguous: a provider/model failure can happen after
+			// an earlier tool call in the same Agent run already completed. Do not
+			// limit this fence to ErrRecoveryBlocked, because that would leave the
+			// new generation Pending and allow the same side effect to run again.
 			if current, ok := d.State(st.ID); ok && current.Generation != generation && current.Status == Pending {
-				blockedMsg := recoveryBlockedPrefix + fmt.Sprintf("previous generation %d returned with an unknown external outcome; reconcile it before executing generation %d: %s", generation, current.Generation, strings.TrimPrefix(errMsg, recoveryBlockedPrefix))
+				detail := errMsg
+				if IsRecoveryBlockedError(detail) {
+					detail = strings.TrimPrefix(detail, recoveryBlockedPrefix)
+				}
+				blockedMsg := recoveryBlockedPrefix + fmt.Sprintf("previous generation %d returned an error after Steer; external side effects cannot be ruled out. Reconcile it before executing generation %d: %s", generation, current.Generation, detail)
 				applied, err = d.TransitionAtGeneration(st.ID, current.Generation, Failed, "", blockedMsg, func() error {
 					return e.save(d.JobID, st, Failed, "", blockedMsg, current.Generation)
 				})
@@ -729,6 +745,11 @@ func (e *Executor) runOne(ctx context.Context, d *DAG, st *Step, generations ...
 		stepErr = err
 		fail(err.Error())
 		return
+	}
+	if sess != nil && e.Sess != nil {
+		// A Step owns its process-local Session for exactly this run. Clean it up
+		// on every return path, including replay-complete and recovery-blocked paths.
+		defer e.Sess.DoneSession(sess)
 	}
 	if e.EventLog != nil {
 		replayed, handled := e.tryReplay(ctx, d, st, generation)
@@ -828,7 +849,11 @@ func (e *Executor) sessionFor(ctx context.Context, job, stepID string, generatio
 	if e.Sess == nil {
 		return ctx, nil, nil
 	}
-	c, s := e.Sess.Start(ctx, stepSessionID(job, stepID, generation))
+	sessionID := stepSessionID(job, stepID, generation)
+	c, s, err := e.Sess.StartUnique(ctx, sessionID)
+	if err != nil {
+		return ctx, nil, fmt.Errorf("start DAG Step Session %s: %w", sessionID, err)
+	}
 	return c, s, nil
 }
 

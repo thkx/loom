@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/kernel/eventlog"
 	"github.com/thkx/loom/kernel/security"
 )
@@ -475,5 +477,317 @@ func TestRebuildEventSearchIndexAcrossStoreInstances(t *testing.T) {
 	}
 	if len(hits) != appendCount {
 		t.Fatalf("search lost events after multi-store rebuilds: got %d want %d", len(hits), appendCount)
+	}
+}
+
+func TestRebuildEventSearchIndexRecoversFromMissingFTSEntries(t *testing.T) {
+	store := newTestStore(t)
+	if err := store.JobStart("job-index-recovery", "index recovery fixture", "workspace-index-recovery", "/work/index-recovery"); err != nil {
+		t.Fatalf("create job: %v", err)
+	}
+	if err := store.JobEnd("job-index-recovery", "done", 0, nil, ""); err != nil {
+		t.Fatalf("complete job: %v", err)
+	}
+	event := eventlog.Row{
+		ID: "event-index-recovery", SessionID: "job-index-recovery:session",
+		Seq: 0, Kind: "tool_call", Payload: `{"text":"recoverable projection marker"}`,
+	}
+	if err := store.AppendEvent(event); err != nil {
+		t.Fatalf("append event: %v", err)
+	}
+
+	// Simulate a lost derived index while its external-content projection remains.
+	if _, err := store.DB.Exec("DROP TABLE session_event_search_fts"); err != nil {
+		t.Fatalf("drop derived FTS index: %v", err)
+	}
+	if _, err := store.DB.Exec(`CREATE VIRTUAL TABLE session_event_search_fts USING fts5(
+		session_id UNINDEXED,
+		kind UNINDEXED,
+		payload,
+		content='session_event_search_projection',
+		content_rowid='rowid',
+		tokenize='trigram'
+	)`); err != nil {
+		t.Fatalf("recreate empty derived FTS index: %v", err)
+	}
+	if err := store.RebuildEventSearchIndex(); err != nil {
+		t.Fatalf("rebuild stale FTS index: %v", err)
+	}
+	hits, err := store.SearchEvents(context.Background(), "workspace-index-recovery", "recoverable projection marker", 10)
+	if err != nil {
+		t.Fatalf("search rebuilt index: %v", err)
+	}
+	if len(hits) != 1 || hits[0].Event.ID != event.ID {
+		t.Fatalf("rebuilt index did not recover source event: %+v", hits)
+	}
+	loaded, err := store.LoadEvents(event.SessionID)
+	if err != nil {
+		t.Fatalf("load authoritative event: %v", err)
+	}
+	if len(loaded) != 1 || loaded[0].Payload != event.Payload {
+		t.Fatalf("index rebuild changed raw event payload: %+v", loaded)
+	}
+}
+
+func TestRebuildEventSearchIndexFailureRollsBackProjectionAndTriggers(t *testing.T) {
+	store := newTestStore(t)
+	if err := store.JobStart("job-rebuild-rollback", "rebuild rollback fixture", "workspace-rebuild-rollback", "/work/rebuild-rollback"); err != nil {
+		t.Fatalf("create job: %v", err)
+	}
+	first := eventlog.Row{
+		ID: "event-before-failed-rebuild", SessionID: "job-rebuild-rollback:session",
+		Seq: 0, Kind: "tool_call", Payload: `{"text":"existing projection survives failed rebuild"}`,
+	}
+	if err := store.AppendEvent(first); err != nil {
+		t.Fatalf("append initial event: %v", err)
+	}
+
+	// Force the projection replacement to fail after RebuildEventSearchIndex
+	// has transactionally dropped its maintenance triggers.
+	if _, err := store.DB.Exec(`CREATE TRIGGER fail_projection_rebuild
+		BEFORE INSERT ON session_event_search_projection
+		BEGIN
+			SELECT RAISE(ABORT, 'injected projection rebuild failure');
+		END`); err != nil {
+		t.Fatalf("install failure trigger: %v", err)
+	}
+	if err := store.RebuildEventSearchIndex(); err == nil {
+		t.Fatal("expected injected projection rebuild failure")
+	}
+
+	// The failed transaction must restore both the old projection/index and
+	// the projection maintenance triggers.
+	hits, err := store.SearchEvents(context.Background(), "workspace-rebuild-rollback", "existing projection survives", 10)
+	if err != nil {
+		t.Fatalf("search after failed rebuild: %v", err)
+	}
+	if len(hits) != 1 || hits[0].Event.ID != first.ID {
+		t.Fatalf("failed rebuild changed the previous searchable projection: %+v", hits)
+	}
+
+	if _, err := store.DB.Exec("DROP TRIGGER fail_projection_rebuild"); err != nil {
+		t.Fatalf("remove injected failure trigger: %v", err)
+	}
+	second := eventlog.Row{
+		ID: "event-after-failed-rebuild", SessionID: first.SessionID,
+		Seq: 1, Kind: "tool_call", Payload: `{"text":"append after failed rebuild"}`,
+	}
+	if err := store.AppendEvent(second); err != nil {
+		t.Fatalf("append event after failed rebuild: %v", err)
+	}
+	appended, err := store.SearchEvents(context.Background(), "workspace-rebuild-rollback", "append after failed rebuild", 10)
+	if err != nil {
+		t.Fatalf("search event appended after failed rebuild: %v", err)
+	}
+	if len(appended) != 1 || appended[0].Event.ID != second.ID {
+		t.Fatalf("projection maintenance trigger was not restored after rollback: %+v", appended)
+	}
+}
+
+func TestRebuildMemorySearchProjectionUsesBoundedBatches(t *testing.T) {
+	store := newTestStore(t)
+	if err := store.JobStart("job-batched-rebuild", "batched rebuild fixture", "workspace-batched-rebuild", "/work/batched-rebuild"); err != nil {
+		t.Fatalf("create job: %v", err)
+	}
+	const eventCount = 600
+	for i := 0; i < eventCount; i++ {
+		event := eventlog.Row{
+			ID:        "event-batched-" + strconv.Itoa(i),
+			SessionID: "job-batched-rebuild:session",
+			Seq:       i, Kind: "tool_call", Time: time.Unix(int64(i+1), 0),
+			Payload: `{"text":"batched projection rebuild marker"}`,
+		}
+		if err := store.AppendEvent(event); err != nil {
+			t.Fatalf("append event %d: %v", i, err)
+		}
+	}
+	if err := store.RebuildEventSearchIndex(); err != nil {
+		t.Fatalf("rebuild large projection: %v", err)
+	}
+	var rawCount, projectionCount int
+	if err := store.DB.QueryRow("SELECT COUNT(*) FROM session_events WHERE session_id=?", "job-batched-rebuild:session").Scan(&rawCount); err != nil {
+		t.Fatalf("count raw events: %v", err)
+	}
+	if err := store.DB.QueryRow("SELECT COUNT(*) FROM session_event_search_projection WHERE session_id=?", "job-batched-rebuild:session").Scan(&projectionCount); err != nil {
+		t.Fatalf("count projected events: %v", err)
+	}
+	if rawCount != eventCount || projectionCount != eventCount {
+		t.Fatalf("batched rebuild lost events: raw=%d projection=%d want=%d", rawCount, projectionCount, eventCount)
+	}
+	hits, err := store.SearchEvents(context.Background(), "workspace-batched-rebuild", "batched projection rebuild", 100)
+	if err != nil {
+		t.Fatalf("search after batched rebuild: %v", err)
+	}
+	if len(hits) != 100 {
+		t.Fatalf("expected bounded search result of 100, got %d", len(hits))
+	}
+}
+
+func TestSearchEventsFallsBackForNaturalLanguageQueries(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "memory-natural-query.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	if err := store.JobStart("job-recovery", "recover interrupted tool", "workspace-a", "/work/a"); err != nil {
+		t.Fatalf("create recovery job: %v", err)
+	}
+	if err := store.AppendEvent(eventlog.Row{
+		ID: "event-recovery", SessionID: "job-recovery:step", Seq: 0, Kind: "tool_call",
+		Time:    time.Unix(100, 0),
+		Payload: `{"text":"tool_attempt_started executed completed unknown tool outcome must block automatic retry to avoid duplicate side effects"}`,
+	}); err != nil {
+		t.Fatalf("append recovery event: %v", err)
+	}
+
+	query := "How does Loom prevent duplicate tool side effects after an interrupted tool call?"
+	hits, err := store.SearchEvents(context.Background(), "workspace-a", query, 5)
+	if err != nil {
+		t.Fatalf("search natural-language query: %v", err)
+	}
+	if len(hits) != 1 || hits[0].Event.ID != "event-recovery" {
+		t.Fatalf("expected relaxed lexical fallback to find recovery evidence, got %+v", hits)
+	}
+}
+
+func TestSearchEventsFallsBackForCJKNaturalLanguageQueries(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "memory-cjk-query.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	fixtures := []struct {
+		job, id, payload string
+	}{
+		{"job-cjk-recovery", "event-cjk-recovery", `{"text":"未知工具执行结果时必须阻止自动重试，防止重复副作用"}`},
+		{"job-cjk-decoy", "event-cjk-decoy", `{"text":"只记录副作用信息，不执行重试"}`},
+	}
+	for _, fixture := range fixtures {
+		if err := store.JobStart(fixture.job, "CJK retrieval fixture", "workspace-cjk", "/work/cjk"); err != nil {
+			t.Fatalf("create job %s: %v", fixture.job, err)
+		}
+		if err := store.AppendEvent(eventlog.Row{
+			ID: fixture.id, SessionID: fixture.job + ":step", Seq: 0, Kind: "tool_call",
+			Time: time.Unix(100, 0), Payload: fixture.payload,
+		}); err != nil {
+			t.Fatalf("append event %s: %v", fixture.id, err)
+		}
+	}
+
+	query := "工具调用中断后如何避免重复副作用"
+	hits, err := store.SearchEvents(context.Background(), "workspace-cjk", query, 5)
+	if err != nil {
+		t.Fatalf("search CJK natural-language query: %v", err)
+	}
+	if len(hits) != 1 || hits[0].Event.ID != "event-cjk-recovery" {
+		t.Fatalf("expected CJK pairwise fallback to find only recovery evidence, got %+v", hits)
+	}
+}
+
+func TestMemorySearchAdapterTagsSessionEventEvidence(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "memory-evidence-contract.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+	if err := store.JobStart("job-evidence", "typed evidence fixture", "workspace-evidence", "/work/evidence"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AppendEvent(eventlog.Row{
+		ID: "event-evidence", SessionID: "job-evidence:step", Seq: 0,
+		Kind: "tool_call", Time: time.Unix(123, 0), Payload: `{"text":"typed source evidence"}`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	hits, err := store.Search(context.Background(), "workspace-evidence", "typed source evidence", 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 1 {
+		t.Fatalf("expected one typed evidence hit, got %+v", hits)
+	}
+	if hits[0].EvidenceKind != api.MemoryEvidenceSessionEvent || hits[0].SourceID != "event-evidence" ||
+		hits[0].EventID != "event-evidence" || hits[0].Artifact != nil {
+		t.Fatalf("unexpected typed evidence contract: %+v", hits[0])
+	}
+}
+
+func TestSearchEventsRejectsNilAndCanceledContexts(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "memory-search-context.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	if _, err := store.SearchEvents(nil, "workspace-context", "searchable", 5); err == nil || !strings.Contains(err.Error(), "context is required") {
+		t.Fatalf("expected nil context rejection, got %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := store.SearchEvents(ctx, "workspace-context", "searchable", 5); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected canceled context propagation, got %v", err)
+	}
+}
+
+func TestSearchEventsShortQueryBreaksEqualTimestampTiesDeterministically(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "memory-short-query-ties.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	const workspace = "short-query-ties-workspace"
+	const jobID = "short-query-ties-job"
+	if err := store.JobStart(jobID, "short query tie fixtures", workspace, "/work/short-query-ties"); err != nil {
+		t.Fatalf("create job: %v", err)
+	}
+	for i, id := range []string{"short-tie-c", "short-tie-a", "short-tie-b"} {
+		if err := store.AppendEvent(eventlog.Row{
+			ID: id, SessionID: jobID + ":step", Seq: i + 1,
+			Kind: "tool_call", Time: time.Unix(700, 0),
+			Payload: `{"text":"xy short-query matching evidence"}`,
+		}); err != nil {
+			t.Fatalf("append event %s: %v", id, err)
+		}
+	}
+
+	want := []string{"short-tie-a", "short-tie-b", "short-tie-c"}
+	for attempt := 0; attempt < 5; attempt++ {
+		hits, err := store.SearchEvents(context.Background(), workspace, "xy", 10)
+		if err != nil {
+			t.Fatalf("search short query attempt %d: %v", attempt, err)
+		}
+		if len(hits) != len(want) {
+			t.Fatalf("expected %d short-query hits, got %d: %+v", len(want), len(hits), hits)
+		}
+		for i, id := range want {
+			if hits[i].Event.ID != id {
+				t.Fatalf("attempt %d rank %d: got %q, want %q", attempt, i, hits[i].Event.ID, id)
+			}
+		}
+	}
+}
+
+func TestSearchEventsRejectsOversizedQuery(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "memory-search-query-limit.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	for name, query := range map[string]string{
+		"content":           strings.Repeat("a", maxMemorySearchQueryBytes+1),
+		"whitespace prefix": strings.Repeat(" ", maxMemorySearchQueryBytes) + "x",
+		"whitespace only":   strings.Repeat(" ", maxMemorySearchQueryBytes+1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := store.SearchEvents(context.Background(), "workspace-query-limit", query, 5); err == nil ||
+				!strings.Contains(err.Error(), "exceeds") {
+				t.Fatalf("expected oversized query rejection, got %v", err)
+			}
+		})
 	}
 }

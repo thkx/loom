@@ -44,11 +44,13 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/thkx/loom/internal/jobworkspace"
 	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/kernel/config"
 	"github.com/thkx/loom/kernel/coord"
@@ -109,6 +111,8 @@ func main() {
 		cmdWorker(rest)
 	case "resume":
 		cmdResume(rest)
+	case "status":
+		cmdStatus(rest)
 	case "reconcile":
 		cmdReconcile(rest)
 	case "steer":
@@ -121,6 +125,14 @@ func main() {
 		cmdOPE(rest)
 	case "memory":
 		cmdMemory(rest)
+	case "artifact":
+		if err := cmdArtifact(rest); err != nil {
+			fatal(err)
+		}
+	case "budget":
+		if err := cmdBudget(rest); err != nil {
+			fatal(err)
+		}
 	default:
 		usage()
 		os.Exit(1)
@@ -190,6 +202,7 @@ loom [-env loom.env] worker [-db loom.db] [-workdir .] [-submit 127.0.0.1:8788] 
        [-sandbox local|docker|podman|bwrap|seatbelt] [-image IMG] [-mem 1g] [-cpus 2] [-pids 256] [-net none] [-selfheal]
        # -mcp、-plugin 都可重复传多次
   loom [-env loom.env] resume [-ctl :8787] [-db loom.db] [-workdir .] [-sandbox ...] [-image ...] [-selfheal] [-plugin ...] <job_id>
+  loom [-env loom.env] status [-db loom.db] [-json] <job_id>  # 离线只读查看任务执行状态
   loom [-env loom.env] reconcile [-db loom.db] [-workdir .] <job_id> <step_id|main> list
   loom [-env loom.env] reconcile [-db loom.db] [-workdir .] <job_id> <step_id|main> <tool_call_id> completed "<verification detail>"
   loom [-env loom.env] reconcile [-db loom.db] [-workdir .] -confirm-no-side-effect <job_id> <step_id|main> <tool_call_id> not-executed "<verification detail>"
@@ -202,6 +215,25 @@ loom [-env loom.env] worker [-db loom.db] [-workdir .] [-submit 127.0.0.1:8788] 
   loom [-env loom.env] ask [-ctl :8787] <question_id> "回答内容"
   loom [-env loom.env] ope [-route code] [-days 30] [-lambda 0.3,0.5] [-strong M] [-cheap M] [-db loom.db]
   loom [-env loom.env] memory export [-db loom.db] [-workdir .] [-out loom-memory.jsonl]
+  loom [-env loom.env] memory import -db loom.db -workdir <existing-empty-target> -in loom-memory.jsonl
+  loom [-env loom.env] memory prune-events -before <RFC3339> [-db loom.db] [-workdir .] [-apply]
+  loom [-env loom.env] memory purge-workspace [-db loom.db] [-workdir .] [-apply]  # 默认 dry-run，-apply 永久删除可归属数据
+  loom [-env loom.env] memory corpus-prepare -db loom.db [-workdir .] -out <new-private-dir> [-max-jobs 20] [-candidates 8]  # 一步生成候选、私有快照和离线标注页
+  loom [-env loom.env] memory corpus-bootstrap -db loom.db [-workdir .] -out <new-private-dir> [-max-jobs 20] [-candidates 8]  # 本地只读生成标注候选
+  loom [-env loom.env] memory corpus-annotate -worksheet annotation-worksheet.json -manifest source-manifest.private.json -out annotate.html  # 本地离线浏览器标注页
+  loom [-env loom.env] memory corpus-convert -worksheet annotation-worksheet.json -manifest source-manifest.private.json -out evaluation.jsonl  # 本地校验并匿名转换人工标注
+  loom [-env loom.env] memory corpus-report -worksheet annotation-worksheet.json -manifest source-manifest.private.json -out annotation-quality.private.json  # 本地输出聚合标注质量报告
+  loom [-env loom.env] memory corpus-evaluate -snapshot source-snapshot.sqlite -manifest source-manifest.private.json -dataset evaluation.jsonl -split evaluation -retriever session_event -out report.json  # 本地运行固定快照上的 SessionEvent 基线；combined 为显式混合检索
+  loom [-env loom.env] artifact capture -path <relative-file> [-db loom.db] [-workdir .] [-max-bytes 1048576]
+  loom [-env loom.env] artifact search -query <text> [-db loom.db] [-workdir .] [-limit 10]
+  loom [-env loom.env] artifact read -ref <artifact-ref> [-db loom.db] [-workdir .] [-max-bytes 1048576]
+  loom [-env loom.env] artifact audit-acceptances [-db loom.db] [-workdir .]  # 只读检查历史重复发布目标
+  loom [-env loom.env] artifact memory enable|disable -ref <artifact-ref> [-db loom.db] [-workdir .]
+  loom [-env loom.env] artifact memory search -query <text> [-db loom.db] [-workdir .] [-limit 10]
+  loom [-env loom.env] budget show [-db loom.db]  # 离线只读查看累计预算与活动 Reservation
+  loom [-env loom.env] budget set -limit <tokens> [-db loom.db]  # 调整累计预算上限
+  loom [-env loom.env] budget reconcile -reservation <id> -actual-tokens <n> [-db loom.db]  # 对账 unknown Reservation
+       # capture 默认不启用 Memory；read 显式输出原始内容；memory enable/disable 控制脱敏索引授权。
        # 离线评估：用已经积累的决策日志回答"换一个选模型策略，奖励会怎么变"，见下方说明
 
 -env 指定配置文件路径，默认 loom.env；也可以直接用 export 设置环境变量，两者可以混用，
@@ -361,6 +393,68 @@ func buildExecutor(workDir string, sandbox sandboxOpts) (code.Exec, bool) {
 	}
 }
 
+// executorForRoot creates a fresh executor instance for a Job while preserving
+// the configured sandbox mode and resource settings. Unknown implementations fail closed.
+func executorForRoot(original code.Exec, root string) (code.Exec, error) {
+	if original == nil {
+		return nil, fmt.Errorf("job executor is required")
+	}
+	if !filepath.IsAbs(root) || filepath.Clean(root) != root {
+		return nil, fmt.Errorf("job execution root must be absolute and clean: %q", root)
+	}
+	info, err := os.Stat(root)
+	if err != nil {
+		return nil, fmt.Errorf("inspect job execution root %q: %w", root, err)
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("job execution root is not a directory: %q", root)
+	}
+	switch current := original.(type) {
+	case *local.Executor:
+		clone := *current
+		clone.Root = root
+		return &clone, nil
+	case *docker.Executor:
+		clone := *current
+		clone.Root = root
+		clone.Env = slices.Clone(current.Env)
+		return &clone, nil
+	case *bwrap.Executor:
+		clone := *current
+		clone.Root = root
+		clone.Env = slices.Clone(current.Env)
+		return &clone, nil
+	case *seatbelt.Executor:
+		clone := *current
+		clone.Root = root
+		clone.Env = slices.Clone(current.Env)
+		return &clone, nil
+	default:
+		return nil, fmt.Errorf("unsupported executor implementation %T; refusing unsafe Job scoping", original)
+	}
+}
+
+// buildJobScopedTools binds filesystem and command tools to one allocated Job root.
+func buildJobScopedTools(original code.Exec, root string) (map[string]*api.Tool, error) {
+	jobExec, err := executorForRoot(original, root)
+	if err != nil {
+		return nil, err
+	}
+	codeTools := (&code.Pack{Root: root, Exec: jobExec}).Tools()
+	fileTools := (&files.Pack{Root: root}).Tools()
+	tools := make(map[string]*api.Tool, len(codeTools)+len(fileTools))
+	for _, tool := range append(codeTools, fileTools...) {
+		if tool == nil || strings.TrimSpace(tool.Name) == "" {
+			return nil, fmt.Errorf("Job-scoped tool has no name or implementation")
+		}
+		if _, exists := tools[tool.Name]; exists {
+			return nil, fmt.Errorf("duplicate Job-scoped tool %q", tool.Name)
+		}
+		tools[tool.Name] = tool
+	}
+	return tools, nil
+}
+
 // buildApp 组装内核 + 插件（run/resume 共用的装配逻辑）。workDir 是 code 包
 // 读写文件、跑命令的根目录——不传就用当前目录，Executor/code 包会把所有路径限制在它之下。
 // 返回的 *approval.Approver 给调用方用来开 ctl 服务器，接收 loom approve 发来的批复。
@@ -391,6 +485,17 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 		st.Close()
 		fatal(fmt.Errorf("初始化跨进程任务锁失败: %w", err))
 	}
+	// Child workspaces are durable beside the database and recoverable after restart.
+	childWorkspaceBase := filepath.Join(filepath.Dir(dbPath), "job-workspaces")
+	if dbPath == ":memory:" {
+		childWorkspaceBase = filepath.Join(os.TempDir(), "loom-job-workspaces", workspaceID)
+	}
+	childWorkspaceBase, err = filepath.Abs(childWorkspaceBase)
+	if err != nil {
+		st.Close()
+		fatal(fmt.Errorf("resolve Child workspace allocation root: %w", err))
+	}
+	childWorkspaceAllocator := &jobworkspace.Allocator{Store: st, Root: childWorkspaceBase}
 	// Do not recover all running Jobs at startup. Another Loom process may still own them;
 	// interrupted Jobs are recovered lazily by Resume while holding their Job execution lock.
 	factStore := facts.Adapter{Backend: st}
@@ -461,7 +566,19 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 	// LOOM_REVIEW_MODEL 换一个模型（文档第 11.2 节 Level 1，"原 agent 重试，带着失败原因"）。
 	reviewModel := envOr("LOOM_REVIEW_MODEL", model)
 
+	// The initial cumulative token budget is a durable account-wide limit. The
+	// router reserves the full remaining balance for each provider attempt until
+	// trustworthy usage is returned. This blocks concurrent/ambiguous follow-up
+	// calls; a provider-side per-request hard cap still requires an enforced
+	// context/input bound and is not claimed by this first implementation.
+	const tokenBudgetAccount = "provider:default"
+	if err := st.EnsureTokenBudget(context.Background(), tokenBudgetAccount, 10_000_000); err != nil {
+		fatal(fmt.Errorf("configure durable provider token budget: %w", err))
+	}
+
 	r := router.New()
+	r.TokenBudgetStore = st
+	r.TokenBudgetAccount = tokenBudgetAccount
 	if budgetUSD > 0 {
 		r.Budget = budget.New("job", budgetUSD, nil)
 	}
@@ -473,11 +590,28 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 			"plan":    {Provider: "default", Name: planModel},
 			"review":  {Provider: "default", Name: reviewModel},
 		},
-		Prices: map[string]router.Price{"default": {In: 0.15, Out: 0.6}, "plan": {In: 0.15, Out: 0.6},
-			"review": {In: 0.15, Out: 0.6}},
+		Prices: modelPrices(modelSettings, model, planModel, reviewModel),
 		Routes: map[string][]string{"default": {"default"}, "plan": {"plan"}, "review": {"review"}},
 	}); err != nil {
 		fatal(err)
+	}
+
+	// Persist successful model-call usage against the durable Job identity carried
+	// by the original Router context. Calls without a Job ID (including the
+	// pre-Job intent classifier) are deliberately not assigned to a guessed Job.
+	r.OnUsageRecord = func(ctx context.Context, usage router.UsageRecord) error {
+		jobID := api.JobIDFrom(ctx)
+		if jobID == "" {
+			return nil
+		}
+		agent, err := st.JobAgent(jobID)
+		if err != nil {
+			return fmt.Errorf("resolve Agent for usage Job %s: %w", jobID, err)
+		}
+		return st.RecordUsageWithCallID(usage.CallID, jobID, agent, usage.Route, usage.Model, usage.InputTokens, usage.OutputTokens, usage.CostUSD, usage.CostKnown, usage.Estimated)
+	}
+	r.OnUsageError = func(ctx context.Context, err error) {
+		fmt.Fprintf(os.Stderr, "warning: model usage persistence failed (job=%q): %v\n", api.JobIDFrom(ctx), err)
 	}
 
 	// LinUCB：按反馈学习给每条路由排模型顺序。默认开启——没喂过反馈之前退化成正常的
@@ -561,16 +695,186 @@ func buildApp(dbPath, workDir string, budgetUSD float64, mcpServers []mcp.Server
 		},
 	}
 
+	artifactIO := newChildArtifactIO(st, workspaceID)
+
 	app := &loop.App{WorkspaceID: workspaceID, WorkspacePath: workDir,
 		Host: host, Router: r, Store: st, Gate: gate, Sess: sess,
 		Classify: classifier, Plan: pl, MaxReplan: 2, Approver: approver, ReviewedAgents: reviewed,
 		// Resume, child Jobs, and Reconcile share one canonical database-derived lock set.
 		JobLock: jobLock,
+		BuildChildTools: func(ctx context.Context, childJobID, agentName, parentWorkspaceRoot string) (map[string]*api.Tool, error) {
+			childRoot, err := childWorkspaceAllocator.Allocate(ctx, childJobID, parentWorkspaceRoot)
+			if err != nil {
+				return nil, err
+			}
+			allScopedTools, err := buildJobScopedTools(exec, childRoot)
+			if err != nil {
+				return nil, err
+			}
+			raw, ok := host.Slots.Get(api.SlotAgentDef, agentName)
+			if !ok {
+				return nil, fmt.Errorf("unknown child Agent %q", agentName)
+			}
+			def, ok := raw.(api.AgentDef)
+			if !ok {
+				return nil, fmt.Errorf("registered child Agent %q has an invalid definition", agentName)
+			}
+			allowedTools := make(map[string]*api.Tool)
+			for _, name := range def.Tools {
+				if tool, exists := allScopedTools[name]; exists {
+					allowedTools[name] = tool
+				}
+			}
+			// Artifact capture is available only to Agents already authorized to
+			// modify or execute within their isolated Child workspace.
+			if slices.Contains(def.Tools, "write_file") || slices.Contains(def.Tools, "run_command") {
+				allowedTools["capture_artifact"] = &api.Tool{
+					Name:        "capture_artifact",
+					Description: "Capture one regular file from this Child's isolated workspace as a bounded durable artifact for Parent review. Use a workspace-relative path.",
+					Schema:      `{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}`,
+					Idempotent:  false, DefaultAction: api.Allow, Declared: true,
+					Fn: func(toolCtx context.Context, args json.RawMessage) (string, error) {
+						var input struct {
+							Path string `json:"path"`
+						}
+						if err := json.Unmarshal(args, &input); err != nil {
+							return "", err
+						}
+						if strings.TrimSpace(input.Path) == "" {
+							return "", fmt.Errorf("artifact path is required")
+						}
+						base := input.Path
+						if slash := strings.LastIndex(base, "/"); slash >= 0 {
+							base = base[slash+1:]
+						}
+						ref, err := st.CaptureArtifactFromWorkspace(toolCtx, childRoot, sqlite.ArtifactCapture{
+							WorkspaceID: workspaceID, RefID: session.NewID(), JobID: childJobID,
+							SourcePath: input.Path, FileName: base, MaxBytes: 8 << 20,
+						})
+						if err != nil {
+							return "", err
+						}
+						encoded, err := json.Marshal(ref)
+						if err != nil {
+							return "", err
+						}
+						return string(encoded), nil
+					},
+				}
+			}
+			return allowedTools, nil
+		},
+		CollectChildArtifacts:         artifactIO.Collect,
+		ReadChildArtifact:             artifactIO.Read,
+		AcceptChildArtifact:           artifactIO.Accept,
+		RecordChildReview:             artifactIO.Review,
+		RecordChildVerificationReview: artifactIO.ReviewVerification,
+		RunChildVerificationSet: func(ctx context.Context, taskID string, artifactRefs []string, criterion, command string, args []string) (string, error) {
+			parentJobID := api.JobIDFrom(ctx)
+			if strings.TrimSpace(parentJobID) == "" {
+				return "", fmt.Errorf("trusted Parent Job identity is required for verification")
+			}
+			if len(artifactRefs) == 0 || len(artifactRefs) > 64 {
+				return "", fmt.Errorf("verification requires between 1 and 64 artifact references")
+			}
+			target, err := st.ResolveDelegationVerificationTarget(ctx, parentJobID, taskID, artifactRefs[0], criterion)
+			if err != nil {
+				return "", err
+			}
+			workspaceID, _, err := st.JobWorkspace(parentJobID)
+			if err != nil {
+				return "", fmt.Errorf("load Parent workspace for verification: %w", err)
+			}
+			verificationArtifacts := make([]jobworkspace.VerificationArtifact, 0, len(artifactRefs))
+			manifest := make([]sqlite.DelegationVerificationArtifact, 0, len(artifactRefs))
+			seenRefs := make(map[string]struct{}, len(artifactRefs))
+			for _, ref := range artifactRefs {
+				if strings.TrimSpace(ref) == "" {
+					return "", fmt.Errorf("verification artifact reference cannot be empty")
+				}
+				if _, exists := seenRefs[ref]; exists {
+					return "", fmt.Errorf("verification artifact set contains duplicate reference %q", ref)
+				}
+				seenRefs[ref] = struct{}{}
+				artifact, payload, err := st.ReadArtifact(ctx, workspaceID, ref, 8<<20)
+				if err != nil {
+					return "", fmt.Errorf("read Child artifact %q for verification: %w", ref, err)
+				}
+				if artifact.JobID != target.ChildJobID {
+					return "", fmt.Errorf("all verification artifacts must belong to the same direct Child Job")
+				}
+				if ref == artifactRefs[0] && (artifact.SourcePath != target.ArtifactPath || artifact.SHA256 != target.ArtifactSHA256) {
+					return "", fmt.Errorf("primary Child artifact identity changed before snapshot verification")
+				}
+				verificationArtifacts = append(verificationArtifacts, jobworkspace.VerificationArtifact{
+					Path: artifact.SourcePath, Bytes: payload, SHA256: artifact.SHA256,
+				})
+				manifest = append(manifest, sqlite.DelegationVerificationArtifact{
+					Ref: ref, SourcePath: artifact.SourcePath, SHA256: artifact.SHA256,
+				})
+			}
+			artifactSetDigest, err := jobworkspace.VerificationArtifactSetDigest(verificationArtifacts)
+			if err != nil {
+				return "", fmt.Errorf("validate exact verification artifact set: %w", err)
+			}
+
+			attemptID := session.NewID()
+			verificationRoot, snapshotDigest, cleanupVerificationWorkspace, err :=
+				childWorkspaceAllocator.MaterializeArtifactsVerification(
+					ctx, target.ChildJobID, target.ExecutionPath, attemptID, verificationArtifacts,
+				)
+			if err != nil {
+				return "", fmt.Errorf("prepare immutable artifact-set verification workspace: %w", err)
+			}
+			verificationWorkspaceHandedOff := false
+			defer func() {
+				if !verificationWorkspaceHandedOff {
+					cleanupVerificationWorkspace()
+				}
+			}()
+
+			jobExec, err := executorForRoot(exec, verificationRoot)
+			if err != nil {
+				return "", fmt.Errorf("scope verification executor to immutable snapshot: %w", err)
+			}
+			isolationReporter, ok := jobExec.(interface{ Isolated() bool })
+			if !ok {
+				return "", fmt.Errorf("verification executor %T does not report its isolation level", jobExec)
+			}
+			started := time.Now().UTC()
+			record := sqlite.DelegationVerification{
+				ID: attemptID, ParentJobID: parentJobID, ToolCallID: target.ToolCallID,
+				TaskID: taskID, ChildJobID: target.ChildJobID, ArtifactRef: artifactRefs[0],
+				ArtifactSHA256: target.ArtifactSHA256, Artifacts: manifest,
+				Criterion: criterion, Command: command, Args: args,
+				Executor: fmt.Sprintf("%T", jobExec), Isolated: isolationReporter.Isolated(), StartedAt: started,
+			}
+			verificationWorkspaceHandedOff = true
+			persisted, err := executeChildArtifactVerification(ctx, st, jobExec, record, cleanupVerificationWorkspace)
+			if err != nil {
+				return "", fmt.Errorf("execute snapshot verification: %w", err)
+			}
+			encoded, err := json.Marshal(struct {
+				sqlite.DelegationVerification
+				SnapshotSHA256   string `json:"snapshot_sha256"`
+				OverlaySetSHA256 string `json:"overlay_set_sha256"`
+			}{DelegationVerification: persisted, SnapshotSHA256: snapshotDigest, OverlaySetSHA256: artifactSetDigest})
+			if err != nil {
+				return "", fmt.Errorf("encode snapshot verification result: %w", err)
+			}
+			return string(encoded), nil
+		},
+
 		// EventLog 默认开启（docs/SESSION_LOG.md 第4节第6步的建议：会话日志承担 resume
 		// 恢复步骤内部历史这个核心功能，不该默认关闭）。st 是 *sqlite.Store，隐式满足
 		// eventlog.Backend（AppendEvent/LoadEvents 操作的就是 eventlog.Row）。
 		EventLog: st}
 	closeFn := func() {
+		// buildApp returns the App to its caller, so Host must stay alive for the
+		// App's entire lifetime. Callers defer this cleanup function after use.
+		if err := host.Shutdown(); err != nil {
+			fmt.Fprintf(os.Stderr, "plugin shutdown: %v\n", err)
+		}
 		if linucb != nil {
 			if stopBackgroundSave != nil {
 				stopBackgroundSave()
@@ -630,13 +934,196 @@ func resolveWorkspace(workDir string) (string, string, error) {
 }
 
 func cmdMemory(args []string) {
-	if len(args) == 0 || args[0] != "export" {
+	if len(args) == 0 {
 		usage()
 		os.Exit(1)
 	}
-	if err := cmdMemoryExport(args[1:]); err != nil {
+	var err error
+	switch args[0] {
+	case "export":
+		err = cmdMemoryExport(args[1:])
+	case "import":
+		err = cmdMemoryImport(args[1:])
+	case "prune-events":
+		err = cmdMemoryPruneEvents(args[1:])
+	case "purge-workspace":
+		err = cmdMemoryPurgeWorkspace(args[1:])
+	case "corpus-prepare":
+		err = cmdMemoryCorpusPrepare(args[1:])
+	case "corpus-bootstrap":
+		err = cmdMemoryCorpusBootstrap(args[1:])
+	case "corpus-annotate":
+		err = cmdMemoryCorpusAnnotate(args[1:])
+	case "corpus-convert":
+		err = cmdMemoryCorpusConvert(args[1:])
+	case "corpus-report":
+		err = cmdMemoryCorpusReport(args[1:])
+	case "corpus-evaluate":
+		err = cmdMemoryCorpusEvaluate(args[1:])
+	default:
+		usage()
+		os.Exit(1)
+	}
+	if err != nil {
 		fatal(err)
 	}
+}
+
+// cmdMemoryPruneEvents previews workspace-scoped event retention by default.
+// Permanent deletion requires the explicit -apply flag.
+func cmdMemoryPruneEvents(args []string) error {
+	fs := flag.NewFlagSet("memory prune-events", flag.ExitOnError)
+	dbPath := fs.String("db", "loom.db", "SQLite 数据库文件路径")
+	workDir := fs.String("workdir", "", "要清理的工作区，默认当前目录")
+	beforeText := fs.String("before", "", "保留截止时间（RFC3339）；更早的 session events 将被清理")
+	apply := fs.Bool("apply", false, "执行永久删除；默认只预览，不修改数据")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return fmt.Errorf("memory prune-events 不接受额外参数: %v", fs.Args())
+	}
+	if strings.TrimSpace(*beforeText) == "" {
+		return errors.New("必须指定 -before RFC3339")
+	}
+	before, err := time.Parse(time.RFC3339, *beforeText)
+	if err != nil {
+		return fmt.Errorf("解析 -before 失败（需要 RFC3339 时间及明确时区）: %w", err)
+	}
+	workspacePath, workspaceID, err := resolveWorkspace(*workDir)
+	if err != nil {
+		return err
+	}
+	store, err := sqlite.Open(*dbPath)
+	if err != nil {
+		return fmt.Errorf("打开 Loom 数据库失败: %w", err)
+	}
+	defer store.Close()
+	if !*apply {
+		preview, err := store.PreviewSessionEventRetention(context.Background(), workspaceID, before)
+		if err != nil {
+			return fmt.Errorf("预览 session event 清理失败: %w", err)
+		}
+		fmt.Fprintf(os.Stderr, "DRY RUN：workspace=%s path=%s before=%s，匹配 %d 条可清理的 session events；未删除任何数据。\n",
+			workspaceID, workspacePath, before.Format(time.RFC3339), preview.Events)
+		fmt.Fprintln(os.Stderr, "仅清理非运行中且没有未完成 DAG step 的 job 历史；无法确认 workspace 归属的 orphan events 不会删除。确认范围后添加 -apply 才会永久删除 raw events 及其派生检索索引。")
+		return nil
+	}
+	deleted, err := store.PruneSessionEventsBefore(context.Background(), workspaceID, before)
+	if err != nil {
+		return fmt.Errorf("清理 session events 失败: %w", err)
+	}
+	fmt.Fprintf(os.Stderr, "已清理 workspace=%s path=%s before=%s：删除 %d 条可清理的 session events。\n",
+		workspaceID, workspacePath, before.Format(time.RFC3339), deleted)
+	fmt.Fprintln(os.Stderr, "注意：jobs、steps、facts、usage 和用户自行创建的 exports/backups 未被删除。")
+	return nil
+}
+
+// cmdMemoryPurgeWorkspace previews a database-scoped workspace purge by default.
+// It does not remove Child execution directories or user-managed external copies.
+func cmdMemoryPurgeWorkspace(args []string) error {
+	fs := flag.NewFlagSet("memory purge-workspace", flag.ExitOnError)
+	dbPath := fs.String("db", "loom.db", "SQLite 数据库文件路径")
+	workDir := fs.String("workdir", "", "要清理的工作区，默认当前目录")
+	apply := fs.Bool("apply", false, "执行永久删除；默认只预览，不修改数据")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return fmt.Errorf("memory purge-workspace 不接受额外参数: %v", fs.Args())
+	}
+	workspacePath, workspaceID, err := resolveWorkspace(*workDir)
+	if err != nil {
+		return err
+	}
+	store, err := sqlite.Open(*dbPath)
+	if err != nil {
+		return fmt.Errorf("打开 Loom 数据库失败: %w", err)
+	}
+	defer store.Close()
+
+	if !*apply {
+		preview, err := store.PreviewWorkspacePurge(context.Background(), workspaceID)
+		if err != nil {
+			return fmt.Errorf("预览 workspace 清理失败: %w", err)
+		}
+		fmt.Fprintf(os.Stderr, "DRY RUN：workspace=%s path=%s；不会删除任何数据。\n", workspaceID, workspacePath)
+		fmt.Fprintln(os.Stderr, "执行 -apply 前必须停止所有使用该数据库的 Loom Worker/进程；purge 不会中止正在运行的 Agent/工具调用，也不会阻止其他进程在清理后重新写入。")
+		fmt.Fprintf(os.Stderr, "可归属数据：jobs=%d steps=%d facts=%d usage=%d decisions=%d legacy_events=%d session_events=%d artifact_refs=%d artifact_blobs=%d delegation_plans=%d delegation_tasks=%d child_workspace_snapshots=%d immutable_reconciliations=%d\n",
+			preview.Counts.Jobs, preview.Counts.Steps, preview.Counts.Facts, preview.Counts.Usage,
+			preview.Counts.Decisions, preview.Counts.Events, preview.Counts.SessionEvents,
+			preview.Counts.ArtifactRefs, preview.Counts.ArtifactBlobs,
+			preview.Counts.DelegationPlans, preview.Counts.DelegationTasks,
+			preview.Counts.WorkspaceSnapshots, preview.Counts.VerificationReconciliations)
+		fmt.Fprintf(os.Stderr, "无法安全归属、不会删除：orphan_steps=%d orphan_facts=%d null_usage=%d orphan_usage=%d null_decisions=%d orphan_decisions=%d null_events=%d orphan_events=%d empty_prefix_session_events=%d orphan_session_events=%d\n",
+			preview.Unattributable.OrphanSteps, preview.Unattributable.OrphanFacts,
+			preview.Unattributable.NullUsage, preview.Unattributable.OrphanUsage,
+			preview.Unattributable.NullDecisions, preview.Unattributable.OrphanDecisions,
+			preview.Unattributable.NullEvents, preview.Unattributable.OrphanEvents,
+			preview.Unattributable.EmptyPrefixSessionEvents, preview.Unattributable.OrphanSessionEvents)
+		fmt.Fprintln(os.Stderr, "该操作仅清理 SQLite 中可归属的数据；Child job-workspaces 执行目录、当前工作区文件、用户自行复制的数据库、exports 和外部 backups 不会删除。不可变 reconciliation 记录会阻止清理。确认范围后添加 -apply 才会执行数据库清理。")
+		return nil
+	}
+
+	fmt.Fprintln(os.Stderr, "警告：正在执行离线 Workspace 清理；请确保没有其他 Loom Worker/进程使用此数据库。")
+	deleted, err := store.ApplyWorkspacePurge(context.Background(), workspaceID)
+	if err != nil {
+		return fmt.Errorf("执行 workspace 清理失败: %w", err)
+	}
+	fmt.Fprintf(os.Stderr, "已永久清理 workspace=%s path=%s：jobs=%d steps=%d facts=%d usage=%d decisions=%d legacy_events=%d session_events=%d artifact_refs=%d artifact_blobs=%d delegation_plans=%d delegation_tasks=%d child_workspace_snapshots=%d immutable_reconciliations=%d。\n",
+		workspaceID, workspacePath, deleted.Jobs, deleted.Steps, deleted.Facts, deleted.Usage,
+		deleted.Decisions, deleted.Events, deleted.SessionEvents, deleted.ArtifactRefs,
+		deleted.ArtifactBlobs, deleted.DelegationPlans, deleted.DelegationTasks,
+		deleted.WorkspaceSnapshots, deleted.VerificationReconciliations)
+	fmt.Fprintln(os.Stderr, "注意：这是 SQLite 数据清理，不是完整磁盘擦除；Child job-workspaces 执行目录、当前工作区文件、无法归属的数据及用户自行复制的数据库、exports 和外部 backups 未被删除。")
+	return nil
+}
+
+func cmdMemoryImport(args []string) error {
+	fs := flag.NewFlagSet("memory import", flag.ExitOnError)
+	dbPath := fs.String("db", "loom.db", "SQLite 数据库文件路径")
+	workDir := fs.String("workdir", "", "导入目标工作区目录（必须显式指定且目录已存在）")
+	inPath := fs.String("in", "", "Memory Export V2/V3 JSONL 归档文件")
+	fs.Parse(args)
+	if fs.NArg() != 0 {
+		return fmt.Errorf("memory import 不接受额外参数: %v", fs.Args())
+	}
+	if strings.TrimSpace(*workDir) == "" {
+		return errors.New("memory import 必须显式指定 -workdir")
+	}
+	if strings.TrimSpace(*inPath) == "" {
+		return errors.New("memory import 必须指定 -in")
+	}
+	workspacePath, workspaceID, err := resolveWorkspace(*workDir)
+	if err != nil {
+		return err
+	}
+	info, err := os.Stat(workspacePath)
+	if err != nil {
+		return fmt.Errorf("检查目标工作区失败: %w", err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("导入目标工作区不是目录: %s", workspacePath)
+	}
+	in, err := os.Open(*inPath)
+	if err != nil {
+		return fmt.Errorf("打开记忆归档失败: %w", err)
+	}
+	defer in.Close()
+	store, err := sqlite.Open(*dbPath)
+	if err != nil {
+		return fmt.Errorf("打开 Loom 数据库失败: %w", err)
+	}
+	defer store.Close()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	summary, err := store.ImportWorkspace(ctx, in, workspaceID, workspacePath)
+	if err != nil {
+		return fmt.Errorf("导入工作区记忆失败: %w", err)
+	}
+	fmt.Fprintf(os.Stderr, "已导入历史记忆到 workspace %s：jobs=%d steps=%d events=%d\n",
+		workspaceID, summary.Jobs, summary.Steps, summary.Events)
+	return nil
 }
 
 func cmdMemoryExport(args []string) error {
@@ -659,22 +1146,13 @@ func cmdMemoryExport(args []string) error {
 	}
 	defer store.Close()
 
-	out, err := os.OpenFile(*outPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return fmt.Errorf("创建导出文件失败（不会覆盖已有文件）: %w", err)
-	}
-	summary, exportErr := store.ExportWorkspace(context.Background(), workspaceID, workspacePath, out)
-	syncErr := out.Sync()
-	closeErr := out.Close()
-	if exportErr != nil || syncErr != nil || closeErr != nil {
-		os.Remove(*outPath)
-		if exportErr != nil {
-			return fmt.Errorf("导出工作区记忆失败: %w", exportErr)
-		}
-		if syncErr != nil {
-			return fmt.Errorf("同步导出文件失败: %w", syncErr)
-		}
-		return fmt.Errorf("关闭导出文件失败: %w", closeErr)
+	var summary sqlite.ExportSummary
+	if err := writeFileAtomicallyNoReplace(*outPath, func(out *os.File) error {
+		var exportErr error
+		summary, exportErr = store.ExportWorkspace(context.Background(), workspaceID, workspacePath, out)
+		return exportErr
+	}); err != nil {
+		return fmt.Errorf("导出工作区记忆失败（不会覆盖已有文件）: %w", err)
 	}
 	fmt.Fprintf(os.Stderr, "已导出 workspace %s：jobs=%d steps=%d events=%d -> %s\n",
 		workspaceID, summary.Jobs, summary.Steps, summary.Events, *outPath)
@@ -689,6 +1167,7 @@ func cmdWorker(args []string) {
 	poll := fs.Duration("poll", 250*time.Millisecond, "队列轮询间隔")
 	jobTimeout := fs.Duration("job-timeout", 30*time.Minute, "单个 Job 的协作式取消期限；0 表示不限时")
 	submitAddr := fs.String("submit", "127.0.0.1:8788", "本机任务提交 API 地址；空字符串关闭")
+	ctlAddr := fs.String("ctl", "", "可选：开启本机控制 API，用于运行期 Steer 和人工审批")
 	noLinUCB := fs.Bool("no-linucb", false, "关闭 LinUCB 模型路由学习")
 	sandboxMode := fs.String("sandbox", "local", "工具执行隔离模式")
 	sandboxImage := fs.String("image", "", "Docker/Podman 沙箱镜像")
@@ -710,31 +1189,48 @@ func cmdWorker(args []string) {
 	if err != nil {
 		fatal(fmt.Errorf("打开任务队列失败: %w", err))
 	}
-	defer queueStore.Close()
-
 	sandbox := sandboxOpts{Mode: *sandboxMode, Image: *sandboxImage, Network: "none"}
-	app, _, _, closeApp := buildApp(*dbPath, root, 0, nil, nil, *noLinUCB, sandbox, false)
-	defer closeApp()
+	app, approver, asker, closeApp := buildApp(*dbPath, root, 0, nil, nil, *noLinUCB, sandbox, false)
+	var submitListener interface{ Close() error }
+	var stop context.CancelFunc
+	cleanup := func() {
+		if submitListener != nil {
+			_ = submitListener.Close()
+		}
+		if stop != nil {
+			stop()
+		}
+		_ = queueStore.Close()
+		closeApp()
+	}
+	defer cleanup()
+	if strings.TrimSpace(*ctlAddr) != "" {
+		if err := configureControlServer(app, approver, asker, *ctlAddr); err != nil {
+			cleanup()
+			fatal(fmt.Errorf("启动本机控制 API 失败: %w", err))
+		}
+	}
 	settingsPath, err := modelconfig.DefaultPath()
 	if err != nil {
+		cleanup()
 		fatal(fmt.Errorf("解析本地模型配置路径失败: %w", err))
 	}
 	modelSettings, envOverride, err := modelconfig.StartupConfig(settingsPath)
 	if err != nil {
+		cleanup()
 		fatal(fmt.Errorf("读取本地模型配置失败: %w", err))
 	}
 	settingsManager := modelconfig.NewManager(settingsPath, app.Router, modelSettings, envOverride)
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
-	var submitListener interface{ Close() error }
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	stop = cancel
 	if strings.TrimSpace(*submitAddr) != "" {
 		submission := &ctl.SubmissionServer{
-			App: app, Queue: queueStore, History: queueStore, WorkspaceID: workspaceID, WorkspacePath: root, Addr: *submitAddr, Settings: settingsManager,
+			App: app, Queue: queueStore, History: queueStore, TokenBudget: queueStore, WorkspaceID: workspaceID, WorkspacePath: root, Addr: *submitAddr, Settings: settingsManager,
 		}
 		listener, err := submission.Listen()
 		if err != nil {
+			cleanup()
 			fatal(fmt.Errorf("启动本机任务提交 API 失败: %w", err))
 		}
 		submitListener = listener
@@ -746,9 +1242,6 @@ func cmdWorker(args []string) {
 			_ = listener.Close()
 		}()
 		fmt.Fprintf(os.Stderr, "Loom workspace UI: http://%s/\nTasks API: http://%s/jobs (POST)\n", listener.Addr(), listener.Addr())
-	}
-	if submitListener != nil {
-		defer submitListener.Close()
 	}
 	w := &worker.Worker{
 		Store: queueStore, JobLock: app.JobLock, WorkspaceID: workspaceID, WorkspacePath: root, Concurrency: *concurrency, BatchSize: *concurrency, PollInterval: *poll, JobTimeout: *jobTimeout,
@@ -776,8 +1269,9 @@ func cmdWorker(args []string) {
 		},
 		OnError: func(err error) { fmt.Fprintln(os.Stderr, "worker:", err) },
 	}
-	fmt.Fprintf(os.Stderr, "Loom Worker started: workspace=%s concurrency=%d poll=%s\\n", workspaceID, *concurrency, *poll)
+	fmt.Fprintf(os.Stderr, "Loom Worker started: workspace=%s concurrency=%d poll=%s\n", workspaceID, *concurrency, *poll)
 	if err := w.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
+		cleanup()
 		fatal(err)
 	}
 }
@@ -815,6 +1309,7 @@ func cmdRun(args []string) {
 	defer closeFn()
 
 	if err := configureControlServer(app, approver, asker, *ctlAddr); err != nil {
+		closeFn()
 		fatal(err)
 	}
 	if *ctlAddr == "" {
@@ -824,6 +1319,7 @@ func cmdRun(args []string) {
 
 	out, err := app.RunTask(context.Background(), *agentName, *task)
 	if err != nil {
+		closeFn()
 		fatal(err)
 	}
 	fmt.Println(out)
@@ -856,6 +1352,7 @@ func cmdResume(args []string) {
 	app, approver, asker, closeFn := buildApp(*dbPath, *workDir, 0, nil, pluginProcs, false, sandbox, *enableSelfheal)
 	defer closeFn()
 	if err := configureControlServer(app, approver, asker, *ctlAddr); err != nil {
+		closeFn()
 		fatal(err)
 	}
 	if *ctlAddr == "" {
@@ -864,6 +1361,7 @@ func cmdResume(args []string) {
 
 	out, err := app.Resume(context.Background(), jobID)
 	if err != nil {
+		closeFn()
 		fatal(err)
 	}
 	fmt.Println(out)
@@ -1060,30 +1558,53 @@ func cmdAsk(args []string) {
 // router.Router.Price()，不会真的调模型。LOOM_API_KEY 没配、或者模型/路由配置本身就
 // 不完整时返回 nil，调用方（strongCheapByPrice）要能接受"没有价格表可查"的情况。
 func buildPriceOnlyRouter() *router.Router {
-	model := envOr("LOOM_MODEL", "gpt-4o-mini")
+	settingsPath, err := modelconfig.DefaultPath()
+	if err != nil {
+		return nil
+	}
+	settings, _, err := modelconfig.StartupConfig(settingsPath)
+	if err != nil {
+		return nil
+	}
+	model := settings.Model
 	planModel := envOr("LOOM_PLAN_MODEL", model)
 	reviewModel := envOr("LOOM_REVIEW_MODEL", model)
 	r := router.New()
 	noop := func(ctx context.Context, key, model string, req api.Request) (*api.Response, error) {
 		return nil, fmt.Errorf("价格查询用的占位 Router 不能真的调用模型")
 	}
-	err := r.Apply(router.Config{
+	if err := r.Apply(router.Config{
 		Providers: map[string]router.ChatFunc{"default": noop},
 		Models: map[string]router.ModelSpec{
 			"default": {Provider: "default", Name: model},
 			"plan":    {Provider: "default", Name: planModel},
 			"review":  {Provider: "default", Name: reviewModel},
 		},
-		// 价格和 buildApp 里的默认值一致；如果以后 buildApp 的默认价格表变了，这里也要跟着改——
-		// 两处都是硬编码同一份默认值，没有共享常量，是目前这版的一个小的维护负担。
-		Prices: map[string]router.Price{"default": {In: 0.15, Out: 0.6}, "plan": {In: 0.15, Out: 0.6},
-			"review": {In: 0.15, Out: 0.6}},
+		Prices: modelPrices(settings, model, planModel, reviewModel),
 		Routes: map[string][]string{"default": {"default"}, "plan": {"plan"}, "review": {"review"}},
-	})
-	if err != nil {
+	}); err != nil {
 		return nil
 	}
 	return r
+}
+
+func modelPrices(settings modelconfig.Config, model, planModel, reviewModel string) map[string]router.Price {
+	input, output, known := settings.UnitPrices()
+	if !known {
+		return map[string]router.Price{}
+	}
+	price := router.Price{In: input, Out: output}
+	prices := map[string]router.Price{}
+	if model == settings.Model {
+		prices["default"] = price
+	}
+	if planModel == settings.Model {
+		prices["plan"] = price
+	}
+	if reviewModel == settings.Model {
+		prices["review"] = price
+	}
+	return prices
 }
 
 // strongCheapByPrice 按输出单价在候选里挑最贵和最便宜的模型（原样迁移 agentflow

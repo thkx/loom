@@ -133,6 +133,17 @@ func (l *Logger) append(ctx context.Context, kind api.SessionEventKind, payload 
 // （见包注释：避免循环 import），调用方传 "queue"/"steer"/"interrupt" 这几个值，
 // 和 kernel/session.InputMode 的三个取值对应，但这个包本身不认识 session 包的类型。
 func (l *Logger) LogUserInput(ctx context.Context, text, mode string) error {
+	if l == nil || l.Log == nil {
+		return nil
+	}
+	// Empty mode remains accepted for legacy callers; Replay also accepts it for
+	// historical events. New non-empty values must be one of the defined modes so
+	// invalid input cannot be durably appended and only discovered during Resume.
+	switch mode {
+	case "", "queue", "steer", "interrupt":
+	default:
+		return fmt.Errorf("unsupported user input mode %q", mode)
+	}
 	return l.append(ctx, api.EventUserInput, struct {
 		Text string `json:"text"`
 		Mode string `json:"mode"`
@@ -149,12 +160,21 @@ func (l *Logger) LogModelCall(ctx context.Context, req api.Request, resp api.Res
 // provider response after checking cancellation. Older events omit this field
 // and remain accepted for backward compatibility.
 func (l *Logger) LogModelCallWithAcceptance(ctx context.Context, req api.Request, resp api.Response, accepted bool) error {
+	return l.LogModelCallWithAcceptanceAndPurpose(ctx, req, resp, accepted, "")
+}
+
+// LogModelCallWithAcceptanceAndPurpose records an accepted model exchange and
+// optionally labels non-conversational calls. Classifier calls belong in the
+// durable event stream for accounting/observability, but must not become
+// conversational replay boundaries.
+func (l *Logger) LogModelCallWithAcceptanceAndPurpose(ctx context.Context, req api.Request, resp api.Response, accepted bool, purpose string) error {
 	return l.append(ctx, api.EventModelCall, struct {
 		Request        api.Request  `json:"request"`
 		Response       api.Response `json:"response"`
 		Accepted       bool         `json:"accepted"`
 		ToolsAvailable bool         `json:"tools_available"`
-	}{Request: req, Response: resp, Accepted: accepted, ToolsAvailable: len(req.Tools) > 0})
+		Purpose        string       `json:"purpose,omitempty"`
+	}{Request: req, Response: resp, Accepted: accepted, ToolsAvailable: len(req.Tools) > 0, Purpose: purpose})
 }
 
 // LogToolCall 明确记录工具函数是否实际执行；兼容旧调用方，executed=true 也视为已返回。

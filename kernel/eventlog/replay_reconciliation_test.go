@@ -21,8 +21,11 @@ func TestReplayAcceptsOperatorReconciliationForCompletedTool(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Replay failed: %v", err)
 	}
-	if len(got.UnknownToolAttempts) != 0 || len(got.Messages) != 2 || got.Messages[1].Content != "release v1.2.3 is visible" {
-		t.Fatalf("operator-confirmed completion should resolve the unknown attempt: %+v", got)
+	if len(got.UnknownToolAttempts) != 0 || len(got.Messages) != 2 ||
+		!strings.Contains(got.Messages[1].Content, "external side effect completed") ||
+		!strings.Contains(got.Messages[1].Content, "original tool output is unavailable") ||
+		!strings.Contains(got.Messages[1].Content, "release v1.2.3 is visible") {
+		t.Fatalf("operator-confirmed completion should resolve the unknown attempt without impersonating tool output: %+v", got)
 	}
 }
 

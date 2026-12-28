@@ -5,15 +5,21 @@
 package ctl
 
 import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"mime"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/thkx/loom/kernel/api"
 	"github.com/thkx/loom/plugins/approval"
 	"github.com/thkx/loom/plugins/orchestrate/loop"
+	"github.com/thkx/loom/plugins/store/sqlite"
 )
 
 // Server.Identity 为 nil 时，身份校验完全跳过（docs/TEAM_PROFILE.md 第3.2节落地清单：
@@ -75,6 +81,8 @@ func (s *Server) Serve(listener net.Listener) error {
 	mux.HandleFunc("/answer", s.handleAnswer)
 	mux.HandleFunc("/execution", s.handleExecutionView)
 	mux.HandleFunc("/ui/execution", s.handleExecutionPage)
+	mux.HandleFunc("/artifact/download", s.handleAcceptedArtifactDownload)
+	mux.HandleFunc("/reconcile", s.handleReconciliation)
 	return http.Serve(listener, localRequestGuard(mux))
 }
 
@@ -274,6 +282,118 @@ func (s *Server) handleAnswer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fmt.Fprintln(w, "ok")
+}
+
+// sameOriginFormRequest rejects browser form submissions without an explicit
+// same-origin Origin header. The control server is loopback-only; requiring Origin
+// on this state-changing browser endpoint prevents a hostile site from using a
+// victim's browser to submit an authenticated local request.
+func sameOriginFormRequest(r *http.Request) bool {
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	if origin == "" {
+		return false
+	}
+	parsed, err := url.Parse(origin)
+	if err != nil || parsed.User != nil || parsed.Host == "" {
+		return false
+	}
+	requestScheme := "http"
+	if r.TLS != nil {
+		requestScheme = "https"
+	}
+	if parsed.Scheme != requestScheme {
+		return false
+	}
+	return strings.EqualFold(parsed.Host, r.Host)
+}
+
+// handleReconciliation appends a manual assessment for one unknown verification.
+// Identity and Parent scope are derived/validated server-side; client-supplied actor
+// fields are ignored. The storage transaction rechecks the exact Parent/ToolCall/Task
+// tuple and unknown status atomically with the append.
+func (s *Server) handleReconciliation(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authenticate(w, r)
+	if !ok {
+		return
+	}
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !sameOriginFormRequest(r) {
+		http.Error(w, "same-origin request required", http.StatusForbidden)
+		return
+	}
+	mediaType, _, mediaErr := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if mediaErr != nil || mediaType != "application/x-www-form-urlencoded" {
+		http.Error(w, "form content type required", http.StatusUnsupportedMediaType)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 12*1024)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid reconciliation form", http.StatusBadRequest)
+		return
+	}
+	parentJobID := strings.TrimSpace(r.PostForm.Get("parent_job_id"))
+	verificationID := strings.TrimSpace(r.PostForm.Get("verification_id"))
+	toolCallID := strings.TrimSpace(r.PostForm.Get("tool_call_id"))
+	taskID := strings.TrimSpace(r.PostForm.Get("task_id"))
+	outcome := strings.TrimSpace(r.PostForm.Get("outcome"))
+	evidence := strings.TrimSpace(r.PostForm.Get("evidence"))
+	if parentJobID == "" || verificationID == "" || toolCallID == "" || taskID == "" ||
+		evidence == "" || len(evidence) > 8192 {
+		http.Error(w, "required reconciliation fields are missing or invalid", http.StatusBadRequest)
+		return
+	}
+	actor := "local-user"
+	if s.Identity != nil {
+		allowed, err := s.Identity.CanApprove(r.Context(), user, "record_verification_reconciliation")
+		if err != nil {
+			http.Error(w, "reconciliation permission check failed", http.StatusInternalServerError)
+			return
+		}
+		if !allowed {
+			http.Error(w, "not authorized to record verification reconciliation", http.StatusForbidden)
+			return
+		}
+		actor = strings.TrimSpace(user.ID)
+		if actor == "" {
+			actor = strings.TrimSpace(user.Name)
+		}
+		if actor == "" {
+			http.Error(w, "authenticated identity has no stable actor ID", http.StatusForbidden)
+			return
+		}
+	}
+	if s.App == nil || s.App.Store == nil {
+		http.Error(w, "reconciliation storage is unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if _, err := s.App.Store.JobTask(parentJobID); err != nil {
+		http.Error(w, "Parent Job was not found", http.StatusNotFound)
+		return
+	}
+	store, ok := s.App.Store.(interface {
+		RecordDelegationVerificationReconciliation(context.Context, string, string, string, string, string, string, string, string) (sqlite.DelegationVerificationReconciliation, error)
+	})
+	if !ok {
+		http.Error(w, "reconciliation storage is unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	var randomID [16]byte
+	if _, err := rand.Read(randomID[:]); err != nil {
+		http.Error(w, "could not create reconciliation ID", http.StatusInternalServerError)
+		return
+	}
+	if _, err := store.RecordDelegationVerificationReconciliation(
+		r.Context(), "reconcile-"+hex.EncodeToString(randomID[:]), verificationID,
+		parentJobID, toolCallID, taskID, outcome, actor, evidence,
+	); err != nil {
+		http.Error(w, "reconciliation could not be recorded for this unknown verification", http.StatusConflict)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	http.Redirect(w, r, "/ui/execution?job="+url.QueryEscape(parentJobID), http.StatusSeeOther)
 }
 
 // handleExecutionView exposes the durable parent Job projection as a read-only

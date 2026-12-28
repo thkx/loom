@@ -176,7 +176,7 @@ h1{font-size:clamp(25px,4vw,36px);line-height:1.2;margin:8px 0 14px}.muted,.meta
 h2{font-size:17px;margin:0 0 14px}.status{display:inline-block;border:1px solid var(--line);border-radius:99px;padding:3px 10px;font-size:12px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.task{border:1px solid var(--line);border-radius:10px;padding:14px;margin-top:10px}
 .task h3{font-size:15px;margin:0 0 6px}.task p{margin:5px 0}.event{display:grid;grid-template-columns:145px 1fr;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}.event:last-child{border:0}
-ul{padding-left:20px}.issue{color:var(--red)}a{color:var(--accent)}.report{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:0}footer{margin-top:24px;color:var(--muted);font-size:12px}
+ul{padding-left:20px}.issue{color:var(--red)}a{color:var(--accent)}form label{display:block;margin:8px 0 4px;color:var(--muted)}form select,form textarea,form button{font:inherit;color:var(--text);background:#101720;border:1px solid var(--line);border-radius:8px;padding:9px;max-width:100%}form textarea{width:100%;min-height:90px}form button{cursor:pointer;background:#263b58}form button:hover{border-color:var(--accent)}.report{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:0}footer{margin-top:24px;color:var(--muted);font-size:12px}
 @media(max-width:560px){main{padding:22px 14px 48px}.panel{padding:15px}.event{grid-template-columns:1fr;gap:2px}}
 </style>
 </head>
@@ -186,6 +186,13 @@ ul{padding-left:20px}.issue{color:var(--red)}a{color:var(--accent)}.report{white
 <nav><a href="/">Home</a> · <a href="/ui/jobs">All jobs</a></nav>
 <div class="meta"><span class="status">{{.Parent.Status}}</span><span>Job {{.Parent.ID}}</span><span>Started {{.Parent.StartedAt.Format "2006-01-02 15:04:05"}}</span></div>
 {{if .Parent.Report}}<section class="panel"><h2>Final result</h2><pre class="report">{{.Parent.Report}}</pre></section>{{end}}
+<section class="panel"><h2>Artifact publication records</h2>
+{{if .AcceptedArtifacts}}{{range .AcceptedArtifacts}}<div class="task"><h3>{{.TargetName}} <span class="status">{{.Status}}</span></h3>
+<p class="muted">Child {{.ChildJobID}} · task {{.TaskID}} · {{.Size}} bytes · {{.CreatedAt.Format "2006-01-02 15:04:05"}}</p>
+<p class="muted">SHA-256: {{.SHA256}}</p>{{if eq .Status "accepted"}}<p><a href="/artifact/download?job={{urlquery $.Parent.ID}}&amp;tool_call={{urlquery .ToolCallID}}&amp;task={{urlquery .TaskID}}&amp;child={{urlquery .ChildJobID}}&amp;ref={{urlquery .ArtifactRef}}&amp;target={{urlquery .TargetName}}">Download captured artifact</a></p>{{end}}</div>{{end}}
+<p class="muted">These records track publication attempts. An accepted record means publication succeeded at the recorded time; it does not guarantee the destination file is still present or unchanged.</p>
+{{else}}<p class="muted">No accepted artifacts have been recorded for this execution yet.</p>{{end}}
+</section>
 <section class="panel"><h2>Execution overview</h2><div class="grid">
 <div><div class="muted">Parent Agent</div><strong>{{if .Parent.Agent}}{{.Parent.Agent}}{{else}}—{{end}}</strong></div>
 <div><div class="muted">Delegations</div><strong>{{len .Delegations}}</strong></div>
@@ -193,12 +200,49 @@ ul{padding-left:20px}.issue{color:var(--red)}a{color:var(--accent)}.report{white
 <div><div class="muted">Unresolved tool attempts</div><strong>{{len .UnresolvedAttempts}}</strong></div>
 </div></section>
 <section class="panel"><h2>Agents & tasks</h2>
-{{if .Delegations}}{{range .Delegations}}<div class="task"><h3>Delegation · {{.ToolCallID}}</h3><div class="muted">{{.CreatedAt.Format "2006-01-02 15:04:05"}} · {{len .Children}} task(s)</div>
+{{if .Delegations}}{{range .Delegations}}{{$delegation := .}}<div class="task"><h3>Delegation · {{.ToolCallID}}</h3><div class="muted">{{.CreatedAt.Format "2006-01-02 15:04:05"}} · {{len .Children}} task(s)</div>
 {{range .Children}}<div class="task"><h3>{{.Execution.Task.Agent}} · {{.Execution.Task.ID}} <span class="status">{{.Execution.Status}}</span></h3>
 <p class="muted">Job: {{.Execution.ChildJobID}}</p>
 {{if .Job}}<p class="muted">Job status: {{.Job.Status}}</p>{{end}}
 {{if .Execution.Task.DependsOn}}<p class="muted">Depends on: {{join .Execution.Task.DependsOn ", "}}</p>{{end}}
 {{if .Execution.Report}}<p class="muted">Report: {{.Execution.Report.Status}}</p>{{end}}
+{{if .Verifications}}{{$taskID := .Execution.Task.ID}}<div class="task"><h4>Snapshot-based executor verification</h4><p class="muted">Runs against the Child's immutable source snapshot with the selected artifact overlaid at its captured path. Other mutable Child workspace changes are excluded.</p>{{range .Verifications}}
+<p><strong>{{.Status}}</strong> · {{.Command}}{{if and (ne .Status "running") (ne .Status "unknown")}} · exit {{.ExitCode}}{{end}}</p>
+{{if eq .Status "running"}}<p class="issue">Execution started, but no terminal result was committed. It may still be running; do not retry automatically.</p>{{end}}
+{{if eq .Status "unknown"}}<p class="issue">The parent Job was recovered after a process restart. The command outcome is unknown; reconcile external side effects before any retry.</p>{{end}}
+<p class="muted">Executor: {{.Executor}} · isolated: {{.Isolated}} · {{.StartedAt.Format "2006-01-02 15:04:05"}}</p>
+<p class="muted">Artifact SHA-256: {{.ArtifactSHA256}}</p>
+{{if .ArtifactSetSHA256}}<p class="muted">Artifact set: {{.ArtifactCount}} item(s) · SHA-256 {{.ArtifactSetSHA256}}</p>{{end}}
+<p class="muted">stdout SHA-256: {{.StdoutSHA256}} · stderr SHA-256: {{.StderrSHA256}}</p>
+{{if .StdoutTruncated}}<p class="muted">stdout was truncated before persistence</p>{{end}}{{if .StderrTruncated}}<p class="muted">stderr was truncated before persistence</p>{{end}}
+{{if eq .Status "unknown"}}<div class="task"><h4>Manual side-effect reconciliation · separate audit record</h4>
+{{if .Reconciliations}}{{range .Reconciliations}}
+<p><strong>{{.Outcome}}</strong> · {{.CreatedAt.Format "2006-01-02 15:04:05"}}</p>
+<p class="muted">Operator: {{.Actor}}</p><p>{{.Evidence}}</p>
+{{end}}{{else}}<p class="issue">No manual reconciliation recorded. The execution result remains unknown.</p>{{end}}
+<p class="muted">These assessments do not change the executor status and do not authorize an automatic retry.</p>
+<form method="post" action="/reconcile" class="task">
+<input type="hidden" name="parent_job_id" value="{{$.Parent.ID}}">
+<input type="hidden" name="tool_call_id" value="{{$delegation.ToolCallID}}">
+<input type="hidden" name="task_id" value="{{$taskID}}">
+<input type="hidden" name="verification_id" value="{{.ID}}">
+<label for="reconcile-outcome-{{.ID}}">Manual assessment</label>
+<select id="reconcile-outcome-{{.ID}}" name="outcome" required>
+<option value="inconclusive">Inconclusive</option>
+<option value="side_effects_absent">No external side effects found</option>
+<option value="side_effects_present">External side effects found</option>
+</select>
+<label for="reconcile-evidence-{{.ID}}">Evidence / checks performed</label>
+<textarea id="reconcile-evidence-{{.ID}}" name="evidence" maxlength="8192" required></textarea>
+<button type="submit">Append reconciliation record</button>
+</form></div>{{end}}
+{{end}}</div>{{end}}
+{{if .Reviews}}<div class="task"><h4>Parent review ledger</h4>{{range .Reviews}}
+<p><strong>{{.Outcome}}</strong> · {{.Criterion}}</p>
+{{if .VerificationID}}<p class="muted">Bound verification: {{.VerificationID}} · artifact-set SHA-256: {{.ArtifactSetSHA256}}</p>{{else}}<p class="muted">Artifact-only review · not bound to an executor verification</p>{{end}}
+<p class="muted">Reviewed artifact SHA-256: {{.ArtifactSHA256}} · {{.CreatedAt.Format "2006-01-02 15:04:05"}}</p>
+<p>{{.Evidence}}</p>
+{{end}}</div>{{end}}
 </div>{{end}}</div>{{end}}{{else}}<p class="muted">No delegated tasks recorded for this execution.</p>{{end}}
 </section>
 <section class="panel"><h2>Token usage</h2>

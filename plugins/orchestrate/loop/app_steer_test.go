@@ -33,6 +33,18 @@ func TestSteerTier1JobRoutesToInbox(t *testing.T) {
 	}
 }
 
+func TestSteerRejectsMixedStepAndInputOptions(t *testing.T) {
+	app, _ := newTestAppWithSession()
+	for _, opts := range []SteerOptions{
+		{Step: "step-a", Text: "also send this"},
+		{Step: "step-a", Interrupt: true},
+	} {
+		if err := app.Steer("job-mixed", opts); err == nil {
+			t.Fatalf("expected mixed Step and input options to be rejected: %+v", opts)
+		}
+	}
+}
+
 func TestSteerTier1JobWithStepIsRejected(t *testing.T) {
 	app, sess := newTestAppWithSession()
 	sess.Start(context.Background(), "job1")

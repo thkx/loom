@@ -16,6 +16,11 @@ import (
 	"github.com/thkx/loom/plugins/llm/keypool"
 )
 
+const (
+	maxProviderResponseBytes   = 32 << 20
+	maxProviderRequestDuration = 10 * time.Minute
+)
+
 type Provider struct {
 	BaseURL string
 	Client  *http.Client
@@ -24,11 +29,18 @@ type Provider struct {
 func New(baseURL string) *Provider {
 	return &Provider{
 		BaseURL: strings.TrimRight(baseURL, "/"),
-		Client: &http.Client{Transport: &http.Transport{
-			Proxy:                 http.ProxyFromEnvironment,
-			ResponseHeaderTimeout: 90 * time.Second,
-			IdleConnTimeout:       90 * time.Second,
-		}},
+		Client: &http.Client{
+			Timeout: maxProviderRequestDuration,
+			CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+				// Provider calls are non-idempotent POSTs. Do not silently replay them
+				// or rewrite their method when an endpoint responds with a redirect.
+				return http.ErrUseLastResponse
+			},
+			Transport: &http.Transport{
+				Proxy:                 http.ProxyFromEnvironment,
+				ResponseHeaderTimeout: 90 * time.Second,
+				IdleConnTimeout:       90 * time.Second,
+			}},
 	}
 }
 
@@ -63,7 +75,7 @@ func (p *Provider) Chat(ctx context.Context, key string, model string, req api.R
 	if resp.StatusCode != http.StatusOK {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
 		e := fmt.Errorf("http %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
-		if resp.StatusCode == 429 || resp.StatusCode == 401 || resp.StatusCode == 402 || resp.StatusCode >= 500 {
+		if resp.StatusCode == 429 || resp.StatusCode == 401 || resp.StatusCode == 402 || resp.StatusCode == 403 || resp.StatusCode >= 500 {
 			return nil, &keypool.RetryableError{Status: resp.StatusCode, Err: e}
 		}
 		return nil, e
@@ -86,13 +98,22 @@ func (p *Provider) Chat(ctx context.Context, key string, model string, req api.R
 			} `json:"completion_tokens_details"`
 		} `json:"usage"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxProviderResponseBytes+1))
+	if err != nil {
+		return nil, &keypool.RetryableError{Err: err}
+	}
+	if len(raw) > maxProviderResponseBytes {
+		return nil, fmt.Errorf("provider response exceeds %d bytes", maxProviderResponseBytes)
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
 		return nil, &keypool.RetryableError{Err: err}
 	}
 	if len(out.Choices) == 0 {
 		return nil, fmt.Errorf("empty choices")
 	}
 	c := out.Choices[0]
+	// Parse accounting data before validating whether the response is safe to
+	// expose. A rejected completion can still incur billable provider usage.
 	usage := api.Usage{}
 	if out.Usage.PromptTokens != nil && out.Usage.CompletionTokens != nil &&
 		*out.Usage.PromptTokens >= 0 && *out.Usage.CompletionTokens >= 0 {
@@ -128,8 +149,24 @@ func (p *Provider) Chat(ctx context.Context, key string, model string, req api.R
 		usage.Reasoning = *reasoning
 		usage.ReasoningUsageAvailable = true
 	}
-	return &api.Response{
+	result := &api.Response{
 		Content: c.Message.Content, ToolCalls: c.Message.ToolCalls, FinishReason: c.FinishReason,
 		Usage: usage, Model: model,
-	}, nil
+	}
+	// Only a provider-declared normal stop or completed tool-call turn is safe
+	// to expose as a successful response. Return the response alongside the
+	// error so the Router can account for trustworthy usage without executing it.
+	switch c.FinishReason {
+	case "stop":
+		if len(c.Message.ToolCalls) != 0 {
+			return result, fmt.Errorf("provider response has tool calls with finish reason stop")
+		}
+	case "tool_calls":
+		if len(c.Message.ToolCalls) == 0 {
+			return result, fmt.Errorf("provider response has finish reason tool_calls without tool calls")
+		}
+	default:
+		return result, fmt.Errorf("provider response is incomplete: finish reason %q", c.FinishReason)
+	}
+	return result, nil
 }

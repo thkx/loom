@@ -4,10 +4,12 @@ on:
   push:
     branches:
       - main
+      - 'integration/**'
   pull_request:
     branches:
       - main
       - 'integration/multi-agent-runtime-*'
+      - 'integration/runtime-*'
       - 'feature/dynamic-orchestration-design-*'
       - 'feature/execution-view-*'
       - 'feature/**'
@@ -152,3 +154,64 @@ jobs:
 
       - name: Build commands
         run: go build ./cmd/loom ./cmd/plugin-demo
+
+  source-branch-merge-audit:
+    name: PR54 PR106 three-way merge-tree audit
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 126 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Check out full Git history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run read-only three-way merge-tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          branch54="integration/multi-agent-runtime-20261210"
+          branch106="feat/eventlog-trace-correlation"
+          git fetch origin "+refs/heads/${branch54}:refs/remotes/origin/${branch54}" \
+            "+refs/heads/${branch106}:refs/remotes/origin/${branch106}"
+
+          sha54="$(git rev-parse "refs/remotes/origin/${branch54}")"
+          sha106="$(git rev-parse "refs/remotes/origin/${branch106}")"
+          merge_base="$(git merge-base "$sha54" "$sha106")"
+
+          set +e
+          git merge-tree --write-tree "$sha54" "$sha106" > merge-tree-output.txt 2>&1
+          merge_status=$?
+          set -e
+
+          {
+            echo "## PR #54 / PR #106 read-only merge-tree"
+            echo
+            echo "- PR #54 branch: $branch54 ($sha54)"
+            echo "- PR #106 branch: $branch106 ($sha106)"
+            echo "- Merge base: $merge_base"
+            echo "- Command exit status: $merge_status"
+            echo
+            if [ "$merge_status" -eq 0 ]; then
+              echo "Result: clean automatic three-way merge."
+            elif [ "$merge_status" -eq 1 ]; then
+              echo "Result: merge conflicts reported; inspect the attached full output."
+            else
+              echo "Result: merge-tree execution failed."
+            fi
+            echo
+            sed -n '1,160p' merge-tree-output.txt
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$merge_status" -gt 1 ]; then
+            exit "$merge_status"
+          fi
+
+      - name: Preserve full merge-tree output
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr54-pr106-merge-tree-audit
+          path: merge-tree-output.txt
+          if-no-files-found: error
+          retention-days: 14

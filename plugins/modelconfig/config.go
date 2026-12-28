@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -22,18 +23,25 @@ const (
 )
 
 type Config struct {
-	Provider string `json:"provider"`
-	BaseURL  string `json:"base_url"`
-	APIKey   string `json:"api_key"`
-	Model    string `json:"model"`
+	Provider              string  `json:"provider"`
+	BaseURL               string  `json:"base_url"`
+	APIKey                string  `json:"api_key"`
+	Model                 string  `json:"model"`
+	PriceSet              bool    `json:"price_set,omitempty"`
+	PriceConfigured       bool    `json:"price_configured,omitempty"`
+	InputPricePerMillion  float64 `json:"input_price_per_million,omitempty"`
+	OutputPricePerMillion float64 `json:"output_price_per_million,omitempty"`
 }
 
 type PublicConfig struct {
-	Provider   string `json:"provider"`
-	BaseURL    string `json:"base_url"`
-	Model      string `json:"model"`
-	Configured bool   `json:"configured"`
-	Source     string `json:"source"`
+	Provider              string  `json:"provider"`
+	BaseURL               string  `json:"base_url"`
+	Model                 string  `json:"model"`
+	Configured            bool    `json:"configured"`
+	Source                string  `json:"source"`
+	PriceConfigured       bool    `json:"price_configured"`
+	InputPricePerMillion  float64 `json:"input_price_per_million"`
+	OutputPricePerMillion float64 `json:"output_price_per_million"`
 }
 
 func Defaults() Config {
@@ -41,10 +49,32 @@ func Defaults() Config {
 }
 
 func (c Config) Public() PublicConfig {
+	input, output, known := c.UnitPrices()
 	return PublicConfig{
-		Provider: c.Provider, BaseURL: c.BaseURL, Model: c.Model,
-		Configured: strings.TrimSpace(c.APIKey) != "",
+		Provider:              c.Provider,
+		BaseURL:               c.BaseURL,
+		Model:                 c.Model,
+		Configured:            strings.TrimSpace(c.APIKey) != "",
+		PriceConfigured:       known,
+		InputPricePerMillion:  input,
+		OutputPricePerMillion: output,
 	}
+}
+
+func (c Config) UnitPrices() (input, output float64, known bool) {
+	if c.PriceConfigured {
+		return c.InputPricePerMillion, c.OutputPricePerMillion, true
+	}
+	if c.PriceSet {
+		return 0, 0, false
+	}
+	// Preserve the historical default rate only for the historical default
+	// endpoint and model. A compatible third-party endpoint may use the same
+	// model ID with different pricing.
+	if c.BaseURL == DefaultBaseURL && c.Model == DefaultModel {
+		return 0.15, 0.6, true
+	}
+	return 0, 0, false
 }
 
 func (c Config) Validate() error {
@@ -58,6 +88,10 @@ func (c Config) Validate() error {
 	}
 	if strings.TrimSpace(c.Model) == "" || len(c.Model) > 256 {
 		return errors.New("model must contain 1 to 256 characters")
+	}
+	if math.IsNaN(c.InputPricePerMillion) || math.IsInf(c.InputPricePerMillion, 0) || c.InputPricePerMillion < 0 ||
+		math.IsNaN(c.OutputPricePerMillion) || math.IsInf(c.OutputPricePerMillion, 0) || c.OutputPricePerMillion < 0 {
+		return errors.New("model prices must be finite non-negative USD per 1M tokens")
 	}
 	if strings.TrimSpace(c.APIKey) == "" || len(c.APIKey) > 4096 ||
 		strings.ContainsAny(c.APIKey, "\r\n\x00") {

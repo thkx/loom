@@ -57,14 +57,29 @@ func TestBuildReconstructsMultipleDelegationsInParentEventOrder(t *testing.T) {
 	childA := Job{ID: "child-a", Task: "research", Status: "done"}
 	childB := Job{ID: "child-b", Task: "implement", Status: "running"}
 	plan := func(id, agent, objective string) delegation.Task {
-		return delegation.Task{ID: id, Agent: agent, Objective: objective}
+		return delegation.Task{ID: id, Agent: agent, Objective: objective, AcceptanceCriteria: []string{"tests pass"}}
 	}
 	invocations := []Invocation{
 		{ParentJobID: "parent", ToolCallID: "call-later", PlanVersion: delegation.ContractVersion, TaskCount: 1, CreatedAt: time.Unix(10, 0),
 			Executions: []delegation.Execution{{ParentJobID: "parent", ToolCallID: "call-later", Task: plan("b", "coder", "implement"), ChildJobID: "child-b", Status: delegation.ExecutionRunning}}},
 		{ParentJobID: "parent", ToolCallID: "call-first", PlanVersion: delegation.ContractVersion, TaskCount: 1, CreatedAt: time.Unix(11, 0),
 			Executions: []delegation.Execution{{ParentJobID: "parent", ToolCallID: "call-first", Task: plan("a", "researcher", "research"), ChildJobID: "child-a", Status: delegation.ExecutionCompleted,
-				Report: &delegation.Report{Version: delegation.ContractVersion, TaskID: "a", Agent: "researcher", Status: delegation.ReportCompleted, Summary: "research complete"}}}},
+				Report: &delegation.Report{Version: delegation.ContractVersion, TaskID: "a", Agent: "researcher", Status: delegation.ReportCompleted, Summary: "research complete"}}},
+			Reviews: []Review{{ID: "review-1", ParentJobID: "parent", ToolCallID: "call-first", TaskID: "a", ChildJobID: "child-a", ArtifactRef: "artifact-1", ArtifactSHA256: strings.Repeat("b", 64), VerificationID: "verification-1",
+				ArtifactSetSHA256: strings.Repeat("e", 64), Criterion: "tests pass", Outcome: "accepted", Evidence: "verified by parent"}},
+			Verifications: []Verification{
+				{ID: "verification-1", ParentJobID: "parent", ToolCallID: "call-first", TaskID: "a", ChildJobID: "child-a",
+					ArtifactRef: "artifact-1", ArtifactSHA256: strings.Repeat("b", 64), ArtifactSetSHA256: strings.Repeat("e", 64),
+					ArtifactCount: 1, ArtifactRefs: []VerificationArtifactRef{{Ref: "artifact-1", SHA256: strings.Repeat("b", 64)}},
+					Criterion: "tests pass", Command: "go",
+					Executor: "*local.Executor", Isolated: false, Status: "passed", ExitCode: 0,
+					StdoutSHA256: strings.Repeat("c", 64), StderrSHA256: strings.Repeat("d", 64),
+					StartedAt: time.Unix(12, 0), FinishedAt: time.Unix(13, 0)},
+				{ID: "verification-2", ParentJobID: "parent", ToolCallID: "call-first", TaskID: "a", ChildJobID: "child-a",
+					ArtifactRef: "artifact-1", ArtifactSHA256: strings.Repeat("b", 64), Criterion: "tests pass", Command: "go test",
+					Executor: "*local.Executor", Isolated: false, Status: "running", ExitCode: -1,
+					StartedAt: time.Unix(14, 0)},
+			}},
 	}
 	log := memoryLog{
 		"parent": {
@@ -94,6 +109,17 @@ func TestBuildReconstructsMultipleDelegationsInParentEventOrder(t *testing.T) {
 	if len(view.Delegations[0].Children) != 1 || view.Delegations[0].Children[0].Execution.Report == nil {
 		t.Fatalf("completed child report missing: %#v", view.Delegations[0].Children)
 	}
+	if got := view.Delegations[0].Children[0].Reviews; len(got) != 1 || got[0].ID != "review-1" || got[0].Outcome != "accepted" ||
+		got[0].VerificationID != "verification-1" || got[0].ArtifactSetSHA256 != strings.Repeat("e", 64) {
+		t.Fatalf("durable Child review missing from execution projection: %#v", got)
+	}
+	if got := view.Delegations[0].Children[0].Verifications; len(got) != 2 ||
+		got[0].ID != "verification-1" || got[0].Status != "passed" ||
+		got[1].ID != "verification-2" || got[1].Status != "running" ||
+		!got[1].FinishedAt.IsZero() || got[0].Isolated || got[0].ArtifactSHA256 != strings.Repeat("b", 64) ||
+		got[0].ArtifactSetSHA256 != strings.Repeat("e", 64) || got[0].ArtifactCount != 1 {
+		t.Fatalf("completed and unresolved executor verifications missing from execution projection: %#v", got)
+	}
 	if len(view.Events) != 5 || len(view.Delegations[1].Children[0].Events) != 0 {
 		t.Fatalf("event history was not reconstructed")
 	}
@@ -111,6 +137,44 @@ func TestBuildReconstructsMultipleDelegationsInParentEventOrder(t *testing.T) {
 	}
 	if len(view.UnresolvedAttempts) != 1 || view.UnresolvedAttempts[0].ToolCallID != "call-later" {
 		t.Fatalf("unknown tool side effect was not preserved as unresolved: %#v", view.UnresolvedAttempts)
+	}
+}
+
+func TestBuildRejectsReviewOutsideVerificationArtifactManifest(t *testing.T) {
+	parent := Job{ID: "parent", Status: "done"}
+	child := Job{ID: "child", Status: "done"}
+	digest := strings.Repeat("a", 64)
+	setDigest := strings.Repeat("b", 64)
+	invocation := Invocation{
+		ParentJobID: "parent", ToolCallID: "call", PlanVersion: delegation.ContractVersion, TaskCount: 1,
+		Executions: []delegation.Execution{{
+			ParentJobID: "parent", ToolCallID: "call",
+			Task:       delegation.Task{ID: "task", Agent: "coder", Objective: "build"},
+			ChildJobID: "child", Status: delegation.ExecutionCompleted,
+		}},
+		Verifications: []Verification{{
+			ID: "verification", ParentJobID: "parent", ToolCallID: "call", TaskID: "task", ChildJobID: "child",
+			ArtifactRef: "member-artifact", ArtifactSHA256: digest, ArtifactSetSHA256: setDigest, ArtifactCount: 1,
+			ArtifactRefs: []VerificationArtifactRef{{Ref: "member-artifact", SHA256: digest}},
+			Criterion:    "tests pass", Command: "go test", Executor: "local", Status: "passed", ExitCode: 0,
+			StartedAt: time.Unix(1, 0), FinishedAt: time.Unix(2, 0),
+		}},
+		Reviews: []Review{{
+			ID: "review", ParentJobID: "parent", ToolCallID: "call", TaskID: "task", ChildJobID: "child",
+			ArtifactRef: "foreign-artifact", ArtifactSHA256: digest, VerificationID: "verification",
+			ArtifactSetSHA256: setDigest, Criterion: "tests pass", Outcome: "accepted",
+		}},
+	}
+	log := memoryLog{
+		"parent": {event(t, "parent", 0, api.EventToolAttemptStarted, map[string]any{"id": "call", "name": "delegate_tasks"})},
+		"child":  {},
+	}
+	_, err := (Builder{
+		Store: memoryStore{jobs: map[string]Job{"parent": parent, "child": child}, invocations: []Invocation{invocation}},
+		Log:   log,
+	}).Build(context.Background(), "parent")
+	if err == nil || !strings.Contains(err.Error(), "outside its verification manifest") {
+		t.Fatalf("review outside verification manifest was not rejected: %v", err)
 	}
 }
 
@@ -244,5 +308,38 @@ func TestSummarizeModelCallProjectsUsageWithoutModelContent(t *testing.T) {
 		if strings.Contains(string(encoded), secret) {
 			t.Fatalf("model event projection leaked %q", secret)
 		}
+	}
+}
+
+func TestBuildRejectsNonHexReviewArtifactDigest(t *testing.T) {
+	invocation := Invocation{
+		ParentJobID: "parent", ToolCallID: "call-1",
+		PlanVersion: delegation.ContractVersion, TaskCount: 1,
+		Executions: []delegation.Execution{{
+			ParentJobID: "parent", ToolCallID: "call-1",
+			Task: delegation.Task{ID: "task-1", Agent: "researcher", Objective: "research",
+				AcceptanceCriteria: []string{"source checked"}},
+			ChildJobID: "child", Status: delegation.ExecutionRunning,
+		}},
+		Reviews: []Review{{
+			ID: "review-1", ParentJobID: "parent", ToolCallID: "call-1",
+			TaskID: "task-1", ChildJobID: "child", ArtifactRef: "artifact-1",
+			ArtifactSHA256: strings.Repeat("z", 64), Criterion: "source checked",
+			Outcome: "accepted", Evidence: "reviewed",
+		}},
+	}
+	store := memoryStore{
+		jobs: map[string]Job{
+			"parent": {ID: "parent", Status: "running"},
+			"child":  {ID: "child", Status: "running"},
+		},
+		invocations: []Invocation{invocation},
+	}
+	log := memoryLog{"parent": {
+		event(t, "parent", 0, api.EventToolAttemptStarted, map[string]any{"id": "call-1", "name": "delegate_tasks"}),
+	}}
+	if _, err := (Builder{Store: store, Log: log}).Build(context.Background(), "parent"); err == nil ||
+		!strings.Contains(err.Error(), "malformed artifact SHA-256") {
+		t.Fatalf("expected malformed review digest rejection, got %v", err)
 	}
 }

@@ -92,7 +92,8 @@ func (a *Agent) RunHistory(ctx context.Context, sess *Session, msgs []api.Messag
 	// 只记最后一条 user 消息（通常是 Run 拼的那条任务描述；refine 这类直接传完整历史
 	// 进来的调用方，msgs 的最后一条也应该是 user 角色的任务/修改意见），不是把整个
 	// msgs 都当成"初始输入"记一遍——系统消息和之前轮次的消息不是"这次调用的输入"。
-	if len(msgs) > 0 && msgs[len(msgs)-1].Role == "user" {
+	_, resumedHistory := eventlog.ResumeHistoryFrom(ctx)
+	if !resumedHistory && len(msgs) > 0 && msgs[len(msgs)-1].Role == "user" {
 		if err := a.Log.LogUserInput(ctx, msgs[len(msgs)-1].Content, "queue"); err != nil {
 			return "", fmt.Errorf("log user input: %w", err)
 		}
@@ -114,6 +115,8 @@ func (a *Agent) RunHistory(ctx context.Context, sess *Session, msgs []api.Messag
 					}
 				case Interrupt:
 					return "", fmt.Errorf("%w: %s", ErrInterrupted, in.Text)
+				default:
+					return "", fmt.Errorf("%w: %d", ErrInvalidInputMode, in.Mode)
 				}
 			}
 		}
@@ -129,7 +132,17 @@ func (a *Agent) RunHistory(ctx context.Context, sess *Session, msgs []api.Messag
 		req := api.Request{Route: route, Messages: msgs, Tools: toolDefs, Temperature: a.Def.Temp}
 		resp, err := a.Call(ctx, req)
 		if err != nil {
-			if checkpointErr := Checkpoint(ctx); checkpointErr != nil {
+			checkpointErr := Checkpoint(ctx)
+			if resp != nil {
+				// A provider may return a billable response that Loom rejects
+				// (for example, an incomplete finish reason). Persist it as
+				// unaccepted so usage recovery can account for the provider call
+				// without ever replaying it as conversation state.
+				if logErr := a.Log.LogModelCallWithAcceptance(ctx, req, *resp, false); logErr != nil {
+					return "", errors.Join(err, fmt.Errorf("log rejected model call: %w", logErr))
+				}
+			}
+			if checkpointErr != nil {
 				return "", checkpointErr
 			}
 			return "", err
@@ -179,7 +192,16 @@ func (a *Agent) RunHistory(ctx context.Context, sess *Session, msgs []api.Messag
 	}
 	resp, err := a.Call(ctx, finalReq)
 	if err != nil {
-		if checkpointErr := Checkpoint(ctx); checkpointErr != nil {
+		checkpointErr := Checkpoint(ctx)
+		if resp != nil {
+			// Preserve billable but rejected final-summary responses for usage
+			// reconciliation, while marking them unaccepted for replay.
+			if logErr := a.Log.LogModelCallWithAcceptance(ctx, finalReq, *resp, false); logErr != nil {
+				return "", errors.Join(fmt.Errorf("agent %s final summary call: %w", a.Def.Name, err),
+					fmt.Errorf("log rejected final summary call: %w", logErr))
+			}
+		}
+		if checkpointErr != nil {
 			return "", checkpointErr
 		}
 		return "", fmt.Errorf("agent %s final summary call: %w", a.Def.Name, err)
@@ -214,10 +236,11 @@ func (a *Agent) execAllWithValidator(ctx context.Context, sess *Session, calls [
 		if act, _ := a.Gate.Decide(tc.Function.Name, json.RawMessage(tc.Function.Arguments)); act == api.Confirm {
 			serial = true
 		}
-		// Irreversible tools are serialized with the rest of the model tool round.
-		// This prevents a delegation launch from racing unrelated side effects in
-		// the same assistant response.
-		if tool := a.Tools[tc.Function.Name]; tool != nil && tool.Irreversible {
+		tool := a.Tools[tc.Function.Name]
+		// Only explicitly read-only tools may share a concurrent model tool round.
+		// Allow is an approval policy, not a guarantee that a tool has no side effects.
+		// Unknown and non-read-only tools therefore serialize conservatively.
+		if tool == nil || !tool.ReadOnly || tool.Irreversible {
 			serial = true
 		}
 	}
@@ -432,6 +455,7 @@ func (a *Agent) execToolWithValidator(ctx context.Context, sess *Session, tc api
 	if api.JobIDFrom(ctx) == "" {
 		toolCtx = api.WithJobID(ctx, sessID(sess))
 	}
+	toolCtx = api.WithSessionID(toolCtx, sessID(sess))
 	toolCtx = api.WithToolCallID(toolCtx, tc.ID)
 	// Hooks and approval may block after the initial checkpoint. Re-check immediately
 	// before recording the attempt so cancellation during those steps cannot launch
@@ -453,10 +477,21 @@ func (a *Agent) execToolWithValidator(ctx context.Context, sess *Session, tc api
 	out, err := t.Fn(toolCtx, json.RawMessage(args))
 	if err != nil {
 		fnReturnedWithError = true
-		diagnosticOutput = out
 		toolErr = err
 		action, approved = "allow", false
 		a.emitHook(ctx, sess, api.HookToolAfter, map[string]any{"tool": name, "ok": false})
+		if t.ReadOnly {
+			// A declared read-only tool cannot have produced an external side effect.
+			// Its returned error is therefore a completed, replayable tool result,
+			// not an ambiguous execution outcome. Preserve the diagnostic for the model.
+			fnReturned = true
+			diagnosticOutput = "error: " + err.Error()
+			if strings.TrimSpace(out) != "" {
+				diagnosticOutput = out + "\n\n" + diagnosticOutput
+			}
+			return diagnosticOutput, nil
+		}
+		diagnosticOutput = out
 		logErr = fmt.Errorf("%w: tool %s returned an error after invocation: %v", ErrToolOutcomeUnknown, name, err)
 		if strings.TrimSpace(out) != "" {
 			return out + "\n\nerror: " + err.Error(), logErr

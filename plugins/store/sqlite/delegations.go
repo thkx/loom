@@ -63,6 +63,14 @@ func (s *Store) CreateDelegationPlan(
 	}
 	defer tx.Rollback()
 
+	var parentExists int
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM jobs WHERE id=?)`, parentJobID).Scan(&parentExists); err != nil {
+		return nil, fmt.Errorf("inspect parent job %s: %w", parentJobID, err)
+	}
+	if parentExists != 1 {
+		return nil, fmt.Errorf("parent job %s does not exist; refusing to persist an orphan delegation plan", parentJobID)
+	}
+
 	var existingPlan string
 	err = tx.QueryRow(`SELECT plan_json FROM delegation_plans WHERE parent_job=? AND tool_call_id=?`, parentJobID, toolCallID).Scan(&existingPlan)
 	if err == nil {
@@ -233,7 +241,13 @@ func (s *Store) UpdateDelegationExecution(
 
 	switch delegation.ExecutionStatus(oldStatus) {
 	case delegation.ExecutionPlanned:
-		// A planned task may start or be terminally rejected/cancelled before launch.
+		// A planned task may start, be blocked by a failed prerequisite, or be
+		// cancelled before launch. Success/failure requires a materialized child.
+		if status != delegation.ExecutionRunning &&
+			status != delegation.ExecutionBlocked &&
+			status != delegation.ExecutionCancelled {
+			return fmt.Errorf("delegation task %s cannot transition from planned to %s", taskID, status)
+		}
 	case delegation.ExecutionRunning:
 		// A running task may be re-marked running or transition to a terminal state.
 	case delegation.ExecutionCompleted, delegation.ExecutionFailed, delegation.ExecutionBlocked, delegation.ExecutionCancelled:
@@ -253,10 +267,18 @@ func (s *Store) UpdateDelegationExecution(
 	if terminal {
 		reportValue = reportJSON
 	}
-	if _, err := tx.Exec(`UPDATE delegation_tasks SET status=?,report_json=?,updated_at=?
-		WHERE parent_job=? AND tool_call_id=? AND task_id=?`,
-		string(status), reportValue, now, parentJobID, toolCallID, taskID); err != nil {
+	result, err := tx.Exec(`UPDATE delegation_tasks SET status=?,report_json=?,updated_at=?
+		WHERE parent_job=? AND tool_call_id=? AND task_id=? AND status=?`,
+		string(status), reportValue, now, parentJobID, toolCallID, taskID, oldStatus)
+	if err != nil {
 		return fmt.Errorf("update delegation task %s: %w", taskID, err)
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("inspect delegation task %s transition: %w", taskID, err)
+	}
+	if changed != 1 {
+		return fmt.Errorf("delegation task %s changed concurrently; refusing stale transition from %s", taskID, oldStatus)
 	}
 	return tx.Commit()
 }
@@ -345,5 +367,18 @@ func (s *Store) EnsureDelegatedJob(
 func (s *Store) IsDelegatedChildJob(jobID string) (bool, error) {
 	var exists int
 	err := s.DB.QueryRow("SELECT EXISTS(SELECT 1 FROM delegation_tasks WHERE child_job=?)", jobID).Scan(&exists)
+	return exists == 1, err
+}
+
+// IsDelegatedChildOf reports whether childJobID is a direct child of parentJobID.
+func (s *Store) IsDelegatedChildOf(parentJobID, childJobID string) (bool, error) {
+	if strings.TrimSpace(parentJobID) == "" || strings.TrimSpace(childJobID) == "" {
+		return false, fmt.Errorf("parent and child job IDs are required")
+	}
+	var exists int
+	err := s.DB.QueryRow(`SELECT EXISTS(
+		SELECT 1 FROM delegation_tasks
+		WHERE parent_job=? AND child_job=?
+	)`, parentJobID, childJobID).Scan(&exists)
 	return exists == 1, err
 }

@@ -132,3 +132,212 @@ func TestMemorySearchToolRejectsMissingWorkspace(t *testing.T) {
 		t.Fatalf("expected workspace scope to be required, got %v", err)
 	}
 }
+
+func TestMemorySearchDoesNotExpandArtifactEvidenceAsSessionEvents(t *testing.T) {
+	searcher := &fakeSearcher{hits: []api.MemoryHit{{
+		EvidenceKind: api.MemoryEvidenceArtifact,
+		SourceID:     "artifact:workspace-artifact:artifact-ref-1",
+		Artifact: &api.ArtifactMemoryEvidence{
+			WorkspaceID: "workspace-artifact",
+			RefID:       "artifact-ref-1",
+			SHA256:      strings.Repeat("a", 64),
+			SourcePath:  "docs/design.md",
+			FileName:    "design.md",
+		},
+		// Even malformed/legacy session fields must not cause Artifact evidence
+		// to be expanded through SessionLog.
+		EventID: "", SessionID: "job-artifact:step", Seq: 4,
+		Payload: "bounded redacted artifact excerpt",
+	}}}
+	log := &fakeSessionLog{events: map[string][]api.SessionEvent{
+		"job-artifact:step": {{ID: "event-neighbor", SessionID: "job-artifact:step", Seq: 3, Kind: api.EventToolCall}},
+	}}
+	pack := &Pack{Searcher: searcher, Log: log, WorkspaceID: "workspace-artifact"}
+	got, err := pack.searchTool().Fn(context.Background(), json.RawMessage(`{"query":"design excerpt"}`))
+	if err != nil {
+		t.Fatalf("memory_search: %v", err)
+	}
+	start := strings.IndexByte(got, '{')
+	var response memoryResponse
+	if err := json.Unmarshal([]byte(got[start:]), &response); err != nil {
+		t.Fatalf("decode memory response: %v", err)
+	}
+	if len(response.Results) != 1 || response.Results[0].EvidenceKind != api.MemoryEvidenceArtifact ||
+		response.Results[0].SourceID != "artifact:workspace-artifact:artifact-ref-1" || response.Results[0].Artifact == nil {
+		t.Fatalf("artifact source identity was not preserved: %+v", response.Results)
+	}
+	if len(response.Results[0].Context) != 0 || log.loads != 0 || response.Trace.ContextEvents != 0 {
+		t.Fatalf("artifact evidence must not load adjacent SessionEvents: results=%+v loads=%d trace=%+v", response.Results, log.loads, response.Trace)
+	}
+}
+
+func TestMemorySearchKeepsEqualArtifactAndEventIDsAsDistinctEvidence(t *testing.T) {
+	const sharedID = "shared-source-id"
+	sessionID := "job-4:step"
+	searcher := &fakeSearcher{hits: []api.MemoryHit{
+		{
+			EvidenceKind: api.MemoryEvidenceArtifact,
+			SourceID:     "artifact:workspace-4:" + sharedID,
+			Artifact: &api.ArtifactMemoryEvidence{
+				WorkspaceID: "workspace-4",
+				RefID:       sharedID,
+				SHA256:      strings.Repeat("b", 64),
+				SourcePath:  "docs/shared.md",
+				FileName:    "shared.md",
+			},
+			Payload: "artifact evidence",
+		},
+		{
+			EvidenceKind: api.MemoryEvidenceSessionEvent,
+			SourceID:     sharedID,
+			EventID:      sharedID,
+			JobID:        "job-4",
+			SessionID:    sessionID,
+			Seq:          2,
+			Kind:         "tool_call",
+			Payload:      "session event evidence",
+		},
+	}}
+	log := &fakeSessionLog{events: map[string][]api.SessionEvent{
+		sessionID: {
+			{ID: "event-before", SessionID: sessionID, Seq: 1, Kind: api.EventModelCall, Payload: []byte("before")},
+			{ID: sharedID, SessionID: sessionID, Seq: 2, Kind: api.EventToolCall, Payload: []byte("matched")},
+			{ID: "event-after", SessionID: sessionID, Seq: 3, Kind: api.EventModelCall, Payload: []byte("after")},
+		},
+	}}
+	pack := &Pack{Searcher: searcher, Log: log, WorkspaceID: "workspace-4"}
+	got, err := pack.searchTool().Fn(context.Background(), json.RawMessage(`{"query":"evidence"}`))
+	if err != nil {
+		t.Fatalf("memory_search: %v", err)
+	}
+	start := strings.IndexByte(got, '{')
+	var response memoryResponse
+	if err := json.Unmarshal([]byte(got[start:]), &response); err != nil {
+		t.Fatalf("decode memory response: %v", err)
+	}
+	if len(response.Results) != 2 {
+		t.Fatalf("equal IDs from different evidence kinds must remain distinct, got %+v", response.Results)
+	}
+	if response.Results[0].EvidenceKind != api.MemoryEvidenceArtifact ||
+		response.Results[1].EvidenceKind != api.MemoryEvidenceSessionEvent {
+		t.Fatalf("unexpected typed evidence order: %+v", response.Results)
+	}
+	if len(response.Results[0].Context) != 0 {
+		t.Fatalf("Artifact evidence must not expand SessionEvent context: %+v", response.Results[0])
+	}
+	if len(response.Results[1].Context) != 2 ||
+		response.Results[1].Context[0].EventID != "event-before" ||
+		response.Results[1].Context[1].EventID != "event-after" {
+		t.Fatalf("SessionEvent evidence lost its adjacent context: %+v", response.Results[1].Context)
+	}
+	if log.loads != 1 {
+		t.Fatalf("expected exactly one SessionEvent load, got %d", log.loads)
+	}
+}
+
+func TestMemorySearchRejectsUnknownEvidenceKind(t *testing.T) {
+	searcher := &fakeSearcher{hits: []api.MemoryHit{{
+		EvidenceKind: api.MemoryEvidenceKind("future_unknown"),
+		SourceID:     "unknown-source",
+		Payload:      "unclassified evidence",
+	}}}
+	pack := &Pack{Searcher: searcher, WorkspaceID: "workspace-unknown-kind"}
+	if _, err := pack.searchTool().Fn(context.Background(), json.RawMessage(`{"query":"evidence"}`)); err == nil ||
+		!strings.Contains(err.Error(), "unsupported memory evidence kind") {
+		t.Fatalf("expected unknown evidence kind to fail closed, got %v", err)
+	}
+}
+
+func TestMemorySearchRejectsArtifactWithoutMatchingWorkspaceProvenance(t *testing.T) {
+	for name, evidence := range map[string]*api.ArtifactMemoryEvidence{
+		"missing provenance": nil,
+		"foreign workspace":  {WorkspaceID: "workspace-foreign", RefID: "artifact-1"},
+		"missing ref":        {WorkspaceID: "workspace-artifact-guard"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			searcher := &fakeSearcher{hits: []api.MemoryHit{{
+				EvidenceKind: api.MemoryEvidenceArtifact,
+				SourceID:     "artifact:workspace-artifact-guard:artifact-1",
+				Artifact:     evidence,
+				Payload:      "artifact excerpt",
+			}}}
+			pack := &Pack{Searcher: searcher, WorkspaceID: "workspace-artifact-guard"}
+			if _, err := pack.searchTool().Fn(context.Background(), json.RawMessage(`{"query":"artifact"}`)); err == nil {
+				t.Fatal("expected malformed or cross-workspace Artifact provenance to be rejected")
+			}
+		})
+	}
+}
+
+func TestMemorySearchRejectsArtifactSourceIDMismatch(t *testing.T) {
+	searcher := &fakeSearcher{hits: []api.MemoryHit{{
+		EvidenceKind: api.MemoryEvidenceArtifact,
+		SourceID:     "artifact:workspace-identity:other-ref",
+		Artifact: &api.ArtifactMemoryEvidence{
+			WorkspaceID: "workspace-identity",
+			RefID:       "actual-ref",
+		},
+		Payload: "artifact excerpt",
+	}}}
+	pack := &Pack{Searcher: searcher, WorkspaceID: "workspace-identity"}
+	if _, err := pack.searchTool().Fn(context.Background(), json.RawMessage(`{"query":"artifact"}`)); err == nil ||
+		!strings.Contains(err.Error(), "does not match provenance") {
+		t.Fatalf("expected mismatched Artifact source identity to fail closed, got %v", err)
+	}
+}
+
+func TestMemorySearchRejectsSessionEventSourceIDMismatch(t *testing.T) {
+	searcher := &fakeSearcher{hits: []api.MemoryHit{{
+		EvidenceKind: api.MemoryEvidenceSessionEvent,
+		SourceID:     "event-source-a",
+		EventID:      "event-source-b",
+		Payload:      "event excerpt",
+	}}}
+	pack := &Pack{Searcher: searcher, WorkspaceID: "workspace-event-identity"}
+	if _, err := pack.searchTool().Fn(context.Background(), json.RawMessage(`{"query":"event"}`)); err == nil ||
+		!strings.Contains(err.Error(), "does not match event ID") {
+		t.Fatalf("expected mismatched SessionEvent source identity to fail closed, got %v", err)
+	}
+}
+
+func TestMemorySearchRejectsMismatchedSessionOwnership(t *testing.T) {
+	for name, test := range map[string]struct {
+		hit    api.MemoryHit
+		events []api.SessionEvent
+	}{
+		"hit job does not own session": {
+			hit: api.MemoryHit{
+				EvidenceKind: api.MemoryEvidenceSessionEvent,
+				SourceID:     "event-hit",
+				EventID:      "event-hit",
+				JobID:        "job-a",
+				SessionID:    "job-b:step",
+				Seq:          1,
+			},
+		},
+		"loaded event belongs to another session": {
+			hit: api.MemoryHit{
+				EvidenceKind: api.MemoryEvidenceSessionEvent,
+				SourceID:     "event-hit",
+				EventID:      "event-hit",
+				JobID:        "job-a",
+				SessionID:    "job-a:step",
+				Seq:          1,
+			},
+			events: []api.SessionEvent{{
+				ID: "event-neighbor", SessionID: "job-b:step", Seq: 2,
+				Kind: api.EventModelCall, Payload: []byte(`{"content":"foreign event"}`),
+			}},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pack := &Pack{
+				Log:         &fakeSessionLog{events: map[string][]api.SessionEvent{"job-a:step": test.events}},
+				WorkspaceID: "workspace-a",
+			}
+			if _, err := pack.buildResponse(context.Background(), "query", []api.MemoryHit{test.hit}); err == nil {
+				t.Fatal("expected inconsistent session ownership to fail closed")
+			}
+		})
+	}
+}

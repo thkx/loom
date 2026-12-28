@@ -425,14 +425,14 @@ func TestExecAllStopsQueuedCallsAfterUnknownOutcomeAndWaitsForSiblings(t *testin
 		Def: api.AgentDef{Name: "worker"},
 		Tools: map[string]*api.Tool{
 			"panic": {
-				Name: "panic", Declared: true, DefaultAction: api.Allow,
+				Name: "panic", Declared: true, ReadOnly: true, DefaultAction: api.Allow,
 				Fn: func(context.Context, json.RawMessage) (string, error) {
 					close(panicStarted)
 					panic("unknown external outcome")
 				},
 			},
 			"sibling": {
-				Name: "sibling", Declared: true, DefaultAction: api.Allow,
+				Name: "sibling", Declared: true, ReadOnly: true, DefaultAction: api.Allow,
 				Fn: func(context.Context, json.RawMessage) (string, error) {
 					close(siblingStarted)
 					<-releaseSibling
@@ -440,7 +440,7 @@ func TestExecAllStopsQueuedCallsAfterUnknownOutcomeAndWaitsForSiblings(t *testin
 				},
 			},
 			"queued": {
-				Name: "queued", Declared: true, DefaultAction: api.Allow,
+				Name: "queued", Declared: true, ReadOnly: true, DefaultAction: api.Allow,
 				Fn: func(context.Context, json.RawMessage) (string, error) {
 					close(queuedStarted)
 					return "must not run", nil
@@ -541,5 +541,53 @@ func TestExecToolPreservesDiagnosticsWhenOutcomeIsUnknown(t *testing.T) {
 	}
 	if outcome.Result != output || !outcome.Executed || outcome.Completed {
 		t.Fatalf("diagnostics must be retained without marking the outcome complete: %+v", outcome)
+	}
+}
+
+func TestExecReadOnlyToolErrorIsCompletedAndReplayable(t *testing.T) {
+	log := &memLog{}
+	gate := perm.NewGate(perm.PersonalIdentity())
+	gate.RegisterOwner("read_file", func(string, json.RawMessage) (api.Action, string) {
+		return api.Allow, ""
+	})
+	const diagnostic = "open missing.go: no such file or directory"
+	agent := &Agent{
+		Def: api.AgentDef{Name: "worker"},
+		Tools: map[string]*api.Tool{
+			"read_file": {
+				Name: "read_file", Declared: true, ReadOnly: true, DefaultAction: api.Allow,
+				Fn: func(context.Context, json.RawMessage) (string, error) {
+					return "", errors.New(diagnostic)
+				},
+			},
+		},
+		Gate: gate, Log: eventlog.New(log, "job-readonly-error"),
+	}
+	got, err := agent.execTool(context.Background(), nil, api.ToolCall{
+		ID: "read-missing",
+		Function: struct {
+			Name      string `json:"name"`
+			Arguments string `json:"arguments"`
+		}{Name: "read_file", Arguments: `{"path":"missing.go"}`},
+	})
+	if err != nil {
+		t.Fatalf("read-only tool error must be recoverable, got %v", err)
+	}
+	if !strings.Contains(got, diagnostic) {
+		t.Fatalf("model-facing result lost read diagnostic: %q", got)
+	}
+	if len(log.events) != 2 || log.events[0].Kind != api.EventToolAttemptStarted || log.events[1].Kind != api.EventToolCall {
+		t.Fatalf("expected durable start and completed result events, got %+v", log.events)
+	}
+	var outcome struct {
+		Result    string `json:"result"`
+		Executed  bool   `json:"executed"`
+		Completed bool   `json:"completed"`
+	}
+	if err := json.Unmarshal(log.events[1].Payload, &outcome); err != nil {
+		t.Fatal(err)
+	}
+	if !outcome.Executed || !outcome.Completed || !strings.Contains(outcome.Result, diagnostic) {
+		t.Fatalf("read-only error must be a completed replayable result: %+v", outcome)
 	}
 }

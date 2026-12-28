@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -25,6 +26,14 @@ type ModelSpec struct{ Provider, Name string }
 
 // ChatFunc 是 model.provider Slot 的统一签名：OpenAI/Anthropic/Ollama 等 Provider 都实现它。
 type ChatFunc func(ctx context.Context, key, model string, req api.Request) (*api.Response, error)
+
+// TokenBudgetStore is the durable accounting boundary used before each provider
+// attempt. It is intentionally defined here so the router does not depend on SQLite.
+type TokenBudgetStore interface {
+	RemainingTokenBudget(ctx context.Context, account string) (int64, error)
+	ReserveTokenBudget(ctx context.Context, account, reservationID string, tokens int64) error
+	SettleTokenBudget(ctx context.Context, reservationID string, actual *int64) error
+}
 
 type Price struct{ In, Out float64 } // USD / 1M tokens
 
@@ -46,11 +55,57 @@ type Config struct {
 	Routes    map[string][]string // route name -> alias 候选链（按优先级）
 }
 
+// UsageRecord is the normalized outcome of one successful provider call.
+// It deliberately carries no inferred Job or Agent identity: callers obtain the
+// Job ID from the original context and resolve the persisted Agent identity.
+type UsageRecord struct {
+	CallID       string
+	Route        string
+	Model        string
+	InputTokens  int
+	OutputTokens int
+	CostUSD      float64
+	CostKnown    bool
+	Estimated    bool
+}
+
+// NormalizeUsage applies the same provider-availability rule used by Router.Do.
+// It is also used when a successful pre-Job classifier exchange is persisted
+// later, after the owning Job identity has been established.
+func NormalizeUsage(route string, req api.Request, resp api.Response, price Price) UsageRecord {
+	in, out := resp.Usage.Prompt, resp.Usage.Completion
+	estimated := !resp.Usage.TokenUsageAvailable
+	if estimated {
+		in = estimateTokens(req.Messages)
+		out = estimateTokens([]api.Message{{Content: resp.Content}})
+	}
+	return UsageRecord{
+		Route: route, Model: resp.Model, InputTokens: in, OutputTokens: out,
+		CostUSD: price.Cost(in, out), CostKnown: true, Estimated: estimated,
+	}
+}
+
 type Router struct {
-	tbl     atomic.Pointer[routeTable]
-	mu      sync.Mutex
-	Budget  *budget.Budget // 顶层预算（可为 nil：不限额）
-	OnUsage func(route, model string, in, out int, cost float64)
+	tbl    atomic.Pointer[routeTable]
+	mu     sync.Mutex
+	Budget *budget.Budget // 顶层美元预算（可为 nil：不限额）
+
+	// TokenBudgetStore enables fail-closed durable token accounting. The first
+	// implementation reserves the entire remaining account balance per attempt:
+	// this avoids treating an approximate prompt estimate as a hard upper bound.
+	// The provider can still report usage above the reservation; that overrun is
+	// recorded in full and exhausts future capacity, but is not a provider-side cap.
+	// Configure both fields together; leaving either unset disables this guard.
+	TokenBudgetStore   TokenBudgetStore
+	TokenBudgetAccount string
+	// OnUsage is retained for existing integrations. New accounting integrations
+	// should use OnUsageRecord, which preserves the original call context and the
+	// provider-usage estimation status.
+	OnUsage       func(route, model string, in, out int, cost float64)
+	OnUsageRecord func(context.Context, UsageRecord) error
+	// OnUsageError reports persistence/observer failures without changing the
+	// successful provider response into a failed model call (and causing retries).
+	OnUsageError func(context.Context, error)
 
 	// Policy 决定候选模型的尝试顺序并从反馈里学习（如 bandit.LinUCB）；为 nil 时保持
 	// Config.Routes 里声明的固定顺序。Lambda/CostRef 控制 bandit.Reward 怎么权衡质量和成本。
@@ -189,6 +244,10 @@ func (r *Router) Apply(c Config) error {
 		t.models[k] = v
 	}
 	for k, v := range c.Prices {
+		if math.IsNaN(v.In) || math.IsInf(v.In, 0) || v.In < 0 ||
+			math.IsNaN(v.Out) || math.IsInf(v.Out, 0) || v.Out < 0 {
+			return fmt.Errorf("model %q has invalid token price: input and output prices must be finite and non-negative", k)
+		}
 		t.prices[k] = v
 	}
 	for k, v := range c.Routes {
@@ -225,6 +284,12 @@ func (r *Router) KeyStatus(provider string) []keypool.KeyStatus {
 // 调用方（比如 cmd/loom 的 ope 子命令挑"最贵/最便宜的模型"）要自己判断零值是否合理。
 func (r *Router) Price(alias string) Price {
 	return r.tbl.Load().prices[alias]
+}
+
+// HasPrice reports whether an alias has an explicit price entry. A configured zero price is known; an absent entry is unknown.
+func (r *Router) HasPrice(alias string) bool {
+	_, ok := r.tbl.Load().prices[alias]
+	return ok
 }
 
 // Do 实现 kernel/session.ModelCaller 签名。span 覆盖整个调用（排序 + 逐个模型尝试），
@@ -301,9 +366,15 @@ func (r *Router) Do(ctx context.Context, req api.Request) (resp *api.Response, e
 			lastErr = fmt.Errorf("provider %q not configured or has no keys", spec.Provider)
 			continue
 		}
-		price := t.prices[alias]
+		price, priceConfigured := t.prices[alias]
 		commit := func(float64) {}
 		if r.Budget != nil {
+			// A missing price is unknown, not free. A cost budget cannot safely
+			// authorize a call whose reservation amount cannot be estimated.
+			if !priceConfigured {
+				lastErr = fmt.Errorf("model %q has no configured price; cannot enforce cost budget", alias)
+				continue
+			}
 			c, err := r.Budget.Reserve(price.Cost(estIn, 2000))
 			if err != nil {
 				lastErr = err
@@ -311,26 +382,46 @@ func (r *Router) Do(ctx context.Context, req api.Request) (resp *api.Response, e
 			}
 			commit = c
 		}
+		// Release the reservation on every non-success exit, including a provider
+		// panic. The once-only settlement below makes this a no-op after success
+		// or an ordinary provider error.
+		defer commit(0)
 		resp, err := r.callModel(ctx, alias, spec.Name, chat, pool, req)
-		if err == nil {
-			in, out := resp.Usage.Prompt, resp.Usage.Completion
-			if in == 0 && out == 0 {
-				in, out = estIn, estimateTokens([]api.Message{{Content: resp.Content}})
-			}
-			cost := price.Cost(in, out)
-			commit(cost)
+		if resp != nil {
 			resp.Model = alias
-			if r.OnUsage != nil {
-				r.OnUsage(route, alias, in, out, cost)
+			record := NormalizeUsage(route, req, *resp, price)
+			record.CallID = newDecisionID()
+			record.CostKnown = priceConfigured
+			resp.Accounting = &api.UsageAccounting{
+				CallID: record.CallID, Route: record.Route, Model: record.Model,
+				InputTokens: record.InputTokens, OutputTokens: record.OutputTokens,
+				CostUSD: record.CostUSD, CostKnown: record.CostKnown, Estimated: record.Estimated,
 			}
-			// 记下这次用的特征（和待回填的决策日志，如果写了的话），供之后（可能在另一个
-			// ctx 里）调用的 Feedback 使用——见 Router.fc 的说明。记的是"实际成功调用的
-			// 模型"，不是链里第一个候选，这样 Feedback(route, alias, ...) 查表时 key
-			// 总能对上。如果链上第一个模型失败、实际成功的是后备模型
-			// （alias != pending.Action），ValidateLogs 会在离线评估时把这条记录丢弃
-			// （Executed != Action），而不是悄悄按错的归因保留。
-			r.rememberFeatures(route, alias, pending, x)
-			return resp, nil
+			commit(record.CostUSD)
+			if r.OnUsage != nil {
+				r.OnUsage(route, alias, record.InputTokens, record.OutputTokens, record.CostUSD)
+			}
+			if r.OnUsageRecord != nil {
+				if usageErr := r.OnUsageRecord(ctx, record); usageErr != nil {
+					span.SetAttr("usage.observer_error", trace.SafeErrorClass(usageErr))
+					if r.OnUsageError != nil {
+						r.OnUsageError(ctx, usageErr)
+					}
+				}
+			}
+			if err == nil {
+				// Remember only accepted responses for later policy feedback.
+				r.rememberFeatures(route, alias, pending, x)
+				return resp, nil
+			}
+			// The response is billable but rejected. Preserve it alongside the
+			// error so the session loop can durably log its accounting receipt.
+			// Do not fall through to another model: the provider has already
+			// completed this request and may have charged for it.
+			if ctx.Err() != nil {
+				return resp, context.Cause(ctx)
+			}
+			return resp, fmt.Errorf("provider response rejected by model %s: %w", alias, err)
 		}
 		commit(0)
 		lastErr = err
@@ -356,27 +447,21 @@ func lastUserContent(msgs []api.Message) string {
 	return all
 }
 
+func markTokenReservationUnknown(ctx context.Context, store TokenBudgetStore, reservationID string) error {
+	return store.SettleTokenBudget(context.WithoutCancel(ctx), reservationID, nil)
+}
+
 func (r *Router) callModel(ctx context.Context, alias, model string, chat ChatFunc, pool *keypool.Pool, req api.Request) (*api.Response, error) {
-	// 真实的 go test 失败在这里：只有一个 key 时，重试第二次会卡在 pool.Acquire()
-	// 直接返回 ErrNoKey，根本碰不到 chat——根因是 pool.Report 给刚失败过的 key 设了
-	// 冷却期（哪怕第一次失败，backoff 也有 1<<1=2 秒），而这个循环的三次重试之间
-	// 完全没有真的等待，Acquire 当然找不到一个"冷却已过"的 key。backoff 的设计意图
-	// 是跨调用的节流（给这个 key 一段时间别再用），不是"这次调用内部的重试间隔"，
-	// 这两件事被同一个 Acquire/Report 机制纠缠在一起了。
-	//
-	// 修复思路：每次重试仍然先调 Acquire——如果池子里有别的 key 没在冷却，应该换
-	// 那个 key 试（这是多 key 池子本来就该有的行为，不能为了修单 key 场景把它改掉）。
-	// 只有 Acquire 真的找不到任何可用 key、且上一次失败是 RetryableError（意味着
-	// "不是这个 key 本身的问题，是暂时性的，值得再试"）时，才退回复用上一次用过的
-	// 那个 key 再试一次，而不是直接放弃——这正好覆盖"只有一个 key，它刚进冷却"
-	// 这种情况，同时多 key 场景的轮换行为完全不受影响。
 	var lastErr error
 	var lastKey string
 	var lastRetryable bool
 	for attempt := 0; attempt < 3; attempt++ {
 		key, acqErr := pool.Acquire()
 		if acqErr != nil {
-			if lastRetryable && lastKey != "" {
+			var retryErr *keypool.RetryableError
+			reuseLastKey := lastRetryable && lastKey != "" &&
+				(!errors.As(lastErr, &retryErr) || (retryErr.Status != 401 && retryErr.Status != 402 && retryErr.Status != 403))
+			if reuseLastKey {
 				key = lastKey
 			} else {
 				if lastErr == nil {
@@ -385,18 +470,84 @@ func (r *Router) callModel(ctx context.Context, alias, model string, chat ChatFu
 				break
 			}
 		}
+
+		// With durable token accounting, every actual provider attempt gets its
+		// own reservation. We reserve the full remaining balance because prompt
+		// token estimates are not a hard bound. An ambiguous error or missing
+		// usage becomes unknown and stops retries; otherwise a retry could spend
+		// against capacity whose previous outcome is not known.
+		reservationID := ""
+		if r.TokenBudgetStore != nil || r.TokenBudgetAccount != "" {
+			if r.TokenBudgetStore == nil || r.TokenBudgetAccount == "" {
+				return nil, fmt.Errorf("durable token budget requires both store and account")
+			}
+			remaining, err := r.TokenBudgetStore.RemainingTokenBudget(ctx, r.TokenBudgetAccount)
+			if err != nil {
+				return nil, fmt.Errorf("read durable token budget: %w", err)
+			}
+			if remaining <= 0 {
+				return nil, fmt.Errorf("durable token budget %q has no available capacity", r.TokenBudgetAccount)
+			}
+			reservationID = "provider-" + newDecisionID()
+			if err := r.TokenBudgetStore.ReserveTokenBudget(ctx, r.TokenBudgetAccount, reservationID, remaining); err != nil {
+				return nil, fmt.Errorf("reserve durable token budget: %w", err)
+			}
+		}
+
 		resp, err := chat(ctx, key, model, req)
-		if err == nil {
-			// A provider may complete successfully at the same moment its caller
-			// cancels the context. Preserve that completed outcome for durable
-			// logging; the caller decides whether the result may be accepted.
+		if err != nil {
+			pool.Report(key, err)
+		} else {
 			pool.Report(key, nil)
+		}
+		if reservationID != "" {
+			if err != nil && (resp == nil || !resp.Usage.TokenUsageAvailable) {
+				// An error without trustworthy response usage remains ambiguous.
+				// Retain the reservation rather than pretending the call was free.
+				if settleErr := markTokenReservationUnknown(ctx, r.TokenBudgetStore, reservationID); settleErr != nil {
+					return nil, fmt.Errorf("provider attempt failed (%v); mark token reservation unknown: %w", err, settleErr)
+				}
+				return resp, fmt.Errorf("provider attempt outcome is unknown; automatic retry stopped to protect token budget: %w", err)
+			}
+			if resp == nil || !resp.Usage.TokenUsageAvailable {
+				if settleErr := markTokenReservationUnknown(ctx, r.TokenBudgetStore, reservationID); settleErr != nil {
+					return nil, fmt.Errorf("provider returned no trustworthy usage; mark token reservation unknown: %w", settleErr)
+				}
+				return resp, fmt.Errorf("provider returned no trustworthy token usage; reservation retained as unknown")
+			}
+			prompt, completion := int64(resp.Usage.Prompt), int64(resp.Usage.Completion)
+			if prompt < 0 || completion < 0 || prompt > math.MaxInt64-completion {
+				if settleErr := markTokenReservationUnknown(ctx, r.TokenBudgetStore, reservationID); settleErr != nil {
+					return nil, fmt.Errorf("provider returned invalid token usage; mark reservation unknown: %w", settleErr)
+				}
+				resp.Usage.Prompt, resp.Usage.Completion = 0, 0
+				resp.Usage.TokenUsageAvailable = false
+				return resp, fmt.Errorf("provider returned invalid or overflowing token usage; reservation retained as unknown")
+			}
+			actual := prompt + completion
+			if err := r.TokenBudgetStore.SettleTokenBudget(ctx, reservationID, &actual); err != nil {
+				// The provider succeeded, but durable accounting did not. Best-effort
+				// transition to unknown so the operator can reconcile the known usage;
+				// never release the reservation just because settlement persistence failed.
+				markErr := markTokenReservationUnknown(ctx, r.TokenBudgetStore, reservationID)
+				if markErr != nil {
+					return nil, fmt.Errorf("settle durable token usage: %w (also failed to mark reservation unknown: %v)", err, markErr)
+				}
+				return nil, fmt.Errorf("settle durable token usage failed; reservation retained as unknown for reconciliation: %w", err)
+			}
+		}
+
+		if err == nil {
 			return resp, nil
+		}
+		if resp != nil {
+			// A provider supplied a billable but semantically rejected response.
+			// Do not retry it: the request was completed and may already be charged.
+			return resp, err
 		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		pool.Report(key, err)
 		lastErr, lastKey = err, key
 		var re *keypool.RetryableError
 		lastRetryable = errors.As(err, &re)
@@ -406,6 +557,7 @@ func (r *Router) callModel(ctx context.Context, alias, model string, chat ChatFu
 	}
 	return nil, lastErr
 }
+
 func estimateTokens(msgs []api.Message) int {
 	n := 0
 	for _, m := range msgs {

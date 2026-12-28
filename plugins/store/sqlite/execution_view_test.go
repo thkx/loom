@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -32,7 +33,7 @@ func TestExecutionViewRebuildsFromSQLiteAfterReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	firstPlan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{
-		{ID: "research", Agent: "researcher", Objective: "research the feature"},
+		{ID: "research", Agent: "researcher", Objective: "research the feature", AcceptanceCriteria: []string{"research evidence is complete"}},
 	}}
 	secondPlan := delegation.Plan{Version: delegation.ContractVersion, Tasks: []delegation.Task{
 		{ID: "implement", Agent: "coder", Objective: "implement the feature"},
@@ -57,6 +58,59 @@ func TestExecutionViewRebuildsFromSQLiteAfterReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := store.UpdateDelegationExecution("parent", "call-research", "research", delegation.ExecutionCompleted, &report); err != nil {
+		t.Fatal(err)
+	}
+	childRoot := filepath.Join(t.TempDir(), "child-research")
+	if err := os.MkdirAll(childRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(childRoot, "result.txt"), []byte("reviewed result"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetJobExecutionPath("child-research", childRoot); err != nil {
+		t.Fatal(err)
+	}
+	artifact, err := store.CaptureArtifactFromWorkspace(ctx, childRoot, ArtifactCapture{
+		WorkspaceID: "workspace", RefID: "artifact-research", JobID: "child-research",
+		SourcePath: "result.txt", FileName: "result.txt", MaxBytes: 1024,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	review, err := store.RecordDelegationReview(ctx, "review-research", "parent", "research", artifact.ID,
+		"research the feature", "accepted", "Parent checked the captured result.")
+	if err == nil {
+		t.Fatal("expected undeclared criterion to be rejected")
+	}
+	review, err = store.RecordDelegationReview(ctx, "review-research", "parent", "research", artifact.ID,
+		"research evidence is complete", "accepted", "Parent checked the captured result.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if review.ArtifactSHA256 != artifact.SHA256 {
+		t.Fatalf("review digest = %q, artifact digest = %q", review.ArtifactSHA256, artifact.SHA256)
+	}
+
+	verificationStarted := time.Now().UTC()
+	verification := DelegationVerification{
+		ID: "verification-research", ParentJobID: "parent", ToolCallID: "call-research",
+		TaskID: "research", ChildJobID: "child-research", ArtifactRef: artifact.ID,
+		ArtifactSHA256: artifact.SHA256,
+		Artifacts:      []DelegationVerificationArtifact{{Ref: artifact.ID, SourcePath: artifact.SourcePath, SHA256: artifact.SHA256}},
+		Criterion:      "research evidence is complete", Command: "go", Args: []string{"test", "./..."},
+		Executor: "*local.Executor", Isolated: false, Status: "passed", ExitCode: 0,
+		Stdout: "ok example/research", StartedAt: verificationStarted, FinishedAt: verificationStarted.Add(time.Second),
+	}
+	if _, err := store.StartDelegationVerification(ctx, verification); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.RecordDelegationVerification(ctx, verification); err != nil {
+		t.Fatal(err)
+	}
+	linkedReview, err := store.RecordDelegationVerificationReview(ctx, "review-verification-research",
+		"parent", "research", artifact.ID, verification.ID, "research evidence is complete",
+		"accepted", "Parent checked the exact artifact and completed executor verification.")
+	if err != nil {
 		t.Fatal(err)
 	}
 
@@ -107,6 +161,27 @@ func TestExecutionViewRebuildsFromSQLiteAfterReopen(t *testing.T) {
 	}
 	if len(completed.Events) != 1 {
 		t.Fatalf("child event history missing: %#v", completed.Events)
+	}
+	if len(completed.Reviews) != 2 || completed.Reviews[0].ID != "review-research" ||
+		completed.Reviews[0].ArtifactSHA256 == "" || completed.Reviews[0].Outcome != "accepted" {
+		t.Fatalf("persisted reviews were not reconstructed after database reopen: %#v", completed.Reviews)
+	}
+	var reconstructedLinkedReview *executionview.Review
+	for i := range completed.Reviews {
+		if completed.Reviews[i].ID == linkedReview.ID {
+			reconstructedLinkedReview = &completed.Reviews[i]
+		}
+	}
+	if reconstructedLinkedReview == nil || reconstructedLinkedReview.VerificationID != verification.ID ||
+		reconstructedLinkedReview.ArtifactSetSHA256 != linkedReview.ArtifactSetSHA256 {
+		t.Fatalf("verification-linked Parent review provenance was lost: %#v", completed.Reviews)
+	}
+	if len(completed.Verifications) != 1 || completed.Verifications[0].ID != "verification-research" ||
+		completed.Verifications[0].ArtifactSHA256 != artifact.SHA256 || completed.Verifications[0].Status != "passed" ||
+		completed.Verifications[0].Executor != "*local.Executor" || completed.Verifications[0].Isolated ||
+		completed.Verifications[0].ArtifactSetSHA256 != linkedReview.ArtifactSetSHA256 ||
+		completed.Verifications[0].ArtifactCount != 1 || len(completed.Verifications[0].ArtifactRefs) != 1 {
+		t.Fatalf("independent verification was not reconstructed after database reopen: %#v", completed.Verifications)
 	}
 	if len(secondView.IntegrityIssues) != 0 {
 		t.Fatalf("unexpected integrity issues: %v", secondView.IntegrityIssues)

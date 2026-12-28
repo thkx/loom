@@ -34,7 +34,7 @@ func TestCancelledChildJobRemainsCancelledAcrossRecovery(t *testing.T) {
 		Router: &router.Router{},
 	}}
 
-	report, err := executor.finishChild(execution, "", session.ErrCanceledByUser, delegation.ReportCancelled)
+	report, err := executor.finishChild(t.Context(), execution, "", session.ErrCanceledByUser, delegation.ReportCancelled)
 	if err != nil {
 		t.Fatalf("persist cancelled child: %v", err)
 	}

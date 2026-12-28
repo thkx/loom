@@ -7,13 +7,18 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"sync"
 )
 
 var (
-	ErrNotFound       = errors.New("not found")
-	ErrCanceledByUser = errors.New("canceled by user")
-	ErrInterrupted    = errors.New("interrupted by user")
+	ErrNotFound               = errors.New("not found")
+	ErrAlreadyExists          = errors.New("session already exists")
+	ErrInvalidID              = errors.New("session ID is required")
+	ErrInvalidInputMode       = errors.New("invalid session input mode")
+	ErrUnsupportedInputTarget = errors.New("targeted session input is not supported")
+	ErrCanceledByUser         = errors.New("canceled by user")
+	ErrInterrupted            = errors.New("interrupted by user")
 )
 
 // PauseGate 暂停闸门：暂停时 Wait 阻塞，直到继续或 ctx 取消。原样保留 agentflow 的实现。
@@ -106,7 +111,7 @@ const (
 type Input struct {
 	Mode   InputMode
 	Text   string
-	Target string // 可选：只发给某个步骤或子 agent
+	Target string // Reserved; non-empty values are rejected until targeted routing is implemented.
 }
 
 // inputModeString 把 InputMode 转成字符串，供 kernel/eventlog.Logger.LogUserInput
@@ -130,22 +135,64 @@ type Registry struct {
 
 func NewRegistry() *Registry { return &Registry{jobs: map[string]*Session{}} }
 
-func (r *Registry) Start(parent context.Context, id string) (context.Context, *Session) {
+// StartUnique creates a process-local Session only when its ID is not already active.
+// The check and registration are atomic, so concurrent starts cannot replace one another.
+func (r *Registry) StartUnique(parent context.Context, id string) (context.Context, *Session, error) {
+	if id == "" {
+		return nil, nil, ErrInvalidID
+	}
+	if parent == nil {
+		return nil, nil, errors.New("session parent context is nil")
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, exists := r.jobs[id]; exists {
+		return nil, nil, fmt.Errorf("%w: %s", ErrAlreadyExists, id)
+	}
 	ctx, cancel := context.WithCancelCause(parent)
 	s := &Session{ID: id, Cancel: cancel, Gate: &PauseGate{}, Inbox: make(chan Input, 16)}
-	r.mu.Lock()
 	r.jobs[id] = s
-	r.mu.Unlock()
-	return withGate(ctx, s.Gate), s
+	return withGate(ctx, s.Gate), s, nil
 }
 
+// Start is retained for source compatibility. New execution paths must use
+// StartUnique so duplicate IDs are rejected instead of replacing a live Session.
+//
+// Deprecated: use StartUnique and handle ErrAlreadyExists.
+func (r *Registry) Start(parent context.Context, id string) (context.Context, *Session) {
+	ctx, sess, err := r.StartUnique(parent, id)
+	if err != nil {
+		// Preserve the legacy signature while failing loudly; returning an existing
+		// Session would let two executions share one cancellation and Inbox channel.
+		panic(err)
+	}
+	return ctx, sess
+}
+
+// DoneSession ends exactly the supplied Session. A stale deferred cleanup cannot
+// unregister a newer Session that happens to reuse the same ID.
+func (r *Registry) DoneSession(sess *Session) {
+	if sess == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	sess.Cancel(nil)
+	if current, ok := r.jobs[sess.ID]; ok && current == sess {
+		delete(r.jobs, sess.ID)
+	}
+}
+
+// Done ends the currently registered Session for compatibility with ID-based callers.
+// New execution paths should use DoneSession with the Session they created.
 func (r *Registry) Done(id string) {
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	if s, ok := r.jobs[id]; ok {
 		s.Cancel(nil)
 		delete(r.jobs, id)
 	}
-	r.mu.Unlock()
 }
 
 func (r *Registry) Get(id string) (*Session, error) {
@@ -159,9 +206,20 @@ func (r *Registry) Get(id string) (*Session, error) {
 
 // Send 把一条输入投递到会话的 Inbox；Interrupt 会额外取消当前上下文。
 func (r *Registry) Send(id string, in Input) error {
-	s, err := r.Get(id)
-	if err != nil {
-		return err
+	if in.Target != "" {
+		return fmt.Errorf("%w: %q", ErrUnsupportedInputTarget, in.Target)
+	}
+	if in.Mode != Queue && in.Mode != Steer && in.Mode != Interrupt {
+		return fmt.Errorf("%w: %d", ErrInvalidInputMode, in.Mode)
+	}
+	// Keep lookup, enqueue, and interrupt cancellation atomic with Done. Otherwise
+	// Send can retain a stale Session pointer, enqueue after Done has unregistered
+	// it, and incorrectly report that the input was accepted.
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	s, ok := r.jobs[id]
+	if !ok {
+		return ErrNotFound
 	}
 	select {
 	case s.Inbox <- in:

@@ -1,12 +1,16 @@
 name: Executor host runtime acceptance
 
 on:
+  push:
+    branches:
+      - 'integration/**'
   pull_request:
     branches:
       - main
       - 'fix/**'
       - 'test/**'
       - 'feat/**'
+      - 'integration/**'
   workflow_dispatch:
 
 permissions:
@@ -30,6 +34,14 @@ jobs:
 
       - name: Install bubblewrap
         run: |
+          # The hosted runner may include an unrelated Microsoft apt source that
+          # intermittently returns 403. Disable only that source; Ubuntu's own
+          # repositories still provide bubblewrap.
+          for source in /etc/apt/sources.list.d/*; do
+            if [ -f "$source" ] && grep -q "packages.microsoft.com" "$source"; then
+              sudo mv "$source" "${source}.disabled"
+            fi
+          done
           sudo apt-get update
           sudo apt-get install -y bubblewrap
           command -v bwrap
@@ -51,11 +63,17 @@ jobs:
 
   seatbelt-macos:
     name: Real Seatbelt runtime (macOS)
+    # Keep the expensive macOS host check on PRs and explicit manual runs.
+    # Pushes still get fast Linux isolation coverage without queueing a duplicate
+    # macOS job for the same commit.
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     timeout-minutes: 15
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Verify sandbox-exec is available
         run: |
@@ -68,4 +86,5 @@ jobs:
           cache: true
 
       - name: Verify real Seatbelt isolation and cancellation
-        run: go test -race ./plugins/exec/seatbelt -run '^TestHostRuntimeCancellationKillsDescendantProcesses$' -count=1
+        timeout-minutes: 3
+        run: go test -race -timeout 2m ./plugins/exec/seatbelt -run TestHostRuntimeCancellationKillsDescendantProcesses -count=1

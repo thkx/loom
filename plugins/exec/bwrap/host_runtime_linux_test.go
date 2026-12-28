@@ -42,6 +42,10 @@ func TestHostRuntimeCancellationKillsDescendantProcesses(t *testing.T) {
 		done <- err
 	}()
 	waitForHostMarker(t, filepath.Join(root, "started"), done)
+	// The start marker is written before the shell forks its background child.
+	// Wait for the child's PID file so cancellation is tested against an
+	// already-created descendant, not a scheduling race during process startup.
+	waitForHostMarker(t, filepath.Join(root, "descendant.pid"), done)
 	cancel()
 	select {
 	case err := <-done:
