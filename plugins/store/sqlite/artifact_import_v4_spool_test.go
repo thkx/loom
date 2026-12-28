@@ -187,7 +187,7 @@ func TestSpoolArtifactV4ArchiveReportsCleanupFailures(t *testing.T) {
 		closeErr := errors.New("injected close failure")
 		removeErr := errors.New("injected remove failure")
 		fs := &failingArtifactV4SpoolFS{
-			dir: t.TempDir(),
+			dir:       t.TempDir(),
 			removeErr: removeErr,
 			configure: func(file *failingArtifactV4SpoolFile) {
 				file.writeErr = errors.New("stop before cleanup")
